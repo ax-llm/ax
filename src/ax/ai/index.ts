@@ -11,6 +11,7 @@ export type * from './audio/types.js';
 export * from './audio/util.js';
 export type { AxAIFeatures } from './base.js';
 export * from './capabilities.js';
+export { AxExecutionDeniedError } from './executionGuard.js';
 export {
   axAIOpenAIRealtimeDefaultConfig,
   axAIOpenAIRealtimeTranscriptionDefaultConfig,
@@ -26,6 +27,8 @@ export type {
   AxAIServiceOptions,
   AxAppliedServiceTier,
   AxAudioFormat,
+  AxBeforeExecution,
+  AxBeforeExecutionEvent,
   AxChatAudioConfig,
   AxChatAudioOutput,
   AxChatRequest,

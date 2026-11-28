@@ -1,6 +1,7 @@
 import type { Meter, Tracer } from '@opentelemetry/api';
 
 import type {
+  AxBeforeExecution,
   AxLoggerFunction,
   AxRateLimiterFunction,
   AxUsageObserver,
@@ -21,6 +22,7 @@ export const axGlobals = {
   abortSignal: undefined as AbortSignal | undefined, // Global abort signal for requests
   customLabels: undefined as Record<string, string> | undefined, // Custom labels for OpenTelemetry metrics
   onUsage: undefined as AxUsageObserver | undefined, // Best-effort normalized usage observer
+  beforeExecution: undefined as AxBeforeExecution | undefined,
   cachingFunction: undefined as
     | ((
         key: string,

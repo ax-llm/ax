@@ -582,6 +582,7 @@ public final class Conformance {
       Object expected = step.get("expected_code");
       if (expected != null && !String.valueOf(expected).equals(code)) throw new RuntimeException("expected code " + expected + ", got " + code);
       if (step.containsKey("expected_options_subset")) assertSubset(options == null ? Map.of() : options, step.get("expected_options_subset"), "runtime execute options");
+      if (step.containsKey("expected_bindings")) assertSubset(globals, step.get("expected_bindings"), "runtime execute bindings");
       runtime.executed.add(code);
       runtime.executeOptions.add(new LinkedHashMap<>(options == null ? Map.of() : options));
       globals.putAll(Core.asMap(step.get("bindings_patch")));
@@ -623,8 +624,12 @@ public final class Conformance {
       }
       Map<String, Object> snap = Core.asMap(snapshot);
       Object raw = snap.containsKey("bindings") ? snap.get("bindings") : snap.get("globals");
-      globals = new LinkedHashMap<>(Core.asMap(raw));
-      closed = Boolean.TRUE.equals(snap.get("closed"));
+      if (Boolean.TRUE.equals(snap.get("merge"))) {
+        globals.putAll(Core.asMap(raw));
+      } else {
+        globals = new LinkedHashMap<>(Core.asMap(raw));
+        closed = Boolean.TRUE.equals(snap.get("closed"));
+      }
       return snapshotGlobals(options);
     }
 
@@ -922,6 +927,7 @@ public final class Conformance {
       case "ai_embed" -> runAIEmbed(fixture);
       case "ai_stream" -> runAIStream(fixture);
       case "ai_cancellation" -> runAICancellation(fixture);
+      case "ai_before_execution" -> runAIBeforeExecution(fixture);
       case "ai_usage_observer" -> runAIUsageObserver(fixture);
       case "ai_runtime_hooks" -> runAIRuntimeHooks(fixture);
       case "ai_verbose" -> runAIVerbose(fixture);
@@ -3014,6 +3020,7 @@ public final class Conformance {
       String expected = (String) fixture.get("expected_error_contains");
       if (expected == null || !String.valueOf(e.getMessage()).contains(expected)) throw e;
       if (fixture.containsKey("expected_clarification")) assertSubset(e.clarification(), fixture.get("expected_clarification"), "clarification");
+      if (fixture.containsKey("expected_clarification_state")) assertSubset(e.state(), fixture.get("expected_clarification_state"), "clarification state");
       if (agent != null) assertAgentTrace(agent, fixture);
       assertAgentRunProjections(fixture, agent, client, streamDeltas, controlEvents, observerCalls, observerMarks);
       return;
@@ -3581,6 +3588,68 @@ public final class Conformance {
     BackoffTransport backoffTransport=new BackoffTransport();Map<String,Object> backoffOptions=new LinkedHashMap<>();backoffOptions.put("model","claude-sonnet-4-5");backoffOptions.put("api_key","test-key");backoffOptions.put("transport",backoffTransport);backoffOptions.put("options",fixture.get("retry_options"));AnthropicClient backoffClient=new AnthropicClient("anthropic",backoffOptions);AxCancellationToken backoffToken=new AxCancellationToken();long started=System.nanoTime();try{for(Object ignored:backoffClient.stream(request,backoffToken)){}throw new FixtureError("provider retry backoff ignored cancellation");}catch(AxAIServiceAbortedError error){if(!reason.equals(error.reason())||error.retryable)throw new FixtureError("provider retry cancellation error mismatch");}catch(Exception error){throw Core.asRuntime(error);}long elapsed=(System.nanoTime()-started)/1_000_000L;if(backoffTransport.requests.size()!=1||backoffTransport.cancellations.size()!=1||backoffTransport.cancellations.get(0)!=backoffToken||elapsed>maxElapsed)throw new FixtureError("provider retry cancellation attempted another request, skipped the custom token, or was not prompt");
 
     Map<String,Object> streamFixture=new LinkedHashMap<>(fixture);streamFixture.put("transport_responses",List.of(fixture.get("stream_response")));ClientFixture streaming=openaiClient(streamFixture);AxCancellationToken streamToken=new AxCancellationToken();try{java.util.Iterator<Map<String,Object>> iterator=streaming.client.stream(request,streamToken).iterator();if(!iterator.hasNext())throw new FixtureError("provider stream produced no first event");iterator.next();streamToken.cancel(reason);try{iterator.next();throw new FixtureError("provider stream yielded after cancellation");}catch(AxAIServiceAbortedError error){if(!reason.equals(error.reason())||error.retryable)throw new FixtureError("provider stream cancellation error mismatch");}}catch(Exception error){throw Core.asRuntime(error);}if(streaming.transport.requests.size()!=1||streaming.transport.cancellations.size()!=1||streaming.transport.cancellations.get(0)!=streamToken)throw new FixtureError("provider stream cancellation custom transport mismatch");
+  }
+
+  static void runAIBeforeExecution(Map<String, Object> fixture) {
+    ClientFixture cf = openaiClient(fixture);
+    var request = Core.asMap(fixture.get("request"));
+    var options = Core.asMap(fixture.get("call_options"));
+    var expected = Core.asMap(fixture.get("expected_event"));
+    Map<String, Object> values = Map.of("question", "Say hello.");
+    String spec = "question -> answer";
+    var seen = new ArrayList<AxBeforeExecutionEvent>();
+    var usage = new ArrayList<AxUsageEvent>();
+    String[] phase = {"deny"};
+    var cause = new IllegalStateException(String.valueOf(fixture.get("callback_error")));
+    AxGlobals.setBeforeExecution(event -> {
+      seen.add(event);
+      if ("embed".equals(event.operation())) throw cause;
+      return "allow".equals(phase[0]) || "nested".equals(phase[0]) && !"chat".equals(event.operation());
+    });
+    AxGlobals.setUsageObserver(usage::add);
+    class Check {
+      void deny(String operation, AxRequestExecutor call) throws Exception {
+        int start = seen.size();
+        try {
+          call.execute();
+          throw new FixtureError(operation + " ignored execution guard");
+        } catch (AxExecutionDeniedError error) {
+          if (!error.getClass().getSimpleName().equals(fixture.get("expected_denial"))) throw error;
+          if ("embed".equals(operation) && error.getCause() != cause) throw new FixtureError("lost callback cause");
+        }
+        assertSubset(seen.get(start).value(), Map.of("operation", operation, "context", expected.get("context")), "guard metadata");
+        if (!cf.transport.requests.isEmpty()) throw new FixtureError("denied call reached transport");
+      }
+    }
+    Check check = new Check();
+    try {
+      check.deny("chat", () -> cf.client.chat(request, options));
+      var direct = seen.getFirst().value();
+      if (!String.valueOf(direct.get("provider")).equalsIgnoreCase(String.valueOf(expected.get("provider")))) throw new FixtureError("incorrect provider in guard event");
+      assertSubset(direct, Map.of("model", expected.get("model"), "streaming", false), "direct guard metadata");
+      check.deny("embed", () -> cf.client.embed(Map.of("texts", List.of("hello")), options));
+      check.deny("chat", () -> cf.client.openStream(request, options, null));
+      assertSubset(seen.getLast().value(), Map.of("streaming", true), "streaming guard metadata");
+      check.deny("speak", () -> cf.client.speak(Map.of("text", "hello"), options));
+      check.deny("transcribe", () -> cf.client.transcribe(Map.of(), options));
+      check.deny("gen", () -> Ax.ax(spec).forward(cf.client, values, options));
+      check.deny("agent", () -> Ax.agent(spec, Map.of()).forward(cf.client, values, options));
+      check.deny("flow", () -> new AxFlow().forward(cf.client, values, options));
+      phase[0] = "nested";
+      check.deny("flow", () -> new AxFlow().execute("qa", Ax.ax(spec)).forward(cf.client, values, options));
+      int count = seen.size();
+      if (!seen.subList(count - 3, count).stream().map(AxBeforeExecutionEvent::operation).toList().equals(List.of("flow", "gen", "chat"))) throw new FixtureError("nested guard sequence mismatch");
+      assertSubset(seen.getLast().value(), Map.of("executionPath", "root/qa", "context", expected.get("context")), "nested guard attribution");
+      phase[0] = "allow";
+      cf.client.chat(request, options);
+      if (cf.transport.requests.size() != 1 || usage.size() != 1) throw new FixtureError("allowed call or usage count differs");
+      assertSubset(usage.getFirst().value(), Map.of("context", expected.get("context")), "allowed usage attribution");
+    } catch (Exception error) {
+      throw Core.asRuntime(error);
+    } finally {
+      AxGlobals.setBeforeExecution(null);
+      AxGlobals.setUsageObserver(null);
+    }
   }
 
   static void runAIUsageObserver(Map<String, Object> fixture) {

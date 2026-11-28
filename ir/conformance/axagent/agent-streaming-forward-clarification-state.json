@@ -1,0 +1,58 @@
+{
+  "expected_clarification": {
+    "question": "Confirm the replacement?"
+  },
+  "expected_clarification_state": {
+    "runtimeBindings": {
+      "selectedRecord": {
+        "id": "replacement",
+        "revision": 7
+      }
+    }
+  },
+  "expected_deltas": [],
+  "expected_error_contains": "Confirm the replacement?",
+  "expected_request_count": 1,
+  "expected_request_roles": [["system", "user"]],
+  "expected_transcript": ["request:distiller"],
+  "features": {
+    "functions": false,
+    "streaming": true,
+    "structured_outputs": false
+  },
+  "input": {
+    "question": "How long do refunds take?"
+  },
+  "kind": "agent_streaming_forward",
+  "name": "agent-streaming-forward-clarification-state",
+  "options": {
+    "directResponse": "off",
+    "contextPolicy": {
+      "preset": "full"
+    },
+    "runtime": {
+      "language": "JavaScript"
+    }
+  },
+  "responses": [
+    {
+      "content": "{\"javascriptCode\":\"var selectedRecord = {id:\\\"replacement\\\", revision:7}; askClarification(\\\"Confirm the replacement?\\\")\"}"
+    }
+  ],
+  "runtime_script": [
+    {
+      "bindings_patch": {
+        "selectedRecord": {
+          "id": "replacement",
+          "revision": 7
+        }
+      },
+      "expected_code": "var selectedRecord = {id:\"replacement\", revision:7}; askClarification(\"Confirm the replacement?\")",
+      "result": {
+        "args": ["Confirm the replacement?"],
+        "type": "askClarification"
+      }
+    }
+  ],
+  "signature": "question:string -> answer:string"
+}

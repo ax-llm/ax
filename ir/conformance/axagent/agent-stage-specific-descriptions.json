@@ -1,0 +1,95 @@
+{
+  "expected_output": {
+    "answer": "Refunds take 30 days."
+  },
+  "expected_request_count": 3,
+  "expected_request_roles": [
+    ["system", "user"],
+    ["system", "user"],
+    ["system", "user"]
+  ],
+  "expected_transcript": [
+    "request:distiller",
+    "request:executor",
+    "request:responder"
+  ],
+  "features": {
+    "functions": false,
+    "streaming": false,
+    "structured_outputs": false
+  },
+  "input": {
+    "policyDoc": "Refunds take 30 days after approval. Store credit is instant.",
+    "question": "How long do refunds take?"
+  },
+  "kind": "agent_forward",
+  "name": "agent-stage-specific-descriptions",
+  "options": {
+    "contextFields": ["policyDoc"],
+    "directResponse": "off",
+    "runtime": {
+      "language": "JavaScript"
+    },
+    "contextOptions": {
+      "description": "DISTILLER-ADDENDUM"
+    },
+    "executorOptions": {
+      "description": "EXECUTOR-ADDENDUM"
+    },
+    "responderOptions": {
+      "description": "RESPONDER-ADDENDUM"
+    }
+  },
+  "responses": [
+    {
+      "content": "{\"javascriptCode\":\"final(\\\"Answer the question\\\", {})\"}"
+    },
+    {
+      "content": "{\"javascriptCode\":\"final(\\\"Answer the question\\\", {policy: \\\"Refunds take 30 days.\\\"})\"}"
+    },
+    {
+      "content": "Answer: Refunds take 30 days."
+    }
+  ],
+  "runtime_script": [
+    {
+      "expected_code": "final(\"Answer the question\", {})",
+      "result": {
+        "args": ["Answer the question", {}],
+        "type": "final"
+      }
+    },
+    {
+      "expected_code": "final(\"Answer the question\", {policy: \"Refunds take 30 days.\"})",
+      "result": {
+        "args": [
+          "Answer the question",
+          {
+            "policy": "Refunds take 30 days."
+          }
+        ],
+        "type": "final"
+      }
+    }
+  ],
+  "signature": "question:string, policyDoc:string -> answer:string",
+  "expected_request_contains": [
+    "DISTILLER-ADDENDUM",
+    "EXECUTOR-ADDENDUM",
+    "RESPONDER-ADDENDUM"
+  ],
+  "expected_stage_request_not_contains": [
+    {
+      "index": 0,
+      "absent": ["EXECUTOR-ADDENDUM", "RESPONDER-ADDENDUM"]
+    },
+    {
+      "index": 1,
+      "absent": ["DISTILLER-ADDENDUM", "RESPONDER-ADDENDUM"]
+    },
+    {
+      "index": 2,
+      "absent": ["DISTILLER-ADDENDUM", "EXECUTOR-ADDENDUM"]
+    }
+  ]
+}

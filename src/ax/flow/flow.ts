@@ -7,11 +7,13 @@ import {
   SpanKind,
   trace,
 } from '@opentelemetry/api';
+import { axCheckExecution } from '../ai/executionGuard.js';
 import type {
   AxAIService,
   AxFunction,
   AxFunctionHandler,
 } from '../ai/types.js';
+import { axMergeUsageContexts } from '../ai/usage.js';
 import type { AxGen } from '../dsp/generate.js';
 import { axGlobals } from '../dsp/globals.js';
 import type { AxOptimizableComponent } from '../dsp/optimizable.js';
@@ -169,6 +171,7 @@ export class AxFlow<
       | 'mcpInheritance'
       | 'eventContext'
       | 'eventInheritance'
+      | 'usageContext'
     > & {
       rateLimiter?: AxProgramForwardOptions<string>['rateLimiter'];
       tracer?: Tracer;
@@ -206,7 +209,8 @@ export class AxFlow<
       options?.mcpContext ||
       options?.mcpInheritance ||
       options?.eventContext ||
-      options?.eventInheritance
+      options?.eventInheritance ||
+      options?.usageContext
     ) {
       this.defaultAIOptions = {
         rateLimiter: options.rateLimiter,
@@ -218,6 +222,7 @@ export class AxFlow<
         mcpInheritance: options.mcpInheritance,
         eventContext: options.eventContext,
         eventInheritance: options.eventInheritance,
+        usageContext: options.usageContext,
       };
     }
   }
@@ -670,6 +675,21 @@ export class AxFlow<
     values: IN,
     options?: Readonly<AxFlowForwardOptions<T>>
   ): Promise<OUT> {
+    const usageContext = axMergeUsageContexts(
+      this.defaultAIOptions?.usageContext,
+      options?.usageContext
+    );
+    if (axGlobals.beforeExecution) {
+      await axCheckExecution({
+        operation: 'flow',
+        programId: this.getId(),
+        context: axMergeUsageContexts(
+          ai.getOptions?.()?.usageContext,
+          usageContext
+        ),
+        executionPath: options?.executionPath,
+      });
+    }
     const cachingFunction =
       (options as any)?.cachingFunction ?? axGlobals.cachingFunction;
     // The key hashes the flow's signature. A flow without nodes creates its
@@ -814,6 +834,7 @@ export class AxFlow<
       const mainOptions: AxProgramForwardOptions<string> = {
         ...(this.defaultAIOptions ?? {}),
         ...(options as any),
+        usageContext,
         [axRuntimeHookFrame]: { globals: globalHooks },
         ...(childMCPExecutionContext
           ? { _mcpExecutionContext: childMCPExecutionContext }
@@ -1157,6 +1178,10 @@ export class AxFlow<
         const options = {
           ...(context.mainOptions ?? {}),
           ...(dynamicContext?.options ?? {}),
+          usageContext: axMergeUsageContexts(
+            context.mainOptions?.usageContext,
+            dynamicContext?.options?.usageContext
+          ),
         } as AxProgramForwardOptions<string>;
         const nodeInputs = mapping(state as TState);
         const result = await executeNodeProgram({

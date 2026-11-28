@@ -427,8 +427,7 @@ jobs:
     # that scripted fixtures + the executor-only antidote missed). The recorded transcript supplies the
     # model turns, but the completion MUST be produced by the engine run -- a hollow agent that
     # fabricates a completion payload cannot pass. Go uses the bundled goja engine; Python the optional
-    # quickjs wheel (axllm[runtime-quickjs]); Rust the rquickjs feature; Java the pure-JVM quickjs4j
-    # engine from Maven Central. C++ uses the same native QuickJS package as generated
+    # QuickJS with Wasmtime; Rust the rquickjs feature; Java QuickJS with Chicory from Maven Central. C++ uses the same native QuickJS package as generated
     # example verification. TestRLMStagesSymmetric + TestRealEngineFixturesRunCode
     # guard that every actor stage has a code signature + runtime loop and that these fixtures run code,
     # not a hand-fed completion.
@@ -466,7 +465,7 @@ jobs:
       - name: Python in-process engine antidote (axllm[runtime-quickjs])
         if: contains(fromJSON(needs.changes.outputs.axir_targets), 'python')
         run: |
-          pip install quickjs
+          pip install "./packages/python[runtime-quickjs]"
           PYTHONPATH=packages/python python -m axllm.conformance ir/conformance/axagent-real
       - name: Cache Cargo outputs
         if: contains(fromJSON(needs.changes.outputs.axir_targets), 'rust')
@@ -500,22 +499,10 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Java in-process engine antidote (quickjs4j/Chicory)
+      - name: Java in-process engine antidote (QuickJS/Chicory)
         if: contains(fromJSON(needs.changes.outputs.axir_targets), 'java')
-        # quickjs4j is a pure-JVM WASM engine, so the only setup is fetching it (+ deps) from
-        # Maven Central, compiling the package against it, and running -- no native toolchain.
         run: |
-          cat > /tmp/qjs4j-pom.xml <<'EOF'
-          <project xmlns="http://maven.apache.org/POM/4.0.0">
-            <modelVersion>4.0.0</modelVersion>
-            <groupId>tmp</groupId><artifactId>fetch</artifactId><version>1</version><packaging>pom</packaging>
-            <dependencies><dependency>
-              <groupId>io.roastedroot</groupId><artifactId>quickjs4j</artifactId><version>0.0.18</version>
-            </dependency></dependencies>
-          </project>
-          EOF
-          mvn -q -f /tmp/qjs4j-pom.xml dependency:copy-dependencies -DoutputDirectory=/tmp/qjs4j-libs
-          CP=$(ls /tmp/qjs4j-libs/*.jar | tr '\n' ':')
+          CP=$(sh packages/java/examples/runtime_profiles/resolve_quickjs4j_cp.sh)
           find packages/java/dev -name '*.java' > /tmp/java-sources.txt
           javac -cp "$CP" -d /tmp/java-classes @/tmp/java-sources.txt
           java -cp "/tmp/java-classes:$CP" dev.axllm.ax.Conformance ir/conformance/axagent-real

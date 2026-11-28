@@ -1,9 +1,12 @@
+import { axGlobals } from '../../dsp/globals.js';
+import { axCheckExecution } from '../executionGuard.js';
 import type { AxChatSession, AxChatSessionEvent } from '../session.js';
 import type {
   AxAIServiceOptions,
   AxChatRequest,
   AxFunctionResult,
 } from '../types.js';
+import { axEmitUsageEvent } from '../usage.js';
 import { axResolveOpenAIResponsesReasoningEffort } from './effort.js';
 import { AxAIOpenAIResponsesImpl } from './responses_api.js';
 import type { AxAIOpenAIResponsesClient } from './responses_client.js';
@@ -83,13 +86,6 @@ export class AxOpenAIChatSession implements AxChatSession {
       this.onAbort();
       throw this.failure;
     }
-    if (this.options.webSocket) {
-      this.socket = await this.client.connect({
-        ...this.options,
-        abortSignal: this.abortController.signal,
-      });
-      void this.read(this.socket.events());
-    }
     await this.send(this.request);
     return this;
   }
@@ -140,10 +136,12 @@ export class AxOpenAIChatSession implements AxChatSession {
           this.previousId = event.response.id;
           if (!this.seenResponses.has(event.response.id)) {
             this.seenResponses.add(event.response.id);
+            const response = this.normalize(event.response);
+            axEmitUsageEvent('chat', response, this.options.usageContext, true);
             this.emit({
               type: 'response.completed',
               responseId: event.response.id,
-              response: this.normalize(event.response),
+              response,
             });
           }
         } else if (
@@ -198,6 +196,7 @@ export class AxOpenAIChatSession implements AxChatSession {
   private normalize(response: AxAIOpenAIResponsesResponse) {
     return {
       ...this.mapper.createChatResp(response),
+      ...(this.options.sessionId ? { sessionId: this.options.sessionId } : {}),
       modelUsage: {
         ai: 'openai-responses',
         model: response.model,
@@ -216,6 +215,15 @@ export class AxOpenAIChatSession implements AxChatSession {
     if (this.active) throw new Error('A response is already active');
     this.active = true;
     try {
+      if (axGlobals.beforeExecution) await this.checkExecution();
+      this.abortController.signal.throwIfAborted();
+      if (this.options.webSocket && !this.socket) {
+        this.socket = await this.client.connect({
+          ...this.options,
+          abortSignal: this.abortController.signal,
+        });
+        void this.read(this.socket.events());
+      }
       if (this.socket) {
         const socket = this.socket;
         const issue = async () => {
@@ -260,6 +268,17 @@ export class AxOpenAIChatSession implements AxChatSession {
     }
   }
 
+  private checkExecution(): Promise<void> {
+    return axCheckExecution({
+      operation: 'chat',
+      provider: 'openai-responses',
+      model: this.model,
+      streaming: true,
+      context: this.options.usageContext,
+      executionPath: this.options.executionPath,
+    });
+  }
+
   async submitToolResults(results: readonly AxFunctionResult[]): Promise<void> {
     if (this.closed) throw this.failure ?? new Error('Session closed');
     this.input = [
@@ -285,6 +304,8 @@ export class AxOpenAIChatSession implements AxChatSession {
 
   async steer(text: string): Promise<'native' | 'next-response'> {
     if (this.socket && this.active && this.previousId) {
+      if (axGlobals.beforeExecution) await this.checkExecution();
+      this.abortController.signal.throwIfAborted();
       this.socket.steer({
         previous_response_id: this.previousId,
         input: [{ type: 'message', role: 'user', content: text }],

@@ -700,6 +700,7 @@ final class Core {
   // wraps it in AxGenerateError, which the ports adopt at the next major). An
   // error this cannot rebuild becomes a RuntimeException.
   static Object exceptionGenerate(Object error, Object message) {
+    if (error instanceof AxExecutionDeniedError) return error;
     return new AxGenerateError(String.valueOf(message), error instanceof Throwable cause ? cause : null);
   }
   static Object exceptionRewrap(Object error, Object message) {
@@ -1786,6 +1787,7 @@ final class Core {
     Object implementation=_agent_callable_implementation(state,qualified);
     Object values=get(request,"args",Map.of());
     java.util.function.BooleanSupplier cancelled=()->Thread.currentThread().isInterrupted()
+      || agentToolDeadlineExceeded(optionsArg)
       || get(optionsArg,"control",null) instanceof AxRunControl control && control.isAborted()
       || get(optionsArg,"cancellation",get(optionsArg,"cancellationToken",get(optionsArg,"cancellation_token",null))) instanceof AxCancellationToken token && token.cancelled();
     if(implementation instanceof Tool tool){var result=new LinkedHashMap<String,Object>();result.put("status","ok");result.put("value",toolInvoke(tool,values,cancelled));return result;}
@@ -1811,6 +1813,56 @@ final class Core {
       }
     }
     return new LinkedHashMap<>(Map.of("status", "error", "error", "unknown callable: " + qualified));
+  }
+
+  private static boolean agentToolDeadlineExceeded(Object options) {
+    return get(options, "runtime_turn_deadline_ms", null) instanceof Number deadline
+      && System.currentTimeMillis() >= deadline.longValue();
+  }
+
+  private static void checkAgentToolDispatch(Object options) {
+    if (agentToolDeadlineExceeded(options)) throw new IllegalStateException("Runtime execution timed out");
+    if (Boolean.TRUE.equals(runControlAborted(get(options, "control", null)))) {
+      throw new AxAIServiceAbortedError("Runtime execution ended before tool dispatch");
+    }
+  }
+
+  static Object agentCallableInvokeGroup(Object state, Object requests, Object options) {
+    List<Object> calls = asList(requests);
+    java.util.function.Function<Object, Object> invoke = request -> {
+      checkAgentToolDispatch(options);
+      try {
+        return agentCallableInvoke(state, request, options);
+      } catch (AxAIServiceAbortedError error) {
+        throw error;
+      } catch (RuntimeException error) {
+        String message = error.getMessage();
+        return Map.of("status", "error", "error", message == null ? error.toString() : message);
+      }
+    };
+    if (calls.size() == 1) {
+      Object result = invoke.apply(calls.get(0));
+      checkAgentToolDispatch(options);
+      return List.of(result);
+    }
+    List<java.util.concurrent.Callable<Object>> jobs = new ArrayList<>();
+    for (Object request : calls) {
+      jobs.add(() -> invoke.apply(request));
+    }
+    var workers = java.util.concurrent.Executors.newFixedThreadPool(calls.size());
+    try {
+      List<Object> results = new ArrayList<>(calls.size());
+      for (var future : workers.invokeAll(jobs)) results.add(future.get());
+      checkAgentToolDispatch(options);
+      return results;
+    } catch (InterruptedException error) {
+      Thread.currentThread().interrupt();
+      throw new AxAIServiceAbortedError("Runtime execution interrupted");
+    } catch (java.util.concurrent.ExecutionException error) {
+      throw asRuntime(error.getCause());
+    } finally {
+      workers.shutdown();
+    }
   }
   static Object axgenShouldContinueSteps(Object gen, Object calls) {
     Set<String> stops = new LinkedHashSet<>();

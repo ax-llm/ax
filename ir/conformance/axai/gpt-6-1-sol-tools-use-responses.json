@@ -15,12 +15,11 @@
                 "type": "string"
               }
             },
-            "required": [
-              "id"
-            ],
+            "required": ["id"],
             "type": "object"
           },
-          "type": "function"
+          "type": "function",
+          "strict": false
         }
       ]
     },
@@ -48,9 +47,7 @@
               "type": "string"
             }
           },
-          "required": [
-            "id"
-          ],
+          "required": ["id"],
           "type": "object"
         }
       }

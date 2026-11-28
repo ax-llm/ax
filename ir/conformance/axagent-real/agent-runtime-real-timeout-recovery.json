@@ -1,0 +1,36 @@
+{
+  "kind": "agent_runtime_real",
+  "name": "agent-runtime-real-timeout-recovery",
+  "runtime_engine": "javascript",
+  "signature": "question:string -> answer:string",
+  "options": {
+    "directResponse": "off"
+  },
+  "forward_options": {
+    "runtimePolicy": {
+      "timeoutMs": 800
+    }
+  },
+  "input": {
+    "question": "Recover after a timeout"
+  },
+  "responses": [
+    {
+      "content": "{\"javascriptCode\": \"final(\\\"Make a bounded attempt\\\", {});\"}"
+    },
+    {
+      "content": "{\"javascriptCode\": \"while (true) {}\"}"
+    },
+    {
+      "content": "{\"javascriptCode\": \"final(\\\"Describe recovery\\\", {answer:\\\"recovered\\\"});\"}"
+    },
+    {
+      "content": "Answer: recovered"
+    }
+  ],
+  "expected_output": {
+    "answer": "recovered"
+  },
+  "expected_request_count": 4,
+  "expected_request_contains": ["execution timed out"]
+}

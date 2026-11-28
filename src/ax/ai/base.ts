@@ -31,6 +31,7 @@ import {
   logResponseStreamingDoneResult,
 } from './debug.js';
 import { requiresNativeDocuments } from './documents.js';
+import { axCheckExecution } from './executionGuard.js';
 import {
   type AxAIMetricsInstruments,
   getOrCreateAIMetricsInstruments,
@@ -1094,6 +1095,15 @@ export class AxBaseAI<
       ) => Promise<AxTranscriptionResponse>;
     };
     if (impl.transcribe) {
+      if (axGlobals.beforeExecution) {
+        await axCheckExecution({
+          operation: 'transcribe',
+          provider: this.name,
+          model: req.model === undefined ? undefined : String(req.model),
+          context: this.getMergedUsageContext(options),
+          executionPath: options?.executionPath,
+        });
+      }
       return await impl.transcribe(req, {
         ...this.getOptions(),
         ...(options ?? {}),
@@ -1113,6 +1123,15 @@ export class AxBaseAI<
       ) => Promise<AxSpeechResponse>;
     };
     if (impl.speak) {
+      if (axGlobals.beforeExecution) {
+        await axCheckExecution({
+          operation: 'speak',
+          provider: this.name,
+          model: req.model === undefined ? undefined : String(req.model),
+          context: this.getMergedUsageContext(options),
+          executionPath: options?.executionPath,
+        });
+      }
       return await impl.speak(req, {
         ...this.getOptions(),
         ...(options ?? {}),
@@ -2031,6 +2050,18 @@ export class AxBaseAI<
       );
     }
 
+    const usageContext = this.getMergedUsageContext(options);
+    if (axGlobals.beforeExecution) {
+      await axCheckExecution({
+        operation: 'chat',
+        provider: this.name,
+        model: String(model),
+        streaming: Boolean(modelConfig.stream),
+        context: usageContext,
+        executionPath: options?.executionPath,
+      });
+    }
+
     const tracer = this.getEffectiveTracer(options);
     if (tracer) {
       return await axStartActiveSpanFailOpen(
@@ -2070,6 +2101,7 @@ export class AxBaseAI<
             modelConfig,
             { ...req, explicitSamplingKeys },
             options,
+            usageContext,
             span
           );
         }
@@ -2079,7 +2111,8 @@ export class AxBaseAI<
       model,
       modelConfig,
       { ...req, explicitSamplingKeys },
-      options
+      options,
+      usageContext
     );
   }
 
@@ -2210,7 +2243,8 @@ export class AxBaseAI<
         explicitSamplingKeys?: readonly string[];
       }
     >,
-    options?: Readonly<AxAIServiceOptions>,
+    options: Readonly<AxAIServiceOptions> | undefined,
+    usageContext: AxUsageContext | undefined,
     span?: Span
   ): Promise<AxChatResponse | ReadableStream<AxChatResponse>> {
     if (!this.aiImpl.createChatReq) {
@@ -2563,12 +2597,7 @@ export class AxBaseAI<
         for (let index = values.length - 1; index >= 0; index--) {
           const value = values[index];
           if (value?.modelUsage?.tokens) {
-            axEmitUsageEvent(
-              'chat',
-              value,
-              this.getMergedUsageContext(options),
-              true
-            );
+            axEmitUsageEvent('chat', value, usageContext, true);
             break;
           }
         }
@@ -2708,7 +2737,7 @@ export class AxBaseAI<
         );
       }
 
-      axEmitUsageEvent('chat', res, this.getMergedUsageContext(options), false);
+      axEmitUsageEvent('chat', res, usageContext, false);
 
       if (span?.isRecording()) {
         setChatResponseEvents(res, span, excludeContentFromTrace);
@@ -2825,6 +2854,18 @@ export class AxBaseAI<
       throw new Error('No embed model defined');
     }
 
+    const usageContext = this.getMergedUsageContext(options);
+    if (axGlobals.beforeExecution) {
+      await axCheckExecution({
+        operation: 'embed',
+        provider: this.name,
+        model: String(embedModel),
+        streaming: false,
+        context: usageContext,
+        executionPath: options?.executionPath,
+      });
+    }
+
     const tracer = this.getEffectiveTracer(options);
     if (tracer) {
       return await axStartActiveSpanFailOpen(
@@ -2846,17 +2887,24 @@ export class AxBaseAI<
         },
         options?.traceContext ?? context.active(),
         async (span) => {
-          return await this._embed2(embedModel, req, options, span);
+          return await this._embed2(
+            embedModel,
+            req,
+            options,
+            usageContext,
+            span
+          );
         }
       );
     }
-    return await this._embed2(embedModel, req, options);
+    return await this._embed2(embedModel, req, options, usageContext);
   }
 
   private async _embed2(
     embedModel: TEmbedModel,
     embedReq: Readonly<AxEmbedRequest<TEmbedModel>>,
-    options?: Readonly<AxAIServiceOptions>,
+    options: Readonly<AxAIServiceOptions> | undefined,
+    usageContext: AxUsageContext | undefined,
     span?: Span
   ): Promise<AxEmbedResponse> {
     if (!this.aiImpl.createEmbedReq) {
@@ -2990,7 +3038,7 @@ export class AxBaseAI<
       );
     }
 
-    axEmitUsageEvent('embed', res, this.getMergedUsageContext(options), false);
+    axEmitUsageEvent('embed', res, usageContext, false);
 
     if (span?.isRecording()) {
       setResponseCorrelationAttributes(res, span);

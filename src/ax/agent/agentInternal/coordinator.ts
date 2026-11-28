@@ -787,6 +787,8 @@ export class AxAgent<IN extends AxGenIn, OUT extends AxGenOut>
           meter: forwardOptions.meter ?? this.options.meter,
           traceContext: forwardOptions.traceContext,
           abortSignal: forwardOptions.abortSignal,
+          usageContext: forwardOptions.usageContext,
+          executionPath: forwardOptions.executionPath,
         },
       });
       this._syncContextMapPrompt();

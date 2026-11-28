@@ -1,0 +1,211 @@
+{
+  "expected_output": {
+    "model_usage": null,
+    "results": [
+      {
+        "content": "",
+        "finish_reason": "function_call",
+        "function_calls": [
+          {
+            "function": {
+              "name": "search",
+              "params": {
+                "query": "Ax function IDs"
+              }
+            },
+            "id": "provider-call-2",
+            "type": "function"
+          }
+        ],
+        "index": 0
+      }
+    ]
+  },
+  "expected_transport_request": {
+    "headers": {
+      "x-goog-api-key": "test-key"
+    },
+    "json": {
+      "contents": [
+        {
+          "parts": [
+            {
+              "text": "Look up Ax."
+            }
+          ],
+          "role": "user"
+        },
+        {
+          "parts": [
+            {
+              "functionCall": {
+                "args": {
+                  "query": "Ax"
+                },
+                "id": "provider-call-1",
+                "name": "search"
+              }
+            }
+          ],
+          "role": "model"
+        },
+        {
+          "parts": [
+            {
+              "functionResponse": {
+                "id": "provider-call-1",
+                "name": "search",
+                "response": {
+                  "result": "{\"found\":true}",
+                  "media": [
+                    {
+                      "$ref": "media-1"
+                    },
+                    {
+                      "$ref": "media-2"
+                    }
+                  ]
+                },
+                "parts": [
+                  {
+                    "inlineData": {
+                      "mimeType": "image/png",
+                      "data": "aW1hZ2U=",
+                      "displayName": "media-1"
+                    }
+                  },
+                  {
+                    "inlineData": {
+                      "mimeType": "application/pdf",
+                      "data": "cGRm",
+                      "displayName": "media-2"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "text": "Two matching attachments"
+            }
+          ],
+          "role": "user"
+        }
+      ],
+      "generationConfig": {
+        "responseMimeType": "text/plain"
+      },
+      "tools": [
+        {
+          "function_declarations": [
+            {
+              "description": "Search docs",
+              "name": "search",
+              "parametersJsonSchema": {
+                "properties": {
+                  "query": {
+                    "type": "string"
+                  }
+                },
+                "required": ["query"],
+                "type": "object"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "method": "POST",
+    "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent"
+  },
+  "kind": "ai_chat",
+  "model": "gemini-3.8-flash",
+  "name": "gemini-38-multimodal-function-result",
+  "provider": "google-gemini",
+  "request": {
+    "chat_prompt": [
+      {
+        "content": "Look up Ax.",
+        "role": "user"
+      },
+      {
+        "functionCalls": [
+          {
+            "function": {
+              "name": "search",
+              "params": {
+                "query": "Ax"
+              }
+            },
+            "id": "provider-call-1",
+            "type": "function"
+          }
+        ],
+        "role": "assistant"
+      },
+      {
+        "functionId": "provider-call-1",
+        "result": "{\"found\":true}",
+        "role": "function",
+        "content": [
+          {
+            "type": "image",
+            "mimeType": "image/png",
+            "image": "aW1hZ2U="
+          },
+          {
+            "type": "file",
+            "mimeType": "application/pdf",
+            "data": "cGRm"
+          },
+          {
+            "type": "text",
+            "text": "Two matching attachments"
+          }
+        ]
+      }
+    ],
+    "functions": [
+      {
+        "description": "Search docs",
+        "name": "search",
+        "parameters": {
+          "properties": {
+            "query": {
+              "type": "string"
+            }
+          },
+          "required": ["query"],
+          "type": "object"
+        }
+      }
+    ],
+    "model_config": {
+      "stream": false
+    }
+  },
+  "transport_responses": [
+    {
+      "json": {
+        "candidates": [
+          {
+            "content": {
+              "parts": [
+                {
+                  "functionCall": {
+                    "args": {
+                      "query": "Ax function IDs"
+                    },
+                    "id": "provider-call-2",
+                    "name": "search"
+                  }
+                }
+              ]
+            },
+            "finishReason": "STOP"
+          }
+        ]
+      },
+      "status": 200
+    }
+  ]
+}

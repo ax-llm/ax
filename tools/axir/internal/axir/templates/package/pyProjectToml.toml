@@ -22,7 +22,7 @@ classifiers = [
 [project.optional-dependencies]
 # In-process QuickJS engine for agent().forward(...): `pip install axllm[runtime-quickjs]`.
 # The core wheel stays stdlib-only; this extra enables AxQuickJsCodeRuntime.
-runtime-quickjs = ["quickjs>=1.19.4"]
+runtime-quickjs = ["wasmtime>=36"]
 # WebSocket transport for realtime audio chat(): `pip install axllm[realtime]`.
 # The core wheel stays stdlib-only; this extra enables the live realtime_chat transport.
 realtime = ["websocket-client>=1.7"]
@@ -35,4 +35,4 @@ Repository = "https://github.com/ax-llm/ax"
 include = ["axllm", "axllm.*"]
 
 [tool.setuptools.package-data]
-axllm = ["py.typed"]
+axllm = ["py.typed", "_quickjs.wasm.gz", "_quickjs.LICENSE"]

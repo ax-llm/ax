@@ -16,6 +16,7 @@ from typing import Any
 from .ai import AnthropicClient, AxAIRefusalError, AxAIServiceAbortedError, AxAIServiceAuthenticationError, AxAIServiceError, AxAIServiceNetworkError, AxAIServiceResponseError, AxAIServiceStatusError, AxAIServiceStreamTerminatedError, AxAIServiceTimeoutError, AxBaseAI, AxBalancer, AxCancellationToken, AxRuntimeHooks, GoogleGeminiClient, MultiServiceRouter, OpenAICompatibleClient, OpenAIResponsesClient, ProviderRouter, _effective_runtime_hooks, _runtime_hook_scope, ai, get_supported_ai_models, provider_descriptor, provider_model_catalog_summary, provider_normalize_profile, provider_profile_registry, provider_resolve_descriptor, set_meter, set_rate_limiter, set_tracer, set_usage_observer
 from .ai import build_chat_request, build_embed_request, normalize_chat_response, normalize_embed_response, normalize_stream_delta, provider_resolve_profile, _gemini_build_speak_request, _gemini_build_transcribe_request, _gemini_normalize_speak_response, _gemini_normalize_transcribe_response, _grok_build_speak_request, _grok_build_transcribe_request, _openai_tool_call_to_provider_impl, ai_context_cache_expiry, ai_context_cache_plan, ai_context_cache_recovery, ai_context_cache_rejection, ai_gemini_cache_ops
 from .ai import openai_responses_transport_cursor, openai_responses_session_event, openai_responses_validate_session_request, _wire_json_body
+from .ai import AxExecutionDeniedError, set_before_execution
 from .ai import _snapshot_global_caching_function, set_caching_function
 from .ai import _snapshot_global_function_result_formatter, set_function_result_formatter
 
@@ -493,6 +494,8 @@ class ScriptedCodeSession(AxCodeSession):
             raise RuntimeError(f"expected code {expected!r}, got {code!r}")
         if "expected_options_subset" in step:
             _assert_subset(options or {}, step["expected_options_subset"], "runtime execute options")
+        if "expected_bindings" in step:
+            _assert_subset(self.globals, step["expected_bindings"], "runtime execute bindings")
         self.runtime.executed.append(code)
         self.runtime.execute_options.append(copy.deepcopy(options or {}))
         self.globals.update(step.get("bindings_patch") or {})
@@ -524,8 +527,12 @@ class ScriptedCodeSession(AxCodeSession):
         if not self.runtime.capabilities.get("patch", True):
             raise RuntimeError("AxCodeSession.patch_globals() is required to restore AxAgent state")
         snap = copy.deepcopy(snapshot or {})
-        self.globals = dict(snap.get("bindings") or snap.get("globals") or {})
-        self.closed = bool(snap.get("closed", False))
+        bindings = dict(snap.get("bindings") or snap.get("globals") or {})
+        if snap.get("merge"):
+            self.globals.update(bindings)
+        else:
+            self.globals = bindings
+            self.closed = bool(snap.get("closed", False))
         return self.snapshot_globals(options or {})
 
     def export_state(self, options: dict[str, Any] | None = None) -> Any:
@@ -849,6 +856,8 @@ def _run_fixture_kind(fixture: dict[str, Any], *, source: str | None = None):
             _run_ai_stream(fixture)
         elif kind == "ai_cancellation":
             _run_ai_cancellation(fixture)
+        elif kind == "ai_before_execution":
+            _run_ai_before_execution(fixture)
         elif kind == "ai_usage_observer":
             _run_ai_usage_observer(fixture)
         elif kind == "ai_runtime_hooks":
@@ -2922,6 +2931,8 @@ def _run_agent_forward(fixture):
         if expected and expected in str(exc):
             if "expected_clarification" in fixture:
                 _assert_subset(exc.clarification, fixture["expected_clarification"], "clarification")
+            if "expected_clarification_state" in fixture:
+                _assert_subset(exc.state, fixture["expected_clarification_state"], "clarification state")
             if ag is not None:
                 _assert_agent_trace(ag, fixture)
             _assert_agent_run_projections(fixture, ag, client, stream_deltas, control_events, observer_calls, observer_marks)
@@ -3748,6 +3759,71 @@ def _run_ai_cancellation(fixture):
         if error.reason != reason or error.retryable: raise FixtureError("provider stream cancellation error mismatch")
     if len(stream_transport.requests) != 1 or stream_transport.cancellations != [stream_token]:
         raise FixtureError("provider stream cancellation custom transport mismatch")
+
+
+def _run_ai_before_execution(fixture):
+    from . import agent, ax, flow
+
+    client, transport = _openai_fixture_client(fixture)
+    request = fixture["request"]
+    options = fixture["call_options"]
+    values = {"question": "Say hello."}
+    spec = "question -> answer"
+    expected = fixture["expected_event"]
+    seen = []
+    usage = []
+    phase = "deny"
+    cause = ValueError(fixture["callback_error"])
+
+    def guard(event):
+        seen.append(copy.deepcopy(event))
+        event["context"]["attributes"]["tier"] = -1
+        if event["operation"] == "embed":
+            raise cause
+        if phase == "nested":
+            return event["operation"] != "chat"
+        return phase == "allow"
+
+    def deny(operation, call):
+        start = len(seen)
+        try:
+            call()
+        except AxExecutionDeniedError as error:
+            _assert_equal(type(error).__name__, fixture["expected_denial"], "denial type")
+            if operation == "embed" and error.__cause__ is not cause:
+                raise FixtureError("guard exception was not retained")
+        else:
+            raise FixtureError(f"{operation} ignored execution guard")
+        _assert_equal(seen[start]["operation"], operation, "guard operation")
+        _assert_equal(seen[start]["context"], expected["context"], "guard context")
+        _assert_equal(len(transport.requests), 0, "denied transport calls")
+
+    set_before_execution(guard)
+    set_usage_observer(usage.append)
+    try:
+        deny("chat", lambda: client.chat(request, options))
+        _assert_equal({**seen[0], "provider": seen[0]["provider"].lower()},
+                      {**expected, "provider": expected["provider"].lower()}, "direct guard metadata")
+        deny("embed", lambda: client.embed({"texts": ["hello"]}, options))
+        deny("chat", lambda: list(client.stream(request, options)))
+        _assert_equal(seen[-1]["streaming"], True, "streaming guard flag")
+        deny("speak", lambda: client.speak({"text": "hello"}, options))
+        deny("transcribe", lambda: client.transcribe({"audio": {}}, options))
+        deny("gen", lambda: ax(spec).forward(client, values, options))
+        deny("agent", lambda: agent(spec).forward(client, values, options))
+        deny("flow", lambda: flow().forward(client, values, options))
+        phase = "nested"
+        deny("flow", lambda: flow().execute("qa", ax(spec)).forward(client, values, options))
+        _assert_equal([event["operation"] for event in seen[-3:]], ["flow", "gen", "chat"], "nested checks")
+        _assert_equal(seen[-1]["executionPath"], "root/qa", "nested path")
+        _assert_equal(seen[-1]["context"], expected["context"], "nested attribution")
+        phase = "allow"
+        client.chat(request, options)
+        _assert_equal(len(transport.requests), 1, "allowed transport calls")
+        _assert_equal([event["context"] for event in usage], [expected["context"]], "allowed usage attribution")
+    finally:
+        set_before_execution(None)
+        set_usage_observer(None)
 
 
 def _run_ai_usage_observer(fixture):

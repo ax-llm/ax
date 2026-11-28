@@ -1722,6 +1722,69 @@ describe('AxAIGoogleGemini model key preset merging', () => {
     });
   });
 
+  it('attaches Gemini 3 media to its owning function response', async () => {
+    const capture: { lastBody?: any } = {};
+    const ai = new AxAIGoogleGemini({
+      apiKey: 'key',
+      config: { model: AxAIGoogleGeminiModel.Gemini38Flash },
+      models: [],
+    });
+    ai.setOptions({
+      fetch: createMockFetch(
+        {
+          candidates: [
+            { content: { parts: [{ text: 'ok' }] }, finishReason: 'STOP' },
+          ],
+        },
+        capture
+      ),
+    });
+    await ai.chat(
+      {
+        chatPrompt: [
+          { role: 'user', content: 'Inspect the image' },
+          {
+            role: 'assistant',
+            functionCalls: [
+              {
+                id: 'image-call',
+                type: 'function',
+                function: { name: 'getImage', params: {} },
+              },
+            ],
+          },
+          {
+            role: 'function',
+            functionId: 'image-call',
+            result: 'Image ready',
+            content: [
+              { type: 'image', mimeType: 'image/png', image: 'aW1hZ2U=' },
+            ],
+          },
+        ],
+      },
+      { stream: false }
+    );
+    expect(capture.lastBody.contents[2].parts).toEqual([
+      {
+        functionResponse: {
+          id: 'image-call',
+          name: 'getImage',
+          response: { result: 'Image ready', media: [{ $ref: 'media-1' }] },
+          parts: [
+            {
+              inlineData: {
+                displayName: 'media-1',
+                mimeType: 'image/png',
+                data: 'aW1hZ2U=',
+              },
+            },
+          ],
+        },
+      },
+    ]);
+  });
+
   it('groups parallel function responses into a single user turn', async () => {
     const ai = new AxAIGoogleGemini({
       apiKey: 'key',

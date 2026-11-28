@@ -101,6 +101,20 @@ module @ax.ai version "0.1" {
     type observe = "(AxUsageEvent) -> void"
   }
 
+  op ax.ai.record @AxBeforeExecutionEvent {
+    attr core_kind = "record"
+    attr public = true
+    tag "execution-guard-host-boundary"
+    type fields = "operation:string,context:AxUsageContext,executionPath?:string,programId?:string,provider?:string,model?:string,streaming?:bool"
+  }
+
+  op ax.ai.interface @AxBeforeExecution {
+    attr core_kind = "interface"
+    attr public = true
+    tag "execution-guard-host-boundary"
+    type check = "(AxBeforeExecutionEvent) -> bool throws"
+  }
+
   op ax.ai.record @AxRateLimitInfo {
     attr core_kind = "record"
     attr public = true
@@ -199,6 +213,7 @@ module @ax.ai version "0.1" {
     type setTracer = "(AxTracer?) -> void"
     type setMeter = "(AxMeter?) -> void"
     type setUsageObserver = "(AxUsageObserver?) -> void"
+    type setBeforeExecution = "(AxBeforeExecution?) -> void"
   }
 
   op ax.ai.record @AxAIFeatures {
@@ -695,6 +710,63 @@ module @ax.ai version "0.1" {
         core.set %merged["attributes"] = %attributes
       }
       core.return %merged
+    }
+  }
+
+  op ax.ai.semantic @inherit_usage_context {
+    attr core_kind = "func"
+    attr emit_module = "ai"
+    tag "usage-context-core-helper"
+    type signature = "(json?, json?) -> json"
+    body @entry(%defaults: json, %overrides: json) {
+      %empty = core.map
+      %merged = core.call intrinsic.map.merge(%empty, %overrides)
+      %default_snake = core.get %defaults["usage_context"]
+      %default_context = core.get %defaults["usageContext"] default %default_snake
+      %override_snake = core.get %overrides["usage_context"]
+      %override_context = core.get %overrides["usageContext"] default %override_snake
+      %context = core.call @merge_usage_context(%default_context, %override_context)
+      %has_context = core.call intrinsic.truthy(%context)
+      core.if %has_context {
+        core.set %merged["usage_context"] = %context
+        core.set %merged["usageContext"] = %context
+      }
+      core.return %merged
+    }
+  }
+
+  op ax.ai.semantic @merge_attributed_options {
+    attr core_kind = "func"
+    attr emit_module = "ai"
+    tag "usage-context-core-helper"
+    type signature = "(json?, json?) -> json"
+    body @entry(%defaults: json, %overrides: json) {
+      %attributed = core.call @inherit_usage_context(%defaults, %overrides)
+      %merged = core.call intrinsic.map.merge(%defaults, %attributed)
+      core.return %merged
+    }
+  }
+
+  op ax.ai.semantic @build_before_execution_event {
+    attr core_kind = "func"
+    attr emit_module = "ai"
+    tag "execution-guard-host-boundary"
+    type signature = "(string, json?, json) -> json"
+    body @entry(%operation: string, %options: json, %metadata: json) {
+      %context_snake = core.get %options["usage_context"]
+      %context = core.get %options["usageContext"] default %context_snake
+      %empty_context = core.map
+      %usage_context = core.call intrinsic.coalesce(%context, %empty_context)
+      %event = core.call intrinsic.map.merge(%metadata, %empty_context)
+      core.set %event["operation"] = %operation
+      core.set %event["context"] = %usage_context
+      %path_snake = core.get %options["execution_path"]
+      %path = core.get %options["executionPath"] default %path_snake
+      %has_path = core.call intrinsic.is_not_none(%path)
+      core.if %has_path {
+        core.set %event["executionPath"] = %path
+      }
+      core.return %event
     }
   }
 

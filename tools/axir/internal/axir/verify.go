@@ -850,7 +850,7 @@ func verifyPythonQuickJSProfile(report VerifyTargetReport, conformanceRoot strin
 			return report, err
 		}
 		if server == "" {
-			report.Steps = append(report.Steps, VerifyStep{Name: "runtime profile javascript-quickjs", Status: "skip", Message: "AXIR_QUICKJS_RUNTIME_SERVER not set and QuickJS4J classpath unavailable; use AXIR_QUICKJS_RUNTIME_SERVER, AXIR_QUICKJS4J_CP, AXIR_QUICKJS4J_CP_FILE, or AXIR_QUICKJS4J_RESOLVE=1"})
+			report.Steps = append(report.Steps, VerifyStep{Name: "runtime profile javascript-quickjs", Status: "skip", Message: "AXIR_QUICKJS_RUNTIME_SERVER not set and QuickJS classpath unavailable; use AXIR_QUICKJS_RUNTIME_SERVER, AXIR_QUICKJS4J_CP, AXIR_QUICKJS4J_CP_FILE, or AXIR_QUICKJS4J_RESOLVE=1"})
 			return report, nil
 		}
 	}
@@ -1147,7 +1147,7 @@ func quickJSJavaProtocolServerCommand(report *VerifyTargetReport, bundle Bundle)
 		return "", "", err
 	}
 	server := quoteCommandArg(java) + " -cp " + quoteCommandArg(classpath) + " dev.axllm.ax.runtime.quickjs.AxQuickJsProtocolServer"
-	return server, "generated Java QuickJS4J protocol server via " + cpSource, nil
+	return server, "generated Java QuickJS protocol server via " + cpSource, nil
 }
 
 func pyodideRuntimeServerCommand(outDir, conformanceRoot string) (string, string, error) {
@@ -1227,10 +1227,10 @@ func quickJS4JClasspath(outDir string) (string, string, error) {
 		} else if message == "" {
 			message = err.Error()
 		}
-		return "", "", fmt.Errorf("resolve QuickJS4J classpath failed: %s", message)
+		return "", "", fmt.Errorf("resolve QuickJS classpath failed: %s", message)
 	}
 	if message == "" {
-		return "", "", fmt.Errorf("resolve QuickJS4J classpath returned empty output")
+		return "", "", fmt.Errorf("resolve QuickJS classpath returned empty output")
 	}
 	return message, "AXIR_QUICKJS4J_RESOLVE generated Maven helper", nil
 }

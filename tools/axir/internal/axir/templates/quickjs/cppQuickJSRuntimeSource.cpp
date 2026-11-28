@@ -78,7 +78,6 @@ const __ax_builtin_reserved = [
 // wrapper and would vanish next turn, but the RLM prompt promises a long-running REPL.
 // Extract the declared names so they can be assigned onto globalThis (which persists),
 // mirroring the TS runtime. Fail-open.
-function axPersistSuffix(src){try{var n=[],s={},re=/(?:^|[\n;{}])\s*(?:export\s+)?(?:async\s+)?(?:function|class|const|let|var)\s+([A-Za-z_$][A-Za-z0-9_$]*)/g,m;while((m=re.exec(src))){if(!s[m[1]]){s[m[1]]=1;n.push(m[1]);}}return n.map(function(x){return 'try{globalThis['+JSON.stringify(x)+']='+x+';}catch(__e){}';}).join('');}catch(__e){return '';}}
 function __ax_has_name(values, name) {
   if (!Array.isArray(values)) return false;
   for (let i = 0; i < values.length; i++) {
@@ -97,12 +96,7 @@ function __ax_log() {
   globalThis.__ax_logs.push(parts.join(" "));
 }
 globalThis.console = { log: __ax_log, error: __ax_log, warn: __ax_log, info: __ax_log, debug: __ax_log };
-function __ax_complete(value) {
-  __ax_before_observation_action(value.type || value.kind);
-  globalThis.__ax_completion = value;
-  __ax_pause_after_discovery(value);
-  return value;
-}
+function __ax_complete(value) { return __ax_complete_action(value); }
 function __ax_clone_json(value) {
   if (value === undefined) return null;
   return JSON.parse(JSON.stringify(value));
@@ -114,10 +108,11 @@ function __ax_host_callable_error(message, category) {
 }
 function __ax_make_host_callable(name, spec) {
   return function(params) {
-    if (name !== "__ax_observation_guard") __ax_before_observation_action(name);
+    __ax_before_action(name);
     if (spec && spec.native === true) {
-      const response = JSON.parse(globalThis.__ax_host_call(name, JSON.stringify(params === undefined ? null : params)));
-      if (response.ok) return response.result;
+      const args = __ax_host_arguments(name, params === undefined ? null : params);
+      const response = JSON.parse(globalThis.__ax_host_call(name, JSON.stringify(args)));
+      if (response.ok) return __ax_host_result(name, response.result);
       throw __ax_host_callable_error(response.error || ("host callable failed: " + name), response.category);
     }
     if (spec && spec.error) {
@@ -129,7 +124,7 @@ function __ax_make_host_callable(name, spec) {
 }
 function __ax_install_host_callables() {
   for (const key of Object.getOwnPropertyNames(globalThis)) {
-    if (key.startsWith("__ax_") && key !== "__ax_observation_guard") continue;
+    if (key.startsWith("__ax_")) continue;
     const value = globalThis[key];
     if (value && typeof value === "object" && value.__ax_host_callable === true) {
       globalThis[key] = __ax_make_host_callable(key, value);
@@ -178,10 +173,18 @@ function __ax_clear_user_globals() {
 globalThis.__ax_engine_globals = Object.getOwnPropertyNames(globalThis);
 )JS";
 
+struct QuickJsTurnLimits {
+  std::chrono::steady_clock::time_point deadline;
+  Value control;
+  bool pre_aborted;
+
+  bool aborted() const { return pre_aborted || Core::truthy(Core::run_control_aborted(control)); }
+  bool expired() const { return std::chrono::steady_clock::now() >= deadline; }
+};
+
 static int quickjs_interrupt_handler(JSRuntime*, void* opaque) {
-  auto* deadline = static_cast<std::chrono::steady_clock::time_point*>(opaque);
-  if (deadline == nullptr) return 0;
-  return std::chrono::steady_clock::now() > *deadline ? 1 : 0;
+  auto* limits = static_cast<QuickJsTurnLimits*>(opaque);
+  return limits && (limits->expired() || limits->aborted());
 }
 
 static JSValue quickjs_host_call(JSContext* context, JSValueConst, int argc, JSValueConst* argv) {
@@ -251,17 +254,43 @@ Value QuickJsCodeSession::execute(Value code, Value options) {
 
 Value QuickJsCodeSession::execute_turn(const std::string& source, Value options) {
   int timeout_ms = int_option(options, "timeoutMs", int_option(runtime_policy_, "timeoutMs", 5000));
-  auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
-  JS_SetInterruptHandler(runtime_, quickjs_interrupt_handler, &deadline);
+  QuickJsTurnLimits limits{std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms),
+                           Core::get(options, "control", Value()),
+                           Core::truthy(Core::get(options, "abort", Value(false)))};
+  const auto aborted = [] { return RuntimeEnvelope::error("QuickJS execution aborted", "aborted"); };
+  if (limits.aborted()) return aborted();
+  turn_deadline_ms_ = std::chrono::duration_cast<std::chrono::milliseconds>(
+      std::chrono::system_clock::now().time_since_epoch()).count() + timeout_ms;
+  struct ResetDeadline {
+    std::int64_t& deadline;
+    ~ResetDeadline() { deadline = 0; }
+  } reset_deadline{turn_deadline_ms_};
+  JS_SetInterruptHandler(runtime_, quickjs_interrupt_handler, &limits);
+  struct ResetInterrupt {
+    JSRuntime* runtime;
+    ~ResetInterrupt() { JS_SetInterruptHandler(runtime, nullptr, nullptr); }
+  } reset_interrupt{runtime_};
+  if (JS_IsJobPending(runtime_)) {
+    static constexpr char end_turn[] = "__ax_end_turn()";
+    JS_FreeValue(context_, JS_Eval(context_, end_turn, sizeof(end_turn) - 1, "<ax-end-turn>", JS_EVAL_TYPE_GLOBAL));
+    JSContext* pending_ctx = nullptr;
+    while (!limits.expired() && !limits.aborted() && JS_ExecutePendingJob(runtime_, &pending_ctx) > 0) {}
+    if (limits.aborted()) return aborted();
+    if (JS_IsJobPending(runtime_) || limits.expired()) {
+      return RuntimeEnvelope::timeout("QuickJS execution timed out");
+    }
+  }
   static const char kBeforeExecute[] =
-      "globalThis.__ax_completion = undefined; globalThis.__ax_error = undefined; globalThis.__ax_error_category = undefined; globalThis.__ax_logs = []; __ax_install_host_callables(); __ax_install_final_evidence();";
+      "globalThis.__ax_completion = undefined; globalThis.__ax_error = undefined; globalThis.__ax_error_category = undefined; globalThis.__ax_logs = []; __ax_clear_rejections(); __ax_install_host_callables(); __ax_install_final_evidence();";
   JS_FreeValue(context_, JS_Eval(context_, kBeforeExecute, std::strlen(kBeforeExecute), "<ax-before-execute>", JS_EVAL_TYPE_GLOBAL));
-  const bool observation_boundaries = Core::truthy(Core::get(options, "observationBoundaries", Value(false)));
-  const std::string feedback_setup = observation_boundaries
-      ? "__ax_reset_observation_turn(globalThis.__ax_observation_guard);"
-      : "__ax_reset_observation_turn(null);";
-  JS_FreeValue(context_, JS_Eval(context_, feedback_setup.c_str(), feedback_setup.size(), "<ax-feedback>", JS_EVAL_TYPE_GLOBAL));
-
+  JS_SetHostPromiseRejectionTracker(runtime_, [](JSContext* ctx, JSValueConst promise, JSValueConst reason, JS_BOOL handled, void*) {
+    JSValue global = JS_GetGlobalObject(ctx);
+    JSValue track = JS_GetPropertyStr(ctx, global, "__ax_track_rejection");
+    JSValueConst args[] = {promise, reason, JS_NewBool(ctx, handled)};
+    JS_FreeValue(ctx, JS_Call(ctx, track, JS_UNDEFINED, 3, args));
+    JS_FreeValue(ctx, track);
+    JS_FreeValue(ctx, global);
+  }, nullptr);
   // RLM actor code uses top-level await (`await final(...)`), illegal in a plain script eval.
   // Pass the code in via a global string (avoids host-side JS escaping) and run it through the
   // AsyncFunction constructor so await is legal; then drain the job queue so awaited
@@ -271,9 +300,13 @@ Value QuickJsCodeSession::execute_turn(const std::string& source, Value options)
     JS_SetPropertyStr(context_, global, "__ax_code", JS_NewStringLen(context_, source.c_str(), source.size()));
     JS_FreeValue(context_, global);
   }
+  Value settings = Value::object();
+  Core::set(settings, "agentCallables", Core::get(options, "agentCallables", Value::array()));
+  Core::set(settings, "observationChars", Core::get(options, "observationChars", Value()));
+  set_global("__ax_turn_options", settings);
   static const char kRunActor[] =
-      "(async function(){}).constructor('with (globalThis) {\\n' + __ax_persist_actor_body(globalThis.__ax_code || '', axPersistSuffix(globalThis.__ax_code || ''), Boolean(__ax_observation_callback)) + '\\n}')()"
-      ".then(function(){}, function(e){ if (e === __ax_discovery_pause) return; globalThis.__ax_error_category = String((e && (e.error_category || e.category)) || 'runtime'); globalThis.__ax_error = String((e && e.message) ? ((e.name ? e.name + ': ' : '') + e.message + (e.stack ? (' ' + e.stack) : '')) : ((e && e.stack) ? e.stack : e)); });";
+      "__ax_run_turn(globalThis.__ax_code || '', globalThis.__ax_turn_options)"
+      ".then(function(){}, function(e){ globalThis.__ax_error_category = String((e && (e.error_category || e.category)) || 'runtime'); globalThis.__ax_error = String((e && e.message) ? ((e.name ? e.name + ': ' : '') + e.message + (e.stack ? (' ' + e.stack) : '')) : ((e && e.stack) ? e.stack : e)); });";
   JSValue result = JS_Eval(context_, kRunActor, std::strlen(kRunActor), "<actor>", JS_EVAL_TYPE_GLOBAL);
   if (JS_IsException(result)) {
     JSValue exception = JS_GetException(context_);
@@ -281,8 +314,8 @@ Value QuickJsCodeSession::execute_turn(const std::string& source, Value options)
     std::string message = text ? text : "QuickJS exception";
     JS_FreeCString(context_, text);
     JS_FreeValue(context_, exception);
-    JS_SetInterruptHandler(runtime_, nullptr, nullptr);
-    if (std::chrono::steady_clock::now() > deadline || message.find("interrupted") != std::string::npos) {
+    if (limits.aborted()) return aborted();
+    if (limits.expired() || message.find("interrupted") != std::string::npos) {
       return RuntimeEnvelope::timeout("QuickJS execution timed out");
     }
     return RuntimeEnvelope::error(message, "runtime");
@@ -290,8 +323,12 @@ Value QuickJsCodeSession::execute_turn(const std::string& source, Value options)
   JS_FreeValue(context_, result);
   {
     JSContext* pending_ctx = nullptr;
-    while (JS_ExecutePendingJob(runtime_, &pending_ctx) > 0) {
+    while (!limits.expired() && !limits.aborted() && JS_ExecutePendingJob(runtime_, &pending_ctx) > 0) {
     }
+  }
+  if (limits.aborted()) return aborted();
+  if (limits.expired()) {
+    return RuntimeEnvelope::timeout("QuickJS execution timed out");
   }
   JSValue actor_error = JS_Eval(context_, "globalThis.__ax_error === undefined ? null : globalThis.__ax_error", std::strlen("globalThis.__ax_error === undefined ? null : globalThis.__ax_error"), "<ax-error>", JS_EVAL_TYPE_GLOBAL);
   if (!JS_IsNull(actor_error) && !JS_IsUndefined(actor_error)) {
@@ -304,21 +341,25 @@ Value QuickJsCodeSession::execute_turn(const std::string& source, Value options)
     JS_FreeCString(context_, ctext);
     JS_FreeValue(context_, actor_category);
     JS_FreeValue(context_, actor_error);
-    JS_SetInterruptHandler(runtime_, nullptr, nullptr);
-    if (std::chrono::steady_clock::now() > deadline || emsg.find("interrupted") != std::string::npos) {
+    if (limits.aborted()) return aborted();
+    if (limits.expired() || emsg.find("interrupted") != std::string::npos) {
       return RuntimeEnvelope::timeout("QuickJS execution timed out");
     }
     return RuntimeEnvelope::error(emsg, category.empty() ? "runtime" : category);
   }
   JS_FreeValue(context_, actor_error);
-  result = JS_Eval(context_, "globalThis.__ax_completion === undefined ? {kind:'result', result:null} : globalThis.__ax_completion", std::strlen("globalThis.__ax_completion === undefined ? {kind:'result', result:null} : globalThis.__ax_completion"), "<ax-completion>", JS_EVAL_TYPE_GLOBAL);
+  Value detached_error = eval_json("JSON.stringify(__ax_detached_error())");
+  if (detached_error.is_string()) {
+    return RuntimeEnvelope::error(display(detached_error), "runtime");
+  }
+  static constexpr char kCompletion[] = "__ax_finish_payload(globalThis.__ax_completion, globalThis.__ax_logs)";
+  result = JS_Eval(context_, kCompletion, sizeof(kCompletion) - 1, "<ax-completion>", JS_EVAL_TYPE_GLOBAL);
   JSValue json = JS_JSONStringify(context_, result, JS_UNDEFINED, JS_UNDEFINED);
   const char* text = JS_ToCString(context_, json);
   std::string json_text = text ? text : "";
   JS_FreeCString(context_, text);
   JS_FreeValue(context_, json);
   JS_FreeValue(context_, result);
-  JS_SetInterruptHandler(runtime_, nullptr, nullptr);
   if (json_text.empty() || json_text == "undefined") {
     return RuntimeEnvelope::error("QuickJS actor code did not return a JSON-compatible value", "runtime");
   }
@@ -327,11 +368,6 @@ Value QuickJsCodeSession::execute_turn(const std::string& source, Value options)
     payload = parse_json(json_text);
   } catch (const std::exception& error) {
     return RuntimeEnvelope::error(std::string("malformed QuickJS actor output: ") + error.what(), "runtime");
-  }
-  // Surface console output (captured into __ax_logs) as `logs`, mirroring the TS/Python runtimes.
-  if (payload.is_object()) {
-    Value logs = eval_json("JSON.stringify(globalThis.__ax_logs || [])");
-    if (logs.is_array() && Core::truthy(Core::len(logs))) Core::set(payload, "logs", logs);
   }
   return payload;
 }
@@ -404,7 +440,14 @@ std::string QuickJsCodeSession::call_host_json(const std::string& name, const st
     return stringify(object({{"ok", false}, {"category", "runtime"}, {"error", "unknown QuickJS host callable: " + name}}));
   }
   try {
+    const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count();
+    if (turn_deadline_ms_ == 0) throw AxError("runtime", "Host calls require an active runtime execution");
+    if (now >= turn_deadline_ms_) throw AxError("timeout", "QuickJS execution timed out");
     Value params = params_json.empty() ? Value() : parse_json(params_json);
+    if (Core::truthy(Core::get(params, "__axAgentInvocation", false))) {
+      Core::set(params, "__axTurnDeadlineMs", static_cast<double>(turn_deadline_ms_));
+    }
     return stringify(object({{"ok", true}, {"result", it->second(params)}}));
   } catch (const AxError& error) {
     return stringify(object({{"ok", false}, {"category", error.category.empty() ? "runtime" : error.category}, {"error", std::string(error.what())}}));

@@ -129,7 +129,8 @@ module @ax.tool version "0.1" {
       core.if %has_event_context {
         core.set %extras["eventContext"] = %event_context
       }
-      core.return %extras
+      %attributed = core.call @inherit_usage_context(%options, %extras)
+      core.return %attributed
     }
   }
 }

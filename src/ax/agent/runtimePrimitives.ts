@@ -16,6 +16,8 @@
 export type AxRuntimePrimitiveStage = 'distiller' | 'executor';
 
 export interface AxRuntimePrimitive {
+  /** Deferred in AxIR; do not advertise this primitive in generated backends. */
+  readonly typescriptOnly?: boolean;
   /** Stable id; used for testing / debugging. */
   readonly id: string;
   /** Which actor stages advertise this primitive. */

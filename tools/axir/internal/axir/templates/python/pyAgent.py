@@ -14,6 +14,9 @@ from typing import Any
 
 from .ai import (
     _cancellation_token,
+    _check_cancelled,
+    _check_program_execution,
+    inherit_usage_context,
     AxAIServiceAbortedError,
     AxMeter,
     AxRateLimiter,
@@ -1972,6 +1975,7 @@ class AxAgent:
             worker.join()
 
     def _run(self, client, values, options, hooks, sink=None):
+        _check_program_execution("agent", client, self.options, options, "root.agent", sink is not None)
         call_hooks = _merge_runtime_hooks(_coerce_runtime_hooks(hooks), _runtime_hooks_from_options(options))
         attributes = {"ax.program.id": "root.agent", "ax.program.type": "AxAgent"}
         if sink is not None:
@@ -1983,7 +1987,8 @@ class AxAgent:
             attributes=attributes,
             metric_prefix="ax_gen_agent",
         ):
-            return self._forward_unscoped(client, values, _strip_runtime_hooks(options), sink)
+            call_options = inherit_usage_context(self.options, _strip_runtime_hooks(options))
+            return self._forward_unscoped(client, values, call_options, sink)
 
     def _forward_unscoped(self, client, values: dict[str, Any], options: dict[str, Any] | None = None, sink=None):
         options = dict(options or {})
@@ -2903,6 +2908,43 @@ def _core_agent_callable_invoke(state, request, options):
                 return copied
             return {"status": "ok", "value": copied}
     return {"status": "error", "error": f"unknown callable: {qualified}"}
+
+
+def _core_agent_callable_invoke_group(state, requests, options):
+    from concurrent.futures import ThreadPoolExecutor
+    from contextvars import copy_context
+    import time
+
+    control = (options or {}).get("control")
+    deadline = (options or {}).get("runtime_turn_deadline_ms")
+
+    def check_cancelled():
+        if deadline is not None and time.time_ns() // 1_000_000 >= deadline:
+            raise TimeoutError("Runtime execution timed out")
+        _check_cancelled(options)
+        if _core_run_control_aborted(control):
+            raise AxAIServiceAbortedError("Runtime execution ended before tool dispatch")
+
+    def invoke(request):
+        check_cancelled()
+        try:
+            return _core_agent_callable_invoke(state, request, options)
+        except AxAIServiceAbortedError:
+            raise
+        except Exception as error:
+            if getattr(error, "category", None) in ("abort", "aborted", "user_error"):
+                raise
+            return {"status": "error", "error": str(error)}
+
+    if len(requests) == 1:
+        result = invoke(requests[0])
+        check_cancelled()
+        return [result]
+    with ThreadPoolExecutor(max_workers=len(requests), thread_name_prefix="ax-tool") as workers:
+        pending = [workers.submit(copy_context().run, invoke, request) for request in requests]
+        results = [future.result() for future in pending]
+    check_cancelled()
+    return results
 
 
 # AXIR_CORE_AGENT_FUNCTIONS

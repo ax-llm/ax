@@ -351,6 +351,7 @@ import { axModelInfoCohere } from './ai/cohere/info.js';
 import { AxAICohereEmbedModel, AxAICohereModel } from './ai/cohere/types.js';
 import { axModelInfoDeepSeek } from './ai/deepseek/info.js';
 import { AxAIDeepSeekModel } from './ai/deepseek/types.js';
+import { AxExecutionDeniedError } from './ai/executionGuard.js';
 import {
   AxAIGoogleGemini,
   type AxAIGoogleGeminiArgs,
@@ -673,6 +674,8 @@ import type {
   AxAIServiceMetrics,
   AxAIServiceOptions,
   AxAppliedServiceTier,
+  AxBeforeExecution,
+  AxBeforeExecutionEvent,
   AxChatImageOutput,
   AxChatRequest,
   AxChatResponse,
@@ -1873,6 +1876,8 @@ export type {
   AxBalancerStatsObservation,
   AxBalancerStatsStore,
   AxBaseAIArgs,
+  AxBeforeExecution,
+  AxBeforeExecutionEvent,
   AxBestOfNOptions,
   AxBooleanEvidence,
   AxBootstrapOptimizerOptions,
@@ -2449,6 +2454,7 @@ export {
   AxEventRouteBuilder,
   AxEventRuntime,
   AxEventTargetBuilder,
+  AxExecutionDeniedError,
   AxFlow,
   AxFlowMermaidError,
   AxFluentFieldType,

@@ -80,6 +80,12 @@ def _core_string_split(value, sep):
 AxUsageContext = dict[str, Any]
 AxUsageEvent = dict[str, Any]
 AxUsageObserver = Callable[[AxUsageEvent], Any]
+AxBeforeExecutionEvent = dict[str, Any]
+AxBeforeExecution = Callable[[AxBeforeExecutionEvent], bool | None]
+
+
+class AxExecutionDeniedError(RuntimeError):
+    """A process-wide execution policy denied an Ax operation."""
 
 
 class AxCancellationToken:
@@ -475,6 +481,41 @@ def _runtime_hook_scope(
 
 _usage_observer_lock = threading.RLock()
 _usage_observer: AxUsageObserver | None = None
+_before_execution: AxBeforeExecution | None = None
+
+
+def set_before_execution(guard: AxBeforeExecution | None) -> None:
+    """Install a synchronous process-wide execution guard, or clear it with None."""
+    global _before_execution
+    with _usage_observer_lock:
+        _before_execution = guard
+
+
+def _check_execution(operation, options, **metadata):
+    with _usage_observer_lock:
+        guard = _before_execution
+    if guard is None:
+        return
+    try:
+        event = copy.deepcopy(build_before_execution_event(operation, options, metadata))
+        decision = guard(event)
+        if decision is not None and not isinstance(decision, bool):
+            if hasattr(decision, "close"):
+                decision.close()
+            raise TypeError("The execution guard must return bool or None")
+    except Exception as error:
+        raise AxExecutionDeniedError(f"Ax execution denied for {operation}") from error
+    if decision is False:
+        raise AxExecutionDeniedError(f"Ax execution denied for {operation}")
+
+
+def _check_program_execution(operation, client, defaults, options, program_id, streaming):
+    if _before_execution is None:
+        return
+    service_options = getattr(client, "get_options", lambda: {})()
+    attributed = inherit_usage_context(defaults, options)
+    _check_execution(operation, inherit_usage_context(service_options, attributed),
+        programId=program_id, streaming=streaming)
 
 
 def set_usage_observer(observer: AxUsageObserver | None) -> None:
@@ -1137,14 +1178,7 @@ class AxBaseAI(AIClient):
 
     def _merged_options(self, options: dict[str, Any] | None = None) -> dict[str, Any]:
         call_options = _strip_runtime_hooks(options)
-        merged = {**self.options, **call_options}
-        default_context = self.options.get("usage_context") or self.options.get("usageContext")
-        call_context = call_options.get("usage_context") or call_options.get("usageContext")
-        context = merge_usage_context(default_context, call_context)
-        if context:
-            merged["usage_context"] = context
-            merged["usageContext"] = context
-        return merged
+        return merge_attributed_options(self.options, call_options)
 
     def _resolve_model_key(self, request: dict[str, Any], options: dict[str, Any] | None, embed: bool = False):
         # A key from the client's model list stands for that entry's model and
@@ -1172,6 +1206,7 @@ class AxBaseAI(AIClient):
             self.last_used_chat_model = model
             self.last_used_model_config = copy.deepcopy(model_config)
             streaming = bool(model_config.get("stream"))
+            _check_execution("chat", merged_options, provider=self.name, model=str(model), streaming=streaming)
             attributes = {"ax.operation": "chat", "ax.ai": self.name, "ax.model": str(model), "ax.streaming": streaming}
             span = _start_runtime_span(hooks, "ax_llm_chat", "client", attributes)
             _record_runtime_metric(hooks.meter, "counter", "ax_llm_requests_total", 1, _labeled(attributes, self.options, options, False))
@@ -1213,6 +1248,7 @@ class AxBaseAI(AIClient):
             req = {**request, "texts": list(texts), "embed_model": embed_model}
             self.last_used_embed_model = embed_model
             merged_options = self._merged_options(options)
+            _check_execution("embed", merged_options, provider=self.name, model=str(embed_model), streaming=False)
             attributes = {"ax.operation": "embed", "ax.ai": self.name, "ax.model": str(embed_model), "ax.streaming": False}
             span = _start_runtime_span(hooks, "ax_llm_embed", "client", attributes)
             _record_runtime_metric(hooks.meter, "counter", "ax_llm_requests_total", 1, _labeled(attributes, self.options, options, False))
@@ -1563,6 +1599,7 @@ class ProviderOperationClient(AxBaseAI):
         provider_require_expensive_model_confirmation(self._model_catalog_provider(), str(model or ""), self.options, _strip_runtime_hooks(options))
         model_config = merge_model_config(self.model_config, req.get("model_config"), merged_options)
         model_config["stream"] = True
+        _check_execution("chat", merged_options, provider=self.name, model=str(model), streaming=True)
         req = {**req, "model": model, "model_config": model_config}
         self.last_used_chat_model = model
         self.last_used_model_config = copy.deepcopy(model_config)
@@ -1644,9 +1681,10 @@ class ProviderOperationClient(AxBaseAI):
 
     def transcribe(self, request: dict[str, Any], options: dict[str, Any] | None = None):
         cancellation = _check_cancelled(options)
-        payload = provider_build_transcribe_request(self.profile, request)
         descriptor = provider_operation_descriptor(self.profile, "transcribe")
         model = request.get("model") or descriptor.get("defaultModel") or self.model
+        _check_execution("transcribe", self._merged_options(options), provider=self.name, model=str(model))
+        payload = provider_build_transcribe_request(self.profile, request)
         body_key = "data" if descriptor.get("body") == "multipart" else "json"
         query = payload.pop("query", None) or {}
         endpoint = self._operation_path("transcribe", model)
@@ -1660,9 +1698,10 @@ class ProviderOperationClient(AxBaseAI):
 
     def speak(self, request: dict[str, Any], options: dict[str, Any] | None = None):
         cancellation = _check_cancelled(options)
-        payload = provider_build_speak_request(self.profile, request)
         descriptor = provider_operation_descriptor(self.profile, "speak")
         model = request.get("model") or descriptor.get("defaultModel") or self.model
+        _check_execution("speak", self._merged_options(options), provider=self.name, model=str(model))
+        payload = provider_build_speak_request(self.profile, request)
         body_key = "data" if descriptor.get("body") == "multipart" else "json"
         binary_response = descriptor.get("response") == "binary"
         raw = self._request_json(self._operation_path("speak", model), payload, stream=False, body_key=body_key, binary_response=binary_response, method=self._operation_method("speak"), operation="speak", cancellation=cancellation, error_options=self._merged_options(options))

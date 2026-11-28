@@ -3382,7 +3382,7 @@ writeFixture('discover-tools-mutates-next-prompt-state', {
       },
     ],
   },
-  discover: { tools: ['docs'] },
+  discover: { tools: ['docs.search'] },
   expected_discover_result: null,
   expected_discovered_tool_docs_subset: [
     {
@@ -3393,7 +3393,7 @@ writeFixture('discover-tools-mutates-next-prompt-state', {
     },
   ],
   expected_policy_trace_subset: [
-    { type: 'discover', tools: ['docs'], skills: [] },
+    { type: 'discover', tools: ['docs.search'], skills: [] },
   ],
 });
 
@@ -3479,7 +3479,7 @@ writeFixture('discover-function-dedupes-and-summarizes', {
       },
     ],
   },
-  discover: { tools: ['docs.search', 'search', 'docs'] },
+  discover: { tools: ['docs.search', 'search', 'docs', 'docs.read'] },
   expected_discover_result: null,
   expected_discovered_tool_docs_subset: [
     {
@@ -3498,10 +3498,18 @@ writeFixture('discover-function-dedupes-and-summarizes', {
     },
   ],
   expected_policy_trace_subset: [
-    { type: 'discover', tools: ['docs.search', 'search', 'docs'], skills: [] },
+    {
+      type: 'discover',
+      tools: ['docs.search', 'search', 'docs', 'docs.read'],
+      skills: [],
+    },
   ],
   expected_action_log_subset: [
-    { type: 'discover', tools: ['docs.search', 'search', 'docs'], skills: [] },
+    {
+      type: 'discover',
+      tools: ['docs.search', 'search', 'docs', 'docs.read'],
+      skills: [],
+    },
   ],
 });
 
@@ -3800,7 +3808,7 @@ writeFixture('trace-replay-discovery-recall-used', {
       prefs: [{ id: 'mem-1', content: 'User prefers compact answers.' }],
     },
   },
-  discover: { tools: ['docs'], skills: ['sql'] },
+  discover: { tools: ['docs.search'], skills: ['sql'] },
   recall: 'prefs',
   used: { id: 'mem-1', reason: 'personalization', stage: 'executor' },
   expected_discovered_tool_docs_subset: [
@@ -4258,15 +4266,8 @@ writeFixture('runtime-discover-effect-next-prompt-state', {
   ],
   expected_action_log_subset: [{ kind: 'discover' }],
   expected_exported_state_subset: {
-    discovered_tool_docs: [
-      {
-        namespace: 'docs',
-        name: 'search',
-        qualified_name: 'docs.search',
-        kind: 'tool',
-        description: 'Search docs',
-      },
-    ],
+    discovered_modules: ['docs'],
+    discovered_tool_docs: [],
     loaded_skill_docs: [
       { id: 'sql', name: 'sql', content: 'Use parameterized SQL.' },
     ],
@@ -4322,6 +4323,7 @@ writeFixture('runtime-host-boundary-globals-options', {
           'discover',
           'recall',
           'llmQuery',
+          'batch',
           'inspectRuntime',
           'reportSuccess',
           'reportFailure',
@@ -4354,6 +4356,7 @@ writeFixture('runtime-host-boundary-globals-options', {
       'discover',
       'recall',
       'llmQuery',
+      'batch',
       'inspectRuntime',
       'reportSuccess',
       'reportFailure',

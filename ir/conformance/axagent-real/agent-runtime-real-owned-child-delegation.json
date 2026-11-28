@@ -36,7 +36,7 @@
       "content": "Answer: REF-42"
     },
     {
-      "content": "{\"javascriptCode\": \"final(\\\"Answer using the child result\\\", child);\"}"
+      "content": "{\"javascriptCode\":\"final(\\\"Answer using the child result\\\", child);\"}"
     },
     {
       "content": "Answer: REF-42"
@@ -69,7 +69,5 @@
       "status": "ok"
     }
   ],
-  "expected_request_contains": [
-    "REF-42"
-  ]
+  "expected_request_contains": ["REF-42"]
 }

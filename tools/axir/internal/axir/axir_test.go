@@ -2092,9 +2092,9 @@ func TestActorRuntimeSurfacesAsyncRejections(t *testing.T) {
 		rel     string
 		markers []string
 	}{
-		{"quickjs4j", "quickjs/javaQuickJSCodeSession.java", []string{"await (async function"}},
+		{"quickjs-chicory", "quickjs/javaQuickJSCodeSession.java", []string{"await __ax_run_turn", "__ax_detached_error"}},
 		{"libquickjs", "quickjs/cppQuickJSRuntimeSource.cpp", []string{"JS_ExecutePendingJob", "__ax_error"}},
-		{"py-quickjs", "runtime/pyRuntimeQuickjs.py", []string{"execute_pending_job", "__ax_error"}},
+		{"quickjs-wasmtime", "runtime/pyRuntimeQuickjs.py", []string{"execute_pending_job", "__ax_detached_error"}},
 		{"rquickjs", "rust_quickjs/rustQuickJSRuntime.rs", []string{"execute_pending_job", "__ax_error"}},
 		{"goja", "goja/goGojaRuntime.go.txt", []string{".then(function(){}, function(e)", "__ax_error"}},
 	}

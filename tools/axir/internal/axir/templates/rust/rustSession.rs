@@ -242,6 +242,7 @@ pub(crate) fn native_session_socket(url:&str,headers:&Value)->AxResult<Arc<dyn A
 pub(crate) struct SharedTransport(pub Arc<Mutex<Box<dyn AxTransport>>>);
 pub(crate) struct ResponsesSession {
     model: String,
+    options: Value,
     base: Value,
     call: Value,
     previous: Option<String>,
@@ -332,6 +333,7 @@ impl ResponsesSession {
             .unwrap_or(&client.model)
             .to_string();
         let merged = merge_ai_options(&client.options, &options)?;
+        check_execution("chat", &merged, json!({"provider":"openai-responses","model":model,"streaming":true}))?;
         let config = merge_model_config(&[
             core_value_from_json(&client.model_config),
             core_value_from_json(&request["model_config"]),
@@ -357,6 +359,7 @@ impl ResponsesSession {
         let (sender, receiver) = mpsc::channel();
         let mut session = Self {
             model,
+            options: merged,
             base: base.clone(),
             call,
             previous: None,
@@ -382,6 +385,9 @@ impl ResponsesSession {
         }
         session.send(base)?;
         Ok(session)
+    }
+    fn check_execution(&self) -> AxResult<()> {
+        check_execution("chat", &self.options, json!({"provider":"openai-responses","model":self.model,"streaming":true}))
     }
     fn send(&mut self, payload: Value) -> AxResult<()> {
         let payload = core_value_to_json(&openai_responses_validate_session_request(&[core_value_from_json(&payload)])?);
@@ -462,6 +468,7 @@ impl AxChatSession for ResponsesSession {
                 if event["type"] == "response.completed" {
 
                     self.previous = event["response_id"].as_str().map(str::to_string);
+                    emit_usage_event("chat", &event["response"], &self.options, true);
                 }
                 return Ok(Some(event));
             }
@@ -487,6 +494,7 @@ impl AxChatSession for ResponsesSession {
         }
     }
     fn submit(&mut self, results: Vec<Value>) -> AxResult<()> {
+        if let Err(error) = self.check_execution() { self.close(); return Err(error); }
         let mut input = self.updates.clone();
         for result in results {
             input.push(json!({"type":"function_call_output","call_id":result["function_id"],"output":result["result"]}));
@@ -499,10 +507,15 @@ impl AxChatSession for ResponsesSession {
         Ok(())
     }
     fn update(&mut self, update: &Value) -> AxResult<&'static str> {
-        {let cursor=self.transport_cursor.lock().map_err(|_|AxError::runtime("Session cursor poisoned"))?;
-        if update["type"] == "steer" && !cursor["active_id"].is_null() {
-            if let Some(socket)=&self.socket {socket.send(json!({"type":"response.steer","previous_response_id":cursor["active_id"],"input":[{"role":"user","content":[{"type":"input_text","text":update["text"]}]}]}))?;return Ok("native");}
-        }
+        if update["type"] == "steer" {
+            if let Some(socket) = &self.socket {
+                let active_id = self.transport_cursor.lock().map_err(|_|AxError::runtime("Session cursor poisoned"))?["active_id"].clone();
+                if !active_id.is_null() {
+                    self.check_execution()?;
+                    socket.send(json!({"type":"response.steer","previous_response_id":active_id,"input":[{"role":"user","content":[{"type":"input_text","text":update["text"]}]}]}))?;
+                    return Ok("native");
+                }
+            }
         }
         if update["type"] == "steer" {
             self.updates.push(

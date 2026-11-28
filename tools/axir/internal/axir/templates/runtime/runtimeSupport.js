@@ -894,6 +894,653 @@ const canCloneValue = (value, seen) => {
   }
   return true;
 };
+"use strict";
+var AxObservationSupport = (() => {
+  var __defProp = Object.defineProperty;
+  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
+  var __getOwnPropNames = Object.getOwnPropertyNames;
+  var __hasOwnProp = Object.prototype.hasOwnProperty;
+  var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+  var __export = (target, all) => {
+    for (var name in all)
+      __defProp(target, name, { get: all[name], enumerable: true });
+  };
+  var __copyProps = (to, from, except, desc) => {
+    if (from && typeof from === "object" || typeof from === "function") {
+      for (let key of __getOwnPropNames(from))
+        if (!__hasOwnProp.call(to, key) && key !== except)
+          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
+    }
+    return to;
+  };
+  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
+  var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
+  var __async = (__this, __arguments, generator) => {
+    return new Promise((resolve, reject) => {
+      var fulfilled = (value) => {
+        try {
+          step(generator.next(value));
+        } catch (e) {
+          reject(e);
+        }
+      };
+      var rejected = (value) => {
+        try {
+          step(generator.throw(value));
+        } catch (e) {
+          reject(e);
+        }
+      };
+      var step = (x) => x.done ? resolve(x.value) : Promise.resolve(x.value).then(fulfilled, rejected);
+      step((generator = generator.apply(__this, __arguments)).next());
+    });
+  };
+
+  // src/ax/agent/agentInternal/turnObservations.ts
+  var turnObservations_exports = {};
+  __export(turnObservations_exports, {
+    TurnObservations: () => TurnObservations
+  });
+
+  // src/ax/agent/truncate.ts
+  var ARRAY_TRUNCATION_THRESHOLD = 10;
+  var ARRAY_HEAD_ITEMS = 3;
+  var ARRAY_TAIL_ITEMS = 2;
+  var MAX_OBJECT_DEPTH = 3;
+  var STACK_HEAD_FRAMES = 3;
+  var STACK_TAIL_FRAMES = 1;
+  function smartStringify(value, maxChars) {
+    if (value === null || value === void 0) {
+      return String(value);
+    }
+    if (isErrorLike(value)) {
+      return stringifyErrorWithStack(value);
+    }
+    if (Array.isArray(value)) {
+      return stringifyArray(value, maxChars);
+    }
+    if (typeof value === "object") {
+      return depthLimitedStringify(value, MAX_OBJECT_DEPTH);
+    }
+    return JSON.stringify(value, null, 2);
+  }
+  function truncateStackTrace(stack) {
+    const lines = stack.split("\n");
+    const frameStart = lines.findIndex((l) => /^\s+at\s/.test(l));
+    if (frameStart < 0) return stack;
+    const preamble = lines.slice(0, frameStart);
+    const frames = lines.slice(frameStart);
+    const totalKeep = STACK_HEAD_FRAMES + STACK_TAIL_FRAMES;
+    if (frames.length <= totalKeep) return stack;
+    const head = frames.slice(0, STACK_HEAD_FRAMES);
+    const tail = frames.slice(-STACK_TAIL_FRAMES);
+    const hidden = frames.length - totalKeep;
+    return [
+      ...preamble,
+      ...head,
+      `    ... [${hidden} frames hidden]`,
+      ...tail
+    ].join("\n");
+  }
+  function isErrorLike(value) {
+    if (!value || typeof value !== "object") return false;
+    return "stack" in value && typeof value.stack === "string";
+  }
+  function stringifyErrorWithStack(err) {
+    const stack = err.stack;
+    if (!stack) {
+      return JSON.stringify(err, null, 2);
+    }
+    return truncateStackTrace(stack);
+  }
+  function stringifyArray(arr, maxChars) {
+    if (arr.length <= ARRAY_TRUNCATION_THRESHOLD) {
+      return depthLimitedStringify(arr, MAX_OBJECT_DEPTH);
+    }
+    const perItemBudget = Math.max(
+      80,
+      Math.floor(maxChars / (ARRAY_HEAD_ITEMS + ARRAY_TAIL_ITEMS + 1))
+    );
+    const head = arr.slice(0, ARRAY_HEAD_ITEMS).map((item) => {
+      const s = safeStringify(item);
+      return s.length > perItemBudget ? `${s.slice(0, perItemBudget - 3)}...` : s;
+    });
+    const tail = arr.slice(-ARRAY_TAIL_ITEMS).map((item) => {
+      const s = safeStringify(item);
+      return s.length > perItemBudget ? `${s.slice(0, perItemBudget - 3)}...` : s;
+    });
+    const hidden = arr.length - ARRAY_HEAD_ITEMS - ARRAY_TAIL_ITEMS;
+    return `[
+  ${head.join(",\n  ")},
+  ... [${hidden} hidden items],
+  ${tail.join(",\n  ")}
+]`;
+  }
+  function depthLimitedStringify(value, maxDepth) {
+    const ancestors = /* @__PURE__ */ new WeakSet();
+    const replacer = (depth) => {
+      return (_key, val) => {
+        if (val === null || typeof val !== "object") {
+          return val;
+        }
+        if (ancestors.has(val)) {
+          return "[Circular]";
+        }
+        if (depth >= maxDepth) {
+          if (Array.isArray(val)) {
+            return `[Array(${val.length})]`;
+          }
+          return "[Object]";
+        }
+        ancestors.add(val);
+        try {
+          if (Array.isArray(val)) {
+            return val.map((item, i) => {
+              const inner = replacer(depth + 1)(String(i), item);
+              return inner;
+            });
+          }
+          const result = {};
+          for (const [k, v] of Object.entries(val)) {
+            result[k] = replacer(depth + 1)(k, v);
+          }
+          return result;
+        } finally {
+          ancestors.delete(val);
+        }
+      };
+    };
+    try {
+      const processed = replacer(0)("", value);
+      return JSON.stringify(processed, null, 2);
+    } catch (e) {
+      return String(value);
+    }
+  }
+  function safeStringify(value) {
+    try {
+      return JSON.stringify(value);
+    } catch (e) {
+      return String(value);
+    }
+  }
+  function truncateText(text, maxChars) {
+    if (text.length <= maxChars) {
+      return text;
+    }
+    return `${text.slice(0, maxChars)}
+...[truncated ${text.length - maxChars} chars]`;
+  }
+  function formatInterpreterOutput(result, maxRuntimeChars) {
+    if (result === void 0) {
+      return "(no output)";
+    }
+    if (typeof result === "string") {
+      return truncateText(result || "(no output)", maxRuntimeChars);
+    }
+    try {
+      return truncateText(
+        smartStringify(result, maxRuntimeChars),
+        maxRuntimeChars
+      );
+    } catch (e) {
+      return truncateText(String(result), maxRuntimeChars);
+    }
+  }
+
+  // src/ax/agent/agentInternal/turnObservations.ts
+  function fitObservationText(text, budget) {
+    if (budget <= 0) return "";
+    if (text.length <= budget) return text;
+    return budget <= 3 ? text.slice(0, budget) : `${text.slice(0, budget - 3)}...`;
+  }
+  function allocatePreviewSpace(needs, budget) {
+    const sorted = needs.map((need, index) => ({ need, index })).sort((a, b) => a.need - b.need);
+    const allocations = new Array(needs.length);
+    let remaining = Math.max(0, budget);
+    for (const [position, { need, index }] of sorted.entries()) {
+      const share = Math.floor(remaining / (sorted.length - position));
+      allocations[index] = Math.min(need, share);
+      remaining -= allocations[index];
+    }
+    return allocations;
+  }
+  function formatObservationValue(value, budget, prepared, preferCompact = false) {
+    if (value === null || typeof value !== "object") {
+      return fitObservationText(
+        prepared != null ? prepared : formatInterpreterOutput(value, budget),
+        budget
+      );
+    }
+    const active = /* @__PURE__ */ new WeakSet();
+    const scalar = (text, available) => {
+      if (text.length <= available) return text;
+      if (available < 3) return fitObservationText("\u2026", available);
+      let value2;
+      try {
+        value2 = JSON.parse(text);
+      } catch (e) {
+        value2 = text;
+      }
+      if (typeof value2 !== "string") return '"\u2026"';
+      let low = 0;
+      let high = value2.length;
+      while (low < high) {
+        const middle = Math.ceil((low + high) / 2);
+        if (JSON.stringify(`${value2.slice(0, middle)}\u2026`).length <= available)
+          low = middle;
+        else high = middle - 1;
+      }
+      return JSON.stringify(`${value2.slice(0, low)}\u2026`);
+    };
+    const compact = (value2) => {
+      try {
+        let size = 0;
+        let root = true;
+        return JSON.stringify(value2, function(key, item) {
+          const converted = typeof item === "bigint" ? String(item) : item;
+          const omitted = converted === void 0 || typeof converted === "function" || typeof converted === "symbol";
+          if (omitted && !Array.isArray(this)) return converted;
+          if (!root && !Array.isArray(this)) size += key.length + 3;
+          root = false;
+          size += typeof converted === "string" ? converted.length + 2 : converted !== null && typeof converted === "object" ? 2 : omitted || typeof converted === "number" && !Number.isFinite(converted) ? 4 : String(converted).length;
+          if (size > budget) throw new Error("Preview sizing budget reached");
+          return converted;
+        });
+      } catch (e) {
+        return void 0;
+      }
+    };
+    const visit = (current, available, depth) => {
+      var _a;
+      if (available <= 0) return "";
+      if (current === null || typeof current !== "object")
+        return scalar(
+          (_a = compact(current)) != null ? _a : JSON.stringify(
+            typeof current === "string" && current.length > available ? `${current.slice(0, available)}\u2026` : String(current)
+          ),
+          available
+        );
+      if (active.has(current)) return scalar('"[Circular]"', available);
+      const full = compact(current);
+      if (full !== void 0 && full.length <= available) {
+        if (preferCompact) return full;
+        const pretty = JSON.stringify(JSON.parse(full), null, 2);
+        return pretty.length <= available ? pretty : full;
+      }
+      if (depth >= 6)
+        return scalar(
+          JSON.stringify(
+            Array.isArray(current) ? `[Array(${current.length})]` : "[Object]"
+          ),
+          available
+        );
+      active.add(current);
+      try {
+        const array = Array.isArray(current);
+        let fields;
+        if (array) {
+          const values = current.length <= 6 ? current : [
+            ...current.slice(0, 3),
+            `[${current.length - 5} more items]`,
+            ...current.slice(-2)
+          ];
+          fields = values.map((item) => ["", item]);
+        } else {
+          const keys = Object.keys(current);
+          const selected = keys.length <= 12 ? keys : [...keys.slice(0, 6), ...keys.slice(-5)];
+          fields = selected.map((key) => [
+            `${JSON.stringify(key)}:`,
+            current[key]
+          ]);
+          if (selected.length < keys.length)
+            fields.splice(6, 0, [
+              '"\u2026":',
+              `[${keys.length - selected.length} more fields]`
+            ]);
+        }
+        const overhead = 2 + Math.max(0, fields.length - 1) + fields.reduce((sum, [key]) => sum + key.length, 0);
+        const space = available - overhead;
+        if (space < fields.length * 3)
+          return scalar(
+            JSON.stringify(
+              array ? `[Array(${current.length})]` : "[Object: inspect saved value]"
+            ),
+            available
+          );
+        const needs = fields.map(
+          ([, item]) => {
+            var _a2, _b;
+            return Math.max(3, (_b = (_a2 = compact(item)) == null ? void 0 : _a2.length) != null ? _b : space);
+          }
+        );
+        const allocations = allocatePreviewSpace(needs, space);
+        const rendered = fields.map(
+          ([key, item], index) => `${key}${visit(item, allocations[index], depth + 1)}`
+        ).join(",");
+        return array ? `[${rendered}]` : `{${rendered}}`;
+      } finally {
+        active.delete(current);
+      }
+    };
+    try {
+      return visit(value, budget, 0);
+    } catch (e) {
+      return fitObservationText(
+        prepared != null ? prepared : formatInterpreterOutput(value, budget),
+        budget
+      );
+    }
+  }
+  var ObservationRequired = class extends Error {
+    constructor() {
+      super("Read the new observations before choosing another action.");
+      this.name = "AxAgentObservationRequired";
+    }
+  };
+  var TurnObservations = class {
+    constructor() {
+      __publicField(this, "generation", 0);
+      __publicField(this, "results", []);
+      __publicField(this, "discovery", false);
+      __publicField(this, "blocked", false);
+      __publicField(this, "blockedAction");
+      __publicField(this, "pending", /* @__PURE__ */ new Map());
+    }
+    captureGeneration() {
+      return this.generation;
+    }
+    hasObservations() {
+      return this.discovery || this.results.length > 0;
+    }
+    invalidate() {
+      this.generation++;
+      this.reset();
+      const pending = [...this.pending.values()];
+      this.pending.clear();
+      for (const { finish } of pending) finish();
+    }
+    reset() {
+      this.results = [];
+      this.discovery = false;
+      this.blocked = false;
+      this.blockedAction = void 0;
+    }
+    wasBlocked() {
+      return this.blocked;
+    }
+    assertCanAct(currentHandler, attemptedAction) {
+      var _a;
+      if (this.discovery || this.results.length > 0 || [...this.pending.values()].some(({ name }) => name !== currentHandler)) {
+        this.blocked = true;
+        (_a = this.blockedAction) != null ? _a : this.blockedAction = attemptedAction;
+        throw new ObservationRequired();
+      }
+    }
+    recordResult(name, value, generation = this.generation) {
+      if (generation !== this.generation) return;
+      this.results.push({ name, value });
+    }
+    /** Keep inspection calls without await from being overtaken by another action. */
+    beginCall(name) {
+      let finish;
+      const pending = new Promise((resolve) => {
+        finish = resolve;
+      });
+      this.pending.set(pending, { name, finish });
+      return () => {
+        this.pending.delete(pending);
+        finish();
+      };
+    }
+    waitForPending(signal) {
+      return __async(this, null, function* () {
+        signal == null ? void 0 : signal.throwIfAborted();
+        let onAbort;
+        try {
+          yield Promise.race([
+            Promise.all(this.pending.keys()),
+            new Promise((_resolve, reject) => {
+              if (!signal) return;
+              onAbort = () => {
+                var _a;
+                return reject((_a = signal.reason) != null ? _a : new Error("Aborted"));
+              };
+              signal.addEventListener("abort", onAbort, { once: true });
+            })
+          ]);
+        } finally {
+          if (signal && onAbort) signal.removeEventListener("abort", onAbort);
+        }
+      });
+    }
+    finishDiscovery(generation = this.generation) {
+      if (generation !== this.generation) return;
+      this.discovery = true;
+      this.blocked = true;
+      throw new ObservationRequired();
+    }
+    isPause(error) {
+      return this.blocked && (error instanceof ObservationRequired || error instanceof Error && error.name === "AxAgentObservationRequired" || /^AxAgentObservationRequired(?::|\n|$)/.test(String(error)));
+    }
+    render(maxChars, output = "", isError = false) {
+      const limit = Math.max(0, Math.floor(maxChars));
+      const fit = fitObservationText;
+      if (!this.discovery && this.results.length === 0) return fit(output, limit);
+      const resultTexts = this.results.map(
+        ({ value }) => formatObservationValue(value, limit, void 0, this.results.length > 1)
+      );
+      const printed = output.trim();
+      const matchesOutput = (texts) => texts.some((text) => text.trim() === printed) || texts.join("\n").trim() === printed;
+      const duplicate = !isError && !!printed && (matchesOutput(resultTexts) || this.results.length > 1 && printed.includes("\n") && matchesOutput(
+        this.results.map(
+          ({ value }) => formatObservationValue(value, limit)
+        )
+      ));
+      const additionalOutput = duplicate || output === "(no output)" ? "" : output;
+      const outputReserve = additionalOutput ? Math.min(additionalOutput.length, Math.floor(limit / 3)) : 0;
+      const observationBudget = Math.max(
+        0,
+        limit - outputReserve - (outputReserve > 0 ? 1 : 0)
+      );
+      const header = this.blocked && !this.discovery ? `[OBSERVATION] Execution paused${this.blockedAction ? ` before ${this.blockedAction}` : ""}. The blocked call and later statements did not execute. Read the results above, then continue from saved variables. Do not rerun the original block.` : "[OBSERVATION] Review completed results. Reuse assigned values; blocked calls did not run.";
+      const discoveryNote = this.discovery ? "Discovery completed. Dependent tool calls did not execute. Read the new docs, skills, or memories and issue needed calls next turn." : "";
+      const metadata = [discoveryNote, header].filter(Boolean).join("\n");
+      const entryBudget = Math.max(
+        0,
+        observationBudget - metadata.length - (this.results.length > 0 ? 1 : 0)
+      );
+      const allocations = allocatePreviewSpace(
+        this.results.map(
+          ({ name }, index) => name.length + 2 + resultTexts[index].length
+        ),
+        entryBudget - Math.max(0, this.results.length - 1)
+      );
+      const entries = this.results.map(({ name, value }, index) => {
+        const perEntryBudget = allocations[index];
+        const prefix = `${name}: `;
+        const budget = Math.max(0, perEntryBudget - prefix.length);
+        const prepared = resultTexts[index];
+        const preview = prepared.length <= budget ? prepared : formatObservationValue(value, budget, prepared);
+        return fit(prefix + preview, perEntryBudget);
+      });
+      const evidence = entryBudget > 0 ? entries.filter(Boolean).join("\n") : this.results.map(({ name }, index) => `${name}: ${resultTexts[index]}`).join("\n");
+      const observationText = fit(
+        [evidence, metadata].filter(Boolean).join("\n"),
+        observationBudget
+      );
+      const remaining = Math.max(0, limit - observationText.length - 1);
+      return [observationText, fit(additionalOutput, remaining)].filter(Boolean).join("\n");
+    }
+  };
+  return __toCommonJS(turnObservations_exports);
+})();
+let activeTurn;
+const AsyncFunction = (async function () {}).constructor;
+const rejectedPromises = new Map();
+const NativePromise = Promise;
+const nativeThen = NativePromise.prototype.then;
+
+// A resolver retained in the session cannot wake continuations from a prior
+// turn. Function values remain reusable when called by the next turn itself.
+globalThis.Promise = new Proxy(NativePromise, {
+  construct(target, args, newTarget) {
+    const executor = args[0];
+    const owner = activeTurn;
+    if (!owner || typeof executor !== 'function') return Reflect.construct(target, args, newTarget);
+    return Reflect.construct(target, [function (resolve, reject) {
+      executor(
+        value => { if (activeTurn === owner) resolve(value); },
+        error => { if (activeTurn === owner) reject(error); }
+      );
+    }], newTarget);
+  }
+});
+NativePromise.prototype.then = function (onFulfilled, onRejected) {
+  const owner = activeTurn;
+  const own = callback => typeof callback === 'function' && owner
+    ? function (value) { if (activeTurn === owner) return callback(value); }
+    : callback;
+  return nativeThen.call(this, own(onFulfilled), own(onRejected));
+};
+
+globalThis.__ax_track_rejection = function (promise, reason, handled) {
+  if (handled) rejectedPromises.delete(promise);
+  else rejectedPromises.set(promise, reason);
+};
+globalThis.__ax_clear_rejections = function () { rejectedPromises.clear(); };
+globalThis.__ax_detached_error = function () {
+  const first = rejectedPromises.values().next();
+  rejectedPromises.clear();
+  if (first.done) return null;
+  const reason = first.value;
+  return String(reason);
+};
+
+globalThis.__ax_end_turn = function () {
+  if (activeTurn) activeTurn.finished = true;
+};
+
+globalThis.__ax_before_action = function (name) {
+  if (!activeTurn || activeTurn.finished) {
+    throw new Error('Host calls require an active runtime execution');
+  }
+  activeTurn.observations.assertCanAct(undefined, name);
+  activeTurn.callables.add(name);
+};
+globalThis.__ax_pause_discovery = function () {
+  activeTurn.observations.finishDiscovery();
+};
+globalThis.__ax_complete_action = function (value) {
+  const name = value.type || value.kind;
+  __ax_before_action(name);
+  globalThis.__ax_completion = value;
+  if (name === 'discover' || name === 'recall') __ax_pause_discovery();
+  return value;
+};
+globalThis.__ax_pause_metadata = function () {
+  if (!activeTurn || !activeTurn.observations.wasBlocked()) return null;
+  return {
+    callables: Array.from(activeTurn.callables),
+    initializedBindings: Array.from(activeTurn.initialized),
+  };
+};
+globalThis.__ax_host_arguments = function (name, args) {
+  if (!activeTurn.agentCallables.has(name)) return args;
+  return { __axAgentInvocation: true, args };
+};
+globalThis.__ax_host_result = function (name, outcome) {
+  if (!activeTurn.agentCallables.has(name) || !outcome || outcome.__axAgentOutcome !== true) {
+    return outcome;
+  }
+  if (outcome.discover) {
+    activeTurn.callables.delete(name);
+    activeTurn.callables.add('discover');
+    globalThis.__ax_completion = { kind: 'discover', discover: outcome.discover };
+    activeTurn.observations.finishDiscovery();
+  }
+  for (const callable of outcome.callables || []) {
+    activeTurn.callables.add(callable);
+  }
+  for (const observation of outcome.observations || []) {
+    activeTurn.observations.recordResult(observation.name, observation.value);
+  }
+  if (outcome.error !== undefined) throw new Error(outcome.error);
+  return outcome.value;
+};
+globalThis.__ax_turn_output = function (stdout, isError) {
+  if (!activeTurn || activeTurn.outputLimit === undefined) return stdout;
+  return activeTurn.observations.render(activeTurn.outputLimit, stdout, isError);
+};
+globalThis.__ax_finish_payload = function (payload, logs) {
+  const completed = globalThis.__ax_completion;
+  const result = completed && completed.kind === 'discover' && !(payload && payload.is_error)
+    ? completed
+    : payload === undefined ? { kind: 'result', result: null } : payload;
+  const pause = __ax_pause_metadata();
+  if (pause) result.pause = pause;
+  const failed = result.is_error === true;
+  if (!failed && logs && logs.length) result.logs = logs;
+  const printed = (result.logs || []).join('\n');
+  const output = __ax_turn_output(printed, failed);
+  if (output !== printed) {
+    result.output = output;
+    if (!output) delete result.logs;
+  }
+  return result;
+};
+globalThis.__ax_run_turn = async function (source, options) {
+  const settings = options || {};
+  const turn = {
+    callables: new Set(),
+    initialized: new Set(),
+    observations: new AxObservationSupport.TurnObservations(),
+    agentCallables: new Set(settings.agentCallables || []),
+    outputLimit: typeof settings.observationChars === 'number' ? settings.observationChars : undefined,
+    finished: false,
+  };
+  activeTurn = turn;
+  const declared = extractTopLevelDeclaredNames(source)
+    .filter(function (name) { return !name.startsWith('__ax_'); });
+  const globalWrites = extractTopLevelDurableWriteTargets(source)
+    .filter(function (name) {
+      return !name.startsWith('__ax_') && !declared.includes(name);
+    });
+  const previousGlobals = new Map(globalWrites.map(function (name) {
+    return [name, Object.getOwnPropertyDescriptor(globalThis, name)];
+  }));
+  let persist = '__axSaveTurn';
+  while (source.includes(persist)) persist += '_';
+  const writes = declared.map(function (name) {
+    return 'try { ' + persist + '(' + JSON.stringify(name) + ', ' +
+      name + '); } catch (_) {}';
+  }).join('\n');
+  const body = 'with (globalThis) { let ' + persist + '_save; try { ' + persist +
+    '_save = () => { ' + writes + ' };\n' + source +
+    '\n} finally { ' + persist + '(); ' + persist + '_save(); } }';
+  const save = function (name, value) {
+    if (name === undefined) {
+      turn.finished = true;
+    } else if (value !== undefined && declared.includes(name)) {
+      globalThis[name] = value;
+      turn.initialized.add(name);
+    }
+  };
+  try {
+    return await new AsyncFunction(persist, body)(save);
+  } catch (error) {
+    if (!turn.observations.isPause(error)) throw error;
+  } finally {
+    turn.finished = true;
+    for (const name of globalWrites) {
+      const after = Object.getOwnPropertyDescriptor(globalThis, name);
+      const before = previousGlobals.get(name);
+      if (after && 'value' in after && (!before || !Object.is(before.value, after.value))) {
+        turn.initialized.add(name);
+      }
+    }
+  }
+};
 globalThis.__ax_analyze_code = function (code) {
   const text = typeof code === 'string' ? code : '';
   return JSON.stringify({

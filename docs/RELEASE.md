@@ -148,6 +148,12 @@ npm run axir -- verify \
   --workdir /private/tmp/axir-verify-goja
 ```
 
+The Python `runtime-quickjs` extra uses Wasmtime and the optional Java QuickJS
+profile uses Chicory. Both run the same pinned QuickJS build. The source and
+rebuild script live under `tools/axir/internal/axir/templates/quickjs/wasm/`.
+After rebuilding it, regenerate the package trees before running the runtime
+profile checks.
+
 The Rust embedded QuickJS profile is verified separately with:
 
 ```bash

@@ -202,6 +202,7 @@ export class AxFunctionProcessor {
               }
             : {}),
           abortSignal: options.abortSignal,
+          usageContext: options.usageContext,
           eventContext: options.eventContext,
           _mcpExecutionContext: options._mcpExecutionContext,
         }

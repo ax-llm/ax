@@ -585,8 +585,8 @@ module @ax.flow version "0.1" {
       %program = core.get %step["program"]
       %step_options = core.get %step["options"] default %empty_map
       %base_options = core.get %flow["options"] default %empty_map
-      %runtime_base = core.call intrinsic.map.merge(%base_options, %options)
-      %runtime_options = core.call intrinsic.map.merge(%runtime_base, %step_options)
+      %runtime_base = core.call @merge_attributed_options(%base_options, %options)
+      %runtime_options = core.call @merge_attributed_options(%runtime_base, %step_options)
       // As TS's executeNodeProgram, every node runs at <parent>/<node>, with
       // or without a flow control, so a node's own run control reports the
       // node's path; the flow's control, when it has one, goes to the node.

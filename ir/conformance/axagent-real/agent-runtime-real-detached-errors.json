@@ -1,0 +1,31 @@
+{
+  "kind": "agent_runtime_real",
+  "name": "agent-runtime-real-detached-errors",
+  "runtime_engine": "javascript",
+  "options": {
+    "directResponse": "off"
+  },
+  "signature": "question:string -> answer:string",
+  "input": {
+    "question": "Retain initialized numeric evidence"
+  },
+  "responses": [
+    {
+      "content": "{\"javascriptCode\": \"final(\\\"Use initialized evidence\\\", {});\"}"
+    },
+    {
+      "content": "{\"javascriptCode\": \"const retained = 42; void (async () => { await Promise.resolve(); throw new Error(\\\"detached evidence fault\\\"); })();\"}"
+    },
+    {
+      "content": "{\"javascriptCode\": \"final(\\\"Answer\\\", {answer: String(retained)});\"}"
+    },
+    {
+      "content": "Answer: 42"
+    }
+  ],
+  "expected_output": {
+    "answer": "42"
+  },
+  "expected_request_count": 4,
+  "expected_request_contains": ["detached evidence fault"]
+}

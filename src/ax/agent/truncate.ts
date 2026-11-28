@@ -217,3 +217,30 @@ function safeStringify(value: unknown): string {
     return String(value);
   }
 }
+
+export function truncateText(text: string, maxChars: number): string {
+  if (text.length <= maxChars) {
+    return text;
+  }
+  return `${text.slice(0, maxChars)}\n...[truncated ${text.length - maxChars} chars]`;
+}
+
+export function formatInterpreterOutput(
+  result: unknown,
+  maxRuntimeChars: number
+): string {
+  if (result === undefined) {
+    return '(no output)';
+  }
+  if (typeof result === 'string') {
+    return truncateText(result || '(no output)', maxRuntimeChars);
+  }
+  try {
+    return truncateText(
+      smartStringify(result, maxRuntimeChars),
+      maxRuntimeChars
+    );
+  } catch {
+    return truncateText(String(result), maxRuntimeChars);
+  }
+}

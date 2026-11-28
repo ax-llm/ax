@@ -1,0 +1,96 @@
+{
+  "expected_output": {
+    "answer": "Confirmed."
+  },
+  "expected_request_count": 3,
+  "expected_request_roles": [
+    ["system", "user"],
+    ["system", "user"],
+    ["system", "user"]
+  ],
+  "expected_transcript": [
+    "request:distiller",
+    "request:executor",
+    "request:responder"
+  ],
+  "features": {
+    "functions": false,
+    "streaming": true,
+    "structured_outputs": false
+  },
+  "input": {
+    "question": "How long do refunds take?"
+  },
+  "kind": "agent_forward",
+  "name": "agent-forward-resume-clarification-state",
+  "options": {
+    "directResponse": "off",
+    "contextPolicy": {
+      "preset": "full"
+    },
+    "runtime": {
+      "language": "JavaScript"
+    }
+  },
+  "responses": [
+    {
+      "content": "{\"javascriptCode\":\"final(\\\"Update the confirmed record\\\", {selectedRecord})\"}"
+    },
+    {
+      "content": "{\"javascriptCode\":\"final(\\\"Answer the question\\\", {policy: \\\"Refunds take 30 days.\\\"})\"}"
+    },
+    {
+      "content": "Answer: Confirmed."
+    }
+  ],
+  "runtime_script": [
+    {
+      "expected_bindings": {
+        "selectedRecord": {
+          "id": "replacement",
+          "revision": 7
+        }
+      },
+      "expected_code": "final(\"Update the confirmed record\", {selectedRecord})",
+      "result": {
+        "args": [
+          "Update the confirmed record",
+          {
+            "selectedRecord": {
+              "id": "replacement",
+              "revision": 7
+            }
+          }
+        ],
+        "type": "final"
+      }
+    },
+    {
+      "expected_bindings": {
+        "selectedRecord": {
+          "id": "replacement",
+          "revision": 7
+        }
+      },
+      "expected_code": "final(\"Answer the question\", {policy: \"Refunds take 30 days.\"})",
+      "result": {
+        "args": [
+          "Answer the question",
+          {
+            "policy": "Refunds take 30 days."
+          }
+        ],
+        "type": "final"
+      }
+    }
+  ],
+  "set_state": {
+    "runtimeBindings": {
+      "selectedRecord": {
+        "id": "replacement",
+        "revision": 7
+      }
+    }
+  },
+  "signature": "question:string -> answer:string"
+}

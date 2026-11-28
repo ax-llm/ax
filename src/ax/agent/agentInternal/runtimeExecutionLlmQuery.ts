@@ -1,4 +1,5 @@
 import type { AxAIService } from '../../ai/types.js';
+import { axMergeUsageContexts } from '../../ai/usage.js';
 import { AxGen, withoutRunScopedOptions } from '../../dsp/generate.js';
 import type { AxSignature } from '../../dsp/sig.js';
 import type { AxFieldValue, AxProgramForwardOptions } from '../../dsp/types.js';
@@ -168,6 +169,10 @@ export function buildLlmQueryBindings(
             ...(recursionRestOptions as Partial<
               Omit<AxProgramForwardOptions<string>, 'functions'>
             >),
+            usageContext: axMergeUsageContexts(
+              parentForwardOptions.usageContext,
+              recursionForwardOptions.usageContext
+            ),
             executionPath: queryPath,
             abortSignal,
             debug,

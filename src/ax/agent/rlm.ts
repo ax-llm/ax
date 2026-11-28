@@ -700,11 +700,9 @@ export function axBuildDistillerDefinition(
                   qualifiedName: `${fn.namespace}.${fn.name}`,
                   description: [
                     fn.description,
-                    observationBoundaries
-                      ? fn.resultPolicy === 'data'
-                        ? 'Result policy: data (deterministic chaining allowed).'
-                        : 'Result policy: inspect (review on the next model turn before another action or final).'
-                      : undefined,
+                    fn.resultPolicy === 'data'
+                      ? 'Result policy: data (deterministic chaining allowed).'
+                      : 'Result policy: inspect (review on the next model turn before another action or final).',
                   ]
                     .filter(Boolean)
                     .join('\n'),
@@ -919,11 +917,9 @@ export function axBuildExecutorDefinition(
                   qualifiedName: `${fn.namespace}.${fn.name}`,
                   description: [
                     fn.description,
-                    observationBoundaries
-                      ? fn.resultPolicy === 'data'
-                        ? 'Result policy: data (deterministic chaining allowed).'
-                        : 'Result policy: inspect (review on the next model turn before another action or final).'
-                      : undefined,
+                    fn.resultPolicy === 'data'
+                      ? 'Result policy: data (deterministic chaining allowed).'
+                      : 'Result policy: inspect (review on the next model turn before another action or final).',
                   ]
                     .filter(Boolean)
                     .join('\n'),

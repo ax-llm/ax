@@ -1,6 +1,7 @@
 package axir
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io/fs"
@@ -119,6 +120,8 @@ func EmitPython(model AxRuntimeModel, outDir string) error {
 		"axllm/tool.py":                                               pyTool,
 		"axllm/runtime.py":                                            pyRuntime,
 		"axllm/runtime_quickjs.py":                                    renderRuntimeHostNamespaces(pyRuntimeQuickjs, strconv.Quote),
+		"axllm/_quickjs.wasm.gz":                                      quickJSWasm,
+		"axllm/_quickjs.LICENSE":                                      quickJSWasmLicense,
 		"axllm/prompt.py":                                             prompt,
 		"axllm/ai.py":                                                 ai,
 		"axllm/gen.py":                                                gen,
@@ -212,6 +215,9 @@ func EmitJava(model AxRuntimeModel, outDir string) error {
 		"dev/axllm/ax/AxHistogram.java":                               javaAxHistogram,
 		"dev/axllm/ax/AxGauge.java":                                   javaAxGauge,
 		"dev/axllm/ax/AxMeter.java":                                   javaAxMeter,
+		"dev/axllm/ax/AxBeforeExecution.java":                         javaAxBeforeExecution,
+		"dev/axllm/ax/AxBeforeExecutionEvent.java":                    javaAxBeforeExecutionEvent,
+		"dev/axllm/ax/AxExecutionDeniedError.java":                    javaAxExecutionDeniedError,
 		"dev/axllm/ax/AxUsageEvent.java":                              javaAxUsageEvent,
 		"dev/axllm/ax/AxUsageObserver.java":                           javaAxUsageObserver,
 		"dev/axllm/ax/AxMultiServiceRouter.java":                      javaAxMultiServiceRouter,
@@ -266,7 +272,7 @@ func EmitJava(model AxRuntimeModel, outDir string) error {
 		"dev/axllm/ax/AxProcessCodeRuntime.java":                      javaAxProcessCodeRuntime,
 		"dev/axllm/ax/AxProcessCodeSession.java":                      javaAxProcessCodeSession,
 		"dev/axllm/ax/runtime/quickjs/AxQuickJsCodeRuntime.java":      javaQuickJSCodeRuntime,
-		"dev/axllm/ax/runtime/quickjs/AxQuickJsCodeSession.java":      renderRuntimeHostNamespaces(javaQuickJSCodeSession, javaStringLiteral),
+		"dev/axllm/ax/runtime/quickjs/AxQuickJsCodeSession.java":      renderJavaQuickJSSession(),
 		"dev/axllm/ax/runtime/quickjs/AxQuickJsHostCallable.java":     javaQuickJSHostCallable,
 		"dev/axllm/ax/runtime/quickjs/AxQuickJsProtocolServer.java":   javaQuickJSProtocolServer,
 		"dev/axllm/ax/OpenAICompatibleClient.java":                    javaOpenAI,
@@ -1186,12 +1192,16 @@ func apiReferenceSectionsForTarget(target string) []APIReferenceSection {
 				sym("AxUsageEvent", "type", "Normalized token usage and correlation data for one completed chat or embedding operation.", []string{"provider", "model", "tokens", "context", "correlation IDs", "streaming"}, "usage event"),
 				sym("AxUsageObserver", "interface", "Best-effort process-wide callback for normalized usage events.", []string{"fail-open delivery", "synchronous enqueue"}, "usage observer"),
 				sym("set_usage_observer", "function", "Register, replace, or clear the process-wide usage observer.", []string{"observer", "clear"}, "void"),
+				sym("AxBeforeExecutionEvent", "type", "Metadata and merged usage attribution for an operation awaiting authorization.", []string{"operation", "context", "execution path", "program ID", "provider", "model", "streaming"}, "execution event"),
+				sym("AxBeforeExecution", "interface", "Process-wide predicate invoked before program runs and standard model requests.", []string{"execution event", "allow", "deny"}, "decision or error"),
+				sym("AxExecutionDeniedError", "type", "An execution denial that retains any callback failure as its cause.", []string{"operation", "cause"}, "non-retryable execution error"),
+				sym("set_before_execution", "function", "Register, replace, or clear the process-wide execution guard.", []string{"guard", "clear"}, "void"),
 				sym("AxRuntimeHooks", "type", "Non-serializable rate limiter, tracer, and meter overrides for one service or program execution.", []string{"rate limiter", "tracer", "meter", "precedence"}, "runtime hooks"),
 				sym("AxRateLimitInfo", "type", "Provider and model metadata supplied to a request-wrapper rate limiter.", []string{"operation", "provider", "model", "streaming", "previous usage"}, "rate-limit context"),
 				sym("AxRateLimiter", "interface", "Request wrapper that can delay, reject, or execute a chat or embedding request.", []string{"next", "metadata", "errors"}, "provider result"),
 				sym("AxTracer", "interface", "Dependency-neutral tracer that creates metadata-only Ax spans.", []string{"start span", "parent span", "fail-open"}, "span"),
 				sym("AxMeter", "interface", "Dependency-neutral meter for Ax counters, histograms, and gauges.", []string{"counter", "histogram", "gauge", "fail-open"}, "instrument"),
-				sym("AxGlobals", "type", "Process-wide live defaults for runtime hooks and usage observation.", []string{"rate limiter", "tracer", "meter", "usage observer"}, "global hooks"),
+				sym("AxGlobals", "type", "Process-wide configuration for execution policy, runtime hooks, and usage observation.", []string{"rate limiter", "tracer", "meter", "usage observer"}, "global hooks"),
 				sym("set_rate_limiter", "function", "Register, replace, or clear the process-wide request-wrapper rate limiter.", []string{"limiter", "clear"}, "void"),
 				sym("set_tracer", "function", "Register, replace, or clear the process-wide dependency-neutral tracer.", []string{"tracer", "clear"}, "void"),
 				sym("set_meter", "function", "Register, replace, or clear the process-wide dependency-neutral meter.", []string{"meter", "clear"}, "void"),
@@ -1382,6 +1392,8 @@ func apiReferencePublicName(target, canonical string) string {
 		return mapTarget(target, "AxAIServiceAbortedError", "AxAIServiceAbortedError", "axllm::AxAIServiceAbortedError", "axllm.AxAIServiceAbortedError", "AxAIServiceAbortedError")
 	case "AxRuntimeHooks", "AxRateLimitInfo", "AxRateLimiter", "AxTracer", "AxMeter", "AxGlobals":
 		return apiReferenceQualifiedName(target, canonical)
+	case "set_before_execution":
+		return mapTarget(target, "set_before_execution", "AxGlobals.setBeforeExecution", "axllm::set_before_execution", "axllm.SetBeforeExecution", "set_before_execution")
 	case "set_usage_observer":
 		return mapTarget(target, "set_usage_observer", "AxGlobals.setUsageObserver", "axllm::set_usage_observer", "axllm.SetUsageObserver", "set_usage_observer")
 	case "set_rate_limiter":
@@ -1481,8 +1493,16 @@ func apiReferenceForm(target, canonical, publicName string) string {
 		return mapTarget(target, "AxAIServiceAbortedError(reason)", "new AxAIServiceAbortedError(reason)", "axllm::AxAIServiceAbortedError(reason)", "axllm.AxAIServiceAbortedError", "AxError with error_type AxAIServiceAbortedError")
 	case "AxUsageEvent":
 		return mapTarget(target, "AxUsageEvent", "AxUsageEvent", "axllm::AxUsageEvent", "axllm.AxUsageEvent", "AxUsageEvent")
+	case "AxBeforeExecutionEvent":
+		return mapTarget(target, "AxBeforeExecutionEvent", "AxBeforeExecutionEvent", "axllm::AxBeforeExecutionEvent", "axllm.AxBeforeExecutionEvent", "AxBeforeExecutionEvent")
+	case "AxBeforeExecution":
+		return mapTarget(target, "AxBeforeExecution", "AxBeforeExecution", "axllm::AxBeforeExecution", "axllm.AxBeforeExecution", "AxBeforeExecution")
+	case "AxExecutionDeniedError":
+		return mapTarget(target, "AxExecutionDeniedError", "AxExecutionDeniedError", "axllm::AxExecutionDeniedError", "axllm.AxExecutionDeniedError", "AxError (error_type: AxExecutionDeniedError)")
 	case "AxUsageObserver":
 		return mapTarget(target, "AxUsageObserver", "AxUsageObserver", "axllm::AxUsageObserver", "axllm.AxUsageObserver", "AxUsageObserver")
+	case "set_before_execution":
+		return mapTarget(target, "set_before_execution(guard)", "AxGlobals.setBeforeExecution(guard)", "axllm::set_before_execution(guard)", "axllm.SetBeforeExecution(guard)", "set_before_execution(Some(guard))")
 	case "set_usage_observer":
 		return mapTarget(target, "set_usage_observer(observer)", "AxGlobals.setUsageObserver(observer)", "axllm::set_usage_observer(observer)", "axllm.SetUsageObserver(observer)", "set_usage_observer(observer)")
 	case "AxRuntimeHooks":
@@ -2018,6 +2038,7 @@ func BuildConformanceCoverageManifest(model AxRuntimeModel, target string) (Conf
 		{"axai", "ai_session_state", "", "semantic"},
 		{"axai", "ai_stream", "", "transport-boundary"},
 		{"axai", "ai_embed", "", "transport-boundary"},
+		{"axai", "ai_before_execution", "", "semantic"},
 		{"axai", "ai_usage_observer", "", "semantic"},
 		{"axai", "ai_runtime_hooks", "", "semantic"},
 		{"axai", "ai_transcribe", "", "transport-boundary"},
@@ -2515,7 +2536,7 @@ func packageReadmeConfigForTarget(target string, network string) packageReadmeCo
 			RuntimeProfiles: readmeLines(
 				"Optional profile files in this package:",
 				"",
-				"- `javascript-quickjs`: JavaScript actor code through a QuickJS protocol server via `ProcessCodeRuntime`.",
+				"- `javascript-quickjs`: JavaScript actor code in QuickJS via the optional `runtime-quickjs` extra. The process adapter also supports a QuickJS protocol server.",
 				"- `python-pyodide`: Python actor code through a Pyodide JSONL protocol server.",
 				"",
 				"See `examples/runtime_profiles/README.md` for setup, policy, and verification details.",
@@ -2559,7 +2580,7 @@ func packageReadmeConfigForTarget(target string, network string) packageReadmeCo
 				"- Java package: `dev.axllm.ax`",
 				"- Maven artifact metadata: `dev.axllm:ax`",
 				"- Build metadata: `pom.xml`, `build.gradle`, and `settings.gradle`",
-				"- Optional QuickJS4J metadata stays under `examples/runtime_profiles/`",
+				"- Optional QuickJS metadata stays under `examples/runtime_profiles/`",
 				"- Network support: "+network,
 			),
 			NoKeyExamples: readmeLines(
@@ -2595,7 +2616,7 @@ func packageReadmeConfigForTarget(target string, network string) packageReadmeCo
 			RuntimeProfiles: readmeLines(
 				"Optional profile files in this package:",
 				"",
-				"- `javascript-quickjs`: JavaScript actor code in QuickJS4J.",
+				"- `javascript-quickjs`: JavaScript actor code in QuickJS through Chicory.",
 				"- `python-pyodide`: Python actor code through a Pyodide JSONL protocol server.",
 				"",
 				"See `examples/runtime_profiles/README.md` for setup, policy, and verification details.",
@@ -2846,6 +2867,21 @@ func packageReadmeConfigForTarget(target string, network string) packageReadmeCo
 
 func readmeLines(lines ...string) string {
 	return strings.Join(lines, "\n")
+}
+
+func renderJavaQuickJSSession() string {
+	encoded := base64.StdEncoding.EncodeToString([]byte(quickJSWasm))
+	var chunks []string
+	// A JVM string constant can contain at most 65,535 bytes.
+	const chunkSize = 12000
+	for offset := 0; offset < len(encoded); offset += chunkSize {
+		chunks = append(chunks, javaStringLiteral(encoded[offset:min(offset+chunkSize, len(encoded))]))
+	}
+	template := strings.NewReplacer(
+		"{{AX_QUICKJS_WASM_DATA}}", strings.Join(chunks, ",\n        "),
+		"{{AX_QUICKJS_LICENSE}}", strings.TrimSpace(strings.ReplaceAll(quickJSWasmLicense, " \n", "\n")),
+	).Replace(javaQuickJSCodeSession)
+	return renderRuntimeHostNamespaces(template, javaStringLiteral)
 }
 
 func renderRuntimeHostNamespaces(template string, quoteString func(string) string) string {
