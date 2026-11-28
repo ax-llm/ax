@@ -542,6 +542,64 @@
         },
         {
           "target_name": "cpp",
+          "canonical_name": "AxBeforeExecutionEvent",
+          "public_name": "axllm::AxBeforeExecutionEvent",
+          "kind": "type",
+          "description": "Metadata and merged usage attribution for an operation awaiting authorization.",
+          "form": "axllm::AxBeforeExecutionEvent",
+          "important_options": [
+            "operation",
+            "context",
+            "execution path",
+            "program ID",
+            "provider",
+            "model",
+            "streaming"
+          ],
+          "returns": "execution event"
+        },
+        {
+          "target_name": "cpp",
+          "canonical_name": "AxBeforeExecution",
+          "public_name": "axllm::AxBeforeExecution",
+          "kind": "interface",
+          "description": "Process-wide predicate invoked before program runs and standard model requests.",
+          "form": "axllm::AxBeforeExecution",
+          "important_options": [
+            "execution event",
+            "allow",
+            "deny"
+          ],
+          "returns": "decision or error"
+        },
+        {
+          "target_name": "cpp",
+          "canonical_name": "AxExecutionDeniedError",
+          "public_name": "axllm::AxExecutionDeniedError",
+          "kind": "type",
+          "description": "An execution denial that retains any callback failure as its cause.",
+          "form": "axllm::AxExecutionDeniedError",
+          "important_options": [
+            "operation",
+            "cause"
+          ],
+          "returns": "non-retryable execution error"
+        },
+        {
+          "target_name": "cpp",
+          "canonical_name": "set_before_execution",
+          "public_name": "axllm::set_before_execution",
+          "kind": "function",
+          "description": "Register, replace, or clear the process-wide execution guard.",
+          "form": "axllm::set_before_execution(guard)",
+          "important_options": [
+            "guard",
+            "clear"
+          ],
+          "returns": "void"
+        },
+        {
+          "target_name": "cpp",
           "canonical_name": "AxRuntimeHooks",
           "public_name": "axllm::AxRuntimeHooks",
           "kind": "type",
@@ -620,7 +678,7 @@
           "canonical_name": "AxGlobals",
           "public_name": "axllm::AxGlobals",
           "kind": "type",
-          "description": "Process-wide live defaults for runtime hooks and usage observation.",
+          "description": "Process-wide configuration for execution policy, runtime hooks, and usage observation.",
           "form": "axllm::AxGlobals",
           "important_options": [
             "rate limiter",

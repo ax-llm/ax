@@ -23,20 +23,7 @@ This ledger tracks portable TypeScript behavior that should be migrated into AxI
 
 ## Open
 
-- `axir-2026-11-20-treat-falsy-values-and-keys-as-real-lru-cache-entries` [axgen] Treat falsy values and keys as real LRU cache entries
-  - Status: open
-  - Source PR: #916
-  - Source commit: `ca1e927dcdbb37a63b83ca3f0fb7b1080993937a`
-  - TS paths: `src/ax/dsp/util.ts`, `src/ax/dsp/util.test.ts`
-  - Impact: Generated Python, Java, C++, Go, and Rust packages key their LRU cache on truthiness: a cached 0/false/empty string is re-read as a miss, and an empty or 0 key is never evicted, so the cache grows past maxSize.
-  - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
-- `axir-2026-11-21-forward-contextoptions-description-to-the-distiller-stage` [axagent] Forward contextOptions.description to the distiller stage
-  - Status: open
-  - Source PR: #919
-  - Source commit: `85f64c872a9be8d29cf0f50413a79785deeb79ba`
-  - TS paths: `src/ax/agent/coordinator.test.ts`
-  - Impact: Generated runtimes may drop the distiller-specific prompt addendum from contextOptions.description
-  - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
+No entries.
 
 ## Done
 
@@ -1670,3 +1657,79 @@ This ledger tracks portable TypeScript behavior that should be migrated into AxI
   - Completed at: 2026-11-17
   - Completed by: `befbfb6dbff4dd57d06928802cd9aea3def9df51`
   - Verification: `All five embedded JavaScript conformance runners passed 17 cases each, including discovery before execution, observation before side effects, deterministic batches, and partial batch failures. The observation regression fails on the previous main. The TypeScript-derived replay fixture, AxIR semantic parity, focused TypeScript regressions, and 72 fast compiler tests passed.`
+- `axir-2026-11-20-treat-falsy-values-and-keys-as-real-lru-cache-entries` [axgen] Treat falsy values and keys as real LRU cache entries
+  - Status: done
+  - Source PR: #916
+  - Source commit: `ca1e927dcdbb37a63b83ca3f0fb7b1080993937a`
+  - TS paths: `src/ax/dsp/util.ts`, `src/ax/dsp/util.test.ts`
+  - Impact: Generated Python, Java, C++, Go, and Rust packages key their LRU cache on truthiness: a cached 0/false/empty string is re-read as a miss, and an empty or 0 key is never evicted, so the cache grows past maxSize.
+  - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
+  - Completed at: 2026-11-28
+  - Completed by: `c0ba2abb74160cfe6b8541686851541ebe7d66f7`
+  - Verification: `The TypeScript LRU tests pass. The shared port scanner in ir/axcore/stream.axir recomputes partial prefixes and has no LRU cache state. The generated ports execute the same stream matching fixtures without an eviction path.`
+- `axir-2026-11-21-forward-contextoptions-description-to-the-distiller-stage` [axagent] Forward contextOptions.description to the distiller stage
+  - Status: done
+  - Source PR: #919
+  - Source commit: `85f64c872a9be8d29cf0f50413a79785deeb79ba`
+  - TS paths: `src/ax/agent/coordinator.test.ts`
+  - Impact: Generated runtimes may drop the distiller-specific prompt addendum from contextOptions.description
+  - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
+  - Completed at: 2026-11-28
+  - Completed by: `c0ba2abb74160cfe6b8541686851541ebe7d66f7`
+  - Verification: `The stage-specific conformance fixture checks distinct distiller, executor, and responder addenda and verifies that they do not appear in the other stages. It passes in all five generated SDKs.`
+- `axir-2026-11-14-enforce-agent-discovery-and-result-observation-boundaries` [axagent] Enforce agent discovery and result observation boundaries
+  - Status: done
+  - TS paths: `src/ax/ai/types.ts`, `src/ax/dsp/sig.ts`, `src/ax/agent/`, `src/ax/funcs/jsRuntime.ts`, `src/ax/funcs/worker.runtime.ts`
+  - Impact: Port inspect-by-default tool results, explicit deterministic data result policy, declarative independent-call batches with ordered outcomes, discovery preflight and pauses, and retained initialized values without replaying old code. Preserve pending-call and continuation ownership within the originating execution, including timeout/cancellation boundaries, bounded structural observation previews, and complete argument/return descriptions in callable docs.
+  - Suggested AxIR work: The real-runtime fixture covers ordered outcomes, mixed success and failure, discovery preflight, observation pauses, and reuse across all five generated JavaScript profiles. Data descriptors allow same-turn chaining.; Ordinary host tools now dispatch in groups of up to eight. Delegation stays on the parent run's owning thread. Inline contracts include schema descriptions and module discovery lists callables separately from loading exact contracts.; Complete execution ownership and deadline propagation for pending host calls and stale continuations on the remaining profiles.; Run npm run axir:conformance:check and npm run test:axir.
+  - Completed at: 2026-11-28
+  - Completed by: `c0ba2abb74160cfe6b8541686851541ebe7d66f7`
+  - Verification: `Real JavaScript conformance passes in all five generated SDKs with discovery preflight, ordered data batches, failed members, retained bindings, isolated stale callbacks, and recovery after a deadline. Native MCP tests cover existing module expansion for provider tool loops.`
+- `axir-2026-11-14-preserve-optional-function-arguments-in-openai-responses` [axai] Preserve optional function arguments in OpenAI Responses
+  - Status: done
+  - TS paths: `src/ax/ai/openai/responses_api.ts`
+  - Impact: AxIR and TypeScript send strict: false for Responses function tools so optional properties can be omitted. The TypeScript-derived fixture checks nested required fields and verifies that a strict JSON Schema response format stays strict.
+  - Suggested AxIR work: Verify the TypeScript-derived request fixture in all five generated SDKs.
+  - Completed at: 2026-11-28
+  - Completed by: `c0ba2abb74160cfe6b8541686851541ebe7d66f7`
+  - Verification: `TypeScript request tests and all five generated SDKs verify strict: false for function tools while preserving strict structured output schemas.`
+- `axir-2026-11-16-preserve-discovery-misses-and-readable-nested-observation-previe` [axagent] Preserve discovery misses and readable nested observation previews
+  - Status: done
+  - TS paths: `src/ax/agent/agentInternal/runtimeGlobals.ts`
+  - Impact: Unknown discovery names must produce recovery feedback without becoming loaded contracts; bounded structured observations must retain complete values and reallocate unused space to nested fields.
+  - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
+  - Completed at: 2026-11-28
+  - Completed by: `c0ba2abb74160cfe6b8541686851541ebe7d66f7`
+  - Verification: `Real JavaScript conformance covers missing callables and bounded structural previews in all five ports.`
+- `axir-2026-11-16-preserve-fresh-observations-and-truthful-paused-execution-replay` [axagent] Preserve fresh observations and truthful paused execution replay
+  - Status: done
+  - TS paths: `src/ax/agent/agentInternal/runtimeExecution.ts`, `src/ax/agent/agentInternal/runtimeExecutionHelpers.ts`, `src/ax/agent/agentInternal/turnObservations.ts`, `src/ax/agent/agentInternal/runtimeGlobals.ts`, `src/ax/agent/agentInternal/actorLoopTurn.ts`, `src/ax/agent/contextManager.ts`, `src/ax/agent/templates/rlm/executor.md`
+  - Impact: Full context keeps the configured fresh runtime output ceiling; complete compact tool results survive at the exact size limit, and short batch results leave their unused space for longer siblings. Paused execution records observed call names and initialized bindings, omits incomplete submitted programs from model replay and checkpoint inputs, and never infers completed writes or finalization from their unexecuted suffix. Preserve raw code in saved audit state and correct executor instructions.
+  - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
+  - Completed at: 2026-11-28
+  - Completed by: `c0ba2abb74160cfe6b8541686851541ebe7d66f7`
+  - Verification: `All five generated runners pass the replay and real observation tests, which cover initialized values, omitted blocked statements, and compacted older output.`
+- `axir-2026-11-16-retain-shared-distiller-bindings-across-clarification` [axagent] Retain shared distiller bindings across clarification
+  - Status: done
+  - TS paths: `src/ax/agent/agentInternal/actorLoop.ts`
+  - Impact: When a distiller asks for clarification in a shared JavaScript session, AxIR snapshots its runtime bindings before closing the session and restores them from the agent state for the follow-up.
+  - Suggested AxIR work: Verify that forward and streaming clarification capture the bindings and that a follow-up restores them in both actor stages.
+  - Completed at: 2026-11-28
+  - Completed by: `c0ba2abb74160cfe6b8541686851541ebe7d66f7`
+  - Verification: `Forward and streaming clarification fixtures preserve initialized distiller state across recovery in all five generated SDKs.`
+- `axir-2026-11-16-return-detached-promise-errors-to-their-owning-runtime-turn` [axagent] Return detached promise errors to their owning runtime turn
+  - Status: done
+  - TS paths: `src/ax/funcs/worker.runtime.ts`
+  - Impact: Ignored async IIFEs and local promise-chain rejections must produce feedback before the model continues, preserve initialized runtime state, and not crash the worker on a later inspection or patch operation. Settle rejection notifications after draining work without allowing new detached host calls.
+  - Suggested AxIR work: Go, C++, and Rust report detached rejections in the originating turn and retain initialized bindings. Go also tests that an older suspended continuation cannot dispatch in a later turn.; Wire native rejection reporting into the Python quickjs and Java quickjs4j profiles. Their current public bindings expose no unhandled-rejection hook.; Verify rejection handling and stale callback isolation on all five runtime profiles.
+  - Completed at: 2026-11-28
+  - Completed by: `c0ba2abb74160cfe6b8541686851541ebe7d66f7`
+  - Verification: `Five embedded JavaScript engines pass the detached rejection, handled rejection, stale resolver, and timeout recovery fixtures. Python Wasmtime and Java Chicory expose the QuickJS rejection tracker.`
+- `axir-2026-11-26-global-attributed-execution-guard` [axai] Global attributed execution guard
+  - Status: done
+  - TS paths: `src/ax/ai/base.ts`, `src/ax/ai/executionGuard.ts`, `src/ax/ai/index.ts`, `src/ax/ai/openai/chat_session.ts`, `src/ax/ai/types.ts`, `src/ax/ai/usage.ts`, `src/ax/ai/wrap.ts`, `src/ax/agent/AxAgent.ts`, `src/ax/agent/agentInternal/coordinator.ts`, `src/ax/agent/agentInternal/pipelineForward.ts`, `src/ax/agent/agentInternal/runtimeExecutionLlmQuery.ts`, `src/ax/agent/agentInternal/runtimeGlobals.ts`, `src/ax/agent/runtime.ts`, `src/ax/dsp/functions.ts`, `src/ax/dsp/generate.ts`, `src/ax/dsp/globals.ts`, `src/ax/flow/flow.ts`, `src/ax/flow/types.ts`
+  - Impact: The process-wide beforeExecution policy passes merged usage attribution and returns a non-retryable denial before program and model operations. Core owns the portable event and context merge, and Python, Go, Java, C++, and Rust adapters implement the callback.
+  - Suggested AxIR work: Verify the TypeScript-derived before-execution fixture in all five generated SDKs.
+  - Completed at: 2026-11-28
+  - Completed by: `c0ba2abb74160cfe6b8541686851541ebe7d66f7`
+  - Verification: `TypeScript and all five generated SDKs pass execution guard tests for attributed provider operations, blocked calls, and metadata propagation.`

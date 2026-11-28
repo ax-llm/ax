@@ -535,6 +535,7 @@ public class OpenAICompatibleClient extends AxBaseAI implements AxChatSession.Pr
     Map<String, Object> payload = Core.asMap(Core.provider_build_chat_request(profile, req, streamOptions));
     Object modelName = req.getOrDefault("model", payload.getOrDefault("model", model));
     String selectedModel = String.valueOf(modelName);
+    AxGlobals.checkExecution("chat", streamOptions, Map.of("provider", name, "model", selectedModel, "streaming", true));
     lastUsedChatModel = selectedModel;
     lastUsedModelConfig = new LinkedHashMap<>(modelConfig);
     Map<String, Object> spanAttributes = Map.of("ax.operation", "chat", "ax.ai", name, "ax.model", selectedModel, "ax.streaming", true);
@@ -594,9 +595,10 @@ public class OpenAICompatibleClient extends AxBaseAI implements AxChatSession.Pr
 
   @Override public Map<String,Object> transcribe(Map<String,Object> request,Map<String,Object> options)throws Exception{
     AxCancellationToken cancellation=cancellation(options);if(cancellation!=null)cancellation.throwIfCancelled();
-    Map<String, Object> payload = Core.asMap(Core.provider_build_transcribe_request(profile, request));
     Map<String, Object> descriptor = Core.asMap(Core.provider_operation_descriptor(profile, "transcribe"));
     Object modelName = request.getOrDefault("model", descriptor.getOrDefault("defaultModel", model));
+    AxGlobals.checkExecution("transcribe", mergedOptions(options), Map.of("provider", name, "model", String.valueOf(modelName)));
+    Map<String, Object> payload = Core.asMap(Core.provider_build_transcribe_request(profile, request));
     String bodyKey = "multipart".equals(String.valueOf(descriptor.getOrDefault("body", "json"))) ? "data" : "json";
     Map<String, Object> query = Core.asMap(payload.remove("query"));
     String endpoint = operationPath("transcribe", modelName);
@@ -622,9 +624,10 @@ public class OpenAICompatibleClient extends AxBaseAI implements AxChatSession.Pr
 
   @Override public Map<String,Object> speak(Map<String,Object> request,Map<String,Object> options)throws Exception{
     AxCancellationToken cancellation=cancellation(options);if(cancellation!=null)cancellation.throwIfCancelled();
-    Map<String, Object> payload = Core.asMap(Core.provider_build_speak_request(profile, request));
     Map<String, Object> descriptor = Core.asMap(Core.provider_operation_descriptor(profile, "speak"));
     Object modelName = request.getOrDefault("model", descriptor.getOrDefault("defaultModel", model));
+    AxGlobals.checkExecution("speak", mergedOptions(options), Map.of("provider", name, "model", String.valueOf(modelName)));
+    Map<String, Object> payload = Core.asMap(Core.provider_build_speak_request(profile, request));
     String bodyKey = "multipart".equals(String.valueOf(descriptor.getOrDefault("body", "json"))) ? "data" : "json";
     boolean binary = "binary".equals(String.valueOf(descriptor.get("response")));
     Object raw = requestJson(operationPath("speak", modelName), payload, false, bodyKey, binary, operationMethod("speak"), "speak",cancellation, mergedOptions(options));

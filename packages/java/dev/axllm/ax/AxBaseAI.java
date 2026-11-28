@@ -57,16 +57,7 @@ public abstract class AxBaseAI implements AxAIService {
   protected String modelCatalogProvider() { return name; }
 
   protected Map<String, Object> mergedOptions(Map<String, Object> callOptions) {
-    Map<String, Object> overrides = AxRuntimeHooks.strip(callOptions);
-    Map<String, Object> merged = Core.asMap(Core.mapMerge(options, overrides));
-    Object defaultContext = options.getOrDefault("usage_context", options.get("usageContext"));
-    Object overrideContext = overrides.getOrDefault("usage_context", overrides.get("usageContext"));
-    Map<String, Object> context = Core.asMap(Core.merge_usage_context(defaultContext, overrideContext));
-    if (!context.isEmpty()) {
-      merged.put("usage_context", context);
-      merged.put("usageContext", context);
-    }
-    return merged;
+    return Core.asMap(Core.merge_attributed_options(options, AxRuntimeHooks.strip(callOptions)));
   }
 
   protected static AxCancellationToken cancellation(Map<String,Object> options){
@@ -102,7 +93,6 @@ public abstract class AxBaseAI implements AxAIService {
     // Expensive models need confirmation before any request. Only the call
     // options (or a model-key entry) confirm; the client's own options don't.
     Core.provider_require_expensive_model_confirmation(modelCatalogProvider(), selectedModel, options, AxRuntimeHooks.strip(callOptions));
-    if(cancellation!=null)ACTIVE_CANCELLATION.set(cancellation);
     Map<String, Object> mergedConfig = Core.asMap(Core.merge_model_config(modelConfig, req.get("model_config"), mergedOptions));
     if (mergedOptions.containsKey("stream")) mergedConfig.put("stream", Boolean.TRUE.equals(mergedOptions.get("stream")));
     req = new LinkedHashMap<>(req);
@@ -112,6 +102,8 @@ public abstract class AxBaseAI implements AxAIService {
     lastUsedModelConfig = new LinkedHashMap<>(mergedConfig);
     Map<String, Object> finalRequest = req;
     boolean streaming = Boolean.TRUE.equals(mergedConfig.get("stream"));
+    AxGlobals.checkExecution("chat", mergedOptions, Map.of("provider", name, "model", selectedModel, "streaming", streaming));
+    if(cancellation!=null)ACTIVE_CANCELLATION.set(cancellation);
     Map<String, Object> attributes = Map.of("ax.operation", "chat", "ax.ai", name, "ax.model", selectedModel, "ax.streaming", streaming);
     AxSpan span = AxGlobals.startSpan(hooks, "ax_llm_chat", "client", attributes, AxGlobals.currentSpan());
     AxGlobals.recordMetric(hooks.meter(), "counter", "ax_llm_requests_total", 1, AxGlobals.labeled(attributes, options, callOptions, false));
@@ -145,7 +137,6 @@ public abstract class AxBaseAI implements AxAIService {
 
   public Map<String, Object> embed(Map<String, Object> request, Map<String, Object> callOptions) throws Exception {
     AxCancellationToken cancellation=cancellation(callOptions);if(cancellation!=null)cancellation.throwIfCancelled();
-    if(cancellation!=null)ACTIVE_CANCELLATION.set(cancellation);
     AxRuntimeHooks hooks = AxGlobals.effective(callOptions, runtimeHooks);
     Map<String, Object> resolved = resolveModelKey(request, callOptions, true);
     request = Core.asMap(resolved.get("request"));
@@ -159,6 +150,8 @@ public abstract class AxBaseAI implements AxAIService {
     req.put("embed_model", selected);
     lastUsedEmbedModel = selected;
     Map<String, Object> mergedOptions = mergedOptions(callOptions);
+    AxGlobals.checkExecution("embed", mergedOptions, Map.of("provider", name, "model", selected, "streaming", false));
+    if(cancellation!=null)ACTIVE_CANCELLATION.set(cancellation);
     Map<String, Object> attributes = Map.of("ax.operation", "embed", "ax.ai", name, "ax.model", selected, "ax.streaming", false);
     AxSpan span = AxGlobals.startSpan(hooks, "ax_llm_embed", "client", attributes, AxGlobals.currentSpan());
     AxGlobals.recordMetric(hooks.meter(), "counter", "ax_llm_requests_total", 1, AxGlobals.labeled(attributes, options, callOptions, false));

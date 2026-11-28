@@ -3174,6 +3174,7 @@ writeFixture('deepseek-responses-reasoning-tool-loop', {
       tools: [
         {
           type: 'function',
+          strict: false,
           name: 'query',
           description: 'Query warehouse',
           parameters: {},
@@ -3742,6 +3743,7 @@ writeFixture('responses-tool-call', {
       tools: [
         {
           type: 'function',
+          strict: false,
           name: 'search',
           description: 'Search docs',
           parameters: {
@@ -3833,6 +3835,7 @@ writeFixture('responses-forced-function-tool-choice', {
       tools: [
         {
           type: 'function',
+          strict: false,
           name: 'search',
           description: 'Search docs',
           parameters: {
@@ -5404,6 +5407,7 @@ for (const provider of ['meta', 'meta-chat', 'meta-messages']) {
               : [
                   {
                     type: 'function',
+                    strict: false,
                     name: '__axOutput',
                     description: 'Emit output',
                     parameters: outputTool.parameters,
@@ -12978,7 +12982,7 @@ writeFixture('bedrock-openai-gpt-6-astra-tools-use-responses', {
     url: `${bedrockMantleURL}/responses`,
     json: {
       model: 'openai.gpt-6-astra',
-      tools: [{ type: 'function', ...bedrockTool }],
+      tools: [{ type: 'function', ...bedrockTool, strict: false }],
     },
   },
   expected_transport_json_absent: ['temperature'],
@@ -13327,7 +13331,7 @@ writeFixture('gpt-6-1-sol-tools-use-responses', {
     url: 'https://api.openai.com/v1/responses',
     json: {
       model: AxAIOpenAIModel.GPT61Sol,
-      tools: [{ type: 'function', ...bedrockTool }],
+      tools: [{ type: 'function', ...bedrockTool, strict: false }],
       reasoning: { effort: 'low' },
     },
   },

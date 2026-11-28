@@ -9,6 +9,7 @@ import java.util.function.Consumer;
 public final class AxGlobals {
   private static final AtomicReference<Consumer<AxUsageEvent>> USAGE_OBSERVER =
       new AtomicReference<>();
+  private static final AtomicReference<AxBeforeExecution> BEFORE_EXECUTION = new AtomicReference<>();
   private static final AtomicReference<AxRateLimiter> RATE_LIMITER = new AtomicReference<>();
   private static final AtomicReference<AxTracer> TRACER = new AtomicReference<>();
   private static final AtomicReference<AxMeter> METER = new AtomicReference<>();
@@ -23,6 +24,35 @@ public final class AxGlobals {
   static Runnable inherit(Runnable action) {
     Frame captured=FRAME.get();
     return ()->{Frame previous=FRAME.get();FRAME.set(captured);try{action.run();}finally{if(previous==null)FRAME.remove();else FRAME.set(previous);}};
+  }
+
+  /** Installs the process-wide execution guard. Pass null to clear it. */
+  public static void setBeforeExecution(AxBeforeExecution guard) {
+    BEFORE_EXECUTION.set(guard);
+  }
+
+  static void checkExecution(String operation, Map<String, Object> options, Map<String, Object> metadata) {
+    AxBeforeExecution guard = BEFORE_EXECUTION.get();
+    if (guard != null) checkExecution(guard, operation, options, metadata);
+  }
+
+  private static void checkExecution(AxBeforeExecution guard, String operation, Map<String, Object> options, Map<String, Object> metadata) {
+    boolean allowed;
+    try {
+      var event = new AxBeforeExecutionEvent(Core.asMap(Core.build_before_execution_event(operation, options, metadata)));
+      allowed = guard.check(event);
+    } catch (Exception failure) {
+      throw new AxExecutionDeniedError(operation, failure);
+    }
+    if (!allowed) throw new AxExecutionDeniedError(operation, null);
+  }
+
+  static void checkProgramExecution(String operation, AiClient client, Map<String, Object> defaults, Map<String, Object> options, String programId, boolean streaming) {
+    AxBeforeExecution guard = BEFORE_EXECUTION.get();
+    if (guard == null) return;
+    var serviceOptions = client instanceof AxAIService service ? service.getOptions() : Map.<String, Object>of();
+    var attributed = Core.inherit_usage_context(defaults, options);
+    checkExecution(guard, operation, Core.asMap(Core.inherit_usage_context(serviceOptions, attributed)), Map.of("programId", programId, "streaming", streaming));
   }
 
   public static void setUsageObserver(Consumer<AxUsageEvent> observer) {

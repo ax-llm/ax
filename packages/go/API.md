@@ -396,6 +396,46 @@ Register, replace, or clear the process-wide usage observer.
 axllm.SetUsageObserver(func(event axllm.AxUsageEvent) { events = append(events, event) })
 ```
 
+### `axllm.AxBeforeExecutionEvent`
+
+Metadata and merged usage attribution for an operation awaiting authorization.
+
+- Canonical Ax concept: `AxBeforeExecutionEvent`
+- Kind: `type`
+- Form: `axllm.AxBeforeExecutionEvent`
+- Returns: `execution event`
+- Important options: operation, context, execution path, program ID, provider, model, streaming
+
+### `axllm.AxBeforeExecution`
+
+Process-wide predicate invoked before program runs and standard model requests.
+
+- Canonical Ax concept: `AxBeforeExecution`
+- Kind: `interface`
+- Form: `axllm.AxBeforeExecution`
+- Returns: `decision or error`
+- Important options: execution event, allow, deny
+
+### `axllm.AxExecutionDeniedError`
+
+An execution denial that retains any callback failure as its cause.
+
+- Canonical Ax concept: `AxExecutionDeniedError`
+- Kind: `type`
+- Form: `axllm.AxExecutionDeniedError`
+- Returns: `non-retryable execution error`
+- Important options: operation, cause
+
+### `axllm.SetBeforeExecution`
+
+Register, replace, or clear the process-wide execution guard.
+
+- Canonical Ax concept: `set_before_execution`
+- Kind: `function`
+- Form: `axllm.SetBeforeExecution(guard)`
+- Returns: `void`
+- Important options: guard, clear
+
 ### `axllm.AxRuntimeHooks`
 
 Non-serializable rate limiter, tracer, and meter overrides for one service or program execution.
@@ -452,7 +492,7 @@ Dependency-neutral meter for Ax counters, histograms, and gauges.
 
 ### `axllm.AxGlobals`
 
-Process-wide live defaults for runtime hooks and usage observation.
+Process-wide configuration for execution policy, runtime hooks, and usage observation.
 
 - Canonical Ax concept: `AxGlobals`
 - Kind: `type`

@@ -50,7 +50,7 @@ System.out.println(schema.get("properties"));
 - Java package: `dev.axllm.ax`
 - Maven artifact metadata: `dev.axllm:ax`
 - Build metadata: `pom.xml`, `build.gradle`, and `settings.gradle`
-- Optional QuickJS4J metadata stays under `examples/runtime_profiles/`
+- Optional QuickJS metadata stays under `examples/runtime_profiles/`
 - Network support: available
 
 Shared Ax behavior is Core-owned. The generated target code stays focused on idiomatic wrappers, transports, dynamic value helpers, and host-runtime boundaries. Authentication-required profiles accept a static key or a credential callback; the callback is invoked on every request attempt and its headers override static profile authentication.
@@ -99,7 +99,7 @@ This package is not a TypeScript transpiler. AxIR compiles shared Ax semantics i
 
 Optional profile files in this package:
 
-- `javascript-quickjs`: JavaScript actor code in QuickJS4J.
+- `javascript-quickjs`: JavaScript actor code in QuickJS through Chicory.
 - `python-pyodide`: Python actor code through a Pyodide JSONL protocol server.
 
 See `examples/runtime_profiles/README.md` for setup, policy, and verification details.

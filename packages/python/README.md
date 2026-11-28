@@ -88,7 +88,7 @@ This package is not a TypeScript transpiler. AxIR compiles shared Ax semantics i
 
 Optional profile files in this package:
 
-- `javascript-quickjs`: JavaScript actor code through a QuickJS protocol server via `ProcessCodeRuntime`.
+- `javascript-quickjs`: JavaScript actor code in QuickJS via the optional `runtime-quickjs` extra. The process adapter also supports a QuickJS protocol server.
 - `python-pyodide`: Python actor code through a Pyodide JSONL protocol server.
 
 See `examples/runtime_profiles/README.md` for setup, policy, and verification details.
