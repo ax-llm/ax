@@ -38,6 +38,15 @@ type Value = any
 type AxUsageContext = map[string]Value
 type AxUsageEvent = map[string]Value
 type AxUsageObserver func(AxUsageEvent)
+type AxBeforeExecutionEvent = map[string]Value
+type AxBeforeExecution func(context.Context, AxBeforeExecutionEvent) (bool, error)
+
+// AxExecutionDeniedError reports a policy denial and preserves a callback error as its cause.
+type AxExecutionDeniedError struct { AxError }
+
+func executionDenied(operation string, cause error) AxExecutionDeniedError {
+    return AxExecutionDeniedError{AxError{Category: "execution-denied", Type: "AxExecutionDeniedError", Message: "Ax execution denied for " + operation, cause: cause}}
+}
 
 type AxRateLimitInfo struct {
 	Operation          string
@@ -445,6 +454,55 @@ func beginLabeledRuntimeScope(ctx context.Context, callHooks, programHooks AxRun
 var usageObserverState struct {
 	sync.RWMutex
 	observer AxUsageObserver
+    guard AxBeforeExecution
+}
+
+// SetBeforeExecution installs a process-wide guard. Pass nil to clear it.
+func SetBeforeExecution(guard AxBeforeExecution) {
+    usageObserverState.Lock()
+    usageObserverState.guard = guard
+    usageObserverState.Unlock()
+}
+
+func beforeExecutionGuard() AxBeforeExecution {
+    usageObserverState.RLock()
+    defer usageObserverState.RUnlock()
+    return usageObserverState.guard
+}
+
+func checkExecution(ctx context.Context, operation string, options, metadata map[string]Value) error {
+    guard := beforeExecutionGuard()
+    if guard == nil { return nil }
+    return runExecutionGuard(ctx, guard, operation, options, metadata)
+}
+
+func runExecutionGuard(ctx context.Context, guard AxBeforeExecution, operation string, options, metadata map[string]Value) (err error) {
+    defer func() {
+        if failure := recover(); failure != nil {
+            cause, ok := failure.(error)
+            if !ok { cause = fmt.Errorf("%v", failure) }
+            err = executionDenied(operation, cause)
+        }
+    }()
+    event := publicValue(mustCore(build_before_execution_event(operation, options, metadata)))
+    allowed, cause := guard(ctx, asMap(event))
+    if cause != nil || !allowed { return executionDenied(operation, cause) }
+    return nil
+}
+
+func checkProgramExecution(ctx context.Context, operation string, client AIClient, defaults, options map[string]Value, id string, streaming bool) error {
+    guard := beforeExecutionGuard()
+    if guard == nil { return nil }
+    for {
+        bound, ok := client.(contextBoundAIClient)
+        if !ok { break }
+        client = bound.inner
+    }
+    var serviceOptions map[string]Value
+    if known, ok := client.(interface { GetOptions() map[string]Value }); ok { serviceOptions = known.GetOptions() }
+    attributed := mustCore(inherit_usage_context(defaults, options))
+    attributed = mustCore(inherit_usage_context(serviceOptions, attributed))
+    return runExecutionGuard(contextForAIClient(client, ctx), guard, operation, asMap(attributed), Object("programId", id, "streaming", streaming))
 }
 
 func SetUsageObserver(observer AxUsageObserver) {
@@ -562,6 +620,8 @@ func IsRetryable(err error) bool {
 	if err == nil {
 		return false
 	}
+    var denied AxExecutionDeniedError
+    if errors.As(err, &denied) { return false }
 	var serviceErr AIServiceError
 	if errors.As(err, &serviceErr) {
 		switch serviceErr.Type {
@@ -1547,6 +1607,8 @@ func outermostAxError(err error) (AxError, bool) {
 		case AxError:
 			return e, true
         case AxDecisionRefusalError: return e.AxError, true
+		case AxExecutionDeniedError:
+			return e.AxError, true
 		case AxGenerateError:
 			return e.AxError, true
 		case AxAIServiceAbortedError:
@@ -1605,6 +1667,9 @@ func _core_decision_refusal_error(path Value, provenance Value) Value {
 func asError(value Value) error {
 	if err, ok := value.(error); ok { return err }
 	axErr := asAxError(value)
+	if axErr.Type == "AxExecutionDeniedError" {
+		return AxExecutionDeniedError{axErr}
+	}
 	if axErr.Type == "AxGenerateError" {
 		return AxGenerateError{axErr}
 	}
@@ -1971,18 +2036,7 @@ func _core_map_merge(left Value, right Value) Value {
 }
 
 func mergeAIOptions(defaults map[string]Value, overrides map[string]Value) map[string]Value {
-	merged := cloneMap(defaults)
-	for _, key := range orderedKeys(overrides) {
-		coreSet(merged, key, coreGet(overrides, key, nil))
-	}
-	defaultContext := coreGet(defaults, "usage_context", coreGet(defaults, "usageContext", nil))
-	overrideContext := coreGet(overrides, "usage_context", coreGet(overrides, "usageContext", nil))
-	context, err := merge_usage_context(defaultContext, overrideContext)
-	if err == nil && coreTruthy(context) {
-		coreSet(merged, "usage_context", context)
-		coreSet(merged, "usageContext", context)
-	}
-	return merged
+    return asMap(mustCore(merge_attributed_options(defaults, overrides)))
 }
 func _core_map_contains(values Value, key Value) Value {
 	m := asMap(values)
@@ -2247,6 +2301,8 @@ func _core_exception_message(err Value) Value { return display(coreGet(err, "mes
 type AxGenerateError struct { AxError }
 
 func _core_exception_generate(err Value, message Value) Value {
+    var denied AxExecutionDeniedError
+    if errors.As(asError(err), &denied) { return denied }
     return AxGenerateError{AxError{Category: "generate", Type: "AxGenerateError", Message: display(message), cause: asError(err)}}
 }
 
@@ -4727,6 +4783,7 @@ func (c *OpenAICompatibleClient) Chat(ctx context.Context, request map[string]Va
 		return nil, err
 	}
 	streaming := coreTruthy(coreGet(coreGet(request, "model_config", Object()), "stream", coreGet(mergedOptions, "stream", false)))
+    if err := checkExecution(ctx, "chat", mergedOptions, Object("provider", c.Name, "model", modelName, "streaming", streaming)); err != nil { return nil, err }
 	attributes, span, started := beginAIOperation(ctx, hooks, "chat", c.Name, modelName, streaming, clientOptions, options)
 	next := func() (Value, error) {
 		return safeValue(func() Value {
@@ -4987,6 +5044,7 @@ func (c *OpenAICompatibleClient) Embed(ctx context.Context, request map[string]V
 	hooks = effectiveRuntimeHooks(ctx, options, hooks)
 	mergedOptions := mergeAIOptions(c.optionsSnapshot(), stripRuntimeHooks(options))
 	modelName := display(coreGet(request, "embed_model", coreGet(request, "embedModel", coreGet(c.optionsSnapshot(), "embed_model", ""))))
+    if err := checkExecution(ctx, "embed", mergedOptions, Object("provider", c.Name, "model", modelName, "streaming", false)); err != nil { return nil, err }
 	attributes, span, started := beginAIOperation(ctx, hooks, "embed", c.Name, modelName, false, c.optionsSnapshot(), options)
 	next := func() (Value, error) {
 		return safeValue(func() Value {
@@ -5137,7 +5195,8 @@ func (c *OpenAICompatibleClient) StreamEvents(ctx context.Context, request map[s
 	prepared, prepareErr := safeValue(func() Value { return c.prepareChatRequest(request, streamConfigOptions) })
 	if prepareErr != nil { return nil, prepareErr }
 	realtimeRequest := asMap(prepared)
-	realtimeOptions := mergeAIOptions(c.optionsSnapshot(), stripRuntimeHooks(options))
+    if err := checkExecution(ctx, "chat", streamConfigOptions, Object("provider", c.Name, "model", display(coreGet(realtimeRequest, "model", "")), "streaming", true)); err != nil { return nil, err }
+	realtimeOptions := streamConfigOptions
 	useRealtime, routeErr := provider_should_use_realtime(c.Profile, display(coreGet(realtimeRequest, "model", "")), realtimeRequest, realtimeOptions)
 	if routeErr != nil { return nil, routeErr }
 	if useRealtime == true {
@@ -5523,8 +5582,9 @@ func normalizeTransportPayload(raw Value, call Value, options map[string]Value) 
 func (c *OpenAICompatibleClient) Transcribe(ctx context.Context, request map[string]Value, options map[string]Value) (Value, error) {
 	if err := contextCancellationError(ctx); err != nil { return nil, err }
 	value, err := safeValue(func() Value {
+        errorOptions := mergeAIOptions(c.optionsSnapshot(), options)
+        if err := checkExecution(ctx, "transcribe", errorOptions, Object("provider", c.Name, "model", coreGet(request,"model",nil))); err != nil { panic(err) }
 		transportReq := c.requestJSON(ctx, "transcribe", request, false, options)
-		errorOptions := mergeAIOptions(c.optionsSnapshot(), options)
 		raw, err := c.Transport.Call(ctx, transportReq)
 		if err != nil {
 			panic(providerNetworkError(err, transportReq, errorOptions))
@@ -5540,8 +5600,9 @@ func (c *OpenAICompatibleClient) Transcribe(ctx context.Context, request map[str
 func (c *OpenAICompatibleClient) Speak(ctx context.Context, request map[string]Value, options map[string]Value) (Value, error) {
 	if err := contextCancellationError(ctx); err != nil { return nil, err }
 	value, err := safeValue(func() Value {
+        errorOptions := mergeAIOptions(c.optionsSnapshot(), options)
+        if err := checkExecution(ctx, "speak", errorOptions, Object("provider", c.Name, "model", coreGet(request,"model",nil))); err != nil { panic(err) }
 		transportReq := c.requestJSON(ctx, "speak", request, false, options)
-		errorOptions := mergeAIOptions(c.optionsSnapshot(), options)
 		raw, err := c.Transport.Call(ctx, transportReq)
 		if err != nil {
 			panic(providerNetworkError(err, transportReq, errorOptions))
@@ -7775,11 +7836,7 @@ func (g *AxGen) runCancellation(ctx context.Context, options map[string]Value) (
 // runOptions are the constructor's options with the call's over them, as
 // TypeScript merges them for every forward: the call wins.
 func (g *AxGen) runOptions(options map[string]Value) map[string]Value {
-	merged := cloneMap(g.Options)
-	for _, key := range orderedKeys(options) {
-		coreSet(merged, key, options[key])
-	}
-	return merged
+    return mergeAIOptions(g.Options, options)
 }
 
 // cacheLookupFirst reads the cache for a forward before the run opens its
@@ -7823,6 +7880,9 @@ func (g *AxGen) forwardWithHooks(ctx context.Context, client AIClient, values ma
 	options = stripRuntimeHooks(options)
 	ctx, stopCancellation := g.runCancellation(ctx, options)
 	defer stopCancellation()
+    streaming := coreTruthy(coreGet(options, "stream", coreGet(g.Options, "stream", false)))
+    if err := checkProgramExecution(ctx, "gen", client, g.Options, options, g.ProgramID, streaming); err != nil { return nil, err }
+    options = asMap(mustCore(inherit_usage_context(g.Options, options)))
 	// As in TypeScript, the cache is read before the run's span and metrics:
 	// a hit, or a read error, records neither.
 	options, cached, hit, err := g.cacheLookupFirst(client, values, options, false)
@@ -8142,6 +8202,8 @@ func (g *AxGen) streamingForwardWith(ctx context.Context, client AIClient, value
 	options = stripRuntimeHooks(options)
 	ctx, stopCancellation := g.runCancellation(ctx, options)
 	defer stopCancellation()
+    if err := checkProgramExecution(ctx, "gen", client, g.Options, options, g.ProgramID, true); err != nil { return nil, err }
+    options = asMap(mustCore(inherit_usage_context(g.Options, options)))
 	if sink != nil {
 		// As in TypeScript, the cache is read before the run's span and
 		// metrics and a read error is ignored: a hit is one delta and records
@@ -8592,13 +8654,14 @@ func (a *AxAgent) StreamingForward(ctx context.Context, client AIClient, values 
 
 // run is forward, and with a sink the streaming forward.
 func (a *AxAgent) run(ctx context.Context, client AIClient, values map[string]Value, options map[string]Value, hooks AxRuntimeHooks, sink axGenDeltaSink) (output Value, forwardErr error) {
+    if err := checkProgramExecution(ctx, "agent", client, a.Options, options, "root.agent", sink != nil); err != nil { return nil, err }
 	attributes := Object("ax.program.id", "root.agent", "ax.program.type", "AxAgent")
 	if sink != nil {
 		coreSet(attributes, "ax.streaming", true)
 	}
 	ctx, _, finish := beginRuntimeScope(ctx, hooks, a.RuntimeHooks, "ax_gen_agent_forward", "ax_gen_agent", attributes)
 	defer func() { finish(forwardErr) }()
-	options = stripRuntimeHooks(options)
+	options = asMap(mustCore(inherit_usage_context(a.Options, stripRuntimeHooks(options))))
 	if a.PlaybookConfigError != nil {
 		return nil, a.PlaybookConfigError
 	}
@@ -9344,6 +9407,7 @@ func (f *AxFlow) forward(ctx context.Context, client AIClient, values map[string
 }
 func (f *AxFlow) forwardWithHooks(ctx context.Context, client AIClient, values map[string]Value, options map[string]Value, hooks AxRuntimeHooks) (out Value, err error) {
 	options = stripRuntimeHooks(options)
+    if err := checkProgramExecution(ctx, "flow", client, f.Options, options, display(coreGet(f.State,"program_id","root.flow")), false); err != nil { return nil, err }
 	// As in TypeScript, the flow reads its cache before its span and metrics,
 	// so a hit runs no node and records neither (@flow_cache_lookup_impl). On
 	// a miss the lookup goes to the forward as _ax_flow_cache_lookup, which
@@ -11612,6 +11676,9 @@ func (s *conformanceScriptedCodeSession) Execute(code string, options map[string
 	if expected := display(coreGet(step, "expected_code", "")); expected != "" && expected != code {
 		return Object("kind", "error", "error", Object("category", "runtime", "message", "expected code "+expected+", got "+code))
 	}
+	if expected := coreGet(step, "expected_bindings", nil); expected != nil {
+		assertSubset(s.Globals, expected, "runtime execute bindings")
+	}
 	for key, value := range asMap(coreGet(step, "bindings_patch", Object())) {
 		if key != "__order" {
 			coreSet(s.Globals, key, cloneValue(value))
@@ -12540,6 +12607,13 @@ func _core_agent_clarification_error(values ...Value) Value {
 	} else {
 		message = display(clarification)
 	}
+	if len(values) > 1 {
+		state := coreGet(values[1], "runtime_state", nil)
+		if coreGet(state, "runtimeBindings", nil) != nil {
+			payload = cloneValue(payload)
+			coreSet(payload, "state", cloneValue(state))
+		}
+	}
 	return Object("__error", "clarification", "message", message, "payload", payload)
 }
 func _core_agent_runtime_observation_boundaries(runtime Value) Value {
@@ -12930,6 +13004,68 @@ func _core_agent_callable_invoke(values ...Value) Value {
 		return Object("status", "ok", "value", copied)
 	}
 	return Object("status", "error", "error", "unknown callable: "+qualified)
+}
+
+func _core_agent_callable_invoke_group(state, requests, options Value) (Value, error) {
+	calls := asSlice(requests)
+	results := make([]Value, len(calls))
+	failures := make([]error, len(calls))
+	ctx, _ := coreGet(options, "context", nil).(context.Context)
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if deadline := num(coreGet(options, "runtime_turn_deadline_ms", 0)); deadline > 0 {
+		var stop context.CancelFunc
+		ctx, stop = context.WithDeadline(ctx, time.UnixMilli(int64(deadline)))
+		defer stop()
+	}
+	callOptions := cloneMap(asMap(options))
+	callOptions["context"] = ctx
+	control := coreGet(options, "control", nil)
+	invoke := func(index int) {
+		if err := contextCancellationError(ctx); err != nil {
+			failures[index] = err
+			return
+		}
+		if coreTruthy(_core_run_control_aborted(control)) {
+			failures[index] = AxError{Category: "aborted", Message: "Runtime execution ended before tool dispatch"}
+			return
+		}
+		result, err := safeValue(func() Value {
+			return _core_agent_callable_invoke(state, calls[index], callOptions)
+		})
+		if err != nil {
+			var axError AxError
+			if errors.As(err, &axError) && (axError.Category == "abort" || axError.Category == "aborted" || axError.Category == "user_error") {
+				failures[index] = err
+				return
+			}
+			result = Object("status", "error", "error", err.Error())
+		}
+		results[index] = result
+	}
+	if len(calls) == 1 {
+		invoke(0)
+	} else {
+		var workers sync.WaitGroup
+		for index := range calls {
+			workers.Add(1)
+			go func(index int) {
+				defer workers.Done()
+				invoke(index)
+			}(index)
+		}
+		workers.Wait()
+	}
+	for _, err := range failures {
+		if err != nil {
+			return nil, err
+		}
+	}
+	if err := contextCancellationError(ctx); err != nil {
+		return nil, err
+	}
+	return Array(results...), nil
 }
 
 // Generated conformance harness. It lives in the library package so it can
@@ -13608,6 +13744,8 @@ func runConformanceFixtureKind(fixture map[string]Value) {
 		runConformanceAIStream(fixture)
 	case "ai_cancellation":
 		runConformanceAICancellation(fixture)
+    case "ai_before_execution":
+        runConformanceAIBeforeExecution(fixture)
 	case "ai_usage_observer":
 		runConformanceAIUsageObserver(fixture)
 	case "ai_runtime_hooks":
@@ -15697,6 +15835,57 @@ func runConformanceAICredentialWrapper(fixture map[string]Value) {
 		panic(err)
 	}
 	assertTransportRequest(fixture, transport)
+}
+
+func runConformanceAIBeforeExecution(fixture map[string]Value) {
+    ctx := context.Background()
+    client, transport := conformanceAIClient(fixture)
+    request, options := asMap(fixture["request"]), asMap(fixture["call_options"])
+    expected := asMap(fixture["expected_event"])
+    input := Object("question", "Say hello.")
+    const spec = "question -> answer"
+    seen, usage := []Value{}, []Value{}
+    phase := "deny"
+    cause := fmt.Errorf("%s", display(fixture["callback_error"]))
+    SetBeforeExecution(func(_ context.Context, event AxBeforeExecutionEvent) (bool, error) {
+        seen = append(seen, publicValue(event))
+        coreSet(coreGet(event["context"], "attributes", Object()), "tier", -1)
+        if event["operation"] == "embed" { return false, cause }
+        return phase == "allow" || phase == "nested" && event["operation"] != "chat", nil
+    })
+    SetUsageObserver(func(event AxUsageEvent) { usage = append(usage, event) })
+    defer SetBeforeExecution(nil)
+    defer SetUsageObserver(nil)
+    deny := func(operation string, call func() error) {
+        start := len(seen)
+        err := call()
+        var denied AxExecutionDeniedError
+        if !errors.As(err, &denied) || denied.Type != fixture["expected_denial"] {
+            panic(fmt.Errorf("%s did not preserve the execution denial: %v", operation, err))
+        }
+        if operation == "embed" && !errors.Is(err, cause) { panic("lost guard error cause") }
+        assertSubset(seen[start], Object("operation", operation, "context", expected["context"]), "guard metadata")
+        if len(transport.Requests) != 0 { panic("denied call reached transport") }
+    }
+    deny("chat", func() error { _, err := client.Chat(ctx, request, options); return err })
+    direct := asMap(seen[0])
+    if !strings.EqualFold(display(direct["provider"]), display(expected["provider"])) { panic("incorrect provider in guard event") }
+    assertSubset(direct, Object("model", expected["model"], "streaming", false), "direct guard metadata")
+    deny("embed", func() error { _, err := client.Embed(ctx, Object("texts", Array("hello")), options); return err })
+    deny("chat", func() error { _, err := client.StreamEvents(ctx, request, options); return err })
+    assertSubset(seen[len(seen)-1], Object("streaming", true), "streaming guard metadata")
+    deny("speak", func() error { _, err := client.Speak(ctx, Object("text", "hello"), options); return err })
+    deny("transcribe", func() error { _, err := client.Transcribe(ctx, Object(), options); return err })
+    deny("gen", func() error { _, err := NewAx(spec,nil).Forward(ctx, client, input, options); return err })
+    deny("agent", func() error { _, err := NewAgent(spec,nil).Forward(ctx, client, input, options); return err })
+    deny("flow", func() error { _, err := NewFlow(nil).Forward(ctx, client, input, options); return err })
+    phase = "nested"
+    deny("flow", func() error { _, err := NewFlow(nil).Execute("qa",NewAx(spec,nil),nil).Forward(ctx,client,input,options); return err })
+    assertListSubset(seen[len(seen)-3:], Array(Object("operation","flow"),Object("operation","gen"),Object("operation","chat","executionPath","root/qa","context",expected["context"])), "nested guards")
+    phase = "allow"
+    if _, err := client.Chat(ctx,request,options); err != nil { panic(err) }
+    if len(transport.Requests) != 1 || len(usage) != 1 { panic("allowed call or usage observer count differs") }
+    assertSubset(usage[0], Object("context", expected["context"]), "allowed usage attribution")
 }
 
 func runConformanceAIUsageObserver(fixture map[string]Value) {
@@ -18213,6 +18402,10 @@ func runConformanceAgentForward(fixture map[string]Value) {
 				panic(AxError{Category: "fixture", Message: "expected a clarification error, got " + err.Error()})
 			}
 			assertSubset(clarification, expected, "clarification")
+		}
+		if expected := coreGet(fixture, "expected_clarification_state", nil); expected != nil {
+			envelope := asAxError(err)
+			assertSubset(coreGet(envelope.Payload, "state", nil), expected, "clarification state")
 		}
 		if ag != nil {
 			assertAgentTrace(ag, fixture)

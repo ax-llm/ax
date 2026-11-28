@@ -9,6 +9,7 @@ from typing import Any, Callable
 
 from .ai import (
     AIClient,
+    _check_program_execution,
     AxMeter,
     AxRateLimiter,
     AxRuntimeHooks,
@@ -84,6 +85,9 @@ from .agent import (
     _optimization_component,
 )
 from .mcp import resolve_execution_context
+from .ai import (
+    merge_attributed_options,
+)
 from .signature import (
     _signature_input_fields,
     _signature_output_fields,
@@ -411,6 +415,7 @@ class AxFlow(AxProgram):
         # As in TS, the flow reads its cache before its span and metrics, so a
         # stored output records neither.
         run_options = _strip_runtime_hooks(options) or {}
+        _check_program_execution("flow", client, self.options, run_options, self.state.get("program_id", "root.flow"), False)
         lookup = _flow_cache_lookup_impl(self.state, values or {}, run_options)
         if lookup.get("hit"):
             return lookup.get("value")
@@ -1196,8 +1201,8 @@ def _flow_prepare_program_node(flow: Any, step: Any, client: Any, state: Any, op
     program = _core_get(step, "program", None)
     step_options = _core_get(step, "options", empty_map)
     base_options = _core_get(flow, "options", empty_map)
-    runtime_base = _core_map_merge(base_options, options)
-    runtime_options = _core_map_merge(runtime_base, step_options)
+    runtime_base = merge_attributed_options(base_options, options)
+    runtime_options = merge_attributed_options(runtime_base, step_options)
     parent_path_snake = _core_get(runtime_base, "execution_path", "root")
     parent_path = _core_get(runtime_base, "executionPath", parent_path_snake)
     node_path = _core_string_format("{}/{}", parent_path, name)

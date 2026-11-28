@@ -508,7 +508,8 @@ public final class AxGen implements AxProgram {
   public Map<String, Object> forward(AiClient client, Map<String, Object> values, Map<String, Object> forwardOptions, AxRuntimeHooks hooks) {
     // As in TypeScript, the cache is read before the run's span and metrics,
     // so a stored output records neither; an error from the read propagates.
-    Map<String, Object> callOptions = AxRuntimeHooks.strip(forwardOptions);
+    Map<String, Object> callOptions = Core.asMap(Core.inherit_usage_context(options, AxRuntimeHooks.strip(forwardOptions)));
+    AxGlobals.checkProgramExecution("gen", client, options, callOptions, programId, Boolean.TRUE.equals(callOptions.getOrDefault("stream", options.get("stream"))));
     Map<String, Object> cached = readCacheFirst(client, values, callOptions, false);
     // A stored output's audio outputs are rendered, as TypeScript does.
     if (cached != null) return Core.asMap(Core._render_audio_outputs_impl(this, client, cached, callOptions));
@@ -604,7 +605,8 @@ public final class AxGen implements AxProgram {
     // As in TypeScript, the cache is read before the run's span and metrics,
     // an error from the read is ignored, and a stored output arrives as one
     // delta without a run.
-    Map<String, Object> callOptions = AxRuntimeHooks.strip(forwardOptions);
+    Map<String, Object> callOptions = Core.asMap(Core.inherit_usage_context(options, AxRuntimeHooks.strip(forwardOptions)));
+    AxGlobals.checkProgramExecution("gen", client, options, callOptions, programId, true);
     Map<String, Object> stored = readCacheFirst(client, input, callOptions, true);
     if (stored != null) {
       // A stored output's audio outputs are rendered, as TypeScript does.
@@ -634,8 +636,7 @@ public final class AxGen implements AxProgram {
 
   private Map<String, Object> streamingForwardUnscoped(AiClient client, Map<String, Object> values, Map<String, Object> options, java.util.function.Consumer<Object> emit) {
     if (!(client instanceof SessionRun)) {
-      Map<String, Object> runOptions = new LinkedHashMap<>(this.options);
-      runOptions.putAll(options);
+      Map<String, Object> runOptions = Core.asMap(Core.merge_attributed_options(this.options, options));
       boolean controlled = runOptions.get("control") instanceof AxRunControl;
       boolean sessionMode = Core.truthy(Core.chat_session_mode_enabled(runOptions));
       AxChatSession.Provider opener = null;
@@ -706,8 +707,7 @@ public final class AxGen implements AxProgram {
   }
 
   private Map<String, Object> forwardUnscoped(AiClient client, Map<String, Object> values, Map<String, Object> forwardOptions) {
-    Map<String,Object> runOptions=new LinkedHashMap<>(options);
-    if(forwardOptions!=null) runOptions.putAll(forwardOptions);
+    Map<String,Object> runOptions=Core.asMap(Core.merge_attributed_options(options, forwardOptions));
     AxExecutionContext callContext = AxExecutionContext.resolve(forwardOptions, executionContext);
     if (callContext != executionContext) {
       Map<String, Object> callOptions = new LinkedHashMap<>(runOptions);

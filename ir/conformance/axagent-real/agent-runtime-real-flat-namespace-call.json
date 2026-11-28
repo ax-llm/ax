@@ -15,7 +15,6 @@
       {
         "name": "lookup",
         "namespace": "crm",
-        "resultPolicy": "data",
         "description": "Look up a customer by id",
         "parameters": {
           "type": "object",
@@ -25,7 +24,8 @@
             }
           },
           "required": ["id"]
-        }
+        },
+        "resultPolicy": "data"
       }
     ],
     "callable_results": {

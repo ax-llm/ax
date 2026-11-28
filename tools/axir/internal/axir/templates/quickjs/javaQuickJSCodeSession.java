@@ -1,21 +1,32 @@
 package dev.axllm.ax.runtime.quickjs;
 
+import dev.axllm.ax.AxAIServiceAbortedError;
 import dev.axllm.ax.AxCodeSession;
+import dev.axllm.ax.AxRunControl;
 import dev.axllm.ax.Json;
-import io.roastedroot.quickjs4j.core.Builtins;
-import io.roastedroot.quickjs4j.core.Engine;
-import io.roastedroot.quickjs4j.core.GuestFunction;
-import io.roastedroot.quickjs4j.core.HostFunction;
-import io.roastedroot.quickjs4j.core.Invokables;
-import io.roastedroot.quickjs4j.core.Runner;
+import com.dylibso.chicory.compiler.MachineFactoryCompiler;
+import com.dylibso.chicory.runtime.HostFunction;
+import com.dylibso.chicory.runtime.ImportValues;
+import com.dylibso.chicory.runtime.Instance;
+import com.dylibso.chicory.runtime.Machine;
+import com.dylibso.chicory.wasi.WasiPreview1;
+import com.dylibso.chicory.wasm.Parser;
+import com.dylibso.chicory.wasm.WasmModule;
+import com.dylibso.chicory.wasm.types.FunctionType;
+import com.dylibso.chicory.wasm.types.ValType;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 import java.util.List;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.function.Function;
+import java.util.zip.GZIPInputStream;
 
 public final class AxQuickJsCodeSession implements AxCodeSession {
-  private static final Invokables INVOKABLES = Invokables.builder("axir")
-    .add(new GuestFunction("__ax_run", List.of(String.class), String.class))
-    .build();
   private final Map<String, Object> bindings = new LinkedHashMap<>();
   private final Map<String, Object> reserved = new LinkedHashMap<>();
   private final Map<String, AxQuickJsHostCallable> hostCallables = new LinkedHashMap<>();
@@ -52,13 +63,18 @@ public final class AxQuickJsCodeSession implements AxCodeSession {
     try {
       Map<String, Object> payload = new LinkedHashMap<>();
       payload.put("code", code == null ? "" : code);
+      if (options != null) {
+        payload.put("agentCallables", options.get("agentCallables"));
+        payload.put("observationChars", options.get("observationChars"));
+      }
       payload.put("phase", phase);
-      payload.put("observationBoundaries", options != null && Boolean.TRUE.equals(options.get("observationBoundaries")));
       payload.put("bindings", new LinkedHashMap<>(bindings));
       payload.put("reserved", reserved.keySet().stream().toList());
-      String raw = runQuickJs(Json.stringify(payload), intOption(options == null ? null : options.get("timeoutMs"), timeoutMs));
+      Map<String, Object> settings = options == null ? Map.of() : options;
+      String raw = runQuickJs(Json.stringify(payload), intOption(settings.get("timeoutMs"), timeoutMs), settings);
       Map<String, Object> response = Json.asObject(Json.parse(raw));
       Object analysis = response.get("analysis");
+      if (response.get("bindings") != null) saveBindings(response);
       if (Boolean.FALSE.equals(response.get("ok"))) {
         Map<String, Object> failure = new LinkedHashMap<>();
         failure.put("kind", "error");
@@ -68,19 +84,8 @@ public final class AxQuickJsCodeSession implements AxCodeSession {
         if (analysis != null) failure.put("analysis", analysis);
         return failure;
       }
-      if (response.get("entries") != null) entries = response.get("entries");
-      Map<String, Object> preservedReserved = new LinkedHashMap<>();
-      for (String name : reserved.keySet()) {
-        if (bindings.containsKey(name)) preservedReserved.put(name, bindings.get(name));
-      }
-      bindings.clear();
-      bindings.putAll(Json.asObject(response.get("bindings")));
-      for (String name : reserved.keySet()) {
-        if (preservedReserved.containsKey(name)) bindings.put(name, preservedReserved.get(name));
-        else bindings.remove(name);
-      }
       Object result = response.get("result");
-      if (analysis != null || (response.get("logs") instanceof List<?> logs && !logs.isEmpty())) {
+      if (analysis != null) {
         Map<String, Object> withMetadata = new LinkedHashMap<>();
         if (result instanceof Map<?, ?>) {
           withMetadata.putAll(Json.asObject(result));
@@ -89,14 +94,25 @@ public final class AxQuickJsCodeSession implements AxCodeSession {
           withMetadata.put("result", result);
         }
         if (analysis != null) withMetadata.put("analysis", analysis);
-        if (response.get("logs") instanceof List<?> logs && !logs.isEmpty()) {
-          withMetadata.put("logs", List.copyOf(logs));
-        }
         return withMetadata;
       }
       return result;
     } catch (Exception ex) {
-      return Map.of("kind", "error", "is_error", true, "error_category", errorCategory(ex), "error", ex.getMessage());
+      return Map.of("kind", "error", "is_error", true, "error_category", errorCategory(ex), "error", String.valueOf(ex.getMessage()));
+    }
+  }
+
+  private void saveBindings(Map<String, Object> response) {
+    if (response.get("entries") != null) entries = response.get("entries");
+    Map<String, Object> preservedReserved = new LinkedHashMap<>();
+    for (String name : reserved.keySet()) {
+      if (bindings.containsKey(name)) preservedReserved.put(name, bindings.get(name));
+    }
+    bindings.clear();
+    bindings.putAll(Json.asObject(response.get("bindings")));
+    for (String name : reserved.keySet()) {
+      if (preservedReserved.containsKey(name)) bindings.put(name, preservedReserved.get(name));
+      else bindings.remove(name);
     }
   }
 
@@ -141,7 +157,7 @@ public final class AxQuickJsCodeSession implements AxCodeSession {
       payload.put("inspect", true);
       payload.put("bindings", new LinkedHashMap<>(bindings));
       payload.put("reserved", reserved.keySet().stream().toList());
-      Map<String, Object> response = Json.asObject(Json.parse(runQuickJs(Json.stringify(payload), timeoutMs)));
+      Map<String, Object> response = Json.asObject(Json.parse(runQuickJs(Json.stringify(payload), timeoutMs, Map.of())));
       if (response.get("entries") != null) entries = response.get("entries");
     } catch (Exception ignored) {
       // The entries stay as they were; the bindings are already patched.
@@ -185,18 +201,25 @@ public final class AxQuickJsCodeSession implements AxCodeSession {
   }
 
   private static String errorCategory(Exception ex) {
+    if (ex instanceof dev.axllm.ax.AxAIServiceAbortedError) return "aborted";
     String text = String.valueOf(ex.getMessage()).toLowerCase();
     if (text.contains("timeout") || text.contains("timed out") || text.contains("interrupted")) return "timeout";
     return "runtime";
   }
 
-  private String callHost(String name, String paramsJson) {
+  private String callHost(String name, String paramsJson, long deadlineMs) {
     AxQuickJsHostCallable handler = hostCallables.get(name);
     if (handler == null) {
       return Json.stringify(Map.of("ok", false, "category", "runtime", "error", "unknown QuickJS host callable: " + name));
     }
     try {
+      if (System.currentTimeMillis() >= deadlineMs) throw new java.util.concurrent.TimeoutException("QuickJS execution timed out");
       Object params = paramsJson == null || paramsJson.isBlank() ? null : Json.parse(paramsJson);
+      if (params instanceof Map<?, ?> && Boolean.TRUE.equals(Json.asObject(params).get("__axAgentInvocation"))) {
+        Map<String, Object> invocation = new LinkedHashMap<>(Json.asObject(params));
+        invocation.put("__axTurnDeadlineMs", deadlineMs);
+        params = invocation;
+      }
       Object result = handler.call(params);
       return Json.stringify(Map.of("ok", true, "result", result == null ? Map.of() : result));
     } catch (Exception ex) {
@@ -204,59 +227,136 @@ public final class AxQuickJsCodeSession implements AxCodeSession {
     }
   }
 
-  private record HostCall(String name, String params, java.util.concurrent.CompletableFuture<String> result) {}
-
-  private String runQuickJs(String payloadJson, int timeoutMs) throws Exception {
-    var calls = new java.util.concurrent.LinkedBlockingQueue<HostCall>();
-    var finished = new java.util.concurrent.CompletableFuture<String>();
-    var accepting = new java.util.concurrent.atomic.AtomicBoolean(true);
-    Thread engineWorker = new Thread(() -> {
-      try {
-        Builtins hostBuiltins = Builtins.builder("axir_host")
-          .add(new HostFunction("__ax_host_call", List.of(String.class, String.class), String.class, args -> {
-            var call = new HostCall(String.valueOf(args.get(0)), String.valueOf(args.get(1)), new java.util.concurrent.CompletableFuture<>());
-            synchronized (calls) {
-              if (!accepting.get()) throw new IllegalStateException("QuickJS invocation is closed");
-              calls.add(call);
-            }
-            return call.result().join();
-          }))
-          .build();
-        Engine engine = Engine.builder().addInvokables(INVOKABLES).addBuiltins(hostBuiltins).build();
-        String output;
-        try (Runner runner = Runner.builder().withEngine(engine).withTimeoutMs(timeoutMs).build()) {
-          output = String.valueOf(runner.invokeGuestFunction("axir", "__ax_run", List.of(payloadJson), RUNTIME_SUPPORT + "\n" + QUICKJS_SOURCE));
-        }
-        finished.complete(output);
-      } catch (Throwable failure) {
-        finished.completeExceptionally(failure);
+  private String runQuickJs(String payloadJson, int timeoutMs, Map<String, Object> settings) throws IOException, TimeoutException {
+    try (var wasi = WasiPreview1.builder().build()) {
+      var turn = new QuickJsTurn(wasi, timeoutMs, settings);
+      turn.eval(RUNTIME_SUPPORT + "\n" + QUICKJS_SOURCE);
+      turn.eval("__ax_run(" + Json.stringify(payloadJson) + ").then(value => { globalThis.__ax_result = value; }); void 0;");
+      while (turn.job()) {
+        // Drain the native queue, including detached work from this execution.
       }
-    }, "ax-quickjs-engine");
-    engineWorker.setDaemon(true);
-    engineWorker.start();
-    long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(timeoutMs);
-    try {
-      while (!finished.isDone()) {
-        if (System.nanoTime() >= deadline) throw new java.util.concurrent.TimeoutException("QuickJS execution timed out");
-        HostCall call = calls.poll(10, java.util.concurrent.TimeUnit.MILLISECONDS);
-        if (call != null) {
-          // All agent state and borrowed clients stay on the execute() caller.
-          try { call.result().complete(callHost(call.name(), call.params())); }
-          catch (Throwable failure) { call.result().completeExceptionally(failure); }
-        }
+      Object result = turn.eval("globalThis.__ax_result");
+      Object detached = turn.eval("__ax_detached_error()");
+      if (!(result instanceof String raw)) {
+        throw new IllegalStateException(detached == null ? "QuickJS execution has a pending promise with no remaining jobs" : detached.toString());
       }
-      return finished.get();
-    } finally {
-      synchronized (calls) {
-        accepting.set(false);
-        HostCall call;
-        while ((call = calls.poll()) != null) {
-          call.result().completeExceptionally(new IllegalStateException("QuickJS invocation is closed"));
-        }
+      if (detached == null) return raw;
+      Map<String, Object> response = new LinkedHashMap<>(Json.asObject(Json.parse(raw)));
+      if (!Boolean.FALSE.equals(response.get("ok"))) {
+        response.put("ok", false);
+        response.put("category", "runtime");
+        response.put("error", detached);
       }
-      engineWorker.interrupt();
+      return Json.stringify(response);
     }
   }
+
+  private final class QuickJsTurn {
+    private final long deadline;
+    private final long deadlineMs;
+    private final Instance instance;
+    private final Map<String, Object> settings;
+    private byte[] response;
+
+    QuickJsTurn(WasiPreview1 wasi, int timeoutMs, Map<String, Object> settings) throws TimeoutException {
+      this.settings = settings;
+      // Loading the process-wide module is independent of executing actor code.
+      WasmModule module = QuickJsModule.MODULE;
+      var machineFactory = QuickJsModule.MACHINE_FACTORY;
+      deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs);
+      deadlineMs = System.currentTimeMillis() + timeoutMs;
+      var i32 = ValType.I32;
+      var imports = ImportValues.builder().addFunction(wasi.toHostFunctions()).addFunction(
+        new HostFunction("ax_host", "invoke", FunctionType.of(List.of(i32, i32, i32, i32), List.of(i32)), (guest, args) -> {
+          String name = guest.memory().readString((int) args[0], (int) args[1]);
+          String params = guest.memory().readString((int) args[2], (int) args[3]);
+          String raw = aborted()
+            ? Json.stringify(Map.of("ok", false, "category", "aborted", "error", "QuickJS execution aborted"))
+            : callHost(name, params, deadlineMs);
+          response = raw.getBytes(StandardCharsets.UTF_8);
+          return new long[] {response.length};
+        }),
+        new HostFunction("ax_host", "read_result", FunctionType.of(List.of(i32, i32), List.of()), (guest, args) -> {
+          guest.memory().write((int) args[0], response);
+          response = null;
+          return null;
+        }),
+        new HostFunction("ax_host", "interrupted", FunctionType.returning(i32), (guest, args) ->
+          new long[] {expired() || aborted() ? 1 : 0})
+      ).build();
+      instance = Instance.builder(module).withImportValues(imports).withMachineFactory(machineFactory).build();
+      instance.export("_initialize").apply();
+      if (call("ax_init", 64 * 1024 * 1024) != 0) throw new IllegalStateException("Could not initialize QuickJS");
+      checkDeadline();
+    }
+
+    private boolean expired() {
+      return System.nanoTime() >= deadline;
+    }
+
+    private boolean aborted() {
+      return Boolean.TRUE.equals(settings.get("abort")) || Thread.currentThread().isInterrupted()
+        || (settings.get("control") instanceof AxRunControl control && control.isAborted());
+    }
+
+    private void checkDeadline() throws TimeoutException {
+      if (aborted()) throw new AxAIServiceAbortedError("cancelled");
+      if (expired()) throw new TimeoutException("QuickJS execution timed out");
+    }
+
+    private int call(String name, long... args) {
+      return (int) instance.export(name).apply(args)[0];
+    }
+
+    private String output() {
+      int length = call("ax_output_length");
+      return length == 0 ? "" : instance.memory().readString(call("ax_output"), length);
+    }
+
+    Object eval(String code) throws TimeoutException {
+      checkDeadline();
+      byte[] data = code.getBytes(StandardCharsets.UTF_8);
+      int offset = call("ax_alloc", data.length + 1);
+      if (offset == 0) throw new IllegalStateException("Could not allocate QuickJS source");
+      int status;
+      try {
+        instance.memory().write(offset, data);
+        status = call("ax_eval", offset, data.length);
+      } finally {
+        instance.export("ax_free").apply(offset);
+      }
+      checkDeadline();
+      String raw = output();
+      if (status < 0) throw new IllegalStateException(raw.isEmpty() ? "QuickJS evaluation failed" : raw);
+      return raw.isEmpty() ? null : Json.parse(raw);
+    }
+
+    boolean job() throws TimeoutException {
+      checkDeadline();
+      int status = call("ax_job");
+      checkDeadline();
+      if (status < 0) throw new IllegalStateException(output());
+      return status > 0;
+    }
+  }
+
+  private static final class QuickJsModule {
+    private static final WasmModule MODULE = load();
+    private static final Function<Instance, Machine> MACHINE_FACTORY = MachineFactoryCompiler.compile(MODULE);
+
+    private static WasmModule load() {
+      byte[] compressed = Base64.getDecoder().decode(String.join("", {{AX_QUICKJS_WASM_DATA}}));
+      try (var source = new GZIPInputStream(new ByteArrayInputStream(compressed))) {
+        return Parser.parse(source);
+      } catch (IOException ex) {
+        throw new ExceptionInInitializerError(ex);
+      }
+    }
+  }
+
+  /* QuickJS license
+{{AX_QUICKJS_LICENSE}}
+  */
 
   // TypeScript's action-log code analysis and AxJSRuntime snapshot entries,
   // shared by the ports' JavaScript runtimes (scripts/axir-runtime-support.mjs).
@@ -268,7 +368,6 @@ public final class AxQuickJsCodeSession implements AxCodeSession {
 // wrapper and would vanish next turn, but the RLM prompt promises a long-running REPL.
 // Extract the declared names so they can be assigned onto globalThis (which persists),
 // mirroring the TS runtime. Fail-open.
-function axPersistSuffix(src){try{var n=[],s={},re=/(?:^|[\\n;{}])\\s*(?:export\\s+)?(?:async\\s+)?(?:function|class|const|let|var)\\s+([A-Za-z_$][A-Za-z0-9_$]*)/g,m;while((m=re.exec(src))){if(!s[m[1]]){s[m[1]]=1;n.push(m[1]);}}return n.map(function(x){return 'try{globalThis['+JSON.stringify(x)+']='+x+';}catch(__e){}';}).join('');}catch(__e){return '';}}
 async function __ax_run(payloadJson) {
   const payload = JSON.parse(payloadJson || "{}");
   // The globals present before the bindings: the snapshot entries leave them
@@ -282,7 +381,7 @@ async function __ax_run(payloadJson) {
     "AggregateError", "EvalError", "RangeError", "ReferenceError", "SyntaxError", "TypeError",
     "URIError", "globalThis", "JSON", "Math", "Reflect", "Proxy", "eval", "isFinite",
     "isNaN", "decodeURI", "decodeURIComponent", "encodeURI", "encodeURIComponent",
-    "console", "Javy", "plugin", "main", "quickjs4j_engine", "axir", "axir_host",
+    "console", "performance",
     "final", "respond", "askClarification", "discover", "recall", "used", "reportSuccess",
     "reportFailure", "guideAgent"
   ]);
@@ -300,10 +399,11 @@ async function __ax_run(payloadJson) {
   }
   function makeHostCallable(name, spec) {
     return function(params) {
-      if (name !== "__ax_observation_guard") __ax_before_observation_action(name);
+      __ax_before_action(name);
       if (spec.native === true) {
-        const response = JSON.parse(axir_host.__ax_host_call(name, JSON.stringify(params === undefined ? null : params)));
-        if (response.ok) return response.result;
+        const args = __ax_host_arguments(name, params === undefined ? null : params);
+        const response = JSON.parse(__ax_host_call(name, JSON.stringify(args)));
+        if (response.ok) return __ax_host_result(name, response.result);
         throw hostCallableError(response.error || ("host callable failed: " + name), response.category);
       }
       if (spec.error) {
@@ -314,7 +414,7 @@ async function __ax_run(payloadJson) {
     };
   }
   for (const [key, value] of Object.entries(payload.bindings || {})) {
-    if ((!key.startsWith("__ax_") || key === "__ax_observation_guard") && (!reserved.has(key) || isHostCallable(value))) {
+    if (!key.startsWith("__ax_") && (!reserved.has(key) || isHostCallable(value))) {
       globalThis[key] = isHostCallable(value) ? makeHostCallable(key, value) : value;
     }
   }
@@ -330,13 +430,7 @@ async function __ax_run(payloadJson) {
     }).join(" "));
   }
   globalThis.console = {log: log, error: log, warn: log, info: log, debug: log};
-  __ax_reset_observation_turn(payload.observationBoundaries ? globalThis.__ax_observation_guard : null);
-  function complete(value) {
-    __ax_before_observation_action(value.type || value.kind);
-    globalThis.__ax_completion = value;
-    __ax_pause_after_discovery(value);
-    return value;
-  }
+  function complete(value) { return __ax_complete_action(value); }
   globalThis.final = function() { return complete({type: "final", args: Array.from(arguments)}); };
   globalThis.respond = function() { return complete({type: "respond", args: Array.from(arguments)}); };
   globalThis.askClarification = function() { return complete({type: "askClarification", args: Array.from(arguments)}); };
@@ -372,20 +466,11 @@ async function __ax_run(payloadJson) {
   }
   let result;
   try {
-    // RLM actor code uses top-level await (`await final(...)`), illegal in a plain Function
-    // body; compile it as an async function so await is legal, and await it so the whole body
-    // runs to completion. Without the await a synchronous `throw` becomes an unhandled rejected
-    // promise that the surrounding try/catch never sees, silently dropping error_category;
-    // awaiting surfaces both synchronous throws and post-await rejections as runtime errors
-    // here. quickjs4j resolves this guest function's returned promise before handing the result
-    // back to the host, mirroring the libquickjs/py-quickjs engines that drain the job queue.
-    await (async function(){}).constructor("with (globalThis) { " + __ax_persist_actor_body(payload.code || "", axPersistSuffix(payload.code || ""), Boolean(__ax_observation_callback)) + "\\n}")();
+    // Await actor code so both immediate and post-await failures reach the caller.
+    await __ax_run_turn(payload.code || "", payload);
     result = globalThis.__ax_completion;
   } catch (error) {
-    if (error !== __ax_discovery_pause && (!payload.observationBoundaries || String(error && error.message) !== "Review the current observations on the next model turn.")) {
-      return JSON.stringify({ok: false, category: String((error && (error.error_category || error.category)) || "runtime"), error: String((error && error.message) || error), analysis});
-    }
-    result = globalThis.__ax_completion;
+    return JSON.stringify({ok: false, category: String((error && (error.error_category || error.category)) || "runtime"), error: String((error && error.message) || error), analysis});
   }
   const out = {};
   for (const key of Object.getOwnPropertyNames(globalThis)) {
@@ -394,7 +479,7 @@ async function __ax_run(payloadJson) {
     if (typeof value === "function" || typeof value === "undefined") continue;
     try { JSON.stringify(value); out[key] = value; } catch (_) {}
   }
-  return JSON.stringify({ok: true, result, bindings: out, entries: snapshotEntries(), analysis, logs});
+  return JSON.stringify({ok: true, result: __ax_finish_payload(result, logs), bindings: out, entries: snapshotEntries(), analysis});
 }
 """;
 }

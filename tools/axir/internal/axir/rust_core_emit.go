@@ -133,6 +133,7 @@ var coreIntrinsicRust = map[CoreIntrinsic]string{
 	"intrinsic.program.components":                    "core_program_components",
 	"intrinsic.string.split":                          "core_string_split",
 	"intrinsic.agent.callable.invoke":                 "core_agent_callable_invoke",
+	"intrinsic.agent.callable.invoke_group":           "core_agent_callable_invoke_group",
 	"intrinsic.agent.clarification_error":             "core_agent_clarification_error",
 	"intrinsic.agent.memory_search":                   "core_agent_memory_search",
 	"intrinsic.agent.skill_search":                    "core_agent_skill_search",

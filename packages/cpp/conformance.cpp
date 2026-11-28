@@ -625,8 +625,14 @@ Value ScriptedCodeSession::patch_globals(Value snapshot, Value options) {
     throw AxError("runtime", "AxCodeSession.patch_globals() is required to restore AxAgent state");
   }
   Value raw = !Core::get(snapshot, "bindings", Value()).is_null() ? Core::get(snapshot, "bindings", Value::object()) : Core::get(snapshot, "globals", Value::object());
-  globals = raw;
-  closed = Core::truthy(Core::get(snapshot, "closed", false));
+  if (Core::truthy(Core::get(snapshot, "merge", false))) {
+    for (const auto& [key, value] : as_object(raw)) {
+      if (key != "__order") Core::set(globals, key, value);
+    }
+  } else {
+    globals = raw;
+    closed = Core::truthy(Core::get(snapshot, "closed", false));
+  }
   return snapshot_globals(options);
 }
 
@@ -643,6 +649,8 @@ Value ScriptedCodeSession::execute(Value code, Value options) {
   if (!expected_options.is_null()) {
     assert_subset(options, expected_options, "runtime execute options");
   }
+  Value expected_bindings = Core::get(step, "expected_bindings");
+  if (!expected_bindings.is_null()) assert_subset(globals, expected_bindings, "runtime execute bindings");
   runtime->executed.emplace_back(display(code));
   runtime->execute_options.push_back(options);
   Value patch = Core::get(step, "bindings_patch", Value::object());
@@ -2655,6 +2663,11 @@ static void run_agent_forward(Value fixture) {
       if (!clarification) throw AxError("fixture", std::string("expected a clarification error, got ") + error.what());
       assert_subset(clarification->clarification, Core::get(fixture, "expected_clarification"), "clarification");
     }
+    if (!Core::get(fixture, "expected_clarification_state").is_null()) {
+      const auto* clarification = dynamic_cast<const AxAgentClarificationError*>(&error);
+      if (!clarification) throw AxError("fixture", std::string("expected a clarification error, got ") + error.what());
+      assert_subset(clarification->state, Core::get(fixture, "expected_clarification_state"), "clarification state");
+    }
     if (ag) assert_agent_trace(*ag, fixture);
     assert_agent_run_projections(fixture, ag.get(), client.requests, stream_deltas, control_events(), observer_calls, observer_marks);
     assert_request_roles(fixture, client);
@@ -3553,6 +3566,75 @@ static void run_ai_cancellation(Value fixture) {
   AxCancellationToken backoff_token;BackoffTransport backoff_transport(array({Core::get(fixture,"retry_response")}),&backoff_token,reason);Value backoff_fixture=fixture;Core::set(backoff_fixture,"service_options",Core::get(fixture,"retry_options",Value::object()));AnthropicClient backoff_client("anthropic",ClientFixture::options(backoff_fixture),&backoff_transport);auto started=std::chrono::steady_clock::now();try{backoff_client.stream_each(request,[](const Value&){return true;},&backoff_token);throw AxError("fixture","provider retry backoff ignored cancellation");}catch(const AxError& error){if(error.type!="AxAIServiceAbortedError"||error.retryable||std::string(error.what()).find(reason)==std::string::npos)throw;}auto elapsed=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-started).count();if(backoff_transport.requests.size()!=1||backoff_transport.cancellations.size()!=1||backoff_transport.cancellations.front()!=&backoff_token||elapsed>max_elapsed)throw AxError("fixture","provider retry cancellation attempted another request, skipped the custom token, or was not prompt");
 
   ScriptedTransport stream_transport(array({Core::get(fixture,"stream_response")}));AnthropicClient stream_client("anthropic",ClientFixture::options(fixture),&stream_transport);AxCancellationToken stream_token;int yielded=0;try{stream_client.stream_each(request,[&](const Value&){if(++yielded==1)stream_token.cancel(reason);return true;},&stream_token);throw AxError("fixture","provider stream yielded after cancellation");}catch(const AxError& error){if(error.type!="AxAIServiceAbortedError"||error.retryable||std::string(error.what()).find(reason)==std::string::npos)throw;}if(yielded!=1||stream_transport.requests.size()!=1||stream_transport.cancellations.size()!=1||stream_transport.cancellations.front()!=&stream_token)throw AxError("fixture","provider stream cancellation custom transport mismatch");
+}
+
+static void run_ai_before_execution(Value fixture) {
+  ClientFixture cf(fixture);
+  Value request = Core::get(fixture, "request");
+  Value options = Core::get(fixture, "call_options");
+  Value expected = Core::get(fixture, "expected_event");
+  Value context = Core::get(expected, "context");
+  Value values = object({{"question", "Say hello."}});
+  const std::string spec = "question -> answer";
+  std::vector<Value> seen, usage;
+  std::string phase = "deny";
+  std::string cause = display(Core::get(fixture, "callback_error"));
+  set_before_execution([&](const AxBeforeExecutionEvent& event) {
+    seen.push_back(event);
+    std::string operation = display(Core::get(event, "operation"));
+    if (operation == "embed") throw std::runtime_error(cause);
+    return phase == "allow" || (phase == "nested" && operation != "chat");
+  });
+  set_usage_observer([&](Value event) { usage.push_back(event); });
+  auto deny = [&](const std::string& operation, auto call) {
+    auto start = seen.size();
+    try {
+      call();
+      throw AxError("fixture", operation + " ignored execution guard");
+    } catch (const AxExecutionDeniedError& error) {
+      if (error.type != display(Core::get(fixture, "expected_denial"))) throw;
+      if (operation == "embed" && (!error.cause() || cause != error.cause()->what())) throw;
+    }
+    assert_subset(seen.at(start), object({{"operation", operation}, {"context", context}}), "guard metadata");
+    if (!cf.transport.requests.empty()) throw AxError("fixture", "denied call reached transport");
+  };
+  try {
+    deny("chat", [&] { cf.client->chat(request, options); });
+    auto provider = display(Core::get(seen.front(), "provider"));
+    auto expected_provider = display(Core::get(expected, "provider"));
+    std::transform(provider.begin(), provider.end(), provider.begin(), [](unsigned char ch) { return std::tolower(ch); });
+    std::transform(expected_provider.begin(), expected_provider.end(), expected_provider.begin(), [](unsigned char ch) { return std::tolower(ch); });
+    if (provider != expected_provider) throw AxError("fixture", "incorrect provider in guard event");
+    assert_subset(seen.front(), object({{"model", Core::get(expected, "model")}, {"streaming", false}}), "direct guard metadata");
+    deny("embed", [&] { cf.client->embed(object({{"texts", array({"hello"})}}), options); });
+    deny("chat", [&] { cf.client->stream_each(request, [](const Value&) { return true; }, options); });
+    assert_subset(seen.back(), object({{"streaming", true}}), "streaming guard metadata");
+    deny("speak", [&] { cf.client->speak(object({{"text", "hello"}}), options); });
+    deny("transcribe", [&] { cf.client->transcribe(Value::object(), options); });
+    auto gen = ax(spec);
+    auto assistant = agent(spec);
+    AxFlow workflow;
+    deny("gen", [&] { gen.forward(*cf.client, values, options); });
+    deny("agent", [&] { assistant.forward(*cf.client, values, options); });
+    deny("flow", [&] { workflow.forward(*cf.client, values, options); });
+    phase = "nested";
+    workflow.execute("qa", gen);
+    deny("flow", [&] { workflow.forward(*cf.client, values, options); });
+    auto count = seen.size();
+    assert_subset(seen.at(count - 3), object({{"operation", "flow"}}), "nested flow");
+    assert_subset(seen.at(count - 2), object({{"operation", "gen"}}), "nested generator");
+    assert_subset(seen.back(), object({{"operation", "chat"}, {"executionPath", "root/qa"}, {"context", context}}), "nested model call");
+    phase = "allow";
+    cf.client->chat(request, options);
+    if (cf.transport.requests.size() != 1 || usage.size() != 1) throw AxError("fixture", "allowed call or usage count differs");
+    assert_subset(usage.front(), object({{"context", context}}), "allowed usage attribution");
+  } catch (...) {
+    set_before_execution({});
+    set_usage_observer({});
+    throw;
+  }
+  set_before_execution({});
+  set_usage_observer({});
 }
 
 static void run_ai_usage_observer(Value fixture) {
@@ -4796,6 +4878,8 @@ static void run_kind(Value fixture) {
     run_ai_stream(fixture);
   } else if (kind == "ai_cancellation") {
     run_ai_cancellation(fixture);
+  } else if (kind == "ai_before_execution") {
+    run_ai_before_execution(fixture);
   } else if (kind == "ai_usage_observer") {
     run_ai_usage_observer(fixture);
   } else if (kind == "ai_runtime_hooks") {

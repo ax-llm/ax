@@ -1,6 +1,8 @@
 import type { Context, Meter, Tracer } from '@opentelemetry/api';
 import { context, SpanKind, SpanStatusCode, trace } from '@opentelemetry/api';
+import { axCheckExecution } from '../../ai/executionGuard.js';
 import type { AxAIService } from '../../ai/types.js';
+import { axMergeUsageContexts } from '../../ai/usage.js';
 import { axGlobals } from '../../dsp/globals.js';
 import type {
   AxChatLogEntry,
@@ -64,15 +66,29 @@ type PipelineForwardState<IN extends AxGenIn> = {
   forwardOptions?: Readonly<Record<string, unknown>>;
 };
 
-function beginAgentRuntimeScope<T extends Readonly<AxAIService>>(
+async function beginAgentRuntimeScope<T extends Readonly<AxAIService>>(
   pipeline: AxAgent<any, any>,
   ai: T,
   options:
     | Readonly<AxProgramForwardOptionsWithModels<T>>
     | Readonly<AxProgramStreamingForwardOptionsWithModels<T>>
-    | undefined
+    | undefined,
+  streaming: boolean
 ) {
   const p = pipeline as any;
+  const usageContext = axMergeUsageContexts(
+    p.options?.usageContext,
+    options?.usageContext
+  );
+  if (axGlobals.beforeExecution) {
+    await axCheckExecution({
+      operation: 'agent',
+      programId: pipeline.getId(),
+      context: axMergeUsageContexts(ai.getOptions().usageContext, usageContext),
+      executionPath: options?.executionPath,
+      streaming,
+    });
+  }
   const inheritedFrame = axGetRuntimeHookFrame(options);
   const globals =
     inheritedFrame?.globals ??
@@ -109,6 +125,7 @@ function beginAgentRuntimeScope<T extends Readonly<AxAIService>>(
   return {
     options: {
       ...(options ?? {}),
+      usageContext,
       ...(agentRateLimiter ? { rateLimiter: agentRateLimiter } : {}),
       ...(agentTracer ? { tracer: agentTracer } : {}),
       ...(agentMeter ? { meter: agentMeter } : {}),
@@ -876,7 +893,12 @@ export async function forwardPipeline<
   options?: Readonly<AxProgramForwardOptionsWithModels<T>>
 ): Promise<OUT> {
   const p = pipeline as any;
-  const runtimeScope = beginAgentRuntimeScope(pipeline, ai, options);
+  const runtimeScope = await beginAgentRuntimeScope(
+    pipeline,
+    ai,
+    options,
+    false
+  );
   let runtimeError: unknown;
   try {
     const mcpExecutionContext = await axResolveMCPExecutionContext(
@@ -937,7 +959,12 @@ export async function* streamingForwardPipeline<
   options?: Readonly<AxProgramStreamingForwardOptionsWithModels<T>>
 ): AxGenStreamingOut<OUT> {
   const p = pipeline as any;
-  const runtimeScope = beginAgentRuntimeScope(pipeline, ai, options);
+  const runtimeScope = await beginAgentRuntimeScope(
+    pipeline,
+    ai,
+    options,
+    true
+  );
   let runtimeError: unknown;
   try {
     const mcpExecutionContext = await axResolveMCPExecutionContext(

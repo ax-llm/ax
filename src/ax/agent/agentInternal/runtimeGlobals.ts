@@ -142,7 +142,7 @@ export function wrapFunction(
   eventContext?: import('../../event/types.js').AxEventContext,
   runOptions?: Pick<
     import('../../ai/types.js').AxAIServiceOptions,
-    'control' | 'executionPath'
+    'control' | 'executionPath' | 'usageContext'
   > & {
     _mcpExecutionContext?: import('../../mcp/execution.js').AxMCPExecutionContext;
   },
@@ -231,6 +231,7 @@ export function wrapFunction(
         _mcpExecutionContext: runOptions?._mcpExecutionContext,
         control: runOptions?.control,
         executionPath: `${runOptions?.executionPath ?? 'root'}/${normalizedQualifiedName}`,
+        usageContext: runOptions?.usageContext,
       });
       functionCallRecorder?.({
         qualifiedName: normalizedQualifiedName,
@@ -304,7 +305,7 @@ export function buildRuntimeGlobals(
   getCurrentMemories?: () => readonly AxAgentMemoryResult[],
   runOptions?: Pick<
     import('../../ai/types.js').AxAIServiceOptions,
-    'control' | 'executionPath'
+    'control' | 'executionPath' | 'usageContext'
   >,
   observations?: TurnObservations
 ): Record<string, unknown> {

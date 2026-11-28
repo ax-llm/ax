@@ -617,7 +617,7 @@ module @ax.gen version "0.1" {
     type signature = "(AxGen, AIClient, json, options?:json) -> json throws"
     body @entry(%gen: AxGen, %client: AIClient, %values: json, %options: json) {
       %base_options = core.get %gen["options"]
-      %runtime_options = core.call intrinsic.map.merge(%base_options, %options)
+      %runtime_options = core.call @merge_attributed_options(%base_options, %options)
       core.call @apply_model_config_option_impl(%runtime_options, %base_options, %options)
       // TS forward reads its cachingFunction first: a stored output comes
       // back without a request, and an error from the read propagates. A
@@ -1936,7 +1936,7 @@ module @ax.gen version "0.1" {
       // and a step after emitted output fields starts a new version that
       // carries the thought so far.
       %base_options = core.get %gen["options"]
-      %runtime_options = core.call intrinsic.map.merge(%base_options, %options)
+      %runtime_options = core.call @merge_attributed_options(%base_options, %options)
       core.call @apply_model_config_option_impl(%runtime_options, %base_options, %options)
       core.set %runtime_options["stream"] = true
       // TS streamingForward reads its cachingFunction first and ignores an

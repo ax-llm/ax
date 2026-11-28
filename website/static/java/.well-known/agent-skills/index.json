@@ -6,28 +6,28 @@
       "type": "archive",
       "description": "Use when writing Java code with `dev.axllm:ax` for using the generated Ax package, factory functions, package docs, examples, and API reference.",
       "url": "ax-java-llm/skill.tar.gz",
-      "digest": "sha256:ee6117d6e8ad939f9e88fe03d6d004255e9ee9e1bcad8e52af2ef4d087dca82f"
+      "digest": "sha256:8708fec3babef55e05346c50d60ea4b4b813ba011104098e7f307119a9619170"
     },
     {
       "name": "ax-java-ai",
       "type": "skill-md",
       "description": "Use when writing Java code with `dev.axllm:ax` for named deployment profiles, generic provider clients, model selection, OpenAI-compatible calls, Responses, Gemini, Anthropic, routers, and balancers.",
       "url": "ax-java-ai/SKILL.md",
-      "digest": "sha256:bb9d2ae838afe9abd191d22bf07fa3e71efceaff911f1a619a235864af7b9283"
+      "digest": "sha256:09f2bd3b3599272e02e8fc47276e2be72adfefd0ab716a17256ec62e64a52c80"
     },
     {
       "name": "ax-java-typesafe",
       "type": "skill-md",
       "description": "Use when writing Java code with `dev.axllm:ax` for Typesafe Jev image inputs, boolean/class/rubric score/box signatures, decision evidence and provenance, native Noul/Choice/Score/Box, structured criteria and hybrid generation.",
       "url": "ax-java-typesafe/SKILL.md",
-      "digest": "sha256:35c0e0e833f0fb2c1e564a46a70c91c02cf7f6f45ef3c162875b24316cccf1a9"
+      "digest": "sha256:4c68c2048e81a514805e22949393ac85fa837e11d19e7968f577af0a695677e7"
     },
     {
       "name": "ax-java-audio",
       "type": "skill-md",
       "description": "Use when writing Java code with `dev.axllm:ax` for audio input/output, OpenAI Responses audio mapping, realtime event folding, and generated package audio examples.",
       "url": "ax-java-audio/SKILL.md",
-      "digest": "sha256:5b992bce472d5939c2576a83b103be536ff1dcc04f0173b35d32c3c0387b9415"
+      "digest": "sha256:33bf4340ccfe8f0c08eacf300e282a7a2b7f196704124eaf3f9e859fc84f5d3f"
     },
     {
       "name": "ax-java-signature",
@@ -76,7 +76,7 @@
       "type": "skill-md",
       "description": "Use when writing Java code with `dev.axllm:ax` for agent tracing, centralized and multi-tenant usage accounting, action logs, runtime diagnostics, replay, and production debugging.",
       "url": "ax-java-agent-observability/SKILL.md",
-      "digest": "sha256:2b159ed8a99b46222d6395a67174d0534a4098da68bc6670bc71eccbf9590985"
+      "digest": "sha256:13baf64df81290153530cf2fb4087544309c0e839449fd39bd4fadf9d2a48a65"
     },
     {
       "name": "ax-java-agent-optimize",

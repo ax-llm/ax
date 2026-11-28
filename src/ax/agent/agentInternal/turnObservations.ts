@@ -1,4 +1,4 @@
-import { formatInterpreterOutput } from '../runtime.js';
+import { formatInterpreterOutput } from '../truncate.js';
 
 function fitObservationText(text: string, budget: number): string {
   if (budget <= 0) return '';

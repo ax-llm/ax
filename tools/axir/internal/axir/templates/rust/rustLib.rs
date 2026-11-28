@@ -24,6 +24,8 @@ pub type AxResult<T> = Result<T, AxError>;
 pub type AxUsageContext = Value;
 pub type AxUsageEvent = Value;
 pub type AxUsageObserver = Arc<dyn Fn(AxUsageEvent) + Send + Sync>;
+pub type AxBeforeExecutionEvent = Value;
+pub type AxBeforeExecution = Arc<dyn Fn(&AxBeforeExecutionEvent) -> AxResult<bool> + Send + Sync>;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct AxRateLimitInfo {
@@ -547,6 +549,47 @@ fn record_runtime_metrics(
 }
 
 static USAGE_OBSERVER: OnceLock<Mutex<Option<AxUsageObserver>>> = OnceLock::new();
+static BEFORE_EXECUTION: Mutex<Option<AxBeforeExecution>> = Mutex::new(None);
+
+/// Installs the process-wide execution guard. Pass `None` to clear it.
+pub fn set_before_execution(guard: Option<AxBeforeExecution>) {
+    *BEFORE_EXECUTION.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = guard;
+}
+
+fn execution_guard() -> Option<AxBeforeExecution> {
+    BEFORE_EXECUTION.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
+}
+
+fn run_execution_guard(guard: AxBeforeExecution, operation: &str, options: &Value, metadata: &Value) -> AxResult<()> {
+    let event = core_value_to_json(&build_before_execution_event(&[
+        CoreValue::from(operation), core_value_from_json(options), core_value_from_json(metadata),
+    ])?);
+    let cause = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| guard(&event))) {
+        Ok(Ok(true)) => return Ok(()),
+        Ok(Ok(false)) => None,
+        Ok(Err(error)) => Some(Arc::new(error)),
+        Err(_) => Some(Arc::new(AxError::runtime("Execution guard panicked"))),
+    };
+    Err(AxExecutionDeniedError { operation: operation.to_string(), cause }.into())
+}
+
+fn check_execution(operation: &str, options: &Value, metadata: Value) -> AxResult<()> {
+    if let Some(guard) = execution_guard() { run_execution_guard(guard, operation, options, &metadata)?; }
+    Ok(())
+}
+
+fn attributed_options(defaults: &Value, options: &Value) -> AxResult<Value> {
+    Ok(core_value_to_json(&inherit_usage_context(&[core_value_from_json(defaults), core_value_from_json(options)])?))
+}
+
+fn check_program_execution(operation: &str, client: &dyn AxAIClient, defaults: &Value, options: &Value, program_id: &str, streaming: bool) -> AxResult<()> {
+    if let Some(guard) = execution_guard() {
+        let attributed = attributed_options(defaults, options)?;
+        let options = attributed_options(&client.get_options(), &attributed)?;
+        run_execution_guard(guard, operation, &options, &json!({"programId": program_id, "streaming": streaming}))?;
+    }
+    Ok(())
+}
 
 pub fn set_usage_observer(observer: Option<AxUsageObserver>) {
     let state = USAGE_OBSERVER.get_or_init(|| Mutex::new(None));
@@ -581,31 +624,7 @@ fn emit_usage_event(operation: &str, response: &Value, options: &Value, streamin
 }
 
 fn merge_ai_options(defaults: &Value, overrides: &Value) -> AxResult<Value> {
-    let mut merged = defaults.as_object().cloned().unwrap_or_default();
-    if let Some(values) = overrides.as_object() {
-        for (key, value) in values {
-            merged.insert(key.clone(), value.clone());
-        }
-    }
-    let default_context = defaults
-        .get("usage_context")
-        .or_else(|| defaults.get("usageContext"))
-        .cloned()
-        .unwrap_or(Value::Null);
-    let override_context = overrides
-        .get("usage_context")
-        .or_else(|| overrides.get("usageContext"))
-        .cloned()
-        .unwrap_or(Value::Null);
-    let context = core_value_to_json(&merge_usage_context(&[
-        core_value_from_json(&default_context),
-        core_value_from_json(&override_context),
-    ])?);
-    if context.as_object().map(|value| !value.is_empty()).unwrap_or(false) {
-        merged.insert("usage_context".into(), context.clone());
-        merged.insert("usageContext".into(), context);
-    }
-    Ok(Value::Object(merged))
+    Ok(core_value_to_json(&merge_attributed_options(&[core_value_from_json(defaults), core_value_from_json(overrides)])?))
 }
 
 // The expensive-model gate for one chat call: `provider` is the model-catalog
@@ -693,6 +712,34 @@ pub struct AxError {
     pub request: Option<Value>,
     #[serde(skip)]
     pub cause: Option<Arc<dyn Error + Send + Sync>>,
+}
+
+/// A process-wide policy denied an Ax operation. The callback error remains the cause.
+#[derive(Debug, Clone)]
+pub struct AxExecutionDeniedError {
+    pub operation: String,
+    pub cause: Option<Arc<AxError>>,
+}
+impl fmt::Display for AxExecutionDeniedError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Ax execution denied for {}", self.operation)
+    }
+}
+impl Error for AxExecutionDeniedError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> { self.cause.as_deref().map(|cause| cause as &dyn Error) }
+}
+impl From<AxExecutionDeniedError> for AxError {
+    fn from(error: AxExecutionDeniedError) -> Self {
+        let mut out = AxError::new("execution-denied", error.to_string());
+        out.error_type = Some("AxExecutionDeniedError".to_owned());
+        out.cause = Some(Arc::new(error));
+        out
+    }
+}
+impl AxError {
+    pub fn as_execution_denied_error(&self) -> Option<&AxExecutionDeniedError> {
+        self.cause.as_ref()?.downcast_ref::<AxExecutionDeniedError>()
+    }
 }
 
 /// A typed generation failure retained by the common AxError envelope.
@@ -1909,6 +1956,7 @@ pub trait AxAIClient {
     fn speak(&mut self, _request: Value) -> AxResult<Value> {
         Err(AxError::runtime("speech is not supported by this AI client"))
     }
+    fn speak_with_options(&mut self, request: Value, _options: Value) -> AxResult<Value> { self.speak(request) }
     fn speak_with_cancellation(&mut self,request:Value,cancellation:&AxCancellationToken)->AxResult<Value>{let _scope=AxCancellationScope::enter(cancellation)?;let result=self.speak(request);cancellation.throw_if_cancelled()?;result}
 
     fn get_id(&self) -> String { self.get_name() }
@@ -1924,6 +1972,7 @@ pub trait AxAIClient {
         let _ = request;
         Ok(json!({"text": ""}))
     }
+    fn transcribe_with_options(&mut self, request: Value, _options: Value) -> AxResult<Value> { self.transcribe(request) }
     fn transcribe_with_cancellation(&mut self,request:Value,cancellation:&AxCancellationToken)->AxResult<Value>{let _scope=AxCancellationScope::enter(cancellation)?;let result=self.transcribe(request);cancellation.throw_if_cancelled()?;result}
 
     fn complete(&mut self, request: Value) -> AxResult<Value> {
@@ -2545,6 +2594,7 @@ impl OpenAICompatibleClient {
             streaming: false,
             previous_model_usage: self.last_model_usage.clone(),
         };
+        check_execution("chat", &self.options, json!({"provider":info.provider,"model":info.model,"streaming":false}))?;
         // For TS's custom labels on this call's metrics.
         let (label_service, label_call) = self.label_options();
         let mut next = || -> AxResult<Value> {
@@ -2630,6 +2680,7 @@ impl OpenAICompatibleClient {
             streaming: true,
             previous_model_usage: self.last_model_usage.clone(),
         };
+        check_execution("chat", &self.options, json!({"provider":info.provider,"model":info.model,"streaming":true}))?;
         let mut attributes = BTreeMap::new();
         attributes.insert("ax.operation".to_string(), json!(info.operation));
         attributes.insert("ax.provider".to_string(), json!(info.provider));
@@ -3407,6 +3458,7 @@ impl OpenAICompatibleClient {
             streaming: false,
             previous_model_usage: self.last_model_usage.clone(),
         };
+        check_execution("embed", &self.options, json!({"provider":info.provider,"model":info.model,"streaming":false}))?;
         // For TS's custom labels on this call's metrics.
         let (label_service, label_call) = self.label_options();
         let mut next = || -> AxResult<Value> {
@@ -3483,8 +3535,13 @@ impl OpenAICompatibleClient {
         result
     }
 
+    pub fn transcribe_with_options(&mut self, request: Value, options: Value) -> AxResult<Value> {
+        self.with_key_options(&options, |client| client.transcribe(request))
+    }
+
     pub fn transcribe(&mut self, request: Value) -> AxResult<Value> {
         let profile = self.profile.clone();
+        check_execution("transcribe", &self.options, json!({"provider":profile,"model":request.get("model")}))?;
         let mut body = core_value_to_json(&provider_build_transcribe_request(&[
             CoreValue::from(profile.as_str()),
             core_value_from_json(&request),
@@ -3537,8 +3594,13 @@ impl OpenAICompatibleClient {
         Ok(core_value_to_json(&normalized))
     }
 
+    pub fn speak_with_options(&mut self, request: Value, options: Value) -> AxResult<Value> {
+        self.with_key_options(&options, |client| client.speak(request))
+    }
+
     pub fn speak(&mut self, request: Value) -> AxResult<Value> {
         let profile = self.profile.clone();
+        check_execution("speak", &self.options, json!({"provider":profile,"model":request.get("model")}))?;
         let body = core_value_to_json(&provider_build_speak_request(&[
             CoreValue::from(profile.as_str()),
             core_value_from_json(&request),
@@ -4186,8 +4248,7 @@ impl AxAIClient for OpenAICompatibleClient {
     }
     fn observe_chat_session_response(&mut self, response: &Value, options: &Value) {
         self.last_model_usage = response.get("model_usage").cloned();
-        let mut merged=self.options.clone(); merge_object(&mut merged, options);
-        emit_usage_event("chat", response, &merged, true);
+        let _ = options; // The native session reports usage when it yields the response.
     }
     fn open_chat_session(&mut self, request: Value, options: Value) -> AxResult<Option<Box<dyn AxChatSession>>> {
         let (request, options) = self.resolve_model_key_request(&request, &options, false)?;
@@ -4223,6 +4284,8 @@ impl AxAIClient for OpenAICompatibleClient {
     fn embed(&mut self, request: Value) -> AxResult<Value> { OpenAICompatibleClient::embed(self, request) }
     fn transcribe(&mut self, request: Value) -> AxResult<Value> { OpenAICompatibleClient::transcribe(self, request) }
     fn speak(&mut self, request: Value) -> AxResult<Value> { OpenAICompatibleClient::speak(self, request) }
+    fn speak_with_options(&mut self, request: Value, options: Value) -> AxResult<Value> { OpenAICompatibleClient::speak_with_options(self, request, options) }
+    fn transcribe_with_options(&mut self, request: Value, options: Value) -> AxResult<Value> { OpenAICompatibleClient::transcribe_with_options(self, request, options) }
     fn chat_with_options(&mut self, request: Value, options: Value) -> AxResult<Value> {
         let (request, options) = self.resolve_model_key_request(&request, &options, false)?;
         let previous = self.options.clone();
@@ -4709,12 +4772,13 @@ pub struct AxToolContext {
     cancelled: Arc<std::sync::atomic::AtomicBool>,
     control: Option<AxRunControl>,
     cancellation: Option<AxCancellationToken>,
+    deadline: Option<Instant>,
     session_id: Option<String>,
     execution_path: Option<String>,
     event_context: Option<Value>,
 }
 impl AxToolContext {
-    pub fn is_cancelled(&self)->bool {self.cancelled.load(std::sync::atomic::Ordering::SeqCst) || self.control.as_ref().is_some_and(AxRunControl::is_aborted) || self.cancellation.as_ref().is_some_and(AxCancellationToken::is_cancelled)}
+    pub fn is_cancelled(&self)->bool {self.cancelled.load(std::sync::atomic::Ordering::SeqCst) || self.control.as_ref().is_some_and(AxRunControl::is_aborted) || self.cancellation.as_ref().is_some_and(AxCancellationToken::is_cancelled) || self.deadline.is_some_and(|deadline| Instant::now() >= deadline)}
     /// The run's sessionId, as TypeScript gives a tool, when set.
     pub fn session_id(&self) -> Option<&str> { self.session_id.as_deref() }
     /// Under a run control, the tool's executionPath, as TypeScript gives it:
@@ -5468,6 +5532,9 @@ impl AxGen {
         // The program's own control (with_control) runs a forward that has
         // none from its call or from a controlled run around it.
         session::with_program_control(options, self.control.clone(), |mut options| {
+        let streaming = sink.is_some() || options.get("stream").or_else(|| self.options.get("stream")).and_then(Value::as_bool) == Some(true);
+        check_program_execution("gen", client, &self.options, &options, self.options.get("id").and_then(Value::as_str).unwrap_or("root"), streaming)?;
+        options = attributed_options(&self.options, &options)?;
         // As in TS, the cache is read before the run's span and metrics. A
         // stored output comes back without them (to a sink as one delta),
         // and a forward's read error ends it before them. The forward op
@@ -5496,9 +5563,9 @@ impl AxGen {
             // renderer reaches the client only through speak().
             let stored = core_get(&lookup, &CoreValue::from("value"), CoreValue::Null);
             let render_options = core_forward_options(&options, caching_function.as_ref())?;
-            let mut speak = |method: &str, request: Value, _options: Value| -> AxResult<Value> {
+            let mut speak = |method: &str, request: Value, options: Value| -> AxResult<Value> {
                 if method == "speak" {
-                    client.speak(request)
+                    client.speak_with_options(request, options)
                 } else {
                     Err(AxError::runtime(format!("a stored output made a {method} call")))
                 }
@@ -5536,8 +5603,7 @@ impl AxGen {
         // As in TS, the constructor's options are defaults for every forward
         // and the call's win: the run's path, asyncMode and maxSteps come
         // from both.
-        let mut run_options = if self.options.is_object() { self.options.clone() } else { json!({}) };
-        merge_object(&mut run_options, &options);
+        let run_options = merge_ai_options(&self.options, &options)?;
         let mut session_run=session::SessionRun::new(state.clone(), self.tools.clone(), run_options);
         if let Some(formatter) = &call_formatter {
             // Keep the run's callable outside the JSON transport options.
@@ -5587,9 +5653,9 @@ impl AxGen {
                 return Ok(publish_open_chat_stream(stream));
             }
             if method == "transcribe" {
-                client.transcribe(request)
+                client.transcribe_with_options(request, options)
             } else if method == "speak" {
-                client.speak(request)
+                client.speak_with_options(request, options)
             } else if method == "features" {
                 Ok(client.get_features(request.as_str()))
             } else if method == "open_session" {
@@ -6122,6 +6188,8 @@ impl AxAIClient for ProgramClient<'_> {
     fn transcribe(&mut self,r:Value)->AxResult<Value>{self.0.transcribe(r)}
     fn embed(&mut self,r:Value)->AxResult<Value>{self.0.embed(r)}
     fn speak(&mut self,r:Value)->AxResult<Value>{self.0.speak(r)}
+    fn speak_with_options(&mut self,r:Value,o:Value)->AxResult<Value>{self.0.speak_with_options(r,o)}
+    fn transcribe_with_options(&mut self,r:Value,o:Value)->AxResult<Value>{self.0.transcribe_with_options(r,o)}
     fn complete(&mut self,r:Value)->AxResult<Value>{self.0.complete(r)}
     fn stream(&mut self,r:Value)->AxResult<Vec<Value>>{self.0.stream(r)}
     fn stream_iter(&mut self,r:Value)->AxResult<AxChatStream>{self.0.stream_iter(r)}
@@ -6764,6 +6832,9 @@ impl AxAgent {
         forward_runtime: Option<CoreValue>,
     ) -> AxResult<Value> {
         session::with_control(options, |options| {
+        let configured = core_value_to_json(&self.configured_options);
+        check_program_execution("agent", client, &configured, &options, "root.agent", sink.is_some())?;
+        let options = attributed_options(&configured, &options)?;
         let defaults = self.runtime_hooks.clone();
         let mut attributes = BTreeMap::new();
         attributes.insert("ax.program.kind".to_string(), json!("AxAgent"));
@@ -6793,9 +6864,9 @@ impl AxAgent {
             if method=="owned_worker" {return Ok(publish_owned_client_factory(client.owned_worker_factory()));}
             if method.starts_with("route_") {return session::dispatch_run_route(client,method,request,options);}
             if method == "transcribe" {
-                client.transcribe(request)
+                client.transcribe_with_options(request, options)
             } else if method == "speak" {
-                client.speak(request)
+                client.speak_with_options(request, options)
             } else if method == "features" {
                 Ok(client.get_features(request.as_str()))
             } else if method == "open_session" {
@@ -7047,9 +7118,9 @@ impl AxAgent {
             if method=="owned_worker" {return Ok(publish_owned_client_factory(client.owned_worker_factory()));}
             if method.starts_with("route_") {return session::dispatch_run_route(client,method,request,options);}
                 if method == "transcribe" {
-                client.transcribe(request)
+                client.transcribe_with_options(request, options)
             } else if method == "speak" {
-                client.speak(request)
+                client.speak_with_options(request, options)
             } else if method == "features" {
                 Ok(client.get_features(request.as_str()))
             } else if method == "open_session" {
@@ -7798,6 +7869,9 @@ impl AxFlow {
         options: impl Into<AxForwardOptions>,
     ) -> AxResult<Value> {
         session::with_control(options.into(), |options| {
+        let configured = core_value_to_json(&core_get(&self.state, &CoreValue::from("options"), CoreValue::Null));
+        let id = core_get(&self.state, &CoreValue::from("program_id"), CoreValue::from("root.flow")).text();
+        check_program_execution("flow", client, &configured, &options, &id, false)?;
         // As in TS, the flow reads its cache before its span and metrics: a
         // stored output comes back without running a node, and records
         // neither. The flow op gets the lookup as its _ax_flow_cache_lookup
@@ -7822,9 +7896,9 @@ impl AxFlow {
             if method=="owned_worker" {return Ok(publish_owned_client_factory(client.owned_worker_factory()));}
             if method.starts_with("route_") {return session::dispatch_run_route(client,method,request,options);}
             if method == "transcribe" {
-                client.transcribe(request)
+                client.transcribe_with_options(request, options)
             } else if method == "speak" {
-                client.speak(request)
+                client.speak_with_options(request, options)
             } else if method == "features" {
                 Ok(client.get_features(request.as_str()))
             } else if method == "open_session" {
@@ -7979,9 +8053,9 @@ impl AxFlow {
             if method=="owned_worker" {return Ok(publish_owned_client_factory(client.owned_worker_factory()));}
             if method.starts_with("route_") {return session::dispatch_run_route(client,method,request,options);}
             if method == "transcribe" {
-                client.transcribe(request)
+                client.transcribe_with_options(request, options)
             } else if method == "speak" {
-                client.speak(request)
+                client.speak_with_options(request, options)
             } else if method == "features" {
                 Ok(client.get_features(request.as_str()))
             } else if method == "open_session" {
@@ -10461,6 +10535,8 @@ impl AxAIClient for AxBalancer {
     fn embed(&mut self,request:Value)->AxResult<Value>{AxBalancer::embed(self,request)}
     fn transcribe(&mut self,request:Value)->AxResult<Value>{AxBalancer::transcribe(self,request)}
     fn speak(&mut self,request:Value)->AxResult<Value>{AxBalancer::speak(self,request)}
+    fn speak_with_options(&mut self,request:Value,options:Value)->AxResult<Value>{self.current_service()?.speak_with_options(request,options)}
+    fn transcribe_with_options(&mut self,request:Value,options:Value)->AxResult<Value>{self.current_service()?.transcribe_with_options(request,options)}
     fn open_chat_session(&mut self,request:Value,options:Value)->AxResult<Option<Box<dyn AxChatSession>>>{
         let route=self.pin_chat_run(&request,&options)?.ok_or_else(||AxError::runtime("No service selected"))?;
         self.pinned_chat_run_client(&route)?.open_chat_session(request,options)
@@ -10710,6 +10786,17 @@ impl AxAIClient for MultiServiceRouter {
     }
 
     fn get_features(&self,model:Option<&str>)->Value {MultiServiceRouter::get_features(self,model)}
+    fn observe_chat_session_response(&mut self, _response: &Value, _options: &Value) {
+        // Each routed native session emits its own attributed usage.
+    }
+    fn transcribe_with_options(&mut self, request: Value, options: Value) -> AxResult<Value> {
+        let key = self.service_key(&request)?;
+        self.services.get_mut(&key).unwrap().transcribe_with_options(request, options)
+    }
+    fn speak_with_options(&mut self, request: Value, options: Value) -> AxResult<Value> {
+        let key = self.service_key(&request)?;
+        self.services.get_mut(&key).unwrap().speak_with_options(request, options)
+    }
     fn chat(&mut self,request:Value)->AxResult<Value> {self.chat_with_options(request,Value::Null)}
     fn chat_with_options(&mut self,request:Value,options:Value)->AxResult<Value> {
         let key=self.service_key(&request)?;
@@ -10968,6 +11055,8 @@ impl AxAIClient for ProviderRouter {
     fn embed(&mut self,request:Value)->AxResult<Value>{ProviderRouter::embed(self,request)}
     fn transcribe(&mut self,request:Value)->AxResult<Value>{ProviderRouter::transcribe(self,request)}
     fn speak(&mut self,request:Value)->AxResult<Value>{ProviderRouter::speak(self,request)}
+    fn speak_with_options(&mut self,request:Value,options:Value)->AxResult<Value>{self.provider_for(&request)?.speak_with_options(request,options)}
+    fn transcribe_with_options(&mut self,request:Value,options:Value)->AxResult<Value>{self.provider_for(&request)?.transcribe_with_options(request,options)}
     fn pin_chat_run(&mut self,request:&Value,_options:&Value)->AxResult<Option<String>>{self.provider_key(request).map(Some)}
     fn pinned_chat_run_client(&mut self,route:&str)->AxResult<&mut dyn AxAIClient>{match self.providers.get_mut(route){Some(provider)=>Ok(provider),None=>Err(AxError::validation("Invalid run route"))}}
     fn preprocess_pinned_chat_run(&self,route:&str,request:Value)->AxResult<Value>{self.preprocess_request(route,&request)}
@@ -11785,6 +11874,7 @@ fn run_conformance_fixture_kind(fixture: Value) -> AxResult<()> {
         "ai_stream" => run_ai_stream_fixture(&fixture)?,
         "ai_cancellation" => run_ai_cancellation_fixture(&fixture)?,
         "ai_embed" => run_ai_embed_fixture(&fixture)?,
+        "ai_before_execution" => run_ai_before_execution_fixture(&fixture)?,
         "ai_usage_observer" => run_ai_usage_observer_fixture(&fixture)?,
         "ai_runtime_hooks" => run_ai_runtime_hooks_fixture(&fixture)?,
         "ai_verbose" => run_ai_verbose_fixture(&fixture)?,
@@ -14585,6 +14675,10 @@ fn run_agent_forward_contract_fixture(fixture: &Value) -> AxResult<()> {
                             expected_clarification,
                         )?;
                     }
+                    if let Some(expected_state) = fixture.get("expected_clarification_state") {
+                        let detail = core_agent_clarification_detail(&error).unwrap_or_else(|| json!({}));
+                        expect_json_subset("clarification state", &detail["state"], expected_state)?;
+                    }
                     assert_run_projections(&mut agent, &client)?;
                     return assert_agent_trace(&mut agent, fixture);
                 }
@@ -16094,9 +16188,9 @@ fn conformance_flow_result(fixture: &Value) -> AxResult<Value> {
             if method=="owned_worker" {return Ok(publish_owned_client_factory(client.owned_worker_factory()));}
             if method.starts_with("route_") {return session::dispatch_run_route(&mut client,method,request,options);}
             if method == "transcribe" {
-                client.transcribe(request)
+                client.transcribe_with_options(request, options)
             } else if method == "speak" {
-                client.speak(request)
+                client.speak_with_options(request, options)
             } else if method == "features" {
                 Ok(client.get_features(request.as_str()))
             } else if method == "open_session" {
@@ -19356,6 +19450,74 @@ fn run_ai_embed_fixture(fixture: &Value) -> AxResult<()> {
     }
     expect_transport_request_subset(fixture, &requests, &credential_requests)?;
     Ok(())
+}
+
+fn run_ai_before_execution_fixture(fixture: &Value) -> AxResult<()> {
+    let (mut client, requests, _) = fixture_client(fixture)?;
+    let request = &fixture["request"];
+    let options = &fixture["call_options"];
+    let expected = &fixture["expected_event"];
+    let input = json!({"question": "Say hello."});
+    let spec = "question -> answer";
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let usage = Arc::new(Mutex::new(Vec::new()));
+    let phase = Arc::new(AtomicU64::new(0));
+    let callback_events = Arc::clone(&seen);
+    let callback_phase = Arc::clone(&phase);
+    let store_failure = fixture["callback_error"].as_str().unwrap_or_default().to_string();
+    let callback_failure = store_failure.clone();
+    set_before_execution(Some(Arc::new(move |event| {
+        callback_events.lock().unwrap().push(event.clone());
+        if event["operation"] == "embed" { return Err(AxError::runtime(callback_failure.clone())); }
+        let phase = callback_phase.load(Ordering::SeqCst);
+        Ok(phase == 2 || (phase == 1 && event["operation"] != "chat"))
+    })));
+    let usage_events = Arc::clone(&usage);
+    set_usage_observer(Some(Arc::new(move |event| usage_events.lock().unwrap().push(event))));
+    let result = (|| -> AxResult<()> {
+        let deny = |operation: &str, call: &mut dyn FnMut() -> AxResult<Value>| -> AxResult<()> {
+            let start = seen.lock().unwrap().len();
+            let error = call().err().ok_or_else(|| AxError::new("fixture", format!("{operation} ignored guard")))?;
+            if error.error_type.as_deref() != fixture["expected_denial"].as_str() || error.as_execution_denied_error().is_none() { return Err(error); }
+            if operation == "embed" && error.as_execution_denied_error().and_then(|error| error.cause.as_deref()).map(|cause| cause.message.as_str()) != Some(store_failure.as_str()) {
+                return Err(AxError::new("fixture", "lost callback error cause"));
+            }
+            expect_json_subset("guard metadata", &seen.lock().unwrap()[start], &json!({"operation":operation,"context":expected["context"]}))?;
+            if !requests.lock().unwrap().is_empty() { return Err(AxError::new("fixture", "denied call reached transport")); }
+            Ok(())
+        };
+        deny("chat", &mut || client.chat_with_options(request.clone(), options.clone()))?;
+        {
+            let seen = seen.lock().unwrap();
+            if !seen[0]["provider"].as_str().unwrap_or_default().eq_ignore_ascii_case(expected["provider"].as_str().unwrap_or_default()) { return Err(AxError::new("fixture", "incorrect provider in guard event")); }
+            expect_json_subset("direct guard event", &seen[0], &json!({"model":expected["model"],"streaming":false}))?;
+        }
+        deny("embed", &mut || client.embed_with_options(json!({"texts":["hello"]}), options.clone()))?;
+        deny("chat", &mut || client.stream_iter_with_options(request.clone(), options.clone()).map(|_| Value::Null))?;
+        expect_json_subset("streaming guard", seen.lock().unwrap().last().unwrap(), &json!({"streaming":true}))?;
+        deny("speak", &mut || client.speak_with_options(json!({"text":"hello"}), options.clone()))?;
+        deny("transcribe", &mut || client.transcribe_with_options(json!({}), options.clone()))?;
+        deny("gen", &mut || ax(spec)?.forward_with_options(&mut client,input.clone(),options.clone()))?;
+        deny("agent", &mut || agent(spec)?.forward_with_options(&mut client,input.clone(),options.clone()))?;
+        deny("flow", &mut || flow("root.flow").forward_with_options(&mut client,input.clone(),options.clone()))?;
+        phase.store(1, Ordering::SeqCst);
+        deny("flow", &mut || flow("root.flow").execute("qa", ax(spec)?).forward_with_options(&mut client, input.clone(), options.clone()))?;
+        {
+            let seen = seen.lock().unwrap();
+            let count = seen.len();
+            expect_json_subset("nested flow", &seen[count-3], &json!({"operation":"flow"}))?;
+            expect_json_subset("nested gen", &seen[count-2], &json!({"operation":"gen"}))?;
+            expect_json_subset("nested chat", &seen[count-1], &json!({"operation":"chat","executionPath":"root/qa","context":expected["context"]}))?;
+        }
+        phase.store(2, Ordering::SeqCst);
+        client.chat_with_options(request.clone(), options.clone())?;
+        let usage = usage.lock().unwrap();
+        if requests.lock().unwrap().len() != 1 || usage.len() != 1 { return Err(AxError::new("fixture", "allowed call or usage count differs")); }
+        expect_json_subset("allowed usage attribution", &usage[0], &json!({"context":expected["context"]}))
+    })();
+    set_before_execution(None);
+    set_usage_observer(None);
+    result
 }
 
 fn run_ai_usage_observer_fixture(fixture: &Value) -> AxResult<()> {
@@ -24369,7 +24531,9 @@ fn core_exception_message(args: &[CoreValue]) -> Result<CoreValue, AxError> {
 // original as its cause; Rust retains that cause through Error::source().
 #[allow(dead_code)]
 fn core_exception_generate(args: &[CoreValue]) -> Result<CoreValue, AxError> {
-    let error = AxGenerateError { message: core_arg(args, 1).text(), cause: Arc::new(core_as_error(&core_arg(args, 0))) };
+    let original = core_as_error(&core_arg(args, 0));
+    if original.error_type.as_deref() == Some("AxExecutionDeniedError") { return Ok(CoreValue::Error(Rc::new(original))); }
+    let error = AxGenerateError { message: core_arg(args, 1).text(), cause: Arc::new(original) };
     Ok(CoreValue::Error(Rc::new(error.into())))
 }
 
@@ -27319,6 +27483,66 @@ fn core_agent_callable_invoke(args: &[CoreValue]) -> Result<CoreValue, AxError> 
     ])
 }
 
+fn core_agent_callable_invoke_group(args: &[CoreValue]) -> AxResult<CoreValue> {
+    let state = core_arg(args, 0);
+    let calls = core_iter(&core_arg(args, 1))?;
+    let options = core_arg(args, 2);
+    let control = session::current_control();
+    let cancellation = current_cancellation_token();
+    let deadline = core_value_to_json(&core_get(&options, &CoreValue::from("runtime_turn_deadline_ms"), CoreValue::Null))
+        .as_f64()
+        .map(|epoch| {
+            let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+            Instant::now() + Duration::from_millis((epoch - now.as_millis() as f64).max(0.0) as u64)
+        });
+    let context = AxToolContext { control, cancellation, deadline, ..Default::default() };
+    let classify = |error: AxError| {
+        match error.category.as_str() {
+            "abort" | "aborted" | "user_error" | "timeout" => Err(error),
+            _ => core_agent_map(&[("status", CoreValue::from("error")), ("error", CoreValue::from_string(error.message))]),
+        }
+    };
+    std::thread::scope(|scope| {
+        let mut workers = Vec::new();
+        let mut slots = Vec::new();
+        for request in calls {
+            if context.is_cancelled() {
+                return Err(AxError::new("aborted", "Runtime execution ended before tool dispatch"));
+            }
+            let qualified = core_get(&request, &CoreValue::from("qualified_name"), CoreValue::Null);
+            let implementation = _agent_callable_implementation(&[state.clone(), qualified])?;
+            if let CoreValue::Host(host) = implementation {
+                if let Some(tool) = host.native_tool() {
+                    let values = core_value_to_json(&core_get(&request, &CoreValue::from("args"), CoreValue::new_map()));
+                    let context = context.clone();
+                    let job = move || tool.call_with_context(values, context);
+                    let index = workers.len();
+                    workers.push(scope.spawn(job));
+                    slots.push((Some(index), None));
+                    continue;
+                }
+            }
+            let result = core_agent_callable_invoke(&[state.clone(), request, options.clone()]).or_else(&classify)?;
+            slots.push((None, Some(result)));
+        }
+        let mut completed = Vec::new();
+        for worker in workers {
+            let result = worker.join().unwrap_or_else(|_| Err(AxError::runtime("Agent tool panicked")));
+            completed.push(match result {
+                Ok(value) => core_agent_map(&[("status", CoreValue::from("ok")), ("value", core_value_from_json(&value))])?,
+                Err(error) => classify(error)?,
+            });
+        }
+        if context.is_cancelled() {
+            let category = if deadline.is_some_and(|deadline| Instant::now() >= deadline) { "timeout" } else { "aborted" };
+            return Err(AxError::new(category, "Runtime execution ended during tool dispatch"));
+        }
+        Ok(CoreValue::list_from(slots.into_iter().map(|(index, value)| {
+            index.map(|index| completed[index].clone()).or(value).unwrap_or(CoreValue::Null)
+        }).collect()))
+    })
+}
+
 // ----- string / regex / json intrinsics -----
 
 // Translates a python re.sub replacement template into the regex crate's
@@ -27684,6 +27908,9 @@ impl AxCodeSession for ScriptedCodeSession {
         if let Some(expected) = step.get("expected_options_subset") {
             expect_json_subset("runtime execute options", &options, expected)?;
         }
+        if let Some(expected) = step.get("expected_bindings") {
+            expect_json_subset("runtime execute bindings", &Value::Object(self.globals.clone()), expected)?;
+        }
         {
             let mut shared = self.shared.borrow_mut();
             shared.executed.push(code.to_string());
@@ -27742,14 +27969,19 @@ impl AxCodeSession for ScriptedCodeSession {
             ));
         }
         let snap = snapshot.as_object().cloned().unwrap_or_default();
-        self.globals = snap
+        let bindings = snap
             .get("bindings")
             .or_else(|| snap.get("globals"))
             .and_then(Value::as_object)
             .cloned()
             .unwrap_or_default();
-        let closed = snap.get("closed").map(core_json_truthy).unwrap_or(false);
-        self.set_closed(closed);
+        if snap.get("merge").map(core_json_truthy).unwrap_or(false) {
+            self.globals.extend(bindings);
+        } else {
+            self.globals = bindings;
+            let closed = snap.get("closed").map(core_json_truthy).unwrap_or(false);
+            self.set_closed(closed);
+        }
         self.snapshot_globals(options)
     }
     fn close(&mut self) -> AxResult<Value> {

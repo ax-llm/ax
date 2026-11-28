@@ -1,6 +1,6 @@
 """Optional in-process QuickJS runtime profile for AxAgent.
 
-Requires the ``quickjs`` wheel (``pip install axllm[runtime-quickjs]``). This gives the
+Requires Wasmtime (``pip install axllm[runtime-quickjs]``). This gives the
 agent a real JavaScript engine in-process: the executor stage writes JS, this engine runs
 it, and ``final(...)`` / ``askClarification(...)`` produce the completion the agent loop
 consumes -- the same contract the Go (goja) and other quickjs profiles satisfy.
@@ -15,16 +15,22 @@ consumes -- the same contract the Go (goja) and other quickjs profiles satisfy.
 
 from __future__ import annotations
 
+import gzip
 import json
+import time
+import weakref
+from functools import lru_cache
+from pathlib import Path
 from typing import Any
 
 from .agent import AxCodeRuntime, AxCodeSession
+from .session import _core_run_control_aborted
 
 # JS prelude: defines the runtime primitives (final/askClarification/discover/recall/used/
 # report*/guideAgent) which write a completion cell, plus the host-callable bridge. Helper
 # names avoid a leading underscore so they read as JS, not python helpers.
 _PRELUDE = (
-    "function axComplete(v){__ax_before_observation_action(v.type||v.kind);globalThis.__ax_completion=v;__ax_pause_after_discovery(v);return v;}"
+    "function axComplete(v){return __ax_complete_action(v);}"
     "function final(){return axComplete({type:'final',args:Array.from(arguments)});}"
     "function respond(){return axComplete({type:'respond',args:Array.from(arguments)});}"
     "function askClarification(){return axComplete({type:'askClarification',args:Array.from(arguments)});}"
@@ -35,19 +41,12 @@ _PRELUDE = (
     "function reportFailure(m){return axComplete({kind:'status',status:{type:'failed',message:String(m||'')}});}"
     "function guideAgent(g){return axComplete({type:'guide_agent',guidance:String(g||'')});}"
     "function axHe(m,c){var e=new Error(String(m||'host callable failed'));e.error_category=String(c||'runtime');return e;}"
-    "function axHc(name){return function(params){if(name!=='__ax_observation_guard')__ax_before_observation_action(name);var r=JSON.parse(globalThis.__ax_host_call(name,JSON.stringify(params===undefined?null:params)));if(r.ok)return r.result;throw axHe(r.error||('host callable failed: '+name),r.category);};}"
+    "function axHc(name){return function(params){__ax_before_action(name);var args=__ax_host_arguments(name,params===undefined?null:params);var r=JSON.parse(globalThis.__ax_host_call(name,JSON.stringify(args)));if(r.ok)return __ax_host_result(name,r.result);throw axHe(r.error||('host callable failed: '+name),r.category);};}"
     "function axSnap(){var R=globalThis.__ax_reserved||{};var o={};for(var k of Object.getOwnPropertyNames(globalThis)){if(k.indexOf('__ax_')===0)continue;if(R[k])continue;var v=globalThis[k];if(typeof v==='function'||typeof v==='undefined')continue;try{JSON.stringify(v);o[k]=v;}catch(e){}}return JSON.stringify(o);}"
     # console: the executor inspects intermediate values with console.log; capture each
     # turn's output into __ax_logs so the host can surface it back into the action log.
     "function axLog(){var a=Array.prototype.slice.call(arguments);globalThis.__ax_logs.push(a.map(function(x){return (typeof x==='string')?x:(function(){try{return JSON.stringify(x);}catch(e){return String(x);}})();}).join(' '));}"
     "globalThis.console={log:axLog,error:axLog,warn:axLog,info:axLog,debug:axLog};"
-    # Persistence suffix: the RLM prompt promises a long-running REPL where state
-    # persists across turns, but each turn runs in a fresh async wrapper so top-level
-    # const/let/var would vanish. Mirror the TS runtime: extract top-level declared
-    # names and assign them onto globalThis (the one scope that persists) after the
-    # turn's code. Fail-open (per-assignment try/catch) so nested/undeclared names are
-    # harmlessly skipped. See src/ax/funcs/worker.runtime.ts.
-    "function axPersistSuffix(src){try{var n=[],s={},re=/(?:^|[\\n;{}])\\s*(?:export\\s+)?(?:async\\s+)?(?:function|class|const|let|var)\\s+([A-Za-z_$][A-Za-z0-9_$]*)/g,m;while((m=re.exec(src))){if(!s[m[1]]){s[m[1]]=1;n.push(m[1]);}}return n.map(function(x){return 'try{globalThis['+JSON.stringify(x)+']='+x+';}catch(__e){}';}).join('');}catch(__e){return '';}}"
 )
 
 
@@ -69,13 +68,93 @@ _USAGE_INSTRUCTIONS = "\n".join(
 )
 
 
+@lru_cache(maxsize=1)
+def _quickjs_module():
+    import wasmtime
+
+    engine = wasmtime.Engine()
+    with gzip.open(Path(__file__).with_name("_quickjs.wasm.gz"), "rb") as source:
+        module = wasmtime.Module(engine, source.read())
+    return engine, module
+
+
+class _QuickJsContext:
+    def __init__(self, host_call, interrupted):
+        import wasmtime as wasm
+
+        self._host_call = weakref.WeakMethod(host_call)
+        self._response = b""
+        context = weakref.ref(self)
+        turn_expired = weakref.WeakMethod(interrupted)
+        engine, module = _quickjs_module()
+        self.store = wasm.Store(engine)
+        self.store.set_wasi(wasm.WasiConfig())
+        linker = wasm.Linker(engine)
+        linker.define_wasi()
+        i32 = wasm.ValType.i32()
+        linker.define_func("ax_host", "invoke", wasm.FuncType([i32] * 4, [i32]),
+                           lambda *args: context()._invoke(*args), access_caller=True)
+        linker.define_func("ax_host", "read_result", wasm.FuncType([i32, i32], []),
+                           lambda *args: context()._read_result(*args), access_caller=True)
+        linker.define_func("ax_host", "interrupted", wasm.FuncType([], [i32]), lambda: int(turn_expired()()))
+        self.exports = linker.instantiate(self.store, module).exports(self.store)
+        self.memory = self.exports["memory"]
+        self._call("_initialize")
+        if self._call("ax_init", 64 * 1024 * 1024) != 0:
+            raise RuntimeError("Could not initialize QuickJS")
+
+    def _invoke(self, caller, name, name_length, args, args_length):
+        memory = caller["memory"]
+        self._response = self._host_call()(
+            memory.read(caller, name, name + name_length).decode(),
+            memory.read(caller, args, args + args_length).decode(),
+        ).encode()
+        return len(self._response)
+
+    def _read_result(self, caller, offset, size):
+        caller["memory"].write(caller, self._response, offset)
+        self._response = b""
+
+    def _call(self, name, *args):
+        return self.exports[name](self.store, *args)
+
+    def _output(self):
+        start = self._call("ax_output")
+        length = self._call("ax_output_length")
+        return self.memory.read(self.store, start, start + length).decode()
+
+    def eval(self, code):
+        data = code.encode()
+        start = self._call("ax_alloc", len(data) + 1)
+        if not start:
+            raise MemoryError("Could not allocate QuickJS source")
+        try:
+            self.memory.write(self.store, data, start)
+            status = self._call("ax_eval", start, len(data))
+        finally:
+            self._call("ax_free", start)
+        output = self._output()
+        if status < 0:
+            raise RuntimeError(output or "QuickJS evaluation failed")
+        return json.loads(output) if output else None
+
+    def execute_pending_job(self):
+        status = self._call("ax_job")
+        if status < 0:
+            raise RuntimeError(self._output() or "QuickJS job failed")
+        return status > 0
+
+
 class AxQuickJsCodeSession(AxCodeSession):
     def __init__(self, runtime, globals_, options=None):
         self.runtime = runtime
         self.host_callables = dict(runtime.host_callables)
         self.closed = False
-        self.ctx = runtime._quickjs.Context()
-        self.ctx.add_callable("__ax_host_call", self._host_call)
+        self.timeout_ms = ((options or {}).get("runtimePolicy") or {}).get("timeoutMs", 5000)
+        self._turn_deadline_ms = None
+        self._turn_deadline = None
+        self._turn_options = {}
+        self.ctx = _QuickJsContext(self._host_call, self._interrupted)
         self.ctx.eval(_PRELUDE)
         for name in self.host_callables:
             self.ctx.eval("globalThis[%s]=axHc(%s);" % (json.dumps(name), json.dumps(name)))
@@ -92,18 +171,70 @@ class AxQuickJsCodeSession(AxCodeSession):
         self.ctx.eval("globalThis.__ax_reserved=Object.create(null);Object.getOwnPropertyNames(globalThis).forEach(function(k){globalThis.__ax_reserved[k]=1;});")
 
     def _host_call(self, name, params_json):
+        deadline = self._turn_deadline_ms
+        if deadline is None:
+            return json.dumps({"ok": False, "category": "runtime", "error": "Host calls require an active runtime execution"})
+        if self._aborted():
+            return json.dumps({"ok": False, "category": "aborted", "error": "QuickJS execution aborted"})
+        if self._expired():
+            return json.dumps({"ok": False, "category": "timeout", "error": "QuickJS execution timed out"})
         handler = self.host_callables.get(name)
         if handler is None:
             return json.dumps({"ok": False, "category": "runtime", "error": "unknown host callable: " + name})
         try:
-            return json.dumps({"ok": True, "result": handler(json.loads(params_json))})
+            params = json.loads(params_json)
+            if isinstance(params, dict) and params.get("__axAgentInvocation") is True:
+                params["__axTurnDeadlineMs"] = deadline
+            return json.dumps({"ok": True, "result": handler(params)})
         except Exception as exc:
             category = getattr(exc, "error_category", None) or getattr(exc, "category", None) or "runtime"
+            if isinstance(exc, TimeoutError):
+                category = "timeout"
             return json.dumps({"ok": False, "category": str(category), "error": str(exc)})
 
     def execute(self, code: str, options: dict[str, Any] | None = None) -> Any:
         if self.closed:
             return {"is_error": True, "error_category": "session_closed", "error": "session closed"}
+        settings = options or {}
+        policy = settings.get("runtimePolicy") or {}
+        timeout_ms = max(1, int(settings.get("timeoutMs") or policy.get("timeoutMs") or self.timeout_ms))
+        self._turn_options = settings
+        self._turn_deadline = time.monotonic_ns() + timeout_ms * 1_000_000
+        self._turn_deadline_ms = time.time_ns() // 1_000_000 + timeout_ms
+        try:
+            if self._aborted():
+                return self._abort()
+            return self._execute_turn(code, settings)
+        except Exception:
+            if self._aborted():
+                return self._abort()
+            if self._expired():
+                return self._timeout()
+            raise
+        finally:
+            self._turn_deadline = None
+            self._turn_deadline_ms = None
+            self._turn_options = {}
+
+    def _abort(self, analysis=None):
+        self.closed = True
+        return {"kind": "error", "is_error": True, "error_category": "aborted", "error": "QuickJS execution aborted", "analysis": analysis}
+
+    def _timeout(self, analysis=None):
+        self.closed = True
+        return {"kind": "error", "is_error": True, "error_category": "timeout", "error": "QuickJS execution timed out", "analysis": analysis}
+
+    def _aborted(self):
+        return (self._turn_options.get("abort") is True
+                or _core_run_control_aborted(self._turn_options.get("control")))
+
+    def _interrupted(self):
+        return self._expired() or self._aborted()
+
+    def _expired(self):
+        return self._turn_deadline is not None and time.monotonic_ns() >= self._turn_deadline
+
+    def _execute_turn(self, code, options):
         # The RLM prompt has the model write `await final(...)` / `await llmQuery(...)`, so the
         # code uses top-level await — illegal in a plain script eval. Run it inside an async IIFE
         # (await becomes legal) and drain the job queue so awaited continuations and the
@@ -111,11 +242,8 @@ class AxQuickJsCodeSession(AxCodeSession):
         self.ctx.eval(
             "globalThis.__ax_completion=undefined;globalThis.__ax_result=undefined;"
             "globalThis.__ax_error=undefined;globalThis.__ax_error_category=undefined;globalThis.__ax_logs=[];"
+            "globalThis.__ax_settled=false;__ax_clear_rejections();"
         )
-        try:
-            persist_suffix = self.ctx.eval("axPersistSuffix(" + json.dumps(code) + ")") or ""
-        except Exception:
-            persist_suffix = ""
         # TS's analysis of the turn's code, for the variables' provenance.
         try:
             analysis = json.loads(self.ctx.eval("__ax_analyze_code(" + json.dumps(code) + ")"))
@@ -123,37 +251,41 @@ class AxQuickJsCodeSession(AxCodeSession):
             analysis = None
         # TS's distiller final: final(task, evidence) keeps the evidence as the
         # distilledContext global the executor inherits.
-        guard = "globalThis.__ax_observation_guard" if (options or {}).get("observationBoundaries") else "null"
-        self.ctx.eval("__ax_reset_observation_turn(" + guard + ");__ax_install_final_evidence();")
-        actor_body = self.ctx.eval(
-            "__ax_persist_actor_body(" + json.dumps(code) + "," + json.dumps(persist_suffix) + ",Boolean(__ax_observation_callback))"
-        )
+        self.ctx.eval("__ax_install_final_evidence()")
+        settings = {key: options.get(key) for key in ("agentCallables", "observationChars")}
         wrapper = (
-            "(async()=>{\n" + actor_body + "\n})().then("
-            "function(r){globalThis.__ax_result=r;},"
-            "function(e){if(e===__ax_discovery_pause)return;globalThis.__ax_error_category=String((e&&(e.error_category||e.category))||'runtime');globalThis.__ax_error=String((e&&e.message)?((e.name?e.name+': ':'')+e.message+(e.stack?(' '+e.stack):'')):((e&&e.stack)?e.stack:e));});"
+            "__ax_run_turn(" + json.dumps(code) + "," + json.dumps(settings) + ").then("
+            "function(r){globalThis.__ax_result=r;globalThis.__ax_settled=true;},"
+            "function(e){globalThis.__ax_settled=true;globalThis.__ax_error_category=String((e&&(e.error_category||e.category))||'runtime');globalThis.__ax_error=String((e&&e.message)?((e.name?e.name+': ':'')+e.message+(e.stack?(' '+e.stack):'')):((e&&e.stack)?e.stack:e));});"
         )
         try:
             self.ctx.eval(wrapper)
-            for _ in range(1000000):
-                if not self.ctx.execute_pending_job():
-                    break
+            while not self._interrupted() and self.ctx.execute_pending_job():
+                pass
+            if self._aborted():
+                return self._abort(analysis)
+            if self._expired():
+                raise TimeoutError("QuickJS execution timed out")
+            detached = self.ctx.eval("__ax_detached_error()")
+            err = self.ctx.eval("globalThis.__ax_error===undefined?null:globalThis.__ax_error")
+            if err is not None:
+                category = self.ctx.eval("globalThis.__ax_error_category || 'runtime'")
+                return {"kind": "error", "is_error": True, "error_category": category, "error": err, "analysis": analysis}
+            if detached is not None:
+                raise RuntimeError(detached)
+            if not self.ctx.eval("globalThis.__ax_settled"):
+                self.closed = True
+                raise RuntimeError("QuickJS execution has a pending promise with no remaining jobs")
         except Exception as exc:
+            if self._aborted():
+                return self._abort(analysis)
+            if self._expired():
+                return self._timeout(analysis)
             return {"kind": "error", "is_error": True, "error_category": "runtime", "error": str(exc), "analysis": analysis}
-        err = self.ctx.eval("globalThis.__ax_error===undefined?null:globalThis.__ax_error")
-        if err is not None:
-            category = self.ctx.eval("globalThis.__ax_error_category===undefined?'runtime':globalThis.__ax_error_category")
-            return {"kind": "error", "is_error": True, "error_category": str(category or "runtime"), "error": str(err), "analysis": analysis}
-        try:
-            logs = json.loads(self.ctx.eval("JSON.stringify(globalThis.__ax_logs||[])"))
-        except Exception:
-            logs = []
         payload = json.loads(self.ctx.eval(
-            "JSON.stringify(globalThis.__ax_completion!==undefined?globalThis.__ax_completion:"
-            "{kind:'result',result:(globalThis.__ax_result===undefined?null:globalThis.__ax_result)});"
+            "JSON.stringify(__ax_finish_payload(globalThis.__ax_completion!==undefined?globalThis.__ax_completion:"
+            "{kind:'result',result:(globalThis.__ax_result===undefined?null:globalThis.__ax_result)},globalThis.__ax_logs));"
         ))
-        if logs and isinstance(payload, dict):
-            payload["logs"] = logs
         if analysis is not None and isinstance(payload, dict):
             payload["analysis"] = analysis
         return payload
@@ -205,9 +337,7 @@ class AxQuickJsCodeRuntime(AxCodeRuntime):
     language = "JavaScript"
 
     def __init__(self):
-        import quickjs
-
-        self._quickjs = quickjs
+        _quickjs_module()
         self.host_callables = {}
 
     def register_callable(self, name, handler):

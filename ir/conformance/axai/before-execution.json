@@ -1,0 +1,74 @@
+{
+  "call_options": {
+    "stream": false,
+    "usageContext": {
+      "attributes": {
+        "tier": 2
+      },
+      "requestId": "request-1",
+      "userId": "caller"
+    }
+  },
+  "callback_error": "policy store unavailable",
+  "expected_denial": "AxExecutionDeniedError",
+  "expected_event": {
+    "context": {
+      "attributes": {
+        "environment": "test",
+        "tier": 2
+      },
+      "requestId": "request-1",
+      "tenantId": "tenant",
+      "userId": "caller"
+    },
+    "model": "gpt-5.4-mini",
+    "operation": "chat",
+    "provider": "OpenAI",
+    "streaming": false
+  },
+  "kind": "ai_before_execution",
+  "model": "gpt-5.4-mini",
+  "name": "before-execution",
+  "provider": "openai",
+  "request": {
+    "chat_prompt": [
+      {
+        "content": "Say hello.",
+        "role": "user"
+      }
+    ]
+  },
+  "service_options": {
+    "usageContext": {
+      "attributes": {
+        "environment": "test",
+        "tier": 1
+      },
+      "tenantId": "tenant"
+    }
+  },
+  "transport_responses": [
+    {
+      "json": {
+        "choices": [
+          {
+            "finish_reason": "stop",
+            "index": 0,
+            "message": {
+              "content": "Hello",
+              "role": "assistant"
+            }
+          }
+        ],
+        "id": "chatcmpl_guard",
+        "model": "gpt-5.4-mini",
+        "usage": {
+          "completion_tokens": 2,
+          "prompt_tokens": 4,
+          "total_tokens": 6
+        }
+      },
+      "status": 200
+    }
+  ]
+}

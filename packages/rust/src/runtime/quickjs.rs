@@ -3,14 +3,21 @@ use rquickjs::{Context, Function, Runtime};
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicBool, AtomicU64, Ordering},
     Arc,
 };
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 // Alias the shared core type so the agent wrapper can register callables
 // (e.g. llmQuery) through the AxCodeRuntime::register_host_callable seam.
 pub type HostCallable = crate::AxHostCallable;
+
+fn runtime_epoch_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64
+}
 
 #[derive(Clone)]
 pub struct QuickJsCodeRuntime {
@@ -25,6 +32,7 @@ pub struct QuickJsCodeSession {
     reserved: BTreeSet<String>,
     host_callables: BTreeMap<String, HostCallable>,
     closed: bool,
+    turn_deadline_ms: Arc<AtomicU64>,
     // The globals present before the agent's code ran; the snapshot entries
     // leave them out, as TS's AxJSRuntime does.
     baseline: Vec<String>,
@@ -83,12 +91,11 @@ impl QuickJsCodeRuntime {
 }
 
 impl AxCodeRuntime for QuickJsCodeRuntime {
-    fn language(&self) -> &str {
-        "JavaScript"
-    }
-
     fn supports_observation_boundaries(&self) -> bool {
         true
+    }
+    fn language(&self) -> &str {
+        "JavaScript"
     }
 
     fn usage_instructions(&self) -> &str {
@@ -160,10 +167,18 @@ impl QuickJsCodeSession {
             reserved,
             host_callables,
             closed: false,
+            turn_deadline_ms: Arc::new(AtomicU64::new(0)),
             baseline: Vec::new(),
             engine_globals: BTreeSet::new(),
         };
         session.bootstrap()?;
+        session
+            .runtime
+            .set_host_promise_rejection_tracker(Some(Box::new(|ctx, promise, reason, handled| {
+                if let Ok(track) = ctx.globals().get::<_, Function>("__ax_track_rejection") {
+                    let _ = track.call::<_, ()>((promise, reason, handled));
+                }
+            })));
         let engine_names = session
             .eval_json_string("JSON.stringify(globalThis.__ax_engine_globals || [])".to_string())?;
         session.engine_globals = serde_json::from_str::<Vec<String>>(&engine_names)
@@ -194,17 +209,72 @@ impl QuickJsCodeSession {
             "timeoutMs",
             int_option(&self.runtime_policy, "timeoutMs", 5_000),
         );
-        let timed_out = Arc::new(AtomicBool::new(false));
-        if timeout_ms > 0 {
-            let flag = timed_out.clone();
-            let deadline = Instant::now() + Duration::from_millis(timeout_ms as u64);
-            self.runtime.set_interrupt_handler(Some(Box::new(move || {
-                if Instant::now() >= deadline {
-                    flag.store(true, Ordering::SeqCst);
-                    return true;
+        self.turn_deadline_ms.store(
+            runtime_epoch_ms().saturating_add(timeout_ms as u64),
+            Ordering::Relaxed,
+        );
+        struct ResetDeadline(Arc<AtomicU64>);
+        impl Drop for ResetDeadline {
+            fn drop(&mut self) {
+                self.0.store(0, Ordering::Relaxed);
+            }
+        }
+        let _turn = ResetDeadline(self.turn_deadline_ms.clone());
+        let control = if options.get("control") == Some(&Value::Bool(true)) {
+            crate::session::current_control()
+        } else {
+            None
+        };
+        if options.get("abort") == Some(&Value::Bool(true)) {
+            return Ok(RuntimeEnvelope::error(
+                "QuickJS execution aborted",
+                "aborted",
+            ));
+        }
+        let interrupted = Arc::new(AtomicBool::new(false));
+        let flag = interrupted.clone();
+        let engine_control = control.clone();
+        let deadline = Instant::now() + Duration::from_millis(timeout_ms as u64);
+        self.runtime.set_interrupt_handler(Some(Box::new(move || {
+            let stop = Instant::now() >= deadline
+                || engine_control
+                    .as_ref()
+                    .is_some_and(crate::AxRunControl::is_aborted);
+            if stop {
+                flag.store(true, Ordering::SeqCst);
+            }
+            stop
+        })));
+        let execution_stopped = || {
+            if control
+                .as_ref()
+                .is_some_and(crate::AxRunControl::is_aborted)
+            {
+                Some(RuntimeEnvelope::error(
+                    "QuickJS execution aborted",
+                    "aborted",
+                ))
+            } else if interrupted.load(Ordering::SeqCst) || Instant::now() >= deadline {
+                Some(RuntimeEnvelope::timeout("QuickJS execution timed out"))
+            } else {
+                None
+            }
+        };
+        if self.runtime.is_job_pending() {
+            let _ = self
+                .context
+                .with(|ctx| ctx.eval::<(), _>("__ax_end_turn()"));
+            while self.runtime.is_job_pending() && execution_stopped().is_none() {
+                if self.runtime.execute_pending_job().is_err() {
+                    break;
                 }
-                false
-            })));
+            }
+            if self.runtime.is_job_pending() || execution_stopped().is_some() {
+                self.runtime.set_interrupt_handler(None);
+                return Ok(execution_stopped().unwrap_or_else(|| {
+                    RuntimeEnvelope::error("QuickJS could not drain the prior turn", "runtime")
+                }));
+            }
         }
         // The RLM prompt has the model write `await final(...)` / `await llmQuery(...)`, so actor
         // code uses top-level await — illegal in a plain script eval. Compile it as an async
@@ -213,25 +283,13 @@ impl QuickJsCodeSession {
         // __ax_error and drain the job queue before reading the completion; otherwise the throw's
         // error_category would be silently swallowed. The synchronous host primitives that set the
         // completion run before the first await suspends, so the completion is captured too.
-        // Persistence: top-level const/let/var declared this turn are block-scoped to the
-        // async wrapper and would vanish next turn, but the RLM prompt promises a long-running
-        // REPL. Hoist the declared names onto globalThis (which persists), mirroring TS. Fail-open.
         let code_literal = serde_json::to_string(code)?;
-        let persist_suffix = self
-            .eval_json_string(format!("axPersistSuffix({code_literal})"))
-            .unwrap_or_default();
-        let has_observation_boundaries = options
-            .get("observationBoundaries")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
-        let suffix_literal = serde_json::to_string(&persist_suffix)?;
-        let guard_expr = if has_observation_boundaries {
-            "globalThis.__ax_observation_guard"
-        } else {
-            "null"
-        };
+        let settings = json!({
+            "observationChars": options.get("observationChars"),
+            "agentCallables": options.get("agentCallables"),
+        });
         let run_source = format!(
-            "globalThis.__ax_completion = undefined; globalThis.__ax_error = undefined; globalThis.__ax_error_category = undefined; globalThis.__ax_logs = []; __ax_install_host_callables(); __ax_reset_observation_turn({guard_expr}); __ax_install_final_evidence(); (async function(){{}}).constructor('with (globalThis) {{\\n' + __ax_persist_actor_body({code_literal}, {suffix_literal}, Boolean(__ax_observation_callback)) + '\\n}}')().then(function(){{}}, function(e){{ if (e === __ax_discovery_pause) return; globalThis.__ax_error_category = String((e && (e.error_category || e.category)) || 'runtime'); globalThis.__ax_error = String((e && e.message) ? ((e.name ? e.name + ': ' : '') + e.message + (e.stack ? (' ' + e.stack) : '')) : ((e && e.stack) ? e.stack : e)); }});"
+            "globalThis.__ax_completion = undefined; globalThis.__ax_error = undefined; globalThis.__ax_error_category = undefined; globalThis.__ax_logs = []; __ax_clear_rejections(); __ax_install_host_callables(); __ax_install_final_evidence(); __ax_run_turn({code_literal}, {settings}).then(function(){{}}, function(e){{ globalThis.__ax_error_category = String((e && (e.error_category || e.category)) || 'runtime'); globalThis.__ax_error = String((e && e.message) ? ((e.name ? e.name + ': ' : '') + e.message + (e.stack ? (' ' + e.stack) : '')) : ((e && e.stack) ? e.stack : e)); }});"
         );
         let run_result = self
             .context
@@ -241,8 +299,8 @@ impl QuickJsCodeSession {
         // a timeout rather than a generic runtime error.
         if let Err(error) = run_result {
             self.runtime.set_interrupt_handler(None);
-            if timed_out.load(Ordering::SeqCst) {
-                return Ok(RuntimeEnvelope::timeout("QuickJS execution timed out"));
+            if let Some(stopped) = execution_stopped() {
+                return Ok(stopped);
             }
             return Ok(RuntimeEnvelope::error(error.message, "runtime"));
         }
@@ -254,6 +312,12 @@ impl QuickJsCodeSession {
             }
         }
         self.runtime.set_interrupt_handler(None);
+        if let Some(stopped) = execution_stopped() {
+            return Ok(stopped);
+        }
+        let detached_error: Value = serde_json::from_str(
+            &self.eval_json_string("JSON.stringify(__ax_detached_error())".to_string())?,
+        )?;
         let actor_error: Value = serde_json::from_str(&self.eval_json_string(
             "JSON.stringify(globalThis.__ax_error === undefined ? null : globalThis.__ax_error)"
                 .to_string(),
@@ -268,21 +332,16 @@ impl QuickJsCodeSession {
                 actor_category.as_str().unwrap_or("runtime"),
             ));
         }
+        if let Some(message) = detached_error.as_str() {
+            return Ok(RuntimeEnvelope::error(message, "runtime"));
+        }
         let completion = self.eval_json_string(
-            "JSON.stringify(globalThis.__ax_completion === undefined ? {kind: 'result', result: null} : globalThis.__ax_completion)"
+            "JSON.stringify(__ax_finish_payload(globalThis.__ax_completion, globalThis.__ax_logs))"
                 .to_string(),
         )?;
-        let mut payload: Value = serde_json::from_str(&completion).map_err(|error| {
+        let payload: Value = serde_json::from_str(&completion).map_err(|error| {
             AxError::runtime(format!("malformed QuickJS actor output: {error}"))
         })?;
-        let logs: Value = serde_json::from_str(
-            &self.eval_json_string("JSON.stringify(globalThis.__ax_logs || [])".to_string())?,
-        )?;
-        if logs.as_array().is_some_and(|items| !items.is_empty()) {
-            if let Some(fields) = payload.as_object_mut() {
-                fields.insert("logs".to_string(), logs);
-            }
-        }
         Ok(RuntimeEnvelope { payload })
     }
 
@@ -302,30 +361,35 @@ impl QuickJsCodeSession {
 
     fn bootstrap(&mut self) -> AxResult<()> {
         let callables = self.host_callables.clone();
+        let turn_deadline = self.turn_deadline_ms.clone();
         self.context.with(|ctx| -> AxResult<()> {
-            let host_call = Function::new(
-                ctx.clone(),
-                move |name: String, params_json: String| -> String {
-                    let params = serde_json::from_str::<Value>(&params_json).unwrap_or(Value::Null);
-                    let response = match callables.get(&name) {
-                        Some(callable) => match callable(params) {
-                            Ok(result) => json!({"ok": true, "result": result}),
-                            Err(err) => {
-                                json!({"ok": false, "category": err.category, "error": err.message})
-                            }
-                        },
-                        None => json!({
-                            "ok": false,
-                            "category": "runtime",
-                            "error": format!("host callable not registered: {name}")
-                        }),
-                    };
-                    serde_json::to_string(&response).unwrap_or_else(|error| {
-                        json!({"ok": false, "category": "runtime", "error": error.to_string()})
-                            .to_string()
-                    })
-                },
-            )
+            let host_call = Function::new(ctx.clone(), move |name: String, params_json: String| -> String {
+                let deadline = turn_deadline.load(Ordering::Relaxed);
+                if deadline == 0 {
+                    return json!({"ok": false, "category": "runtime", "error": "Host calls require an active runtime execution"}).to_string();
+                }
+                if runtime_epoch_ms() >= deadline {
+                    return json!({"ok": false, "category": "timeout", "error": "QuickJS execution timed out"}).to_string();
+                }
+                let mut params = serde_json::from_str::<Value>(&params_json).unwrap_or(Value::Null);
+                if params.get("__axAgentInvocation").and_then(Value::as_bool) == Some(true) {
+                    params["__axTurnDeadlineMs"] = json!(deadline);
+                }
+                let response = match callables.get(&name) {
+                    Some(callable) => match callable(params) {
+                        Ok(result) => json!({"ok": true, "result": result}),
+                        Err(err) => json!({"ok": false, "category": err.category, "error": err.message}),
+                    },
+                    None => json!({
+                        "ok": false,
+                        "category": "runtime",
+                        "error": format!("host callable not registered: {name}")
+                    }),
+                };
+                serde_json::to_string(&response).unwrap_or_else(|error| {
+                    json!({"ok": false, "category": "runtime", "error": error.to_string()}).to_string()
+                })
+            })
             .map_err(qjs_error)?;
             ctx.globals()
                 .set("__ax_host_call", host_call)
@@ -580,8 +644,7 @@ fn is_host_callable_marker(value: &Value) -> bool {
 }
 
 fn is_reserved_name(name: &str) -> bool {
-    (name.starts_with("__ax_") && name != "__ax_observation_guard")
-        || is_builtin_reserved_name(name)
+    name.starts_with("__ax_") || is_builtin_reserved_name(name)
 }
 
 fn is_builtin_reserved_name(name: &str) -> bool {
@@ -1584,6 +1647,653 @@ const canCloneValue = (value, seen) => {
   }
   return true;
 };
+"use strict";
+var AxObservationSupport = (() => {
+  var __defProp = Object.defineProperty;
+  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
+  var __getOwnPropNames = Object.getOwnPropertyNames;
+  var __hasOwnProp = Object.prototype.hasOwnProperty;
+  var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+  var __export = (target, all) => {
+    for (var name in all)
+      __defProp(target, name, { get: all[name], enumerable: true });
+  };
+  var __copyProps = (to, from, except, desc) => {
+    if (from && typeof from === "object" || typeof from === "function") {
+      for (let key of __getOwnPropNames(from))
+        if (!__hasOwnProp.call(to, key) && key !== except)
+          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
+    }
+    return to;
+  };
+  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
+  var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
+  var __async = (__this, __arguments, generator) => {
+    return new Promise((resolve, reject) => {
+      var fulfilled = (value) => {
+        try {
+          step(generator.next(value));
+        } catch (e) {
+          reject(e);
+        }
+      };
+      var rejected = (value) => {
+        try {
+          step(generator.throw(value));
+        } catch (e) {
+          reject(e);
+        }
+      };
+      var step = (x) => x.done ? resolve(x.value) : Promise.resolve(x.value).then(fulfilled, rejected);
+      step((generator = generator.apply(__this, __arguments)).next());
+    });
+  };
+
+  // src/ax/agent/agentInternal/turnObservations.ts
+  var turnObservations_exports = {};
+  __export(turnObservations_exports, {
+    TurnObservations: () => TurnObservations
+  });
+
+  // src/ax/agent/truncate.ts
+  var ARRAY_TRUNCATION_THRESHOLD = 10;
+  var ARRAY_HEAD_ITEMS = 3;
+  var ARRAY_TAIL_ITEMS = 2;
+  var MAX_OBJECT_DEPTH = 3;
+  var STACK_HEAD_FRAMES = 3;
+  var STACK_TAIL_FRAMES = 1;
+  function smartStringify(value, maxChars) {
+    if (value === null || value === void 0) {
+      return String(value);
+    }
+    if (isErrorLike(value)) {
+      return stringifyErrorWithStack(value);
+    }
+    if (Array.isArray(value)) {
+      return stringifyArray(value, maxChars);
+    }
+    if (typeof value === "object") {
+      return depthLimitedStringify(value, MAX_OBJECT_DEPTH);
+    }
+    return JSON.stringify(value, null, 2);
+  }
+  function truncateStackTrace(stack) {
+    const lines = stack.split("\n");
+    const frameStart = lines.findIndex((l) => /^\s+at\s/.test(l));
+    if (frameStart < 0) return stack;
+    const preamble = lines.slice(0, frameStart);
+    const frames = lines.slice(frameStart);
+    const totalKeep = STACK_HEAD_FRAMES + STACK_TAIL_FRAMES;
+    if (frames.length <= totalKeep) return stack;
+    const head = frames.slice(0, STACK_HEAD_FRAMES);
+    const tail = frames.slice(-STACK_TAIL_FRAMES);
+    const hidden = frames.length - totalKeep;
+    return [
+      ...preamble,
+      ...head,
+      `    ... [${hidden} frames hidden]`,
+      ...tail
+    ].join("\n");
+  }
+  function isErrorLike(value) {
+    if (!value || typeof value !== "object") return false;
+    return "stack" in value && typeof value.stack === "string";
+  }
+  function stringifyErrorWithStack(err) {
+    const stack = err.stack;
+    if (!stack) {
+      return JSON.stringify(err, null, 2);
+    }
+    return truncateStackTrace(stack);
+  }
+  function stringifyArray(arr, maxChars) {
+    if (arr.length <= ARRAY_TRUNCATION_THRESHOLD) {
+      return depthLimitedStringify(arr, MAX_OBJECT_DEPTH);
+    }
+    const perItemBudget = Math.max(
+      80,
+      Math.floor(maxChars / (ARRAY_HEAD_ITEMS + ARRAY_TAIL_ITEMS + 1))
+    );
+    const head = arr.slice(0, ARRAY_HEAD_ITEMS).map((item) => {
+      const s = safeStringify(item);
+      return s.length > perItemBudget ? `${s.slice(0, perItemBudget - 3)}...` : s;
+    });
+    const tail = arr.slice(-ARRAY_TAIL_ITEMS).map((item) => {
+      const s = safeStringify(item);
+      return s.length > perItemBudget ? `${s.slice(0, perItemBudget - 3)}...` : s;
+    });
+    const hidden = arr.length - ARRAY_HEAD_ITEMS - ARRAY_TAIL_ITEMS;
+    return `[
+  ${head.join(",\n  ")},
+  ... [${hidden} hidden items],
+  ${tail.join(",\n  ")}
+]`;
+  }
+  function depthLimitedStringify(value, maxDepth) {
+    const ancestors = /* @__PURE__ */ new WeakSet();
+    const replacer = (depth) => {
+      return (_key, val) => {
+        if (val === null || typeof val !== "object") {
+          return val;
+        }
+        if (ancestors.has(val)) {
+          return "[Circular]";
+        }
+        if (depth >= maxDepth) {
+          if (Array.isArray(val)) {
+            return `[Array(${val.length})]`;
+          }
+          return "[Object]";
+        }
+        ancestors.add(val);
+        try {
+          if (Array.isArray(val)) {
+            return val.map((item, i) => {
+              const inner = replacer(depth + 1)(String(i), item);
+              return inner;
+            });
+          }
+          const result = {};
+          for (const [k, v] of Object.entries(val)) {
+            result[k] = replacer(depth + 1)(k, v);
+          }
+          return result;
+        } finally {
+          ancestors.delete(val);
+        }
+      };
+    };
+    try {
+      const processed = replacer(0)("", value);
+      return JSON.stringify(processed, null, 2);
+    } catch (e) {
+      return String(value);
+    }
+  }
+  function safeStringify(value) {
+    try {
+      return JSON.stringify(value);
+    } catch (e) {
+      return String(value);
+    }
+  }
+  function truncateText(text, maxChars) {
+    if (text.length <= maxChars) {
+      return text;
+    }
+    return `${text.slice(0, maxChars)}
+...[truncated ${text.length - maxChars} chars]`;
+  }
+  function formatInterpreterOutput(result, maxRuntimeChars) {
+    if (result === void 0) {
+      return "(no output)";
+    }
+    if (typeof result === "string") {
+      return truncateText(result || "(no output)", maxRuntimeChars);
+    }
+    try {
+      return truncateText(
+        smartStringify(result, maxRuntimeChars),
+        maxRuntimeChars
+      );
+    } catch (e) {
+      return truncateText(String(result), maxRuntimeChars);
+    }
+  }
+
+  // src/ax/agent/agentInternal/turnObservations.ts
+  function fitObservationText(text, budget) {
+    if (budget <= 0) return "";
+    if (text.length <= budget) return text;
+    return budget <= 3 ? text.slice(0, budget) : `${text.slice(0, budget - 3)}...`;
+  }
+  function allocatePreviewSpace(needs, budget) {
+    const sorted = needs.map((need, index) => ({ need, index })).sort((a, b) => a.need - b.need);
+    const allocations = new Array(needs.length);
+    let remaining = Math.max(0, budget);
+    for (const [position, { need, index }] of sorted.entries()) {
+      const share = Math.floor(remaining / (sorted.length - position));
+      allocations[index] = Math.min(need, share);
+      remaining -= allocations[index];
+    }
+    return allocations;
+  }
+  function formatObservationValue(value, budget, prepared, preferCompact = false) {
+    if (value === null || typeof value !== "object") {
+      return fitObservationText(
+        prepared != null ? prepared : formatInterpreterOutput(value, budget),
+        budget
+      );
+    }
+    const active = /* @__PURE__ */ new WeakSet();
+    const scalar = (text, available) => {
+      if (text.length <= available) return text;
+      if (available < 3) return fitObservationText("\u2026", available);
+      let value2;
+      try {
+        value2 = JSON.parse(text);
+      } catch (e) {
+        value2 = text;
+      }
+      if (typeof value2 !== "string") return '"\u2026"';
+      let low = 0;
+      let high = value2.length;
+      while (low < high) {
+        const middle = Math.ceil((low + high) / 2);
+        if (JSON.stringify(`${value2.slice(0, middle)}\u2026`).length <= available)
+          low = middle;
+        else high = middle - 1;
+      }
+      return JSON.stringify(`${value2.slice(0, low)}\u2026`);
+    };
+    const compact = (value2) => {
+      try {
+        let size = 0;
+        let root = true;
+        return JSON.stringify(value2, function(key, item) {
+          const converted = typeof item === "bigint" ? String(item) : item;
+          const omitted = converted === void 0 || typeof converted === "function" || typeof converted === "symbol";
+          if (omitted && !Array.isArray(this)) return converted;
+          if (!root && !Array.isArray(this)) size += key.length + 3;
+          root = false;
+          size += typeof converted === "string" ? converted.length + 2 : converted !== null && typeof converted === "object" ? 2 : omitted || typeof converted === "number" && !Number.isFinite(converted) ? 4 : String(converted).length;
+          if (size > budget) throw new Error("Preview sizing budget reached");
+          return converted;
+        });
+      } catch (e) {
+        return void 0;
+      }
+    };
+    const visit = (current, available, depth) => {
+      var _a;
+      if (available <= 0) return "";
+      if (current === null || typeof current !== "object")
+        return scalar(
+          (_a = compact(current)) != null ? _a : JSON.stringify(
+            typeof current === "string" && current.length > available ? `${current.slice(0, available)}\u2026` : String(current)
+          ),
+          available
+        );
+      if (active.has(current)) return scalar('"[Circular]"', available);
+      const full = compact(current);
+      if (full !== void 0 && full.length <= available) {
+        if (preferCompact) return full;
+        const pretty = JSON.stringify(JSON.parse(full), null, 2);
+        return pretty.length <= available ? pretty : full;
+      }
+      if (depth >= 6)
+        return scalar(
+          JSON.stringify(
+            Array.isArray(current) ? `[Array(${current.length})]` : "[Object]"
+          ),
+          available
+        );
+      active.add(current);
+      try {
+        const array = Array.isArray(current);
+        let fields;
+        if (array) {
+          const values = current.length <= 6 ? current : [
+            ...current.slice(0, 3),
+            `[${current.length - 5} more items]`,
+            ...current.slice(-2)
+          ];
+          fields = values.map((item) => ["", item]);
+        } else {
+          const keys = Object.keys(current);
+          const selected = keys.length <= 12 ? keys : [...keys.slice(0, 6), ...keys.slice(-5)];
+          fields = selected.map((key) => [
+            `${JSON.stringify(key)}:`,
+            current[key]
+          ]);
+          if (selected.length < keys.length)
+            fields.splice(6, 0, [
+              '"\u2026":',
+              `[${keys.length - selected.length} more fields]`
+            ]);
+        }
+        const overhead = 2 + Math.max(0, fields.length - 1) + fields.reduce((sum, [key]) => sum + key.length, 0);
+        const space = available - overhead;
+        if (space < fields.length * 3)
+          return scalar(
+            JSON.stringify(
+              array ? `[Array(${current.length})]` : "[Object: inspect saved value]"
+            ),
+            available
+          );
+        const needs = fields.map(
+          ([, item]) => {
+            var _a2, _b;
+            return Math.max(3, (_b = (_a2 = compact(item)) == null ? void 0 : _a2.length) != null ? _b : space);
+          }
+        );
+        const allocations = allocatePreviewSpace(needs, space);
+        const rendered = fields.map(
+          ([key, item], index) => `${key}${visit(item, allocations[index], depth + 1)}`
+        ).join(",");
+        return array ? `[${rendered}]` : `{${rendered}}`;
+      } finally {
+        active.delete(current);
+      }
+    };
+    try {
+      return visit(value, budget, 0);
+    } catch (e) {
+      return fitObservationText(
+        prepared != null ? prepared : formatInterpreterOutput(value, budget),
+        budget
+      );
+    }
+  }
+  var ObservationRequired = class extends Error {
+    constructor() {
+      super("Read the new observations before choosing another action.");
+      this.name = "AxAgentObservationRequired";
+    }
+  };
+  var TurnObservations = class {
+    constructor() {
+      __publicField(this, "generation", 0);
+      __publicField(this, "results", []);
+      __publicField(this, "discovery", false);
+      __publicField(this, "blocked", false);
+      __publicField(this, "blockedAction");
+      __publicField(this, "pending", /* @__PURE__ */ new Map());
+    }
+    captureGeneration() {
+      return this.generation;
+    }
+    hasObservations() {
+      return this.discovery || this.results.length > 0;
+    }
+    invalidate() {
+      this.generation++;
+      this.reset();
+      const pending = [...this.pending.values()];
+      this.pending.clear();
+      for (const { finish } of pending) finish();
+    }
+    reset() {
+      this.results = [];
+      this.discovery = false;
+      this.blocked = false;
+      this.blockedAction = void 0;
+    }
+    wasBlocked() {
+      return this.blocked;
+    }
+    assertCanAct(currentHandler, attemptedAction) {
+      var _a;
+      if (this.discovery || this.results.length > 0 || [...this.pending.values()].some(({ name }) => name !== currentHandler)) {
+        this.blocked = true;
+        (_a = this.blockedAction) != null ? _a : this.blockedAction = attemptedAction;
+        throw new ObservationRequired();
+      }
+    }
+    recordResult(name, value, generation = this.generation) {
+      if (generation !== this.generation) return;
+      this.results.push({ name, value });
+    }
+    /** Keep inspection calls without await from being overtaken by another action. */
+    beginCall(name) {
+      let finish;
+      const pending = new Promise((resolve) => {
+        finish = resolve;
+      });
+      this.pending.set(pending, { name, finish });
+      return () => {
+        this.pending.delete(pending);
+        finish();
+      };
+    }
+    waitForPending(signal) {
+      return __async(this, null, function* () {
+        signal == null ? void 0 : signal.throwIfAborted();
+        let onAbort;
+        try {
+          yield Promise.race([
+            Promise.all(this.pending.keys()),
+            new Promise((_resolve, reject) => {
+              if (!signal) return;
+              onAbort = () => {
+                var _a;
+                return reject((_a = signal.reason) != null ? _a : new Error("Aborted"));
+              };
+              signal.addEventListener("abort", onAbort, { once: true });
+            })
+          ]);
+        } finally {
+          if (signal && onAbort) signal.removeEventListener("abort", onAbort);
+        }
+      });
+    }
+    finishDiscovery(generation = this.generation) {
+      if (generation !== this.generation) return;
+      this.discovery = true;
+      this.blocked = true;
+      throw new ObservationRequired();
+    }
+    isPause(error) {
+      return this.blocked && (error instanceof ObservationRequired || error instanceof Error && error.name === "AxAgentObservationRequired" || /^AxAgentObservationRequired(?::|\n|$)/.test(String(error)));
+    }
+    render(maxChars, output = "", isError = false) {
+      const limit = Math.max(0, Math.floor(maxChars));
+      const fit = fitObservationText;
+      if (!this.discovery && this.results.length === 0) return fit(output, limit);
+      const resultTexts = this.results.map(
+        ({ value }) => formatObservationValue(value, limit, void 0, this.results.length > 1)
+      );
+      const printed = output.trim();
+      const matchesOutput = (texts) => texts.some((text) => text.trim() === printed) || texts.join("\n").trim() === printed;
+      const duplicate = !isError && !!printed && (matchesOutput(resultTexts) || this.results.length > 1 && printed.includes("\n") && matchesOutput(
+        this.results.map(
+          ({ value }) => formatObservationValue(value, limit)
+        )
+      ));
+      const additionalOutput = duplicate || output === "(no output)" ? "" : output;
+      const outputReserve = additionalOutput ? Math.min(additionalOutput.length, Math.floor(limit / 3)) : 0;
+      const observationBudget = Math.max(
+        0,
+        limit - outputReserve - (outputReserve > 0 ? 1 : 0)
+      );
+      const header = this.blocked && !this.discovery ? `[OBSERVATION] Execution paused${this.blockedAction ? ` before ${this.blockedAction}` : ""}. The blocked call and later statements did not execute. Read the results above, then continue from saved variables. Do not rerun the original block.` : "[OBSERVATION] Review completed results. Reuse assigned values; blocked calls did not run.";
+      const discoveryNote = this.discovery ? "Discovery completed. Dependent tool calls did not execute. Read the new docs, skills, or memories and issue needed calls next turn." : "";
+      const metadata = [discoveryNote, header].filter(Boolean).join("\n");
+      const entryBudget = Math.max(
+        0,
+        observationBudget - metadata.length - (this.results.length > 0 ? 1 : 0)
+      );
+      const allocations = allocatePreviewSpace(
+        this.results.map(
+          ({ name }, index) => name.length + 2 + resultTexts[index].length
+        ),
+        entryBudget - Math.max(0, this.results.length - 1)
+      );
+      const entries = this.results.map(({ name, value }, index) => {
+        const perEntryBudget = allocations[index];
+        const prefix = `${name}: `;
+        const budget = Math.max(0, perEntryBudget - prefix.length);
+        const prepared = resultTexts[index];
+        const preview = prepared.length <= budget ? prepared : formatObservationValue(value, budget, prepared);
+        return fit(prefix + preview, perEntryBudget);
+      });
+      const evidence = entryBudget > 0 ? entries.filter(Boolean).join("\n") : this.results.map(({ name }, index) => `${name}: ${resultTexts[index]}`).join("\n");
+      const observationText = fit(
+        [evidence, metadata].filter(Boolean).join("\n"),
+        observationBudget
+      );
+      const remaining = Math.max(0, limit - observationText.length - 1);
+      return [observationText, fit(additionalOutput, remaining)].filter(Boolean).join("\n");
+    }
+  };
+  return __toCommonJS(turnObservations_exports);
+})();
+let activeTurn;
+const AsyncFunction = (async function () {}).constructor;
+const rejectedPromises = new Map();
+const NativePromise = Promise;
+const nativeThen = NativePromise.prototype.then;
+
+// A resolver retained in the session cannot wake continuations from a prior
+// turn. Function values remain reusable when called by the next turn itself.
+globalThis.Promise = new Proxy(NativePromise, {
+  construct(target, args, newTarget) {
+    const executor = args[0];
+    const owner = activeTurn;
+    if (!owner || typeof executor !== 'function') return Reflect.construct(target, args, newTarget);
+    return Reflect.construct(target, [function (resolve, reject) {
+      executor(
+        value => { if (activeTurn === owner) resolve(value); },
+        error => { if (activeTurn === owner) reject(error); }
+      );
+    }], newTarget);
+  }
+});
+NativePromise.prototype.then = function (onFulfilled, onRejected) {
+  const owner = activeTurn;
+  const own = callback => typeof callback === 'function' && owner
+    ? function (value) { if (activeTurn === owner) return callback(value); }
+    : callback;
+  return nativeThen.call(this, own(onFulfilled), own(onRejected));
+};
+
+globalThis.__ax_track_rejection = function (promise, reason, handled) {
+  if (handled) rejectedPromises.delete(promise);
+  else rejectedPromises.set(promise, reason);
+};
+globalThis.__ax_clear_rejections = function () { rejectedPromises.clear(); };
+globalThis.__ax_detached_error = function () {
+  const first = rejectedPromises.values().next();
+  rejectedPromises.clear();
+  if (first.done) return null;
+  const reason = first.value;
+  return String(reason);
+};
+
+globalThis.__ax_end_turn = function () {
+  if (activeTurn) activeTurn.finished = true;
+};
+
+globalThis.__ax_before_action = function (name) {
+  if (!activeTurn || activeTurn.finished) {
+    throw new Error('Host calls require an active runtime execution');
+  }
+  activeTurn.observations.assertCanAct(undefined, name);
+  activeTurn.callables.add(name);
+};
+globalThis.__ax_pause_discovery = function () {
+  activeTurn.observations.finishDiscovery();
+};
+globalThis.__ax_complete_action = function (value) {
+  const name = value.type || value.kind;
+  __ax_before_action(name);
+  globalThis.__ax_completion = value;
+  if (name === 'discover' || name === 'recall') __ax_pause_discovery();
+  return value;
+};
+globalThis.__ax_pause_metadata = function () {
+  if (!activeTurn || !activeTurn.observations.wasBlocked()) return null;
+  return {
+    callables: Array.from(activeTurn.callables),
+    initializedBindings: Array.from(activeTurn.initialized),
+  };
+};
+globalThis.__ax_host_arguments = function (name, args) {
+  if (!activeTurn.agentCallables.has(name)) return args;
+  return { __axAgentInvocation: true, args };
+};
+globalThis.__ax_host_result = function (name, outcome) {
+  if (!activeTurn.agentCallables.has(name) || !outcome || outcome.__axAgentOutcome !== true) {
+    return outcome;
+  }
+  if (outcome.discover) {
+    activeTurn.callables.delete(name);
+    activeTurn.callables.add('discover');
+    globalThis.__ax_completion = { kind: 'discover', discover: outcome.discover };
+    activeTurn.observations.finishDiscovery();
+  }
+  for (const callable of outcome.callables || []) {
+    activeTurn.callables.add(callable);
+  }
+  for (const observation of outcome.observations || []) {
+    activeTurn.observations.recordResult(observation.name, observation.value);
+  }
+  if (outcome.error !== undefined) throw new Error(outcome.error);
+  return outcome.value;
+};
+globalThis.__ax_turn_output = function (stdout, isError) {
+  if (!activeTurn || activeTurn.outputLimit === undefined) return stdout;
+  return activeTurn.observations.render(activeTurn.outputLimit, stdout, isError);
+};
+globalThis.__ax_finish_payload = function (payload, logs) {
+  const completed = globalThis.__ax_completion;
+  const result = completed && completed.kind === 'discover' && !(payload && payload.is_error)
+    ? completed
+    : payload === undefined ? { kind: 'result', result: null } : payload;
+  const pause = __ax_pause_metadata();
+  if (pause) result.pause = pause;
+  const failed = result.is_error === true;
+  if (!failed && logs && logs.length) result.logs = logs;
+  const printed = (result.logs || []).join('\n');
+  const output = __ax_turn_output(printed, failed);
+  if (output !== printed) {
+    result.output = output;
+    if (!output) delete result.logs;
+  }
+  return result;
+};
+globalThis.__ax_run_turn = async function (source, options) {
+  const settings = options || {};
+  const turn = {
+    callables: new Set(),
+    initialized: new Set(),
+    observations: new AxObservationSupport.TurnObservations(),
+    agentCallables: new Set(settings.agentCallables || []),
+    outputLimit: typeof settings.observationChars === 'number' ? settings.observationChars : undefined,
+    finished: false,
+  };
+  activeTurn = turn;
+  const declared = extractTopLevelDeclaredNames(source)
+    .filter(function (name) { return !name.startsWith('__ax_'); });
+  const globalWrites = extractTopLevelDurableWriteTargets(source)
+    .filter(function (name) {
+      return !name.startsWith('__ax_') && !declared.includes(name);
+    });
+  const previousGlobals = new Map(globalWrites.map(function (name) {
+    return [name, Object.getOwnPropertyDescriptor(globalThis, name)];
+  }));
+  let persist = '__axSaveTurn';
+  while (source.includes(persist)) persist += '_';
+  const writes = declared.map(function (name) {
+    return 'try { ' + persist + '(' + JSON.stringify(name) + ', ' +
+      name + '); } catch (_) {}';
+  }).join('\n');
+  const body = 'with (globalThis) { let ' + persist + '_save; try { ' + persist +
+    '_save = () => { ' + writes + ' };\n' + source +
+    '\n} finally { ' + persist + '(); ' + persist + '_save(); } }';
+  const save = function (name, value) {
+    if (name === undefined) {
+      turn.finished = true;
+    } else if (value !== undefined && declared.includes(name)) {
+      globalThis[name] = value;
+      turn.initialized.add(name);
+    }
+  };
+  try {
+    return await new AsyncFunction(persist, body)(save);
+  } catch (error) {
+    if (!turn.observations.isPause(error)) throw error;
+  } finally {
+    turn.finished = true;
+    for (const name of globalWrites) {
+      const after = Object.getOwnPropertyDescriptor(globalThis, name);
+      const before = previousGlobals.get(name);
+      if (after && 'value' in after && (!before || !Object.is(before.value, after.value))) {
+        turn.initialized.add(name);
+      }
+    }
+  }
+};
 globalThis.__ax_analyze_code = function (code) {
   const text = typeof code === 'string' ? code : '';
   return JSON.stringify({
@@ -1701,7 +2411,6 @@ function __ax_persist_actor_body(code, suffix, observationBoundaries) {
     " };\n" + code + "\n} finally { " + persist + "(); }";
 }
 
-function axPersistSuffix(src){try{var n=[],s={},re=/(?:^|[\n;{}])\s*(?:export\s+)?(?:async\s+)?(?:function|class|const|let|var)\s+([A-Za-z_$][A-Za-z0-9_$]*)/g,m;while((m=re.exec(src))){if(!s[m[1]]){s[m[1]]=1;n.push(m[1]);}}return n.map(function(x){return 'try{globalThis['+JSON.stringify(x)+']='+x+';}catch(__e){}';}).join('');}catch(__e){return '';}}
 const __ax_builtin_reserved = [
   "Object", "Function", "Array", "Number", "parseFloat", "parseInt", "Infinity", "NaN",
   "undefined", "Boolean", "String", "Symbol", "Date", "Promise", "RegExp", "Error",
@@ -1728,12 +2437,7 @@ function __ax_log() {
   globalThis.__ax_logs.push(parts.join(" "));
 }
 globalThis.console = { log: __ax_log, error: __ax_log, warn: __ax_log, info: __ax_log, debug: __ax_log };
-function __ax_complete(value) {
-  __ax_before_observation_action(value.type || value.kind);
-  globalThis.__ax_completion = value;
-  __ax_pause_after_discovery(value);
-  return value;
-}
+function __ax_complete(value) { return __ax_complete_action(value); }
 function __ax_clone_json(value) {
   if (value === undefined) return null;
   return JSON.parse(JSON.stringify(value));
@@ -1745,10 +2449,11 @@ function __ax_host_callable_error(message, category) {
 }
 function __ax_make_host_callable(name, spec) {
   return function(params) {
-    if (name !== "__ax_observation_guard") __ax_before_observation_action(name);
+    __ax_before_action(name);
     if (spec && spec.native === true) {
-      const response = JSON.parse(globalThis.__ax_host_call(name, JSON.stringify(params === undefined ? null : params)));
-      if (response.ok) return response.result;
+      const args = __ax_host_arguments(name, params === undefined ? null : params);
+      const response = JSON.parse(globalThis.__ax_host_call(name, JSON.stringify(args)));
+      if (response.ok) return __ax_host_result(name, response.result);
       throw __ax_host_callable_error(response.error || ("host callable failed: " + name), response.category);
     }
     if (spec && spec.error) {
@@ -1760,7 +2465,7 @@ function __ax_make_host_callable(name, spec) {
 }
 function __ax_install_host_callables() {
   for (const key of Object.getOwnPropertyNames(globalThis)) {
-    if (key.startsWith("__ax_") && key !== "__ax_observation_guard") continue;
+    if (key.startsWith("__ax_")) continue;
     const value = globalThis[key];
     if (value && typeof value === "object" && value.__ax_host_callable === true) {
       globalThis[key] = __ax_make_host_callable(key, value);

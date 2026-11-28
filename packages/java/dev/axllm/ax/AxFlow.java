@@ -274,6 +274,7 @@ public final class AxFlow implements AxProgram {
     // As in TypeScript, the flow reads its cache before its span and metrics,
     // so a stored output runs no node and records neither.
     Map<String, Object> callOptions = AxRuntimeHooks.strip(options);
+    AxGlobals.checkProgramExecution("flow", client, this.options, callOptions, String.valueOf(state.getOrDefault("program_id", "root.flow")), false);
     Map<String, Object> cached = readCacheFirst(values == null ? Map.of() : values, callOptions);
     if (cached != null) return cached;
     // As TypeScript's AxFlow.forward does, a run control hears the flow's own

@@ -15,6 +15,7 @@ import {
 } from './openai-decisions/api.js';
 import type { AxChatSession } from './session.js';
 import { AxAITypesafe, type AxAITypesafeArgs } from './typesafe/api.js';
+import { axMergeUsageContexts } from './usage.js';
 // ReadableStream is available globally in modern browsers and Node.js 16+
 
 import { AxAIAnthropic, type AxAIAnthropicArgs } from './anthropic/api.js';
@@ -79,11 +80,18 @@ import type { AxAIWebLLMModelId } from './webllm/types.js';
 // axir-nonportable:end webllm
 import type { AxAIGrokModel } from './x-grok/types.js';
 
+type AxBedrockOpenAIModelId = `openai.${string}` | `${string}.openai.${string}`;
+
 export type AxAIArgs<TModelKey> =
-  | AxAIOpenAIArgs<'openai', AxAIOpenAIModel, AxAIOpenAIEmbedModel, TModelKey>
+  | AxAIOpenAIArgs<
+      'openai',
+      AxAIOpenAIModel | AxBedrockOpenAIModelId,
+      AxAIOpenAIEmbedModel,
+      TModelKey
+    >
   | AxAIOpenAIResponsesArgs<
       'openai-responses',
-      AxAIOpenAIResponsesModel,
+      AxAIOpenAIResponsesModel | AxBedrockOpenAIModelId,
       AxAIOpenAIEmbedModel,
       TModelKey
     >
@@ -231,6 +239,7 @@ export class AxAI<TModelKey = string>
   private sessionModels?: AxAIInputModelList<string, string, TModelKey>;
   private defaultModel?: string;
   private lastSessionModel?: string;
+  private lastChatService?: AxAIService<any, any, TModelKey>;
 
   // Static factory method for automatic type inference
   static create<const T extends AxAIArgs<any>>(
@@ -241,7 +250,9 @@ export class AxAI<TModelKey = string>
 
   private constructor(options: Readonly<AxAIArgs<TModelKey>>) {
     const profile = axGetAIProfile(options.name);
-    this.defaultModel = options.config?.model as string | undefined;
+    this.defaultModel =
+      (options.config?.model as string | undefined) ??
+      (profile.id === 'openai' ? profile.defaultModel : undefined);
     if (profile.id === 'openai-responses' || profile.id === 'openai') {
       this.sessionConfig = options.config as AxAIOpenAIResponsesConfig<
         string,
@@ -377,8 +388,7 @@ export class AxAI<TModelKey = string>
   getLastUsedChatModel() {
     return (
       this.lastSessionModel ??
-      this.responsesAI?.getLastUsedChatModel() ??
-      this.ai.getLastUsedChatModel()
+      (this.lastChatService ?? this.ai).getLastUsedChatModel()
     );
   }
 
@@ -387,11 +397,17 @@ export class AxAI<TModelKey = string>
   }
 
   getLastUsedModelConfig() {
-    return this.ai.getLastUsedModelConfig();
+    return (this.lastChatService ?? this.ai).getLastUsedModelConfig();
   }
 
   getMetrics(): AxAIServiceMetrics {
-    return this.ai.getMetrics();
+    const metrics = this.ai.getMetrics();
+    if (this.lastChatService === this.responsesAI && this.responsesAI) {
+      const responses = this.responsesAI.getMetrics();
+      metrics.latency.chat = responses.latency.chat;
+      metrics.errors.chat = responses.errors.chat;
+    }
+    return metrics;
   }
 
   getEstimatedCost(modelUsage?: AxModelUsage): number {
@@ -423,6 +439,8 @@ export class AxAI<TModelKey = string>
     const service = axIsGPT6Family(resolved)
       ? (this.responsesAI ?? this.ai)
       : this.ai;
+    this.lastSessionModel = undefined;
+    this.lastChatService = service;
     return await service.chat(req, options);
   }
 
@@ -458,6 +476,7 @@ export class AxAI<TModelKey = string>
         }
       : undefined;
     this.lastSessionModel = model;
+    const serviceOptions = this.getOptions();
     return await new AxOpenAIChatSession(
       this.responsesClient,
       {
@@ -465,7 +484,15 @@ export class AxAI<TModelKey = string>
         model,
         modelConfig: { ...alias?.modelConfig, ...defined(req.modelConfig) },
       },
-      { ...this.getOptions(), ...defined(aliasOptions), ...defined(options) },
+      {
+        ...serviceOptions,
+        ...defined(aliasOptions),
+        ...defined(options),
+        usageContext: axMergeUsageContexts(
+          serviceOptions.usageContext,
+          options.usageContext
+        ),
+      },
       this.sessionConfig
     ).start();
   }

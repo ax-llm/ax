@@ -26,6 +26,7 @@ class QuickJsCodeSession : public AxCodeSession {
   JSRuntime* runtime_;
   JSContext* context_;
   bool closed_ = false;
+  std::int64_t turn_deadline_ms_ = 0;
   Value reserved_;
   Value runtime_policy_;
   std::map<std::string, HostCallable> host_callables_;

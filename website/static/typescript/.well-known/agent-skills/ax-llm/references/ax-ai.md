@@ -536,10 +536,34 @@ Rules:
 - `axGlobals.onUsage` receives one immutable normalized event for each completed chat or embedding call that reports token usage. A fully consumed stream emits once.
 - Usage observers are best-effort and fail-open. Ax does not await them; synchronously enqueue events and persist or aggregate them out of band.
 
+### Global execution guard
+
+Register `axGlobals.beforeExecution` once at application startup to enforce a policy across TypeScript generators, agents, flows, and the standard AI service methods. Ax awaits the guard before executing the operation. Return `false`, throw, or reject to stop it with `AxExecutionDeniedError`. If the guard throws or rejects, the error is available as `cause`.
+
+```typescript
+axGlobals.beforeExecution = async ({ operation, context }) => {
+  if (operation === 'chat' || operation === 'embed') {
+    return await accountPolicy.allowsModelCalls(context.tenantId, context.userId);
+  }
+};
+```
+
+- The guard receives the merged `usageContext` as `context`. When the caller supplies no attribution the context is empty, so the policy can decide whether to allow anonymous calls.
+- Check `gen`, `agent`, or `flow` to deny a run before it reads a cached result or runs a tool. Nested runs and model operations have their own checks. To count model calls, filter by `chat` or `embed`.
+- `chat` and `embed` include the resolved provider and model. Streaming chat is checked before opening the stream, and native chat sessions check each response request. The guard also covers standard `speak` and `transcribe` methods.
+- The guard receives metadata only. Read tenant and user IDs from your authenticated server context when setting `usageContext`. `onUsage` continues to report provider usage after execution.
+
+The generated SDKs register the same policy with `set_before_execution` in
+Python, C++, and Rust, `SetBeforeExecution` in Go, and
+`AxGlobals.setBeforeExecution` in Java. In each SDK, denying the check stops the
+operation before it opens a provider request. Use the SDK's usual option for
+clearing a process-wide hook when tests share a process.
+
 Clear process-wide hooks during shutdown or test teardown:
 
 ```typescript
 axGlobals.rateLimiter = undefined;
+axGlobals.beforeExecution = undefined;
 axGlobals.tracer = undefined;
 axGlobals.meter = undefined;
 ```
@@ -649,6 +673,13 @@ if (!('results' in res)) throw new Error('Expected a non-streaming chat response
 console.log(res.results[0]?.thought);
 console.log(res.results[0]?.content);
 ```
+
+### Multimodal Gemini tool results
+
+Tool responses can include inline images, audio, and files with their MIME types.
+Gemini 3 and newer receive those attachments in the function response, with a
+reference from the structured result to each attachment. Gemini 2.x receives
+media as adjacent content parts.
 
 ### Gemini 4 Hydrogen
 

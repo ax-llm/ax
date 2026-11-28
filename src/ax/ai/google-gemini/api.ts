@@ -509,44 +509,33 @@ type GeminiFunctionResultMessage = Extract<
 const mapFunctionResultParts = (
   chatPrompt: AxInternalChatRequest<AxAIGoogleGeminiModel>['chatPrompt'],
   index: number,
-  msg: GeminiFunctionResultMessage
+  msg: GeminiFunctionResultMessage,
+  model: string
 ): AxAIGoogleGeminiContentPart[] => {
   const raw = msg.protocolResult?.value as
     | { structuredContent?: Record<string, unknown> }
     | undefined;
-  const parts: AxAIGoogleGeminiContentPart[] = [
-    {
-      functionResponse: {
-        id: msg.functionId,
-        name: resolveFunctionResponseName(chatPrompt, index, msg.functionId),
-        response: {
-          result: msg.result,
-          ...(raw?.structuredContent
-            ? { structuredContent: raw.structuredContent }
-            : {}),
-        },
-      },
+  const supportsNativeMedia = /^gemini-([3-9]|[1-9][0-9]+)[.-]/i.test(model);
+  const functionResponse: Extract<
+    AxAIGoogleGeminiContentPart,
+    { functionResponse: unknown }
+  >['functionResponse'] = {
+    id: msg.functionId,
+    name: resolveFunctionResponseName(chatPrompt, index, msg.functionId),
+    response: {
+      result: msg.result,
+      ...(raw?.structuredContent
+        ? { structuredContent: raw.structuredContent }
+        : {}),
     },
-  ];
+  };
+  const parts: AxAIGoogleGeminiContentPart[] = [{ functionResponse }];
+  const media: NonNullable<typeof functionResponse.parts> = [];
+  const references: { $ref: string }[] = [];
   for (const content of msg.content ?? []) {
     if (content.type === 'text') {
       parts.push({ text: content.text });
-    } else if (content.type === 'image') {
-      parts.push({
-        inlineData: { mimeType: content.mimeType, data: content.image },
-      });
-    } else if (content.type === 'audio') {
-      parts.push({
-        inlineData: {
-          mimeType: content.mimeType ?? 'application/octet-stream',
-          data: content.data,
-        },
-      });
-    } else if (content.type === 'file') {
-      parts.push({
-        inlineData: { mimeType: content.mimeType, data: content.data },
-      });
-    } else {
+    } else if (content.type === 'url') {
       parts.push({
         text:
           content.cachedContent ??
@@ -554,7 +543,26 @@ const mapFunctionResultParts = (
             .filter(Boolean)
             .join('\n'),
       });
+    } else {
+      const inlineData = {
+        mimeType: content.mimeType ?? 'application/octet-stream',
+        data: content.type === 'image' ? content.image : content.data,
+      };
+      if (supportsNativeMedia) {
+        const displayName = `media-${media.length + 1}`;
+        media.push({ inlineData: { ...inlineData, displayName } });
+        references.push({ $ref: displayName });
+      } else {
+        parts.push({ inlineData });
+      }
     }
+  }
+  if (media.length > 0) {
+    functionResponse.parts = media;
+    functionResponse.response = {
+      ...functionResponse.response,
+      media: references,
+    };
   }
   return parts;
 };
@@ -1374,7 +1382,12 @@ class AxAIGoogleGeminiImpl
             }
 
             parts.push(
-              ...mapFunctionResultParts(chatPrompt, currentIndex, currentMsg)
+              ...mapFunctionResultParts(
+                chatPrompt,
+                currentIndex,
+                currentMsg,
+                model
+              )
             );
 
             // Check next message
@@ -1927,7 +1940,8 @@ class AxAIGoogleGeminiImpl
 
     // Extract cacheable content from the request (system prompt + marked content)
     const { systemInstruction, contents } = this.extractCacheableContent(
-      req.chatPrompt
+      req.chatPrompt,
+      model
     );
 
     // If no cacheable content, return undefined
@@ -2110,7 +2124,7 @@ class AxAIGoogleGeminiImpl
 
     // Build the base request but only with non-cached content
     const { dynamicContents, dynamicSystemInstruction } =
-      this.extractDynamicContent(req.chatPrompt);
+      this.extractDynamicContent(req.chatPrompt, model);
 
     // Build API config (same as regular chat)
     let apiConfig: AxAPI;
@@ -2189,7 +2203,8 @@ class AxAIGoogleGeminiImpl
    * including the last message with cache: true. System prompts are always included.
    */
   private extractCacheableContent(
-    chatPrompt: AxInternalChatRequest<AxAIGoogleGeminiModel>['chatPrompt']
+    chatPrompt: AxInternalChatRequest<AxAIGoogleGeminiModel>['chatPrompt'],
+    model: string
   ): {
     systemInstruction?: AxAIGoogleGeminiContent;
     contents?: AxAIGoogleGeminiContent[];
@@ -2322,7 +2337,7 @@ class AxAIGoogleGeminiImpl
         } else if (msg.role === 'function') {
           contents.push({
             role: 'user' as const,
-            parts: mapFunctionResultParts(chatPrompt, i, msg),
+            parts: mapFunctionResultParts(chatPrompt, i, msg, model),
           });
         }
       }
@@ -2344,7 +2359,8 @@ class AxAIGoogleGeminiImpl
    * Excludes: system prompts (always cached) + messages/parts marked with cache: true.
    */
   private extractDynamicContent(
-    chatPrompt: AxInternalChatRequest<AxAIGoogleGeminiModel>['chatPrompt']
+    chatPrompt: AxInternalChatRequest<AxAIGoogleGeminiModel>['chatPrompt'],
+    model: string
   ): {
     dynamicContents: AxAIGoogleGeminiContent[];
     dynamicSystemInstruction?: AxAIGoogleGeminiContent;
@@ -2479,7 +2495,7 @@ class AxAIGoogleGeminiImpl
       } else if (msg.role === 'function') {
         dynamicContents.push({
           role: 'user' as const,
-          parts: mapFunctionResultParts(chatPrompt, i, msg),
+          parts: mapFunctionResultParts(chatPrompt, i, msg, model),
         });
       }
     }

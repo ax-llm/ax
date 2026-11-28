@@ -20,6 +20,7 @@ export interface AxFlowOptions
     | 'mcpInheritance'
     | 'eventContext'
     | 'eventInheritance'
+    | 'usageContext'
   > {
   autoParallel?: boolean;
   batchSize?: number;

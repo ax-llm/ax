@@ -1,10 +1,16 @@
+import {
+  AxExecutionDeniedError,
+  axCheckExecution,
+} from '../ai/executionGuard.js';
 import type {
   AxAgentCompletionProtocol,
   AxAIService,
   AxFunction,
   AxFunctionJSONSchema,
 } from '../ai/types.js';
+import { axMergeUsageContexts } from '../ai/usage.js';
 import type { AxGen } from '../dsp/generate.js';
+import { axGlobals } from '../dsp/globals.js';
 import {
   type AxOptimizableComponent,
   axOptimizableValidators,
@@ -386,6 +392,7 @@ export class ActorAgentRLM<
   }
 
   private shouldBubbleUserError(err: unknown): boolean {
+    if (err instanceof AxExecutionDeniedError) return true;
     if (!this.bubbleErrors || this.bubbleErrors.length === 0) return false;
     return this.bubbleErrors.some((ErrorClass) => err instanceof ErrorClass);
   }
@@ -778,6 +785,22 @@ export class ActorAgentRLM<
     guidanceLog: string | undefined;
     actionLog: string;
   }> {
+    const usageContext = axMergeUsageContexts(
+      this.options?.usageContext,
+      options?.usageContext
+    );
+    if (axGlobals.beforeExecution) {
+      await axCheckExecution({
+        operation: 'agent',
+        programId: this.getId(),
+        context: axMergeUsageContexts(
+          (this.ai ?? parentAi).getOptions().usageContext,
+          usageContext
+        ),
+        executionPath: options?.executionPath,
+        streaming: false,
+      });
+    }
     const { mergeAbortSignals } = await import('../util/abort.js');
     const abortController = new AbortController();
     if (this._stopRequested) {
@@ -793,7 +816,7 @@ export class ActorAgentRLM<
       return await this._runActorLoop(
         parentAi,
         values,
-        options,
+        usageContext ? { ...options, usageContext } : options,
         effectiveAbortSignal
       );
     } finally {
@@ -836,7 +859,7 @@ export class ActorAgentRLM<
     getCurrentMemories?: () => readonly import('./agentInternal/memoriesTypes.js').AxAgentMemoryResult[],
     runOptions?: Pick<
       import('../ai/types.js').AxAIServiceOptions,
-      'control' | 'executionPath'
+      'control' | 'executionPath' | 'usageContext'
     >,
     observations?: import('./agentInternal/turnObservations.js').TurnObservations
   ): Record<string, unknown> {

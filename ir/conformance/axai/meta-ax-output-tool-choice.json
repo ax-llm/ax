@@ -13,12 +13,11 @@
                 "type": "string"
               }
             },
-            "required": [
-              "answer"
-            ],
+            "required": ["answer"],
             "type": "object"
           },
-          "type": "function"
+          "type": "function",
+          "strict": false
         }
       ]
     }
@@ -61,9 +60,7 @@
               "type": "string"
             }
           },
-          "required": [
-            "answer"
-          ],
+          "required": ["answer"],
           "type": "object"
         }
       }

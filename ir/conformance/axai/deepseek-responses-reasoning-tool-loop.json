@@ -78,7 +78,8 @@
           "description": "Query warehouse",
           "name": "query",
           "parameters": {},
-          "type": "function"
+          "type": "function",
+          "strict": false
         }
       ]
     },

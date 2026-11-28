@@ -24,6 +24,10 @@ import {
 
 import { logResultPickerUsed } from '../ai/debug.js';
 import {
+  AxExecutionDeniedError,
+  axCheckExecution,
+} from '../ai/executionGuard.js';
+import {
   type AxPromptMetrics,
   countChatPromptContentChars,
 } from '../ai/promptMetrics.js';
@@ -815,6 +819,13 @@ export class AxGen<IN = any, OUT extends AxGenOut = any>
         };
       }
     }
+    if (this.options?.usageContext) {
+      merged ??= { ...call };
+      merged.usageContext = axMergeUsageContexts(
+        this.options.usageContext,
+        (callOptions as AxAIServiceOptions | undefined)?.usageContext
+      );
+    }
     return (merged ?? callOptions) as O;
   }
 
@@ -1437,10 +1448,7 @@ export class AxGen<IN = any, OUT extends AxGenOut = any>
         includeRequestBodyInErrors: options?.includeRequestBodyInErrors,
         promptCacheRetention: options?.promptCacheRetention,
         excludeContentFromTrace: options?.excludeContentFromTrace,
-        usageContext: axMergeUsageContexts(
-          this.options?.usageContext,
-          options?.usageContext
-        ),
+        usageContext: options?.usageContext,
       } as AxAIServiceOptions & AxRuntimeHookFramedOptions
     );
 
@@ -3653,6 +3661,9 @@ export class AxGen<IN = any, OUT extends AxGenOut = any>
     callOptions?: Readonly<AxProgramForwardOptionsWithModels<T>>
   ): Promise<OUT> {
     const options = this.withConstructorDefaults(callOptions);
+    if (axGlobals.beforeExecution) {
+      await this.checkExecution(ai, options, options?.stream ?? false);
+    }
     // Caching pre-check: if cachingFunction provided and returns a value, short-circuit
     const cachingFunction =
       options?.cachingFunction ??
@@ -3834,6 +3845,9 @@ export class AxGen<IN = any, OUT extends AxGenOut = any>
     callOptions?: Readonly<AxProgramStreamingForwardOptionsWithModels<T>>
   ): AxGenStreamingOut<OUT> {
     const options = this.withConstructorDefaults(callOptions);
+    if (axGlobals.beforeExecution) {
+      await this.checkExecution(ai, options, true);
+    }
     // Caching pre-check for streaming
     const cachingFunction =
       options?.cachingFunction ??
@@ -3954,6 +3968,23 @@ export class AxGen<IN = any, OUT extends AxGenOut = any>
   ) {
     super.setExamples(examples, options);
     // No need to update prompt template - all fields can be missing in examples
+  }
+
+  private checkExecution(
+    ai: Readonly<AxAIService>,
+    options: Readonly<AxAIServiceOptions> | undefined,
+    streaming: boolean
+  ): Promise<void> {
+    return axCheckExecution({
+      operation: 'gen',
+      programId: this.getId(),
+      executionPath: options?.executionPath,
+      context: axMergeUsageContexts(
+        ai.getOptions().usageContext,
+        options?.usageContext
+      ),
+      streaming,
+    });
   }
 
   private isDebug(
@@ -4116,8 +4147,10 @@ function enhanceError(
 ): Error {
   const originalError = e instanceof Error ? e : new Error(String(e));
 
-  // Never wrap abort errors — preserve the specific error type
-  if (originalError instanceof AxAIServiceAbortedError) {
+  if (
+    originalError instanceof AxAIServiceAbortedError ||
+    originalError instanceof AxExecutionDeniedError
+  ) {
     return originalError;
   }
 

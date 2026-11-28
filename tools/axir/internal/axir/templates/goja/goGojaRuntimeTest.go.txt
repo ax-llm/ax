@@ -166,6 +166,46 @@ throw new Error("boom");`, nil)
 	}
 }
 
+func TestDetachedPromiseErrorsBelongToTheirTurn(t *testing.T) {
+	session := newTestSession(t)
+	first := payloadMap(t, session.Execute(`const kept = 42; void (async () => {
+		await Promise.resolve();
+		throw new Error("detached failure");
+	})();`, nil))
+	if first["is_error"] != true || !strings.Contains(fmt.Sprint(first["error"]), "detached failure") {
+		t.Fatalf("first turn did not report its detached rejection: %v", first)
+	}
+	second := payloadMap(t, session.Execute(`console.log(kept);
+		const rejection = Promise.reject(new Error("handled"));
+		await Promise.resolve();
+		await rejection.catch(() => {});
+	`, nil))
+	if logs := logsOf(t, second); second["is_error"] == true || len(logs) != 1 || logs[0] != "42" {
+		t.Fatalf("second turn lost initialized state or reported a handled error: %v", second)
+	}
+}
+
+func TestOldContinuationCannotDispatchDuringAnotherTurn(t *testing.T) {
+	runtime := NewRuntime()
+	var calls int
+	runtime.RegisterHostCallable("external", func(ax.Value) (ax.Value, error) {
+		calls++
+		return nil, nil
+	})
+	session, err := runtime.CreateSession(nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	session.Execute(`const pending = new Promise(resolve => { releaseOld = resolve; });
+		void pending.then(() => external({}));
+	`, nil)
+	next := payloadMap(t, session.Execute(`releaseOld(); await Promise.resolve(); external({});`, nil))
+	if next["is_error"] == true || calls != 1 {
+		t.Fatalf("second turn = %v, host dispatches = %d, want 1", next, calls)
+	}
+}
+
 // Every sibling runtime's console shim defines warn/info/debug; an undefined
 // method here turned a model's console.info into a TypeError that failed the
 // whole turn.

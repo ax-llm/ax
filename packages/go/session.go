@@ -137,6 +137,7 @@ func (c *OpenAICompatibleClient) OpenChatSession(ctx context.Context, request, o
 		if (c.Profile != "openai" && c.Profile != "openai-responses") || !strings.HasPrefix(model, "gpt-6-astra") {
 			panic(fmt.Errorf("model does not support chat sessions"))
 		}
+        if err := checkExecution(ctx, "chat", opts, Object("provider", "openai-responses", "model", model, "streaming", true)); err != nil { panic(err) }
 		config := mustCore(merge_model_config(coreGet(opts, "model_config", Object()), coreGet(req, "model_config", Object()), opts))
 		coreSet(config, "stream", true)
 		coreSet(req, "model_config", config)
@@ -321,7 +322,12 @@ func (s *responsesChatSession) Next(ctx context.Context) (Value, error) {
 		return delivery.event, nil
 	}
 }
+func (s *responsesChatSession) checkExecution() error {
+    return checkExecution(s.ctx, "chat", s.options, Object("provider", "openai-responses", "model", s.model, "streaming", true))
+}
+
 func (s *responsesChatSession) Submit(results []Value) error {
+    if err := s.checkExecution(); err != nil { _ = s.Close(); return err }
 	items := []Value{}
 	for _, result := range results {
 		items = append(items, Object("type", "function_call_output", "call_id", coreGet(result, "function_id", ""), "output", coreGet(result, "result", "")))
@@ -335,6 +341,7 @@ func (s *responsesChatSession) Update(update map[string]Value) (string, error) {
 		active, previous := s.active, s.previous
 		s.mu.Unlock()
 		if s.socket != nil && active && previous != "" {
+            if err := s.checkExecution(); err != nil { return "", err }
 			s.socketSend(Object("type", "response.steer", "previous_response_id", previous, "input", Array(Object("role", "user", "content", Array(Object("type", "input_text", "text", coreGet(update, "text", "")))))))
 			return "native", nil
 		}

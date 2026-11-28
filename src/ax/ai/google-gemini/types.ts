@@ -123,6 +123,9 @@ export type AxAIGoogleGeminiContentPart = {
         id?: string;
         name: string;
         response: object;
+        parts?: {
+          inlineData: { mimeType: string; data: string; displayName: string };
+        }[];
       };
     }
   | {

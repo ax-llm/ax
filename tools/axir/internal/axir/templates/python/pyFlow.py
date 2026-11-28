@@ -9,6 +9,7 @@ from typing import Any, Callable
 
 from .ai import (
     AIClient,
+    _check_program_execution,
     AxMeter,
     AxRateLimiter,
     AxRuntimeHooks,
@@ -406,6 +407,7 @@ class AxFlow(AxProgram):
         # As in TS, the flow reads its cache before its span and metrics, so a
         # stored output records neither.
         run_options = _strip_runtime_hooks(options) or {}
+        _check_program_execution("flow", client, self.options, run_options, self.state.get("program_id", "root.flow"), False)
         lookup = _flow_cache_lookup_impl(self.state, values or {}, run_options)
         if lookup.get("hit"):
             return lookup.get("value")

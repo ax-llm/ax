@@ -6283,6 +6283,7 @@ module @ax.provider version "0.1" {
       core.set %tool["name"] = %name
       core.set %tool["description"] = %description
       core.set %tool["parameters"] = %parameters
+      core.set %tool["strict"] = false
       core.return %tool
     }
   }
@@ -8331,6 +8332,8 @@ module @ax.provider version "0.1" {
       %system_parts = core.list
       %contents = core.list
       %function_names = core.map
+      %model = core.get %request["model"] default "gemini-3.6-flash"
+      %native_media = core.regex_match %model pattern "^gemini-([3-9]|[1-9][0-9]+)[.-]"
       core.for %message in %prompt {
         %role = core.get %message["role"]
         %is_system = core.call intrinsic.eq(%role, "system")
@@ -8338,7 +8341,7 @@ module @ax.provider version "0.1" {
           %system_text = core.get %message["content"] default ""
           core.append %system_parts, %system_text
         } else {
-          %mapped = core.call @gemini_message_impl(%message, %function_names)
+          %mapped = core.call @gemini_message_impl(%message, %function_names, %native_media)
           %has_mapped = core.call intrinsic.is_not_none(%mapped)
           core.if %has_mapped {
             core.append %contents, %mapped
@@ -8359,7 +8362,6 @@ module @ax.provider version "0.1" {
         core.set %payload["systemInstruction"] = %system_instruction
       }
       core.set %payload["contents"] = %contents
-      %model = core.get %request["model"] default "gemini-3.6-flash"
       %is_hydrogen = core.call intrinsic.eq(%model, "gemini-4-hydrogen")
       core.if %is_hydrogen {
         %cache_snake = core.get %options["context_cache"]
@@ -8725,8 +8727,8 @@ module @ax.provider version "0.1" {
     attr emit_module = "ai"
     attr private = true
     tag "gemini-message-core-helper"
-    type signature = "(json, json) -> json throws"
-    body @entry(%message: json, %function_names: json) {
+    type signature = "(json, json, bool) -> json throws"
+    body @entry(%message: json, %function_names: json, %native_media: bool) {
       %role = core.get %message["role"]
       %is_user = core.call intrinsic.eq(%role, "user")
       core.if %is_user {
@@ -8846,7 +8848,71 @@ module @ax.provider version "0.1" {
         %part = core.map
         core.set %part["functionResponse"] = %function_response
         %parts = core.list
+        %extra_parts = core.list
+        %empty_content = core.list
+        %content_parts = core.get %message["content"] default %empty_content
+        %media = core.list
+        %refs = core.list
+        %media_index = core.let 1
+        core.for %content_part in %content_parts {
+          %content_type = core.get %content_part["type"] default "text"
+          %is_url = core.call intrinsic.eq(%content_type, "url")
+          core.if %is_url {
+            %descriptions = core.list
+            %metadata_keys = core.list
+            core.append %metadata_keys, "title"
+            core.append %metadata_keys, "description"
+            core.append %metadata_keys, "url"
+            core.for %key in %metadata_keys {
+              %value = core.get %content_part[%key]
+              %has_value = core.call intrinsic.truthy(%value)
+              core.if %has_value {
+                core.append %descriptions, %value
+              }
+            }
+            %url_description = core.call intrinsic.string.join("\n", %descriptions)
+            %text = core.get %content_part["cachedContent"] default %url_description
+            %mapped = core.map
+            core.set %mapped["text"] = %text
+            core.append %extra_parts, %mapped
+          } else {
+            %mapped = core.call @gemini_content_part_impl(%content_part)
+            %inline = core.get %mapped["inlineData"]
+            %file = core.get %mapped["fileData"]
+            %has_inline = core.call intrinsic.is_not_none(%inline)
+            %has_file = core.call intrinsic.is_not_none(%file)
+            %has_media = core.call intrinsic.or(%has_inline, %has_file)
+            %nest_media = core.call intrinsic.and(%native_media, %has_media)
+            core.if %nest_media {
+              %display_name = core.call intrinsic.string.format("media-{}", %media_index)
+              core.if %has_inline {
+                core.set %inline["displayName"] = %display_name
+                core.set %mapped["inlineData"] = %inline
+              } else {
+                core.set %file["displayName"] = %display_name
+                core.set %mapped["fileData"] = %file
+              }
+              %ref = core.map
+              core.set %ref["$ref"] = %display_name
+              core.append %media, %mapped
+              core.append %refs, %ref
+              %media_index = core.call intrinsic.add(%media_index, 1)
+            } else {
+              core.append %extra_parts, %mapped
+            }
+          }
+        }
+        %has_media = core.call intrinsic.truthy(%media)
+        core.if %has_media {
+          core.set %response["media"] = %refs
+          core.set %function_response["response"] = %response
+          core.set %function_response["parts"] = %media
+          core.set %part["functionResponse"] = %function_response
+        }
         core.append %parts, %part
+        core.for %extra in %extra_parts {
+          core.append %parts, %extra
+        }
         %out = core.map
         core.set %out["role"] = "user"
         core.set %out["parts"] = %parts

@@ -48,6 +48,8 @@ const internalExportNames = new Set([
   'AxAIOpenAIResponseCreateRequest',
   'AxAIOpenAIResponsesSession',
   'axRunChatSession',
+  'axCheckExecution',
+  'axFreezeUsageContext',
   'axValidateToolArguments',
   'AxAIOpenAIResponsesRealtimeAdapter',
   'AxAIOpenAIResponsesRealtimeRequest',

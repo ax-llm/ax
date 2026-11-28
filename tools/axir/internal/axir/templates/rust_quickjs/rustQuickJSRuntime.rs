@@ -3,14 +3,18 @@ use rquickjs::{Context, Function, Runtime};
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicBool, AtomicU64, Ordering},
     Arc,
 };
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 // Alias the shared core type so the agent wrapper can register callables
 // (e.g. llmQuery) through the AxCodeRuntime::register_host_callable seam.
 pub type HostCallable = crate::AxHostCallable;
+
+fn runtime_epoch_ms() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64
+}
 
 #[derive(Clone)]
 pub struct QuickJsCodeRuntime {
@@ -25,6 +29,7 @@ pub struct QuickJsCodeSession {
     reserved: BTreeSet<String>,
     host_callables: BTreeMap<String, HostCallable>,
     closed: bool,
+    turn_deadline_ms: Arc<AtomicU64>,
     // The globals present before the agent's code ran; the snapshot entries
     // leave them out, as TS's AxJSRuntime does.
     baseline: Vec<String>,
@@ -83,11 +88,10 @@ impl QuickJsCodeRuntime {
 }
 
 impl AxCodeRuntime for QuickJsCodeRuntime {
+    fn supports_observation_boundaries(&self) -> bool { true }
     fn language(&self) -> &str {
         "JavaScript"
     }
-
-    fn supports_observation_boundaries(&self) -> bool { true }
 
     fn usage_instructions(&self) -> &str {
         USAGE_INSTRUCTIONS
@@ -150,10 +154,18 @@ impl QuickJsCodeSession {
             reserved,
             host_callables,
             closed: false,
+            turn_deadline_ms: Arc::new(AtomicU64::new(0)),
             baseline: Vec::new(),
             engine_globals: BTreeSet::new(),
         };
         session.bootstrap()?;
+        session.runtime.set_host_promise_rejection_tracker(Some(Box::new(
+            |ctx, promise, reason, handled| {
+                if let Ok(track) = ctx.globals().get::<_, Function>("__ax_track_rejection") {
+                    let _ = track.call::<_, ()>((promise, reason, handled));
+                }
+            },
+        )));
         let engine_names = session.eval_json_string("JSON.stringify(globalThis.__ax_engine_globals || [])".to_string())?;
         session.engine_globals = serde_json::from_str::<Vec<String>>(&engine_names)
             .unwrap_or_default()
@@ -179,17 +191,53 @@ impl QuickJsCodeSession {
             "timeoutMs",
             int_option(&self.runtime_policy, "timeoutMs", 5_000),
         );
-        let timed_out = Arc::new(AtomicBool::new(false));
-        if timeout_ms > 0 {
-            let flag = timed_out.clone();
-            let deadline = Instant::now() + Duration::from_millis(timeout_ms as u64);
-            self.runtime.set_interrupt_handler(Some(Box::new(move || {
-                if Instant::now() >= deadline {
-                    flag.store(true, Ordering::SeqCst);
-                    return true;
+        self.turn_deadline_ms.store(runtime_epoch_ms().saturating_add(timeout_ms as u64), Ordering::Relaxed);
+        struct ResetDeadline(Arc<AtomicU64>);
+        impl Drop for ResetDeadline {
+            fn drop(&mut self) {
+                self.0.store(0, Ordering::Relaxed);
+            }
+        }
+        let _turn = ResetDeadline(self.turn_deadline_ms.clone());
+        let control = if options.get("control") == Some(&Value::Bool(true)) {
+            crate::session::current_control()
+        } else {
+            None
+        };
+        if options.get("abort") == Some(&Value::Bool(true)) {
+            return Ok(RuntimeEnvelope::error("QuickJS execution aborted", "aborted"));
+        }
+        let interrupted = Arc::new(AtomicBool::new(false));
+        let flag = interrupted.clone();
+        let engine_control = control.clone();
+        let deadline = Instant::now() + Duration::from_millis(timeout_ms as u64);
+        self.runtime.set_interrupt_handler(Some(Box::new(move || {
+            let stop = Instant::now() >= deadline || engine_control.as_ref().is_some_and(crate::AxRunControl::is_aborted);
+            if stop {
+                flag.store(true, Ordering::SeqCst);
+            }
+            stop
+        })));
+        let execution_stopped = || {
+            if control.as_ref().is_some_and(crate::AxRunControl::is_aborted) {
+                Some(RuntimeEnvelope::error("QuickJS execution aborted", "aborted"))
+            } else if interrupted.load(Ordering::SeqCst) || Instant::now() >= deadline {
+                Some(RuntimeEnvelope::timeout("QuickJS execution timed out"))
+            } else {
+                None
+            }
+        };
+        if self.runtime.is_job_pending() {
+            let _ = self.context.with(|ctx| ctx.eval::<(), _>("__ax_end_turn()"));
+            while self.runtime.is_job_pending() && execution_stopped().is_none() {
+                if self.runtime.execute_pending_job().is_err() {
+                    break;
                 }
-                false
-            })));
+            }
+            if self.runtime.is_job_pending() || execution_stopped().is_some() {
+                self.runtime.set_interrupt_handler(None);
+                return Ok(execution_stopped().unwrap_or_else(|| RuntimeEnvelope::error("QuickJS could not drain the prior turn", "runtime")));
+            }
         }
         // The RLM prompt has the model write `await final(...)` / `await llmQuery(...)`, so actor
         // code uses top-level await — illegal in a plain script eval. Compile it as an async
@@ -198,18 +246,13 @@ impl QuickJsCodeSession {
         // __ax_error and drain the job queue before reading the completion; otherwise the throw's
         // error_category would be silently swallowed. The synchronous host primitives that set the
         // completion run before the first await suspends, so the completion is captured too.
-        // Persistence: top-level const/let/var declared this turn are block-scoped to the
-        // async wrapper and would vanish next turn, but the RLM prompt promises a long-running
-        // REPL. Hoist the declared names onto globalThis (which persists), mirroring TS. Fail-open.
         let code_literal = serde_json::to_string(code)?;
-        let persist_suffix = self
-            .eval_json_string(format!("axPersistSuffix({code_literal})"))
-            .unwrap_or_default();
-        let has_observation_boundaries = options.get("observationBoundaries").and_then(Value::as_bool).unwrap_or(false);
-        let suffix_literal = serde_json::to_string(&persist_suffix)?;
-        let guard_expr = if has_observation_boundaries { "globalThis.__ax_observation_guard" } else { "null" };
+        let settings = json!({
+            "observationChars": options.get("observationChars"),
+            "agentCallables": options.get("agentCallables"),
+        });
         let run_source = format!(
-            "globalThis.__ax_completion = undefined; globalThis.__ax_error = undefined; globalThis.__ax_error_category = undefined; globalThis.__ax_logs = []; __ax_install_host_callables(); __ax_reset_observation_turn({guard_expr}); __ax_install_final_evidence(); (async function(){{}}).constructor('with (globalThis) {{\\n' + __ax_persist_actor_body({code_literal}, {suffix_literal}, Boolean(__ax_observation_callback)) + '\\n}}')().then(function(){{}}, function(e){{ if (e === __ax_discovery_pause) return; globalThis.__ax_error_category = String((e && (e.error_category || e.category)) || 'runtime'); globalThis.__ax_error = String((e && e.message) ? ((e.name ? e.name + ': ' : '') + e.message + (e.stack ? (' ' + e.stack) : '')) : ((e && e.stack) ? e.stack : e)); }});"
+            "globalThis.__ax_completion = undefined; globalThis.__ax_error = undefined; globalThis.__ax_error_category = undefined; globalThis.__ax_logs = []; __ax_clear_rejections(); __ax_install_host_callables(); __ax_install_final_evidence(); __ax_run_turn({code_literal}, {settings}).then(function(){{}}, function(e){{ globalThis.__ax_error_category = String((e && (e.error_category || e.category)) || 'runtime'); globalThis.__ax_error = String((e && e.message) ? ((e.name ? e.name + ': ' : '') + e.message + (e.stack ? (' ' + e.stack) : '')) : ((e && e.stack) ? e.stack : e)); }});"
         );
         let run_result = self
             .context
@@ -219,8 +262,8 @@ impl QuickJsCodeSession {
         // a timeout rather than a generic runtime error.
         if let Err(error) = run_result {
             self.runtime.set_interrupt_handler(None);
-            if timed_out.load(Ordering::SeqCst) {
-                return Ok(RuntimeEnvelope::timeout("QuickJS execution timed out"));
+            if let Some(stopped) = execution_stopped() {
+                return Ok(stopped);
             }
             return Ok(RuntimeEnvelope::error(error.message, "runtime"));
         }
@@ -232,6 +275,12 @@ impl QuickJsCodeSession {
             }
         }
         self.runtime.set_interrupt_handler(None);
+        if let Some(stopped) = execution_stopped() {
+            return Ok(stopped);
+        }
+        let detached_error: Value = serde_json::from_str(
+            &self.eval_json_string("JSON.stringify(__ax_detached_error())".to_string())?,
+        )?;
         let actor_error: Value = serde_json::from_str(&self.eval_json_string(
             "JSON.stringify(globalThis.__ax_error === undefined ? null : globalThis.__ax_error)"
                 .to_string(),
@@ -246,17 +295,16 @@ impl QuickJsCodeSession {
                 actor_category.as_str().unwrap_or("runtime"),
             ));
         }
+        if let Some(message) = detached_error.as_str() {
+            return Ok(RuntimeEnvelope::error(message, "runtime"));
+        }
         let completion = self.eval_json_string(
-            "JSON.stringify(globalThis.__ax_completion === undefined ? {kind: 'result', result: null} : globalThis.__ax_completion)"
+            "JSON.stringify(__ax_finish_payload(globalThis.__ax_completion, globalThis.__ax_logs))"
                 .to_string(),
         )?;
-        let mut payload: Value = serde_json::from_str(&completion).map_err(|error| {
+        let payload: Value = serde_json::from_str(&completion).map_err(|error| {
             AxError::runtime(format!("malformed QuickJS actor output: {error}"))
         })?;
-        let logs: Value = serde_json::from_str(&self.eval_json_string("JSON.stringify(globalThis.__ax_logs || [])".to_string())?)?;
-        if logs.as_array().is_some_and(|items| !items.is_empty()) {
-            if let Some(fields) = payload.as_object_mut() { fields.insert("logs".to_string(), logs); }
-        }
         Ok(RuntimeEnvelope { payload })
     }
 
@@ -276,9 +324,20 @@ impl QuickJsCodeSession {
 
     fn bootstrap(&mut self) -> AxResult<()> {
         let callables = self.host_callables.clone();
+        let turn_deadline = self.turn_deadline_ms.clone();
         self.context.with(|ctx| -> AxResult<()> {
             let host_call = Function::new(ctx.clone(), move |name: String, params_json: String| -> String {
-                let params = serde_json::from_str::<Value>(&params_json).unwrap_or(Value::Null);
+                let deadline = turn_deadline.load(Ordering::Relaxed);
+                if deadline == 0 {
+                    return json!({"ok": false, "category": "runtime", "error": "Host calls require an active runtime execution"}).to_string();
+                }
+                if runtime_epoch_ms() >= deadline {
+                    return json!({"ok": false, "category": "timeout", "error": "QuickJS execution timed out"}).to_string();
+                }
+                let mut params = serde_json::from_str::<Value>(&params_json).unwrap_or(Value::Null);
+                if params.get("__axAgentInvocation").and_then(Value::as_bool) == Some(true) {
+                    params["__axTurnDeadlineMs"] = json!(deadline);
+                }
                 let response = match callables.get(&name) {
                     Some(callable) => match callable(params) {
                         Ok(result) => json!({"ok": true, "result": result}),
@@ -535,7 +594,7 @@ fn is_host_callable_marker(value: &Value) -> bool {
 }
 
 fn is_reserved_name(name: &str) -> bool {
-    (name.starts_with("__ax_") && name != "__ax_observation_guard") || is_builtin_reserved_name(name)
+    name.starts_with("__ax_") || is_builtin_reserved_name(name)
 }
 
 fn is_builtin_reserved_name(name: &str) -> bool {
@@ -600,7 +659,6 @@ fn is_builtin_reserved_name(name: &str) -> bool {
 const QUICKJS_BOOTSTRAP: &str = r#"
 {{AX_HOST_NAMESPACES_RAW}}
 {{AX_RUNTIME_SUPPORT_RAW}}
-function axPersistSuffix(src){try{var n=[],s={},re=/(?:^|[\n;{}])\s*(?:export\s+)?(?:async\s+)?(?:function|class|const|let|var)\s+([A-Za-z_$][A-Za-z0-9_$]*)/g,m;while((m=re.exec(src))){if(!s[m[1]]){s[m[1]]=1;n.push(m[1]);}}return n.map(function(x){return 'try{globalThis['+JSON.stringify(x)+']='+x+';}catch(__e){}';}).join('');}catch(__e){return '';}}
 const __ax_builtin_reserved = [
   "Object", "Function", "Array", "Number", "parseFloat", "parseInt", "Infinity", "NaN",
   "undefined", "Boolean", "String", "Symbol", "Date", "Promise", "RegExp", "Error",
@@ -627,12 +685,7 @@ function __ax_log() {
   globalThis.__ax_logs.push(parts.join(" "));
 }
 globalThis.console = { log: __ax_log, error: __ax_log, warn: __ax_log, info: __ax_log, debug: __ax_log };
-function __ax_complete(value) {
-  __ax_before_observation_action(value.type || value.kind);
-  globalThis.__ax_completion = value;
-  __ax_pause_after_discovery(value);
-  return value;
-}
+function __ax_complete(value) { return __ax_complete_action(value); }
 function __ax_clone_json(value) {
   if (value === undefined) return null;
   return JSON.parse(JSON.stringify(value));
@@ -644,10 +697,11 @@ function __ax_host_callable_error(message, category) {
 }
 function __ax_make_host_callable(name, spec) {
   return function(params) {
-    if (name !== "__ax_observation_guard") __ax_before_observation_action(name);
+    __ax_before_action(name);
     if (spec && spec.native === true) {
-      const response = JSON.parse(globalThis.__ax_host_call(name, JSON.stringify(params === undefined ? null : params)));
-      if (response.ok) return response.result;
+      const args = __ax_host_arguments(name, params === undefined ? null : params);
+      const response = JSON.parse(globalThis.__ax_host_call(name, JSON.stringify(args)));
+      if (response.ok) return __ax_host_result(name, response.result);
       throw __ax_host_callable_error(response.error || ("host callable failed: " + name), response.category);
     }
     if (spec && spec.error) {
@@ -659,7 +713,7 @@ function __ax_make_host_callable(name, spec) {
 }
 function __ax_install_host_callables() {
   for (const key of Object.getOwnPropertyNames(globalThis)) {
-    if (key.startsWith("__ax_") && key !== "__ax_observation_guard") continue;
+    if (key.startsWith("__ax_")) continue;
     const value = globalThis[key];
     if (value && typeof value === "object" && value.__ax_host_callable === true) {
       globalThis[key] = __ax_make_host_callable(key, value);
