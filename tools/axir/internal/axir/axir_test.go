@@ -4788,7 +4788,7 @@ func TestVerifyQuickJSProfileCanAutoDrivePythonThroughJavaServer(t *testing.T) {
 	for _, want := range []string{
 		"quickJSJavaProtocolServerCommand",
 		"AXIR_QUICKJS_RUNTIME_SERVER",
-		"generated Java QuickJS4J protocol server",
+		"generated Java QuickJS protocol server",
 		"compile runtime profile javascript-quickjs server",
 		"AxQuickJsProtocolServer",
 	} {
