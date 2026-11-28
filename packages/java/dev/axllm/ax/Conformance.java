@@ -3624,12 +3624,12 @@ public final class Conformance {
     Check check = new Check();
     try {
       check.deny("chat", () -> cf.client.chat(request, options));
-      var direct = seen.getFirst().value();
+      var direct = seen.get(0).value();
       if (!String.valueOf(direct.get("provider")).equalsIgnoreCase(String.valueOf(expected.get("provider")))) throw new FixtureError("incorrect provider in guard event");
       assertSubset(direct, Map.of("model", expected.get("model"), "streaming", false), "direct guard metadata");
       check.deny("embed", () -> cf.client.embed(Map.of("texts", List.of("hello")), options));
       check.deny("chat", () -> cf.client.openStream(request, options, null));
-      assertSubset(seen.getLast().value(), Map.of("streaming", true), "streaming guard metadata");
+      assertSubset(seen.get(seen.size() - 1).value(), Map.of("streaming", true), "streaming guard metadata");
       check.deny("speak", () -> cf.client.speak(Map.of("text", "hello"), options));
       check.deny("transcribe", () -> cf.client.transcribe(Map.of(), options));
       check.deny("gen", () -> Ax.ax(spec).forward(cf.client, values, options));
@@ -3639,11 +3639,11 @@ public final class Conformance {
       check.deny("flow", () -> new AxFlow().execute("qa", Ax.ax(spec)).forward(cf.client, values, options));
       int count = seen.size();
       if (!seen.subList(count - 3, count).stream().map(AxBeforeExecutionEvent::operation).toList().equals(List.of("flow", "gen", "chat"))) throw new FixtureError("nested guard sequence mismatch");
-      assertSubset(seen.getLast().value(), Map.of("executionPath", "root/qa", "context", expected.get("context")), "nested guard attribution");
+      assertSubset(seen.get(seen.size() - 1).value(), Map.of("executionPath", "root/qa", "context", expected.get("context")), "nested guard attribution");
       phase[0] = "allow";
       cf.client.chat(request, options);
       if (cf.transport.requests.size() != 1 || usage.size() != 1) throw new FixtureError("allowed call or usage count differs");
-      assertSubset(usage.getFirst().value(), Map.of("context", expected.get("context")), "allowed usage attribution");
+      assertSubset(usage.get(0).value(), Map.of("context", expected.get("context")), "allowed usage attribution");
     } catch (Exception error) {
       throw Core.asRuntime(error);
     } finally {
