@@ -330,7 +330,11 @@ func (s *responsesChatSession) Submit(results []Value) error {
     if err := s.checkExecution(); err != nil { _ = s.Close(); return err }
 	items := []Value{}
 	for _, result := range results {
-		items = append(items, Object("type", "function_call_output", "call_id", coreGet(result, "function_id", ""), "output", coreGet(result, "result", "")))
+		item, err := _openai_responses_tool_output_impl(result)
+		if err != nil {
+			return err
+		}
+		items = append(items, item)
 	}
 	s.send(items, true)
 	return nil

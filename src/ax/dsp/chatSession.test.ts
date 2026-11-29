@@ -1,7 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import { AxBalancer } from '../ai/balance.js';
 import { AxMockAIService } from '../ai/mock/api.js';
-import type { AxChatRequest, AxChatResponse } from '../ai/types.js';
+import type {
+  AxChatRequest,
+  AxChatResponse,
+  AxFunctionResultContent,
+} from '../ai/types.js';
 import { ai } from '../ai/wrap.js';
 import { flow } from '../flow/flow.js';
 import { AxMemory } from '../mem/memory.js';
@@ -119,6 +123,62 @@ describe('automatic chat sessions', () => {
       output: '42',
     });
     expect(gen.getUsage()[0]?.tokens?.totalTokens).toBe(26);
+  });
+
+  it('submits typed tool results as Responses content on session continuation', async () => {
+    const requests: unknown[] = [];
+    const photo = fn('getPhoto')
+      .description('Return a product photo')
+      .execution('background')
+      .handler(
+        () =>
+          [
+            {
+              type: 'image',
+              mimeType: 'image/png',
+              image: 'aW1hZ2U=',
+            },
+          ] satisfies AxFunctionResultContent
+      )
+      .build();
+    const llm = ai({
+      name: 'openai',
+      apiKey: 'test',
+      config: { model },
+      options: {
+        fetch: async (_url, init) => {
+          requests.push(JSON.parse(String(init?.body)));
+          return stream([
+            requests.length === 1
+              ? completed('r1', [toolItem('photo-1', 'getPhoto')])
+              : completed('r2', [answer('Photo received')]),
+          ]);
+        },
+      },
+    });
+    const gen = ax('question -> answer', { functions: [photo] });
+    await expect(
+      gen.forward(llm, { question: 'Describe the photo' })
+    ).resolves.toEqual({
+      answer: 'Photo received',
+    });
+    expect(requests).toHaveLength(2);
+    expect(requests[1]).toMatchObject({
+      previous_response_id: 'r1',
+      input: [
+        {
+          type: 'function_call_output',
+          call_id: 'photo-1',
+          output: [
+            {
+              type: 'input_image',
+              image_url: 'data:image/png;base64,aW1hZ2U=',
+              detail: 'auto',
+            },
+          ],
+        },
+      ],
+    });
   });
 
   it('does not execute partial arguments or duplicate completed events', async () => {

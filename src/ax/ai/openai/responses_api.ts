@@ -242,7 +242,7 @@ export class AxAIOpenAIResponsesImpl<
     return mappedParts as ReadonlyArray<AxAIOpenAIResponsesInputContentPart>;
   }
 
-  private mapFunctionResultContent(
+  mapFunctionResultContent(
     content: AxFunctionResultContent | undefined,
     fallback: string
   ): string | ReadonlyArray<AxAIOpenAIResponsesInputContentPart> {

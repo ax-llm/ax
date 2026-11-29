@@ -130,7 +130,10 @@ class ResponsesChatSession final:public AxChatSession {
   }
   void submit(Value results) override {
     try { check_execution(); } catch (const AxExecutionDeniedError&) { close(); throw; }
-    Value input=parse_json(stringify(updates_));for(const auto& result:array_ref(results))Core::append(input,object({{"type","function_call_output"},{"call_id",Core::get(result,"function_id")},{"output",Core::get(result,"result","")}}));
+    Value input=parse_json(stringify(updates_));
+    for (const auto& result : array_ref(results)) {
+      Core::append(input, Core::_openai_responses_tool_output_impl(result));
+    }
     Value payload=parse_json(stringify(base_));Core::set(payload,"previous_response_id",previous_);Core::set(payload,"input",input);send(payload);updates_=Value::array();
   }
   std::string update(Value update) override {

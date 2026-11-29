@@ -19,6 +19,173 @@ module @ax.tool version "0.1" {
     type call = "(json) -> json throws"
   }
 
+  // A plain tool opts into typed results by returning a non-empty list of
+  // AxFunctionResultContent parts. The rest of the host return space keeps
+  // the legacy formatter contract.
+  op ax.tool.semantic @typed_tool_result_impl {
+    attr core_kind = "func"
+    attr emit_module = "gen"
+    attr private = true
+    tag "src/ax/dsp/functions.ts#parseFunctionResultContent"
+    type signature = "(json) -> json"
+    body @entry(%value: json) {
+      %none = core.call intrinsic.none()
+      %is_list = core.type_is %value type "list"
+      core.if %is_list {
+        %count = core.call intrinsic.len(%value)
+        %empty = core.call intrinsic.eq(%count, 0)
+        core.if %empty {
+          core.return %none
+        }
+        %alternatives = core.list
+        core.for %part in %value {
+          %valid = core.call @is_tool_result_part_impl(%part)
+          %invalid = core.call intrinsic.not(%valid)
+          core.if %invalid {
+            core.return %none
+          }
+          %alternative = core.call @tool_result_part_text_impl(%part)
+          core.append %alternatives, %alternative
+        }
+        %text = core.call intrinsic.string.join("\n", %alternatives)
+        %output = core.map
+        core.set %output["content"] = %value
+        core.set %output["result"] = %text
+        core.return %output
+      }
+      core.return %none
+    }
+  }
+
+  op ax.tool.semantic @is_tool_result_part_impl {
+    attr core_kind = "func"
+    attr emit_module = "gen"
+    attr private = true
+    tag "src/ax/dsp/functions.ts#parseFunctionResultContent"
+    type signature = "(json) -> bool"
+    body @entry(%part: json) {
+      %is_object = core.type_is %part type "object"
+      %invalid = core.call intrinsic.not(%is_object)
+      core.if %invalid {
+        core.return false
+      }
+      %kind = core.get %part["type"]
+      %required = core.list
+      %optional = core.list
+      %is_text = core.call intrinsic.eq(%kind, "text")
+      core.if %is_text {
+        core.append %required, "text"
+        %valid = core.call @tool_result_string_fields_impl(%part, %required, %optional)
+        core.return %valid
+      }
+      %is_image = core.call intrinsic.eq(%kind, "image")
+      core.if %is_image {
+        core.append %required, "image"
+        core.append %required, "mimeType"
+        core.append %optional, "altText"
+        %valid = core.call @tool_result_string_fields_impl(%part, %required, %optional)
+        core.return %valid
+      }
+      %is_audio = core.call intrinsic.eq(%kind, "audio")
+      core.if %is_audio {
+        core.append %required, "data"
+        core.append %optional, "mimeType"
+        core.append %optional, "transcription"
+        %valid = core.call @tool_result_string_fields_impl(%part, %required, %optional)
+        core.return %valid
+      }
+      %is_file = core.call intrinsic.eq(%kind, "file")
+      core.if %is_file {
+        core.append %required, "data"
+        core.append %required, "mimeType"
+        core.append %optional, "filename"
+        core.append %optional, "extractedText"
+        %valid = core.call @tool_result_string_fields_impl(%part, %required, %optional)
+        core.return %valid
+      }
+      %is_url = core.call intrinsic.eq(%kind, "url")
+      core.if %is_url {
+        core.append %required, "url"
+        core.append %optional, "title"
+        core.append %optional, "description"
+        core.append %optional, "cachedContent"
+        %valid = core.call @tool_result_string_fields_impl(%part, %required, %optional)
+        core.return %valid
+      }
+      core.return false
+    }
+  }
+
+  op ax.tool.semantic @tool_result_string_fields_impl {
+    attr core_kind = "func"
+    attr emit_module = "gen"
+    attr private = true
+    tag "src/ax/dsp/functions.ts#parseFunctionResultContent"
+    type signature = "(json, list<string>, list<string>) -> bool"
+    body @entry(%part: json, %required: list<string>, %optional: list<string>) {
+      core.for %key in %required {
+        %value = core.get %part[%key]
+        %is_string = core.type_is %value type "string"
+        %invalid = core.call intrinsic.not(%is_string)
+        core.if %invalid {
+          core.return false
+        }
+      }
+      core.for %key in %optional {
+        %present = core.call intrinsic.map.contains(%part, %key)
+        core.if %present {
+          %value = core.get %part[%key]
+          %is_string = core.type_is %value type "string"
+          %invalid = core.call intrinsic.not(%is_string)
+          core.if %invalid {
+            core.return false
+          }
+        }
+      }
+      core.return true
+    }
+  }
+
+  op ax.tool.semantic @tool_result_part_text_impl {
+    attr core_kind = "func"
+    attr emit_module = "ai"
+    attr private = true
+    tag "src/ax/dsp/functions.ts#parseFunctionResultContent"
+    type signature = "(json) -> string"
+    body @entry(%part: json) {
+      %kind = core.get %part["type"]
+      %is_text = core.call intrinsic.eq(%kind, "text")
+      core.if %is_text {
+        %text = core.get %part["text"] default ""
+        core.return %text
+      }
+      %is_image = core.call intrinsic.eq(%kind, "image")
+      core.if %is_image {
+        %mime = core.get %part["mimeType"]
+        %fallback = core.call intrinsic.string.format("[Tool image result: {}]", %mime)
+        %text = core.get %part["altText"] default %fallback
+        core.return %text
+      }
+      %is_audio = core.call intrinsic.eq(%kind, "audio")
+      core.if %is_audio {
+        %mime = core.get %part["mimeType"] default "application/octet-stream"
+        %fallback = core.call intrinsic.string.format("[Tool audio result: {}]", %mime)
+        %text = core.get %part["transcription"] default %fallback
+        core.return %text
+      }
+      %is_file = core.call intrinsic.eq(%kind, "file")
+      core.if %is_file {
+        %mime = core.get %part["mimeType"]
+        %name = core.get %part["filename"] default "file"
+        %fallback = core.call intrinsic.string.format("[Tool file result: {} ({})]", %name, %mime)
+        %text = core.get %part["extractedText"] default %fallback
+        core.return %text
+      }
+      %text = core.call @url_part_text_impl(%part)
+      core.return %text
+    }
+  }
+
   op ax.tool.semantic @execute_tool_call {
     attr core_kind = "func"
     attr effect = "throws"

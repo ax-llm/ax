@@ -1,0 +1,163 @@
+{
+  "expected_transport_request": {
+    "json": {
+      "contents": [
+        {
+          "parts": [
+            {
+              "text": "Inspect the product"
+            }
+          ],
+          "role": "user"
+        },
+        {
+          "parts": [
+            {
+              "functionCall": {
+                "args": {},
+                "id": "call_photo",
+                "name": "getPhoto"
+              }
+            }
+          ],
+          "role": "model"
+        },
+        {
+          "parts": [
+            {
+              "functionResponse": {
+                "id": "call_photo",
+                "name": "getPhoto",
+                "parts": [
+                  {
+                    "inlineData": {
+                      "data": "aW1hZ2U=",
+                      "displayName": "media-1",
+                      "mimeType": "image/png"
+                    }
+                  },
+                  {
+                    "inlineData": {
+                      "data": "YXVkaW8=",
+                      "displayName": "media-2",
+                      "mimeType": "application/octet-stream"
+                    }
+                  },
+                  {
+                    "inlineData": {
+                      "data": "ZmlsZQ==",
+                      "displayName": "media-3",
+                      "mimeType": "application/pdf"
+                    }
+                  }
+                ],
+                "response": {
+                  "media": [
+                    {
+                      "$ref": "media-1"
+                    },
+                    {
+                      "$ref": "media-2"
+                    },
+                    {
+                      "$ref": "media-3"
+                    }
+                  ],
+                  "result": "Product evidence"
+                }
+              }
+            },
+            {
+              "text": "Product evidence"
+            },
+            {
+              "text": "Product page\nhttps://example.com/product"
+            }
+          ],
+          "role": "user"
+        }
+      ]
+    }
+  },
+  "kind": "ai_chat",
+  "model": "gemini-3.5-flash",
+  "name": "gemini-multimodal-tool-result",
+  "provider": "gemini",
+  "request": {
+    "chat_prompt": [
+      {
+        "content": "Inspect the product",
+        "role": "user"
+      },
+      {
+        "function_calls": [
+          {
+            "function": {
+              "name": "getPhoto",
+              "params": "{}"
+            },
+            "id": "call_photo",
+            "type": "function"
+          }
+        ],
+        "role": "assistant"
+      },
+      {
+        "content": [
+          {
+            "text": "Product evidence",
+            "type": "text"
+          },
+          {
+            "altText": "Red product",
+            "image": "aW1hZ2U=",
+            "mimeType": "image/png",
+            "type": "image"
+          },
+          {
+            "data": "YXVkaW8=",
+            "transcription": "Product narration",
+            "type": "audio"
+          },
+          {
+            "data": "ZmlsZQ==",
+            "extractedText": "Product spec",
+            "filename": "spec.pdf",
+            "mimeType": "application/pdf",
+            "type": "file"
+          },
+          {
+            "title": "Product page",
+            "type": "url",
+            "url": "https://example.com/product"
+          }
+        ],
+        "function_id": "call_photo",
+        "result": "Product evidence",
+        "role": "function"
+      }
+    ],
+    "model_config": {
+      "stream": false
+    }
+  },
+  "transport_responses": [
+    {
+      "json": {
+        "candidates": [
+          {
+            "content": {
+              "parts": [
+                {
+                  "text": "Red product"
+                }
+              ]
+            },
+            "finishReason": "STOP"
+          }
+        ]
+      },
+      "status": 200
+    }
+  ]
+}

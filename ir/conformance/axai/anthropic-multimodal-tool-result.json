@@ -1,0 +1,141 @@
+{
+  "expected_transport_request": {
+    "json": {
+      "messages": [
+        {
+          "content": "Inspect the product",
+          "role": "user"
+        },
+        {
+          "content": [
+            {
+              "id": "call_photo",
+              "input": {},
+              "name": "getPhoto",
+              "type": "tool_use"
+            }
+          ],
+          "role": "assistant"
+        },
+        {
+          "content": [
+            {
+              "content": [
+                {
+                  "text": "Product evidence",
+                  "type": "text"
+                },
+                {
+                  "source": {
+                    "data": "aW1hZ2U=",
+                    "media_type": "image/png",
+                    "type": "base64"
+                  },
+                  "type": "image"
+                },
+                {
+                  "text": "Product narration",
+                  "type": "text"
+                },
+                {
+                  "text": "Product spec",
+                  "type": "text"
+                },
+                {
+                  "text": "Product page\nhttps://example.com/product",
+                  "type": "text"
+                }
+              ],
+              "tool_use_id": "call_photo",
+              "type": "tool_result"
+            }
+          ],
+          "role": "user"
+        }
+      ]
+    }
+  },
+  "kind": "ai_chat",
+  "model": "claude-haiku-5-5",
+  "name": "anthropic-multimodal-tool-result",
+  "provider": "anthropic",
+  "request": {
+    "chat_prompt": [
+      {
+        "content": "Inspect the product",
+        "role": "user"
+      },
+      {
+        "function_calls": [
+          {
+            "function": {
+              "name": "getPhoto",
+              "params": "{}"
+            },
+            "id": "call_photo",
+            "type": "function"
+          }
+        ],
+        "role": "assistant"
+      },
+      {
+        "content": [
+          {
+            "text": "Product evidence",
+            "type": "text"
+          },
+          {
+            "altText": "Red product",
+            "image": "aW1hZ2U=",
+            "mimeType": "image/png",
+            "type": "image"
+          },
+          {
+            "data": "YXVkaW8=",
+            "transcription": "Product narration",
+            "type": "audio"
+          },
+          {
+            "data": "ZmlsZQ==",
+            "extractedText": "Product spec",
+            "filename": "spec.pdf",
+            "mimeType": "application/pdf",
+            "type": "file"
+          },
+          {
+            "title": "Product page",
+            "type": "url",
+            "url": "https://example.com/product"
+          }
+        ],
+        "function_id": "call_photo",
+        "result": "Product evidence",
+        "role": "function"
+      }
+    ],
+    "model_config": {
+      "stream": false
+    }
+  },
+  "transport_responses": [
+    {
+      "json": {
+        "content": [
+          {
+            "text": "Red product",
+            "type": "text"
+          }
+        ],
+        "id": "msg_tool_media",
+        "role": "assistant",
+        "stop_reason": "end_turn",
+        "type": "message",
+        "usage": {
+          "input_tokens": 1,
+          "output_tokens": 1
+        }
+      },
+      "status": 200
+    }
+  ]
+}

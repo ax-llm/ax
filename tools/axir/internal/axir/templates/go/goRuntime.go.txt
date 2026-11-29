@@ -12405,7 +12405,15 @@ func _core_axgen_memory_add_response(target Value, values ...Value) Value {
 }
 func _core_axgen_memory_add_function_result(target Value, values ...Value) Value {
 	memory := coreGet(target, "memory", Array())
+	var content Value
+	if len(values) > 4 {
+		content = values[4]
+		values = values[:4]
+	}
 	entry := Object("role", "function", "results", values, "tags", Array())
+	if content != nil {
+		coreSet(entry, "content", content)
+	}
 	memory = coreAppend(memory, entry)
 	if g, ok := target.(*AxGen); ok {
 		g.Memory = memory

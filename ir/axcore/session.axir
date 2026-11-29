@@ -575,10 +575,12 @@ module @ax.session version "0.1" {
     body @entry(%gen: json, %state: json, %call: json, %result: json, %ok: bool, %options: json) {
       %id = core.get %call["id"]
       %text = core.let %result
+      %content = core.call intrinsic.none()
       core.if %ok {
         core.try {
-          %formatted = core.call @function_result_text_impl(%result, %options)
-          %text = core.let %formatted
+          %formatted = core.call @format_tool_result_impl(%result, %options)
+          %text = core.get %formatted["result"]
+          %content = core.get %formatted["content"]
         } catch %formatter_error {
           core.call intrinsic.axgen.record_function_call(%gen, %call, %formatter_error, "error")
           // The failing call has settled, as in axRunChatSession's pending map.
@@ -610,6 +612,10 @@ module @ax.session version "0.1" {
       %output = core.map
       core.set %output["function_id"] = %id
       core.set %output["result"] = %text
+      %has_content = core.call intrinsic.is_not_none(%content)
+      core.if %has_content {
+        core.set %output["content"] = %content
+      }
       // As TS submits an error result with isError.
       core.if %ok {
       } else {
@@ -621,11 +627,14 @@ module @ax.session version "0.1" {
         core.if %ok {
           %status = core.let "ok"
         }
-        core.call intrinsic.axgen.memory_add_function_result(%gen, %call, %text, %ok, %text)
+        core.call intrinsic.axgen.memory_add_function_result(%gen, %call, %text, %ok, %text, %content)
         core.call intrinsic.axgen.record_function_call(%gen, %call, %result, %status)
         %empty_turns = core.list
         %turns = core.get %state["turns"] default %empty_turns
         %message = core.call @tool_result_message_impl(%call, %text)
+        core.if %has_content {
+          core.set %message["content"] = %content
+        }
         %failed = core.call intrinsic.not(%ok)
         core.if %failed {
           // An error result is already the error payload's text.

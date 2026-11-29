@@ -6,7 +6,7 @@
       "type": "archive",
       "description": "Use when writing C++ code with `axllm` for using the generated Ax package, factory functions, package docs, examples, and API reference.",
       "url": "ax-cpp-llm/skill.tar.gz",
-      "digest": "sha256:b9f6f7c4b2e40c815f531c085b9b11bbb579febf763afa7377c06c1bf3e7c8fc"
+      "digest": "sha256:3b3922c2c340d633167ff34be1fc3903c366df00b12a2e49994c1be89600e4dd"
     },
     {
       "name": "ax-cpp-ai",
@@ -41,7 +41,7 @@
       "type": "skill-md",
       "description": "Use when writing C++ code with `axllm` for AxGen programs, forward calls, indexed multi-sampling, result pickers, streaming, tools, assertions, traces, usage, and output parsing.",
       "url": "ax-cpp-gen/SKILL.md",
-      "digest": "sha256:d540dd8759eb57bc3eb1873ac8a5e8a0969729977906e342aedb5585ac499e90"
+      "digest": "sha256:003bd61b6f1e96f80e7eddb8404609fc00ab748eb43384a78fc942eb10902637"
     },
     {
       "name": "ax-cpp-flow",

@@ -1506,12 +1506,16 @@ final class Core {
   }
   // `result` and `result_text` both keep the text the model got.
   static Object axgenMemoryAddFunctionResult(Object gen, Object call, Object result, Object ok, Object resultText) {
+    return axgenMemoryAddFunctionResult(gen, call, result, ok, resultText, null);
+  }
+  static Object axgenMemoryAddFunctionResult(Object gen, Object call, Object result, Object ok, Object resultText, Object content) {
     if (get(gen, "memory", null) instanceof AxMemory mem) {
       Map<String, Object> item = new LinkedHashMap<>();
       item.put("call", call);
       item.put("result", result);
       item.put("ok", truthy(ok));
       if (resultText != null) item.put("result_text", resultText);
+      if (content != null) item.put("content", content);
       mem.addFunctionResults(item);
     }
     return null;
