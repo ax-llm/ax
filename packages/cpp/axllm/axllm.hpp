@@ -1602,8 +1602,8 @@ struct Core {
   static Value _agent_schema_types(Value schema);
   static Value _agent_schema_short_type(Value schema);
   static Value _agent_schema_object_type(Value schema, Value respect_required);
-  static Value _agent_render_callable_block(Value callable, Value language, Value is_javascript);
-  static Value _agent_render_actor_functions_list(Value callable_split, Value discovery_mode, Value language, Value is_javascript);
+  static Value _agent_render_callable_block(Value callable, Value language, Value is_javascript, Value observation_boundaries);
+  static Value _agent_render_actor_functions_list(Value callable_split, Value discovery_mode, Value language, Value is_javascript, Value contract);
   static Value _agent_render_actor_modules_list(Value callable_split);
   static Value _agent_context_input_fields(Value state);
   static Value _agent_prompt_field_type(Value typ);

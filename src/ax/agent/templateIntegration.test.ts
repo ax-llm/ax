@@ -278,3 +278,46 @@ describe('template integration', () => {
     );
   });
 });
+
+describe('runtimes without observation boundaries', () => {
+  const fn = {
+    name: 'search',
+    namespace: 'db',
+    description: 'Search records.',
+    parameters: { type: 'object' as const, properties: {} },
+  };
+  const render = (observationBoundaries: boolean) => ({
+    executor: axBuildExecutorDefinition(undefined, [], [], {
+      agentFunctions: [fn],
+      observationBoundaries,
+    }),
+    distiller: axBuildDistillerDefinition(undefined, [], {
+      agentFunctions: [fn],
+      observationBoundaries,
+    }),
+  });
+
+  it('keep run-together guidance and omit pause instructions', () => {
+    const { executor, distiller } = render(false);
+    for (const prompt of [executor, distiller]) {
+      expect(prompt).not.toContain('Discovery and memory recall end');
+      expect(prompt).not.toContain('Result policy:');
+      expect(prompt).not.toContain('`batch`');
+    }
+    expect(executor).toContain(
+      'Discovery calls (`discover`) can appear alongside other code'
+    );
+    expect(executor).not.toContain('write one awaited call');
+    expect(executor).toContain(
+      'Never combine `console.log` with `final()` or `askClarification()` in the same turn.'
+    );
+  });
+
+  it('get pause instructions when the runtime declares them', () => {
+    const { executor, distiller } = render(true);
+    expect(executor).toContain('write one awaited call');
+    expect(executor).toContain('Result policy: inspect');
+    expect(executor).toContain('await batch(');
+    expect(distiller).toContain('Discovery and memory recall end');
+  });
+});

@@ -1672,7 +1672,7 @@ module @ax.agent version "0.1" {
       %skill_usage_camel = core.get %options["skillUsageMode"] default false
       %skill_usage_mode = core.get %options["skill_usage_mode"] default %skill_usage_camel
       %callable_split = core.get %state["callable_split"] default %empty_map
-      %functions_list = core.call @agent_render_actor_functions_list(%callable_split, %discovery_mode, %language, %is_javascript)
+      %functions_list = core.call @agent_render_actor_functions_list(%callable_split, %discovery_mode, %language, %is_javascript, %contract)
       %modules_list = core.call @agent_render_actor_modules_list(%callable_split)
       %has_module_lines = core.call intrinsic.ne(%modules_list, "")
       %has_modules = core.call intrinsic.and(%discovery_mode, %has_module_lines)
@@ -1781,7 +1781,7 @@ module @ax.agent version "0.1" {
       %skill_usage_camel = core.get %options["skillUsageMode"] default false
       %skill_usage_mode = core.get %options["skill_usage_mode"] default %skill_usage_camel
       %callable_split = core.get %state["callable_split"] default %empty_map
-      %functions_list = core.call @agent_render_actor_functions_list(%callable_split, %discovery_mode, %language, %is_javascript)
+      %functions_list = core.call @agent_render_actor_functions_list(%callable_split, %discovery_mode, %language, %is_javascript, %contract)
       %modules_list = core.call @agent_render_actor_modules_list(%callable_split)
       %has_executor_functions = core.call intrinsic.ne(%functions_list, "")
       %has_module_lines = core.call intrinsic.ne(%modules_list, "")
@@ -4745,7 +4745,8 @@ module @ax.agent version "0.1" {
       }
       core.for %doc in %docs {
         %qualified = core.get %doc["qualified_name"] default ""
-        %block = core.call @agent_render_callable_block(%doc, %language, %is_javascript)
+        %observation_boundaries = core.get %contract["observation_boundaries"] default false
+        %block = core.call @agent_render_callable_block(%doc, %language, %is_javascript, %observation_boundaries)
         %line = core.call intrinsic.string.format("### `{}`\n{}", %qualified, %block)
         core.append %lines, %line
       }
@@ -6579,8 +6580,14 @@ module @ax.agent version "0.1" {
       %empty_map = core.map
       %reserved_names = core.call @agent_runtime_reserved_names_for_state(%state)
       %runtime_options = core.call intrinsic.map.merge(%empty_map, %options)
-      %agent_callables = core.call @agent_runtime_callable_names(%state)
-      core.set %runtime_options["agentCallables"] = %agent_callables
+      // Only runtimes that declare observation boundaries get the observed
+      // callable protocol; others run host calls directly, as before 25.4.14.
+      %runtime_contract = core.get %state["runtime_contract"] default %empty_map
+      %observation_boundaries = core.get %runtime_contract["observation_boundaries"] default false
+      core.if %observation_boundaries {
+        %agent_callables = core.call @agent_runtime_callable_names(%state)
+        core.set %runtime_options["agentCallables"] = %agent_callables
+      }
       %context_policy = core.get %state["context_policy"] default %empty_map
       %configured_chars = core.get %context_policy["maxRuntimeChars"] default 12000
       %actor_context = core.get %state["last_actor_context"] default %empty_map
@@ -12275,8 +12282,8 @@ module @ax.agent version "0.1" {
     attr core_kind = "func"
     attr emit_module = "agent"
     attr private = true
-    type signature = "(json, string, bool) -> string"
-    body @entry(%callable: json, %language: string, %is_javascript: bool) {
+    type signature = "(json, string, bool, bool) -> string"
+    body @entry(%callable: json, %language: string, %is_javascript: bool, %observation_boundaries: bool) {
       // TS renderJavaScriptCallableBlock / renderGenericCallableBlock.
       %namespace = core.get %callable["namespace"] default ""
       %name = core.get %callable["name"] default ""
@@ -12296,10 +12303,12 @@ module @ax.agent version "0.1" {
         %policy_label = core.let "Result policy: data (deterministic chaining allowed)."
       }
       %has_description_raw = core.call intrinsic.ne(%description, "")
-      core.if %has_description_raw {
-        %description = core.call intrinsic.string.format("{}\n{}", %description, %policy_label)
-      } else {
-        %description = core.let %policy_label
+      core.if %observation_boundaries {
+        core.if %has_description_raw {
+          %description = core.call intrinsic.string.format("{}\n{}", %description, %policy_label)
+        } else {
+          %description = core.let %policy_label
+        }
       }
       %parameters = core.get %callable["parameters"] default null
       %returns = core.get %callable["returns"] default null
@@ -12343,8 +12352,11 @@ module @ax.agent version "0.1" {
     attr core_kind = "func"
     attr emit_module = "agent"
     attr private = true
-    type signature = "(json, bool, string, bool) -> string"
-    body @entry(%callable_split: json, %discovery_mode: bool, %language: string, %is_javascript: bool) {
+    type signature = "(json, bool, string, bool, json) -> string"
+    body @entry(%callable_split: json, %discovery_mode: bool, %language: string, %is_javascript: bool, %contract: json) {
+      // Result-policy labels tell the model to pause, so they render only for
+      // runtimes that declare observation boundaries.
+      %observation_boundaries = core.get %contract["observation_boundaries"] default false
       // TS buildDistillerDefinition / buildExecutorDefinition: without
       // discovery every agent function is listed inline; with it, only the
       // always-included ones, which the ports keep in the inline split. Sorted
@@ -12382,7 +12394,7 @@ module @ax.agent version "0.1" {
       %blocks = core.list
       core.for %sorted_key in %sorted {
         %entry = core.get %by_key[%sorted_key]
-        %block = core.call @agent_render_callable_block(%entry, %language, %is_javascript)
+        %block = core.call @agent_render_callable_block(%entry, %language, %is_javascript, %observation_boundaries)
         core.append %blocks, %block
       }
       %out = core.call intrinsic.string.join("\n\n", %blocks)
