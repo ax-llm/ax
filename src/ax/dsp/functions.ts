@@ -157,6 +157,86 @@ export type AxChatResponseFunctionCall = {
   args: string;
 };
 
+function parseFunctionResultContent(value: unknown):
+  | {
+      content: AxFunctionResultContent;
+      formatted: string;
+    }
+  | undefined {
+  if (!Array.isArray(value) || value.length === 0) return;
+
+  const text: string[] = [];
+  const optionalString = (field: unknown): field is string | undefined =>
+    field === undefined || typeof field === 'string';
+
+  for (const part of value as readonly unknown[]) {
+    if (!part || typeof part !== 'object') return;
+    const fields = part as Record<string, unknown>;
+    switch (fields.type) {
+      case 'text':
+        if (typeof fields.text !== 'string') return;
+        text.push(fields.text);
+        break;
+      case 'image':
+        if (
+          typeof fields.image !== 'string' ||
+          typeof fields.mimeType !== 'string' ||
+          !optionalString(fields.altText)
+        )
+          return;
+        text.push(fields.altText ?? `[Tool image result: ${fields.mimeType}]`);
+        break;
+      case 'audio':
+        if (
+          typeof fields.data !== 'string' ||
+          !optionalString(fields.mimeType) ||
+          !optionalString(fields.transcription)
+        )
+          return;
+        text.push(
+          fields.transcription ??
+            `[Tool audio result: ${fields.mimeType ?? 'application/octet-stream'}]`
+        );
+        break;
+      case 'file':
+        if (
+          typeof fields.data !== 'string' ||
+          typeof fields.mimeType !== 'string' ||
+          !optionalString(fields.filename) ||
+          !optionalString(fields.extractedText)
+        )
+          return;
+        text.push(
+          fields.extractedText ??
+            `[Tool file result: ${fields.filename ?? 'file'} (${fields.mimeType})]`
+        );
+        break;
+      case 'url':
+        if (
+          typeof fields.url !== 'string' ||
+          !optionalString(fields.title) ||
+          !optionalString(fields.description) ||
+          !optionalString(fields.cachedContent)
+        )
+          return;
+        text.push(
+          fields.cachedContent ??
+            [fields.title, fields.description, fields.url]
+              .filter(Boolean)
+              .join('\n')
+        );
+        break;
+      default:
+        return;
+    }
+  }
+
+  return {
+    content: value as AxFunctionResultContent,
+    formatted: text.join('\n'),
+  };
+}
+
 export class AxFunctionProcessor {
   private funcList: Readonly<AxFunction[]> = [];
 
@@ -219,6 +299,13 @@ export class AxFunctionProcessor {
           : await fnSpec.func(args);
     }
 
+    const typedResult = fnSpec.protocol
+      ? undefined
+      : parseFunctionResultContent(res);
+    if (typedResult) {
+      return { ...typedResult, rawResult: res, parsedArgs: args };
+    }
+
     const formatter =
       options?.functionResultFormatter ?? axGlobals.functionResultFormatter;
     const formatted = formatter(res);
@@ -240,6 +327,7 @@ export class AxFunctionProcessor {
     >
   ): Promise<{
     formatted: string;
+    content?: AxFunctionResultContent;
     rawResult: unknown;
     parsedArgs: unknown;
   }> => {
@@ -498,48 +586,39 @@ export const processFunctions = async ({
           executionPath,
           _mcpExecutionContext: mcpExecutionContext,
         })
-        .then(
-          ({
-            formatted,
-            rawResult,
-            parsedArgs,
-          }: {
-            formatted: string;
-            rawResult: unknown;
-            parsedArgs: unknown;
-          }) => {
-            functionsExecuted.add(func.name.toLowerCase());
-            step?._recordFunctionCall(func.name, parsedArgs, rawResult);
-            void emitFunctionTrace(startedAt, func, {
-              args: parsedArgs,
-              result: rawResult,
-              ok: true,
-            });
-            if (stopFunctionNames?.includes(func.name.toLowerCase())) {
-              const spec = findFunctionSpec(func.name);
-              if (spec) {
-                stopMatches.push({
-                  func: spec,
-                  args: parsedArgs as any,
-                  result: rawResult,
-                });
-              }
+        .then(({ formatted, content, rawResult, parsedArgs }) => {
+          functionsExecuted.add(func.name.toLowerCase());
+          step?._recordFunctionCall(func.name, parsedArgs, rawResult);
+          void emitFunctionTrace(startedAt, func, {
+            args: parsedArgs,
+            result: rawResult,
+            ok: true,
+          });
+          if (stopFunctionNames?.includes(func.name.toLowerCase())) {
+            const spec = findFunctionSpec(func.name);
+            if (spec) {
+              stopMatches.push({
+                func: spec,
+                args: parsedArgs as any,
+                result: rawResult,
+              });
             }
-            if (span) {
-              span.addEvent('function.call', { name: func.name });
-            }
-            const protocolResult = getProtocolResult(func.name, rawResult);
-            const protocolContent = getProtocolContent(func.name, rawResult);
-            return {
-              result: formatted ?? '',
-              role: 'function' as const,
-              functionId: func.id,
-              index,
-              ...(protocolResult ? { protocolResult } : {}),
-              ...(protocolContent ? { content: protocolContent } : {}),
-            };
           }
-        )
+          if (span) {
+            span.addEvent('function.call', { name: func.name });
+          }
+          const protocolResult = getProtocolResult(func.name, rawResult);
+          const resultContent =
+            content ?? getProtocolContent(func.name, rawResult);
+          return {
+            result: formatted ?? '',
+            role: 'function' as const,
+            functionId: func.id,
+            index,
+            ...(protocolResult ? { protocolResult } : {}),
+            ...(resultContent ? { content: resultContent } : {}),
+          };
+        })
         .catch((e) => {
           const result = toolErrorResult(e);
           if (result === undefined) {
@@ -588,11 +667,7 @@ export const processFunctions = async ({
             'function.id': func.id,
             'session.id': sessionId ?? '',
           });
-          const {
-            formatted,
-            rawResult,
-            parsedArgs,
-          }: { formatted: string; rawResult: unknown; parsedArgs: unknown } =
+          const { formatted, content, rawResult, parsedArgs } =
             await funcProc.executeWithDetails(func, {
               sessionId,
               ai,
@@ -632,14 +707,15 @@ export const processFunctions = async ({
           }
 
           const protocolResult = getProtocolResult(func.name, rawResult);
-          const protocolContent = getProtocolContent(func.name, rawResult);
+          const resultContent =
+            content ?? getProtocolContent(func.name, rawResult);
           return {
             result: formatted ?? '',
             role: 'function' as const,
             functionId: func.id,
             index,
             ...(protocolResult ? { protocolResult } : {}),
-            ...(protocolContent ? { content: protocolContent } : {}),
+            ...(resultContent ? { content: resultContent } : {}),
           };
         } catch (e) {
           toolSpan?.recordException?.(e as Error);

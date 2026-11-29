@@ -764,14 +764,29 @@ async function record(name: string, spec: Case): Promise<void> {
     ];
   }
   if (spec.pin_function_results) {
-    const last = (prompts().at(-1) ?? []) as { role?: string; result?: Json }[];
+    const last = (prompts().at(-1) ?? []) as {
+      role?: string;
+      result?: Json;
+      content?: Json[];
+    }[];
     const results = last
       .filter((message) => message.role === 'function')
       .map((message) => JSON.stringify(message.result));
     if (results.length === 0) {
       throw new Error(`${name}: no function results to pin`);
     }
-    fixture.expected_request_contains = results;
+    fixture.expected_request_contains = [
+      ...results,
+      ...last
+        .filter((message) => message.role === 'function')
+        .flatMap((message) =>
+          (message.content ?? []).flatMap((part) =>
+            part && typeof part === 'object' && !Array.isArray(part)
+              ? Object.values(part).map((value) => JSON.stringify(value))
+              : []
+          )
+        ),
+    ];
   }
   if (spec.pin_function_result_messages) {
     const messages = ((prompts().at(-1) ?? []) as any[]).filter(
@@ -783,6 +798,7 @@ async function record(name: string, spec: Case): Promise<void> {
       function_id: message.functionId,
       result: message.result,
       is_error: message.isError === true,
+      ...(message.content ? { content: clone(message.content) } : {}),
     }));
   }
   if (spec.pin_user_prompt) {
@@ -1791,6 +1807,57 @@ const cases: Record<string, Case> = {
       { ...finishTool, name: 'note', result: 'plain text' },
     ],
     pin_function_results: true,
+    responses: [
+      streamed(
+        chunk({
+          function_calls: [
+            call('call_1', 'lookup', '{"key":"a"}'),
+            call('call_2', 'note', '{"note":"n"}'),
+          ],
+          finish_reason: 'function_call',
+        })
+      ),
+      streamed(text('Answer: gre'), done('en')),
+    ],
+  },
+  'streaming-forward-multimodal-tool-result': {
+    signature: 'question:string -> answer:string',
+    tools: [
+      {
+        ...lookupTool,
+        result: [
+          { type: 'text', text: 'Product photo' },
+          {
+            type: 'image',
+            mimeType: 'image/png',
+            image: 'aW1hZ2U=',
+            altText: 'A red product',
+          },
+          {
+            type: 'audio',
+            data: 'YXVkaW8=',
+            transcription: 'Product narration',
+          },
+          {
+            type: 'file',
+            mimeType: 'application/pdf',
+            data: 'ZmlsZQ==',
+            filename: 'spec.pdf',
+          },
+          {
+            type: 'url',
+            url: 'https://example.com/product',
+            title: 'Product page',
+          },
+        ],
+      },
+      {
+        ...finishTool,
+        name: 'note',
+        result: [{ text: 'ordinary JSON', type: 'image' }],
+      },
+    ],
+    pin_function_result_messages: true,
     responses: [
       streamed(
         chunk({
@@ -3490,6 +3557,32 @@ const sessionCases: Record<string, Case> = {
     signature: 'question:string -> answer:string',
     control: true,
     tools: [{ ...lookupTool, result: { a: [2], b: 1, c: null } }],
+    assertions: [mustBeParis],
+    pin_function_results: true,
+    native_session: [
+      [[lookupCall], [sessionAnswer('r2', 'Answer: Lyon')]],
+      [[sessionAnswer('r3', 'Answer: Paris')]],
+    ],
+    responses: [],
+  },
+  'forward-native-session-multimodal-tool-result': {
+    kind: 'forward',
+    signature: 'question:string -> answer:string',
+    control: true,
+    call_function_result_formatter: { text: 'ordinary formatter' },
+    tools: [
+      {
+        ...lookupTool,
+        result: [
+          {
+            type: 'image',
+            mimeType: 'image/png',
+            image: 'aW1hZ2U=',
+            altText: 'A red product',
+          },
+        ],
+      },
+    ],
     assertions: [mustBeParis],
     pin_function_results: true,
     native_session: [

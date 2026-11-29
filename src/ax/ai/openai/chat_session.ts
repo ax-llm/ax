@@ -286,7 +286,10 @@ export class AxOpenAIChatSession implements AxChatSession {
       ...results.map((result) => ({
         type: 'function_call_output' as const,
         call_id: result.functionId,
-        output: result.result,
+        output: this.mapper.mapFunctionResultContent(
+          result.content,
+          result.result
+        ),
       })),
     ];
   }

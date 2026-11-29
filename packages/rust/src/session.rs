@@ -686,7 +686,8 @@ impl AxChatSession for ResponsesSession {
         }
         let mut input = self.updates.clone();
         for result in results {
-            input.push(json!({"type":"function_call_output","call_id":result["function_id"],"output":result["result"]}));
+            let item = _openai_responses_tool_output_impl(&[core_value_from_json(&result)])?;
+            input.push(core_value_to_json(&item));
         }
         let mut payload = self.base.clone();
         payload["previous_response_id"] = json!(self.previous);

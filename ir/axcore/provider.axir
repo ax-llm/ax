@@ -585,6 +585,17 @@ module @ax.provider version "0.1" {
       core.if %is_function {
         %out = core.map
         %result = core.get %message["result"] default ""
+        %content = core.call @tool_result_content_impl(%message)
+        %count = core.call intrinsic.len(%content)
+        %has_content = core.call intrinsic.gt(%count, 0)
+        core.if %has_content {
+          %alternatives = core.list
+          core.for %part in %content {
+            %alternative = core.call @tool_result_part_text_impl(%part)
+            core.append %alternatives, %alternative
+          }
+          %result = core.call intrinsic.string.join("\n", %alternatives)
+        }
         %function_id_snake = core.get %message["function_id"]
         %function_id = core.get %message["functionId"] default %function_id_snake
         core.set %out["role"] = "tool"
@@ -595,6 +606,23 @@ module @ax.provider version "0.1" {
       %message_text = core.call intrinsic.string.format("Invalid role: {}", %role)
       %error = core.call intrinsic.ai.error.response(%message_text)
       core.raise %error
+    }
+  }
+
+  op ax.provider.semantic @tool_result_content_impl {
+    attr core_kind = "func"
+    attr emit_module = "ai"
+    attr private = true
+    tag "src/ax/ai/types.ts#AxFunctionResultContent"
+    type signature = "(json) -> list<json>"
+    body @entry(%message: json) {
+      %content = core.get %message["content"]
+      %is_list = core.type_is %content type "list"
+      core.if %is_list {
+        core.return %content
+      }
+      %empty = core.list
+      core.return %empty
     }
   }
 
@@ -6341,17 +6369,7 @@ module @ax.provider version "0.1" {
       %role = core.get %message["role"]
       %is_function = core.call intrinsic.eq(%role, "function")
       core.if %is_function {
-        %message_id = core.get %message["id"]
-        %message_content = core.get %message["content"]
-        %call_id_legacy = core.get %message["function_call_id"]
-        %call_id_snake = core.get %message["function_id"] default %call_id_legacy
-        %call_id_camel = core.get %message["functionId"] default %call_id_snake
-        %call_id = core.call intrinsic.coalesce(%call_id_camel, %message_id)
-        %result = core.get %message["result"] default %message_content
-        %out = core.map
-        core.set %out["type"] = "function_call_output"
-        core.set %out["call_id"] = %call_id
-        core.set %out["output"] = %result
+        %out = core.call @openai_responses_tool_output_impl(%message)
         core.return %out
       }
       %content = core.get %message["content"] default ""
@@ -6368,6 +6386,57 @@ module @ax.provider version "0.1" {
       core.if %has_phase {
         core.set %out["phase"] = %phase
       }
+      core.return %out
+    }
+  }
+
+  op ax.provider.semantic @openai_responses_tool_output_impl {
+    attr core_kind = "func"
+    attr effect = "throws"
+    attr emit_module = "ai"
+    attr private = true
+    tag "src/ax/ai/openai/responses_api.ts#mapFunctionResultContent"
+    type signature = "(json) -> json throws"
+    body @entry(%message: json) {
+      %message_id = core.get %message["id"]
+      %call_id_legacy = core.get %message["function_call_id"]
+      %call_id_snake = core.get %message["function_id"] default %call_id_legacy
+      %call_id_camel = core.get %message["functionId"] default %call_id_snake
+      %call_id = core.call intrinsic.coalesce(%call_id_camel, %message_id)
+      %legacy_output = core.get %message["output"] default ""
+      %legacy_content = core.get %message["content"] default %legacy_output
+      %result = core.get %message["result"] default %legacy_content
+      %content = core.call @tool_result_content_impl(%message)
+      %count = core.call intrinsic.len(%content)
+      %has_content = core.call intrinsic.gt(%count, 0)
+      core.if %has_content {
+        %parts = core.list
+        core.for %part in %content {
+          %kind = core.get %part["type"]
+          %is_file = core.call intrinsic.eq(%kind, "file")
+          %mapped = core.map
+          core.if %is_file {
+            %mime = core.get %part["mimeType"]
+            %data = core.get %part["data"]
+            %file_data = core.call intrinsic.string.format("data:{};base64,{}", %mime, %data)
+            core.set %mapped["type"] = "input_file"
+            core.set %mapped["file_data"] = %file_data
+            %filename = core.get %part["filename"]
+            %has_filename = core.call intrinsic.is_not_none(%filename)
+            core.if %has_filename {
+              core.set %mapped["filename"] = %filename
+            }
+          } else {
+            %mapped = core.call @openai_responses_content_part_impl(%part, "function")
+          }
+          core.append %parts, %mapped
+        }
+        %result = core.let %parts
+      }
+      %out = core.map
+      core.set %out["type"] = "function_call_output"
+      core.set %out["call_id"] = %call_id
+      core.set %out["output"] = %result
       core.return %out
     }
   }
@@ -8881,6 +8950,12 @@ module @ax.provider version "0.1" {
             %file = core.get %mapped["fileData"]
             %has_inline = core.call intrinsic.is_not_none(%inline)
             %has_file = core.call intrinsic.is_not_none(%file)
+            %is_audio = core.call intrinsic.eq(%content_type, "audio")
+            core.if %is_audio {
+              %mime = core.get %content_part["mimeType"] default "application/octet-stream"
+              core.set %inline["mimeType"] = %mime
+              core.set %mapped["inlineData"] = %inline
+            }
             %has_media = core.call intrinsic.or(%has_inline, %has_file)
             %nest_media = core.call intrinsic.and(%native_media, %has_media)
             core.if %nest_media {
@@ -10000,6 +10075,26 @@ module @ax.provider version "0.1" {
         %block = core.map
         core.set %block["type"] = "tool_result"
         %result = core.get %message["result"] default ""
+        %tool_parts = core.call @tool_result_content_impl(%message)
+        %count = core.call intrinsic.len(%tool_parts)
+        %has_content = core.call intrinsic.gt(%count, 0)
+        core.if %has_content {
+          %mapped_parts = core.list
+          core.for %part in %tool_parts {
+            %kind = core.get %part["type"]
+            %is_image = core.call intrinsic.eq(%kind, "image")
+            %mapped = core.map
+            core.if %is_image {
+              %mapped = core.call @anthropic_content_part_impl(%part)
+            } else {
+              %text = core.call @tool_result_part_text_impl(%part)
+              core.set %mapped["type"] = "text"
+              core.set %mapped["text"] = %text
+            }
+            core.append %mapped_parts, %mapped
+          }
+          %result = core.let %mapped_parts
+        }
         core.set %block["content"] = %result
         %function_id = core.get %message["function_id"]
         %function_id_camel = core.get %message["functionId"] default %function_id

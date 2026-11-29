@@ -7,7 +7,7 @@ import queue
 import threading
 from typing import Any, Callable, Iterator, Protocol
 
-from .ai import AxExecutionDeniedError, _check_execution, _emit_usage_event, _iter_sse_json
+from .ai import AxExecutionDeniedError, _check_execution, _emit_usage_event, _iter_sse_json, _openai_responses_tool_output_impl
 from .gen import _StreamingConsumerStopped, _core_ai_client_features, _core_ai_complete_once, _core_ai_stream_open, _core_axgen_speak
 
 
@@ -300,7 +300,7 @@ class _ResponsesChatSession:
             self._updates.clear()
 
     def submit_tool_results(self, results):
-        self._continuation([{"type": "function_call_output", "call_id": r.get("function_id", r.get("id")), "output": r.get("result", r.get("output", ""))} for r in results])
+        self._continuation([_openai_responses_tool_output_impl(result) for result in results])
 
     def continue_response(self):
         self._continuation([])

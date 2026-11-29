@@ -35,6 +35,7 @@ import {
 } from '../../../src/ax/ai/openai/responses_client.js';
 import { axGetAIProfile } from '../../../src/ax/ai/provider_profiles.js';
 import { AxProviderRouter } from '../../../src/ax/ai/router.js';
+import type { AxFunctionResultContent } from '../../../src/ax/ai/types.js';
 import { ai } from '../../../src/ax/ai/wrap.js';
 import {
   axAIGrokDefaultConfig,
@@ -16504,6 +16505,138 @@ writeFixture('gemini-live-ws-url-encodes-key', {
     },
     transport_responses: [{ status: 200, json: response }],
     expected_transport_request: { json: { input: body.input } },
+  });
+}
+
+// The same canonical function-result contents take the provider's native
+// representation or its text fallback, with the original tool call ID.
+{
+  const content: AxFunctionResultContent = [
+    { type: 'text', text: 'Product evidence' },
+    {
+      type: 'image',
+      mimeType: 'image/png',
+      image: 'aW1hZ2U=',
+      altText: 'Red product',
+    },
+    { type: 'audio', data: 'YXVkaW8=', transcription: 'Product narration' },
+    {
+      type: 'file',
+      mimeType: 'application/pdf',
+      data: 'ZmlsZQ==',
+      filename: 'spec.pdf',
+      extractedText: 'Product spec',
+    },
+    { type: 'url', url: 'https://example.com/product', title: 'Product page' },
+  ];
+  const functionId = 'call_photo';
+  const parts = {
+    role: 'function' as const,
+    functionId,
+    result: 'Product evidence',
+    content,
+  };
+  const tsPrompt = [
+    { role: 'user' as const, content: 'Inspect the product' },
+    {
+      role: 'assistant' as const,
+      functionCalls: [
+        {
+          id: functionId,
+          type: 'function' as const,
+          function: { name: 'getPhoto', params: '{}' },
+        },
+      ],
+    },
+    parts,
+  ];
+  const fixturePrompt = [
+    tsPrompt[0],
+    { role: 'assistant', function_calls: tsPrompt[1]?.functionCalls },
+    {
+      role: 'function',
+      function_id: functionId,
+      result: parts.result,
+      content,
+    },
+  ] as Json[];
+  let body: Record<string, Json> = {};
+  const record = (response: Json) => ({
+    fetch: async (_url: unknown, init?: RequestInit) => {
+      body = JSON.parse(String(init?.body)) as Record<string, Json>;
+      return Response.json(response);
+    },
+  });
+  const responsesModel = AxAIOpenAIModel.GPT6Luna;
+  const openaiResponse = {
+    id: 'resp_tool_media',
+    output: [
+      {
+        id: 'msg_tool_media',
+        type: 'message',
+        role: 'assistant',
+        content: [{ type: 'output_text', text: 'Red product' }],
+      },
+    ],
+  };
+  await new AxAIOpenAIResponses({
+    apiKey: 'test-key',
+    config: { model: responsesModel },
+    options: record(openaiResponse),
+  }).chat({ chatPrompt: tsPrompt.slice(1) }, { stream: false });
+  writeFixture('openai-responses-multimodal-tool-result', {
+    kind: 'ai_chat',
+    provider: 'openai-responses',
+    model: responsesModel,
+    request: {
+      chat_prompt: fixturePrompt.slice(1),
+      model_config: { stream: false },
+    },
+    transport_responses: [{ status: 200, json: openaiResponse }],
+    expected_transport_request: { json: { input: body.input } },
+  });
+
+  const geminiModel = AxAIGoogleGeminiModel.Gemini35Flash;
+  const geminiResponse = {
+    candidates: [
+      { content: { parts: [{ text: 'Red product' }] }, finishReason: 'STOP' },
+    ],
+  };
+  await new AxAIGoogleGemini({
+    apiKey: 'test-key',
+    config: { model: geminiModel },
+    options: record(geminiResponse),
+  }).chat({ chatPrompt: tsPrompt }, { stream: false });
+  writeFixture('gemini-multimodal-tool-result', {
+    kind: 'ai_chat',
+    provider: 'gemini',
+    model: geminiModel,
+    request: { chat_prompt: fixturePrompt, model_config: { stream: false } },
+    transport_responses: [{ status: 200, json: geminiResponse }],
+    expected_transport_request: { json: { contents: body.contents } },
+  });
+
+  const anthropicModel = AxAIAnthropicModel.Claude55Haiku;
+  const anthropicResponse = {
+    id: 'msg_tool_media',
+    type: 'message',
+    role: 'assistant',
+    content: [{ type: 'text', text: 'Red product' }],
+    stop_reason: 'end_turn',
+    usage: { input_tokens: 1, output_tokens: 1 },
+  };
+  await new AxAIAnthropic({
+    apiKey: 'test-key',
+    config: { model: anthropicModel },
+    options: record(anthropicResponse),
+  }).chat({ chatPrompt: tsPrompt }, { stream: false });
+  writeFixture('anthropic-multimodal-tool-result', {
+    kind: 'ai_chat',
+    provider: 'anthropic',
+    model: anthropicModel,
+    request: { chat_prompt: fixturePrompt, model_config: { stream: false } },
+    transport_responses: [{ status: 200, json: anthropicResponse }],
+    expected_transport_request: { json: { messages: body.messages } },
   });
 }
 

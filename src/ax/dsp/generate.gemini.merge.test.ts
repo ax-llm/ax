@@ -1,6 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
-import { AxAIGoogleGeminiModel } from '../ai/google-gemini/types.js';
-import { ai, ax } from '../index.js';
+import {
+  type AxAIGoogleGeminiChatRequest,
+  AxAIGoogleGeminiModel,
+} from '../ai/google-gemini/types.js';
+import {
+  type AxFunctionResultContent,
+  AxMemory,
+  ai,
+  ax,
+  fn,
+} from '../index.js';
 
 function createMockFetch(body: unknown, capture: { lastBody?: any }) {
   return vi
@@ -86,5 +95,99 @@ describe('ax.forward with Google Gemini merges per-key options and config', () =
     );
     // includeThoughts should reflect mapped showThoughts (true) when not overridden
     expect(reqBody.generationConfig.thinkingConfig.includeThoughts).toBe(true);
+  });
+});
+
+describe('ax.forward with Gemini tool results', () => {
+  it('replays typed fn content with its tool call ID and formats ordinary results', async () => {
+    const image = {
+      type: 'image',
+      mimeType: 'image/png',
+      image: 'aW1hZ2U=',
+      altText: 'A product photo',
+    } as const;
+    const metadata = { content: [image], productId: 42 };
+    const requests: AxAIGoogleGeminiChatRequest[] = [];
+    const fetch = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      requests.push(JSON.parse(String(init?.body)));
+      const parts =
+        requests.length === 1
+          ? [
+              { functionCall: { id: 'photo-1', name: 'getPhoto', args: {} } },
+              { functionCall: { id: 'meta-1', name: 'getMetadata', args: {} } },
+            ]
+          : [{ text: 'Answer: Photo received' }];
+      return Response.json({
+        candidates: [
+          { content: { role: 'model', parts }, finishReason: 'STOP' },
+        ],
+      });
+    });
+    const llm = ai({
+      name: 'google-gemini',
+      apiKey: 'key',
+      config: { model: AxAIGoogleGeminiModel.Gemini35Flash },
+      options: { fetch },
+    });
+    const getPhoto = fn('getPhoto')
+      .description('Return a product photo')
+      .handler(() => [image] satisfies AxFunctionResultContent)
+      .build();
+    const getMetadata = fn('getMetadata')
+      .description('Return the product metadata')
+      .handler(() => metadata)
+      .build();
+    const functionResultFormatter = vi.fn((value: unknown) =>
+      JSON.stringify(value)
+    );
+    const mem = new AxMemory();
+    const program = ax('question -> answer');
+
+    await expect(
+      program.forward(
+        llm,
+        { question: 'What do the tools return?' },
+        {
+          functions: [getPhoto, getMetadata],
+          functionResultFormatter,
+          mem,
+          stream: false,
+        }
+      )
+    ).resolves.toEqual({ answer: 'Photo received' });
+
+    expect(requests).toHaveLength(2);
+    expect(requests[1]?.contents.at(-1)?.parts).toEqual([
+      {
+        functionResponse: {
+          id: 'photo-1',
+          name: 'getPhoto',
+          response: { result: image.altText, media: [{ $ref: 'media-1' }] },
+          parts: [
+            {
+              inlineData: {
+                mimeType: image.mimeType,
+                data: image.image,
+                displayName: 'media-1',
+              },
+            },
+          ],
+        },
+      },
+      {
+        functionResponse: {
+          id: 'meta-1',
+          name: 'getMetadata',
+          response: { result: JSON.stringify(metadata) },
+        },
+      },
+    ]);
+    expect(mem.history(0)).toContainEqual({
+      role: 'function',
+      functionId: 'photo-1',
+      result: image.altText,
+      content: [image],
+    });
+    expect(functionResultFormatter).toHaveBeenCalledExactlyOnceWith(metadata);
   });
 });

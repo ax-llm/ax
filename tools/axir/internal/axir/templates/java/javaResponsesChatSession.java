@@ -84,7 +84,7 @@ final class ResponsesChatSession implements AxChatSession {
   public void submit(List<Object> results) {
     try { checkExecution(); } catch (AxExecutionDeniedError error) { close(); throw error; }
     List<Object> input=new ArrayList<>(updates);
-    for(Object result:results) input.add(Map.of("type","function_call_output","call_id",Core.get(result,"function_id",""),"output",Core.get(result,"result","")));
+    for (Object result : results) input.add(Core._openai_responses_tool_output_impl(result));
     var payload=new LinkedHashMap<>(base);payload.put("previous_response_id",previous);payload.put("input",input);
     send(payload);updates.clear();
   }

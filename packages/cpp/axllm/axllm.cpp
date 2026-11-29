@@ -3604,11 +3604,12 @@ Value Core::axgen_memory_add_response(Value gen, Value request, Value response) 
   return Value();
 }
 // `result` and `result_text` both keep the text the model got.
-Value Core::axgen_memory_add_function_result(Value gen, Value call, Value result, Value ok, Value result_text) {
+Value Core::axgen_memory_add_function_result(Value gen, Value call, Value result, Value ok, Value result_text, Value content) {
   Value memory = get(gen, "memory", Value::object());
   Value items = get_key(memory, "items", Value::array());
   Object entry{{"call", call}, {"result", result}, {"ok", Value(truthy(ok))}};
   if (!result_text.is_null()) entry["result_text"] = result_text;
+  if (!content.is_null()) entry["content"] = content;
   append(items, Value(Object{{"role", "function"}, {"results", Value(Array{Value(std::move(entry))})}, {"tags", Value::array()}}));
   set(memory, "items", items);
   set(gen, "memory", memory);
@@ -7761,6 +7762,40 @@ Value Core::typesafe_validate_entry(Value value, Value context) {
   return Value();
 }
 
+Value Core::_tool_result_part_text_impl(Value part) {
+  axir_coverage_mark("_tool_result_part_text_impl");
+  Value kind = Core::get(part, Value("type"), Value());
+  Value is_text = Core::eq(kind, Value("text"));
+  if (Core::truthy(is_text)) {
+    Value text = Core::get(part, Value("text"), Value(""));
+    return text;
+  }
+  Value is_image = Core::eq(kind, Value("image"));
+  if (Core::truthy(is_image)) {
+    Value mime = Core::get(part, Value("mimeType"), Value());
+    Value fallback = Core::string_format(Value("[Tool image result: {}]"), mime);
+    Value text = Core::get(part, Value("altText"), fallback);
+    return text;
+  }
+  Value is_audio = Core::eq(kind, Value("audio"));
+  if (Core::truthy(is_audio)) {
+    Value mime = Core::get(part, Value("mimeType"), Value("application/octet-stream"));
+    Value fallback = Core::string_format(Value("[Tool audio result: {}]"), mime);
+    Value text = Core::get(part, Value("transcription"), fallback);
+    return text;
+  }
+  Value is_file = Core::eq(kind, Value("file"));
+  if (Core::truthy(is_file)) {
+    Value mime = Core::get(part, Value("mimeType"), Value());
+    Value name = Core::get(part, Value("filename"), Value("file"));
+    Value fallback = Core::string_format(Value("[Tool file result: {} ({})]"), name, mime);
+    Value text = Core::get(part, Value("extractedText"), fallback);
+    return text;
+  }
+  Value text = Core::_url_part_text_impl(part);
+  return text;
+}
+
 Value Core::typesafe_utf8_size(Value text) {
   axir_coverage_mark("typesafe_utf8_size");
   Value size = Core::string_utf8_length(text);
@@ -9716,6 +9751,17 @@ Value Core::_openai_message_impl(Value message, Value reasoning_content_mode, Va
   if (Core::truthy(is_function)) {
     Value out = Value::object();
     Value result = Core::get(message, Value("result"), Value(""));
+    content = Core::_tool_result_content_impl(message);
+    Value count = Core::len(content);
+    Value has_content = Core::gt(count, Value(0));
+    if (Core::truthy(has_content)) {
+      Value alternatives = Value::array();
+      for (auto part : Core::iter(content)) {
+        Value alternative = Core::_tool_result_part_text_impl(part);
+        Core::append(alternatives, alternative);
+      }
+      result = Core::string_join(Value("\n"), alternatives);
+    }
     Value function_id_snake = Core::get(message, Value("function_id"), Value());
     Value function_id = Core::get(message, Value("functionId"), function_id_snake);
     Core::set(out, Value("role"), Value("tool"));
@@ -10189,6 +10235,17 @@ Value Core::normalize_token_usage(Value usage) {
   return out;
 }
 
+Value Core::_tool_result_content_impl(Value message) {
+  axir_coverage_mark("_tool_result_content_impl");
+  Value content = Core::get(message, Value("content"), Value());
+  Value is_list = Core::type_is(content, Value("list"));
+  if (Core::truthy(is_list)) {
+    return content;
+  }
+  Value empty = Value::array();
+  return empty;
+}
+
 Value Core::_url_part_text_impl(Value part) {
   axir_coverage_mark("_url_part_text_impl");
   Value cached_snake = Core::get(part, Value("cached_content"), Value());
@@ -10215,143 +10272,6 @@ Value Core::_url_part_text_impl(Value part) {
   }
   Value text = Core::string_join(Value("\n"), lines);
   return text;
-}
-
-Value Core::_openai_content_part_impl(Value part) {
-  axir_coverage_mark("_openai_content_part_impl");
-  Value type = Core::get(part, Value("type"), Value());
-  Value is_text = Core::eq(type, Value("text"));
-  if (Core::truthy(is_text)) {
-    Value text = Core::get(part, Value("text"), Value(""));
-    Value out = Value::object();
-    Core::set(out, Value("type"), Value("text"));
-    Core::set(out, Value("text"), text);
-    return out;
-  }
-  Value is_image = Core::eq(type, Value("image"));
-  if (Core::truthy(is_image)) {
-    Value mime_snake = Core::get(part, Value("mime_type"), Value());
-    Value mime_raw = Core::get(part, Value("mimeType"), mime_snake);
-    Value mime = Core::coalesce(mime_raw, Value("image/png"));
-    Value image_value = Core::get(part, Value("image"), Value());
-    Value image_raw = Core::get(part, Value("data"), image_value);
-    Value image = Core::coalesce(image_raw, Value(""));
-    Value is_data_url = Core::string_starts_with(image, Value("data:"));
-    Value url = Value("");
-    if (Core::truthy(is_data_url)) {
-      url = image;
-    }
-    if (!Core::truthy(is_data_url)) {
-      url = Core::string_format(Value("data:{};base64,{}"), mime, image);
-    }
-    Value details = Core::get(part, Value("details"), Value("auto"));
-    Value image_url = Value::object();
-    Core::set(image_url, Value("url"), url);
-    Core::set(image_url, Value("detail"), details);
-    Value out = Value::object();
-    Core::set(out, Value("type"), Value("image_url"));
-    Core::set(out, Value("image_url"), image_url);
-    return out;
-  }
-  Value is_audio = Core::eq(type, Value("audio"));
-  if (Core::truthy(is_audio)) {
-    Value audio_alt = Core::get(part, Value("audio"), Value());
-    Value data = Core::get(part, Value("data"), audio_alt);
-    Value format = Core::get(part, Value("format"), Value());
-    Value audio_mime_snake = Core::get(part, Value("mime_type"), Value());
-    Value audio_mime = Core::get(part, Value("mimeType"), audio_mime_snake);
-    Value has_audio_format = Core::is_not_none(format);
-    if (Core::truthy(has_audio_format)) {
-      // empty
-    }
-    if (!Core::truthy(has_audio_format)) {
-      format = Core::_audio_format_from_mime_type_impl(audio_mime);
-    }
-    Value is_wav = Core::eq(format, Value("wav"));
-    Value is_mp3 = Core::eq(format, Value("mp3"));
-    Value format_ok = Core::or_(is_wav, is_mp3);
-    if (Core::truthy(format_ok)) {
-      Value out = Value::object();
-      Core::set(out, Value("type"), Value("input_audio"));
-      Value input_audio = Value::object();
-      Core::set(input_audio, Value("data"), data);
-      Core::set(input_audio, Value("format"), format);
-      Core::set(out, Value("input_audio"), input_audio);
-      return out;
-    }
-    Value received = Value("unknown format");
-    Value has_audio_mime = Core::is_not_none(audio_mime);
-    if (Core::truthy(has_audio_mime)) {
-      received = audio_mime;
-    }
-    Value has_resolved_format = Core::is_not_none(format);
-    if (Core::truthy(has_resolved_format)) {
-      received = format;
-    }
-    Value audio_message = Core::string_format(Value("OpenAI audio chat input supports only wav and mp3 audio, received {}"), received);
-    Value audio_error = Core::ai_error_unsupported(audio_message);
-    Core::raise_error(audio_error);
-  }
-  Value is_file = Core::eq(type, Value("file"));
-  if (Core::truthy(is_file)) {
-    Value out = Value::object();
-    Value mime_snake = Core::get(part, Value("mime_type"), Value("application/octet-stream"));
-    Value mime = Core::get(part, Value("mimeType"), mime_snake);
-    Value uri_snake = Core::get(part, Value("file_uri"), Value());
-    Value uri = Core::get(part, Value("fileUri"), uri_snake);
-    Value has_uri = Core::truthy_value(uri);
-    Value is_image_file = Core::string_starts_with(mime, Value("image/"));
-    Value is_video_file = Core::string_starts_with(mime, Value("video/"));
-    Value is_uri_video = Core::and_(is_video_file, has_uri);
-    if (Core::truthy(is_image_file)) {
-      Core::set(out, Value("type"), Value("image_url"));
-      Value image_url = Value::object();
-      Value data = Core::get(part, Value("data"), Value(""));
-      Value data_url = Core::string_format(Value("data:{};base64,{}"), mime, data);
-      Value resolved_uri = Core::coalesce(uri, data_url);
-      Core::set(image_url, Value("url"), resolved_uri);
-      Core::set(image_url, Value("detail"), Value("auto"));
-      Core::set(out, Value("image_url"), image_url);
-    }
-    if (!Core::truthy(is_image_file)) {
-      if (Core::truthy(is_uri_video)) {
-        Core::set(out, Value("type"), Value("video_url"));
-        Value video_url = Value::object();
-        Core::set(video_url, Value("url"), uri);
-        Core::set(out, Value("video_url"), video_url);
-      }
-      if (!Core::truthy(is_uri_video)) {
-        Core::set(out, Value("type"), Value("file"));
-        Value file = Value::object();
-        if (Core::truthy(has_uri)) {
-          Core::set(file, Value("file_url"), uri);
-        }
-        if (!Core::truthy(has_uri)) {
-          Value data = Core::get(part, Value("data"), Value(""));
-          Value file_data = Core::string_format(Value("data:{};base64,{}"), mime, data);
-          Core::set(file, Value("file_data"), file_data);
-        }
-        Value filename = Core::get(part, Value("filename"), Value());
-        Value has_filename = Core::is_not_none(filename);
-        if (Core::truthy(has_filename)) {
-          Core::set(file, Value("filename"), filename);
-        }
-        Core::set(out, Value("file"), file);
-      }
-    }
-    return out;
-  }
-  Value is_url = Core::eq(type, Value("url"));
-  if (Core::truthy(is_url)) {
-    Value out = Value::object();
-    Core::set(out, Value("type"), Value("text"));
-    Value text = Core::_url_part_text_impl(part);
-    Core::set(out, Value("text"), text);
-    return out;
-  }
-  Value message = Core::string_format(Value("OpenAI-compatible beta does not support content part type: {}"), type);
-  Value error = Core::ai_error_unsupported(message);
-  Core::raise_error(error);
 }
 
 Value Core::google_decisions_decode_response(Value raw, Value questions) {
@@ -10515,6 +10435,143 @@ Value Core::google_decisions_decode_response(Value raw, Value questions) {
     }
   }
   return raw;
+}
+
+Value Core::_openai_content_part_impl(Value part) {
+  axir_coverage_mark("_openai_content_part_impl");
+  Value type = Core::get(part, Value("type"), Value());
+  Value is_text = Core::eq(type, Value("text"));
+  if (Core::truthy(is_text)) {
+    Value text = Core::get(part, Value("text"), Value(""));
+    Value out = Value::object();
+    Core::set(out, Value("type"), Value("text"));
+    Core::set(out, Value("text"), text);
+    return out;
+  }
+  Value is_image = Core::eq(type, Value("image"));
+  if (Core::truthy(is_image)) {
+    Value mime_snake = Core::get(part, Value("mime_type"), Value());
+    Value mime_raw = Core::get(part, Value("mimeType"), mime_snake);
+    Value mime = Core::coalesce(mime_raw, Value("image/png"));
+    Value image_value = Core::get(part, Value("image"), Value());
+    Value image_raw = Core::get(part, Value("data"), image_value);
+    Value image = Core::coalesce(image_raw, Value(""));
+    Value is_data_url = Core::string_starts_with(image, Value("data:"));
+    Value url = Value("");
+    if (Core::truthy(is_data_url)) {
+      url = image;
+    }
+    if (!Core::truthy(is_data_url)) {
+      url = Core::string_format(Value("data:{};base64,{}"), mime, image);
+    }
+    Value details = Core::get(part, Value("details"), Value("auto"));
+    Value image_url = Value::object();
+    Core::set(image_url, Value("url"), url);
+    Core::set(image_url, Value("detail"), details);
+    Value out = Value::object();
+    Core::set(out, Value("type"), Value("image_url"));
+    Core::set(out, Value("image_url"), image_url);
+    return out;
+  }
+  Value is_audio = Core::eq(type, Value("audio"));
+  if (Core::truthy(is_audio)) {
+    Value audio_alt = Core::get(part, Value("audio"), Value());
+    Value data = Core::get(part, Value("data"), audio_alt);
+    Value format = Core::get(part, Value("format"), Value());
+    Value audio_mime_snake = Core::get(part, Value("mime_type"), Value());
+    Value audio_mime = Core::get(part, Value("mimeType"), audio_mime_snake);
+    Value has_audio_format = Core::is_not_none(format);
+    if (Core::truthy(has_audio_format)) {
+      // empty
+    }
+    if (!Core::truthy(has_audio_format)) {
+      format = Core::_audio_format_from_mime_type_impl(audio_mime);
+    }
+    Value is_wav = Core::eq(format, Value("wav"));
+    Value is_mp3 = Core::eq(format, Value("mp3"));
+    Value format_ok = Core::or_(is_wav, is_mp3);
+    if (Core::truthy(format_ok)) {
+      Value out = Value::object();
+      Core::set(out, Value("type"), Value("input_audio"));
+      Value input_audio = Value::object();
+      Core::set(input_audio, Value("data"), data);
+      Core::set(input_audio, Value("format"), format);
+      Core::set(out, Value("input_audio"), input_audio);
+      return out;
+    }
+    Value received = Value("unknown format");
+    Value has_audio_mime = Core::is_not_none(audio_mime);
+    if (Core::truthy(has_audio_mime)) {
+      received = audio_mime;
+    }
+    Value has_resolved_format = Core::is_not_none(format);
+    if (Core::truthy(has_resolved_format)) {
+      received = format;
+    }
+    Value audio_message = Core::string_format(Value("OpenAI audio chat input supports only wav and mp3 audio, received {}"), received);
+    Value audio_error = Core::ai_error_unsupported(audio_message);
+    Core::raise_error(audio_error);
+  }
+  Value is_file = Core::eq(type, Value("file"));
+  if (Core::truthy(is_file)) {
+    Value out = Value::object();
+    Value mime_snake = Core::get(part, Value("mime_type"), Value("application/octet-stream"));
+    Value mime = Core::get(part, Value("mimeType"), mime_snake);
+    Value uri_snake = Core::get(part, Value("file_uri"), Value());
+    Value uri = Core::get(part, Value("fileUri"), uri_snake);
+    Value has_uri = Core::truthy_value(uri);
+    Value is_image_file = Core::string_starts_with(mime, Value("image/"));
+    Value is_video_file = Core::string_starts_with(mime, Value("video/"));
+    Value is_uri_video = Core::and_(is_video_file, has_uri);
+    if (Core::truthy(is_image_file)) {
+      Core::set(out, Value("type"), Value("image_url"));
+      Value image_url = Value::object();
+      Value data = Core::get(part, Value("data"), Value(""));
+      Value data_url = Core::string_format(Value("data:{};base64,{}"), mime, data);
+      Value resolved_uri = Core::coalesce(uri, data_url);
+      Core::set(image_url, Value("url"), resolved_uri);
+      Core::set(image_url, Value("detail"), Value("auto"));
+      Core::set(out, Value("image_url"), image_url);
+    }
+    if (!Core::truthy(is_image_file)) {
+      if (Core::truthy(is_uri_video)) {
+        Core::set(out, Value("type"), Value("video_url"));
+        Value video_url = Value::object();
+        Core::set(video_url, Value("url"), uri);
+        Core::set(out, Value("video_url"), video_url);
+      }
+      if (!Core::truthy(is_uri_video)) {
+        Core::set(out, Value("type"), Value("file"));
+        Value file = Value::object();
+        if (Core::truthy(has_uri)) {
+          Core::set(file, Value("file_url"), uri);
+        }
+        if (!Core::truthy(has_uri)) {
+          Value data = Core::get(part, Value("data"), Value(""));
+          Value file_data = Core::string_format(Value("data:{};base64,{}"), mime, data);
+          Core::set(file, Value("file_data"), file_data);
+        }
+        Value filename = Core::get(part, Value("filename"), Value());
+        Value has_filename = Core::is_not_none(filename);
+        if (Core::truthy(has_filename)) {
+          Core::set(file, Value("filename"), filename);
+        }
+        Core::set(out, Value("file"), file);
+      }
+    }
+    return out;
+  }
+  Value is_url = Core::eq(type, Value("url"));
+  if (Core::truthy(is_url)) {
+    Value out = Value::object();
+    Core::set(out, Value("type"), Value("text"));
+    Value text = Core::_url_part_text_impl(part);
+    Core::set(out, Value("text"), text);
+    return out;
+  }
+  Value message = Core::string_format(Value("OpenAI-compatible beta does not support content part type: {}"), type);
+  Value error = Core::ai_error_unsupported(message);
+  Core::raise_error(error);
 }
 
 Value Core::merge_usage_context(Value defaults, Value overrides) {
@@ -10832,24 +10889,6 @@ Value Core::_openai_tool_call_to_provider_impl(Value call) {
   return out;
 }
 
-Value Core::_openai_tool_spec_impl(Value fn) {
-  axir_coverage_mark("_openai_tool_spec_impl");
-  Value name = Core::get(fn, Value("name"), Value());
-  Value description = Core::get(fn, Value("description"), Value(""));
-  Value parameters = Core::get(fn, Value("parameters"), Value());
-  Value function = Value::object();
-  Core::set(function, Value("name"), name);
-  Core::set(function, Value("description"), description);
-  Value has_parameters = Core::truthy_value(parameters);
-  if (Core::truthy(has_parameters)) {
-    Core::set(function, Value("parameters"), parameters);
-  }
-  Value out = Value::object();
-  Core::set(out, Value("type"), Value("function"));
-  Core::set(out, Value("function"), function);
-  return out;
-}
-
 Value Core::google_decisions_normalize_chat_response(Value raw, Value context) {
   axir_coverage_mark("google_decisions_normalize_chat_response");
   Value questions = Core::get(context, Value("questions"), Value());
@@ -10991,21 +11030,22 @@ Value Core::google_decisions_normalize_chat_response(Value raw, Value context) {
   return response;
 }
 
-Value Core::openai_build_embed_request(Value request) {
-  axir_coverage_mark("openai_build_embed_request");
-  Value embed_model_snake = Core::get(request, Value("embed_model"), Value());
-  Value model = Core::get(request, Value("embedModel"), embed_model_snake);
-  Value empty_texts = Value::array();
-  Value texts = Core::get(request, Value("texts"), empty_texts);
-  Value payload = Value::object();
-  Core::set(payload, Value("model"), model);
-  Core::set(payload, Value("input"), texts);
-  Value dimensions = Core::get(request, Value("dimensions"), Value());
-  Value has_dimensions = Core::truthy_value(dimensions);
-  if (Core::truthy(has_dimensions)) {
-    Core::set(payload, Value("dimensions"), dimensions);
+Value Core::_openai_tool_spec_impl(Value fn) {
+  axir_coverage_mark("_openai_tool_spec_impl");
+  Value name = Core::get(fn, Value("name"), Value());
+  Value description = Core::get(fn, Value("description"), Value(""));
+  Value parameters = Core::get(fn, Value("parameters"), Value());
+  Value function = Value::object();
+  Core::set(function, Value("name"), name);
+  Core::set(function, Value("description"), description);
+  Value has_parameters = Core::truthy_value(parameters);
+  if (Core::truthy(has_parameters)) {
+    Core::set(function, Value("parameters"), parameters);
   }
-  return payload;
+  Value out = Value::object();
+  Core::set(out, Value("type"), Value("function"));
+  Core::set(out, Value("function"), function);
+  return out;
 }
 
 Value Core::_ai_model_usage_impl(Value ai_name, Value model, Value usage) {
@@ -11024,10 +11064,21 @@ Value Core::_ai_model_usage_impl(Value ai_name, Value model, Value usage) {
   return out;
 }
 
-Value Core::openai_normalize_chat_response(Value raw, Value ai_name, Value model) {
-  axir_coverage_mark("openai_normalize_chat_response");
-  Value response = Core::_openai_normalize_chat_response_impl(raw, ai_name, model, Value("none"), Value("none"));
-  return response;
+Value Core::openai_build_embed_request(Value request) {
+  axir_coverage_mark("openai_build_embed_request");
+  Value embed_model_snake = Core::get(request, Value("embed_model"), Value());
+  Value model = Core::get(request, Value("embedModel"), embed_model_snake);
+  Value empty_texts = Value::array();
+  Value texts = Core::get(request, Value("texts"), empty_texts);
+  Value payload = Value::object();
+  Core::set(payload, Value("model"), model);
+  Core::set(payload, Value("input"), texts);
+  Value dimensions = Core::get(request, Value("dimensions"), Value());
+  Value has_dimensions = Core::truthy_value(dimensions);
+  if (Core::truthy(has_dimensions)) {
+    Core::set(payload, Value("dimensions"), dimensions);
+  }
+  return payload;
 }
 
 Value Core::ai_merge_replay_metadata(Value previous, Value incoming) {
@@ -11146,27 +11197,6 @@ Value Core::ai_merge_replay_metadata(Value previous, Value incoming) {
       Core::append(merged_results, updated_result);
     }
     Core::set(out, Value("results"), merged_results);
-  }
-  return out;
-}
-
-Value Core::_openai_usage_with_service_tier(Value raw, Value usage) {
-  axir_coverage_mark("_openai_usage_with_service_tier");
-  Value has_usage = Core::is_not_none(usage);
-  if (Core::truthy(has_usage)) {
-    // empty
-  }
-  if (!Core::truthy(has_usage)) {
-    return usage;
-  }
-  Value empty = Value::object();
-  Value out = Core::map_merge(empty, usage);
-  Value usage_tier = Core::get(usage, Value("service_tier"), Value());
-  Value raw_tier = Core::get(raw, Value("service_tier"), usage_tier);
-  Value tier = Core::get(raw, Value("service_tier_used"), raw_tier);
-  Value has_tier = Core::is_not_none(tier);
-  if (Core::truthy(has_tier)) {
-    Core::set(out, Value("service_tier"), tier);
   }
   return out;
 }
@@ -11305,6 +11335,58 @@ Value Core::typesafe_normalize_chat_response(Value raw, Value context) {
   return response;
 }
 
+Value Core::openai_normalize_chat_response(Value raw, Value ai_name, Value model) {
+  axir_coverage_mark("openai_normalize_chat_response");
+  Value response = Core::_openai_normalize_chat_response_impl(raw, ai_name, model, Value("none"), Value("none"));
+  return response;
+}
+
+Value Core::_openai_usage_with_service_tier(Value raw, Value usage) {
+  axir_coverage_mark("_openai_usage_with_service_tier");
+  Value has_usage = Core::is_not_none(usage);
+  if (Core::truthy(has_usage)) {
+    // empty
+  }
+  if (!Core::truthy(has_usage)) {
+    return usage;
+  }
+  Value empty = Value::object();
+  Value out = Core::map_merge(empty, usage);
+  Value usage_tier = Core::get(usage, Value("service_tier"), Value());
+  Value raw_tier = Core::get(raw, Value("service_tier"), usage_tier);
+  Value tier = Core::get(raw, Value("service_tier_used"), raw_tier);
+  Value has_tier = Core::is_not_none(tier);
+  if (Core::truthy(has_tier)) {
+    Core::set(out, Value("service_tier"), tier);
+  }
+  return out;
+}
+
+Value Core::provider_merge_headers(Value base, Value override) {
+  axir_coverage_mark("provider_merge_headers");
+  Value headers = Value::object();
+  Value groups = Value::array();
+  Core::append(groups, base);
+  Core::append(groups, override);
+  for (auto group : Core::iter(groups)) {
+    Value keys = Core::map_keys(group);
+    for (auto key : Core::iter(keys)) {
+      Value lower = Core::string_lower(key);
+      Value existing = Core::map_keys(headers);
+      for (auto name : Core::iter(existing)) {
+        Value existing_lower = Core::string_lower(name);
+        Value same = Core::eq(lower, existing_lower);
+        if (Core::truthy(same)) {
+          Core::map_delete(headers, name);
+        }
+      }
+      Value value = Core::get(group, key, Value());
+      Core::set(headers, key, value);
+    }
+  }
+  return headers;
+}
+
 Value Core::_openai_normalize_chat_response_impl(Value raw, Value ai_name, Value model, Value reasoning_content_mode, Value reasoning_details_mode) {
   axir_coverage_mark("_openai_normalize_chat_response_impl");
   Value raw_is_object = Core::type_is(raw, Value("object"));
@@ -11345,29 +11427,18 @@ Value Core::_openai_normalize_chat_response_impl(Value raw, Value ai_name, Value
   return out;
 }
 
-Value Core::provider_merge_headers(Value base, Value override) {
-  axir_coverage_mark("provider_merge_headers");
-  Value headers = Value::object();
-  Value groups = Value::array();
-  Core::append(groups, base);
-  Core::append(groups, override);
-  for (auto group : Core::iter(groups)) {
-    Value keys = Core::map_keys(group);
-    for (auto key : Core::iter(keys)) {
-      Value lower = Core::string_lower(key);
-      Value existing = Core::map_keys(headers);
-      for (auto name : Core::iter(existing)) {
-        Value existing_lower = Core::string_lower(name);
-        Value same = Core::eq(lower, existing_lower);
-        if (Core::truthy(same)) {
-          Core::map_delete(headers, name);
-        }
-      }
-      Value value = Core::get(group, key, Value());
-      Core::set(headers, key, value);
-    }
-  }
-  return headers;
+Value Core::google_decisions_response_context(Value payload, Value options, Value request) {
+  axir_coverage_mark("google_decisions_response_context");
+  Value empty = Value::object();
+  Value context = Core::map_merge(empty, payload);
+  Value threshold_snake = Core::get(options, Value("true_threshold"), Value(0.5));
+  Value threshold = Core::get(options, Value("trueThreshold"), threshold_snake);
+  Core::set(context, Value("trueThreshold"), threshold);
+  Value format_snake = Core::get(request, Value("response_format"), Value());
+  Value format = Core::get(request, Value("responseFormat"), format_snake);
+  Value decision_fields = Core::get(format, Value("decisionFields"), Value());
+  Core::set(context, Value("decisionFields"), decision_fields);
+  return context;
 }
 
 Value Core::_openai_normalize_choice_impl(Value choice, Value raw, Value reasoning_content_mode, Value reasoning_details_mode) {
@@ -11440,20 +11511,6 @@ Value Core::_openai_normalize_choice_impl(Value choice, Value raw, Value reasoni
   Core::set(out, Value("function_calls"), function_calls);
   Core::set(out, Value("finish_reason"), finish_reason);
   return out;
-}
-
-Value Core::google_decisions_response_context(Value payload, Value options, Value request) {
-  axir_coverage_mark("google_decisions_response_context");
-  Value empty = Value::object();
-  Value context = Core::map_merge(empty, payload);
-  Value threshold_snake = Core::get(options, Value("true_threshold"), Value(0.5));
-  Value threshold = Core::get(options, Value("trueThreshold"), threshold_snake);
-  Core::set(context, Value("trueThreshold"), threshold);
-  Value format_snake = Core::get(request, Value("response_format"), Value());
-  Value format = Core::get(request, Value("responseFormat"), format_snake);
-  Value decision_fields = Core::get(format, Value("decisionFields"), Value());
-  Core::set(context, Value("decisionFields"), decision_fields);
-  return context;
 }
 
 Value Core::_chat_result_to_completion(Value result, Value fallback_index) {
@@ -11575,36 +11632,6 @@ Value Core::typesafe_response_context(Value payload, Value options, Value reques
   return context;
 }
 
-Value Core::_openai_normalize_tool_calls_impl(Value calls) {
-  axir_coverage_mark("_openai_normalize_tool_calls_impl");
-  Value out = Value::array();
-  for (auto call : Core::iter(calls)) {
-    Value fn = Core::get(call, Value("function"), Value());
-    Value params = Core::get(fn, Value("arguments"), Value());
-    Value params_is_string = Core::type_is(params, Value("string"));
-    if (Core::truthy(params_is_string)) {
-      try {
-        Value parsed_params = Core::json_parse(params);
-        params = parsed_params;
-      } catch (const std::exception& e) {
-        Value parse_error = Core::exception_value(e);
-        // empty
-      }
-    }
-    Value id = Core::get(call, Value("id"), Value());
-    Value name = Core::get(fn, Value("name"), Value());
-    Value function = Value::object();
-    Core::set(function, Value("name"), name);
-    Core::set(function, Value("params"), params);
-    Value normalized = Value::object();
-    Core::set(normalized, Value("id"), id);
-    Core::set(normalized, Value("type"), Value("function"));
-    Core::set(normalized, Value("function"), function);
-    Core::append(out, normalized);
-  }
-  return out;
-}
-
 Value Core::google_decisions_media(Value kind, Value mime, Value data, Value uri, Value resolution) {
   axir_coverage_mark("google_decisions_media");
   Core::google_decisions_require_string(data, Value("media data or URI"), Value(true));
@@ -11663,28 +11690,34 @@ Value Core::provider_validate_chat_request(Value profile, Value request, Value o
   return Value();
 }
 
-Value Core::_openai_finish_reason_impl(Value value) {
-  axir_coverage_mark("_openai_finish_reason_impl");
-  Value is_stop = Core::eq(value, Value("stop"));
-  if (Core::truthy(is_stop)) {
-    return Value("stop");
+Value Core::_openai_normalize_tool_calls_impl(Value calls) {
+  axir_coverage_mark("_openai_normalize_tool_calls_impl");
+  Value out = Value::array();
+  for (auto call : Core::iter(calls)) {
+    Value fn = Core::get(call, Value("function"), Value());
+    Value params = Core::get(fn, Value("arguments"), Value());
+    Value params_is_string = Core::type_is(params, Value("string"));
+    if (Core::truthy(params_is_string)) {
+      try {
+        Value parsed_params = Core::json_parse(params);
+        params = parsed_params;
+      } catch (const std::exception& e) {
+        Value parse_error = Core::exception_value(e);
+        // empty
+      }
+    }
+    Value id = Core::get(call, Value("id"), Value());
+    Value name = Core::get(fn, Value("name"), Value());
+    Value function = Value::object();
+    Core::set(function, Value("name"), name);
+    Core::set(function, Value("params"), params);
+    Value normalized = Value::object();
+    Core::set(normalized, Value("id"), id);
+    Core::set(normalized, Value("type"), Value("function"));
+    Core::set(normalized, Value("function"), function);
+    Core::append(out, normalized);
   }
-  Value is_length = Core::eq(value, Value("length"));
-  if (Core::truthy(is_length)) {
-    return Value("length");
-  }
-  Value is_content_filter = Core::eq(value, Value("content_filter"));
-  if (Core::truthy(is_content_filter)) {
-    return Value("error");
-  }
-  Value is_tool_calls = Core::eq(value, Value("tool_calls"));
-  Value is_function_call = Core::eq(value, Value("function_call"));
-  Value is_call = Core::or_(is_tool_calls, is_function_call);
-  if (Core::truthy(is_call)) {
-    return Value("function_call");
-  }
-  Value none = Core::none();
-  return none;
+  return out;
 }
 
 Value Core::google_decisions_prompt(Value request) {
@@ -11900,6 +11933,30 @@ Value Core::chat_response_to_completion(Value response) {
   return out;
 }
 
+Value Core::_openai_finish_reason_impl(Value value) {
+  axir_coverage_mark("_openai_finish_reason_impl");
+  Value is_stop = Core::eq(value, Value("stop"));
+  if (Core::truthy(is_stop)) {
+    return Value("stop");
+  }
+  Value is_length = Core::eq(value, Value("length"));
+  if (Core::truthy(is_length)) {
+    return Value("length");
+  }
+  Value is_content_filter = Core::eq(value, Value("content_filter"));
+  if (Core::truthy(is_content_filter)) {
+    return Value("error");
+  }
+  Value is_tool_calls = Core::eq(value, Value("tool_calls"));
+  Value is_function_call = Core::eq(value, Value("function_call"));
+  Value is_call = Core::or_(is_tool_calls, is_function_call);
+  if (Core::truthy(is_call)) {
+    return Value("function_call");
+  }
+  Value none = Core::none();
+  return none;
+}
+
 Value Core::openai_normalize_embed_response(Value raw, Value ai_name, Value model) {
   axir_coverage_mark("openai_normalize_embed_response");
   Value embeddings = Value::array();
@@ -12005,6 +12062,18 @@ Value Core::ai_context_cache_rejection(Value status, Value body_json) {
   return out;
 }
 
+Value Core::ai_context_cache_expiry(Value provider_expire_time, Value now) {
+  axir_coverage_mark("ai_context_cache_expiry");
+  Value is_number = Core::type_is(provider_expire_time, Value("number"));
+  if (Core::truthy(is_number)) {
+    Value future = Core::gt(provider_expire_time, now);
+    if (Core::truthy(future)) {
+      return provider_expire_time;
+    }
+  }
+  return Value(0);
+}
+
 Value Core::_openai_stream_choice_impl(Value choice, Value index_ids, Value reasoning_content_mode, Value reasoning_details_mode) {
   axir_coverage_mark("_openai_stream_choice_impl");
   Value empty_delta = Value::object();
@@ -12086,18 +12155,6 @@ Value Core::_openai_stream_choice_impl(Value choice, Value index_ids, Value reas
   return out;
 }
 
-Value Core::ai_context_cache_expiry(Value provider_expire_time, Value now) {
-  axir_coverage_mark("ai_context_cache_expiry");
-  Value is_number = Core::type_is(provider_expire_time, Value("number"));
-  if (Core::truthy(is_number)) {
-    Value future = Core::gt(provider_expire_time, now);
-    if (Core::truthy(future)) {
-      return provider_expire_time;
-    }
-  }
-  return Value(0);
-}
-
 Value Core::ai_context_cache_plan(Value configured, Value supported, Value explicit_name, Value existing, Value now, Value refresh_window_ms, Value create_eligible) {
   axir_coverage_mark("ai_context_cache_plan");
   Value out = Value::object();
@@ -12169,55 +12226,6 @@ Value Core::ai_context_cache_recovery(Value current_entry, Value cache_name, Val
   return out;
 }
 
-Value Core::openai_normalize_error(Value status, Value body, Value request, Value options) {
-  axir_coverage_mark("openai_normalize_error");
-  Value error_request = Core::_ai_error_request(request, options);
-  Value message = body;
-  Value code = Core::none();
-  Value body_is_object = Core::type_is(body, Value("object"));
-  if (Core::truthy(body_is_object)) {
-    Value error_body = Core::get(body, Value("error"), body);
-    Value error_is_object = Core::type_is(error_body, Value("object"));
-    if (Core::truthy(error_is_object)) {
-      Value body_text = Core::string_str(body);
-      Value message_value = Core::get(error_body, Value("message"), body_text);
-      Value code_value = Core::get(error_body, Value("code"), Value());
-      message = message_value;
-      code = code_value;
-    }
-    if (!Core::truthy(error_is_object)) {
-      Value message_value = Core::string_str(error_body);
-      message = message_value;
-    }
-  }
-  Value is_401 = Core::eq(status, Value(401));
-  Value is_403 = Core::eq(status, Value(403));
-  Value is_auth = Core::or_(is_401, is_403);
-  if (Core::truthy(is_auth)) {
-    Value error = Core::ai_error_auth(message, status, code, body, error_request);
-    return error;
-  }
-  Value is_408 = Core::eq(status, Value(408));
-  Value is_504 = Core::eq(status, Value(504));
-  Value is_timeout = Core::or_(is_408, is_504);
-  if (Core::truthy(is_timeout)) {
-    Value error = Core::ai_error_timeout(message, status, code, body, error_request, Value(true));
-    return error;
-  }
-  Value is_429 = Core::eq(status, Value(429));
-  Value is_500 = Core::eq(status, Value(500));
-  Value is_502 = Core::eq(status, Value(502));
-  Value is_503 = Core::eq(status, Value(503));
-  Value is_529 = Core::eq(status, Value(529));
-  Value retry_left = Core::or_(is_429, is_500);
-  Value retry_right = Core::or_(is_502, is_503);
-  Value retry_some = Core::or_(retry_left, retry_right);
-  Value retry_more = Core::or_(retry_some, is_504);
-  Value retryable = Core::or_(retry_more, is_529);
-  Value error = Core::ai_error_status(message, status, code, body, error_request, retryable);
-  return error;
-}
-
 Value Core::ai_gemini_cache_ops(Value cache_name, Value ttl_seconds, Value api_key, Value model, Value create_body, Value options) {
   axir_coverage_mark("ai_gemini_cache_ops");
   Value ttl = Core::string_format(Value("{}s"), ttl_seconds);
@@ -12279,6 +12287,55 @@ Value Core::ai_gemini_cache_ops(Value cache_name, Value ttl_seconds, Value api_k
   return out;
 }
 
+Value Core::openai_normalize_error(Value status, Value body, Value request, Value options) {
+  axir_coverage_mark("openai_normalize_error");
+  Value error_request = Core::_ai_error_request(request, options);
+  Value message = body;
+  Value code = Core::none();
+  Value body_is_object = Core::type_is(body, Value("object"));
+  if (Core::truthy(body_is_object)) {
+    Value error_body = Core::get(body, Value("error"), body);
+    Value error_is_object = Core::type_is(error_body, Value("object"));
+    if (Core::truthy(error_is_object)) {
+      Value body_text = Core::string_str(body);
+      Value message_value = Core::get(error_body, Value("message"), body_text);
+      Value code_value = Core::get(error_body, Value("code"), Value());
+      message = message_value;
+      code = code_value;
+    }
+    if (!Core::truthy(error_is_object)) {
+      Value message_value = Core::string_str(error_body);
+      message = message_value;
+    }
+  }
+  Value is_401 = Core::eq(status, Value(401));
+  Value is_403 = Core::eq(status, Value(403));
+  Value is_auth = Core::or_(is_401, is_403);
+  if (Core::truthy(is_auth)) {
+    Value error = Core::ai_error_auth(message, status, code, body, error_request);
+    return error;
+  }
+  Value is_408 = Core::eq(status, Value(408));
+  Value is_504 = Core::eq(status, Value(504));
+  Value is_timeout = Core::or_(is_408, is_504);
+  if (Core::truthy(is_timeout)) {
+    Value error = Core::ai_error_timeout(message, status, code, body, error_request, Value(true));
+    return error;
+  }
+  Value is_429 = Core::eq(status, Value(429));
+  Value is_500 = Core::eq(status, Value(500));
+  Value is_502 = Core::eq(status, Value(502));
+  Value is_503 = Core::eq(status, Value(503));
+  Value is_529 = Core::eq(status, Value(529));
+  Value retry_left = Core::or_(is_429, is_500);
+  Value retry_right = Core::or_(is_502, is_503);
+  Value retry_some = Core::or_(retry_left, retry_right);
+  Value retry_more = Core::or_(retry_some, is_504);
+  Value retryable = Core::or_(retry_more, is_529);
+  Value error = Core::ai_error_status(message, status, code, body, error_request, retryable);
+  return error;
+}
+
 Value Core::provider_normalize_profile(Value profile) {
   axir_coverage_mark("provider_normalize_profile");
   Value normalized = Core::string_lower(profile);
@@ -12291,25 +12348,6 @@ Value Core::provider_profile_registry() {
   axir_coverage_mark("provider_profile_registry");
   Value registry = Core::json_parse(Value("{\"registryVersion\":\"provider-profiles-v3\",\"supportedProfileIds\":[\"openai\",\"openai-compatible\",\"openai-responses\",\"anthropic\",\"google-gemini\",\"webllm\",\"azure-openai\",\"deepseek\",\"deepseek-responses\",\"meta\",\"meta-chat\",\"meta-messages\",\"mistral\",\"cohere\",\"grok\",\"reka\",\"together\",\"openrouter\",\"orcarouter\",\"fireworks\",\"huggingface-router\",\"amazon-bedrock\",\"azure-foundry\",\"vertex-ai\",\"databricks\",\"baseten\",\"groq\",\"cerebras\",\"deepinfra\",\"sambanova\",\"nebius\",\"novita\",\"hyperbolic\",\"siliconflow\",\"friendli\",\"cloudflare-workers-ai\",\"featherless\",\"nscale\",\"ovhcloud\",\"scaleway\",\"nvidia-nim\",\"runpod-vllm\",\"sagemaker-vllm\",\"vllm\",\"ollama\",\"lm-studio\",\"llama-cpp\",\"localai\",\"baseten-engine\",\"typesafe\",\"openai-decisions\",\"google-gemini-decisions\"],\"profiles\":{\"openai\":{\"id\":\"openai\",\"aliases\":[\"openai\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"openai-compatible\":{\"id\":\"openai-compatible\",\"aliases\":[\"openai-compatible\",\"openai_compatible\",\"compatible\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"openai-responses\":{\"id\":\"openai-responses\",\"aliases\":[\"openai-responses\",\"openai_responses\",\"responses\"],\"transport\":\"openai-responses\",\"generatedClient\":\"OpenAIResponsesClient\",\"catalogStatus\":\"descriptor-covered\"},\"anthropic\":{\"id\":\"anthropic\",\"aliases\":[\"anthropic\",\"claude\"],\"transport\":\"anthropic-messages\",\"generatedClient\":\"AnthropicClient\",\"catalogStatus\":\"descriptor-covered\"},\"google-gemini\":{\"id\":\"google-gemini\",\"aliases\":[\"google-gemini\",\"google_gemini\",\"gemini\"],\"transport\":\"gemini-generate-content\",\"generatedClient\":\"GoogleGeminiClient\",\"catalogStatus\":\"descriptor-covered\"},\"webllm\":{\"id\":\"webllm\",\"aliases\":[\"webllm\"],\"transport\":\"webllm\",\"generatedClient\":null,\"catalogStatus\":\"typescript-only\"},\"azure-openai\":{\"id\":\"azure-openai\",\"aliases\":[\"azure-openai\",\"azure_openai\",\"azure\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"deepseek\":{\"id\":\"deepseek\",\"aliases\":[\"deepseek\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"deepseek-responses\":{\"id\":\"deepseek-responses\",\"aliases\":[\"deepseek-responses\",\"deepseek_responses\"],\"transport\":\"openai-responses\",\"generatedClient\":\"OpenAIResponsesClient\",\"catalogStatus\":\"descriptor-covered\"},\"meta\":{\"id\":\"meta\",\"aliases\":[\"meta\",\"meta-responses\",\"meta_responses\"],\"transport\":\"openai-responses\",\"generatedClient\":\"OpenAIResponsesClient\",\"catalogStatus\":\"descriptor-covered\"},\"meta-chat\":{\"id\":\"meta-chat\",\"aliases\":[\"meta-chat\",\"meta_chat\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"meta-messages\":{\"id\":\"meta-messages\",\"aliases\":[\"meta-messages\",\"meta_messages\"],\"transport\":\"anthropic-messages\",\"generatedClient\":\"AnthropicClient\",\"catalogStatus\":\"descriptor-covered\"},\"mistral\":{\"id\":\"mistral\",\"aliases\":[\"mistral\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"cohere\":{\"id\":\"cohere\",\"aliases\":[\"cohere\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"grok\":{\"id\":\"grok\",\"aliases\":[\"grok\",\"xai\",\"x-grok\",\"x_grok\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"reka\":{\"id\":\"reka\",\"aliases\":[\"reka\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"together\":{\"id\":\"together\",\"aliases\":[\"together\",\"together-ai\",\"together_ai\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"openrouter\":{\"id\":\"openrouter\",\"aliases\":[\"openrouter\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"orcarouter\":{\"id\":\"orcarouter\",\"aliases\":[\"orcarouter\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"fireworks\":{\"id\":\"fireworks\",\"aliases\":[\"fireworks\",\"fireworks-ai\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"huggingface-router\":{\"id\":\"huggingface-router\",\"aliases\":[\"huggingface-router\",\"huggingface\",\"hf-router\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"amazon-bedrock\":{\"id\":\"amazon-bedrock\",\"aliases\":[\"amazon-bedrock\",\"bedrock\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"azure-foundry\":{\"id\":\"azure-foundry\",\"aliases\":[\"azure-foundry\",\"azure-ai-foundry\",\"microsoft-foundry\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"vertex-ai\":{\"id\":\"vertex-ai\",\"aliases\":[\"vertex-ai\",\"vertex-openai\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"databricks\":{\"id\":\"databricks\",\"aliases\":[\"databricks\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"baseten\":{\"id\":\"baseten\",\"aliases\":[\"baseten\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"groq\":{\"id\":\"groq\",\"aliases\":[\"groq\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"cerebras\":{\"id\":\"cerebras\",\"aliases\":[\"cerebras\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"deepinfra\":{\"id\":\"deepinfra\",\"aliases\":[\"deepinfra\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"sambanova\":{\"id\":\"sambanova\",\"aliases\":[\"sambanova\",\"sambanova-cloud\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"nebius\":{\"id\":\"nebius\",\"aliases\":[\"nebius\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"novita\":{\"id\":\"novita\",\"aliases\":[\"novita\",\"novita-ai\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"hyperbolic\":{\"id\":\"hyperbolic\",\"aliases\":[\"hyperbolic\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"siliconflow\":{\"id\":\"siliconflow\",\"aliases\":[\"siliconflow\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"friendli\":{\"id\":\"friendli\",\"aliases\":[\"friendli\",\"friendli-ai\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"cloudflare-workers-ai\":{\"id\":\"cloudflare-workers-ai\",\"aliases\":[\"cloudflare-workers-ai\",\"workers-ai\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"featherless\":{\"id\":\"featherless\",\"aliases\":[\"featherless\",\"featherless-ai\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"nscale\":{\"id\":\"nscale\",\"aliases\":[\"nscale\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"ovhcloud\":{\"id\":\"ovhcloud\",\"aliases\":[\"ovhcloud\",\"ovh\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"scaleway\":{\"id\":\"scaleway\",\"aliases\":[\"scaleway\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"nvidia-nim\":{\"id\":\"nvidia-nim\",\"aliases\":[\"nvidia-nim\",\"nim\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"runpod-vllm\":{\"id\":\"runpod-vllm\",\"aliases\":[\"runpod-vllm\",\"runpod\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"sagemaker-vllm\":{\"id\":\"sagemaker-vllm\",\"aliases\":[\"sagemaker-vllm\",\"sagemaker\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"vllm\":{\"id\":\"vllm\",\"aliases\":[\"vllm\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"ollama\":{\"id\":\"ollama\",\"aliases\":[\"ollama\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"lm-studio\":{\"id\":\"lm-studio\",\"aliases\":[\"lm-studio\",\"lmstudio\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"llama-cpp\":{\"id\":\"llama-cpp\",\"aliases\":[\"llama-cpp\",\"llama.cpp\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"localai\":{\"id\":\"localai\",\"aliases\":[\"localai\",\"local-ai\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"baseten-engine\":{\"id\":\"baseten-engine\",\"aliases\":[\"baseten-engine\",\"truss\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"typesafe\":{\"id\":\"typesafe\",\"aliases\":[\"typesafe\"],\"transport\":\"typesafe-system-one\",\"generatedClient\":\"AxAITypesafeClient\",\"catalogStatus\":\"descriptor-covered\"},\"openai-decisions\":{\"id\":\"openai-decisions\",\"aliases\":[\"openai-decisions\"],\"transport\":\"openai-decisions\",\"generatedClient\":\"AxAIOpenAIDecisionsClient\",\"catalogStatus\":\"descriptor-covered\"},\"google-gemini-decisions\":{\"id\":\"google-gemini-decisions\",\"aliases\":[\"google-gemini-decisions\"],\"transport\":\"google-gemini-decisions\",\"generatedClient\":\"AxAIGoogleGeminiDecisionsClient\",\"catalogStatus\":\"descriptor-covered\"}},\"deferredCatalogProviderIds\":[]}\n"));
   return registry;
-}
-
-Value Core::provider_resolve_profile(Value profile) {
-  axir_coverage_mark("provider_resolve_profile");
-  Value normalized = Core::string_lower(profile);
-  Value aliases = Core::json_parse(Value("{\"openai\":\"openai\",\"openai-compatible\":\"openai-compatible\",\"openai_compatible\":\"openai-compatible\",\"compatible\":\"openai-compatible\",\"openai-responses\":\"openai-responses\",\"openai_responses\":\"openai-responses\",\"responses\":\"openai-responses\",\"anthropic\":\"anthropic\",\"claude\":\"anthropic\",\"google-gemini\":\"google-gemini\",\"google_gemini\":\"google-gemini\",\"gemini\":\"google-gemini\",\"webllm\":\"webllm\",\"azure-openai\":\"azure-openai\",\"azure_openai\":\"azure-openai\",\"azure\":\"azure-openai\",\"deepseek\":\"deepseek\",\"deepseek-responses\":\"deepseek-responses\",\"deepseek_responses\":\"deepseek-responses\",\"meta\":\"meta\",\"meta-responses\":\"meta\",\"meta_responses\":\"meta\",\"meta-chat\":\"meta-chat\",\"meta_chat\":\"meta-chat\",\"meta-messages\":\"meta-messages\",\"meta_messages\":\"meta-messages\",\"mistral\":\"mistral\",\"cohere\":\"cohere\",\"grok\":\"grok\",\"xai\":\"grok\",\"x-grok\":\"grok\",\"x_grok\":\"grok\",\"reka\":\"reka\",\"together\":\"together\",\"together-ai\":\"together\",\"together_ai\":\"together\",\"openrouter\":\"openrouter\",\"orcarouter\":\"orcarouter\",\"fireworks\":\"fireworks\",\"fireworks-ai\":\"fireworks\",\"huggingface-router\":\"huggingface-router\",\"huggingface\":\"huggingface-router\",\"hf-router\":\"huggingface-router\",\"amazon-bedrock\":\"amazon-bedrock\",\"bedrock\":\"amazon-bedrock\",\"azure-foundry\":\"azure-foundry\",\"azure-ai-foundry\":\"azure-foundry\",\"microsoft-foundry\":\"azure-foundry\",\"vertex-ai\":\"vertex-ai\",\"vertex-openai\":\"vertex-ai\",\"databricks\":\"databricks\",\"baseten\":\"baseten\",\"groq\":\"groq\",\"cerebras\":\"cerebras\",\"deepinfra\":\"deepinfra\",\"sambanova\":\"sambanova\",\"sambanova-cloud\":\"sambanova\",\"nebius\":\"nebius\",\"novita\":\"novita\",\"novita-ai\":\"novita\",\"hyperbolic\":\"hyperbolic\",\"siliconflow\":\"siliconflow\",\"friendli\":\"friendli\",\"friendli-ai\":\"friendli\",\"cloudflare-workers-ai\":\"cloudflare-workers-ai\",\"workers-ai\":\"cloudflare-workers-ai\",\"featherless\":\"featherless\",\"featherless-ai\":\"featherless\",\"nscale\":\"nscale\",\"ovhcloud\":\"ovhcloud\",\"ovh\":\"ovhcloud\",\"scaleway\":\"scaleway\",\"nvidia-nim\":\"nvidia-nim\",\"nim\":\"nvidia-nim\",\"runpod-vllm\":\"runpod-vllm\",\"runpod\":\"runpod-vllm\",\"sagemaker-vllm\":\"sagemaker-vllm\",\"sagemaker\":\"sagemaker-vllm\",\"vllm\":\"vllm\",\"ollama\":\"ollama\",\"lm-studio\":\"lm-studio\",\"lmstudio\":\"lm-studio\",\"llama-cpp\":\"llama-cpp\",\"llama.cpp\":\"llama-cpp\",\"localai\":\"localai\",\"local-ai\":\"localai\",\"baseten-engine\":\"baseten-engine\",\"truss\":\"baseten-engine\",\"typesafe\":\"typesafe\",\"openai-decisions\":\"openai-decisions\",\"google-gemini-decisions\":\"google-gemini-decisions\"}\n"));
-  Value is_known = Core::map_contains(aliases, normalized);
-  Value provider_id = Core::provider_normalize_profile(profile);
-  Value resolved = Value::object();
-  Core::set(resolved, Value("id"), provider_id);
-  Core::set(resolved, Value("known"), is_known);
-  Core::set(resolved, Value("input"), profile);
-  return resolved;
-}
-
-Value Core::provider_model_catalog_summary() {
-  axir_coverage_mark("provider_model_catalog_summary");
-  Value summary = Core::json_parse(Value("{\"catalogVersion\":\"provider-model-catalog-audit-v1\",\"deferredProviderIds\":[],\"descriptorCoveredProviderIds\":[\"openai\",\"openai-compatible\",\"openai-responses\",\"anthropic\",\"google-gemini\",\"azure-openai\",\"deepseek\",\"deepseek-responses\",\"meta\",\"meta-chat\",\"meta-messages\",\"mistral\",\"cohere\",\"grok\",\"reka\",\"together\",\"openrouter\",\"orcarouter\",\"fireworks\",\"huggingface-router\",\"amazon-bedrock\",\"azure-foundry\",\"vertex-ai\",\"databricks\",\"baseten\",\"groq\",\"cerebras\",\"deepinfra\",\"sambanova\",\"nebius\",\"novita\",\"hyperbolic\",\"siliconflow\",\"friendli\",\"cloudflare-workers-ai\",\"featherless\",\"nscale\",\"ovhcloud\",\"scaleway\",\"nvidia-nim\",\"runpod-vllm\",\"sagemaker-vllm\",\"vllm\",\"ollama\",\"lm-studio\",\"llama-cpp\",\"localai\",\"baseten-engine\",\"typesafe\",\"openai-decisions\",\"google-gemini-decisions\"],\"filterOptions\":[\"all\",\"text\",\"embeddings\",\"code\",\"audio\",\"image\"],\"nextMilestone\":\"Generated catalog provider clients match the active catalog\",\"providerCount\":52,\"providerNames\":[\"google-gemini\",\"webllm\",\"openai\",\"google-gemini-decisions\",\"openai-decisions\",\"cohere\",\"mistral\",\"openai-responses\",\"anthropic\",\"grok\",\"reka\",\"deepseek\",\"deepseek-responses\",\"openai-compatible\",\"azure-openai\",\"meta\",\"meta-chat\",\"meta-messages\",\"together\",\"openrouter\",\"orcarouter\",\"fireworks\",\"huggingface-router\",\"amazon-bedrock\",\"azure-foundry\",\"vertex-ai\",\"databricks\",\"baseten\",\"groq\",\"cerebras\",\"deepinfra\",\"sambanova\",\"nebius\",\"novita\",\"hyperbolic\",\"siliconflow\",\"friendli\",\"cloudflare-workers-ai\",\"featherless\",\"nscale\",\"ovhcloud\",\"scaleway\",\"nvidia-nim\",\"runpod-vllm\",\"sagemaker-vllm\",\"vllm\",\"ollama\",\"lm-studio\",\"llama-cpp\",\"localai\",\"baseten-engine\",\"typesafe\"],\"semantics\":{\"codeMatchesTextFilter\":true,\"dynamicProvidersMayHaveEmptyModels\":true,\"metadataClonedPerCall\":true,\"modelSort\":\"price-then-name\",\"providerSort\":\"cheapest-model-then-display-name\"},\"source\":\"src/ax/ai/catalog.ts\"}"));
-  return summary;
 }
 
 Value Core::fold_chat_response_stream(Value events) {
@@ -12364,6 +12402,25 @@ Value Core::fold_chat_response_stream(Value events) {
   return response;
 }
 
+Value Core::provider_resolve_profile(Value profile) {
+  axir_coverage_mark("provider_resolve_profile");
+  Value normalized = Core::string_lower(profile);
+  Value aliases = Core::json_parse(Value("{\"openai\":\"openai\",\"openai-compatible\":\"openai-compatible\",\"openai_compatible\":\"openai-compatible\",\"compatible\":\"openai-compatible\",\"openai-responses\":\"openai-responses\",\"openai_responses\":\"openai-responses\",\"responses\":\"openai-responses\",\"anthropic\":\"anthropic\",\"claude\":\"anthropic\",\"google-gemini\":\"google-gemini\",\"google_gemini\":\"google-gemini\",\"gemini\":\"google-gemini\",\"webllm\":\"webllm\",\"azure-openai\":\"azure-openai\",\"azure_openai\":\"azure-openai\",\"azure\":\"azure-openai\",\"deepseek\":\"deepseek\",\"deepseek-responses\":\"deepseek-responses\",\"deepseek_responses\":\"deepseek-responses\",\"meta\":\"meta\",\"meta-responses\":\"meta\",\"meta_responses\":\"meta\",\"meta-chat\":\"meta-chat\",\"meta_chat\":\"meta-chat\",\"meta-messages\":\"meta-messages\",\"meta_messages\":\"meta-messages\",\"mistral\":\"mistral\",\"cohere\":\"cohere\",\"grok\":\"grok\",\"xai\":\"grok\",\"x-grok\":\"grok\",\"x_grok\":\"grok\",\"reka\":\"reka\",\"together\":\"together\",\"together-ai\":\"together\",\"together_ai\":\"together\",\"openrouter\":\"openrouter\",\"orcarouter\":\"orcarouter\",\"fireworks\":\"fireworks\",\"fireworks-ai\":\"fireworks\",\"huggingface-router\":\"huggingface-router\",\"huggingface\":\"huggingface-router\",\"hf-router\":\"huggingface-router\",\"amazon-bedrock\":\"amazon-bedrock\",\"bedrock\":\"amazon-bedrock\",\"azure-foundry\":\"azure-foundry\",\"azure-ai-foundry\":\"azure-foundry\",\"microsoft-foundry\":\"azure-foundry\",\"vertex-ai\":\"vertex-ai\",\"vertex-openai\":\"vertex-ai\",\"databricks\":\"databricks\",\"baseten\":\"baseten\",\"groq\":\"groq\",\"cerebras\":\"cerebras\",\"deepinfra\":\"deepinfra\",\"sambanova\":\"sambanova\",\"sambanova-cloud\":\"sambanova\",\"nebius\":\"nebius\",\"novita\":\"novita\",\"novita-ai\":\"novita\",\"hyperbolic\":\"hyperbolic\",\"siliconflow\":\"siliconflow\",\"friendli\":\"friendli\",\"friendli-ai\":\"friendli\",\"cloudflare-workers-ai\":\"cloudflare-workers-ai\",\"workers-ai\":\"cloudflare-workers-ai\",\"featherless\":\"featherless\",\"featherless-ai\":\"featherless\",\"nscale\":\"nscale\",\"ovhcloud\":\"ovhcloud\",\"ovh\":\"ovhcloud\",\"scaleway\":\"scaleway\",\"nvidia-nim\":\"nvidia-nim\",\"nim\":\"nvidia-nim\",\"runpod-vllm\":\"runpod-vllm\",\"runpod\":\"runpod-vllm\",\"sagemaker-vllm\":\"sagemaker-vllm\",\"sagemaker\":\"sagemaker-vllm\",\"vllm\":\"vllm\",\"ollama\":\"ollama\",\"lm-studio\":\"lm-studio\",\"lmstudio\":\"lm-studio\",\"llama-cpp\":\"llama-cpp\",\"llama.cpp\":\"llama-cpp\",\"localai\":\"localai\",\"local-ai\":\"localai\",\"baseten-engine\":\"baseten-engine\",\"truss\":\"baseten-engine\",\"typesafe\":\"typesafe\",\"openai-decisions\":\"openai-decisions\",\"google-gemini-decisions\":\"google-gemini-decisions\"}\n"));
+  Value is_known = Core::map_contains(aliases, normalized);
+  Value provider_id = Core::provider_normalize_profile(profile);
+  Value resolved = Value::object();
+  Core::set(resolved, Value("id"), provider_id);
+  Core::set(resolved, Value("known"), is_known);
+  Core::set(resolved, Value("input"), profile);
+  return resolved;
+}
+
+Value Core::provider_model_catalog_summary() {
+  axir_coverage_mark("provider_model_catalog_summary");
+  Value summary = Core::json_parse(Value("{\"catalogVersion\":\"provider-model-catalog-audit-v1\",\"deferredProviderIds\":[],\"descriptorCoveredProviderIds\":[\"openai\",\"openai-compatible\",\"openai-responses\",\"anthropic\",\"google-gemini\",\"azure-openai\",\"deepseek\",\"deepseek-responses\",\"meta\",\"meta-chat\",\"meta-messages\",\"mistral\",\"cohere\",\"grok\",\"reka\",\"together\",\"openrouter\",\"orcarouter\",\"fireworks\",\"huggingface-router\",\"amazon-bedrock\",\"azure-foundry\",\"vertex-ai\",\"databricks\",\"baseten\",\"groq\",\"cerebras\",\"deepinfra\",\"sambanova\",\"nebius\",\"novita\",\"hyperbolic\",\"siliconflow\",\"friendli\",\"cloudflare-workers-ai\",\"featherless\",\"nscale\",\"ovhcloud\",\"scaleway\",\"nvidia-nim\",\"runpod-vllm\",\"sagemaker-vllm\",\"vllm\",\"ollama\",\"lm-studio\",\"llama-cpp\",\"localai\",\"baseten-engine\",\"typesafe\",\"openai-decisions\",\"google-gemini-decisions\"],\"filterOptions\":[\"all\",\"text\",\"embeddings\",\"code\",\"audio\",\"image\"],\"nextMilestone\":\"Generated catalog provider clients match the active catalog\",\"providerCount\":52,\"providerNames\":[\"google-gemini\",\"webllm\",\"openai\",\"google-gemini-decisions\",\"openai-decisions\",\"cohere\",\"mistral\",\"openai-responses\",\"anthropic\",\"grok\",\"reka\",\"deepseek\",\"deepseek-responses\",\"openai-compatible\",\"azure-openai\",\"meta\",\"meta-chat\",\"meta-messages\",\"together\",\"openrouter\",\"orcarouter\",\"fireworks\",\"huggingface-router\",\"amazon-bedrock\",\"azure-foundry\",\"vertex-ai\",\"databricks\",\"baseten\",\"groq\",\"cerebras\",\"deepinfra\",\"sambanova\",\"nebius\",\"novita\",\"hyperbolic\",\"siliconflow\",\"friendli\",\"cloudflare-workers-ai\",\"featherless\",\"nscale\",\"ovhcloud\",\"scaleway\",\"nvidia-nim\",\"runpod-vllm\",\"sagemaker-vllm\",\"vllm\",\"ollama\",\"lm-studio\",\"llama-cpp\",\"localai\",\"baseten-engine\",\"typesafe\"],\"semantics\":{\"codeMatchesTextFilter\":true,\"dynamicProvidersMayHaveEmptyModels\":true,\"metadataClonedPerCall\":true,\"modelSort\":\"price-then-name\",\"providerSort\":\"cheapest-model-then-display-name\"},\"source\":\"src/ax/ai/catalog.ts\"}"));
+  return summary;
+}
+
 Value Core::_provider_model_catalog_registry() {
   axir_coverage_mark("_provider_model_catalog_registry");
   Value catalog = Core::json_parse(Value("{\"all\":[{\"capabilities\":{\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"thinking\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"]},\"defaultEmbedModel\":\"gemini-embedding-2\",\"defaultModel\":\"gemini-3.6-flash\",\"displayName\":\"Google Gemini\",\"isDynamic\":false,\"models\":[{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"characterIsToken\":false,\"completionTokenCostPer1M\":0,\"currency\":\"usd\",\"isDefault\":false,\"isDeprecated\":true,\"name\":\"gemini-2.0-flash-thinking-exp-01-21\",\"promptTokenCostPer1M\":0,\"provider\":\"google-gemini\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"characterIsToken\":false,\"completionTokenCostPer1M\":0,\"currency\":\"usd\",\"isDefault\":false,\"isDeprecated\":true,\"name\":\"gemini-2.0-pro-exp-02-05\",\"promptTokenCostPer1M\":0,\"provider\":\"google-gemini\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"characterIsToken\":false,\"completionTokenCostPer1M\":0,\"currency\":\"usd\",\"deprecatedOn\":\"2026-08-31\",\"isDefault\":false,\"isDeprecated\":true,\"name\":\"gemini-robotics-er-1.6-preview\",\"promptTokenCostPer1M\":0,\"provider\":\"google-gemini\",\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"characterIsToken\":false,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gemini-embedding-001\",\"promptTokenCostPer1M\":0.15,\"provider\":\"google-gemini\",\"type\":\"embeddings\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"characterIsToken\":false,\"completionTokenCostPer1M\":0.15,\"currency\":\"usd\",\"isDefault\":false,\"isDeprecated\":true,\"name\":\"gemini-1.5-flash-8b\",\"promptTokenCostPer1M\":0.0375,\"provider\":\"google-gemini\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"characterIsToken\":false,\"contextWindow\":8192,\"currency\":\"usd\",\"isDefault\":true,\"name\":\"gemini-embedding-2\",\"promptTokenCostPer1M\":0.2,\"provider\":\"google-gemini\",\"type\":\"embeddings\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"characterIsToken\":false,\"completionTokenCostPer1M\":0.3,\"currency\":\"usd\",\"isDefault\":false,\"isDeprecated\":true,\"name\":\"gemini-1.5-flash\",\"promptTokenCostPer1M\":0.075,\"provider\":\"google-gemini\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"characterIsToken\":false,\"completionTokenCostPer1M\":0.3,\"currency\":\"usd\",\"deprecatedOn\":\"2026-06-01\",\"isDefault\":false,\"isDeprecated\":true,\"name\":\"gemini-2.0-flash-lite\",\"promptTokenCostPer1M\":0.075,\"provider\":\"google-gemini\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.025,\"cacheWriteTokenCostPer1M\":0.1,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"characterIsToken\":false,\"completionTokenCostPer1M\":0.4,\"currency\":\"usd\",\"deprecatedOn\":\"2026-06-01\",\"isDefault\":false,\"isDeprecated\":true,\"name\":\"gemini-2.0-flash\",\"promptTokenCostPer1M\":0.1,\"provider\":\"google-gemini\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.01,\"cacheWriteTokenCostPer1M\":0.1,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"characterIsToken\":false,\"completionTokenCostPer1M\":0.4,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gemini-2.5-flash-lite\",\"promptTokenCostPer1M\":0.1,\"provider\":\"google-gemini\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.01,\"cacheWriteTokenCostPer1M\":0.1,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"characterIsToken\":false,\"completionTokenCostPer1M\":0.4,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gemini-flash-lite-latest\",\"promptTokenCostPer1M\":0.1,\"provider\":\"google-gemini\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.025,\"cacheWriteTokenCostPer1M\":0.25,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"characterIsToken\":false,\"completionTokenCostPer1M\":1.5,\"contextWindow\":1048576,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":65536,\"name\":\"gemini-3.1-flash-lite\",\"promptTokenCostPer1M\":0.25,\"provider\":\"google-gemini\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"characterIsToken\":false,\"completionTokenCostPer1M\":1.5,\"contextWindow\":65536,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":65536,\"name\":\"gemini-3.1-flash-lite-image\",\"promptTokenCostPer1M\":0.25,\"provider\":\"google-gemini\",\"supported\":{\"structuredOutputs\":true},\"type\":\"image\"},{\"cacheReadTokenCostPer1M\":0.025,\"cacheWriteTokenCostPer1M\":0.25,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"characterIsToken\":false,\"completionTokenCostPer1M\":1.5,\"currency\":\"usd\",\"deprecatedOn\":\"2026-05-25\",\"isDefault\":false,\"isDeprecated\":true,\"name\":\"gemini-3.1-flash-lite-preview\",\"promptTokenCostPer1M\":0.25,\"provider\":\"google-gemini\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"characterIsToken\":false,\"completionTokenCostPer1M\":1.5,\"currency\":\"usd\",\"isDefault\":false,\"isDeprecated\":true,\"name\":\"gemini-1.0-pro\",\"promptTokenCostPer1M\":0.5,\"provider\":\"google-gemini\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.03,\"cacheWriteTokenCostPer1M\":0.3,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"characterIsToken\":false,\"completionTokenCostPer1M\":2.5,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gemini-2.5-flash\",\"promptTokenCostPer1M\":0.3,\"provider\":\"google-gemini\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.03,\"cacheWriteTokenCostPer1M\":0.3,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"characterIsToken\":false,\"completionTokenCostPer1M\":2.5,\"contextWindow\":1048576,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":65536,\"name\":\"gemini-3.5-flash-lite\",\"notSupported\":{\"temperature\":true,\"topK\":true,\"topP\":true},\"promptTokenCostPer1M\":0.3,\"provider\":\"google-gemini\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.03,\"cacheWriteTokenCostPer1M\":0.3,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"characterIsToken\":false,\"completionTokenCostPer1M\":2.5,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gemini-flash-latest\",\"promptTokenCostPer1M\":0.3,\"provider\":\"google-gemini\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.05,\"cacheWriteTokenCostPer1M\":0.5,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"characterIsToken\":false,\"completionTokenCostPer1M\":3,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gemini-3-flash-preview\",\"promptTokenCostPer1M\":0.5,\"provider\":\"google-gemini\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"aliases\":[\"gemini-3.1-flash-image-preview\"],\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"characterIsToken\":false,\"completionTokenCostPer1M\":3,\"contextWindow\":65536,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":65536,\"name\":\"gemini-3.1-flash-image\",\"promptTokenCostPer1M\":0.5,\"provider\":\"google-gemini\",\"supported\":{\"structuredOutputs\":true},\"type\":\"image\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"characterIsToken\":false,\"completionTokenCostPer1M\":3,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"nano-banana-2\",\"promptTokenCostPer1M\":0.5,\"provider\":\"google-gemini\",\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"characterIsToken\":false,\"completionTokenCostPer1M\":5,\"currency\":\"usd\",\"isDefault\":false,\"isDeprecated\":true,\"name\":\"gemini-1.5-pro\",\"promptTokenCostPer1M\":1.25,\"provider\":\"google-gemini\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.15,\"cacheWriteTokenCostPer1M\":1.5,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"characterIsToken\":false,\"completionTokenCostPer1M\":7.5,\"contextWindow\":1048576,\"currency\":\"usd\",\"isDefault\":true,\"maxTokens\":65536,\"name\":\"gemini-3.6-flash\",\"notSupported\":{\"temperature\":true,\"topK\":true,\"topP\":true},\"promptTokenCostPer1M\":1.5,\"provider\":\"google-gemini\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.15,\"cacheWriteTokenCostPer1M\":1.5,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"characterIsToken\":false,\"completionTokenCostPer1M\":7.5,\"contextWindow\":1048576,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":65536,\"name\":\"gemini-3.7-flash\",\"notSupported\":{\"temperature\":true,\"topK\":true,\"topP\":true},\"promptTokenCostPer1M\":1.5,\"provider\":\"google-gemini\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.15,\"cacheWriteTokenCostPer1M\":1.5,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"characterIsToken\":false,\"completionTokenCostPer1M\":7.5,\"contextWindow\":1048576,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":65536,\"name\":\"gemini-3.8-flash\",\"notSupported\":{\"temperature\":true,\"topK\":true,\"topP\":true},\"promptTokenCostPer1M\":1.5,\"provider\":\"google-gemini\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.075,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"characterIsToken\":false,\"completionTokenCostPer1M\":7.5,\"contextWindow\":1048576,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":65536,\"name\":\"gemini-4-hydrogen\",\"notSupported\":{\"temperature\":true,\"topK\":true,\"topP\":true},\"promptTokenCostPer1M\":1.5,\"provider\":\"google-gemini\",\"serviceTierPricing\":{\"flex\":{\"cacheReadTokenCostPer1M\":0.0375,\"completionTokenCostPer1M\":3.75,\"promptTokenCostPer1M\":0.75},\"priority\":{\"cacheReadTokenCostPer1M\":0.135,\"completionTokenCostPer1M\":13.5,\"promptTokenCostPer1M\":2.7}},\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.15,\"cacheWriteTokenCostPer1M\":1.5,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"characterIsToken\":false,\"completionTokenCostPer1M\":9,\"contextWindow\":1048576,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":65536,\"name\":\"gemini-3.5-flash\",\"promptTokenCostPer1M\":1.5,\"provider\":\"google-gemini\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.125,\"cacheWriteTokenCostPer1M\":1.25,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"characterIsToken\":false,\"completionTokenCostPer1M\":10,\"currency\":\"usd\",\"isDefault\":false,\"longContextCacheReadTokenCostPer1M\":0.25,\"longContextCompletionTokenCostPer1M\":15,\"longContextPromptTokenCostPer1M\":2.5,\"longContextThreshold\":200000,\"name\":\"gemini-2.5-pro\",\"promptTokenCostPer1M\":1.25,\"provider\":\"google-gemini\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.125,\"cacheWriteTokenCostPer1M\":1.25,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"characterIsToken\":false,\"completionTokenCostPer1M\":10,\"currency\":\"usd\",\"isDefault\":false,\"longContextCacheReadTokenCostPer1M\":0.25,\"longContextCompletionTokenCostPer1M\":15,\"longContextPromptTokenCostPer1M\":2.5,\"longContextThreshold\":200000,\"name\":\"gemini-pro-latest\",\"promptTokenCostPer1M\":1.25,\"provider\":\"google-gemini\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"audio\":{\"input\":false,\"output\":true},\"capabilities\":{\"audioInput\":false,\"audioOutput\":true,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"characterIsToken\":false,\"completionTokenCostPer1M\":12,\"contextWindow\":8192,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":16384,\"name\":\"gemini-3.8-flash-lite-tts\",\"promptTokenCostPer1M\":1,\"provider\":\"google-gemini\",\"type\":\"audio\"},{\"aliases\":[\"gemini-3-pro-image-preview\"],\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"characterIsToken\":false,\"completionTokenCostPer1M\":12,\"contextWindow\":131072,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":32768,\"name\":\"gemini-3-pro-image\",\"promptTokenCostPer1M\":2,\"provider\":\"google-gemini\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"image\"},{\"cacheReadTokenCostPer1M\":0.2,\"cacheWriteTokenCostPer1M\":2,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"characterIsToken\":false,\"completionTokenCostPer1M\":12,\"currency\":\"usd\",\"isDefault\":false,\"longContextCacheReadTokenCostPer1M\":0.4,\"longContextCompletionTokenCostPer1M\":18,\"longContextPromptTokenCostPer1M\":4,\"longContextThreshold\":200000,\"name\":\"gemini-3.1-pro-preview\",\"promptTokenCostPer1M\":2,\"provider\":\"google-gemini\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"audio\":{\"input\":true,\"output\":false},\"capabilities\":{\"audioInput\":true,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"characterIsToken\":false,\"completionTokenCostPer1M\":12,\"contextWindow\":98304,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":32768,\"name\":\"gemini-3.5-transcribe\",\"promptTokenCostPer1M\":2,\"provider\":\"google-gemini\",\"supported\":{\"operations\":[\"transcribe\"]},\"type\":\"audio\"},{\"audio\":{\"input\":false,\"output\":true},\"capabilities\":{\"audioInput\":false,\"audioOutput\":true,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"characterIsToken\":false,\"completionTokenCostPer1M\":18,\"contextWindow\":8192,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":16384,\"name\":\"gemini-3.8-flash-tts\",\"promptTokenCostPer1M\":1,\"provider\":\"google-gemini\",\"type\":\"audio\"},{\"audio\":{\"input\":false,\"output\":true},\"capabilities\":{\"audioInput\":false,\"audioOutput\":true,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"characterIsToken\":false,\"completionTokenCostPer1M\":20,\"contextWindow\":8192,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":16384,\"name\":\"gemini-3.1-flash-tts-preview\",\"promptTokenCostPer1M\":1,\"provider\":\"google-gemini\",\"type\":\"audio\"},{\"audio\":{\"input\":true,\"output\":true},\"capabilities\":{\"audioInput\":true,\"audioOutput\":true,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"characterIsToken\":false,\"contextWindow\":131072,\"isDefault\":false,\"maxTokens\":65536,\"name\":\"gemini-3.8-live\",\"provider\":\"google-gemini\",\"type\":\"audio\"},{\"audio\":{\"input\":true,\"output\":true},\"capabilities\":{\"audioInput\":true,\"audioOutput\":true,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"characterIsToken\":false,\"contextWindow\":131072,\"isDefault\":false,\"maxTokens\":65536,\"name\":\"gemini-3.8-live-extended-thinking\",\"provider\":\"google-gemini\",\"supported\":{\"showThoughts\":true,\"thinkingBudget\":true},\"type\":\"audio\"},{\"audio\":{\"input\":true,\"output\":true},\"capabilities\":{\"audioInput\":true,\"audioOutput\":true,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"characterIsToken\":false,\"contextWindow\":131072,\"isDefault\":false,\"maxTokens\":65536,\"name\":\"gemini-3.1-flash-live-preview\",\"provider\":\"google-gemini\",\"supported\":{\"showThoughts\":true,\"thinkingBudget\":true},\"type\":\"audio\"},{\"audio\":{\"input\":true,\"output\":true},\"capabilities\":{\"audioInput\":true,\"audioOutput\":true,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"characterIsToken\":false,\"contextWindow\":131072,\"isDefault\":false,\"maxTokens\":8192,\"name\":\"gemini-2.5-flash-native-audio-preview-12-2025\",\"provider\":\"google-gemini\",\"supported\":{\"showThoughts\":true,\"thinkingBudget\":true},\"type\":\"audio\"}],\"name\":\"google-gemini\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"defaultModel\":\"Llama-3.2-3B-Instruct-q4f32_1-MLC\",\"displayName\":\"WebLLM\",\"isDynamic\":false,\"models\":[{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":0,\"contextWindow\":8192,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":2048,\"name\":\"gemma-2-2b-it-q4f32_1-MLC\",\"promptTokenCostPer1M\":0,\"provider\":\"webllm\",\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":0,\"contextWindow\":8192,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":2048,\"name\":\"gemma-2-9b-it-q4f32_1-MLC\",\"promptTokenCostPer1M\":0,\"provider\":\"webllm\",\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":0,\"contextWindow\":128000,\"currency\":\"usd\",\"isDefault\":false,\"isExpensive\":true,\"maxTokens\":4096,\"name\":\"Llama-3.1-70B-Instruct-q4f16_1-MLC\",\"promptTokenCostPer1M\":0,\"provider\":\"webllm\",\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":0,\"contextWindow\":128000,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":4096,\"name\":\"Llama-3.1-8B-Instruct-q4f32_1-MLC\",\"promptTokenCostPer1M\":0,\"provider\":\"webllm\",\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":0,\"contextWindow\":128000,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":2048,\"name\":\"Llama-3.2-1B-Instruct-q4f32_1-MLC\",\"promptTokenCostPer1M\":0,\"provider\":\"webllm\",\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":0,\"contextWindow\":128000,\"currency\":\"usd\",\"isDefault\":true,\"maxTokens\":2048,\"name\":\"Llama-3.2-3B-Instruct-q4f32_1-MLC\",\"promptTokenCostPer1M\":0,\"provider\":\"webllm\",\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":0,\"contextWindow\":32768,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":4096,\"name\":\"Mistral-7B-Instruct-v0.3-q4f32_1-MLC\",\"promptTokenCostPer1M\":0,\"provider\":\"webllm\",\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":0,\"contextWindow\":128000,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":4096,\"name\":\"Phi-3.5-mini-instruct-q4f32_1-MLC\",\"promptTokenCostPer1M\":0,\"provider\":\"webllm\",\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":0,\"contextWindow\":32768,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":2048,\"name\":\"Qwen2.5-0.5B-Instruct-q4f32_1-MLC\",\"promptTokenCostPer1M\":0,\"provider\":\"webllm\",\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":0,\"contextWindow\":32768,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":2048,\"name\":\"Qwen2.5-1.5B-Instruct-q4f32_1-MLC\",\"promptTokenCostPer1M\":0,\"provider\":\"webllm\",\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":0,\"contextWindow\":32768,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":2048,\"name\":\"Qwen2.5-3B-Instruct-q4f32_1-MLC\",\"promptTokenCostPer1M\":0,\"provider\":\"webllm\",\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":0,\"contextWindow\":32768,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":4096,\"name\":\"Qwen2.5-7B-Instruct-q4f32_1-MLC\",\"promptTokenCostPer1M\":0,\"provider\":\"webllm\",\"type\":\"text\"}],\"name\":\"webllm\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"thinking\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"]},\"defaultEmbedModel\":\"text-embedding-3-small\",\"defaultModel\":\"gpt-5-mini\",\"displayName\":\"OpenAI\",\"isDynamic\":false,\"models\":[{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":0.02,\"currency\":\"usd\",\"isDefault\":true,\"name\":\"text-embedding-3-small\",\"promptTokenCostPer1M\":0.02,\"provider\":\"openai\",\"type\":\"embeddings\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":0.1,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"text-embedding-ada-002\",\"promptTokenCostPer1M\":0.1,\"provider\":\"openai\",\"type\":\"embeddings\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":0.13,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"text-embedding-3-large\",\"promptTokenCostPer1M\":0.13,\"provider\":\"openai\",\"type\":\"embeddings\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":false},\"completionTokenCostPer1M\":0.4,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5-nano\",\"notSupported\":{\"frequencyPenalty\":true,\"presencePenalty\":true,\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":0.05,\"provider\":\"openai\",\"supported\":{\"structuredOutputs\":true,\"temperatureOne\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":0.4,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-4.1-nano\",\"promptTokenCostPer1M\":0.1,\"provider\":\"openai\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.01,\"cacheWriteTokenCostPer1M\":0.125,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":0.5,\"contextWindow\":1050000,\"currency\":\"usd\",\"isDefault\":false,\"longContextCacheReadTokenCostPer1M\":0.02,\"longContextCacheWriteTokenCostPer1M\":0.25,\"longContextCompletionTokenCostPer1M\":0.75,\"longContextPromptTokenCostPer1M\":0.2,\"longContextThreshold\":272000,\"maxTokens\":128000,\"name\":\"gpt-6-luna\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":0.1,\"provider\":\"openai\",\"supported\":{\"structuredOutputModes\":[\"native\",\"json_object\"],\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":0.6,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-4o-mini\",\"promptTokenCostPer1M\":0.15,\"provider\":\"openai\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.02,\"cacheWriteTokenCostPer1M\":0.25,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":1.2,\"contextWindow\":1050000,\"currency\":\"usd\",\"isDefault\":false,\"longContextCacheReadTokenCostPer1M\":0.04,\"longContextCompletionTokenCostPer1M\":1.8,\"longContextPromptTokenCostPer1M\":0.4,\"longContextThreshold\":272000,\"maxTokens\":128000,\"name\":\"gpt-5.6-luna\",\"notSupported\":{\"frequencyPenalty\":true,\"presencePenalty\":true,\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":0.2,\"provider\":\"openai\",\"supported\":{\"samplingWithoutReasoning\":true,\"structuredOutputs\":true,\"temperatureOne\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":false},\"completionTokenCostPer1M\":1.25,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5.4-nano\",\"notSupported\":{\"frequencyPenalty\":true,\"presencePenalty\":true,\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":0.2,\"provider\":\"openai\",\"supported\":{\"reasoningOffByDefault\":true,\"samplingWithoutReasoning\":true,\"structuredOutputs\":true,\"temperatureOne\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":1.5,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-3.5-turbo\",\"promptTokenCostPer1M\":0.5,\"provider\":\"openai\",\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":1.6,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-4.1-mini\",\"promptTokenCostPer1M\":0.4,\"provider\":\"openai\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":false},\"completionTokenCostPer1M\":2,\"currency\":\"usd\",\"isDefault\":true,\"name\":\"gpt-5-mini\",\"notSupported\":{\"frequencyPenalty\":true,\"presencePenalty\":true,\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":0.25,\"provider\":\"openai\",\"supported\":{\"structuredOutputs\":true,\"temperatureOne\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":false},\"completionTokenCostPer1M\":2,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5.1-codex-mini\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":0.25,\"provider\":\"openai\",\"supported\":{\"structuredOutputs\":true},\"type\":\"code\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":false},\"completionTokenCostPer1M\":4.5,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5.4-mini\",\"notSupported\":{\"frequencyPenalty\":true,\"presencePenalty\":true,\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":0.75,\"provider\":\"openai\",\"supported\":{\"reasoningOffByDefault\":true,\"samplingWithoutReasoning\":true,\"structuredOutputs\":true,\"temperatureOne\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":false},\"completionTokenCostPer1M\":4.4,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"o1-mini\",\"notSupported\":{\"frequencyPenalty\":true,\"presencePenalty\":true,\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":1.1,\"provider\":\"openai\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":false},\"completionTokenCostPer1M\":4.4,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"o3-mini\",\"notSupported\":{\"frequencyPenalty\":true,\"presencePenalty\":true,\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":1.1,\"provider\":\"openai\",\"supported\":{\"structuredOutputs\":true,\"temperatureOne\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":false},\"completionTokenCostPer1M\":4.4,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"o4-mini\",\"notSupported\":{\"frequencyPenalty\":true,\"presencePenalty\":true,\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":1.1,\"provider\":\"openai\",\"supported\":{\"structuredOutputs\":true,\"temperatureOne\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":8,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-4.1\",\"promptTokenCostPer1M\":2,\"provider\":\"openai\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":false},\"completionTokenCostPer1M\":8,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"o3\",\"notSupported\":{\"frequencyPenalty\":true,\"presencePenalty\":true,\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":2,\"provider\":\"openai\",\"supported\":{\"structuredOutputs\":true,\"temperatureOne\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":false},\"completionTokenCostPer1M\":10,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5\",\"notSupported\":{\"frequencyPenalty\":true,\"presencePenalty\":true,\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":1.25,\"provider\":\"openai\",\"supported\":{\"structuredOutputs\":true,\"temperatureOne\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":false},\"completionTokenCostPer1M\":10,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5-chat\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":1.25,\"provider\":\"openai\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":false},\"completionTokenCostPer1M\":10,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5-chat-latest\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":1.25,\"provider\":\"openai\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":false},\"completionTokenCostPer1M\":10,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5-codex\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":1.25,\"provider\":\"openai\",\"supported\":{\"structuredOutputs\":true},\"type\":\"code\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":false},\"completionTokenCostPer1M\":10,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5.1\",\"notSupported\":{\"frequencyPenalty\":true,\"presencePenalty\":true,\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":1.25,\"provider\":\"openai\",\"supported\":{\"reasoningOffByDefault\":true,\"samplingWithoutReasoning\":true,\"structuredOutputs\":true,\"temperatureOne\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":false},\"completionTokenCostPer1M\":10,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5.1-chat-latest\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":1.25,\"provider\":\"openai\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":false},\"completionTokenCostPer1M\":10,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5.1-codex\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":1.25,\"provider\":\"openai\",\"supported\":{\"structuredOutputs\":true},\"type\":\"code\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":false},\"completionTokenCostPer1M\":10,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5.1-codex-max\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":1.25,\"provider\":\"openai\",\"supported\":{\"structuredOutputs\":true},\"type\":\"code\"},{\"cacheReadTokenCostPer1M\":0.2,\"cacheWriteTokenCostPer1M\":2.5,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":10,\"contextWindow\":1050000,\"currency\":\"usd\",\"isDefault\":false,\"longContextCacheReadTokenCostPer1M\":0.4,\"longContextCacheWriteTokenCostPer1M\":5,\"longContextCompletionTokenCostPer1M\":15,\"longContextPromptTokenCostPer1M\":4,\"longContextThreshold\":272000,\"maxTokens\":128000,\"name\":\"gpt-6-sol\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":2,\"provider\":\"openai\",\"supported\":{\"structuredOutputModes\":[\"native\",\"json_object\"],\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.1,\"cacheWriteTokenCostPer1M\":2.5,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":10,\"contextWindow\":1050000,\"currency\":\"usd\",\"isDefault\":false,\"longContextCacheReadTokenCostPer1M\":0.2,\"longContextCacheWriteTokenCostPer1M\":5,\"longContextCompletionTokenCostPer1M\":15,\"longContextPromptTokenCostPer1M\":4,\"longContextThreshold\":272000,\"maxTokens\":128000,\"name\":\"gpt-6.1-sol\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":2,\"provider\":\"openai\",\"serviceTierPricing\":{\"flex\":{\"cacheReadTokenCostPer1M\":0.05,\"cacheWriteTokenCostPer1M\":1.25,\"completionTokenCostPer1M\":5,\"longContextCacheReadTokenCostPer1M\":0.1,\"longContextCacheWriteTokenCostPer1M\":2.5,\"longContextCompletionTokenCostPer1M\":7.5,\"longContextPromptTokenCostPer1M\":2,\"promptTokenCostPer1M\":1},\"priority\":{\"cacheReadTokenCostPer1M\":0.2,\"cacheWriteTokenCostPer1M\":5,\"completionTokenCostPer1M\":20,\"longContextCacheReadTokenCostPer1M\":0.4,\"longContextCacheWriteTokenCostPer1M\":10,\"longContextCompletionTokenCostPer1M\":30,\"longContextPromptTokenCostPer1M\":8,\"promptTokenCostPer1M\":4}},\"supported\":{\"structuredOutputModes\":[\"native\",\"json_object\"],\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":10,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-4o\",\"promptTokenCostPer1M\":2.5,\"provider\":\"openai\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.2,\"cacheWriteTokenCostPer1M\":2.5,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":12,\"contextWindow\":1050000,\"currency\":\"usd\",\"isDefault\":false,\"longContextCacheReadTokenCostPer1M\":0.4,\"longContextCompletionTokenCostPer1M\":18,\"longContextPromptTokenCostPer1M\":4,\"longContextThreshold\":272000,\"maxTokens\":128000,\"name\":\"gpt-5.6-terra\",\"notSupported\":{\"frequencyPenalty\":true,\"presencePenalty\":true,\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":2,\"provider\":\"openai\",\"supported\":{\"samplingWithoutReasoning\":true,\"structuredOutputs\":true,\"temperatureOne\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":false},\"completionTokenCostPer1M\":14,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5.2\",\"notSupported\":{\"frequencyPenalty\":true,\"presencePenalty\":true,\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":1.75,\"provider\":\"openai\",\"supported\":{\"reasoningOffByDefault\":true,\"samplingWithoutReasoning\":true,\"structuredOutputs\":true,\"temperatureOne\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":false},\"completionTokenCostPer1M\":14,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5.2-chat-latest\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":1.75,\"provider\":\"openai\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":false},\"completionTokenCostPer1M\":14,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5.2-codex\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":1.75,\"provider\":\"openai\",\"supported\":{\"structuredOutputs\":true},\"type\":\"code\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":false},\"completionTokenCostPer1M\":15,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5.4\",\"notSupported\":{\"frequencyPenalty\":true,\"presencePenalty\":true,\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":2.5,\"provider\":\"openai\",\"supported\":{\"reasoningOffByDefault\":true,\"samplingWithoutReasoning\":true,\"structuredOutputs\":true,\"temperatureOne\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":15,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"chatgpt-4o-latest\",\"promptTokenCostPer1M\":5,\"provider\":\"openai\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"aliases\":[\"gpt-5.6\"],\"cacheReadTokenCostPer1M\":0.4,\"cacheWriteTokenCostPer1M\":5,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":20,\"contextWindow\":1050000,\"currency\":\"usd\",\"isDefault\":false,\"longContextCacheReadTokenCostPer1M\":0.8,\"longContextCompletionTokenCostPer1M\":30,\"longContextPromptTokenCostPer1M\":8,\"longContextThreshold\":272000,\"maxTokens\":128000,\"name\":\"gpt-5.6-sol\",\"notSupported\":{\"frequencyPenalty\":true,\"presencePenalty\":true,\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":4,\"provider\":\"openai\",\"supported\":{\"samplingWithoutReasoning\":true,\"structuredOutputs\":true,\"temperatureOne\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.5,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":30,\"contextWindow\":1000000,\"currency\":\"usd\",\"isDefault\":false,\"longContextCacheReadTokenCostPer1M\":1,\"longContextCompletionTokenCostPer1M\":45,\"longContextPromptTokenCostPer1M\":10,\"longContextThreshold\":272000,\"name\":\"gpt-5.5\",\"notSupported\":{\"frequencyPenalty\":true,\"presencePenalty\":true,\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":5,\"provider\":\"openai\",\"supported\":{\"samplingWithoutReasoning\":true,\"structuredOutputs\":true,\"temperatureOne\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":30,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-4-turbo\",\"promptTokenCostPer1M\":10,\"provider\":\"openai\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":1,\"cacheWriteTokenCostPer1M\":12.5,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":50,\"contextWindow\":1050000,\"currency\":\"usd\",\"isDefault\":false,\"longContextCacheReadTokenCostPer1M\":2,\"longContextCacheWriteTokenCostPer1M\":25,\"longContextCompletionTokenCostPer1M\":75,\"longContextPromptTokenCostPer1M\":20,\"longContextThreshold\":272000,\"maxTokens\":128000,\"name\":\"gpt-6-astra\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":10,\"provider\":\"openai\",\"supported\":{\"structuredOutputModes\":[\"native\",\"json_object\"],\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":false},\"completionTokenCostPer1M\":60,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"o1\",\"notSupported\":{\"frequencyPenalty\":true,\"presencePenalty\":true,\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":15,\"provider\":\"openai\",\"supported\":{\"structuredOutputs\":true,\"temperatureOne\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":60,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-4\",\"promptTokenCostPer1M\":30,\"provider\":\"openai\",\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":false},\"completionTokenCostPer1M\":120,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5-pro\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":15,\"provider\":\"openai\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":false},\"completionTokenCostPer1M\":168,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5.2-pro\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":21,\"provider\":\"openai\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":180,\"contextWindow\":1000000,\"currency\":\"usd\",\"isDefault\":false,\"isExpensive\":true,\"longContextCompletionTokenCostPer1M\":270,\"longContextPromptTokenCostPer1M\":60,\"longContextThreshold\":272000,\"name\":\"gpt-5.5-pro\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":30,\"provider\":\"openai\",\"supported\":{\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"audio\":{\"input\":true,\"output\":true},\"capabilities\":{\"audioInput\":true,\"audioOutput\":true,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"isDefault\":false,\"name\":\"gpt-audio\",\"provider\":\"openai\",\"type\":\"audio\"},{\"audio\":{\"input\":true,\"output\":true},\"capabilities\":{\"audioInput\":true,\"audioOutput\":true,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"isDefault\":false,\"name\":\"gpt-audio-mini\",\"provider\":\"openai\",\"type\":\"audio\"},{\"audio\":{\"input\":true,\"output\":true},\"capabilities\":{\"audioInput\":true,\"audioOutput\":true,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"isDefault\":false,\"name\":\"gpt-audio-1.5\",\"provider\":\"openai\",\"type\":\"audio\"},{\"audio\":{\"input\":true,\"output\":true},\"capabilities\":{\"audioInput\":true,\"audioOutput\":true,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"isDefault\":false,\"name\":\"gpt-realtime-1.5\",\"provider\":\"openai\",\"type\":\"audio\"},{\"audio\":{\"input\":true,\"output\":true},\"capabilities\":{\"audioInput\":true,\"audioOutput\":true,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"isDefault\":false,\"name\":\"gpt-realtime-2\",\"provider\":\"openai\",\"supported\":{\"thinkingBudget\":true},\"type\":\"audio\"},{\"audio\":{\"input\":true,\"output\":true},\"capabilities\":{\"audioInput\":true,\"audioOutput\":true,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"isDefault\":false,\"name\":\"gpt-realtime-2.1\",\"provider\":\"openai\",\"supported\":{\"thinkingBudget\":true},\"type\":\"audio\"},{\"audio\":{\"input\":true,\"output\":true},\"capabilities\":{\"audioInput\":true,\"audioOutput\":true,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"isDefault\":false,\"name\":\"gpt-realtime-2.1-mini\",\"provider\":\"openai\",\"supported\":{\"thinkingBudget\":true},\"type\":\"audio\"},{\"audio\":{\"input\":true,\"output\":false},\"capabilities\":{\"audioInput\":true,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"isDefault\":false,\"name\":\"gpt-realtime-whisper\",\"provider\":\"openai\",\"type\":\"audio\"},{\"audio\":{\"input\":true,\"output\":true},\"capabilities\":{\"audioInput\":true,\"audioOutput\":true,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"isDefault\":false,\"name\":\"gpt-realtime-translate\",\"provider\":\"openai\",\"type\":\"audio\"},{\"audio\":{\"input\":true,\"output\":false},\"capabilities\":{\"audioInput\":true,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"isDefault\":false,\"name\":\"gpt-transcribe\",\"provider\":\"openai\",\"supported\":{\"operations\":[\"transcribe\"],\"serviceTiers\":[]},\"type\":\"audio\"}],\"name\":\"openai\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"defaultModel\":\"gemini-decision-1\",\"displayName\":\"Google Gemini Decisions\",\"isDynamic\":false,\"models\":[{\"audio\":{\"input\":true,\"output\":false},\"capabilities\":{\"audioInput\":true,\"audioOutput\":false,\"imageInput\":true,\"imageOutput\":false,\"pdfInput\":true,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"textInput\":true,\"textOutput\":false,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":false,\"videoInput\":true},\"completionTokenCostPer1M\":0,\"contextWindow\":262144,\"currency\":\"usd\",\"isDefault\":true,\"modalities\":{\"input\":[\"text\",\"image\",\"audio\",\"video\",\"pdf\"],\"output\":[]},\"name\":\"gemini-decision-1\",\"notSupported\":{\"temperature\":true,\"topK\":true,\"topP\":true},\"promptTokenCostPer1M\":0.1,\"provider\":\"google-gemini-decisions\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"}],\"name\":\"google-gemini-decisions\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"defaultModel\":\"gpt-6-luna\",\"displayName\":\"OpenAI Decisions\",\"isDynamic\":false,\"models\":[{\"cacheReadTokenCostPer1M\":0,\"cacheWriteTokenCostPer1M\":0,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":0,\"isDefault\":true,\"name\":\"gpt-6-luna\",\"promptTokenCostPer1M\":0.1,\"provider\":\"openai-decisions\",\"type\":\"text\"}],\"name\":\"openai-decisions\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"defaultModel\":\"command-r-plus\",\"displayName\":\"Cohere\",\"isDynamic\":false,\"models\":[{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":0.1,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"embed-english-light-v3.0\",\"promptTokenCostPer1M\":0.1,\"provider\":\"cohere\",\"type\":\"embeddings\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":0.1,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"embed-english-v3.0\",\"promptTokenCostPer1M\":0.1,\"provider\":\"cohere\",\"type\":\"embeddings\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":0.1,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"embed-multilingual-light-v3.0\",\"promptTokenCostPer1M\":0.1,\"provider\":\"cohere\",\"type\":\"embeddings\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":0.1,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"embed-multilingual-v3.0\",\"promptTokenCostPer1M\":0.1,\"provider\":\"cohere\",\"type\":\"embeddings\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":0.6,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"command-light\",\"promptTokenCostPer1M\":0.3,\"provider\":\"cohere\",\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":1.5,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"command\",\"promptTokenCostPer1M\":0.5,\"provider\":\"cohere\",\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":1.5,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"command-r\",\"promptTokenCostPer1M\":0.5,\"provider\":\"cohere\",\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":15,\"currency\":\"usd\",\"isDefault\":true,\"name\":\"command-r-plus\",\"promptTokenCostPer1M\":3,\"provider\":\"cohere\",\"type\":\"text\"}],\"name\":\"cohere\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"priority\"],\"thinking\":false,\"thinkingLevels\":[]},\"defaultModel\":\"mistral-small-latest\",\"displayName\":\"Mistral AI\",\"isDynamic\":false,\"models\":[{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":0.15,\"currency\":\"USD\",\"isDefault\":false,\"name\":\"mistral-nemo-latest\",\"promptTokenCostPer1M\":0.15,\"provider\":\"mistral\",\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":0.25,\"currency\":\"USD\",\"isDefault\":false,\"name\":\"open-codestral-mamba\",\"promptTokenCostPer1M\":0.25,\"provider\":\"mistral\",\"type\":\"code\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":0.25,\"currency\":\"USD\",\"isDefault\":false,\"name\":\"open-mistral-7b\",\"promptTokenCostPer1M\":0.25,\"provider\":\"mistral\",\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":0.3,\"currency\":\"USD\",\"isDefault\":false,\"name\":\"open-mistral-nemo-latest\",\"promptTokenCostPer1M\":0.3,\"provider\":\"mistral\",\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":0.6,\"currency\":\"USD\",\"isDefault\":false,\"name\":\"codestral-latest\",\"promptTokenCostPer1M\":0.2,\"provider\":\"mistral\",\"type\":\"code\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":0.6,\"currency\":\"USD\",\"isDefault\":true,\"name\":\"mistral-small-latest\",\"promptTokenCostPer1M\":0.2,\"provider\":\"mistral\",\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":0.7,\"currency\":\"USD\",\"isDefault\":false,\"name\":\"open-mixtral-8x7b\",\"promptTokenCostPer1M\":0.7,\"provider\":\"mistral\",\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":6,\"currency\":\"USD\",\"isDefault\":false,\"name\":\"mistral-large-latest\",\"promptTokenCostPer1M\":2,\"provider\":\"mistral\",\"type\":\"text\"}],\"name\":\"mistral\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"thinking\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"]},\"defaultEmbedModel\":\"text-embedding-ada-002\",\"defaultModel\":\"gpt-4o\",\"displayName\":\"OpenAI Responses\",\"isDynamic\":false,\"models\":[{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":0.4,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5-nano\",\"notSupported\":{\"frequencyPenalty\":true,\"presencePenalty\":true,\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":0.05,\"provider\":\"openai-responses\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"temperatureOne\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":0.4,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-4.1-nano\",\"promptTokenCostPer1M\":0.1,\"provider\":\"openai-responses\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.01,\"cacheWriteTokenCostPer1M\":0.125,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":0.5,\"contextWindow\":1050000,\"currency\":\"usd\",\"isDefault\":false,\"longContextCacheReadTokenCostPer1M\":0.02,\"longContextCacheWriteTokenCostPer1M\":0.25,\"longContextCompletionTokenCostPer1M\":0.75,\"longContextPromptTokenCostPer1M\":0.2,\"longContextThreshold\":272000,\"maxTokens\":128000,\"name\":\"gpt-6-luna\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":0.1,\"provider\":\"openai-responses\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":0.6,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-4o-mini\",\"promptTokenCostPer1M\":0.15,\"provider\":\"openai-responses\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.02,\"cacheWriteTokenCostPer1M\":0.25,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":1.2,\"contextWindow\":1050000,\"currency\":\"usd\",\"isDefault\":false,\"longContextCacheReadTokenCostPer1M\":0.04,\"longContextCompletionTokenCostPer1M\":1.8,\"longContextPromptTokenCostPer1M\":0.4,\"longContextThreshold\":272000,\"maxTokens\":128000,\"name\":\"gpt-5.6-luna\",\"notSupported\":{\"frequencyPenalty\":true,\"presencePenalty\":true,\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":0.2,\"provider\":\"openai-responses\",\"supported\":{\"samplingWithoutReasoning\":true,\"showThoughts\":true,\"structuredOutputs\":true,\"temperatureOne\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":1.25,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5.4-nano\",\"notSupported\":{\"frequencyPenalty\":true,\"presencePenalty\":true,\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":0.2,\"provider\":\"openai-responses\",\"supported\":{\"reasoningOffByDefault\":true,\"samplingWithoutReasoning\":true,\"showThoughts\":true,\"structuredOutputs\":true,\"temperatureOne\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":1.5,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-3.5-turbo\",\"promptTokenCostPer1M\":0.5,\"provider\":\"openai-responses\",\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":1.6,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-4.1-mini\",\"promptTokenCostPer1M\":0.4,\"provider\":\"openai-responses\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":2,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5-mini\",\"notSupported\":{\"frequencyPenalty\":true,\"presencePenalty\":true,\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":0.25,\"provider\":\"openai-responses\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"temperatureOne\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":2,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5.1-codex-mini\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":0.25,\"provider\":\"openai-responses\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"code\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":4.5,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5.4-mini\",\"notSupported\":{\"frequencyPenalty\":true,\"presencePenalty\":true,\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":0.75,\"provider\":\"openai-responses\",\"supported\":{\"reasoningOffByDefault\":true,\"samplingWithoutReasoning\":true,\"showThoughts\":true,\"structuredOutputs\":true,\"temperatureOne\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":4.4,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"o3-mini\",\"notSupported\":{\"frequencyPenalty\":true,\"presencePenalty\":true,\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":1.1,\"provider\":\"openai-responses\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":4.4,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"o4-mini\",\"notSupported\":{\"frequencyPenalty\":true,\"presencePenalty\":true,\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":1.1,\"provider\":\"openai-responses\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"temperatureOne\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":8,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-4.1\",\"promptTokenCostPer1M\":2,\"provider\":\"openai-responses\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":8,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"o3\",\"notSupported\":{\"frequencyPenalty\":true,\"presencePenalty\":true,\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":2,\"provider\":\"openai-responses\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"temperatureOne\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":10,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5\",\"notSupported\":{\"frequencyPenalty\":true,\"presencePenalty\":true,\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":1.25,\"provider\":\"openai-responses\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"temperatureOne\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":10,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5-chat\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":1.25,\"provider\":\"openai-responses\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":10,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5-chat-latest\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":1.25,\"provider\":\"openai-responses\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":10,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5-codex\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":1.25,\"provider\":\"openai-responses\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"code\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":10,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5.1\",\"notSupported\":{\"frequencyPenalty\":true,\"presencePenalty\":true,\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":1.25,\"provider\":\"openai-responses\",\"supported\":{\"reasoningOffByDefault\":true,\"samplingWithoutReasoning\":true,\"showThoughts\":true,\"structuredOutputs\":true,\"temperatureOne\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":10,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5.1-chat-latest\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":1.25,\"provider\":\"openai-responses\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":10,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5.1-codex\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":1.25,\"provider\":\"openai-responses\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"code\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":10,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5.1-codex-max\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":1.25,\"provider\":\"openai-responses\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"code\"},{\"cacheReadTokenCostPer1M\":0.2,\"cacheWriteTokenCostPer1M\":2.5,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":10,\"contextWindow\":1050000,\"currency\":\"usd\",\"isDefault\":false,\"longContextCacheReadTokenCostPer1M\":0.4,\"longContextCacheWriteTokenCostPer1M\":5,\"longContextCompletionTokenCostPer1M\":15,\"longContextPromptTokenCostPer1M\":4,\"longContextThreshold\":272000,\"maxTokens\":128000,\"name\":\"gpt-6-sol\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":2,\"provider\":\"openai-responses\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.1,\"cacheWriteTokenCostPer1M\":2.5,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":10,\"contextWindow\":1050000,\"currency\":\"usd\",\"isDefault\":false,\"longContextCacheReadTokenCostPer1M\":0.2,\"longContextCacheWriteTokenCostPer1M\":5,\"longContextCompletionTokenCostPer1M\":15,\"longContextPromptTokenCostPer1M\":4,\"longContextThreshold\":272000,\"maxTokens\":128000,\"name\":\"gpt-6.1-sol\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":2,\"provider\":\"openai-responses\",\"serviceTierPricing\":{\"flex\":{\"cacheReadTokenCostPer1M\":0.05,\"cacheWriteTokenCostPer1M\":1.25,\"completionTokenCostPer1M\":5,\"longContextCacheReadTokenCostPer1M\":0.1,\"longContextCacheWriteTokenCostPer1M\":2.5,\"longContextCompletionTokenCostPer1M\":7.5,\"longContextPromptTokenCostPer1M\":2,\"promptTokenCostPer1M\":1},\"priority\":{\"cacheReadTokenCostPer1M\":0.2,\"cacheWriteTokenCostPer1M\":5,\"completionTokenCostPer1M\":20,\"longContextCacheReadTokenCostPer1M\":0.4,\"longContextCacheWriteTokenCostPer1M\":10,\"longContextCompletionTokenCostPer1M\":30,\"longContextPromptTokenCostPer1M\":8,\"promptTokenCostPer1M\":4}},\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":10,\"currency\":\"usd\",\"isDefault\":true,\"name\":\"gpt-4o\",\"promptTokenCostPer1M\":2.5,\"provider\":\"openai-responses\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.2,\"cacheWriteTokenCostPer1M\":2.5,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":12,\"contextWindow\":1050000,\"currency\":\"usd\",\"isDefault\":false,\"longContextCacheReadTokenCostPer1M\":0.4,\"longContextCompletionTokenCostPer1M\":18,\"longContextPromptTokenCostPer1M\":4,\"longContextThreshold\":272000,\"maxTokens\":128000,\"name\":\"gpt-5.6-terra\",\"notSupported\":{\"frequencyPenalty\":true,\"presencePenalty\":true,\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":2,\"provider\":\"openai-responses\",\"supported\":{\"samplingWithoutReasoning\":true,\"showThoughts\":true,\"structuredOutputs\":true,\"temperatureOne\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":14,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5.2\",\"notSupported\":{\"frequencyPenalty\":true,\"presencePenalty\":true,\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":1.75,\"provider\":\"openai-responses\",\"supported\":{\"reasoningOffByDefault\":true,\"samplingWithoutReasoning\":true,\"showThoughts\":true,\"structuredOutputs\":true,\"temperatureOne\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":14,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5.2-chat-latest\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":1.75,\"provider\":\"openai-responses\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":14,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5.2-codex\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":1.75,\"provider\":\"openai-responses\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"code\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":15,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5.4\",\"notSupported\":{\"frequencyPenalty\":true,\"presencePenalty\":true,\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":2.5,\"provider\":\"openai-responses\",\"supported\":{\"reasoningOffByDefault\":true,\"samplingWithoutReasoning\":true,\"showThoughts\":true,\"structuredOutputs\":true,\"temperatureOne\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":15,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"chatgpt-4o-latest\",\"promptTokenCostPer1M\":5,\"provider\":\"openai-responses\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"aliases\":[\"gpt-5.6\"],\"cacheReadTokenCostPer1M\":0.4,\"cacheWriteTokenCostPer1M\":5,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":20,\"contextWindow\":1050000,\"currency\":\"usd\",\"isDefault\":false,\"longContextCacheReadTokenCostPer1M\":0.8,\"longContextCompletionTokenCostPer1M\":30,\"longContextPromptTokenCostPer1M\":8,\"longContextThreshold\":272000,\"maxTokens\":128000,\"name\":\"gpt-5.6-sol\",\"notSupported\":{\"frequencyPenalty\":true,\"presencePenalty\":true,\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":4,\"provider\":\"openai-responses\",\"supported\":{\"samplingWithoutReasoning\":true,\"showThoughts\":true,\"structuredOutputs\":true,\"temperatureOne\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.5,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":30,\"contextWindow\":1000000,\"currency\":\"usd\",\"isDefault\":false,\"longContextCacheReadTokenCostPer1M\":1,\"longContextCompletionTokenCostPer1M\":45,\"longContextPromptTokenCostPer1M\":10,\"longContextThreshold\":272000,\"name\":\"gpt-5.5\",\"notSupported\":{\"frequencyPenalty\":true,\"presencePenalty\":true,\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":5,\"provider\":\"openai-responses\",\"supported\":{\"samplingWithoutReasoning\":true,\"showThoughts\":true,\"structuredOutputs\":true,\"temperatureOne\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":30,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-4-turbo\",\"promptTokenCostPer1M\":10,\"provider\":\"openai-responses\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":1,\"cacheWriteTokenCostPer1M\":12.5,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":50,\"contextWindow\":1050000,\"currency\":\"usd\",\"isDefault\":false,\"longContextCacheReadTokenCostPer1M\":2,\"longContextCacheWriteTokenCostPer1M\":25,\"longContextCompletionTokenCostPer1M\":75,\"longContextPromptTokenCostPer1M\":20,\"longContextThreshold\":272000,\"maxTokens\":128000,\"name\":\"gpt-6-astra\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":10,\"provider\":\"openai-responses\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":60,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"o1\",\"notSupported\":{\"frequencyPenalty\":true,\"presencePenalty\":true,\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":15,\"provider\":\"openai-responses\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"temperatureOne\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":60,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-4\",\"promptTokenCostPer1M\":30,\"provider\":\"openai-responses\",\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":80,\"currency\":\"usd\",\"isDefault\":false,\"isExpensive\":true,\"name\":\"o3-pro\",\"notSupported\":{\"frequencyPenalty\":true,\"presencePenalty\":true,\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":20,\"provider\":\"openai-responses\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":120,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5-pro\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":15,\"provider\":\"openai-responses\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":168,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5.2-pro\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":21,\"provider\":\"openai-responses\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":180,\"contextWindow\":1000000,\"currency\":\"usd\",\"isDefault\":false,\"isExpensive\":true,\"longContextCompletionTokenCostPer1M\":270,\"longContextPromptTokenCostPer1M\":60,\"longContextThreshold\":272000,\"name\":\"gpt-5.5-pro\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":30,\"provider\":\"openai-responses\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":600,\"currency\":\"usd\",\"isDefault\":false,\"isExpensive\":true,\"name\":\"o1-pro\",\"notSupported\":{\"frequencyPenalty\":true,\"presencePenalty\":true,\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":150,\"provider\":\"openai-responses\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"}],\"name\":\"openai-responses\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"]},\"defaultModel\":\"claude-sonnet-5\",\"displayName\":\"Anthropic\",\"isDynamic\":false,\"models\":[{\"cacheReadTokenCostPer1M\":0.01,\"cacheWriteTokenCostPer1M\":0.125,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":0.5,\"contextWindow\":1000000,\"currency\":\"usd\",\"isDefault\":false,\"longContextCacheReadTokenCostPer1M\":0.05,\"longContextCacheWriteTokenCostPer1M\":0.625,\"longContextCompletionTokenCostPer1M\":2.5,\"longContextPromptTokenCostPer1M\":0.5,\"longContextThreshold\":100000,\"maxTokens\":128000,\"name\":\"claude-haiku-5-5\",\"notSupported\":{\"temperature\":true,\"topK\":true,\"topP\":true},\"promptTokenCostPer1M\":0.1,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"structuredOutputModes\":[\"native\",\"function\"],\"structuredOutputs\":true,\"temperatureOne\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.01,\"cacheWriteTokenCostPer1M\":0.125,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":0.5,\"contextWindow\":1000000,\"currency\":\"usd\",\"isDefault\":false,\"longContextCacheReadTokenCostPer1M\":0.05,\"longContextCacheWriteTokenCostPer1M\":0.625,\"longContextCompletionTokenCostPer1M\":2.5,\"longContextPromptTokenCostPer1M\":0.5,\"longContextThreshold\":100000,\"maxTokens\":128000,\"name\":\"claude-haiku-5-5\",\"notSupported\":{\"temperature\":true,\"topK\":true,\"topP\":true},\"promptTokenCostPer1M\":0.1,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"structuredOutputModes\":[\"native\",\"function\"],\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.03,\"cacheWriteTokenCostPer1M\":0.3,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":1.25,\"currency\":\"usd\",\"deprecatedOn\":\"2026-04-20\",\"isDefault\":false,\"isDeprecated\":true,\"maxTokens\":4096,\"name\":\"claude-3-haiku-20240307\",\"promptTokenCostPer1M\":0.25,\"provider\":\"anthropic\",\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.03,\"cacheWriteTokenCostPer1M\":0.3,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":1.25,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":4096,\"name\":\"claude-3-haiku@20240307\",\"promptTokenCostPer1M\":0.25,\"provider\":\"anthropic\",\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":2.24,\"currency\":\"usd\",\"deprecatedOn\":\"2024-11-06\",\"isDefault\":false,\"isDeprecated\":true,\"maxTokens\":4096,\"name\":\"claude-instant-1.2\",\"promptTokenCostPer1M\":0.8,\"provider\":\"anthropic\",\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.08,\"cacheWriteTokenCostPer1M\":1,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":4,\"currency\":\"usd\",\"deprecatedOn\":\"2026-02-19\",\"isDefault\":false,\"isDeprecated\":true,\"maxTokens\":8192,\"name\":\"claude-3-5-haiku-latest\",\"promptTokenCostPer1M\":0.8,\"provider\":\"anthropic\",\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.1,\"cacheWriteTokenCostPer1M\":1.25,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":5,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":8192,\"name\":\"claude-3-5-haiku@20241022\",\"promptTokenCostPer1M\":1,\"provider\":\"anthropic\",\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.1,\"cacheWriteTokenCostPer1M\":1.25,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"completionTokenCostPer1M\":5,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":200000,\"name\":\"claude-haiku-4-5\",\"notSupported\":{\"temperatureWithTopP\":true},\"promptTokenCostPer1M\":1,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.1,\"cacheWriteTokenCostPer1M\":1.25,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"completionTokenCostPer1M\":5,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":200000,\"name\":\"claude-haiku-4-5@20251001\",\"promptTokenCostPer1M\":1,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.2,\"cacheWriteTokenCostPer1M\":2.5,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":10,\"contextWindow\":1000000,\"currency\":\"usd\",\"isDefault\":true,\"maxTokens\":128000,\"name\":\"claude-sonnet-5\",\"notSupported\":{\"temperature\":true,\"topK\":true,\"topP\":true},\"promptTokenCostPer1M\":2,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"temperatureOne\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.2,\"cacheWriteTokenCostPer1M\":2.5,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":10,\"contextWindow\":1000000,\"currency\":\"usd\",\"isDefault\":true,\"maxTokens\":128000,\"name\":\"claude-sonnet-5\",\"notSupported\":{\"temperature\":true,\"topK\":true,\"topP\":true},\"promptTokenCostPer1M\":2,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.2,\"cacheWriteTokenCostPer1M\":2.5,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":10,\"contextWindow\":1000000,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":128000,\"name\":\"claude-sonnet-5-5\",\"notSupported\":{\"temperature\":true,\"topK\":true,\"topP\":true},\"promptTokenCostPer1M\":2,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"structuredOutputModes\":[\"native\"],\"structuredOutputs\":true,\"temperatureOne\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.2,\"cacheWriteTokenCostPer1M\":2.5,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":10,\"contextWindow\":1000000,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":128000,\"name\":\"claude-sonnet-5-5\",\"notSupported\":{\"temperature\":true,\"topK\":true,\"topP\":true},\"promptTokenCostPer1M\":2,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"structuredOutputModes\":[\"native\"],\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.3,\"cacheWriteTokenCostPer1M\":3.75,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":15,\"currency\":\"usd\",\"deprecatedOn\":\"2025-10-28\",\"isDefault\":false,\"isDeprecated\":true,\"maxTokens\":8192,\"name\":\"claude-3-5-sonnet-latest\",\"promptTokenCostPer1M\":3,\"provider\":\"anthropic\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.3,\"cacheWriteTokenCostPer1M\":3.75,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"completionTokenCostPer1M\":15,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":8192,\"name\":\"claude-3-5-sonnet-v2@20241022\",\"promptTokenCostPer1M\":3,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.3,\"cacheWriteTokenCostPer1M\":3.75,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":15,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":8192,\"name\":\"claude-3-5-sonnet@20240620\",\"promptTokenCostPer1M\":3,\"provider\":\"anthropic\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.3,\"cacheWriteTokenCostPer1M\":3.75,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"completionTokenCostPer1M\":15,\"currency\":\"usd\",\"deprecatedOn\":\"2026-02-19\",\"isDefault\":false,\"isDeprecated\":true,\"maxTokens\":64000,\"name\":\"claude-3-7-sonnet-latest\",\"promptTokenCostPer1M\":3,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.3,\"cacheWriteTokenCostPer1M\":3.75,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"completionTokenCostPer1M\":15,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":64000,\"name\":\"claude-3-7-sonnet@20250219\",\"promptTokenCostPer1M\":3,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.3,\"cacheWriteTokenCostPer1M\":3.75,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":15,\"currency\":\"usd\",\"deprecatedOn\":\"2025-07-21\",\"isDefault\":false,\"isDeprecated\":true,\"maxTokens\":4096,\"name\":\"claude-3-sonnet-20240229\",\"promptTokenCostPer1M\":3,\"provider\":\"anthropic\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.3,\"cacheWriteTokenCostPer1M\":3.75,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"completionTokenCostPer1M\":15,\"currency\":\"usd\",\"deprecatedOn\":\"2026-06-15\",\"isDefault\":false,\"isDeprecated\":true,\"maxTokens\":64000,\"name\":\"claude-sonnet-4-20250514\",\"promptTokenCostPer1M\":3,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.3,\"cacheWriteTokenCostPer1M\":3.75,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"completionTokenCostPer1M\":15,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":200000,\"name\":\"claude-sonnet-4-5-20250929\",\"notSupported\":{\"temperatureWithTopP\":true},\"promptTokenCostPer1M\":3,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.3,\"cacheWriteTokenCostPer1M\":3.75,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"completionTokenCostPer1M\":15,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":200000,\"name\":\"claude-sonnet-4-5@20250929\",\"promptTokenCostPer1M\":3,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.3,\"cacheWriteTokenCostPer1M\":3.75,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"completionTokenCostPer1M\":15,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":64000,\"name\":\"claude-sonnet-4-6\",\"notSupported\":{\"temperatureWithTopP\":true},\"promptTokenCostPer1M\":3,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.3,\"cacheWriteTokenCostPer1M\":3.75,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"completionTokenCostPer1M\":15,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":64000,\"name\":\"claude-sonnet-4-6\",\"promptTokenCostPer1M\":3,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.3,\"cacheWriteTokenCostPer1M\":3.75,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"completionTokenCostPer1M\":15,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":64000,\"name\":\"claude-sonnet-4@20250514\",\"promptTokenCostPer1M\":3,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.2,\"cacheWriteTokenCostPer1M\":5,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":20,\"contextWindow\":1000000,\"currency\":\"usd\",\"fastCacheReadTokenCostPer1M\":0.4,\"fastCacheWriteTokenCostPer1M\":10,\"fastCompletionTokenCostPer1M\":40,\"fastPromptTokenCostPer1M\":8,\"isDefault\":false,\"maxTokens\":128000,\"name\":\"claude-opus-5-5\",\"notSupported\":{\"temperature\":true,\"topK\":true,\"topP\":true},\"promptTokenCostPer1M\":4,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"structuredOutputModes\":[\"native\"],\"structuredOutputs\":true,\"temperatureOne\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.2,\"cacheWriteTokenCostPer1M\":5,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":20,\"contextWindow\":1000000,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":128000,\"name\":\"claude-opus-5-5\",\"notSupported\":{\"temperature\":true,\"topK\":true,\"topP\":true},\"promptTokenCostPer1M\":4,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"structuredOutputModes\":[\"native\"],\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.5,\"cacheWriteTokenCostPer1M\":6.25,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"completionTokenCostPer1M\":25,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":64000,\"name\":\"claude-opus-4-5-20251101\",\"notSupported\":{\"temperatureWithTopP\":true},\"promptTokenCostPer1M\":5,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.5,\"cacheWriteTokenCostPer1M\":6.25,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"completionTokenCostPer1M\":25,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":64000,\"name\":\"claude-opus-4-5@20251101\",\"promptTokenCostPer1M\":5,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.5,\"cacheWriteTokenCostPer1M\":6.25,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"completionTokenCostPer1M\":25,\"contextWindow\":1000000,\"currency\":\"usd\",\"fastCacheReadTokenCostPer1M\":3,\"fastCacheWriteTokenCostPer1M\":37.5,\"fastCompletionTokenCostPer1M\":150,\"fastPromptTokenCostPer1M\":30,\"isDefault\":false,\"maxTokens\":128000,\"name\":\"claude-opus-4-6\",\"notSupported\":{\"temperatureWithTopP\":true},\"promptTokenCostPer1M\":5,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.5,\"cacheWriteTokenCostPer1M\":6.25,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"completionTokenCostPer1M\":25,\"contextWindow\":1000000,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":128000,\"name\":\"claude-opus-4-6\",\"promptTokenCostPer1M\":5,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.5,\"cacheWriteTokenCostPer1M\":6.25,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":25,\"contextWindow\":1000000,\"currency\":\"usd\",\"fastCacheReadTokenCostPer1M\":3,\"fastCacheWriteTokenCostPer1M\":37.5,\"fastCompletionTokenCostPer1M\":150,\"fastPromptTokenCostPer1M\":30,\"isDefault\":false,\"maxTokens\":128000,\"name\":\"claude-opus-4-7\",\"notSupported\":{\"temperature\":true,\"topK\":true,\"topP\":true},\"promptTokenCostPer1M\":5,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"temperatureOne\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.5,\"cacheWriteTokenCostPer1M\":6.25,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":25,\"contextWindow\":1000000,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":128000,\"name\":\"claude-opus-4-7\",\"notSupported\":{\"temperature\":true,\"topK\":true,\"topP\":true},\"promptTokenCostPer1M\":5,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.5,\"cacheWriteTokenCostPer1M\":6.25,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":25,\"contextWindow\":1000000,\"currency\":\"usd\",\"fastCacheReadTokenCostPer1M\":1,\"fastCacheWriteTokenCostPer1M\":12.5,\"fastCompletionTokenCostPer1M\":50,\"fastPromptTokenCostPer1M\":10,\"isDefault\":false,\"maxTokens\":128000,\"name\":\"claude-opus-4-8\",\"notSupported\":{\"temperature\":true,\"topK\":true,\"topP\":true},\"promptTokenCostPer1M\":5,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"temperatureOne\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.5,\"cacheWriteTokenCostPer1M\":6.25,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":25,\"contextWindow\":1000000,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":128000,\"name\":\"claude-opus-4-8\",\"notSupported\":{\"temperature\":true,\"topK\":true,\"topP\":true},\"promptTokenCostPer1M\":5,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.5,\"cacheWriteTokenCostPer1M\":6.25,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":25,\"contextWindow\":1000000,\"currency\":\"usd\",\"fastCacheReadTokenCostPer1M\":1,\"fastCacheWriteTokenCostPer1M\":12.5,\"fastCompletionTokenCostPer1M\":50,\"fastPromptTokenCostPer1M\":10,\"isDefault\":false,\"maxTokens\":128000,\"name\":\"claude-opus-5\",\"notSupported\":{\"temperature\":true,\"topK\":true,\"topP\":true},\"promptTokenCostPer1M\":5,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"temperatureOne\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.5,\"cacheWriteTokenCostPer1M\":6.25,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":25,\"contextWindow\":1000000,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":128000,\"name\":\"claude-opus-5\",\"notSupported\":{\"temperature\":true,\"topK\":true,\"topP\":true},\"promptTokenCostPer1M\":5,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":25,\"currency\":\"usd\",\"deprecatedOn\":\"2025-07-21\",\"isDefault\":false,\"isDeprecated\":true,\"maxTokens\":4096,\"name\":\"claude-2.1\",\"promptTokenCostPer1M\":8,\"provider\":\"anthropic\",\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":1,\"cacheWriteTokenCostPer1M\":12.5,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":50,\"contextWindow\":1000000,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":128000,\"name\":\"claude-fable-5\",\"notSupported\":{\"temperature\":true,\"topK\":true,\"topP\":true},\"promptTokenCostPer1M\":10,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"temperatureOne\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":1,\"cacheWriteTokenCostPer1M\":12.5,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":50,\"contextWindow\":1000000,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":128000,\"name\":\"claude-fable-5\",\"notSupported\":{\"temperature\":true,\"topK\":true,\"topP\":true},\"promptTokenCostPer1M\":10,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.25,\"cacheWriteTokenCostPer1M\":12.5,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":50,\"contextWindow\":1000000,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":128000,\"name\":\"claude-fable-5-1\",\"notSupported\":{\"temperature\":true,\"topK\":true,\"topP\":true},\"promptTokenCostPer1M\":10,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"structuredOutputModes\":[\"native\"],\"structuredOutputs\":true,\"temperatureOne\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.25,\"cacheWriteTokenCostPer1M\":12.5,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":50,\"contextWindow\":1000000,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":128000,\"name\":\"claude-fable-5-1\",\"notSupported\":{\"temperature\":true,\"topK\":true,\"topP\":true},\"promptTokenCostPer1M\":10,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"structuredOutputModes\":[\"native\"],\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":1.5,\"cacheWriteTokenCostPer1M\":18.75,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":75,\"currency\":\"usd\",\"deprecatedOn\":\"2026-01-05\",\"isDefault\":false,\"isDeprecated\":true,\"maxTokens\":4096,\"name\":\"claude-3-opus-latest\",\"promptTokenCostPer1M\":15,\"provider\":\"anthropic\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":1.5,\"cacheWriteTokenCostPer1M\":18.75,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":75,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":4096,\"name\":\"claude-3-opus@20240229\",\"promptTokenCostPer1M\":15,\"provider\":\"anthropic\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":1.5,\"cacheWriteTokenCostPer1M\":18.75,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"completionTokenCostPer1M\":75,\"currency\":\"usd\",\"deprecatedOn\":\"2026-08-05\",\"isDefault\":false,\"isDeprecated\":true,\"maxTokens\":32000,\"name\":\"claude-opus-4-1-20250805\",\"promptTokenCostPer1M\":15,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":1.5,\"cacheWriteTokenCostPer1M\":18.75,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"completionTokenCostPer1M\":75,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":32000,\"name\":\"claude-opus-4-1@20250805\",\"promptTokenCostPer1M\":15,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":1.5,\"cacheWriteTokenCostPer1M\":18.75,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"completionTokenCostPer1M\":75,\"currency\":\"usd\",\"deprecatedOn\":\"2026-06-15\",\"isDefault\":false,\"isDeprecated\":true,\"maxTokens\":32000,\"name\":\"claude-opus-4-20250514\",\"promptTokenCostPer1M\":15,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":1.5,\"cacheWriteTokenCostPer1M\":18.75,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"completionTokenCostPer1M\":75,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":32000,\"name\":\"claude-opus-4@20250514\",\"promptTokenCostPer1M\":15,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"}],\"name\":\"anthropic\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"priority\"],\"thinking\":true,\"thinkingLevels\":[\"minimal\",\"low\",\"medium\",\"high\",\"highest\"]},\"defaultModel\":\"grok-4.6\",\"displayName\":\"xAI Grok\",\"isDynamic\":false,\"models\":[{\"aliases\":[\"grok-4-1-fast-non-reasoning-latest\"],\"cacheReadTokenCostPer1M\":0.05,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":0.5,\"contextWindow\":2000000,\"currency\":\"USD\",\"isDefault\":false,\"name\":\"grok-4-1-fast-non-reasoning\",\"promptTokenCostPer1M\":0.2,\"provider\":\"grok\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"aliases\":[\"grok-4-1-fast-reasoning-latest\"],\"cacheReadTokenCostPer1M\":0.05,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":0.5,\"contextWindow\":2000000,\"currency\":\"USD\",\"isDefault\":false,\"name\":\"grok-4-1-fast-reasoning\",\"promptTokenCostPer1M\":0.2,\"provider\":\"grok\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"completionTokenCostPer1M\":0.5,\"currency\":\"USD\",\"isDefault\":false,\"name\":\"grok-3-mini\",\"promptTokenCostPer1M\":0.3,\"provider\":\"grok\",\"supported\":{\"thinkingBudget\":true},\"type\":\"text\"},{\"aliases\":[\"grok-4.20-multi-agent-0309\",\"grok-4.20-multi-agent-latest\"],\"cacheReadTokenCostPer1M\":0.2,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":2.5,\"contextWindow\":2000000,\"currency\":\"USD\",\"isDefault\":false,\"name\":\"grok-4.20-multi-agent\",\"promptTokenCostPer1M\":1.25,\"provider\":\"grok\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"aliases\":[\"grok-4.20-0309-non-reasoning\",\"grok-4.20-non-reasoning-latest\"],\"cacheReadTokenCostPer1M\":0.2,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":2.5,\"contextWindow\":2000000,\"currency\":\"USD\",\"isDefault\":false,\"name\":\"grok-4.20-non-reasoning\",\"promptTokenCostPer1M\":1.25,\"provider\":\"grok\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"aliases\":[\"grok-4.20-0309-reasoning\",\"grok-4.20-reasoning-latest\",\"grok-4.20\",\"grok-4.20-0309\"],\"cacheReadTokenCostPer1M\":0.2,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":2.5,\"contextWindow\":2000000,\"currency\":\"USD\",\"isDefault\":false,\"name\":\"grok-4.20-reasoning\",\"promptTokenCostPer1M\":1.25,\"provider\":\"grok\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"aliases\":[\"grok-4.3-latest\",\"grok-latest\"],\"cacheReadTokenCostPer1M\":0.2,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"completionTokenCostPer1M\":2.5,\"contextWindow\":1000000,\"currency\":\"USD\",\"isDefault\":false,\"name\":\"grok-4.3\",\"promptTokenCostPer1M\":1.25,\"provider\":\"grok\",\"supported\":{\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"completionTokenCostPer1M\":4,\"currency\":\"USD\",\"isDefault\":false,\"name\":\"grok-3-mini-fast\",\"promptTokenCostPer1M\":0.6,\"provider\":\"grok\",\"supported\":{\"thinkingBudget\":true},\"type\":\"text\"},{\"aliases\":[\"grok-4.5-latest\",\"grok-build-latest\"],\"cacheReadTokenCostPer1M\":0.3,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"completionTokenCostPer1M\":6,\"contextWindow\":500000,\"currency\":\"USD\",\"isDefault\":false,\"name\":\"grok-4.5\",\"promptTokenCostPer1M\":2,\"provider\":\"grok\",\"supported\":{\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":15,\"currency\":\"USD\",\"isDefault\":false,\"name\":\"grok-3\",\"promptTokenCostPer1M\":3,\"provider\":\"grok\",\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":25,\"currency\":\"USD\",\"isDefault\":false,\"name\":\"grok-3-fast\",\"promptTokenCostPer1M\":5,\"provider\":\"grok\",\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"currency\":\"USD\",\"isDefault\":true,\"name\":\"grok-4.6\",\"provider\":\"grok\",\"supported\":{\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":true,\"audioOutput\":true,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"currency\":\"USD\",\"isDefault\":false,\"name\":\"grok-voice-think-fast-1.0\",\"provider\":\"grok\",\"type\":\"audio\"},{\"capabilities\":{\"audioInput\":true,\"audioOutput\":true,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"currency\":\"USD\",\"isDefault\":false,\"name\":\"grok-voice-fast-1.0\",\"provider\":\"grok\",\"type\":\"audio\"}],\"name\":\"grok\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"defaultModel\":\"reka-core\",\"displayName\":\"Reka\",\"isDynamic\":false,\"models\":[{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":1,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"reka-edge\",\"promptTokenCostPer1M\":0.4,\"provider\":\"reka\",\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":2,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"reka-flash\",\"promptTokenCostPer1M\":0.8,\"provider\":\"reka\",\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":15,\"currency\":\"usd\",\"isDefault\":true,\"name\":\"reka-core\",\"promptTokenCostPer1M\":3,\"provider\":\"reka\",\"type\":\"text\"}],\"name\":\"reka\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"]},\"defaultModel\":\"deepseek-flash\",\"displayName\":\"DeepSeek\",\"isDynamic\":false,\"models\":[{\"cacheReadTokenCostPer1M\":0.006,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageInput\":true,\"imageOutput\":false,\"pdfInput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":false,\"temperature\":true,\"textInput\":true,\"textOutput\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true,\"videoInput\":false},\"completionTokenCostPer1M\":1.2,\"contextWindow\":1048576,\"currency\":\"USD\",\"isDefault\":true,\"maxTokens\":393216,\"modalities\":{\"input\":[\"text\",\"image\"],\"output\":[\"text\"]},\"name\":\"deepseek-flash\",\"promptTokenCostPer1M\":0.3,\"provider\":\"deepseek\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":false,\"thinkingBudget\":true},\"type\":\"text\"},{\"aliases\":[\"deepseek-chat\",\"deepseek-reasoner\"],\"cacheReadTokenCostPer1M\":0.006,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"completionTokenCostPer1M\":1.2,\"contextWindow\":1048576,\"currency\":\"USD\",\"isDefault\":false,\"isDeprecated\":true,\"maxTokens\":393216,\"name\":\"deepseek-v4-flash\",\"promptTokenCostPer1M\":0.3,\"provider\":\"deepseek\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":false,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.044,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageInput\":false,\"imageOutput\":false,\"pdfInput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":false,\"temperature\":true,\"textInput\":true,\"textOutput\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true,\"videoInput\":false},\"completionTokenCostPer1M\":3.96,\"contextWindow\":1048576,\"currency\":\"USD\",\"isDefault\":false,\"maxTokens\":393216,\"modalities\":{\"input\":[\"text\"],\"output\":[\"text\"]},\"name\":\"deepseek-v4-pro\",\"promptTokenCostPer1M\":1.32,\"provider\":\"deepseek\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":false,\"thinkingBudget\":true},\"type\":\"text\"}],\"name\":\"deepseek\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"]},\"defaultModel\":\"deepseek-flash\",\"displayName\":\"DeepSeek Responses\",\"isDynamic\":false,\"models\":[{\"cacheReadTokenCostPer1M\":0.006,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageInput\":true,\"imageOutput\":false,\"pdfInput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":false,\"temperature\":true,\"textInput\":true,\"textOutput\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true,\"videoInput\":false},\"completionTokenCostPer1M\":1.2,\"contextWindow\":1048576,\"currency\":\"USD\",\"isDefault\":true,\"maxTokens\":393216,\"modalities\":{\"input\":[\"text\",\"image\"],\"output\":[\"text\"]},\"name\":\"deepseek-flash\",\"promptTokenCostPer1M\":0.3,\"provider\":\"deepseek-responses\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":false,\"thinkingBudget\":true},\"type\":\"text\"},{\"aliases\":[\"deepseek-chat\",\"deepseek-reasoner\"],\"cacheReadTokenCostPer1M\":0.006,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"completionTokenCostPer1M\":1.2,\"contextWindow\":1048576,\"currency\":\"USD\",\"isDefault\":false,\"isDeprecated\":true,\"maxTokens\":393216,\"name\":\"deepseek-v4-flash\",\"promptTokenCostPer1M\":0.3,\"provider\":\"deepseek-responses\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":false,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.044,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageInput\":false,\"imageOutput\":false,\"pdfInput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":false,\"temperature\":true,\"textInput\":true,\"textOutput\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true,\"videoInput\":false},\"completionTokenCostPer1M\":3.96,\"contextWindow\":1048576,\"currency\":\"USD\",\"isDefault\":false,\"maxTokens\":393216,\"modalities\":{\"input\":[\"text\"],\"output\":[\"text\"]},\"name\":\"deepseek-v4-pro\",\"promptTokenCostPer1M\":1.32,\"provider\":\"deepseek-responses\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":false,\"thinkingBudget\":true},\"type\":\"text\"}],\"name\":\"deepseek-responses\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"OpenAI Compatible\",\"isDynamic\":true,\"models\":[],\"name\":\"openai-compatible\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"priority\"],\"thinking\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"]},\"displayName\":\"Azure OpenAI\",\"isDynamic\":true,\"models\":[],\"name\":\"azure-openai\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":true,\"thinkingLevels\":[\"minimal\",\"low\",\"medium\",\"high\",\"highest\"]},\"defaultModel\":\"muse-spark-1.3\",\"displayName\":\"Meta Model API\",\"isDynamic\":false,\"models\":[{\"audio\":{\"input\":true,\"output\":false},\"capabilities\":{\"audioInput\":true,\"audioOutput\":false,\"imageInput\":true,\"imageOutput\":false,\"pdfInput\":true,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"textInput\":true,\"textOutput\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true,\"videoInput\":true},\"contextWindow\":1048576,\"dataUse\":{\"providerTraining\":\"not-used\"},\"isDefault\":true,\"modalities\":{\"input\":[\"text\",\"image\",\"audio\",\"video\",\"pdf\"],\"output\":[\"text\"]},\"name\":\"muse-spark-1.3\",\"provider\":\"meta\",\"supported\":{\"operations\":[\"chat\"],\"showThoughts\":true,\"structuredOutputModes\":[\"native\",\"function\",\"json_object\"],\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"audio\":{\"input\":true,\"output\":false},\"capabilities\":{\"audioInput\":true,\"audioOutput\":false,\"imageInput\":true,\"imageOutput\":false,\"pdfInput\":true,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"textInput\":true,\"textOutput\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true,\"videoInput\":true},\"contextWindow\":1048576,\"dataUse\":{\"appliesTo\":[\"prompt\",\"completion\"],\"providerTraining\":\"allowed\"},\"isDefault\":false,\"modalities\":{\"input\":[\"text\",\"image\",\"audio\",\"video\",\"pdf\"],\"output\":[\"text\"]},\"name\":\"muse-spark-1.3-contributor\",\"provider\":\"meta\",\"supported\":{\"operations\":[\"chat\"],\"showThoughts\":true,\"structuredOutputModes\":[\"native\",\"function\",\"json_object\"],\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"audio\":{\"input\":true,\"output\":false},\"capabilities\":{\"audioInput\":true,\"audioOutput\":false,\"imageInput\":true,\"imageOutput\":false,\"pdfInput\":true,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"textInput\":true,\"textOutput\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true,\"videoInput\":true},\"contextWindow\":1048576,\"dataUse\":{\"providerTraining\":\"not-used\"},\"isDefault\":false,\"modalities\":{\"input\":[\"text\",\"image\",\"audio\",\"video\",\"pdf\"],\"output\":[\"text\"]},\"name\":\"muse-spark-1.2\",\"provider\":\"meta\",\"supported\":{\"operations\":[\"chat\"],\"showThoughts\":true,\"structuredOutputModes\":[\"native\",\"function\",\"json_object\"],\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"audio\":{\"input\":true,\"output\":false},\"capabilities\":{\"audioInput\":true,\"audioOutput\":false,\"imageInput\":true,\"imageOutput\":false,\"pdfInput\":true,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"textInput\":true,\"textOutput\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true,\"videoInput\":true},\"contextWindow\":1048576,\"dataUse\":{\"appliesTo\":[\"prompt\",\"completion\"],\"providerTraining\":\"allowed\"},\"isDefault\":false,\"modalities\":{\"input\":[\"text\",\"image\",\"audio\",\"video\",\"pdf\"],\"output\":[\"text\"]},\"name\":\"muse-spark-1.2-contributor\",\"provider\":\"meta\",\"supported\":{\"operations\":[\"chat\"],\"showThoughts\":true,\"structuredOutputModes\":[\"native\",\"function\",\"json_object\"],\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"audio\":{\"input\":true,\"output\":false},\"capabilities\":{\"audioInput\":true,\"audioOutput\":false,\"imageInput\":true,\"imageOutput\":false,\"pdfInput\":true,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"textInput\":true,\"textOutput\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true,\"videoInput\":true},\"contextWindow\":1048576,\"dataUse\":{\"providerTraining\":\"not-used\"},\"isDefault\":false,\"modalities\":{\"input\":[\"text\",\"image\",\"audio\",\"video\",\"pdf\"],\"output\":[\"text\"]},\"name\":\"muse-spark-1.1\",\"provider\":\"meta\",\"supported\":{\"operations\":[\"chat\"],\"showThoughts\":true,\"structuredOutputModes\":[\"native\",\"function\",\"json_object\"],\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageInput\":true,\"imageOutput\":true,\"pdfInput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":false,\"textInput\":true,\"textOutput\":false,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":false,\"videoInput\":false},\"dataUse\":{\"providerTraining\":\"not-used\"},\"isDefault\":false,\"modalities\":{\"input\":[\"text\",\"image\"],\"output\":[\"image\"]},\"name\":\"muse-image-1.0\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"provider\":\"meta\",\"supported\":{\"imageOutput\":true,\"operations\":[\"chat\"]},\"type\":\"image\"},{\"audio\":{\"input\":true,\"output\":false},\"capabilities\":{\"audioInput\":true,\"audioOutput\":false,\"imageInput\":false,\"imageOutput\":false,\"pdfInput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":false,\"textInput\":false,\"textOutput\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":false,\"videoInput\":false},\"dataUse\":{\"providerTraining\":\"not-used\"},\"isDefault\":false,\"modalities\":{\"input\":[\"audio\"],\"output\":[\"text\"]},\"name\":\"muse-voice-transcribe-1.0\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"provider\":\"meta\",\"supported\":{\"operations\":[\"chat\",\"transcribe\"]},\"type\":\"audio\"}],\"name\":\"meta\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":true,\"thinkingLevels\":[\"minimal\",\"low\",\"medium\",\"high\",\"highest\"]},\"defaultModel\":\"muse-spark-1.3\",\"displayName\":\"Meta Model API Chat Completions\",\"isDynamic\":false,\"models\":[{\"audio\":{\"input\":true,\"output\":false},\"capabilities\":{\"audioInput\":true,\"audioOutput\":false,\"imageInput\":true,\"imageOutput\":false,\"pdfInput\":true,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"textInput\":true,\"textOutput\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true,\"videoInput\":true},\"contextWindow\":1048576,\"dataUse\":{\"providerTraining\":\"not-used\"},\"isDefault\":true,\"modalities\":{\"input\":[\"text\",\"image\",\"audio\",\"video\",\"pdf\"],\"output\":[\"text\"]},\"name\":\"muse-spark-1.3\",\"provider\":\"meta-chat\",\"supported\":{\"operations\":[\"chat\"],\"showThoughts\":true,\"structuredOutputModes\":[\"native\",\"function\",\"json_object\"],\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"audio\":{\"input\":true,\"output\":false},\"capabilities\":{\"audioInput\":true,\"audioOutput\":false,\"imageInput\":true,\"imageOutput\":false,\"pdfInput\":true,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"textInput\":true,\"textOutput\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true,\"videoInput\":true},\"contextWindow\":1048576,\"dataUse\":{\"appliesTo\":[\"prompt\",\"completion\"],\"providerTraining\":\"allowed\"},\"isDefault\":false,\"modalities\":{\"input\":[\"text\",\"image\",\"audio\",\"video\",\"pdf\"],\"output\":[\"text\"]},\"name\":\"muse-spark-1.3-contributor\",\"provider\":\"meta-chat\",\"supported\":{\"operations\":[\"chat\"],\"showThoughts\":true,\"structuredOutputModes\":[\"native\",\"function\",\"json_object\"],\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"audio\":{\"input\":true,\"output\":false},\"capabilities\":{\"audioInput\":true,\"audioOutput\":false,\"imageInput\":true,\"imageOutput\":false,\"pdfInput\":true,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"textInput\":true,\"textOutput\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true,\"videoInput\":true},\"contextWindow\":1048576,\"dataUse\":{\"providerTraining\":\"not-used\"},\"isDefault\":false,\"modalities\":{\"input\":[\"text\",\"image\",\"audio\",\"video\",\"pdf\"],\"output\":[\"text\"]},\"name\":\"muse-spark-1.2\",\"provider\":\"meta-chat\",\"supported\":{\"operations\":[\"chat\"],\"showThoughts\":true,\"structuredOutputModes\":[\"native\",\"function\",\"json_object\"],\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"audio\":{\"input\":true,\"output\":false},\"capabilities\":{\"audioInput\":true,\"audioOutput\":false,\"imageInput\":true,\"imageOutput\":false,\"pdfInput\":true,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"textInput\":true,\"textOutput\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true,\"videoInput\":true},\"contextWindow\":1048576,\"dataUse\":{\"appliesTo\":[\"prompt\",\"completion\"],\"providerTraining\":\"allowed\"},\"isDefault\":false,\"modalities\":{\"input\":[\"text\",\"image\",\"audio\",\"video\",\"pdf\"],\"output\":[\"text\"]},\"name\":\"muse-spark-1.2-contributor\",\"provider\":\"meta-chat\",\"supported\":{\"operations\":[\"chat\"],\"showThoughts\":true,\"structuredOutputModes\":[\"native\",\"function\",\"json_object\"],\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"audio\":{\"input\":true,\"output\":false},\"capabilities\":{\"audioInput\":true,\"audioOutput\":false,\"imageInput\":true,\"imageOutput\":false,\"pdfInput\":true,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"textInput\":true,\"textOutput\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true,\"videoInput\":true},\"contextWindow\":1048576,\"dataUse\":{\"providerTraining\":\"not-used\"},\"isDefault\":false,\"modalities\":{\"input\":[\"text\",\"image\",\"audio\",\"video\",\"pdf\"],\"output\":[\"text\"]},\"name\":\"muse-spark-1.1\",\"provider\":\"meta-chat\",\"supported\":{\"operations\":[\"chat\"],\"showThoughts\":true,\"structuredOutputModes\":[\"native\",\"function\",\"json_object\"],\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"}],\"name\":\"meta-chat\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":true,\"thinkingLevels\":[\"minimal\",\"low\",\"medium\",\"high\",\"highest\"]},\"defaultModel\":\"muse-spark-1.3\",\"displayName\":\"Meta Model API Messages\",\"isDynamic\":false,\"models\":[{\"audio\":{\"input\":true,\"output\":false},\"capabilities\":{\"audioInput\":true,\"audioOutput\":false,\"imageInput\":true,\"imageOutput\":false,\"pdfInput\":true,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"textInput\":true,\"textOutput\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true,\"videoInput\":true},\"contextWindow\":1048576,\"dataUse\":{\"providerTraining\":\"not-used\"},\"isDefault\":true,\"modalities\":{\"input\":[\"text\",\"image\",\"audio\",\"video\",\"pdf\"],\"output\":[\"text\"]},\"name\":\"muse-spark-1.3\",\"provider\":\"meta-messages\",\"supported\":{\"operations\":[\"chat\"],\"showThoughts\":true,\"structuredOutputModes\":[\"native\",\"function\"],\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"audio\":{\"input\":true,\"output\":false},\"capabilities\":{\"audioInput\":true,\"audioOutput\":false,\"imageInput\":true,\"imageOutput\":false,\"pdfInput\":true,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"textInput\":true,\"textOutput\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true,\"videoInput\":true},\"contextWindow\":1048576,\"dataUse\":{\"appliesTo\":[\"prompt\",\"completion\"],\"providerTraining\":\"allowed\"},\"isDefault\":false,\"modalities\":{\"input\":[\"text\",\"image\",\"audio\",\"video\",\"pdf\"],\"output\":[\"text\"]},\"name\":\"muse-spark-1.3-contributor\",\"provider\":\"meta-messages\",\"supported\":{\"operations\":[\"chat\"],\"showThoughts\":true,\"structuredOutputModes\":[\"native\",\"function\"],\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"audio\":{\"input\":true,\"output\":false},\"capabilities\":{\"audioInput\":true,\"audioOutput\":false,\"imageInput\":true,\"imageOutput\":false,\"pdfInput\":true,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"textInput\":true,\"textOutput\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true,\"videoInput\":true},\"contextWindow\":1048576,\"dataUse\":{\"providerTraining\":\"not-used\"},\"isDefault\":false,\"modalities\":{\"input\":[\"text\",\"image\",\"audio\",\"video\",\"pdf\"],\"output\":[\"text\"]},\"name\":\"muse-spark-1.2\",\"provider\":\"meta-messages\",\"supported\":{\"operations\":[\"chat\"],\"showThoughts\":true,\"structuredOutputModes\":[\"native\",\"function\"],\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"audio\":{\"input\":true,\"output\":false},\"capabilities\":{\"audioInput\":true,\"audioOutput\":false,\"imageInput\":true,\"imageOutput\":false,\"pdfInput\":true,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"textInput\":true,\"textOutput\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true,\"videoInput\":true},\"contextWindow\":1048576,\"dataUse\":{\"appliesTo\":[\"prompt\",\"completion\"],\"providerTraining\":\"allowed\"},\"isDefault\":false,\"modalities\":{\"input\":[\"text\",\"image\",\"audio\",\"video\",\"pdf\"],\"output\":[\"text\"]},\"name\":\"muse-spark-1.2-contributor\",\"provider\":\"meta-messages\",\"supported\":{\"operations\":[\"chat\"],\"showThoughts\":true,\"structuredOutputModes\":[\"native\",\"function\"],\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"audio\":{\"input\":true,\"output\":false},\"capabilities\":{\"audioInput\":true,\"audioOutput\":false,\"imageInput\":true,\"imageOutput\":false,\"pdfInput\":true,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"textInput\":true,\"textOutput\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true,\"videoInput\":true},\"contextWindow\":1048576,\"dataUse\":{\"providerTraining\":\"not-used\"},\"isDefault\":false,\"modalities\":{\"input\":[\"text\",\"image\",\"audio\",\"video\",\"pdf\"],\"output\":[\"text\"]},\"name\":\"muse-spark-1.1\",\"provider\":\"meta-messages\",\"supported\":{\"operations\":[\"chat\"],\"showThoughts\":true,\"structuredOutputModes\":[\"native\",\"function\"],\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"}],\"name\":\"meta-messages\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Together AI\",\"isDynamic\":true,\"models\":[],\"name\":\"together\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"OpenRouter\",\"isDynamic\":true,\"models\":[],\"name\":\"openrouter\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"OrcaRouter\",\"isDynamic\":true,\"models\":[],\"name\":\"orcarouter\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"priority\"],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Fireworks AI\",\"isDynamic\":true,\"models\":[],\"name\":\"fireworks\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Hugging Face Router\",\"isDynamic\":true,\"models\":[],\"name\":\"huggingface-router\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Amazon Bedrock\",\"isDynamic\":true,\"models\":[],\"name\":\"amazon-bedrock\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"priority\"],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Azure AI Foundry\",\"isDynamic\":true,\"models\":[],\"name\":\"azure-foundry\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Vertex AI OpenAI Compatibility\",\"isDynamic\":true,\"models\":[],\"name\":\"vertex-ai\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"priority\"],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Databricks Model Serving\",\"isDynamic\":true,\"models\":[],\"name\":\"databricks\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Baseten Model APIs\",\"isDynamic\":true,\"models\":[],\"name\":\"baseten\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Groq\",\"isDynamic\":true,\"models\":[],\"name\":\"groq\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Cerebras Inference\",\"isDynamic\":true,\"models\":[],\"name\":\"cerebras\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"priority\"],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"DeepInfra\",\"isDynamic\":true,\"models\":[],\"name\":\"deepinfra\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"SambaNova Cloud\",\"isDynamic\":true,\"models\":[],\"name\":\"sambanova\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Nebius AI Studio\",\"isDynamic\":true,\"models\":[],\"name\":\"nebius\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Novita AI\",\"isDynamic\":true,\"models\":[],\"name\":\"novita\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Hyperbolic\",\"isDynamic\":true,\"models\":[],\"name\":\"hyperbolic\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"SiliconFlow\",\"isDynamic\":true,\"models\":[],\"name\":\"siliconflow\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"FriendliAI\",\"isDynamic\":true,\"models\":[],\"name\":\"friendli\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Cloudflare Workers AI\",\"isDynamic\":true,\"models\":[],\"name\":\"cloudflare-workers-ai\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Featherless AI\",\"isDynamic\":true,\"models\":[],\"name\":\"featherless\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Nscale\",\"isDynamic\":true,\"models\":[],\"name\":\"nscale\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"OVHcloud AI Endpoints\",\"isDynamic\":true,\"models\":[],\"name\":\"ovhcloud\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Scaleway Generative APIs\",\"isDynamic\":true,\"models\":[],\"name\":\"scaleway\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"NVIDIA NIM\",\"isDynamic\":true,\"models\":[],\"name\":\"nvidia-nim\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"RunPod vLLM\",\"isDynamic\":true,\"models\":[],\"name\":\"runpod-vllm\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"SageMaker vLLM\",\"isDynamic\":true,\"models\":[],\"name\":\"sagemaker-vllm\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"vLLM\",\"isDynamic\":true,\"models\":[],\"name\":\"vllm\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Ollama\",\"isDynamic\":true,\"models\":[],\"name\":\"ollama\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"LM Studio\",\"isDynamic\":true,\"models\":[],\"name\":\"lm-studio\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"llama.cpp Server\",\"isDynamic\":true,\"models\":[],\"name\":\"llama-cpp\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"LocalAI\",\"isDynamic\":true,\"models\":[],\"name\":\"localai\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Baseten Inference Engine\",\"isDynamic\":true,\"models\":[],\"name\":\"baseten-engine\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Typesafe\",\"isDynamic\":true,\"models\":[],\"name\":\"typesafe\"}],\"audio\":[{\"capabilities\":{\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"thinking\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"]},\"defaultEmbedModel\":\"gemini-embedding-2\",\"defaultModel\":\"gemini-3.6-flash\",\"displayName\":\"Google Gemini\",\"isDynamic\":false,\"models\":[{\"audio\":{\"input\":false,\"output\":true},\"capabilities\":{\"audioInput\":false,\"audioOutput\":true,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"characterIsToken\":false,\"completionTokenCostPer1M\":12,\"contextWindow\":8192,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":16384,\"name\":\"gemini-3.8-flash-lite-tts\",\"promptTokenCostPer1M\":1,\"provider\":\"google-gemini\",\"type\":\"audio\"},{\"audio\":{\"input\":true,\"output\":false},\"capabilities\":{\"audioInput\":true,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"characterIsToken\":false,\"completionTokenCostPer1M\":12,\"contextWindow\":98304,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":32768,\"name\":\"gemini-3.5-transcribe\",\"promptTokenCostPer1M\":2,\"provider\":\"google-gemini\",\"supported\":{\"operations\":[\"transcribe\"]},\"type\":\"audio\"},{\"audio\":{\"input\":false,\"output\":true},\"capabilities\":{\"audioInput\":false,\"audioOutput\":true,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"characterIsToken\":false,\"completionTokenCostPer1M\":18,\"contextWindow\":8192,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":16384,\"name\":\"gemini-3.8-flash-tts\",\"promptTokenCostPer1M\":1,\"provider\":\"google-gemini\",\"type\":\"audio\"},{\"audio\":{\"input\":false,\"output\":true},\"capabilities\":{\"audioInput\":false,\"audioOutput\":true,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"characterIsToken\":false,\"completionTokenCostPer1M\":20,\"contextWindow\":8192,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":16384,\"name\":\"gemini-3.1-flash-tts-preview\",\"promptTokenCostPer1M\":1,\"provider\":\"google-gemini\",\"type\":\"audio\"},{\"audio\":{\"input\":true,\"output\":true},\"capabilities\":{\"audioInput\":true,\"audioOutput\":true,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"characterIsToken\":false,\"contextWindow\":131072,\"isDefault\":false,\"maxTokens\":65536,\"name\":\"gemini-3.8-live\",\"provider\":\"google-gemini\",\"type\":\"audio\"},{\"audio\":{\"input\":true,\"output\":true},\"capabilities\":{\"audioInput\":true,\"audioOutput\":true,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"characterIsToken\":false,\"contextWindow\":131072,\"isDefault\":false,\"maxTokens\":65536,\"name\":\"gemini-3.8-live-extended-thinking\",\"provider\":\"google-gemini\",\"supported\":{\"showThoughts\":true,\"thinkingBudget\":true},\"type\":\"audio\"},{\"audio\":{\"input\":true,\"output\":true},\"capabilities\":{\"audioInput\":true,\"audioOutput\":true,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"characterIsToken\":false,\"contextWindow\":131072,\"isDefault\":false,\"maxTokens\":65536,\"name\":\"gemini-3.1-flash-live-preview\",\"provider\":\"google-gemini\",\"supported\":{\"showThoughts\":true,\"thinkingBudget\":true},\"type\":\"audio\"},{\"audio\":{\"input\":true,\"output\":true},\"capabilities\":{\"audioInput\":true,\"audioOutput\":true,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"characterIsToken\":false,\"contextWindow\":131072,\"isDefault\":false,\"maxTokens\":8192,\"name\":\"gemini-2.5-flash-native-audio-preview-12-2025\",\"provider\":\"google-gemini\",\"supported\":{\"showThoughts\":true,\"thinkingBudget\":true},\"type\":\"audio\"}],\"name\":\"google-gemini\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"thinking\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"]},\"defaultEmbedModel\":\"text-embedding-3-small\",\"defaultModel\":\"gpt-5-mini\",\"displayName\":\"OpenAI\",\"isDynamic\":false,\"models\":[{\"audio\":{\"input\":true,\"output\":true},\"capabilities\":{\"audioInput\":true,\"audioOutput\":true,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"isDefault\":false,\"name\":\"gpt-audio\",\"provider\":\"openai\",\"type\":\"audio\"},{\"audio\":{\"input\":true,\"output\":true},\"capabilities\":{\"audioInput\":true,\"audioOutput\":true,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"isDefault\":false,\"name\":\"gpt-audio-mini\",\"provider\":\"openai\",\"type\":\"audio\"},{\"audio\":{\"input\":true,\"output\":true},\"capabilities\":{\"audioInput\":true,\"audioOutput\":true,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"isDefault\":false,\"name\":\"gpt-audio-1.5\",\"provider\":\"openai\",\"type\":\"audio\"},{\"audio\":{\"input\":true,\"output\":true},\"capabilities\":{\"audioInput\":true,\"audioOutput\":true,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"isDefault\":false,\"name\":\"gpt-realtime-1.5\",\"provider\":\"openai\",\"type\":\"audio\"},{\"audio\":{\"input\":true,\"output\":true},\"capabilities\":{\"audioInput\":true,\"audioOutput\":true,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"isDefault\":false,\"name\":\"gpt-realtime-2\",\"provider\":\"openai\",\"supported\":{\"thinkingBudget\":true},\"type\":\"audio\"},{\"audio\":{\"input\":true,\"output\":true},\"capabilities\":{\"audioInput\":true,\"audioOutput\":true,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"isDefault\":false,\"name\":\"gpt-realtime-2.1\",\"provider\":\"openai\",\"supported\":{\"thinkingBudget\":true},\"type\":\"audio\"},{\"audio\":{\"input\":true,\"output\":true},\"capabilities\":{\"audioInput\":true,\"audioOutput\":true,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"isDefault\":false,\"name\":\"gpt-realtime-2.1-mini\",\"provider\":\"openai\",\"supported\":{\"thinkingBudget\":true},\"type\":\"audio\"},{\"audio\":{\"input\":true,\"output\":false},\"capabilities\":{\"audioInput\":true,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"isDefault\":false,\"name\":\"gpt-realtime-whisper\",\"provider\":\"openai\",\"type\":\"audio\"},{\"audio\":{\"input\":true,\"output\":true},\"capabilities\":{\"audioInput\":true,\"audioOutput\":true,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"isDefault\":false,\"name\":\"gpt-realtime-translate\",\"provider\":\"openai\",\"type\":\"audio\"},{\"audio\":{\"input\":true,\"output\":false},\"capabilities\":{\"audioInput\":true,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"isDefault\":false,\"name\":\"gpt-transcribe\",\"provider\":\"openai\",\"supported\":{\"operations\":[\"transcribe\"],\"serviceTiers\":[]},\"type\":\"audio\"}],\"name\":\"openai\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"OpenAI Compatible\",\"isDynamic\":true,\"models\":[],\"name\":\"openai-compatible\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"thinking\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"]},\"defaultEmbedModel\":\"text-embedding-ada-002\",\"defaultModel\":\"gpt-4o\",\"displayName\":\"OpenAI Responses\",\"isDynamic\":false,\"models\":[],\"name\":\"openai-responses\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"]},\"defaultModel\":\"claude-sonnet-5\",\"displayName\":\"Anthropic\",\"isDynamic\":false,\"models\":[],\"name\":\"anthropic\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"defaultModel\":\"Llama-3.2-3B-Instruct-q4f32_1-MLC\",\"displayName\":\"WebLLM\",\"isDynamic\":false,\"models\":[],\"name\":\"webllm\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"priority\"],\"thinking\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"]},\"displayName\":\"Azure OpenAI\",\"isDynamic\":true,\"models\":[],\"name\":\"azure-openai\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"]},\"defaultModel\":\"deepseek-flash\",\"displayName\":\"DeepSeek\",\"isDynamic\":false,\"models\":[],\"name\":\"deepseek\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"]},\"defaultModel\":\"deepseek-flash\",\"displayName\":\"DeepSeek Responses\",\"isDynamic\":false,\"models\":[],\"name\":\"deepseek-responses\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":true,\"thinkingLevels\":[\"minimal\",\"low\",\"medium\",\"high\",\"highest\"]},\"defaultModel\":\"muse-spark-1.3\",\"displayName\":\"Meta Model API\",\"isDynamic\":false,\"models\":[{\"audio\":{\"input\":true,\"output\":false},\"capabilities\":{\"audioInput\":true,\"audioOutput\":false,\"imageInput\":false,\"imageOutput\":false,\"pdfInput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":false,\"textInput\":false,\"textOutput\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":false,\"videoInput\":false},\"dataUse\":{\"providerTraining\":\"not-used\"},\"isDefault\":false,\"modalities\":{\"input\":[\"audio\"],\"output\":[\"text\"]},\"name\":\"muse-voice-transcribe-1.0\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"provider\":\"meta\",\"supported\":{\"operations\":[\"chat\",\"transcribe\"]},\"type\":\"audio\"}],\"name\":\"meta\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":true,\"thinkingLevels\":[\"minimal\",\"low\",\"medium\",\"high\",\"highest\"]},\"defaultModel\":\"muse-spark-1.3\",\"displayName\":\"Meta Model API Chat Completions\",\"isDynamic\":false,\"models\":[],\"name\":\"meta-chat\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":true,\"thinkingLevels\":[\"minimal\",\"low\",\"medium\",\"high\",\"highest\"]},\"defaultModel\":\"muse-spark-1.3\",\"displayName\":\"Meta Model API Messages\",\"isDynamic\":false,\"models\":[],\"name\":\"meta-messages\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"priority\"],\"thinking\":false,\"thinkingLevels\":[]},\"defaultModel\":\"mistral-small-latest\",\"displayName\":\"Mistral AI\",\"isDynamic\":false,\"models\":[],\"name\":\"mistral\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"defaultModel\":\"command-r-plus\",\"displayName\":\"Cohere\",\"isDynamic\":false,\"models\":[],\"name\":\"cohere\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"priority\"],\"thinking\":true,\"thinkingLevels\":[\"minimal\",\"low\",\"medium\",\"high\",\"highest\"]},\"defaultModel\":\"grok-4.6\",\"displayName\":\"xAI Grok\",\"isDynamic\":false,\"models\":[{\"capabilities\":{\"audioInput\":true,\"audioOutput\":true,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"currency\":\"USD\",\"isDefault\":false,\"name\":\"grok-voice-think-fast-1.0\",\"provider\":\"grok\",\"type\":\"audio\"},{\"capabilities\":{\"audioInput\":true,\"audioOutput\":true,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"currency\":\"USD\",\"isDefault\":false,\"name\":\"grok-voice-fast-1.0\",\"provider\":\"grok\",\"type\":\"audio\"}],\"name\":\"grok\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"defaultModel\":\"reka-core\",\"displayName\":\"Reka\",\"isDynamic\":false,\"models\":[],\"name\":\"reka\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Together AI\",\"isDynamic\":true,\"models\":[],\"name\":\"together\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"OpenRouter\",\"isDynamic\":true,\"models\":[],\"name\":\"openrouter\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"OrcaRouter\",\"isDynamic\":true,\"models\":[],\"name\":\"orcarouter\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"priority\"],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Fireworks AI\",\"isDynamic\":true,\"models\":[],\"name\":\"fireworks\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Hugging Face Router\",\"isDynamic\":true,\"models\":[],\"name\":\"huggingface-router\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Amazon Bedrock\",\"isDynamic\":true,\"models\":[],\"name\":\"amazon-bedrock\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"priority\"],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Azure AI Foundry\",\"isDynamic\":true,\"models\":[],\"name\":\"azure-foundry\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Vertex AI OpenAI Compatibility\",\"isDynamic\":true,\"models\":[],\"name\":\"vertex-ai\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"priority\"],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Databricks Model Serving\",\"isDynamic\":true,\"models\":[],\"name\":\"databricks\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Baseten Model APIs\",\"isDynamic\":true,\"models\":[],\"name\":\"baseten\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Groq\",\"isDynamic\":true,\"models\":[],\"name\":\"groq\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Cerebras Inference\",\"isDynamic\":true,\"models\":[],\"name\":\"cerebras\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"priority\"],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"DeepInfra\",\"isDynamic\":true,\"models\":[],\"name\":\"deepinfra\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"SambaNova Cloud\",\"isDynamic\":true,\"models\":[],\"name\":\"sambanova\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Nebius AI Studio\",\"isDynamic\":true,\"models\":[],\"name\":\"nebius\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Novita AI\",\"isDynamic\":true,\"models\":[],\"name\":\"novita\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Hyperbolic\",\"isDynamic\":true,\"models\":[],\"name\":\"hyperbolic\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"SiliconFlow\",\"isDynamic\":true,\"models\":[],\"name\":\"siliconflow\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"FriendliAI\",\"isDynamic\":true,\"models\":[],\"name\":\"friendli\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Cloudflare Workers AI\",\"isDynamic\":true,\"models\":[],\"name\":\"cloudflare-workers-ai\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Featherless AI\",\"isDynamic\":true,\"models\":[],\"name\":\"featherless\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Nscale\",\"isDynamic\":true,\"models\":[],\"name\":\"nscale\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"OVHcloud AI Endpoints\",\"isDynamic\":true,\"models\":[],\"name\":\"ovhcloud\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Scaleway Generative APIs\",\"isDynamic\":true,\"models\":[],\"name\":\"scaleway\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"NVIDIA NIM\",\"isDynamic\":true,\"models\":[],\"name\":\"nvidia-nim\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"RunPod vLLM\",\"isDynamic\":true,\"models\":[],\"name\":\"runpod-vllm\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"SageMaker vLLM\",\"isDynamic\":true,\"models\":[],\"name\":\"sagemaker-vllm\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"vLLM\",\"isDynamic\":true,\"models\":[],\"name\":\"vllm\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Ollama\",\"isDynamic\":true,\"models\":[],\"name\":\"ollama\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"LM Studio\",\"isDynamic\":true,\"models\":[],\"name\":\"lm-studio\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"llama.cpp Server\",\"isDynamic\":true,\"models\":[],\"name\":\"llama-cpp\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"LocalAI\",\"isDynamic\":true,\"models\":[],\"name\":\"localai\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Baseten Inference Engine\",\"isDynamic\":true,\"models\":[],\"name\":\"baseten-engine\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Typesafe\",\"isDynamic\":true,\"models\":[],\"name\":\"typesafe\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"defaultModel\":\"gpt-6-luna\",\"displayName\":\"OpenAI Decisions\",\"isDynamic\":false,\"models\":[],\"name\":\"openai-decisions\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"defaultModel\":\"gemini-decision-1\",\"displayName\":\"Google Gemini Decisions\",\"isDynamic\":false,\"models\":[],\"name\":\"google-gemini-decisions\"}],\"code\":[{\"capabilities\":{\"serviceTiers\":[\"standard\",\"priority\"],\"thinking\":false,\"thinkingLevels\":[]},\"defaultModel\":\"mistral-small-latest\",\"displayName\":\"Mistral AI\",\"isDynamic\":false,\"models\":[{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":0.25,\"currency\":\"USD\",\"isDefault\":false,\"name\":\"open-codestral-mamba\",\"promptTokenCostPer1M\":0.25,\"provider\":\"mistral\",\"type\":\"code\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":0.6,\"currency\":\"USD\",\"isDefault\":false,\"name\":\"codestral-latest\",\"promptTokenCostPer1M\":0.2,\"provider\":\"mistral\",\"type\":\"code\"}],\"name\":\"mistral\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"thinking\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"]},\"defaultEmbedModel\":\"text-embedding-3-small\",\"defaultModel\":\"gpt-5-mini\",\"displayName\":\"OpenAI\",\"isDynamic\":false,\"models\":[{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":false},\"completionTokenCostPer1M\":2,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5.1-codex-mini\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":0.25,\"provider\":\"openai\",\"supported\":{\"structuredOutputs\":true},\"type\":\"code\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":false},\"completionTokenCostPer1M\":10,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5-codex\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":1.25,\"provider\":\"openai\",\"supported\":{\"structuredOutputs\":true},\"type\":\"code\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":false},\"completionTokenCostPer1M\":10,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5.1-codex\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":1.25,\"provider\":\"openai\",\"supported\":{\"structuredOutputs\":true},\"type\":\"code\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":false},\"completionTokenCostPer1M\":10,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5.1-codex-max\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":1.25,\"provider\":\"openai\",\"supported\":{\"structuredOutputs\":true},\"type\":\"code\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":false},\"completionTokenCostPer1M\":14,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5.2-codex\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":1.75,\"provider\":\"openai\",\"supported\":{\"structuredOutputs\":true},\"type\":\"code\"}],\"name\":\"openai\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"thinking\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"]},\"defaultEmbedModel\":\"text-embedding-ada-002\",\"defaultModel\":\"gpt-4o\",\"displayName\":\"OpenAI Responses\",\"isDynamic\":false,\"models\":[{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":2,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5.1-codex-mini\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":0.25,\"provider\":\"openai-responses\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"code\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":10,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5-codex\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":1.25,\"provider\":\"openai-responses\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"code\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":10,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5.1-codex\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":1.25,\"provider\":\"openai-responses\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"code\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":10,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5.1-codex-max\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":1.25,\"provider\":\"openai-responses\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"code\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":14,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5.2-codex\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":1.75,\"provider\":\"openai-responses\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"code\"}],\"name\":\"openai-responses\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"OpenAI Compatible\",\"isDynamic\":true,\"models\":[],\"name\":\"openai-compatible\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"]},\"defaultModel\":\"claude-sonnet-5\",\"displayName\":\"Anthropic\",\"isDynamic\":false,\"models\":[],\"name\":\"anthropic\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"thinking\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"]},\"defaultEmbedModel\":\"gemini-embedding-2\",\"defaultModel\":\"gemini-3.6-flash\",\"displayName\":\"Google Gemini\",\"isDynamic\":false,\"models\":[],\"name\":\"google-gemini\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"defaultModel\":\"Llama-3.2-3B-Instruct-q4f32_1-MLC\",\"displayName\":\"WebLLM\",\"isDynamic\":false,\"models\":[],\"name\":\"webllm\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"priority\"],\"thinking\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"]},\"displayName\":\"Azure OpenAI\",\"isDynamic\":true,\"models\":[],\"name\":\"azure-openai\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"]},\"defaultModel\":\"deepseek-flash\",\"displayName\":\"DeepSeek\",\"isDynamic\":false,\"models\":[],\"name\":\"deepseek\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"]},\"defaultModel\":\"deepseek-flash\",\"displayName\":\"DeepSeek Responses\",\"isDynamic\":false,\"models\":[],\"name\":\"deepseek-responses\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":true,\"thinkingLevels\":[\"minimal\",\"low\",\"medium\",\"high\",\"highest\"]},\"defaultModel\":\"muse-spark-1.3\",\"displayName\":\"Meta Model API\",\"isDynamic\":false,\"models\":[],\"name\":\"meta\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":true,\"thinkingLevels\":[\"minimal\",\"low\",\"medium\",\"high\",\"highest\"]},\"defaultModel\":\"muse-spark-1.3\",\"displayName\":\"Meta Model API Chat Completions\",\"isDynamic\":false,\"models\":[],\"name\":\"meta-chat\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":true,\"thinkingLevels\":[\"minimal\",\"low\",\"medium\",\"high\",\"highest\"]},\"defaultModel\":\"muse-spark-1.3\",\"displayName\":\"Meta Model API Messages\",\"isDynamic\":false,\"models\":[],\"name\":\"meta-messages\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"defaultModel\":\"command-r-plus\",\"displayName\":\"Cohere\",\"isDynamic\":false,\"models\":[],\"name\":\"cohere\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"priority\"],\"thinking\":true,\"thinkingLevels\":[\"minimal\",\"low\",\"medium\",\"high\",\"highest\"]},\"defaultModel\":\"grok-4.6\",\"displayName\":\"xAI Grok\",\"isDynamic\":false,\"models\":[],\"name\":\"grok\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"defaultModel\":\"reka-core\",\"displayName\":\"Reka\",\"isDynamic\":false,\"models\":[],\"name\":\"reka\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Together AI\",\"isDynamic\":true,\"models\":[],\"name\":\"together\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"OpenRouter\",\"isDynamic\":true,\"models\":[],\"name\":\"openrouter\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"OrcaRouter\",\"isDynamic\":true,\"models\":[],\"name\":\"orcarouter\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"priority\"],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Fireworks AI\",\"isDynamic\":true,\"models\":[],\"name\":\"fireworks\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Hugging Face Router\",\"isDynamic\":true,\"models\":[],\"name\":\"huggingface-router\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Amazon Bedrock\",\"isDynamic\":true,\"models\":[],\"name\":\"amazon-bedrock\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"priority\"],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Azure AI Foundry\",\"isDynamic\":true,\"models\":[],\"name\":\"azure-foundry\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Vertex AI OpenAI Compatibility\",\"isDynamic\":true,\"models\":[],\"name\":\"vertex-ai\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"priority\"],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Databricks Model Serving\",\"isDynamic\":true,\"models\":[],\"name\":\"databricks\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Baseten Model APIs\",\"isDynamic\":true,\"models\":[],\"name\":\"baseten\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Groq\",\"isDynamic\":true,\"models\":[],\"name\":\"groq\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Cerebras Inference\",\"isDynamic\":true,\"models\":[],\"name\":\"cerebras\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"priority\"],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"DeepInfra\",\"isDynamic\":true,\"models\":[],\"name\":\"deepinfra\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"SambaNova Cloud\",\"isDynamic\":true,\"models\":[],\"name\":\"sambanova\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Nebius AI Studio\",\"isDynamic\":true,\"models\":[],\"name\":\"nebius\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Novita AI\",\"isDynamic\":true,\"models\":[],\"name\":\"novita\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Hyperbolic\",\"isDynamic\":true,\"models\":[],\"name\":\"hyperbolic\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"SiliconFlow\",\"isDynamic\":true,\"models\":[],\"name\":\"siliconflow\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"FriendliAI\",\"isDynamic\":true,\"models\":[],\"name\":\"friendli\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Cloudflare Workers AI\",\"isDynamic\":true,\"models\":[],\"name\":\"cloudflare-workers-ai\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Featherless AI\",\"isDynamic\":true,\"models\":[],\"name\":\"featherless\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Nscale\",\"isDynamic\":true,\"models\":[],\"name\":\"nscale\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"OVHcloud AI Endpoints\",\"isDynamic\":true,\"models\":[],\"name\":\"ovhcloud\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Scaleway Generative APIs\",\"isDynamic\":true,\"models\":[],\"name\":\"scaleway\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"NVIDIA NIM\",\"isDynamic\":true,\"models\":[],\"name\":\"nvidia-nim\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"RunPod vLLM\",\"isDynamic\":true,\"models\":[],\"name\":\"runpod-vllm\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"SageMaker vLLM\",\"isDynamic\":true,\"models\":[],\"name\":\"sagemaker-vllm\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"vLLM\",\"isDynamic\":true,\"models\":[],\"name\":\"vllm\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Ollama\",\"isDynamic\":true,\"models\":[],\"name\":\"ollama\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"LM Studio\",\"isDynamic\":true,\"models\":[],\"name\":\"lm-studio\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"llama.cpp Server\",\"isDynamic\":true,\"models\":[],\"name\":\"llama-cpp\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"LocalAI\",\"isDynamic\":true,\"models\":[],\"name\":\"localai\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Baseten Inference Engine\",\"isDynamic\":true,\"models\":[],\"name\":\"baseten-engine\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Typesafe\",\"isDynamic\":true,\"models\":[],\"name\":\"typesafe\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"defaultModel\":\"gpt-6-luna\",\"displayName\":\"OpenAI Decisions\",\"isDynamic\":false,\"models\":[],\"name\":\"openai-decisions\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"defaultModel\":\"gemini-decision-1\",\"displayName\":\"Google Gemini Decisions\",\"isDynamic\":false,\"models\":[],\"name\":\"google-gemini-decisions\"}],\"embeddings\":[{\"capabilities\":{\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"thinking\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"]},\"defaultEmbedModel\":\"text-embedding-3-small\",\"defaultModel\":\"gpt-5-mini\",\"displayName\":\"OpenAI\",\"isDynamic\":false,\"models\":[{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":0.02,\"currency\":\"usd\",\"isDefault\":true,\"name\":\"text-embedding-3-small\",\"promptTokenCostPer1M\":0.02,\"provider\":\"openai\",\"type\":\"embeddings\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":0.1,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"text-embedding-ada-002\",\"promptTokenCostPer1M\":0.1,\"provider\":\"openai\",\"type\":\"embeddings\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":0.13,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"text-embedding-3-large\",\"promptTokenCostPer1M\":0.13,\"provider\":\"openai\",\"type\":\"embeddings\"}],\"name\":\"openai\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"thinking\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"]},\"defaultEmbedModel\":\"gemini-embedding-2\",\"defaultModel\":\"gemini-3.6-flash\",\"displayName\":\"Google Gemini\",\"isDynamic\":false,\"models\":[{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"characterIsToken\":false,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gemini-embedding-001\",\"promptTokenCostPer1M\":0.15,\"provider\":\"google-gemini\",\"type\":\"embeddings\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"characterIsToken\":false,\"contextWindow\":8192,\"currency\":\"usd\",\"isDefault\":true,\"name\":\"gemini-embedding-2\",\"promptTokenCostPer1M\":0.2,\"provider\":\"google-gemini\",\"type\":\"embeddings\"}],\"name\":\"google-gemini\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"defaultModel\":\"command-r-plus\",\"displayName\":\"Cohere\",\"isDynamic\":false,\"models\":[{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":0.1,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"embed-english-light-v3.0\",\"promptTokenCostPer1M\":0.1,\"provider\":\"cohere\",\"type\":\"embeddings\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":0.1,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"embed-english-v3.0\",\"promptTokenCostPer1M\":0.1,\"provider\":\"cohere\",\"type\":\"embeddings\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":0.1,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"embed-multilingual-light-v3.0\",\"promptTokenCostPer1M\":0.1,\"provider\":\"cohere\",\"type\":\"embeddings\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":0.1,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"embed-multilingual-v3.0\",\"promptTokenCostPer1M\":0.1,\"provider\":\"cohere\",\"type\":\"embeddings\"}],\"name\":\"cohere\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"OpenAI Compatible\",\"isDynamic\":true,\"models\":[],\"name\":\"openai-compatible\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"thinking\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"]},\"defaultEmbedModel\":\"text-embedding-ada-002\",\"defaultModel\":\"gpt-4o\",\"displayName\":\"OpenAI Responses\",\"isDynamic\":false,\"models\":[],\"name\":\"openai-responses\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"]},\"defaultModel\":\"claude-sonnet-5\",\"displayName\":\"Anthropic\",\"isDynamic\":false,\"models\":[],\"name\":\"anthropic\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"defaultModel\":\"Llama-3.2-3B-Instruct-q4f32_1-MLC\",\"displayName\":\"WebLLM\",\"isDynamic\":false,\"models\":[],\"name\":\"webllm\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"priority\"],\"thinking\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"]},\"displayName\":\"Azure OpenAI\",\"isDynamic\":true,\"models\":[],\"name\":\"azure-openai\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"]},\"defaultModel\":\"deepseek-flash\",\"displayName\":\"DeepSeek\",\"isDynamic\":false,\"models\":[],\"name\":\"deepseek\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"]},\"defaultModel\":\"deepseek-flash\",\"displayName\":\"DeepSeek Responses\",\"isDynamic\":false,\"models\":[],\"name\":\"deepseek-responses\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":true,\"thinkingLevels\":[\"minimal\",\"low\",\"medium\",\"high\",\"highest\"]},\"defaultModel\":\"muse-spark-1.3\",\"displayName\":\"Meta Model API\",\"isDynamic\":false,\"models\":[],\"name\":\"meta\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":true,\"thinkingLevels\":[\"minimal\",\"low\",\"medium\",\"high\",\"highest\"]},\"defaultModel\":\"muse-spark-1.3\",\"displayName\":\"Meta Model API Chat Completions\",\"isDynamic\":false,\"models\":[],\"name\":\"meta-chat\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":true,\"thinkingLevels\":[\"minimal\",\"low\",\"medium\",\"high\",\"highest\"]},\"defaultModel\":\"muse-spark-1.3\",\"displayName\":\"Meta Model API Messages\",\"isDynamic\":false,\"models\":[],\"name\":\"meta-messages\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"priority\"],\"thinking\":false,\"thinkingLevels\":[]},\"defaultModel\":\"mistral-small-latest\",\"displayName\":\"Mistral AI\",\"isDynamic\":false,\"models\":[],\"name\":\"mistral\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"priority\"],\"thinking\":true,\"thinkingLevels\":[\"minimal\",\"low\",\"medium\",\"high\",\"highest\"]},\"defaultModel\":\"grok-4.6\",\"displayName\":\"xAI Grok\",\"isDynamic\":false,\"models\":[],\"name\":\"grok\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"defaultModel\":\"reka-core\",\"displayName\":\"Reka\",\"isDynamic\":false,\"models\":[],\"name\":\"reka\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Together AI\",\"isDynamic\":true,\"models\":[],\"name\":\"together\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"OpenRouter\",\"isDynamic\":true,\"models\":[],\"name\":\"openrouter\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"OrcaRouter\",\"isDynamic\":true,\"models\":[],\"name\":\"orcarouter\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"priority\"],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Fireworks AI\",\"isDynamic\":true,\"models\":[],\"name\":\"fireworks\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Hugging Face Router\",\"isDynamic\":true,\"models\":[],\"name\":\"huggingface-router\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Amazon Bedrock\",\"isDynamic\":true,\"models\":[],\"name\":\"amazon-bedrock\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"priority\"],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Azure AI Foundry\",\"isDynamic\":true,\"models\":[],\"name\":\"azure-foundry\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Vertex AI OpenAI Compatibility\",\"isDynamic\":true,\"models\":[],\"name\":\"vertex-ai\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"priority\"],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Databricks Model Serving\",\"isDynamic\":true,\"models\":[],\"name\":\"databricks\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Baseten Model APIs\",\"isDynamic\":true,\"models\":[],\"name\":\"baseten\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Groq\",\"isDynamic\":true,\"models\":[],\"name\":\"groq\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Cerebras Inference\",\"isDynamic\":true,\"models\":[],\"name\":\"cerebras\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"priority\"],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"DeepInfra\",\"isDynamic\":true,\"models\":[],\"name\":\"deepinfra\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"SambaNova Cloud\",\"isDynamic\":true,\"models\":[],\"name\":\"sambanova\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Nebius AI Studio\",\"isDynamic\":true,\"models\":[],\"name\":\"nebius\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Novita AI\",\"isDynamic\":true,\"models\":[],\"name\":\"novita\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Hyperbolic\",\"isDynamic\":true,\"models\":[],\"name\":\"hyperbolic\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"SiliconFlow\",\"isDynamic\":true,\"models\":[],\"name\":\"siliconflow\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"FriendliAI\",\"isDynamic\":true,\"models\":[],\"name\":\"friendli\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Cloudflare Workers AI\",\"isDynamic\":true,\"models\":[],\"name\":\"cloudflare-workers-ai\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Featherless AI\",\"isDynamic\":true,\"models\":[],\"name\":\"featherless\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Nscale\",\"isDynamic\":true,\"models\":[],\"name\":\"nscale\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"OVHcloud AI Endpoints\",\"isDynamic\":true,\"models\":[],\"name\":\"ovhcloud\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Scaleway Generative APIs\",\"isDynamic\":true,\"models\":[],\"name\":\"scaleway\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"NVIDIA NIM\",\"isDynamic\":true,\"models\":[],\"name\":\"nvidia-nim\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"RunPod vLLM\",\"isDynamic\":true,\"models\":[],\"name\":\"runpod-vllm\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"SageMaker vLLM\",\"isDynamic\":true,\"models\":[],\"name\":\"sagemaker-vllm\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"vLLM\",\"isDynamic\":true,\"models\":[],\"name\":\"vllm\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Ollama\",\"isDynamic\":true,\"models\":[],\"name\":\"ollama\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"LM Studio\",\"isDynamic\":true,\"models\":[],\"name\":\"lm-studio\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"llama.cpp Server\",\"isDynamic\":true,\"models\":[],\"name\":\"llama-cpp\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"LocalAI\",\"isDynamic\":true,\"models\":[],\"name\":\"localai\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Baseten Inference Engine\",\"isDynamic\":true,\"models\":[],\"name\":\"baseten-engine\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Typesafe\",\"isDynamic\":true,\"models\":[],\"name\":\"typesafe\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"defaultModel\":\"gpt-6-luna\",\"displayName\":\"OpenAI Decisions\",\"isDynamic\":false,\"models\":[],\"name\":\"openai-decisions\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"defaultModel\":\"gemini-decision-1\",\"displayName\":\"Google Gemini Decisions\",\"isDynamic\":false,\"models\":[],\"name\":\"google-gemini-decisions\"}],\"image\":[{\"capabilities\":{\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"thinking\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"]},\"defaultEmbedModel\":\"gemini-embedding-2\",\"defaultModel\":\"gemini-3.6-flash\",\"displayName\":\"Google Gemini\",\"isDynamic\":false,\"models\":[{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"characterIsToken\":false,\"completionTokenCostPer1M\":1.5,\"contextWindow\":65536,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":65536,\"name\":\"gemini-3.1-flash-lite-image\",\"promptTokenCostPer1M\":0.25,\"provider\":\"google-gemini\",\"supported\":{\"structuredOutputs\":true},\"type\":\"image\"},{\"aliases\":[\"gemini-3.1-flash-image-preview\"],\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"characterIsToken\":false,\"completionTokenCostPer1M\":3,\"contextWindow\":65536,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":65536,\"name\":\"gemini-3.1-flash-image\",\"promptTokenCostPer1M\":0.5,\"provider\":\"google-gemini\",\"supported\":{\"structuredOutputs\":true},\"type\":\"image\"},{\"aliases\":[\"gemini-3-pro-image-preview\"],\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"characterIsToken\":false,\"completionTokenCostPer1M\":12,\"contextWindow\":131072,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":32768,\"name\":\"gemini-3-pro-image\",\"promptTokenCostPer1M\":2,\"provider\":\"google-gemini\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"image\"}],\"name\":\"google-gemini\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"thinking\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"]},\"defaultEmbedModel\":\"text-embedding-3-small\",\"defaultModel\":\"gpt-5-mini\",\"displayName\":\"OpenAI\",\"isDynamic\":false,\"models\":[],\"name\":\"openai\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"OpenAI Compatible\",\"isDynamic\":true,\"models\":[],\"name\":\"openai-compatible\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"thinking\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"]},\"defaultEmbedModel\":\"text-embedding-ada-002\",\"defaultModel\":\"gpt-4o\",\"displayName\":\"OpenAI Responses\",\"isDynamic\":false,\"models\":[],\"name\":\"openai-responses\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"]},\"defaultModel\":\"claude-sonnet-5\",\"displayName\":\"Anthropic\",\"isDynamic\":false,\"models\":[],\"name\":\"anthropic\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"defaultModel\":\"Llama-3.2-3B-Instruct-q4f32_1-MLC\",\"displayName\":\"WebLLM\",\"isDynamic\":false,\"models\":[],\"name\":\"webllm\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"priority\"],\"thinking\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"]},\"displayName\":\"Azure OpenAI\",\"isDynamic\":true,\"models\":[],\"name\":\"azure-openai\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"]},\"defaultModel\":\"deepseek-flash\",\"displayName\":\"DeepSeek\",\"isDynamic\":false,\"models\":[],\"name\":\"deepseek\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"]},\"defaultModel\":\"deepseek-flash\",\"displayName\":\"DeepSeek Responses\",\"isDynamic\":false,\"models\":[],\"name\":\"deepseek-responses\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":true,\"thinkingLevels\":[\"minimal\",\"low\",\"medium\",\"high\",\"highest\"]},\"defaultModel\":\"muse-spark-1.3\",\"displayName\":\"Meta Model API\",\"isDynamic\":false,\"models\":[{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageInput\":true,\"imageOutput\":true,\"pdfInput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":false,\"textInput\":true,\"textOutput\":false,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":false,\"videoInput\":false},\"dataUse\":{\"providerTraining\":\"not-used\"},\"isDefault\":false,\"modalities\":{\"input\":[\"text\",\"image\"],\"output\":[\"image\"]},\"name\":\"muse-image-1.0\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"provider\":\"meta\",\"supported\":{\"imageOutput\":true,\"operations\":[\"chat\"]},\"type\":\"image\"}],\"name\":\"meta\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":true,\"thinkingLevels\":[\"minimal\",\"low\",\"medium\",\"high\",\"highest\"]},\"defaultModel\":\"muse-spark-1.3\",\"displayName\":\"Meta Model API Chat Completions\",\"isDynamic\":false,\"models\":[],\"name\":\"meta-chat\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":true,\"thinkingLevels\":[\"minimal\",\"low\",\"medium\",\"high\",\"highest\"]},\"defaultModel\":\"muse-spark-1.3\",\"displayName\":\"Meta Model API Messages\",\"isDynamic\":false,\"models\":[],\"name\":\"meta-messages\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"priority\"],\"thinking\":false,\"thinkingLevels\":[]},\"defaultModel\":\"mistral-small-latest\",\"displayName\":\"Mistral AI\",\"isDynamic\":false,\"models\":[],\"name\":\"mistral\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"defaultModel\":\"command-r-plus\",\"displayName\":\"Cohere\",\"isDynamic\":false,\"models\":[],\"name\":\"cohere\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"priority\"],\"thinking\":true,\"thinkingLevels\":[\"minimal\",\"low\",\"medium\",\"high\",\"highest\"]},\"defaultModel\":\"grok-4.6\",\"displayName\":\"xAI Grok\",\"isDynamic\":false,\"models\":[],\"name\":\"grok\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"defaultModel\":\"reka-core\",\"displayName\":\"Reka\",\"isDynamic\":false,\"models\":[],\"name\":\"reka\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Together AI\",\"isDynamic\":true,\"models\":[],\"name\":\"together\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"OpenRouter\",\"isDynamic\":true,\"models\":[],\"name\":\"openrouter\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"OrcaRouter\",\"isDynamic\":true,\"models\":[],\"name\":\"orcarouter\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"priority\"],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Fireworks AI\",\"isDynamic\":true,\"models\":[],\"name\":\"fireworks\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Hugging Face Router\",\"isDynamic\":true,\"models\":[],\"name\":\"huggingface-router\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Amazon Bedrock\",\"isDynamic\":true,\"models\":[],\"name\":\"amazon-bedrock\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"priority\"],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Azure AI Foundry\",\"isDynamic\":true,\"models\":[],\"name\":\"azure-foundry\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Vertex AI OpenAI Compatibility\",\"isDynamic\":true,\"models\":[],\"name\":\"vertex-ai\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"priority\"],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Databricks Model Serving\",\"isDynamic\":true,\"models\":[],\"name\":\"databricks\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Baseten Model APIs\",\"isDynamic\":true,\"models\":[],\"name\":\"baseten\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Groq\",\"isDynamic\":true,\"models\":[],\"name\":\"groq\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Cerebras Inference\",\"isDynamic\":true,\"models\":[],\"name\":\"cerebras\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"priority\"],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"DeepInfra\",\"isDynamic\":true,\"models\":[],\"name\":\"deepinfra\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"SambaNova Cloud\",\"isDynamic\":true,\"models\":[],\"name\":\"sambanova\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Nebius AI Studio\",\"isDynamic\":true,\"models\":[],\"name\":\"nebius\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Novita AI\",\"isDynamic\":true,\"models\":[],\"name\":\"novita\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Hyperbolic\",\"isDynamic\":true,\"models\":[],\"name\":\"hyperbolic\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"SiliconFlow\",\"isDynamic\":true,\"models\":[],\"name\":\"siliconflow\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"FriendliAI\",\"isDynamic\":true,\"models\":[],\"name\":\"friendli\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Cloudflare Workers AI\",\"isDynamic\":true,\"models\":[],\"name\":\"cloudflare-workers-ai\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Featherless AI\",\"isDynamic\":true,\"models\":[],\"name\":\"featherless\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Nscale\",\"isDynamic\":true,\"models\":[],\"name\":\"nscale\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"OVHcloud AI Endpoints\",\"isDynamic\":true,\"models\":[],\"name\":\"ovhcloud\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Scaleway Generative APIs\",\"isDynamic\":true,\"models\":[],\"name\":\"scaleway\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"NVIDIA NIM\",\"isDynamic\":true,\"models\":[],\"name\":\"nvidia-nim\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"RunPod vLLM\",\"isDynamic\":true,\"models\":[],\"name\":\"runpod-vllm\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"SageMaker vLLM\",\"isDynamic\":true,\"models\":[],\"name\":\"sagemaker-vllm\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"vLLM\",\"isDynamic\":true,\"models\":[],\"name\":\"vllm\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Ollama\",\"isDynamic\":true,\"models\":[],\"name\":\"ollama\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"LM Studio\",\"isDynamic\":true,\"models\":[],\"name\":\"lm-studio\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"llama.cpp Server\",\"isDynamic\":true,\"models\":[],\"name\":\"llama-cpp\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"LocalAI\",\"isDynamic\":true,\"models\":[],\"name\":\"localai\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Baseten Inference Engine\",\"isDynamic\":true,\"models\":[],\"name\":\"baseten-engine\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Typesafe\",\"isDynamic\":true,\"models\":[],\"name\":\"typesafe\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"defaultModel\":\"gpt-6-luna\",\"displayName\":\"OpenAI Decisions\",\"isDynamic\":false,\"models\":[],\"name\":\"openai-decisions\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"defaultModel\":\"gemini-decision-1\",\"displayName\":\"Google Gemini Decisions\",\"isDynamic\":false,\"models\":[],\"name\":\"google-gemini-decisions\"}],\"text\":[{\"capabilities\":{\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"thinking\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"]},\"defaultEmbedModel\":\"gemini-embedding-2\",\"defaultModel\":\"gemini-3.6-flash\",\"displayName\":\"Google Gemini\",\"isDynamic\":false,\"models\":[{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"characterIsToken\":false,\"completionTokenCostPer1M\":0,\"currency\":\"usd\",\"isDefault\":false,\"isDeprecated\":true,\"name\":\"gemini-2.0-flash-thinking-exp-01-21\",\"promptTokenCostPer1M\":0,\"provider\":\"google-gemini\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"characterIsToken\":false,\"completionTokenCostPer1M\":0,\"currency\":\"usd\",\"isDefault\":false,\"isDeprecated\":true,\"name\":\"gemini-2.0-pro-exp-02-05\",\"promptTokenCostPer1M\":0,\"provider\":\"google-gemini\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"characterIsToken\":false,\"completionTokenCostPer1M\":0,\"currency\":\"usd\",\"deprecatedOn\":\"2026-08-31\",\"isDefault\":false,\"isDeprecated\":true,\"name\":\"gemini-robotics-er-1.6-preview\",\"promptTokenCostPer1M\":0,\"provider\":\"google-gemini\",\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"characterIsToken\":false,\"completionTokenCostPer1M\":0.15,\"currency\":\"usd\",\"isDefault\":false,\"isDeprecated\":true,\"name\":\"gemini-1.5-flash-8b\",\"promptTokenCostPer1M\":0.0375,\"provider\":\"google-gemini\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"characterIsToken\":false,\"completionTokenCostPer1M\":0.3,\"currency\":\"usd\",\"isDefault\":false,\"isDeprecated\":true,\"name\":\"gemini-1.5-flash\",\"promptTokenCostPer1M\":0.075,\"provider\":\"google-gemini\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"characterIsToken\":false,\"completionTokenCostPer1M\":0.3,\"currency\":\"usd\",\"deprecatedOn\":\"2026-06-01\",\"isDefault\":false,\"isDeprecated\":true,\"name\":\"gemini-2.0-flash-lite\",\"promptTokenCostPer1M\":0.075,\"provider\":\"google-gemini\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.025,\"cacheWriteTokenCostPer1M\":0.1,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"characterIsToken\":false,\"completionTokenCostPer1M\":0.4,\"currency\":\"usd\",\"deprecatedOn\":\"2026-06-01\",\"isDefault\":false,\"isDeprecated\":true,\"name\":\"gemini-2.0-flash\",\"promptTokenCostPer1M\":0.1,\"provider\":\"google-gemini\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.01,\"cacheWriteTokenCostPer1M\":0.1,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"characterIsToken\":false,\"completionTokenCostPer1M\":0.4,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gemini-2.5-flash-lite\",\"promptTokenCostPer1M\":0.1,\"provider\":\"google-gemini\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.01,\"cacheWriteTokenCostPer1M\":0.1,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"characterIsToken\":false,\"completionTokenCostPer1M\":0.4,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gemini-flash-lite-latest\",\"promptTokenCostPer1M\":0.1,\"provider\":\"google-gemini\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.025,\"cacheWriteTokenCostPer1M\":0.25,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"characterIsToken\":false,\"completionTokenCostPer1M\":1.5,\"contextWindow\":1048576,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":65536,\"name\":\"gemini-3.1-flash-lite\",\"promptTokenCostPer1M\":0.25,\"provider\":\"google-gemini\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.025,\"cacheWriteTokenCostPer1M\":0.25,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"characterIsToken\":false,\"completionTokenCostPer1M\":1.5,\"currency\":\"usd\",\"deprecatedOn\":\"2026-05-25\",\"isDefault\":false,\"isDeprecated\":true,\"name\":\"gemini-3.1-flash-lite-preview\",\"promptTokenCostPer1M\":0.25,\"provider\":\"google-gemini\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"characterIsToken\":false,\"completionTokenCostPer1M\":1.5,\"currency\":\"usd\",\"isDefault\":false,\"isDeprecated\":true,\"name\":\"gemini-1.0-pro\",\"promptTokenCostPer1M\":0.5,\"provider\":\"google-gemini\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.03,\"cacheWriteTokenCostPer1M\":0.3,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"characterIsToken\":false,\"completionTokenCostPer1M\":2.5,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gemini-2.5-flash\",\"promptTokenCostPer1M\":0.3,\"provider\":\"google-gemini\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.03,\"cacheWriteTokenCostPer1M\":0.3,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"characterIsToken\":false,\"completionTokenCostPer1M\":2.5,\"contextWindow\":1048576,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":65536,\"name\":\"gemini-3.5-flash-lite\",\"notSupported\":{\"temperature\":true,\"topK\":true,\"topP\":true},\"promptTokenCostPer1M\":0.3,\"provider\":\"google-gemini\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.03,\"cacheWriteTokenCostPer1M\":0.3,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"characterIsToken\":false,\"completionTokenCostPer1M\":2.5,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gemini-flash-latest\",\"promptTokenCostPer1M\":0.3,\"provider\":\"google-gemini\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.05,\"cacheWriteTokenCostPer1M\":0.5,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"characterIsToken\":false,\"completionTokenCostPer1M\":3,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gemini-3-flash-preview\",\"promptTokenCostPer1M\":0.5,\"provider\":\"google-gemini\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"characterIsToken\":false,\"completionTokenCostPer1M\":3,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"nano-banana-2\",\"promptTokenCostPer1M\":0.5,\"provider\":\"google-gemini\",\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"characterIsToken\":false,\"completionTokenCostPer1M\":5,\"currency\":\"usd\",\"isDefault\":false,\"isDeprecated\":true,\"name\":\"gemini-1.5-pro\",\"promptTokenCostPer1M\":1.25,\"provider\":\"google-gemini\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.15,\"cacheWriteTokenCostPer1M\":1.5,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"characterIsToken\":false,\"completionTokenCostPer1M\":7.5,\"contextWindow\":1048576,\"currency\":\"usd\",\"isDefault\":true,\"maxTokens\":65536,\"name\":\"gemini-3.6-flash\",\"notSupported\":{\"temperature\":true,\"topK\":true,\"topP\":true},\"promptTokenCostPer1M\":1.5,\"provider\":\"google-gemini\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.15,\"cacheWriteTokenCostPer1M\":1.5,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"characterIsToken\":false,\"completionTokenCostPer1M\":7.5,\"contextWindow\":1048576,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":65536,\"name\":\"gemini-3.7-flash\",\"notSupported\":{\"temperature\":true,\"topK\":true,\"topP\":true},\"promptTokenCostPer1M\":1.5,\"provider\":\"google-gemini\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.15,\"cacheWriteTokenCostPer1M\":1.5,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"characterIsToken\":false,\"completionTokenCostPer1M\":7.5,\"contextWindow\":1048576,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":65536,\"name\":\"gemini-3.8-flash\",\"notSupported\":{\"temperature\":true,\"topK\":true,\"topP\":true},\"promptTokenCostPer1M\":1.5,\"provider\":\"google-gemini\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.075,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"characterIsToken\":false,\"completionTokenCostPer1M\":7.5,\"contextWindow\":1048576,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":65536,\"name\":\"gemini-4-hydrogen\",\"notSupported\":{\"temperature\":true,\"topK\":true,\"topP\":true},\"promptTokenCostPer1M\":1.5,\"provider\":\"google-gemini\",\"serviceTierPricing\":{\"flex\":{\"cacheReadTokenCostPer1M\":0.0375,\"completionTokenCostPer1M\":3.75,\"promptTokenCostPer1M\":0.75},\"priority\":{\"cacheReadTokenCostPer1M\":0.135,\"completionTokenCostPer1M\":13.5,\"promptTokenCostPer1M\":2.7}},\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.15,\"cacheWriteTokenCostPer1M\":1.5,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"characterIsToken\":false,\"completionTokenCostPer1M\":9,\"contextWindow\":1048576,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":65536,\"name\":\"gemini-3.5-flash\",\"promptTokenCostPer1M\":1.5,\"provider\":\"google-gemini\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.125,\"cacheWriteTokenCostPer1M\":1.25,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"characterIsToken\":false,\"completionTokenCostPer1M\":10,\"currency\":\"usd\",\"isDefault\":false,\"longContextCacheReadTokenCostPer1M\":0.25,\"longContextCompletionTokenCostPer1M\":15,\"longContextPromptTokenCostPer1M\":2.5,\"longContextThreshold\":200000,\"name\":\"gemini-2.5-pro\",\"promptTokenCostPer1M\":1.25,\"provider\":\"google-gemini\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.125,\"cacheWriteTokenCostPer1M\":1.25,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"characterIsToken\":false,\"completionTokenCostPer1M\":10,\"currency\":\"usd\",\"isDefault\":false,\"longContextCacheReadTokenCostPer1M\":0.25,\"longContextCompletionTokenCostPer1M\":15,\"longContextPromptTokenCostPer1M\":2.5,\"longContextThreshold\":200000,\"name\":\"gemini-pro-latest\",\"promptTokenCostPer1M\":1.25,\"provider\":\"google-gemini\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.2,\"cacheWriteTokenCostPer1M\":2,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"characterIsToken\":false,\"completionTokenCostPer1M\":12,\"currency\":\"usd\",\"isDefault\":false,\"longContextCacheReadTokenCostPer1M\":0.4,\"longContextCompletionTokenCostPer1M\":18,\"longContextPromptTokenCostPer1M\":4,\"longContextThreshold\":200000,\"name\":\"gemini-3.1-pro-preview\",\"promptTokenCostPer1M\":2,\"provider\":\"google-gemini\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"}],\"name\":\"google-gemini\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"defaultModel\":\"Llama-3.2-3B-Instruct-q4f32_1-MLC\",\"displayName\":\"WebLLM\",\"isDynamic\":false,\"models\":[{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":0,\"contextWindow\":8192,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":2048,\"name\":\"gemma-2-2b-it-q4f32_1-MLC\",\"promptTokenCostPer1M\":0,\"provider\":\"webllm\",\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":0,\"contextWindow\":8192,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":2048,\"name\":\"gemma-2-9b-it-q4f32_1-MLC\",\"promptTokenCostPer1M\":0,\"provider\":\"webllm\",\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":0,\"contextWindow\":128000,\"currency\":\"usd\",\"isDefault\":false,\"isExpensive\":true,\"maxTokens\":4096,\"name\":\"Llama-3.1-70B-Instruct-q4f16_1-MLC\",\"promptTokenCostPer1M\":0,\"provider\":\"webllm\",\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":0,\"contextWindow\":128000,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":4096,\"name\":\"Llama-3.1-8B-Instruct-q4f32_1-MLC\",\"promptTokenCostPer1M\":0,\"provider\":\"webllm\",\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":0,\"contextWindow\":128000,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":2048,\"name\":\"Llama-3.2-1B-Instruct-q4f32_1-MLC\",\"promptTokenCostPer1M\":0,\"provider\":\"webllm\",\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":0,\"contextWindow\":128000,\"currency\":\"usd\",\"isDefault\":true,\"maxTokens\":2048,\"name\":\"Llama-3.2-3B-Instruct-q4f32_1-MLC\",\"promptTokenCostPer1M\":0,\"provider\":\"webllm\",\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":0,\"contextWindow\":32768,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":4096,\"name\":\"Mistral-7B-Instruct-v0.3-q4f32_1-MLC\",\"promptTokenCostPer1M\":0,\"provider\":\"webllm\",\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":0,\"contextWindow\":128000,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":4096,\"name\":\"Phi-3.5-mini-instruct-q4f32_1-MLC\",\"promptTokenCostPer1M\":0,\"provider\":\"webllm\",\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":0,\"contextWindow\":32768,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":2048,\"name\":\"Qwen2.5-0.5B-Instruct-q4f32_1-MLC\",\"promptTokenCostPer1M\":0,\"provider\":\"webllm\",\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":0,\"contextWindow\":32768,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":2048,\"name\":\"Qwen2.5-1.5B-Instruct-q4f32_1-MLC\",\"promptTokenCostPer1M\":0,\"provider\":\"webllm\",\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":0,\"contextWindow\":32768,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":2048,\"name\":\"Qwen2.5-3B-Instruct-q4f32_1-MLC\",\"promptTokenCostPer1M\":0,\"provider\":\"webllm\",\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":0,\"contextWindow\":32768,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":4096,\"name\":\"Qwen2.5-7B-Instruct-q4f32_1-MLC\",\"promptTokenCostPer1M\":0,\"provider\":\"webllm\",\"type\":\"text\"}],\"name\":\"webllm\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"defaultModel\":\"gemini-decision-1\",\"displayName\":\"Google Gemini Decisions\",\"isDynamic\":false,\"models\":[{\"audio\":{\"input\":true,\"output\":false},\"capabilities\":{\"audioInput\":true,\"audioOutput\":false,\"imageInput\":true,\"imageOutput\":false,\"pdfInput\":true,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"textInput\":true,\"textOutput\":false,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":false,\"videoInput\":true},\"completionTokenCostPer1M\":0,\"contextWindow\":262144,\"currency\":\"usd\",\"isDefault\":true,\"modalities\":{\"input\":[\"text\",\"image\",\"audio\",\"video\",\"pdf\"],\"output\":[]},\"name\":\"gemini-decision-1\",\"notSupported\":{\"temperature\":true,\"topK\":true,\"topP\":true},\"promptTokenCostPer1M\":0.1,\"provider\":\"google-gemini-decisions\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"}],\"name\":\"google-gemini-decisions\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"defaultModel\":\"gpt-6-luna\",\"displayName\":\"OpenAI Decisions\",\"isDynamic\":false,\"models\":[{\"cacheReadTokenCostPer1M\":0,\"cacheWriteTokenCostPer1M\":0,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":0,\"isDefault\":true,\"name\":\"gpt-6-luna\",\"promptTokenCostPer1M\":0.1,\"provider\":\"openai-decisions\",\"type\":\"text\"}],\"name\":\"openai-decisions\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"priority\"],\"thinking\":false,\"thinkingLevels\":[]},\"defaultModel\":\"mistral-small-latest\",\"displayName\":\"Mistral AI\",\"isDynamic\":false,\"models\":[{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":0.15,\"currency\":\"USD\",\"isDefault\":false,\"name\":\"mistral-nemo-latest\",\"promptTokenCostPer1M\":0.15,\"provider\":\"mistral\",\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":0.25,\"currency\":\"USD\",\"isDefault\":false,\"name\":\"open-codestral-mamba\",\"promptTokenCostPer1M\":0.25,\"provider\":\"mistral\",\"type\":\"code\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":0.25,\"currency\":\"USD\",\"isDefault\":false,\"name\":\"open-mistral-7b\",\"promptTokenCostPer1M\":0.25,\"provider\":\"mistral\",\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":0.3,\"currency\":\"USD\",\"isDefault\":false,\"name\":\"open-mistral-nemo-latest\",\"promptTokenCostPer1M\":0.3,\"provider\":\"mistral\",\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":0.6,\"currency\":\"USD\",\"isDefault\":false,\"name\":\"codestral-latest\",\"promptTokenCostPer1M\":0.2,\"provider\":\"mistral\",\"type\":\"code\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":0.6,\"currency\":\"USD\",\"isDefault\":true,\"name\":\"mistral-small-latest\",\"promptTokenCostPer1M\":0.2,\"provider\":\"mistral\",\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":0.7,\"currency\":\"USD\",\"isDefault\":false,\"name\":\"open-mixtral-8x7b\",\"promptTokenCostPer1M\":0.7,\"provider\":\"mistral\",\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":6,\"currency\":\"USD\",\"isDefault\":false,\"name\":\"mistral-large-latest\",\"promptTokenCostPer1M\":2,\"provider\":\"mistral\",\"type\":\"text\"}],\"name\":\"mistral\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"thinking\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"]},\"defaultEmbedModel\":\"text-embedding-3-small\",\"defaultModel\":\"gpt-5-mini\",\"displayName\":\"OpenAI\",\"isDynamic\":false,\"models\":[{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":false},\"completionTokenCostPer1M\":0.4,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5-nano\",\"notSupported\":{\"frequencyPenalty\":true,\"presencePenalty\":true,\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":0.05,\"provider\":\"openai\",\"supported\":{\"structuredOutputs\":true,\"temperatureOne\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":0.4,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-4.1-nano\",\"promptTokenCostPer1M\":0.1,\"provider\":\"openai\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.01,\"cacheWriteTokenCostPer1M\":0.125,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":0.5,\"contextWindow\":1050000,\"currency\":\"usd\",\"isDefault\":false,\"longContextCacheReadTokenCostPer1M\":0.02,\"longContextCacheWriteTokenCostPer1M\":0.25,\"longContextCompletionTokenCostPer1M\":0.75,\"longContextPromptTokenCostPer1M\":0.2,\"longContextThreshold\":272000,\"maxTokens\":128000,\"name\":\"gpt-6-luna\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":0.1,\"provider\":\"openai\",\"supported\":{\"structuredOutputModes\":[\"native\",\"json_object\"],\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":0.6,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-4o-mini\",\"promptTokenCostPer1M\":0.15,\"provider\":\"openai\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.02,\"cacheWriteTokenCostPer1M\":0.25,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":1.2,\"contextWindow\":1050000,\"currency\":\"usd\",\"isDefault\":false,\"longContextCacheReadTokenCostPer1M\":0.04,\"longContextCompletionTokenCostPer1M\":1.8,\"longContextPromptTokenCostPer1M\":0.4,\"longContextThreshold\":272000,\"maxTokens\":128000,\"name\":\"gpt-5.6-luna\",\"notSupported\":{\"frequencyPenalty\":true,\"presencePenalty\":true,\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":0.2,\"provider\":\"openai\",\"supported\":{\"samplingWithoutReasoning\":true,\"structuredOutputs\":true,\"temperatureOne\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":false},\"completionTokenCostPer1M\":1.25,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5.4-nano\",\"notSupported\":{\"frequencyPenalty\":true,\"presencePenalty\":true,\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":0.2,\"provider\":\"openai\",\"supported\":{\"reasoningOffByDefault\":true,\"samplingWithoutReasoning\":true,\"structuredOutputs\":true,\"temperatureOne\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":1.5,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-3.5-turbo\",\"promptTokenCostPer1M\":0.5,\"provider\":\"openai\",\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":1.6,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-4.1-mini\",\"promptTokenCostPer1M\":0.4,\"provider\":\"openai\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":false},\"completionTokenCostPer1M\":2,\"currency\":\"usd\",\"isDefault\":true,\"name\":\"gpt-5-mini\",\"notSupported\":{\"frequencyPenalty\":true,\"presencePenalty\":true,\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":0.25,\"provider\":\"openai\",\"supported\":{\"structuredOutputs\":true,\"temperatureOne\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":false},\"completionTokenCostPer1M\":2,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5.1-codex-mini\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":0.25,\"provider\":\"openai\",\"supported\":{\"structuredOutputs\":true},\"type\":\"code\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":false},\"completionTokenCostPer1M\":4.5,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5.4-mini\",\"notSupported\":{\"frequencyPenalty\":true,\"presencePenalty\":true,\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":0.75,\"provider\":\"openai\",\"supported\":{\"reasoningOffByDefault\":true,\"samplingWithoutReasoning\":true,\"structuredOutputs\":true,\"temperatureOne\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":false},\"completionTokenCostPer1M\":4.4,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"o1-mini\",\"notSupported\":{\"frequencyPenalty\":true,\"presencePenalty\":true,\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":1.1,\"provider\":\"openai\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":false},\"completionTokenCostPer1M\":4.4,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"o3-mini\",\"notSupported\":{\"frequencyPenalty\":true,\"presencePenalty\":true,\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":1.1,\"provider\":\"openai\",\"supported\":{\"structuredOutputs\":true,\"temperatureOne\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":false},\"completionTokenCostPer1M\":4.4,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"o4-mini\",\"notSupported\":{\"frequencyPenalty\":true,\"presencePenalty\":true,\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":1.1,\"provider\":\"openai\",\"supported\":{\"structuredOutputs\":true,\"temperatureOne\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":8,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-4.1\",\"promptTokenCostPer1M\":2,\"provider\":\"openai\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":false},\"completionTokenCostPer1M\":8,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"o3\",\"notSupported\":{\"frequencyPenalty\":true,\"presencePenalty\":true,\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":2,\"provider\":\"openai\",\"supported\":{\"structuredOutputs\":true,\"temperatureOne\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":false},\"completionTokenCostPer1M\":10,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5\",\"notSupported\":{\"frequencyPenalty\":true,\"presencePenalty\":true,\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":1.25,\"provider\":\"openai\",\"supported\":{\"structuredOutputs\":true,\"temperatureOne\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":false},\"completionTokenCostPer1M\":10,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5-chat\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":1.25,\"provider\":\"openai\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":false},\"completionTokenCostPer1M\":10,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5-chat-latest\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":1.25,\"provider\":\"openai\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":false},\"completionTokenCostPer1M\":10,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5-codex\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":1.25,\"provider\":\"openai\",\"supported\":{\"structuredOutputs\":true},\"type\":\"code\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":false},\"completionTokenCostPer1M\":10,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5.1\",\"notSupported\":{\"frequencyPenalty\":true,\"presencePenalty\":true,\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":1.25,\"provider\":\"openai\",\"supported\":{\"reasoningOffByDefault\":true,\"samplingWithoutReasoning\":true,\"structuredOutputs\":true,\"temperatureOne\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":false},\"completionTokenCostPer1M\":10,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5.1-chat-latest\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":1.25,\"provider\":\"openai\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":false},\"completionTokenCostPer1M\":10,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5.1-codex\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":1.25,\"provider\":\"openai\",\"supported\":{\"structuredOutputs\":true},\"type\":\"code\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":false},\"completionTokenCostPer1M\":10,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5.1-codex-max\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":1.25,\"provider\":\"openai\",\"supported\":{\"structuredOutputs\":true},\"type\":\"code\"},{\"cacheReadTokenCostPer1M\":0.2,\"cacheWriteTokenCostPer1M\":2.5,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":10,\"contextWindow\":1050000,\"currency\":\"usd\",\"isDefault\":false,\"longContextCacheReadTokenCostPer1M\":0.4,\"longContextCacheWriteTokenCostPer1M\":5,\"longContextCompletionTokenCostPer1M\":15,\"longContextPromptTokenCostPer1M\":4,\"longContextThreshold\":272000,\"maxTokens\":128000,\"name\":\"gpt-6-sol\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":2,\"provider\":\"openai\",\"supported\":{\"structuredOutputModes\":[\"native\",\"json_object\"],\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.1,\"cacheWriteTokenCostPer1M\":2.5,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":10,\"contextWindow\":1050000,\"currency\":\"usd\",\"isDefault\":false,\"longContextCacheReadTokenCostPer1M\":0.2,\"longContextCacheWriteTokenCostPer1M\":5,\"longContextCompletionTokenCostPer1M\":15,\"longContextPromptTokenCostPer1M\":4,\"longContextThreshold\":272000,\"maxTokens\":128000,\"name\":\"gpt-6.1-sol\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":2,\"provider\":\"openai\",\"serviceTierPricing\":{\"flex\":{\"cacheReadTokenCostPer1M\":0.05,\"cacheWriteTokenCostPer1M\":1.25,\"completionTokenCostPer1M\":5,\"longContextCacheReadTokenCostPer1M\":0.1,\"longContextCacheWriteTokenCostPer1M\":2.5,\"longContextCompletionTokenCostPer1M\":7.5,\"longContextPromptTokenCostPer1M\":2,\"promptTokenCostPer1M\":1},\"priority\":{\"cacheReadTokenCostPer1M\":0.2,\"cacheWriteTokenCostPer1M\":5,\"completionTokenCostPer1M\":20,\"longContextCacheReadTokenCostPer1M\":0.4,\"longContextCacheWriteTokenCostPer1M\":10,\"longContextCompletionTokenCostPer1M\":30,\"longContextPromptTokenCostPer1M\":8,\"promptTokenCostPer1M\":4}},\"supported\":{\"structuredOutputModes\":[\"native\",\"json_object\"],\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":10,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-4o\",\"promptTokenCostPer1M\":2.5,\"provider\":\"openai\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.2,\"cacheWriteTokenCostPer1M\":2.5,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":12,\"contextWindow\":1050000,\"currency\":\"usd\",\"isDefault\":false,\"longContextCacheReadTokenCostPer1M\":0.4,\"longContextCompletionTokenCostPer1M\":18,\"longContextPromptTokenCostPer1M\":4,\"longContextThreshold\":272000,\"maxTokens\":128000,\"name\":\"gpt-5.6-terra\",\"notSupported\":{\"frequencyPenalty\":true,\"presencePenalty\":true,\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":2,\"provider\":\"openai\",\"supported\":{\"samplingWithoutReasoning\":true,\"structuredOutputs\":true,\"temperatureOne\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":false},\"completionTokenCostPer1M\":14,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5.2\",\"notSupported\":{\"frequencyPenalty\":true,\"presencePenalty\":true,\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":1.75,\"provider\":\"openai\",\"supported\":{\"reasoningOffByDefault\":true,\"samplingWithoutReasoning\":true,\"structuredOutputs\":true,\"temperatureOne\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":false},\"completionTokenCostPer1M\":14,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5.2-chat-latest\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":1.75,\"provider\":\"openai\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":false},\"completionTokenCostPer1M\":14,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5.2-codex\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":1.75,\"provider\":\"openai\",\"supported\":{\"structuredOutputs\":true},\"type\":\"code\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":false},\"completionTokenCostPer1M\":15,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5.4\",\"notSupported\":{\"frequencyPenalty\":true,\"presencePenalty\":true,\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":2.5,\"provider\":\"openai\",\"supported\":{\"reasoningOffByDefault\":true,\"samplingWithoutReasoning\":true,\"structuredOutputs\":true,\"temperatureOne\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":15,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"chatgpt-4o-latest\",\"promptTokenCostPer1M\":5,\"provider\":\"openai\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"aliases\":[\"gpt-5.6\"],\"cacheReadTokenCostPer1M\":0.4,\"cacheWriteTokenCostPer1M\":5,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":20,\"contextWindow\":1050000,\"currency\":\"usd\",\"isDefault\":false,\"longContextCacheReadTokenCostPer1M\":0.8,\"longContextCompletionTokenCostPer1M\":30,\"longContextPromptTokenCostPer1M\":8,\"longContextThreshold\":272000,\"maxTokens\":128000,\"name\":\"gpt-5.6-sol\",\"notSupported\":{\"frequencyPenalty\":true,\"presencePenalty\":true,\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":4,\"provider\":\"openai\",\"supported\":{\"samplingWithoutReasoning\":true,\"structuredOutputs\":true,\"temperatureOne\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.5,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":30,\"contextWindow\":1000000,\"currency\":\"usd\",\"isDefault\":false,\"longContextCacheReadTokenCostPer1M\":1,\"longContextCompletionTokenCostPer1M\":45,\"longContextPromptTokenCostPer1M\":10,\"longContextThreshold\":272000,\"name\":\"gpt-5.5\",\"notSupported\":{\"frequencyPenalty\":true,\"presencePenalty\":true,\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":5,\"provider\":\"openai\",\"supported\":{\"samplingWithoutReasoning\":true,\"structuredOutputs\":true,\"temperatureOne\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":30,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-4-turbo\",\"promptTokenCostPer1M\":10,\"provider\":\"openai\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":1,\"cacheWriteTokenCostPer1M\":12.5,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":50,\"contextWindow\":1050000,\"currency\":\"usd\",\"isDefault\":false,\"longContextCacheReadTokenCostPer1M\":2,\"longContextCacheWriteTokenCostPer1M\":25,\"longContextCompletionTokenCostPer1M\":75,\"longContextPromptTokenCostPer1M\":20,\"longContextThreshold\":272000,\"maxTokens\":128000,\"name\":\"gpt-6-astra\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":10,\"provider\":\"openai\",\"supported\":{\"structuredOutputModes\":[\"native\",\"json_object\"],\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":false},\"completionTokenCostPer1M\":60,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"o1\",\"notSupported\":{\"frequencyPenalty\":true,\"presencePenalty\":true,\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":15,\"provider\":\"openai\",\"supported\":{\"structuredOutputs\":true,\"temperatureOne\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":60,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-4\",\"promptTokenCostPer1M\":30,\"provider\":\"openai\",\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":false},\"completionTokenCostPer1M\":120,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5-pro\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":15,\"provider\":\"openai\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":false},\"completionTokenCostPer1M\":168,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5.2-pro\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":21,\"provider\":\"openai\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":180,\"contextWindow\":1000000,\"currency\":\"usd\",\"isDefault\":false,\"isExpensive\":true,\"longContextCompletionTokenCostPer1M\":270,\"longContextPromptTokenCostPer1M\":60,\"longContextThreshold\":272000,\"name\":\"gpt-5.5-pro\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":30,\"provider\":\"openai\",\"supported\":{\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"}],\"name\":\"openai\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"thinking\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"]},\"defaultEmbedModel\":\"text-embedding-ada-002\",\"defaultModel\":\"gpt-4o\",\"displayName\":\"OpenAI Responses\",\"isDynamic\":false,\"models\":[{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":0.4,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5-nano\",\"notSupported\":{\"frequencyPenalty\":true,\"presencePenalty\":true,\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":0.05,\"provider\":\"openai-responses\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"temperatureOne\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":0.4,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-4.1-nano\",\"promptTokenCostPer1M\":0.1,\"provider\":\"openai-responses\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.01,\"cacheWriteTokenCostPer1M\":0.125,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":0.5,\"contextWindow\":1050000,\"currency\":\"usd\",\"isDefault\":false,\"longContextCacheReadTokenCostPer1M\":0.02,\"longContextCacheWriteTokenCostPer1M\":0.25,\"longContextCompletionTokenCostPer1M\":0.75,\"longContextPromptTokenCostPer1M\":0.2,\"longContextThreshold\":272000,\"maxTokens\":128000,\"name\":\"gpt-6-luna\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":0.1,\"provider\":\"openai-responses\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":0.6,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-4o-mini\",\"promptTokenCostPer1M\":0.15,\"provider\":\"openai-responses\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.02,\"cacheWriteTokenCostPer1M\":0.25,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":1.2,\"contextWindow\":1050000,\"currency\":\"usd\",\"isDefault\":false,\"longContextCacheReadTokenCostPer1M\":0.04,\"longContextCompletionTokenCostPer1M\":1.8,\"longContextPromptTokenCostPer1M\":0.4,\"longContextThreshold\":272000,\"maxTokens\":128000,\"name\":\"gpt-5.6-luna\",\"notSupported\":{\"frequencyPenalty\":true,\"presencePenalty\":true,\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":0.2,\"provider\":\"openai-responses\",\"supported\":{\"samplingWithoutReasoning\":true,\"showThoughts\":true,\"structuredOutputs\":true,\"temperatureOne\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":1.25,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5.4-nano\",\"notSupported\":{\"frequencyPenalty\":true,\"presencePenalty\":true,\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":0.2,\"provider\":\"openai-responses\",\"supported\":{\"reasoningOffByDefault\":true,\"samplingWithoutReasoning\":true,\"showThoughts\":true,\"structuredOutputs\":true,\"temperatureOne\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":1.5,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-3.5-turbo\",\"promptTokenCostPer1M\":0.5,\"provider\":\"openai-responses\",\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":1.6,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-4.1-mini\",\"promptTokenCostPer1M\":0.4,\"provider\":\"openai-responses\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":2,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5-mini\",\"notSupported\":{\"frequencyPenalty\":true,\"presencePenalty\":true,\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":0.25,\"provider\":\"openai-responses\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"temperatureOne\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":2,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5.1-codex-mini\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":0.25,\"provider\":\"openai-responses\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"code\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":4.5,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5.4-mini\",\"notSupported\":{\"frequencyPenalty\":true,\"presencePenalty\":true,\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":0.75,\"provider\":\"openai-responses\",\"supported\":{\"reasoningOffByDefault\":true,\"samplingWithoutReasoning\":true,\"showThoughts\":true,\"structuredOutputs\":true,\"temperatureOne\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":4.4,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"o3-mini\",\"notSupported\":{\"frequencyPenalty\":true,\"presencePenalty\":true,\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":1.1,\"provider\":\"openai-responses\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":4.4,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"o4-mini\",\"notSupported\":{\"frequencyPenalty\":true,\"presencePenalty\":true,\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":1.1,\"provider\":\"openai-responses\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"temperatureOne\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":8,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-4.1\",\"promptTokenCostPer1M\":2,\"provider\":\"openai-responses\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":8,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"o3\",\"notSupported\":{\"frequencyPenalty\":true,\"presencePenalty\":true,\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":2,\"provider\":\"openai-responses\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"temperatureOne\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":10,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5\",\"notSupported\":{\"frequencyPenalty\":true,\"presencePenalty\":true,\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":1.25,\"provider\":\"openai-responses\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"temperatureOne\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":10,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5-chat\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":1.25,\"provider\":\"openai-responses\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":10,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5-chat-latest\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":1.25,\"provider\":\"openai-responses\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":10,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5-codex\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":1.25,\"provider\":\"openai-responses\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"code\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":10,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5.1\",\"notSupported\":{\"frequencyPenalty\":true,\"presencePenalty\":true,\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":1.25,\"provider\":\"openai-responses\",\"supported\":{\"reasoningOffByDefault\":true,\"samplingWithoutReasoning\":true,\"showThoughts\":true,\"structuredOutputs\":true,\"temperatureOne\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":10,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5.1-chat-latest\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":1.25,\"provider\":\"openai-responses\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":10,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5.1-codex\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":1.25,\"provider\":\"openai-responses\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"code\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":10,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5.1-codex-max\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":1.25,\"provider\":\"openai-responses\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"code\"},{\"cacheReadTokenCostPer1M\":0.2,\"cacheWriteTokenCostPer1M\":2.5,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":10,\"contextWindow\":1050000,\"currency\":\"usd\",\"isDefault\":false,\"longContextCacheReadTokenCostPer1M\":0.4,\"longContextCacheWriteTokenCostPer1M\":5,\"longContextCompletionTokenCostPer1M\":15,\"longContextPromptTokenCostPer1M\":4,\"longContextThreshold\":272000,\"maxTokens\":128000,\"name\":\"gpt-6-sol\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":2,\"provider\":\"openai-responses\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.1,\"cacheWriteTokenCostPer1M\":2.5,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":10,\"contextWindow\":1050000,\"currency\":\"usd\",\"isDefault\":false,\"longContextCacheReadTokenCostPer1M\":0.2,\"longContextCacheWriteTokenCostPer1M\":5,\"longContextCompletionTokenCostPer1M\":15,\"longContextPromptTokenCostPer1M\":4,\"longContextThreshold\":272000,\"maxTokens\":128000,\"name\":\"gpt-6.1-sol\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":2,\"provider\":\"openai-responses\",\"serviceTierPricing\":{\"flex\":{\"cacheReadTokenCostPer1M\":0.05,\"cacheWriteTokenCostPer1M\":1.25,\"completionTokenCostPer1M\":5,\"longContextCacheReadTokenCostPer1M\":0.1,\"longContextCacheWriteTokenCostPer1M\":2.5,\"longContextCompletionTokenCostPer1M\":7.5,\"longContextPromptTokenCostPer1M\":2,\"promptTokenCostPer1M\":1},\"priority\":{\"cacheReadTokenCostPer1M\":0.2,\"cacheWriteTokenCostPer1M\":5,\"completionTokenCostPer1M\":20,\"longContextCacheReadTokenCostPer1M\":0.4,\"longContextCacheWriteTokenCostPer1M\":10,\"longContextCompletionTokenCostPer1M\":30,\"longContextPromptTokenCostPer1M\":8,\"promptTokenCostPer1M\":4}},\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":10,\"currency\":\"usd\",\"isDefault\":true,\"name\":\"gpt-4o\",\"promptTokenCostPer1M\":2.5,\"provider\":\"openai-responses\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.2,\"cacheWriteTokenCostPer1M\":2.5,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":12,\"contextWindow\":1050000,\"currency\":\"usd\",\"isDefault\":false,\"longContextCacheReadTokenCostPer1M\":0.4,\"longContextCompletionTokenCostPer1M\":18,\"longContextPromptTokenCostPer1M\":4,\"longContextThreshold\":272000,\"maxTokens\":128000,\"name\":\"gpt-5.6-terra\",\"notSupported\":{\"frequencyPenalty\":true,\"presencePenalty\":true,\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":2,\"provider\":\"openai-responses\",\"supported\":{\"samplingWithoutReasoning\":true,\"showThoughts\":true,\"structuredOutputs\":true,\"temperatureOne\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":14,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5.2\",\"notSupported\":{\"frequencyPenalty\":true,\"presencePenalty\":true,\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":1.75,\"provider\":\"openai-responses\",\"supported\":{\"reasoningOffByDefault\":true,\"samplingWithoutReasoning\":true,\"showThoughts\":true,\"structuredOutputs\":true,\"temperatureOne\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":14,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5.2-chat-latest\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":1.75,\"provider\":\"openai-responses\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":14,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5.2-codex\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":1.75,\"provider\":\"openai-responses\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"code\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":15,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5.4\",\"notSupported\":{\"frequencyPenalty\":true,\"presencePenalty\":true,\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":2.5,\"provider\":\"openai-responses\",\"supported\":{\"reasoningOffByDefault\":true,\"samplingWithoutReasoning\":true,\"showThoughts\":true,\"structuredOutputs\":true,\"temperatureOne\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":15,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"chatgpt-4o-latest\",\"promptTokenCostPer1M\":5,\"provider\":\"openai-responses\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"aliases\":[\"gpt-5.6\"],\"cacheReadTokenCostPer1M\":0.4,\"cacheWriteTokenCostPer1M\":5,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":20,\"contextWindow\":1050000,\"currency\":\"usd\",\"isDefault\":false,\"longContextCacheReadTokenCostPer1M\":0.8,\"longContextCompletionTokenCostPer1M\":30,\"longContextPromptTokenCostPer1M\":8,\"longContextThreshold\":272000,\"maxTokens\":128000,\"name\":\"gpt-5.6-sol\",\"notSupported\":{\"frequencyPenalty\":true,\"presencePenalty\":true,\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":4,\"provider\":\"openai-responses\",\"supported\":{\"samplingWithoutReasoning\":true,\"showThoughts\":true,\"structuredOutputs\":true,\"temperatureOne\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.5,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":30,\"contextWindow\":1000000,\"currency\":\"usd\",\"isDefault\":false,\"longContextCacheReadTokenCostPer1M\":1,\"longContextCompletionTokenCostPer1M\":45,\"longContextPromptTokenCostPer1M\":10,\"longContextThreshold\":272000,\"name\":\"gpt-5.5\",\"notSupported\":{\"frequencyPenalty\":true,\"presencePenalty\":true,\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":5,\"provider\":\"openai-responses\",\"supported\":{\"samplingWithoutReasoning\":true,\"showThoughts\":true,\"structuredOutputs\":true,\"temperatureOne\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":30,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-4-turbo\",\"promptTokenCostPer1M\":10,\"provider\":\"openai-responses\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":1,\"cacheWriteTokenCostPer1M\":12.5,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":50,\"contextWindow\":1050000,\"currency\":\"usd\",\"isDefault\":false,\"longContextCacheReadTokenCostPer1M\":2,\"longContextCacheWriteTokenCostPer1M\":25,\"longContextCompletionTokenCostPer1M\":75,\"longContextPromptTokenCostPer1M\":20,\"longContextThreshold\":272000,\"maxTokens\":128000,\"name\":\"gpt-6-astra\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":10,\"provider\":\"openai-responses\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":60,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"o1\",\"notSupported\":{\"frequencyPenalty\":true,\"presencePenalty\":true,\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":15,\"provider\":\"openai-responses\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"temperatureOne\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":60,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-4\",\"promptTokenCostPer1M\":30,\"provider\":\"openai-responses\",\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":80,\"currency\":\"usd\",\"isDefault\":false,\"isExpensive\":true,\"name\":\"o3-pro\",\"notSupported\":{\"frequencyPenalty\":true,\"presencePenalty\":true,\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":20,\"provider\":\"openai-responses\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":120,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5-pro\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":15,\"provider\":\"openai-responses\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":168,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"gpt-5.2-pro\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":21,\"provider\":\"openai-responses\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":180,\"contextWindow\":1000000,\"currency\":\"usd\",\"isDefault\":false,\"isExpensive\":true,\"longContextCompletionTokenCostPer1M\":270,\"longContextPromptTokenCostPer1M\":60,\"longContextThreshold\":272000,\"name\":\"gpt-5.5-pro\",\"notSupported\":{\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":30,\"provider\":\"openai-responses\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":600,\"currency\":\"usd\",\"isDefault\":false,\"isExpensive\":true,\"name\":\"o1-pro\",\"notSupported\":{\"frequencyPenalty\":true,\"presencePenalty\":true,\"temperature\":true,\"topP\":true},\"promptTokenCostPer1M\":150,\"provider\":\"openai-responses\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"}],\"name\":\"openai-responses\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"]},\"defaultModel\":\"claude-sonnet-5\",\"displayName\":\"Anthropic\",\"isDynamic\":false,\"models\":[{\"cacheReadTokenCostPer1M\":0.01,\"cacheWriteTokenCostPer1M\":0.125,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":0.5,\"contextWindow\":1000000,\"currency\":\"usd\",\"isDefault\":false,\"longContextCacheReadTokenCostPer1M\":0.05,\"longContextCacheWriteTokenCostPer1M\":0.625,\"longContextCompletionTokenCostPer1M\":2.5,\"longContextPromptTokenCostPer1M\":0.5,\"longContextThreshold\":100000,\"maxTokens\":128000,\"name\":\"claude-haiku-5-5\",\"notSupported\":{\"temperature\":true,\"topK\":true,\"topP\":true},\"promptTokenCostPer1M\":0.1,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"structuredOutputModes\":[\"native\",\"function\"],\"structuredOutputs\":true,\"temperatureOne\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.01,\"cacheWriteTokenCostPer1M\":0.125,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":0.5,\"contextWindow\":1000000,\"currency\":\"usd\",\"isDefault\":false,\"longContextCacheReadTokenCostPer1M\":0.05,\"longContextCacheWriteTokenCostPer1M\":0.625,\"longContextCompletionTokenCostPer1M\":2.5,\"longContextPromptTokenCostPer1M\":0.5,\"longContextThreshold\":100000,\"maxTokens\":128000,\"name\":\"claude-haiku-5-5\",\"notSupported\":{\"temperature\":true,\"topK\":true,\"topP\":true},\"promptTokenCostPer1M\":0.1,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"structuredOutputModes\":[\"native\",\"function\"],\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.03,\"cacheWriteTokenCostPer1M\":0.3,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":1.25,\"currency\":\"usd\",\"deprecatedOn\":\"2026-04-20\",\"isDefault\":false,\"isDeprecated\":true,\"maxTokens\":4096,\"name\":\"claude-3-haiku-20240307\",\"promptTokenCostPer1M\":0.25,\"provider\":\"anthropic\",\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.03,\"cacheWriteTokenCostPer1M\":0.3,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":1.25,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":4096,\"name\":\"claude-3-haiku@20240307\",\"promptTokenCostPer1M\":0.25,\"provider\":\"anthropic\",\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":2.24,\"currency\":\"usd\",\"deprecatedOn\":\"2024-11-06\",\"isDefault\":false,\"isDeprecated\":true,\"maxTokens\":4096,\"name\":\"claude-instant-1.2\",\"promptTokenCostPer1M\":0.8,\"provider\":\"anthropic\",\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.08,\"cacheWriteTokenCostPer1M\":1,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":4,\"currency\":\"usd\",\"deprecatedOn\":\"2026-02-19\",\"isDefault\":false,\"isDeprecated\":true,\"maxTokens\":8192,\"name\":\"claude-3-5-haiku-latest\",\"promptTokenCostPer1M\":0.8,\"provider\":\"anthropic\",\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.1,\"cacheWriteTokenCostPer1M\":1.25,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":5,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":8192,\"name\":\"claude-3-5-haiku@20241022\",\"promptTokenCostPer1M\":1,\"provider\":\"anthropic\",\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.1,\"cacheWriteTokenCostPer1M\":1.25,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"completionTokenCostPer1M\":5,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":200000,\"name\":\"claude-haiku-4-5\",\"notSupported\":{\"temperatureWithTopP\":true},\"promptTokenCostPer1M\":1,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.1,\"cacheWriteTokenCostPer1M\":1.25,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"completionTokenCostPer1M\":5,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":200000,\"name\":\"claude-haiku-4-5@20251001\",\"promptTokenCostPer1M\":1,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.2,\"cacheWriteTokenCostPer1M\":2.5,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":10,\"contextWindow\":1000000,\"currency\":\"usd\",\"isDefault\":true,\"maxTokens\":128000,\"name\":\"claude-sonnet-5\",\"notSupported\":{\"temperature\":true,\"topK\":true,\"topP\":true},\"promptTokenCostPer1M\":2,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"temperatureOne\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.2,\"cacheWriteTokenCostPer1M\":2.5,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":10,\"contextWindow\":1000000,\"currency\":\"usd\",\"isDefault\":true,\"maxTokens\":128000,\"name\":\"claude-sonnet-5\",\"notSupported\":{\"temperature\":true,\"topK\":true,\"topP\":true},\"promptTokenCostPer1M\":2,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.2,\"cacheWriteTokenCostPer1M\":2.5,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":10,\"contextWindow\":1000000,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":128000,\"name\":\"claude-sonnet-5-5\",\"notSupported\":{\"temperature\":true,\"topK\":true,\"topP\":true},\"promptTokenCostPer1M\":2,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"structuredOutputModes\":[\"native\"],\"structuredOutputs\":true,\"temperatureOne\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.2,\"cacheWriteTokenCostPer1M\":2.5,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":10,\"contextWindow\":1000000,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":128000,\"name\":\"claude-sonnet-5-5\",\"notSupported\":{\"temperature\":true,\"topK\":true,\"topP\":true},\"promptTokenCostPer1M\":2,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"structuredOutputModes\":[\"native\"],\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.3,\"cacheWriteTokenCostPer1M\":3.75,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":15,\"currency\":\"usd\",\"deprecatedOn\":\"2025-10-28\",\"isDefault\":false,\"isDeprecated\":true,\"maxTokens\":8192,\"name\":\"claude-3-5-sonnet-latest\",\"promptTokenCostPer1M\":3,\"provider\":\"anthropic\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.3,\"cacheWriteTokenCostPer1M\":3.75,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"completionTokenCostPer1M\":15,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":8192,\"name\":\"claude-3-5-sonnet-v2@20241022\",\"promptTokenCostPer1M\":3,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.3,\"cacheWriteTokenCostPer1M\":3.75,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":15,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":8192,\"name\":\"claude-3-5-sonnet@20240620\",\"promptTokenCostPer1M\":3,\"provider\":\"anthropic\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.3,\"cacheWriteTokenCostPer1M\":3.75,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"completionTokenCostPer1M\":15,\"currency\":\"usd\",\"deprecatedOn\":\"2026-02-19\",\"isDefault\":false,\"isDeprecated\":true,\"maxTokens\":64000,\"name\":\"claude-3-7-sonnet-latest\",\"promptTokenCostPer1M\":3,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.3,\"cacheWriteTokenCostPer1M\":3.75,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"completionTokenCostPer1M\":15,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":64000,\"name\":\"claude-3-7-sonnet@20250219\",\"promptTokenCostPer1M\":3,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.3,\"cacheWriteTokenCostPer1M\":3.75,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":15,\"currency\":\"usd\",\"deprecatedOn\":\"2025-07-21\",\"isDefault\":false,\"isDeprecated\":true,\"maxTokens\":4096,\"name\":\"claude-3-sonnet-20240229\",\"promptTokenCostPer1M\":3,\"provider\":\"anthropic\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.3,\"cacheWriteTokenCostPer1M\":3.75,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"completionTokenCostPer1M\":15,\"currency\":\"usd\",\"deprecatedOn\":\"2026-06-15\",\"isDefault\":false,\"isDeprecated\":true,\"maxTokens\":64000,\"name\":\"claude-sonnet-4-20250514\",\"promptTokenCostPer1M\":3,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.3,\"cacheWriteTokenCostPer1M\":3.75,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"completionTokenCostPer1M\":15,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":200000,\"name\":\"claude-sonnet-4-5-20250929\",\"notSupported\":{\"temperatureWithTopP\":true},\"promptTokenCostPer1M\":3,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.3,\"cacheWriteTokenCostPer1M\":3.75,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"completionTokenCostPer1M\":15,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":200000,\"name\":\"claude-sonnet-4-5@20250929\",\"promptTokenCostPer1M\":3,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.3,\"cacheWriteTokenCostPer1M\":3.75,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"completionTokenCostPer1M\":15,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":64000,\"name\":\"claude-sonnet-4-6\",\"notSupported\":{\"temperatureWithTopP\":true},\"promptTokenCostPer1M\":3,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.3,\"cacheWriteTokenCostPer1M\":3.75,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"completionTokenCostPer1M\":15,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":64000,\"name\":\"claude-sonnet-4-6\",\"promptTokenCostPer1M\":3,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.3,\"cacheWriteTokenCostPer1M\":3.75,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"completionTokenCostPer1M\":15,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":64000,\"name\":\"claude-sonnet-4@20250514\",\"promptTokenCostPer1M\":3,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.2,\"cacheWriteTokenCostPer1M\":5,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":20,\"contextWindow\":1000000,\"currency\":\"usd\",\"fastCacheReadTokenCostPer1M\":0.4,\"fastCacheWriteTokenCostPer1M\":10,\"fastCompletionTokenCostPer1M\":40,\"fastPromptTokenCostPer1M\":8,\"isDefault\":false,\"maxTokens\":128000,\"name\":\"claude-opus-5-5\",\"notSupported\":{\"temperature\":true,\"topK\":true,\"topP\":true},\"promptTokenCostPer1M\":4,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"structuredOutputModes\":[\"native\"],\"structuredOutputs\":true,\"temperatureOne\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.2,\"cacheWriteTokenCostPer1M\":5,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":20,\"contextWindow\":1000000,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":128000,\"name\":\"claude-opus-5-5\",\"notSupported\":{\"temperature\":true,\"topK\":true,\"topP\":true},\"promptTokenCostPer1M\":4,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"structuredOutputModes\":[\"native\"],\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.5,\"cacheWriteTokenCostPer1M\":6.25,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"completionTokenCostPer1M\":25,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":64000,\"name\":\"claude-opus-4-5-20251101\",\"notSupported\":{\"temperatureWithTopP\":true},\"promptTokenCostPer1M\":5,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.5,\"cacheWriteTokenCostPer1M\":6.25,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"completionTokenCostPer1M\":25,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":64000,\"name\":\"claude-opus-4-5@20251101\",\"promptTokenCostPer1M\":5,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.5,\"cacheWriteTokenCostPer1M\":6.25,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"completionTokenCostPer1M\":25,\"contextWindow\":1000000,\"currency\":\"usd\",\"fastCacheReadTokenCostPer1M\":3,\"fastCacheWriteTokenCostPer1M\":37.5,\"fastCompletionTokenCostPer1M\":150,\"fastPromptTokenCostPer1M\":30,\"isDefault\":false,\"maxTokens\":128000,\"name\":\"claude-opus-4-6\",\"notSupported\":{\"temperatureWithTopP\":true},\"promptTokenCostPer1M\":5,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.5,\"cacheWriteTokenCostPer1M\":6.25,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"completionTokenCostPer1M\":25,\"contextWindow\":1000000,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":128000,\"name\":\"claude-opus-4-6\",\"promptTokenCostPer1M\":5,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.5,\"cacheWriteTokenCostPer1M\":6.25,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":25,\"contextWindow\":1000000,\"currency\":\"usd\",\"fastCacheReadTokenCostPer1M\":3,\"fastCacheWriteTokenCostPer1M\":37.5,\"fastCompletionTokenCostPer1M\":150,\"fastPromptTokenCostPer1M\":30,\"isDefault\":false,\"maxTokens\":128000,\"name\":\"claude-opus-4-7\",\"notSupported\":{\"temperature\":true,\"topK\":true,\"topP\":true},\"promptTokenCostPer1M\":5,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"temperatureOne\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.5,\"cacheWriteTokenCostPer1M\":6.25,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":25,\"contextWindow\":1000000,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":128000,\"name\":\"claude-opus-4-7\",\"notSupported\":{\"temperature\":true,\"topK\":true,\"topP\":true},\"promptTokenCostPer1M\":5,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.5,\"cacheWriteTokenCostPer1M\":6.25,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":25,\"contextWindow\":1000000,\"currency\":\"usd\",\"fastCacheReadTokenCostPer1M\":1,\"fastCacheWriteTokenCostPer1M\":12.5,\"fastCompletionTokenCostPer1M\":50,\"fastPromptTokenCostPer1M\":10,\"isDefault\":false,\"maxTokens\":128000,\"name\":\"claude-opus-4-8\",\"notSupported\":{\"temperature\":true,\"topK\":true,\"topP\":true},\"promptTokenCostPer1M\":5,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"temperatureOne\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.5,\"cacheWriteTokenCostPer1M\":6.25,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":25,\"contextWindow\":1000000,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":128000,\"name\":\"claude-opus-4-8\",\"notSupported\":{\"temperature\":true,\"topK\":true,\"topP\":true},\"promptTokenCostPer1M\":5,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.5,\"cacheWriteTokenCostPer1M\":6.25,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":25,\"contextWindow\":1000000,\"currency\":\"usd\",\"fastCacheReadTokenCostPer1M\":1,\"fastCacheWriteTokenCostPer1M\":12.5,\"fastCompletionTokenCostPer1M\":50,\"fastPromptTokenCostPer1M\":10,\"isDefault\":false,\"maxTokens\":128000,\"name\":\"claude-opus-5\",\"notSupported\":{\"temperature\":true,\"topK\":true,\"topP\":true},\"promptTokenCostPer1M\":5,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"temperatureOne\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.5,\"cacheWriteTokenCostPer1M\":6.25,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":25,\"contextWindow\":1000000,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":128000,\"name\":\"claude-opus-5\",\"notSupported\":{\"temperature\":true,\"topK\":true,\"topP\":true},\"promptTokenCostPer1M\":5,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":25,\"currency\":\"usd\",\"deprecatedOn\":\"2025-07-21\",\"isDefault\":false,\"isDeprecated\":true,\"maxTokens\":4096,\"name\":\"claude-2.1\",\"promptTokenCostPer1M\":8,\"provider\":\"anthropic\",\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":1,\"cacheWriteTokenCostPer1M\":12.5,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":50,\"contextWindow\":1000000,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":128000,\"name\":\"claude-fable-5\",\"notSupported\":{\"temperature\":true,\"topK\":true,\"topP\":true},\"promptTokenCostPer1M\":10,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"temperatureOne\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":1,\"cacheWriteTokenCostPer1M\":12.5,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":50,\"contextWindow\":1000000,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":128000,\"name\":\"claude-fable-5\",\"notSupported\":{\"temperature\":true,\"topK\":true,\"topP\":true},\"promptTokenCostPer1M\":10,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.25,\"cacheWriteTokenCostPer1M\":12.5,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":50,\"contextWindow\":1000000,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":128000,\"name\":\"claude-fable-5-1\",\"notSupported\":{\"temperature\":true,\"topK\":true,\"topP\":true},\"promptTokenCostPer1M\":10,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"structuredOutputModes\":[\"native\"],\"structuredOutputs\":true,\"temperatureOne\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.25,\"cacheWriteTokenCostPer1M\":12.5,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":false,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":false},\"completionTokenCostPer1M\":50,\"contextWindow\":1000000,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":128000,\"name\":\"claude-fable-5-1\",\"notSupported\":{\"temperature\":true,\"topK\":true,\"topP\":true},\"promptTokenCostPer1M\":10,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"structuredOutputModes\":[\"native\"],\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":1.5,\"cacheWriteTokenCostPer1M\":18.75,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":75,\"currency\":\"usd\",\"deprecatedOn\":\"2026-01-05\",\"isDefault\":false,\"isDeprecated\":true,\"maxTokens\":4096,\"name\":\"claude-3-opus-latest\",\"promptTokenCostPer1M\":15,\"provider\":\"anthropic\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":1.5,\"cacheWriteTokenCostPer1M\":18.75,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":75,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":4096,\"name\":\"claude-3-opus@20240229\",\"promptTokenCostPer1M\":15,\"provider\":\"anthropic\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":1.5,\"cacheWriteTokenCostPer1M\":18.75,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"completionTokenCostPer1M\":75,\"currency\":\"usd\",\"deprecatedOn\":\"2026-08-05\",\"isDefault\":false,\"isDeprecated\":true,\"maxTokens\":32000,\"name\":\"claude-opus-4-1-20250805\",\"promptTokenCostPer1M\":15,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":1.5,\"cacheWriteTokenCostPer1M\":18.75,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"completionTokenCostPer1M\":75,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":32000,\"name\":\"claude-opus-4-1@20250805\",\"promptTokenCostPer1M\":15,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":1.5,\"cacheWriteTokenCostPer1M\":18.75,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"completionTokenCostPer1M\":75,\"currency\":\"usd\",\"deprecatedOn\":\"2026-06-15\",\"isDefault\":false,\"isDeprecated\":true,\"maxTokens\":32000,\"name\":\"claude-opus-4-20250514\",\"promptTokenCostPer1M\":15,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":1.5,\"cacheWriteTokenCostPer1M\":18.75,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"completionTokenCostPer1M\":75,\"currency\":\"usd\",\"isDefault\":false,\"maxTokens\":32000,\"name\":\"claude-opus-4@20250514\",\"promptTokenCostPer1M\":15,\"provider\":\"anthropic\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"}],\"name\":\"anthropic\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"priority\"],\"thinking\":true,\"thinkingLevels\":[\"minimal\",\"low\",\"medium\",\"high\",\"highest\"]},\"defaultModel\":\"grok-4.6\",\"displayName\":\"xAI Grok\",\"isDynamic\":false,\"models\":[{\"aliases\":[\"grok-4-1-fast-non-reasoning-latest\"],\"cacheReadTokenCostPer1M\":0.05,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":0.5,\"contextWindow\":2000000,\"currency\":\"USD\",\"isDefault\":false,\"name\":\"grok-4-1-fast-non-reasoning\",\"promptTokenCostPer1M\":0.2,\"provider\":\"grok\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"aliases\":[\"grok-4-1-fast-reasoning-latest\"],\"cacheReadTokenCostPer1M\":0.05,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":0.5,\"contextWindow\":2000000,\"currency\":\"USD\",\"isDefault\":false,\"name\":\"grok-4-1-fast-reasoning\",\"promptTokenCostPer1M\":0.2,\"provider\":\"grok\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"completionTokenCostPer1M\":0.5,\"currency\":\"USD\",\"isDefault\":false,\"name\":\"grok-3-mini\",\"promptTokenCostPer1M\":0.3,\"provider\":\"grok\",\"supported\":{\"thinkingBudget\":true},\"type\":\"text\"},{\"aliases\":[\"grok-4.20-multi-agent-0309\",\"grok-4.20-multi-agent-latest\"],\"cacheReadTokenCostPer1M\":0.2,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":2.5,\"contextWindow\":2000000,\"currency\":\"USD\",\"isDefault\":false,\"name\":\"grok-4.20-multi-agent\",\"promptTokenCostPer1M\":1.25,\"provider\":\"grok\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"aliases\":[\"grok-4.20-0309-non-reasoning\",\"grok-4.20-non-reasoning-latest\"],\"cacheReadTokenCostPer1M\":0.2,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":2.5,\"contextWindow\":2000000,\"currency\":\"USD\",\"isDefault\":false,\"name\":\"grok-4.20-non-reasoning\",\"promptTokenCostPer1M\":1.25,\"provider\":\"grok\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"aliases\":[\"grok-4.20-0309-reasoning\",\"grok-4.20-reasoning-latest\",\"grok-4.20\",\"grok-4.20-0309\"],\"cacheReadTokenCostPer1M\":0.2,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":2.5,\"contextWindow\":2000000,\"currency\":\"USD\",\"isDefault\":false,\"name\":\"grok-4.20-reasoning\",\"promptTokenCostPer1M\":1.25,\"provider\":\"grok\",\"supported\":{\"structuredOutputs\":true},\"type\":\"text\"},{\"aliases\":[\"grok-4.3-latest\",\"grok-latest\"],\"cacheReadTokenCostPer1M\":0.2,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"completionTokenCostPer1M\":2.5,\"contextWindow\":1000000,\"currency\":\"USD\",\"isDefault\":false,\"name\":\"grok-4.3\",\"promptTokenCostPer1M\":1.25,\"provider\":\"grok\",\"supported\":{\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"completionTokenCostPer1M\":4,\"currency\":\"USD\",\"isDefault\":false,\"name\":\"grok-3-mini-fast\",\"promptTokenCostPer1M\":0.6,\"provider\":\"grok\",\"supported\":{\"thinkingBudget\":true},\"type\":\"text\"},{\"aliases\":[\"grok-4.5-latest\",\"grok-build-latest\"],\"cacheReadTokenCostPer1M\":0.3,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"completionTokenCostPer1M\":6,\"contextWindow\":500000,\"currency\":\"USD\",\"isDefault\":false,\"name\":\"grok-4.5\",\"promptTokenCostPer1M\":2,\"provider\":\"grok\",\"supported\":{\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":15,\"currency\":\"USD\",\"isDefault\":false,\"name\":\"grok-3\",\"promptTokenCostPer1M\":3,\"provider\":\"grok\",\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":25,\"currency\":\"USD\",\"isDefault\":false,\"name\":\"grok-3-fast\",\"promptTokenCostPer1M\":5,\"provider\":\"grok\",\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[\"standard\",\"priority\"],\"showThoughts\":false,\"structuredOutputs\":true,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"currency\":\"USD\",\"isDefault\":true,\"name\":\"grok-4.6\",\"provider\":\"grok\",\"supported\":{\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"}],\"name\":\"grok\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"defaultModel\":\"command-r-plus\",\"displayName\":\"Cohere\",\"isDynamic\":false,\"models\":[{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":0.6,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"command-light\",\"promptTokenCostPer1M\":0.3,\"provider\":\"cohere\",\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":1.5,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"command\",\"promptTokenCostPer1M\":0.5,\"provider\":\"cohere\",\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":1.5,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"command-r\",\"promptTokenCostPer1M\":0.5,\"provider\":\"cohere\",\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":15,\"currency\":\"usd\",\"isDefault\":true,\"name\":\"command-r-plus\",\"promptTokenCostPer1M\":3,\"provider\":\"cohere\",\"type\":\"text\"}],\"name\":\"cohere\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"defaultModel\":\"reka-core\",\"displayName\":\"Reka\",\"isDynamic\":false,\"models\":[{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":1,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"reka-edge\",\"promptTokenCostPer1M\":0.4,\"provider\":\"reka\",\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":2,\"currency\":\"usd\",\"isDefault\":false,\"name\":\"reka-flash\",\"promptTokenCostPer1M\":0.8,\"provider\":\"reka\",\"type\":\"text\"},{\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":false,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":false,\"thinkingLevels\":[],\"topP\":true},\"completionTokenCostPer1M\":15,\"currency\":\"usd\",\"isDefault\":true,\"name\":\"reka-core\",\"promptTokenCostPer1M\":3,\"provider\":\"reka\",\"type\":\"text\"}],\"name\":\"reka\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"]},\"defaultModel\":\"deepseek-flash\",\"displayName\":\"DeepSeek\",\"isDynamic\":false,\"models\":[{\"cacheReadTokenCostPer1M\":0.006,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageInput\":true,\"imageOutput\":false,\"pdfInput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":false,\"temperature\":true,\"textInput\":true,\"textOutput\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true,\"videoInput\":false},\"completionTokenCostPer1M\":1.2,\"contextWindow\":1048576,\"currency\":\"USD\",\"isDefault\":true,\"maxTokens\":393216,\"modalities\":{\"input\":[\"text\",\"image\"],\"output\":[\"text\"]},\"name\":\"deepseek-flash\",\"promptTokenCostPer1M\":0.3,\"provider\":\"deepseek\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":false,\"thinkingBudget\":true},\"type\":\"text\"},{\"aliases\":[\"deepseek-chat\",\"deepseek-reasoner\"],\"cacheReadTokenCostPer1M\":0.006,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"completionTokenCostPer1M\":1.2,\"contextWindow\":1048576,\"currency\":\"USD\",\"isDefault\":false,\"isDeprecated\":true,\"maxTokens\":393216,\"name\":\"deepseek-v4-flash\",\"promptTokenCostPer1M\":0.3,\"provider\":\"deepseek\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":false,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.044,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageInput\":false,\"imageOutput\":false,\"pdfInput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":false,\"temperature\":true,\"textInput\":true,\"textOutput\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true,\"videoInput\":false},\"completionTokenCostPer1M\":3.96,\"contextWindow\":1048576,\"currency\":\"USD\",\"isDefault\":false,\"maxTokens\":393216,\"modalities\":{\"input\":[\"text\"],\"output\":[\"text\"]},\"name\":\"deepseek-v4-pro\",\"promptTokenCostPer1M\":1.32,\"provider\":\"deepseek\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":false,\"thinkingBudget\":true},\"type\":\"text\"}],\"name\":\"deepseek\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"]},\"defaultModel\":\"deepseek-flash\",\"displayName\":\"DeepSeek Responses\",\"isDynamic\":false,\"models\":[{\"cacheReadTokenCostPer1M\":0.006,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageInput\":true,\"imageOutput\":false,\"pdfInput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":false,\"temperature\":true,\"textInput\":true,\"textOutput\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true,\"videoInput\":false},\"completionTokenCostPer1M\":1.2,\"contextWindow\":1048576,\"currency\":\"USD\",\"isDefault\":true,\"maxTokens\":393216,\"modalities\":{\"input\":[\"text\",\"image\"],\"output\":[\"text\"]},\"name\":\"deepseek-flash\",\"promptTokenCostPer1M\":0.3,\"provider\":\"deepseek-responses\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":false,\"thinkingBudget\":true},\"type\":\"text\"},{\"aliases\":[\"deepseek-chat\",\"deepseek-reasoner\"],\"cacheReadTokenCostPer1M\":0.006,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageOutput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":false,\"temperature\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true},\"completionTokenCostPer1M\":1.2,\"contextWindow\":1048576,\"currency\":\"USD\",\"isDefault\":false,\"isDeprecated\":true,\"maxTokens\":393216,\"name\":\"deepseek-v4-flash\",\"promptTokenCostPer1M\":0.3,\"provider\":\"deepseek-responses\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":false,\"thinkingBudget\":true},\"type\":\"text\"},{\"cacheReadTokenCostPer1M\":0.044,\"capabilities\":{\"audioInput\":false,\"audioOutput\":false,\"imageInput\":false,\"imageOutput\":false,\"pdfInput\":false,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":false,\"temperature\":true,\"textInput\":true,\"textOutput\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true,\"videoInput\":false},\"completionTokenCostPer1M\":3.96,\"contextWindow\":1048576,\"currency\":\"USD\",\"isDefault\":false,\"maxTokens\":393216,\"modalities\":{\"input\":[\"text\"],\"output\":[\"text\"]},\"name\":\"deepseek-v4-pro\",\"promptTokenCostPer1M\":1.32,\"provider\":\"deepseek-responses\",\"supported\":{\"showThoughts\":true,\"structuredOutputs\":false,\"thinkingBudget\":true},\"type\":\"text\"}],\"name\":\"deepseek-responses\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"OpenAI Compatible\",\"isDynamic\":true,\"models\":[],\"name\":\"openai-compatible\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"priority\"],\"thinking\":true,\"thinkingLevels\":[\"none\",\"minimal\",\"low\",\"medium\",\"high\",\"highest\"]},\"displayName\":\"Azure OpenAI\",\"isDynamic\":true,\"models\":[],\"name\":\"azure-openai\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":true,\"thinkingLevels\":[\"minimal\",\"low\",\"medium\",\"high\",\"highest\"]},\"defaultModel\":\"muse-spark-1.3\",\"displayName\":\"Meta Model API\",\"isDynamic\":false,\"models\":[{\"audio\":{\"input\":true,\"output\":false},\"capabilities\":{\"audioInput\":true,\"audioOutput\":false,\"imageInput\":true,\"imageOutput\":false,\"pdfInput\":true,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"textInput\":true,\"textOutput\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true,\"videoInput\":true},\"contextWindow\":1048576,\"dataUse\":{\"providerTraining\":\"not-used\"},\"isDefault\":true,\"modalities\":{\"input\":[\"text\",\"image\",\"audio\",\"video\",\"pdf\"],\"output\":[\"text\"]},\"name\":\"muse-spark-1.3\",\"provider\":\"meta\",\"supported\":{\"operations\":[\"chat\"],\"showThoughts\":true,\"structuredOutputModes\":[\"native\",\"function\",\"json_object\"],\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"audio\":{\"input\":true,\"output\":false},\"capabilities\":{\"audioInput\":true,\"audioOutput\":false,\"imageInput\":true,\"imageOutput\":false,\"pdfInput\":true,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"textInput\":true,\"textOutput\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true,\"videoInput\":true},\"contextWindow\":1048576,\"dataUse\":{\"appliesTo\":[\"prompt\",\"completion\"],\"providerTraining\":\"allowed\"},\"isDefault\":false,\"modalities\":{\"input\":[\"text\",\"image\",\"audio\",\"video\",\"pdf\"],\"output\":[\"text\"]},\"name\":\"muse-spark-1.3-contributor\",\"provider\":\"meta\",\"supported\":{\"operations\":[\"chat\"],\"showThoughts\":true,\"structuredOutputModes\":[\"native\",\"function\",\"json_object\"],\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"audio\":{\"input\":true,\"output\":false},\"capabilities\":{\"audioInput\":true,\"audioOutput\":false,\"imageInput\":true,\"imageOutput\":false,\"pdfInput\":true,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"textInput\":true,\"textOutput\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true,\"videoInput\":true},\"contextWindow\":1048576,\"dataUse\":{\"providerTraining\":\"not-used\"},\"isDefault\":false,\"modalities\":{\"input\":[\"text\",\"image\",\"audio\",\"video\",\"pdf\"],\"output\":[\"text\"]},\"name\":\"muse-spark-1.2\",\"provider\":\"meta\",\"supported\":{\"operations\":[\"chat\"],\"showThoughts\":true,\"structuredOutputModes\":[\"native\",\"function\",\"json_object\"],\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"audio\":{\"input\":true,\"output\":false},\"capabilities\":{\"audioInput\":true,\"audioOutput\":false,\"imageInput\":true,\"imageOutput\":false,\"pdfInput\":true,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"textInput\":true,\"textOutput\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true,\"videoInput\":true},\"contextWindow\":1048576,\"dataUse\":{\"appliesTo\":[\"prompt\",\"completion\"],\"providerTraining\":\"allowed\"},\"isDefault\":false,\"modalities\":{\"input\":[\"text\",\"image\",\"audio\",\"video\",\"pdf\"],\"output\":[\"text\"]},\"name\":\"muse-spark-1.2-contributor\",\"provider\":\"meta\",\"supported\":{\"operations\":[\"chat\"],\"showThoughts\":true,\"structuredOutputModes\":[\"native\",\"function\",\"json_object\"],\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"audio\":{\"input\":true,\"output\":false},\"capabilities\":{\"audioInput\":true,\"audioOutput\":false,\"imageInput\":true,\"imageOutput\":false,\"pdfInput\":true,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"textInput\":true,\"textOutput\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true,\"videoInput\":true},\"contextWindow\":1048576,\"dataUse\":{\"providerTraining\":\"not-used\"},\"isDefault\":false,\"modalities\":{\"input\":[\"text\",\"image\",\"audio\",\"video\",\"pdf\"],\"output\":[\"text\"]},\"name\":\"muse-spark-1.1\",\"provider\":\"meta\",\"supported\":{\"operations\":[\"chat\"],\"showThoughts\":true,\"structuredOutputModes\":[\"native\",\"function\",\"json_object\"],\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"}],\"name\":\"meta\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":true,\"thinkingLevels\":[\"minimal\",\"low\",\"medium\",\"high\",\"highest\"]},\"defaultModel\":\"muse-spark-1.3\",\"displayName\":\"Meta Model API Chat Completions\",\"isDynamic\":false,\"models\":[{\"audio\":{\"input\":true,\"output\":false},\"capabilities\":{\"audioInput\":true,\"audioOutput\":false,\"imageInput\":true,\"imageOutput\":false,\"pdfInput\":true,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"textInput\":true,\"textOutput\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true,\"videoInput\":true},\"contextWindow\":1048576,\"dataUse\":{\"providerTraining\":\"not-used\"},\"isDefault\":true,\"modalities\":{\"input\":[\"text\",\"image\",\"audio\",\"video\",\"pdf\"],\"output\":[\"text\"]},\"name\":\"muse-spark-1.3\",\"provider\":\"meta-chat\",\"supported\":{\"operations\":[\"chat\"],\"showThoughts\":true,\"structuredOutputModes\":[\"native\",\"function\",\"json_object\"],\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"audio\":{\"input\":true,\"output\":false},\"capabilities\":{\"audioInput\":true,\"audioOutput\":false,\"imageInput\":true,\"imageOutput\":false,\"pdfInput\":true,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"textInput\":true,\"textOutput\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true,\"videoInput\":true},\"contextWindow\":1048576,\"dataUse\":{\"appliesTo\":[\"prompt\",\"completion\"],\"providerTraining\":\"allowed\"},\"isDefault\":false,\"modalities\":{\"input\":[\"text\",\"image\",\"audio\",\"video\",\"pdf\"],\"output\":[\"text\"]},\"name\":\"muse-spark-1.3-contributor\",\"provider\":\"meta-chat\",\"supported\":{\"operations\":[\"chat\"],\"showThoughts\":true,\"structuredOutputModes\":[\"native\",\"function\",\"json_object\"],\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"audio\":{\"input\":true,\"output\":false},\"capabilities\":{\"audioInput\":true,\"audioOutput\":false,\"imageInput\":true,\"imageOutput\":false,\"pdfInput\":true,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"textInput\":true,\"textOutput\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true,\"videoInput\":true},\"contextWindow\":1048576,\"dataUse\":{\"providerTraining\":\"not-used\"},\"isDefault\":false,\"modalities\":{\"input\":[\"text\",\"image\",\"audio\",\"video\",\"pdf\"],\"output\":[\"text\"]},\"name\":\"muse-spark-1.2\",\"provider\":\"meta-chat\",\"supported\":{\"operations\":[\"chat\"],\"showThoughts\":true,\"structuredOutputModes\":[\"native\",\"function\",\"json_object\"],\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"audio\":{\"input\":true,\"output\":false},\"capabilities\":{\"audioInput\":true,\"audioOutput\":false,\"imageInput\":true,\"imageOutput\":false,\"pdfInput\":true,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"textInput\":true,\"textOutput\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true,\"videoInput\":true},\"contextWindow\":1048576,\"dataUse\":{\"appliesTo\":[\"prompt\",\"completion\"],\"providerTraining\":\"allowed\"},\"isDefault\":false,\"modalities\":{\"input\":[\"text\",\"image\",\"audio\",\"video\",\"pdf\"],\"output\":[\"text\"]},\"name\":\"muse-spark-1.2-contributor\",\"provider\":\"meta-chat\",\"supported\":{\"operations\":[\"chat\"],\"showThoughts\":true,\"structuredOutputModes\":[\"native\",\"function\",\"json_object\"],\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"audio\":{\"input\":true,\"output\":false},\"capabilities\":{\"audioInput\":true,\"audioOutput\":false,\"imageInput\":true,\"imageOutput\":false,\"pdfInput\":true,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"textInput\":true,\"textOutput\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true,\"videoInput\":true},\"contextWindow\":1048576,\"dataUse\":{\"providerTraining\":\"not-used\"},\"isDefault\":false,\"modalities\":{\"input\":[\"text\",\"image\",\"audio\",\"video\",\"pdf\"],\"output\":[\"text\"]},\"name\":\"muse-spark-1.1\",\"provider\":\"meta-chat\",\"supported\":{\"operations\":[\"chat\"],\"showThoughts\":true,\"structuredOutputModes\":[\"native\",\"function\",\"json_object\"],\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"}],\"name\":\"meta-chat\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":true,\"thinkingLevels\":[\"minimal\",\"low\",\"medium\",\"high\",\"highest\"]},\"defaultModel\":\"muse-spark-1.3\",\"displayName\":\"Meta Model API Messages\",\"isDynamic\":false,\"models\":[{\"audio\":{\"input\":true,\"output\":false},\"capabilities\":{\"audioInput\":true,\"audioOutput\":false,\"imageInput\":true,\"imageOutput\":false,\"pdfInput\":true,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"textInput\":true,\"textOutput\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true,\"videoInput\":true},\"contextWindow\":1048576,\"dataUse\":{\"providerTraining\":\"not-used\"},\"isDefault\":true,\"modalities\":{\"input\":[\"text\",\"image\",\"audio\",\"video\",\"pdf\"],\"output\":[\"text\"]},\"name\":\"muse-spark-1.3\",\"provider\":\"meta-messages\",\"supported\":{\"operations\":[\"chat\"],\"showThoughts\":true,\"structuredOutputModes\":[\"native\",\"function\"],\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"audio\":{\"input\":true,\"output\":false},\"capabilities\":{\"audioInput\":true,\"audioOutput\":false,\"imageInput\":true,\"imageOutput\":false,\"pdfInput\":true,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"textInput\":true,\"textOutput\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true,\"videoInput\":true},\"contextWindow\":1048576,\"dataUse\":{\"appliesTo\":[\"prompt\",\"completion\"],\"providerTraining\":\"allowed\"},\"isDefault\":false,\"modalities\":{\"input\":[\"text\",\"image\",\"audio\",\"video\",\"pdf\"],\"output\":[\"text\"]},\"name\":\"muse-spark-1.3-contributor\",\"provider\":\"meta-messages\",\"supported\":{\"operations\":[\"chat\"],\"showThoughts\":true,\"structuredOutputModes\":[\"native\",\"function\"],\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"audio\":{\"input\":true,\"output\":false},\"capabilities\":{\"audioInput\":true,\"audioOutput\":false,\"imageInput\":true,\"imageOutput\":false,\"pdfInput\":true,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"textInput\":true,\"textOutput\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true,\"videoInput\":true},\"contextWindow\":1048576,\"dataUse\":{\"providerTraining\":\"not-used\"},\"isDefault\":false,\"modalities\":{\"input\":[\"text\",\"image\",\"audio\",\"video\",\"pdf\"],\"output\":[\"text\"]},\"name\":\"muse-spark-1.2\",\"provider\":\"meta-messages\",\"supported\":{\"operations\":[\"chat\"],\"showThoughts\":true,\"structuredOutputModes\":[\"native\",\"function\"],\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"audio\":{\"input\":true,\"output\":false},\"capabilities\":{\"audioInput\":true,\"audioOutput\":false,\"imageInput\":true,\"imageOutput\":false,\"pdfInput\":true,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"textInput\":true,\"textOutput\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true,\"videoInput\":true},\"contextWindow\":1048576,\"dataUse\":{\"appliesTo\":[\"prompt\",\"completion\"],\"providerTraining\":\"allowed\"},\"isDefault\":false,\"modalities\":{\"input\":[\"text\",\"image\",\"audio\",\"video\",\"pdf\"],\"output\":[\"text\"]},\"name\":\"muse-spark-1.2-contributor\",\"provider\":\"meta-messages\",\"supported\":{\"operations\":[\"chat\"],\"showThoughts\":true,\"structuredOutputModes\":[\"native\",\"function\"],\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"},{\"audio\":{\"input\":true,\"output\":false},\"capabilities\":{\"audioInput\":true,\"audioOutput\":false,\"imageInput\":true,\"imageOutput\":false,\"pdfInput\":true,\"serviceTiers\":[],\"showThoughts\":true,\"structuredOutputs\":true,\"temperature\":true,\"textInput\":true,\"textOutput\":true,\"thinkingBudget\":true,\"thinkingLevels\":[\"minimal\",\"low\",\"medium\",\"high\",\"highest\"],\"topP\":true,\"videoInput\":true},\"contextWindow\":1048576,\"dataUse\":{\"providerTraining\":\"not-used\"},\"isDefault\":false,\"modalities\":{\"input\":[\"text\",\"image\",\"audio\",\"video\",\"pdf\"],\"output\":[\"text\"]},\"name\":\"muse-spark-1.1\",\"provider\":\"meta-messages\",\"supported\":{\"operations\":[\"chat\"],\"showThoughts\":true,\"structuredOutputModes\":[\"native\",\"function\"],\"structuredOutputs\":true,\"thinkingBudget\":true},\"type\":\"text\"}],\"name\":\"meta-messages\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Together AI\",\"isDynamic\":true,\"models\":[],\"name\":\"together\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"OpenRouter\",\"isDynamic\":true,\"models\":[],\"name\":\"openrouter\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"OrcaRouter\",\"isDynamic\":true,\"models\":[],\"name\":\"orcarouter\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"priority\"],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Fireworks AI\",\"isDynamic\":true,\"models\":[],\"name\":\"fireworks\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Hugging Face Router\",\"isDynamic\":true,\"models\":[],\"name\":\"huggingface-router\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Amazon Bedrock\",\"isDynamic\":true,\"models\":[],\"name\":\"amazon-bedrock\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"priority\"],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Azure AI Foundry\",\"isDynamic\":true,\"models\":[],\"name\":\"azure-foundry\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Vertex AI OpenAI Compatibility\",\"isDynamic\":true,\"models\":[],\"name\":\"vertex-ai\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"priority\"],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Databricks Model Serving\",\"isDynamic\":true,\"models\":[],\"name\":\"databricks\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Baseten Model APIs\",\"isDynamic\":true,\"models\":[],\"name\":\"baseten\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Groq\",\"isDynamic\":true,\"models\":[],\"name\":\"groq\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"flex\",\"priority\"],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Cerebras Inference\",\"isDynamic\":true,\"models\":[],\"name\":\"cerebras\"},{\"capabilities\":{\"serviceTiers\":[\"standard\",\"priority\"],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"DeepInfra\",\"isDynamic\":true,\"models\":[],\"name\":\"deepinfra\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"SambaNova Cloud\",\"isDynamic\":true,\"models\":[],\"name\":\"sambanova\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Nebius AI Studio\",\"isDynamic\":true,\"models\":[],\"name\":\"nebius\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Novita AI\",\"isDynamic\":true,\"models\":[],\"name\":\"novita\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Hyperbolic\",\"isDynamic\":true,\"models\":[],\"name\":\"hyperbolic\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"SiliconFlow\",\"isDynamic\":true,\"models\":[],\"name\":\"siliconflow\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"FriendliAI\",\"isDynamic\":true,\"models\":[],\"name\":\"friendli\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Cloudflare Workers AI\",\"isDynamic\":true,\"models\":[],\"name\":\"cloudflare-workers-ai\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Featherless AI\",\"isDynamic\":true,\"models\":[],\"name\":\"featherless\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Nscale\",\"isDynamic\":true,\"models\":[],\"name\":\"nscale\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"OVHcloud AI Endpoints\",\"isDynamic\":true,\"models\":[],\"name\":\"ovhcloud\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Scaleway Generative APIs\",\"isDynamic\":true,\"models\":[],\"name\":\"scaleway\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"NVIDIA NIM\",\"isDynamic\":true,\"models\":[],\"name\":\"nvidia-nim\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"RunPod vLLM\",\"isDynamic\":true,\"models\":[],\"name\":\"runpod-vllm\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"SageMaker vLLM\",\"isDynamic\":true,\"models\":[],\"name\":\"sagemaker-vllm\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"vLLM\",\"isDynamic\":true,\"models\":[],\"name\":\"vllm\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Ollama\",\"isDynamic\":true,\"models\":[],\"name\":\"ollama\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"LM Studio\",\"isDynamic\":true,\"models\":[],\"name\":\"lm-studio\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"llama.cpp Server\",\"isDynamic\":true,\"models\":[],\"name\":\"llama-cpp\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"LocalAI\",\"isDynamic\":true,\"models\":[],\"name\":\"localai\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Baseten Inference Engine\",\"isDynamic\":true,\"models\":[],\"name\":\"baseten-engine\"},{\"capabilities\":{\"serviceTiers\":[],\"thinking\":false,\"thinkingLevels\":[]},\"displayName\":\"Typesafe\",\"isDynamic\":true,\"models\":[],\"name\":\"typesafe\"}]}"));
@@ -12401,6 +12458,53 @@ Value Core::provider_model_catalog(Value options) {
     selected = Core::get(registry, Value("all"), Value());
   }
   return selected;
+}
+
+Value Core::_ai_append_thought_deltas_impl(Value existing, Value incoming) {
+  axir_coverage_mark("_ai_append_thought_deltas_impl");
+  for (auto block : Core::iter(incoming)) {
+    Value empty = Value::object();
+    Value copy = Core::map_merge(block, empty);
+    Value encrypted = Core::get(block, Value("encrypted"), Value(false));
+    Value signature = Core::get(block, Value("signature"), Value(""));
+    Value has_signature = Core::truthy_value(signature);
+    Value without_signature = Core::not_(has_signature);
+    Value opaque = Core::and_(encrypted, without_signature);
+    if (Core::truthy(opaque)) {
+      Core::append(existing, copy);
+      continue;
+    }
+    Value count = Core::len(existing);
+    Value last_index = Core::add(count, Value(-1));
+    Value last = Core::list_get(existing, last_index, empty);
+    Value last_signature = Core::get(last, Value("signature"), Value(""));
+    Value last_open = Core::not_(last_signature);
+    Value last_encrypted = Core::get(last, Value("encrypted"), Value(false));
+    Value same_kind = Core::eq(last_encrypted, encrypted);
+    Value has_last = Core::gt(count, Value(0));
+    Value legacy = Core::map_contains(block, Value("encrypted"));
+    Value id = Core::get(block, Value("id"), Value(""));
+    Value phase = Core::get(block, Value("phase"), Value(""));
+    Value identified = Core::or_(id, phase);
+    Value unidentified = Core::not_(identified);
+    Value merge = Core::and_(has_last, last_open);
+    merge = Core::and_(merge, same_kind);
+    merge = Core::and_(merge, legacy);
+    merge = Core::and_(merge, unidentified);
+    if (Core::truthy(merge)) {
+      Value old_data = Core::get(last, Value("data"), Value(""));
+      Value data = Core::get(block, Value("data"), Value(""));
+      Value joined = Core::add(old_data, data);
+      Core::set(last, Value("data"), joined);
+      if (Core::truthy(has_signature)) {
+        Core::set(last, Value("signature"), signature);
+      }
+    }
+    if (!Core::truthy(merge)) {
+      Core::append(existing, copy);
+    }
+  }
+  return Value();
 }
 
 Value Core::provider_estimate_cost(Value model_usage, Value model_info_overrides) {
@@ -12581,53 +12685,6 @@ Value Core::provider_estimate_cost(Value model_usage, Value model_info_overrides
   Value cache_cost = Core::add(input_cost, cache_write_cost);
   Value total_cost = Core::add(cache_cost, completion_cost);
   return total_cost;
-}
-
-Value Core::_ai_append_thought_deltas_impl(Value existing, Value incoming) {
-  axir_coverage_mark("_ai_append_thought_deltas_impl");
-  for (auto block : Core::iter(incoming)) {
-    Value empty = Value::object();
-    Value copy = Core::map_merge(block, empty);
-    Value encrypted = Core::get(block, Value("encrypted"), Value(false));
-    Value signature = Core::get(block, Value("signature"), Value(""));
-    Value has_signature = Core::truthy_value(signature);
-    Value without_signature = Core::not_(has_signature);
-    Value opaque = Core::and_(encrypted, without_signature);
-    if (Core::truthy(opaque)) {
-      Core::append(existing, copy);
-      continue;
-    }
-    Value count = Core::len(existing);
-    Value last_index = Core::add(count, Value(-1));
-    Value last = Core::list_get(existing, last_index, empty);
-    Value last_signature = Core::get(last, Value("signature"), Value(""));
-    Value last_open = Core::not_(last_signature);
-    Value last_encrypted = Core::get(last, Value("encrypted"), Value(false));
-    Value same_kind = Core::eq(last_encrypted, encrypted);
-    Value has_last = Core::gt(count, Value(0));
-    Value legacy = Core::map_contains(block, Value("encrypted"));
-    Value id = Core::get(block, Value("id"), Value(""));
-    Value phase = Core::get(block, Value("phase"), Value(""));
-    Value identified = Core::or_(id, phase);
-    Value unidentified = Core::not_(identified);
-    Value merge = Core::and_(has_last, last_open);
-    merge = Core::and_(merge, same_kind);
-    merge = Core::and_(merge, legacy);
-    merge = Core::and_(merge, unidentified);
-    if (Core::truthy(merge)) {
-      Value old_data = Core::get(last, Value("data"), Value(""));
-      Value data = Core::get(block, Value("data"), Value(""));
-      Value joined = Core::add(old_data, data);
-      Core::set(last, Value("data"), joined);
-      if (Core::truthy(has_signature)) {
-        Core::set(last, Value("signature"), signature);
-      }
-    }
-    if (!Core::truthy(merge)) {
-      Core::append(existing, copy);
-    }
-  }
-  return Value();
 }
 
 Value Core::_fold_chat_stream_chunk_impl(Value target, Value chunk) {
@@ -12980,59 +13037,6 @@ Value Core::ai_verbose_response_log(Value status, Value body) {
   return text;
 }
 
-Value Core::_provider_features_support(Value features, Value path) {
-  axir_coverage_mark("_provider_features_support");
-  Value media = Core::get(features, Value("media"), Value());
-  Value caching = Core::get(features, Value("caching"), Value());
-  Value is_functions = Core::eq(path, Value("functions"));
-  if (Core::truthy(is_functions)) {
-    Value value = Core::get(features, Value("functions"), Value(false));
-    return value;
-  }
-  Value is_streaming = Core::eq(path, Value("streaming"));
-  if (Core::truthy(is_streaming)) {
-    Value value_streaming = Core::get(features, Value("streaming"), Value(false));
-    return value_streaming;
-  }
-  Value is_images = Core::eq(path, Value("images"));
-  if (Core::truthy(is_images)) {
-    Value images = Core::get(media, Value("images"), Value());
-    Value value_images = Core::get(images, Value("supported"), Value(false));
-    return value_images;
-  }
-  Value is_audio = Core::eq(path, Value("audio"));
-  if (Core::truthy(is_audio)) {
-    Value audio = Core::get(media, Value("audio"), Value());
-    Value value_audio = Core::get(audio, Value("supported"), Value(false));
-    return value_audio;
-  }
-  Value is_audio_output = Core::eq(path, Value("audio_output"));
-  if (Core::truthy(is_audio_output)) {
-    Value audio = Core::get(media, Value("audio"), Value());
-    Value output = Core::get(audio, Value("output"), Value());
-    Value supported = Core::get(output, Value("supported"), Value(false));
-    return supported;
-  }
-  Value is_files = Core::eq(path, Value("files"));
-  if (Core::truthy(is_files)) {
-    Value files = Core::get(media, Value("files"), Value());
-    Value value_files = Core::get(files, Value("supported"), Value(false));
-    return value_files;
-  }
-  Value is_urls = Core::eq(path, Value("urls"));
-  if (Core::truthy(is_urls)) {
-    Value urls = Core::get(media, Value("urls"), Value());
-    Value value_urls = Core::get(urls, Value("supported"), Value(false));
-    return value_urls;
-  }
-  Value is_caching = Core::eq(path, Value("caching"));
-  if (Core::truthy(is_caching)) {
-    Value value_caching = Core::get(caching, Value("supported"), Value(false));
-    return value_caching;
-  }
-  return Value(false);
-}
-
 Value Core::ai_verbose_stream_log(Value status) {
   axir_coverage_mark("ai_verbose_stream_log");
   Value status_text = Core::ai_http_status_text(status);
@@ -13221,6 +13225,59 @@ Value Core::_chat_result_function_call_problems(Value result, Value result_index
   return out;
 }
 
+Value Core::_provider_features_support(Value features, Value path) {
+  axir_coverage_mark("_provider_features_support");
+  Value media = Core::get(features, Value("media"), Value());
+  Value caching = Core::get(features, Value("caching"), Value());
+  Value is_functions = Core::eq(path, Value("functions"));
+  if (Core::truthy(is_functions)) {
+    Value value = Core::get(features, Value("functions"), Value(false));
+    return value;
+  }
+  Value is_streaming = Core::eq(path, Value("streaming"));
+  if (Core::truthy(is_streaming)) {
+    Value value_streaming = Core::get(features, Value("streaming"), Value(false));
+    return value_streaming;
+  }
+  Value is_images = Core::eq(path, Value("images"));
+  if (Core::truthy(is_images)) {
+    Value images = Core::get(media, Value("images"), Value());
+    Value value_images = Core::get(images, Value("supported"), Value(false));
+    return value_images;
+  }
+  Value is_audio = Core::eq(path, Value("audio"));
+  if (Core::truthy(is_audio)) {
+    Value audio = Core::get(media, Value("audio"), Value());
+    Value value_audio = Core::get(audio, Value("supported"), Value(false));
+    return value_audio;
+  }
+  Value is_audio_output = Core::eq(path, Value("audio_output"));
+  if (Core::truthy(is_audio_output)) {
+    Value audio = Core::get(media, Value("audio"), Value());
+    Value output = Core::get(audio, Value("output"), Value());
+    Value supported = Core::get(output, Value("supported"), Value(false));
+    return supported;
+  }
+  Value is_files = Core::eq(path, Value("files"));
+  if (Core::truthy(is_files)) {
+    Value files = Core::get(media, Value("files"), Value());
+    Value value_files = Core::get(files, Value("supported"), Value(false));
+    return value_files;
+  }
+  Value is_urls = Core::eq(path, Value("urls"));
+  if (Core::truthy(is_urls)) {
+    Value urls = Core::get(media, Value("urls"), Value());
+    Value value_urls = Core::get(urls, Value("supported"), Value(false));
+    return value_urls;
+  }
+  Value is_caching = Core::eq(path, Value("caching"));
+  if (Core::truthy(is_caching)) {
+    Value value_caching = Core::get(caching, Value("supported"), Value(false));
+    return value_caching;
+  }
+  return Value(false);
+}
+
 Value Core::provider_route_preprocess_request(Value features, Value request, Value processing) {
   axir_coverage_mark("provider_route_preprocess_request");
   Value has_camel_prompt = Core::map_contains(request, Value("chatPrompt"));
@@ -13365,6 +13422,23 @@ Value Core::_provider_route_file_content(Value features, Value part, Value proce
   return out;
 }
 
+Value Core::router_embed_request(Value request, Value model, Value embed_model) {
+  axir_coverage_mark("router_embed_request");
+  Value empty = Value::object();
+  Value out = Core::map_merge(empty, request);
+  Value chat_key = Core::truthy_value(model);
+  Value embed_key = Core::truthy_value(embed_model);
+  Value service_key = Core::or_(chat_key, embed_key);
+  if (Core::truthy(service_key)) {
+    // empty
+  }
+  if (!Core::truthy(service_key)) {
+    Core::map_delete(out, Value("embedModel"));
+    Core::map_delete(out, Value("embed_model"));
+  }
+  return out;
+}
+
 Value Core::provider_route_file_extractions(Value features, Value request) {
   axir_coverage_mark("provider_route_file_extractions");
   Value tasks = Value::array();
@@ -13409,23 +13483,6 @@ Value Core::provider_route_file_extractions(Value features, Value request) {
     message_index = Core::add(message_index, Value(1));
   }
   return tasks;
-}
-
-Value Core::router_embed_request(Value request, Value model, Value embed_model) {
-  axir_coverage_mark("router_embed_request");
-  Value empty = Value::object();
-  Value out = Core::map_merge(empty, request);
-  Value chat_key = Core::truthy_value(model);
-  Value embed_key = Core::truthy_value(embed_model);
-  Value service_key = Core::or_(chat_key, embed_key);
-  if (Core::truthy(service_key)) {
-    // empty
-  }
-  if (!Core::truthy(service_key)) {
-    Core::map_delete(out, Value("embedModel"));
-    Core::map_delete(out, Value("embed_model"));
-  }
-  return out;
 }
 
 Value Core::router_embed_route(Value request, Value entries) {
@@ -17533,17 +17590,7 @@ Value Core::_openai_responses_input_item_impl(Value message) {
   Value role = Core::get(message, Value("role"), Value());
   Value is_function = Core::eq(role, Value("function"));
   if (Core::truthy(is_function)) {
-    Value message_id = Core::get(message, Value("id"), Value());
-    Value message_content = Core::get(message, Value("content"), Value());
-    Value call_id_legacy = Core::get(message, Value("function_call_id"), Value());
-    Value call_id_snake = Core::get(message, Value("function_id"), call_id_legacy);
-    Value call_id_camel = Core::get(message, Value("functionId"), call_id_snake);
-    Value call_id = Core::coalesce(call_id_camel, message_id);
-    Value result = Core::get(message, Value("result"), message_content);
-    Value out = Value::object();
-    Core::set(out, Value("type"), Value("function_call_output"));
-    Core::set(out, Value("call_id"), call_id);
-    Core::set(out, Value("output"), result);
+    Value out = Core::_openai_responses_tool_output_impl(message);
     return out;
   }
   Value content = Core::get(message, Value("content"), Value(""));
@@ -17560,6 +17607,51 @@ Value Core::_openai_responses_input_item_impl(Value message) {
   if (Core::truthy(has_phase)) {
     Core::set(out, Value("phase"), phase);
   }
+  return out;
+}
+
+Value Core::_openai_responses_tool_output_impl(Value message) {
+  axir_coverage_mark("_openai_responses_tool_output_impl");
+  Value message_id = Core::get(message, Value("id"), Value());
+  Value call_id_legacy = Core::get(message, Value("function_call_id"), Value());
+  Value call_id_snake = Core::get(message, Value("function_id"), call_id_legacy);
+  Value call_id_camel = Core::get(message, Value("functionId"), call_id_snake);
+  Value call_id = Core::coalesce(call_id_camel, message_id);
+  Value legacy_output = Core::get(message, Value("output"), Value(""));
+  Value legacy_content = Core::get(message, Value("content"), legacy_output);
+  Value result = Core::get(message, Value("result"), legacy_content);
+  Value content = Core::_tool_result_content_impl(message);
+  Value count = Core::len(content);
+  Value has_content = Core::gt(count, Value(0));
+  if (Core::truthy(has_content)) {
+    Value parts = Value::array();
+    for (auto part : Core::iter(content)) {
+      Value kind = Core::get(part, Value("type"), Value());
+      Value is_file = Core::eq(kind, Value("file"));
+      Value mapped = Value::object();
+      if (Core::truthy(is_file)) {
+        Value mime = Core::get(part, Value("mimeType"), Value());
+        Value data = Core::get(part, Value("data"), Value());
+        Value file_data = Core::string_format(Value("data:{};base64,{}"), mime, data);
+        Core::set(mapped, Value("type"), Value("input_file"));
+        Core::set(mapped, Value("file_data"), file_data);
+        Value filename = Core::get(part, Value("filename"), Value());
+        Value has_filename = Core::is_not_none(filename);
+        if (Core::truthy(has_filename)) {
+          Core::set(mapped, Value("filename"), filename);
+        }
+      }
+      if (!Core::truthy(is_file)) {
+        mapped = Core::_openai_responses_content_part_impl(part, Value("function"));
+      }
+      Core::append(parts, mapped);
+    }
+    result = parts;
+  }
+  Value out = Value::object();
+  Core::set(out, Value("type"), Value("function_call_output"));
+  Core::set(out, Value("call_id"), call_id);
+  Core::set(out, Value("output"), result);
   return out;
 }
 
@@ -19831,6 +19923,12 @@ Value Core::_gemini_message_impl(Value message, Value function_names, Value nati
         Value file = Core::get(mapped, Value("fileData"), Value());
         Value has_inline = Core::is_not_none(inline_);
         Value has_file = Core::is_not_none(file);
+        Value is_audio = Core::eq(content_type, Value("audio"));
+        if (Core::truthy(is_audio)) {
+          Value mime = Core::get(content_part, Value("mimeType"), Value("application/octet-stream"));
+          Core::set(inline_, Value("mimeType"), mime);
+          Core::set(mapped, Value("inlineData"), inline_);
+        }
         Value has_media = Core::or_(has_inline, has_file);
         Value nest_media = Core::and_(native_media, has_media);
         if (Core::truthy(nest_media)) {
@@ -20822,6 +20920,27 @@ Value Core::_anthropic_message_impl(Value message) {
     Value block = Value::object();
     Core::set(block, Value("type"), Value("tool_result"));
     Value result = Core::get(message, Value("result"), Value(""));
+    Value tool_parts = Core::_tool_result_content_impl(message);
+    Value count = Core::len(tool_parts);
+    Value has_content = Core::gt(count, Value(0));
+    if (Core::truthy(has_content)) {
+      Value mapped_parts = Value::array();
+      for (auto part : Core::iter(tool_parts)) {
+        Value kind = Core::get(part, Value("type"), Value());
+        Value is_image = Core::eq(kind, Value("image"));
+        Value mapped = Value::object();
+        if (Core::truthy(is_image)) {
+          mapped = Core::_anthropic_content_part_impl(part);
+        }
+        if (!Core::truthy(is_image)) {
+          Value text = Core::_tool_result_part_text_impl(part);
+          Core::set(mapped, Value("type"), Value("text"));
+          Core::set(mapped, Value("text"), text);
+        }
+        Core::append(mapped_parts, mapped);
+      }
+      result = mapped_parts;
+    }
     Core::set(block, Value("content"), result);
     Value function_id = Core::get(message, Value("function_id"), Value());
     Value function_id_camel = Core::get(message, Value("functionId"), function_id);
@@ -24000,43 +24119,6 @@ Value Core::chat_session_validate_required_arguments(Value schema, Value argumen
   return Value();
 }
 
-Value Core::_execute_tool_call(Value functions, Value call, Value options) {
-  axir_coverage_mark("_execute_tool_call");
-  Value fn_call = Core::get(call, Value("function"), Value());
-  Value direct_name = Core::get(call, Value("name"), Value());
-  Value name = Core::get(fn_call, Value("name"), direct_name);
-  Value direct_params = Core::get(call, Value("params"), Value());
-  Value params = Core::get(fn_call, Value("params"), direct_params);
-  Value missing_params = Core::is_none(params);
-  if (Core::truthy(missing_params)) {
-    Value argument_params = Core::get(call, Value("arguments"), Value());
-    params = argument_params;
-  }
-  Value params_is_string = Core::type_is(params, Value("string"));
-  if (Core::truthy(params_is_string)) {
-    Value parsed_params = Core::json_parse(params);
-    params = parsed_params;
-  }
-  Value params_still_missing = Core::is_none(params);
-  if (Core::truthy(params_still_missing)) {
-    Value empty_params = Value::object();
-    params = empty_params;
-  }
-  for (auto fn : Core::iter(functions)) {
-    Value fn_name = Core::get(fn, Value("name"), Value());
-    Value matches = Core::eq(fn_name, name);
-    if (Core::truthy(matches)) {
-      Value extras = Core::tool_call_extras(options, name);
-      Value result = Core::tool_invoke(fn, params, extras);
-      return result;
-    }
-  }
-  Value message = Core::_unknown_tool_call_message_impl(functions, call);
-  Value message_text = Core::string_str(message);
-  Value error = Core::validation_error(message_text);
-  Core::raise_error(error);
-}
-
 Value Core::_date_parse_dates_option_impl(Value base_options, Value options) {
   axir_coverage_mark("_date_parse_dates_option_impl");
   Value empty = Value::object();
@@ -24048,6 +24130,35 @@ Value Core::_date_parse_dates_option_impl(Value base_options, Value options) {
   Value parse = Core::get(call_options, Value("parseDates"), call_snake);
   Value parse_dates = Core::truthy_value(parse);
   return parse_dates;
+}
+
+Value Core::_typed_tool_result_impl(Value value) {
+  axir_coverage_mark("_typed_tool_result_impl");
+  Value none = Core::none();
+  Value is_list = Core::type_is(value, Value("list"));
+  if (Core::truthy(is_list)) {
+    Value count = Core::len(value);
+    Value empty = Core::eq(count, Value(0));
+    if (Core::truthy(empty)) {
+      return none;
+    }
+    Value alternatives = Value::array();
+    for (auto part : Core::iter(value)) {
+      Value valid = Core::_is_tool_result_part_impl(part);
+      Value invalid = Core::not_(valid);
+      if (Core::truthy(invalid)) {
+        return none;
+      }
+      Value alternative = Core::_tool_result_part_text_impl(part);
+      Core::append(alternatives, alternative);
+    }
+    Value text = Core::string_join(Value("\n"), alternatives);
+    Value output = Value::object();
+    Core::set(output, Value("content"), value);
+    Core::set(output, Value("result"), text);
+    return output;
+  }
+  return none;
 }
 
 Value Core::_regex_take(Value s) {
@@ -24415,6 +24526,59 @@ Value Core::_validate_optimization_component_value(Value component, Value value)
   return Value(true);
 }
 
+Value Core::_is_tool_result_part_impl(Value part) {
+  axir_coverage_mark("_is_tool_result_part_impl");
+  Value is_object = Core::type_is(part, Value("object"));
+  Value invalid = Core::not_(is_object);
+  if (Core::truthy(invalid)) {
+    return Value(false);
+  }
+  Value kind = Core::get(part, Value("type"), Value());
+  Value required = Value::array();
+  Value optional = Value::array();
+  Value is_text = Core::eq(kind, Value("text"));
+  if (Core::truthy(is_text)) {
+    Core::append(required, Value("text"));
+    Value valid = Core::_tool_result_string_fields_impl(part, required, optional);
+    return valid;
+  }
+  Value is_image = Core::eq(kind, Value("image"));
+  if (Core::truthy(is_image)) {
+    Core::append(required, Value("image"));
+    Core::append(required, Value("mimeType"));
+    Core::append(optional, Value("altText"));
+    Value valid = Core::_tool_result_string_fields_impl(part, required, optional);
+    return valid;
+  }
+  Value is_audio = Core::eq(kind, Value("audio"));
+  if (Core::truthy(is_audio)) {
+    Core::append(required, Value("data"));
+    Core::append(optional, Value("mimeType"));
+    Core::append(optional, Value("transcription"));
+    Value valid = Core::_tool_result_string_fields_impl(part, required, optional);
+    return valid;
+  }
+  Value is_file = Core::eq(kind, Value("file"));
+  if (Core::truthy(is_file)) {
+    Core::append(required, Value("data"));
+    Core::append(required, Value("mimeType"));
+    Core::append(optional, Value("filename"));
+    Core::append(optional, Value("extractedText"));
+    Value valid = Core::_tool_result_string_fields_impl(part, required, optional);
+    return valid;
+  }
+  Value is_url = Core::eq(kind, Value("url"));
+  if (Core::truthy(is_url)) {
+    Core::append(required, Value("url"));
+    Core::append(optional, Value("title"));
+    Core::append(optional, Value("description"));
+    Core::append(optional, Value("cachedContent"));
+    Value valid = Core::_tool_result_string_fields_impl(part, required, optional);
+    return valid;
+  }
+  return Value(false);
+}
+
 Value Core::_regex_hexdigit(Value c) {
   axir_coverage_mark("_regex_hexdigit");
   Value t1 = Core::_regex_digit(c);
@@ -24488,27 +24652,6 @@ Value Core::_date_parse_fields_impl(Value fields, Value base_options, Value opti
     Core::append(out, field_copy);
   }
   return out;
-}
-
-Value Core::_unknown_tool_call_message_impl(Value functions, Value call) {
-  axir_coverage_mark("_unknown_tool_call_message_impl");
-  Value fn_call = Core::get(call, Value("function"), Value());
-  Value direct_name = Core::get(call, Value("name"), Value());
-  Value name = Core::get(fn_call, Value("name"), direct_name);
-  Value available_names = Value::array();
-  for (auto fn : Core::iter(functions)) {
-    Value available_name = Core::get(fn, Value("name"), Value());
-    Value matches = Core::eq(available_name, name);
-    if (Core::truthy(matches)) {
-      Value nothing = Core::none();
-      return nothing;
-    }
-    Core::append(available_names, available_name);
-  }
-  Value available_joined = Core::string_join(Value(", "), available_names);
-  Value available = Core::string_default_if_empty(available_joined, Value("(none)"));
-  Value message = Core::string_format(Value("Function not found: {}. Available functions: {}. Call one of these exact function names."), name, available);
-  return message;
 }
 
 Value Core::_eval_normalize_impl(Value text, Value tables) {
@@ -24739,40 +24882,6 @@ Value Core::_render_stream_result_impl(Value run, Value output) {
   return output;
 }
 
-Value Core::tool_call_extras(Value options, Value name) {
-  axir_coverage_mark("tool_call_extras");
-  Value extras = Value::object();
-  Value options_map = Core::type_is(options, Value("object"));
-  if (Core::truthy(options_map)) {
-    // empty
-  }
-  if (!Core::truthy(options_map)) {
-    return extras;
-  }
-  Value session_snake = Core::get(options, Value("session_id"), Value());
-  Value session = Core::get(options, Value("sessionId"), session_snake);
-  Value has_session = Core::is_not_none(session);
-  if (Core::truthy(has_session)) {
-    Core::set(extras, Value("sessionId"), session);
-  }
-  Value control = Core::get(options, Value("control"), Value());
-  Value controlled = Core::is_not_none(control);
-  if (Core::truthy(controlled)) {
-    Value path_snake = Core::get(options, Value("execution_path"), Value("root"));
-    Value path = Core::get(options, Value("executionPath"), path_snake);
-    Value tool_path = Core::string_format(Value("{}/{}"), path, name);
-    Core::set(extras, Value("executionPath"), tool_path);
-  }
-  Value event_snake = Core::get(options, Value("event_context"), Value());
-  Value event_context = Core::get(options, Value("eventContext"), event_snake);
-  Value has_event_context = Core::is_not_none(event_context);
-  if (Core::truthy(has_event_context)) {
-    Core::set(extras, Value("eventContext"), event_context);
-  }
-  Value attributed = Core::inherit_usage_context(options, extras);
-  return attributed;
-}
-
 Value Core::_regex_node(Value k) {
   axir_coverage_mark("_regex_node");
   Value t1 = Value::object();
@@ -24849,6 +24958,30 @@ Value Core::_date_convert_field_value_impl(Value field, Value type_name, Value v
   Core::set(range_value, Value("end"), end_iso);
   Core::set(out, Value("value"), range_value);
   return out;
+}
+
+Value Core::_tool_result_string_fields_impl(Value part, Value required, Value optional) {
+  axir_coverage_mark("_tool_result_string_fields_impl");
+  for (auto key : Core::iter(required)) {
+    Value value = Core::get(part, key, Value());
+    Value is_string = Core::type_is(value, Value("string"));
+    Value invalid = Core::not_(is_string);
+    if (Core::truthy(invalid)) {
+      return Value(false);
+    }
+  }
+  for (auto key : Core::iter(optional)) {
+    Value present = Core::map_contains(part, key);
+    if (Core::truthy(present)) {
+      Value value = Core::get(part, key, Value());
+      Value is_string = Core::type_is(value, Value("string"));
+      Value invalid = Core::not_(is_string);
+      if (Core::truthy(invalid)) {
+        return Value(false);
+      }
+    }
+  }
+  return Value(true);
 }
 
 Value Core::_regex_literal(Value c) {
@@ -25253,6 +25386,43 @@ Value Core::_find_structured_output_call(Value calls) {
   return none;
 }
 
+Value Core::_execute_tool_call(Value functions, Value call, Value options) {
+  axir_coverage_mark("_execute_tool_call");
+  Value fn_call = Core::get(call, Value("function"), Value());
+  Value direct_name = Core::get(call, Value("name"), Value());
+  Value name = Core::get(fn_call, Value("name"), direct_name);
+  Value direct_params = Core::get(call, Value("params"), Value());
+  Value params = Core::get(fn_call, Value("params"), direct_params);
+  Value missing_params = Core::is_none(params);
+  if (Core::truthy(missing_params)) {
+    Value argument_params = Core::get(call, Value("arguments"), Value());
+    params = argument_params;
+  }
+  Value params_is_string = Core::type_is(params, Value("string"));
+  if (Core::truthy(params_is_string)) {
+    Value parsed_params = Core::json_parse(params);
+    params = parsed_params;
+  }
+  Value params_still_missing = Core::is_none(params);
+  if (Core::truthy(params_still_missing)) {
+    Value empty_params = Value::object();
+    params = empty_params;
+  }
+  for (auto fn : Core::iter(functions)) {
+    Value fn_name = Core::get(fn, Value("name"), Value());
+    Value matches = Core::eq(fn_name, name);
+    if (Core::truthy(matches)) {
+      Value extras = Core::tool_call_extras(options, name);
+      Value result = Core::tool_invoke(fn, params, extras);
+      return result;
+    }
+  }
+  Value message = Core::_unknown_tool_call_message_impl(functions, call);
+  Value message_text = Core::string_str(message);
+  Value error = Core::validation_error(message_text);
+  Core::raise_error(error);
+}
+
 Value Core::_validate_optimized_artifact(Value artifact, Value components) {
   axir_coverage_mark("_validate_optimized_artifact");
   Value is_object = Core::type_is(artifact, Value("object"));
@@ -25417,6 +25587,27 @@ Value Core::_apply_model_config_option_impl(Value runtime_options, Value base_op
   return Value();
 }
 
+Value Core::_unknown_tool_call_message_impl(Value functions, Value call) {
+  axir_coverage_mark("_unknown_tool_call_message_impl");
+  Value fn_call = Core::get(call, Value("function"), Value());
+  Value direct_name = Core::get(call, Value("name"), Value());
+  Value name = Core::get(fn_call, Value("name"), direct_name);
+  Value available_names = Value::array();
+  for (auto fn : Core::iter(functions)) {
+    Value available_name = Core::get(fn, Value("name"), Value());
+    Value matches = Core::eq(available_name, name);
+    if (Core::truthy(matches)) {
+      Value nothing = Core::none();
+      return nothing;
+    }
+    Core::append(available_names, available_name);
+  }
+  Value available_joined = Core::string_join(Value(", "), available_names);
+  Value available = Core::string_default_if_empty(available_joined, Value("(none)"));
+  Value message = Core::string_format(Value("Function not found: {}. Available functions: {}. Call one of these exact function names."), name, available);
+  return message;
+}
+
 Value Core::_date_parse_date_impl(Value text) {
   axir_coverage_mark("_date_parse_date_impl");
   Value format_error = Value("Invalid date format. Please provide the date in \"YYYY-MM-DD\" format.");
@@ -25551,6 +25742,40 @@ Value Core::_serialize_optimized_artifact(Value artifact) {
   axir_coverage_mark("_serialize_optimized_artifact");
   Value text = Core::json_stringify(artifact);
   return text;
+}
+
+Value Core::tool_call_extras(Value options, Value name) {
+  axir_coverage_mark("tool_call_extras");
+  Value extras = Value::object();
+  Value options_map = Core::type_is(options, Value("object"));
+  if (Core::truthy(options_map)) {
+    // empty
+  }
+  if (!Core::truthy(options_map)) {
+    return extras;
+  }
+  Value session_snake = Core::get(options, Value("session_id"), Value());
+  Value session = Core::get(options, Value("sessionId"), session_snake);
+  Value has_session = Core::is_not_none(session);
+  if (Core::truthy(has_session)) {
+    Core::set(extras, Value("sessionId"), session);
+  }
+  Value control = Core::get(options, Value("control"), Value());
+  Value controlled = Core::is_not_none(control);
+  if (Core::truthy(controlled)) {
+    Value path_snake = Core::get(options, Value("execution_path"), Value("root"));
+    Value path = Core::get(options, Value("executionPath"), path_snake);
+    Value tool_path = Core::string_format(Value("{}/{}"), path, name);
+    Core::set(extras, Value("executionPath"), tool_path);
+  }
+  Value event_snake = Core::get(options, Value("event_context"), Value());
+  Value event_context = Core::get(options, Value("eventContext"), event_snake);
+  Value has_event_context = Core::is_not_none(event_context);
+  if (Core::truthy(has_event_context)) {
+    Core::set(extras, Value("eventContext"), event_context);
+  }
+  Value attributed = Core::inherit_usage_context(options, extras);
+  return attributed;
 }
 
 Value Core::_stream_is_space_impl(Value ch) {
@@ -27540,10 +27765,12 @@ Value Core::chat_session_record_result(Value gen, Value state, Value call, Value
   axir_coverage_mark("chat_session_record_result");
   Value id = Core::get(call, Value("id"), Value());
   Value text = result;
+  Value content = Core::none();
   if (Core::truthy(ok)) {
     try {
-      Value formatted = Core::_function_result_text_impl(result, options);
-      text = formatted;
+      Value formatted = Core::_format_tool_result_impl(result, options);
+      text = Core::get(formatted, Value("result"), Value());
+      content = Core::get(formatted, Value("content"), Value());
     } catch (const std::exception& e) {
       Value formatter_error = Core::exception_value(e);
       Core::axgen_record_function_call(gen, call, formatter_error, Value("error"));
@@ -27575,6 +27802,10 @@ Value Core::chat_session_record_result(Value gen, Value state, Value call, Value
   Value output = Value::object();
   Core::set(output, Value("function_id"), id);
   Core::set(output, Value("result"), text);
+  Value has_content = Core::is_not_none(content);
+  if (Core::truthy(has_content)) {
+    Core::set(output, Value("content"), content);
+  }
   if (Core::truthy(ok)) {
     // empty
   }
@@ -27587,11 +27818,14 @@ Value Core::chat_session_record_result(Value gen, Value state, Value call, Value
     if (Core::truthy(ok)) {
       status = Value("ok");
     }
-    Core::axgen_memory_add_function_result(gen, call, text, ok, text);
+    Core::axgen_memory_add_function_result(gen, call, text, ok, text, content);
     Core::axgen_record_function_call(gen, call, result, status);
     Value empty_turns = Value::array();
     Value turns = Core::get(state, Value("turns"), empty_turns);
     Value message = Core::_tool_result_message_impl(call, text);
+    if (Core::truthy(has_content)) {
+      Core::set(message, Value("content"), content);
+    }
     Value failed = Core::not_(ok);
     if (Core::truthy(failed)) {
       Core::set(message, Value("result"), text);
@@ -28325,29 +28559,6 @@ Value Core::_regex_character_class(Value s) {
   return t43;
 }
 
-Value Core::chat_session_observe_output(Value gen, Value state, Value event) {
-  axir_coverage_mark("chat_session_observe_output");
-  Value empty_map = Value::object();
-  Value empty_list = Value::array();
-  Value texts = Core::get(state, Value("texts"), empty_map);
-  Value id = Core::get(event, Value("response_id"), Value());
-  Value text = Core::get(texts, id, Value(""));
-  Value response = Core::get(event, Value("response"), Value());
-  Value results = Core::get(response, Value("results"), empty_list);
-  for (auto result : Core::iter(results)) {
-    Value delta = Core::get(result, Value("content"), Value(""));
-    text = Core::string_format(Value("{}{}"), text, delta);
-  }
-  Core::set(texts, id, text);
-  Core::set(state, Value("texts"), texts);
-  Value version = Core::get(state, Value("version"), Value(0));
-  Value output = Value::object();
-  Core::set(output, Value("response_id"), id);
-  Core::set(output, Value("text"), text);
-  Core::set(output, Value("version"), version);
-  return output;
-}
-
 Value Core::_evidence_decode_values_impl(Value fields, Value values, Value context, Value prefix) {
   axir_coverage_mark("_evidence_decode_values_impl");
   for (auto field : Core::iter(fields)) {
@@ -28401,6 +28612,29 @@ Value Core::_evidence_decode_values_impl(Value fields, Value values, Value conte
     }
   }
   return values;
+}
+
+Value Core::chat_session_observe_output(Value gen, Value state, Value event) {
+  axir_coverage_mark("chat_session_observe_output");
+  Value empty_map = Value::object();
+  Value empty_list = Value::array();
+  Value texts = Core::get(state, Value("texts"), empty_map);
+  Value id = Core::get(event, Value("response_id"), Value());
+  Value text = Core::get(texts, id, Value(""));
+  Value response = Core::get(event, Value("response"), Value());
+  Value results = Core::get(response, Value("results"), empty_list);
+  for (auto result : Core::iter(results)) {
+    Value delta = Core::get(result, Value("content"), Value(""));
+    text = Core::string_format(Value("{}{}"), text, delta);
+  }
+  Core::set(texts, id, text);
+  Core::set(state, Value("texts"), texts);
+  Value version = Core::get(state, Value("version"), Value(0));
+  Value output = Value::object();
+  Core::set(output, Value("response_id"), id);
+  Core::set(output, Value("text"), text);
+  Core::set(output, Value("version"), version);
+  return output;
 }
 
 Value Core::_build_optimization_eval_row(Value task, Value prediction, Value scores, Value scalar, Value trace, Value error) {
@@ -28534,27 +28768,6 @@ Value Core::_date_parts_in_zone_impl(Value zone, Value millis) {
   return parts;
 }
 
-Value Core::chat_session_create_state(Value model, Value path, Value max_steps) {
-  axir_coverage_mark("chat_session_create_state");
-  Value state = Value::object();
-  Value pending = Value::object();
-  Value responses = Value::object();
-  Value updates = Value::object();
-  Core::set(state, Value("model"), model);
-  Core::set(state, Value("path"), path);
-  Core::set(state, Value("max_steps"), max_steps);
-  Core::set(state, Value("steps"), Value(0));
-  Core::set(state, Value("version"), Value(0));
-  Core::set(state, Value("pending"), pending);
-  Core::set(state, Value("responses"), responses);
-  Core::set(state, Value("updates"), updates);
-  Core::set(state, Value("boundary"), Value(false));
-  Core::set(state, Value("terminal"), Value(false));
-  Value turns = Value::array();
-  Core::set(state, Value("turns"), turns);
-  return state;
-}
-
 Value Core::_filter_optimization_components(Value components, Value target) {
   axir_coverage_mark("_filter_optimization_components");
   Value out = Value::array();
@@ -28616,6 +28829,27 @@ Value Core::_filter_optimization_components(Value components, Value target) {
     Core::raise_error(error);
   }
   return out;
+}
+
+Value Core::chat_session_create_state(Value model, Value path, Value max_steps) {
+  axir_coverage_mark("chat_session_create_state");
+  Value state = Value::object();
+  Value pending = Value::object();
+  Value responses = Value::object();
+  Value updates = Value::object();
+  Core::set(state, Value("model"), model);
+  Core::set(state, Value("path"), path);
+  Core::set(state, Value("max_steps"), max_steps);
+  Core::set(state, Value("steps"), Value(0));
+  Core::set(state, Value("version"), Value(0));
+  Core::set(state, Value("pending"), pending);
+  Core::set(state, Value("responses"), responses);
+  Core::set(state, Value("updates"), updates);
+  Core::set(state, Value("boundary"), Value(false));
+  Core::set(state, Value("terminal"), Value(false));
+  Value turns = Value::array();
+  Core::set(state, Value("turns"), turns);
+  return state;
 }
 
 Value Core::_regex_atom(Value s) {
@@ -28796,15 +29030,6 @@ Value Core::_date_zone_offset_millis_impl(Value zone, Value millis) {
   return offset;
 }
 
-Value Core::chat_session_target_matches(Value target, Value path) {
-  axir_coverage_mark("chat_session_target_matches");
-  Value exact = Core::eq(target, path);
-  Value prefix = Core::string_format(Value("{}/"), target);
-  Value descendant = Core::string_starts_with(path, prefix);
-  Value matches = Core::or_(exact, descendant);
-  return matches;
-}
-
 Value Core::_date_named_timestamp_impl(Value parts, Value zone) {
   axir_coverage_mark("_date_named_timestamp_impl");
   Value utc = Core::_date_utc_ms_impl(parts);
@@ -28825,6 +29050,15 @@ Value Core::_date_named_timestamp_impl(Value parts, Value zone) {
     Core::raise_error(error);
   }
   return timestamp;
+}
+
+Value Core::chat_session_target_matches(Value target, Value path) {
+  axir_coverage_mark("chat_session_target_matches");
+  Value exact = Core::eq(target, path);
+  Value prefix = Core::string_format(Value("{}/"), target);
+  Value descendant = Core::string_starts_with(path, prefix);
+  Value matches = Core::or_(exact, descendant);
+  return matches;
 }
 
 Value Core::_stream_field_flag_impl(Value target, Value snake, Value camel) {
@@ -28905,31 +29139,6 @@ Value Core::_stream_field_type_label_impl(Value field) {
   return base;
 }
 
-Value Core::chat_session_register_call(Value state, Value call, Value execution) {
-  axir_coverage_mark("chat_session_register_call");
-  Value terminal = Core::get(state, Value("terminal"), Value(false));
-  if (Core::truthy(terminal)) {
-    return Value(false);
-  }
-  Value id = Core::get(call, Value("id"), Value(""));
-  Value missing = Core::eq(id, Value(""));
-  if (Core::truthy(missing)) {
-    throw AxError("runtime", "Completed tool calls require a call ID");
-  }
-  Value pending = Core::get(state, Value("pending"), Value());
-  Value exists = Core::map_contains(pending, id);
-  if (Core::truthy(exists)) {
-    return Value(false);
-  }
-  Value record = Value::object();
-  Core::set(record, Value("call"), call);
-  Core::set(record, Value("execution"), execution);
-  Core::set(record, Value("status"), Value("running"));
-  Core::set(pending, id, record);
-  Core::set(state, Value("pending"), pending);
-  return Value(true);
-}
-
 Value Core::_date_parse_range_impl(Value value, Value kind) {
   axir_coverage_mark("_date_parse_range_impl");
   Value endpoints = Core::_date_range_endpoints_impl(value);
@@ -28985,12 +29194,29 @@ Value Core::_build_optimizer_request(Value program_kind, Value components, Value
   return out;
 }
 
-Value Core::chat_session_result(Value response, Value id) {
-  axir_coverage_mark("chat_session_result");
-  Value empty = Value::object();
-  response = Core::map_merge(response, empty);
-  Core::set(response, Value("__session_response_id"), id);
-  return response;
+Value Core::chat_session_register_call(Value state, Value call, Value execution) {
+  axir_coverage_mark("chat_session_register_call");
+  Value terminal = Core::get(state, Value("terminal"), Value(false));
+  if (Core::truthy(terminal)) {
+    return Value(false);
+  }
+  Value id = Core::get(call, Value("id"), Value(""));
+  Value missing = Core::eq(id, Value(""));
+  if (Core::truthy(missing)) {
+    throw AxError("runtime", "Completed tool calls require a call ID");
+  }
+  Value pending = Core::get(state, Value("pending"), Value());
+  Value exists = Core::map_contains(pending, id);
+  if (Core::truthy(exists)) {
+    return Value(false);
+  }
+  Value record = Value::object();
+  Core::set(record, Value("call"), call);
+  Core::set(record, Value("execution"), execution);
+  Core::set(record, Value("status"), Value("running"));
+  Core::set(pending, id, record);
+  Core::set(state, Value("pending"), pending);
+  return Value(true);
 }
 
 Value Core::_prepare_optimizer_run(Value program_kind, Value components, Value dataset, Value options, Value trace, Value evaluator_available) {
@@ -29029,6 +29255,31 @@ Value Core::_prepare_optimizer_run(Value program_kind, Value components, Value d
   return out;
 }
 
+Value Core::chat_session_result(Value response, Value id) {
+  axir_coverage_mark("chat_session_result");
+  Value empty = Value::object();
+  response = Core::map_merge(response, empty);
+  Core::set(response, Value("__session_response_id"), id);
+  return response;
+}
+
+Value Core::_date_range_format_error_impl() {
+  axir_coverage_mark("_date_range_format_error_impl");
+  Value error = Core::runtime_error(Value("Invalid range format. Provide a JSON object with \"start\" and \"end\", a two-item array, or an interval using start/end."));
+  return error;
+}
+
+Value Core::_stream_field_title_impl(Value field) {
+  axir_coverage_mark("_stream_field_title_impl");
+  Value name = Core::get(field, Value("name"), Value(""));
+  Value title = Core::get(field, Value("title"), name);
+  Value has_title = Core::truthy_value(title);
+  if (Core::truthy(has_title)) {
+    return title;
+  }
+  return name;
+}
+
 Value Core::chat_session_record_response(Value gen, Value state, Value request, Value completion) {
   axir_coverage_mark("chat_session_record_response");
   Core::axgen_memory_add_response(gen, request, completion);
@@ -29053,23 +29304,6 @@ Value Core::chat_session_record_response(Value gen, Value state, Value request, 
   }
   Core::set(state, Value("turns"), turns);
   return Value();
-}
-
-Value Core::_date_range_format_error_impl() {
-  axir_coverage_mark("_date_range_format_error_impl");
-  Value error = Core::runtime_error(Value("Invalid range format. Provide a JSON object with \"start\" and \"end\", a two-item array, or an interval using start/end."));
-  return error;
-}
-
-Value Core::_stream_field_title_impl(Value field) {
-  axir_coverage_mark("_stream_field_title_impl");
-  Value name = Core::get(field, Value("name"), Value(""));
-  Value title = Core::get(field, Value("title"), name);
-  Value has_title = Core::truthy_value(title);
-  if (Core::truthy(has_title)) {
-    return title;
-  }
-  return name;
 }
 
 Value Core::_date_range_endpoints_impl(Value value) {
@@ -29199,6 +29433,27 @@ Value Core::_normalize_optimizer_engine_response(Value response, Value engine_na
   return validated;
 }
 
+Value Core::_stream_url_error_impl(Value field, Value value) {
+  axir_coverage_mark("_stream_url_error_impl");
+  Value title = Core::_stream_field_title_impl(field);
+  Value is_string = Core::type_is(value, Value("string"));
+  Value not_string = Core::not_(is_string);
+  if (Core::truthy(not_string)) {
+    Value shown = Core::_stream_js_string_impl(value);
+    Value type_message = Core::string_format(Value("Invalid URL for '{}': URL must be a string. Use a valid URL format (e.g., https://example.com). You provided: {}."), title, shown);
+    Value type_error = Core::validation_error(type_message);
+    return type_error;
+  }
+  Value valid = Core::url_valid(value);
+  if (Core::truthy(valid)) {
+    Value none = Core::none();
+    return none;
+  }
+  Value message = Core::string_format(Value("Invalid URL for '{}': Invalid URL format. Expected a valid URL like https://example.com. Use a valid URL format (e.g., https://example.com). You provided: {}."), title, value);
+  Value error = Core::validation_error(message);
+  return error;
+}
+
 Value Core::chat_session_step_limit_error(Value state) {
   axir_coverage_mark("chat_session_step_limit_error");
   Value running = Value::array();
@@ -29222,37 +29477,6 @@ Value Core::chat_session_step_limit_error(Value state) {
   Value message = Core::string_format(Value("Chat session failed: Maximum steps reached with unincorporated tool results ({}); unresolved calls: {}"), count, ids);
   Value error = Core::runtime_error(message);
   return error;
-}
-
-Value Core::_stream_url_error_impl(Value field, Value value) {
-  axir_coverage_mark("_stream_url_error_impl");
-  Value title = Core::_stream_field_title_impl(field);
-  Value is_string = Core::type_is(value, Value("string"));
-  Value not_string = Core::not_(is_string);
-  if (Core::truthy(not_string)) {
-    Value shown = Core::_stream_js_string_impl(value);
-    Value type_message = Core::string_format(Value("Invalid URL for '{}': URL must be a string. Use a valid URL format (e.g., https://example.com). You provided: {}."), title, shown);
-    Value type_error = Core::validation_error(type_message);
-    return type_error;
-  }
-  Value valid = Core::url_valid(value);
-  if (Core::truthy(valid)) {
-    Value none = Core::none();
-    return none;
-  }
-  Value message = Core::string_format(Value("Invalid URL for '{}': Invalid URL format. Expected a valid URL like https://example.com. Use a valid URL format (e.g., https://example.com). You provided: {}."), title, value);
-  Value error = Core::validation_error(message);
-  return error;
-}
-
-Value Core::chat_session_final_result(Value state, Value response) {
-  axir_coverage_mark("chat_session_final_result");
-  Value id = Core::get(state, Value("response_id"), Value(""));
-  Value result = Core::chat_session_result(response, id);
-  Value empty_turns = Value::array();
-  Value turns = Core::get(state, Value("turns"), empty_turns);
-  Core::set(result, Value("__session_turns"), turns);
-  return result;
 }
 
 Value Core::_stream_validate_constraints_impl(Value field, Value value, Value kind) {
@@ -29566,6 +29790,16 @@ Value Core::_regex_quantifier(Value s, Value child) {
   return t73;
 }
 
+Value Core::chat_session_final_result(Value state, Value response) {
+  axir_coverage_mark("chat_session_final_result");
+  Value id = Core::get(state, Value("response_id"), Value(""));
+  Value result = Core::chat_session_result(response, id);
+  Value empty_turns = Value::array();
+  Value turns = Core::get(state, Value("turns"), empty_turns);
+  Core::set(result, Value("__session_turns"), turns);
+  return result;
+}
+
 Value Core::chat_session_completion(Value response, Value id) {
   axir_coverage_mark("chat_session_completion");
   Value completion = Core::chat_response_to_completion(response);
@@ -29653,21 +29887,6 @@ Value Core::_build_optimizer_evidence_batch(Value eval_result, Value components)
   return out;
 }
 
-Value Core::chat_session_normalize_call(Value call) {
-  axir_coverage_mark("chat_session_normalize_call");
-  Value function = Core::get(call, Value("function"), Value());
-  Value missing = Core::is_none(function);
-  if (Core::truthy(missing)) {
-    call = Core::_completion_call_to_chat_impl(call);
-    function = Core::get(call, Value("function"), Value());
-  }
-  Value name = Core::get(function, Value("name"), Value());
-  Value params = Core::get(function, Value("params"), Value());
-  Core::set(call, Value("name"), name);
-  Core::set(call, Value("params"), params);
-  return call;
-}
-
 Value Core::_date_delimiter_split_impl(Value text) {
   axir_coverage_mark("_date_delimiter_split_impl");
   Value none = Core::none();
@@ -29742,6 +29961,21 @@ Value Core::_date_delimiter_split_impl(Value text) {
     return split;
   }
   return none;
+}
+
+Value Core::chat_session_normalize_call(Value call) {
+  axir_coverage_mark("chat_session_normalize_call");
+  Value function = Core::get(call, Value("function"), Value());
+  Value missing = Core::is_none(function);
+  if (Core::truthy(missing)) {
+    call = Core::_completion_call_to_chat_impl(call);
+    function = Core::get(call, Value("function"), Value());
+  }
+  Value name = Core::get(function, Value("name"), Value());
+  Value params = Core::get(function, Value("params"), Value());
+  Core::set(call, Value("name"), name);
+  Core::set(call, Value("params"), params);
+  return call;
 }
 
 Value Core::chat_session_defer_final_call(Value state, Value call) {
@@ -30110,28 +30344,6 @@ Value Core::_render_examples(Value gen) {
   return messages;
 }
 
-Value Core::chat_session_native_update(Value state, Value id) {
-  axir_coverage_mark("chat_session_native_update");
-  Value terminal = Core::get(state, Value("terminal"), Value(false));
-  if (Core::truthy(terminal)) {
-    return Value(false);
-  }
-  Value updates = Core::get(state, Value("updates"), Value());
-  Value record = Core::get(updates, id, Value());
-  Value native_state = Core::get(record, Value("native_state"), Value());
-  Value new_native = Core::is_none(native_state);
-  if (Core::truthy(new_native)) {
-    Core::set(record, Value("native_state"), Value("awaiting_ack"));
-    Value responses = Core::get(state, Value("responses"), Value());
-    Value empty_baseline = Value::object();
-    Value baseline = Core::map_merge(empty_baseline, responses);
-    Core::set(record, Value("native_responses"), baseline);
-    Core::set(updates, id, record);
-    Core::set(state, Value("updates"), updates);
-  }
-  return new_native;
-}
-
 Value Core::_date_strip_code_fence_impl(Value value) {
   axir_coverage_mark("_date_strip_code_fence_impl");
   Value text = Core::_date_js_trim_impl(value);
@@ -30189,31 +30401,32 @@ Value Core::_ace_empty_playbook(Value description, Value now) {
   return out;
 }
 
+Value Core::chat_session_native_update(Value state, Value id) {
+  axir_coverage_mark("chat_session_native_update");
+  Value terminal = Core::get(state, Value("terminal"), Value(false));
+  if (Core::truthy(terminal)) {
+    return Value(false);
+  }
+  Value updates = Core::get(state, Value("updates"), Value());
+  Value record = Core::get(updates, id, Value());
+  Value native_state = Core::get(record, Value("native_state"), Value());
+  Value new_native = Core::is_none(native_state);
+  if (Core::truthy(new_native)) {
+    Core::set(record, Value("native_state"), Value("awaiting_ack"));
+    Value responses = Core::get(state, Value("responses"), Value());
+    Value empty_baseline = Value::object();
+    Value baseline = Core::map_merge(empty_baseline, responses);
+    Core::set(record, Value("native_responses"), baseline);
+    Core::set(updates, id, record);
+    Core::set(state, Value("updates"), updates);
+  }
+  return new_native;
+}
+
 Value Core::_apply_field_processors(Value gen, Value output) {
   axir_coverage_mark("_apply_field_processors");
   Value processed = Core::axgen_apply_field_processors(gen, output);
   return processed;
-}
-
-Value Core::chat_session_native_wait(Value state) {
-  axir_coverage_mark("chat_session_native_wait");
-  Value updates = Core::get(state, Value("updates"), Value());
-  Value ids = Core::map_keys(updates);
-  for (auto id : Core::iter(ids)) {
-    Value record = Core::get(updates, id, Value());
-    Value native_state = Core::get(record, Value("native_state"), Value());
-    Value has_native = Core::is_not_none(native_state);
-    if (Core::truthy(has_native)) {
-      Value status = Core::get(record, Value("status"), Value());
-      Value queued = Core::eq(status, Value("queued"));
-      Value successor = Core::eq(native_state, Value("awaiting_successor"));
-      Value waiting = Core::or_(queued, successor);
-      if (Core::truthy(waiting)) {
-        return Value(true);
-      }
-    }
-  }
-  return Value(false);
 }
 
 Value Core::_run_assertions(Value gen, Value output) {
@@ -30519,6 +30732,27 @@ Value Core::_stream_field_value_impl(Value field, Value text) {
   Core::set(out, Value("has"), Value(true));
   Core::set(out, Value("value"), value);
   return out;
+}
+
+Value Core::chat_session_native_wait(Value state) {
+  axir_coverage_mark("chat_session_native_wait");
+  Value updates = Core::get(state, Value("updates"), Value());
+  Value ids = Core::map_keys(updates);
+  for (auto id : Core::iter(ids)) {
+    Value record = Core::get(updates, id, Value());
+    Value native_state = Core::get(record, Value("native_state"), Value());
+    Value has_native = Core::is_not_none(native_state);
+    if (Core::truthy(has_native)) {
+      Value status = Core::get(record, Value("status"), Value());
+      Value queued = Core::eq(status, Value("queued"));
+      Value successor = Core::eq(native_state, Value("awaiting_successor"));
+      Value waiting = Core::or_(queued, successor);
+      if (Core::truthy(waiting)) {
+        return Value(true);
+      }
+    }
+  }
+  return Value(false);
 }
 
 Value Core::_date_string_mode_impl() {
@@ -31146,6 +31380,25 @@ Value Core::_parse_json_string_for_field(Value field, Value value) {
   return value;
 }
 
+Value Core::_date_skip_space_impl(Value units, Value start, Value end) {
+  axir_coverage_mark("_date_skip_space_impl");
+  Value cursor = start;
+  while (true) {
+    Value done = Core::gte(cursor, end);
+    if (Core::truthy(done)) {
+      break;
+    }
+    Value unit = Core::get(units, cursor, Value(0));
+    Value space = Core::_date_space_impl(unit);
+    Value not_space = Core::not_(space);
+    if (Core::truthy(not_space)) {
+      break;
+    }
+    cursor = Core::add(cursor, Value(1));
+  }
+  return cursor;
+}
+
 Value Core::chat_session_boundary_action(Value state) {
   axir_coverage_mark("chat_session_boundary_action");
   Value action = Value::object();
@@ -31204,25 +31457,6 @@ Value Core::chat_session_boundary_action(Value state) {
     Core::set(action, Value("type"), Value("validate"));
   }
   return action;
-}
-
-Value Core::_date_skip_space_impl(Value units, Value start, Value end) {
-  axir_coverage_mark("_date_skip_space_impl");
-  Value cursor = start;
-  while (true) {
-    Value done = Core::gte(cursor, end);
-    if (Core::truthy(done)) {
-      break;
-    }
-    Value unit = Core::get(units, cursor, Value(0));
-    Value space = Core::_date_space_impl(unit);
-    Value not_space = Core::not_(space);
-    if (Core::truthy(not_space)) {
-      break;
-    }
-    cursor = Core::add(cursor, Value(1));
-  }
-  return cursor;
 }
 
 Value Core::_ace_prune_section_for_addition(Value section, Value protected_ids) {
@@ -31374,20 +31608,6 @@ Value Core::_parse_json_string_fields(Value output_fields, Value values) {
   return values;
 }
 
-Value Core::chat_session_mark_submitted(Value state, Value ids) {
-  axir_coverage_mark("chat_session_mark_submitted");
-  Value pending = Core::get(state, Value("pending"), Value());
-  for (auto id : Core::iter(ids)) {
-    Value record = Core::get(pending, id, Value());
-    Core::set(record, Value("status"), Value("sent"));
-    Core::set(pending, id, record);
-  }
-  Core::set(state, Value("pending"), pending);
-  Core::set(state, Value("boundary"), Value(false));
-  Core::set(state, Value("needs_continuation"), Value(false));
-  return Value();
-}
-
 Value Core::_date_is_line_terminator_impl(Value unit) {
   axir_coverage_mark("_date_is_line_terminator_impl");
   Value line_feed = Core::eq(unit, Value(10));
@@ -31424,6 +31644,20 @@ Value Core::_stream_text_note_field_impl(Value xstate, Value field, Value init_s
   return Value();
 }
 
+Value Core::chat_session_mark_submitted(Value state, Value ids) {
+  axir_coverage_mark("chat_session_mark_submitted");
+  Value pending = Core::get(state, Value("pending"), Value());
+  for (auto id : Core::iter(ids)) {
+    Value record = Core::get(pending, id, Value());
+    Core::set(record, Value("status"), Value("sent"));
+    Core::set(pending, id, record);
+  }
+  Core::set(state, Value("pending"), pending);
+  Core::set(state, Value("boundary"), Value(false));
+  Core::set(state, Value("needs_continuation"), Value(false));
+  return Value();
+}
+
 Value Core::_parse_json_string_for_fields(Value fields_map, Value values) {
   axir_coverage_mark("_parse_json_string_for_fields");
   Value values_is_map = Core::type_is(values, Value("object"));
@@ -31442,6 +31676,18 @@ Value Core::_parse_json_string_for_fields(Value fields_map, Value values) {
     }
   }
   return values;
+}
+
+Value Core::_date_ascii_letter_impl(Value unit) {
+  axir_coverage_mark("_date_ascii_letter_impl");
+  Value upper_low = Core::gte(unit, Value(65));
+  Value upper_high = Core::lte(unit, Value(90));
+  Value upper = Core::and_(upper_low, upper_high);
+  Value lower_low = Core::gte(unit, Value(97));
+  Value lower_high = Core::lte(unit, Value(122));
+  Value lower = Core::and_(lower_low, lower_high);
+  Value letter = Core::or_(upper, lower);
+  return letter;
 }
 
 Value Core::chat_session_queue_update(Value state, Value update) {
@@ -31470,18 +31716,6 @@ Value Core::chat_session_queue_update(Value state, Value update) {
   Core::set(state, Value("updates"), updates);
   Core::set(state, Value("needs_continuation"), Value(true));
   return Value(true);
-}
-
-Value Core::_date_ascii_letter_impl(Value unit) {
-  axir_coverage_mark("_date_ascii_letter_impl");
-  Value upper_low = Core::gte(unit, Value(65));
-  Value upper_high = Core::lte(unit, Value(90));
-  Value upper = Core::and_(upper_low, upper_high);
-  Value lower_low = Core::gte(unit, Value(97));
-  Value lower_high = Core::lte(unit, Value(122));
-  Value lower = Core::and_(lower_low, lower_high);
-  Value letter = Core::or_(upper, lower);
-  return letter;
 }
 
 Value Core::_ace_apply_curator_operations(Value playbook, Value operations, Value options, Value now) {
@@ -31871,6 +32105,15 @@ Value Core::_validate_exact_output_keys(Value fields, Value values, Value contex
   return Value();
 }
 
+Value Core::_regex_state(Value pos, Value caps) {
+  axir_coverage_mark("_regex_state");
+  Value t1 = Value::object();
+  Core::set(t1, Value("pos"), pos);
+  Value t2 = Core::_regex_copy_map(caps);
+  Core::set(t1, Value("caps"), t2);
+  return t1;
+}
+
 Value Core::chat_session_record_unresolved(Value gen, Value state) {
   axir_coverage_mark("chat_session_record_unresolved");
   Value pending = Core::get(state, Value("pending"), Value());
@@ -31892,15 +32135,6 @@ Value Core::chat_session_record_unresolved(Value gen, Value state) {
   }
   Core::set(state, Value("pending"), pending);
   return Value();
-}
-
-Value Core::_regex_state(Value pos, Value caps) {
-  axir_coverage_mark("_regex_state");
-  Value t1 = Value::object();
-  Core::set(t1, Value("pos"), pos);
-  Value t2 = Core::_regex_copy_map(caps);
-  Core::set(t1, Value("caps"), t2);
-  return t1;
 }
 
 Value Core::_regex_capture_ids(Value n) {
@@ -31948,13 +32182,6 @@ Value Core::_regex_capture_ids(Value n) {
   return out;
 }
 
-Value Core::chat_session_close_state(Value state) {
-  axir_coverage_mark("chat_session_close_state");
-  Core::set(state, Value("terminal"), Value(true));
-  Value unresolved = Core::chat_session_unresolved(state);
-  return unresolved;
-}
-
 Value Core::_date_digits_impl(Value units, Value at, Value count, Value end) {
   axir_coverage_mark("_date_digits_impl");
   Value last = Core::add(at, count);
@@ -31983,6 +32210,30 @@ Value Core::_date_digits_impl(Value units, Value at, Value count, Value end) {
     index = Core::add(index, Value(1));
   }
   return value;
+}
+
+Value Core::chat_session_close_state(Value state) {
+  axir_coverage_mark("chat_session_close_state");
+  Core::set(state, Value("terminal"), Value(true));
+  Value unresolved = Core::chat_session_unresolved(state);
+  return unresolved;
+}
+
+Value Core::_tool_spec_impl(Value fn) {
+  axir_coverage_mark("_tool_spec_impl");
+  Value spec = Value::object();
+  Value name = Core::get(fn, Value("name"), Value());
+  Value description = Core::get(fn, Value("description"), Value());
+  Value parameters = Core::get(fn, Value("parameters"), Value());
+  Core::set(spec, Value("name"), name);
+  Core::set(spec, Value("description"), description);
+  Core::set(spec, Value("parameters"), parameters);
+  Value execution = Core::get(fn, Value("execution"), Value("blocking"));
+  Value background = Core::eq(execution, Value("background"));
+  if (Core::truthy(background)) {
+    Core::set(spec, Value("execution"), execution);
+  }
+  return spec;
 }
 
 Value Core::chat_session_transition(Value state, Value event) {
@@ -32102,23 +32353,6 @@ Value Core::chat_session_transition(Value state, Value event) {
   Value action = Core::chat_session_boundary_action(state);
   Core::set(action, Value("changed"), changed);
   return action;
-}
-
-Value Core::_tool_spec_impl(Value fn) {
-  axir_coverage_mark("_tool_spec_impl");
-  Value spec = Value::object();
-  Value name = Core::get(fn, Value("name"), Value());
-  Value description = Core::get(fn, Value("description"), Value());
-  Value parameters = Core::get(fn, Value("parameters"), Value());
-  Core::set(spec, Value("name"), name);
-  Core::set(spec, Value("description"), description);
-  Core::set(spec, Value("parameters"), parameters);
-  Value execution = Core::get(fn, Value("execution"), Value("blocking"));
-  Value background = Core::eq(execution, Value("background"));
-  if (Core::truthy(background)) {
-    Core::set(spec, Value("execution"), execution);
-  }
-  return spec;
 }
 
 Value Core::_date_expect_unit_impl(Value units, Value at, Value end, Value expected) {
@@ -33035,72 +33269,6 @@ Value Core::chat_session_tool_argument_errors(Value schema, Value arguments) {
   return errors;
 }
 
-Value Core::chat_session_tool_argument_error(Value name, Value schema, Value arguments) {
-  axir_coverage_mark("chat_session_tool_argument_error");
-  Value errors = Core::chat_session_tool_argument_errors(schema, arguments);
-  Value count = Core::len(errors);
-  Value valid = Core::eq(count, Value(0));
-  if (Core::truthy(valid)) {
-    Value nothing = Core::none();
-    return nothing;
-  }
-  Value empty = Value::object();
-  Value properties = Core::get(schema, Value("properties"), empty);
-  Value properties_map = Core::type_is(properties, Value("object"));
-  if (Core::truthy(properties_map)) {
-    // empty
-  }
-  if (!Core::truthy(properties_map)) {
-    properties = empty;
-  }
-  Value bullets = Value::array();
-  for (auto failure : Core::iter(errors)) {
-    Value field = Core::get(failure, Value("field"), Value("arguments"));
-    Value message = Core::get(failure, Value("message"), Value(""));
-    Value description = Value("");
-    Value property = Core::get(properties, field, Value());
-    Value property_map = Core::type_is(property, Value("object"));
-    if (Core::truthy(property_map)) {
-      Value has_description = Core::map_contains(property, Value("description"));
-      Value property_description = Core::get(property, Value("description"), Value(""));
-      description = Core::string_str(property_description);
-      Value enum_values = Core::get(property, Value("enum"), Value());
-      Value enum_list = Core::type_is(enum_values, Value("list"));
-      if (Core::truthy(enum_list)) {
-        Value enum_count = Core::len(enum_values);
-        Value has_enum = Core::gt(enum_count, Value(0));
-        if (Core::truthy(has_enum)) {
-          if (Core::truthy(has_description)) {
-            // empty
-          }
-          if (!Core::truthy(has_description)) {
-            description = Value("undefined");
-          }
-          Value enum_texts = Value::array();
-          for (auto enum_value : Core::iter(enum_values)) {
-            Value enum_null = Core::is_none(enum_value);
-            Value enum_text = Value("");
-            if (Core::truthy(enum_null)) {
-              // empty
-            }
-            if (!Core::truthy(enum_null)) {
-              enum_text = Core::string_str(enum_value);
-            }
-            Core::append(enum_texts, enum_text);
-          }
-          Value enum_joined = Core::string_join(Value(", "), enum_texts);
-          description = Core::string_format(Value("{} Allowed values are: {}"), description, enum_joined);
-        }
-      }
-    }
-    Value bullet = Core::string_format(Value("- `{}` - {} ({})."), field, message, description);
-    Core::append(bullets, bullet);
-  }
-  Value joined = Core::string_join(Value("\n"), bullets);
-  Value text = Core::string_format(Value("Errors In Function Arguments: Fix the following invalid arguments to '{}'\n{}"), name, joined);
-  return text;
-}
-
 Value Core::_tool_result_message_impl(Value call, Value result_text) {
   axir_coverage_mark("_tool_result_message_impl");
   Value id = Core::get(call, Value("id"), Value());
@@ -33222,6 +33390,72 @@ Value Core::_stream_text_missed_fields_impl(Value values, Value content, Value f
     }
   }
   return Value();
+}
+
+Value Core::chat_session_tool_argument_error(Value name, Value schema, Value arguments) {
+  axir_coverage_mark("chat_session_tool_argument_error");
+  Value errors = Core::chat_session_tool_argument_errors(schema, arguments);
+  Value count = Core::len(errors);
+  Value valid = Core::eq(count, Value(0));
+  if (Core::truthy(valid)) {
+    Value nothing = Core::none();
+    return nothing;
+  }
+  Value empty = Value::object();
+  Value properties = Core::get(schema, Value("properties"), empty);
+  Value properties_map = Core::type_is(properties, Value("object"));
+  if (Core::truthy(properties_map)) {
+    // empty
+  }
+  if (!Core::truthy(properties_map)) {
+    properties = empty;
+  }
+  Value bullets = Value::array();
+  for (auto failure : Core::iter(errors)) {
+    Value field = Core::get(failure, Value("field"), Value("arguments"));
+    Value message = Core::get(failure, Value("message"), Value(""));
+    Value description = Value("");
+    Value property = Core::get(properties, field, Value());
+    Value property_map = Core::type_is(property, Value("object"));
+    if (Core::truthy(property_map)) {
+      Value has_description = Core::map_contains(property, Value("description"));
+      Value property_description = Core::get(property, Value("description"), Value(""));
+      description = Core::string_str(property_description);
+      Value enum_values = Core::get(property, Value("enum"), Value());
+      Value enum_list = Core::type_is(enum_values, Value("list"));
+      if (Core::truthy(enum_list)) {
+        Value enum_count = Core::len(enum_values);
+        Value has_enum = Core::gt(enum_count, Value(0));
+        if (Core::truthy(has_enum)) {
+          if (Core::truthy(has_description)) {
+            // empty
+          }
+          if (!Core::truthy(has_description)) {
+            description = Value("undefined");
+          }
+          Value enum_texts = Value::array();
+          for (auto enum_value : Core::iter(enum_values)) {
+            Value enum_null = Core::is_none(enum_value);
+            Value enum_text = Value("");
+            if (Core::truthy(enum_null)) {
+              // empty
+            }
+            if (!Core::truthy(enum_null)) {
+              enum_text = Core::string_str(enum_value);
+            }
+            Core::append(enum_texts, enum_text);
+          }
+          Value enum_joined = Core::string_join(Value(", "), enum_texts);
+          description = Core::string_format(Value("{} Allowed values are: {}"), description, enum_joined);
+        }
+      }
+    }
+    Value bullet = Core::string_format(Value("- `{}` - {} ({})."), field, message, description);
+    Core::append(bullets, bullet);
+  }
+  Value joined = Core::string_join(Value("\n"), bullets);
+  Value text = Core::string_format(Value("Errors In Function Arguments: Fix the following invalid arguments to '{}'\n{}"), name, joined);
+  return text;
 }
 
 Value Core::_tool_error_message_impl(Value call, Value error) {
@@ -37485,6 +37719,24 @@ Value Core::_function_result_text_impl(Value result, Value options) {
   return text;
 }
 
+Value Core::_format_tool_result_impl(Value result, Value options) {
+  axir_coverage_mark("_format_tool_result_impl");
+  Value typed = Core::_typed_tool_result_impl(result);
+  Value has_content = Core::is_not_none(typed);
+  if (Core::truthy(has_content)) {
+    Value text = Core::get(typed, Value("result"), Value());
+    Value empty = Core::eq(text, Value(""));
+    if (Core::truthy(empty)) {
+      Core::set(typed, Value("result"), Value("done"));
+    }
+    return typed;
+  }
+  Value text = Core::_function_result_text_impl(result, options);
+  Value formatted = Value::object();
+  Core::set(formatted, Value("result"), text);
+  return formatted;
+}
+
 Value Core::_stream_marker_incomplete_impl(Value marker) {
   axir_coverage_mark("_stream_marker_incomplete_impl");
   Value no_marker = Core::is_none(marker);
@@ -37498,55 +37750,6 @@ Value Core::_stream_marker_incomplete_impl(Value marker) {
   Value open = Core::or_(nested, in_array);
   open = Core::or_(open, in_object);
   return open;
-}
-
-Value Core::_run_tool_calls_impl(Value gen, Value functions, Value messages, Value calls, Value options) {
-  axir_coverage_mark("_run_tool_calls_impl");
-  for (auto call : Core::iter(calls)) {
-    Value unknown_message = Core::_unknown_tool_call_message_impl(functions, call);
-    Value unknown = Core::is_not_none(unknown_message);
-    if (Core::truthy(unknown)) {
-      Value unknown_text = Core::string_str(unknown_message);
-      Value unknown_result = Core::_tool_result_message_impl(call, unknown_text);
-      Core::set(unknown_result, Value("is_error"), Value(true));
-      Core::append(messages, unknown_result);
-      Core::axgen_memory_add_function_result(gen, call, unknown_text, Value(false), unknown_text);
-      Core::axgen_record_function_call(gen, call, unknown_result, Value("error"));
-      continue;
-    }
-    Value tool_ok = Value(false);
-    Value tool_result = Core::none();
-    try {
-      Value executed = Core::_execute_tool_call(functions, call, options);
-      tool_result = executed;
-      tool_ok = Value(true);
-    } catch (const std::exception& e) {
-      Value tool_error = Core::exception_value(e);
-      Value tool_error_message = Core::_tool_error_message_impl(call, tool_error);
-      Core::append(messages, tool_error_message);
-      Value tool_error_text = Core::get(tool_error_message, Value("result"), Value(""));
-      Core::axgen_memory_add_function_result(gen, call, tool_error_text, Value(false), tool_error_text);
-      Core::axgen_record_function_call(gen, call, tool_error_message, Value("error"));
-    }
-    if (Core::truthy(tool_ok)) {
-      Value tool_text = Value("");
-      try {
-        Value formatted_text = Core::_function_result_text_impl(tool_result, options);
-        tool_text = formatted_text;
-      } catch (const std::exception& e) {
-        Value format_error = Core::exception_value(e);
-        Value format_error_message = Core::_tool_error_message_impl(call, format_error);
-        Core::axgen_record_function_call(gen, call, format_error_message, Value("error"));
-        Value format_failure = Core::_generate_failed_impl(format_error);
-        Core::raise_error(format_failure);
-      }
-      Value tool_message = Core::_tool_result_message_impl(call, tool_text);
-      Core::append(messages, tool_message);
-      Core::axgen_memory_add_function_result(gen, call, tool_text, Value(true), tool_text);
-      Core::axgen_record_function_call(gen, call, tool_result, Value("ok"));
-    }
-  }
-  return messages;
 }
 
 Value Core::_stream_apply_structured_impl(Value state, Value fields, Value parsed, Value marker, Value held) {
@@ -37582,6 +37785,96 @@ Value Core::_stream_apply_structured_impl(Value state, Value fields, Value parse
     Core::append(deltas, visible);
   }
   return deltas;
+}
+
+Value Core::_run_tool_calls_impl(Value gen, Value functions, Value messages, Value calls, Value options) {
+  axir_coverage_mark("_run_tool_calls_impl");
+  for (auto call : Core::iter(calls)) {
+    Value unknown_message = Core::_unknown_tool_call_message_impl(functions, call);
+    Value unknown = Core::is_not_none(unknown_message);
+    if (Core::truthy(unknown)) {
+      Value unknown_text = Core::string_str(unknown_message);
+      Value unknown_result = Core::_tool_result_message_impl(call, unknown_text);
+      Core::set(unknown_result, Value("is_error"), Value(true));
+      Core::append(messages, unknown_result);
+      Core::axgen_memory_add_function_result(gen, call, unknown_text, Value(false), unknown_text);
+      Core::axgen_record_function_call(gen, call, unknown_result, Value("error"));
+      continue;
+    }
+    Value tool_ok = Value(false);
+    Value tool_result = Core::none();
+    try {
+      Value executed = Core::_execute_tool_call(functions, call, options);
+      tool_result = executed;
+      tool_ok = Value(true);
+    } catch (const std::exception& e) {
+      Value tool_error = Core::exception_value(e);
+      Value tool_error_message = Core::_tool_error_message_impl(call, tool_error);
+      Core::append(messages, tool_error_message);
+      Value tool_error_text = Core::get(tool_error_message, Value("result"), Value(""));
+      Core::axgen_memory_add_function_result(gen, call, tool_error_text, Value(false), tool_error_text);
+      Core::axgen_record_function_call(gen, call, tool_error_message, Value("error"));
+    }
+    if (Core::truthy(tool_ok)) {
+      Value formatted_result = Value::object();
+      try {
+        Value formatted = Core::_format_tool_result_impl(tool_result, options);
+        formatted_result = formatted;
+      } catch (const std::exception& e) {
+        Value format_error = Core::exception_value(e);
+        Value format_error_message = Core::_tool_error_message_impl(call, format_error);
+        Core::axgen_record_function_call(gen, call, format_error_message, Value("error"));
+        Value format_failure = Core::_generate_failed_impl(format_error);
+        Core::raise_error(format_failure);
+      }
+      Value tool_text = Core::get(formatted_result, Value("result"), Value());
+      Value content = Core::get(formatted_result, Value("content"), Value());
+      Value tool_message = Core::_tool_result_message_impl(call, tool_text);
+      Value has_content = Core::is_not_none(content);
+      if (Core::truthy(has_content)) {
+        Core::set(tool_message, Value("content"), content);
+      }
+      Core::append(messages, tool_message);
+      Core::axgen_memory_add_function_result(gen, call, tool_text, Value(true), tool_text, content);
+      Core::axgen_record_function_call(gen, call, tool_result, Value("ok"));
+    }
+  }
+  return messages;
+}
+
+Value Core::_stream_feedback_text_impl(Value result) {
+  axir_coverage_mark("_stream_feedback_text_impl");
+  Value none = Core::none();
+  Value missing = Core::is_none(result);
+  if (Core::truthy(missing)) {
+    return none;
+  }
+  Value is_string = Core::type_is(result, Value("string"));
+  if (Core::truthy(is_string)) {
+    Value empty = Core::eq(result, Value(""));
+    if (Core::truthy(empty)) {
+      return none;
+    }
+    Value lowered = Core::string_lower(result);
+    Value null_rest = Value("x");
+    Value starts_null = Core::string_starts_with(lowered, Value("null"));
+    if (Core::truthy(starts_null)) {
+      Value after_null = Core::string_slice(lowered, Value(4));
+      null_rest = Core::string_trim(after_null);
+    }
+    Value starts_undefined = Core::string_starts_with(lowered, Value("undefined"));
+    if (Core::truthy(starts_undefined)) {
+      Value after_undefined = Core::string_slice(lowered, Value(9));
+      null_rest = Core::string_trim(after_undefined);
+    }
+    Value null_text = Core::eq(null_rest, Value(""));
+    if (Core::truthy(null_text)) {
+      return none;
+    }
+    return result;
+  }
+  Value text = Core::_stream_js_string_impl(result);
+  return text;
 }
 
 Value Core::_gen_citation_log_metadata(Value entry, Value response) {
@@ -37622,84 +37915,6 @@ Value Core::_gen_citation_log_metadata(Value entry, Value response) {
     Core::set(entry, Value("usage"), usage);
   }
   return Value();
-}
-
-Value Core::_stream_feedback_text_impl(Value result) {
-  axir_coverage_mark("_stream_feedback_text_impl");
-  Value none = Core::none();
-  Value missing = Core::is_none(result);
-  if (Core::truthy(missing)) {
-    return none;
-  }
-  Value is_string = Core::type_is(result, Value("string"));
-  if (Core::truthy(is_string)) {
-    Value empty = Core::eq(result, Value(""));
-    if (Core::truthy(empty)) {
-      return none;
-    }
-    Value lowered = Core::string_lower(result);
-    Value null_rest = Value("x");
-    Value starts_null = Core::string_starts_with(lowered, Value("null"));
-    if (Core::truthy(starts_null)) {
-      Value after_null = Core::string_slice(lowered, Value(4));
-      null_rest = Core::string_trim(after_null);
-    }
-    Value starts_undefined = Core::string_starts_with(lowered, Value("undefined"));
-    if (Core::truthy(starts_undefined)) {
-      Value after_undefined = Core::string_slice(lowered, Value(9));
-      null_rest = Core::string_trim(after_undefined);
-    }
-    Value null_text = Core::eq(null_rest, Value(""));
-    if (Core::truthy(null_text)) {
-      return none;
-    }
-    return result;
-  }
-  Value text = Core::_stream_js_string_impl(result);
-  return text;
-}
-
-Value Core::_parse_answer_outputs(Value gen, Value output_fields, Value response, Value validate_exact_json, Value thought_field, Value thought_prefix, Value text_contract, Value strict_mode, Value parse_state) {
-  axir_coverage_mark("_parse_answer_outputs");
-  Value empty_results = Value::array();
-  Value completions = Core::get(response, Value("results"), empty_results);
-  Value completion_count = Core::len(completions);
-  Value missing_completions = Core::eq(completion_count, Value(0));
-  if (Core::truthy(missing_completions)) {
-    completions = Value::array();
-    Core::append(completions, response);
-  }
-  Value earlier = Value::array();
-  for (auto completion : Core::iter(completions)) {
-    Value content = Core::get(completion, Value("content"), Value(""));
-    Value has_content = Core::truthy_value(content);
-    Value no_content = Core::not_(has_content);
-    Value finish_snake = Core::get(completion, Value("finish_reason"), Value());
-    Value finish = Core::get(completion, Value("finishReason"), finish_snake);
-    Value cut = Core::eq(finish, Value("length"));
-    Value empty_cut = Core::and_(no_content, cut);
-    if (Core::truthy(empty_cut)) {
-      Value earlier_count = Core::len(earlier);
-      Value has_earlier = Core::gt(earlier_count, Value(0));
-      if (Core::truthy(has_earlier)) {
-        Value earlier_response = Value::object();
-        Core::set(earlier_response, Value("results"), earlier);
-        Value earlier_bundle = Core::_parse_sample_outputs(gen, output_fields, earlier_response, validate_exact_json, thought_field, thought_prefix, text_contract, strict_mode, parse_state);
-        Value earlier_failure = Core::get(earlier_bundle, Value("assertion_failure"), Value());
-        Value earlier_failed = Core::is_not_none(earlier_failure);
-        if (Core::truthy(earlier_failed)) {
-          return earlier_bundle;
-        }
-      }
-      Value cut_error = Core::runtime_error(Value("Max tokens reached before completion\nContent: "));
-      Value cut_bundle = Value::object();
-      Core::set(cut_bundle, Value("assertion_failure"), cut_error);
-      return cut_bundle;
-    }
-    Core::append(earlier, completion);
-  }
-  Value parsed = Core::_parse_sample_outputs(gen, output_fields, response, validate_exact_json, thought_field, thought_prefix, text_contract, strict_mode, parse_state);
-  return parsed;
 }
 
 Value Core::_stream_run_processors_impl(Value gen, Value kind, Value state, Value content, Value done) {
@@ -37769,6 +37984,49 @@ Value Core::_stream_run_processors_impl(Value gen, Value kind, Value state, Valu
     }
   }
   return feedback;
+}
+
+Value Core::_parse_answer_outputs(Value gen, Value output_fields, Value response, Value validate_exact_json, Value thought_field, Value thought_prefix, Value text_contract, Value strict_mode, Value parse_state) {
+  axir_coverage_mark("_parse_answer_outputs");
+  Value empty_results = Value::array();
+  Value completions = Core::get(response, Value("results"), empty_results);
+  Value completion_count = Core::len(completions);
+  Value missing_completions = Core::eq(completion_count, Value(0));
+  if (Core::truthy(missing_completions)) {
+    completions = Value::array();
+    Core::append(completions, response);
+  }
+  Value earlier = Value::array();
+  for (auto completion : Core::iter(completions)) {
+    Value content = Core::get(completion, Value("content"), Value(""));
+    Value has_content = Core::truthy_value(content);
+    Value no_content = Core::not_(has_content);
+    Value finish_snake = Core::get(completion, Value("finish_reason"), Value());
+    Value finish = Core::get(completion, Value("finishReason"), finish_snake);
+    Value cut = Core::eq(finish, Value("length"));
+    Value empty_cut = Core::and_(no_content, cut);
+    if (Core::truthy(empty_cut)) {
+      Value earlier_count = Core::len(earlier);
+      Value has_earlier = Core::gt(earlier_count, Value(0));
+      if (Core::truthy(has_earlier)) {
+        Value earlier_response = Value::object();
+        Core::set(earlier_response, Value("results"), earlier);
+        Value earlier_bundle = Core::_parse_sample_outputs(gen, output_fields, earlier_response, validate_exact_json, thought_field, thought_prefix, text_contract, strict_mode, parse_state);
+        Value earlier_failure = Core::get(earlier_bundle, Value("assertion_failure"), Value());
+        Value earlier_failed = Core::is_not_none(earlier_failure);
+        if (Core::truthy(earlier_failed)) {
+          return earlier_bundle;
+        }
+      }
+      Value cut_error = Core::runtime_error(Value("Max tokens reached before completion\nContent: "));
+      Value cut_bundle = Value::object();
+      Core::set(cut_bundle, Value("assertion_failure"), cut_error);
+      return cut_bundle;
+    }
+    Core::append(earlier, completion);
+  }
+  Value parsed = Core::_parse_sample_outputs(gen, output_fields, response, validate_exact_json, thought_field, thought_prefix, text_contract, strict_mode, parse_state);
+  return parsed;
 }
 
 Value Core::_stream_check_assertions_impl(Value gen, Value xstate, Value content, Value done) {

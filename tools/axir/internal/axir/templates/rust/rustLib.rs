@@ -25733,6 +25733,7 @@ fn core_axgen_memory_add_function_result(args: &[CoreValue]) -> Result<CoreValue
     let result = core_arg(args, 2);
     let ok = core_arg(args, 3);
     let result_text = core_arg(args, 4);
+    let content = core_arg(args, 5);
     let memory = core_get(&gen, &CoreValue::from("memory"), CoreValue::Null);
     if let CoreValue::Host(host) = &memory {
         let payload = core_axgen_map_from(&[
@@ -25742,6 +25743,9 @@ fn core_axgen_memory_add_function_result(args: &[CoreValue]) -> Result<CoreValue
         ])?;
         if !result_text.is_null() {
             core_set(&payload, CoreValue::from("result_text"), result_text)?;
+        }
+        if !content.is_null() {
+            core_set(&payload, CoreValue::from("content"), content)?;
         }
         host.call_method("add_function_results", &[payload])?;
     }

@@ -822,7 +822,7 @@ func skillAudioOutputText(target string) string {
 }
 
 func skillFunctionResultFormatterText(target string) string {
-	shared := "An unregistered tool name produces an error result for that call alone, with the available names; other calls in the batch still run. Its plain error text bypasses the formatter, in both forward and streaming forward. Each successful tool result goes back to the model as TypeScript's default `functionResultFormatter` writes it: a string as it is, a missing result as `done`, and any other value as `JSON.stringify(result, null, 2)`, pretty JSON in the value's own key order. "
+	shared := "An unregistered tool name produces an error result for that call alone, with the available names; other calls in the batch still run. Its plain error text bypasses the formatter, in both forward and streaming forward. To attach media to the tool result, return a non-empty list of Ax chat content parts, for example `[{type: 'image', mimeType: 'image/png', image: base64, altText: 'Product photo'}]`. Ax retains the parts with the tool call ID, and the provider uses native content or a text fallback. Ordinary results follow TypeScript's default `functionResultFormatter`: strings pass through, missing results become `done`, and other values become pretty JSON in their own key order. "
 	var surface string
 	switch target {
 	case "python":
@@ -838,7 +838,7 @@ func skillFunctionResultFormatterText(target string) string {
 	default:
 		return shared + "A custom formatter is not available in this language yet."
 	}
-	return shared + surface + " (`Generate failed: ...`) without a retry, as a TypeScript formatter that throws does: the call is traced as an error, and nothing reaches the model or the memory. A formatter writes every tool result instead of the default, as TypeScript's `functionResultFormatter` option does: the call's formatter comes first, then the program's, then the process-wide one, and an empty text goes as `done`. " + skillFunctionResultMemoryText(target)
+	return shared + surface + " (`Generate failed: ...`) without a retry. The call is traced as an error, and its result reaches neither the model nor memory. A formatter writes ordinary tool results. The call's formatter comes first, then the program's, then the process-wide one, and empty text goes as `done`. " + skillFunctionResultMemoryText(target)
 }
 
 func skillFunctionResultMemoryText(target string) string {
@@ -846,7 +846,7 @@ func skillFunctionResultMemoryText(target string) string {
 	if target == "go" {
 		entry = "results are `[call, result, ok, result_text]`: `result` and `result_text` both hold the text the model got"
 	}
-	return "In a memory item for a tool result, " + entry + ". This matches TypeScript's `result`. The function-call traces keep the raw result, as in TypeScript."
+	return "In a memory item for a tool result, " + entry + ". The item also retains typed parts in `content`. The function-call traces keep the raw result, as in TypeScript."
 }
 
 func skillResultPickerSurface(target string) string {

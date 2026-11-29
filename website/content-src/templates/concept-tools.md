@@ -58,6 +58,12 @@ Use direct `ax()` generation when the task is one structured request and the mod
 
 {{toolsAxExample}}
 
+A tool handler can return a non-empty list of Ax chat content parts, such as an
+image with `type: "image"`, `mimeType`, and base64 `image` data. Ax keeps the
+parts with the tool call in chat history and translates them for the model.
+Provide text alternatives such as `altText` for text-only providers. See the
+multimodal tool result in the [generation examples]({{langRoot}}/examples/generation/).
+
 Direct generation can call tools across multiple steps, validate tool outputs against the declared schema, retry malformed model output, and record usage/traces. It is not the right surface for a large changing tool catalog or a task that needs planning, memory, clarification, or delegation.
 
 ## Use Tools With agent()

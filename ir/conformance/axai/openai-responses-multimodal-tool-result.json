@@ -1,0 +1,123 @@
+{
+  "expected_transport_request": {
+    "json": {
+      "input": [
+        {
+          "arguments": "{}",
+          "call_id": "call_photo",
+          "name": "getPhoto",
+          "type": "function_call"
+        },
+        {
+          "call_id": "call_photo",
+          "output": [
+            {
+              "text": "Product evidence",
+              "type": "input_text"
+            },
+            {
+              "detail": "auto",
+              "image_url": "data:image/png;base64,aW1hZ2U=",
+              "type": "input_image"
+            },
+            {
+              "input_audio": {
+                "data": "YXVkaW8="
+              },
+              "type": "input_audio"
+            },
+            {
+              "file_data": "data:application/pdf;base64,ZmlsZQ==",
+              "filename": "spec.pdf",
+              "type": "input_file"
+            },
+            {
+              "text": "Product page\nhttps://example.com/product",
+              "type": "input_text"
+            }
+          ],
+          "type": "function_call_output"
+        }
+      ]
+    }
+  },
+  "kind": "ai_chat",
+  "model": "gpt-6-luna",
+  "name": "openai-responses-multimodal-tool-result",
+  "provider": "openai-responses",
+  "request": {
+    "chat_prompt": [
+      {
+        "function_calls": [
+          {
+            "function": {
+              "name": "getPhoto",
+              "params": "{}"
+            },
+            "id": "call_photo",
+            "type": "function"
+          }
+        ],
+        "role": "assistant"
+      },
+      {
+        "content": [
+          {
+            "text": "Product evidence",
+            "type": "text"
+          },
+          {
+            "altText": "Red product",
+            "image": "aW1hZ2U=",
+            "mimeType": "image/png",
+            "type": "image"
+          },
+          {
+            "data": "YXVkaW8=",
+            "transcription": "Product narration",
+            "type": "audio"
+          },
+          {
+            "data": "ZmlsZQ==",
+            "extractedText": "Product spec",
+            "filename": "spec.pdf",
+            "mimeType": "application/pdf",
+            "type": "file"
+          },
+          {
+            "title": "Product page",
+            "type": "url",
+            "url": "https://example.com/product"
+          }
+        ],
+        "function_id": "call_photo",
+        "result": "Product evidence",
+        "role": "function"
+      }
+    ],
+    "model_config": {
+      "stream": false
+    }
+  },
+  "transport_responses": [
+    {
+      "json": {
+        "id": "resp_tool_media",
+        "output": [
+          {
+            "content": [
+              {
+                "text": "Red product",
+                "type": "output_text"
+              }
+            ],
+            "id": "msg_tool_media",
+            "role": "assistant",
+            "type": "message"
+          }
+        ]
+      },
+      "status": 200
+    }
+  ]
+}

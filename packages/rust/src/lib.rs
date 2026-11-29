@@ -35466,6 +35466,7 @@ fn core_axgen_memory_add_function_result(args: &[CoreValue]) -> Result<CoreValue
     let result = core_arg(args, 2);
     let ok = core_arg(args, 3);
     let result_text = core_arg(args, 4);
+    let content = core_arg(args, 5);
     let memory = core_get(&gen, &CoreValue::from("memory"), CoreValue::Null);
     if let CoreValue::Host(host) = &memory {
         let payload = core_axgen_map_from(&[
@@ -35475,6 +35476,9 @@ fn core_axgen_memory_add_function_result(args: &[CoreValue]) -> Result<CoreValue
         ])?;
         if !result_text.is_null() {
             core_set(&payload, CoreValue::from("result_text"), result_text)?;
+        }
+        if !content.is_null() {
+            core_set(&payload, CoreValue::from("content"), content)?;
         }
         host.call_method("add_function_results", &[payload])?;
     }
@@ -46631,6 +46635,79 @@ fn typesafe_validate_entry(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     unreachable_code,
     clippy::all
 )]
+fn _tool_result_part_text_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_tool_result_part_text_impl");
+    let mut v_part = core_arg(args, 0);
+    let mut v_fallback = CoreValue::Null;
+    let mut v_is_audio = CoreValue::Null;
+    let mut v_is_file = CoreValue::Null;
+    let mut v_is_image = CoreValue::Null;
+    let mut v_is_text = CoreValue::Null;
+    let mut v_kind = CoreValue::Null;
+    let mut v_mime = CoreValue::Null;
+    let mut v_name = CoreValue::Null;
+    let mut v_text = CoreValue::Null;
+    v_kind = core_get(&v_part, &CoreValue::from("type"), CoreValue::Null);
+    v_is_text = core_eq(&[v_kind.clone(), CoreValue::from("text")])?;
+    if core_truthy(&v_is_text) {
+        v_text = core_get(&v_part, &CoreValue::from("text"), CoreValue::from(""));
+        return Ok(v_text.clone());
+    }
+    v_is_image = core_eq(&[v_kind.clone(), CoreValue::from("image")])?;
+    if core_truthy(&v_is_image) {
+        v_mime = core_get(&v_part, &CoreValue::from("mimeType"), CoreValue::Null);
+        v_fallback =
+            core_string_format(&[CoreValue::from("[Tool image result: {}]"), v_mime.clone()])?;
+        v_text = core_get(&v_part, &CoreValue::from("altText"), v_fallback.clone());
+        return Ok(v_text.clone());
+    }
+    v_is_audio = core_eq(&[v_kind.clone(), CoreValue::from("audio")])?;
+    if core_truthy(&v_is_audio) {
+        v_mime = core_get(
+            &v_part,
+            &CoreValue::from("mimeType"),
+            CoreValue::from("application/octet-stream"),
+        );
+        v_fallback =
+            core_string_format(&[CoreValue::from("[Tool audio result: {}]"), v_mime.clone()])?;
+        v_text = core_get(
+            &v_part,
+            &CoreValue::from("transcription"),
+            v_fallback.clone(),
+        );
+        return Ok(v_text.clone());
+    }
+    v_is_file = core_eq(&[v_kind.clone(), CoreValue::from("file")])?;
+    if core_truthy(&v_is_file) {
+        v_mime = core_get(&v_part, &CoreValue::from("mimeType"), CoreValue::Null);
+        v_name = core_get(
+            &v_part,
+            &CoreValue::from("filename"),
+            CoreValue::from("file"),
+        );
+        v_fallback = core_string_format(&[
+            CoreValue::from("[Tool file result: {} ({})]"),
+            v_name.clone(),
+            v_mime.clone(),
+        ])?;
+        v_text = core_get(
+            &v_part,
+            &CoreValue::from("extractedText"),
+            v_fallback.clone(),
+        );
+        return Ok(v_text.clone());
+    }
+    v_text = _url_part_text_impl(&[v_part.clone()])?;
+    return Ok(v_text.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
 fn typesafe_utf8_size(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     axir_coverage_mark("typesafe_utf8_size");
     let mut v_text = core_arg(args, 0);
@@ -50389,12 +50466,15 @@ fn _openai_message_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_message = core_arg(args, 0);
     let mut v_reasoning_content_mode = core_arg(args, 1);
     let mut v_reasoning_details_mode = core_arg(args, 2);
+    let mut v_alternative = CoreValue::Null;
+    let mut v_alternatives = CoreValue::Null;
     let mut v_assistant_content = CoreValue::Null;
     let mut v_call = CoreValue::Null;
     let mut v_calls = CoreValue::Null;
     let mut v_calls_snake = CoreValue::Null;
     let mut v_content = CoreValue::Null;
     let mut v_content_is_list = CoreValue::Null;
+    let mut v_count = CoreValue::Null;
     let mut v_data = CoreValue::Null;
     let mut v_detail = CoreValue::Null;
     let mut v_details = CoreValue::Null;
@@ -50405,6 +50485,7 @@ fn _openai_message_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_function_id_snake = CoreValue::Null;
     let mut v_has_assistant_content = CoreValue::Null;
     let mut v_has_calls = CoreValue::Null;
+    let mut v_has_content = CoreValue::Null;
     let mut v_has_details = CoreValue::Null;
     let mut v_has_details_mode = CoreValue::Null;
     let mut v_has_name = CoreValue::Null;
@@ -50571,6 +50652,19 @@ fn _openai_message_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     if core_truthy(&v_is_function) {
         v_out = CoreValue::new_map();
         v_result = core_get(&v_message, &CoreValue::from("result"), CoreValue::from(""));
+        v_content = _tool_result_content_impl(&[v_message.clone()])?;
+        v_count = core_len(&[v_content.clone()])?;
+        v_has_content = core_gt(&[v_count.clone(), CoreValue::Num(0f64)])?;
+        if core_truthy(&v_has_content) {
+            v_alternatives = CoreValue::new_list();
+            for v_part in core_iter(&v_content)? {
+                let mut v_part = v_part;
+                v_alternative = _tool_result_part_text_impl(&[v_part.clone()])?;
+                core_append(&v_alternatives, v_alternative.clone())?;
+            }
+            v_result =
+                core_string_join_intrinsic(&[CoreValue::from("\n"), v_alternatives.clone()])?;
+        }
         v_function_id_snake =
             core_get(&v_message, &CoreValue::from("function_id"), CoreValue::Null);
         v_function_id = core_get(
@@ -51677,6 +51771,28 @@ fn normalize_token_usage(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     unreachable_code,
     clippy::all
 )]
+fn _tool_result_content_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_tool_result_content_impl");
+    let mut v_message = core_arg(args, 0);
+    let mut v_content = CoreValue::Null;
+    let mut v_empty = CoreValue::Null;
+    let mut v_is_list = CoreValue::Null;
+    v_content = core_get(&v_message, &CoreValue::from("content"), CoreValue::Null);
+    v_is_list = core_type_is(&v_content, CoreValue::from("list"));
+    if core_truthy(&v_is_list) {
+        return Ok(v_content.clone());
+    }
+    v_empty = CoreValue::new_list();
+    return Ok(v_empty.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
 fn _url_part_text_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     axir_coverage_mark("_url_part_text_impl");
     let mut v_part = core_arg(args, 0);
@@ -51719,247 +51835,6 @@ fn _url_part_text_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     }
     v_text = core_string_join_intrinsic(&[CoreValue::from("\n"), v_lines.clone()])?;
     return Ok(v_text.clone());
-}
-
-#[allow(
-    unused_variables,
-    unused_assignments,
-    unused_mut,
-    unreachable_code,
-    clippy::all
-)]
-fn _openai_content_part_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
-    axir_coverage_mark("_openai_content_part_impl");
-    let mut v_part = core_arg(args, 0);
-    let mut v_audio_alt = CoreValue::Null;
-    let mut v_audio_error = CoreValue::Null;
-    let mut v_audio_message = CoreValue::Null;
-    let mut v_audio_mime = CoreValue::Null;
-    let mut v_audio_mime_snake = CoreValue::Null;
-    let mut v_data = CoreValue::Null;
-    let mut v_data_url = CoreValue::Null;
-    let mut v_details = CoreValue::Null;
-    let mut v_error = CoreValue::Null;
-    let mut v_file = CoreValue::Null;
-    let mut v_file_data = CoreValue::Null;
-    let mut v_filename = CoreValue::Null;
-    let mut v_format = CoreValue::Null;
-    let mut v_format_ok = CoreValue::Null;
-    let mut v_has_audio_format = CoreValue::Null;
-    let mut v_has_audio_mime = CoreValue::Null;
-    let mut v_has_filename = CoreValue::Null;
-    let mut v_has_resolved_format = CoreValue::Null;
-    let mut v_has_uri = CoreValue::Null;
-    let mut v_image = CoreValue::Null;
-    let mut v_image_raw = CoreValue::Null;
-    let mut v_image_url = CoreValue::Null;
-    let mut v_image_value = CoreValue::Null;
-    let mut v_input_audio = CoreValue::Null;
-    let mut v_is_audio = CoreValue::Null;
-    let mut v_is_data_url = CoreValue::Null;
-    let mut v_is_file = CoreValue::Null;
-    let mut v_is_image = CoreValue::Null;
-    let mut v_is_image_file = CoreValue::Null;
-    let mut v_is_mp3 = CoreValue::Null;
-    let mut v_is_text = CoreValue::Null;
-    let mut v_is_uri_video = CoreValue::Null;
-    let mut v_is_url = CoreValue::Null;
-    let mut v_is_video_file = CoreValue::Null;
-    let mut v_is_wav = CoreValue::Null;
-    let mut v_message = CoreValue::Null;
-    let mut v_mime = CoreValue::Null;
-    let mut v_mime_raw = CoreValue::Null;
-    let mut v_mime_snake = CoreValue::Null;
-    let mut v_out = CoreValue::Null;
-    let mut v_received = CoreValue::Null;
-    let mut v_resolved_uri = CoreValue::Null;
-    let mut v_text = CoreValue::Null;
-    let mut v_type = CoreValue::Null;
-    let mut v_uri = CoreValue::Null;
-    let mut v_uri_snake = CoreValue::Null;
-    let mut v_url = CoreValue::Null;
-    let mut v_video_url = CoreValue::Null;
-    v_type = core_get(&v_part, &CoreValue::from("type"), CoreValue::Null);
-    v_is_text = core_eq(&[v_type.clone(), CoreValue::from("text")])?;
-    if core_truthy(&v_is_text) {
-        v_text = core_get(&v_part, &CoreValue::from("text"), CoreValue::from(""));
-        v_out = CoreValue::new_map();
-        core_set(&v_out, CoreValue::from("type"), CoreValue::from("text"))?;
-        core_set(&v_out, CoreValue::from("text"), v_text.clone())?;
-        return Ok(v_out.clone());
-    }
-    v_is_image = core_eq(&[v_type.clone(), CoreValue::from("image")])?;
-    if core_truthy(&v_is_image) {
-        v_mime_snake = core_get(&v_part, &CoreValue::from("mime_type"), CoreValue::Null);
-        v_mime_raw = core_get(&v_part, &CoreValue::from("mimeType"), v_mime_snake.clone());
-        v_mime = core_coalesce(&[v_mime_raw.clone(), CoreValue::from("image/png")])?;
-        v_image_value = core_get(&v_part, &CoreValue::from("image"), CoreValue::Null);
-        v_image_raw = core_get(&v_part, &CoreValue::from("data"), v_image_value.clone());
-        v_image = core_coalesce(&[v_image_raw.clone(), CoreValue::from("")])?;
-        v_is_data_url = core_string_starts_with(&[v_image.clone(), CoreValue::from("data:")])?;
-        v_url = CoreValue::from("");
-        if core_truthy(&v_is_data_url) {
-            v_url = v_image.clone();
-        } else {
-            v_url = core_string_format(&[
-                CoreValue::from("data:{};base64,{}"),
-                v_mime.clone(),
-                v_image.clone(),
-            ])?;
-        }
-        v_details = core_get(
-            &v_part,
-            &CoreValue::from("details"),
-            CoreValue::from("auto"),
-        );
-        v_image_url = CoreValue::new_map();
-        core_set(&v_image_url, CoreValue::from("url"), v_url.clone())?;
-        core_set(&v_image_url, CoreValue::from("detail"), v_details.clone())?;
-        v_out = CoreValue::new_map();
-        core_set(
-            &v_out,
-            CoreValue::from("type"),
-            CoreValue::from("image_url"),
-        )?;
-        core_set(&v_out, CoreValue::from("image_url"), v_image_url.clone())?;
-        return Ok(v_out.clone());
-    }
-    v_is_audio = core_eq(&[v_type.clone(), CoreValue::from("audio")])?;
-    if core_truthy(&v_is_audio) {
-        v_audio_alt = core_get(&v_part, &CoreValue::from("audio"), CoreValue::Null);
-        v_data = core_get(&v_part, &CoreValue::from("data"), v_audio_alt.clone());
-        v_format = core_get(&v_part, &CoreValue::from("format"), CoreValue::Null);
-        v_audio_mime_snake = core_get(&v_part, &CoreValue::from("mime_type"), CoreValue::Null);
-        v_audio_mime = core_get(
-            &v_part,
-            &CoreValue::from("mimeType"),
-            v_audio_mime_snake.clone(),
-        );
-        v_has_audio_format = core_is_not_none(&[v_format.clone()])?;
-        if core_truthy(&v_has_audio_format) {
-        } else {
-            v_format = _audio_format_from_mime_type_impl(&[v_audio_mime.clone()])?;
-        }
-        v_is_wav = core_eq(&[v_format.clone(), CoreValue::from("wav")])?;
-        v_is_mp3 = core_eq(&[v_format.clone(), CoreValue::from("mp3")])?;
-        v_format_ok = core_or(&[v_is_wav.clone(), v_is_mp3.clone()])?;
-        if core_truthy(&v_format_ok) {
-            v_out = CoreValue::new_map();
-            core_set(
-                &v_out,
-                CoreValue::from("type"),
-                CoreValue::from("input_audio"),
-            )?;
-            v_input_audio = CoreValue::new_map();
-            core_set(&v_input_audio, CoreValue::from("data"), v_data.clone())?;
-            core_set(&v_input_audio, CoreValue::from("format"), v_format.clone())?;
-            core_set(
-                &v_out,
-                CoreValue::from("input_audio"),
-                v_input_audio.clone(),
-            )?;
-            return Ok(v_out.clone());
-        }
-        v_received = CoreValue::from("unknown format");
-        v_has_audio_mime = core_is_not_none(&[v_audio_mime.clone()])?;
-        if core_truthy(&v_has_audio_mime) {
-            v_received = v_audio_mime.clone();
-        }
-        v_has_resolved_format = core_is_not_none(&[v_format.clone()])?;
-        if core_truthy(&v_has_resolved_format) {
-            v_received = v_format.clone();
-        }
-        v_audio_message = core_string_format(&[
-            CoreValue::from("OpenAI audio chat input supports only wav and mp3 audio, received {}"),
-            v_received.clone(),
-        ])?;
-        v_audio_error = core_ai_error_unsupported(&[v_audio_message.clone()])?;
-        return Err(core_as_error(&v_audio_error));
-    }
-    v_is_file = core_eq(&[v_type.clone(), CoreValue::from("file")])?;
-    if core_truthy(&v_is_file) {
-        v_out = CoreValue::new_map();
-        v_mime_snake = core_get(
-            &v_part,
-            &CoreValue::from("mime_type"),
-            CoreValue::from("application/octet-stream"),
-        );
-        v_mime = core_get(&v_part, &CoreValue::from("mimeType"), v_mime_snake.clone());
-        v_uri_snake = core_get(&v_part, &CoreValue::from("file_uri"), CoreValue::Null);
-        v_uri = core_get(&v_part, &CoreValue::from("fileUri"), v_uri_snake.clone());
-        v_has_uri = core_truthy_value(&[v_uri.clone()])?;
-        v_is_image_file = core_string_starts_with(&[v_mime.clone(), CoreValue::from("image/")])?;
-        v_is_video_file = core_string_starts_with(&[v_mime.clone(), CoreValue::from("video/")])?;
-        v_is_uri_video = core_and(&[v_is_video_file.clone(), v_has_uri.clone()])?;
-        if core_truthy(&v_is_image_file) {
-            core_set(
-                &v_out,
-                CoreValue::from("type"),
-                CoreValue::from("image_url"),
-            )?;
-            v_image_url = CoreValue::new_map();
-            v_data = core_get(&v_part, &CoreValue::from("data"), CoreValue::from(""));
-            v_data_url = core_string_format(&[
-                CoreValue::from("data:{};base64,{}"),
-                v_mime.clone(),
-                v_data.clone(),
-            ])?;
-            v_resolved_uri = core_coalesce(&[v_uri.clone(), v_data_url.clone()])?;
-            core_set(&v_image_url, CoreValue::from("url"), v_resolved_uri.clone())?;
-            core_set(
-                &v_image_url,
-                CoreValue::from("detail"),
-                CoreValue::from("auto"),
-            )?;
-            core_set(&v_out, CoreValue::from("image_url"), v_image_url.clone())?;
-        } else {
-            if core_truthy(&v_is_uri_video) {
-                core_set(
-                    &v_out,
-                    CoreValue::from("type"),
-                    CoreValue::from("video_url"),
-                )?;
-                v_video_url = CoreValue::new_map();
-                core_set(&v_video_url, CoreValue::from("url"), v_uri.clone())?;
-                core_set(&v_out, CoreValue::from("video_url"), v_video_url.clone())?;
-            } else {
-                core_set(&v_out, CoreValue::from("type"), CoreValue::from("file"))?;
-                v_file = CoreValue::new_map();
-                if core_truthy(&v_has_uri) {
-                    core_set(&v_file, CoreValue::from("file_url"), v_uri.clone())?;
-                } else {
-                    v_data = core_get(&v_part, &CoreValue::from("data"), CoreValue::from(""));
-                    v_file_data = core_string_format(&[
-                        CoreValue::from("data:{};base64,{}"),
-                        v_mime.clone(),
-                        v_data.clone(),
-                    ])?;
-                    core_set(&v_file, CoreValue::from("file_data"), v_file_data.clone())?;
-                }
-                v_filename = core_get(&v_part, &CoreValue::from("filename"), CoreValue::Null);
-                v_has_filename = core_is_not_none(&[v_filename.clone()])?;
-                if core_truthy(&v_has_filename) {
-                    core_set(&v_file, CoreValue::from("filename"), v_filename.clone())?;
-                }
-                core_set(&v_out, CoreValue::from("file"), v_file.clone())?;
-            }
-        }
-        return Ok(v_out.clone());
-    }
-    v_is_url = core_eq(&[v_type.clone(), CoreValue::from("url")])?;
-    if core_truthy(&v_is_url) {
-        v_out = CoreValue::new_map();
-        core_set(&v_out, CoreValue::from("type"), CoreValue::from("text"))?;
-        v_text = _url_part_text_impl(&[v_part.clone()])?;
-        core_set(&v_out, CoreValue::from("text"), v_text.clone())?;
-        return Ok(v_out.clone());
-    }
-    v_message = core_string_format(&[
-        CoreValue::from("OpenAI-compatible beta does not support content part type: {}"),
-        v_type.clone(),
-    ])?;
-    v_error = core_ai_error_unsupported(&[v_message.clone()])?;
-    return Err(core_as_error(&v_error));
 }
 
 #[allow(
@@ -52281,6 +52156,247 @@ fn google_decisions_decode_response(args: &[CoreValue]) -> Result<CoreValue, AxE
         }
     }
     return Ok(v_raw.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _openai_content_part_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_openai_content_part_impl");
+    let mut v_part = core_arg(args, 0);
+    let mut v_audio_alt = CoreValue::Null;
+    let mut v_audio_error = CoreValue::Null;
+    let mut v_audio_message = CoreValue::Null;
+    let mut v_audio_mime = CoreValue::Null;
+    let mut v_audio_mime_snake = CoreValue::Null;
+    let mut v_data = CoreValue::Null;
+    let mut v_data_url = CoreValue::Null;
+    let mut v_details = CoreValue::Null;
+    let mut v_error = CoreValue::Null;
+    let mut v_file = CoreValue::Null;
+    let mut v_file_data = CoreValue::Null;
+    let mut v_filename = CoreValue::Null;
+    let mut v_format = CoreValue::Null;
+    let mut v_format_ok = CoreValue::Null;
+    let mut v_has_audio_format = CoreValue::Null;
+    let mut v_has_audio_mime = CoreValue::Null;
+    let mut v_has_filename = CoreValue::Null;
+    let mut v_has_resolved_format = CoreValue::Null;
+    let mut v_has_uri = CoreValue::Null;
+    let mut v_image = CoreValue::Null;
+    let mut v_image_raw = CoreValue::Null;
+    let mut v_image_url = CoreValue::Null;
+    let mut v_image_value = CoreValue::Null;
+    let mut v_input_audio = CoreValue::Null;
+    let mut v_is_audio = CoreValue::Null;
+    let mut v_is_data_url = CoreValue::Null;
+    let mut v_is_file = CoreValue::Null;
+    let mut v_is_image = CoreValue::Null;
+    let mut v_is_image_file = CoreValue::Null;
+    let mut v_is_mp3 = CoreValue::Null;
+    let mut v_is_text = CoreValue::Null;
+    let mut v_is_uri_video = CoreValue::Null;
+    let mut v_is_url = CoreValue::Null;
+    let mut v_is_video_file = CoreValue::Null;
+    let mut v_is_wav = CoreValue::Null;
+    let mut v_message = CoreValue::Null;
+    let mut v_mime = CoreValue::Null;
+    let mut v_mime_raw = CoreValue::Null;
+    let mut v_mime_snake = CoreValue::Null;
+    let mut v_out = CoreValue::Null;
+    let mut v_received = CoreValue::Null;
+    let mut v_resolved_uri = CoreValue::Null;
+    let mut v_text = CoreValue::Null;
+    let mut v_type = CoreValue::Null;
+    let mut v_uri = CoreValue::Null;
+    let mut v_uri_snake = CoreValue::Null;
+    let mut v_url = CoreValue::Null;
+    let mut v_video_url = CoreValue::Null;
+    v_type = core_get(&v_part, &CoreValue::from("type"), CoreValue::Null);
+    v_is_text = core_eq(&[v_type.clone(), CoreValue::from("text")])?;
+    if core_truthy(&v_is_text) {
+        v_text = core_get(&v_part, &CoreValue::from("text"), CoreValue::from(""));
+        v_out = CoreValue::new_map();
+        core_set(&v_out, CoreValue::from("type"), CoreValue::from("text"))?;
+        core_set(&v_out, CoreValue::from("text"), v_text.clone())?;
+        return Ok(v_out.clone());
+    }
+    v_is_image = core_eq(&[v_type.clone(), CoreValue::from("image")])?;
+    if core_truthy(&v_is_image) {
+        v_mime_snake = core_get(&v_part, &CoreValue::from("mime_type"), CoreValue::Null);
+        v_mime_raw = core_get(&v_part, &CoreValue::from("mimeType"), v_mime_snake.clone());
+        v_mime = core_coalesce(&[v_mime_raw.clone(), CoreValue::from("image/png")])?;
+        v_image_value = core_get(&v_part, &CoreValue::from("image"), CoreValue::Null);
+        v_image_raw = core_get(&v_part, &CoreValue::from("data"), v_image_value.clone());
+        v_image = core_coalesce(&[v_image_raw.clone(), CoreValue::from("")])?;
+        v_is_data_url = core_string_starts_with(&[v_image.clone(), CoreValue::from("data:")])?;
+        v_url = CoreValue::from("");
+        if core_truthy(&v_is_data_url) {
+            v_url = v_image.clone();
+        } else {
+            v_url = core_string_format(&[
+                CoreValue::from("data:{};base64,{}"),
+                v_mime.clone(),
+                v_image.clone(),
+            ])?;
+        }
+        v_details = core_get(
+            &v_part,
+            &CoreValue::from("details"),
+            CoreValue::from("auto"),
+        );
+        v_image_url = CoreValue::new_map();
+        core_set(&v_image_url, CoreValue::from("url"), v_url.clone())?;
+        core_set(&v_image_url, CoreValue::from("detail"), v_details.clone())?;
+        v_out = CoreValue::new_map();
+        core_set(
+            &v_out,
+            CoreValue::from("type"),
+            CoreValue::from("image_url"),
+        )?;
+        core_set(&v_out, CoreValue::from("image_url"), v_image_url.clone())?;
+        return Ok(v_out.clone());
+    }
+    v_is_audio = core_eq(&[v_type.clone(), CoreValue::from("audio")])?;
+    if core_truthy(&v_is_audio) {
+        v_audio_alt = core_get(&v_part, &CoreValue::from("audio"), CoreValue::Null);
+        v_data = core_get(&v_part, &CoreValue::from("data"), v_audio_alt.clone());
+        v_format = core_get(&v_part, &CoreValue::from("format"), CoreValue::Null);
+        v_audio_mime_snake = core_get(&v_part, &CoreValue::from("mime_type"), CoreValue::Null);
+        v_audio_mime = core_get(
+            &v_part,
+            &CoreValue::from("mimeType"),
+            v_audio_mime_snake.clone(),
+        );
+        v_has_audio_format = core_is_not_none(&[v_format.clone()])?;
+        if core_truthy(&v_has_audio_format) {
+        } else {
+            v_format = _audio_format_from_mime_type_impl(&[v_audio_mime.clone()])?;
+        }
+        v_is_wav = core_eq(&[v_format.clone(), CoreValue::from("wav")])?;
+        v_is_mp3 = core_eq(&[v_format.clone(), CoreValue::from("mp3")])?;
+        v_format_ok = core_or(&[v_is_wav.clone(), v_is_mp3.clone()])?;
+        if core_truthy(&v_format_ok) {
+            v_out = CoreValue::new_map();
+            core_set(
+                &v_out,
+                CoreValue::from("type"),
+                CoreValue::from("input_audio"),
+            )?;
+            v_input_audio = CoreValue::new_map();
+            core_set(&v_input_audio, CoreValue::from("data"), v_data.clone())?;
+            core_set(&v_input_audio, CoreValue::from("format"), v_format.clone())?;
+            core_set(
+                &v_out,
+                CoreValue::from("input_audio"),
+                v_input_audio.clone(),
+            )?;
+            return Ok(v_out.clone());
+        }
+        v_received = CoreValue::from("unknown format");
+        v_has_audio_mime = core_is_not_none(&[v_audio_mime.clone()])?;
+        if core_truthy(&v_has_audio_mime) {
+            v_received = v_audio_mime.clone();
+        }
+        v_has_resolved_format = core_is_not_none(&[v_format.clone()])?;
+        if core_truthy(&v_has_resolved_format) {
+            v_received = v_format.clone();
+        }
+        v_audio_message = core_string_format(&[
+            CoreValue::from("OpenAI audio chat input supports only wav and mp3 audio, received {}"),
+            v_received.clone(),
+        ])?;
+        v_audio_error = core_ai_error_unsupported(&[v_audio_message.clone()])?;
+        return Err(core_as_error(&v_audio_error));
+    }
+    v_is_file = core_eq(&[v_type.clone(), CoreValue::from("file")])?;
+    if core_truthy(&v_is_file) {
+        v_out = CoreValue::new_map();
+        v_mime_snake = core_get(
+            &v_part,
+            &CoreValue::from("mime_type"),
+            CoreValue::from("application/octet-stream"),
+        );
+        v_mime = core_get(&v_part, &CoreValue::from("mimeType"), v_mime_snake.clone());
+        v_uri_snake = core_get(&v_part, &CoreValue::from("file_uri"), CoreValue::Null);
+        v_uri = core_get(&v_part, &CoreValue::from("fileUri"), v_uri_snake.clone());
+        v_has_uri = core_truthy_value(&[v_uri.clone()])?;
+        v_is_image_file = core_string_starts_with(&[v_mime.clone(), CoreValue::from("image/")])?;
+        v_is_video_file = core_string_starts_with(&[v_mime.clone(), CoreValue::from("video/")])?;
+        v_is_uri_video = core_and(&[v_is_video_file.clone(), v_has_uri.clone()])?;
+        if core_truthy(&v_is_image_file) {
+            core_set(
+                &v_out,
+                CoreValue::from("type"),
+                CoreValue::from("image_url"),
+            )?;
+            v_image_url = CoreValue::new_map();
+            v_data = core_get(&v_part, &CoreValue::from("data"), CoreValue::from(""));
+            v_data_url = core_string_format(&[
+                CoreValue::from("data:{};base64,{}"),
+                v_mime.clone(),
+                v_data.clone(),
+            ])?;
+            v_resolved_uri = core_coalesce(&[v_uri.clone(), v_data_url.clone()])?;
+            core_set(&v_image_url, CoreValue::from("url"), v_resolved_uri.clone())?;
+            core_set(
+                &v_image_url,
+                CoreValue::from("detail"),
+                CoreValue::from("auto"),
+            )?;
+            core_set(&v_out, CoreValue::from("image_url"), v_image_url.clone())?;
+        } else {
+            if core_truthy(&v_is_uri_video) {
+                core_set(
+                    &v_out,
+                    CoreValue::from("type"),
+                    CoreValue::from("video_url"),
+                )?;
+                v_video_url = CoreValue::new_map();
+                core_set(&v_video_url, CoreValue::from("url"), v_uri.clone())?;
+                core_set(&v_out, CoreValue::from("video_url"), v_video_url.clone())?;
+            } else {
+                core_set(&v_out, CoreValue::from("type"), CoreValue::from("file"))?;
+                v_file = CoreValue::new_map();
+                if core_truthy(&v_has_uri) {
+                    core_set(&v_file, CoreValue::from("file_url"), v_uri.clone())?;
+                } else {
+                    v_data = core_get(&v_part, &CoreValue::from("data"), CoreValue::from(""));
+                    v_file_data = core_string_format(&[
+                        CoreValue::from("data:{};base64,{}"),
+                        v_mime.clone(),
+                        v_data.clone(),
+                    ])?;
+                    core_set(&v_file, CoreValue::from("file_data"), v_file_data.clone())?;
+                }
+                v_filename = core_get(&v_part, &CoreValue::from("filename"), CoreValue::Null);
+                v_has_filename = core_is_not_none(&[v_filename.clone()])?;
+                if core_truthy(&v_has_filename) {
+                    core_set(&v_file, CoreValue::from("filename"), v_filename.clone())?;
+                }
+                core_set(&v_out, CoreValue::from("file"), v_file.clone())?;
+            }
+        }
+        return Ok(v_out.clone());
+    }
+    v_is_url = core_eq(&[v_type.clone(), CoreValue::from("url")])?;
+    if core_truthy(&v_is_url) {
+        v_out = CoreValue::new_map();
+        core_set(&v_out, CoreValue::from("type"), CoreValue::from("text"))?;
+        v_text = _url_part_text_impl(&[v_part.clone()])?;
+        core_set(&v_out, CoreValue::from("text"), v_text.clone())?;
+        return Ok(v_out.clone());
+    }
+    v_message = core_string_format(&[
+        CoreValue::from("OpenAI-compatible beta does not support content part type: {}"),
+        v_type.clone(),
+    ])?;
+    v_error = core_ai_error_unsupported(&[v_message.clone()])?;
+    return Err(core_as_error(&v_error));
 }
 
 #[allow(
@@ -53085,46 +53201,6 @@ fn _openai_tool_call_to_provider_impl(args: &[CoreValue]) -> Result<CoreValue, A
     unreachable_code,
     clippy::all
 )]
-fn _openai_tool_spec_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
-    axir_coverage_mark("_openai_tool_spec_impl");
-    let mut v_fn = core_arg(args, 0);
-    let mut v_description = CoreValue::Null;
-    let mut v_function = CoreValue::Null;
-    let mut v_has_parameters = CoreValue::Null;
-    let mut v_name = CoreValue::Null;
-    let mut v_out = CoreValue::Null;
-    let mut v_parameters = CoreValue::Null;
-    v_name = core_get(&v_fn, &CoreValue::from("name"), CoreValue::Null);
-    v_description = core_get(&v_fn, &CoreValue::from("description"), CoreValue::from(""));
-    v_parameters = core_get(&v_fn, &CoreValue::from("parameters"), CoreValue::Null);
-    v_function = CoreValue::new_map();
-    core_set(&v_function, CoreValue::from("name"), v_name.clone())?;
-    core_set(
-        &v_function,
-        CoreValue::from("description"),
-        v_description.clone(),
-    )?;
-    v_has_parameters = core_truthy_value(&[v_parameters.clone()])?;
-    if core_truthy(&v_has_parameters) {
-        core_set(
-            &v_function,
-            CoreValue::from("parameters"),
-            v_parameters.clone(),
-        )?;
-    }
-    v_out = CoreValue::new_map();
-    core_set(&v_out, CoreValue::from("type"), CoreValue::from("function"))?;
-    core_set(&v_out, CoreValue::from("function"), v_function.clone())?;
-    return Ok(v_out.clone());
-}
-
-#[allow(
-    unused_variables,
-    unused_assignments,
-    unused_mut,
-    unreachable_code,
-    clippy::all
-)]
 fn google_decisions_normalize_chat_response(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     axir_coverage_mark("google_decisions_normalize_chat_response");
     let mut v_raw = core_arg(args, 0);
@@ -53437,37 +53513,37 @@ fn google_decisions_normalize_chat_response(args: &[CoreValue]) -> Result<CoreVa
     unreachable_code,
     clippy::all
 )]
-fn openai_build_embed_request(args: &[CoreValue]) -> Result<CoreValue, AxError> {
-    axir_coverage_mark("openai_build_embed_request");
-    let mut v_request = core_arg(args, 0);
-    let mut v_dimensions = CoreValue::Null;
-    let mut v_embed_model_snake = CoreValue::Null;
-    let mut v_empty_texts = CoreValue::Null;
-    let mut v_has_dimensions = CoreValue::Null;
-    let mut v_model = CoreValue::Null;
-    let mut v_payload = CoreValue::Null;
-    let mut v_texts = CoreValue::Null;
-    v_embed_model_snake = core_get(&v_request, &CoreValue::from("embed_model"), CoreValue::Null);
-    v_model = core_get(
-        &v_request,
-        &CoreValue::from("embedModel"),
-        v_embed_model_snake.clone(),
-    );
-    v_empty_texts = CoreValue::new_list();
-    v_texts = core_get(&v_request, &CoreValue::from("texts"), v_empty_texts.clone());
-    v_payload = CoreValue::new_map();
-    core_set(&v_payload, CoreValue::from("model"), v_model.clone())?;
-    core_set(&v_payload, CoreValue::from("input"), v_texts.clone())?;
-    v_dimensions = core_get(&v_request, &CoreValue::from("dimensions"), CoreValue::Null);
-    v_has_dimensions = core_truthy_value(&[v_dimensions.clone()])?;
-    if core_truthy(&v_has_dimensions) {
+fn _openai_tool_spec_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_openai_tool_spec_impl");
+    let mut v_fn = core_arg(args, 0);
+    let mut v_description = CoreValue::Null;
+    let mut v_function = CoreValue::Null;
+    let mut v_has_parameters = CoreValue::Null;
+    let mut v_name = CoreValue::Null;
+    let mut v_out = CoreValue::Null;
+    let mut v_parameters = CoreValue::Null;
+    v_name = core_get(&v_fn, &CoreValue::from("name"), CoreValue::Null);
+    v_description = core_get(&v_fn, &CoreValue::from("description"), CoreValue::from(""));
+    v_parameters = core_get(&v_fn, &CoreValue::from("parameters"), CoreValue::Null);
+    v_function = CoreValue::new_map();
+    core_set(&v_function, CoreValue::from("name"), v_name.clone())?;
+    core_set(
+        &v_function,
+        CoreValue::from("description"),
+        v_description.clone(),
+    )?;
+    v_has_parameters = core_truthy_value(&[v_parameters.clone()])?;
+    if core_truthy(&v_has_parameters) {
         core_set(
-            &v_payload,
-            CoreValue::from("dimensions"),
-            v_dimensions.clone(),
+            &v_function,
+            CoreValue::from("parameters"),
+            v_parameters.clone(),
         )?;
     }
-    return Ok(v_payload.clone());
+    v_out = CoreValue::new_map();
+    core_set(&v_out, CoreValue::from("type"), CoreValue::from("function"))?;
+    core_set(&v_out, CoreValue::from("function"), v_function.clone())?;
+    return Ok(v_out.clone());
 }
 
 #[allow(
@@ -53508,20 +53584,37 @@ fn _ai_model_usage_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     unreachable_code,
     clippy::all
 )]
-fn openai_normalize_chat_response(args: &[CoreValue]) -> Result<CoreValue, AxError> {
-    axir_coverage_mark("openai_normalize_chat_response");
-    let mut v_raw = core_arg(args, 0);
-    let mut v_ai_name = core_arg(args, 1);
-    let mut v_model = core_arg(args, 2);
-    let mut v_response = CoreValue::Null;
-    v_response = _openai_normalize_chat_response_impl(&[
-        v_raw.clone(),
-        v_ai_name.clone(),
-        v_model.clone(),
-        CoreValue::from("none"),
-        CoreValue::from("none"),
-    ])?;
-    return Ok(v_response.clone());
+fn openai_build_embed_request(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("openai_build_embed_request");
+    let mut v_request = core_arg(args, 0);
+    let mut v_dimensions = CoreValue::Null;
+    let mut v_embed_model_snake = CoreValue::Null;
+    let mut v_empty_texts = CoreValue::Null;
+    let mut v_has_dimensions = CoreValue::Null;
+    let mut v_model = CoreValue::Null;
+    let mut v_payload = CoreValue::Null;
+    let mut v_texts = CoreValue::Null;
+    v_embed_model_snake = core_get(&v_request, &CoreValue::from("embed_model"), CoreValue::Null);
+    v_model = core_get(
+        &v_request,
+        &CoreValue::from("embedModel"),
+        v_embed_model_snake.clone(),
+    );
+    v_empty_texts = CoreValue::new_list();
+    v_texts = core_get(&v_request, &CoreValue::from("texts"), v_empty_texts.clone());
+    v_payload = CoreValue::new_map();
+    core_set(&v_payload, CoreValue::from("model"), v_model.clone())?;
+    core_set(&v_payload, CoreValue::from("input"), v_texts.clone())?;
+    v_dimensions = core_get(&v_request, &CoreValue::from("dimensions"), CoreValue::Null);
+    v_has_dimensions = core_truthy_value(&[v_dimensions.clone()])?;
+    if core_truthy(&v_has_dimensions) {
+        core_set(
+            &v_payload,
+            CoreValue::from("dimensions"),
+            v_dimensions.clone(),
+        )?;
+    }
+    return Ok(v_payload.clone());
 }
 
 #[allow(
@@ -53723,49 +53816,6 @@ fn ai_merge_replay_metadata(args: &[CoreValue]) -> Result<CoreValue, AxError> {
             core_append(&v_merged_results, v_updated_result.clone())?;
         }
         core_set(&v_out, CoreValue::from("results"), v_merged_results.clone())?;
-    }
-    return Ok(v_out.clone());
-}
-
-#[allow(
-    unused_variables,
-    unused_assignments,
-    unused_mut,
-    unreachable_code,
-    clippy::all
-)]
-fn _openai_usage_with_service_tier(args: &[CoreValue]) -> Result<CoreValue, AxError> {
-    axir_coverage_mark("_openai_usage_with_service_tier");
-    let mut v_raw = core_arg(args, 0);
-    let mut v_usage = core_arg(args, 1);
-    let mut v_empty = CoreValue::Null;
-    let mut v_has_tier = CoreValue::Null;
-    let mut v_has_usage = CoreValue::Null;
-    let mut v_out = CoreValue::Null;
-    let mut v_raw_tier = CoreValue::Null;
-    let mut v_tier = CoreValue::Null;
-    let mut v_usage_tier = CoreValue::Null;
-    v_has_usage = core_is_not_none(&[v_usage.clone()])?;
-    if core_truthy(&v_has_usage) {
-    } else {
-        return Ok(v_usage.clone());
-    }
-    v_empty = CoreValue::new_map();
-    v_out = core_map_merge(&[v_empty.clone(), v_usage.clone()])?;
-    v_usage_tier = core_get(&v_usage, &CoreValue::from("service_tier"), CoreValue::Null);
-    v_raw_tier = core_get(
-        &v_raw,
-        &CoreValue::from("service_tier"),
-        v_usage_tier.clone(),
-    );
-    v_tier = core_get(
-        &v_raw,
-        &CoreValue::from("service_tier_used"),
-        v_raw_tier.clone(),
-    );
-    v_has_tier = core_is_not_none(&[v_tier.clone()])?;
-    if core_truthy(&v_has_tier) {
-        core_set(&v_out, CoreValue::from("service_tier"), v_tier.clone())?;
     }
     return Ok(v_out.clone());
 }
@@ -54064,6 +54114,120 @@ fn typesafe_normalize_chat_response(args: &[CoreValue]) -> Result<CoreValue, AxE
     unreachable_code,
     clippy::all
 )]
+fn openai_normalize_chat_response(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("openai_normalize_chat_response");
+    let mut v_raw = core_arg(args, 0);
+    let mut v_ai_name = core_arg(args, 1);
+    let mut v_model = core_arg(args, 2);
+    let mut v_response = CoreValue::Null;
+    v_response = _openai_normalize_chat_response_impl(&[
+        v_raw.clone(),
+        v_ai_name.clone(),
+        v_model.clone(),
+        CoreValue::from("none"),
+        CoreValue::from("none"),
+    ])?;
+    return Ok(v_response.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _openai_usage_with_service_tier(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_openai_usage_with_service_tier");
+    let mut v_raw = core_arg(args, 0);
+    let mut v_usage = core_arg(args, 1);
+    let mut v_empty = CoreValue::Null;
+    let mut v_has_tier = CoreValue::Null;
+    let mut v_has_usage = CoreValue::Null;
+    let mut v_out = CoreValue::Null;
+    let mut v_raw_tier = CoreValue::Null;
+    let mut v_tier = CoreValue::Null;
+    let mut v_usage_tier = CoreValue::Null;
+    v_has_usage = core_is_not_none(&[v_usage.clone()])?;
+    if core_truthy(&v_has_usage) {
+    } else {
+        return Ok(v_usage.clone());
+    }
+    v_empty = CoreValue::new_map();
+    v_out = core_map_merge(&[v_empty.clone(), v_usage.clone()])?;
+    v_usage_tier = core_get(&v_usage, &CoreValue::from("service_tier"), CoreValue::Null);
+    v_raw_tier = core_get(
+        &v_raw,
+        &CoreValue::from("service_tier"),
+        v_usage_tier.clone(),
+    );
+    v_tier = core_get(
+        &v_raw,
+        &CoreValue::from("service_tier_used"),
+        v_raw_tier.clone(),
+    );
+    v_has_tier = core_is_not_none(&[v_tier.clone()])?;
+    if core_truthy(&v_has_tier) {
+        core_set(&v_out, CoreValue::from("service_tier"), v_tier.clone())?;
+    }
+    return Ok(v_out.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn provider_merge_headers(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("provider_merge_headers");
+    let mut v_base = core_arg(args, 0);
+    let mut v_override = core_arg(args, 1);
+    let mut v_existing = CoreValue::Null;
+    let mut v_existing_lower = CoreValue::Null;
+    let mut v_group = CoreValue::Null;
+    let mut v_groups = CoreValue::Null;
+    let mut v_headers = CoreValue::Null;
+    let mut v_key = CoreValue::Null;
+    let mut v_keys = CoreValue::Null;
+    let mut v_lower = CoreValue::Null;
+    let mut v_name = CoreValue::Null;
+    let mut v_same = CoreValue::Null;
+    let mut v_value = CoreValue::Null;
+    v_headers = CoreValue::new_map();
+    v_groups = CoreValue::new_list();
+    core_append(&v_groups, v_base.clone())?;
+    core_append(&v_groups, v_override.clone())?;
+    for v_group in core_iter(&v_groups)? {
+        let mut v_group = v_group;
+        v_keys = core_map_keys(&[v_group.clone()])?;
+        for v_key in core_iter(&v_keys)? {
+            let mut v_key = v_key;
+            v_lower = core_string_lower(&[v_key.clone()])?;
+            v_existing = core_map_keys(&[v_headers.clone()])?;
+            for v_name in core_iter(&v_existing)? {
+                let mut v_name = v_name;
+                v_existing_lower = core_string_lower(&[v_name.clone()])?;
+                v_same = core_eq(&[v_lower.clone(), v_existing_lower.clone()])?;
+                if core_truthy(&v_same) {
+                    core_map_delete(&[v_headers.clone(), v_name.clone()])?;
+                }
+            }
+            v_value = core_get(&v_group, &v_key.clone(), CoreValue::Null);
+            core_set(&v_headers, v_key.clone(), v_value.clone())?;
+        }
+    }
+    return Ok(v_headers.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
 fn _openai_normalize_chat_response_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     axir_coverage_mark("_openai_normalize_chat_response_impl");
     let mut v_raw = core_arg(args, 0);
@@ -54156,45 +54320,56 @@ fn _openai_normalize_chat_response_impl(args: &[CoreValue]) -> Result<CoreValue,
     unreachable_code,
     clippy::all
 )]
-fn provider_merge_headers(args: &[CoreValue]) -> Result<CoreValue, AxError> {
-    axir_coverage_mark("provider_merge_headers");
-    let mut v_base = core_arg(args, 0);
-    let mut v_override = core_arg(args, 1);
-    let mut v_existing = CoreValue::Null;
-    let mut v_existing_lower = CoreValue::Null;
-    let mut v_group = CoreValue::Null;
-    let mut v_groups = CoreValue::Null;
-    let mut v_headers = CoreValue::Null;
-    let mut v_key = CoreValue::Null;
-    let mut v_keys = CoreValue::Null;
-    let mut v_lower = CoreValue::Null;
-    let mut v_name = CoreValue::Null;
-    let mut v_same = CoreValue::Null;
-    let mut v_value = CoreValue::Null;
-    v_headers = CoreValue::new_map();
-    v_groups = CoreValue::new_list();
-    core_append(&v_groups, v_base.clone())?;
-    core_append(&v_groups, v_override.clone())?;
-    for v_group in core_iter(&v_groups)? {
-        let mut v_group = v_group;
-        v_keys = core_map_keys(&[v_group.clone()])?;
-        for v_key in core_iter(&v_keys)? {
-            let mut v_key = v_key;
-            v_lower = core_string_lower(&[v_key.clone()])?;
-            v_existing = core_map_keys(&[v_headers.clone()])?;
-            for v_name in core_iter(&v_existing)? {
-                let mut v_name = v_name;
-                v_existing_lower = core_string_lower(&[v_name.clone()])?;
-                v_same = core_eq(&[v_lower.clone(), v_existing_lower.clone()])?;
-                if core_truthy(&v_same) {
-                    core_map_delete(&[v_headers.clone(), v_name.clone()])?;
-                }
-            }
-            v_value = core_get(&v_group, &v_key.clone(), CoreValue::Null);
-            core_set(&v_headers, v_key.clone(), v_value.clone())?;
-        }
-    }
-    return Ok(v_headers.clone());
+fn google_decisions_response_context(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("google_decisions_response_context");
+    let mut v_payload = core_arg(args, 0);
+    let mut v_options = core_arg(args, 1);
+    let mut v_request = core_arg(args, 2);
+    let mut v_context = CoreValue::Null;
+    let mut v_decision_fields = CoreValue::Null;
+    let mut v_empty = CoreValue::Null;
+    let mut v_format = CoreValue::Null;
+    let mut v_format_snake = CoreValue::Null;
+    let mut v_threshold = CoreValue::Null;
+    let mut v_threshold_snake = CoreValue::Null;
+    v_empty = CoreValue::new_map();
+    v_context = core_map_merge(&[v_empty.clone(), v_payload.clone()])?;
+    v_threshold_snake = core_get(
+        &v_options,
+        &CoreValue::from("true_threshold"),
+        CoreValue::Num(0.5f64),
+    );
+    v_threshold = core_get(
+        &v_options,
+        &CoreValue::from("trueThreshold"),
+        v_threshold_snake.clone(),
+    );
+    core_set(
+        &v_context,
+        CoreValue::from("trueThreshold"),
+        v_threshold.clone(),
+    )?;
+    v_format_snake = core_get(
+        &v_request,
+        &CoreValue::from("response_format"),
+        CoreValue::Null,
+    );
+    v_format = core_get(
+        &v_request,
+        &CoreValue::from("responseFormat"),
+        v_format_snake.clone(),
+    );
+    v_decision_fields = core_get(
+        &v_format,
+        &CoreValue::from("decisionFields"),
+        CoreValue::Null,
+    );
+    core_set(
+        &v_context,
+        CoreValue::from("decisionFields"),
+        v_decision_fields.clone(),
+    )?;
+    return Ok(v_context.clone());
 }
 
 #[allow(
@@ -54374,65 +54549,6 @@ fn _openai_normalize_choice_impl(args: &[CoreValue]) -> Result<CoreValue, AxErro
         v_finish_reason.clone(),
     )?;
     return Ok(v_out.clone());
-}
-
-#[allow(
-    unused_variables,
-    unused_assignments,
-    unused_mut,
-    unreachable_code,
-    clippy::all
-)]
-fn google_decisions_response_context(args: &[CoreValue]) -> Result<CoreValue, AxError> {
-    axir_coverage_mark("google_decisions_response_context");
-    let mut v_payload = core_arg(args, 0);
-    let mut v_options = core_arg(args, 1);
-    let mut v_request = core_arg(args, 2);
-    let mut v_context = CoreValue::Null;
-    let mut v_decision_fields = CoreValue::Null;
-    let mut v_empty = CoreValue::Null;
-    let mut v_format = CoreValue::Null;
-    let mut v_format_snake = CoreValue::Null;
-    let mut v_threshold = CoreValue::Null;
-    let mut v_threshold_snake = CoreValue::Null;
-    v_empty = CoreValue::new_map();
-    v_context = core_map_merge(&[v_empty.clone(), v_payload.clone()])?;
-    v_threshold_snake = core_get(
-        &v_options,
-        &CoreValue::from("true_threshold"),
-        CoreValue::Num(0.5f64),
-    );
-    v_threshold = core_get(
-        &v_options,
-        &CoreValue::from("trueThreshold"),
-        v_threshold_snake.clone(),
-    );
-    core_set(
-        &v_context,
-        CoreValue::from("trueThreshold"),
-        v_threshold.clone(),
-    )?;
-    v_format_snake = core_get(
-        &v_request,
-        &CoreValue::from("response_format"),
-        CoreValue::Null,
-    );
-    v_format = core_get(
-        &v_request,
-        &CoreValue::from("responseFormat"),
-        v_format_snake.clone(),
-    );
-    v_decision_fields = core_get(
-        &v_format,
-        &CoreValue::from("decisionFields"),
-        CoreValue::Null,
-    );
-    core_set(
-        &v_context,
-        CoreValue::from("decisionFields"),
-        v_decision_fields.clone(),
-    )?;
-    return Ok(v_context.clone());
 }
 
 #[allow(
@@ -54704,71 +54820,6 @@ fn typesafe_response_context(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     unreachable_code,
     clippy::all
 )]
-fn _openai_normalize_tool_calls_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
-    axir_coverage_mark("_openai_normalize_tool_calls_impl");
-    let mut v_calls = core_arg(args, 0);
-    let mut v_call = CoreValue::Null;
-    let mut v_fn = CoreValue::Null;
-    let mut v_function = CoreValue::Null;
-    let mut v_id = CoreValue::Null;
-    let mut v_name = CoreValue::Null;
-    let mut v_normalized = CoreValue::Null;
-    let mut v_out = CoreValue::Null;
-    let mut v_params = CoreValue::Null;
-    let mut v_params_is_string = CoreValue::Null;
-    let mut v_parse_error = CoreValue::Null;
-    let mut v_parsed_params = CoreValue::Null;
-    v_out = CoreValue::new_list();
-    for v_call in core_iter(&v_calls)? {
-        let mut v_call = v_call;
-        v_fn = core_get(&v_call, &CoreValue::from("function"), CoreValue::Null);
-        v_params = core_get(&v_fn, &CoreValue::from("arguments"), CoreValue::Null);
-        v_params_is_string = core_type_is(&v_params, CoreValue::from("string"));
-        if core_truthy(&v_params_is_string) {
-            let __core_try: Result<CoreFlow, AxError> = (|| {
-                v_parsed_params = core_json_parse(&[v_params.clone()])?;
-                v_params = v_parsed_params.clone();
-                Ok(CoreFlow::Normal)
-            })();
-            match __core_try {
-                Ok(CoreFlow::Normal) => {}
-                Ok(CoreFlow::Return(value)) => return Ok(value),
-                Ok(CoreFlow::Break) => break,
-                Ok(CoreFlow::Continue) => continue,
-                Err(__core_caught) => {
-                    v_parse_error = CoreValue::Error(std::rc::Rc::new(__core_caught));
-                }
-            }
-        }
-        v_id = core_get(&v_call, &CoreValue::from("id"), CoreValue::Null);
-        v_name = core_get(&v_fn, &CoreValue::from("name"), CoreValue::Null);
-        v_function = CoreValue::new_map();
-        core_set(&v_function, CoreValue::from("name"), v_name.clone())?;
-        core_set(&v_function, CoreValue::from("params"), v_params.clone())?;
-        v_normalized = CoreValue::new_map();
-        core_set(&v_normalized, CoreValue::from("id"), v_id.clone())?;
-        core_set(
-            &v_normalized,
-            CoreValue::from("type"),
-            CoreValue::from("function"),
-        )?;
-        core_set(
-            &v_normalized,
-            CoreValue::from("function"),
-            v_function.clone(),
-        )?;
-        core_append(&v_out, v_normalized.clone())?;
-    }
-    return Ok(v_out.clone());
-}
-
-#[allow(
-    unused_variables,
-    unused_assignments,
-    unused_mut,
-    unreachable_code,
-    clippy::all
-)]
 fn google_decisions_media(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     axir_coverage_mark("google_decisions_media");
     let mut v_kind = core_arg(args, 0);
@@ -54889,36 +54940,62 @@ fn provider_validate_chat_request(args: &[CoreValue]) -> Result<CoreValue, AxErr
     unreachable_code,
     clippy::all
 )]
-fn _openai_finish_reason_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
-    axir_coverage_mark("_openai_finish_reason_impl");
-    let mut v_value = core_arg(args, 0);
-    let mut v_is_call = CoreValue::Null;
-    let mut v_is_content_filter = CoreValue::Null;
-    let mut v_is_function_call = CoreValue::Null;
-    let mut v_is_length = CoreValue::Null;
-    let mut v_is_stop = CoreValue::Null;
-    let mut v_is_tool_calls = CoreValue::Null;
-    let mut v_none = CoreValue::Null;
-    v_is_stop = core_eq(&[v_value.clone(), CoreValue::from("stop")])?;
-    if core_truthy(&v_is_stop) {
-        return Ok(CoreValue::from("stop"));
+fn _openai_normalize_tool_calls_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_openai_normalize_tool_calls_impl");
+    let mut v_calls = core_arg(args, 0);
+    let mut v_call = CoreValue::Null;
+    let mut v_fn = CoreValue::Null;
+    let mut v_function = CoreValue::Null;
+    let mut v_id = CoreValue::Null;
+    let mut v_name = CoreValue::Null;
+    let mut v_normalized = CoreValue::Null;
+    let mut v_out = CoreValue::Null;
+    let mut v_params = CoreValue::Null;
+    let mut v_params_is_string = CoreValue::Null;
+    let mut v_parse_error = CoreValue::Null;
+    let mut v_parsed_params = CoreValue::Null;
+    v_out = CoreValue::new_list();
+    for v_call in core_iter(&v_calls)? {
+        let mut v_call = v_call;
+        v_fn = core_get(&v_call, &CoreValue::from("function"), CoreValue::Null);
+        v_params = core_get(&v_fn, &CoreValue::from("arguments"), CoreValue::Null);
+        v_params_is_string = core_type_is(&v_params, CoreValue::from("string"));
+        if core_truthy(&v_params_is_string) {
+            let __core_try: Result<CoreFlow, AxError> = (|| {
+                v_parsed_params = core_json_parse(&[v_params.clone()])?;
+                v_params = v_parsed_params.clone();
+                Ok(CoreFlow::Normal)
+            })();
+            match __core_try {
+                Ok(CoreFlow::Normal) => {}
+                Ok(CoreFlow::Return(value)) => return Ok(value),
+                Ok(CoreFlow::Break) => break,
+                Ok(CoreFlow::Continue) => continue,
+                Err(__core_caught) => {
+                    v_parse_error = CoreValue::Error(std::rc::Rc::new(__core_caught));
+                }
+            }
+        }
+        v_id = core_get(&v_call, &CoreValue::from("id"), CoreValue::Null);
+        v_name = core_get(&v_fn, &CoreValue::from("name"), CoreValue::Null);
+        v_function = CoreValue::new_map();
+        core_set(&v_function, CoreValue::from("name"), v_name.clone())?;
+        core_set(&v_function, CoreValue::from("params"), v_params.clone())?;
+        v_normalized = CoreValue::new_map();
+        core_set(&v_normalized, CoreValue::from("id"), v_id.clone())?;
+        core_set(
+            &v_normalized,
+            CoreValue::from("type"),
+            CoreValue::from("function"),
+        )?;
+        core_set(
+            &v_normalized,
+            CoreValue::from("function"),
+            v_function.clone(),
+        )?;
+        core_append(&v_out, v_normalized.clone())?;
     }
-    v_is_length = core_eq(&[v_value.clone(), CoreValue::from("length")])?;
-    if core_truthy(&v_is_length) {
-        return Ok(CoreValue::from("length"));
-    }
-    v_is_content_filter = core_eq(&[v_value.clone(), CoreValue::from("content_filter")])?;
-    if core_truthy(&v_is_content_filter) {
-        return Ok(CoreValue::from("error"));
-    }
-    v_is_tool_calls = core_eq(&[v_value.clone(), CoreValue::from("tool_calls")])?;
-    v_is_function_call = core_eq(&[v_value.clone(), CoreValue::from("function_call")])?;
-    v_is_call = core_or(&[v_is_tool_calls.clone(), v_is_function_call.clone()])?;
-    if core_truthy(&v_is_call) {
-        return Ok(CoreValue::from("function_call"));
-    }
-    v_none = core_none(&[])?;
-    return Ok(v_none.clone());
+    return Ok(v_out.clone());
 }
 
 #[allow(
@@ -55360,6 +55437,45 @@ fn chat_response_to_completion(args: &[CoreValue]) -> Result<CoreValue, AxError>
     unreachable_code,
     clippy::all
 )]
+fn _openai_finish_reason_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_openai_finish_reason_impl");
+    let mut v_value = core_arg(args, 0);
+    let mut v_is_call = CoreValue::Null;
+    let mut v_is_content_filter = CoreValue::Null;
+    let mut v_is_function_call = CoreValue::Null;
+    let mut v_is_length = CoreValue::Null;
+    let mut v_is_stop = CoreValue::Null;
+    let mut v_is_tool_calls = CoreValue::Null;
+    let mut v_none = CoreValue::Null;
+    v_is_stop = core_eq(&[v_value.clone(), CoreValue::from("stop")])?;
+    if core_truthy(&v_is_stop) {
+        return Ok(CoreValue::from("stop"));
+    }
+    v_is_length = core_eq(&[v_value.clone(), CoreValue::from("length")])?;
+    if core_truthy(&v_is_length) {
+        return Ok(CoreValue::from("length"));
+    }
+    v_is_content_filter = core_eq(&[v_value.clone(), CoreValue::from("content_filter")])?;
+    if core_truthy(&v_is_content_filter) {
+        return Ok(CoreValue::from("error"));
+    }
+    v_is_tool_calls = core_eq(&[v_value.clone(), CoreValue::from("tool_calls")])?;
+    v_is_function_call = core_eq(&[v_value.clone(), CoreValue::from("function_call")])?;
+    v_is_call = core_or(&[v_is_tool_calls.clone(), v_is_function_call.clone()])?;
+    if core_truthy(&v_is_call) {
+        return Ok(CoreValue::from("function_call"));
+    }
+    v_none = core_none(&[])?;
+    return Ok(v_none.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
 fn openai_normalize_embed_response(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     axir_coverage_mark("openai_normalize_embed_response");
     let mut v_raw = core_arg(args, 0);
@@ -55613,6 +55729,29 @@ fn ai_context_cache_rejection(args: &[CoreValue]) -> Result<CoreValue, AxError> 
     unreachable_code,
     clippy::all
 )]
+fn ai_context_cache_expiry(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("ai_context_cache_expiry");
+    let mut v_provider_expire_time = core_arg(args, 0);
+    let mut v_now = core_arg(args, 1);
+    let mut v_future = CoreValue::Null;
+    let mut v_is_number = CoreValue::Null;
+    v_is_number = core_type_is(&v_provider_expire_time, CoreValue::from("number"));
+    if core_truthy(&v_is_number) {
+        v_future = core_gt(&[v_provider_expire_time.clone(), v_now.clone()])?;
+        if core_truthy(&v_future) {
+            return Ok(v_provider_expire_time.clone());
+        }
+    }
+    return Ok(CoreValue::Num(0f64));
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
 fn _openai_stream_choice_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     axir_coverage_mark("_openai_stream_choice_impl");
     let mut v_choice = core_arg(args, 0);
@@ -55801,29 +55940,6 @@ fn _openai_stream_choice_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> 
     unreachable_code,
     clippy::all
 )]
-fn ai_context_cache_expiry(args: &[CoreValue]) -> Result<CoreValue, AxError> {
-    axir_coverage_mark("ai_context_cache_expiry");
-    let mut v_provider_expire_time = core_arg(args, 0);
-    let mut v_now = core_arg(args, 1);
-    let mut v_future = CoreValue::Null;
-    let mut v_is_number = CoreValue::Null;
-    v_is_number = core_type_is(&v_provider_expire_time, CoreValue::from("number"));
-    if core_truthy(&v_is_number) {
-        v_future = core_gt(&[v_provider_expire_time.clone(), v_now.clone()])?;
-        if core_truthy(&v_future) {
-            return Ok(v_provider_expire_time.clone());
-        }
-    }
-    return Ok(CoreValue::Num(0f64));
-}
-
-#[allow(
-    unused_variables,
-    unused_assignments,
-    unused_mut,
-    unreachable_code,
-    clippy::all
-)]
 fn ai_context_cache_plan(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     axir_coverage_mark("ai_context_cache_plan");
     let mut v_configured = core_arg(args, 0);
@@ -55972,115 +56088,6 @@ fn ai_context_cache_recovery(args: &[CoreValue]) -> Result<CoreValue, AxError> {
         }
     }
     return Ok(v_out.clone());
-}
-
-#[allow(
-    unused_variables,
-    unused_assignments,
-    unused_mut,
-    unreachable_code,
-    clippy::all
-)]
-fn openai_normalize_error(args: &[CoreValue]) -> Result<CoreValue, AxError> {
-    axir_coverage_mark("openai_normalize_error");
-    let mut v_status = core_arg(args, 0);
-    let mut v_body = core_arg(args, 1);
-    let mut v_request = core_arg(args, 2);
-    let mut v_options = core_arg(args, 3);
-    let mut v_body_is_object = CoreValue::Null;
-    let mut v_body_text = CoreValue::Null;
-    let mut v_code = CoreValue::Null;
-    let mut v_code_value = CoreValue::Null;
-    let mut v_error = CoreValue::Null;
-    let mut v_error_body = CoreValue::Null;
-    let mut v_error_is_object = CoreValue::Null;
-    let mut v_error_request = CoreValue::Null;
-    let mut v_is_401 = CoreValue::Null;
-    let mut v_is_403 = CoreValue::Null;
-    let mut v_is_408 = CoreValue::Null;
-    let mut v_is_429 = CoreValue::Null;
-    let mut v_is_500 = CoreValue::Null;
-    let mut v_is_502 = CoreValue::Null;
-    let mut v_is_503 = CoreValue::Null;
-    let mut v_is_504 = CoreValue::Null;
-    let mut v_is_529 = CoreValue::Null;
-    let mut v_is_auth = CoreValue::Null;
-    let mut v_is_timeout = CoreValue::Null;
-    let mut v_message = CoreValue::Null;
-    let mut v_message_value = CoreValue::Null;
-    let mut v_retry_left = CoreValue::Null;
-    let mut v_retry_more = CoreValue::Null;
-    let mut v_retry_right = CoreValue::Null;
-    let mut v_retry_some = CoreValue::Null;
-    let mut v_retryable = CoreValue::Null;
-    v_error_request = _ai_error_request(&[v_request.clone(), v_options.clone()])?;
-    v_message = v_body.clone();
-    v_code = core_none(&[])?;
-    v_body_is_object = core_type_is(&v_body, CoreValue::from("object"));
-    if core_truthy(&v_body_is_object) {
-        v_error_body = core_get(&v_body, &CoreValue::from("error"), v_body.clone());
-        v_error_is_object = core_type_is(&v_error_body, CoreValue::from("object"));
-        if core_truthy(&v_error_is_object) {
-            v_body_text = core_string_str(&[v_body.clone()])?;
-            v_message_value = core_get(
-                &v_error_body,
-                &CoreValue::from("message"),
-                v_body_text.clone(),
-            );
-            v_code_value = core_get(&v_error_body, &CoreValue::from("code"), CoreValue::Null);
-            v_message = v_message_value.clone();
-            v_code = v_code_value.clone();
-        } else {
-            v_message_value = core_string_str(&[v_error_body.clone()])?;
-            v_message = v_message_value.clone();
-        }
-    }
-    v_is_401 = core_eq(&[v_status.clone(), CoreValue::Num(401f64)])?;
-    v_is_403 = core_eq(&[v_status.clone(), CoreValue::Num(403f64)])?;
-    v_is_auth = core_or(&[v_is_401.clone(), v_is_403.clone()])?;
-    if core_truthy(&v_is_auth) {
-        v_error = core_ai_error_auth(&[
-            v_message.clone(),
-            v_status.clone(),
-            v_code.clone(),
-            v_body.clone(),
-            v_error_request.clone(),
-        ])?;
-        return Ok(v_error.clone());
-    }
-    v_is_408 = core_eq(&[v_status.clone(), CoreValue::Num(408f64)])?;
-    v_is_504 = core_eq(&[v_status.clone(), CoreValue::Num(504f64)])?;
-    v_is_timeout = core_or(&[v_is_408.clone(), v_is_504.clone()])?;
-    if core_truthy(&v_is_timeout) {
-        v_error = core_ai_error_timeout(&[
-            v_message.clone(),
-            v_status.clone(),
-            v_code.clone(),
-            v_body.clone(),
-            v_error_request.clone(),
-            CoreValue::Bool(true),
-        ])?;
-        return Ok(v_error.clone());
-    }
-    v_is_429 = core_eq(&[v_status.clone(), CoreValue::Num(429f64)])?;
-    v_is_500 = core_eq(&[v_status.clone(), CoreValue::Num(500f64)])?;
-    v_is_502 = core_eq(&[v_status.clone(), CoreValue::Num(502f64)])?;
-    v_is_503 = core_eq(&[v_status.clone(), CoreValue::Num(503f64)])?;
-    v_is_529 = core_eq(&[v_status.clone(), CoreValue::Num(529f64)])?;
-    v_retry_left = core_or(&[v_is_429.clone(), v_is_500.clone()])?;
-    v_retry_right = core_or(&[v_is_502.clone(), v_is_503.clone()])?;
-    v_retry_some = core_or(&[v_retry_left.clone(), v_retry_right.clone()])?;
-    v_retry_more = core_or(&[v_retry_some.clone(), v_is_504.clone()])?;
-    v_retryable = core_or(&[v_retry_more.clone(), v_is_529.clone()])?;
-    v_error = core_ai_error_status(&[
-        v_message.clone(),
-        v_status.clone(),
-        v_code.clone(),
-        v_body.clone(),
-        v_error_request.clone(),
-        v_retryable.clone(),
-    ])?;
-    return Ok(v_error.clone());
 }
 
 #[allow(
@@ -56248,6 +56255,115 @@ fn ai_gemini_cache_ops(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     unreachable_code,
     clippy::all
 )]
+fn openai_normalize_error(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("openai_normalize_error");
+    let mut v_status = core_arg(args, 0);
+    let mut v_body = core_arg(args, 1);
+    let mut v_request = core_arg(args, 2);
+    let mut v_options = core_arg(args, 3);
+    let mut v_body_is_object = CoreValue::Null;
+    let mut v_body_text = CoreValue::Null;
+    let mut v_code = CoreValue::Null;
+    let mut v_code_value = CoreValue::Null;
+    let mut v_error = CoreValue::Null;
+    let mut v_error_body = CoreValue::Null;
+    let mut v_error_is_object = CoreValue::Null;
+    let mut v_error_request = CoreValue::Null;
+    let mut v_is_401 = CoreValue::Null;
+    let mut v_is_403 = CoreValue::Null;
+    let mut v_is_408 = CoreValue::Null;
+    let mut v_is_429 = CoreValue::Null;
+    let mut v_is_500 = CoreValue::Null;
+    let mut v_is_502 = CoreValue::Null;
+    let mut v_is_503 = CoreValue::Null;
+    let mut v_is_504 = CoreValue::Null;
+    let mut v_is_529 = CoreValue::Null;
+    let mut v_is_auth = CoreValue::Null;
+    let mut v_is_timeout = CoreValue::Null;
+    let mut v_message = CoreValue::Null;
+    let mut v_message_value = CoreValue::Null;
+    let mut v_retry_left = CoreValue::Null;
+    let mut v_retry_more = CoreValue::Null;
+    let mut v_retry_right = CoreValue::Null;
+    let mut v_retry_some = CoreValue::Null;
+    let mut v_retryable = CoreValue::Null;
+    v_error_request = _ai_error_request(&[v_request.clone(), v_options.clone()])?;
+    v_message = v_body.clone();
+    v_code = core_none(&[])?;
+    v_body_is_object = core_type_is(&v_body, CoreValue::from("object"));
+    if core_truthy(&v_body_is_object) {
+        v_error_body = core_get(&v_body, &CoreValue::from("error"), v_body.clone());
+        v_error_is_object = core_type_is(&v_error_body, CoreValue::from("object"));
+        if core_truthy(&v_error_is_object) {
+            v_body_text = core_string_str(&[v_body.clone()])?;
+            v_message_value = core_get(
+                &v_error_body,
+                &CoreValue::from("message"),
+                v_body_text.clone(),
+            );
+            v_code_value = core_get(&v_error_body, &CoreValue::from("code"), CoreValue::Null);
+            v_message = v_message_value.clone();
+            v_code = v_code_value.clone();
+        } else {
+            v_message_value = core_string_str(&[v_error_body.clone()])?;
+            v_message = v_message_value.clone();
+        }
+    }
+    v_is_401 = core_eq(&[v_status.clone(), CoreValue::Num(401f64)])?;
+    v_is_403 = core_eq(&[v_status.clone(), CoreValue::Num(403f64)])?;
+    v_is_auth = core_or(&[v_is_401.clone(), v_is_403.clone()])?;
+    if core_truthy(&v_is_auth) {
+        v_error = core_ai_error_auth(&[
+            v_message.clone(),
+            v_status.clone(),
+            v_code.clone(),
+            v_body.clone(),
+            v_error_request.clone(),
+        ])?;
+        return Ok(v_error.clone());
+    }
+    v_is_408 = core_eq(&[v_status.clone(), CoreValue::Num(408f64)])?;
+    v_is_504 = core_eq(&[v_status.clone(), CoreValue::Num(504f64)])?;
+    v_is_timeout = core_or(&[v_is_408.clone(), v_is_504.clone()])?;
+    if core_truthy(&v_is_timeout) {
+        v_error = core_ai_error_timeout(&[
+            v_message.clone(),
+            v_status.clone(),
+            v_code.clone(),
+            v_body.clone(),
+            v_error_request.clone(),
+            CoreValue::Bool(true),
+        ])?;
+        return Ok(v_error.clone());
+    }
+    v_is_429 = core_eq(&[v_status.clone(), CoreValue::Num(429f64)])?;
+    v_is_500 = core_eq(&[v_status.clone(), CoreValue::Num(500f64)])?;
+    v_is_502 = core_eq(&[v_status.clone(), CoreValue::Num(502f64)])?;
+    v_is_503 = core_eq(&[v_status.clone(), CoreValue::Num(503f64)])?;
+    v_is_529 = core_eq(&[v_status.clone(), CoreValue::Num(529f64)])?;
+    v_retry_left = core_or(&[v_is_429.clone(), v_is_500.clone()])?;
+    v_retry_right = core_or(&[v_is_502.clone(), v_is_503.clone()])?;
+    v_retry_some = core_or(&[v_retry_left.clone(), v_retry_right.clone()])?;
+    v_retry_more = core_or(&[v_retry_some.clone(), v_is_504.clone()])?;
+    v_retryable = core_or(&[v_retry_more.clone(), v_is_529.clone()])?;
+    v_error = core_ai_error_status(&[
+        v_message.clone(),
+        v_status.clone(),
+        v_code.clone(),
+        v_body.clone(),
+        v_error_request.clone(),
+        v_retryable.clone(),
+    ])?;
+    return Ok(v_error.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
 fn provider_normalize_profile(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     axir_coverage_mark("provider_normalize_profile");
     let mut v_profile = core_arg(args, 0);
@@ -56272,46 +56388,6 @@ fn provider_profile_registry(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_registry = CoreValue::Null;
     v_registry = core_json_parse(&[CoreValue::from("{\"registryVersion\":\"provider-profiles-v3\",\"supportedProfileIds\":[\"openai\",\"openai-compatible\",\"openai-responses\",\"anthropic\",\"google-gemini\",\"webllm\",\"azure-openai\",\"deepseek\",\"deepseek-responses\",\"meta\",\"meta-chat\",\"meta-messages\",\"mistral\",\"cohere\",\"grok\",\"reka\",\"together\",\"openrouter\",\"orcarouter\",\"fireworks\",\"huggingface-router\",\"amazon-bedrock\",\"azure-foundry\",\"vertex-ai\",\"databricks\",\"baseten\",\"groq\",\"cerebras\",\"deepinfra\",\"sambanova\",\"nebius\",\"novita\",\"hyperbolic\",\"siliconflow\",\"friendli\",\"cloudflare-workers-ai\",\"featherless\",\"nscale\",\"ovhcloud\",\"scaleway\",\"nvidia-nim\",\"runpod-vllm\",\"sagemaker-vllm\",\"vllm\",\"ollama\",\"lm-studio\",\"llama-cpp\",\"localai\",\"baseten-engine\",\"typesafe\",\"openai-decisions\",\"google-gemini-decisions\"],\"profiles\":{\"openai\":{\"id\":\"openai\",\"aliases\":[\"openai\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"openai-compatible\":{\"id\":\"openai-compatible\",\"aliases\":[\"openai-compatible\",\"openai_compatible\",\"compatible\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"openai-responses\":{\"id\":\"openai-responses\",\"aliases\":[\"openai-responses\",\"openai_responses\",\"responses\"],\"transport\":\"openai-responses\",\"generatedClient\":\"OpenAIResponsesClient\",\"catalogStatus\":\"descriptor-covered\"},\"anthropic\":{\"id\":\"anthropic\",\"aliases\":[\"anthropic\",\"claude\"],\"transport\":\"anthropic-messages\",\"generatedClient\":\"AnthropicClient\",\"catalogStatus\":\"descriptor-covered\"},\"google-gemini\":{\"id\":\"google-gemini\",\"aliases\":[\"google-gemini\",\"google_gemini\",\"gemini\"],\"transport\":\"gemini-generate-content\",\"generatedClient\":\"GoogleGeminiClient\",\"catalogStatus\":\"descriptor-covered\"},\"webllm\":{\"id\":\"webllm\",\"aliases\":[\"webllm\"],\"transport\":\"webllm\",\"generatedClient\":null,\"catalogStatus\":\"typescript-only\"},\"azure-openai\":{\"id\":\"azure-openai\",\"aliases\":[\"azure-openai\",\"azure_openai\",\"azure\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"deepseek\":{\"id\":\"deepseek\",\"aliases\":[\"deepseek\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"deepseek-responses\":{\"id\":\"deepseek-responses\",\"aliases\":[\"deepseek-responses\",\"deepseek_responses\"],\"transport\":\"openai-responses\",\"generatedClient\":\"OpenAIResponsesClient\",\"catalogStatus\":\"descriptor-covered\"},\"meta\":{\"id\":\"meta\",\"aliases\":[\"meta\",\"meta-responses\",\"meta_responses\"],\"transport\":\"openai-responses\",\"generatedClient\":\"OpenAIResponsesClient\",\"catalogStatus\":\"descriptor-covered\"},\"meta-chat\":{\"id\":\"meta-chat\",\"aliases\":[\"meta-chat\",\"meta_chat\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"meta-messages\":{\"id\":\"meta-messages\",\"aliases\":[\"meta-messages\",\"meta_messages\"],\"transport\":\"anthropic-messages\",\"generatedClient\":\"AnthropicClient\",\"catalogStatus\":\"descriptor-covered\"},\"mistral\":{\"id\":\"mistral\",\"aliases\":[\"mistral\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"cohere\":{\"id\":\"cohere\",\"aliases\":[\"cohere\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"grok\":{\"id\":\"grok\",\"aliases\":[\"grok\",\"xai\",\"x-grok\",\"x_grok\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"reka\":{\"id\":\"reka\",\"aliases\":[\"reka\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"together\":{\"id\":\"together\",\"aliases\":[\"together\",\"together-ai\",\"together_ai\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"openrouter\":{\"id\":\"openrouter\",\"aliases\":[\"openrouter\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"orcarouter\":{\"id\":\"orcarouter\",\"aliases\":[\"orcarouter\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"fireworks\":{\"id\":\"fireworks\",\"aliases\":[\"fireworks\",\"fireworks-ai\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"huggingface-router\":{\"id\":\"huggingface-router\",\"aliases\":[\"huggingface-router\",\"huggingface\",\"hf-router\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"amazon-bedrock\":{\"id\":\"amazon-bedrock\",\"aliases\":[\"amazon-bedrock\",\"bedrock\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"azure-foundry\":{\"id\":\"azure-foundry\",\"aliases\":[\"azure-foundry\",\"azure-ai-foundry\",\"microsoft-foundry\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"vertex-ai\":{\"id\":\"vertex-ai\",\"aliases\":[\"vertex-ai\",\"vertex-openai\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"databricks\":{\"id\":\"databricks\",\"aliases\":[\"databricks\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"baseten\":{\"id\":\"baseten\",\"aliases\":[\"baseten\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"groq\":{\"id\":\"groq\",\"aliases\":[\"groq\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"cerebras\":{\"id\":\"cerebras\",\"aliases\":[\"cerebras\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"deepinfra\":{\"id\":\"deepinfra\",\"aliases\":[\"deepinfra\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"sambanova\":{\"id\":\"sambanova\",\"aliases\":[\"sambanova\",\"sambanova-cloud\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"nebius\":{\"id\":\"nebius\",\"aliases\":[\"nebius\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"novita\":{\"id\":\"novita\",\"aliases\":[\"novita\",\"novita-ai\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"hyperbolic\":{\"id\":\"hyperbolic\",\"aliases\":[\"hyperbolic\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"siliconflow\":{\"id\":\"siliconflow\",\"aliases\":[\"siliconflow\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"friendli\":{\"id\":\"friendli\",\"aliases\":[\"friendli\",\"friendli-ai\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"cloudflare-workers-ai\":{\"id\":\"cloudflare-workers-ai\",\"aliases\":[\"cloudflare-workers-ai\",\"workers-ai\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"featherless\":{\"id\":\"featherless\",\"aliases\":[\"featherless\",\"featherless-ai\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"nscale\":{\"id\":\"nscale\",\"aliases\":[\"nscale\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"ovhcloud\":{\"id\":\"ovhcloud\",\"aliases\":[\"ovhcloud\",\"ovh\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"scaleway\":{\"id\":\"scaleway\",\"aliases\":[\"scaleway\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"nvidia-nim\":{\"id\":\"nvidia-nim\",\"aliases\":[\"nvidia-nim\",\"nim\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"runpod-vllm\":{\"id\":\"runpod-vllm\",\"aliases\":[\"runpod-vllm\",\"runpod\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"sagemaker-vllm\":{\"id\":\"sagemaker-vllm\",\"aliases\":[\"sagemaker-vllm\",\"sagemaker\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"vllm\":{\"id\":\"vllm\",\"aliases\":[\"vllm\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"ollama\":{\"id\":\"ollama\",\"aliases\":[\"ollama\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"lm-studio\":{\"id\":\"lm-studio\",\"aliases\":[\"lm-studio\",\"lmstudio\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"llama-cpp\":{\"id\":\"llama-cpp\",\"aliases\":[\"llama-cpp\",\"llama.cpp\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"localai\":{\"id\":\"localai\",\"aliases\":[\"localai\",\"local-ai\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"baseten-engine\":{\"id\":\"baseten-engine\",\"aliases\":[\"baseten-engine\",\"truss\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"typesafe\":{\"id\":\"typesafe\",\"aliases\":[\"typesafe\"],\"transport\":\"typesafe-system-one\",\"generatedClient\":\"AxAITypesafeClient\",\"catalogStatus\":\"descriptor-covered\"},\"openai-decisions\":{\"id\":\"openai-decisions\",\"aliases\":[\"openai-decisions\"],\"transport\":\"openai-decisions\",\"generatedClient\":\"AxAIOpenAIDecisionsClient\",\"catalogStatus\":\"descriptor-covered\"},\"google-gemini-decisions\":{\"id\":\"google-gemini-decisions\",\"aliases\":[\"google-gemini-decisions\"],\"transport\":\"google-gemini-decisions\",\"generatedClient\":\"AxAIGoogleGeminiDecisionsClient\",\"catalogStatus\":\"descriptor-covered\"}},\"deferredCatalogProviderIds\":[]}\n")])?;
     return Ok(v_registry.clone());
-}
-
-#[allow(
-    unused_variables,
-    unused_assignments,
-    unused_mut,
-    unreachable_code,
-    clippy::all
-)]
-fn provider_resolve_profile(args: &[CoreValue]) -> Result<CoreValue, AxError> {
-    axir_coverage_mark("provider_resolve_profile");
-    let mut v_profile = core_arg(args, 0);
-    let mut v_aliases = CoreValue::Null;
-    let mut v_is_known = CoreValue::Null;
-    let mut v_normalized = CoreValue::Null;
-    let mut v_provider_id = CoreValue::Null;
-    let mut v_resolved = CoreValue::Null;
-    v_normalized = core_string_lower(&[v_profile.clone()])?;
-    v_aliases = core_json_parse(&[CoreValue::from("{\"openai\":\"openai\",\"openai-compatible\":\"openai-compatible\",\"openai_compatible\":\"openai-compatible\",\"compatible\":\"openai-compatible\",\"openai-responses\":\"openai-responses\",\"openai_responses\":\"openai-responses\",\"responses\":\"openai-responses\",\"anthropic\":\"anthropic\",\"claude\":\"anthropic\",\"google-gemini\":\"google-gemini\",\"google_gemini\":\"google-gemini\",\"gemini\":\"google-gemini\",\"webllm\":\"webllm\",\"azure-openai\":\"azure-openai\",\"azure_openai\":\"azure-openai\",\"azure\":\"azure-openai\",\"deepseek\":\"deepseek\",\"deepseek-responses\":\"deepseek-responses\",\"deepseek_responses\":\"deepseek-responses\",\"meta\":\"meta\",\"meta-responses\":\"meta\",\"meta_responses\":\"meta\",\"meta-chat\":\"meta-chat\",\"meta_chat\":\"meta-chat\",\"meta-messages\":\"meta-messages\",\"meta_messages\":\"meta-messages\",\"mistral\":\"mistral\",\"cohere\":\"cohere\",\"grok\":\"grok\",\"xai\":\"grok\",\"x-grok\":\"grok\",\"x_grok\":\"grok\",\"reka\":\"reka\",\"together\":\"together\",\"together-ai\":\"together\",\"together_ai\":\"together\",\"openrouter\":\"openrouter\",\"orcarouter\":\"orcarouter\",\"fireworks\":\"fireworks\",\"fireworks-ai\":\"fireworks\",\"huggingface-router\":\"huggingface-router\",\"huggingface\":\"huggingface-router\",\"hf-router\":\"huggingface-router\",\"amazon-bedrock\":\"amazon-bedrock\",\"bedrock\":\"amazon-bedrock\",\"azure-foundry\":\"azure-foundry\",\"azure-ai-foundry\":\"azure-foundry\",\"microsoft-foundry\":\"azure-foundry\",\"vertex-ai\":\"vertex-ai\",\"vertex-openai\":\"vertex-ai\",\"databricks\":\"databricks\",\"baseten\":\"baseten\",\"groq\":\"groq\",\"cerebras\":\"cerebras\",\"deepinfra\":\"deepinfra\",\"sambanova\":\"sambanova\",\"sambanova-cloud\":\"sambanova\",\"nebius\":\"nebius\",\"novita\":\"novita\",\"novita-ai\":\"novita\",\"hyperbolic\":\"hyperbolic\",\"siliconflow\":\"siliconflow\",\"friendli\":\"friendli\",\"friendli-ai\":\"friendli\",\"cloudflare-workers-ai\":\"cloudflare-workers-ai\",\"workers-ai\":\"cloudflare-workers-ai\",\"featherless\":\"featherless\",\"featherless-ai\":\"featherless\",\"nscale\":\"nscale\",\"ovhcloud\":\"ovhcloud\",\"ovh\":\"ovhcloud\",\"scaleway\":\"scaleway\",\"nvidia-nim\":\"nvidia-nim\",\"nim\":\"nvidia-nim\",\"runpod-vllm\":\"runpod-vllm\",\"runpod\":\"runpod-vllm\",\"sagemaker-vllm\":\"sagemaker-vllm\",\"sagemaker\":\"sagemaker-vllm\",\"vllm\":\"vllm\",\"ollama\":\"ollama\",\"lm-studio\":\"lm-studio\",\"lmstudio\":\"lm-studio\",\"llama-cpp\":\"llama-cpp\",\"llama.cpp\":\"llama-cpp\",\"localai\":\"localai\",\"local-ai\":\"localai\",\"baseten-engine\":\"baseten-engine\",\"truss\":\"baseten-engine\",\"typesafe\":\"typesafe\",\"openai-decisions\":\"openai-decisions\",\"google-gemini-decisions\":\"google-gemini-decisions\"}\n")])?;
-    v_is_known = core_map_contains(&[v_aliases.clone(), v_normalized.clone()])?;
-    v_provider_id = provider_normalize_profile(&[v_profile.clone()])?;
-    v_resolved = CoreValue::new_map();
-    core_set(&v_resolved, CoreValue::from("id"), v_provider_id.clone())?;
-    core_set(&v_resolved, CoreValue::from("known"), v_is_known.clone())?;
-    core_set(&v_resolved, CoreValue::from("input"), v_profile.clone())?;
-    return Ok(v_resolved.clone());
-}
-
-#[allow(
-    unused_variables,
-    unused_assignments,
-    unused_mut,
-    unreachable_code,
-    clippy::all
-)]
-fn provider_model_catalog_summary(args: &[CoreValue]) -> Result<CoreValue, AxError> {
-    axir_coverage_mark("provider_model_catalog_summary");
-    let mut v_summary = CoreValue::Null;
-    v_summary = core_json_parse(&[CoreValue::from("{\"catalogVersion\":\"provider-model-catalog-audit-v1\",\"deferredProviderIds\":[],\"descriptorCoveredProviderIds\":[\"openai\",\"openai-compatible\",\"openai-responses\",\"anthropic\",\"google-gemini\",\"azure-openai\",\"deepseek\",\"deepseek-responses\",\"meta\",\"meta-chat\",\"meta-messages\",\"mistral\",\"cohere\",\"grok\",\"reka\",\"together\",\"openrouter\",\"orcarouter\",\"fireworks\",\"huggingface-router\",\"amazon-bedrock\",\"azure-foundry\",\"vertex-ai\",\"databricks\",\"baseten\",\"groq\",\"cerebras\",\"deepinfra\",\"sambanova\",\"nebius\",\"novita\",\"hyperbolic\",\"siliconflow\",\"friendli\",\"cloudflare-workers-ai\",\"featherless\",\"nscale\",\"ovhcloud\",\"scaleway\",\"nvidia-nim\",\"runpod-vllm\",\"sagemaker-vllm\",\"vllm\",\"ollama\",\"lm-studio\",\"llama-cpp\",\"localai\",\"baseten-engine\",\"typesafe\",\"openai-decisions\",\"google-gemini-decisions\"],\"filterOptions\":[\"all\",\"text\",\"embeddings\",\"code\",\"audio\",\"image\"],\"nextMilestone\":\"Generated catalog provider clients match the active catalog\",\"providerCount\":52,\"providerNames\":[\"google-gemini\",\"webllm\",\"openai\",\"google-gemini-decisions\",\"openai-decisions\",\"cohere\",\"mistral\",\"openai-responses\",\"anthropic\",\"grok\",\"reka\",\"deepseek\",\"deepseek-responses\",\"openai-compatible\",\"azure-openai\",\"meta\",\"meta-chat\",\"meta-messages\",\"together\",\"openrouter\",\"orcarouter\",\"fireworks\",\"huggingface-router\",\"amazon-bedrock\",\"azure-foundry\",\"vertex-ai\",\"databricks\",\"baseten\",\"groq\",\"cerebras\",\"deepinfra\",\"sambanova\",\"nebius\",\"novita\",\"hyperbolic\",\"siliconflow\",\"friendli\",\"cloudflare-workers-ai\",\"featherless\",\"nscale\",\"ovhcloud\",\"scaleway\",\"nvidia-nim\",\"runpod-vllm\",\"sagemaker-vllm\",\"vllm\",\"ollama\",\"lm-studio\",\"llama-cpp\",\"localai\",\"baseten-engine\",\"typesafe\"],\"semantics\":{\"codeMatchesTextFilter\":true,\"dynamicProvidersMayHaveEmptyModels\":true,\"metadataClonedPerCall\":true,\"modelSort\":\"price-then-name\",\"providerSort\":\"cheapest-model-then-display-name\"},\"source\":\"src/ax/ai/catalog.ts\"}")])?;
-    return Ok(v_summary.clone());
 }
 
 #[allow(
@@ -56424,6 +56500,46 @@ fn fold_chat_response_stream(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     unreachable_code,
     clippy::all
 )]
+fn provider_resolve_profile(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("provider_resolve_profile");
+    let mut v_profile = core_arg(args, 0);
+    let mut v_aliases = CoreValue::Null;
+    let mut v_is_known = CoreValue::Null;
+    let mut v_normalized = CoreValue::Null;
+    let mut v_provider_id = CoreValue::Null;
+    let mut v_resolved = CoreValue::Null;
+    v_normalized = core_string_lower(&[v_profile.clone()])?;
+    v_aliases = core_json_parse(&[CoreValue::from("{\"openai\":\"openai\",\"openai-compatible\":\"openai-compatible\",\"openai_compatible\":\"openai-compatible\",\"compatible\":\"openai-compatible\",\"openai-responses\":\"openai-responses\",\"openai_responses\":\"openai-responses\",\"responses\":\"openai-responses\",\"anthropic\":\"anthropic\",\"claude\":\"anthropic\",\"google-gemini\":\"google-gemini\",\"google_gemini\":\"google-gemini\",\"gemini\":\"google-gemini\",\"webllm\":\"webllm\",\"azure-openai\":\"azure-openai\",\"azure_openai\":\"azure-openai\",\"azure\":\"azure-openai\",\"deepseek\":\"deepseek\",\"deepseek-responses\":\"deepseek-responses\",\"deepseek_responses\":\"deepseek-responses\",\"meta\":\"meta\",\"meta-responses\":\"meta\",\"meta_responses\":\"meta\",\"meta-chat\":\"meta-chat\",\"meta_chat\":\"meta-chat\",\"meta-messages\":\"meta-messages\",\"meta_messages\":\"meta-messages\",\"mistral\":\"mistral\",\"cohere\":\"cohere\",\"grok\":\"grok\",\"xai\":\"grok\",\"x-grok\":\"grok\",\"x_grok\":\"grok\",\"reka\":\"reka\",\"together\":\"together\",\"together-ai\":\"together\",\"together_ai\":\"together\",\"openrouter\":\"openrouter\",\"orcarouter\":\"orcarouter\",\"fireworks\":\"fireworks\",\"fireworks-ai\":\"fireworks\",\"huggingface-router\":\"huggingface-router\",\"huggingface\":\"huggingface-router\",\"hf-router\":\"huggingface-router\",\"amazon-bedrock\":\"amazon-bedrock\",\"bedrock\":\"amazon-bedrock\",\"azure-foundry\":\"azure-foundry\",\"azure-ai-foundry\":\"azure-foundry\",\"microsoft-foundry\":\"azure-foundry\",\"vertex-ai\":\"vertex-ai\",\"vertex-openai\":\"vertex-ai\",\"databricks\":\"databricks\",\"baseten\":\"baseten\",\"groq\":\"groq\",\"cerebras\":\"cerebras\",\"deepinfra\":\"deepinfra\",\"sambanova\":\"sambanova\",\"sambanova-cloud\":\"sambanova\",\"nebius\":\"nebius\",\"novita\":\"novita\",\"novita-ai\":\"novita\",\"hyperbolic\":\"hyperbolic\",\"siliconflow\":\"siliconflow\",\"friendli\":\"friendli\",\"friendli-ai\":\"friendli\",\"cloudflare-workers-ai\":\"cloudflare-workers-ai\",\"workers-ai\":\"cloudflare-workers-ai\",\"featherless\":\"featherless\",\"featherless-ai\":\"featherless\",\"nscale\":\"nscale\",\"ovhcloud\":\"ovhcloud\",\"ovh\":\"ovhcloud\",\"scaleway\":\"scaleway\",\"nvidia-nim\":\"nvidia-nim\",\"nim\":\"nvidia-nim\",\"runpod-vllm\":\"runpod-vllm\",\"runpod\":\"runpod-vllm\",\"sagemaker-vllm\":\"sagemaker-vllm\",\"sagemaker\":\"sagemaker-vllm\",\"vllm\":\"vllm\",\"ollama\":\"ollama\",\"lm-studio\":\"lm-studio\",\"lmstudio\":\"lm-studio\",\"llama-cpp\":\"llama-cpp\",\"llama.cpp\":\"llama-cpp\",\"localai\":\"localai\",\"local-ai\":\"localai\",\"baseten-engine\":\"baseten-engine\",\"truss\":\"baseten-engine\",\"typesafe\":\"typesafe\",\"openai-decisions\":\"openai-decisions\",\"google-gemini-decisions\":\"google-gemini-decisions\"}\n")])?;
+    v_is_known = core_map_contains(&[v_aliases.clone(), v_normalized.clone()])?;
+    v_provider_id = provider_normalize_profile(&[v_profile.clone()])?;
+    v_resolved = CoreValue::new_map();
+    core_set(&v_resolved, CoreValue::from("id"), v_provider_id.clone())?;
+    core_set(&v_resolved, CoreValue::from("known"), v_is_known.clone())?;
+    core_set(&v_resolved, CoreValue::from("input"), v_profile.clone())?;
+    return Ok(v_resolved.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn provider_model_catalog_summary(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("provider_model_catalog_summary");
+    let mut v_summary = CoreValue::Null;
+    v_summary = core_json_parse(&[CoreValue::from("{\"catalogVersion\":\"provider-model-catalog-audit-v1\",\"deferredProviderIds\":[],\"descriptorCoveredProviderIds\":[\"openai\",\"openai-compatible\",\"openai-responses\",\"anthropic\",\"google-gemini\",\"azure-openai\",\"deepseek\",\"deepseek-responses\",\"meta\",\"meta-chat\",\"meta-messages\",\"mistral\",\"cohere\",\"grok\",\"reka\",\"together\",\"openrouter\",\"orcarouter\",\"fireworks\",\"huggingface-router\",\"amazon-bedrock\",\"azure-foundry\",\"vertex-ai\",\"databricks\",\"baseten\",\"groq\",\"cerebras\",\"deepinfra\",\"sambanova\",\"nebius\",\"novita\",\"hyperbolic\",\"siliconflow\",\"friendli\",\"cloudflare-workers-ai\",\"featherless\",\"nscale\",\"ovhcloud\",\"scaleway\",\"nvidia-nim\",\"runpod-vllm\",\"sagemaker-vllm\",\"vllm\",\"ollama\",\"lm-studio\",\"llama-cpp\",\"localai\",\"baseten-engine\",\"typesafe\",\"openai-decisions\",\"google-gemini-decisions\"],\"filterOptions\":[\"all\",\"text\",\"embeddings\",\"code\",\"audio\",\"image\"],\"nextMilestone\":\"Generated catalog provider clients match the active catalog\",\"providerCount\":52,\"providerNames\":[\"google-gemini\",\"webllm\",\"openai\",\"google-gemini-decisions\",\"openai-decisions\",\"cohere\",\"mistral\",\"openai-responses\",\"anthropic\",\"grok\",\"reka\",\"deepseek\",\"deepseek-responses\",\"openai-compatible\",\"azure-openai\",\"meta\",\"meta-chat\",\"meta-messages\",\"together\",\"openrouter\",\"orcarouter\",\"fireworks\",\"huggingface-router\",\"amazon-bedrock\",\"azure-foundry\",\"vertex-ai\",\"databricks\",\"baseten\",\"groq\",\"cerebras\",\"deepinfra\",\"sambanova\",\"nebius\",\"novita\",\"hyperbolic\",\"siliconflow\",\"friendli\",\"cloudflare-workers-ai\",\"featherless\",\"nscale\",\"ovhcloud\",\"scaleway\",\"nvidia-nim\",\"runpod-vllm\",\"sagemaker-vllm\",\"vllm\",\"ollama\",\"lm-studio\",\"llama-cpp\",\"localai\",\"baseten-engine\",\"typesafe\"],\"semantics\":{\"codeMatchesTextFilter\":true,\"dynamicProvidersMayHaveEmptyModels\":true,\"metadataClonedPerCall\":true,\"modelSort\":\"price-then-name\",\"providerSort\":\"cheapest-model-then-display-name\"},\"source\":\"src/ax/ai/catalog.ts\"}")])?;
+    return Ok(v_summary.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
 fn _provider_model_catalog_registry(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     axir_coverage_mark("_provider_model_catalog_registry");
     let mut v_catalog = CoreValue::Null;
@@ -56483,6 +56599,95 @@ fn provider_model_catalog(args: &[CoreValue]) -> Result<CoreValue, AxError> {
         v_selected = core_get(&v_registry, &CoreValue::from("all"), CoreValue::Null);
     }
     return Ok(v_selected.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _ai_append_thought_deltas_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_ai_append_thought_deltas_impl");
+    let mut v_existing = core_arg(args, 0);
+    let mut v_incoming = core_arg(args, 1);
+    let mut v_block = CoreValue::Null;
+    let mut v_copy = CoreValue::Null;
+    let mut v_count = CoreValue::Null;
+    let mut v_data = CoreValue::Null;
+    let mut v_empty = CoreValue::Null;
+    let mut v_encrypted = CoreValue::Null;
+    let mut v_has_last = CoreValue::Null;
+    let mut v_has_signature = CoreValue::Null;
+    let mut v_id = CoreValue::Null;
+    let mut v_identified = CoreValue::Null;
+    let mut v_joined = CoreValue::Null;
+    let mut v_last = CoreValue::Null;
+    let mut v_last_encrypted = CoreValue::Null;
+    let mut v_last_index = CoreValue::Null;
+    let mut v_last_open = CoreValue::Null;
+    let mut v_last_signature = CoreValue::Null;
+    let mut v_legacy = CoreValue::Null;
+    let mut v_merge = CoreValue::Null;
+    let mut v_old_data = CoreValue::Null;
+    let mut v_opaque = CoreValue::Null;
+    let mut v_phase = CoreValue::Null;
+    let mut v_same_kind = CoreValue::Null;
+    let mut v_signature = CoreValue::Null;
+    let mut v_unidentified = CoreValue::Null;
+    let mut v_without_signature = CoreValue::Null;
+    for v_block in core_iter(&v_incoming)? {
+        let mut v_block = v_block;
+        v_empty = CoreValue::new_map();
+        v_copy = core_map_merge(&[v_block.clone(), v_empty.clone()])?;
+        v_encrypted = core_get(
+            &v_block,
+            &CoreValue::from("encrypted"),
+            CoreValue::Bool(false),
+        );
+        v_signature = core_get(&v_block, &CoreValue::from("signature"), CoreValue::from(""));
+        v_has_signature = core_truthy_value(&[v_signature.clone()])?;
+        v_without_signature = core_not(&[v_has_signature.clone()])?;
+        v_opaque = core_and(&[v_encrypted.clone(), v_without_signature.clone()])?;
+        if core_truthy(&v_opaque) {
+            core_append(&v_existing, v_copy.clone())?;
+            continue;
+        }
+        v_count = core_len(&[v_existing.clone()])?;
+        v_last_index = core_add(&[v_count.clone(), CoreValue::Num(-1f64)])?;
+        v_last = core_list_get(&[v_existing.clone(), v_last_index.clone(), v_empty.clone()])?;
+        v_last_signature = core_get(&v_last, &CoreValue::from("signature"), CoreValue::from(""));
+        v_last_open = core_not(&[v_last_signature.clone()])?;
+        v_last_encrypted = core_get(
+            &v_last,
+            &CoreValue::from("encrypted"),
+            CoreValue::Bool(false),
+        );
+        v_same_kind = core_eq(&[v_last_encrypted.clone(), v_encrypted.clone()])?;
+        v_has_last = core_gt(&[v_count.clone(), CoreValue::Num(0f64)])?;
+        v_legacy = core_map_contains(&[v_block.clone(), CoreValue::from("encrypted")])?;
+        v_id = core_get(&v_block, &CoreValue::from("id"), CoreValue::from(""));
+        v_phase = core_get(&v_block, &CoreValue::from("phase"), CoreValue::from(""));
+        v_identified = core_or(&[v_id.clone(), v_phase.clone()])?;
+        v_unidentified = core_not(&[v_identified.clone()])?;
+        v_merge = core_and(&[v_has_last.clone(), v_last_open.clone()])?;
+        v_merge = core_and(&[v_merge.clone(), v_same_kind.clone()])?;
+        v_merge = core_and(&[v_merge.clone(), v_legacy.clone()])?;
+        v_merge = core_and(&[v_merge.clone(), v_unidentified.clone()])?;
+        if core_truthy(&v_merge) {
+            v_old_data = core_get(&v_last, &CoreValue::from("data"), CoreValue::from(""));
+            v_data = core_get(&v_block, &CoreValue::from("data"), CoreValue::from(""));
+            v_joined = core_add(&[v_old_data.clone(), v_data.clone()])?;
+            core_set(&v_last, CoreValue::from("data"), v_joined.clone())?;
+            if core_truthy(&v_has_signature) {
+                core_set(&v_last, CoreValue::from("signature"), v_signature.clone())?;
+            }
+        } else {
+            core_append(&v_existing, v_copy.clone())?;
+        }
+    }
+    return Ok(CoreValue::Null);
 }
 
 #[allow(
@@ -56946,95 +57151,6 @@ fn provider_estimate_cost(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     v_cache_cost = core_add(&[v_input_cost.clone(), v_cache_write_cost.clone()])?;
     v_total_cost = core_add(&[v_cache_cost.clone(), v_completion_cost.clone()])?;
     return Ok(v_total_cost.clone());
-}
-
-#[allow(
-    unused_variables,
-    unused_assignments,
-    unused_mut,
-    unreachable_code,
-    clippy::all
-)]
-fn _ai_append_thought_deltas_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
-    axir_coverage_mark("_ai_append_thought_deltas_impl");
-    let mut v_existing = core_arg(args, 0);
-    let mut v_incoming = core_arg(args, 1);
-    let mut v_block = CoreValue::Null;
-    let mut v_copy = CoreValue::Null;
-    let mut v_count = CoreValue::Null;
-    let mut v_data = CoreValue::Null;
-    let mut v_empty = CoreValue::Null;
-    let mut v_encrypted = CoreValue::Null;
-    let mut v_has_last = CoreValue::Null;
-    let mut v_has_signature = CoreValue::Null;
-    let mut v_id = CoreValue::Null;
-    let mut v_identified = CoreValue::Null;
-    let mut v_joined = CoreValue::Null;
-    let mut v_last = CoreValue::Null;
-    let mut v_last_encrypted = CoreValue::Null;
-    let mut v_last_index = CoreValue::Null;
-    let mut v_last_open = CoreValue::Null;
-    let mut v_last_signature = CoreValue::Null;
-    let mut v_legacy = CoreValue::Null;
-    let mut v_merge = CoreValue::Null;
-    let mut v_old_data = CoreValue::Null;
-    let mut v_opaque = CoreValue::Null;
-    let mut v_phase = CoreValue::Null;
-    let mut v_same_kind = CoreValue::Null;
-    let mut v_signature = CoreValue::Null;
-    let mut v_unidentified = CoreValue::Null;
-    let mut v_without_signature = CoreValue::Null;
-    for v_block in core_iter(&v_incoming)? {
-        let mut v_block = v_block;
-        v_empty = CoreValue::new_map();
-        v_copy = core_map_merge(&[v_block.clone(), v_empty.clone()])?;
-        v_encrypted = core_get(
-            &v_block,
-            &CoreValue::from("encrypted"),
-            CoreValue::Bool(false),
-        );
-        v_signature = core_get(&v_block, &CoreValue::from("signature"), CoreValue::from(""));
-        v_has_signature = core_truthy_value(&[v_signature.clone()])?;
-        v_without_signature = core_not(&[v_has_signature.clone()])?;
-        v_opaque = core_and(&[v_encrypted.clone(), v_without_signature.clone()])?;
-        if core_truthy(&v_opaque) {
-            core_append(&v_existing, v_copy.clone())?;
-            continue;
-        }
-        v_count = core_len(&[v_existing.clone()])?;
-        v_last_index = core_add(&[v_count.clone(), CoreValue::Num(-1f64)])?;
-        v_last = core_list_get(&[v_existing.clone(), v_last_index.clone(), v_empty.clone()])?;
-        v_last_signature = core_get(&v_last, &CoreValue::from("signature"), CoreValue::from(""));
-        v_last_open = core_not(&[v_last_signature.clone()])?;
-        v_last_encrypted = core_get(
-            &v_last,
-            &CoreValue::from("encrypted"),
-            CoreValue::Bool(false),
-        );
-        v_same_kind = core_eq(&[v_last_encrypted.clone(), v_encrypted.clone()])?;
-        v_has_last = core_gt(&[v_count.clone(), CoreValue::Num(0f64)])?;
-        v_legacy = core_map_contains(&[v_block.clone(), CoreValue::from("encrypted")])?;
-        v_id = core_get(&v_block, &CoreValue::from("id"), CoreValue::from(""));
-        v_phase = core_get(&v_block, &CoreValue::from("phase"), CoreValue::from(""));
-        v_identified = core_or(&[v_id.clone(), v_phase.clone()])?;
-        v_unidentified = core_not(&[v_identified.clone()])?;
-        v_merge = core_and(&[v_has_last.clone(), v_last_open.clone()])?;
-        v_merge = core_and(&[v_merge.clone(), v_same_kind.clone()])?;
-        v_merge = core_and(&[v_merge.clone(), v_legacy.clone()])?;
-        v_merge = core_and(&[v_merge.clone(), v_unidentified.clone()])?;
-        if core_truthy(&v_merge) {
-            v_old_data = core_get(&v_last, &CoreValue::from("data"), CoreValue::from(""));
-            v_data = core_get(&v_block, &CoreValue::from("data"), CoreValue::from(""));
-            v_joined = core_add(&[v_old_data.clone(), v_data.clone()])?;
-            core_set(&v_last, CoreValue::from("data"), v_joined.clone())?;
-            if core_truthy(&v_has_signature) {
-                core_set(&v_last, CoreValue::from("signature"), v_signature.clone())?;
-            }
-        } else {
-            core_append(&v_existing, v_copy.clone())?;
-        }
-    }
-    return Ok(CoreValue::Null);
 }
 
 #[allow(
@@ -57915,123 +58031,6 @@ fn ai_verbose_response_log(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     unreachable_code,
     clippy::all
 )]
-fn _provider_features_support(args: &[CoreValue]) -> Result<CoreValue, AxError> {
-    axir_coverage_mark("_provider_features_support");
-    let mut v_features = core_arg(args, 0);
-    let mut v_path = core_arg(args, 1);
-    let mut v_audio = CoreValue::Null;
-    let mut v_caching = CoreValue::Null;
-    let mut v_files = CoreValue::Null;
-    let mut v_images = CoreValue::Null;
-    let mut v_is_audio = CoreValue::Null;
-    let mut v_is_audio_output = CoreValue::Null;
-    let mut v_is_caching = CoreValue::Null;
-    let mut v_is_files = CoreValue::Null;
-    let mut v_is_functions = CoreValue::Null;
-    let mut v_is_images = CoreValue::Null;
-    let mut v_is_streaming = CoreValue::Null;
-    let mut v_is_urls = CoreValue::Null;
-    let mut v_media = CoreValue::Null;
-    let mut v_output = CoreValue::Null;
-    let mut v_supported = CoreValue::Null;
-    let mut v_urls = CoreValue::Null;
-    let mut v_value = CoreValue::Null;
-    let mut v_value_audio = CoreValue::Null;
-    let mut v_value_caching = CoreValue::Null;
-    let mut v_value_files = CoreValue::Null;
-    let mut v_value_images = CoreValue::Null;
-    let mut v_value_streaming = CoreValue::Null;
-    let mut v_value_urls = CoreValue::Null;
-    v_media = core_get(&v_features, &CoreValue::from("media"), CoreValue::Null);
-    v_caching = core_get(&v_features, &CoreValue::from("caching"), CoreValue::Null);
-    v_is_functions = core_eq(&[v_path.clone(), CoreValue::from("functions")])?;
-    if core_truthy(&v_is_functions) {
-        v_value = core_get(
-            &v_features,
-            &CoreValue::from("functions"),
-            CoreValue::Bool(false),
-        );
-        return Ok(v_value.clone());
-    }
-    v_is_streaming = core_eq(&[v_path.clone(), CoreValue::from("streaming")])?;
-    if core_truthy(&v_is_streaming) {
-        v_value_streaming = core_get(
-            &v_features,
-            &CoreValue::from("streaming"),
-            CoreValue::Bool(false),
-        );
-        return Ok(v_value_streaming.clone());
-    }
-    v_is_images = core_eq(&[v_path.clone(), CoreValue::from("images")])?;
-    if core_truthy(&v_is_images) {
-        v_images = core_get(&v_media, &CoreValue::from("images"), CoreValue::Null);
-        v_value_images = core_get(
-            &v_images,
-            &CoreValue::from("supported"),
-            CoreValue::Bool(false),
-        );
-        return Ok(v_value_images.clone());
-    }
-    v_is_audio = core_eq(&[v_path.clone(), CoreValue::from("audio")])?;
-    if core_truthy(&v_is_audio) {
-        v_audio = core_get(&v_media, &CoreValue::from("audio"), CoreValue::Null);
-        v_value_audio = core_get(
-            &v_audio,
-            &CoreValue::from("supported"),
-            CoreValue::Bool(false),
-        );
-        return Ok(v_value_audio.clone());
-    }
-    v_is_audio_output = core_eq(&[v_path.clone(), CoreValue::from("audio_output")])?;
-    if core_truthy(&v_is_audio_output) {
-        v_audio = core_get(&v_media, &CoreValue::from("audio"), CoreValue::Null);
-        v_output = core_get(&v_audio, &CoreValue::from("output"), CoreValue::Null);
-        v_supported = core_get(
-            &v_output,
-            &CoreValue::from("supported"),
-            CoreValue::Bool(false),
-        );
-        return Ok(v_supported.clone());
-    }
-    v_is_files = core_eq(&[v_path.clone(), CoreValue::from("files")])?;
-    if core_truthy(&v_is_files) {
-        v_files = core_get(&v_media, &CoreValue::from("files"), CoreValue::Null);
-        v_value_files = core_get(
-            &v_files,
-            &CoreValue::from("supported"),
-            CoreValue::Bool(false),
-        );
-        return Ok(v_value_files.clone());
-    }
-    v_is_urls = core_eq(&[v_path.clone(), CoreValue::from("urls")])?;
-    if core_truthy(&v_is_urls) {
-        v_urls = core_get(&v_media, &CoreValue::from("urls"), CoreValue::Null);
-        v_value_urls = core_get(
-            &v_urls,
-            &CoreValue::from("supported"),
-            CoreValue::Bool(false),
-        );
-        return Ok(v_value_urls.clone());
-    }
-    v_is_caching = core_eq(&[v_path.clone(), CoreValue::from("caching")])?;
-    if core_truthy(&v_is_caching) {
-        v_value_caching = core_get(
-            &v_caching,
-            &CoreValue::from("supported"),
-            CoreValue::Bool(false),
-        );
-        return Ok(v_value_caching.clone());
-    }
-    return Ok(CoreValue::Bool(false));
-}
-
-#[allow(
-    unused_variables,
-    unused_assignments,
-    unused_mut,
-    unreachable_code,
-    clippy::all
-)]
 fn ai_verbose_stream_log(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     axir_coverage_mark("ai_verbose_stream_log");
     let mut v_status = core_arg(args, 0);
@@ -58291,6 +58290,123 @@ fn _chat_result_function_call_problems(args: &[CoreValue]) -> Result<CoreValue, 
     core_set(&v_out, CoreValue::from("unnamed"), v_unnamed.clone())?;
     core_set(&v_out, CoreValue::from("call"), v_call_problem.clone())?;
     return Ok(v_out.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _provider_features_support(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_provider_features_support");
+    let mut v_features = core_arg(args, 0);
+    let mut v_path = core_arg(args, 1);
+    let mut v_audio = CoreValue::Null;
+    let mut v_caching = CoreValue::Null;
+    let mut v_files = CoreValue::Null;
+    let mut v_images = CoreValue::Null;
+    let mut v_is_audio = CoreValue::Null;
+    let mut v_is_audio_output = CoreValue::Null;
+    let mut v_is_caching = CoreValue::Null;
+    let mut v_is_files = CoreValue::Null;
+    let mut v_is_functions = CoreValue::Null;
+    let mut v_is_images = CoreValue::Null;
+    let mut v_is_streaming = CoreValue::Null;
+    let mut v_is_urls = CoreValue::Null;
+    let mut v_media = CoreValue::Null;
+    let mut v_output = CoreValue::Null;
+    let mut v_supported = CoreValue::Null;
+    let mut v_urls = CoreValue::Null;
+    let mut v_value = CoreValue::Null;
+    let mut v_value_audio = CoreValue::Null;
+    let mut v_value_caching = CoreValue::Null;
+    let mut v_value_files = CoreValue::Null;
+    let mut v_value_images = CoreValue::Null;
+    let mut v_value_streaming = CoreValue::Null;
+    let mut v_value_urls = CoreValue::Null;
+    v_media = core_get(&v_features, &CoreValue::from("media"), CoreValue::Null);
+    v_caching = core_get(&v_features, &CoreValue::from("caching"), CoreValue::Null);
+    v_is_functions = core_eq(&[v_path.clone(), CoreValue::from("functions")])?;
+    if core_truthy(&v_is_functions) {
+        v_value = core_get(
+            &v_features,
+            &CoreValue::from("functions"),
+            CoreValue::Bool(false),
+        );
+        return Ok(v_value.clone());
+    }
+    v_is_streaming = core_eq(&[v_path.clone(), CoreValue::from("streaming")])?;
+    if core_truthy(&v_is_streaming) {
+        v_value_streaming = core_get(
+            &v_features,
+            &CoreValue::from("streaming"),
+            CoreValue::Bool(false),
+        );
+        return Ok(v_value_streaming.clone());
+    }
+    v_is_images = core_eq(&[v_path.clone(), CoreValue::from("images")])?;
+    if core_truthy(&v_is_images) {
+        v_images = core_get(&v_media, &CoreValue::from("images"), CoreValue::Null);
+        v_value_images = core_get(
+            &v_images,
+            &CoreValue::from("supported"),
+            CoreValue::Bool(false),
+        );
+        return Ok(v_value_images.clone());
+    }
+    v_is_audio = core_eq(&[v_path.clone(), CoreValue::from("audio")])?;
+    if core_truthy(&v_is_audio) {
+        v_audio = core_get(&v_media, &CoreValue::from("audio"), CoreValue::Null);
+        v_value_audio = core_get(
+            &v_audio,
+            &CoreValue::from("supported"),
+            CoreValue::Bool(false),
+        );
+        return Ok(v_value_audio.clone());
+    }
+    v_is_audio_output = core_eq(&[v_path.clone(), CoreValue::from("audio_output")])?;
+    if core_truthy(&v_is_audio_output) {
+        v_audio = core_get(&v_media, &CoreValue::from("audio"), CoreValue::Null);
+        v_output = core_get(&v_audio, &CoreValue::from("output"), CoreValue::Null);
+        v_supported = core_get(
+            &v_output,
+            &CoreValue::from("supported"),
+            CoreValue::Bool(false),
+        );
+        return Ok(v_supported.clone());
+    }
+    v_is_files = core_eq(&[v_path.clone(), CoreValue::from("files")])?;
+    if core_truthy(&v_is_files) {
+        v_files = core_get(&v_media, &CoreValue::from("files"), CoreValue::Null);
+        v_value_files = core_get(
+            &v_files,
+            &CoreValue::from("supported"),
+            CoreValue::Bool(false),
+        );
+        return Ok(v_value_files.clone());
+    }
+    v_is_urls = core_eq(&[v_path.clone(), CoreValue::from("urls")])?;
+    if core_truthy(&v_is_urls) {
+        v_urls = core_get(&v_media, &CoreValue::from("urls"), CoreValue::Null);
+        v_value_urls = core_get(
+            &v_urls,
+            &CoreValue::from("supported"),
+            CoreValue::Bool(false),
+        );
+        return Ok(v_value_urls.clone());
+    }
+    v_is_caching = core_eq(&[v_path.clone(), CoreValue::from("caching")])?;
+    if core_truthy(&v_is_caching) {
+        v_value_caching = core_get(
+            &v_caching,
+            &CoreValue::from("supported"),
+            CoreValue::Bool(false),
+        );
+        return Ok(v_value_caching.clone());
+    }
+    return Ok(CoreValue::Bool(false));
 }
 
 #[allow(
@@ -58601,6 +58717,36 @@ fn _provider_route_file_content(args: &[CoreValue]) -> Result<CoreValue, AxError
     unreachable_code,
     clippy::all
 )]
+fn router_embed_request(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("router_embed_request");
+    let mut v_request = core_arg(args, 0);
+    let mut v_model = core_arg(args, 1);
+    let mut v_embed_model = core_arg(args, 2);
+    let mut v_chat_key = CoreValue::Null;
+    let mut v_embed_key = CoreValue::Null;
+    let mut v_empty = CoreValue::Null;
+    let mut v_out = CoreValue::Null;
+    let mut v_service_key = CoreValue::Null;
+    v_empty = CoreValue::new_map();
+    v_out = core_map_merge(&[v_empty.clone(), v_request.clone()])?;
+    v_chat_key = core_truthy_value(&[v_model.clone()])?;
+    v_embed_key = core_truthy_value(&[v_embed_model.clone()])?;
+    v_service_key = core_or(&[v_chat_key.clone(), v_embed_key.clone()])?;
+    if core_truthy(&v_service_key) {
+    } else {
+        core_map_delete(&[v_out.clone(), CoreValue::from("embedModel")])?;
+        core_map_delete(&[v_out.clone(), CoreValue::from("embed_model")])?;
+    }
+    return Ok(v_out.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
 fn provider_route_file_extractions(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     axir_coverage_mark("provider_route_file_extractions");
     let mut v_features = core_arg(args, 0);
@@ -58692,36 +58838,6 @@ fn provider_route_file_extractions(args: &[CoreValue]) -> Result<CoreValue, AxEr
         v_message_index = core_add(&[v_message_index.clone(), CoreValue::Num(1f64)])?;
     }
     return Ok(v_tasks.clone());
-}
-
-#[allow(
-    unused_variables,
-    unused_assignments,
-    unused_mut,
-    unreachable_code,
-    clippy::all
-)]
-fn router_embed_request(args: &[CoreValue]) -> Result<CoreValue, AxError> {
-    axir_coverage_mark("router_embed_request");
-    let mut v_request = core_arg(args, 0);
-    let mut v_model = core_arg(args, 1);
-    let mut v_embed_model = core_arg(args, 2);
-    let mut v_chat_key = CoreValue::Null;
-    let mut v_embed_key = CoreValue::Null;
-    let mut v_empty = CoreValue::Null;
-    let mut v_out = CoreValue::Null;
-    let mut v_service_key = CoreValue::Null;
-    v_empty = CoreValue::new_map();
-    v_out = core_map_merge(&[v_empty.clone(), v_request.clone()])?;
-    v_chat_key = core_truthy_value(&[v_model.clone()])?;
-    v_embed_key = core_truthy_value(&[v_embed_model.clone()])?;
-    v_service_key = core_or(&[v_chat_key.clone(), v_embed_key.clone()])?;
-    if core_truthy(&v_service_key) {
-    } else {
-        core_map_delete(&[v_out.clone(), CoreValue::from("embedModel")])?;
-        core_map_delete(&[v_out.clone(), CoreValue::from("embed_model")])?;
-    }
-    return Ok(v_out.clone());
 }
 
 #[allow(
@@ -68348,55 +68464,18 @@ fn _openai_responses_tool_choice_impl(args: &[CoreValue]) -> Result<CoreValue, A
 fn _openai_responses_input_item_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     axir_coverage_mark("_openai_responses_input_item_impl");
     let mut v_message = core_arg(args, 0);
-    let mut v_call_id = CoreValue::Null;
-    let mut v_call_id_camel = CoreValue::Null;
-    let mut v_call_id_legacy = CoreValue::Null;
-    let mut v_call_id_snake = CoreValue::Null;
     let mut v_content = CoreValue::Null;
     let mut v_has_phase = CoreValue::Null;
     let mut v_is_assistant = CoreValue::Null;
     let mut v_is_function = CoreValue::Null;
-    let mut v_message_content = CoreValue::Null;
-    let mut v_message_id = CoreValue::Null;
     let mut v_out = CoreValue::Null;
     let mut v_parts = CoreValue::Null;
     let mut v_phase = CoreValue::Null;
-    let mut v_result = CoreValue::Null;
     let mut v_role = CoreValue::Null;
     v_role = core_get(&v_message, &CoreValue::from("role"), CoreValue::Null);
     v_is_function = core_eq(&[v_role.clone(), CoreValue::from("function")])?;
     if core_truthy(&v_is_function) {
-        v_message_id = core_get(&v_message, &CoreValue::from("id"), CoreValue::Null);
-        v_message_content = core_get(&v_message, &CoreValue::from("content"), CoreValue::Null);
-        v_call_id_legacy = core_get(
-            &v_message,
-            &CoreValue::from("function_call_id"),
-            CoreValue::Null,
-        );
-        v_call_id_snake = core_get(
-            &v_message,
-            &CoreValue::from("function_id"),
-            v_call_id_legacy.clone(),
-        );
-        v_call_id_camel = core_get(
-            &v_message,
-            &CoreValue::from("functionId"),
-            v_call_id_snake.clone(),
-        );
-        v_call_id = core_coalesce(&[v_call_id_camel.clone(), v_message_id.clone()])?;
-        v_result = core_get(
-            &v_message,
-            &CoreValue::from("result"),
-            v_message_content.clone(),
-        );
-        v_out = CoreValue::new_map();
-        core_set(
-            &v_out,
-            CoreValue::from("type"),
-            CoreValue::from("function_call_output"),
-        )?;
-        core_set(&v_out, CoreValue::from("call_id"), v_call_id.clone())?;
-        core_set(&v_out, CoreValue::from("output"), v_result.clone())?;
+        v_out = _openai_responses_tool_output_impl(&[v_message.clone()])?;
         return Ok(v_out.clone());
     }
     v_content = core_get(&v_message, &CoreValue::from("content"), CoreValue::from(""));
@@ -68413,6 +68492,116 @@ fn _openai_responses_input_item_impl(args: &[CoreValue]) -> Result<CoreValue, Ax
     if core_truthy(&v_has_phase) {
         core_set(&v_out, CoreValue::from("phase"), v_phase.clone())?;
     }
+    return Ok(v_out.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _openai_responses_tool_output_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_openai_responses_tool_output_impl");
+    let mut v_message = core_arg(args, 0);
+    let mut v_call_id = CoreValue::Null;
+    let mut v_call_id_camel = CoreValue::Null;
+    let mut v_call_id_legacy = CoreValue::Null;
+    let mut v_call_id_snake = CoreValue::Null;
+    let mut v_content = CoreValue::Null;
+    let mut v_count = CoreValue::Null;
+    let mut v_data = CoreValue::Null;
+    let mut v_file_data = CoreValue::Null;
+    let mut v_filename = CoreValue::Null;
+    let mut v_has_content = CoreValue::Null;
+    let mut v_has_filename = CoreValue::Null;
+    let mut v_is_file = CoreValue::Null;
+    let mut v_kind = CoreValue::Null;
+    let mut v_legacy_content = CoreValue::Null;
+    let mut v_legacy_output = CoreValue::Null;
+    let mut v_mapped = CoreValue::Null;
+    let mut v_message_id = CoreValue::Null;
+    let mut v_mime = CoreValue::Null;
+    let mut v_out = CoreValue::Null;
+    let mut v_part = CoreValue::Null;
+    let mut v_parts = CoreValue::Null;
+    let mut v_result = CoreValue::Null;
+    v_message_id = core_get(&v_message, &CoreValue::from("id"), CoreValue::Null);
+    v_call_id_legacy = core_get(
+        &v_message,
+        &CoreValue::from("function_call_id"),
+        CoreValue::Null,
+    );
+    v_call_id_snake = core_get(
+        &v_message,
+        &CoreValue::from("function_id"),
+        v_call_id_legacy.clone(),
+    );
+    v_call_id_camel = core_get(
+        &v_message,
+        &CoreValue::from("functionId"),
+        v_call_id_snake.clone(),
+    );
+    v_call_id = core_coalesce(&[v_call_id_camel.clone(), v_message_id.clone()])?;
+    v_legacy_output = core_get(&v_message, &CoreValue::from("output"), CoreValue::from(""));
+    v_legacy_content = core_get(
+        &v_message,
+        &CoreValue::from("content"),
+        v_legacy_output.clone(),
+    );
+    v_result = core_get(
+        &v_message,
+        &CoreValue::from("result"),
+        v_legacy_content.clone(),
+    );
+    v_content = _tool_result_content_impl(&[v_message.clone()])?;
+    v_count = core_len(&[v_content.clone()])?;
+    v_has_content = core_gt(&[v_count.clone(), CoreValue::Num(0f64)])?;
+    if core_truthy(&v_has_content) {
+        v_parts = CoreValue::new_list();
+        for v_part in core_iter(&v_content)? {
+            let mut v_part = v_part;
+            v_kind = core_get(&v_part, &CoreValue::from("type"), CoreValue::Null);
+            v_is_file = core_eq(&[v_kind.clone(), CoreValue::from("file")])?;
+            v_mapped = CoreValue::new_map();
+            if core_truthy(&v_is_file) {
+                v_mime = core_get(&v_part, &CoreValue::from("mimeType"), CoreValue::Null);
+                v_data = core_get(&v_part, &CoreValue::from("data"), CoreValue::Null);
+                v_file_data = core_string_format(&[
+                    CoreValue::from("data:{};base64,{}"),
+                    v_mime.clone(),
+                    v_data.clone(),
+                ])?;
+                core_set(
+                    &v_mapped,
+                    CoreValue::from("type"),
+                    CoreValue::from("input_file"),
+                )?;
+                core_set(&v_mapped, CoreValue::from("file_data"), v_file_data.clone())?;
+                v_filename = core_get(&v_part, &CoreValue::from("filename"), CoreValue::Null);
+                v_has_filename = core_is_not_none(&[v_filename.clone()])?;
+                if core_truthy(&v_has_filename) {
+                    core_set(&v_mapped, CoreValue::from("filename"), v_filename.clone())?;
+                }
+            } else {
+                v_mapped = _openai_responses_content_part_impl(&[
+                    v_part.clone(),
+                    CoreValue::from("function"),
+                ])?;
+            }
+            core_append(&v_parts, v_mapped.clone())?;
+        }
+        v_result = v_parts.clone();
+    }
+    v_out = CoreValue::new_map();
+    core_set(
+        &v_out,
+        CoreValue::from("type"),
+        CoreValue::from("function_call_output"),
+    )?;
+    core_set(&v_out, CoreValue::from("call_id"), v_call_id.clone())?;
+    core_set(&v_out, CoreValue::from("output"), v_result.clone())?;
     return Ok(v_out.clone());
 }
 
@@ -73040,6 +73229,7 @@ fn _gemini_message_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_has_value = CoreValue::Null;
     let mut v_inline = CoreValue::Null;
     let mut v_is_assistant = CoreValue::Null;
+    let mut v_is_audio = CoreValue::Null;
     let mut v_is_first_call = CoreValue::Null;
     let mut v_is_function = CoreValue::Null;
     let mut v_is_url = CoreValue::Null;
@@ -73049,6 +73239,7 @@ fn _gemini_message_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_media = CoreValue::Null;
     let mut v_media_index = CoreValue::Null;
     let mut v_metadata_keys = CoreValue::Null;
+    let mut v_mime = CoreValue::Null;
     let mut v_missing_resolved_name = CoreValue::Null;
     let mut v_name = CoreValue::Null;
     let mut v_nest_media = CoreValue::Null;
@@ -73343,6 +73534,16 @@ fn _gemini_message_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
                 v_file = core_get(&v_mapped, &CoreValue::from("fileData"), CoreValue::Null);
                 v_has_inline = core_is_not_none(&[v_inline.clone()])?;
                 v_has_file = core_is_not_none(&[v_file.clone()])?;
+                v_is_audio = core_eq(&[v_content_type.clone(), CoreValue::from("audio")])?;
+                if core_truthy(&v_is_audio) {
+                    v_mime = core_get(
+                        &v_content_part,
+                        &CoreValue::from("mimeType"),
+                        CoreValue::from("application/octet-stream"),
+                    );
+                    core_set(&v_inline, CoreValue::from("mimeType"), v_mime.clone())?;
+                    core_set(&v_mapped, CoreValue::from("inlineData"), v_inline.clone())?;
+                }
                 v_has_media = core_or(&[v_has_inline.clone(), v_has_file.clone()])?;
                 v_nest_media = core_and(&[v_native_media.clone(), v_has_media.clone()])?;
                 if core_truthy(&v_nest_media) {
@@ -75612,9 +75813,13 @@ fn _anthropic_message_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_is_error = CoreValue::Null;
     let mut v_is_error_camel = CoreValue::Null;
     let mut v_is_function = CoreValue::Null;
+    let mut v_is_image = CoreValue::Null;
     let mut v_is_system = CoreValue::Null;
+    let mut v_kind = CoreValue::Null;
     let mut v_last = CoreValue::Null;
     let mut v_last_type = CoreValue::Null;
+    let mut v_mapped = CoreValue::Null;
+    let mut v_mapped_parts = CoreValue::Null;
     let mut v_name = CoreValue::Null;
     let mut v_not_cache = CoreValue::Null;
     let mut v_out = CoreValue::Null;
@@ -75632,6 +75837,7 @@ fn _anthropic_message_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_signature = CoreValue::Null;
     let mut v_system_cache = CoreValue::Null;
     let mut v_system_content = CoreValue::Null;
+    let mut v_text = CoreValue::Null;
     let mut v_text_block = CoreValue::Null;
     let mut v_text_cache = CoreValue::Null;
     let mut v_thinking = CoreValue::Null;
@@ -75640,6 +75846,7 @@ fn _anthropic_message_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_thought_blocks = CoreValue::Null;
     let mut v_thought_blocks_snake = CoreValue::Null;
     let mut v_tool_cache = CoreValue::Null;
+    let mut v_tool_parts = CoreValue::Null;
     let mut v_tool_use = CoreValue::Null;
     v_role = core_get(
         &v_message,
@@ -75685,6 +75892,27 @@ fn _anthropic_message_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
             CoreValue::from("tool_result"),
         )?;
         v_result = core_get(&v_message, &CoreValue::from("result"), CoreValue::from(""));
+        v_tool_parts = _tool_result_content_impl(&[v_message.clone()])?;
+        v_count = core_len(&[v_tool_parts.clone()])?;
+        v_has_content = core_gt(&[v_count.clone(), CoreValue::Num(0f64)])?;
+        if core_truthy(&v_has_content) {
+            v_mapped_parts = CoreValue::new_list();
+            for v_part in core_iter(&v_tool_parts)? {
+                let mut v_part = v_part;
+                v_kind = core_get(&v_part, &CoreValue::from("type"), CoreValue::Null);
+                v_is_image = core_eq(&[v_kind.clone(), CoreValue::from("image")])?;
+                v_mapped = CoreValue::new_map();
+                if core_truthy(&v_is_image) {
+                    v_mapped = _anthropic_content_part_impl(&[v_part.clone()])?;
+                } else {
+                    v_text = _tool_result_part_text_impl(&[v_part.clone()])?;
+                    core_set(&v_mapped, CoreValue::from("type"), CoreValue::from("text"))?;
+                    core_set(&v_mapped, CoreValue::from("text"), v_text.clone())?;
+                }
+                core_append(&v_mapped_parts, v_mapped.clone())?;
+            }
+            v_result = v_mapped_parts.clone();
+        }
         core_set(&v_block, CoreValue::from("content"), v_result.clone())?;
         v_function_id = core_get(&v_message, &CoreValue::from("function_id"), CoreValue::Null);
         v_function_id_camel = core_get(
@@ -82147,77 +82375,6 @@ fn chat_session_validate_required_arguments(args: &[CoreValue]) -> Result<CoreVa
     unreachable_code,
     clippy::all
 )]
-fn _execute_tool_call(args: &[CoreValue]) -> Result<CoreValue, AxError> {
-    axir_coverage_mark("_execute_tool_call");
-    let mut v_functions = core_arg(args, 0);
-    let mut v_call = core_arg(args, 1);
-    let mut v_options = core_arg(args, 2);
-    let mut v_argument_params = CoreValue::Null;
-    let mut v_direct_name = CoreValue::Null;
-    let mut v_direct_params = CoreValue::Null;
-    let mut v_empty_params = CoreValue::Null;
-    let mut v_error = CoreValue::Null;
-    let mut v_extras = CoreValue::Null;
-    let mut v_fn = CoreValue::Null;
-    let mut v_fn_call = CoreValue::Null;
-    let mut v_fn_name = CoreValue::Null;
-    let mut v_matches = CoreValue::Null;
-    let mut v_message = CoreValue::Null;
-    let mut v_message_text = CoreValue::Null;
-    let mut v_missing_params = CoreValue::Null;
-    let mut v_name = CoreValue::Null;
-    let mut v_params = CoreValue::Null;
-    let mut v_params_is_string = CoreValue::Null;
-    let mut v_params_still_missing = CoreValue::Null;
-    let mut v_parsed_params = CoreValue::Null;
-    let mut v_result = CoreValue::Null;
-    v_fn_call = core_get(&v_call, &CoreValue::from("function"), CoreValue::Null);
-    v_direct_name = core_get(&v_call, &CoreValue::from("name"), CoreValue::Null);
-    v_name = core_get(&v_fn_call, &CoreValue::from("name"), v_direct_name.clone());
-    v_direct_params = core_get(&v_call, &CoreValue::from("params"), CoreValue::Null);
-    v_params = core_get(
-        &v_fn_call,
-        &CoreValue::from("params"),
-        v_direct_params.clone(),
-    );
-    v_missing_params = core_is_none(&[v_params.clone()])?;
-    if core_truthy(&v_missing_params) {
-        v_argument_params = core_get(&v_call, &CoreValue::from("arguments"), CoreValue::Null);
-        v_params = v_argument_params.clone();
-    }
-    v_params_is_string = core_type_is(&v_params, CoreValue::from("string"));
-    if core_truthy(&v_params_is_string) {
-        v_parsed_params = core_json_parse(&[v_params.clone()])?;
-        v_params = v_parsed_params.clone();
-    }
-    v_params_still_missing = core_is_none(&[v_params.clone()])?;
-    if core_truthy(&v_params_still_missing) {
-        v_empty_params = CoreValue::new_map();
-        v_params = v_empty_params.clone();
-    }
-    for v_fn in core_iter(&v_functions)? {
-        let mut v_fn = v_fn;
-        v_fn_name = core_get(&v_fn, &CoreValue::from("name"), CoreValue::Null);
-        v_matches = core_eq(&[v_fn_name.clone(), v_name.clone()])?;
-        if core_truthy(&v_matches) {
-            v_extras = tool_call_extras(&[v_options.clone(), v_name.clone()])?;
-            v_result = core_tool_invoke(&[v_fn.clone(), v_params.clone(), v_extras.clone()])?;
-            return Ok(v_result.clone());
-        }
-    }
-    v_message = _unknown_tool_call_message_impl(&[v_functions.clone(), v_call.clone()])?;
-    v_message_text = core_string_str(&[v_message.clone()])?;
-    v_error = core_validation_error(&[v_message_text.clone()])?;
-    return Err(core_as_error(&v_error));
-}
-
-#[allow(
-    unused_variables,
-    unused_assignments,
-    unused_mut,
-    unreachable_code,
-    clippy::all
-)]
 fn _date_parse_dates_option_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     axir_coverage_mark("_date_parse_dates_option_impl");
     let mut v_base_options = core_arg(args, 0);
@@ -82255,6 +82412,55 @@ fn _date_parse_dates_option_impl(args: &[CoreValue]) -> Result<CoreValue, AxErro
     );
     v_parse_dates = core_truthy_value(&[v_parse.clone()])?;
     return Ok(v_parse_dates.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _typed_tool_result_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_typed_tool_result_impl");
+    let mut v_value = core_arg(args, 0);
+    let mut v_alternative = CoreValue::Null;
+    let mut v_alternatives = CoreValue::Null;
+    let mut v_count = CoreValue::Null;
+    let mut v_empty = CoreValue::Null;
+    let mut v_invalid = CoreValue::Null;
+    let mut v_is_list = CoreValue::Null;
+    let mut v_none = CoreValue::Null;
+    let mut v_output = CoreValue::Null;
+    let mut v_part = CoreValue::Null;
+    let mut v_text = CoreValue::Null;
+    let mut v_valid = CoreValue::Null;
+    v_none = core_none(&[])?;
+    v_is_list = core_type_is(&v_value, CoreValue::from("list"));
+    if core_truthy(&v_is_list) {
+        v_count = core_len(&[v_value.clone()])?;
+        v_empty = core_eq(&[v_count.clone(), CoreValue::Num(0f64)])?;
+        if core_truthy(&v_empty) {
+            return Ok(v_none.clone());
+        }
+        v_alternatives = CoreValue::new_list();
+        for v_part in core_iter(&v_value)? {
+            let mut v_part = v_part;
+            v_valid = _is_tool_result_part_impl(&[v_part.clone()])?;
+            v_invalid = core_not(&[v_valid.clone()])?;
+            if core_truthy(&v_invalid) {
+                return Ok(v_none.clone());
+            }
+            v_alternative = _tool_result_part_text_impl(&[v_part.clone()])?;
+            core_append(&v_alternatives, v_alternative.clone())?;
+        }
+        v_text = core_string_join_intrinsic(&[CoreValue::from("\n"), v_alternatives.clone()])?;
+        v_output = CoreValue::new_map();
+        core_set(&v_output, CoreValue::from("content"), v_value.clone())?;
+        core_set(&v_output, CoreValue::from("result"), v_text.clone())?;
+        return Ok(v_output.clone());
+    }
+    return Ok(v_none.clone());
 }
 
 #[allow(
@@ -82858,6 +83064,98 @@ fn _validate_optimization_component_value(args: &[CoreValue]) -> Result<CoreValu
     unreachable_code,
     clippy::all
 )]
+fn _is_tool_result_part_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_is_tool_result_part_impl");
+    let mut v_part = core_arg(args, 0);
+    let mut v_invalid = CoreValue::Null;
+    let mut v_is_audio = CoreValue::Null;
+    let mut v_is_file = CoreValue::Null;
+    let mut v_is_image = CoreValue::Null;
+    let mut v_is_object = CoreValue::Null;
+    let mut v_is_text = CoreValue::Null;
+    let mut v_is_url = CoreValue::Null;
+    let mut v_kind = CoreValue::Null;
+    let mut v_optional = CoreValue::Null;
+    let mut v_required = CoreValue::Null;
+    let mut v_valid = CoreValue::Null;
+    v_is_object = core_type_is(&v_part, CoreValue::from("object"));
+    v_invalid = core_not(&[v_is_object.clone()])?;
+    if core_truthy(&v_invalid) {
+        return Ok(CoreValue::Bool(false));
+    }
+    v_kind = core_get(&v_part, &CoreValue::from("type"), CoreValue::Null);
+    v_required = CoreValue::new_list();
+    v_optional = CoreValue::new_list();
+    v_is_text = core_eq(&[v_kind.clone(), CoreValue::from("text")])?;
+    if core_truthy(&v_is_text) {
+        core_append(&v_required, CoreValue::from("text"))?;
+        v_valid = _tool_result_string_fields_impl(&[
+            v_part.clone(),
+            v_required.clone(),
+            v_optional.clone(),
+        ])?;
+        return Ok(v_valid.clone());
+    }
+    v_is_image = core_eq(&[v_kind.clone(), CoreValue::from("image")])?;
+    if core_truthy(&v_is_image) {
+        core_append(&v_required, CoreValue::from("image"))?;
+        core_append(&v_required, CoreValue::from("mimeType"))?;
+        core_append(&v_optional, CoreValue::from("altText"))?;
+        v_valid = _tool_result_string_fields_impl(&[
+            v_part.clone(),
+            v_required.clone(),
+            v_optional.clone(),
+        ])?;
+        return Ok(v_valid.clone());
+    }
+    v_is_audio = core_eq(&[v_kind.clone(), CoreValue::from("audio")])?;
+    if core_truthy(&v_is_audio) {
+        core_append(&v_required, CoreValue::from("data"))?;
+        core_append(&v_optional, CoreValue::from("mimeType"))?;
+        core_append(&v_optional, CoreValue::from("transcription"))?;
+        v_valid = _tool_result_string_fields_impl(&[
+            v_part.clone(),
+            v_required.clone(),
+            v_optional.clone(),
+        ])?;
+        return Ok(v_valid.clone());
+    }
+    v_is_file = core_eq(&[v_kind.clone(), CoreValue::from("file")])?;
+    if core_truthy(&v_is_file) {
+        core_append(&v_required, CoreValue::from("data"))?;
+        core_append(&v_required, CoreValue::from("mimeType"))?;
+        core_append(&v_optional, CoreValue::from("filename"))?;
+        core_append(&v_optional, CoreValue::from("extractedText"))?;
+        v_valid = _tool_result_string_fields_impl(&[
+            v_part.clone(),
+            v_required.clone(),
+            v_optional.clone(),
+        ])?;
+        return Ok(v_valid.clone());
+    }
+    v_is_url = core_eq(&[v_kind.clone(), CoreValue::from("url")])?;
+    if core_truthy(&v_is_url) {
+        core_append(&v_required, CoreValue::from("url"))?;
+        core_append(&v_optional, CoreValue::from("title"))?;
+        core_append(&v_optional, CoreValue::from("description"))?;
+        core_append(&v_optional, CoreValue::from("cachedContent"))?;
+        v_valid = _tool_result_string_fields_impl(&[
+            v_part.clone(),
+            v_required.clone(),
+            v_optional.clone(),
+        ])?;
+        return Ok(v_valid.clone());
+    }
+    return Ok(CoreValue::Bool(false));
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
 fn _regex_hexdigit(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     axir_coverage_mark("_regex_hexdigit");
     let mut v_c = core_arg(args, 0);
@@ -83008,50 +83306,6 @@ fn _date_parse_fields_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
         core_append(&v_out, v_field_copy.clone())?;
     }
     return Ok(v_out.clone());
-}
-
-#[allow(
-    unused_variables,
-    unused_assignments,
-    unused_mut,
-    unreachable_code,
-    clippy::all
-)]
-fn _unknown_tool_call_message_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
-    axir_coverage_mark("_unknown_tool_call_message_impl");
-    let mut v_functions = core_arg(args, 0);
-    let mut v_call = core_arg(args, 1);
-    let mut v_available = CoreValue::Null;
-    let mut v_available_joined = CoreValue::Null;
-    let mut v_available_name = CoreValue::Null;
-    let mut v_available_names = CoreValue::Null;
-    let mut v_direct_name = CoreValue::Null;
-    let mut v_fn = CoreValue::Null;
-    let mut v_fn_call = CoreValue::Null;
-    let mut v_matches = CoreValue::Null;
-    let mut v_message = CoreValue::Null;
-    let mut v_name = CoreValue::Null;
-    let mut v_nothing = CoreValue::Null;
-    v_fn_call = core_get(&v_call, &CoreValue::from("function"), CoreValue::Null);
-    v_direct_name = core_get(&v_call, &CoreValue::from("name"), CoreValue::Null);
-    v_name = core_get(&v_fn_call, &CoreValue::from("name"), v_direct_name.clone());
-    v_available_names = CoreValue::new_list();
-    for v_fn in core_iter(&v_functions)? {
-        let mut v_fn = v_fn;
-        v_available_name = core_get(&v_fn, &CoreValue::from("name"), CoreValue::Null);
-        v_matches = core_eq(&[v_available_name.clone(), v_name.clone()])?;
-        if core_truthy(&v_matches) {
-            v_nothing = core_none(&[])?;
-            return Ok(v_nothing.clone());
-        }
-        core_append(&v_available_names, v_available_name.clone())?;
-    }
-    v_available_joined =
-        core_string_join_intrinsic(&[CoreValue::from(", "), v_available_names.clone()])?;
-    v_available =
-        core_string_default_if_empty(&[v_available_joined.clone(), CoreValue::from("(none)")])?;
-    v_message = core_string_format(&[CoreValue::from("Function not found: {}. Available functions: {}. Call one of these exact function names."), v_name.clone(), v_available.clone()])?;
-    return Ok(v_message.clone());
 }
 
 #[allow(
@@ -83393,90 +83647,6 @@ fn _render_stream_result_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> 
     unreachable_code,
     clippy::all
 )]
-fn tool_call_extras(args: &[CoreValue]) -> Result<CoreValue, AxError> {
-    axir_coverage_mark("tool_call_extras");
-    let mut v_options = core_arg(args, 0);
-    let mut v_name = core_arg(args, 1);
-    let mut v_attributed = CoreValue::Null;
-    let mut v_control = CoreValue::Null;
-    let mut v_controlled = CoreValue::Null;
-    let mut v_event_context = CoreValue::Null;
-    let mut v_event_snake = CoreValue::Null;
-    let mut v_extras = CoreValue::Null;
-    let mut v_has_event_context = CoreValue::Null;
-    let mut v_has_session = CoreValue::Null;
-    let mut v_options_map = CoreValue::Null;
-    let mut v_path = CoreValue::Null;
-    let mut v_path_snake = CoreValue::Null;
-    let mut v_session = CoreValue::Null;
-    let mut v_session_snake = CoreValue::Null;
-    let mut v_tool_path = CoreValue::Null;
-    v_extras = CoreValue::new_map();
-    v_options_map = core_type_is(&v_options, CoreValue::from("object"));
-    if core_truthy(&v_options_map) {
-    } else {
-        return Ok(v_extras.clone());
-    }
-    v_session_snake = core_get(&v_options, &CoreValue::from("session_id"), CoreValue::Null);
-    v_session = core_get(
-        &v_options,
-        &CoreValue::from("sessionId"),
-        v_session_snake.clone(),
-    );
-    v_has_session = core_is_not_none(&[v_session.clone()])?;
-    if core_truthy(&v_has_session) {
-        core_set(&v_extras, CoreValue::from("sessionId"), v_session.clone())?;
-    }
-    v_control = core_get(&v_options, &CoreValue::from("control"), CoreValue::Null);
-    v_controlled = core_is_not_none(&[v_control.clone()])?;
-    if core_truthy(&v_controlled) {
-        v_path_snake = core_get(
-            &v_options,
-            &CoreValue::from("execution_path"),
-            CoreValue::from("root"),
-        );
-        v_path = core_get(
-            &v_options,
-            &CoreValue::from("executionPath"),
-            v_path_snake.clone(),
-        );
-        v_tool_path =
-            core_string_format(&[CoreValue::from("{}/{}"), v_path.clone(), v_name.clone()])?;
-        core_set(
-            &v_extras,
-            CoreValue::from("executionPath"),
-            v_tool_path.clone(),
-        )?;
-    }
-    v_event_snake = core_get(
-        &v_options,
-        &CoreValue::from("event_context"),
-        CoreValue::Null,
-    );
-    v_event_context = core_get(
-        &v_options,
-        &CoreValue::from("eventContext"),
-        v_event_snake.clone(),
-    );
-    v_has_event_context = core_is_not_none(&[v_event_context.clone()])?;
-    if core_truthy(&v_has_event_context) {
-        core_set(
-            &v_extras,
-            CoreValue::from("eventContext"),
-            v_event_context.clone(),
-        )?;
-    }
-    v_attributed = inherit_usage_context(&[v_options.clone(), v_extras.clone()])?;
-    return Ok(v_attributed.clone());
-}
-
-#[allow(
-    unused_variables,
-    unused_assignments,
-    unused_mut,
-    unreachable_code,
-    clippy::all
-)]
 fn _regex_node(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     axir_coverage_mark("_regex_node");
     let mut v_k = core_arg(args, 0);
@@ -83620,6 +83790,47 @@ fn _date_convert_field_value_impl(args: &[CoreValue]) -> Result<CoreValue, AxErr
     core_set(&v_range_value, CoreValue::from("end"), v_end_iso.clone())?;
     core_set(&v_out, CoreValue::from("value"), v_range_value.clone())?;
     return Ok(v_out.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _tool_result_string_fields_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_tool_result_string_fields_impl");
+    let mut v_part = core_arg(args, 0);
+    let mut v_required = core_arg(args, 1);
+    let mut v_optional = core_arg(args, 2);
+    let mut v_invalid = CoreValue::Null;
+    let mut v_is_string = CoreValue::Null;
+    let mut v_key = CoreValue::Null;
+    let mut v_present = CoreValue::Null;
+    let mut v_value = CoreValue::Null;
+    for v_key in core_iter(&v_required)? {
+        let mut v_key = v_key;
+        v_value = core_get(&v_part, &v_key.clone(), CoreValue::Null);
+        v_is_string = core_type_is(&v_value, CoreValue::from("string"));
+        v_invalid = core_not(&[v_is_string.clone()])?;
+        if core_truthy(&v_invalid) {
+            return Ok(CoreValue::Bool(false));
+        }
+    }
+    for v_key in core_iter(&v_optional)? {
+        let mut v_key = v_key;
+        v_present = core_map_contains(&[v_part.clone(), v_key.clone()])?;
+        if core_truthy(&v_present) {
+            v_value = core_get(&v_part, &v_key.clone(), CoreValue::Null);
+            v_is_string = core_type_is(&v_value, CoreValue::from("string"));
+            v_invalid = core_not(&[v_is_string.clone()])?;
+            if core_truthy(&v_invalid) {
+                return Ok(CoreValue::Bool(false));
+            }
+        }
+    }
+    return Ok(CoreValue::Bool(true));
 }
 
 #[allow(
@@ -84347,6 +84558,77 @@ fn _find_structured_output_call(args: &[CoreValue]) -> Result<CoreValue, AxError
     unreachable_code,
     clippy::all
 )]
+fn _execute_tool_call(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_execute_tool_call");
+    let mut v_functions = core_arg(args, 0);
+    let mut v_call = core_arg(args, 1);
+    let mut v_options = core_arg(args, 2);
+    let mut v_argument_params = CoreValue::Null;
+    let mut v_direct_name = CoreValue::Null;
+    let mut v_direct_params = CoreValue::Null;
+    let mut v_empty_params = CoreValue::Null;
+    let mut v_error = CoreValue::Null;
+    let mut v_extras = CoreValue::Null;
+    let mut v_fn = CoreValue::Null;
+    let mut v_fn_call = CoreValue::Null;
+    let mut v_fn_name = CoreValue::Null;
+    let mut v_matches = CoreValue::Null;
+    let mut v_message = CoreValue::Null;
+    let mut v_message_text = CoreValue::Null;
+    let mut v_missing_params = CoreValue::Null;
+    let mut v_name = CoreValue::Null;
+    let mut v_params = CoreValue::Null;
+    let mut v_params_is_string = CoreValue::Null;
+    let mut v_params_still_missing = CoreValue::Null;
+    let mut v_parsed_params = CoreValue::Null;
+    let mut v_result = CoreValue::Null;
+    v_fn_call = core_get(&v_call, &CoreValue::from("function"), CoreValue::Null);
+    v_direct_name = core_get(&v_call, &CoreValue::from("name"), CoreValue::Null);
+    v_name = core_get(&v_fn_call, &CoreValue::from("name"), v_direct_name.clone());
+    v_direct_params = core_get(&v_call, &CoreValue::from("params"), CoreValue::Null);
+    v_params = core_get(
+        &v_fn_call,
+        &CoreValue::from("params"),
+        v_direct_params.clone(),
+    );
+    v_missing_params = core_is_none(&[v_params.clone()])?;
+    if core_truthy(&v_missing_params) {
+        v_argument_params = core_get(&v_call, &CoreValue::from("arguments"), CoreValue::Null);
+        v_params = v_argument_params.clone();
+    }
+    v_params_is_string = core_type_is(&v_params, CoreValue::from("string"));
+    if core_truthy(&v_params_is_string) {
+        v_parsed_params = core_json_parse(&[v_params.clone()])?;
+        v_params = v_parsed_params.clone();
+    }
+    v_params_still_missing = core_is_none(&[v_params.clone()])?;
+    if core_truthy(&v_params_still_missing) {
+        v_empty_params = CoreValue::new_map();
+        v_params = v_empty_params.clone();
+    }
+    for v_fn in core_iter(&v_functions)? {
+        let mut v_fn = v_fn;
+        v_fn_name = core_get(&v_fn, &CoreValue::from("name"), CoreValue::Null);
+        v_matches = core_eq(&[v_fn_name.clone(), v_name.clone()])?;
+        if core_truthy(&v_matches) {
+            v_extras = tool_call_extras(&[v_options.clone(), v_name.clone()])?;
+            v_result = core_tool_invoke(&[v_fn.clone(), v_params.clone(), v_extras.clone()])?;
+            return Ok(v_result.clone());
+        }
+    }
+    v_message = _unknown_tool_call_message_impl(&[v_functions.clone(), v_call.clone()])?;
+    v_message_text = core_string_str(&[v_message.clone()])?;
+    v_error = core_validation_error(&[v_message_text.clone()])?;
+    return Err(core_as_error(&v_error));
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
 fn _validate_optimized_artifact(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     axir_coverage_mark("_validate_optimized_artifact");
     let mut v_artifact = core_arg(args, 0);
@@ -84710,6 +84992,50 @@ fn _apply_model_config_option_impl(args: &[CoreValue]) -> Result<CoreValue, AxEr
     unreachable_code,
     clippy::all
 )]
+fn _unknown_tool_call_message_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_unknown_tool_call_message_impl");
+    let mut v_functions = core_arg(args, 0);
+    let mut v_call = core_arg(args, 1);
+    let mut v_available = CoreValue::Null;
+    let mut v_available_joined = CoreValue::Null;
+    let mut v_available_name = CoreValue::Null;
+    let mut v_available_names = CoreValue::Null;
+    let mut v_direct_name = CoreValue::Null;
+    let mut v_fn = CoreValue::Null;
+    let mut v_fn_call = CoreValue::Null;
+    let mut v_matches = CoreValue::Null;
+    let mut v_message = CoreValue::Null;
+    let mut v_name = CoreValue::Null;
+    let mut v_nothing = CoreValue::Null;
+    v_fn_call = core_get(&v_call, &CoreValue::from("function"), CoreValue::Null);
+    v_direct_name = core_get(&v_call, &CoreValue::from("name"), CoreValue::Null);
+    v_name = core_get(&v_fn_call, &CoreValue::from("name"), v_direct_name.clone());
+    v_available_names = CoreValue::new_list();
+    for v_fn in core_iter(&v_functions)? {
+        let mut v_fn = v_fn;
+        v_available_name = core_get(&v_fn, &CoreValue::from("name"), CoreValue::Null);
+        v_matches = core_eq(&[v_available_name.clone(), v_name.clone()])?;
+        if core_truthy(&v_matches) {
+            v_nothing = core_none(&[])?;
+            return Ok(v_nothing.clone());
+        }
+        core_append(&v_available_names, v_available_name.clone())?;
+    }
+    v_available_joined =
+        core_string_join_intrinsic(&[CoreValue::from(", "), v_available_names.clone()])?;
+    v_available =
+        core_string_default_if_empty(&[v_available_joined.clone(), CoreValue::from("(none)")])?;
+    v_message = core_string_format(&[CoreValue::from("Function not found: {}. Available functions: {}. Call one of these exact function names."), v_name.clone(), v_available.clone()])?;
+    return Ok(v_message.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
 fn _date_parse_date_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     axir_coverage_mark("_date_parse_date_impl");
     let mut v_text = core_arg(args, 0);
@@ -84931,6 +85257,90 @@ fn _serialize_optimized_artifact(args: &[CoreValue]) -> Result<CoreValue, AxErro
     let mut v_text = CoreValue::Null;
     v_text = core_json_stringify(&[v_artifact.clone()])?;
     return Ok(v_text.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn tool_call_extras(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("tool_call_extras");
+    let mut v_options = core_arg(args, 0);
+    let mut v_name = core_arg(args, 1);
+    let mut v_attributed = CoreValue::Null;
+    let mut v_control = CoreValue::Null;
+    let mut v_controlled = CoreValue::Null;
+    let mut v_event_context = CoreValue::Null;
+    let mut v_event_snake = CoreValue::Null;
+    let mut v_extras = CoreValue::Null;
+    let mut v_has_event_context = CoreValue::Null;
+    let mut v_has_session = CoreValue::Null;
+    let mut v_options_map = CoreValue::Null;
+    let mut v_path = CoreValue::Null;
+    let mut v_path_snake = CoreValue::Null;
+    let mut v_session = CoreValue::Null;
+    let mut v_session_snake = CoreValue::Null;
+    let mut v_tool_path = CoreValue::Null;
+    v_extras = CoreValue::new_map();
+    v_options_map = core_type_is(&v_options, CoreValue::from("object"));
+    if core_truthy(&v_options_map) {
+    } else {
+        return Ok(v_extras.clone());
+    }
+    v_session_snake = core_get(&v_options, &CoreValue::from("session_id"), CoreValue::Null);
+    v_session = core_get(
+        &v_options,
+        &CoreValue::from("sessionId"),
+        v_session_snake.clone(),
+    );
+    v_has_session = core_is_not_none(&[v_session.clone()])?;
+    if core_truthy(&v_has_session) {
+        core_set(&v_extras, CoreValue::from("sessionId"), v_session.clone())?;
+    }
+    v_control = core_get(&v_options, &CoreValue::from("control"), CoreValue::Null);
+    v_controlled = core_is_not_none(&[v_control.clone()])?;
+    if core_truthy(&v_controlled) {
+        v_path_snake = core_get(
+            &v_options,
+            &CoreValue::from("execution_path"),
+            CoreValue::from("root"),
+        );
+        v_path = core_get(
+            &v_options,
+            &CoreValue::from("executionPath"),
+            v_path_snake.clone(),
+        );
+        v_tool_path =
+            core_string_format(&[CoreValue::from("{}/{}"), v_path.clone(), v_name.clone()])?;
+        core_set(
+            &v_extras,
+            CoreValue::from("executionPath"),
+            v_tool_path.clone(),
+        )?;
+    }
+    v_event_snake = core_get(
+        &v_options,
+        &CoreValue::from("event_context"),
+        CoreValue::Null,
+    );
+    v_event_context = core_get(
+        &v_options,
+        &CoreValue::from("eventContext"),
+        v_event_snake.clone(),
+    );
+    v_has_event_context = core_is_not_none(&[v_event_context.clone()])?;
+    if core_truthy(&v_has_event_context) {
+        core_set(
+            &v_extras,
+            CoreValue::from("eventContext"),
+            v_event_context.clone(),
+        )?;
+    }
+    v_attributed = inherit_usage_context(&[v_options.clone(), v_extras.clone()])?;
+    return Ok(v_attributed.clone());
 }
 
 #[allow(
@@ -88693,12 +89103,14 @@ fn chat_session_record_result(args: &[CoreValue]) -> Result<CoreValue, AxError> 
     let mut v_ok = core_arg(args, 4);
     let mut v_options = core_arg(args, 5);
     let mut v_changed = CoreValue::Null;
+    let mut v_content = CoreValue::Null;
     let mut v_empty_pending = CoreValue::Null;
     let mut v_empty_turns = CoreValue::Null;
     let mut v_failed = CoreValue::Null;
     let mut v_formatted = CoreValue::Null;
     let mut v_formatter_error = CoreValue::Null;
     let mut v_formatter_message = CoreValue::Null;
+    let mut v_has_content = CoreValue::Null;
     let mut v_id = CoreValue::Null;
     let mut v_message = CoreValue::Null;
     let mut v_no_unresolved = CoreValue::Null;
@@ -88720,10 +89132,12 @@ fn chat_session_record_result(args: &[CoreValue]) -> Result<CoreValue, AxError> 
     let mut v_unresolved_text = CoreValue::Null;
     v_id = core_get(&v_call, &CoreValue::from("id"), CoreValue::Null);
     v_text = v_result.clone();
+    v_content = core_none(&[])?;
     if core_truthy(&v_ok) {
         let __core_try: Result<CoreFlow, AxError> = (|| {
-            v_formatted = _function_result_text_impl(&[v_result.clone(), v_options.clone()])?;
-            v_text = v_formatted.clone();
+            v_formatted = _format_tool_result_impl(&[v_result.clone(), v_options.clone()])?;
+            v_text = core_get(&v_formatted, &CoreValue::from("result"), CoreValue::Null);
+            v_content = core_get(&v_formatted, &CoreValue::from("content"), CoreValue::Null);
             Ok(CoreFlow::Normal)
         })();
         match __core_try {
@@ -88783,6 +89197,10 @@ fn chat_session_record_result(args: &[CoreValue]) -> Result<CoreValue, AxError> 
     v_output = CoreValue::new_map();
     core_set(&v_output, CoreValue::from("function_id"), v_id.clone())?;
     core_set(&v_output, CoreValue::from("result"), v_text.clone())?;
+    v_has_content = core_is_not_none(&[v_content.clone()])?;
+    if core_truthy(&v_has_content) {
+        core_set(&v_output, CoreValue::from("content"), v_content.clone())?;
+    }
     if core_truthy(&v_ok) {
     } else {
         core_set(
@@ -88803,6 +89221,7 @@ fn chat_session_record_result(args: &[CoreValue]) -> Result<CoreValue, AxError> 
             v_text.clone(),
             v_ok.clone(),
             v_text.clone(),
+            v_content.clone(),
         ])?;
         core_axgen_record_function_call(&[
             v_gen.clone(),
@@ -88813,6 +89232,9 @@ fn chat_session_record_result(args: &[CoreValue]) -> Result<CoreValue, AxError> 
         v_empty_turns = CoreValue::new_list();
         v_turns = core_get(&v_state, &CoreValue::from("turns"), v_empty_turns.clone());
         v_message = _tool_result_message_impl(&[v_call.clone(), v_text.clone()])?;
+        if core_truthy(&v_has_content) {
+            core_set(&v_message, CoreValue::from("content"), v_content.clone())?;
+        }
         v_failed = core_not(&[v_ok.clone()])?;
         if core_truthy(&v_failed) {
             core_set(&v_message, CoreValue::from("result"), v_text.clone())?;
@@ -90404,55 +90826,6 @@ fn _regex_character_class(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     unreachable_code,
     clippy::all
 )]
-fn chat_session_observe_output(args: &[CoreValue]) -> Result<CoreValue, AxError> {
-    axir_coverage_mark("chat_session_observe_output");
-    let mut v_gen = core_arg(args, 0);
-    let mut v_state = core_arg(args, 1);
-    let mut v_event = core_arg(args, 2);
-    let mut v_delta = CoreValue::Null;
-    let mut v_empty_list = CoreValue::Null;
-    let mut v_empty_map = CoreValue::Null;
-    let mut v_id = CoreValue::Null;
-    let mut v_output = CoreValue::Null;
-    let mut v_response = CoreValue::Null;
-    let mut v_result = CoreValue::Null;
-    let mut v_results = CoreValue::Null;
-    let mut v_text = CoreValue::Null;
-    let mut v_texts = CoreValue::Null;
-    let mut v_version = CoreValue::Null;
-    v_empty_map = CoreValue::new_map();
-    v_empty_list = CoreValue::new_list();
-    v_texts = core_get(&v_state, &CoreValue::from("texts"), v_empty_map.clone());
-    v_id = core_get(&v_event, &CoreValue::from("response_id"), CoreValue::Null);
-    v_text = core_get(&v_texts, &v_id.clone(), CoreValue::from(""));
-    v_response = core_get(&v_event, &CoreValue::from("response"), CoreValue::Null);
-    v_results = core_get(
-        &v_response,
-        &CoreValue::from("results"),
-        v_empty_list.clone(),
-    );
-    for v_result in core_iter(&v_results)? {
-        let mut v_result = v_result;
-        v_delta = core_get(&v_result, &CoreValue::from("content"), CoreValue::from(""));
-        v_text = core_string_format(&[CoreValue::from("{}{}"), v_text.clone(), v_delta.clone()])?;
-    }
-    core_set(&v_texts, v_id.clone(), v_text.clone())?;
-    core_set(&v_state, CoreValue::from("texts"), v_texts.clone())?;
-    v_version = core_get(&v_state, &CoreValue::from("version"), CoreValue::Num(0f64));
-    v_output = CoreValue::new_map();
-    core_set(&v_output, CoreValue::from("response_id"), v_id.clone())?;
-    core_set(&v_output, CoreValue::from("text"), v_text.clone())?;
-    core_set(&v_output, CoreValue::from("version"), v_version.clone())?;
-    return Ok(v_output.clone());
-}
-
-#[allow(
-    unused_variables,
-    unused_assignments,
-    unused_mut,
-    unreachable_code,
-    clippy::all
-)]
 fn _evidence_decode_values_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     axir_coverage_mark("_evidence_decode_values_impl");
     let mut v_fields = core_arg(args, 0);
@@ -90545,6 +90918,55 @@ fn _evidence_decode_values_impl(args: &[CoreValue]) -> Result<CoreValue, AxError
         }
     }
     return Ok(v_values.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn chat_session_observe_output(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("chat_session_observe_output");
+    let mut v_gen = core_arg(args, 0);
+    let mut v_state = core_arg(args, 1);
+    let mut v_event = core_arg(args, 2);
+    let mut v_delta = CoreValue::Null;
+    let mut v_empty_list = CoreValue::Null;
+    let mut v_empty_map = CoreValue::Null;
+    let mut v_id = CoreValue::Null;
+    let mut v_output = CoreValue::Null;
+    let mut v_response = CoreValue::Null;
+    let mut v_result = CoreValue::Null;
+    let mut v_results = CoreValue::Null;
+    let mut v_text = CoreValue::Null;
+    let mut v_texts = CoreValue::Null;
+    let mut v_version = CoreValue::Null;
+    v_empty_map = CoreValue::new_map();
+    v_empty_list = CoreValue::new_list();
+    v_texts = core_get(&v_state, &CoreValue::from("texts"), v_empty_map.clone());
+    v_id = core_get(&v_event, &CoreValue::from("response_id"), CoreValue::Null);
+    v_text = core_get(&v_texts, &v_id.clone(), CoreValue::from(""));
+    v_response = core_get(&v_event, &CoreValue::from("response"), CoreValue::Null);
+    v_results = core_get(
+        &v_response,
+        &CoreValue::from("results"),
+        v_empty_list.clone(),
+    );
+    for v_result in core_iter(&v_results)? {
+        let mut v_result = v_result;
+        v_delta = core_get(&v_result, &CoreValue::from("content"), CoreValue::from(""));
+        v_text = core_string_format(&[CoreValue::from("{}{}"), v_text.clone(), v_delta.clone()])?;
+    }
+    core_set(&v_texts, v_id.clone(), v_text.clone())?;
+    core_set(&v_state, CoreValue::from("texts"), v_texts.clone())?;
+    v_version = core_get(&v_state, &CoreValue::from("version"), CoreValue::Num(0f64));
+    v_output = CoreValue::new_map();
+    core_set(&v_output, CoreValue::from("response_id"), v_id.clone())?;
+    core_set(&v_output, CoreValue::from("text"), v_text.clone())?;
+    core_set(&v_output, CoreValue::from("version"), v_version.clone())?;
+    return Ok(v_output.clone());
 }
 
 #[allow(
@@ -90829,50 +91251,6 @@ fn _date_parts_in_zone_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     unreachable_code,
     clippy::all
 )]
-fn chat_session_create_state(args: &[CoreValue]) -> Result<CoreValue, AxError> {
-    axir_coverage_mark("chat_session_create_state");
-    let mut v_model = core_arg(args, 0);
-    let mut v_path = core_arg(args, 1);
-    let mut v_max_steps = core_arg(args, 2);
-    let mut v_pending = CoreValue::Null;
-    let mut v_responses = CoreValue::Null;
-    let mut v_state = CoreValue::Null;
-    let mut v_turns = CoreValue::Null;
-    let mut v_updates = CoreValue::Null;
-    v_state = CoreValue::new_map();
-    v_pending = CoreValue::new_map();
-    v_responses = CoreValue::new_map();
-    v_updates = CoreValue::new_map();
-    core_set(&v_state, CoreValue::from("model"), v_model.clone())?;
-    core_set(&v_state, CoreValue::from("path"), v_path.clone())?;
-    core_set(&v_state, CoreValue::from("max_steps"), v_max_steps.clone())?;
-    core_set(&v_state, CoreValue::from("steps"), CoreValue::Num(0f64))?;
-    core_set(&v_state, CoreValue::from("version"), CoreValue::Num(0f64))?;
-    core_set(&v_state, CoreValue::from("pending"), v_pending.clone())?;
-    core_set(&v_state, CoreValue::from("responses"), v_responses.clone())?;
-    core_set(&v_state, CoreValue::from("updates"), v_updates.clone())?;
-    core_set(
-        &v_state,
-        CoreValue::from("boundary"),
-        CoreValue::Bool(false),
-    )?;
-    core_set(
-        &v_state,
-        CoreValue::from("terminal"),
-        CoreValue::Bool(false),
-    )?;
-    v_turns = CoreValue::new_list();
-    core_set(&v_state, CoreValue::from("turns"), v_turns.clone())?;
-    return Ok(v_state.clone());
-}
-
-#[allow(
-    unused_variables,
-    unused_assignments,
-    unused_mut,
-    unreachable_code,
-    clippy::all
-)]
 fn _filter_optimization_components(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     axir_coverage_mark("_filter_optimization_components");
     let mut v_components = core_arg(args, 0);
@@ -90971,6 +91349,50 @@ fn _filter_optimization_components(args: &[CoreValue]) -> Result<CoreValue, AxEr
         return Err(core_as_error(&v_error));
     }
     return Ok(v_out.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn chat_session_create_state(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("chat_session_create_state");
+    let mut v_model = core_arg(args, 0);
+    let mut v_path = core_arg(args, 1);
+    let mut v_max_steps = core_arg(args, 2);
+    let mut v_pending = CoreValue::Null;
+    let mut v_responses = CoreValue::Null;
+    let mut v_state = CoreValue::Null;
+    let mut v_turns = CoreValue::Null;
+    let mut v_updates = CoreValue::Null;
+    v_state = CoreValue::new_map();
+    v_pending = CoreValue::new_map();
+    v_responses = CoreValue::new_map();
+    v_updates = CoreValue::new_map();
+    core_set(&v_state, CoreValue::from("model"), v_model.clone())?;
+    core_set(&v_state, CoreValue::from("path"), v_path.clone())?;
+    core_set(&v_state, CoreValue::from("max_steps"), v_max_steps.clone())?;
+    core_set(&v_state, CoreValue::from("steps"), CoreValue::Num(0f64))?;
+    core_set(&v_state, CoreValue::from("version"), CoreValue::Num(0f64))?;
+    core_set(&v_state, CoreValue::from("pending"), v_pending.clone())?;
+    core_set(&v_state, CoreValue::from("responses"), v_responses.clone())?;
+    core_set(&v_state, CoreValue::from("updates"), v_updates.clone())?;
+    core_set(
+        &v_state,
+        CoreValue::from("boundary"),
+        CoreValue::Bool(false),
+    )?;
+    core_set(
+        &v_state,
+        CoreValue::from("terminal"),
+        CoreValue::Bool(false),
+    )?;
+    v_turns = CoreValue::new_list();
+    core_set(&v_state, CoreValue::from("turns"), v_turns.clone())?;
+    return Ok(v_state.clone());
 }
 
 #[allow(
@@ -91264,28 +91686,6 @@ fn _date_zone_offset_millis_impl(args: &[CoreValue]) -> Result<CoreValue, AxErro
     unreachable_code,
     clippy::all
 )]
-fn chat_session_target_matches(args: &[CoreValue]) -> Result<CoreValue, AxError> {
-    axir_coverage_mark("chat_session_target_matches");
-    let mut v_target = core_arg(args, 0);
-    let mut v_path = core_arg(args, 1);
-    let mut v_descendant = CoreValue::Null;
-    let mut v_exact = CoreValue::Null;
-    let mut v_matches = CoreValue::Null;
-    let mut v_prefix = CoreValue::Null;
-    v_exact = core_eq(&[v_target.clone(), v_path.clone()])?;
-    v_prefix = core_string_format(&[CoreValue::from("{}/"), v_target.clone()])?;
-    v_descendant = core_string_starts_with(&[v_path.clone(), v_prefix.clone()])?;
-    v_matches = core_or(&[v_exact.clone(), v_descendant.clone()])?;
-    return Ok(v_matches.clone());
-}
-
-#[allow(
-    unused_variables,
-    unused_assignments,
-    unused_mut,
-    unreachable_code,
-    clippy::all
-)]
 fn _date_named_timestamp_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     axir_coverage_mark("_date_named_timestamp_impl");
     let mut v_parts = core_arg(args, 0);
@@ -91319,6 +91719,28 @@ fn _date_named_timestamp_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> 
         return Err(core_as_error(&v_error));
     }
     return Ok(v_timestamp.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn chat_session_target_matches(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("chat_session_target_matches");
+    let mut v_target = core_arg(args, 0);
+    let mut v_path = core_arg(args, 1);
+    let mut v_descendant = CoreValue::Null;
+    let mut v_exact = CoreValue::Null;
+    let mut v_matches = CoreValue::Null;
+    let mut v_prefix = CoreValue::Null;
+    v_exact = core_eq(&[v_target.clone(), v_path.clone()])?;
+    v_prefix = core_string_format(&[CoreValue::from("{}/"), v_target.clone()])?;
+    v_descendant = core_string_starts_with(&[v_path.clone(), v_prefix.clone()])?;
+    v_matches = core_or(&[v_exact.clone(), v_descendant.clone()])?;
+    return Ok(v_matches.clone());
 }
 
 #[allow(
@@ -91464,55 +91886,6 @@ fn _stream_field_type_label_impl(args: &[CoreValue]) -> Result<CoreValue, AxErro
     unreachable_code,
     clippy::all
 )]
-fn chat_session_register_call(args: &[CoreValue]) -> Result<CoreValue, AxError> {
-    axir_coverage_mark("chat_session_register_call");
-    let mut v_state = core_arg(args, 0);
-    let mut v_call = core_arg(args, 1);
-    let mut v_execution = core_arg(args, 2);
-    let mut v_exists = CoreValue::Null;
-    let mut v_id = CoreValue::Null;
-    let mut v_missing = CoreValue::Null;
-    let mut v_pending = CoreValue::Null;
-    let mut v_record = CoreValue::Null;
-    let mut v_terminal = CoreValue::Null;
-    v_terminal = core_get(
-        &v_state,
-        &CoreValue::from("terminal"),
-        CoreValue::Bool(false),
-    );
-    if core_truthy(&v_terminal) {
-        return Ok(CoreValue::Bool(false));
-    }
-    v_id = core_get(&v_call, &CoreValue::from("id"), CoreValue::from(""));
-    v_missing = core_eq(&[v_id.clone(), CoreValue::from("")])?;
-    if core_truthy(&v_missing) {
-        return Err(AxError::runtime("Completed tool calls require a call ID"));
-    }
-    v_pending = core_get(&v_state, &CoreValue::from("pending"), CoreValue::Null);
-    v_exists = core_map_contains(&[v_pending.clone(), v_id.clone()])?;
-    if core_truthy(&v_exists) {
-        return Ok(CoreValue::Bool(false));
-    }
-    v_record = CoreValue::new_map();
-    core_set(&v_record, CoreValue::from("call"), v_call.clone())?;
-    core_set(&v_record, CoreValue::from("execution"), v_execution.clone())?;
-    core_set(
-        &v_record,
-        CoreValue::from("status"),
-        CoreValue::from("running"),
-    )?;
-    core_set(&v_pending, v_id.clone(), v_record.clone())?;
-    core_set(&v_state, CoreValue::from("pending"), v_pending.clone())?;
-    return Ok(CoreValue::Bool(true));
-}
-
-#[allow(
-    unused_variables,
-    unused_assignments,
-    unused_mut,
-    unreachable_code,
-    clippy::all
-)]
 fn _date_parse_range_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     axir_coverage_mark("_date_parse_range_impl");
     let mut v_value = core_arg(args, 0);
@@ -91629,19 +92002,46 @@ fn _build_optimizer_request(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     unreachable_code,
     clippy::all
 )]
-fn chat_session_result(args: &[CoreValue]) -> Result<CoreValue, AxError> {
-    axir_coverage_mark("chat_session_result");
-    let mut v_response = core_arg(args, 0);
-    let mut v_id = core_arg(args, 1);
-    let mut v_empty = CoreValue::Null;
-    v_empty = CoreValue::new_map();
-    v_response = core_map_merge(&[v_response.clone(), v_empty.clone()])?;
+fn chat_session_register_call(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("chat_session_register_call");
+    let mut v_state = core_arg(args, 0);
+    let mut v_call = core_arg(args, 1);
+    let mut v_execution = core_arg(args, 2);
+    let mut v_exists = CoreValue::Null;
+    let mut v_id = CoreValue::Null;
+    let mut v_missing = CoreValue::Null;
+    let mut v_pending = CoreValue::Null;
+    let mut v_record = CoreValue::Null;
+    let mut v_terminal = CoreValue::Null;
+    v_terminal = core_get(
+        &v_state,
+        &CoreValue::from("terminal"),
+        CoreValue::Bool(false),
+    );
+    if core_truthy(&v_terminal) {
+        return Ok(CoreValue::Bool(false));
+    }
+    v_id = core_get(&v_call, &CoreValue::from("id"), CoreValue::from(""));
+    v_missing = core_eq(&[v_id.clone(), CoreValue::from("")])?;
+    if core_truthy(&v_missing) {
+        return Err(AxError::runtime("Completed tool calls require a call ID"));
+    }
+    v_pending = core_get(&v_state, &CoreValue::from("pending"), CoreValue::Null);
+    v_exists = core_map_contains(&[v_pending.clone(), v_id.clone()])?;
+    if core_truthy(&v_exists) {
+        return Ok(CoreValue::Bool(false));
+    }
+    v_record = CoreValue::new_map();
+    core_set(&v_record, CoreValue::from("call"), v_call.clone())?;
+    core_set(&v_record, CoreValue::from("execution"), v_execution.clone())?;
     core_set(
-        &v_response,
-        CoreValue::from("__session_response_id"),
-        v_id.clone(),
+        &v_record,
+        CoreValue::from("status"),
+        CoreValue::from("running"),
     )?;
-    return Ok(v_response.clone());
+    core_set(&v_pending, v_id.clone(), v_record.clone())?;
+    core_set(&v_state, CoreValue::from("pending"), v_pending.clone())?;
+    return Ok(CoreValue::Bool(true));
 }
 
 #[allow(
@@ -91748,6 +92148,64 @@ fn _prepare_optimizer_run(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     unreachable_code,
     clippy::all
 )]
+fn chat_session_result(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("chat_session_result");
+    let mut v_response = core_arg(args, 0);
+    let mut v_id = core_arg(args, 1);
+    let mut v_empty = CoreValue::Null;
+    v_empty = CoreValue::new_map();
+    v_response = core_map_merge(&[v_response.clone(), v_empty.clone()])?;
+    core_set(
+        &v_response,
+        CoreValue::from("__session_response_id"),
+        v_id.clone(),
+    )?;
+    return Ok(v_response.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _date_range_format_error_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_date_range_format_error_impl");
+    let mut v_error = CoreValue::Null;
+    v_error = core_runtime_error(&[CoreValue::from("Invalid range format. Provide a JSON object with \"start\" and \"end\", a two-item array, or an interval using start/end.")])?;
+    return Ok(v_error.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _stream_field_title_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_stream_field_title_impl");
+    let mut v_field = core_arg(args, 0);
+    let mut v_has_title = CoreValue::Null;
+    let mut v_name = CoreValue::Null;
+    let mut v_title = CoreValue::Null;
+    v_name = core_get(&v_field, &CoreValue::from("name"), CoreValue::from(""));
+    v_title = core_get(&v_field, &CoreValue::from("title"), v_name.clone());
+    v_has_title = core_truthy_value(&[v_title.clone()])?;
+    if core_truthy(&v_has_title) {
+        return Ok(v_title.clone());
+    }
+    return Ok(v_name.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
 fn chat_session_record_response(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     axir_coverage_mark("chat_session_record_response");
     let mut v_gen = core_arg(args, 0);
@@ -91795,42 +92253,6 @@ fn chat_session_record_response(args: &[CoreValue]) -> Result<CoreValue, AxError
     }
     core_set(&v_state, CoreValue::from("turns"), v_turns.clone())?;
     return Ok(CoreValue::Null);
-}
-
-#[allow(
-    unused_variables,
-    unused_assignments,
-    unused_mut,
-    unreachable_code,
-    clippy::all
-)]
-fn _date_range_format_error_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
-    axir_coverage_mark("_date_range_format_error_impl");
-    let mut v_error = CoreValue::Null;
-    v_error = core_runtime_error(&[CoreValue::from("Invalid range format. Provide a JSON object with \"start\" and \"end\", a two-item array, or an interval using start/end.")])?;
-    return Ok(v_error.clone());
-}
-
-#[allow(
-    unused_variables,
-    unused_assignments,
-    unused_mut,
-    unreachable_code,
-    clippy::all
-)]
-fn _stream_field_title_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
-    axir_coverage_mark("_stream_field_title_impl");
-    let mut v_field = core_arg(args, 0);
-    let mut v_has_title = CoreValue::Null;
-    let mut v_name = CoreValue::Null;
-    let mut v_title = CoreValue::Null;
-    v_name = core_get(&v_field, &CoreValue::from("name"), CoreValue::from(""));
-    v_title = core_get(&v_field, &CoreValue::from("title"), v_name.clone());
-    v_has_title = core_truthy_value(&[v_title.clone()])?;
-    if core_truthy(&v_has_title) {
-        return Ok(v_title.clone());
-    }
-    return Ok(v_name.clone());
 }
 
 #[allow(
@@ -92119,6 +92541,46 @@ fn _normalize_optimizer_engine_response(args: &[CoreValue]) -> Result<CoreValue,
     unreachable_code,
     clippy::all
 )]
+fn _stream_url_error_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_stream_url_error_impl");
+    let mut v_field = core_arg(args, 0);
+    let mut v_value = core_arg(args, 1);
+    let mut v_error = CoreValue::Null;
+    let mut v_is_string = CoreValue::Null;
+    let mut v_message = CoreValue::Null;
+    let mut v_none = CoreValue::Null;
+    let mut v_not_string = CoreValue::Null;
+    let mut v_shown = CoreValue::Null;
+    let mut v_title = CoreValue::Null;
+    let mut v_type_error = CoreValue::Null;
+    let mut v_type_message = CoreValue::Null;
+    let mut v_valid = CoreValue::Null;
+    v_title = _stream_field_title_impl(&[v_field.clone()])?;
+    v_is_string = core_type_is(&v_value, CoreValue::from("string"));
+    v_not_string = core_not(&[v_is_string.clone()])?;
+    if core_truthy(&v_not_string) {
+        v_shown = _stream_js_string_impl(&[v_value.clone()])?;
+        v_type_message = core_string_format(&[CoreValue::from("Invalid URL for '{}': URL must be a string. Use a valid URL format (e.g., https://example.com). You provided: {}."), v_title.clone(), v_shown.clone()])?;
+        v_type_error = core_validation_error(&[v_type_message.clone()])?;
+        return Ok(v_type_error.clone());
+    }
+    v_valid = core_url_valid(&[v_value.clone()])?;
+    if core_truthy(&v_valid) {
+        v_none = core_none(&[])?;
+        return Ok(v_none.clone());
+    }
+    v_message = core_string_format(&[CoreValue::from("Invalid URL for '{}': Invalid URL format. Expected a valid URL like https://example.com. Use a valid URL format (e.g., https://example.com). You provided: {}."), v_title.clone(), v_value.clone()])?;
+    v_error = core_validation_error(&[v_message.clone()])?;
+    return Ok(v_error.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
 fn chat_session_step_limit_error(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     axir_coverage_mark("chat_session_step_limit_error");
     let mut v_state = core_arg(args, 0);
@@ -92161,77 +92623,6 @@ fn chat_session_step_limit_error(args: &[CoreValue]) -> Result<CoreValue, AxErro
     v_message = core_string_format(&[CoreValue::from("Chat session failed: Maximum steps reached with unincorporated tool results ({}); unresolved calls: {}"), v_count.clone(), v_ids.clone()])?;
     v_error = core_runtime_error(&[v_message.clone()])?;
     return Ok(v_error.clone());
-}
-
-#[allow(
-    unused_variables,
-    unused_assignments,
-    unused_mut,
-    unreachable_code,
-    clippy::all
-)]
-fn _stream_url_error_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
-    axir_coverage_mark("_stream_url_error_impl");
-    let mut v_field = core_arg(args, 0);
-    let mut v_value = core_arg(args, 1);
-    let mut v_error = CoreValue::Null;
-    let mut v_is_string = CoreValue::Null;
-    let mut v_message = CoreValue::Null;
-    let mut v_none = CoreValue::Null;
-    let mut v_not_string = CoreValue::Null;
-    let mut v_shown = CoreValue::Null;
-    let mut v_title = CoreValue::Null;
-    let mut v_type_error = CoreValue::Null;
-    let mut v_type_message = CoreValue::Null;
-    let mut v_valid = CoreValue::Null;
-    v_title = _stream_field_title_impl(&[v_field.clone()])?;
-    v_is_string = core_type_is(&v_value, CoreValue::from("string"));
-    v_not_string = core_not(&[v_is_string.clone()])?;
-    if core_truthy(&v_not_string) {
-        v_shown = _stream_js_string_impl(&[v_value.clone()])?;
-        v_type_message = core_string_format(&[CoreValue::from("Invalid URL for '{}': URL must be a string. Use a valid URL format (e.g., https://example.com). You provided: {}."), v_title.clone(), v_shown.clone()])?;
-        v_type_error = core_validation_error(&[v_type_message.clone()])?;
-        return Ok(v_type_error.clone());
-    }
-    v_valid = core_url_valid(&[v_value.clone()])?;
-    if core_truthy(&v_valid) {
-        v_none = core_none(&[])?;
-        return Ok(v_none.clone());
-    }
-    v_message = core_string_format(&[CoreValue::from("Invalid URL for '{}': Invalid URL format. Expected a valid URL like https://example.com. Use a valid URL format (e.g., https://example.com). You provided: {}."), v_title.clone(), v_value.clone()])?;
-    v_error = core_validation_error(&[v_message.clone()])?;
-    return Ok(v_error.clone());
-}
-
-#[allow(
-    unused_variables,
-    unused_assignments,
-    unused_mut,
-    unreachable_code,
-    clippy::all
-)]
-fn chat_session_final_result(args: &[CoreValue]) -> Result<CoreValue, AxError> {
-    axir_coverage_mark("chat_session_final_result");
-    let mut v_state = core_arg(args, 0);
-    let mut v_response = core_arg(args, 1);
-    let mut v_empty_turns = CoreValue::Null;
-    let mut v_id = CoreValue::Null;
-    let mut v_result = CoreValue::Null;
-    let mut v_turns = CoreValue::Null;
-    v_id = core_get(
-        &v_state,
-        &CoreValue::from("response_id"),
-        CoreValue::from(""),
-    );
-    v_result = chat_session_result(&[v_response.clone(), v_id.clone()])?;
-    v_empty_turns = CoreValue::new_list();
-    v_turns = core_get(&v_state, &CoreValue::from("turns"), v_empty_turns.clone());
-    core_set(
-        &v_result,
-        CoreValue::from("__session_turns"),
-        v_turns.clone(),
-    )?;
-    return Ok(v_result.clone());
 }
 
 #[allow(
@@ -92747,6 +93138,37 @@ fn _regex_quantifier(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     unreachable_code,
     clippy::all
 )]
+fn chat_session_final_result(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("chat_session_final_result");
+    let mut v_state = core_arg(args, 0);
+    let mut v_response = core_arg(args, 1);
+    let mut v_empty_turns = CoreValue::Null;
+    let mut v_id = CoreValue::Null;
+    let mut v_result = CoreValue::Null;
+    let mut v_turns = CoreValue::Null;
+    v_id = core_get(
+        &v_state,
+        &CoreValue::from("response_id"),
+        CoreValue::from(""),
+    );
+    v_result = chat_session_result(&[v_response.clone(), v_id.clone()])?;
+    v_empty_turns = CoreValue::new_list();
+    v_turns = core_get(&v_state, &CoreValue::from("turns"), v_empty_turns.clone());
+    core_set(
+        &v_result,
+        CoreValue::from("__session_turns"),
+        v_turns.clone(),
+    )?;
+    return Ok(v_result.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
 fn chat_session_completion(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     axir_coverage_mark("chat_session_completion");
     let mut v_response = core_arg(args, 0);
@@ -92956,33 +93378,6 @@ fn _build_optimizer_evidence_batch(args: &[CoreValue]) -> Result<CoreValue, AxEr
     unreachable_code,
     clippy::all
 )]
-fn chat_session_normalize_call(args: &[CoreValue]) -> Result<CoreValue, AxError> {
-    axir_coverage_mark("chat_session_normalize_call");
-    let mut v_call = core_arg(args, 0);
-    let mut v_function = CoreValue::Null;
-    let mut v_missing = CoreValue::Null;
-    let mut v_name = CoreValue::Null;
-    let mut v_params = CoreValue::Null;
-    v_function = core_get(&v_call, &CoreValue::from("function"), CoreValue::Null);
-    v_missing = core_is_none(&[v_function.clone()])?;
-    if core_truthy(&v_missing) {
-        v_call = _completion_call_to_chat_impl(&[v_call.clone()])?;
-        v_function = core_get(&v_call, &CoreValue::from("function"), CoreValue::Null);
-    }
-    v_name = core_get(&v_function, &CoreValue::from("name"), CoreValue::Null);
-    v_params = core_get(&v_function, &CoreValue::from("params"), CoreValue::Null);
-    core_set(&v_call, CoreValue::from("name"), v_name.clone())?;
-    core_set(&v_call, CoreValue::from("params"), v_params.clone())?;
-    return Ok(v_call.clone());
-}
-
-#[allow(
-    unused_variables,
-    unused_assignments,
-    unused_mut,
-    unreachable_code,
-    clippy::all
-)]
 fn _date_delimiter_split_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     axir_coverage_mark("_date_delimiter_split_impl");
     let mut v_text = core_arg(args, 0);
@@ -93097,6 +93492,33 @@ fn _date_delimiter_split_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> 
         return Ok(v_split.clone());
     }
     return Ok(v_none.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn chat_session_normalize_call(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("chat_session_normalize_call");
+    let mut v_call = core_arg(args, 0);
+    let mut v_function = CoreValue::Null;
+    let mut v_missing = CoreValue::Null;
+    let mut v_name = CoreValue::Null;
+    let mut v_params = CoreValue::Null;
+    v_function = core_get(&v_call, &CoreValue::from("function"), CoreValue::Null);
+    v_missing = core_is_none(&[v_function.clone()])?;
+    if core_truthy(&v_missing) {
+        v_call = _completion_call_to_chat_impl(&[v_call.clone()])?;
+        v_function = core_get(&v_call, &CoreValue::from("function"), CoreValue::Null);
+    }
+    v_name = core_get(&v_function, &CoreValue::from("name"), CoreValue::Null);
+    v_params = core_get(&v_function, &CoreValue::from("params"), CoreValue::Null);
+    core_set(&v_call, CoreValue::from("name"), v_name.clone())?;
+    core_set(&v_call, CoreValue::from("params"), v_params.clone())?;
+    return Ok(v_call.clone());
 }
 
 #[allow(
@@ -93800,57 +94222,6 @@ fn _render_examples(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     unreachable_code,
     clippy::all
 )]
-fn chat_session_native_update(args: &[CoreValue]) -> Result<CoreValue, AxError> {
-    axir_coverage_mark("chat_session_native_update");
-    let mut v_state = core_arg(args, 0);
-    let mut v_id = core_arg(args, 1);
-    let mut v_baseline = CoreValue::Null;
-    let mut v_empty_baseline = CoreValue::Null;
-    let mut v_native_state = CoreValue::Null;
-    let mut v_new_native = CoreValue::Null;
-    let mut v_record = CoreValue::Null;
-    let mut v_responses = CoreValue::Null;
-    let mut v_terminal = CoreValue::Null;
-    let mut v_updates = CoreValue::Null;
-    v_terminal = core_get(
-        &v_state,
-        &CoreValue::from("terminal"),
-        CoreValue::Bool(false),
-    );
-    if core_truthy(&v_terminal) {
-        return Ok(CoreValue::Bool(false));
-    }
-    v_updates = core_get(&v_state, &CoreValue::from("updates"), CoreValue::Null);
-    v_record = core_get(&v_updates, &v_id.clone(), CoreValue::Null);
-    v_native_state = core_get(&v_record, &CoreValue::from("native_state"), CoreValue::Null);
-    v_new_native = core_is_none(&[v_native_state.clone()])?;
-    if core_truthy(&v_new_native) {
-        core_set(
-            &v_record,
-            CoreValue::from("native_state"),
-            CoreValue::from("awaiting_ack"),
-        )?;
-        v_responses = core_get(&v_state, &CoreValue::from("responses"), CoreValue::Null);
-        v_empty_baseline = CoreValue::new_map();
-        v_baseline = core_map_merge(&[v_empty_baseline.clone(), v_responses.clone()])?;
-        core_set(
-            &v_record,
-            CoreValue::from("native_responses"),
-            v_baseline.clone(),
-        )?;
-        core_set(&v_updates, v_id.clone(), v_record.clone())?;
-        core_set(&v_state, CoreValue::from("updates"), v_updates.clone())?;
-    }
-    return Ok(v_new_native.clone());
-}
-
-#[allow(
-    unused_variables,
-    unused_assignments,
-    unused_mut,
-    unreachable_code,
-    clippy::all
-)]
 fn _date_strip_code_fence_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     axir_coverage_mark("_date_strip_code_fence_impl");
     let mut v_value = core_arg(args, 0);
@@ -93981,13 +94352,48 @@ fn _ace_empty_playbook(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     unreachable_code,
     clippy::all
 )]
-fn _apply_field_processors(args: &[CoreValue]) -> Result<CoreValue, AxError> {
-    axir_coverage_mark("_apply_field_processors");
-    let mut v_gen = core_arg(args, 0);
-    let mut v_output = core_arg(args, 1);
-    let mut v_processed = CoreValue::Null;
-    v_processed = core_axgen_apply_field_processors(&[v_gen.clone(), v_output.clone()])?;
-    return Ok(v_processed.clone());
+fn chat_session_native_update(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("chat_session_native_update");
+    let mut v_state = core_arg(args, 0);
+    let mut v_id = core_arg(args, 1);
+    let mut v_baseline = CoreValue::Null;
+    let mut v_empty_baseline = CoreValue::Null;
+    let mut v_native_state = CoreValue::Null;
+    let mut v_new_native = CoreValue::Null;
+    let mut v_record = CoreValue::Null;
+    let mut v_responses = CoreValue::Null;
+    let mut v_terminal = CoreValue::Null;
+    let mut v_updates = CoreValue::Null;
+    v_terminal = core_get(
+        &v_state,
+        &CoreValue::from("terminal"),
+        CoreValue::Bool(false),
+    );
+    if core_truthy(&v_terminal) {
+        return Ok(CoreValue::Bool(false));
+    }
+    v_updates = core_get(&v_state, &CoreValue::from("updates"), CoreValue::Null);
+    v_record = core_get(&v_updates, &v_id.clone(), CoreValue::Null);
+    v_native_state = core_get(&v_record, &CoreValue::from("native_state"), CoreValue::Null);
+    v_new_native = core_is_none(&[v_native_state.clone()])?;
+    if core_truthy(&v_new_native) {
+        core_set(
+            &v_record,
+            CoreValue::from("native_state"),
+            CoreValue::from("awaiting_ack"),
+        )?;
+        v_responses = core_get(&v_state, &CoreValue::from("responses"), CoreValue::Null);
+        v_empty_baseline = CoreValue::new_map();
+        v_baseline = core_map_merge(&[v_empty_baseline.clone(), v_responses.clone()])?;
+        core_set(
+            &v_record,
+            CoreValue::from("native_responses"),
+            v_baseline.clone(),
+        )?;
+        core_set(&v_updates, v_id.clone(), v_record.clone())?;
+        core_set(&v_state, CoreValue::from("updates"), v_updates.clone())?;
+    }
+    return Ok(v_new_native.clone());
 }
 
 #[allow(
@@ -93997,40 +94403,13 @@ fn _apply_field_processors(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     unreachable_code,
     clippy::all
 )]
-fn chat_session_native_wait(args: &[CoreValue]) -> Result<CoreValue, AxError> {
-    axir_coverage_mark("chat_session_native_wait");
-    let mut v_state = core_arg(args, 0);
-    let mut v_has_native = CoreValue::Null;
-    let mut v_id = CoreValue::Null;
-    let mut v_ids = CoreValue::Null;
-    let mut v_native_state = CoreValue::Null;
-    let mut v_queued = CoreValue::Null;
-    let mut v_record = CoreValue::Null;
-    let mut v_status = CoreValue::Null;
-    let mut v_successor = CoreValue::Null;
-    let mut v_updates = CoreValue::Null;
-    let mut v_waiting = CoreValue::Null;
-    v_updates = core_get(&v_state, &CoreValue::from("updates"), CoreValue::Null);
-    v_ids = core_map_keys(&[v_updates.clone()])?;
-    for v_id in core_iter(&v_ids)? {
-        let mut v_id = v_id;
-        v_record = core_get(&v_updates, &v_id.clone(), CoreValue::Null);
-        v_native_state = core_get(&v_record, &CoreValue::from("native_state"), CoreValue::Null);
-        v_has_native = core_is_not_none(&[v_native_state.clone()])?;
-        if core_truthy(&v_has_native) {
-            v_status = core_get(&v_record, &CoreValue::from("status"), CoreValue::Null);
-            v_queued = core_eq(&[v_status.clone(), CoreValue::from("queued")])?;
-            v_successor = core_eq(&[
-                v_native_state.clone(),
-                CoreValue::from("awaiting_successor"),
-            ])?;
-            v_waiting = core_or(&[v_queued.clone(), v_successor.clone()])?;
-            if core_truthy(&v_waiting) {
-                return Ok(CoreValue::Bool(true));
-            }
-        }
-    }
-    return Ok(CoreValue::Bool(false));
+fn _apply_field_processors(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_apply_field_processors");
+    let mut v_gen = core_arg(args, 0);
+    let mut v_output = core_arg(args, 1);
+    let mut v_processed = CoreValue::Null;
+    v_processed = core_axgen_apply_field_processors(&[v_gen.clone(), v_output.clone()])?;
+    return Ok(v_processed.clone());
 }
 
 #[allow(
@@ -94622,6 +95001,49 @@ fn _stream_field_value_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     core_set(&v_out, CoreValue::from("has"), CoreValue::Bool(true))?;
     core_set(&v_out, CoreValue::from("value"), v_value.clone())?;
     return Ok(v_out.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn chat_session_native_wait(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("chat_session_native_wait");
+    let mut v_state = core_arg(args, 0);
+    let mut v_has_native = CoreValue::Null;
+    let mut v_id = CoreValue::Null;
+    let mut v_ids = CoreValue::Null;
+    let mut v_native_state = CoreValue::Null;
+    let mut v_queued = CoreValue::Null;
+    let mut v_record = CoreValue::Null;
+    let mut v_status = CoreValue::Null;
+    let mut v_successor = CoreValue::Null;
+    let mut v_updates = CoreValue::Null;
+    let mut v_waiting = CoreValue::Null;
+    v_updates = core_get(&v_state, &CoreValue::from("updates"), CoreValue::Null);
+    v_ids = core_map_keys(&[v_updates.clone()])?;
+    for v_id in core_iter(&v_ids)? {
+        let mut v_id = v_id;
+        v_record = core_get(&v_updates, &v_id.clone(), CoreValue::Null);
+        v_native_state = core_get(&v_record, &CoreValue::from("native_state"), CoreValue::Null);
+        v_has_native = core_is_not_none(&[v_native_state.clone()])?;
+        if core_truthy(&v_has_native) {
+            v_status = core_get(&v_record, &CoreValue::from("status"), CoreValue::Null);
+            v_queued = core_eq(&[v_status.clone(), CoreValue::from("queued")])?;
+            v_successor = core_eq(&[
+                v_native_state.clone(),
+                CoreValue::from("awaiting_successor"),
+            ])?;
+            v_waiting = core_or(&[v_queued.clone(), v_successor.clone()])?;
+            if core_truthy(&v_waiting) {
+                return Ok(CoreValue::Bool(true));
+            }
+        }
+    }
+    return Ok(CoreValue::Bool(false));
 }
 
 #[allow(
@@ -95785,6 +96207,40 @@ fn _parse_json_string_for_field(args: &[CoreValue]) -> Result<CoreValue, AxError
     unreachable_code,
     clippy::all
 )]
+fn _date_skip_space_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_date_skip_space_impl");
+    let mut v_units = core_arg(args, 0);
+    let mut v_start = core_arg(args, 1);
+    let mut v_end = core_arg(args, 2);
+    let mut v_cursor = CoreValue::Null;
+    let mut v_done = CoreValue::Null;
+    let mut v_not_space = CoreValue::Null;
+    let mut v_space = CoreValue::Null;
+    let mut v_unit = CoreValue::Null;
+    v_cursor = v_start.clone();
+    loop {
+        v_done = core_gte(&[v_cursor.clone(), v_end.clone()])?;
+        if core_truthy(&v_done) {
+            break;
+        }
+        v_unit = core_get(&v_units, &v_cursor.clone(), CoreValue::Num(0f64));
+        v_space = _date_space_impl(&[v_unit.clone()])?;
+        v_not_space = core_not(&[v_space.clone()])?;
+        if core_truthy(&v_not_space) {
+            break;
+        }
+        v_cursor = core_add(&[v_cursor.clone(), CoreValue::Num(1f64)])?;
+    }
+    return Ok(v_cursor.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
 fn chat_session_boundary_action(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     axir_coverage_mark("chat_session_boundary_action");
     let mut v_state = core_arg(args, 0);
@@ -95893,40 +96349,6 @@ fn chat_session_boundary_action(args: &[CoreValue]) -> Result<CoreValue, AxError
         )?;
     }
     return Ok(v_action.clone());
-}
-
-#[allow(
-    unused_variables,
-    unused_assignments,
-    unused_mut,
-    unreachable_code,
-    clippy::all
-)]
-fn _date_skip_space_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
-    axir_coverage_mark("_date_skip_space_impl");
-    let mut v_units = core_arg(args, 0);
-    let mut v_start = core_arg(args, 1);
-    let mut v_end = core_arg(args, 2);
-    let mut v_cursor = CoreValue::Null;
-    let mut v_done = CoreValue::Null;
-    let mut v_not_space = CoreValue::Null;
-    let mut v_space = CoreValue::Null;
-    let mut v_unit = CoreValue::Null;
-    v_cursor = v_start.clone();
-    loop {
-        v_done = core_gte(&[v_cursor.clone(), v_end.clone()])?;
-        if core_truthy(&v_done) {
-            break;
-        }
-        v_unit = core_get(&v_units, &v_cursor.clone(), CoreValue::Num(0f64));
-        v_space = _date_space_impl(&[v_unit.clone()])?;
-        v_not_space = core_not(&[v_space.clone()])?;
-        if core_truthy(&v_not_space) {
-            break;
-        }
-        v_cursor = core_add(&[v_cursor.clone(), CoreValue::Num(1f64)])?;
-    }
-    return Ok(v_cursor.clone());
 }
 
 #[allow(
@@ -96215,45 +96637,6 @@ fn _parse_json_string_fields(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     unreachable_code,
     clippy::all
 )]
-fn chat_session_mark_submitted(args: &[CoreValue]) -> Result<CoreValue, AxError> {
-    axir_coverage_mark("chat_session_mark_submitted");
-    let mut v_state = core_arg(args, 0);
-    let mut v_ids = core_arg(args, 1);
-    let mut v_id = CoreValue::Null;
-    let mut v_pending = CoreValue::Null;
-    let mut v_record = CoreValue::Null;
-    v_pending = core_get(&v_state, &CoreValue::from("pending"), CoreValue::Null);
-    for v_id in core_iter(&v_ids)? {
-        let mut v_id = v_id;
-        v_record = core_get(&v_pending, &v_id.clone(), CoreValue::Null);
-        core_set(
-            &v_record,
-            CoreValue::from("status"),
-            CoreValue::from("sent"),
-        )?;
-        core_set(&v_pending, v_id.clone(), v_record.clone())?;
-    }
-    core_set(&v_state, CoreValue::from("pending"), v_pending.clone())?;
-    core_set(
-        &v_state,
-        CoreValue::from("boundary"),
-        CoreValue::Bool(false),
-    )?;
-    core_set(
-        &v_state,
-        CoreValue::from("needs_continuation"),
-        CoreValue::Bool(false),
-    )?;
-    return Ok(CoreValue::Null);
-}
-
-#[allow(
-    unused_variables,
-    unused_assignments,
-    unused_mut,
-    unreachable_code,
-    clippy::all
-)]
 fn _date_is_line_terminator_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     axir_coverage_mark("_date_is_line_terminator_impl");
     let mut v_unit = core_arg(args, 0);
@@ -96338,6 +96721,45 @@ fn _stream_text_note_field_impl(args: &[CoreValue]) -> Result<CoreValue, AxError
     unreachable_code,
     clippy::all
 )]
+fn chat_session_mark_submitted(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("chat_session_mark_submitted");
+    let mut v_state = core_arg(args, 0);
+    let mut v_ids = core_arg(args, 1);
+    let mut v_id = CoreValue::Null;
+    let mut v_pending = CoreValue::Null;
+    let mut v_record = CoreValue::Null;
+    v_pending = core_get(&v_state, &CoreValue::from("pending"), CoreValue::Null);
+    for v_id in core_iter(&v_ids)? {
+        let mut v_id = v_id;
+        v_record = core_get(&v_pending, &v_id.clone(), CoreValue::Null);
+        core_set(
+            &v_record,
+            CoreValue::from("status"),
+            CoreValue::from("sent"),
+        )?;
+        core_set(&v_pending, v_id.clone(), v_record.clone())?;
+    }
+    core_set(&v_state, CoreValue::from("pending"), v_pending.clone())?;
+    core_set(
+        &v_state,
+        CoreValue::from("boundary"),
+        CoreValue::Bool(false),
+    )?;
+    core_set(
+        &v_state,
+        CoreValue::from("needs_continuation"),
+        CoreValue::Bool(false),
+    )?;
+    return Ok(CoreValue::Null);
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
 fn _parse_json_string_for_fields(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     axir_coverage_mark("_parse_json_string_for_fields");
     let mut v_fields_map = core_arg(args, 0);
@@ -96367,6 +96789,33 @@ fn _parse_json_string_for_fields(args: &[CoreValue]) -> Result<CoreValue, AxErro
         }
     }
     return Ok(v_values.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _date_ascii_letter_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_date_ascii_letter_impl");
+    let mut v_unit = core_arg(args, 0);
+    let mut v_letter = CoreValue::Null;
+    let mut v_lower = CoreValue::Null;
+    let mut v_lower_high = CoreValue::Null;
+    let mut v_lower_low = CoreValue::Null;
+    let mut v_upper = CoreValue::Null;
+    let mut v_upper_high = CoreValue::Null;
+    let mut v_upper_low = CoreValue::Null;
+    v_upper_low = core_gte(&[v_unit.clone(), CoreValue::Num(65f64)])?;
+    v_upper_high = core_lte(&[v_unit.clone(), CoreValue::Num(90f64)])?;
+    v_upper = core_and(&[v_upper_low.clone(), v_upper_high.clone()])?;
+    v_lower_low = core_gte(&[v_unit.clone(), CoreValue::Num(97f64)])?;
+    v_lower_high = core_lte(&[v_unit.clone(), CoreValue::Num(122f64)])?;
+    v_lower = core_and(&[v_lower_low.clone(), v_lower_high.clone()])?;
+    v_letter = core_or(&[v_upper.clone(), v_lower.clone()])?;
+    return Ok(v_letter.clone());
 }
 
 #[allow(
@@ -96429,33 +96878,6 @@ fn chat_session_queue_update(args: &[CoreValue]) -> Result<CoreValue, AxError> {
         CoreValue::Bool(true),
     )?;
     return Ok(CoreValue::Bool(true));
-}
-
-#[allow(
-    unused_variables,
-    unused_assignments,
-    unused_mut,
-    unreachable_code,
-    clippy::all
-)]
-fn _date_ascii_letter_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
-    axir_coverage_mark("_date_ascii_letter_impl");
-    let mut v_unit = core_arg(args, 0);
-    let mut v_letter = CoreValue::Null;
-    let mut v_lower = CoreValue::Null;
-    let mut v_lower_high = CoreValue::Null;
-    let mut v_lower_low = CoreValue::Null;
-    let mut v_upper = CoreValue::Null;
-    let mut v_upper_high = CoreValue::Null;
-    let mut v_upper_low = CoreValue::Null;
-    v_upper_low = core_gte(&[v_unit.clone(), CoreValue::Num(65f64)])?;
-    v_upper_high = core_lte(&[v_unit.clone(), CoreValue::Num(90f64)])?;
-    v_upper = core_and(&[v_upper_low.clone(), v_upper_high.clone()])?;
-    v_lower_low = core_gte(&[v_unit.clone(), CoreValue::Num(97f64)])?;
-    v_lower_high = core_lte(&[v_unit.clone(), CoreValue::Num(122f64)])?;
-    v_lower = core_and(&[v_lower_low.clone(), v_lower_high.clone()])?;
-    v_letter = core_or(&[v_upper.clone(), v_lower.clone()])?;
-    return Ok(v_letter.clone());
 }
 
 #[allow(
@@ -97298,6 +97720,26 @@ fn _validate_exact_output_keys(args: &[CoreValue]) -> Result<CoreValue, AxError>
     unreachable_code,
     clippy::all
 )]
+fn _regex_state(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_regex_state");
+    let mut v_pos = core_arg(args, 0);
+    let mut v_caps = core_arg(args, 1);
+    let mut v_t1 = CoreValue::Null;
+    let mut v_t2 = CoreValue::Null;
+    v_t1 = CoreValue::new_map();
+    core_set(&v_t1, CoreValue::from("pos"), v_pos.clone())?;
+    v_t2 = _regex_copy_map(&[v_caps.clone()])?;
+    core_set(&v_t1, CoreValue::from("caps"), v_t2.clone())?;
+    return Ok(v_t1.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
 fn chat_session_record_unresolved(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     axir_coverage_mark("chat_session_record_unresolved");
     let mut v_gen = core_arg(args, 0);
@@ -97346,26 +97788,6 @@ fn chat_session_record_unresolved(args: &[CoreValue]) -> Result<CoreValue, AxErr
     }
     core_set(&v_state, CoreValue::from("pending"), v_pending.clone())?;
     return Ok(CoreValue::Null);
-}
-
-#[allow(
-    unused_variables,
-    unused_assignments,
-    unused_mut,
-    unreachable_code,
-    clippy::all
-)]
-fn _regex_state(args: &[CoreValue]) -> Result<CoreValue, AxError> {
-    axir_coverage_mark("_regex_state");
-    let mut v_pos = core_arg(args, 0);
-    let mut v_caps = core_arg(args, 1);
-    let mut v_t1 = CoreValue::Null;
-    let mut v_t2 = CoreValue::Null;
-    v_t1 = CoreValue::new_map();
-    core_set(&v_t1, CoreValue::from("pos"), v_pos.clone())?;
-    v_t2 = _regex_copy_map(&[v_caps.clone()])?;
-    core_set(&v_t1, CoreValue::from("caps"), v_t2.clone())?;
-    return Ok(v_t1.clone());
 }
 
 #[allow(
@@ -97451,22 +97873,6 @@ fn _regex_capture_ids(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     unreachable_code,
     clippy::all
 )]
-fn chat_session_close_state(args: &[CoreValue]) -> Result<CoreValue, AxError> {
-    axir_coverage_mark("chat_session_close_state");
-    let mut v_state = core_arg(args, 0);
-    let mut v_unresolved = CoreValue::Null;
-    core_set(&v_state, CoreValue::from("terminal"), CoreValue::Bool(true))?;
-    v_unresolved = chat_session_unresolved(&[v_state.clone()])?;
-    return Ok(v_unresolved.clone());
-}
-
-#[allow(
-    unused_variables,
-    unused_assignments,
-    unused_mut,
-    unreachable_code,
-    clippy::all
-)]
 fn _date_digits_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     axir_coverage_mark("_date_digits_impl");
     let mut v_units = core_arg(args, 0);
@@ -97511,6 +97917,61 @@ fn _date_digits_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
         v_index = core_add(&[v_index.clone(), CoreValue::Num(1f64)])?;
     }
     return Ok(v_value.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn chat_session_close_state(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("chat_session_close_state");
+    let mut v_state = core_arg(args, 0);
+    let mut v_unresolved = CoreValue::Null;
+    core_set(&v_state, CoreValue::from("terminal"), CoreValue::Bool(true))?;
+    v_unresolved = chat_session_unresolved(&[v_state.clone()])?;
+    return Ok(v_unresolved.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _tool_spec_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_tool_spec_impl");
+    let mut v_fn = core_arg(args, 0);
+    let mut v_background = CoreValue::Null;
+    let mut v_description = CoreValue::Null;
+    let mut v_execution = CoreValue::Null;
+    let mut v_name = CoreValue::Null;
+    let mut v_parameters = CoreValue::Null;
+    let mut v_spec = CoreValue::Null;
+    v_spec = CoreValue::new_map();
+    v_name = core_get(&v_fn, &CoreValue::from("name"), CoreValue::Null);
+    v_description = core_get(&v_fn, &CoreValue::from("description"), CoreValue::Null);
+    v_parameters = core_get(&v_fn, &CoreValue::from("parameters"), CoreValue::Null);
+    core_set(&v_spec, CoreValue::from("name"), v_name.clone())?;
+    core_set(
+        &v_spec,
+        CoreValue::from("description"),
+        v_description.clone(),
+    )?;
+    core_set(&v_spec, CoreValue::from("parameters"), v_parameters.clone())?;
+    v_execution = core_get(
+        &v_fn,
+        &CoreValue::from("execution"),
+        CoreValue::from("blocking"),
+    );
+    v_background = core_eq(&[v_execution.clone(), CoreValue::from("background")])?;
+    if core_truthy(&v_background) {
+        core_set(&v_spec, CoreValue::from("execution"), v_execution.clone())?;
+    }
+    return Ok(v_spec.clone());
 }
 
 #[allow(
@@ -97727,45 +98188,6 @@ fn chat_session_transition(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     v_action = chat_session_boundary_action(&[v_state.clone()])?;
     core_set(&v_action, CoreValue::from("changed"), v_changed.clone())?;
     return Ok(v_action.clone());
-}
-
-#[allow(
-    unused_variables,
-    unused_assignments,
-    unused_mut,
-    unreachable_code,
-    clippy::all
-)]
-fn _tool_spec_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
-    axir_coverage_mark("_tool_spec_impl");
-    let mut v_fn = core_arg(args, 0);
-    let mut v_background = CoreValue::Null;
-    let mut v_description = CoreValue::Null;
-    let mut v_execution = CoreValue::Null;
-    let mut v_name = CoreValue::Null;
-    let mut v_parameters = CoreValue::Null;
-    let mut v_spec = CoreValue::Null;
-    v_spec = CoreValue::new_map();
-    v_name = core_get(&v_fn, &CoreValue::from("name"), CoreValue::Null);
-    v_description = core_get(&v_fn, &CoreValue::from("description"), CoreValue::Null);
-    v_parameters = core_get(&v_fn, &CoreValue::from("parameters"), CoreValue::Null);
-    core_set(&v_spec, CoreValue::from("name"), v_name.clone())?;
-    core_set(
-        &v_spec,
-        CoreValue::from("description"),
-        v_description.clone(),
-    )?;
-    core_set(&v_spec, CoreValue::from("parameters"), v_parameters.clone())?;
-    v_execution = core_get(
-        &v_fn,
-        &CoreValue::from("execution"),
-        CoreValue::from("blocking"),
-    );
-    v_background = core_eq(&[v_execution.clone(), CoreValue::from("background")])?;
-    if core_truthy(&v_background) {
-        core_set(&v_spec, CoreValue::from("execution"), v_execution.clone())?;
-    }
-    return Ok(v_spec.clone());
 }
 
 #[allow(
@@ -99342,131 +99764,6 @@ fn chat_session_tool_argument_errors(args: &[CoreValue]) -> Result<CoreValue, Ax
     unreachable_code,
     clippy::all
 )]
-fn chat_session_tool_argument_error(args: &[CoreValue]) -> Result<CoreValue, AxError> {
-    axir_coverage_mark("chat_session_tool_argument_error");
-    let mut v_name = core_arg(args, 0);
-    let mut v_schema = core_arg(args, 1);
-    let mut v_arguments = core_arg(args, 2);
-    let mut v_bullet = CoreValue::Null;
-    let mut v_bullets = CoreValue::Null;
-    let mut v_count = CoreValue::Null;
-    let mut v_description = CoreValue::Null;
-    let mut v_empty = CoreValue::Null;
-    let mut v_enum_count = CoreValue::Null;
-    let mut v_enum_joined = CoreValue::Null;
-    let mut v_enum_list = CoreValue::Null;
-    let mut v_enum_null = CoreValue::Null;
-    let mut v_enum_text = CoreValue::Null;
-    let mut v_enum_texts = CoreValue::Null;
-    let mut v_enum_value = CoreValue::Null;
-    let mut v_enum_values = CoreValue::Null;
-    let mut v_errors = CoreValue::Null;
-    let mut v_failure = CoreValue::Null;
-    let mut v_field = CoreValue::Null;
-    let mut v_has_description = CoreValue::Null;
-    let mut v_has_enum = CoreValue::Null;
-    let mut v_joined = CoreValue::Null;
-    let mut v_message = CoreValue::Null;
-    let mut v_nothing = CoreValue::Null;
-    let mut v_properties = CoreValue::Null;
-    let mut v_properties_map = CoreValue::Null;
-    let mut v_property = CoreValue::Null;
-    let mut v_property_description = CoreValue::Null;
-    let mut v_property_map = CoreValue::Null;
-    let mut v_text = CoreValue::Null;
-    let mut v_valid = CoreValue::Null;
-    v_errors = chat_session_tool_argument_errors(&[v_schema.clone(), v_arguments.clone()])?;
-    v_count = core_len(&[v_errors.clone()])?;
-    v_valid = core_eq(&[v_count.clone(), CoreValue::Num(0f64)])?;
-    if core_truthy(&v_valid) {
-        v_nothing = core_none(&[])?;
-        return Ok(v_nothing.clone());
-    }
-    v_empty = CoreValue::new_map();
-    v_properties = core_get(&v_schema, &CoreValue::from("properties"), v_empty.clone());
-    v_properties_map = core_type_is(&v_properties, CoreValue::from("object"));
-    if core_truthy(&v_properties_map) {
-    } else {
-        v_properties = v_empty.clone();
-    }
-    v_bullets = CoreValue::new_list();
-    for v_failure in core_iter(&v_errors)? {
-        let mut v_failure = v_failure;
-        v_field = core_get(
-            &v_failure,
-            &CoreValue::from("field"),
-            CoreValue::from("arguments"),
-        );
-        v_message = core_get(&v_failure, &CoreValue::from("message"), CoreValue::from(""));
-        v_description = CoreValue::from("");
-        v_property = core_get(&v_properties, &v_field.clone(), CoreValue::Null);
-        v_property_map = core_type_is(&v_property, CoreValue::from("object"));
-        if core_truthy(&v_property_map) {
-            v_has_description =
-                core_map_contains(&[v_property.clone(), CoreValue::from("description")])?;
-            v_property_description = core_get(
-                &v_property,
-                &CoreValue::from("description"),
-                CoreValue::from(""),
-            );
-            v_description = core_string_str(&[v_property_description.clone()])?;
-            v_enum_values = core_get(&v_property, &CoreValue::from("enum"), CoreValue::Null);
-            v_enum_list = core_type_is(&v_enum_values, CoreValue::from("list"));
-            if core_truthy(&v_enum_list) {
-                v_enum_count = core_len(&[v_enum_values.clone()])?;
-                v_has_enum = core_gt(&[v_enum_count.clone(), CoreValue::Num(0f64)])?;
-                if core_truthy(&v_has_enum) {
-                    if core_truthy(&v_has_description) {
-                    } else {
-                        v_description = CoreValue::from("undefined");
-                    }
-                    v_enum_texts = CoreValue::new_list();
-                    for v_enum_value in core_iter(&v_enum_values)? {
-                        let mut v_enum_value = v_enum_value;
-                        v_enum_null = core_is_none(&[v_enum_value.clone()])?;
-                        v_enum_text = CoreValue::from("");
-                        if core_truthy(&v_enum_null) {
-                        } else {
-                            v_enum_text = core_string_str(&[v_enum_value.clone()])?;
-                        }
-                        core_append(&v_enum_texts, v_enum_text.clone())?;
-                    }
-                    v_enum_joined =
-                        core_string_join_intrinsic(&[CoreValue::from(", "), v_enum_texts.clone()])?;
-                    v_description = core_string_format(&[
-                        CoreValue::from("{} Allowed values are: {}"),
-                        v_description.clone(),
-                        v_enum_joined.clone(),
-                    ])?;
-                }
-            }
-        }
-        v_bullet = core_string_format(&[
-            CoreValue::from("- `{}` - {} ({})."),
-            v_field.clone(),
-            v_message.clone(),
-            v_description.clone(),
-        ])?;
-        core_append(&v_bullets, v_bullet.clone())?;
-    }
-    v_joined = core_string_join_intrinsic(&[CoreValue::from("\n"), v_bullets.clone()])?;
-    v_text = core_string_format(&[
-        CoreValue::from(
-            "Errors In Function Arguments: Fix the following invalid arguments to '{}'\n{}",
-        ),
-        v_name.clone(),
-        v_joined.clone(),
-    ])?;
-    return Ok(v_text.clone());
-}
-
-#[allow(
-    unused_variables,
-    unused_assignments,
-    unused_mut,
-    unreachable_code,
-    clippy::all
-)]
 fn _tool_result_message_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     axir_coverage_mark("_tool_result_message_impl");
     let mut v_call = core_arg(args, 0);
@@ -99708,6 +100005,131 @@ fn _stream_text_missed_fields_impl(args: &[CoreValue]) -> Result<CoreValue, AxEr
         }
     }
     return Ok(CoreValue::Null);
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn chat_session_tool_argument_error(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("chat_session_tool_argument_error");
+    let mut v_name = core_arg(args, 0);
+    let mut v_schema = core_arg(args, 1);
+    let mut v_arguments = core_arg(args, 2);
+    let mut v_bullet = CoreValue::Null;
+    let mut v_bullets = CoreValue::Null;
+    let mut v_count = CoreValue::Null;
+    let mut v_description = CoreValue::Null;
+    let mut v_empty = CoreValue::Null;
+    let mut v_enum_count = CoreValue::Null;
+    let mut v_enum_joined = CoreValue::Null;
+    let mut v_enum_list = CoreValue::Null;
+    let mut v_enum_null = CoreValue::Null;
+    let mut v_enum_text = CoreValue::Null;
+    let mut v_enum_texts = CoreValue::Null;
+    let mut v_enum_value = CoreValue::Null;
+    let mut v_enum_values = CoreValue::Null;
+    let mut v_errors = CoreValue::Null;
+    let mut v_failure = CoreValue::Null;
+    let mut v_field = CoreValue::Null;
+    let mut v_has_description = CoreValue::Null;
+    let mut v_has_enum = CoreValue::Null;
+    let mut v_joined = CoreValue::Null;
+    let mut v_message = CoreValue::Null;
+    let mut v_nothing = CoreValue::Null;
+    let mut v_properties = CoreValue::Null;
+    let mut v_properties_map = CoreValue::Null;
+    let mut v_property = CoreValue::Null;
+    let mut v_property_description = CoreValue::Null;
+    let mut v_property_map = CoreValue::Null;
+    let mut v_text = CoreValue::Null;
+    let mut v_valid = CoreValue::Null;
+    v_errors = chat_session_tool_argument_errors(&[v_schema.clone(), v_arguments.clone()])?;
+    v_count = core_len(&[v_errors.clone()])?;
+    v_valid = core_eq(&[v_count.clone(), CoreValue::Num(0f64)])?;
+    if core_truthy(&v_valid) {
+        v_nothing = core_none(&[])?;
+        return Ok(v_nothing.clone());
+    }
+    v_empty = CoreValue::new_map();
+    v_properties = core_get(&v_schema, &CoreValue::from("properties"), v_empty.clone());
+    v_properties_map = core_type_is(&v_properties, CoreValue::from("object"));
+    if core_truthy(&v_properties_map) {
+    } else {
+        v_properties = v_empty.clone();
+    }
+    v_bullets = CoreValue::new_list();
+    for v_failure in core_iter(&v_errors)? {
+        let mut v_failure = v_failure;
+        v_field = core_get(
+            &v_failure,
+            &CoreValue::from("field"),
+            CoreValue::from("arguments"),
+        );
+        v_message = core_get(&v_failure, &CoreValue::from("message"), CoreValue::from(""));
+        v_description = CoreValue::from("");
+        v_property = core_get(&v_properties, &v_field.clone(), CoreValue::Null);
+        v_property_map = core_type_is(&v_property, CoreValue::from("object"));
+        if core_truthy(&v_property_map) {
+            v_has_description =
+                core_map_contains(&[v_property.clone(), CoreValue::from("description")])?;
+            v_property_description = core_get(
+                &v_property,
+                &CoreValue::from("description"),
+                CoreValue::from(""),
+            );
+            v_description = core_string_str(&[v_property_description.clone()])?;
+            v_enum_values = core_get(&v_property, &CoreValue::from("enum"), CoreValue::Null);
+            v_enum_list = core_type_is(&v_enum_values, CoreValue::from("list"));
+            if core_truthy(&v_enum_list) {
+                v_enum_count = core_len(&[v_enum_values.clone()])?;
+                v_has_enum = core_gt(&[v_enum_count.clone(), CoreValue::Num(0f64)])?;
+                if core_truthy(&v_has_enum) {
+                    if core_truthy(&v_has_description) {
+                    } else {
+                        v_description = CoreValue::from("undefined");
+                    }
+                    v_enum_texts = CoreValue::new_list();
+                    for v_enum_value in core_iter(&v_enum_values)? {
+                        let mut v_enum_value = v_enum_value;
+                        v_enum_null = core_is_none(&[v_enum_value.clone()])?;
+                        v_enum_text = CoreValue::from("");
+                        if core_truthy(&v_enum_null) {
+                        } else {
+                            v_enum_text = core_string_str(&[v_enum_value.clone()])?;
+                        }
+                        core_append(&v_enum_texts, v_enum_text.clone())?;
+                    }
+                    v_enum_joined =
+                        core_string_join_intrinsic(&[CoreValue::from(", "), v_enum_texts.clone()])?;
+                    v_description = core_string_format(&[
+                        CoreValue::from("{} Allowed values are: {}"),
+                        v_description.clone(),
+                        v_enum_joined.clone(),
+                    ])?;
+                }
+            }
+        }
+        v_bullet = core_string_format(&[
+            CoreValue::from("- `{}` - {} ({})."),
+            v_field.clone(),
+            v_message.clone(),
+            v_description.clone(),
+        ])?;
+        core_append(&v_bullets, v_bullet.clone())?;
+    }
+    v_joined = core_string_join_intrinsic(&[CoreValue::from("\n"), v_bullets.clone()])?;
+    v_text = core_string_format(&[
+        CoreValue::from(
+            "Errors In Function Arguments: Fix the following invalid arguments to '{}'\n{}",
+        ),
+        v_name.clone(),
+        v_joined.clone(),
+    ])?;
+    return Ok(v_text.clone());
 }
 
 #[allow(
@@ -108278,6 +108700,38 @@ fn _function_result_text_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> 
     unreachable_code,
     clippy::all
 )]
+fn _format_tool_result_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_format_tool_result_impl");
+    let mut v_result = core_arg(args, 0);
+    let mut v_options = core_arg(args, 1);
+    let mut v_empty = CoreValue::Null;
+    let mut v_formatted = CoreValue::Null;
+    let mut v_has_content = CoreValue::Null;
+    let mut v_text = CoreValue::Null;
+    let mut v_typed = CoreValue::Null;
+    v_typed = _typed_tool_result_impl(&[v_result.clone()])?;
+    v_has_content = core_is_not_none(&[v_typed.clone()])?;
+    if core_truthy(&v_has_content) {
+        v_text = core_get(&v_typed, &CoreValue::from("result"), CoreValue::Null);
+        v_empty = core_eq(&[v_text.clone(), CoreValue::from("")])?;
+        if core_truthy(&v_empty) {
+            core_set(&v_typed, CoreValue::from("result"), CoreValue::from("done"))?;
+        }
+        return Ok(v_typed.clone());
+    }
+    v_text = _function_result_text_impl(&[v_result.clone(), v_options.clone()])?;
+    v_formatted = CoreValue::new_map();
+    core_set(&v_formatted, CoreValue::from("result"), v_text.clone())?;
+    return Ok(v_formatted.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
 fn _stream_marker_incomplete_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     axir_coverage_mark("_stream_marker_incomplete_impl");
     let mut v_marker = core_arg(args, 0);
@@ -108319,6 +108773,83 @@ fn _stream_marker_incomplete_impl(args: &[CoreValue]) -> Result<CoreValue, AxErr
     unreachable_code,
     clippy::all
 )]
+fn _stream_apply_structured_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_stream_apply_structured_impl");
+    let mut v_state = core_arg(args, 0);
+    let mut v_fields = core_arg(args, 1);
+    let mut v_parsed = core_arg(args, 2);
+    let mut v_marker = core_arg(args, 3);
+    let mut v_held = core_arg(args, 4);
+    let mut v_delta = CoreValue::Null;
+    let mut v_delta_key = CoreValue::Null;
+    let mut v_delta_keys = CoreValue::Null;
+    let mut v_delta_value = CoreValue::Null;
+    let mut v_deltas = CoreValue::Null;
+    let mut v_empty_delta = CoreValue::Null;
+    let mut v_empty_full = CoreValue::Null;
+    let mut v_empty_values = CoreValue::Null;
+    let mut v_full_key = CoreValue::Null;
+    let mut v_full_keys = CoreValue::Null;
+    let mut v_full_value = CoreValue::Null;
+    let mut v_full_values = CoreValue::Null;
+    let mut v_has_delta = CoreValue::Null;
+    let mut v_incomplete = CoreValue::Null;
+    let mut v_is_held = CoreValue::Null;
+    let mut v_result = CoreValue::Null;
+    let mut v_values = CoreValue::Null;
+    let mut v_visible = CoreValue::Null;
+    let mut v_visible_count = CoreValue::Null;
+    v_deltas = CoreValue::new_list();
+    v_empty_values = CoreValue::new_map();
+    v_values = core_get(&v_state, &CoreValue::from("values"), v_empty_values.clone());
+    v_incomplete = _stream_marker_incomplete_impl(&[v_marker.clone()])?;
+    v_result = stream_structured_delta(&[
+        v_fields.clone(),
+        v_parsed.clone(),
+        v_values.clone(),
+        v_incomplete.clone(),
+    ])?;
+    v_empty_full = CoreValue::new_map();
+    v_full_values = core_get(
+        &v_result,
+        &CoreValue::from("full_values"),
+        v_empty_full.clone(),
+    );
+    v_full_keys = core_map_keys(&[v_full_values.clone()])?;
+    for v_full_key in core_iter(&v_full_keys)? {
+        let mut v_full_key = v_full_key;
+        v_full_value = core_get(&v_full_values, &v_full_key.clone(), CoreValue::Null);
+        core_set(&v_values, v_full_key.clone(), v_full_value.clone())?;
+    }
+    core_set(&v_state, CoreValue::from("values"), v_values.clone())?;
+    v_empty_delta = CoreValue::new_map();
+    v_delta = core_get(&v_result, &CoreValue::from("delta"), v_empty_delta.clone());
+    v_visible = CoreValue::new_map();
+    v_delta_keys = core_map_keys(&[v_delta.clone()])?;
+    for v_delta_key in core_iter(&v_delta_keys)? {
+        let mut v_delta_key = v_delta_key;
+        v_is_held = core_contains(&[v_held.clone(), v_delta_key.clone()])?;
+        if core_truthy(&v_is_held) {
+            continue;
+        }
+        v_delta_value = core_get(&v_delta, &v_delta_key.clone(), CoreValue::Null);
+        core_set(&v_visible, v_delta_key.clone(), v_delta_value.clone())?;
+    }
+    v_visible_count = core_len(&[v_visible.clone()])?;
+    v_has_delta = core_gt(&[v_visible_count.clone(), CoreValue::Num(0f64)])?;
+    if core_truthy(&v_has_delta) {
+        core_append(&v_deltas, v_visible.clone())?;
+    }
+    return Ok(v_deltas.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
 fn _run_tool_calls_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     axir_coverage_mark("_run_tool_calls_impl");
     let mut v_gen = core_arg(args, 0);
@@ -108327,11 +108858,14 @@ fn _run_tool_calls_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_calls = core_arg(args, 3);
     let mut v_options = core_arg(args, 4);
     let mut v_call = CoreValue::Null;
+    let mut v_content = CoreValue::Null;
     let mut v_executed = CoreValue::Null;
     let mut v_format_error = CoreValue::Null;
     let mut v_format_error_message = CoreValue::Null;
     let mut v_format_failure = CoreValue::Null;
-    let mut v_formatted_text = CoreValue::Null;
+    let mut v_formatted = CoreValue::Null;
+    let mut v_formatted_result = CoreValue::Null;
+    let mut v_has_content = CoreValue::Null;
     let mut v_tool_error = CoreValue::Null;
     let mut v_tool_error_message = CoreValue::Null;
     let mut v_tool_error_text = CoreValue::Null;
@@ -108413,11 +108947,11 @@ fn _run_tool_calls_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
             }
         }
         if core_truthy(&v_tool_ok) {
-            v_tool_text = CoreValue::from("");
+            v_formatted_result = CoreValue::new_map();
             let __core_try: Result<CoreFlow, AxError> = (|| {
-                v_formatted_text =
-                    _function_result_text_impl(&[v_tool_result.clone(), v_options.clone()])?;
-                v_tool_text = v_formatted_text.clone();
+                v_formatted =
+                    _format_tool_result_impl(&[v_tool_result.clone(), v_options.clone()])?;
+                v_formatted_result = v_formatted.clone();
                 Ok(CoreFlow::Normal)
             })();
             match __core_try {
@@ -108439,7 +108973,25 @@ fn _run_tool_calls_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
                     return Err(core_as_error(&v_format_failure));
                 }
             }
+            v_tool_text = core_get(
+                &v_formatted_result,
+                &CoreValue::from("result"),
+                CoreValue::Null,
+            );
+            v_content = core_get(
+                &v_formatted_result,
+                &CoreValue::from("content"),
+                CoreValue::Null,
+            );
             v_tool_message = _tool_result_message_impl(&[v_call.clone(), v_tool_text.clone()])?;
+            v_has_content = core_is_not_none(&[v_content.clone()])?;
+            if core_truthy(&v_has_content) {
+                core_set(
+                    &v_tool_message,
+                    CoreValue::from("content"),
+                    v_content.clone(),
+                )?;
+            }
             core_append(&v_messages, v_tool_message.clone())?;
             core_axgen_memory_add_function_result(&[
                 v_gen.clone(),
@@ -108447,6 +108999,7 @@ fn _run_tool_calls_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
                 v_tool_text.clone(),
                 CoreValue::Bool(true),
                 v_tool_text.clone(),
+                v_content.clone(),
             ])?;
             core_axgen_record_function_call(&[
                 v_gen.clone(),
@@ -108466,74 +109019,53 @@ fn _run_tool_calls_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     unreachable_code,
     clippy::all
 )]
-fn _stream_apply_structured_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
-    axir_coverage_mark("_stream_apply_structured_impl");
-    let mut v_state = core_arg(args, 0);
-    let mut v_fields = core_arg(args, 1);
-    let mut v_parsed = core_arg(args, 2);
-    let mut v_marker = core_arg(args, 3);
-    let mut v_held = core_arg(args, 4);
-    let mut v_delta = CoreValue::Null;
-    let mut v_delta_key = CoreValue::Null;
-    let mut v_delta_keys = CoreValue::Null;
-    let mut v_delta_value = CoreValue::Null;
-    let mut v_deltas = CoreValue::Null;
-    let mut v_empty_delta = CoreValue::Null;
-    let mut v_empty_full = CoreValue::Null;
-    let mut v_empty_values = CoreValue::Null;
-    let mut v_full_key = CoreValue::Null;
-    let mut v_full_keys = CoreValue::Null;
-    let mut v_full_value = CoreValue::Null;
-    let mut v_full_values = CoreValue::Null;
-    let mut v_has_delta = CoreValue::Null;
-    let mut v_incomplete = CoreValue::Null;
-    let mut v_is_held = CoreValue::Null;
-    let mut v_result = CoreValue::Null;
-    let mut v_values = CoreValue::Null;
-    let mut v_visible = CoreValue::Null;
-    let mut v_visible_count = CoreValue::Null;
-    v_deltas = CoreValue::new_list();
-    v_empty_values = CoreValue::new_map();
-    v_values = core_get(&v_state, &CoreValue::from("values"), v_empty_values.clone());
-    v_incomplete = _stream_marker_incomplete_impl(&[v_marker.clone()])?;
-    v_result = stream_structured_delta(&[
-        v_fields.clone(),
-        v_parsed.clone(),
-        v_values.clone(),
-        v_incomplete.clone(),
-    ])?;
-    v_empty_full = CoreValue::new_map();
-    v_full_values = core_get(
-        &v_result,
-        &CoreValue::from("full_values"),
-        v_empty_full.clone(),
-    );
-    v_full_keys = core_map_keys(&[v_full_values.clone()])?;
-    for v_full_key in core_iter(&v_full_keys)? {
-        let mut v_full_key = v_full_key;
-        v_full_value = core_get(&v_full_values, &v_full_key.clone(), CoreValue::Null);
-        core_set(&v_values, v_full_key.clone(), v_full_value.clone())?;
+fn _stream_feedback_text_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_stream_feedback_text_impl");
+    let mut v_result = core_arg(args, 0);
+    let mut v_after_null = CoreValue::Null;
+    let mut v_after_undefined = CoreValue::Null;
+    let mut v_empty = CoreValue::Null;
+    let mut v_is_string = CoreValue::Null;
+    let mut v_lowered = CoreValue::Null;
+    let mut v_missing = CoreValue::Null;
+    let mut v_none = CoreValue::Null;
+    let mut v_null_rest = CoreValue::Null;
+    let mut v_null_text = CoreValue::Null;
+    let mut v_starts_null = CoreValue::Null;
+    let mut v_starts_undefined = CoreValue::Null;
+    let mut v_text = CoreValue::Null;
+    v_none = core_none(&[])?;
+    v_missing = core_is_none(&[v_result.clone()])?;
+    if core_truthy(&v_missing) {
+        return Ok(v_none.clone());
     }
-    core_set(&v_state, CoreValue::from("values"), v_values.clone())?;
-    v_empty_delta = CoreValue::new_map();
-    v_delta = core_get(&v_result, &CoreValue::from("delta"), v_empty_delta.clone());
-    v_visible = CoreValue::new_map();
-    v_delta_keys = core_map_keys(&[v_delta.clone()])?;
-    for v_delta_key in core_iter(&v_delta_keys)? {
-        let mut v_delta_key = v_delta_key;
-        v_is_held = core_contains(&[v_held.clone(), v_delta_key.clone()])?;
-        if core_truthy(&v_is_held) {
-            continue;
+    v_is_string = core_type_is(&v_result, CoreValue::from("string"));
+    if core_truthy(&v_is_string) {
+        v_empty = core_eq(&[v_result.clone(), CoreValue::from("")])?;
+        if core_truthy(&v_empty) {
+            return Ok(v_none.clone());
         }
-        v_delta_value = core_get(&v_delta, &v_delta_key.clone(), CoreValue::Null);
-        core_set(&v_visible, v_delta_key.clone(), v_delta_value.clone())?;
+        v_lowered = core_string_lower(&[v_result.clone()])?;
+        v_null_rest = CoreValue::from("x");
+        v_starts_null = core_string_starts_with(&[v_lowered.clone(), CoreValue::from("null")])?;
+        if core_truthy(&v_starts_null) {
+            v_after_null = core_string_slice(&[v_lowered.clone(), CoreValue::Num(4f64)])?;
+            v_null_rest = core_string_trim(&v_after_null);
+        }
+        v_starts_undefined =
+            core_string_starts_with(&[v_lowered.clone(), CoreValue::from("undefined")])?;
+        if core_truthy(&v_starts_undefined) {
+            v_after_undefined = core_string_slice(&[v_lowered.clone(), CoreValue::Num(9f64)])?;
+            v_null_rest = core_string_trim(&v_after_undefined);
+        }
+        v_null_text = core_eq(&[v_null_rest.clone(), CoreValue::from("")])?;
+        if core_truthy(&v_null_text) {
+            return Ok(v_none.clone());
+        }
+        return Ok(v_result.clone());
     }
-    v_visible_count = core_len(&[v_visible.clone()])?;
-    v_has_delta = core_gt(&[v_visible_count.clone(), CoreValue::Num(0f64)])?;
-    if core_truthy(&v_has_delta) {
-        core_append(&v_deltas, v_visible.clone())?;
-    }
-    return Ok(v_deltas.clone());
+    v_text = _stream_js_string_impl(&[v_result.clone()])?;
+    return Ok(v_text.clone());
 }
 
 #[allow(
@@ -108621,53 +109153,127 @@ fn _gen_citation_log_metadata(args: &[CoreValue]) -> Result<CoreValue, AxError> 
     unreachable_code,
     clippy::all
 )]
-fn _stream_feedback_text_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
-    axir_coverage_mark("_stream_feedback_text_impl");
-    let mut v_result = core_arg(args, 0);
-    let mut v_after_null = CoreValue::Null;
-    let mut v_after_undefined = CoreValue::Null;
-    let mut v_empty = CoreValue::Null;
-    let mut v_is_string = CoreValue::Null;
-    let mut v_lowered = CoreValue::Null;
-    let mut v_missing = CoreValue::Null;
-    let mut v_none = CoreValue::Null;
-    let mut v_null_rest = CoreValue::Null;
-    let mut v_null_text = CoreValue::Null;
-    let mut v_starts_null = CoreValue::Null;
-    let mut v_starts_undefined = CoreValue::Null;
+fn _stream_run_processors_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_stream_run_processors_impl");
+    let mut v_gen = core_arg(args, 0);
+    let mut v_kind = core_arg(args, 1);
+    let mut v_state = core_arg(args, 2);
+    let mut v_content = core_arg(args, 3);
+    let mut v_done = core_arg(args, 4);
+    let mut v_absent = CoreValue::Null;
+    let mut v_context = CoreValue::Null;
+    let mut v_curr = CoreValue::Null;
+    let mut v_curr_name = CoreValue::Null;
+    let mut v_curr_type = CoreValue::Null;
+    let mut v_curr_type_name = CoreValue::Null;
+    let mut v_empty_specs = CoreValue::Null;
+    let mut v_empty_values = CoreValue::Null;
+    let mut v_empty_xstate = CoreValue::Null;
+    let mut v_feedback = CoreValue::Null;
+    let mut v_field = CoreValue::Null;
+    let mut v_has_text = CoreValue::Null;
+    let mut v_is_code = CoreValue::Null;
+    let mut v_matches = CoreValue::Null;
+    let mut v_no_curr = CoreValue::Null;
+    let mut v_other = CoreValue::Null;
+    let mut v_present = CoreValue::Null;
+    let mut v_processor_error = CoreValue::Null;
+    let mut v_raw_value = CoreValue::Null;
+    let mut v_result = CoreValue::Null;
+    let mut v_spec = CoreValue::Null;
+    let mut v_specs = CoreValue::Null;
+    let mut v_start = CoreValue::Null;
+    let mut v_streaming = CoreValue::Null;
     let mut v_text = CoreValue::Null;
-    v_none = core_none(&[])?;
-    v_missing = core_is_none(&[v_result.clone()])?;
-    if core_truthy(&v_missing) {
-        return Ok(v_none.clone());
+    let mut v_value = CoreValue::Null;
+    let mut v_values = CoreValue::Null;
+    let mut v_xstate = CoreValue::Null;
+    v_feedback = CoreValue::new_list();
+    v_empty_values = CoreValue::new_map();
+    v_values = core_get(&v_state, &CoreValue::from("values"), v_empty_values.clone());
+    v_empty_specs = CoreValue::new_list();
+    v_specs = core_get(
+        &v_gen,
+        &CoreValue::from("feedback_processors"),
+        v_empty_specs.clone(),
+    );
+    v_streaming = core_eq(&[v_kind.clone(), CoreValue::from("streaming")])?;
+    v_curr_name = CoreValue::from("");
+    v_raw_value = CoreValue::from("");
+    if core_truthy(&v_streaming) {
+        v_specs = core_get(
+            &v_gen,
+            &CoreValue::from("streaming_field_processors"),
+            v_empty_specs.clone(),
+        );
+        v_empty_xstate = CoreValue::new_map();
+        v_xstate = core_get(&v_state, &CoreValue::from("xstate"), v_empty_xstate.clone());
+        v_curr = core_get(&v_xstate, &CoreValue::from("curr_field"), CoreValue::Null);
+        v_no_curr = core_is_none(&[v_curr.clone()])?;
+        if core_truthy(&v_no_curr) {
+            return Ok(v_feedback.clone());
+        }
+        v_curr_name = core_get(&v_curr, &CoreValue::from("name"), CoreValue::from(""));
+        v_start = core_get(&v_xstate, &CoreValue::from("s"), CoreValue::Num(0f64));
+        v_raw_value = core_string_slice(&[v_content.clone(), v_start.clone()])?;
+        v_curr_type = core_get(&v_curr, &CoreValue::from("type"), CoreValue::Null);
+        v_curr_type_name = core_get(&v_curr_type, &CoreValue::from("name"), CoreValue::from(""));
+        v_is_code = core_eq(&[v_curr_type_name.clone(), CoreValue::from("code")])?;
+        if core_truthy(&v_is_code) {
+            v_raw_value = _stream_strip_leading_fence_impl(&[v_raw_value.clone()])?;
+            v_raw_value = _stream_strip_trailing_fence_impl(&[v_raw_value.clone()])?;
+        }
     }
-    v_is_string = core_type_is(&v_result, CoreValue::from("string"));
-    if core_truthy(&v_is_string) {
-        v_empty = core_eq(&[v_result.clone(), CoreValue::from("")])?;
-        if core_truthy(&v_empty) {
-            return Ok(v_none.clone());
+    for v_spec in core_iter(&v_specs)? {
+        let mut v_spec = v_spec;
+        v_field = core_get(&v_spec, &CoreValue::from("field"), CoreValue::from(""));
+        v_value = core_none(&[])?;
+        if core_truthy(&v_streaming) {
+            v_matches = core_eq(&[v_field.clone(), v_curr_name.clone()])?;
+            v_other = core_not(&[v_matches.clone()])?;
+            if core_truthy(&v_other) {
+                continue;
+            }
+            v_value = v_raw_value.clone();
+        } else {
+            v_present = core_map_contains(&[v_values.clone(), v_field.clone()])?;
+            v_absent = core_not(&[v_present.clone()])?;
+            if core_truthy(&v_absent) {
+                continue;
+            }
+            v_value = core_get(&v_values, &v_field.clone(), CoreValue::Null);
         }
-        v_lowered = core_string_lower(&[v_result.clone()])?;
-        v_null_rest = CoreValue::from("x");
-        v_starts_null = core_string_starts_with(&[v_lowered.clone(), CoreValue::from("null")])?;
-        if core_truthy(&v_starts_null) {
-            v_after_null = core_string_slice(&[v_lowered.clone(), CoreValue::Num(4f64)])?;
-            v_null_rest = core_string_trim(&v_after_null);
+        v_context = CoreValue::new_map();
+        core_set(&v_context, CoreValue::from("values"), v_values.clone())?;
+        core_set(&v_context, CoreValue::from("done"), v_done.clone())?;
+        v_result = core_none(&[])?;
+        let __core_try: Result<CoreFlow, AxError> = (|| {
+            v_result =
+                core_axgen_call_processor(&[v_spec.clone(), v_value.clone(), v_context.clone()])?;
+            Ok(CoreFlow::Normal)
+        })();
+        match __core_try {
+            Ok(CoreFlow::Normal) => {}
+            Ok(CoreFlow::Return(value)) => return Ok(value),
+            Ok(CoreFlow::Break) => break,
+            Ok(CoreFlow::Continue) => continue,
+            Err(__core_caught) => {
+                v_processor_error = CoreValue::Error(std::rc::Rc::new(__core_caught));
+                core_set(
+                    &v_state,
+                    CoreValue::from("fatal_error"),
+                    v_processor_error.clone(),
+                )?;
+                return Ok(v_feedback.clone());
+            }
         }
-        v_starts_undefined =
-            core_string_starts_with(&[v_lowered.clone(), CoreValue::from("undefined")])?;
-        if core_truthy(&v_starts_undefined) {
-            v_after_undefined = core_string_slice(&[v_lowered.clone(), CoreValue::Num(9f64)])?;
-            v_null_rest = core_string_trim(&v_after_undefined);
+        v_text = _stream_feedback_text_impl(&[v_result.clone()])?;
+        v_has_text = core_is_not_none(&[v_text.clone()])?;
+        if core_truthy(&v_has_text) {
+            core_append(&v_feedback, v_text.clone())?;
         }
-        v_null_text = core_eq(&[v_null_rest.clone(), CoreValue::from("")])?;
-        if core_truthy(&v_null_text) {
-            return Ok(v_none.clone());
-        }
-        return Ok(v_result.clone());
     }
-    v_text = _stream_js_string_impl(&[v_result.clone()])?;
-    return Ok(v_text.clone());
+    return Ok(v_feedback.clone());
 }
 
 #[allow(
@@ -108800,136 +109406,6 @@ fn _parse_answer_outputs(args: &[CoreValue]) -> Result<CoreValue, AxError> {
         v_parse_state.clone(),
     ])?;
     return Ok(v_parsed.clone());
-}
-
-#[allow(
-    unused_variables,
-    unused_assignments,
-    unused_mut,
-    unreachable_code,
-    clippy::all
-)]
-fn _stream_run_processors_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
-    axir_coverage_mark("_stream_run_processors_impl");
-    let mut v_gen = core_arg(args, 0);
-    let mut v_kind = core_arg(args, 1);
-    let mut v_state = core_arg(args, 2);
-    let mut v_content = core_arg(args, 3);
-    let mut v_done = core_arg(args, 4);
-    let mut v_absent = CoreValue::Null;
-    let mut v_context = CoreValue::Null;
-    let mut v_curr = CoreValue::Null;
-    let mut v_curr_name = CoreValue::Null;
-    let mut v_curr_type = CoreValue::Null;
-    let mut v_curr_type_name = CoreValue::Null;
-    let mut v_empty_specs = CoreValue::Null;
-    let mut v_empty_values = CoreValue::Null;
-    let mut v_empty_xstate = CoreValue::Null;
-    let mut v_feedback = CoreValue::Null;
-    let mut v_field = CoreValue::Null;
-    let mut v_has_text = CoreValue::Null;
-    let mut v_is_code = CoreValue::Null;
-    let mut v_matches = CoreValue::Null;
-    let mut v_no_curr = CoreValue::Null;
-    let mut v_other = CoreValue::Null;
-    let mut v_present = CoreValue::Null;
-    let mut v_processor_error = CoreValue::Null;
-    let mut v_raw_value = CoreValue::Null;
-    let mut v_result = CoreValue::Null;
-    let mut v_spec = CoreValue::Null;
-    let mut v_specs = CoreValue::Null;
-    let mut v_start = CoreValue::Null;
-    let mut v_streaming = CoreValue::Null;
-    let mut v_text = CoreValue::Null;
-    let mut v_value = CoreValue::Null;
-    let mut v_values = CoreValue::Null;
-    let mut v_xstate = CoreValue::Null;
-    v_feedback = CoreValue::new_list();
-    v_empty_values = CoreValue::new_map();
-    v_values = core_get(&v_state, &CoreValue::from("values"), v_empty_values.clone());
-    v_empty_specs = CoreValue::new_list();
-    v_specs = core_get(
-        &v_gen,
-        &CoreValue::from("feedback_processors"),
-        v_empty_specs.clone(),
-    );
-    v_streaming = core_eq(&[v_kind.clone(), CoreValue::from("streaming")])?;
-    v_curr_name = CoreValue::from("");
-    v_raw_value = CoreValue::from("");
-    if core_truthy(&v_streaming) {
-        v_specs = core_get(
-            &v_gen,
-            &CoreValue::from("streaming_field_processors"),
-            v_empty_specs.clone(),
-        );
-        v_empty_xstate = CoreValue::new_map();
-        v_xstate = core_get(&v_state, &CoreValue::from("xstate"), v_empty_xstate.clone());
-        v_curr = core_get(&v_xstate, &CoreValue::from("curr_field"), CoreValue::Null);
-        v_no_curr = core_is_none(&[v_curr.clone()])?;
-        if core_truthy(&v_no_curr) {
-            return Ok(v_feedback.clone());
-        }
-        v_curr_name = core_get(&v_curr, &CoreValue::from("name"), CoreValue::from(""));
-        v_start = core_get(&v_xstate, &CoreValue::from("s"), CoreValue::Num(0f64));
-        v_raw_value = core_string_slice(&[v_content.clone(), v_start.clone()])?;
-        v_curr_type = core_get(&v_curr, &CoreValue::from("type"), CoreValue::Null);
-        v_curr_type_name = core_get(&v_curr_type, &CoreValue::from("name"), CoreValue::from(""));
-        v_is_code = core_eq(&[v_curr_type_name.clone(), CoreValue::from("code")])?;
-        if core_truthy(&v_is_code) {
-            v_raw_value = _stream_strip_leading_fence_impl(&[v_raw_value.clone()])?;
-            v_raw_value = _stream_strip_trailing_fence_impl(&[v_raw_value.clone()])?;
-        }
-    }
-    for v_spec in core_iter(&v_specs)? {
-        let mut v_spec = v_spec;
-        v_field = core_get(&v_spec, &CoreValue::from("field"), CoreValue::from(""));
-        v_value = core_none(&[])?;
-        if core_truthy(&v_streaming) {
-            v_matches = core_eq(&[v_field.clone(), v_curr_name.clone()])?;
-            v_other = core_not(&[v_matches.clone()])?;
-            if core_truthy(&v_other) {
-                continue;
-            }
-            v_value = v_raw_value.clone();
-        } else {
-            v_present = core_map_contains(&[v_values.clone(), v_field.clone()])?;
-            v_absent = core_not(&[v_present.clone()])?;
-            if core_truthy(&v_absent) {
-                continue;
-            }
-            v_value = core_get(&v_values, &v_field.clone(), CoreValue::Null);
-        }
-        v_context = CoreValue::new_map();
-        core_set(&v_context, CoreValue::from("values"), v_values.clone())?;
-        core_set(&v_context, CoreValue::from("done"), v_done.clone())?;
-        v_result = core_none(&[])?;
-        let __core_try: Result<CoreFlow, AxError> = (|| {
-            v_result =
-                core_axgen_call_processor(&[v_spec.clone(), v_value.clone(), v_context.clone()])?;
-            Ok(CoreFlow::Normal)
-        })();
-        match __core_try {
-            Ok(CoreFlow::Normal) => {}
-            Ok(CoreFlow::Return(value)) => return Ok(value),
-            Ok(CoreFlow::Break) => break,
-            Ok(CoreFlow::Continue) => continue,
-            Err(__core_caught) => {
-                v_processor_error = CoreValue::Error(std::rc::Rc::new(__core_caught));
-                core_set(
-                    &v_state,
-                    CoreValue::from("fatal_error"),
-                    v_processor_error.clone(),
-                )?;
-                return Ok(v_feedback.clone());
-            }
-        }
-        v_text = _stream_feedback_text_impl(&[v_result.clone()])?;
-        v_has_text = core_is_not_none(&[v_text.clone()])?;
-        if core_truthy(&v_has_text) {
-            core_append(&v_feedback, v_text.clone())?;
-        }
-    }
-    return Ok(v_feedback.clone());
 }
 
 #[allow(
@@ -153111,7 +153587,7 @@ fn mcp_tool_call_outcome(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     return Ok(v_out.clone());
 }
 
-// END AXIR CORE EMITTED FUNCTIONS (1142 of 1142 core functions)
+// END AXIR CORE EMITTED FUNCTIONS (1149 of 1149 core functions)
 
 fn run_ai_session_events_fixture(fixture: &Value) -> AxResult<()> {
     let state = core_value_from_json(&json!({}));

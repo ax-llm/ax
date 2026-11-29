@@ -3272,6 +3272,31 @@ module @ax.gen version "0.1" {
     }
   }
 
+  op ax.gen.semantic @format_tool_result_impl {
+    attr core_kind = "func"
+    attr effect = "throws"
+    attr emit_module = "gen"
+    attr private = true
+    tag "src/ax/dsp/functions.ts#parseFunctionResultContent"
+    type signature = "(json, json) -> json throws"
+    body @entry(%result: json, %options: json) {
+      %typed = core.call @typed_tool_result_impl(%result)
+      %has_content = core.call intrinsic.is_not_none(%typed)
+      core.if %has_content {
+        %text = core.get %typed["result"]
+        %empty = core.call intrinsic.eq(%text, "")
+        core.if %empty {
+          core.set %typed["result"] = "done"
+        }
+        core.return %typed
+      }
+      %text = core.call @function_result_text_impl(%result, %options)
+      %formatted = core.map
+      core.set %formatted["result"] = %text
+      core.return %formatted
+    }
+  }
+
   // Runs a tool step's calls in order and returns the messages with their
   // results. A tool that throws answers with an error message, as before. A
   // memory item keeps the text the model got in `result`, as in TS, and
@@ -3314,19 +3339,25 @@ module @ax.gen version "0.1" {
           core.call intrinsic.axgen.record_function_call(%gen, %call, %tool_error_message, "error")
         }
         core.if %tool_ok {
-          %tool_text = core.let ""
+          %formatted_result = core.map
           core.try {
-            %formatted_text = core.call @function_result_text_impl(%tool_result, %options)
-            %tool_text = core.let %formatted_text
+            %formatted = core.call @format_tool_result_impl(%tool_result, %options)
+            %formatted_result = core.let %formatted
           } catch %format_error {
             %format_error_message = core.call @tool_error_message_impl(%call, %format_error)
             core.call intrinsic.axgen.record_function_call(%gen, %call, %format_error_message, "error")
             %format_failure = core.call @generate_failed_impl(%format_error)
             core.raise %format_failure
           }
+          %tool_text = core.get %formatted_result["result"]
+          %content = core.get %formatted_result["content"]
           %tool_message = core.call @tool_result_message_impl(%call, %tool_text)
+          %has_content = core.call intrinsic.is_not_none(%content)
+          core.if %has_content {
+            core.set %tool_message["content"] = %content
+          }
           core.append %messages, %tool_message
-          core.call intrinsic.axgen.memory_add_function_result(%gen, %call, %tool_text, true, %tool_text)
+          core.call intrinsic.axgen.memory_add_function_result(%gen, %call, %tool_text, true, %tool_text, %content)
           core.call intrinsic.axgen.record_function_call(%gen, %call, %tool_result, "ok")
         }
       }
