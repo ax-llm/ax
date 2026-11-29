@@ -16,7 +16,7 @@ fn main() -> AxResult<()> {
         .expect("Set GOOGLE_API_KEY or GOOGLE_APIKEY.");
     let mut client = ai(
         "google-gemini",
-        json!({"api_key": key, "model": "gemini-4-neon"}),
+        json!({"api_key": key, "model": "gemini-4-hydrogen"}),
     )?;
     let photo = tool("getPhoto")
         .description("Return a sample PNG for visual inspection")

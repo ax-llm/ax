@@ -15,7 +15,7 @@ int main() {
   const char* key = std::getenv("GOOGLE_API_KEY");
   if (!key || !*key) key = std::getenv("GOOGLE_APIKEY");
   if (!key || !*key) throw std::runtime_error("Set GOOGLE_API_KEY or GOOGLE_APIKEY.");
-  auto client = axllm::ai("google-gemini", axllm::object({{"api_key", key}, {"model", "gemini-4-neon"}}));
+  auto client = axllm::ai("google-gemini", axllm::object({{"api_key", key}, {"model", "gemini-4-hydrogen"}}));
   auto schema = axllm::object({{"type", "object"}, {"properties", axllm::Value::object()}});
   axllm::Tool photo("getPhoto", "Return a sample PNG for visual inspection", schema, [](axllm::Value) {
     const char* image = "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAKklEQVR4nGN4bmhCU8QwasGoBaMWjFowasGoBaMWjFowasGoBaMWDBULALAZMEy50MtOAAAAAElFTkSuQmCC";

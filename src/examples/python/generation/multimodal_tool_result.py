@@ -15,7 +15,7 @@ if not key:
     raise SystemExit("Set GOOGLE_API_KEY or GOOGLE_APIKEY.")
 
 image = "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAKklEQVR4nGN4bmhCU8QwasGoBaMWjFowasGoBaMWjFowasGoBaMWDBULALAZMEy50MtOAAAAAElFTkSuQmCC"
-client = ai("google-gemini", api_key=key, model="gemini-4-neon")
+client = ai("google-gemini", api_key=key, model="gemini-4-hydrogen")
 photo = fn("getPhoto").description("Return a sample PNG for visual inspection").handler(
     lambda _: [{"type": "image", "mimeType": "image/png", "image": image}]
 ).build()

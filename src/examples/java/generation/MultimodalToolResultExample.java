@@ -16,7 +16,7 @@ public final class MultimodalToolResultExample {
     if (key == null || key.isBlank()) key = System.getenv("GOOGLE_APIKEY");
     if (key == null || key.isBlank()) throw new IllegalStateException("Set GOOGLE_API_KEY or GOOGLE_APIKEY.");
     String image = "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAKklEQVR4nGN4bmhCU8QwasGoBaMWjFowasGoBaMWjFowasGoBaMWDBULALAZMEy50MtOAAAAAElFTkSuQmCC";
-    var client = Ax.ai("google-gemini", Map.of("api_key", key, "model", "gemini-4-neon"));
+    var client = Ax.ai("google-gemini", Map.of("api_key", key, "model", "gemini-4-hydrogen"));
     var photo = Ax.fn("getPhoto").description("Return a sample PNG for visual inspection")
         .handler(values -> List.of(Map.of("type", "image", "mimeType", "image/png", "image", image)))
         .build();

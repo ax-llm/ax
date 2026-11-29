@@ -21,7 +21,7 @@ if (!apiKey) throw new Error('Set GOOGLE_APIKEY or GOOGLE_API_KEY.');
 const llm = ai({
   name: 'google-gemini',
   apiKey,
-  config: { model: AxAIGoogleGeminiModel.Gemini4Neon },
+  config: { model: AxAIGoogleGeminiModel.Gemini4Hydrogen },
 });
 const getSampleImage = fn('getSampleImage')
   .description('Return the sample image for visual inspection')

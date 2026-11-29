@@ -25,7 +25,7 @@ func main() {
 		panic("Set GOOGLE_API_KEY or GOOGLE_APIKEY.")
 	}
 	const image = "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAKklEQVR4nGN4bmhCU8QwasGoBaMWjFowasGoBaMWjFowasGoBaMWDBULALAZMEy50MtOAAAAAElFTkSuQmCC"
-	client := ax.NewAI("google-gemini", ax.Object("api_key", key, "model", "gemini-4-neon"))
+	client := ax.NewAI("google-gemini", ax.Object("api_key", key, "model", "gemini-4-hydrogen"))
 	photo := ax.Fn("getPhoto").WithHandler(func(_ map[string]ax.Value) (ax.Value, error) {
 		return ax.Array(ax.Object("type", "image", "mimeType", "image/png", "image", image)), nil
 	})
