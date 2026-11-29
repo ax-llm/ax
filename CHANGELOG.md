@@ -1,5 +1,15 @@
 # Changelog
 
+## [25.4.15](https://github.com/ax-llm/ax/compare/25.4.14...25.4.15) (2026-11-29)
+
+### Features
+
+* preserve multimodal tool results across Ax languages ([#925](https://github.com/ax-llm/ax/issues/925)) ([4e5842d](https://github.com/ax-llm/ax/commit/4e5842d26f701a876fc7ccb8959551c4d98ed2c0)), closes [#496](https://github.com/ax-llm/ax/issues/496)
+
+### Bug Fixes
+
+* **release:** generate the upcoming changelog range ([#924](https://github.com/ax-llm/ax/issues/924)) ([118ccc8](https://github.com/ax-llm/ax/commit/118ccc8376e3e004d4085e7853f5abbc299a6926))
+
 ## [25.4.14](https://github.com/ax-llm/ax/compare/25.4.13...25.4.14) (2026-11-28)
 
 ### Features
