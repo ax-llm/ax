@@ -1,6 +1,15 @@
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import {
+  copyFileSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
@@ -10,6 +19,7 @@ import {
   parseRemoteTagTarget,
   publishFetchArguments,
   releaseBranchName,
+  releaseCommitArguments,
   releaseVersionFromSubject,
   resolveReleaseVersion,
   selectReleaseCommit,
@@ -86,6 +96,70 @@ describe('protected-main release workflow', () => {
   it('uses a version-specific protected release branch', () => {
     expect(releaseBranchName('24.0.6')).toBe('codex/release-24-0-6');
   });
+
+  it('writes one changelog entry from the last tag to the release version', () => {
+    const cwd = mkdtempSync(path.join(tmpdir(), 'ax-release-test-'));
+    const git = (...args) =>
+      execFileSync('git', args, { cwd, encoding: 'utf8' });
+    const changelogPath = path.join(cwd, 'CHANGELOG.md');
+    const manifestPath = path.join(cwd, 'package.json');
+    const repository = 'https://github.com/ax-llm/ax';
+
+    try {
+      git('init', '--initial-branch=main');
+      git('config', 'user.name', 'Release Test');
+      git('config', 'user.email', 'release-test@example.com');
+      git('config', 'core.hooksPath', path.join(cwd, 'hooks-disabled'));
+      git('remote', 'add', 'origin', repository);
+      // Give release-it a local fetch target while preserving the link host.
+      git('config', `url.${pathToFileURL(cwd).href}.insteadOf`, repository);
+      copyFileSync(
+        path.join(repoRoot, '.release-it.json'),
+        path.join(cwd, '.release-it.json')
+      );
+      symlinkSync(
+        path.join(repoRoot, 'node_modules'),
+        path.join(cwd, 'node_modules'),
+        'junction'
+      );
+      writeFileSync(path.join(cwd, '.gitignore'), 'node_modules\n');
+      writeFileSync(
+        manifestPath,
+        '{"name":"ax-release-test","version":"1.2.3"}\n'
+      );
+      writeFileSync(
+        changelogPath,
+        `# Changelog\n\n## [1.2.3](${repository}/compare/1.2.2...1.2.3)\n`
+      );
+      git('add', '.');
+      git('commit', '-m', 'chore: release v1.2.2');
+      git('tag', '1.2.2');
+      git('commit', '--allow-empty', '-m', 'fix: previous release change');
+      git('tag', '1.2.3');
+      git('commit', '--allow-empty', '-m', 'fix: upcoming release change');
+      git('switch', '--create', releaseBranchName('1.2.4'));
+      writeFileSync(
+        manifestPath,
+        '{"name":"ax-release-test","version":"1.2.4"}\n'
+      );
+
+      execFileSync('npm', releaseCommitArguments('1.2.4'), { cwd });
+
+      const notes = readFileSync(changelogPath, 'utf8');
+      expect(notes).toContain(
+        `## [1.2.4](${repository}/compare/1.2.3...1.2.4)`
+      );
+      expect(notes.match(/^## \[/gm)).toHaveLength(2);
+      expect(notes).toContain('upcoming release change');
+      expect(notes).not.toContain('previous release change');
+      expect(git('log', '-1', '--format=%s').trim()).toBe(
+        'chore: release v1.2.4'
+      );
+      expect(git('tag', '--list').trim()).toBe('1.2.2\n1.2.3');
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  }, 15_000);
 
   it.each([
     ['chore: release v24.0.11', '24.0.11'],
