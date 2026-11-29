@@ -308,6 +308,12 @@ export function publishFetchArguments() {
   return ['fetch', '--prune', 'origin', mainBranch];
 }
 
+export function releaseCommitArguments(version) {
+  // The workspace bump already updated package metadata. Pass the target
+  // version so the changelog uses the upcoming tag as its comparison endpoint.
+  return ['exec', '--', 'release-it', version, '--ci', '--no-npm'];
+}
+
 function prepare(increment = 'patch') {
   assertClean();
   assertBranch(mainBranch);
@@ -345,7 +351,7 @@ function prepare(increment = 'patch') {
   // Regenerate the published skill mirrors after the packages they copy: the
   // mirrors embed the package version, and CI's skills:check fails on stale ones.
   run('npm', ['run', 'website:prepare']);
-  run('npm', ['exec', '--', 'release-it', '--no-increment', '--ci']);
+  run('npm', releaseCommitArguments(version));
   verifyPreparedRelease(version, branch);
 
   run('git', ['push', '--set-upstream', 'origin', branch]);
