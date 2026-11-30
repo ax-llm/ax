@@ -95,14 +95,12 @@ func emitCppCoreFunction(names map[string]string, op Operation, name string) (st
 	var b strings.Builder
 	fmt.Fprintf(&b, "Value Core::%s(%s) {\n", name, strings.Join(args, ", "))
 	fmt.Fprintf(&b, "  axir_coverage_mark(%q);\n", name)
-	for _, stmt := range block.Stmts {
-		lines, err := emitCppCoreStmt(names, stmt, declared)
-		if err != nil {
-			return "", fmt.Errorf("@%s: %w", op.Symbol, err)
-		}
-		for _, line := range lines {
-			fmt.Fprintf(&b, "  %s\n", line)
-		}
+	lines, err := emitCppCoreBlock(names, block, declared)
+	if err != nil {
+		return "", fmt.Errorf("@%s: %w", op.Symbol, err)
+	}
+	for _, line := range lines {
+		fmt.Fprintf(&b, "  %s\n", line)
 	}
 	b.WriteString("}\n")
 	return b.String(), nil
@@ -116,6 +114,9 @@ func emitCppCoreStmt(names map[string]string, stmt CoreStmt, declared map[string
 		return []string{"continue;"}, nil
 	case "call":
 		callee := cppCallee(names, stmt.Callee)
+		if cppIsConstantJSONParse(stmt) {
+			callee = "Core::json_parse_constant"
+		}
 		args := make([]string, 0, len(stmt.Args))
 		for _, arg := range stmt.Args {
 			args = append(args, cppLiteral(arg))
@@ -291,7 +292,20 @@ func emitCppRegionBlock(names map[string]string, block CoreBlock, declared map[s
 
 func emitCppCoreBlock(names map[string]string, block CoreBlock, declared map[string]bool) ([]string, error) {
 	var lines []string
-	for _, child := range block.Stmts {
+	constantGets := cppConstantJSONGets(block.Stmts)
+	for index, child := range block.Stmts {
+		if _, ok := constantGets.parses[index]; ok {
+			continue
+		}
+		if parse, ok := constantGets.gets[index]; ok {
+			defaultValue := "Value()"
+			if _, ok := Attr(child.Op, "default"); ok {
+				defaultValue = cppAttrValue(child.Op, "default")
+			}
+			call := fmt.Sprintf("Core::json_parse_constant_get(%s, %s, %s)", cppLiteral(parse.Args[0]), cppLiteral(child.Key), defaultValue)
+			lines = append(lines, cppAssign(cppName(child.Result), call, declared))
+			continue
+		}
 		childLines, err := emitCppCoreStmt(names, child, declared)
 		if err != nil {
 			return nil, err
@@ -315,6 +329,92 @@ func copyCppScope(in map[string]bool) map[string]bool {
 		out[key] = value
 	}
 	return out
+}
+
+// cppIsConstantJSONParse reports a json.parse of a string literal, such as
+// embedded `file` data, whose parse the C++ runtime caches per process.
+func cppIsConstantJSONParse(stmt CoreStmt) bool {
+	if CoreIntrinsic(stmt.Callee) != IntrinsicJSONParse || len(stmt.Args) != 1 {
+		return false
+	}
+	switch arg := stmt.Args[0].(type) {
+	case QuotedString:
+		return true
+	case string:
+		return !strings.HasPrefix(arg, "%")
+	}
+	return false
+}
+
+type cppConstantJSONGetPlan struct {
+	// parses holds the indexes of constant json.parse statements to skip.
+	parses map[int]bool
+	// gets maps a core.get index to the parse statement it reads from.
+	gets map[int]CoreStmt
+}
+
+// cppConstantJSONGets pairs a constant json.parse with the single core.get
+// that reads it in the same block, when the parsed value has no other use.
+// The C++ runtime then copies only the selected entry of its cached parse
+// instead of the whole table (provider descriptors are parsed per call).
+func cppConstantJSONGets(stmts []CoreStmt) cppConstantJSONGetPlan {
+	plan := cppConstantJSONGetPlan{parses: map[int]bool{}, gets: map[int]CoreStmt{}}
+	for index, stmt := range stmts {
+		if stmt.Result == "" || !cppIsConstantJSONParse(stmt) {
+			continue
+		}
+		getIndex := -1
+		uses := 0
+		for later := index + 1; later < len(stmts); later++ {
+			uses += cppCountRefUses(stmts[later], stmt.Result)
+			if stmts[later].Kind == "get" && stmts[later].Target == stmt.Result && getIndex < 0 {
+				getIndex = later
+			}
+		}
+		if uses != 1 || getIndex < 0 || cppAssignsRef(stmts[index+1:], stmt.Result) {
+			continue
+		}
+		get := stmts[getIndex]
+		if get.Result == "" || get.Key == stmt.Result {
+			continue
+		}
+		plan.parses[index] = true
+		plan.gets[getIndex] = stmt
+	}
+	return plan
+}
+
+func cppCountRefUses(stmt CoreStmt, ref string) int {
+	count := 0
+	for _, used := range stmt.ValueRefs() {
+		if used == ref {
+			count++
+		}
+	}
+	for _, region := range stmt.Regions {
+		for _, block := range region.Blocks {
+			for _, child := range block.Stmts {
+				count += cppCountRefUses(child, ref)
+			}
+		}
+	}
+	return count
+}
+
+func cppAssignsRef(stmts []CoreStmt, ref string) bool {
+	for _, stmt := range stmts {
+		if stmt.Result == ref || stmt.Item == ref {
+			return true
+		}
+		for _, region := range stmt.Regions {
+			for _, block := range region.Blocks {
+				if cppAssignsRef(block.Stmts, ref) {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 func cppCallee(names map[string]string, callee string) string {

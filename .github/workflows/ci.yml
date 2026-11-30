@@ -18,6 +18,11 @@ env:
   GOCACHE: /tmp/go-build
   GOMODCACHE: /tmp/go-mod
   CARGO_TARGET_DIR: /tmp/axir-cargo-target
+  # Incremental state and full debug info made the cached target directory
+  # ~2.8 GB, which took over a minute to restore in every Rust job. CI builds
+  # are never incremental; line tables keep panic locations readable.
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
   AXIR_CARGO_OFFLINE_FIRST: '1'
   HUGO_VERSION: '0.162.0'
 
@@ -191,10 +196,10 @@ jobs:
             ~/.cargo/git
             ~/.cargo/registry
             ${{ env.CARGO_TARGET_DIR }}
-          key: ${{ runner.os }}-cargo-generated-${{ hashFiles('packages/rust/Cargo.toml') }}
+          key: ${{ runner.os }}-cargo-v2-generated-${{ hashFiles('packages/rust/Cargo.toml') }}
           restore-keys: |
-            ${{ runner.os }}-cargo-generated-
-            ${{ runner.os }}-cargo-
+            ${{ runner.os }}-cargo-v2-generated-
+            ${{ runner.os }}-cargo-v2-
       - name: Install C++ QuickJS runtime
         if: matrix.target == 'cpp'
         run: |
@@ -389,10 +394,10 @@ jobs:
             ~/.cargo/git
             ~/.cargo/registry
             ${{ env.CARGO_TARGET_DIR }}
-          key: ${{ runner.os }}-cargo-verify-${{ hashFiles('packages/rust/Cargo.toml') }}
+          key: ${{ runner.os }}-cargo-v2-verify-${{ hashFiles('packages/rust/Cargo.toml') }}
           restore-keys: |
-            ${{ runner.os }}-cargo-verify-
-            ${{ runner.os }}-cargo-
+            ${{ runner.os }}-cargo-v2-verify-
+            ${{ runner.os }}-cargo-v2-
       - name: Setup C++ compiler cache
         if: matrix.target == 'cpp'
         run: |
@@ -475,9 +480,9 @@ jobs:
             ~/.cargo/git
             ~/.cargo/registry
             ${{ env.CARGO_TARGET_DIR }}
-          key: ${{ runner.os }}-cargo-antidote-${{ hashFiles('packages/rust/Cargo.toml') }}
+          key: ${{ runner.os }}-cargo-v2-antidote-${{ hashFiles('packages/rust/Cargo.toml') }}
           restore-keys: |
-            ${{ runner.os }}-cargo-
+            ${{ runner.os }}-cargo-v2-
       - name: Build Rust antidote binary
         if: contains(fromJSON(needs.changes.outputs.axir_targets), 'rust')
         run: |
