@@ -6,7 +6,7 @@
       "type": "archive",
       "description": "Build or debug TypeScript LLM applications with @ax-llm/ax. Use for Ax providers, structured generation, signatures, agents and tools, memory, MCP, workflows, audio, and optimization.",
       "url": "ax-llm/skill.tar.gz",
-      "digest": "sha256:b4c019a46c8720761f371b9365e3dcec0d50742a375785204c1af1221a29740d"
+      "digest": "sha256:adc9d930925da20234fb58b8dd292fd113f533ba20e2ef576420e0e1ad436ea0"
     },
     {
       "name": "ax-ai",
@@ -90,7 +90,7 @@
       "type": "skill-md",
       "description": "This skill helps an LLM generate correct AxAgent tuning and evaluation code using @ax-llm/ax. Use when the user asks about agent.optimize(...), judgeOptions, eval datasets, optimization targets, saved optimizedProgram artifacts, or agent optimization guidance.",
       "url": "ax-agent-optimize/SKILL.md",
-      "digest": "sha256:6d83c53430f6069e50ef9aea03a84772456196026434fd014d6ecb2085b0fa9c"
+      "digest": "sha256:1ad6ad850382e271f267d4192abaa6014ccb0da90e4cfdd09ba990d84a3a554b"
     },
     {
       "name": "ax-agent-context",

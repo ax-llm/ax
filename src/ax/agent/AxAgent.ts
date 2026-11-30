@@ -618,26 +618,35 @@ export class ActorAgentRLM<
   }
 
   public getOptimizableComponents(): readonly any[] {
+    // The inner split programs' `::instruction` and `::description` never
+    // reach the model. `_buildSplitPrograms()` and the per-turn
+    // `refreshActorInstruction()` overwrite the actor program's description
+    // with the composed actor definition and clear its instruction. (Its
+    // description is that whole composed prompt, template included.) Drop
+    // them. The stage-owned `::instruction`, template and primitive
+    // components from `_localOptimizableComponents` are the live surface.
+    const deadKeys = new Set<string>();
+    for (const id of [this.program?.getId(), this.actorProgram?.getId()]) {
+      if (!id) continue;
+      deadKeys.add(`${id}::instruction`);
+      deadKeys.add(`${id}::description`);
+    }
+    const isDeadSplitProgramKnob = (c: any) =>
+      (c?.kind === 'instruction' || c?.kind === 'description') &&
+      deadKeys.has(c?.key);
+
     const out: any[] = [];
-    // The inner split programs are recreated by `_buildSplitPrograms()`, so
-    // instruction values set on them are silently wiped and never render in
-    // the actor loop — drop those dead knobs and expose the stage-owned
-    // `::instruction` component (in `_localOptimizableComponents`) instead.
-    const isSplitProgramInstruction = (c: any) =>
-      c?.kind === 'instruction' &&
-      (c?.key === `${this.program?.getId()}::instruction` ||
-        c?.key === `${this.actorProgram?.getId()}::instruction`);
     if (this.program)
       out.push(
         ...this.program
           .getOptimizableComponents()
-          .filter((c: any) => !isSplitProgramInstruction(c))
+          .filter((c: any) => !isDeadSplitProgramKnob(c))
       );
     if (this.actorProgram)
       out.push(
         ...this.actorProgram
           .getOptimizableComponents()
-          .filter((c: any) => !isSplitProgramInstruction(c))
+          .filter((c: any) => !isDeadSplitProgramKnob(c))
       );
     if (this.agents) {
       for (const a of this.agents) {
@@ -646,7 +655,16 @@ export class ActorAgentRLM<
       }
     }
     out.push(...this._localOptimizableComponents());
-    return out;
+
+    // `program` walks into its registered `actorProgram` child, so the same
+    // key can be listed twice. Keep the first.
+    const seen = new Set<string>();
+    return out.filter((c: any) => {
+      if (typeof c?.key !== 'string') return true;
+      if (seen.has(c.key)) return false;
+      seen.add(c.key);
+      return true;
+    });
   }
 
   public applyOptimizedComponents(
