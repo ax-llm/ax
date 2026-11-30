@@ -4,7 +4,7 @@
 
 ### Bug Fixes
 
-* **agent:** honor runtimes that do not declare observation boundaries ([#927](https://github.com/ax-llm/ax/issues/927)) ([f1f5d08](https://github.com/ax-llm/ax/commit/f1f5d082657271a146987945fbb1582ade47d850)), closes [#922](https://github.com/ax-llm/ax/issues/922) [pre-#922](https://github.com/ax-llm/pre-/issues/922)
+* **agent:** honor runtimes that do not declare observation boundaries ([#927](https://github.com/ax-llm/ax/issues/927)) ([f1f5d08](https://github.com/ax-llm/ax/commit/f1f5d082657271a146987945fbb1582ade47d850))
 
 ## [25.4.15](https://github.com/ax-llm/ax/compare/25.4.14...25.4.15) (2026-11-29)
 
