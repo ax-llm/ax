@@ -261,8 +261,17 @@ function suiteRunner(target, outDir, exec) {
       return (suiteDir) => exec(bin, [suiteDir], { cwd: outDir });
     }
     case 'java': {
+      // The gates start one short-lived JVM per fixture (hundreds per run):
+      // the quick C1 compiler and serial GC start faster and use less CPU.
       return (suiteDir) =>
-        exec('java', ['-cp', outDir, 'dev.axllm.ax.Conformance', suiteDir]);
+        exec('java', [
+          '-XX:TieredStopAtLevel=1',
+          '-XX:+UseSerialGC',
+          '-cp',
+          outDir,
+          'dev.axllm.ax.Conformance',
+          suiteDir,
+        ]);
     }
     case 'cpp': {
       const bin = path.join(outDir, 'conformance_bin');
