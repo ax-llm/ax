@@ -1,5 +1,11 @@
 # Changelog
 
+## [25.4.16](https://github.com/ax-llm/ax/compare/25.4.15...25.4.16) (2026-11-30)
+
+### Bug Fixes
+
+* **agent:** honor runtimes that do not declare observation boundaries ([#927](https://github.com/ax-llm/ax/issues/927)) ([f1f5d08](https://github.com/ax-llm/ax/commit/f1f5d082657271a146987945fbb1582ade47d850))
+
 ## [25.4.15](https://github.com/ax-llm/ax/compare/25.4.14...25.4.15) (2026-11-29)
 
 ### Features
