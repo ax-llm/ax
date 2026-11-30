@@ -23849,7 +23849,20 @@ fn run_optimize_fixture_inner(fixture: &Value) -> AxResult<()> {
                 .cloned()
                 .unwrap_or_else(|| json!({}));
             validate_component_map(&component_map, &components)?;
-            apply_component_map(&mut components, &component_map);
+            let agent_program = fixture.get("components").is_none()
+                && fixture
+                    .get("program")
+                    .and_then(Value::as_str)
+                    .unwrap_or("agent")
+                    == "agent";
+            if agent_program {
+                // The agent applies the map itself (stage keys, aliases).
+                let mut program = conformance_fixture_agent(fixture)?;
+                program.apply_optimized_components(&component_map)?;
+                components = program.get_optimizable_components()?;
+            } else {
+                apply_component_map(&mut components, &component_map);
+            }
             if let Some(expected) = fixture
                 .get("expected_components_subset")
                 .and_then(Value::as_array)
@@ -24588,13 +24601,22 @@ fn axgen_components_from_fixture(fixture: &Value) -> Vec<Value> {
     components
 }
 
-fn agent_components_from_fixture(_fixture: &Value) -> Vec<Value> {
-    vec![
-        json!({"id": "task.root.responder::instruction", "kind": "instruction", "owner": "task.root.responder", "current": ""}),
-        json!({"id": "root::instruction", "kind": "instruction", "owner": "root", "current": ""}),
-        json!({"id": "root.agent.runtime", "kind": "runtime-policy", "owner": "root.agent", "current": {"language": "JavaScript"}}),
-        json!({"id": "root.agent.policy", "kind": "agent-policy", "owner": "root.agent", "current": {"version": "agent-runtime-decision-v1"}}),
-    ]
+// The fixture's agent, built as the other ports' runners build it.
+fn conformance_fixture_agent(fixture: &Value) -> AxResult<AxAgent> {
+    let signature = fixture
+        .get("signature")
+        .and_then(Value::as_str)
+        .unwrap_or("question:string -> answer:string");
+    agent_with_options(
+        signature,
+        fixture.get("options").cloned().unwrap_or_else(|| json!({})),
+    )
+}
+
+fn agent_components_from_fixture(fixture: &Value) -> Vec<Value> {
+    conformance_fixture_agent(fixture)
+        .and_then(|program| program.get_optimizable_components())
+        .unwrap_or_else(|error| panic!("agent optimizable components: {error:?}"))
 }
 
 fn flow_components_from_fixture(fixture: &Value) -> Vec<Value> {
