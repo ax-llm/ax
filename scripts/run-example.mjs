@@ -278,10 +278,47 @@ async function runJava(examplePath, rest) {
   const extraCp = exampleNeedsJsRuntime(examplePath)
     ? resolveQuickjs4jClasspath()
     : '';
-  const compileCp = extraCp ? `${outDir}${path.delimiter}${extraCp}` : outDir;
-  const runCp = extraCp
-    ? `${classesDir}${path.delimiter}${extraCp}`
-    : classesDir;
+  const withExtra = (cp) => (extraCp ? `${cp}${path.delimiter}${extraCp}` : cp);
+
+  // The generated-example harness invokes this script once per example. Its
+  // opt-in compiles the package once per classpath and reuses the classes;
+  // standalone runs keep compiling the package with each example.
+  if (env.AXIR_JAVA_REUSE_PACKAGE_BUILD === '1') {
+    const packageClasses = await javaPackageClasses(
+      outDir,
+      javac,
+      extraCp ? 'quickjs' : 'base',
+      extraCp
+    );
+    // Keep the package source root after the shared classes so javac still
+    // compiles subpackages it needs (such as runtime.quickjs) on demand.
+    run(
+      javac,
+      [
+        '-cp',
+        withExtra(`${packageClasses}${path.delimiter}${outDir}`),
+        '-d',
+        classesDir,
+        examplePath,
+      ],
+      { cwd: repoRoot, env }
+    );
+    if (compileOnly) return;
+    run(
+      java,
+      [
+        '-cp',
+        withExtra(`${classesDir}${path.delimiter}${packageClasses}`),
+        className,
+        ...rest,
+      ],
+      { cwd: repoRoot, env }
+    );
+    return;
+  }
+
+  const compileCp = withExtra(outDir);
+  const runCp = withExtra(classesDir);
 
   const sources = await javaBaseSources(outDir);
   sources.push(examplePath);
@@ -547,6 +584,22 @@ async function javaBaseSources(outDir) {
   return entries
     .filter((entry) => entry.isFile() && entry.name.endsWith('.java'))
     .map((entry) => path.join(dir, entry.name));
+}
+
+async function javaPackageClasses(outDir, javac, key, extraCp) {
+  const classesDir = path.join(generatedRoot, 'java-package-classes', key);
+  const marker = path.join(classesDir, '.complete');
+  if (existsSync(marker)) return classesDir;
+  await rm(classesDir, { recursive: true, force: true });
+  await mkdir(classesDir, { recursive: true });
+  const cp = extraCp ? `${outDir}${path.delimiter}${extraCp}` : outDir;
+  run(
+    javac,
+    ['-cp', cp, '-d', classesDir, ...(await javaBaseSources(outDir))],
+    { cwd: repoRoot, env }
+  );
+  await writeFile(marker, '');
+  return classesDir;
 }
 
 function exampleNeedsJsRuntime(examplePath) {

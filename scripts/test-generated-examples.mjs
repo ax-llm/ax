@@ -126,13 +126,19 @@ async function main(args = process.argv.slice(2)) {
   const targets = selectGeneratedExampleTargets(args);
   console.log(`Generated example targets: ${targets.join(', ')}`);
 
+  const generatedRoot = path.join(repoRoot, 'src', 'examples', '.generated');
   if (targets.includes('cpp')) {
-    const generatedRoot = path.join(repoRoot, 'src', 'examples', '.generated');
     await Promise.all(
       ['cpp-package-build', 'cpp-package-install'].map((name) =>
         rm(path.join(generatedRoot, name), { force: true, recursive: true })
       )
     );
+  }
+  if (targets.includes('java')) {
+    await rm(path.join(generatedRoot, 'java-package-classes'), {
+      force: true,
+      recursive: true,
+    });
   }
 
   // Preserve the existing all-target catalog smoke without printing the entire
@@ -162,6 +168,7 @@ function run(command, args, language) {
     env: {
       ...process.env,
       ...(language === 'cpp' ? { AXIR_CPP_REUSE_PACKAGE_BUILD: '1' } : {}),
+      ...(language === 'java' ? { AXIR_JAVA_REUSE_PACKAGE_BUILD: '1' } : {}),
     },
     stdio: 'inherit',
     shell: false,
