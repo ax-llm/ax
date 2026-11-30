@@ -6949,7 +6949,7 @@ def _filter_optimization_components(components: Any, target: Any) -> list[Any]:
         kind = _core_get(component, "kind", "")
         include = False
         if is_all:
-            include = True
+            include = _optimization_component_tunable(component)
         else:
             pass
         if is_list:
@@ -6964,7 +6964,7 @@ def _filter_optimization_components(components: Any, target: Any) -> list[Any]:
             actor_match = _core_string_ends_with(id, ".actor")
             actor_component_match = _core_contains(id, ".actor::")
             actor_any_match = _core_or(actor_match, actor_component_match)
-            stage_instruction_match = _core_eq(id, "root::instruction")
+            stage_instruction_match = _optimization_actor_stage_instruction(component)
             actor_any_match = _core_or(actor_any_match, stage_instruction_match)
             if actor_any_match:
                 include = True
@@ -15037,6 +15037,14 @@ def _date_iso_impl(millis: Any) -> Any:
     return iso
 
 
+def _optimization_component_tunable(component: Any) -> bool:
+    _core_coverage_mark("_optimization_component_tunable")
+    alias = _core_get(component, "alias_of", None)
+    is_alias = _core_is_not_none(alias)
+    tunable = _core_not(is_alias)
+    return tunable
+
+
 def _regex_validate_names(n: Any, path: Any, seen: Any, counter: Any) -> Any:
     _core_coverage_mark("_regex_validate_names")
     branch = _core_none()
@@ -15138,6 +15146,19 @@ def _regex_validate_names(n: Any, path: Any, seen: Any, counter: Any) -> Any:
             else:
                 pass
     return None
+
+
+def _optimization_actor_stage_instruction(component: Any) -> bool:
+    _core_coverage_mark("_optimization_actor_stage_instruction")
+    id = _core_get(component, "id", "")
+    distiller = _core_eq(id, "ctx.root::instruction")
+    executor = _core_eq(id, "task.root::instruction")
+    stage = _core_or(distiller, executor)
+    root = _core_eq(id, "root::instruction")
+    tunable = _optimization_component_tunable(component)
+    own_root = _core_and(root, tunable)
+    match = _core_or(stage, own_root)
+    return match
 
 
 def _regex_id_start_ranges() -> Any:

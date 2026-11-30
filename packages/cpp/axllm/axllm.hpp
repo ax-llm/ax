@@ -1275,7 +1275,9 @@ struct Core {
   static Value _stream_json_repair_impl(Value json_text);
   static Value _date_pad_impl(Value value, Value width);
   static Value _date_iso_impl(Value millis);
+  static Value _optimization_component_tunable(Value component);
   static Value _regex_validate_names(Value n, Value path, Value seen, Value counter);
+  static Value _optimization_actor_stage_instruction(Value component);
   static Value _regex_id_start_ranges();
   static Value _regex_id_continue_ranges();
   static Value _stream_json_parse_partial_impl(Value json_text);
@@ -1653,6 +1655,13 @@ struct Core {
   static Value _agent_stage_step_turn(Value state);
   static Value _agent_is_cut_off_reply_error(Value error);
   static Value _agent_actor_stage_forward(Value state, Value stage_name, Value stage, Value client, Value values, Value options);
+  static Value _agent_compose_distiller_description(Value state);
+  static Value _agent_refresh_stage_instructions(Value state);
+  static Value _agent_stage_instruction_components(Value state);
+  static Value _agent_apply_stage_instruction_components(Value state, Value component_map);
+  static Value _agent_responder_stage_forward(Value stage, Value client, Value values, Value options);
+  static Value _agent_responder_stage_streaming_forward(Value stage, Value state, Value client, Value values, Value options, Value sink);
+  static Value _agent_stream_retry_version(Value state, Value envelope);
   static Value _flow_factory(Value options);
   static Value _program_descriptor(Value kind, Value id, Value metadata);
   static Value _program_trace_event(Value program_id, Value kind, Value payload);

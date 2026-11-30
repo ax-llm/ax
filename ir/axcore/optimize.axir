@@ -735,7 +735,7 @@ module @ax.optimize version "0.1" {
         %kind = core.get %component["kind"] default ""
         %include = core.let false
         core.if %is_all {
-          %include = core.let true
+          %include = core.call @optimization_component_tunable(%component)
         }
         core.if %is_list {
           %listed = core.call intrinsic.contains(%target, %id)
@@ -747,7 +747,7 @@ module @ax.optimize version "0.1" {
           %actor_match = core.call intrinsic.string.ends_with(%id, ".actor")
           %actor_component_match = core.call intrinsic.contains(%id, ".actor::")
           %actor_any_match = core.call intrinsic.or(%actor_match, %actor_component_match)
-          %stage_instruction_match = core.call intrinsic.eq(%id, "root::instruction")
+          %stage_instruction_match = core.call @optimization_actor_stage_instruction(%component)
           %actor_any_match = core.call intrinsic.or(%actor_any_match, %stage_instruction_match)
           core.if %actor_any_match {
             %include = core.let true
@@ -2305,6 +2305,44 @@ module @ax.optimize version "0.1" {
       %turn_count = core.get %run["turnCount"]
       core.set %out["turnCount"] = %turn_count
       core.return %out
+    }
+  }
+
+  op ax.optimize.semantic @optimization_component_tunable {
+    attr core_kind = "func"
+    attr emit_module = "gen"
+    attr private = true
+    tag "source:src/ax/agent/optimize.ts#resolveAgentOptimizeTargetIds"
+    type signature = "(json) -> bool"
+    body @entry(%component: json) {
+      // A component with alias_of is another key for a component that is
+      // listed too. It still applies, but optimizers do not tune it twice.
+      %alias = core.get %component["alias_of"] default null
+      %is_alias = core.call intrinsic.is_not_none(%alias)
+      %tunable = core.call intrinsic.not(%is_alias)
+      core.return %tunable
+    }
+  }
+
+  op ax.optimize.semantic @optimization_actor_stage_instruction {
+    attr core_kind = "func"
+    attr emit_module = "gen"
+    attr private = true
+    tag "source:src/ax/agent/optimize.ts#resolveAgentOptimizeTargetIds"
+    type signature = "(json) -> bool"
+    body @entry(%component: json) {
+      // An agent's actor-stage instruction: ctx.root:: (distiller) or
+      // task.root:: (executor), or a program's own root::instruction unless
+      // it is only an alias of one of those.
+      %id = core.get %component["id"] default ""
+      %distiller = core.call intrinsic.eq(%id, "ctx.root::instruction")
+      %executor = core.call intrinsic.eq(%id, "task.root::instruction")
+      %stage = core.call intrinsic.or(%distiller, %executor)
+      %root = core.call intrinsic.eq(%id, "root::instruction")
+      %tunable = core.call @optimization_component_tunable(%component)
+      %own_root = core.call intrinsic.and(%root, %tunable)
+      %match = core.call intrinsic.or(%stage, %own_root)
+      core.return %match
     }
   }
 }

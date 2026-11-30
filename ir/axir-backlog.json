@@ -4191,7 +4191,7 @@
     },
     {
       "id": "axir-2026-11-30-per-stage-actor-optimizable-component-keys",
-      "status": "open",
+      "status": "done",
       "title": "Per-stage actor optimizable component keys (ctx./task.)",
       "createdAt": "2026-11-30",
       "sourcePR": null,
@@ -4209,13 +4209,13 @@
         "Update AxIR/Core or descriptor data to match the portable TS behavior.",
         "Run npm run axir:conformance:check and npm run test:axir."
       ],
-      "completedAt": null,
-      "completedByCommit": null,
-      "verification": null
+      "completedAt": "2026-11-30",
+      "completedByCommit": "6da344b6b933d5b3d7f7748c0f0fc89d864aa700",
+      "verification": "Python, Java, C++, Go and Rust agents offer ctx.root::instruction (distiller) and task.root::instruction (executor) and apply each to its own stage only; the distiller gains a stage instruction composed above its rendered definition. root::instruction keeps its port meaning (executor only, listed with alias_of so targets do not tune it twice) — TS applies it to both stages; flipping the ports is left for the next major. Fixtures: agent-forward-stage-instruction-components (recorded from TS), agent-stage-instruction-apply-per-stage, agent-component-inventory, agent-target-filter-actor. axir:verify:dev passes in all five ports (2228 fixtures each); the Rust runner now uses a real agent for agent optimize fixtures. Template and primitive components, which TS also offers, remain TS-only."
     },
     {
       "id": "axir-2026-11-30-responder-cut-off-reply-retry",
-      "status": "open",
+      "status": "done",
       "title": "Retry a cut-off responder reply",
       "createdAt": "2026-11-30",
       "sourcePR": null,
@@ -4232,9 +4232,9 @@
         "For streaming responders, offset retried delta versions past the last one yielded.",
         "Add a TS-derived conformance fixture: one cut-off responder reply then a full one completes in two responder requests."
       ],
-      "completedAt": null,
-      "completedByCommit": null,
-      "verification": null
+      "completedAt": "2026-11-30",
+      "completedByCommit": "6da344b6b933d5b3d7f7748c0f0fc89d864aa700",
+      "verification": "Python, Java, C++, Go and Rust retry a cut-off responder reply unchanged up to three more times, streamed or not; streamed retries continue the delta version numbers. Fixtures recorded from TS: agent-forward-cut-off-reply-responder, agent-forward-cut-off-reply-responder-exhausted, agent-streaming-forward-cut-off-reply-responder. axir:verify:dev passes in all five ports (2228 fixtures each)."
     }
   ],
   "nonPortableExemptions": [

@@ -5,6 +5,17 @@
       "kind": "instruction"
     },
     {
+      "id": "ctx.root::instruction",
+      "kind": "instruction",
+      "owner": "ctx.root"
+    },
+    {
+      "id": "task.root::instruction",
+      "kind": "instruction",
+      "owner": "task.root"
+    },
+    {
+      "alias_of": "task.root::instruction",
       "id": "root::instruction",
       "kind": "instruction",
       "owner": "root"

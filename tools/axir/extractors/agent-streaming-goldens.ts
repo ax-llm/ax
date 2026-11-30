@@ -272,6 +272,15 @@ type Case = {
   set_state?: JsonMap;
   // Substrings every port's request JSON must contain (ASCII only).
   request_contains?: string[];
+  // Optimized components applied to the agent before the run.
+  apply_components?: Record<string, string>;
+  // Substrings a given request (0-based) must or must not contain (ASCII
+  // only); checked against TS's request, then pinned for the ports.
+  request_checks?: {
+    index: number;
+    contains?: string[];
+    not_contains?: string[];
+  }[];
   // Port-only: the ports keep the model's text for date fields without
   // parse_dates, where TS always parses them. TS runs the same case with the
   // date fields typed as strings, which gives that text; the fixture keeps the
@@ -393,6 +402,7 @@ async function record(name: string, spec: Case): Promise<JsonMap | undefined> {
       : scriptedRuntime(spec.runtime_script),
   } as never);
   if (spec.set_state) ag.setState({ version: 1, ...spec.set_state } as never);
+  if (spec.apply_components) ag.applyOptimizedComponents(spec.apply_components);
 
   // These goldens exercise the capabilities shared with the generated ports.
   // Capture the whole, capability-matched prompt while running the actual actor.
@@ -557,6 +567,25 @@ async function record(name: string, spec: Case): Promise<JsonMap | undefined> {
   }
   if (spec.request_contains) {
     fixture.expected_request_contains = spec.request_contains;
+  }
+  if (spec.apply_components) {
+    fixture.apply_components = clone(spec.apply_components) as Json;
+  }
+  if (spec.request_checks) {
+    for (const check of spec.request_checks) {
+      const request = JSON.stringify(prompts()[check.index] ?? null);
+      for (const text of check.contains ?? []) {
+        if (!request.includes(text)) {
+          throw new Error(`${name}: TS request ${check.index} lacks ${text}`);
+        }
+      }
+      for (const text of check.not_contains ?? []) {
+        if (request.includes(text)) {
+          throw new Error(`${name}: TS request ${check.index} has ${text}`);
+        }
+      }
+    }
+    fixture.expected_request_checks = clone(spec.request_checks) as Json;
   }
   // Every request's message roles, in order: a steer lands where TS puts it.
   if (spec.no_request_roles === undefined) {
@@ -1340,6 +1369,72 @@ const cases: Record<string, Case> = {
     ],
     runtime_script: [step(DISTILL, 'final', 'Answer the question', {})],
   }),
+  // TS's Synthesizer (src/ax/agent/synthesizer.ts) retries a cut-off
+  // responder reply too, unchanged: the run finishes on the second answer.
+  'agent-forward-cut-off-reply-responder': {
+    kind: 'agent_forward',
+    options: { directResponse: 'off' },
+    features: { functions: false, streaming: false, structured_outputs: false },
+    responses: [
+      ...baseActors(),
+      cutOff('Answer: Refunds take'),
+      { content: 'Answer: Refunds take 30 days.' },
+    ],
+    runtime_script: baseRuntime(),
+  },
+  // A responder reply that stays cut off fails the run after four calls.
+  'agent-forward-cut-off-reply-responder-exhausted': {
+    kind: 'agent_forward',
+    options: { directResponse: 'off' },
+    features: { functions: false, streaming: false, structured_outputs: false },
+    responses: [
+      ...baseActors(),
+      cutOff('Answer: Refunds'),
+      cutOff('Answer: Refunds'),
+      cutOff('Answer: Refunds'),
+      cutOff('Answer: Refunds'),
+    ],
+    runtime_script: baseRuntime(),
+  },
+  // Streamed, the cut-off reply has already sent part of its answer; the
+  // retry streams under the next version, so a consumer drops the partial one.
+  'agent-streaming-forward-cut-off-reply-responder': {
+    options: { directResponse: 'off' },
+    responses: [
+      ...baseActors(),
+      streamed(text('Answer: Refunds '), {
+        results: [{ index: 0, content: 'take', finish_reason: 'length' }],
+      }),
+      answerStream(),
+    ],
+    runtime_script: baseRuntime(),
+  },
+  // Each actor stage's optimized instruction (ctx.root:: for the distiller,
+  // task.root:: for the executor) reaches only that stage's prompt, as TS's
+  // agent applies them (src/ax/agent/agentInternal/coordinator.ts).
+  'agent-forward-stage-instruction-components': {
+    kind: 'agent_forward',
+    options: { directResponse: 'off' },
+    features: { functions: false, streaming: false, structured_outputs: false },
+    responses: [...baseActors(), { content: 'Answer: Refunds take 30 days.' }],
+    runtime_script: baseRuntime(),
+    apply_components: {
+      'ctx.root::instruction': 'DISTILLER RULE: keep only cited evidence.',
+      'task.root::instruction': 'EXECUTOR RULE: cite the policy.',
+    },
+    request_checks: [
+      {
+        index: 0,
+        contains: ['DISTILLER RULE: keep only cited evidence.'],
+        not_contains: ['EXECUTOR RULE: cite the policy.'],
+      },
+      {
+        index: 1,
+        contains: ['EXECUTOR RULE: cite the policy.'],
+        not_contains: ['DISTILLER RULE: keep only cited evidence.'],
+      },
+    ],
+  },
   // The streaming forward shares the actor loop.
   'agent-streaming-forward-cut-off-reply-retried': {
     options: { directResponse: 'off' },

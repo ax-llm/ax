@@ -10099,6 +10099,19 @@ impl AxAgent {
         let composed =
             _agent_apply_optimized_components(&[self.state.clone(), component_core])?.text();
         self.set_stage_instruction("executor", &composed);
+        if component_map.get("ctx.root::instruction").is_some() {
+            let distiller_description = core_get(
+                &self.state,
+                &CoreValue::from("distiller_description"),
+                CoreValue::from(""),
+            );
+            let distiller_text = if distiller_description.is_null() {
+                String::new()
+            } else {
+                distiller_description.text()
+            };
+            self.set_stage_instruction("distiller", &distiller_text);
+        }
         Ok(())
     }
 
@@ -23836,7 +23849,20 @@ fn run_optimize_fixture_inner(fixture: &Value) -> AxResult<()> {
                 .cloned()
                 .unwrap_or_else(|| json!({}));
             validate_component_map(&component_map, &components)?;
-            apply_component_map(&mut components, &component_map);
+            let agent_program = fixture.get("components").is_none()
+                && fixture
+                    .get("program")
+                    .and_then(Value::as_str)
+                    .unwrap_or("agent")
+                    == "agent";
+            if agent_program {
+                // The agent applies the map itself (stage keys, aliases).
+                let mut program = conformance_fixture_agent(fixture)?;
+                program.apply_optimized_components(&component_map)?;
+                components = program.get_optimizable_components()?;
+            } else {
+                apply_component_map(&mut components, &component_map);
+            }
             if let Some(expected) = fixture
                 .get("expected_components_subset")
                 .and_then(Value::as_array)
@@ -24575,13 +24601,22 @@ fn axgen_components_from_fixture(fixture: &Value) -> Vec<Value> {
     components
 }
 
-fn agent_components_from_fixture(_fixture: &Value) -> Vec<Value> {
-    vec![
-        json!({"id": "task.root.responder::instruction", "kind": "instruction", "owner": "task.root.responder", "current": ""}),
-        json!({"id": "root::instruction", "kind": "instruction", "owner": "root", "current": ""}),
-        json!({"id": "root.agent.runtime", "kind": "runtime-policy", "owner": "root.agent", "current": {"language": "JavaScript"}}),
-        json!({"id": "root.agent.policy", "kind": "agent-policy", "owner": "root.agent", "current": {"version": "agent-runtime-decision-v1"}}),
-    ]
+// The fixture's agent, built as the other ports' runners build it.
+fn conformance_fixture_agent(fixture: &Value) -> AxResult<AxAgent> {
+    let signature = fixture
+        .get("signature")
+        .and_then(Value::as_str)
+        .unwrap_or("question:string -> answer:string");
+    agent_with_options(
+        signature,
+        fixture.get("options").cloned().unwrap_or_else(|| json!({})),
+    )
+}
+
+fn agent_components_from_fixture(fixture: &Value) -> Vec<Value> {
+    conformance_fixture_agent(fixture)
+        .and_then(|program| program.get_optimizable_components())
+        .unwrap_or_else(|error| panic!("agent optimizable components: {error:?}"))
 }
 
 fn flow_components_from_fixture(fixture: &Value) -> Vec<Value> {
@@ -91275,7 +91310,7 @@ fn _filter_optimization_components(args: &[CoreValue]) -> Result<CoreValue, AxEr
         v_kind = core_get(&v_component, &CoreValue::from("kind"), CoreValue::from(""));
         v_include = CoreValue::Bool(false);
         if core_truthy(&v_is_all) {
-            v_include = CoreValue::Bool(true);
+            v_include = _optimization_component_tunable(&[v_component.clone()])?;
         }
         if core_truthy(&v_is_list) {
             v_listed = core_contains(&[v_target.clone(), v_id.clone()])?;
@@ -91288,7 +91323,7 @@ fn _filter_optimization_components(args: &[CoreValue]) -> Result<CoreValue, AxEr
             v_actor_component_match = core_contains(&[v_id.clone(), CoreValue::from(".actor::")])?;
             v_actor_any_match = core_or(&[v_actor_match.clone(), v_actor_component_match.clone()])?;
             v_stage_instruction_match =
-                core_eq(&[v_id.clone(), CoreValue::from("root::instruction")])?;
+                _optimization_actor_stage_instruction(&[v_component.clone()])?;
             v_actor_any_match =
                 core_or(&[v_actor_any_match.clone(), v_stage_instruction_match.clone()])?;
             if core_truthy(&v_actor_any_match) {
@@ -106006,6 +106041,25 @@ fn _date_iso_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     unreachable_code,
     clippy::all
 )]
+fn _optimization_component_tunable(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_optimization_component_tunable");
+    let mut v_component = core_arg(args, 0);
+    let mut v_alias = CoreValue::Null;
+    let mut v_is_alias = CoreValue::Null;
+    let mut v_tunable = CoreValue::Null;
+    v_alias = core_get(&v_component, &CoreValue::from("alias_of"), CoreValue::Null);
+    v_is_alias = core_is_not_none(&[v_alias.clone()])?;
+    v_tunable = core_not(&[v_is_alias.clone()])?;
+    return Ok(v_tunable.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
 fn _regex_validate_names(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     axir_coverage_mark("_regex_validate_names");
     let mut v_n = core_arg(args, 0);
@@ -106184,6 +106238,35 @@ fn _regex_validate_names(args: &[CoreValue]) -> Result<CoreValue, AxError> {
         }
     }
     return Ok(CoreValue::Null);
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _optimization_actor_stage_instruction(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_optimization_actor_stage_instruction");
+    let mut v_component = core_arg(args, 0);
+    let mut v_distiller = CoreValue::Null;
+    let mut v_executor = CoreValue::Null;
+    let mut v_id = CoreValue::Null;
+    let mut v_match = CoreValue::Null;
+    let mut v_own_root = CoreValue::Null;
+    let mut v_root = CoreValue::Null;
+    let mut v_stage = CoreValue::Null;
+    let mut v_tunable = CoreValue::Null;
+    v_id = core_get(&v_component, &CoreValue::from("id"), CoreValue::from(""));
+    v_distiller = core_eq(&[v_id.clone(), CoreValue::from("ctx.root::instruction")])?;
+    v_executor = core_eq(&[v_id.clone(), CoreValue::from("task.root::instruction")])?;
+    v_stage = core_or(&[v_distiller.clone(), v_executor.clone()])?;
+    v_root = core_eq(&[v_id.clone(), CoreValue::from("root::instruction")])?;
+    v_tunable = _optimization_component_tunable(&[v_component.clone()])?;
+    v_own_root = core_and(&[v_root.clone(), v_tunable.clone()])?;
+    v_match = core_or(&[v_stage.clone(), v_own_root.clone()])?;
+    return Ok(v_match.clone());
 }
 
 #[allow(
@@ -111881,7 +111964,7 @@ fn _agent_factory(args: &[CoreValue]) -> Result<CoreValue, AxError> {
             _render_rlm_distiller_description(&[v_state.clone(), v_options.clone()])?;
         core_set(
             &v_state,
-            CoreValue::from("distiller_description"),
+            CoreValue::from("distiller_description_base"),
             v_distiller_description.clone(),
         )?;
     }
@@ -111950,7 +112033,7 @@ fn _agent_factory(args: &[CoreValue]) -> Result<CoreValue, AxError> {
         CoreValue::from("executor_signature"),
         v_executor_signature.clone(),
     )?;
-    _agent_refresh_actor_instruction(&[v_state.clone()])?;
+    _agent_refresh_stage_instructions(&[v_state.clone()])?;
     return Ok(v_state.clone());
 }
 
@@ -125693,8 +125776,6 @@ fn _agent_get_optimizable_components(args: &[CoreValue]) -> Result<CoreValue, Ax
     let mut v_components = CoreValue::Null;
     let mut v_empty_map = CoreValue::Null;
     let mut v_id = CoreValue::Null;
-    let mut v_instruction = CoreValue::Null;
-    let mut v_instruction_component = CoreValue::Null;
     let mut v_is_actor_instruction = CoreValue::Null;
     let mut v_is_dead_instruction = CoreValue::Null;
     let mut v_is_instruction = CoreValue::Null;
@@ -125704,6 +125785,8 @@ fn _agent_get_optimizable_components(args: &[CoreValue]) -> Result<CoreValue, Ax
     let mut v_policy_component = CoreValue::Null;
     let mut v_runtime = CoreValue::Null;
     let mut v_runtime_component = CoreValue::Null;
+    let mut v_stage_instruction_component = CoreValue::Null;
+    let mut v_stage_instruction_components = CoreValue::Null;
     v_components = CoreValue::new_list();
     for v_component in core_iter(&v_child_components)? {
         let mut v_component = v_component;
@@ -125719,44 +125802,11 @@ fn _agent_get_optimizable_components(args: &[CoreValue]) -> Result<CoreValue, Ax
             core_append(&v_components, v_component.clone())?;
         }
     }
-    v_instruction_component = CoreValue::new_map();
-    core_set(
-        &v_instruction_component,
-        CoreValue::from("id"),
-        CoreValue::from("root::instruction"),
-    )?;
-    core_set(
-        &v_instruction_component,
-        CoreValue::from("owner"),
-        CoreValue::from("root"),
-    )?;
-    core_set(
-        &v_instruction_component,
-        CoreValue::from("kind"),
-        CoreValue::from("instruction"),
-    )?;
-    v_instruction = core_get(
-        &v_state,
-        &CoreValue::from("stage_instruction"),
-        CoreValue::from(""),
-    );
-    core_set(
-        &v_instruction_component,
-        CoreValue::from("current"),
-        v_instruction.clone(),
-    )?;
-    core_set(&v_instruction_component, CoreValue::from("description"), CoreValue::from("High-level instruction rendered at the top of the actor definition; survives stage rebuilds."))?;
-    core_set(
-        &v_instruction_component,
-        CoreValue::from("constraints"),
-        CoreValue::from("Keep this as a concise standing strategy or rule."),
-    )?;
-    core_set(
-        &v_instruction_component,
-        CoreValue::from("format"),
-        CoreValue::from("text"),
-    )?;
-    core_append(&v_components, v_instruction_component.clone())?;
+    v_stage_instruction_components = _agent_stage_instruction_components(&[v_state.clone()])?;
+    for v_stage_instruction_component in core_iter(&v_stage_instruction_components)? {
+        let mut v_stage_instruction_component = v_stage_instruction_component;
+        core_append(&v_components, v_stage_instruction_component.clone())?;
+    }
     v_runtime_component = CoreValue::new_map();
     core_set(
         &v_runtime_component,
@@ -125843,25 +125893,12 @@ fn _agent_apply_optimized_components(args: &[CoreValue]) -> Result<CoreValue, Ax
     let mut v_state = core_arg(args, 0);
     let mut v_component_map = core_arg(args, 1);
     let mut v_composed = CoreValue::Null;
-    let mut v_has_instruction = CoreValue::Null;
     let mut v_has_policy = CoreValue::Null;
     let mut v_has_runtime = CoreValue::Null;
-    let mut v_instruction = CoreValue::Null;
     let mut v_metadata = CoreValue::Null;
     let mut v_policy = CoreValue::Null;
     let mut v_runtime = CoreValue::Null;
-    v_has_instruction = core_map_contains(&[
-        v_component_map.clone(),
-        CoreValue::from("root::instruction"),
-    ])?;
-    if core_truthy(&v_has_instruction) {
-        v_instruction = core_get(
-            &v_component_map,
-            &CoreValue::from("root::instruction"),
-            CoreValue::from(""),
-        );
-        _agent_set_instruction(&[v_state.clone(), v_instruction.clone()])?;
-    }
+    _agent_apply_stage_instruction_components(&[v_state.clone(), v_component_map.clone()])?;
     v_has_runtime = core_map_contains(&[
         v_component_map.clone(),
         CoreValue::from("root.agent.runtime"),
@@ -135068,7 +135105,7 @@ fn _agent_forward_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     _agent_begin_citation_checks(&[v_state.clone(), v_executor_payload.clone()])?;
     v_responder_output = CoreValue::new_map();
     let __core_try: Result<CoreFlow, AxError> = (|| {
-        v_responder_output = _agent_controlled_stage_forward(&[
+        v_responder_output = _agent_responder_stage_forward(&[
             v_responder.clone(),
             v_client.clone(),
             v_responder_values.clone(),
@@ -135260,7 +135297,7 @@ fn _agent_apply_run_context(args: &[CoreValue]) -> Result<CoreValue, AxError> {
         )?;
         core_set(
             &v_state,
-            CoreValue::from("distiller_description"),
+            CoreValue::from("distiller_description_base"),
             v_distiller.clone(),
         )?;
         core_set(
@@ -135268,7 +135305,7 @@ fn _agent_apply_run_context(args: &[CoreValue]) -> Result<CoreValue, AxError> {
             CoreValue::from("responder_description"),
             v_responder.clone(),
         )?;
-        _agent_refresh_actor_instruction(&[v_state.clone()])?;
+        _agent_refresh_stage_instructions(&[v_state.clone()])?;
     }
     core_set(
         &v_state,
@@ -137692,6 +137729,7 @@ fn _agent_stream_citation_delta(args: &[CoreValue]) -> Result<CoreValue, AxError
     let mut v_stripped_delta = CoreValue::Null;
     let mut v_surface = CoreValue::Null;
     let mut v_version = CoreValue::Null;
+    v_envelope = _agent_stream_retry_version(&[v_state.clone(), v_envelope.clone()])?;
     v_empty_map = CoreValue::new_map();
     v_citations = core_get(&v_state, &CoreValue::from("citations"), v_empty_map.clone());
     v_enabled = core_get(
@@ -137970,7 +138008,7 @@ fn _agent_streaming_forward_impl(args: &[CoreValue]) -> Result<CoreValue, AxErro
     )?;
     v_responder_output = CoreValue::new_map();
     let __core_try: Result<CoreFlow, AxError> = (|| {
-        v_responder_output = _agent_controlled_stage_streaming_forward(&[
+        v_responder_output = _agent_responder_stage_streaming_forward(&[
             v_responder.clone(),
             v_state.clone(),
             v_client.clone(),
@@ -138470,7 +138508,7 @@ fn _agent_stage_mode_fields(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     core_append(&v_keys, CoreValue::from("runtime_contract"))?;
     core_append(&v_keys, CoreValue::from("distiller_signature"))?;
     core_append(&v_keys, CoreValue::from("executor_signature"))?;
-    core_append(&v_keys, CoreValue::from("distiller_description"))?;
+    core_append(&v_keys, CoreValue::from("distiller_description_base"))?;
     core_append(&v_keys, CoreValue::from("executor_description_base"))?;
     core_append(&v_keys, CoreValue::from("responder_description"))?;
     v_fields = CoreValue::new_map();
@@ -138592,7 +138630,7 @@ fn _agent_runtime_stage_fields(args: &[CoreValue]) -> Result<CoreValue, AxError>
     )?;
     core_set(
         &v_fields,
-        CoreValue::from("distiller_description"),
+        CoreValue::from("distiller_description_base"),
         v_distiller_description.clone(),
     )?;
     core_set(
@@ -138736,7 +138774,7 @@ fn _agent_use_stage_mode(args: &[CoreValue]) -> Result<CoreValue, AxError> {
             CoreValue::from("actor_prompt_policy"),
             v_prompt_policy.clone(),
         )?;
-        _agent_refresh_actor_instruction(&[v_state.clone()])?;
+        _agent_refresh_stage_instructions(&[v_state.clone()])?;
     }
     v_record = CoreValue::new_map();
     core_set(&v_record, CoreValue::from("mode"), v_mode.clone())?;
@@ -143324,6 +143362,502 @@ fn _agent_actor_stage_forward(args: &[CoreValue]) -> Result<CoreValue, AxError> 
         v_attempt = core_add(&[v_attempt.clone(), CoreValue::Num(1f64)])?;
     }
     return Ok(v_output.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _agent_compose_distiller_description(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_agent_compose_distiller_description");
+    let mut v_state = core_arg(args, 0);
+    let mut v_base = CoreValue::Null;
+    let mut v_base_is_string = CoreValue::Null;
+    let mut v_base_trimmed = CoreValue::Null;
+    let mut v_composed = CoreValue::Null;
+    let mut v_has_base = CoreValue::Null;
+    let mut v_has_instruction = CoreValue::Null;
+    let mut v_has_text = CoreValue::Null;
+    let mut v_instruction = CoreValue::Null;
+    let mut v_instruction_raw = CoreValue::Null;
+    v_instruction_raw = core_get(
+        &v_state,
+        &CoreValue::from("distiller_stage_instruction"),
+        CoreValue::from(""),
+    );
+    v_instruction = core_string_trim(&v_instruction_raw);
+    v_has_instruction = core_ne(&[v_instruction.clone(), CoreValue::from("")])?;
+    v_has_base = core_map_contains(&[
+        v_state.clone(),
+        CoreValue::from("distiller_description_base"),
+    ])?;
+    v_base = core_get(
+        &v_state,
+        &CoreValue::from("distiller_description_base"),
+        CoreValue::Null,
+    );
+    if core_truthy(&v_has_instruction) {
+    } else {
+        if core_truthy(&v_has_base) {
+            core_set(
+                &v_state,
+                CoreValue::from("distiller_description"),
+                v_base.clone(),
+            )?;
+        }
+        return Ok(v_base.clone());
+    }
+    v_composed = v_instruction.clone();
+    v_base_is_string = core_type_is(&v_base, CoreValue::from("string"));
+    if core_truthy(&v_base_is_string) {
+        v_base_trimmed = core_string_trim(&v_base);
+        v_has_text = core_ne(&[v_base_trimmed.clone(), CoreValue::from("")])?;
+        if core_truthy(&v_has_text) {
+            v_composed = core_string_format(&[
+                CoreValue::from("{}\n\n{}"),
+                v_instruction.clone(),
+                v_base_trimmed.clone(),
+            ])?;
+        }
+    }
+    core_set(
+        &v_state,
+        CoreValue::from("distiller_description"),
+        v_composed.clone(),
+    )?;
+    return Ok(v_composed.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _agent_refresh_stage_instructions(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_agent_refresh_stage_instructions");
+    let mut v_state = core_arg(args, 0);
+    let mut v_composed = CoreValue::Null;
+    v_composed = _agent_refresh_actor_instruction(&[v_state.clone()])?;
+    _agent_compose_distiller_description(&[v_state.clone()])?;
+    return Ok(v_composed.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _agent_stage_instruction_components(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_agent_stage_instruction_components");
+    let mut v_state = core_arg(args, 0);
+    let mut v_components = CoreValue::Null;
+    let mut v_distiller_component = CoreValue::Null;
+    let mut v_distiller_instruction = CoreValue::Null;
+    let mut v_executor_component = CoreValue::Null;
+    let mut v_executor_instruction = CoreValue::Null;
+    let mut v_legacy_component = CoreValue::Null;
+    v_components = CoreValue::new_list();
+    v_distiller_component = CoreValue::new_map();
+    core_set(
+        &v_distiller_component,
+        CoreValue::from("id"),
+        CoreValue::from("ctx.root::instruction"),
+    )?;
+    core_set(
+        &v_distiller_component,
+        CoreValue::from("owner"),
+        CoreValue::from("ctx.root"),
+    )?;
+    core_set(
+        &v_distiller_component,
+        CoreValue::from("kind"),
+        CoreValue::from("instruction"),
+    )?;
+    v_distiller_instruction = core_get(
+        &v_state,
+        &CoreValue::from("distiller_stage_instruction"),
+        CoreValue::from(""),
+    );
+    core_set(
+        &v_distiller_component,
+        CoreValue::from("current"),
+        v_distiller_instruction.clone(),
+    )?;
+    core_set(&v_distiller_component, CoreValue::from("description"), CoreValue::from("High-level instruction rendered at the top of the distiller's actor definition; survives stage rebuilds."))?;
+    core_set(
+        &v_distiller_component,
+        CoreValue::from("constraints"),
+        CoreValue::from("Keep this as a concise standing strategy or rule."),
+    )?;
+    core_set(
+        &v_distiller_component,
+        CoreValue::from("format"),
+        CoreValue::from("text"),
+    )?;
+    core_append(&v_components, v_distiller_component.clone())?;
+    v_executor_instruction = core_get(
+        &v_state,
+        &CoreValue::from("stage_instruction"),
+        CoreValue::from(""),
+    );
+    v_executor_component = CoreValue::new_map();
+    core_set(
+        &v_executor_component,
+        CoreValue::from("id"),
+        CoreValue::from("task.root::instruction"),
+    )?;
+    core_set(
+        &v_executor_component,
+        CoreValue::from("owner"),
+        CoreValue::from("task.root"),
+    )?;
+    core_set(
+        &v_executor_component,
+        CoreValue::from("kind"),
+        CoreValue::from("instruction"),
+    )?;
+    core_set(
+        &v_executor_component,
+        CoreValue::from("current"),
+        v_executor_instruction.clone(),
+    )?;
+    core_set(&v_executor_component, CoreValue::from("description"), CoreValue::from("High-level instruction rendered at the top of the executor's actor definition; survives stage rebuilds."))?;
+    core_set(
+        &v_executor_component,
+        CoreValue::from("constraints"),
+        CoreValue::from("Keep this as a concise standing strategy or rule."),
+    )?;
+    core_set(
+        &v_executor_component,
+        CoreValue::from("format"),
+        CoreValue::from("text"),
+    )?;
+    core_append(&v_components, v_executor_component.clone())?;
+    v_legacy_component = CoreValue::new_map();
+    core_set(
+        &v_legacy_component,
+        CoreValue::from("id"),
+        CoreValue::from("root::instruction"),
+    )?;
+    core_set(
+        &v_legacy_component,
+        CoreValue::from("owner"),
+        CoreValue::from("root"),
+    )?;
+    core_set(
+        &v_legacy_component,
+        CoreValue::from("kind"),
+        CoreValue::from("instruction"),
+    )?;
+    core_set(
+        &v_legacy_component,
+        CoreValue::from("current"),
+        v_executor_instruction.clone(),
+    )?;
+    core_set(&v_legacy_component, CoreValue::from("description"), CoreValue::from("Earlier key for task.root::instruction, the executor's instruction. Applying it changes only the executor."))?;
+    core_set(
+        &v_legacy_component,
+        CoreValue::from("constraints"),
+        CoreValue::from("Keep this as a concise standing strategy or rule."),
+    )?;
+    core_set(
+        &v_legacy_component,
+        CoreValue::from("format"),
+        CoreValue::from("text"),
+    )?;
+    core_set(
+        &v_legacy_component,
+        CoreValue::from("alias_of"),
+        CoreValue::from("task.root::instruction"),
+    )?;
+    core_append(&v_components, v_legacy_component.clone())?;
+    return Ok(v_components.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _agent_apply_stage_instruction_components(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_agent_apply_stage_instruction_components");
+    let mut v_state = core_arg(args, 0);
+    let mut v_component_map = core_arg(args, 1);
+    let mut v_distiller_instruction = CoreValue::Null;
+    let mut v_distiller_raw = CoreValue::Null;
+    let mut v_executor_instruction = CoreValue::Null;
+    let mut v_has_distiller = CoreValue::Null;
+    let mut v_has_executor = CoreValue::Null;
+    let mut v_has_legacy = CoreValue::Null;
+    let mut v_legacy_instruction = CoreValue::Null;
+    v_has_legacy = core_map_contains(&[
+        v_component_map.clone(),
+        CoreValue::from("root::instruction"),
+    ])?;
+    if core_truthy(&v_has_legacy) {
+        v_legacy_instruction = core_get(
+            &v_component_map,
+            &CoreValue::from("root::instruction"),
+            CoreValue::from(""),
+        );
+        _agent_set_instruction(&[v_state.clone(), v_legacy_instruction.clone()])?;
+    }
+    v_has_executor = core_map_contains(&[
+        v_component_map.clone(),
+        CoreValue::from("task.root::instruction"),
+    ])?;
+    if core_truthy(&v_has_executor) {
+        v_executor_instruction = core_get(
+            &v_component_map,
+            &CoreValue::from("task.root::instruction"),
+            CoreValue::from(""),
+        );
+        _agent_set_instruction(&[v_state.clone(), v_executor_instruction.clone()])?;
+    }
+    v_has_distiller = core_map_contains(&[
+        v_component_map.clone(),
+        CoreValue::from("ctx.root::instruction"),
+    ])?;
+    if core_truthy(&v_has_distiller) {
+        v_distiller_raw = core_get(
+            &v_component_map,
+            &CoreValue::from("ctx.root::instruction"),
+            CoreValue::from(""),
+        );
+        v_distiller_instruction = core_string_trim(&v_distiller_raw);
+        core_set(
+            &v_state,
+            CoreValue::from("distiller_stage_instruction"),
+            v_distiller_instruction.clone(),
+        )?;
+        _agent_compose_distiller_description(&[v_state.clone()])?;
+    }
+    return Ok(CoreValue::Bool(true));
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _agent_responder_stage_forward(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_agent_responder_stage_forward");
+    let mut v_stage = core_arg(args, 0);
+    let mut v_client = core_arg(args, 1);
+    let mut v_values = core_arg(args, 2);
+    let mut v_options = core_arg(args, 3);
+    let mut v_answered = CoreValue::Null;
+    let mut v_attempt = CoreValue::Null;
+    let mut v_cut_off = CoreValue::Null;
+    let mut v_output = CoreValue::Null;
+    let mut v_reply = CoreValue::Null;
+    let mut v_reply_error = CoreValue::Null;
+    let mut v_retries_spent = CoreValue::Null;
+    v_output = core_none(&[])?;
+    v_attempt = CoreValue::Num(0f64);
+    loop {
+        v_answered = CoreValue::Bool(false);
+        let __core_try: Result<CoreFlow, AxError> = (|| {
+            v_reply = _agent_controlled_stage_forward(&[
+                v_stage.clone(),
+                v_client.clone(),
+                v_values.clone(),
+                v_options.clone(),
+            ])?;
+            v_output = v_reply.clone();
+            v_answered = CoreValue::Bool(true);
+            Ok(CoreFlow::Normal)
+        })();
+        match __core_try {
+            Ok(CoreFlow::Normal) => {}
+            Ok(CoreFlow::Return(value)) => return Ok(value),
+            Ok(CoreFlow::Break) => break,
+            Ok(CoreFlow::Continue) => continue,
+            Err(__core_caught) => {
+                v_reply_error = CoreValue::Error(std::rc::Rc::new(__core_caught));
+                v_retries_spent = core_gte(&[v_attempt.clone(), CoreValue::Num(3f64)])?;
+                if core_truthy(&v_retries_spent) {
+                    return Err(core_as_error(&v_reply_error));
+                }
+                v_cut_off = _agent_is_cut_off_reply_error(&[v_reply_error.clone()])?;
+                if core_truthy(&v_cut_off) {
+                } else {
+                    return Err(core_as_error(&v_reply_error));
+                }
+            }
+        }
+        if core_truthy(&v_answered) {
+            break;
+        }
+        v_attempt = core_add(&[v_attempt.clone(), CoreValue::Num(1f64)])?;
+    }
+    return Ok(v_output.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _agent_responder_stage_streaming_forward(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_agent_responder_stage_streaming_forward");
+    let mut v_stage = core_arg(args, 0);
+    let mut v_state = core_arg(args, 1);
+    let mut v_client = core_arg(args, 2);
+    let mut v_values = core_arg(args, 3);
+    let mut v_options = core_arg(args, 4);
+    let mut v_sink = core_arg(args, 5);
+    let mut v_answered = CoreValue::Null;
+    let mut v_attempt = CoreValue::Null;
+    let mut v_cut_off = CoreValue::Null;
+    let mut v_last_version = CoreValue::Null;
+    let mut v_next_offset = CoreValue::Null;
+    let mut v_output = CoreValue::Null;
+    let mut v_reply = CoreValue::Null;
+    let mut v_reply_error = CoreValue::Null;
+    let mut v_retries_spent = CoreValue::Null;
+    core_set(
+        &v_state,
+        CoreValue::from("stream_version_offset"),
+        CoreValue::Num(0f64),
+    )?;
+    core_set(
+        &v_state,
+        CoreValue::from("stream_last_version"),
+        CoreValue::Num(-1f64),
+    )?;
+    v_output = core_none(&[])?;
+    v_attempt = CoreValue::Num(0f64);
+    loop {
+        v_answered = CoreValue::Bool(false);
+        let __core_try: Result<CoreFlow, AxError> = (|| {
+            v_reply = _agent_controlled_stage_streaming_forward(&[
+                v_stage.clone(),
+                v_state.clone(),
+                v_client.clone(),
+                v_values.clone(),
+                v_options.clone(),
+                v_sink.clone(),
+            ])?;
+            v_output = v_reply.clone();
+            v_answered = CoreValue::Bool(true);
+            Ok(CoreFlow::Normal)
+        })();
+        match __core_try {
+            Ok(CoreFlow::Normal) => {}
+            Ok(CoreFlow::Return(value)) => return Ok(value),
+            Ok(CoreFlow::Break) => break,
+            Ok(CoreFlow::Continue) => continue,
+            Err(__core_caught) => {
+                v_reply_error = CoreValue::Error(std::rc::Rc::new(__core_caught));
+                v_retries_spent = core_gte(&[v_attempt.clone(), CoreValue::Num(3f64)])?;
+                if core_truthy(&v_retries_spent) {
+                    return Err(core_as_error(&v_reply_error));
+                }
+                v_cut_off = _agent_is_cut_off_reply_error(&[v_reply_error.clone()])?;
+                if core_truthy(&v_cut_off) {
+                } else {
+                    return Err(core_as_error(&v_reply_error));
+                }
+                v_last_version = core_get(
+                    &v_state,
+                    &CoreValue::from("stream_last_version"),
+                    CoreValue::Num(-1f64),
+                );
+                v_next_offset = core_add(&[v_last_version.clone(), CoreValue::Num(1f64)])?;
+                core_set(
+                    &v_state,
+                    CoreValue::from("stream_version_offset"),
+                    v_next_offset.clone(),
+                )?;
+            }
+        }
+        if core_truthy(&v_answered) {
+            break;
+        }
+        v_attempt = core_add(&[v_attempt.clone(), CoreValue::Num(1f64)])?;
+    }
+    core_set(
+        &v_state,
+        CoreValue::from("stream_version_offset"),
+        CoreValue::Num(0f64),
+    )?;
+    return Ok(v_output.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _agent_stream_retry_version(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_agent_stream_retry_version");
+    let mut v_state = core_arg(args, 0);
+    let mut v_envelope = core_arg(args, 1);
+    let mut v_envelope_is_map = CoreValue::Null;
+    let mut v_last = CoreValue::Null;
+    let mut v_newer = CoreValue::Null;
+    let mut v_not_map = CoreValue::Null;
+    let mut v_not_number = CoreValue::Null;
+    let mut v_offset = CoreValue::Null;
+    let mut v_out = CoreValue::Null;
+    let mut v_shifted = CoreValue::Null;
+    let mut v_unshifted = CoreValue::Null;
+    let mut v_version = CoreValue::Null;
+    let mut v_version_is_number = CoreValue::Null;
+    v_envelope_is_map = core_type_is(&v_envelope, CoreValue::from("object"));
+    v_not_map = core_not(&[v_envelope_is_map.clone()])?;
+    if core_truthy(&v_not_map) {
+        return Ok(v_envelope.clone());
+    }
+    v_version = core_get(&v_envelope, &CoreValue::from("version"), CoreValue::Null);
+    v_version_is_number = core_type_is(&v_version, CoreValue::from("number"));
+    v_not_number = core_not(&[v_version_is_number.clone()])?;
+    if core_truthy(&v_not_number) {
+        return Ok(v_envelope.clone());
+    }
+    v_offset = core_get(
+        &v_state,
+        &CoreValue::from("stream_version_offset"),
+        CoreValue::Num(0f64),
+    );
+    v_shifted = core_add(&[v_version.clone(), v_offset.clone()])?;
+    v_last = core_get(
+        &v_state,
+        &CoreValue::from("stream_last_version"),
+        CoreValue::Num(-1f64),
+    );
+    v_newer = core_gt(&[v_shifted.clone(), v_last.clone()])?;
+    if core_truthy(&v_newer) {
+        core_set(
+            &v_state,
+            CoreValue::from("stream_last_version"),
+            v_shifted.clone(),
+        )?;
+    }
+    v_unshifted = core_eq(&[v_offset.clone(), CoreValue::Num(0f64)])?;
+    if core_truthy(&v_unshifted) {
+        return Ok(v_envelope.clone());
+    }
+    v_out = CoreValue::new_map();
+    v_out = core_map_merge(&[v_out.clone(), v_envelope.clone()])?;
+    core_set(&v_out, CoreValue::from("version"), v_shifted.clone())?;
+    return Ok(v_out.clone());
 }
 
 #[allow(
@@ -153605,7 +154139,7 @@ fn mcp_tool_call_outcome(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     return Ok(v_out.clone());
 }
 
-// END AXIR CORE EMITTED FUNCTIONS (1149 of 1149 core functions)
+// END AXIR CORE EMITTED FUNCTIONS (1158 of 1158 core functions)
 
 fn run_ai_session_events_fixture(fixture: &Value) -> AxResult<()> {
     let state = core_value_from_json(&json!({}));

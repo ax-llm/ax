@@ -697,7 +697,16 @@ writeFixture('agent-component-inventory', {
   signature: 'question:string -> answer:string',
   expected_components_subset: [
     { id: 'task.root.responder::instruction', kind: 'instruction' },
-    { id: 'root::instruction', kind: 'instruction', owner: 'root' },
+    // Each actor stage's instruction, keyed by stage as TS's agent keys it.
+    { id: 'ctx.root::instruction', kind: 'instruction', owner: 'ctx.root' },
+    { id: 'task.root::instruction', kind: 'instruction', owner: 'task.root' },
+    // The executor's earlier key: still applied, never tuned by itself.
+    {
+      id: 'root::instruction',
+      kind: 'instruction',
+      owner: 'root',
+      alias_of: 'task.root::instruction',
+    },
     { id: 'root.agent.runtime', kind: 'runtime-policy' },
     { id: 'root.agent.policy', kind: 'agent-policy' },
   ],
@@ -709,7 +718,8 @@ writeFixture('agent-target-filter-actor', {
   program: 'agent',
   signature: 'question:string -> answer:string',
   target: 'actor',
-  expected_component_ids: ['root::instruction'],
+  // TS's actor target tunes each actor stage's instruction separately.
+  expected_component_ids: ['ctx.root::instruction', 'task.root::instruction'],
 });
 
 writeFixture('agent-stage-instruction-apply', {
@@ -721,6 +731,38 @@ writeFixture('agent-stage-instruction-apply', {
     'root::instruction': 'Verify every claim before finalizing.',
   },
   expected_components_subset: [
+    {
+      id: 'root::instruction',
+      kind: 'instruction',
+      current: 'Verify every claim before finalizing.',
+    },
+  ],
+});
+
+// The stage keys apply to their own stage only; the executor's earlier
+// root::instruction key still applies to the executor, and a tagged key wins
+// over it, as in TS (src/ax/agent/agentInternal/coordinator.ts).
+writeFixture('agent-stage-instruction-apply-per-stage', {
+  kind: 'optimize',
+  operation: 'apply',
+  program: 'agent',
+  signature: 'question:string -> answer:string',
+  component_map: {
+    'root::instruction': 'Superseded executor rule.',
+    'ctx.root::instruction': 'Keep only evidence the task needs.',
+    'task.root::instruction': 'Verify every claim before finalizing.',
+  },
+  expected_components_subset: [
+    {
+      id: 'ctx.root::instruction',
+      kind: 'instruction',
+      current: 'Keep only evidence the task needs.',
+    },
+    {
+      id: 'task.root::instruction',
+      kind: 'instruction',
+      current: 'Verify every claim before finalizing.',
+    },
     {
       id: 'root::instruction',
       kind: 'instruction',
