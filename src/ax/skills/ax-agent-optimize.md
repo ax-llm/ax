@@ -34,6 +34,7 @@ Your job is to help the model choose a good optimization setup for the user's ac
 - For first examples, pass a plain task array instead of splitting into `train` and `validation` unless the user already has a holdout set.
 - GEPA-backed `agent.optimize(...)` now optimizes generic components exposed by the selected target programs; `target: 'actor'` only tunes actor components, `target: 'responder'` only tunes responder components, and `target: 'all'` broadens the component set.
 - `result.optimizedProgram.componentMap` is the canonical saved artifact for agent GEPA runs. It may include actor instructions, descriptions, tool descriptions/names, templates, or runtime primitives depending on what the selected target exposes.
+- In TypeScript, actor component keys carry their stage: `ctx.root::instruction` (distiller) and `task.root::instruction` (executor), and likewise for `::actor-tpl:*` and `::primitive:*`. Each key reaches only that stage's prompt. An untagged key such as `root::instruction` still applies to both actor stages. Older artifacts may hold `root.actor::instruction` or `root.actor::description`. Those values never reached the actor prompt and still don't, so re-run the optimization to get live actor components.
 - When child-agent delegation matters, expose the child agents as named functions and tune against realistic call/no-call tasks.
 
 ## Decision Guide

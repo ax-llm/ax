@@ -23,7 +23,12 @@ This ledger tracks portable TypeScript behavior that should be migrated into AxI
 
 ## Open
 
-No entries.
+- `axir-2026-11-30-per-stage-actor-optimizable-component-keys` [axagent] Per-stage actor optimizable component keys (ctx./task.)
+  - Status: open
+  - Source commit: `8cf2610bd67569b1b2efeab32db80372ee52a38f`
+  - TS paths: `src/ax/agent/AxAgent.ts`, `src/ax/agent/agentInternal/coordinator.ts`, `src/ax/agent/agent.test.ts`, `src/ax/agent/agentInstruction.test.ts`
+  - Impact: TS agents now offer stage-tagged actor components (ctx.root::instruction for the distiller and task.root::instruction for the executor; same for ::actor-tpl:* and ::primitive:*) and route each to one stage; untagged keys still reach both stages. Generated Python/Java/C++/Go/Rust agents reject the tagged keys as unknown component ids and apply root::instruction to the executor only, so a TS-produced componentMap cannot be applied there and the distiller cannot be tuned.
+  - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
 
 ## Done
 
