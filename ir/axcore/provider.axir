@@ -8908,6 +8908,17 @@ module @ax.provider version "0.1" {
           %name = core.let %function_id_camel
         }
         %result_value = core.get %message["result"]
+        %content_parts = core.call @tool_result_content_impl(%message)
+        %content_count = core.call intrinsic.len(%content_parts)
+        %has_content = core.call intrinsic.gt(%content_count, 0)
+        core.if %has_content {
+          %alternatives = core.list
+          core.for %content_part in %content_parts {
+            %alternative = core.call @tool_result_part_text_impl(%content_part)
+            core.append %alternatives, %alternative
+          }
+          %result_value = core.call intrinsic.string.join("\n", %alternatives)
+        }
         %response = core.map
         core.set %response["result"] = %result_value
         %function_response = core.map
@@ -8918,33 +8929,16 @@ module @ax.provider version "0.1" {
         core.set %part["functionResponse"] = %function_response
         %parts = core.list
         %extra_parts = core.list
-        %empty_content = core.list
-        %content_parts = core.get %message["content"] default %empty_content
         %media = core.list
         %refs = core.list
         %media_index = core.let 1
         core.for %content_part in %content_parts {
           %content_type = core.get %content_part["type"] default "text"
+          %is_text = core.call intrinsic.eq(%content_type, "text")
           %is_url = core.call intrinsic.eq(%content_type, "url")
-          core.if %is_url {
-            %descriptions = core.list
-            %metadata_keys = core.list
-            core.append %metadata_keys, "title"
-            core.append %metadata_keys, "description"
-            core.append %metadata_keys, "url"
-            core.for %key in %metadata_keys {
-              %value = core.get %content_part[%key]
-              %has_value = core.call intrinsic.truthy(%value)
-              core.if %has_value {
-                core.append %descriptions, %value
-              }
-            }
-            %url_description = core.call intrinsic.string.join("\n", %descriptions)
-            %text = core.get %content_part["cachedContent"] default %url_description
-            %mapped = core.map
-            core.set %mapped["text"] = %text
-            core.append %extra_parts, %mapped
-          } else {
+          %is_text_like = core.call intrinsic.or(%is_text, %is_url)
+          %is_media_part = core.call intrinsic.not(%is_text_like)
+          core.if %is_media_part {
             %mapped = core.call @gemini_content_part_impl(%content_part)
             %inline = core.get %mapped["inlineData"]
             %file = core.get %mapped["fileData"]

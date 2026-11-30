@@ -11,6 +11,7 @@ import {
   warnDroppedSampling,
   warnSamplingOnce,
 } from '../base.js';
+import { functionResultPartText } from '../util.js';
 import { resolveVertexAIHost } from '../vertex.js';
 
 /**
@@ -516,6 +517,7 @@ const mapFunctionResultParts = (
     | { structuredContent?: Record<string, unknown> }
     | undefined;
   const supportsNativeMedia = /^gemini-([3-9]|[1-9][0-9]+)[.-]/i.test(model);
+  const content = msg.content ?? [];
   const functionResponse: Extract<
     AxAIGoogleGeminiContentPart,
     { functionResponse: unknown }
@@ -523,7 +525,12 @@ const mapFunctionResultParts = (
     id: msg.functionId,
     name: resolveFunctionResponseName(chatPrompt, index, msg.functionId),
     response: {
-      result: msg.result,
+      // Content parts, when present, are the tool's output, as for every
+      // provider: their text goes here once and their media attach below.
+      result:
+        content.length > 0
+          ? content.map(functionResultPartText).join('\n')
+          : msg.result,
       ...(raw?.structuredContent
         ? { structuredContent: raw.structuredContent }
         : {}),
@@ -532,29 +539,20 @@ const mapFunctionResultParts = (
   const parts: AxAIGoogleGeminiContentPart[] = [{ functionResponse }];
   const media: NonNullable<typeof functionResponse.parts> = [];
   const references: { $ref: string }[] = [];
-  for (const content of msg.content ?? []) {
-    if (content.type === 'text') {
-      parts.push({ text: content.text });
-    } else if (content.type === 'url') {
-      parts.push({
-        text:
-          content.cachedContent ??
-          [content.title, content.description, content.url]
-            .filter(Boolean)
-            .join('\n'),
-      });
+  for (const part of content) {
+    if (part.type === 'text' || part.type === 'url') {
+      continue;
+    }
+    const inlineData = {
+      mimeType: part.mimeType ?? 'application/octet-stream',
+      data: part.type === 'image' ? part.image : part.data,
+    };
+    if (supportsNativeMedia) {
+      const displayName = `media-${media.length + 1}`;
+      media.push({ inlineData: { ...inlineData, displayName } });
+      references.push({ $ref: displayName });
     } else {
-      const inlineData = {
-        mimeType: content.mimeType ?? 'application/octet-stream',
-        data: content.type === 'image' ? content.image : content.data,
-      };
-      if (supportsNativeMedia) {
-        const displayName = `media-${media.length + 1}`;
-        media.push({ inlineData: { ...inlineData, displayName } });
-        references.push({ $ref: displayName });
-      } else {
-        parts.push({ inlineData });
-      }
+      parts.push({ inlineData });
     }
   }
   if (media.length > 0) {

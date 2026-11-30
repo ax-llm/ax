@@ -19880,6 +19880,17 @@ Value Core::_gemini_message_impl(Value message, Value function_names, Value nati
       name = function_id_camel;
     }
     Value result_value = Core::get(message, Value("result"), Value());
+    Value content_parts = Core::_tool_result_content_impl(message);
+    Value content_count = Core::len(content_parts);
+    Value has_content = Core::gt(content_count, Value(0));
+    if (Core::truthy(has_content)) {
+      Value alternatives = Value::array();
+      for (auto content_part : Core::iter(content_parts)) {
+        Value alternative = Core::_tool_result_part_text_impl(content_part);
+        Core::append(alternatives, alternative);
+      }
+      result_value = Core::string_join(Value("\n"), alternatives);
+    }
     Value response = Value::object();
     Core::set(response, Value("result"), result_value);
     Value function_response = Value::object();
@@ -19890,34 +19901,16 @@ Value Core::_gemini_message_impl(Value message, Value function_names, Value nati
     Core::set(part, Value("functionResponse"), function_response);
     Value parts = Value::array();
     Value extra_parts = Value::array();
-    Value empty_content = Value::array();
-    Value content_parts = Core::get(message, Value("content"), empty_content);
     Value media = Value::array();
     Value refs = Value::array();
     Value media_index = Value(1);
     for (auto content_part : Core::iter(content_parts)) {
       Value content_type = Core::get(content_part, Value("type"), Value("text"));
+      Value is_text = Core::eq(content_type, Value("text"));
       Value is_url = Core::eq(content_type, Value("url"));
-      if (Core::truthy(is_url)) {
-        Value descriptions = Value::array();
-        Value metadata_keys = Value::array();
-        Core::append(metadata_keys, Value("title"));
-        Core::append(metadata_keys, Value("description"));
-        Core::append(metadata_keys, Value("url"));
-        for (auto key : Core::iter(metadata_keys)) {
-          Value value = Core::get(content_part, key, Value());
-          Value has_value = Core::truthy_value(value);
-          if (Core::truthy(has_value)) {
-            Core::append(descriptions, value);
-          }
-        }
-        Value url_description = Core::string_join(Value("\n"), descriptions);
-        Value text = Core::get(content_part, Value("cachedContent"), url_description);
-        Value mapped = Value::object();
-        Core::set(mapped, Value("text"), text);
-        Core::append(extra_parts, mapped);
-      }
-      if (!Core::truthy(is_url)) {
+      Value is_text_like = Core::or_(is_text, is_url);
+      Value is_media_part = Core::not_(is_text_like);
+      if (Core::truthy(is_media_part)) {
         Value mapped = Core::_gemini_content_part_impl(content_part);
         Value inline_ = Core::get(mapped, Value("inlineData"), Value());
         Value file = Core::get(mapped, Value("fileData"), Value());

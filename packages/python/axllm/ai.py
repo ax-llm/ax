@@ -16913,6 +16913,17 @@ def _gemini_message_impl(message: Any, function_names: Any, native_media: bool) 
         else:
             pass
         result_value = _core_get(message, "result", None)
+        content_parts = _tool_result_content_impl(message)
+        content_count = _core_len(content_parts)
+        has_content = _core_gt(content_count, 0)
+        if has_content:
+            alternatives = []
+            for content_part in content_parts:
+                alternative = _tool_result_part_text_impl(content_part)
+                alternatives.append(alternative)
+            result_value = _core_string_join("\n", alternatives)
+        else:
+            pass
         response = {}
         response["result"] = result_value
         function_response = {}
@@ -16923,33 +16934,16 @@ def _gemini_message_impl(message: Any, function_names: Any, native_media: bool) 
         part["functionResponse"] = function_response
         parts = []
         extra_parts = []
-        empty_content = []
-        content_parts = _core_get(message, "content", empty_content)
         media = []
         refs = []
         media_index = 1
         for content_part in content_parts:
             content_type = _core_get(content_part, "type", "text")
+            is_text = _core_eq(content_type, "text")
             is_url = _core_eq(content_type, "url")
-            if is_url:
-                descriptions = []
-                metadata_keys = []
-                metadata_keys.append("title")
-                metadata_keys.append("description")
-                metadata_keys.append("url")
-                for key in metadata_keys:
-                    value = _core_get(content_part, key, None)
-                    has_value = _core_truthy(value)
-                    if has_value:
-                        descriptions.append(value)
-                    else:
-                        pass
-                url_description = _core_string_join("\n", descriptions)
-                text = _core_get(content_part, "cachedContent", url_description)
-                mapped = {}
-                mapped["text"] = text
-                extra_parts.append(mapped)
-            else:
+            is_text_like = _core_or(is_text, is_url)
+            is_media_part = _core_not(is_text_like)
+            if is_media_part:
                 mapped = _gemini_content_part_impl(content_part)
                 inline = _core_get(mapped, "inlineData", None)
                 file = _core_get(mapped, "fileData", None)
@@ -16979,6 +16973,8 @@ def _gemini_message_impl(message: Any, function_names: Any, native_media: bool) 
                     media_index = _core_add(media_index, 1)
                 else:
                     extra_parts.append(mapped)
+            else:
+                pass
         has_media = _core_truthy(media)
         if has_media:
             response["media"] = refs

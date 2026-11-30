@@ -73187,6 +73187,8 @@ fn _gemini_message_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_message = core_arg(args, 0);
     let mut v_function_names = core_arg(args, 1);
     let mut v_native_media = core_arg(args, 2);
+    let mut v_alternative = CoreValue::Null;
+    let mut v_alternatives = CoreValue::Null;
     let mut v_args = CoreValue::Null;
     let mut v_args_is_string = CoreValue::Null;
     let mut v_call = CoreValue::Null;
@@ -73196,14 +73198,13 @@ fn _gemini_message_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_calls = CoreValue::Null;
     let mut v_calls_camel = CoreValue::Null;
     let mut v_content = CoreValue::Null;
+    let mut v_content_count = CoreValue::Null;
     let mut v_content_part = CoreValue::Null;
     let mut v_content_parts = CoreValue::Null;
     let mut v_content_type = CoreValue::Null;
-    let mut v_descriptions = CoreValue::Null;
     let mut v_display_name = CoreValue::Null;
     let mut v_empty_args = CoreValue::Null;
     let mut v_empty_calls = CoreValue::Null;
-    let mut v_empty_content = CoreValue::Null;
     let mut v_empty_first_block = CoreValue::Null;
     let mut v_empty_thought_blocks = CoreValue::Null;
     let mut v_explicit_name = CoreValue::Null;
@@ -73226,19 +73227,19 @@ fn _gemini_message_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_has_media = CoreValue::Null;
     let mut v_has_resolved_name = CoreValue::Null;
     let mut v_has_thought_text = CoreValue::Null;
-    let mut v_has_value = CoreValue::Null;
     let mut v_inline = CoreValue::Null;
     let mut v_is_assistant = CoreValue::Null;
     let mut v_is_audio = CoreValue::Null;
     let mut v_is_first_call = CoreValue::Null;
     let mut v_is_function = CoreValue::Null;
+    let mut v_is_media_part = CoreValue::Null;
+    let mut v_is_text = CoreValue::Null;
+    let mut v_is_text_like = CoreValue::Null;
     let mut v_is_url = CoreValue::Null;
     let mut v_is_user = CoreValue::Null;
-    let mut v_key = CoreValue::Null;
     let mut v_mapped = CoreValue::Null;
     let mut v_media = CoreValue::Null;
     let mut v_media_index = CoreValue::Null;
-    let mut v_metadata_keys = CoreValue::Null;
     let mut v_mime = CoreValue::Null;
     let mut v_missing_resolved_name = CoreValue::Null;
     let mut v_name = CoreValue::Null;
@@ -73257,7 +73258,6 @@ fn _gemini_message_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_role = CoreValue::Null;
     let mut v_sign_call = CoreValue::Null;
     let mut v_sign_thought_part = CoreValue::Null;
-    let mut v_text = CoreValue::Null;
     let mut v_text_part = CoreValue::Null;
     let mut v_thought_block = CoreValue::Null;
     let mut v_thought_blocks = CoreValue::Null;
@@ -73268,8 +73268,6 @@ fn _gemini_message_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_thought_part = CoreValue::Null;
     let mut v_thought_text = CoreValue::Null;
     let mut v_thought_texts = CoreValue::Null;
-    let mut v_url_description = CoreValue::Null;
-    let mut v_value = CoreValue::Null;
     v_role = core_get(&v_message, &CoreValue::from("role"), CoreValue::Null);
     v_is_user = core_eq(&[v_role.clone(), CoreValue::from("user")])?;
     if core_truthy(&v_is_user) {
@@ -73457,6 +73455,19 @@ fn _gemini_message_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
             v_name = v_function_id_camel.clone();
         }
         v_result_value = core_get(&v_message, &CoreValue::from("result"), CoreValue::Null);
+        v_content_parts = _tool_result_content_impl(&[v_message.clone()])?;
+        v_content_count = core_len(&[v_content_parts.clone()])?;
+        v_has_content = core_gt(&[v_content_count.clone(), CoreValue::Num(0f64)])?;
+        if core_truthy(&v_has_content) {
+            v_alternatives = CoreValue::new_list();
+            for v_content_part in core_iter(&v_content_parts)? {
+                let mut v_content_part = v_content_part;
+                v_alternative = _tool_result_part_text_impl(&[v_content_part.clone()])?;
+                core_append(&v_alternatives, v_alternative.clone())?;
+            }
+            v_result_value =
+                core_string_join_intrinsic(&[CoreValue::from("\n"), v_alternatives.clone()])?;
+        }
         v_response = CoreValue::new_map();
         core_set(
             &v_response,
@@ -73487,12 +73498,6 @@ fn _gemini_message_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
         )?;
         v_parts = CoreValue::new_list();
         v_extra_parts = CoreValue::new_list();
-        v_empty_content = CoreValue::new_list();
-        v_content_parts = core_get(
-            &v_message,
-            &CoreValue::from("content"),
-            v_empty_content.clone(),
-        );
         v_media = CoreValue::new_list();
         v_refs = CoreValue::new_list();
         v_media_index = CoreValue::Num(1f64);
@@ -73503,32 +73508,11 @@ fn _gemini_message_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
                 &CoreValue::from("type"),
                 CoreValue::from("text"),
             );
+            v_is_text = core_eq(&[v_content_type.clone(), CoreValue::from("text")])?;
             v_is_url = core_eq(&[v_content_type.clone(), CoreValue::from("url")])?;
-            if core_truthy(&v_is_url) {
-                v_descriptions = CoreValue::new_list();
-                v_metadata_keys = CoreValue::new_list();
-                core_append(&v_metadata_keys, CoreValue::from("title"))?;
-                core_append(&v_metadata_keys, CoreValue::from("description"))?;
-                core_append(&v_metadata_keys, CoreValue::from("url"))?;
-                for v_key in core_iter(&v_metadata_keys)? {
-                    let mut v_key = v_key;
-                    v_value = core_get(&v_content_part, &v_key.clone(), CoreValue::Null);
-                    v_has_value = core_truthy_value(&[v_value.clone()])?;
-                    if core_truthy(&v_has_value) {
-                        core_append(&v_descriptions, v_value.clone())?;
-                    }
-                }
-                v_url_description =
-                    core_string_join_intrinsic(&[CoreValue::from("\n"), v_descriptions.clone()])?;
-                v_text = core_get(
-                    &v_content_part,
-                    &CoreValue::from("cachedContent"),
-                    v_url_description.clone(),
-                );
-                v_mapped = CoreValue::new_map();
-                core_set(&v_mapped, CoreValue::from("text"), v_text.clone())?;
-                core_append(&v_extra_parts, v_mapped.clone())?;
-            } else {
+            v_is_text_like = core_or(&[v_is_text.clone(), v_is_url.clone()])?;
+            v_is_media_part = core_not(&[v_is_text_like.clone()])?;
+            if core_truthy(&v_is_media_part) {
                 v_mapped = _gemini_content_part_impl(&[v_content_part.clone()])?;
                 v_inline = core_get(&v_mapped, &CoreValue::from("inlineData"), CoreValue::Null);
                 v_file = core_get(&v_mapped, &CoreValue::from("fileData"), CoreValue::Null);
