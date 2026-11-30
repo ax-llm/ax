@@ -6,6 +6,7 @@ import {
   forwardWithCutOffRetry,
   isCutOffReplyError,
   MAX_CUT_OFF_REPLY_RETRIES,
+  streamWithCutOffRetry,
 } from './agentInternal/cutOffReply.js';
 import { agent } from './index.js';
 
@@ -161,5 +162,206 @@ describe('forwardWithCutOffRetry', () => {
       `log\n\n${CUT_OFF_REPLY_NOTE}`,
       `log\n\n${CUT_OFF_REPLY_NOTE}`,
     ]);
+  });
+});
+
+type ResponderChunk = { content: string; finishReason?: 'stop' | 'length' };
+
+/**
+ * Runs the three-stage agent with scripted actor stages and a responder whose
+ * reply for each call is a list of chunks. A non-streaming run joins them into
+ * one reply.
+ */
+async function runResponder(
+  responderReply: (call: number) => ResponderChunk[],
+  stream: boolean
+) {
+  let responderCalls = 0;
+  const responderPrompts: string[] = [];
+  const ai = new AxMockAIService<string>({
+    features: { functions: false, streaming: stream },
+    chatResponse: async ({ chatPrompt }) => {
+      const system = String(chatPrompt[0]?.content ?? '');
+      const reply = (content: string): AxChatResponse => ({
+        results: [{ index: 0, content, finishReason: 'stop' }],
+      });
+      if (system.includes('You (`distiller`)')) {
+        return reply(
+          'Javascript Code: await final("Complete the task using current evidence", {})'
+        );
+      }
+      if (system.includes('You (`executor`)')) {
+        return reply(
+          `Javascript Code: await final('Report the result', { value: 42 });`
+        );
+      }
+      responderCalls++;
+      responderPrompts.push(JSON.stringify(chatPrompt));
+      const chunks = responderReply(responderCalls);
+      if (!stream) {
+        return {
+          results: [
+            {
+              index: 0,
+              content: chunks.map((c) => c.content).join(''),
+              finishReason: chunks.at(-1)?.finishReason ?? 'stop',
+            },
+          ],
+        } as AxChatResponse;
+      }
+      const queue = [...chunks];
+      return new ReadableStream<AxChatResponse>({
+        pull(controller) {
+          const chunk = queue.shift();
+          if (!chunk) {
+            controller.close();
+            return;
+          }
+          controller.enqueue({
+            results: [
+              {
+                index: 0,
+                content: chunk.content,
+                ...(chunk.finishReason
+                  ? { finishReason: chunk.finishReason }
+                  : {}),
+              },
+            ],
+          } as AxChatResponse);
+        },
+      });
+    },
+  });
+  const ag = agent('task:string -> answer:string', {
+    functionDiscovery: false,
+    directResponse: 'off',
+    maxTurns: 5,
+  });
+  const values = { task: 'Complete the requested work.' };
+  const deltas: { version: number; delta: Record<string, unknown> }[] = [];
+  let answer: string | undefined;
+  let error: Error | undefined;
+  try {
+    if (stream) {
+      for await (const delta of ag.streamingForward(ai, values)) {
+        deltas.push(delta as any);
+      }
+    } else {
+      answer = (await ag.forward(ai, values)).answer;
+    }
+  } catch (err) {
+    error = err as Error;
+  }
+  return { answer, error, deltas, responderCalls, responderPrompts };
+}
+
+/** What a consumer that drops older versions ends up with. */
+function streamedAnswer(
+  deltas: readonly { version: number; delta: Record<string, unknown> }[]
+) {
+  let version = -1;
+  let answer = '';
+  for (const { version: v, delta } of deltas) {
+    if (v !== version) {
+      expect(v).toBeGreaterThan(version);
+      version = v;
+      answer = '';
+    }
+    if (typeof delta.answer === 'string') answer += delta.answer;
+  }
+  return answer;
+}
+
+const cutOffAnswer: ResponderChunk[] = [
+  { content: 'Answer: The report shows ' },
+  { content: 'a value of', finishReason: 'length' },
+];
+const fullAnswer: ResponderChunk[] = [
+  { content: 'Answer: The value ' },
+  { content: 'is 42.', finishReason: 'stop' },
+];
+
+describe('responder recovery from a cut-off model reply', () => {
+  it('asks again unchanged after one cut-off reply and completes', async () => {
+    const run = await runResponder(
+      (call) => (call === 1 ? cutOffAnswer : fullAnswer),
+      false
+    );
+    expect(run.error).toBeUndefined();
+    expect(run.answer).toBe('The value is 42.');
+    expect(run.responderCalls).toBe(2);
+    expect(run.responderPrompts[1]).toBe(run.responderPrompts[0]);
+  });
+
+  it('surfaces the original failure when every reply is cut off', async () => {
+    const run = await runResponder(() => cutOffAnswer, false);
+    expect(run.answer).toBeUndefined();
+    expect(run.error?.message).toContain(
+      'Max tokens reached before completion'
+    );
+    expect(run.responderCalls).toBe(1 + MAX_CUT_OFF_REPLY_RETRIES);
+  });
+
+  it('does not spend an extra call when the reply is usable', async () => {
+    const run = await runResponder(() => fullAnswer, false);
+    expect(run.answer).toBe('The value is 42.');
+    expect(run.responderCalls).toBe(1);
+  });
+
+  it('replaces a streamed partial answer with the retried one', async () => {
+    const run = await runResponder(
+      (call) => (call === 1 ? cutOffAnswer : fullAnswer),
+      true
+    );
+    expect(run.error).toBeUndefined();
+    expect(run.responderCalls).toBe(2);
+    // The cut-off reply did stream part of its answer before failing.
+    expect(
+      run.deltas.some(
+        (d) =>
+          typeof d.delta.answer === 'string' &&
+          d.delta.answer.includes('The report shows')
+      )
+    ).toBe(true);
+    expect(streamedAnswer(run.deltas)).toBe('The value is 42.');
+  });
+});
+
+describe('streamWithCutOffRetry', () => {
+  const truncated = () =>
+    new Error('Generate failed: Max tokens reached before completion');
+
+  it('continues the version numbers after a cut-off attempt', async () => {
+    const out: { version: number; text: string }[] = [];
+    for await (const delta of streamWithCutOffRetry(async function* (attempt) {
+      if (attempt === 0) {
+        yield { version: 0, text: 'par' };
+        yield { version: 1, text: 'partial' };
+        throw truncated();
+      }
+      yield { version: 0, text: 'full' };
+    })) {
+      out.push(delta);
+    }
+    expect(out).toEqual([
+      { version: 0, text: 'par' },
+      { version: 1, text: 'partial' },
+      { version: 2, text: 'full' },
+    ]);
+  });
+
+  it('rethrows other failures without retrying', async () => {
+    let attempts = 0;
+    const consume = async () => {
+      for await (const _ of streamWithCutOffRetry(async function* () {
+        attempts++;
+        yield { version: 0 };
+        throw new Error('HTTP 500 - upstream unavailable');
+      })) {
+        // drain
+      }
+    };
+    await expect(consume()).rejects.toThrow('HTTP 500');
+    expect(attempts).toBe(1);
   });
 });

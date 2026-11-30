@@ -23,7 +23,12 @@ This ledger tracks portable TypeScript behavior that should be migrated into AxI
 
 ## Open
 
-No entries.
+- `axir-2026-11-30-responder-cut-off-reply-retry` [axagent] Retry a cut-off responder reply
+  - Status: open
+  - Source commit: `8cf2610bd67569b1b2efeab32db80372ee52a38f`
+  - TS paths: `src/ax/agent/synthesizer.ts`, `src/ax/agent/agentInternal/cutOffReply.ts`, `src/ax/agent/agent.cutOffReply.test.ts`
+  - Impact: TS now retries a responder reply cut off at the output limit (Max tokens reached before completion, or truncated tool-call arguments) up to MAX_CUT_OFF_REPLY_RETRIES extra times with an unchanged prompt, as the actor stages already do; when streaming, each retry continues the delta version numbers so consumers replace the partial answer. Generated Python/Java/C++/Go/Rust agents apply the cut-off retry only in agent_actor_stage_forward, so one cut-off responder reply still ends the run after all the actor work.
+  - Suggested AxIR work: Route the responder stage call through the same cut-off retry as agent_actor_stage_forward (unchanged prompt, no note).; For streaming responders, offset retried delta versions past the last one yielded.; Add a TS-derived conformance fixture: one cut-off responder reply then a full one completes in two responder requests.
 
 ## Done
 
