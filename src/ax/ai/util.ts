@@ -1,7 +1,41 @@
 /* eslint-disable @typescript-eslint/naming-convention */
 import { createHash } from '../util/crypto.js';
 
-import type { AxChatResponseResult, AxModelInfo } from './types.js';
+import type {
+  AxChatResponseResult,
+  AxFunctionResultContent,
+  AxModelInfo,
+} from './types.js';
+
+/**
+ * The text Ax uses for one tool result content part: the text itself, a
+ * media part's description, or a short placeholder naming the media.
+ */
+export const functionResultPartText = (
+  part: AxFunctionResultContent[number]
+): string => {
+  switch (part.type) {
+    case 'text':
+      return part.text;
+    case 'image':
+      return part.altText ?? `[Tool image result: ${part.mimeType}]`;
+    case 'audio':
+      return (
+        part.transcription ??
+        `[Tool audio result: ${part.mimeType ?? 'application/octet-stream'}]`
+      );
+    case 'file':
+      return (
+        part.extractedText ??
+        `[Tool file result: ${part.filename ?? 'file'} (${part.mimeType})]`
+      );
+    case 'url':
+      return (
+        part.cachedContent ??
+        [part.title, part.description, part.url].filter(Boolean).join('\n')
+      );
+  }
+};
 
 export const findItemByNameOrAlias = (
   list: readonly AxModelInfo[],

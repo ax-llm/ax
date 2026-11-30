@@ -1756,8 +1756,9 @@ describe('AxAIGoogleGemini model key preset merging', () => {
           {
             role: 'function',
             functionId: 'image-call',
-            result: 'Image ready',
+            result: 'Image ready\n[Tool image result: image/png]',
             content: [
+              { type: 'text', text: 'Image ready' },
               { type: 'image', mimeType: 'image/png', image: 'aW1hZ2U=' },
             ],
           },
@@ -1770,7 +1771,10 @@ describe('AxAIGoogleGemini model key preset merging', () => {
         functionResponse: {
           id: 'image-call',
           name: 'getImage',
-          response: { result: 'Image ready', media: [{ $ref: 'media-1' }] },
+          response: {
+            result: 'Image ready\n[Tool image result: image/png]',
+            media: [{ $ref: 'media-1' }],
+          },
           parts: [
             {
               inlineData: {

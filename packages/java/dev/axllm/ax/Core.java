@@ -18105,6 +18105,17 @@ final class Core {
         name = function_id_camel;
       }
       Object result_value = Core.get(message, "result", null);
+      Object content_parts = Core._tool_result_content_impl(message);
+      Object content_count = Core.len(content_parts);
+      Object has_content = Core.gt(content_count, 0);
+      if (Core.truthy(has_content)) {
+        Object alternatives = new java.util.ArrayList<Object>();
+        for (Object content_part : Core.iter(content_parts)) {
+          Object alternative = Core._tool_result_part_text_impl(content_part);
+          Core.append(alternatives, alternative);
+        }
+        result_value = Core.stringJoin("\n", alternatives);
+      }
       Object response = new java.util.LinkedHashMap<String, Object>();
       Core.set(response, "result", result_value);
       Object function_response = new java.util.LinkedHashMap<String, Object>();
@@ -18115,34 +18126,16 @@ final class Core {
       Core.set(part, "functionResponse", function_response);
       Object parts = new java.util.ArrayList<Object>();
       Object extra_parts = new java.util.ArrayList<Object>();
-      Object empty_content = new java.util.ArrayList<Object>();
-      Object content_parts = Core.get(message, "content", empty_content);
       Object media = new java.util.ArrayList<Object>();
       Object refs = new java.util.ArrayList<Object>();
       Object media_index = 1;
       for (Object content_part : Core.iter(content_parts)) {
         Object content_type = Core.get(content_part, "type", "text");
+        Object is_text = Core.eq(content_type, "text");
         Object is_url = Core.eq(content_type, "url");
-        if (Core.truthy(is_url)) {
-          Object descriptions = new java.util.ArrayList<Object>();
-          Object metadata_keys = new java.util.ArrayList<Object>();
-          Core.append(metadata_keys, "title");
-          Core.append(metadata_keys, "description");
-          Core.append(metadata_keys, "url");
-          for (Object key : Core.iter(metadata_keys)) {
-            Object value = Core.get(content_part, key, null);
-            Object has_value = Core.truthyValue(value);
-            if (Core.truthy(has_value)) {
-              Core.append(descriptions, value);
-            }
-          }
-          Object url_description = Core.stringJoin("\n", descriptions);
-          Object text = Core.get(content_part, "cachedContent", url_description);
-          Object mapped = new java.util.LinkedHashMap<String, Object>();
-          Core.set(mapped, "text", text);
-          Core.append(extra_parts, mapped);
-        }
-        if (!Core.truthy(is_url)) {
+        Object is_text_like = Core.or(is_text, is_url);
+        Object is_media_part = Core.not(is_text_like);
+        if (Core.truthy(is_media_part)) {
           Object mapped = Core._gemini_content_part_impl(content_part);
           Object inline = Core.get(mapped, "inlineData", null);
           Object file = Core.get(mapped, "fileData", null);

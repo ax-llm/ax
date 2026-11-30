@@ -63,15 +63,9 @@
                       "$ref": "media-3"
                     }
                   ],
-                  "result": "Product evidence"
+                  "result": "Product evidence\nRed product\nProduct narration\nProduct spec\nProduct page\nhttps://example.com/product"
                 }
               }
-            },
-            {
-              "text": "Product evidence"
-            },
-            {
-              "text": "Product page\nhttps://example.com/product"
             }
           ],
           "role": "user"

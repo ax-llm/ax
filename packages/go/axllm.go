@@ -36525,6 +36525,8 @@ func _gemini_message_impl(args ...Value) (Value, error) {
 	var v_message Value
 	var v_function_names Value
 	var v_native_media Value
+	var v_alternative Value
+	var v_alternatives Value
 	var v_args Value
 	var v_args_is_string Value
 	var v_call Value
@@ -36534,14 +36536,13 @@ func _gemini_message_impl(args ...Value) (Value, error) {
 	var v_calls Value
 	var v_calls_camel Value
 	var v_content Value
+	var v_content_count Value
 	var v_content_part Value
 	var v_content_parts Value
 	var v_content_type Value
-	var v_descriptions Value
 	var v_display_name Value
 	var v_empty_args Value
 	var v_empty_calls Value
-	var v_empty_content Value
 	var v_empty_first_block Value
 	var v_empty_thought_blocks Value
 	var v_explicit_name Value
@@ -36564,19 +36565,19 @@ func _gemini_message_impl(args ...Value) (Value, error) {
 	var v_has_media Value
 	var v_has_resolved_name Value
 	var v_has_thought_text Value
-	var v_has_value Value
 	var v_inline Value
 	var v_is_assistant Value
 	var v_is_audio Value
 	var v_is_first_call Value
 	var v_is_function Value
+	var v_is_media_part Value
+	var v_is_text Value
+	var v_is_text_like Value
 	var v_is_url Value
 	var v_is_user Value
-	var v_key Value
 	var v_mapped Value
 	var v_media Value
 	var v_media_index Value
-	var v_metadata_keys Value
 	var v_mime Value
 	var v_missing_resolved_name Value
 	var v_name Value
@@ -36595,7 +36596,6 @@ func _gemini_message_impl(args ...Value) (Value, error) {
 	var v_role Value
 	var v_sign_call Value
 	var v_sign_thought_part Value
-	var v_text Value
 	var v_text_part Value
 	var v_thought_block Value
 	var v_thought_blocks Value
@@ -36606,14 +36606,14 @@ func _gemini_message_impl(args ...Value) (Value, error) {
 	var v_thought_part Value
 	var v_thought_text Value
 	var v_thought_texts Value
-	var v_url_description Value
-	var v_value Value
 	if len(args) > 0 { v_message = args[0] }
 	_ = v_message
 	if len(args) > 1 { v_function_names = args[1] }
 	_ = v_function_names
 	if len(args) > 2 { v_native_media = args[2] }
 	_ = v_native_media
+	_ = v_alternative
+	_ = v_alternatives
 	_ = v_args
 	_ = v_args_is_string
 	_ = v_call
@@ -36623,14 +36623,13 @@ func _gemini_message_impl(args ...Value) (Value, error) {
 	_ = v_calls
 	_ = v_calls_camel
 	_ = v_content
+	_ = v_content_count
 	_ = v_content_part
 	_ = v_content_parts
 	_ = v_content_type
-	_ = v_descriptions
 	_ = v_display_name
 	_ = v_empty_args
 	_ = v_empty_calls
-	_ = v_empty_content
 	_ = v_empty_first_block
 	_ = v_empty_thought_blocks
 	_ = v_explicit_name
@@ -36653,19 +36652,19 @@ func _gemini_message_impl(args ...Value) (Value, error) {
 	_ = v_has_media
 	_ = v_has_resolved_name
 	_ = v_has_thought_text
-	_ = v_has_value
 	_ = v_inline
 	_ = v_is_assistant
 	_ = v_is_audio
 	_ = v_is_first_call
 	_ = v_is_function
+	_ = v_is_media_part
+	_ = v_is_text
+	_ = v_is_text_like
 	_ = v_is_url
 	_ = v_is_user
-	_ = v_key
 	_ = v_mapped
 	_ = v_media
 	_ = v_media_index
-	_ = v_metadata_keys
 	_ = v_mime
 	_ = v_missing_resolved_name
 	_ = v_name
@@ -36684,7 +36683,6 @@ func _gemini_message_impl(args ...Value) (Value, error) {
 	_ = v_role
 	_ = v_sign_call
 	_ = v_sign_thought_part
-	_ = v_text
 	_ = v_text_part
 	_ = v_thought_block
 	_ = v_thought_blocks
@@ -36695,8 +36693,6 @@ func _gemini_message_impl(args ...Value) (Value, error) {
 	_ = v_thought_part
 	_ = v_thought_text
 	_ = v_thought_texts
-	_ = v_url_description
-	_ = v_value
 	v_role = coreGet(v_message, "role", nil)
 	v_is_user = _core_eq(v_role, "user")
 	if coreTruthy(v_is_user) {
@@ -36837,6 +36833,19 @@ func _gemini_message_impl(args ...Value) (Value, error) {
 		// empty
 		}
 		v_result_value = coreGet(v_message, "result", nil)
+		{ v, err := _tool_result_content_impl(v_message); if err != nil { return nil, err }; v_content_parts = v }
+		v_content_count = _core_len(v_content_parts)
+		v_has_content = _core_gt(v_content_count, 0)
+		if coreTruthy(v_has_content) {
+			v_alternatives = MutableArray()
+			for _, v_content_part = range coreIter(v_content_parts) {
+				{ v, err := _tool_result_part_text_impl(v_content_part); if err != nil { return nil, err }; v_alternative = v }
+				v_alternatives = coreAppend(v_alternatives, v_alternative)
+			}
+			v_result_value = _core_string_join("\n", v_alternatives)
+		} else {
+		// empty
+		}
 		v_response = Object()
 		if err := coreSet(v_response, "result", v_result_value); err != nil { return nil, err }
 		v_function_response = Object()
@@ -36847,35 +36856,16 @@ func _gemini_message_impl(args ...Value) (Value, error) {
 		if err := coreSet(v_part, "functionResponse", v_function_response); err != nil { return nil, err }
 		v_parts = MutableArray()
 		v_extra_parts = MutableArray()
-		v_empty_content = MutableArray()
-		v_content_parts = coreGet(v_message, "content", v_empty_content)
 		v_media = MutableArray()
 		v_refs = MutableArray()
 		v_media_index = 1
 		for _, v_content_part = range coreIter(v_content_parts) {
 			v_content_type = coreGet(v_content_part, "type", "text")
+			v_is_text = _core_eq(v_content_type, "text")
 			v_is_url = _core_eq(v_content_type, "url")
-			if coreTruthy(v_is_url) {
-				v_descriptions = MutableArray()
-				v_metadata_keys = MutableArray()
-				v_metadata_keys = coreAppend(v_metadata_keys, "title")
-				v_metadata_keys = coreAppend(v_metadata_keys, "description")
-				v_metadata_keys = coreAppend(v_metadata_keys, "url")
-				for _, v_key = range coreIter(v_metadata_keys) {
-					v_value = coreGet(v_content_part, v_key, nil)
-					v_has_value = _core_truthy(v_value)
-					if coreTruthy(v_has_value) {
-						v_descriptions = coreAppend(v_descriptions, v_value)
-					} else {
-					// empty
-					}
-				}
-				v_url_description = _core_string_join("\n", v_descriptions)
-				v_text = coreGet(v_content_part, "cachedContent", v_url_description)
-				v_mapped = Object()
-				if err := coreSet(v_mapped, "text", v_text); err != nil { return nil, err }
-				v_extra_parts = coreAppend(v_extra_parts, v_mapped)
-			} else {
+			v_is_text_like = _core_or(v_is_text, v_is_url)
+			v_is_media_part = _core_not(v_is_text_like)
+			if coreTruthy(v_is_media_part) {
 				{ v, err := _gemini_content_part_impl(v_content_part); if err != nil { return nil, err }; v_mapped = v }
 				v_inline = coreGet(v_mapped, "inlineData", nil)
 				v_file = coreGet(v_mapped, "fileData", nil)
@@ -36908,6 +36898,8 @@ func _gemini_message_impl(args ...Value) (Value, error) {
 				} else {
 					v_extra_parts = coreAppend(v_extra_parts, v_mapped)
 				}
+			} else {
+			// empty
 			}
 		}
 		v_has_media = _core_truthy(v_media)
