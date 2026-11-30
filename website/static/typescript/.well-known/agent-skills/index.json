@@ -6,7 +6,7 @@
       "type": "archive",
       "description": "Build or debug TypeScript LLM applications with @ax-llm/ax. Use for Ax providers, structured generation, signatures, agents and tools, memory, MCP, workflows, audio, and optimization.",
       "url": "ax-llm/skill.tar.gz",
-      "digest": "sha256:908fd83c61d9487753ec11dace27c65cecfcd2361f248c1b20e8cf3736f0a1d3"
+      "digest": "sha256:4114e81b97ed65309e271cbb63379fe0e85e686c5e52ba8891b2d15be56db5c0"
     },
     {
       "name": "ax-ai",
@@ -69,7 +69,7 @@
       "type": "skill-md",
       "description": "This skill helps an LLM generate correct AxAgent RLM/runtime code using @ax-llm/ax. Use when the user asks about RLM code execution, AxJSRuntime, contextFields, contextPolicy, liveRuntimeState, promptLevel, stage prompt controls, executorModelPolicy, maxRuntimeChars, agent.test(...), llmQuery(...), recursionOptions, or long-running agent runtime behavior.",
       "url": "ax-agent-rlm/SKILL.md",
-      "digest": "sha256:70a3ea844c282c7b26ea7f718d1a3e4b8858d5b761c6e1a7094c81d41ed55eb3"
+      "digest": "sha256:8cfd976f01b3fb1f616966444fc614083a6bb4b6325829dc57a9ebab61c23e46"
     },
     {
       "name": "ax-agent-memory-skills",

@@ -14,6 +14,10 @@ import type {
   AxUsable,
 } from '../dsp/types.js';
 import type { AxAgentExecutorResultPayload } from './agentInternal/agentInternalTypes.js';
+import {
+  retryCutOffReply,
+  streamWithCutOffRetry,
+} from './agentInternal/cutOffReply.js';
 import { buildResponderContextData } from './agentInternal/synthesizerContextData.js';
 import type { AxResolvedCitations } from './config.js';
 import { axBuildResponderDefinition } from './rlm.js';
@@ -366,14 +370,15 @@ export class Synthesizer<OUT extends AxGenOut = AxGenOut> {
     if (citations?.enabled) {
       this._validCitationKeys = this._computeCitationKeys(args.executorResult);
     }
+    const values = {
+      ...args.nonContextValues,
+      contextData: buildResponderContextData(args.executorResult),
+    };
     try {
-      const result = await this.program.forward(
-        ai,
-        {
-          ...args.nonContextValues,
-          contextData: buildResponderContextData(args.executorResult),
-        },
-        merged
+      // A reply cut off at the output limit would otherwise end the run after
+      // all the actor work. Nothing has run in this stage, so ask again.
+      const result = await retryCutOffReply(() =>
+        this.program.forward(ai, values, merged)
       );
       return citations?.enabled
         ? this._finalizeCitations(result, citations)
@@ -412,9 +417,15 @@ export class Synthesizer<OUT extends AxGenOut = AxGenOut> {
       ...args.nonContextValues,
       contextData: buildResponderContextData(args.executorResult),
     };
+    // A reply cut off at the output limit is asked for again. Its retry
+    // streams under a newer version, so consumers drop the partial answer.
+    const stream = () =>
+      streamWithCutOffRetry(() =>
+        this.program.streamingForward(ai, values, merged)
+      );
     const citations = this.init.citations;
     if (!citations?.enabled) {
-      yield* this.program.streamingForward(ai, values, merged);
+      yield* stream();
       return;
     }
     this._validCitationKeys = this._computeCitationKeys(args.executorResult);
@@ -425,11 +436,7 @@ export class Synthesizer<OUT extends AxGenOut = AxGenOut> {
       // version, and only the final version's citations should be reported.
       let citationAcc: string[] = [];
       let citationVersion: number | undefined;
-      for await (const delta of this.program.streamingForward(
-        ai,
-        values,
-        merged
-      )) {
+      for await (const delta of stream()) {
         const record = delta as {
           version?: number;
           delta?: Record<string, unknown>;
