@@ -463,6 +463,8 @@ struct Core {
   static Value regex_replace(Value pattern, Value repl, Value value);
   static Value sorted_strings(Value values);
   static Value json_parse(Value value);
+  static Value json_parse_constant(Value value);
+  static Value json_parse_constant_get(Value value, Value key, Value fallback);
   static Value json_parse_strict(Value value);
   static Value json_stringify(Value value);
   static Value json_stable_stringify(Value value);
