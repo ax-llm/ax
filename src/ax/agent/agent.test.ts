@@ -12917,19 +12917,21 @@ describe('judgeOptions / optimize', () => {
           expect(
             program.namedProgramInstances?.().map((entry) => entry.id)
           ).toEqual(['ctx.root.actor', 'task.root.actor']);
-          expect(
-            program.getOptimizableComponents?.().map((entry) => entry.key)
-          ).toEqual(
-            expect.arrayContaining([
-              'root.actor::instruction',
-              'root.actor::description',
-            ])
-          );
           const componentKeys =
             program.getOptimizableComponents?.().map((entry) => entry.key) ??
             [];
+          // Each actor stage offers its own live components, tagged by stage.
+          expect(componentKeys).toEqual(
+            expect.arrayContaining([
+              'ctx.root::instruction',
+              'task.root::instruction',
+            ])
+          );
           expect(
-            componentKeys.every((key) => key.startsWith('root.actor::'))
+            componentKeys.every(
+              (key) =>
+                key.startsWith('ctx.root::') || key.startsWith('task.root::')
+            )
           ).toBe(true);
           expect(compileOptions?.maxMetricCalls).toBeGreaterThan(0);
 
@@ -12978,12 +12980,15 @@ describe('judgeOptions / optimize', () => {
             .map((entry) => entry.key);
           expect(componentKeys).toEqual(
             expect.arrayContaining([
-              'root.actor::instruction',
-              'root.actor::description',
+              'ctx.root::instruction',
+              'task.root::instruction',
             ])
           );
           expect(
-            componentKeys?.every((key) => key.startsWith('root.actor::'))
+            componentKeys?.every(
+              (key) =>
+                key.startsWith('ctx.root::') || key.startsWith('task.root::')
+            )
           ).toBe(true);
           expect(compileOptions?.maxMetricCalls).toBeGreaterThan(0);
 

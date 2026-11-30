@@ -173,6 +173,75 @@ export function resolveToInternal(
 }
 
 /**
+ * Stage tags for optimizable-component keys, matching the `ctx.` / `task.`
+ * prefixes `namedPrograms()` gives each stage's programs.
+ *
+ * The distiller and executor both use `root` as their base program id, so
+ * their own keys (`root::instruction`, `root::primitive:final`, ...) are
+ * identical. Tagging them (`ctx.root::instruction` for the distiller,
+ * `task.root::instruction` for the executor) lets a component map address one
+ * stage. An untagged key still goes to every stage, as before.
+ */
+const CTX_STAGE_TAG = 'ctx.';
+const TASK_STAGE_TAG = 'task.';
+
+function tagComponentKeys(components: readonly any[], tag: string): any[] {
+  return components.map((c) =>
+    typeof c?.key === 'string' ? { ...c, key: `${tag}${c.key}` } : c
+  );
+}
+
+/** Keys that start with `tag`, with the tag removed. */
+function untagComponentUpdates(
+  updates: Readonly<Record<string, string>>,
+  tag: string
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(updates)) {
+    if (key.startsWith(tag)) out[key.slice(tag.length)] = value;
+  }
+  return out;
+}
+
+/**
+ * Wrap a program that belongs to an actor stage so the optimizer works on
+ * the stage's live settings: its tagged components and its instruction.
+ * Everything else is the program's own.
+ */
+function wrapStageTargetProgram(
+  program: any,
+  stage: ActorAgentRLM<any, any>,
+  tag: string
+): any {
+  const otherTag = tag === CTX_STAGE_TAG ? TASK_STAGE_TAG : CTX_STAGE_TAG;
+  const overrides: Record<PropertyKey, unknown> = {
+    getOptimizableComponents: () =>
+      tagComponentKeys(stage.getOptimizableComponents(), tag),
+    applyOptimizedComponents: (updates: Readonly<Record<string, string>>) => {
+      // This stage's tagged keys, plus untagged ones. Keys tagged for the
+      // other stage are not ours.
+      const own: Record<string, string> = {};
+      for (const [key, value] of Object.entries(updates)) {
+        if (key.startsWith(tag)) own[key.slice(tag.length)] = value;
+        else if (!key.startsWith(otherTag)) own[key] = value;
+      }
+      stage.applyOptimizedComponents(own);
+    },
+    getInstruction: () => stage.getInstruction(),
+    setInstruction: (instruction: string) => stage.setInstruction(instruction),
+  };
+  return new Proxy(program, {
+    get(target, prop) {
+      if (Object.hasOwn(overrides, prop)) return overrides[prop];
+      const value = Reflect.get(target, prop, target);
+      return typeof value === 'function' && prop !== 'constructor'
+        ? value.bind(target)
+        : value;
+    },
+  });
+}
+
+/**
  * Pipeline-based coordinator. Every run walks the same static sequence:
  *
  *   distiller (RLM actor)  →  executor (RLM actor)
@@ -929,20 +998,50 @@ export class AxAgent<IN extends AxGenIn, OUT extends AxGenOut>
     }
   }
 
+  /**
+   * The distiller's keys are tagged `ctx.` and the executor's `task.` (see
+   * `CTX_STAGE_TAG`), so the two actor stages can be tuned separately. The
+   * responder's keys (`root.responder::*`) are already unique and stay as
+   * they are.
+   */
   public getOptimizableComponents(): readonly any[] {
     const out: any[] = [];
-    out.push(...this.distiller.getOptimizableComponents());
-    out.push(...this.executor.getOptimizableComponents());
+    out.push(
+      ...tagComponentKeys(
+        this.distiller.getOptimizableComponents(),
+        CTX_STAGE_TAG
+      )
+    );
+    out.push(
+      ...tagComponentKeys(
+        this.executor.getOptimizableComponents(),
+        TASK_STAGE_TAG
+      )
+    );
     out.push(...this.responder.getOptimizableComponents());
     return out;
   }
 
+  /**
+   * A `ctx.` key goes to the distiller only. A `task.` key goes to the
+   * executor and the responder, which share that tag in `namedPrograms()`.
+   * Each stage ignores keys that aren't its own. An untagged key goes to
+   * every stage, as it always has.
+   */
   public applyOptimizedComponents(
     updates: Readonly<Record<string, string>>
   ): void {
-    this.distiller.applyOptimizedComponents(updates);
-    this.executor.applyOptimizedComponents(updates);
-    this.responder.applyOptimizedComponents(updates);
+    const untagged: Record<string, string> = {};
+    for (const [key, value] of Object.entries(updates)) {
+      if (!key.startsWith(CTX_STAGE_TAG) && !key.startsWith(TASK_STAGE_TAG)) {
+        untagged[key] = value;
+      }
+    }
+    const ctxUpdates = untagComponentUpdates(updates, CTX_STAGE_TAG);
+    const taskUpdates = untagComponentUpdates(updates, TASK_STAGE_TAG);
+    this.distiller.applyOptimizedComponents({ ...untagged, ...ctxUpdates });
+    this.executor.applyOptimizedComponents({ ...untagged, ...taskUpdates });
+    this.responder.applyOptimizedComponents({ ...untagged, ...taskUpdates });
   }
 
   public async optimize(
@@ -1217,12 +1316,32 @@ export class AxAgent<IN extends AxGenIn, OUT extends AxGenOut>
     }
   }
 
+  /**
+   * One descriptor per named program. A program that belongs to the
+   * distiller or executor stage (its base program or its inner actor
+   * program) is wrapped so the optimizer reads and writes that stage's live
+   * settings. The inner actor program's own description and instruction are
+   * rebuilt before every model call, so tuning them would change nothing.
+   */
   private _listOptimizationTargetDescriptors(): AxAgentOptimizationTargetDescriptor[] {
-    return this.namedProgramInstances().map((entry: any) => ({
-      id: entry.id,
-      signature: entry.signature,
-      program: entry.program,
-    }));
+    const stages = [
+      { stage: this.distiller, tag: CTX_STAGE_TAG },
+      { stage: this.executor, tag: TASK_STAGE_TAG },
+    ];
+    return this.namedProgramInstances().map((entry: any) => {
+      const owner = stages.find(
+        ({ stage }) =>
+          entry.program === (stage as any).program ||
+          entry.program === (stage as any).actorProgram
+      );
+      return {
+        id: entry.id,
+        signature: entry.signature,
+        program: owner
+          ? wrapStageTargetProgram(entry.program, owner.stage, owner.tag)
+          : entry.program,
+      };
+    });
   }
 
   private _createOptimizationProgram(
