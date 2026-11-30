@@ -312,3 +312,120 @@ func TestCodeAnalysisKeepsRegexAndDivisionBoundaries(t *testing.T) {
 		})
 	}
 }
+
+// plainGojaRuntime wraps Goja without declaring observation boundaries, the way
+// a custom runtime built around the Goja session does (#930).
+type plainGojaRuntime struct {
+	inner   *Runtime
+	options []map[string]ax.Value
+}
+
+func (r *plainGojaRuntime) Language() string          { return r.inner.Language() }
+func (r *plainGojaRuntime) UsageInstructions() string { return r.inner.UsageInstructions() }
+func (r *plainGojaRuntime) CreateSession(globals map[string]ax.Value, options map[string]ax.Value) (ax.CodeSession, error) {
+	session, err := r.inner.CreateSession(globals, options)
+	if err != nil {
+		return nil, err
+	}
+	return &plainGojaSession{CodeSession: session, runtime: r}, nil
+}
+
+type plainGojaSession struct {
+	ax.CodeSession
+	runtime *plainGojaRuntime
+}
+
+func (s *plainGojaSession) Execute(code string, options map[string]ax.Value) ax.Value {
+	seen := make(map[string]ax.Value, len(options))
+	for key, value := range options {
+		seen[key] = value
+	}
+	s.runtime.options = append(s.runtime.options, seen)
+	return s.CodeSession.Execute(code, options)
+}
+
+// promptAfterLongLog runs one actor step that prints 20,000 characters and
+// returns the text of the next model request, which shows that step's output.
+func promptAfterLongLog(t *testing.T, runtime ax.CodeRuntime) string {
+	t.Helper()
+	var requests atomic.Int32
+	var next string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if requests.Add(1) > 1 {
+			var body struct {
+				Messages []struct {
+					Content string `json:"content"`
+				} `json:"messages"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			if next == "" {
+				for _, message := range body.Messages {
+					next += message.Content + "\n"
+				}
+			}
+			http.Error(w, "stop after the observed request", http.StatusUnauthorized)
+			return
+		}
+		content, _ := json.Marshal(map[string]string{"javascriptCode": `console.log("x".repeat(20000));`})
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]any{"role": "assistant", "content": string(content)}, "finish_reason": "stop"}}})
+	}))
+	defer server.Close()
+	client := ax.NewOpenAICompatibleClient(ax.Object("base_url", server.URL, "api_key", "test", "model", "gpt-6-luna", "retry", ax.Object("max_retries", 0)))
+	agent := ax.NewAgent("question:string -> answer:string", ax.Object("runtime", runtime, "directResponse", "off"))
+	_, _ = agent.Forward(context.Background(), client, ax.Object("question", "Find reference"), nil)
+	if next == "" {
+		t.Fatal("the agent made no request after the long step")
+	}
+	return next
+}
+
+// printedRun returns how many of the printed x's the prompt kept and the text
+// that follows them.
+func printedRun(prompt string) (int, string) {
+	start := strings.Index(prompt, "xxxxxxxxxx")
+	if start < 0 {
+		return 0, ""
+	}
+	end := start
+	for end < len(prompt) && prompt[end] == 'x' {
+		end++
+	}
+	rest := prompt[end:]
+	if len(rest) > 120 {
+		rest = rest[:120]
+	}
+	return end - start, rest
+}
+
+// A step output over the observation limit is cut to it and says so: from what
+// size, and what to do next. A bare "..." left the model with output that just
+// stopped (#930).
+func TestLongStepOutputSaysItWasCutAndHow(t *testing.T) {
+	kept, rest := printedRun(promptAfterLongLog(t, NewRuntime()))
+	const notice = "\n[truncated from 20000 bytes; log a slice or fewer fields instead]"
+	if kept == 0 || kept+len(notice) > 12000 || !strings.HasPrefix(rest, notice) {
+		t.Fatalf("kept %d characters then %q, want a cut within the 12000 default ending with %q", kept, rest, notice)
+	}
+}
+
+// A runtime that does not declare observation boundaries keeps its own output
+// limit, Goja's 16,384-byte line bound here, as before 25.4.14 (#930).
+func TestRuntimeWithoutObservationBoundariesKeepsItsOwnOutputLimit(t *testing.T) {
+	runtime := &plainGojaRuntime{inner: NewRuntime()}
+	kept, rest := printedRun(promptAfterLongLog(t, runtime))
+	if len(runtime.options) == 0 {
+		t.Fatal("the runtime was never asked to execute")
+	}
+	for _, options := range runtime.options {
+		for _, key := range []string{"observationChars", "agentCallables"} {
+			if value, ok := options[key]; ok {
+				t.Fatalf("execute options carried %s = %v to a runtime without observation boundaries", key, value)
+			}
+		}
+	}
+	const notice = " [truncated from 20000 bytes; log a slice or fewer fields instead]"
+	if kept+len(notice) != 16384 || !strings.HasPrefix(rest, notice) {
+		t.Fatalf("kept %d characters then %q, want Goja's own 16384-byte cut and its notice", kept, rest)
+	}
+}

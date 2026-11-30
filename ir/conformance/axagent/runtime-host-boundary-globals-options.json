@@ -4,6 +4,7 @@
     "question": "hello",
     "user": "Ada"
   },
+  "expected_absent_execute_options": ["agentCallables", "observationChars"],
   "expected_create_globals_subset": {
     "context": {
       "question": "hello",

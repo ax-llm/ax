@@ -22845,6 +22845,29 @@ fn run_agent_runtime_session_fixture(fixture: &Value) -> AxResult<()> {
             })?;
         expect_json_subset("runtime execute options", &last, expected)?;
     }
+    if let Some(keys) = fixture
+        .get("expected_absent_execute_options")
+        .and_then(Value::as_array)
+    {
+        let all = shared.borrow().execute_options.clone();
+        if all.is_empty() {
+            return Err(AxError::new(
+                "fixture",
+                "expected at least one runtime execute request",
+            ));
+        }
+        for options in &all {
+            for key in keys {
+                let key = key.as_str().unwrap_or_default();
+                if options.get(key).is_some() {
+                    return Err(AxError::new(
+                        "fixture",
+                        format!("runtime execute options unexpectedly contained {key:?}"),
+                    ));
+                }
+            }
+        }
+    }
     if let Some(expected) = fixture.get("expected_runtime_inspection") {
         expect_json_equal(
             "runtime inspection",
@@ -127682,32 +127705,32 @@ fn _agent_runtime_execution_options(args: &[CoreValue]) -> Result<CoreValue, AxE
             CoreValue::from("agentCallables"),
             v_agent_callables.clone(),
         )?;
+        v_context_policy = core_get(
+            &v_state,
+            &CoreValue::from("context_policy"),
+            v_empty_map.clone(),
+        );
+        v_configured_chars = core_get(
+            &v_context_policy,
+            &CoreValue::from("maxRuntimeChars"),
+            CoreValue::Num(12000f64),
+        );
+        v_actor_context = core_get(
+            &v_state,
+            &CoreValue::from("last_actor_context"),
+            v_empty_map.clone(),
+        );
+        v_output_chars = core_get(
+            &v_actor_context,
+            &CoreValue::from("dynamicRuntimeChars"),
+            v_configured_chars.clone(),
+        );
+        core_set(
+            &v_runtime_options,
+            CoreValue::from("observationChars"),
+            v_output_chars.clone(),
+        )?;
     }
-    v_context_policy = core_get(
-        &v_state,
-        &CoreValue::from("context_policy"),
-        v_empty_map.clone(),
-    );
-    v_configured_chars = core_get(
-        &v_context_policy,
-        &CoreValue::from("maxRuntimeChars"),
-        CoreValue::Num(12000f64),
-    );
-    v_actor_context = core_get(
-        &v_state,
-        &CoreValue::from("last_actor_context"),
-        v_empty_map.clone(),
-    );
-    v_output_chars = core_get(
-        &v_actor_context,
-        &CoreValue::from("dynamicRuntimeChars"),
-        v_configured_chars.clone(),
-    );
-    core_set(
-        &v_runtime_options,
-        CoreValue::from("observationChars"),
-        v_output_chars.clone(),
-    )?;
     core_map_delete(&[v_runtime_options.clone(), CoreValue::from("runtime")])?;
     core_map_delete(&[
         v_runtime_options.clone(),

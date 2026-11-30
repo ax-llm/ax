@@ -15658,6 +15658,29 @@ fn run_agent_runtime_session_fixture(fixture: &Value) -> AxResult<()> {
         })?;
         expect_json_subset("runtime execute options", &last, expected)?;
     }
+    if let Some(keys) = fixture
+        .get("expected_absent_execute_options")
+        .and_then(Value::as_array)
+    {
+        let all = shared.borrow().execute_options.clone();
+        if all.is_empty() {
+            return Err(AxError::new(
+                "fixture",
+                "expected at least one runtime execute request",
+            ));
+        }
+        for options in &all {
+            for key in keys {
+                let key = key.as_str().unwrap_or_default();
+                if options.get(key).is_some() {
+                    return Err(AxError::new(
+                        "fixture",
+                        format!("runtime execute options unexpectedly contained {key:?}"),
+                    ));
+                }
+            }
+        }
+    }
     if let Some(expected) = fixture.get("expected_runtime_inspection") {
         expect_json_equal(
             "runtime inspection",

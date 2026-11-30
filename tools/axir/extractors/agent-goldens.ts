@@ -4302,6 +4302,9 @@ writeFixture('runtime-host-boundary-globals-options', {
   signature: 'question:string, user:string -> answer:string',
   code: 'final({ answer: inputs.question })',
   context_values: { question: 'hello', user: 'Ada' },
+  // This scripted runtime does not declare observation boundaries, so it keeps
+  // its own output limit and runs host calls directly (#927, #930).
+  expected_absent_execute_options: ['agentCallables', 'observationChars'],
   runtime_options: {
     traceId: 'runtime-trace-1',
     sessionId: 'session-from-options',

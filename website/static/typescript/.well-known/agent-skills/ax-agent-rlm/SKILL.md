@@ -91,7 +91,7 @@ Reason: turn 2 reuses `customers` from the persistent runtime. `Live Runtime Sta
 
 AxIR-generated JavaScript runtime profiles in Go, Rust, C++, Python, and Java also present inspection results automatically, support `resultPolicy: 'data'` in callable descriptors, preflight `batch(...)`, and retain initialized values after pauses. These profiles run ordinary host tools in groups of up to eight and return results in input order. Delegated agents run on the thread that owns the parent run and client. The TypeScript runtime details below apply to `AxJSRuntime`.
 
-Custom runtimes in the generated packages retain their own execution behavior. Only a runtime that declares observation boundaries (`SupportsObservationBoundaries()` in Go, `supports_observation_boundaries` in Python, Rust, and C++, `supportsObservationBoundaries()` in Java) receives the pause protocol (`agentCallables`), the `batch` primitive, result-policy labels, and the pause instructions in the actor prompt. A runtime that does not declare them runs host calls directly, and the prompt tells the model that discovery can appear alongside other code.
+Custom runtimes in the generated packages retain their own execution behavior. Only a runtime that declares observation boundaries (`SupportsObservationBoundaries()` in Go, `supports_observation_boundaries` in Python, Rust, and C++, `supportsObservationBoundaries()` in Java) receives the pause protocol (`agentCallables`), the observation output limit (`observationChars`), the `batch` primitive, result-policy labels, and the pause instructions in the actor prompt. A runtime that does not declare them runs host calls directly, keeps its own output limit (for a wrapped Goja session, its 16,384-byte `maxDiagnosticsBytes`), and the prompt tells the model that discovery can appear alongside other code.
 
 - `discover(...)` and `recall(...)` finish the current execution, including when called through an alias. Dependent code is generated on the next turn. Discovery is never hoisted or replayed automatically.
 - In discovery mode, calling a function whose exact docs have not been loaded first loads those docs and pauses **without executing the tool**. Module discovery lists names; qualified-function discovery supplies the full schema.
@@ -256,6 +256,7 @@ Runtime output truncation is budget-proportional and type-aware:
 - Tool observations preserve complete compact JSON when it fits. Oversized observations distribute space across fields and use explicit omission markers; the full runtime value remains available for narrow projections.
 - Console/interpreter output retains its type-aware array, depth and stack-trace limits. Print a narrow projection when inspecting a large saved value.
 - Batch results and additional console output share one total per-turn ceiling.
+- Printed output cut to the limit ends with `[truncated from N chars; log a slice or fewer fields instead]` on its own line, giving the original size, so the model narrows instead of re-printing. Error output gets the notice without the advice.
 
 `maxRuntimeChars` is separate from the history/context budget. A long history must not silently shrink fresh observations under `full`.
 
