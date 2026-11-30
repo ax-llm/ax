@@ -1203,6 +1203,38 @@ var AxObservationSupport = (() => {
     if (text.length <= budget) return text;
     return budget <= 3 ? text.slice(0, budget) : `${text.slice(0, budget - 3)}...`;
   }
+  var NOTICE_BREAK = "\n";
+  function earlierCut(text) {
+    const host = /\n\.\.\.\[truncated (\d+) chars\]$/.exec(text);
+    if (host) {
+      const head = text.slice(0, host.index);
+      return { head, total: head.length + Number(host[1]), unit: "chars" };
+    }
+    const own = /\s\[truncated from (\d+) (chars|bytes)(?:; [^\]\n]*)?\]$/.exec(
+      text
+    );
+    if (own) {
+      return {
+        head: text.slice(0, own.index),
+        total: Number(own[1]),
+        unit: own[2]
+      };
+    }
+    return { head: text, total: text.length, unit: "chars" };
+  }
+  function fitPrintedOutput(text, budget, isError) {
+    if (budget <= 0) return "";
+    if (text.length <= budget) return text;
+    const { head, total, unit } = earlierCut(text);
+    const advice = isError ? "" : "; log a slice or fewer fields instead";
+    const full = `${NOTICE_BREAK}[truncated from ${total} ${unit}${advice}]`;
+    const notice = full.length < budget ? full : `${NOTICE_BREAK}[truncated]`;
+    if (notice.length >= budget) return fitObservationText(text, budget);
+    let end = budget - notice.length;
+    const last = head.charCodeAt(end - 1);
+    if (last >= 55296 && last <= 56319) end--;
+    return `${head.slice(0, end)}${notice}`;
+  }
   function allocatePreviewSpace(needs, budget) {
     const sorted = needs.map((need, index) => ({ need, index })).sort((a, b) => a.need - b.need);
     const allocations = new Array(needs.length);
@@ -1435,7 +1467,8 @@ var AxObservationSupport = (() => {
     render(maxChars, output = "", isError = false) {
       const limit = Math.max(0, Math.floor(maxChars));
       const fit = fitObservationText;
-      if (!this.discovery && this.results.length === 0) return fit(output, limit);
+      if (!this.discovery && this.results.length === 0)
+        return fitPrintedOutput(output, limit, isError);
       const resultTexts = this.results.map(
         ({ value }) => formatObservationValue(value, limit, void 0, this.results.length > 1)
       );
@@ -1479,7 +1512,10 @@ var AxObservationSupport = (() => {
         observationBudget
       );
       const remaining = Math.max(0, limit - observationText.length - 1);
-      return [observationText, fit(additionalOutput, remaining)].filter(Boolean).join("\n");
+      return [
+        observationText,
+        fitPrintedOutput(additionalOutput, remaining, isError)
+      ].filter(Boolean).join("\n");
     }
   };
   return __toCommonJS(turnObservations_exports);

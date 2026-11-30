@@ -43482,12 +43482,12 @@ final class Core {
     if (Core.truthy(observation_boundaries)) {
       Object agent_callables = Core._agent_runtime_callable_names(state);
       Core.set(runtime_options, "agentCallables", agent_callables);
+      Object context_policy = Core.get(state, "context_policy", empty_map);
+      Object configured_chars = Core.get(context_policy, "maxRuntimeChars", 12000);
+      Object actor_context = Core.get(state, "last_actor_context", empty_map);
+      Object output_chars = Core.get(actor_context, "dynamicRuntimeChars", configured_chars);
+      Core.set(runtime_options, "observationChars", output_chars);
     }
-    Object context_policy = Core.get(state, "context_policy", empty_map);
-    Object configured_chars = Core.get(context_policy, "maxRuntimeChars", 12000);
-    Object actor_context = Core.get(state, "last_actor_context", empty_map);
-    Object output_chars = Core.get(actor_context, "dynamicRuntimeChars", configured_chars);
-    Core.set(runtime_options, "observationChars", output_chars);
     Core.mapDelete(runtime_options, "runtime");
     Core.mapDelete(runtime_options, "executionContext");
     Core.mapDelete(runtime_options, "inheritedExecutionContext");

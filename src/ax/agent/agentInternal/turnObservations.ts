@@ -8,6 +8,62 @@ function fitObservationText(text: string, budget: number): string {
     : `${text.slice(0, budget - 3)}...`;
 }
 
+// The notice starts its own line. A named constant keeps the generated
+// runtime support from turning the escape into a literal line break.
+const NOTICE_BREAK = '\n';
+
+/**
+ * Find an earlier cut that already says how long the printed output was, so a
+ * second cut reports the original size: the host's `truncateText`
+ * ("\n...[truncated <dropped> chars]"), an engine's per-line bound such as
+ * Goja's (" [truncated from <total> bytes; ...]"), or this file's own notice.
+ */
+function earlierCut(text: string): {
+  head: string;
+  total: number;
+  unit: string;
+} {
+  const host = /\n\.\.\.\[truncated (\d+) chars\]$/.exec(text);
+  if (host) {
+    const head = text.slice(0, host.index);
+    return { head, total: head.length + Number(host[1]), unit: 'chars' };
+  }
+  const own = /\s\[truncated from (\d+) (chars|bytes)(?:; [^\]\n]*)?\]$/.exec(
+    text
+  );
+  if (own) {
+    return {
+      head: text.slice(0, own.index),
+      total: Number(own[1]),
+      unit: own[2]!,
+    };
+  }
+  return { head: text, total: text.length, unit: 'chars' };
+}
+
+/**
+ * Cut printed output to the budget and end it with a notice that says it was
+ * cut, from what size, and what to do. A bare "..." leaves the model with a
+ * long output that just stops, so it re-prints or re-fetches the same data.
+ */
+function fitPrintedOutput(
+  text: string,
+  budget: number,
+  isError: boolean
+): string {
+  if (budget <= 0) return '';
+  if (text.length <= budget) return text;
+  const { head, total, unit } = earlierCut(text);
+  const advice = isError ? '' : '; log a slice or fewer fields instead';
+  const full = `${NOTICE_BREAK}[truncated from ${total} ${unit}${advice}]`;
+  const notice = full.length < budget ? full : `${NOTICE_BREAK}[truncated]`;
+  if (notice.length >= budget) return fitObservationText(text, budget);
+  let end = budget - notice.length;
+  const last = head.charCodeAt(end - 1);
+  if (last >= 0xd800 && last <= 0xdbff) end--; // keep surrogate pairs whole
+  return `${head.slice(0, end)}${notice}`;
+}
+
 /** Cap long previews equally after satisfying shorter ones, in any result order. */
 function allocatePreviewSpace(needs: number[], budget: number): number[] {
   const sorted = needs
@@ -309,7 +365,8 @@ export class TurnObservations {
   render(maxChars: number, output = '', isError = false): string {
     const limit = Math.max(0, Math.floor(maxChars));
     const fit = fitObservationText;
-    if (!this.discovery && this.results.length === 0) return fit(output, limit);
+    if (!this.discovery && this.results.length === 0)
+      return fitPrintedOutput(output, limit, isError);
 
     const resultTexts = this.results.map(({ value }) =>
       formatObservationValue(value, limit, undefined, this.results.length > 1)
@@ -383,7 +440,10 @@ export class TurnObservations {
       observationBudget
     );
     const remaining = Math.max(0, limit - observationText.length - 1);
-    return [observationText, fit(additionalOutput, remaining)]
+    return [
+      observationText,
+      fitPrintedOutput(additionalOutput, remaining, isError),
+    ]
       .filter(Boolean)
       .join('\n');
   }

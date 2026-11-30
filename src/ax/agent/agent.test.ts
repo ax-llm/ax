@@ -2982,7 +2982,10 @@ describe('Actor/Responder execution loop', () => {
     });
 
     expect(result.answer).toBe('done');
-    expect(secondActorPrompt).toContain(`${longOutput.slice(0, 17)}...`);
+    // Too small for the full notice; the short one still says it was cut.
+    expect(secondActorPrompt).toContain(
+      `${longOutput.slice(0, 8)}\n[truncated]`
+    );
     expect(secondActorPrompt).not.toContain(longOutput);
   });
 
@@ -10558,6 +10561,8 @@ describe('actor turn callbacks', () => {
 
     await testAgent.forward(testMockAI, { query: 'test' });
 
+    const notice =
+      '\n[truncated from 3500 chars; log a slice or fewer fields instead]';
     expect(callbackResults).toHaveLength(2);
     expect(callbackResults[0]).toMatchObject({
       stage: 'executor',
@@ -10566,7 +10571,7 @@ describe('actor turn callbacks', () => {
       guidanceLogEntryCount: 0,
       code: 'console.log("long-output")',
       result: longOutput,
-      output: `${longOutput.slice(0, 2_997)}...`,
+      output: `${longOutput.slice(0, 3_000 - notice.length)}${notice}`,
       isError: false,
       thought: 'Inspect runtime state first.',
     });

@@ -6580,19 +6580,19 @@ module @ax.agent version "0.1" {
       %empty_map = core.map
       %reserved_names = core.call @agent_runtime_reserved_names_for_state(%state)
       %runtime_options = core.call intrinsic.map.merge(%empty_map, %options)
-      // Only runtimes that declare observation boundaries get the observed
-      // callable protocol; others run host calls directly, as before 25.4.14.
+      // Only runtimes that declare observation boundaries get the observed callable
+      // protocol and output limit; others keep their own, as before 25.4.14 (#930).
       %runtime_contract = core.get %state["runtime_contract"] default %empty_map
       %observation_boundaries = core.get %runtime_contract["observation_boundaries"] default false
       core.if %observation_boundaries {
         %agent_callables = core.call @agent_runtime_callable_names(%state)
         core.set %runtime_options["agentCallables"] = %agent_callables
+        %context_policy = core.get %state["context_policy"] default %empty_map
+        %configured_chars = core.get %context_policy["maxRuntimeChars"] default 12000
+        %actor_context = core.get %state["last_actor_context"] default %empty_map
+        %output_chars = core.get %actor_context["dynamicRuntimeChars"] default %configured_chars
+        core.set %runtime_options["observationChars"] = %output_chars
       }
-      %context_policy = core.get %state["context_policy"] default %empty_map
-      %configured_chars = core.get %context_policy["maxRuntimeChars"] default 12000
-      %actor_context = core.get %state["last_actor_context"] default %empty_map
-      %output_chars = core.get %actor_context["dynamicRuntimeChars"] default %configured_chars
-      core.set %runtime_options["observationChars"] = %output_chars
       core.call intrinsic.map.delete(%runtime_options, "runtime")
       core.call intrinsic.map.delete(%runtime_options, "executionContext")
       core.call intrinsic.map.delete(%runtime_options, "inheritedExecutionContext")

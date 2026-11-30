@@ -3457,6 +3457,13 @@ def _run_agent_runtime_session(fixture):
         if not runtime.execute_options:
             raise FixtureError("expected at least one runtime execute request")
         _assert_subset(runtime.execute_options[-1], fixture["expected_execute_options_subset"], "runtime execute options")
+    if "expected_absent_execute_options" in fixture:
+        if not runtime.execute_options:
+            raise FixtureError("expected at least one runtime execute request")
+        for options in runtime.execute_options:
+            for key in fixture["expected_absent_execute_options"]:
+                if isinstance(options, dict) and key in options:
+                    raise FixtureError(f"runtime execute options unexpectedly contained {key!r}")
     if "expected_runtime_inspection" in fixture:
         _assert_equal(exported.get("runtime_inspection"), fixture["expected_runtime_inspection"], "runtime inspection")
     if "expected_runtime_inspection_contains" in fixture:

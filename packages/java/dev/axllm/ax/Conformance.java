@@ -3321,6 +3321,14 @@ public final class Conformance {
       if (runtime.executeOptions.isEmpty()) throw new FixtureError("expected at least one runtime execute request");
       assertSubset(runtime.executeOptions.get(runtime.executeOptions.size() - 1), fixture.get("expected_execute_options_subset"), "runtime execute options");
     }
+    if (fixture.containsKey("expected_absent_execute_options")) {
+      if (runtime.executeOptions.isEmpty()) throw new FixtureError("expected at least one runtime execute request");
+      for (Map<String, Object> options : runtime.executeOptions) {
+        for (Object key : Core.asList(fixture.get("expected_absent_execute_options"))) {
+          if (options.containsKey(String.valueOf(key))) throw new FixtureError("runtime execute options unexpectedly contained " + key);
+        }
+      }
+    }
     if (fixture.containsKey("expected_runtime_inspection")) assertEqual(exported.get("runtime_inspection"), fixture.get("expected_runtime_inspection"), "runtime inspection");
     if (fixture.containsKey("expected_runtime_inspection_contains")) {
       String actualInspection = String.valueOf(exported.get("runtime_inspection"));

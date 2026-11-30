@@ -90686,14 +90686,14 @@ func _agent_runtime_execution_options(args ...Value) (Value, error) {
 	if coreTruthy(v_observation_boundaries) {
 		{ v, err := _agent_runtime_callable_names(v_state); if err != nil { return nil, err }; v_agent_callables = v }
 		if err := coreSet(v_runtime_options, "agentCallables", v_agent_callables); err != nil { return nil, err }
+		v_context_policy = coreGet(v_state, "context_policy", v_empty_map)
+		v_configured_chars = coreGet(v_context_policy, "maxRuntimeChars", 12000)
+		v_actor_context = coreGet(v_state, "last_actor_context", v_empty_map)
+		v_output_chars = coreGet(v_actor_context, "dynamicRuntimeChars", v_configured_chars)
+		if err := coreSet(v_runtime_options, "observationChars", v_output_chars); err != nil { return nil, err }
 	} else {
 	// empty
 	}
-	v_context_policy = coreGet(v_state, "context_policy", v_empty_map)
-	v_configured_chars = coreGet(v_context_policy, "maxRuntimeChars", 12000)
-	v_actor_context = coreGet(v_state, "last_actor_context", v_empty_map)
-	v_output_chars = coreGet(v_actor_context, "dynamicRuntimeChars", v_configured_chars)
-	if err := coreSet(v_runtime_options, "observationChars", v_output_chars); err != nil { return nil, err }
 	_core_map_delete(v_runtime_options, "runtime")
 	_core_map_delete(v_runtime_options, "executionContext")
 	_core_map_delete(v_runtime_options, "inheritedExecutionContext")
@@ -131927,6 +131927,18 @@ func runConformanceAgentRuntimeSession(fixture map[string]Value) {
 			panic(AxError{Category: "fixture", Message: "expected at least one runtime execute request"})
 		}
 		assertSubset(runtime.ExecuteOptions[len(runtime.ExecuteOptions)-1], expected, "runtime execute options")
+	}
+	if expected := coreGet(fixture, "expected_absent_execute_options", nil); expected != nil {
+		if len(runtime.ExecuteOptions) == 0 {
+			panic(AxError{Category: "fixture", Message: "expected at least one runtime execute request"})
+		}
+		for _, options := range runtime.ExecuteOptions {
+			for _, raw := range asSlice(expected) {
+				if _, ok := asMap(options)[display(raw)]; ok {
+					panic(AxError{Category: "fixture", Message: "runtime execute options unexpectedly contained " + display(raw)})
+				}
+			}
+		}
 	}
 	if expected := coreGet(fixture, "expected_runtime_inspection", nil); expected != nil {
 		assertEqual(coreGet(exported, "runtime_inspection", nil), expected, "runtime inspection")

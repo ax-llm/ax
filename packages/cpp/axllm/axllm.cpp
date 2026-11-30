@@ -45274,12 +45274,12 @@ Value Core::_agent_runtime_execution_options(Value state, Value options) {
   if (Core::truthy(observation_boundaries)) {
     Value agent_callables = Core::_agent_runtime_callable_names(state);
     Core::set(runtime_options, Value("agentCallables"), agent_callables);
+    Value context_policy = Core::get(state, Value("context_policy"), empty_map);
+    Value configured_chars = Core::get(context_policy, Value("maxRuntimeChars"), Value(12000));
+    Value actor_context = Core::get(state, Value("last_actor_context"), empty_map);
+    Value output_chars = Core::get(actor_context, Value("dynamicRuntimeChars"), configured_chars);
+    Core::set(runtime_options, Value("observationChars"), output_chars);
   }
-  Value context_policy = Core::get(state, Value("context_policy"), empty_map);
-  Value configured_chars = Core::get(context_policy, Value("maxRuntimeChars"), Value(12000));
-  Value actor_context = Core::get(state, Value("last_actor_context"), empty_map);
-  Value output_chars = Core::get(actor_context, Value("dynamicRuntimeChars"), configured_chars);
-  Core::set(runtime_options, Value("observationChars"), output_chars);
   Core::map_delete(runtime_options, Value("runtime"));
   Core::map_delete(runtime_options, Value("executionContext"));
   Core::map_delete(runtime_options, Value("inheritedExecutionContext"));

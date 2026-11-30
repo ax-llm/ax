@@ -9337,13 +9337,13 @@ def _agent_runtime_execution_options(state: Any, options: Any) -> Any:
     if observation_boundaries:
         agent_callables = _agent_runtime_callable_names(state)
         runtime_options["agentCallables"] = agent_callables
+        context_policy = _core_get(state, "context_policy", empty_map)
+        configured_chars = _core_get(context_policy, "maxRuntimeChars", 12000)
+        actor_context = _core_get(state, "last_actor_context", empty_map)
+        output_chars = _core_get(actor_context, "dynamicRuntimeChars", configured_chars)
+        runtime_options["observationChars"] = output_chars
     else:
         pass
-    context_policy = _core_get(state, "context_policy", empty_map)
-    configured_chars = _core_get(context_policy, "maxRuntimeChars", 12000)
-    actor_context = _core_get(state, "last_actor_context", empty_map)
-    output_chars = _core_get(actor_context, "dynamicRuntimeChars", configured_chars)
-    runtime_options["observationChars"] = output_chars
     _core_map_delete(runtime_options, "runtime")
     _core_map_delete(runtime_options, "executionContext")
     _core_map_delete(runtime_options, "inheritedExecutionContext")

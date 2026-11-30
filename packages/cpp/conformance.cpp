@@ -2992,6 +2992,14 @@ static void run_agent_runtime_session(Value fixture) {
     if (runtime.execute_options.empty()) throw AxError("fixture", "expected at least one runtime execute request");
     assert_subset(runtime.execute_options.back(), Core::get(fixture, "expected_execute_options_subset"), "runtime execute options");
   }
+  if (!Core::get(fixture, "expected_absent_execute_options").is_null()) {
+    if (runtime.execute_options.empty()) throw AxError("fixture", "expected at least one runtime execute request");
+    for (const auto& options : runtime.execute_options) {
+      for (const auto& key : as_array(Core::get(fixture, "expected_absent_execute_options", Value::array()))) {
+        if (!Core::get(options, display(key), Value()).is_null()) throw AxError("fixture", "runtime execute options unexpectedly contained " + display(key));
+      }
+    }
+  }
   if (!Core::get(fixture, "expected_runtime_inspection").is_null()) assert_equal(Core::get(exported, "runtime_inspection", Value()), Core::get(fixture, "expected_runtime_inspection"), "runtime inspection");
   if (!Core::get(fixture, "expected_runtime_inspection_contains").is_null()) {
     std::string actual_inspection = display(Core::get(exported, "runtime_inspection", Value()));
