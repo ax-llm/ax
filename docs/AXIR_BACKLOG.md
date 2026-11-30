@@ -23,18 +23,7 @@ This ledger tracks portable TypeScript behavior that should be migrated into AxI
 
 ## Open
 
-- `axir-2026-11-30-per-stage-actor-optimizable-component-keys` [axagent] Per-stage actor optimizable component keys (ctx./task.)
-  - Status: open
-  - Source commit: `8cf2610bd67569b1b2efeab32db80372ee52a38f`
-  - TS paths: `src/ax/agent/AxAgent.ts`, `src/ax/agent/agentInternal/coordinator.ts`, `src/ax/agent/agent.test.ts`, `src/ax/agent/agentInstruction.test.ts`
-  - Impact: TS agents now offer stage-tagged actor components (ctx.root::instruction for the distiller and task.root::instruction for the executor; same for ::actor-tpl:* and ::primitive:*) and route each to one stage; untagged keys still reach both stages. Generated Python/Java/C++/Go/Rust agents reject the tagged keys as unknown component ids and apply root::instruction to the executor only, so a TS-produced componentMap cannot be applied there and the distiller cannot be tuned.
-  - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
-- `axir-2026-11-30-responder-cut-off-reply-retry` [axagent] Retry a cut-off responder reply
-  - Status: open
-  - Source commit: `8cf2610bd67569b1b2efeab32db80372ee52a38f`
-  - TS paths: `src/ax/agent/synthesizer.ts`, `src/ax/agent/agentInternal/cutOffReply.ts`, `src/ax/agent/agent.cutOffReply.test.ts`
-  - Impact: TS now retries a responder reply cut off at the output limit (Max tokens reached before completion, or truncated tool-call arguments) up to MAX_CUT_OFF_REPLY_RETRIES extra times with an unchanged prompt, as the actor stages already do; when streaming, each retry continues the delta version numbers so consumers replace the partial answer. Generated Python/Java/C++/Go/Rust agents apply the cut-off retry only in agent_actor_stage_forward, so one cut-off responder reply still ends the run after all the actor work.
-  - Suggested AxIR work: Route the responder stage call through the same cut-off retry as agent_actor_stage_forward (unchanged prompt, no note).; For streaming responders, offset retried delta versions past the last one yielded.; Add a TS-derived conformance fixture: one cut-off responder reply then a full one completes in two responder requests.
+No entries.
 
 ## Done
 
@@ -1744,3 +1733,21 @@ This ledger tracks portable TypeScript behavior that should be migrated into AxI
   - Completed at: 2026-11-28
   - Completed by: `c0ba2abb74160cfe6b8541686851541ebe7d66f7`
   - Verification: `TypeScript and all five generated SDKs pass execution guard tests for attributed provider operations, blocked calls, and metadata propagation.`
+- `axir-2026-11-30-per-stage-actor-optimizable-component-keys` [axagent] Per-stage actor optimizable component keys (ctx./task.)
+  - Status: done
+  - Source commit: `8cf2610bd67569b1b2efeab32db80372ee52a38f`
+  - TS paths: `src/ax/agent/AxAgent.ts`, `src/ax/agent/agentInternal/coordinator.ts`, `src/ax/agent/agent.test.ts`, `src/ax/agent/agentInstruction.test.ts`
+  - Impact: TS agents now offer stage-tagged actor components (ctx.root::instruction for the distiller and task.root::instruction for the executor; same for ::actor-tpl:* and ::primitive:*) and route each to one stage; untagged keys still reach both stages. Generated Python/Java/C++/Go/Rust agents reject the tagged keys as unknown component ids and apply root::instruction to the executor only, so a TS-produced componentMap cannot be applied there and the distiller cannot be tuned.
+  - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
+  - Completed at: 2026-11-30
+  - Completed by: `6da344b6b933d5b3d7f7748c0f0fc89d864aa700`
+  - Verification: `Python, Java, C++, Go and Rust agents offer ctx.root::instruction (distiller) and task.root::instruction (executor) and apply each to its own stage only; the distiller gains a stage instruction composed above its rendered definition. root::instruction keeps its port meaning (executor only, listed with alias_of so targets do not tune it twice) — TS applies it to both stages; flipping the ports is left for the next major. Fixtures: agent-forward-stage-instruction-components (recorded from TS), agent-stage-instruction-apply-per-stage, agent-component-inventory, agent-target-filter-actor. axir:verify:dev passes in all five ports (2228 fixtures each); the Rust runner now uses a real agent for agent optimize fixtures. Template and primitive components, which TS also offers, remain TS-only.`
+- `axir-2026-11-30-responder-cut-off-reply-retry` [axagent] Retry a cut-off responder reply
+  - Status: done
+  - Source commit: `8cf2610bd67569b1b2efeab32db80372ee52a38f`
+  - TS paths: `src/ax/agent/synthesizer.ts`, `src/ax/agent/agentInternal/cutOffReply.ts`, `src/ax/agent/agent.cutOffReply.test.ts`
+  - Impact: TS now retries a responder reply cut off at the output limit (Max tokens reached before completion, or truncated tool-call arguments) up to MAX_CUT_OFF_REPLY_RETRIES extra times with an unchanged prompt, as the actor stages already do; when streaming, each retry continues the delta version numbers so consumers replace the partial answer. Generated Python/Java/C++/Go/Rust agents apply the cut-off retry only in agent_actor_stage_forward, so one cut-off responder reply still ends the run after all the actor work.
+  - Suggested AxIR work: Route the responder stage call through the same cut-off retry as agent_actor_stage_forward (unchanged prompt, no note).; For streaming responders, offset retried delta versions past the last one yielded.; Add a TS-derived conformance fixture: one cut-off responder reply then a full one completes in two responder requests.
+  - Completed at: 2026-11-30
+  - Completed by: `6da344b6b933d5b3d7f7748c0f0fc89d864aa700`
+  - Verification: `Python, Java, C++, Go and Rust retry a cut-off responder reply unchanged up to three more times, streamed or not; streamed retries continue the delta version numbers. Fixtures recorded from TS: agent-forward-cut-off-reply-responder, agent-forward-cut-off-reply-responder-exhausted, agent-streaming-forward-cut-off-reply-responder. axir:verify:dev passes in all five ports (2228 fixtures each).`

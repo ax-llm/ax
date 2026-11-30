@@ -8862,6 +8862,13 @@ func (a *AxAgent) ApplyOptimizedComponents(m map[string]Value) {
 	composed := mustCore(_agent_apply_optimized_components(a.State, m))
 	a.Options = asMap(coreGet(a.State, "options", a.Options))
 	a.setStageInstruction(a.Executor, display(composed))
+	if _, ok := m["ctx.root::instruction"]; ok {
+		distillerDescription := coreGet(a.State, "distiller_description", "")
+		if distillerDescription == nil {
+			distillerDescription = ""
+		}
+		a.setStageInstruction(a.Distiller, display(distillerDescription))
+	}
 }
 func (a *AxAgent) ApplyOptimization(artifact Value) {
 	components := a.GetOptimizableComponents()

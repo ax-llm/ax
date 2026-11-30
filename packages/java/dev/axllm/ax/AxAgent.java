@@ -525,6 +525,10 @@ public final class AxAgent implements AxProgram {
     Object composed = Core._agent_apply_optimized_components(state, updates);
     options.putAll(Core.asMap(Core.get(state, "options", Map.of())));
     setStageInstruction(executor, String.valueOf(composed));
+    if (updates.containsKey("ctx.root::instruction")) {
+      Object distillerDescription = Core.get(state, "distiller_description", "");
+      setStageInstruction(distiller, distillerDescription == null ? "" : String.valueOf(distillerDescription));
+    }
     return this;
   }
 

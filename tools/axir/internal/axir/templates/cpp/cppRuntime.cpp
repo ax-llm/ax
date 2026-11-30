@@ -1794,6 +1794,47 @@ Value Core::json_parse(Value value) {
   }
   return parse_json(text);
 }
+static Value json_constant_copy(const Value& value) {
+  if (value.is_array()) {
+    const Array& items = array_ref(value);
+    Array out;
+    out.reserve(items.size());
+    for (const auto& item : items) out.push_back(json_constant_copy(item));
+    return Value(std::move(out));
+  }
+  if (value.is_object()) {
+    Object out;
+    for (const auto& entry : object_ref(value)) out.emplace_hint(out.end(), entry.first, json_constant_copy(entry.second));
+    return Value(std::move(out));
+  }
+  return value;
+}
+// Generated functions parse JSON data embedded as string constants (provider
+// descriptors, model catalogs, Unicode tables) every time they run. Parse
+// each constant once per process and return a deep copy: Values share
+// containers by reference, so callers must never receive the cached tree.
+static const Value& json_constant_tree(const Value& value) {
+  static std::mutex mutex;
+  static std::map<std::string, Value> parsed;
+  std::string text = str(value);
+  {
+    std::lock_guard<std::mutex> lock(mutex);
+    auto found = parsed.find(text);
+    if (found != parsed.end()) return found->second;
+  }
+  Value result = Core::json_parse(Value(text));
+  std::lock_guard<std::mutex> lock(mutex);
+  return parsed.emplace(std::move(text), std::move(result)).first->second;
+}
+Value Core::json_parse_constant(Value value) {
+  return json_constant_copy(json_constant_tree(value));
+}
+// core.get of one entry from a constant: copy only that entry.
+Value Core::json_parse_constant_get(Value value, Value key, Value fallback) {
+  Value found = Core::get(json_constant_tree(value), key, fallback);
+  if (Core::truthy(Core::same_reference(found, fallback))) return found;
+  return json_constant_copy(found);
+}
 // JSON.parse: the text must be exactly one JSON value with JSON's number,
 // string, escape and literal grammar (parse_json above is deliberately
 // lenient). Callers such as TypeScript's extractValues rely on invalid JSON
@@ -3735,9 +3776,13 @@ Value parse_json(const std::string& source) {
         expect(':');
         order.emplace_back(k);
         out[k] = value();
-        out["__order"] = order;
         skip();
-        if (match('}')) return Value(out);
+        if (match('}')) {
+          // Record key order once: rewriting it after every key copied the
+          // growing list each time, making large objects quadratic to parse.
+          out["__order"] = Value(std::move(order));
+          return Value(out);
+        }
         expect(',');
       }
     }
@@ -9367,6 +9412,10 @@ AxAgent& AxAgent::apply_optimized_components(Value component_map) {
   responder_->apply_optimized_components(component_map);
   Value composed = Core::_agent_apply_optimized_components(state_, component_map);
   set_stage_instruction(*executor_, composed);
+  if (component_map.is_object() && has_key(component_map, "ctx.root::instruction")) {
+    Value distiller_description = Core::get(state_, "distiller_description", Value(""));
+    set_stage_instruction(*distiller_, distiller_description.is_null() ? Value("") : distiller_description);
+  }
   return *this;
 }
 AxAgent& AxAgent::apply_optimization(Value artifact) {

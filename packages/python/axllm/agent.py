@@ -2229,6 +2229,8 @@ class AxAgent:
         composed = _agent_apply_optimized_components(self.state, updates)
         self.options.update(_core_get(self.state, "options", {}) or {})
         self.executor.set_instruction(composed)
+        if "ctx.root::instruction" in updates:
+            self.distiller.set_instruction(_core_get(self.state, "distiller_description", "") or "")
         return self
 
     def apply_optimization(self, artifact):
@@ -3143,7 +3145,7 @@ def _agent_factory(signature: Any, options: Any) -> Any:
         responder_description = _render_rlm_responder_description(state, options)
         state["responder_description"] = responder_description
         distiller_description = _render_rlm_distiller_description(state, options)
-        state["distiller_description"] = distiller_description
+        state["distiller_description_base"] = distiller_description
     else:
         pass
     executor_description_base = _core_get(state, "executor_description", "")
@@ -3163,7 +3165,7 @@ def _agent_factory(signature: Any, options: Any) -> Any:
     state["distiller_signature"] = distiller_signature
     executor_signature = _core_get(actor_signatures, "executor", None)
     state["executor_signature"] = executor_signature
-    _agent_refresh_actor_instruction(state)
+    _agent_refresh_stage_instructions(state)
     return state
 
 
@@ -8649,16 +8651,9 @@ def _agent_get_optimizable_components(state: Any, child_components: Any) -> list
             components.append(component)
         else:
             pass
-    instruction_component = {}
-    instruction_component["id"] = "root::instruction"
-    instruction_component["owner"] = "root"
-    instruction_component["kind"] = "instruction"
-    instruction = _core_get(state, "stage_instruction", "")
-    instruction_component["current"] = instruction
-    instruction_component["description"] = "High-level instruction rendered at the top of the actor definition; survives stage rebuilds."
-    instruction_component["constraints"] = "Keep this as a concise standing strategy or rule."
-    instruction_component["format"] = "text"
-    components.append(instruction_component)
+    stage_instruction_components = _agent_stage_instruction_components(state)
+    for stage_instruction_component in stage_instruction_components:
+        components.append(stage_instruction_component)
     runtime_component = {}
     runtime_component["id"] = "root.agent.runtime"
     runtime_component["owner"] = "root.agent"
@@ -8683,12 +8678,7 @@ def _agent_get_optimizable_components(state: Any, child_components: Any) -> list
 
 def _agent_apply_optimized_components(state: Any, component_map: Any) -> str:
     _core_coverage_mark("_agent_apply_optimized_components")
-    has_instruction = _core_map_contains(component_map, "root::instruction")
-    if has_instruction:
-        instruction = _core_get(component_map, "root::instruction", "")
-        _agent_set_instruction(state, instruction)
-    else:
-        pass
+    _agent_apply_stage_instruction_components(state, component_map)
     has_runtime = _core_map_contains(component_map, "root.agent.runtime")
     if has_runtime:
         runtime = _core_get(component_map, "root.agent.runtime", None)
@@ -12645,7 +12635,7 @@ def _agent_forward_impl(state: Any, distiller: Any, executor: Any, responder: An
     _agent_begin_citation_checks(state, executor_payload)
     responder_output = {}
     try:
-        responder_output = _agent_controlled_stage_forward(responder, client, responder_values, responder_options)
+        responder_output = _agent_responder_stage_forward(responder, client, responder_values, responder_options)
     except Exception as responder_error:
         _agent_end_citation_checks(state)
         raise responder_error
@@ -12711,9 +12701,9 @@ def _agent_apply_run_context(state: Any, configured: Any, call: Any, modules: An
         distiller = _render_rlm_distiller_description(state, options)
         responder = _render_rlm_responder_description(state, options)
         state["executor_description_base"] = executor
-        state["distiller_description"] = distiller
+        state["distiller_description_base"] = distiller
         state["responder_description"] = responder
-        _agent_refresh_actor_instruction(state)
+        _agent_refresh_stage_instructions(state)
     else:
         pass
     state["mcp_run_context_active"] = True
@@ -13571,6 +13561,7 @@ def _agent_complete_run(state: Any, distiller: Any, executor: Any, responder: An
 
 def _agent_stream_citation_delta(state: Any, envelope: Any) -> Any:
     _core_coverage_mark("_agent_stream_citation_delta")
+    envelope = _agent_stream_retry_version(state, envelope)
     empty_map = {}
     citations = _core_get(state, "citations", empty_map)
     enabled = _core_get(citations, "enabled", False)
@@ -13687,7 +13678,7 @@ def _agent_streaming_forward_impl(state: Any, distiller: Any, executor: Any, res
     state["stream_citation_version"] = no_citation_version
     responder_output = {}
     try:
-        responder_output = _agent_controlled_stage_streaming_forward(responder, state, client, responder_values, responder_options, sink)
+        responder_output = _agent_responder_stage_streaming_forward(responder, state, client, responder_values, responder_options, sink)
     except Exception as responder_error:
         _agent_end_citation_checks(state)
         raise responder_error
@@ -13895,7 +13886,7 @@ def _agent_stage_mode_fields(state: Any) -> Any:
     keys.append("runtime_contract")
     keys.append("distiller_signature")
     keys.append("executor_signature")
-    keys.append("distiller_description")
+    keys.append("distiller_description_base")
     keys.append("executor_description_base")
     keys.append("responder_description")
     fields = {}
@@ -13937,7 +13928,7 @@ def _agent_runtime_stage_fields(state: Any, runtime: Any) -> Any:
     fields["runtime_contract"] = contract
     fields["distiller_signature"] = distiller_signature
     fields["executor_signature"] = executor_signature
-    fields["distiller_description"] = distiller_description
+    fields["distiller_description_base"] = distiller_description
     fields["executor_description_base"] = executor_description
     fields["responder_description"] = responder_description
     return fields
@@ -14002,7 +13993,7 @@ def _agent_use_stage_mode(state: Any, options: Any) -> Any:
         state["stage_mode"] = mode
         prompt_policy = _build_agent_actor_prompt_policy(state)
         state["actor_prompt_policy"] = prompt_policy
-        _agent_refresh_actor_instruction(state)
+        _agent_refresh_stage_instructions(state)
     else:
         pass
     record = {}
@@ -16359,5 +16350,201 @@ def _agent_actor_stage_forward(state: Any, stage_name: str, stage: Any, client: 
             pass
         attempt = _core_add(attempt, 1)
     return output
+
+
+def _agent_compose_distiller_description(state: Any) -> Any:
+    _core_coverage_mark("_agent_compose_distiller_description")
+    instruction_raw = _core_get(state, "distiller_stage_instruction", "")
+    instruction = str(instruction_raw).strip("\t\n\x0b\x0c\r \xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff")
+    has_instruction = _core_ne(instruction, "")
+    has_base = _core_map_contains(state, "distiller_description_base")
+    base = _core_get(state, "distiller_description_base", None)
+    if has_instruction:
+        pass
+    else:
+        if has_base:
+            state["distiller_description"] = base
+        else:
+            pass
+        return base
+    composed = instruction
+    base_is_string = _core_type_is(base, "string")
+    if base_is_string:
+        base_trimmed = str(base).strip("\t\n\x0b\x0c\r \xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff")
+        has_text = _core_ne(base_trimmed, "")
+        if has_text:
+            composed = _core_string_format("{}\n\n{}", instruction, base_trimmed)
+        else:
+            pass
+    else:
+        pass
+    state["distiller_description"] = composed
+    return composed
+
+
+def _agent_refresh_stage_instructions(state: Any) -> str:
+    _core_coverage_mark("_agent_refresh_stage_instructions")
+    composed = _agent_refresh_actor_instruction(state)
+    _agent_compose_distiller_description(state)
+    return composed
+
+
+def _agent_stage_instruction_components(state: Any) -> list[Any]:
+    _core_coverage_mark("_agent_stage_instruction_components")
+    components = []
+    distiller_component = {}
+    distiller_component["id"] = "ctx.root::instruction"
+    distiller_component["owner"] = "ctx.root"
+    distiller_component["kind"] = "instruction"
+    distiller_instruction = _core_get(state, "distiller_stage_instruction", "")
+    distiller_component["current"] = distiller_instruction
+    distiller_component["description"] = "High-level instruction rendered at the top of the distiller's actor definition; survives stage rebuilds."
+    distiller_component["constraints"] = "Keep this as a concise standing strategy or rule."
+    distiller_component["format"] = "text"
+    components.append(distiller_component)
+    executor_instruction = _core_get(state, "stage_instruction", "")
+    executor_component = {}
+    executor_component["id"] = "task.root::instruction"
+    executor_component["owner"] = "task.root"
+    executor_component["kind"] = "instruction"
+    executor_component["current"] = executor_instruction
+    executor_component["description"] = "High-level instruction rendered at the top of the executor's actor definition; survives stage rebuilds."
+    executor_component["constraints"] = "Keep this as a concise standing strategy or rule."
+    executor_component["format"] = "text"
+    components.append(executor_component)
+    legacy_component = {}
+    legacy_component["id"] = "root::instruction"
+    legacy_component["owner"] = "root"
+    legacy_component["kind"] = "instruction"
+    legacy_component["current"] = executor_instruction
+    legacy_component["description"] = "Earlier key for task.root::instruction, the executor's instruction. Applying it changes only the executor."
+    legacy_component["constraints"] = "Keep this as a concise standing strategy or rule."
+    legacy_component["format"] = "text"
+    legacy_component["alias_of"] = "task.root::instruction"
+    components.append(legacy_component)
+    return components
+
+
+def _agent_apply_stage_instruction_components(state: Any, component_map: Any) -> bool:
+    _core_coverage_mark("_agent_apply_stage_instruction_components")
+    has_legacy = _core_map_contains(component_map, "root::instruction")
+    if has_legacy:
+        legacy_instruction = _core_get(component_map, "root::instruction", "")
+        _agent_set_instruction(state, legacy_instruction)
+    else:
+        pass
+    has_executor = _core_map_contains(component_map, "task.root::instruction")
+    if has_executor:
+        executor_instruction = _core_get(component_map, "task.root::instruction", "")
+        _agent_set_instruction(state, executor_instruction)
+    else:
+        pass
+    has_distiller = _core_map_contains(component_map, "ctx.root::instruction")
+    if has_distiller:
+        distiller_raw = _core_get(component_map, "ctx.root::instruction", "")
+        distiller_instruction = str(distiller_raw).strip("\t\n\x0b\x0c\r \xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff")
+        state["distiller_stage_instruction"] = distiller_instruction
+        _agent_compose_distiller_description(state)
+    else:
+        pass
+    return True
+
+
+def _agent_responder_stage_forward(stage: Any, client: Any, values: Any, options: Any) -> Any:
+    _core_coverage_mark("_agent_responder_stage_forward")
+    output = _core_none()
+    attempt = 0
+    while True:
+        answered = False
+        try:
+            reply = _agent_controlled_stage_forward(stage, client, values, options)
+            output = reply
+            answered = True
+        except Exception as reply_error:
+            retries_spent = _core_gte(attempt, 3)
+            if retries_spent:
+                raise reply_error
+            else:
+                pass
+            cut_off = _agent_is_cut_off_reply_error(reply_error)
+            if cut_off:
+                pass
+            else:
+                raise reply_error
+        if answered:
+            break
+        else:
+            pass
+        attempt = _core_add(attempt, 1)
+    return output
+
+
+def _agent_responder_stage_streaming_forward(stage: Any, state: Any, client: Any, values: Any, options: Any, sink: Any) -> Any:
+    _core_coverage_mark("_agent_responder_stage_streaming_forward")
+    state["stream_version_offset"] = 0
+    state["stream_last_version"] = -1
+    output = _core_none()
+    attempt = 0
+    while True:
+        answered = False
+        try:
+            reply = _agent_controlled_stage_streaming_forward(stage, state, client, values, options, sink)
+            output = reply
+            answered = True
+        except Exception as reply_error:
+            retries_spent = _core_gte(attempt, 3)
+            if retries_spent:
+                raise reply_error
+            else:
+                pass
+            cut_off = _agent_is_cut_off_reply_error(reply_error)
+            if cut_off:
+                pass
+            else:
+                raise reply_error
+            last_version = _core_get(state, "stream_last_version", -1)
+            next_offset = _core_add(last_version, 1)
+            state["stream_version_offset"] = next_offset
+        if answered:
+            break
+        else:
+            pass
+        attempt = _core_add(attempt, 1)
+    state["stream_version_offset"] = 0
+    return output
+
+
+def _agent_stream_retry_version(state: Any, envelope: Any) -> Any:
+    _core_coverage_mark("_agent_stream_retry_version")
+    envelope_is_map = _core_type_is(envelope, "object")
+    not_map = _core_not(envelope_is_map)
+    if not_map:
+        return envelope
+    else:
+        pass
+    version = _core_get(envelope, "version", None)
+    version_is_number = _core_type_is(version, "number")
+    not_number = _core_not(version_is_number)
+    if not_number:
+        return envelope
+    else:
+        pass
+    offset = _core_get(state, "stream_version_offset", 0)
+    shifted = _core_add(version, offset)
+    last = _core_get(state, "stream_last_version", -1)
+    newer = _core_gt(shifted, last)
+    if newer:
+        state["stream_last_version"] = shifted
+    else:
+        pass
+    unshifted = _core_eq(offset, 0)
+    if unshifted:
+        return envelope
+    else:
+        pass
+    out = {}
+    out = _core_map_merge(out, envelope)
+    out["version"] = shifted
+    return out
 
 # END AXIR CORE EMITTED FUNCTIONS
