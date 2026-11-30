@@ -10,6 +10,7 @@ import type {
   AxFunctionResultContent,
   AxLoggerFunction,
 } from '../ai/types.js';
+import { functionResultPartText } from '../ai/util.js';
 import type { AxMemory } from '../mem/memory.js';
 import { axStartActiveSpanFailOpen } from '../util/telemetry.js';
 import { ValidationError } from './errors.js';
@@ -165,7 +166,6 @@ function parseFunctionResultContent(value: unknown):
   | undefined {
   if (!Array.isArray(value) || value.length === 0) return;
 
-  const text: string[] = [];
   const optionalString = (field: unknown): field is string | undefined =>
     field === undefined || typeof field === 'string';
 
@@ -175,7 +175,6 @@ function parseFunctionResultContent(value: unknown):
     switch (fields.type) {
       case 'text':
         if (typeof fields.text !== 'string') return;
-        text.push(fields.text);
         break;
       case 'image':
         if (
@@ -184,7 +183,6 @@ function parseFunctionResultContent(value: unknown):
           !optionalString(fields.altText)
         )
           return;
-        text.push(fields.altText ?? `[Tool image result: ${fields.mimeType}]`);
         break;
       case 'audio':
         if (
@@ -193,10 +191,6 @@ function parseFunctionResultContent(value: unknown):
           !optionalString(fields.transcription)
         )
           return;
-        text.push(
-          fields.transcription ??
-            `[Tool audio result: ${fields.mimeType ?? 'application/octet-stream'}]`
-        );
         break;
       case 'file':
         if (
@@ -206,10 +200,6 @@ function parseFunctionResultContent(value: unknown):
           !optionalString(fields.extractedText)
         )
           return;
-        text.push(
-          fields.extractedText ??
-            `[Tool file result: ${fields.filename ?? 'file'} (${fields.mimeType})]`
-        );
         break;
       case 'url':
         if (
@@ -219,21 +209,16 @@ function parseFunctionResultContent(value: unknown):
           !optionalString(fields.cachedContent)
         )
           return;
-        text.push(
-          fields.cachedContent ??
-            [fields.title, fields.description, fields.url]
-              .filter(Boolean)
-              .join('\n')
-        );
         break;
       default:
         return;
     }
   }
 
+  const content = value as AxFunctionResultContent;
   return {
-    content: value as AxFunctionResultContent,
-    formatted: text.join('\n'),
+    content,
+    formatted: content.map(functionResultPartText).join('\n'),
   };
 }
 

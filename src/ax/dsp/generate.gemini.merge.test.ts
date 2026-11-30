@@ -4,6 +4,7 @@ import {
   AxAIGoogleGeminiModel,
 } from '../ai/google-gemini/types.js';
 import {
+  type AxFunction,
   type AxFunctionResultContent,
   AxMemory,
   ai,
@@ -189,5 +190,133 @@ describe('ax.forward with Gemini tool results', () => {
       content: [image],
     });
     expect(functionResultFormatter).toHaveBeenCalledExactlyOnceWith(metadata);
+  });
+
+  // Runs one tool call and returns the parts of the turn that answers it.
+  const toolResultParts = async (
+    model: AxAIGoogleGeminiModel,
+    tool: AxFunction
+  ) => {
+    const requests: AxAIGoogleGeminiChatRequest[] = [];
+    const fetch = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      requests.push(JSON.parse(String(init?.body)));
+      const parts =
+        requests.length === 1
+          ? [{ functionCall: { id: 'doc-1', name: 'getDoc', args: {} } }]
+          : [{ text: 'Answer: Read it' }];
+      return Response.json({
+        candidates: [
+          { content: { role: 'model', parts }, finishReason: 'STOP' },
+        ],
+      });
+    });
+    const llm = ai({
+      name: 'google-gemini',
+      apiKey: 'key',
+      config: { model },
+      options: { fetch },
+    });
+    await ax('question -> answer').forward(
+      llm,
+      { question: 'What does the document say?' },
+      { functions: [tool], stream: false }
+    );
+    expect(requests).toHaveLength(2);
+    return requests[1]?.contents.at(-1)?.parts;
+  };
+
+  const invoiceTool = fn('getDoc')
+    .description('Return the invoice')
+    .handler(
+      () =>
+        [
+          { type: 'text', text: 'Invoice total is 42 USD' },
+          {
+            type: 'file',
+            mimeType: 'application/pdf',
+            data: 'cGRm',
+            filename: 'invoice.pdf',
+          },
+        ] satisfies AxFunctionResultContent
+    )
+    .build();
+  const invoiceText =
+    'Invoice total is 42 USD\n[Tool file result: invoice.pdf (application/pdf)]';
+
+  it('sends tool text once beside Gemini 3 media (#929)', async () => {
+    await expect(
+      toolResultParts(AxAIGoogleGeminiModel.Gemini35Flash, invoiceTool)
+    ).resolves.toEqual([
+      {
+        functionResponse: {
+          id: 'doc-1',
+          name: 'getDoc',
+          response: { result: invoiceText, media: [{ $ref: 'media-1' }] },
+          parts: [
+            {
+              inlineData: {
+                mimeType: 'application/pdf',
+                data: 'cGRm',
+                displayName: 'media-1',
+              },
+            },
+          ],
+        },
+      },
+    ]);
+  });
+
+  it('sends tool text once beside inline media on earlier Gemini models (#929)', async () => {
+    await expect(
+      toolResultParts(AxAIGoogleGeminiModel.Gemini25Flash, invoiceTool)
+    ).resolves.toEqual([
+      {
+        functionResponse: {
+          id: 'doc-1',
+          name: 'getDoc',
+          response: { result: invoiceText },
+        },
+      },
+      { inlineData: { mimeType: 'application/pdf', data: 'cGRm' } },
+    ]);
+  });
+
+  it('sends MCP tool content once instead of the raw result JSON (#929)', async () => {
+    const mcpTool: AxFunction = {
+      name: 'getDoc',
+      description: 'Return the invoice',
+      protocol: { kind: 'mcp', namespace: 'docs', name: 'getDoc' },
+      func: async () => ({
+        content: [
+          { type: 'text', text: 'Invoice total is 42 USD' },
+          { type: 'image', data: 'aW1hZ2U=', mimeType: 'image/png' },
+        ],
+        structuredContent: { total: 42 },
+      }),
+    };
+    await expect(
+      toolResultParts(AxAIGoogleGeminiModel.Gemini35Flash, mcpTool)
+    ).resolves.toEqual([
+      {
+        functionResponse: {
+          id: 'doc-1',
+          name: 'getDoc',
+          response: {
+            result: 'Invoice total is 42 USD\n[Tool image result: image/png]',
+            structuredContent: { total: 42 },
+            media: [{ $ref: 'media-1' }],
+          },
+          parts: [
+            {
+              inlineData: {
+                mimeType: 'image/png',
+                data: 'aW1hZ2U=',
+                displayName: 'media-1',
+              },
+            },
+          ],
+        },
+      },
+    ]);
   });
 });
