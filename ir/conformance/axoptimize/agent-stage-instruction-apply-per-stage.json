@@ -1,0 +1,32 @@
+{
+  "component_map": {
+    "ctx.root::instruction": "Keep only evidence the task needs.",
+    "root::instruction": "Superseded executor rule.",
+    "task.root::instruction": "Verify every claim before finalizing."
+  },
+  "expected_components_subset": [
+    {
+      "current": "Keep only evidence the task needs.",
+      "id": "ctx.root::instruction",
+      "kind": "instruction"
+    },
+    {
+      "current": "Verify every claim before finalizing.",
+      "id": "task.root::instruction",
+      "kind": "instruction"
+    },
+    {
+      "current": "Verify every claim before finalizing.",
+      "id": "root::instruction",
+      "kind": "instruction"
+    }
+  ],
+  "kind": "optimize",
+  "name": "agent-stage-instruction-apply-per-stage",
+  "operation": "apply",
+  "program": "agent",
+  "signature": "question:string -> answer:string",
+  "options": {
+    "actorMode": "completion"
+  }
+}

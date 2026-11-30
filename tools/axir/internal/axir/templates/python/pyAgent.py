@@ -2214,6 +2214,8 @@ class AxAgent:
         composed = _agent_apply_optimized_components(self.state, updates)
         self.options.update(_core_get(self.state, "options", {}) or {})
         self.executor.set_instruction(composed)
+        if "ctx.root::instruction" in updates:
+            self.distiller.set_instruction(_core_get(self.state, "distiller_description", "") or "")
         return self
 
     def apply_optimization(self, artifact):

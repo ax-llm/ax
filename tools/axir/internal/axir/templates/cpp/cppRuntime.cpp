@@ -9367,6 +9367,10 @@ AxAgent& AxAgent::apply_optimized_components(Value component_map) {
   responder_->apply_optimized_components(component_map);
   Value composed = Core::_agent_apply_optimized_components(state_, component_map);
   set_stage_instruction(*executor_, composed);
+  if (component_map.is_object() && has_key(component_map, "ctx.root::instruction")) {
+    Value distiller_description = Core::get(state_, "distiller_description", Value(""));
+    set_stage_instruction(*distiller_, distiller_description.is_null() ? Value("") : distiller_description);
+  }
   return *this;
 }
 AxAgent& AxAgent::apply_optimization(Value artifact) {

@@ -7280,6 +7280,11 @@ impl AxAgent {
             component_core,
         ])?.text();
         self.set_stage_instruction("executor", &composed);
+        if component_map.get("ctx.root::instruction").is_some() {
+            let distiller_description = core_get(&self.state, &CoreValue::from("distiller_description"), CoreValue::from(""));
+            let distiller_text = if distiller_description.is_null() { String::new() } else { distiller_description.text() };
+            self.set_stage_instruction("distiller", &distiller_text);
+        }
         Ok(())
     }
 

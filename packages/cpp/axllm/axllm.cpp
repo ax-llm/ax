@@ -28774,7 +28774,7 @@ Value Core::_filter_optimization_components(Value components, Value target) {
     Value kind = Core::get(component, Value("kind"), Value(""));
     Value include = Value(false);
     if (Core::truthy(is_all)) {
-      include = Value(true);
+      include = Core::_optimization_component_tunable(component);
     }
     if (Core::truthy(is_list)) {
       Value listed = Core::contains(target, id);
@@ -28786,7 +28786,7 @@ Value Core::_filter_optimization_components(Value components, Value target) {
       Value actor_match = Core::string_ends_with(id, Value(".actor"));
       Value actor_component_match = Core::contains(id, Value(".actor::"));
       Value actor_any_match = Core::or_(actor_match, actor_component_match);
-      Value stage_instruction_match = Core::eq(id, Value("root::instruction"));
+      Value stage_instruction_match = Core::_optimization_actor_stage_instruction(component);
       actor_any_match = Core::or_(actor_any_match, stage_instruction_match);
       if (Core::truthy(actor_any_match)) {
         include = Value(true);
@@ -36404,6 +36404,14 @@ Value Core::_date_iso_impl(Value millis) {
   return iso;
 }
 
+Value Core::_optimization_component_tunable(Value component) {
+  axir_coverage_mark("_optimization_component_tunable");
+  Value alias = Core::get(component, Value("alias_of"), Value());
+  Value is_alias = Core::is_not_none(alias);
+  Value tunable = Core::not_(is_alias);
+  return tunable;
+}
+
 Value Core::_regex_validate_names(Value n, Value path, Value seen, Value counter) {
   axir_coverage_mark("_regex_validate_names");
   Value branch = Core::none();
@@ -36506,6 +36514,19 @@ Value Core::_regex_validate_names(Value n, Value path, Value seen, Value counter
     }
   }
   return Value();
+}
+
+Value Core::_optimization_actor_stage_instruction(Value component) {
+  axir_coverage_mark("_optimization_actor_stage_instruction");
+  Value id = Core::get(component, Value("id"), Value(""));
+  Value distiller = Core::eq(id, Value("ctx.root::instruction"));
+  Value executor = Core::eq(id, Value("task.root::instruction"));
+  Value stage = Core::or_(distiller, executor);
+  Value root = Core::eq(id, Value("root::instruction"));
+  Value tunable = Core::_optimization_component_tunable(component);
+  Value own_root = Core::and_(root, tunable);
+  Value match = Core::or_(stage, own_root);
+  return match;
 }
 
 Value Core::_regex_id_start_ranges() {
@@ -39059,7 +39080,7 @@ Value Core::_agent_factory(Value signature, Value options) {
     Value responder_description = Core::_render_rlm_responder_description(state, options);
     Core::set(state, Value("responder_description"), responder_description);
     Value distiller_description = Core::_render_rlm_distiller_description(state, options);
-    Core::set(state, Value("distiller_description"), distiller_description);
+    Core::set(state, Value("distiller_description_base"), distiller_description);
   }
   Value executor_description_base = Core::get(state, Value("executor_description"), Value(""));
   Core::set(state, Value("executor_description_base"), executor_description_base);
@@ -39080,7 +39101,7 @@ Value Core::_agent_factory(Value signature, Value options) {
   Core::set(state, Value("distiller_signature"), distiller_signature);
   Value executor_signature = Core::get(actor_signatures, Value("executor"), Value());
   Core::set(state, Value("executor_signature"), executor_signature);
-  Core::_agent_refresh_actor_instruction(state);
+  Core::_agent_refresh_stage_instructions(state);
   return state;
 }
 
@@ -44516,16 +44537,10 @@ Value Core::_agent_get_optimizable_components(Value state, Value child_component
       Core::append(components, component);
     }
   }
-  Value instruction_component = Value::object();
-  Core::set(instruction_component, Value("id"), Value("root::instruction"));
-  Core::set(instruction_component, Value("owner"), Value("root"));
-  Core::set(instruction_component, Value("kind"), Value("instruction"));
-  Value instruction = Core::get(state, Value("stage_instruction"), Value(""));
-  Core::set(instruction_component, Value("current"), instruction);
-  Core::set(instruction_component, Value("description"), Value("High-level instruction rendered at the top of the actor definition; survives stage rebuilds."));
-  Core::set(instruction_component, Value("constraints"), Value("Keep this as a concise standing strategy or rule."));
-  Core::set(instruction_component, Value("format"), Value("text"));
-  Core::append(components, instruction_component);
+  Value stage_instruction_components = Core::_agent_stage_instruction_components(state);
+  for (auto stage_instruction_component : Core::iter(stage_instruction_components)) {
+    Core::append(components, stage_instruction_component);
+  }
   Value runtime_component = Value::object();
   Core::set(runtime_component, Value("id"), Value("root.agent.runtime"));
   Core::set(runtime_component, Value("owner"), Value("root.agent"));
@@ -44550,11 +44565,7 @@ Value Core::_agent_get_optimizable_components(Value state, Value child_component
 
 Value Core::_agent_apply_optimized_components(Value state, Value component_map) {
   axir_coverage_mark("_agent_apply_optimized_components");
-  Value has_instruction = Core::map_contains(component_map, Value("root::instruction"));
-  if (Core::truthy(has_instruction)) {
-    Value instruction = Core::get(component_map, Value("root::instruction"), Value(""));
-    Core::_agent_set_instruction(state, instruction);
-  }
+  Core::_agent_apply_stage_instruction_components(state, component_map);
   Value has_runtime = Core::map_contains(component_map, Value("root.agent.runtime"));
   if (Core::truthy(has_runtime)) {
     Value runtime = Core::get(component_map, Value("root.agent.runtime"), Value());
@@ -48480,7 +48491,7 @@ Value Core::_agent_forward_impl(Value state, Value distiller, Value executor, Va
   Core::_agent_begin_citation_checks(state, executor_payload);
   Value responder_output = Value::object();
   try {
-    responder_output = Core::_agent_controlled_stage_forward(responder, client, responder_values, responder_options);
+    responder_output = Core::_agent_responder_stage_forward(responder, client, responder_values, responder_options);
   } catch (const std::exception& e) {
     Value responder_error = Core::exception_value(e);
     Core::_agent_end_citation_checks(state);
@@ -48554,9 +48565,9 @@ Value Core::_agent_apply_run_context(Value state, Value configured, Value call, 
     Value distiller = Core::_render_rlm_distiller_description(state, options);
     Value responder = Core::_render_rlm_responder_description(state, options);
     Core::set(state, Value("executor_description_base"), executor);
-    Core::set(state, Value("distiller_description"), distiller);
+    Core::set(state, Value("distiller_description_base"), distiller);
     Core::set(state, Value("responder_description"), responder);
-    Core::_agent_refresh_actor_instruction(state);
+    Core::_agent_refresh_stage_instructions(state);
   }
   Core::set(state, Value("mcp_run_context_active"), Value(true));
   return call;
@@ -49431,6 +49442,7 @@ Value Core::_agent_complete_run(Value state, Value distiller, Value executor, Va
 
 Value Core::_agent_stream_citation_delta(Value state, Value envelope) {
   axir_coverage_mark("_agent_stream_citation_delta");
+  envelope = Core::_agent_stream_retry_version(state, envelope);
   Value empty_map = Value::object();
   Value citations = Core::get(state, Value("citations"), empty_map);
   Value enabled = Core::get(citations, Value("enabled"), Value(false));
@@ -49541,7 +49553,7 @@ Value Core::_agent_streaming_forward_impl(Value state, Value distiller, Value ex
   Core::set(state, Value("stream_citation_version"), no_citation_version);
   Value responder_output = Value::object();
   try {
-    responder_output = Core::_agent_controlled_stage_streaming_forward(responder, state, client, responder_values, responder_options, sink);
+    responder_output = Core::_agent_responder_stage_streaming_forward(responder, state, client, responder_values, responder_options, sink);
   } catch (const std::exception& e) {
     Value responder_error = Core::exception_value(e);
     Core::_agent_end_citation_checks(state);
@@ -49744,7 +49756,7 @@ Value Core::_agent_stage_mode_fields(Value state) {
   Core::append(keys, Value("runtime_contract"));
   Core::append(keys, Value("distiller_signature"));
   Core::append(keys, Value("executor_signature"));
-  Core::append(keys, Value("distiller_description"));
+  Core::append(keys, Value("distiller_description_base"));
   Core::append(keys, Value("executor_description_base"));
   Core::append(keys, Value("responder_description"));
   Value fields = Value::object();
@@ -49786,7 +49798,7 @@ Value Core::_agent_runtime_stage_fields(Value state, Value runtime) {
   Core::set(fields, Value("runtime_contract"), contract);
   Core::set(fields, Value("distiller_signature"), distiller_signature);
   Core::set(fields, Value("executor_signature"), executor_signature);
-  Core::set(fields, Value("distiller_description"), distiller_description);
+  Core::set(fields, Value("distiller_description_base"), distiller_description);
   Core::set(fields, Value("executor_description_base"), executor_description);
   Core::set(fields, Value("responder_description"), responder_description);
   return fields;
@@ -49852,7 +49864,7 @@ Value Core::_agent_use_stage_mode(Value state, Value options) {
     Core::set(state, Value("stage_mode"), mode);
     Value prompt_policy = Core::_build_agent_actor_prompt_policy(state);
     Core::set(state, Value("actor_prompt_policy"), prompt_policy);
-    Core::_agent_refresh_actor_instruction(state);
+    Core::_agent_refresh_stage_instructions(state);
   }
   Value record = Value::object();
   Core::set(record, Value("mode"), mode);
@@ -52178,6 +52190,200 @@ Value Core::_agent_actor_stage_forward(Value state, Value stage_name, Value stag
     attempt = Core::add(attempt, Value(1));
   }
   return output;
+}
+
+Value Core::_agent_compose_distiller_description(Value state) {
+  axir_coverage_mark("_agent_compose_distiller_description");
+  Value instruction_raw = Core::get(state, Value("distiller_stage_instruction"), Value(""));
+  Value instruction = Core::string_trim(instruction_raw);
+  Value has_instruction = Core::ne(instruction, Value(""));
+  Value has_base = Core::map_contains(state, Value("distiller_description_base"));
+  Value base = Core::get(state, Value("distiller_description_base"), Value());
+  if (Core::truthy(has_instruction)) {
+    // empty
+  }
+  if (!Core::truthy(has_instruction)) {
+    if (Core::truthy(has_base)) {
+      Core::set(state, Value("distiller_description"), base);
+    }
+    return base;
+  }
+  Value composed = instruction;
+  Value base_is_string = Core::type_is(base, Value("string"));
+  if (Core::truthy(base_is_string)) {
+    Value base_trimmed = Core::string_trim(base);
+    Value has_text = Core::ne(base_trimmed, Value(""));
+    if (Core::truthy(has_text)) {
+      composed = Core::string_format(Value("{}\n\n{}"), instruction, base_trimmed);
+    }
+  }
+  Core::set(state, Value("distiller_description"), composed);
+  return composed;
+}
+
+Value Core::_agent_refresh_stage_instructions(Value state) {
+  axir_coverage_mark("_agent_refresh_stage_instructions");
+  Value composed = Core::_agent_refresh_actor_instruction(state);
+  Core::_agent_compose_distiller_description(state);
+  return composed;
+}
+
+Value Core::_agent_stage_instruction_components(Value state) {
+  axir_coverage_mark("_agent_stage_instruction_components");
+  Value components = Value::array();
+  Value distiller_component = Value::object();
+  Core::set(distiller_component, Value("id"), Value("ctx.root::instruction"));
+  Core::set(distiller_component, Value("owner"), Value("ctx.root"));
+  Core::set(distiller_component, Value("kind"), Value("instruction"));
+  Value distiller_instruction = Core::get(state, Value("distiller_stage_instruction"), Value(""));
+  Core::set(distiller_component, Value("current"), distiller_instruction);
+  Core::set(distiller_component, Value("description"), Value("High-level instruction rendered at the top of the distiller's actor definition; survives stage rebuilds."));
+  Core::set(distiller_component, Value("constraints"), Value("Keep this as a concise standing strategy or rule."));
+  Core::set(distiller_component, Value("format"), Value("text"));
+  Core::append(components, distiller_component);
+  Value executor_instruction = Core::get(state, Value("stage_instruction"), Value(""));
+  Value executor_component = Value::object();
+  Core::set(executor_component, Value("id"), Value("task.root::instruction"));
+  Core::set(executor_component, Value("owner"), Value("task.root"));
+  Core::set(executor_component, Value("kind"), Value("instruction"));
+  Core::set(executor_component, Value("current"), executor_instruction);
+  Core::set(executor_component, Value("description"), Value("High-level instruction rendered at the top of the executor's actor definition; survives stage rebuilds."));
+  Core::set(executor_component, Value("constraints"), Value("Keep this as a concise standing strategy or rule."));
+  Core::set(executor_component, Value("format"), Value("text"));
+  Core::append(components, executor_component);
+  Value legacy_component = Value::object();
+  Core::set(legacy_component, Value("id"), Value("root::instruction"));
+  Core::set(legacy_component, Value("owner"), Value("root"));
+  Core::set(legacy_component, Value("kind"), Value("instruction"));
+  Core::set(legacy_component, Value("current"), executor_instruction);
+  Core::set(legacy_component, Value("description"), Value("Earlier key for task.root::instruction, the executor's instruction. Applying it changes only the executor."));
+  Core::set(legacy_component, Value("constraints"), Value("Keep this as a concise standing strategy or rule."));
+  Core::set(legacy_component, Value("format"), Value("text"));
+  Core::set(legacy_component, Value("alias_of"), Value("task.root::instruction"));
+  Core::append(components, legacy_component);
+  return components;
+}
+
+Value Core::_agent_apply_stage_instruction_components(Value state, Value component_map) {
+  axir_coverage_mark("_agent_apply_stage_instruction_components");
+  Value has_legacy = Core::map_contains(component_map, Value("root::instruction"));
+  if (Core::truthy(has_legacy)) {
+    Value legacy_instruction = Core::get(component_map, Value("root::instruction"), Value(""));
+    Core::_agent_set_instruction(state, legacy_instruction);
+  }
+  Value has_executor = Core::map_contains(component_map, Value("task.root::instruction"));
+  if (Core::truthy(has_executor)) {
+    Value executor_instruction = Core::get(component_map, Value("task.root::instruction"), Value(""));
+    Core::_agent_set_instruction(state, executor_instruction);
+  }
+  Value has_distiller = Core::map_contains(component_map, Value("ctx.root::instruction"));
+  if (Core::truthy(has_distiller)) {
+    Value distiller_raw = Core::get(component_map, Value("ctx.root::instruction"), Value(""));
+    Value distiller_instruction = Core::string_trim(distiller_raw);
+    Core::set(state, Value("distiller_stage_instruction"), distiller_instruction);
+    Core::_agent_compose_distiller_description(state);
+  }
+  return Value(true);
+}
+
+Value Core::_agent_responder_stage_forward(Value stage, Value client, Value values, Value options) {
+  axir_coverage_mark("_agent_responder_stage_forward");
+  Value output = Core::none();
+  Value attempt = Value(0);
+  while (true) {
+    Value answered = Value(false);
+    try {
+      Value reply = Core::_agent_controlled_stage_forward(stage, client, values, options);
+      output = reply;
+      answered = Value(true);
+    } catch (const std::exception& e) {
+      Value reply_error = Core::exception_value(e);
+      Value retries_spent = Core::gte(attempt, Value(3));
+      if (Core::truthy(retries_spent)) {
+        Core::raise_error(reply_error);
+      }
+      Value cut_off = Core::_agent_is_cut_off_reply_error(reply_error);
+      if (Core::truthy(cut_off)) {
+        // empty
+      }
+      if (!Core::truthy(cut_off)) {
+        Core::raise_error(reply_error);
+      }
+    }
+    if (Core::truthy(answered)) {
+      break;
+    }
+    attempt = Core::add(attempt, Value(1));
+  }
+  return output;
+}
+
+Value Core::_agent_responder_stage_streaming_forward(Value stage, Value state, Value client, Value values, Value options, Value sink) {
+  axir_coverage_mark("_agent_responder_stage_streaming_forward");
+  Core::set(state, Value("stream_version_offset"), Value(0));
+  Core::set(state, Value("stream_last_version"), Value(-1));
+  Value output = Core::none();
+  Value attempt = Value(0);
+  while (true) {
+    Value answered = Value(false);
+    try {
+      Value reply = Core::_agent_controlled_stage_streaming_forward(stage, state, client, values, options, sink);
+      output = reply;
+      answered = Value(true);
+    } catch (const std::exception& e) {
+      Value reply_error = Core::exception_value(e);
+      Value retries_spent = Core::gte(attempt, Value(3));
+      if (Core::truthy(retries_spent)) {
+        Core::raise_error(reply_error);
+      }
+      Value cut_off = Core::_agent_is_cut_off_reply_error(reply_error);
+      if (Core::truthy(cut_off)) {
+        // empty
+      }
+      if (!Core::truthy(cut_off)) {
+        Core::raise_error(reply_error);
+      }
+      Value last_version = Core::get(state, Value("stream_last_version"), Value(-1));
+      Value next_offset = Core::add(last_version, Value(1));
+      Core::set(state, Value("stream_version_offset"), next_offset);
+    }
+    if (Core::truthy(answered)) {
+      break;
+    }
+    attempt = Core::add(attempt, Value(1));
+  }
+  Core::set(state, Value("stream_version_offset"), Value(0));
+  return output;
+}
+
+Value Core::_agent_stream_retry_version(Value state, Value envelope) {
+  axir_coverage_mark("_agent_stream_retry_version");
+  Value envelope_is_map = Core::type_is(envelope, Value("object"));
+  Value not_map = Core::not_(envelope_is_map);
+  if (Core::truthy(not_map)) {
+    return envelope;
+  }
+  Value version = Core::get(envelope, Value("version"), Value());
+  Value version_is_number = Core::type_is(version, Value("number"));
+  Value not_number = Core::not_(version_is_number);
+  if (Core::truthy(not_number)) {
+    return envelope;
+  }
+  Value offset = Core::get(state, Value("stream_version_offset"), Value(0));
+  Value shifted = Core::add(version, offset);
+  Value last = Core::get(state, Value("stream_last_version"), Value(-1));
+  Value newer = Core::gt(shifted, last);
+  if (Core::truthy(newer)) {
+    Core::set(state, Value("stream_last_version"), shifted);
+  }
+  Value unshifted = Core::eq(offset, Value(0));
+  if (Core::truthy(unshifted)) {
+    return envelope;
+  }
+  Value out = Value::object();
+  out = Core::map_merge(out, envelope);
+  Core::set(out, Value("version"), shifted);
+  return out;
 }
 
 Value Core::_flow_factory(Value options) {
@@ -62918,6 +63124,10 @@ AxAgent& AxAgent::apply_optimized_components(Value component_map) {
   responder_->apply_optimized_components(component_map);
   Value composed = Core::_agent_apply_optimized_components(state_, component_map);
   set_stage_instruction(*executor_, composed);
+  if (component_map.is_object() && has_key(component_map, "ctx.root::instruction")) {
+    Value distiller_description = Core::get(state_, "distiller_description", Value(""));
+    set_stage_instruction(*distiller_, distiller_description.is_null() ? Value("") : distiller_description);
+  }
   return *this;
 }
 AxAgent& AxAgent::apply_optimization(Value artifact) {

@@ -183,7 +183,7 @@ module @ax.agent version "0.1" {
         %responder_description = core.call @render_rlm_responder_description(%state, %options)
         core.set %state["responder_description"] = %responder_description
         %distiller_description = core.call @render_rlm_distiller_description(%state, %options)
-        core.set %state["distiller_description"] = %distiller_description
+        core.set %state["distiller_description_base"] = %distiller_description
       }
       %executor_description_base = core.get %state["executor_description"] default ""
       core.set %state["executor_description_base"] = %executor_description_base
@@ -204,7 +204,7 @@ module @ax.agent version "0.1" {
       core.set %state["distiller_signature"] = %distiller_signature
       %executor_signature = core.get %actor_signatures["executor"]
       core.set %state["executor_signature"] = %executor_signature
-      core.call @agent_refresh_actor_instruction(%state)
+      core.call @agent_refresh_stage_instructions(%state)
       core.return %state
     }
   }
@@ -5824,16 +5824,16 @@ module @ax.agent version "0.1" {
           core.append %components, %component
         }
       }
-      %instruction_component = core.map
-      core.set %instruction_component["id"] = "root::instruction"
-      core.set %instruction_component["owner"] = "root"
-      core.set %instruction_component["kind"] = "instruction"
-      %instruction = core.get %state["stage_instruction"] default ""
-      core.set %instruction_component["current"] = %instruction
-      core.set %instruction_component["description"] = "High-level instruction rendered at the top of the actor definition; survives stage rebuilds."
-      core.set %instruction_component["constraints"] = "Keep this as a concise standing strategy or rule."
-      core.set %instruction_component["format"] = "text"
-      core.append %components, %instruction_component
+      // Each actor stage's own instruction, as TS tags them: ctx.root:: for
+      // the distiller and task.root:: for the executor. root::instruction
+      // follows as the executor's earlier key, kept so saved maps still
+      // apply; it carries alias_of, so optimizers do not tune it as well.
+      %stage_instruction_components = core.call @agent_stage_instruction_components(%state)
+      core.for %stage_instruction_component in %stage_instruction_components {
+        core.append %components, %stage_instruction_component
+      }
+      // (The runtime and policy components follow.)
+      // See @agent_apply_stage_instruction_components for how they apply.
       %runtime_component = core.map
       core.set %runtime_component["id"] = "root.agent.runtime"
       core.set %runtime_component["owner"] = "root.agent"
@@ -5863,11 +5863,11 @@ module @ax.agent version "0.1" {
     attr private = true
     type signature = "(json, json) -> string"
     body @entry(%state: json, %component_map: json) {
-      %has_instruction = core.call intrinsic.map.contains(%component_map, "root::instruction")
-      core.if %has_instruction {
-        %instruction = core.get %component_map["root::instruction"] default ""
-        core.call @agent_set_instruction(%state, %instruction)
-      }
+      // Stage instructions: root::instruction and task.root::instruction set
+      // the executor's (the tagged key wins, as TS applies tagged keys after
+      // untagged ones) and ctx.root::instruction sets the distiller's.
+      core.call @agent_apply_stage_instruction_components(%state, %component_map)
+      // (The runtime and policy components follow.)
       %has_runtime = core.call intrinsic.map.contains(%component_map, "root.agent.runtime")
       core.if %has_runtime {
         %runtime = core.get %component_map["root.agent.runtime"]
@@ -10241,7 +10241,7 @@ module @ax.agent version "0.1" {
       core.call @agent_begin_citation_checks(%state, %executor_payload)
       %responder_output = core.map
       core.try {
-        %responder_output = core.call @agent_controlled_stage_forward(%responder, %client, %responder_values, %responder_options)
+        %responder_output = core.call @agent_responder_stage_forward(%responder, %client, %responder_values, %responder_options)
       } catch %responder_error {
         core.call @agent_end_citation_checks(%state)
         core.raise %responder_error
@@ -10309,9 +10309,9 @@ module @ax.agent version "0.1" {
         %distiller = core.call @render_rlm_distiller_description(%state, %options)
         %responder = core.call @render_rlm_responder_description(%state, %options)
         core.set %state["executor_description_base"] = %executor
-        core.set %state["distiller_description"] = %distiller
+        core.set %state["distiller_description_base"] = %distiller
         core.set %state["responder_description"] = %responder
-        core.call @agent_refresh_actor_instruction(%state)
+        core.call @agent_refresh_stage_instructions(%state)
       }
       core.set %state["mcp_run_context_active"] = true
       core.return %call
@@ -11233,10 +11233,10 @@ module @ax.agent version "0.1" {
     attr private = true
     type signature = "(json, json) -> json"
     body @entry(%state: json, %envelope: json) {
+      %envelope = core.call @agent_stream_retry_version(%state, %envelope)
       // TS Synthesizer.streamingForward: citation chunks accumulate per
-      // version (a validation retry streams a new version, and only its
-      // citations count), and with surface "hidden" each delta goes out
-      // without the citation field.
+      // version (a validation or cut-off retry streams a new version, and only
+      // its citations count); with surface "hidden" deltas drop the field.
       %empty_map = core.map
       %citations = core.get %state["citations"] default %empty_map
       %enabled = core.get %citations["enabled"] default false
@@ -11368,7 +11368,7 @@ module @ax.agent version "0.1" {
       core.set %state["stream_citation_version"] = %no_citation_version
       %responder_output = core.map
       core.try {
-        %responder_output = core.call @agent_controlled_stage_streaming_forward(%responder, %state, %client, %responder_values, %responder_options, %sink)
+        %responder_output = core.call @agent_responder_stage_streaming_forward(%responder, %state, %client, %responder_values, %responder_options, %sink)
       } catch %responder_error {
         core.call @agent_end_citation_checks(%state)
         core.raise %responder_error
@@ -11629,7 +11629,7 @@ module @ax.agent version "0.1" {
       core.append %keys, "runtime_contract"
       core.append %keys, "distiller_signature"
       core.append %keys, "executor_signature"
-      core.append %keys, "distiller_description"
+      core.append %keys, "distiller_description_base"
       core.append %keys, "executor_description_base"
       core.append %keys, "responder_description"
       %fields = core.map
@@ -11678,7 +11678,7 @@ module @ax.agent version "0.1" {
       core.set %fields["runtime_contract"] = %contract
       core.set %fields["distiller_signature"] = %distiller_signature
       core.set %fields["executor_signature"] = %executor_signature
-      core.set %fields["distiller_description"] = %distiller_description
+      core.set %fields["distiller_description_base"] = %distiller_description
       core.set %fields["executor_description_base"] = %executor_description
       core.set %fields["responder_description"] = %responder_description
       core.return %fields
@@ -11753,7 +11753,7 @@ module @ax.agent version "0.1" {
         core.set %state["stage_mode"] = %mode
         %prompt_policy = core.call @build_agent_actor_prompt_policy(%state)
         core.set %state["actor_prompt_policy"] = %prompt_policy
-        core.call @agent_refresh_actor_instruction(%state)
+        core.call @agent_refresh_stage_instructions(%state)
       }
       %record = core.map
       core.set %record["mode"] = %mode
@@ -14444,6 +14444,248 @@ module @ax.agent version "0.1" {
         %attempt = core.call intrinsic.add(%attempt, 1)
       }
       core.return %output
+    }
+  }
+
+  op ax.agent.semantic @agent_compose_distiller_description {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    type signature = "(json) -> json"
+    body @entry(%state: json) {
+      // The distiller's prompt: its stage instruction (ctx.root::instruction)
+      // above the rendered distiller definition. Without an instruction the
+      // rendered definition is used as it is.
+      %instruction_raw = core.get %state["distiller_stage_instruction"] default ""
+      %instruction = core.string_trim %instruction_raw
+      %has_instruction = core.call intrinsic.ne(%instruction, "")
+      %has_base = core.call intrinsic.map.contains(%state, "distiller_description_base")
+      %base = core.get %state["distiller_description_base"] default null
+      core.if %has_instruction {
+      } else {
+        core.if %has_base {
+          core.set %state["distiller_description"] = %base
+        }
+        core.return %base
+      }
+      %composed = core.let %instruction
+      %base_is_string = core.type_is %base type "string"
+      core.if %base_is_string {
+        %base_trimmed = core.string_trim %base
+        %has_text = core.call intrinsic.ne(%base_trimmed, "")
+        core.if %has_text {
+          %composed = core.call intrinsic.string.format("{}\n\n{}", %instruction, %base_trimmed)
+        }
+      }
+      core.set %state["distiller_description"] = %composed
+      core.return %composed
+    }
+  }
+
+  op ax.agent.semantic @agent_refresh_stage_instructions {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    type signature = "(json) -> string"
+    body @entry(%state: json) {
+      // Recompose both actor stages' prompts from their rendered definitions
+      // and stage instructions. Returns the executor's, as
+      // @agent_refresh_actor_instruction does.
+      %composed = core.call @agent_refresh_actor_instruction(%state)
+      core.call @agent_compose_distiller_description(%state)
+      core.return %composed
+    }
+  }
+
+  op ax.agent.semantic @agent_stage_instruction_components {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    tag "source:src/ax/agent/agentInternal/coordinator.ts#AxAgent.getOptimizableComponents"
+    type signature = "(json) -> list<json>"
+    body @entry(%state: json) {
+      %components = core.list
+      %distiller_component = core.map
+      core.set %distiller_component["id"] = "ctx.root::instruction"
+      core.set %distiller_component["owner"] = "ctx.root"
+      core.set %distiller_component["kind"] = "instruction"
+      %distiller_instruction = core.get %state["distiller_stage_instruction"] default ""
+      core.set %distiller_component["current"] = %distiller_instruction
+      core.set %distiller_component["description"] = "High-level instruction rendered at the top of the distiller's actor definition; survives stage rebuilds."
+      core.set %distiller_component["constraints"] = "Keep this as a concise standing strategy or rule."
+      core.set %distiller_component["format"] = "text"
+      core.append %components, %distiller_component
+      %executor_instruction = core.get %state["stage_instruction"] default ""
+      %executor_component = core.map
+      core.set %executor_component["id"] = "task.root::instruction"
+      core.set %executor_component["owner"] = "task.root"
+      core.set %executor_component["kind"] = "instruction"
+      core.set %executor_component["current"] = %executor_instruction
+      core.set %executor_component["description"] = "High-level instruction rendered at the top of the executor's actor definition; survives stage rebuilds."
+      core.set %executor_component["constraints"] = "Keep this as a concise standing strategy or rule."
+      core.set %executor_component["format"] = "text"
+      core.append %components, %executor_component
+      %legacy_component = core.map
+      core.set %legacy_component["id"] = "root::instruction"
+      core.set %legacy_component["owner"] = "root"
+      core.set %legacy_component["kind"] = "instruction"
+      core.set %legacy_component["current"] = %executor_instruction
+      core.set %legacy_component["description"] = "Earlier key for task.root::instruction, the executor's instruction. Applying it changes only the executor."
+      core.set %legacy_component["constraints"] = "Keep this as a concise standing strategy or rule."
+      core.set %legacy_component["format"] = "text"
+      core.set %legacy_component["alias_of"] = "task.root::instruction"
+      core.append %components, %legacy_component
+      core.return %components
+    }
+  }
+
+  op ax.agent.semantic @agent_apply_stage_instruction_components {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    tag "source:src/ax/agent/agentInternal/coordinator.ts#AxAgent.applyOptimizedComponents"
+    type signature = "(json, json) -> bool"
+    body @entry(%state: json, %component_map: json) {
+      %has_legacy = core.call intrinsic.map.contains(%component_map, "root::instruction")
+      core.if %has_legacy {
+        %legacy_instruction = core.get %component_map["root::instruction"] default ""
+        core.call @agent_set_instruction(%state, %legacy_instruction)
+      }
+      %has_executor = core.call intrinsic.map.contains(%component_map, "task.root::instruction")
+      core.if %has_executor {
+        %executor_instruction = core.get %component_map["task.root::instruction"] default ""
+        core.call @agent_set_instruction(%state, %executor_instruction)
+      }
+      %has_distiller = core.call intrinsic.map.contains(%component_map, "ctx.root::instruction")
+      core.if %has_distiller {
+        %distiller_raw = core.get %component_map["ctx.root::instruction"] default ""
+        %distiller_instruction = core.string_trim %distiller_raw
+        core.set %state["distiller_stage_instruction"] = %distiller_instruction
+        core.call @agent_compose_distiller_description(%state)
+      }
+      core.return true
+    }
+  }
+
+  op ax.agent.semantic @agent_responder_stage_forward {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    tag "source:src/ax/agent/agentInternal/cutOffReply.ts#retryCutOffReply"
+    type signature = "(json, json, json, json) -> json throws"
+    body @entry(%stage: json, %client: json, %values: json, %options: json) {
+      // The responder's model call. A reply cut off at the output limit ran
+      // nothing, so it is asked for again, unchanged, up to three more times
+      // (TS MAX_CUT_OFF_REPLY_RETRIES). Any other failure, and a reply still
+      // cut off after every retry, is raised.
+      %output = core.call intrinsic.none()
+      %attempt = core.let 0
+      core.loop {
+        %answered = core.let false
+        core.try {
+          %reply = core.call @agent_controlled_stage_forward(%stage, %client, %values, %options)
+          %output = core.let %reply
+          %answered = core.let true
+        } catch %reply_error {
+          %retries_spent = core.call intrinsic.gte(%attempt, 3)
+          core.if %retries_spent {
+            core.raise %reply_error
+          }
+          %cut_off = core.call @agent_is_cut_off_reply_error(%reply_error)
+          core.if %cut_off {
+          } else {
+            core.raise %reply_error
+          }
+        }
+        core.if %answered {
+          core.break
+        }
+        %attempt = core.call intrinsic.add(%attempt, 1)
+      }
+      core.return %output
+    }
+  }
+
+  op ax.agent.semantic @agent_responder_stage_streaming_forward {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    tag "source:src/ax/agent/agentInternal/cutOffReply.ts#streamWithCutOffRetry"
+    type signature = "(json, json, json, json, json, json) -> json throws"
+    body @entry(%stage: json, %state: json, %client: json, %values: json, %options: json, %sink: json) {
+      // The streamed responder call, retried like @agent_responder_stage_forward.
+      // A cut-off reply may already have streamed part of its answer, so each
+      // retry's deltas continue the version numbers after the last one sent
+      // (@agent_stream_retry_version): consumers drop the older version.
+      core.set %state["stream_version_offset"] = 0
+      core.set %state["stream_last_version"] = -1
+      %output = core.call intrinsic.none()
+      %attempt = core.let 0
+      core.loop {
+        %answered = core.let false
+        core.try {
+          %reply = core.call @agent_controlled_stage_streaming_forward(%stage, %state, %client, %values, %options, %sink)
+          %output = core.let %reply
+          %answered = core.let true
+        } catch %reply_error {
+          %retries_spent = core.call intrinsic.gte(%attempt, 3)
+          core.if %retries_spent {
+            core.raise %reply_error
+          }
+          %cut_off = core.call @agent_is_cut_off_reply_error(%reply_error)
+          core.if %cut_off {
+          } else {
+            core.raise %reply_error
+          }
+          %last_version = core.get %state["stream_last_version"] default -1
+          %next_offset = core.call intrinsic.add(%last_version, 1)
+          core.set %state["stream_version_offset"] = %next_offset
+        }
+        core.if %answered {
+          core.break
+        }
+        %attempt = core.call intrinsic.add(%attempt, 1)
+      }
+      core.set %state["stream_version_offset"] = 0
+      core.return %output
+    }
+  }
+
+  op ax.agent.semantic @agent_stream_retry_version {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    tag "source:src/ax/agent/agentInternal/cutOffReply.ts#streamWithCutOffRetry"
+    type signature = "(json, json) -> json"
+    body @entry(%state: json, %envelope: json) {
+      // Shift a streamed responder delta past the versions of earlier cut-off
+      // attempts, and remember the highest version sent.
+      %envelope_is_map = core.type_is %envelope type "object"
+      %not_map = core.call intrinsic.not(%envelope_is_map)
+      core.if %not_map {
+        core.return %envelope
+      }
+      %version = core.get %envelope["version"] default null
+      %version_is_number = core.type_is %version type "number"
+      %not_number = core.call intrinsic.not(%version_is_number)
+      core.if %not_number {
+        core.return %envelope
+      }
+      %offset = core.get %state["stream_version_offset"] default 0
+      %shifted = core.call intrinsic.add(%version, %offset)
+      %last = core.get %state["stream_last_version"] default -1
+      %newer = core.call intrinsic.gt(%shifted, %last)
+      core.if %newer {
+        core.set %state["stream_last_version"] = %shifted
+      }
+      %unshifted = core.call intrinsic.eq(%offset, 0)
+      core.if %unshifted {
+        core.return %envelope
+      }
+      %out = core.map
+      %out = core.call intrinsic.map.merge(%out, %envelope)
+      core.set %out["version"] = %shifted
+      core.return %out
     }
   }
 }
