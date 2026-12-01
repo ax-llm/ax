@@ -150,10 +150,7 @@ fn main() {
         "refused chat",
         "AxAIServiceNetworkError",
         "Network Error: ",
-        client(refused, json!({})).chat_with_options(
-            request.clone(),
-            json!({"stream": false, "retry": fast_retry["retry"]}),
-        ),
+        client(refused, json!({})).chat_with_options(request.clone(), json!({"stream": false, "retry": fast_retry["retry"]})),
     );
     expect(
         "refused stream",
@@ -171,16 +168,9 @@ fn main() {
         "closed chat",
         "AxAIServiceNetworkError",
         "Network Error: ",
-        client(closing, json!({})).chat_with_options(
-            request.clone(),
-            json!({"stream": false, "retry": fast_retry["retry"]}),
-        ),
+        client(closing, json!({})).chat_with_options(request.clone(), json!({"stream": false, "retry": fast_retry["retry"]})),
     );
-    assert_eq!(
-        closed.load(Ordering::SeqCst) - before,
-        3,
-        "closed chat requests"
-    );
+    assert_eq!(closed.load(Ordering::SeqCst) - before, 3, "closed chat requests");
     let before = closed.load(Ordering::SeqCst);
     expect(
         "closed stream",
@@ -197,24 +187,14 @@ fn main() {
     // A stream whose response began and dropped before its first event is not
     // retried: TS reads the first event after apiCall returns.
     let (started, began) = serve("headers");
-    assert!(
-        drain(client(started, json!({})), fast_retry.clone(), &mut ignored).is_err(),
-        "started stream: no error"
-    );
+    assert!(drain(client(started, json!({})), fast_retry.clone(), &mut ignored).is_err(), "started stream: no error");
     assert_eq!(began.load(Ordering::SeqCst), 1, "started stream requests");
 
     // A 504 response is retried by its status, as TS apiCall retries it: it is
     // not a timeout the request ran out of.
     let (gateway, answered) = serve("gateway");
-    assert!(
-        drain(client(gateway, json!({})), fast_retry.clone(), &mut ignored).is_err(),
-        "gateway stream: no error"
-    );
-    assert_eq!(
-        answered.load(Ordering::SeqCst),
-        3,
-        "gateway stream requests"
-    );
+    assert!(drain(client(gateway, json!({})), fast_retry.clone(), &mut ignored).is_err(), "gateway stream: no error");
+    assert_eq!(answered.load(Ordering::SeqCst), 3, "gateway stream requests");
 
     // The client's own timeout (seconds) ends a chat or a stream whose
     // response has not started, in TS's words, and the request layer does not
@@ -265,26 +245,12 @@ fn main() {
     // timeout.
     let result = typesafe(json!({"api_key": "test-key", "base_url": format!("http://127.0.0.1:{}", closed_port()), "retry": fast_retry["retry"]}))
         .and_then(|mut client| client.list_models());
-    expect(
-        "Typesafe refused",
-        "AxAIServiceNetworkError",
-        "Network Error: ",
-        result,
-    );
+    expect("Typesafe refused", "AxAIServiceNetworkError", "Network Error: ", result);
     let before = held.load(Ordering::SeqCst);
     let result = typesafe(json!({"api_key": "test-key", "base_url": format!("http://127.0.0.1:{silent}"), "timeout": 0.3, "retry": fast_retry["retry"]}))
         .and_then(|mut client| client.list_models());
-    expect(
-        "Typesafe timeout",
-        "AxAIServiceTimeoutError",
-        "Request timed out after 300ms",
-        result,
-    );
-    assert_eq!(
-        held.load(Ordering::SeqCst) - before,
-        1,
-        "a timed-out Typesafe request was retried"
-    );
+    expect("Typesafe timeout", "AxAIServiceTimeoutError", "Request timed out after 300ms", result);
+    assert_eq!(held.load(Ordering::SeqCst) - before, 1, "a timed-out Typesafe request was retried");
 
     // AxGen retries a network error and a timeout as infrastructure errors.
     // The client's own retries are off, so each request is one AxGen attempt:

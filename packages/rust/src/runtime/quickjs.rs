@@ -13,10 +13,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 pub type HostCallable = crate::AxHostCallable;
 
 fn runtime_epoch_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis() as u64
+    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64
 }
 
 #[derive(Clone)]
@@ -91,9 +88,7 @@ impl QuickJsCodeRuntime {
 }
 
 impl AxCodeRuntime for QuickJsCodeRuntime {
-    fn supports_observation_boundaries(&self) -> bool {
-        true
-    }
+    fn supports_observation_boundaries(&self) -> bool { true }
     fn language(&self) -> &str {
         "JavaScript"
     }
@@ -102,11 +97,7 @@ impl AxCodeRuntime for QuickJsCodeRuntime {
         USAGE_INSTRUCTIONS
     }
 
-    fn create_session(
-        &mut self,
-        globals: Value,
-        options: Value,
-    ) -> AxResult<Box<dyn AxCodeSession>> {
+    fn create_session(&mut self, globals: Value, options: Value) -> AxResult<Box<dyn AxCodeSession>> {
         Ok(Box::new(QuickJsCodeSession::new(
             globals,
             options,
@@ -115,11 +106,7 @@ impl AxCodeRuntime for QuickJsCodeRuntime {
         )?))
     }
 
-    fn register_host_callable(
-        &mut self,
-        name: &str,
-        callable: crate::AxHostCallable,
-    ) -> AxResult<()> {
+    fn register_host_callable(&mut self, name: &str, callable: crate::AxHostCallable) -> AxResult<()> {
         if is_reserved_name(name) {
             return Err(AxError::runtime(format!(
                 "QuickJS host callable conflicts with reserved runtime name: {name}"
@@ -172,23 +159,20 @@ impl QuickJsCodeSession {
             engine_globals: BTreeSet::new(),
         };
         session.bootstrap()?;
-        session
-            .runtime
-            .set_host_promise_rejection_tracker(Some(Box::new(|ctx, promise, reason, handled| {
+        session.runtime.set_host_promise_rejection_tracker(Some(Box::new(
+            |ctx, promise, reason, handled| {
                 if let Ok(track) = ctx.globals().get::<_, Function>("__ax_track_rejection") {
                     let _ = track.call::<_, ()>((promise, reason, handled));
                 }
-            })));
-        let engine_names = session
-            .eval_json_string("JSON.stringify(globalThis.__ax_engine_globals || [])".to_string())?;
+            },
+        )));
+        let engine_names = session.eval_json_string("JSON.stringify(globalThis.__ax_engine_globals || [])".to_string())?;
         session.engine_globals = serde_json::from_str::<Vec<String>>(&engine_names)
             .unwrap_or_default()
             .into_iter()
             .collect();
         session.install_initial_globals(globals)?;
-        let names = session.eval_json_string(
-            "JSON.stringify(Object.getOwnPropertyNames(globalThis))".to_string(),
-        )?;
+        let names = session.eval_json_string("JSON.stringify(Object.getOwnPropertyNames(globalThis))".to_string())?;
         session.baseline = serde_json::from_str(&names).unwrap_or_default();
         Ok(session)
     }
@@ -197,9 +181,7 @@ impl QuickJsCodeSession {
     // reads, and its qualified calls.
     fn code_analysis(&mut self, code: &str) -> Option<Value> {
         let code_literal = serde_json::to_string(code).ok()?;
-        let text = self
-            .eval_json_string(format!("__ax_analyze_code({code_literal})"))
-            .ok()?;
+        let text = self.eval_json_string(format!("__ax_analyze_code({code_literal})")).ok()?;
         serde_json::from_str(&text).ok()
     }
 
@@ -209,10 +191,7 @@ impl QuickJsCodeSession {
             "timeoutMs",
             int_option(&self.runtime_policy, "timeoutMs", 5_000),
         );
-        self.turn_deadline_ms.store(
-            runtime_epoch_ms().saturating_add(timeout_ms as u64),
-            Ordering::Relaxed,
-        );
+        self.turn_deadline_ms.store(runtime_epoch_ms().saturating_add(timeout_ms as u64), Ordering::Relaxed);
         struct ResetDeadline(Arc<AtomicU64>);
         impl Drop for ResetDeadline {
             fn drop(&mut self) {
@@ -226,34 +205,22 @@ impl QuickJsCodeSession {
             None
         };
         if options.get("abort") == Some(&Value::Bool(true)) {
-            return Ok(RuntimeEnvelope::error(
-                "QuickJS execution aborted",
-                "aborted",
-            ));
+            return Ok(RuntimeEnvelope::error("QuickJS execution aborted", "aborted"));
         }
         let interrupted = Arc::new(AtomicBool::new(false));
         let flag = interrupted.clone();
         let engine_control = control.clone();
         let deadline = Instant::now() + Duration::from_millis(timeout_ms as u64);
         self.runtime.set_interrupt_handler(Some(Box::new(move || {
-            let stop = Instant::now() >= deadline
-                || engine_control
-                    .as_ref()
-                    .is_some_and(crate::AxRunControl::is_aborted);
+            let stop = Instant::now() >= deadline || engine_control.as_ref().is_some_and(crate::AxRunControl::is_aborted);
             if stop {
                 flag.store(true, Ordering::SeqCst);
             }
             stop
         })));
         let execution_stopped = || {
-            if control
-                .as_ref()
-                .is_some_and(crate::AxRunControl::is_aborted)
-            {
-                Some(RuntimeEnvelope::error(
-                    "QuickJS execution aborted",
-                    "aborted",
-                ))
+            if control.as_ref().is_some_and(crate::AxRunControl::is_aborted) {
+                Some(RuntimeEnvelope::error("QuickJS execution aborted", "aborted"))
             } else if interrupted.load(Ordering::SeqCst) || Instant::now() >= deadline {
                 Some(RuntimeEnvelope::timeout("QuickJS execution timed out"))
             } else {
@@ -261,9 +228,7 @@ impl QuickJsCodeSession {
             }
         };
         if self.runtime.is_job_pending() {
-            let _ = self
-                .context
-                .with(|ctx| ctx.eval::<(), _>("__ax_end_turn()"));
+            let _ = self.context.with(|ctx| ctx.eval::<(), _>("__ax_end_turn()"));
             while self.runtime.is_job_pending() && execution_stopped().is_none() {
                 if self.runtime.execute_pending_job().is_err() {
                     break;
@@ -271,9 +236,7 @@ impl QuickJsCodeSession {
             }
             if self.runtime.is_job_pending() || execution_stopped().is_some() {
                 self.runtime.set_interrupt_handler(None);
-                return Ok(execution_stopped().unwrap_or_else(|| {
-                    RuntimeEnvelope::error("QuickJS could not drain the prior turn", "runtime")
-                }));
+                return Ok(execution_stopped().unwrap_or_else(|| RuntimeEnvelope::error("QuickJS could not drain the prior turn", "runtime")));
             }
         }
         // The RLM prompt has the model write `await final(...)` / `await llmQuery(...)`, so actor
@@ -397,10 +360,7 @@ impl QuickJsCodeSession {
             ctx.eval::<(), _>(QUICKJS_BOOTSTRAP).map_err(qjs_error)?;
             Ok(())
         })?;
-        self.set_global_json(
-            "__ax_session_reserved",
-            &reserved_names_value(&self.reserved),
-        )?;
+        self.set_global_json("__ax_session_reserved", &reserved_names_value(&self.reserved))?;
         Ok(())
     }
 
@@ -431,8 +391,7 @@ impl QuickJsCodeSession {
         let value_json = serde_json::to_string(value)?;
         let value_json_literal = serde_json::to_string(&value_json)?;
         let source = format!("globalThis[{name_json}] = JSON.parse({value_json_literal});");
-        self.context
-            .with(|ctx| ctx.eval::<(), _>(source).map_err(qjs_error))
+        self.context.with(|ctx| ctx.eval::<(), _>(source).map_err(qjs_error))
     }
 
     fn eval_json_string(&mut self, source: String) -> AxResult<String> {
@@ -444,10 +403,7 @@ impl QuickJsCodeSession {
         let text = self.eval_json_string("__ax_snapshot_json()".to_string())?;
         let bindings: Value = serde_json::from_str(&text)?;
         if apply_limit {
-            Ok(limit_snapshot(
-                bindings,
-                int_option(&self.runtime_policy, "maxSnapshotBytes", 262_144),
-            ))
+            Ok(limit_snapshot(bindings, int_option(&self.runtime_policy, "maxSnapshotBytes", 262_144)))
         } else {
             Ok(bindings)
         }
@@ -496,10 +452,7 @@ impl AxCodeSession for QuickJsCodeSession {
         // A merge patch (the agent's own globals for the executor, as TS's
         // patchGlobals) keeps the session's variables and updates its reserved
         // values; any other patch replaces the user globals.
-        let merge = snapshot
-            .get("merge")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
+        let merge = snapshot.get("merge").and_then(Value::as_bool).unwrap_or(false);
         let bindings = snapshot
             .get("bindings")
             .or_else(|| snapshot.get("globals"))
@@ -637,10 +590,7 @@ fn is_host_callable_marker(value: &Value) -> bool {
         .get("__ax_host_callable")
         .and_then(Value::as_bool)
         .unwrap_or(false)
-        || value
-            .get("native")
-            .and_then(Value::as_bool)
-            .unwrap_or(false)
+        || value.get("native").and_then(Value::as_bool).unwrap_or(false)
 }
 
 fn is_reserved_name(name: &str) -> bool {

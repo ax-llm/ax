@@ -48,18 +48,10 @@ fn main() -> AxResult<()> {
     if result.get("finish_reason").and_then(|f| f.as_str()) != Some("stop") {
         fail("turn did not finish", &final_response);
     }
-    if result
-        .get("audio")
-        .and_then(|a| a.get("data"))
-        .and_then(|d| d.as_str())
-        != Some("AQI=")
-    {
+    if result.get("audio").and_then(|a| a.get("data")).and_then(|d| d.as_str()) != Some("AQI=") {
         fail("audio chunk not surfaced", &final_response);
     }
-    let meta = ai(
-        "meta",
-        json!({"api_key": "test-key", "model": "muse-voice-transcribe-1.0"}),
-    )?;
+    let meta = ai("meta", json!({"api_key": "test-key", "model": "muse-voice-transcribe-1.0"}))?;
     let meta_request = json!({
         "model": "muse-voice-transcribe-1.0",
         "chat_prompt": [{"role": "user", "content": [{"type": "audio", "data": "AAE=", "format": "pcm16"}]}],
@@ -78,10 +70,7 @@ fn main() -> AxResult<()> {
         json!({"type": "speechComplete", "turnId": "two", "transcript": "Second turn"}),
     ]));
     let meta_final = meta.realtime_chat(meta_request, Some(meta_transport))?;
-    if meta_final["remote_session_id"] != "meta-session"
-        || meta_final["results"][0]["content"] != "Hello world!"
-        || meta_final["results"][1]["content"] != "Second turn"
-    {
+    if meta_final["remote_session_id"] != "meta-session" || meta_final["results"][0]["content"] != "Hello world!" || meta_final["results"][1]["content"] != "Second turn" {
         fail("Meta overlapping turns or session lost", &meta_final);
     }
     // Gemini Live extended thinking: an acknowledgement turn ends IN_PROGRESS and the

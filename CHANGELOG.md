@@ -1,5 +1,23 @@
 # Changelog
 
+## [25.4.17](https://github.com/ax-llm/ax/compare/25.4.16...25.4.17) (2026-12-01)
+
+### Features
+
+* **axir:** per-stage actor instruction keys and responder cut-off retry in the ports ([#935](https://github.com/ax-llm/ax/issues/935)) ([ea08b63](https://github.com/ax-llm/ax/commit/ea08b63879b02579ac51277ac4c3c63403dcd145)), closes [#933](https://github.com/ax-llm/ax/issues/933) [#934](https://github.com/ax-llm/ax/issues/934) [#933](https://github.com/ax-llm/ax/issues/933) [#934](https://github.com/ax-llm/ax/issues/934)
+
+### Bug Fixes
+
+* **agent:** keep the output limit to runtimes that declare observation boundaries, and say when output was cut ([#930](https://github.com/ax-llm/ax/issues/930)) ([#931](https://github.com/ax-llm/ax/issues/931)) ([a607144](https://github.com/ax-llm/ax/commit/a607144733729baff460d959a19473c59287051e)), closes [#922](https://github.com/ax-llm/ax/issues/922) [#927](https://github.com/ax-llm/ax/issues/927)
+* **agent:** make optimize('actor') tune text the actor actually sees ([#917](https://github.com/ax-llm/ax/issues/917)) ([#933](https://github.com/ax-llm/ax/issues/933)) ([414f187](https://github.com/ax-llm/ax/commit/414f18753357136dd30d14ff4f5ab21470617bd5))
+* **agent:** retry a cut-off responder reply ([#934](https://github.com/ax-llm/ax/issues/934)) ([0afbe34](https://github.com/ax-llm/ax/commit/0afbe346a13a26e3cfc768ce612b0aa479080c37)), closes [#906](https://github.com/ax-llm/ax/issues/906)
+* **gemini:** send a tool's text once ([#929](https://github.com/ax-llm/ax/issues/929)) ([#932](https://github.com/ax-llm/ax/issues/932)) ([8cf2610](https://github.com/ax-llm/ax/commit/8cf2610bd67569b1b2efeab32db80372ee52a38f))
+
+### Performance Improvements
+
+* **ci:** cut the C++ conformance run ~8x and trim Rust/Java CI overhead ([#936](https://github.com/ax-llm/ax/issues/936)) ([78a170b](https://github.com/ax-llm/ax/commit/78a170b9d384a733d0dc0644d64972b1c82a18f0))
+* **ci:** speed up provenance audit, Rust runtime hot paths and Java gate JVMs ([#937](https://github.com/ax-llm/ax/issues/937)) ([44b6a9e](https://github.com/ax-llm/ax/commit/44b6a9e693b54123e2cdb9033a9efe4782acdc98))
+
 ## [25.4.16](https://github.com/ax-llm/ax/compare/25.4.15...25.4.16) (2026-11-30)
 
 ### Bug Fixes
