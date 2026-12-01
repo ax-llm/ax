@@ -18,8 +18,10 @@ impl AxTransport for CountingTransport {
 
 fn main() -> AxResult<()> {
     let calls = Arc::new(AtomicUsize::new(0));
-    let mut client = OpenAICompatibleClient::new("test-key", "gpt-5.6-luna")
-        .with_transport(CountingTransport { calls: calls.clone() });
+    let mut client =
+        OpenAICompatibleClient::new("test-key", "gpt-5.6-luna").with_transport(CountingTransport {
+            calls: calls.clone(),
+        });
     let token = AxCancellationToken::default();
     assert!(token.cancel("user stopped"));
     assert!(!token.cancel("later reason"));

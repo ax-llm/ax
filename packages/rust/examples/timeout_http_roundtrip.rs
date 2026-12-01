@@ -25,9 +25,17 @@ fn client(port: u16) -> OpenAICompatibleClient {
 fn expect_timeout(label: &str, message: &str, run: impl FnOnce() -> AxResult<Value>) {
     let started = Instant::now();
     let error = run().expect_err(&format!("{label}: the request did not time out"));
-    assert_eq!(error.error_type.as_deref(), Some("AxAIServiceTimeoutError"), "{label}: {error:?}");
+    assert_eq!(
+        error.error_type.as_deref(),
+        Some("AxAIServiceTimeoutError"),
+        "{label}: {error:?}"
+    );
     assert!(error.message.contains(message), "{label}: {error:?}");
-    assert!(started.elapsed() < Duration::from_secs(5), "{label}: timed out after {:?}", started.elapsed());
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "{label}: timed out after {:?}",
+        started.elapsed()
+    );
 }
 
 fn drain_request(stream: &mut TcpStream) {
@@ -82,9 +90,15 @@ fn main() -> AxResult<()> {
     });
     let mut stream_client = client(silent_port);
     expect_timeout("stream", "Request timed out after 200ms", || {
-        stream_client.stream_with_options(request.clone(), json!({"timeout": 200})).map(Value::Array)
+        stream_client
+            .stream_with_options(request.clone(), json!({"timeout": 200}))
+            .map(Value::Array)
     });
-    assert_eq!(accepted.load(Ordering::SeqCst), 2, "a timed-out request was retried");
+    assert_eq!(
+        accepted.load(Ordering::SeqCst),
+        2,
+        "a timed-out request was retried"
+    );
 
     // A per-call timeout in seconds now bounds a stream too, instead of a
     // fixed 60 s.
@@ -92,11 +106,18 @@ fn main() -> AxResult<()> {
     let started = Instant::now();
     assert!(
         seconds_client
-            .stream_with_options(request.clone(), json!({"timeout": 0.2, "retry": {"maxRetries": 0}}))
+            .stream_with_options(
+                request.clone(),
+                json!({"timeout": 0.2, "retry": {"maxRetries": 0}})
+            )
             .is_err(),
         "a stream with a per-call timeout in seconds did not time out"
     );
-    assert!(started.elapsed() < Duration::from_secs(5), "the stream ignored its per-call timeout: {:?}", started.elapsed());
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "the stream ignored its per-call timeout: {:?}",
+        started.elapsed()
+    );
 
     // A stream whose headers arrive at once and whose second event comes after
     // more than the timeout.
@@ -108,13 +129,18 @@ fn main() -> AxResult<()> {
         };
         drain_request(&mut stream);
         let event = |content: &str, finish: &str| {
-            format!(r#"{{"id":"chatcmpl_slow","model":"gpt-5.4-mini","choices":[{{"index":0,"delta":{{"content":"{content}"}},"finish_reason":{finish}}}]}}"#)
+            format!(
+                r#"{{"id":"chatcmpl_slow","model":"gpt-5.4-mini","choices":[{{"index":0,"delta":{{"content":"{content}"}},"finish_reason":{finish}}}]}}"#
+            )
         };
-        let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n");
+        let _ = stream.write_all(
+            b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n",
+        );
         let _ = stream.write_all(format!("data: {}\n\n", event("Hel", "null")).as_bytes());
         let _ = stream.flush();
         thread::sleep(Duration::from_millis(1500));
-        let _ = stream.write_all(format!("data: {}\n\ndata: [DONE]\n\n", event("lo", "\"stop\"")).as_bytes());
+        let _ = stream
+            .write_all(format!("data: {}\n\ndata: [DONE]\n\n", event("lo", "\"stop\"")).as_bytes());
         let _ = stream.flush();
     });
     let mut slow_client = client(slow_port);

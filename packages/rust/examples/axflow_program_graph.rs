@@ -39,13 +39,25 @@ impl AxTracer for Recorder {
 }
 
 impl AxMeter for Recorder {
-    fn create_counter(&self, name: &str, _options: &AxMetricInstrumentOptions) -> Option<Arc<dyn AxCounter>> {
+    fn create_counter(
+        &self,
+        name: &str,
+        _options: &AxMetricInstrumentOptions,
+    ) -> Option<Arc<dyn AxCounter>> {
         Some(self.instrument(name))
     }
-    fn create_histogram(&self, name: &str, _options: &AxMetricInstrumentOptions) -> Option<Arc<dyn AxHistogram>> {
+    fn create_histogram(
+        &self,
+        name: &str,
+        _options: &AxMetricInstrumentOptions,
+    ) -> Option<Arc<dyn AxHistogram>> {
         Some(self.instrument(name))
     }
-    fn create_gauge(&self, name: &str, _options: &AxMetricInstrumentOptions) -> Option<Arc<dyn AxGauge>> {
+    fn create_gauge(
+        &self,
+        name: &str,
+        _options: &AxMetricInstrumentOptions,
+    ) -> Option<Arc<dyn AxGauge>> {
         Some(self.instrument(name))
     }
 }
@@ -72,7 +84,9 @@ impl AxGauge for Instrument {
 
 fn main() -> AxResult<()> {
     let qa = ax("question:string -> answer:string")?;
-    let mut program = flow("example.flow").execute("qa", qa).returns(json!({"answer": "answer"}));
+    let mut program = flow("example.flow")
+        .execute("qa", qa)
+        .returns(json!({"answer": "answer"}));
     let mut client = ScriptedClient { calls: 0 };
     let output = program.forward(&mut client, json!({"question": "Capital of France?"}))?;
     assert_eq!(output["answer"], "Paris");
@@ -97,15 +111,30 @@ fn main() -> AxResult<()> {
         .set_tracer(Some(Arc::new(Recorder(telemetry.clone()))))
         .set_meter(Some(Arc::new(Recorder(telemetry.clone()))));
     let france = json!({"question": "Capital of France?"});
-    let cached = program.forward_with_caching_function(&mut client, france.clone(), json!({}), cache.clone())?;
+    let cached = program.forward_with_caching_function(
+        &mut client,
+        france.clone(),
+        json!({}),
+        cache.clone(),
+    )?;
     assert_eq!(cached, json!({"answer": "Paris"}));
     assert_eq!((client.calls, store.lock().unwrap().len()), (2, 2));
-    assert!(telemetry.lock().unwrap().iter().any(|name| name == "ax_gen_flow_forward"));
+    assert!(telemetry
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|name| name == "ax_gen_flow_forward"));
     let recorded = telemetry.lock().unwrap().len();
-    assert_eq!(program.forward_with_caching_function(&mut client, france, json!({}), cache)?, cached);
+    assert_eq!(
+        program.forward_with_caching_function(&mut client, france, json!({}), cache)?,
+        cached
+    );
     assert_eq!(client.calls, 2, "a flow cache hit ran its nodes");
     let after_hit = telemetry.lock().unwrap()[recorded..].to_vec();
-    assert!(after_hit.is_empty(), "a flow cache hit recorded {after_hit:?}");
+    assert!(
+        after_hit.is_empty(),
+        "a flow cache hit recorded {after_hit:?}"
+    );
     println!("rust-axflow-ok");
     Ok(())
 }

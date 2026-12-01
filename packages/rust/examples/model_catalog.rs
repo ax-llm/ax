@@ -1,6 +1,4 @@
-use axllm::{
-    get_supported_ai_models, get_supported_ai_models_with_options, AxResult,
-};
+use axllm::{get_supported_ai_models, get_supported_ai_models_with_options, AxResult};
 use serde_json::{json, Value};
 
 fn provider<'a>(catalog: &'a [Value], name: &str) -> &'a Value {

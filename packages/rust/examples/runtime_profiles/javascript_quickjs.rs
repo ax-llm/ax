@@ -1,5 +1,5 @@
 use axllm::runtime::quickjs::QuickJsCodeRuntime;
-use axllm::{agent, AxError, AxResult, AxCodeRuntime};
+use axllm::{agent, AxCodeRuntime, AxError, AxResult};
 use serde_json::json;
 
 fn main() -> AxResult<()> {
@@ -43,32 +43,106 @@ fn main() -> AxResult<()> {
         }),
         json!({"reservedNames": ["inputs", "final"]}),
     )?;
-    assert_eq!(session.execute("askClarification('more?')", json!({}))?.payload["type"], "askClarification");
-    assert_eq!(session.execute("discover({topic: 'docs'})", json!({}))?.payload["kind"], "discover");
-    assert_eq!(session.execute("recall({query: 'state'})", json!({}))?.payload["kind"], "recall");
-    assert_eq!(session.execute("used('doc-1', 'needed')", json!({}))?.payload["kind"], "used");
-    assert_eq!(session.execute("reportSuccess('ok')", json!({}))?.payload["kind"], "status");
-    assert_eq!(session.execute("reportFailure('no')", json!({}))?.payload["kind"], "status");
-    assert_eq!(session.execute("guideAgent('try this')", json!({}))?.payload["type"], "guide_agent");
-    assert_eq!(session.execute("final(search({query: inputs.question}))", json!({}))?.payload["args"][0]["answer"], "result for host");
-    assert_eq!(session.execute("final(marker())", json!({}))?.payload["args"][0]["ok"], true);
-    let logged = session.execute("console.log('reference', {id:'REF-42'}); console.warn('pending'); final('done')", json!({}))?;
-    assert_eq!(logged.payload["logs"], json!(["reference {\"id\":\"REF-42\"}", "pending"]));
-    assert!(session.execute("final('next')", json!({}))?.payload.get("logs").is_none(), "console output replayed across turns");
+    assert_eq!(
+        session
+            .execute("askClarification('more?')", json!({}))?
+            .payload["type"],
+        "askClarification"
+    );
+    assert_eq!(
+        session
+            .execute("discover({topic: 'docs'})", json!({}))?
+            .payload["kind"],
+        "discover"
+    );
+    assert_eq!(
+        session
+            .execute("recall({query: 'state'})", json!({}))?
+            .payload["kind"],
+        "recall"
+    );
+    assert_eq!(
+        session
+            .execute("used('doc-1', 'needed')", json!({}))?
+            .payload["kind"],
+        "used"
+    );
+    assert_eq!(
+        session.execute("reportSuccess('ok')", json!({}))?.payload["kind"],
+        "status"
+    );
+    assert_eq!(
+        session.execute("reportFailure('no')", json!({}))?.payload["kind"],
+        "status"
+    );
+    assert_eq!(
+        session
+            .execute("guideAgent('try this')", json!({}))?
+            .payload["type"],
+        "guide_agent"
+    );
+    assert_eq!(
+        session
+            .execute("final(search({query: inputs.question}))", json!({}))?
+            .payload["args"][0]["answer"],
+        "result for host"
+    );
+    assert_eq!(
+        session.execute("final(marker())", json!({}))?.payload["args"][0]["ok"],
+        true
+    );
+    let logged = session.execute(
+        "console.log('reference', {id:'REF-42'}); console.warn('pending'); final('done')",
+        json!({}),
+    )?;
+    assert_eq!(
+        logged.payload["logs"],
+        json!(["reference {\"id\":\"REF-42\"}", "pending"])
+    );
+    assert!(
+        session
+            .execute("final('next')", json!({}))?
+            .payload
+            .get("logs")
+            .is_none(),
+        "console output replayed across turns"
+    );
     let caught = session.execute("let caught = ''; let category = ''; try { badTool({}); } catch (error) { caught = String(error); category = String(error.error_category || ''); } final({caught, category})", json!({}))?;
-    assert!(caught.payload["args"][0]["caught"].as_str().unwrap_or("").contains("bad tool failed"));
+    assert!(caught.payload["args"][0]["caught"]
+        .as_str()
+        .unwrap_or("")
+        .contains("bad tool failed"));
     assert_eq!(caught.payload["args"][0]["category"], "runtime");
     let failed = session.execute("badTool({}); final({unreachable: true})", json!({}))?;
     assert_eq!(failed.payload["is_error"], true);
     assert_eq!(failed.payload["error_category"], "runtime");
-    assert!(failed.payload["error"].as_str().unwrap_or("").contains("bad tool failed"));
-    assert_eq!(session.execute("throw new Error('boom')", json!({}))?.payload["error_category"], "runtime");
-    assert_eq!(session.execute("while (true) {}", json!({"timeoutMs": 1}))?.payload["error_category"], "timeout");
-    session.patch_globals(json!({"bindings": {"final": "blocked", "answer": "patched"}}), json!({}))?;
+    assert!(failed.payload["error"]
+        .as_str()
+        .unwrap_or("")
+        .contains("bad tool failed"));
+    assert_eq!(
+        session
+            .execute("throw new Error('boom')", json!({}))?
+            .payload["error_category"],
+        "runtime"
+    );
+    assert_eq!(
+        session
+            .execute("while (true) {}", json!({"timeoutMs": 1}))?
+            .payload["error_category"],
+        "timeout"
+    );
+    session.patch_globals(
+        json!({"bindings": {"final": "blocked", "answer": "patched"}}),
+        json!({}),
+    )?;
     assert_ne!(session.inspect_globals(json!({}))?["final"], "blocked");
     assert_eq!(session.inspect_globals(json!({}))?["answer"], "patched");
     session.close()?;
-    assert_eq!(session.execute("final({})", json!({}))?.payload["error_category"], "session_closed");
+    assert_eq!(
+        session.execute("final({})", json!({}))?.payload["error_category"],
+        "session_closed"
+    );
 
     println!("rust-javascript-quickjs-profile-ok runtime-behavior-parity-ok");
     Ok(())
