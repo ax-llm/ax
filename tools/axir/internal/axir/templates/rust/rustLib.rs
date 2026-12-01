@@ -9716,11 +9716,11 @@ fn playbook_curator_request(payload: &Value, live: &AxACELiveState, inputs: &[St
 }
 
 fn playbook_collapse(value: &str) -> String {
-    regex::Regex::new(r"\s+").unwrap().replace_all(value, " ").trim().to_string()
+    core_cached_regex(r"\s+").unwrap().replace_all(value, " ").trim().to_string()
 }
 
 fn playbook_error_signature(value: &str) -> String {
-    let pattern = regex::Regex::new(r"(?m)^(\w+Error:\s*.{0,60})").unwrap();
+    let pattern = core_cached_regex(r"(?m)^(\w+Error:\s*.{0,60})").unwrap();
     pattern.captures(value).and_then(|captures| captures.get(1)).map(|value| value.as_str().to_string())
         .unwrap_or_else(|| value.chars().take(80).collect())
 }
@@ -9756,7 +9756,7 @@ fn playbook_record_signature(record: &Value) -> String {
     let action_log = _agent_playbook_action_log_text(&[core_value_from_json(prediction.get("actionLog").unwrap_or(&Value::Null))])
         .map(|value| value.text())
         .unwrap_or_default();
-    let pattern = regex::Regex::new(r"(?m)^\s*(\w+Error:\s*.{0,60})").unwrap();
+    let pattern = core_cached_regex(r"(?m)^\s*(\w+Error:\s*.{0,60})").unwrap();
     if let Some(value) = pattern.captures(&action_log).and_then(|captures| captures.get(1)) {
         return playbook_error_signature(value.as_str());
     }
@@ -20617,9 +20617,13 @@ pub(crate) fn core_value_from_json(value: &Value) -> CoreValue {
             CoreValue::list_from(items.iter().map(core_value_from_json).collect())
         }
         Value::Object(map) => {
+            // serde_json object keys are already unique, so push entries
+            // directly: set() scans for a duplicate first, which made large
+            // objects quadratic to convert.
             let mut out = CoreMap::default();
+            out.entries.reserve(map.len());
             for (k, v) in map {
-                out.set(k, core_value_from_json(v));
+                out.entries.push((k.clone(), core_value_from_json(v)));
             }
             CoreValue::Map(Rc::new(RefCell::new(out)))
         }
@@ -20868,12 +20872,36 @@ fn core_type_is(value: &CoreValue, type_name: CoreValue) -> CoreValue {
     CoreValue::Bool(matched)
 }
 
+thread_local! {
+    // Compiled regexes by pattern. Generated code matches the same handful
+    // of patterns over and over, and compiling dominated those calls.
+    static CORE_REGEX_CACHE: std::cell::RefCell<std::collections::HashMap<String, regex::Regex>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+// regex::Regex::new with a per-thread cache; failed patterns are not cached.
+fn core_cached_regex(pattern: &str) -> Result<regex::Regex, regex::Error> {
+    if let Some(found) = CORE_REGEX_CACHE.with(|cache| cache.borrow().get(pattern).cloned()) {
+        return Ok(found);
+    }
+    let compiled = regex::Regex::new(pattern)?;
+    CORE_REGEX_CACHE.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        // Patterns can embed field names; keep the cache bounded.
+        if cache.len() >= 512 {
+            cache.clear();
+        }
+        cache.insert(pattern.to_string(), compiled.clone());
+    });
+    Ok(compiled)
+}
+
 fn core_regex_match(pattern: CoreValue, value: &CoreValue) -> Result<CoreValue, AxError> {
     let text = match value.as_str() {
         Some(text) => text,
         None => return Ok(CoreValue::Bool(false)),
     };
-    let compiled = regex::Regex::new(&pattern.text())
+    let compiled = core_cached_regex(&pattern.text())
         .map_err(|err| AxError::runtime(format!("invalid regex pattern: {err}")))?;
     Ok(CoreValue::Bool(compiled.is_match(text)))
 }
@@ -22109,7 +22137,7 @@ fn core_url_encode_component(args: &[CoreValue]) -> Result<CoreValue, AxError> {
 
 fn core_url_valid(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let ok = match core_arg(args, 0).as_str() {
-        Some(text) => regex::Regex::new("^[a-zA-Z][a-zA-Z0-9+.-]*://").unwrap().is_match(text),
+        Some(text) => core_cached_regex("^[a-zA-Z][a-zA-Z0-9+.-]*://").unwrap().is_match(text),
         None => false,
     };
     Ok(CoreValue::Bool(ok))
@@ -23041,7 +23069,7 @@ fn core_prompt_format_field_references(description: &str, field_map: &[(String, 
             &format!("({title})"),
         );
         let pattern = format!(r"\${}\b", regex::escape(field_name));
-        if let Ok(compiled) = regex::Regex::new(&pattern) {
+        if let Ok(compiled) = core_cached_regex(&pattern) {
             let replacement = format!("{BT}{title}{BT}");
             result = compiled
                 .replace_all(&result, regex::NoExpand(replacement.as_str()))
@@ -23645,6 +23673,64 @@ fn core_json_parse(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let parsed: Value = serde_json::from_str(&text)
         .map_err(|err| AxError::runtime(format!("json parse error: {err}")))?;
     Ok(core_value_from_json(&parsed))
+}
+
+thread_local! {
+    // Parsed json.parse constants (provider tables, model catalogs, Unicode
+    // data), keyed by the literal's address and length. Generated code used to
+    // re-parse these on every call.
+    static CORE_JSON_CONSTANTS: RefCell<std::collections::HashMap<(usize, usize), CoreValue>> =
+        RefCell::new(std::collections::HashMap::new());
+}
+
+// Lists and maps are shared through Rc<RefCell<..>> and callers mutate them
+// in place, so every caller of a cached constant gets its own copy.
+fn core_json_constant_copy(value: &CoreValue) -> CoreValue {
+    match value {
+        CoreValue::List(items) => {
+            CoreValue::list_from(items.borrow().iter().map(core_json_constant_copy).collect())
+        }
+        CoreValue::Map(map) => {
+            let map = map.borrow();
+            let mut out = CoreMap::default();
+            out.entries.reserve(map.entries.len());
+            for (k, v) in map.entries.iter() {
+                out.entries.push((k.clone(), core_json_constant_copy(v)));
+            }
+            CoreValue::Map(Rc::new(RefCell::new(out)))
+        }
+        other => other.clone(),
+    }
+}
+
+fn core_json_constant_tree(text: &'static str) -> Result<CoreValue, AxError> {
+    let key = (text.as_ptr() as usize, text.len());
+    if let Some(found) = CORE_JSON_CONSTANTS.with(|cache| cache.borrow().get(&key).cloned()) {
+        return Ok(found);
+    }
+    let parsed = core_json_parse(&[CoreValue::from(text)])?;
+    CORE_JSON_CONSTANTS.with(|cache| cache.borrow_mut().insert(key, parsed.clone()));
+    Ok(parsed)
+}
+
+// json.parse of a string literal: parse once per thread, return a copy.
+fn core_json_parse_constant(text: &'static str) -> Result<CoreValue, AxError> {
+    Ok(core_json_constant_copy(&core_json_constant_tree(text)?))
+}
+
+// core.get of one entry from a json.parse constant: copy only that entry.
+fn core_json_parse_constant_get(
+    text: &'static str,
+    key: &CoreValue,
+    default: CoreValue,
+) -> Result<CoreValue, AxError> {
+    let tree = core_json_constant_tree(text)?;
+    // Parsed JSON never holds an Error, so this marker shows a missing entry.
+    let missing = Rc::new(AxError::runtime("missing constant entry"));
+    match core_get(&tree, key, CoreValue::Error(missing.clone())) {
+        CoreValue::Error(found) if Rc::ptr_eq(&found, &missing) => Ok(default),
+        found => Ok(core_json_constant_copy(&found)),
+    }
 }
 
 fn core_json_parse_strict(args: &[CoreValue]) -> Result<CoreValue, AxError> {
@@ -27680,7 +27766,7 @@ fn core_regex_replace(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let pattern = core_arg(args, 0).text();
     let repl = core_arg(args, 1).text();
     let value = core_arg(args, 2).text();
-    let compiled = regex::Regex::new(&pattern)
+    let compiled = core_cached_regex(&pattern)
         .map_err(|err| AxError::runtime(format!("invalid regex pattern: {err}")))?;
     let replacement = core_regex_python_replacement(&repl);
     Ok(CoreValue::from_string(
@@ -27746,10 +27832,10 @@ fn core_string_lower_camel(args: &[CoreValue]) -> Result<CoreValue, AxError> {
 #[allow(dead_code)]
 fn core_string_title_from_camel(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let value = core_arg(args, 0).text();
-    let code_suffix = regex::Regex::new("Code$")
+    let code_suffix = core_cached_regex("Code$")
         .map_err(|err| AxError::runtime(format!("invalid regex pattern: {err}")))?;
     let spaced_code = code_suffix.replace_all(&value, " Code");
-    let boundary = regex::Regex::new("([a-z0-9])([A-Z])")
+    let boundary = core_cached_regex("([a-z0-9])([A-Z])")
         .map_err(|err| AxError::runtime(format!("invalid regex pattern: {err}")))?;
     let spaced = boundary
         .replace_all(spaced_code.as_ref(), "${1} ${2}")

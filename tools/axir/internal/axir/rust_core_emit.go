@@ -259,14 +259,12 @@ func emitRustCoreFunction(names map[string]string, op Operation, name string) (s
 		fmt.Fprintf(&b, "    let mut %s = CoreValue::Null;\n", local)
 	}
 	ctx := &rustEmitCtx{names: names}
-	for _, stmt := range block.Stmts {
-		lines, err := emitRustCoreStmt(ctx, stmt)
-		if err != nil {
-			return "", fmt.Errorf("@%s: %w", op.Symbol, err)
-		}
-		for _, line := range lines {
-			fmt.Fprintf(&b, "    %s\n", line)
-		}
+	lines, err := emitRustCoreStmts(ctx, block.Stmts)
+	if err != nil {
+		return "", fmt.Errorf("@%s: %w", op.Symbol, err)
+	}
+	for _, line := range lines {
+		fmt.Fprintf(&b, "    %s\n", line)
 	}
 	b.WriteString("}\n")
 	return b.String(), nil
@@ -352,17 +350,54 @@ func emitRustCoreStmt(ctx *rustEmitCtx, stmt CoreStmt) ([]string, error) {
 func emitRustRegion(ctx *rustEmitCtx, body CoreBody) ([]string, error) {
 	var lines []string
 	for _, block := range body.Blocks {
-		for _, stmt := range block.Stmts {
-			stmtLines, err := emitRustCoreStmt(ctx, stmt)
-			if err != nil {
-				return nil, err
-			}
-			for _, line := range stmtLines {
-				lines = append(lines, "    "+line)
-			}
+		blockLines, err := emitRustCoreStmts(ctx, block.Stmts)
+		if err != nil {
+			return nil, err
+		}
+		for _, line := range blockLines {
+			lines = append(lines, "    "+line)
 		}
 	}
 	return lines, nil
+}
+
+// emitRustCoreStmts emits one block's statements. A constant json.parse read
+// by a single core.get becomes one call that copies only that entry.
+func emitRustCoreStmts(ctx *rustEmitCtx, stmts []CoreStmt) ([]string, error) {
+	var lines []string
+	constantGets := planConstantJSONGets(stmts)
+	for index, stmt := range stmts {
+		if constantGets.parses[index] {
+			continue
+		}
+		if parse, ok := constantGets.gets[index]; ok {
+			defaultValue := "CoreValue::Null"
+			if _, ok := Attr(stmt.Op, "default"); ok {
+				defaultValue = rustAttrValue(stmt.Op, "default")
+			}
+			lines = append(lines, fmt.Sprintf("%s = core_json_parse_constant_get(%s, &%s, %s)?;",
+				rustName(stmt.Result), rustConstantJSONText(parse), rustLiteral(stmt.Key), defaultValue))
+			continue
+		}
+		stmtLines, err := emitRustCoreStmt(ctx, stmt)
+		if err != nil {
+			return nil, err
+		}
+		lines = append(lines, stmtLines...)
+	}
+	return lines, nil
+}
+
+// rustConstantJSONText renders the literal argument of a constant json.parse
+// as a &'static str.
+func rustConstantJSONText(stmt CoreStmt) string {
+	switch arg := stmt.Args[0].(type) {
+	case QuotedString:
+		return rustStringLiteral(string(arg))
+	case string:
+		return rustStringLiteral(arg)
+	}
+	return `""`
 }
 
 func emitRustFor(ctx *rustEmitCtx, stmt CoreStmt) ([]string, error) {
@@ -472,6 +507,9 @@ func emitRustTry(ctx *rustEmitCtx, stmt CoreStmt) ([]string, error) {
 }
 
 func rustCallExpr(ctx *rustEmitCtx, stmt CoreStmt) (string, error) {
+	if isConstantJSONParse(stmt) {
+		return fmt.Sprintf("core_json_parse_constant(%s)?", rustConstantJSONText(stmt)), nil
+	}
 	args := make([]string, 0, len(stmt.Args))
 	for _, arg := range stmt.Args {
 		args = append(args, rustLiteral(arg))

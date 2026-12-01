@@ -137,3 +137,55 @@ func TestAuditProvenanceCatchesBrokenRegion(t *testing.T) {
 		t.Fatalf("broken region not detected: %v", report.Violations)
 	}
 }
+
+// The audit matches whole-line prefixes: an indented Java shadow and a second
+// definition inside the emitted region count; a mid-line mention does not.
+func TestAuditProvenanceLinePrefixRules(t *testing.T) {
+	model := auditModel(t)
+	files := emitFilesForAudit(t, model, "java", EmitJava)
+	const core = "dev/axllm/ax/Core.java"
+	specs, err := BuildCoreFuncRegistry(model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expectations, err := provenanceExpectations(model, "java", specs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exp := expectations[0]
+	violationsFor := func(files map[string]string) []string {
+		t.Helper()
+		report, err := AuditProvenance(model, "java", files)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return report.Violations
+	}
+	clone := func() map[string]string {
+		out := map[string]string{}
+		for name, content := range files {
+			out[name] = content
+		}
+		return out
+	}
+
+	mention := clone()
+	mention[core] += "\n// calls " + exp.outside + "...)\n"
+	if got := violationsFor(mention); len(got) != 0 {
+		t.Fatalf("mid-line mention reported as a definition: %v", got)
+	}
+
+	shadow := clone()
+	shadow[core] += "\n\t  " + exp.outside + "\n  }\n"
+	if got := violationsFor(shadow); len(got) != 1 || !strings.Contains(got[0], exp.name+" is also defined outside") {
+		t.Fatalf("indented shadow not detected: %v", got)
+	}
+
+	duplicate := clone()
+	end := strings.Index(duplicate[core], provenanceEndFunctions)
+	lineStart := strings.LastIndex(duplicate[core][:end], "\n") + 1
+	duplicate[core] = duplicate[core][:lineStart] + exp.inside + "\n" + duplicate[core][lineStart:]
+	if got := violationsFor(duplicate); len(got) != 1 || !strings.Contains(got[0], exp.name+" defined 2 times") {
+		t.Fatalf("duplicate definition not detected: %v", got)
+	}
+}
