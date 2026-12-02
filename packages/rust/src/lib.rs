@@ -111698,11 +111698,7 @@ fn _agent_factory(args: &[CoreValue]) -> Result<CoreValue, AxError> {
         &CoreValue::from("contextFields"),
         v_empty_list.clone(),
     );
-    v_context_fields = core_get(
-        &v_options,
-        &CoreValue::from("context_fields"),
-        v_context_camel.clone(),
-    );
+    v_context_fields = _agent_context_field_names(&[v_options.clone(), v_context_camel.clone()])?;
     v_executor_options = core_get(
         &v_options,
         &CoreValue::from("executor_options"),
@@ -112882,7 +112878,7 @@ fn _resolve_agent_auto_upgrade(args: &[CoreValue]) -> Result<CoreValue, AxError>
         &CoreValue::from("auto_upgrade"),
         v_raw_camel.clone(),
     );
-    v_root_is_bool = core_type_is(&v_raw, CoreValue::from("bool"));
+    v_root_is_bool = core_type_is(&v_raw, CoreValue::from("boolean"));
     v_root_is_object = core_type_is(&v_raw, CoreValue::from("object"));
     v_root_enabled = CoreValue::Bool(true);
     v_function_enabled = CoreValue::Bool(true);
@@ -112915,7 +112911,7 @@ fn _resolve_agent_auto_upgrade(args: &[CoreValue]) -> Result<CoreValue, AxError>
                 &CoreValue::from("context_fields"),
                 v_raw_context.clone(),
             );
-            v_raw_function_is_bool = core_type_is(&v_raw_function, CoreValue::from("bool"));
+            v_raw_function_is_bool = core_type_is(&v_raw_function, CoreValue::from("boolean"));
             if core_truthy(&v_raw_function_is_bool) {
                 v_function_enabled = v_raw_function.clone();
             } else {
@@ -112925,7 +112921,7 @@ fn _resolve_agent_auto_upgrade(args: &[CoreValue]) -> Result<CoreValue, AxError>
                     v_function_enabled = CoreValue::Bool(true);
                 }
             }
-            v_raw_context_is_bool = core_type_is(&v_raw_context, CoreValue::from("bool"));
+            v_raw_context_is_bool = core_type_is(&v_raw_context, CoreValue::from("boolean"));
             if core_truthy(&v_raw_context_is_bool) {
                 v_context_enabled = v_raw_context.clone();
             } else {
@@ -113289,7 +113285,7 @@ fn _agent_policy_flags(args: &[CoreValue]) -> Result<CoreValue, AxError> {
         &CoreValue::from("function_discovery"),
         v_function_discovery_camel.clone(),
     );
-    v_function_discovery = v_function_discovery_direct.clone();
+    v_function_discovery = _agent_option_truthy(&[v_function_discovery_direct.clone()])?;
     if core_truthy(&v_has_function_discovery) {
     } else {
         v_auto_function = core_get(
@@ -113459,7 +113455,8 @@ fn _agent_policy_flags(args: &[CoreValue]) -> Result<CoreValue, AxError> {
         v_inspect_camel.clone(),
     );
     v_context_config = core_get(&v_options, &CoreValue::from("context"), CoreValue::Null);
-    v_has_context_config = core_type_is(&v_context_config, CoreValue::from("object"));
+    v_has_context_config =
+        _agent_inspect_runtime_requested(&[v_options.clone(), v_context_config.clone()])?;
     v_inspect_mode = core_or(&[v_inspect_direct.clone(), v_has_context_config.clone()])?;
     v_relevance_camel = core_get(
         &v_options,
@@ -128707,7 +128704,7 @@ fn _agent_value_kind(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     if core_truthy(&v_is_number) {
         return Ok(CoreValue::from("number"));
     }
-    v_is_bool = core_type_is(&v_value, CoreValue::from("bool"));
+    v_is_bool = core_type_is(&v_value, CoreValue::from("boolean"));
     if core_truthy(&v_is_bool) {
         return Ok(CoreValue::from("boolean"));
     }
@@ -130574,6 +130571,12 @@ fn _agent_render_context_metadata(args: &[CoreValue]) -> Result<CoreValue, AxErr
                 ])?;
             }
         }
+        v_mode = _agent_context_field_prompt_mode(&[
+            v_state.clone(),
+            v_ck.clone(),
+            v_cv.clone(),
+            v_mode.clone(),
+        ])?;
         v_line = core_string_format(&[
             CoreValue::from("- {}: type={}, size={}, prompt={}"),
             v_ck.clone(),
@@ -131395,7 +131398,7 @@ fn _build_responder_signature(args: &[CoreValue]) -> Result<CoreValue, AxError> 
         );
         v_citations_description = CoreValue::from("IDs of the evidence entries that directly support the answer: use the exact top-level keys of the contextData.evidence object. Cite only entries actually used. Leave empty when contextData.evidence is absent or was not needed.");
         if core_truthy(&v_include_memory_ids) {
-            v_citations_description = CoreValue::from("IDs of the evidence entries that directly support the answer: use the exact top-level keys of the contextData.evidence object, plus the id of any records inside it that were relied on (e.g. loaded memories). Cite only entries actually used. Leave empty when contextData.evidence is absent or was not needed.");
+            v_citations_description = CoreValue::from("IDs of the evidence entries that directly support the answer: use the exact top-level keys of the contextData.evidence object, plus the `id` of any records inside it that were relied on (e.g. loaded memories). Cite only entries actually used. Leave empty when contextData.evidence is absent or was not needed.");
         }
         core_set(
             &v_citations_field,
@@ -139114,6 +139117,8 @@ fn _agent_rlm_actor_signatures(args: &[CoreValue]) -> Result<CoreValue, AxError>
     let mut v_has_context_map = CoreValue::Null;
     let mut v_has_search = CoreValue::Null;
     let mut v_hints = CoreValue::Null;
+    let mut v_inline_context_token = CoreValue::Null;
+    let mut v_inline_context_tokens = CoreValue::Null;
     let mut v_inputs = CoreValue::Null;
     let mut v_internal = CoreValue::Null;
     let mut v_is_context = CoreValue::Null;
@@ -139339,6 +139344,12 @@ fn _agent_rlm_actor_signatures(args: &[CoreValue]) -> Result<CoreValue, AxError>
     }
     if core_truthy(&v_memories_enabled) {
         core_append(&v_distiller, CoreValue::from("memories?:string(cache) \"Memories already loaded for this run, rendered as markdown blocks with `ID:` lines. In JS, read `inputs.memories` as `[{ id, content }]`. Call `recall(...)` to load more.\""))?;
+    }
+    v_inline_context_tokens =
+        _agent_inline_context_field_tokens(&[v_state.clone(), v_inputs.clone()])?;
+    for v_inline_context_token in core_iter(&v_inline_context_tokens)? {
+        let mut v_inline_context_token = v_inline_context_token;
+        core_append(&v_distiller, v_inline_context_token.clone())?;
     }
     if core_truthy(&v_context_metadata_enabled) {
         core_append(&v_distiller, CoreValue::from("contextMetadata?:string(cache) \"Metadata about pre-loaded context variables (type and size)\""))?;
@@ -139618,6 +139629,7 @@ fn _agent_rlm_distiller_values(args: &[CoreValue]) -> Result<CoreValue, AxError>
     v_empty_list = CoreValue::new_list();
     v_empty_map = CoreValue::new_map();
     v_out = core_map_merge(&[v_non_ctx.clone(), v_empty_map.clone()])?;
+    v_out = _agent_add_inline_context_values(&[v_state.clone(), v_out.clone(), v_context.clone()])?;
     v_loaded_memories = core_get(
         &v_state,
         &CoreValue::from("loaded_memories"),
@@ -140599,7 +140611,7 @@ fn _agent_js_value_type(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     if core_truthy(&v_is_string) {
         return Ok(CoreValue::from("string"));
     }
-    v_is_bool = core_type_is(&v_value, CoreValue::from("bool"));
+    v_is_bool = core_type_is(&v_value, CoreValue::from("boolean"));
     if core_truthy(&v_is_bool) {
         return Ok(CoreValue::from("boolean"));
     }
@@ -144246,6 +144258,652 @@ fn _agent_responder_memories_value(args: &[CoreValue]) -> Result<CoreValue, AxEr
         core_map_delete(&[v_values.clone(), CoreValue::from("memories")])?;
     }
     return Ok(v_values.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _agent_option_truthy(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_agent_option_truthy");
+    let mut v_value = core_arg(args, 0);
+    let mut v_negated = CoreValue::Null;
+    let mut v_out = CoreValue::Null;
+    v_negated = core_not(&[v_value.clone()])?;
+    v_out = core_not(&[v_negated.clone()])?;
+    return Ok(v_out.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _agent_inspect_runtime_requested(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_agent_inspect_runtime_requested");
+    let mut v_options = core_arg(args, 0);
+    let mut v_context_config = core_arg(args, 1);
+    let mut v_empty_map = CoreValue::Null;
+    let mut v_enabled = CoreValue::Null;
+    let mut v_has_context_config = CoreValue::Null;
+    let mut v_inspection = CoreValue::Null;
+    let mut v_policy = CoreValue::Null;
+    v_has_context_config = core_type_is(&v_context_config, CoreValue::from("object"));
+    if core_truthy(&v_has_context_config) {
+        return Ok(CoreValue::Bool(true));
+    }
+    v_empty_map = CoreValue::new_map();
+    v_policy = _resolve_agent_context_policy(&[v_options.clone()])?;
+    v_inspection = core_get(
+        &v_policy,
+        &CoreValue::from("stateInspection"),
+        v_empty_map.clone(),
+    );
+    v_enabled = core_get(
+        &v_inspection,
+        &CoreValue::from("enabled"),
+        CoreValue::Bool(false),
+    );
+    return Ok(v_enabled.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _agent_context_field_names(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_agent_context_field_names");
+    let mut v_options = core_arg(args, 0);
+    let mut v_context_camel = core_arg(args, 1);
+    let mut v_both = CoreValue::Null;
+    let mut v_both_error = CoreValue::Null;
+    let mut v_both_message = CoreValue::Null;
+    let mut v_entry = CoreValue::Null;
+    let mut v_field = CoreValue::Null;
+    let mut v_has_keep = CoreValue::Null;
+    let mut v_has_max = CoreValue::Null;
+    let mut v_has_reverse = CoreValue::Null;
+    let mut v_is_list = CoreValue::Null;
+    let mut v_is_object = CoreValue::Null;
+    let mut v_keep = CoreValue::Null;
+    let mut v_keep_error = CoreValue::Null;
+    let mut v_keep_invalid = CoreValue::Null;
+    let mut v_keep_message = CoreValue::Null;
+    let mut v_keep_valid = CoreValue::Null;
+    let mut v_max = CoreValue::Null;
+    let mut v_max_error = CoreValue::Null;
+    let mut v_max_invalid = CoreValue::Null;
+    let mut v_max_message = CoreValue::Null;
+    let mut v_max_valid = CoreValue::Null;
+    let mut v_names = CoreValue::Null;
+    let mut v_no_keep = CoreValue::Null;
+    let mut v_raw = CoreValue::Null;
+    let mut v_reverse_alone = CoreValue::Null;
+    let mut v_reverse_error = CoreValue::Null;
+    let mut v_reverse_message = CoreValue::Null;
+    v_raw = core_get(
+        &v_options,
+        &CoreValue::from("context_fields"),
+        v_context_camel.clone(),
+    );
+    v_is_list = core_type_is(&v_raw, CoreValue::from("list"));
+    if core_truthy(&v_is_list) {
+    } else {
+        return Ok(v_raw.clone());
+    }
+    v_names = CoreValue::new_list();
+    for v_entry in core_iter(&v_raw)? {
+        let mut v_entry = v_entry;
+        v_is_object = core_type_is(&v_entry, CoreValue::from("object"));
+        if core_truthy(&v_is_object) {
+            v_field = core_get(&v_entry, &CoreValue::from("field"), CoreValue::from(""));
+            v_has_keep =
+                core_map_contains(&[v_entry.clone(), CoreValue::from("keepInPromptChars")])?;
+            v_has_max = core_map_contains(&[v_entry.clone(), CoreValue::from("promptMaxChars")])?;
+            v_has_reverse =
+                core_map_contains(&[v_entry.clone(), CoreValue::from("reverseTruncate")])?;
+            v_both = core_and(&[v_has_keep.clone(), v_has_max.clone()])?;
+            if core_truthy(&v_both) {
+                v_both_message = core_string_format(&[
+                    CoreValue::from(
+                        "contextField \"{}\" cannot set both promptMaxChars and keepInPromptChars",
+                    ),
+                    v_field.clone(),
+                ])?;
+                v_both_error = core_runtime_error(&[v_both_message.clone()])?;
+                return Err(core_as_error(&v_both_error));
+            }
+            v_no_keep = core_not(&[v_has_keep.clone()])?;
+            v_reverse_alone = core_and(&[v_has_reverse.clone(), v_no_keep.clone()])?;
+            if core_truthy(&v_reverse_alone) {
+                v_reverse_message = core_string_format(&[
+                    CoreValue::from(
+                        "contextField \"{}\" reverseTruncate requires keepInPromptChars",
+                    ),
+                    v_field.clone(),
+                ])?;
+                v_reverse_error = core_runtime_error(&[v_reverse_message.clone()])?;
+                return Err(core_as_error(&v_reverse_error));
+            }
+            if core_truthy(&v_has_keep) {
+                v_keep = core_get(
+                    &v_entry,
+                    &CoreValue::from("keepInPromptChars"),
+                    CoreValue::Null,
+                );
+                v_keep_valid = _agent_context_field_limit_valid(&[v_keep.clone()])?;
+                v_keep_invalid = core_not(&[v_keep_valid.clone()])?;
+                if core_truthy(&v_keep_invalid) {
+                    v_keep_message = core_string_format(&[
+                        CoreValue::from(
+                            "contextField \"{}\" keepInPromptChars must be a finite number >= 0",
+                        ),
+                        v_field.clone(),
+                    ])?;
+                    v_keep_error = core_runtime_error(&[v_keep_message.clone()])?;
+                    return Err(core_as_error(&v_keep_error));
+                }
+            }
+            if core_truthy(&v_has_max) {
+                v_max = core_get(
+                    &v_entry,
+                    &CoreValue::from("promptMaxChars"),
+                    CoreValue::Null,
+                );
+                v_max_valid = _agent_context_field_limit_valid(&[v_max.clone()])?;
+                v_max_invalid = core_not(&[v_max_valid.clone()])?;
+                if core_truthy(&v_max_invalid) {
+                    v_max_message = core_string_format(&[
+                        CoreValue::from(
+                            "contextField \"{}\" promptMaxChars must be a finite number >= 0",
+                        ),
+                        v_field.clone(),
+                    ])?;
+                    v_max_error = core_runtime_error(&[v_max_message.clone()])?;
+                    return Err(core_as_error(&v_max_error));
+                }
+            }
+            core_append(&v_names, v_field.clone())?;
+        } else {
+            core_append(&v_names, v_entry.clone())?;
+        }
+    }
+    return Ok(v_names.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _agent_context_field_limit_valid(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_agent_context_field_limit_valid");
+    let mut v_value = core_arg(args, 0);
+    let mut v_is_number = CoreValue::Null;
+    let mut v_non_negative = CoreValue::Null;
+    v_is_number = core_type_is(&v_value, CoreValue::from("number"));
+    if core_truthy(&v_is_number) {
+        v_non_negative = core_gte(&[v_value.clone(), CoreValue::Num(0f64)])?;
+        return Ok(v_non_negative.clone());
+    }
+    return Ok(CoreValue::Bool(false));
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _agent_context_field_prompt_configs(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_agent_context_field_prompt_configs");
+    let mut v_options = core_arg(args, 0);
+    let mut v_camel = CoreValue::Null;
+    let mut v_config = CoreValue::Null;
+    let mut v_configs = CoreValue::Null;
+    let mut v_empty_list = CoreValue::Null;
+    let mut v_entry = CoreValue::Null;
+    let mut v_field = CoreValue::Null;
+    let mut v_has_keep = CoreValue::Null;
+    let mut v_is_list = CoreValue::Null;
+    let mut v_is_object = CoreValue::Null;
+    let mut v_keep = CoreValue::Null;
+    let mut v_max = CoreValue::Null;
+    let mut v_max_none = CoreValue::Null;
+    let mut v_raw = CoreValue::Null;
+    let mut v_reverse = CoreValue::Null;
+    let mut v_reverse_raw = CoreValue::Null;
+    v_empty_list = CoreValue::new_list();
+    v_camel = core_get(
+        &v_options,
+        &CoreValue::from("contextFields"),
+        v_empty_list.clone(),
+    );
+    v_raw = core_get(
+        &v_options,
+        &CoreValue::from("context_fields"),
+        v_camel.clone(),
+    );
+    v_configs = CoreValue::new_map();
+    v_is_list = core_type_is(&v_raw, CoreValue::from("list"));
+    if core_truthy(&v_is_list) {
+        for v_entry in core_iter(&v_raw)? {
+            let mut v_entry = v_entry;
+            v_is_object = core_type_is(&v_entry, CoreValue::from("object"));
+            if core_truthy(&v_is_object) {
+                v_field = core_get(&v_entry, &CoreValue::from("field"), CoreValue::from(""));
+                v_config = CoreValue::new_map();
+                v_has_keep =
+                    core_map_contains(&[v_entry.clone(), CoreValue::from("keepInPromptChars")])?;
+                if core_truthy(&v_has_keep) {
+                    v_keep = core_get(
+                        &v_entry,
+                        &CoreValue::from("keepInPromptChars"),
+                        CoreValue::Num(0f64),
+                    );
+                    v_reverse_raw = core_get(
+                        &v_entry,
+                        &CoreValue::from("reverseTruncate"),
+                        CoreValue::Bool(false),
+                    );
+                    v_reverse = core_eq(&[v_reverse_raw.clone(), CoreValue::Bool(true)])?;
+                    core_set(
+                        &v_config,
+                        CoreValue::from("kind"),
+                        CoreValue::from("truncate"),
+                    )?;
+                    core_set(
+                        &v_config,
+                        CoreValue::from("keepInPromptChars"),
+                        v_keep.clone(),
+                    )?;
+                    core_set(
+                        &v_config,
+                        CoreValue::from("reverseTruncate"),
+                        v_reverse.clone(),
+                    )?;
+                } else {
+                    v_max = core_get(
+                        &v_entry,
+                        &CoreValue::from("promptMaxChars"),
+                        CoreValue::Num(1200f64),
+                    );
+                    v_max_none = core_is_none(&[v_max.clone()])?;
+                    if core_truthy(&v_max_none) {
+                        v_max = CoreValue::Num(1200f64);
+                    }
+                    core_set(
+                        &v_config,
+                        CoreValue::from("kind"),
+                        CoreValue::from("threshold"),
+                    )?;
+                    core_set(&v_config, CoreValue::from("promptMaxChars"), v_max.clone())?;
+                }
+                core_set(&v_configs, v_field.clone(), v_config.clone())?;
+            }
+        }
+    }
+    return Ok(v_configs.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _agent_inline_context_field_tokens(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_agent_inline_context_field_tokens");
+    let mut v_state = core_arg(args, 0);
+    let mut v_inputs = core_arg(args, 1);
+    let mut v_attrs = CoreValue::Null;
+    let mut v_cached_field = CoreValue::Null;
+    let mut v_configs = CoreValue::Null;
+    let mut v_configured = CoreValue::Null;
+    let mut v_description = CoreValue::Null;
+    let mut v_empty_map = CoreValue::Null;
+    let mut v_field = CoreValue::Null;
+    let mut v_internal = CoreValue::Null;
+    let mut v_name = CoreValue::Null;
+    let mut v_options = CoreValue::Null;
+    let mut v_rendered = CoreValue::Null;
+    let mut v_title = CoreValue::Null;
+    let mut v_tokens = CoreValue::Null;
+    let mut v_type = CoreValue::Null;
+    v_empty_map = CoreValue::new_map();
+    v_options = core_get(&v_state, &CoreValue::from("options"), v_empty_map.clone());
+    v_configs = _agent_context_field_prompt_configs(&[v_options.clone()])?;
+    v_tokens = CoreValue::new_list();
+    for v_field in core_iter(&v_inputs)? {
+        let mut v_field = v_field;
+        v_name = core_get(&v_field, &CoreValue::from("name"), CoreValue::Null);
+        v_configured = core_map_contains(&[v_configs.clone(), v_name.clone()])?;
+        if core_truthy(&v_configured) {
+            v_attrs = CoreValue::new_map();
+            v_type = core_get(&v_field, &CoreValue::from("type"), CoreValue::Null);
+            v_description = core_get(&v_field, &CoreValue::from("description"), CoreValue::Null);
+            v_title = core_get(&v_field, &CoreValue::from("title"), CoreValue::Null);
+            v_internal = core_get(
+                &v_field,
+                &CoreValue::from("is_internal"),
+                CoreValue::Bool(false),
+            );
+            core_set(&v_attrs, CoreValue::from("name"), v_name.clone())?;
+            core_set(&v_attrs, CoreValue::from("type"), v_type.clone())?;
+            core_set(
+                &v_attrs,
+                CoreValue::from("description"),
+                v_description.clone(),
+            )?;
+            core_set(&v_attrs, CoreValue::from("title"), v_title.clone())?;
+            core_set(
+                &v_attrs,
+                CoreValue::from("is_optional"),
+                CoreValue::Bool(true),
+            )?;
+            core_set(&v_attrs, CoreValue::from("is_internal"), v_internal.clone())?;
+            core_set(
+                &v_attrs,
+                CoreValue::from("is_cached"),
+                CoreValue::Bool(true),
+            )?;
+            v_cached_field = core_record_new(&[CoreValue::from("Field"), v_attrs.clone()])?;
+            v_rendered = _signature_render_field_impl(&[v_cached_field.clone()])?;
+            core_append(&v_tokens, v_rendered.clone())?;
+        }
+    }
+    return Ok(v_tokens.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _agent_estimate_value_size(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_agent_estimate_value_size");
+    let mut v_value = core_arg(args, 0);
+    let mut v_is_string = CoreValue::Null;
+    let mut v_size = CoreValue::Null;
+    let mut v_text = CoreValue::Null;
+    let mut v_units = CoreValue::Null;
+    v_is_string = core_type_is(&v_value, CoreValue::from("string"));
+    v_text = CoreValue::from("");
+    if core_truthy(&v_is_string) {
+        v_text = v_value.clone();
+    } else {
+        v_text = core_json_stringify(&[v_value.clone()])?;
+    }
+    v_units = core_string_utf16_units(&[v_text.clone()])?;
+    v_size = core_len(&[v_units.clone()])?;
+    return Ok(v_size.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _agent_context_field_inline_value(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_agent_context_field_inline_value");
+    let mut v_value = core_arg(args, 0);
+    let mut v_config = core_arg(args, 1);
+    let mut v_dropped = CoreValue::Null;
+    let mut v_fits = CoreValue::Null;
+    let mut v_forward = CoreValue::Null;
+    let mut v_is_string = CoreValue::Null;
+    let mut v_is_threshold = CoreValue::Null;
+    let mut v_keep = CoreValue::Null;
+    let mut v_kind = CoreValue::Null;
+    let mut v_max = CoreValue::Null;
+    let mut v_negative_keep = CoreValue::Null;
+    let mut v_out = CoreValue::Null;
+    let mut v_prefix = CoreValue::Null;
+    let mut v_reverse = CoreValue::Null;
+    let mut v_reversed = CoreValue::Null;
+    let mut v_size = CoreValue::Null;
+    let mut v_suffix = CoreValue::Null;
+    let mut v_total = CoreValue::Null;
+    let mut v_units = CoreValue::Null;
+    let mut v_whole = CoreValue::Null;
+    v_out = CoreValue::new_map();
+    core_set(&v_out, CoreValue::from("inlined"), CoreValue::Bool(false))?;
+    v_kind = core_get(
+        &v_config,
+        &CoreValue::from("kind"),
+        CoreValue::from("threshold"),
+    );
+    v_is_threshold = core_eq(&[v_kind.clone(), CoreValue::from("threshold")])?;
+    if core_truthy(&v_is_threshold) {
+        v_max = core_get(
+            &v_config,
+            &CoreValue::from("promptMaxChars"),
+            CoreValue::Num(1200f64),
+        );
+        v_size = _agent_estimate_value_size(&[v_value.clone()])?;
+        v_fits = core_lte(&[v_size.clone(), v_max.clone()])?;
+        if core_truthy(&v_fits) {
+            core_set(&v_out, CoreValue::from("inlined"), CoreValue::Bool(true))?;
+            core_set(&v_out, CoreValue::from("value"), v_value.clone())?;
+        }
+        return Ok(v_out.clone());
+    }
+    v_is_string = core_type_is(&v_value, CoreValue::from("string"));
+    if core_truthy(&v_is_string) {
+    } else {
+        return Ok(v_out.clone());
+    }
+    v_keep = core_get(
+        &v_config,
+        &CoreValue::from("keepInPromptChars"),
+        CoreValue::Num(0f64),
+    );
+    v_reverse = core_get(
+        &v_config,
+        &CoreValue::from("reverseTruncate"),
+        CoreValue::Bool(false),
+    );
+    v_units = core_string_utf16_units(&[v_value.clone()])?;
+    v_total = core_len(&[v_units.clone()])?;
+    core_set(&v_out, CoreValue::from("inlined"), CoreValue::Bool(true))?;
+    v_whole = core_lte(&[v_total.clone(), v_keep.clone()])?;
+    if core_truthy(&v_whole) {
+        core_set(&v_out, CoreValue::from("value"), v_value.clone())?;
+        return Ok(v_out.clone());
+    }
+    v_negative_keep = core_mul(&[v_keep.clone(), CoreValue::Num(-1f64)])?;
+    v_dropped = core_add(&[v_total.clone(), v_negative_keep.clone()])?;
+    if core_truthy(&v_reverse) {
+        v_suffix = _context_map_utf16_suffix(&[v_value.clone(), v_keep.clone()])?;
+        v_reversed = core_string_format(&[
+            CoreValue::from("[truncated {} chars]...{}"),
+            v_dropped.clone(),
+            v_suffix.clone(),
+        ])?;
+        core_set(&v_out, CoreValue::from("value"), v_reversed.clone())?;
+    } else {
+        v_prefix = _agent_utf16_prefix(&[v_value.clone(), v_keep.clone()])?;
+        v_forward = core_string_format(&[
+            CoreValue::from("{}...[truncated {} chars]"),
+            v_prefix.clone(),
+            v_dropped.clone(),
+        ])?;
+        core_set(&v_out, CoreValue::from("value"), v_forward.clone())?;
+    }
+    return Ok(v_out.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _agent_add_inline_context_values(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_agent_add_inline_context_values");
+    let mut v_state = core_arg(args, 0);
+    let mut v_values = core_arg(args, 1);
+    let mut v_context = core_arg(args, 2);
+    let mut v_config = CoreValue::Null;
+    let mut v_configs = CoreValue::Null;
+    let mut v_empty_map = CoreValue::Null;
+    let mut v_inline = CoreValue::Null;
+    let mut v_inline_value = CoreValue::Null;
+    let mut v_inlined = CoreValue::Null;
+    let mut v_name = CoreValue::Null;
+    let mut v_options = CoreValue::Null;
+    let mut v_present = CoreValue::Null;
+    let mut v_value = CoreValue::Null;
+    v_empty_map = CoreValue::new_map();
+    v_options = core_get(&v_state, &CoreValue::from("options"), v_empty_map.clone());
+    v_configs = _agent_context_field_prompt_configs(&[v_options.clone()])?;
+    for v_name in core_iter(&v_configs)? {
+        let mut v_name = v_name;
+        v_present = core_map_contains(&[v_context.clone(), v_name.clone()])?;
+        if core_truthy(&v_present) {
+            v_config = core_get(&v_configs, &v_name.clone(), CoreValue::Null);
+            v_value = core_get(&v_context, &v_name.clone(), CoreValue::Null);
+            v_inline = _agent_context_field_inline_value(&[v_value.clone(), v_config.clone()])?;
+            v_inlined = core_get(
+                &v_inline,
+                &CoreValue::from("inlined"),
+                CoreValue::Bool(false),
+            );
+            if core_truthy(&v_inlined) {
+                v_inline_value = core_get(&v_inline, &CoreValue::from("value"), CoreValue::Null);
+                core_set(&v_values, v_name.clone(), v_inline_value.clone())?;
+            }
+        }
+    }
+    return Ok(v_values.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _agent_context_field_prompt_mode(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_agent_context_field_prompt_mode");
+    let mut v_state = core_arg(args, 0);
+    let mut v_name = core_arg(args, 1);
+    let mut v_value = core_arg(args, 2);
+    let mut v_mode = core_arg(args, 3);
+    let mut v_config = CoreValue::Null;
+    let mut v_configs = CoreValue::Null;
+    let mut v_configured = CoreValue::Null;
+    let mut v_empty_map = CoreValue::Null;
+    let mut v_first_mode = CoreValue::Null;
+    let mut v_inline = CoreValue::Null;
+    let mut v_inline_mode = CoreValue::Null;
+    let mut v_inlined = CoreValue::Null;
+    let mut v_is_string = CoreValue::Null;
+    let mut v_is_threshold = CoreValue::Null;
+    let mut v_keep = CoreValue::Null;
+    let mut v_kind = CoreValue::Null;
+    let mut v_last_mode = CoreValue::Null;
+    let mut v_max = CoreValue::Null;
+    let mut v_options = CoreValue::Null;
+    let mut v_reverse = CoreValue::Null;
+    let mut v_runtime_mode = CoreValue::Null;
+    let mut v_total = CoreValue::Null;
+    let mut v_units = CoreValue::Null;
+    let mut v_whole = CoreValue::Null;
+    let mut v_whole_mode = CoreValue::Null;
+    v_empty_map = CoreValue::new_map();
+    v_options = core_get(&v_state, &CoreValue::from("options"), v_empty_map.clone());
+    v_configs = _agent_context_field_prompt_configs(&[v_options.clone()])?;
+    v_configured = core_map_contains(&[v_configs.clone(), v_name.clone()])?;
+    if core_truthy(&v_configured) {
+    } else {
+        return Ok(v_mode.clone());
+    }
+    v_config = core_get(&v_configs, &v_name.clone(), CoreValue::Null);
+    v_inline = _agent_context_field_inline_value(&[v_value.clone(), v_config.clone()])?;
+    v_inlined = core_get(
+        &v_inline,
+        &CoreValue::from("inlined"),
+        CoreValue::Bool(false),
+    );
+    v_kind = core_get(
+        &v_config,
+        &CoreValue::from("kind"),
+        CoreValue::from("threshold"),
+    );
+    v_is_threshold = core_eq(&[v_kind.clone(), CoreValue::from("threshold")])?;
+    if core_truthy(&v_is_threshold) {
+        v_max = core_get(
+            &v_config,
+            &CoreValue::from("promptMaxChars"),
+            CoreValue::Num(1200f64),
+        );
+        if core_truthy(&v_inlined) {
+            v_inline_mode =
+                core_string_format(&[CoreValue::from("inline (<={} chars)"), v_max.clone()])?;
+            return Ok(v_inline_mode.clone());
+        }
+        v_runtime_mode =
+            core_string_format(&[CoreValue::from("runtime-only (>{} chars)"), v_max.clone()])?;
+        return Ok(v_runtime_mode.clone());
+    }
+    v_is_string = core_type_is(&v_value, CoreValue::from("string"));
+    if core_truthy(&v_is_string) {
+    } else {
+        return Ok(CoreValue::from(
+            "runtime-only (keepInPromptChars requires string)",
+        ));
+    }
+    v_keep = core_get(
+        &v_config,
+        &CoreValue::from("keepInPromptChars"),
+        CoreValue::Num(0f64),
+    );
+    v_units = core_string_utf16_units(&[v_value.clone()])?;
+    v_total = core_len(&[v_units.clone()])?;
+    v_whole = core_lte(&[v_total.clone(), v_keep.clone()])?;
+    if core_truthy(&v_whole) {
+        v_whole_mode =
+            core_string_format(&[CoreValue::from("inline (<={} chars)"), v_keep.clone()])?;
+        return Ok(v_whole_mode.clone());
+    }
+    v_reverse = core_get(
+        &v_config,
+        &CoreValue::from("reverseTruncate"),
+        CoreValue::Bool(false),
+    );
+    if core_truthy(&v_reverse) {
+        v_last_mode = core_string_format(&[
+            CoreValue::from("inline-truncated(last {} chars of {})"),
+            v_keep.clone(),
+            v_total.clone(),
+        ])?;
+        return Ok(v_last_mode.clone());
+    }
+    v_first_mode = core_string_format(&[
+        CoreValue::from("inline-truncated(first {} chars of {})"),
+        v_keep.clone(),
+        v_total.clone(),
+    ])?;
+    return Ok(v_first_mode.clone());
 }
 
 #[allow(
@@ -154527,7 +155185,7 @@ fn mcp_tool_call_outcome(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     return Ok(v_out.clone());
 }
 
-// END AXIR CORE EMITTED FUNCTIONS (1163 of 1163 core functions)
+// END AXIR CORE EMITTED FUNCTIONS (1173 of 1173 core functions)
 
 fn run_ai_session_events_fixture(fixture: &Value) -> AxResult<()> {
     let state = core_value_from_json(&json!({}));

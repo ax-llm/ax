@@ -77871,7 +77871,7 @@ func _agent_factory(args ...Value) (Value, error) {
 		v_sig = v_signature
 	}
 	v_context_camel = coreGet(v_options, "contextFields", v_empty_list)
-	v_context_fields = coreGet(v_options, "context_fields", v_context_camel)
+	{ v, err := _agent_context_field_names(v_options, v_context_camel); if err != nil { return nil, err }; v_context_fields = v }
 	v_executor_options = coreGet(v_options, "executor_options", v_empty_map)
 	v_executor_options_camel = coreGet(v_options, "executorOptions", v_executor_options)
 	v_responder_options = coreGet(v_options, "responder_options", v_empty_map)
@@ -78607,7 +78607,7 @@ func _resolve_agent_auto_upgrade(args ...Value) (Value, error) {
 	v_empty_map = Object()
 	v_raw_camel = coreGet(v_options, "autoUpgrade", true)
 	v_raw = coreGet(v_options, "auto_upgrade", v_raw_camel)
-	v_root_is_bool = coreTypeIs(v_raw, "bool")
+	v_root_is_bool = coreTypeIs(v_raw, "boolean")
 	v_root_is_object = coreTypeIs(v_raw, "object")
 	v_root_enabled = true
 	v_function_enabled = true
@@ -78624,7 +78624,7 @@ func _resolve_agent_auto_upgrade(args ...Value) (Value, error) {
 			v_raw_function = coreGet(v_raw, "function_discovery", v_raw_function)
 			v_raw_context = coreGet(v_raw, "contextFields", true)
 			v_raw_context = coreGet(v_raw, "context_fields", v_raw_context)
-			v_raw_function_is_bool = coreTypeIs(v_raw_function, "bool")
+			v_raw_function_is_bool = coreTypeIs(v_raw_function, "boolean")
 			if coreTruthy(v_raw_function_is_bool) {
 				v_function_enabled = v_raw_function
 			} else {
@@ -78636,7 +78636,7 @@ func _resolve_agent_auto_upgrade(args ...Value) (Value, error) {
 				// empty
 				}
 			}
-			v_raw_context_is_bool = coreTypeIs(v_raw_context, "bool")
+			v_raw_context_is_bool = coreTypeIs(v_raw_context, "boolean")
 			if coreTruthy(v_raw_context_is_bool) {
 				v_context_enabled = v_raw_context
 			} else {
@@ -79020,7 +79020,7 @@ func _agent_policy_flags(args ...Value) (Value, error) {
 	v_has_function_discovery = _core_or(v_has_function_discovery_camel, v_has_function_discovery_snake)
 	v_function_discovery_camel = coreGet(v_options, "functionDiscovery", false)
 	v_function_discovery_direct = coreGet(v_options, "function_discovery", v_function_discovery_camel)
-	v_function_discovery = v_function_discovery_direct
+	{ v, err := _agent_option_truthy(v_function_discovery_direct); if err != nil { return nil, err }; v_function_discovery = v }
 	if coreTruthy(v_has_function_discovery) {
 	// empty
 	} else {
@@ -79090,7 +79090,7 @@ func _agent_policy_flags(args ...Value) (Value, error) {
 	v_inspect_camel = coreGet(v_options, "hasInspectRuntime", false)
 	v_inspect_direct = coreGet(v_options, "has_inspect_runtime", v_inspect_camel)
 	v_context_config = coreGet(v_options, "context", nil)
-	v_has_context_config = coreTypeIs(v_context_config, "object")
+	{ v, err := _agent_inspect_runtime_requested(v_options, v_context_config); if err != nil { return nil, err }; v_has_context_config = v }
 	v_inspect_mode = _core_or(v_inspect_direct, v_has_context_config)
 	v_relevance_camel = coreGet(v_options, "relevanceRanking", true)
 	v_relevance_raw = coreGet(v_options, "relevance_ranking", v_relevance_camel)
@@ -91350,7 +91350,7 @@ func _agent_value_kind(args ...Value) (Value, error) {
 	} else {
 	// empty
 	}
-	v_is_bool = coreTypeIs(v_value, "bool")
+	v_is_bool = coreTypeIs(v_value, "boolean")
 	if coreTruthy(v_is_bool) {
 		return "boolean", nil
 	} else {
@@ -93254,6 +93254,7 @@ func _agent_render_context_metadata(args ...Value) (Value, error) {
 		} else {
 		// empty
 		}
+		{ v, err := _agent_context_field_prompt_mode(v_state, v_ck, v_cv, v_mode); if err != nil { return nil, err }; v_mode = v }
 		v_line = _core_string_format("- {}: type={}, size={}, prompt={}", v_ck, v_value_type, v_size, v_mode)
 		v_shape_keys = MutableArray()
 		v_shape_label = ""
@@ -93945,7 +93946,7 @@ func _build_responder_signature(args ...Value) (Value, error) {
 		v_include_memory_ids = coreGet(v_citations, "includeMemoryIds", true)
 		v_citations_description = "IDs of the evidence entries that directly support the answer: use the exact top-level keys of the contextData.evidence object. Cite only entries actually used. Leave empty when contextData.evidence is absent or was not needed."
 		if coreTruthy(v_include_memory_ids) {
-			v_citations_description = "IDs of the evidence entries that directly support the answer: use the exact top-level keys of the contextData.evidence object, plus the id of any records inside it that were relied on (e.g. loaded memories). Cite only entries actually used. Leave empty when contextData.evidence is absent or was not needed."
+			v_citations_description = "IDs of the evidence entries that directly support the answer: use the exact top-level keys of the contextData.evidence object, plus the `id` of any records inside it that were relied on (e.g. loaded memories). Cite only entries actually used. Leave empty when contextData.evidence is absent or was not needed."
 		} else {
 		// empty
 		}
@@ -100782,6 +100783,8 @@ func _agent_rlm_actor_signatures(args ...Value) (Value, error) {
 	var v_has_context_map Value
 	var v_has_search Value
 	var v_hints Value
+	var v_inline_context_token Value
+	var v_inline_context_tokens Value
 	var v_inputs Value
 	var v_internal Value
 	var v_is_context Value
@@ -100853,6 +100856,8 @@ func _agent_rlm_actor_signatures(args ...Value) (Value, error) {
 	_ = v_has_context_map
 	_ = v_has_search
 	_ = v_hints
+	_ = v_inline_context_token
+	_ = v_inline_context_tokens
 	_ = v_inputs
 	_ = v_internal
 	_ = v_is_context
@@ -100964,6 +100969,10 @@ func _agent_rlm_actor_signatures(args ...Value) (Value, error) {
 		v_distiller = coreAppend(v_distiller, "memories?:string(cache) \"Memories already loaded for this run, rendered as markdown blocks with `ID:` lines. In JS, read `inputs.memories` as `[{ id, content }]`. Call `recall(...)` to load more.\"")
 	} else {
 	// empty
+	}
+	{ v, err := _agent_inline_context_field_tokens(v_state, v_inputs); if err != nil { return nil, err }; v_inline_context_tokens = v }
+	for _, v_inline_context_token = range coreIter(v_inline_context_tokens) {
+		v_distiller = coreAppend(v_distiller, v_inline_context_token)
 	}
 	if coreTruthy(v_context_metadata_enabled) {
 		v_distiller = coreAppend(v_distiller, "contextMetadata?:string(cache) \"Metadata about pre-loaded context variables (type and size)\"")
@@ -101225,6 +101234,7 @@ func _agent_rlm_distiller_values(args ...Value) (Value, error) {
 	v_empty_list = MutableArray()
 	v_empty_map = Object()
 	v_out = _core_map_merge(v_non_ctx, v_empty_map)
+	{ v, err := _agent_add_inline_context_values(v_state, v_out, v_context); if err != nil { return nil, err }; v_out = v }
 	v_loaded_memories = coreGet(v_state, "loaded_memories", v_empty_list)
 	{ v, err := _agent_render_loaded_memories(v_loaded_memories); if err != nil { return nil, err }; v_memories_text = v }
 	v_has_memories = _core_truthy(v_memories_text)
@@ -102256,7 +102266,7 @@ func _agent_js_value_type(args ...Value) (Value, error) {
 	} else {
 	// empty
 	}
-	v_is_bool = coreTypeIs(v_value, "bool")
+	v_is_bool = coreTypeIs(v_value, "boolean")
 	if coreTruthy(v_is_bool) {
 		return "boolean", nil
 	} else {
@@ -106107,6 +106117,623 @@ func _agent_responder_memories_value(args ...Value) (Value, error) {
 		_core_map_delete(v_values, "memories")
 	}
 	return v_values, nil
+}
+
+func _agent_option_truthy(args ...Value) (Value, error) {
+	axirCoverageMark("_agent_option_truthy")
+	var v_value Value
+	var v_negated Value
+	var v_out Value
+	if len(args) > 0 { v_value = args[0] }
+	_ = v_value
+	_ = v_negated
+	_ = v_out
+	v_negated = _core_not(v_value)
+	v_out = _core_not(v_negated)
+	return v_out, nil
+}
+
+func _agent_inspect_runtime_requested(args ...Value) (Value, error) {
+	axirCoverageMark("_agent_inspect_runtime_requested")
+	var v_options Value
+	var v_context_config Value
+	var v_empty_map Value
+	var v_enabled Value
+	var v_has_context_config Value
+	var v_inspection Value
+	var v_policy Value
+	if len(args) > 0 { v_options = args[0] }
+	_ = v_options
+	if len(args) > 1 { v_context_config = args[1] }
+	_ = v_context_config
+	_ = v_empty_map
+	_ = v_enabled
+	_ = v_has_context_config
+	_ = v_inspection
+	_ = v_policy
+	v_has_context_config = coreTypeIs(v_context_config, "object")
+	if coreTruthy(v_has_context_config) {
+		return true, nil
+	} else {
+	// empty
+	}
+	v_empty_map = Object()
+	{ v, err := _resolve_agent_context_policy(v_options); if err != nil { return nil, err }; v_policy = v }
+	v_inspection = coreGet(v_policy, "stateInspection", v_empty_map)
+	v_enabled = coreGet(v_inspection, "enabled", false)
+	return v_enabled, nil
+}
+
+func _agent_context_field_names(args ...Value) (Value, error) {
+	axirCoverageMark("_agent_context_field_names")
+	var v_options Value
+	var v_context_camel Value
+	var v_both Value
+	var v_both_error Value
+	var v_both_message Value
+	var v_entry Value
+	var v_field Value
+	var v_has_keep Value
+	var v_has_max Value
+	var v_has_reverse Value
+	var v_is_list Value
+	var v_is_object Value
+	var v_keep Value
+	var v_keep_error Value
+	var v_keep_invalid Value
+	var v_keep_message Value
+	var v_keep_valid Value
+	var v_max Value
+	var v_max_error Value
+	var v_max_invalid Value
+	var v_max_message Value
+	var v_max_valid Value
+	var v_names Value
+	var v_no_keep Value
+	var v_raw Value
+	var v_reverse_alone Value
+	var v_reverse_error Value
+	var v_reverse_message Value
+	if len(args) > 0 { v_options = args[0] }
+	_ = v_options
+	if len(args) > 1 { v_context_camel = args[1] }
+	_ = v_context_camel
+	_ = v_both
+	_ = v_both_error
+	_ = v_both_message
+	_ = v_entry
+	_ = v_field
+	_ = v_has_keep
+	_ = v_has_max
+	_ = v_has_reverse
+	_ = v_is_list
+	_ = v_is_object
+	_ = v_keep
+	_ = v_keep_error
+	_ = v_keep_invalid
+	_ = v_keep_message
+	_ = v_keep_valid
+	_ = v_max
+	_ = v_max_error
+	_ = v_max_invalid
+	_ = v_max_message
+	_ = v_max_valid
+	_ = v_names
+	_ = v_no_keep
+	_ = v_raw
+	_ = v_reverse_alone
+	_ = v_reverse_error
+	_ = v_reverse_message
+	v_raw = coreGet(v_options, "context_fields", v_context_camel)
+	v_is_list = coreTypeIs(v_raw, "list")
+	if coreTruthy(v_is_list) {
+	// empty
+	} else {
+		return v_raw, nil
+	}
+	v_names = MutableArray()
+	for _, v_entry = range coreIter(v_raw) {
+		v_is_object = coreTypeIs(v_entry, "object")
+		if coreTruthy(v_is_object) {
+			v_field = coreGet(v_entry, "field", "")
+			v_has_keep = _core_map_contains(v_entry, "keepInPromptChars")
+			v_has_max = _core_map_contains(v_entry, "promptMaxChars")
+			v_has_reverse = _core_map_contains(v_entry, "reverseTruncate")
+			v_both = _core_and(v_has_keep, v_has_max)
+			if coreTruthy(v_both) {
+				v_both_message = _core_string_format("contextField \"{}\" cannot set both promptMaxChars and keepInPromptChars", v_field)
+				v_both_error = _core_runtime_error(v_both_message)
+				return nil, asError(v_both_error)
+			} else {
+			// empty
+			}
+			v_no_keep = _core_not(v_has_keep)
+			v_reverse_alone = _core_and(v_has_reverse, v_no_keep)
+			if coreTruthy(v_reverse_alone) {
+				v_reverse_message = _core_string_format("contextField \"{}\" reverseTruncate requires keepInPromptChars", v_field)
+				v_reverse_error = _core_runtime_error(v_reverse_message)
+				return nil, asError(v_reverse_error)
+			} else {
+			// empty
+			}
+			if coreTruthy(v_has_keep) {
+				v_keep = coreGet(v_entry, "keepInPromptChars", nil)
+				{ v, err := _agent_context_field_limit_valid(v_keep); if err != nil { return nil, err }; v_keep_valid = v }
+				v_keep_invalid = _core_not(v_keep_valid)
+				if coreTruthy(v_keep_invalid) {
+					v_keep_message = _core_string_format("contextField \"{}\" keepInPromptChars must be a finite number >= 0", v_field)
+					v_keep_error = _core_runtime_error(v_keep_message)
+					return nil, asError(v_keep_error)
+				} else {
+				// empty
+				}
+			} else {
+			// empty
+			}
+			if coreTruthy(v_has_max) {
+				v_max = coreGet(v_entry, "promptMaxChars", nil)
+				{ v, err := _agent_context_field_limit_valid(v_max); if err != nil { return nil, err }; v_max_valid = v }
+				v_max_invalid = _core_not(v_max_valid)
+				if coreTruthy(v_max_invalid) {
+					v_max_message = _core_string_format("contextField \"{}\" promptMaxChars must be a finite number >= 0", v_field)
+					v_max_error = _core_runtime_error(v_max_message)
+					return nil, asError(v_max_error)
+				} else {
+				// empty
+				}
+			} else {
+			// empty
+			}
+			v_names = coreAppend(v_names, v_field)
+		} else {
+			v_names = coreAppend(v_names, v_entry)
+		}
+	}
+	return v_names, nil
+}
+
+func _agent_context_field_limit_valid(args ...Value) (Value, error) {
+	axirCoverageMark("_agent_context_field_limit_valid")
+	var v_value Value
+	var v_is_number Value
+	var v_non_negative Value
+	if len(args) > 0 { v_value = args[0] }
+	_ = v_value
+	_ = v_is_number
+	_ = v_non_negative
+	v_is_number = coreTypeIs(v_value, "number")
+	if coreTruthy(v_is_number) {
+		v_non_negative = _core_gte(v_value, 0)
+		return v_non_negative, nil
+	} else {
+	// empty
+	}
+	return false, nil
+}
+
+func _agent_context_field_prompt_configs(args ...Value) (Value, error) {
+	axirCoverageMark("_agent_context_field_prompt_configs")
+	var v_options Value
+	var v_camel Value
+	var v_config Value
+	var v_configs Value
+	var v_empty_list Value
+	var v_entry Value
+	var v_field Value
+	var v_has_keep Value
+	var v_is_list Value
+	var v_is_object Value
+	var v_keep Value
+	var v_max Value
+	var v_max_none Value
+	var v_raw Value
+	var v_reverse Value
+	var v_reverse_raw Value
+	if len(args) > 0 { v_options = args[0] }
+	_ = v_options
+	_ = v_camel
+	_ = v_config
+	_ = v_configs
+	_ = v_empty_list
+	_ = v_entry
+	_ = v_field
+	_ = v_has_keep
+	_ = v_is_list
+	_ = v_is_object
+	_ = v_keep
+	_ = v_max
+	_ = v_max_none
+	_ = v_raw
+	_ = v_reverse
+	_ = v_reverse_raw
+	v_empty_list = MutableArray()
+	v_camel = coreGet(v_options, "contextFields", v_empty_list)
+	v_raw = coreGet(v_options, "context_fields", v_camel)
+	v_configs = Object()
+	v_is_list = coreTypeIs(v_raw, "list")
+	if coreTruthy(v_is_list) {
+		for _, v_entry = range coreIter(v_raw) {
+			v_is_object = coreTypeIs(v_entry, "object")
+			if coreTruthy(v_is_object) {
+				v_field = coreGet(v_entry, "field", "")
+				v_config = Object()
+				v_has_keep = _core_map_contains(v_entry, "keepInPromptChars")
+				if coreTruthy(v_has_keep) {
+					v_keep = coreGet(v_entry, "keepInPromptChars", 0)
+					v_reverse_raw = coreGet(v_entry, "reverseTruncate", false)
+					v_reverse = _core_eq(v_reverse_raw, true)
+					if err := coreSet(v_config, "kind", "truncate"); err != nil { return nil, err }
+					if err := coreSet(v_config, "keepInPromptChars", v_keep); err != nil { return nil, err }
+					if err := coreSet(v_config, "reverseTruncate", v_reverse); err != nil { return nil, err }
+				} else {
+					v_max = coreGet(v_entry, "promptMaxChars", 1200)
+					v_max_none = _core_is_none(v_max)
+					if coreTruthy(v_max_none) {
+						v_max = 1200
+					} else {
+					// empty
+					}
+					if err := coreSet(v_config, "kind", "threshold"); err != nil { return nil, err }
+					if err := coreSet(v_config, "promptMaxChars", v_max); err != nil { return nil, err }
+				}
+				if err := coreSet(v_configs, v_field, v_config); err != nil { return nil, err }
+			} else {
+			// empty
+			}
+		}
+	} else {
+	// empty
+	}
+	return v_configs, nil
+}
+
+func _agent_inline_context_field_tokens(args ...Value) (Value, error) {
+	axirCoverageMark("_agent_inline_context_field_tokens")
+	var v_state Value
+	var v_inputs Value
+	var v_attrs Value
+	var v_cached_field Value
+	var v_configs Value
+	var v_configured Value
+	var v_description Value
+	var v_empty_map Value
+	var v_field Value
+	var v_internal Value
+	var v_name Value
+	var v_options Value
+	var v_rendered Value
+	var v_title Value
+	var v_tokens Value
+	var v_type Value
+	if len(args) > 0 { v_state = args[0] }
+	_ = v_state
+	if len(args) > 1 { v_inputs = args[1] }
+	_ = v_inputs
+	_ = v_attrs
+	_ = v_cached_field
+	_ = v_configs
+	_ = v_configured
+	_ = v_description
+	_ = v_empty_map
+	_ = v_field
+	_ = v_internal
+	_ = v_name
+	_ = v_options
+	_ = v_rendered
+	_ = v_title
+	_ = v_tokens
+	_ = v_type
+	v_empty_map = Object()
+	v_options = coreGet(v_state, "options", v_empty_map)
+	{ v, err := _agent_context_field_prompt_configs(v_options); if err != nil { return nil, err }; v_configs = v }
+	v_tokens = MutableArray()
+	for _, v_field = range coreIter(v_inputs) {
+		v_name = coreGet(v_field, "name", nil)
+		v_configured = _core_map_contains(v_configs, v_name)
+		if coreTruthy(v_configured) {
+			v_attrs = Object()
+			v_type = coreGet(v_field, "type", nil)
+			v_description = coreGet(v_field, "description", nil)
+			v_title = coreGet(v_field, "title", nil)
+			v_internal = coreGet(v_field, "is_internal", false)
+			if err := coreSet(v_attrs, "name", v_name); err != nil { return nil, err }
+			if err := coreSet(v_attrs, "type", v_type); err != nil { return nil, err }
+			if err := coreSet(v_attrs, "description", v_description); err != nil { return nil, err }
+			if err := coreSet(v_attrs, "title", v_title); err != nil { return nil, err }
+			if err := coreSet(v_attrs, "is_optional", true); err != nil { return nil, err }
+			if err := coreSet(v_attrs, "is_internal", v_internal); err != nil { return nil, err }
+			if err := coreSet(v_attrs, "is_cached", true); err != nil { return nil, err }
+			v_cached_field = _core_record_new("Field", v_attrs)
+			{ v, err := _signature_render_field_impl(v_cached_field); if err != nil { return nil, err }; v_rendered = v }
+			v_tokens = coreAppend(v_tokens, v_rendered)
+		} else {
+		// empty
+		}
+	}
+	return v_tokens, nil
+}
+
+func _agent_estimate_value_size(args ...Value) (Value, error) {
+	axirCoverageMark("_agent_estimate_value_size")
+	var v_value Value
+	var v_is_string Value
+	var v_size Value
+	var v_text Value
+	var v_units Value
+	if len(args) > 0 { v_value = args[0] }
+	_ = v_value
+	_ = v_is_string
+	_ = v_size
+	_ = v_text
+	_ = v_units
+	v_is_string = coreTypeIs(v_value, "string")
+	v_text = ""
+	if coreTruthy(v_is_string) {
+		v_text = v_value
+	} else {
+		v_text = _core_json_stringify(v_value)
+	}
+	v_units = _core_string_utf16_units(v_text)
+	v_size = _core_len(v_units)
+	return v_size, nil
+}
+
+func _agent_context_field_inline_value(args ...Value) (Value, error) {
+	axirCoverageMark("_agent_context_field_inline_value")
+	var v_value Value
+	var v_config Value
+	var v_dropped Value
+	var v_fits Value
+	var v_forward Value
+	var v_is_string Value
+	var v_is_threshold Value
+	var v_keep Value
+	var v_kind Value
+	var v_max Value
+	var v_negative_keep Value
+	var v_out Value
+	var v_prefix Value
+	var v_reverse Value
+	var v_reversed Value
+	var v_size Value
+	var v_suffix Value
+	var v_total Value
+	var v_units Value
+	var v_whole Value
+	if len(args) > 0 { v_value = args[0] }
+	_ = v_value
+	if len(args) > 1 { v_config = args[1] }
+	_ = v_config
+	_ = v_dropped
+	_ = v_fits
+	_ = v_forward
+	_ = v_is_string
+	_ = v_is_threshold
+	_ = v_keep
+	_ = v_kind
+	_ = v_max
+	_ = v_negative_keep
+	_ = v_out
+	_ = v_prefix
+	_ = v_reverse
+	_ = v_reversed
+	_ = v_size
+	_ = v_suffix
+	_ = v_total
+	_ = v_units
+	_ = v_whole
+	v_out = Object()
+	if err := coreSet(v_out, "inlined", false); err != nil { return nil, err }
+	v_kind = coreGet(v_config, "kind", "threshold")
+	v_is_threshold = _core_eq(v_kind, "threshold")
+	if coreTruthy(v_is_threshold) {
+		v_max = coreGet(v_config, "promptMaxChars", 1200)
+		{ v, err := _agent_estimate_value_size(v_value); if err != nil { return nil, err }; v_size = v }
+		v_fits = _core_lte(v_size, v_max)
+		if coreTruthy(v_fits) {
+			if err := coreSet(v_out, "inlined", true); err != nil { return nil, err }
+			if err := coreSet(v_out, "value", v_value); err != nil { return nil, err }
+		} else {
+		// empty
+		}
+		return v_out, nil
+	} else {
+	// empty
+	}
+	v_is_string = coreTypeIs(v_value, "string")
+	if coreTruthy(v_is_string) {
+	// empty
+	} else {
+		return v_out, nil
+	}
+	v_keep = coreGet(v_config, "keepInPromptChars", 0)
+	v_reverse = coreGet(v_config, "reverseTruncate", false)
+	v_units = _core_string_utf16_units(v_value)
+	v_total = _core_len(v_units)
+	if err := coreSet(v_out, "inlined", true); err != nil { return nil, err }
+	v_whole = _core_lte(v_total, v_keep)
+	if coreTruthy(v_whole) {
+		if err := coreSet(v_out, "value", v_value); err != nil { return nil, err }
+		return v_out, nil
+	} else {
+	// empty
+	}
+	v_negative_keep = _core_mul(v_keep, -1)
+	v_dropped = _core_add(v_total, v_negative_keep)
+	if coreTruthy(v_reverse) {
+		{ v, err := _context_map_utf16_suffix(v_value, v_keep); if err != nil { return nil, err }; v_suffix = v }
+		v_reversed = _core_string_format("[truncated {} chars]...{}", v_dropped, v_suffix)
+		if err := coreSet(v_out, "value", v_reversed); err != nil { return nil, err }
+	} else {
+		{ v, err := _agent_utf16_prefix(v_value, v_keep); if err != nil { return nil, err }; v_prefix = v }
+		v_forward = _core_string_format("{}...[truncated {} chars]", v_prefix, v_dropped)
+		if err := coreSet(v_out, "value", v_forward); err != nil { return nil, err }
+	}
+	return v_out, nil
+}
+
+func _agent_add_inline_context_values(args ...Value) (Value, error) {
+	axirCoverageMark("_agent_add_inline_context_values")
+	var v_state Value
+	var v_values Value
+	var v_context Value
+	var v_config Value
+	var v_configs Value
+	var v_empty_map Value
+	var v_inline Value
+	var v_inline_value Value
+	var v_inlined Value
+	var v_name Value
+	var v_options Value
+	var v_present Value
+	var v_value Value
+	if len(args) > 0 { v_state = args[0] }
+	_ = v_state
+	if len(args) > 1 { v_values = args[1] }
+	_ = v_values
+	if len(args) > 2 { v_context = args[2] }
+	_ = v_context
+	_ = v_config
+	_ = v_configs
+	_ = v_empty_map
+	_ = v_inline
+	_ = v_inline_value
+	_ = v_inlined
+	_ = v_name
+	_ = v_options
+	_ = v_present
+	_ = v_value
+	v_empty_map = Object()
+	v_options = coreGet(v_state, "options", v_empty_map)
+	{ v, err := _agent_context_field_prompt_configs(v_options); if err != nil { return nil, err }; v_configs = v }
+	for _, v_name = range coreIter(v_configs) {
+		v_present = _core_map_contains(v_context, v_name)
+		if coreTruthy(v_present) {
+			v_config = coreGet(v_configs, v_name, nil)
+			v_value = coreGet(v_context, v_name, nil)
+			{ v, err := _agent_context_field_inline_value(v_value, v_config); if err != nil { return nil, err }; v_inline = v }
+			v_inlined = coreGet(v_inline, "inlined", false)
+			if coreTruthy(v_inlined) {
+				v_inline_value = coreGet(v_inline, "value", nil)
+				if err := coreSet(v_values, v_name, v_inline_value); err != nil { return nil, err }
+			} else {
+			// empty
+			}
+		} else {
+		// empty
+		}
+	}
+	return v_values, nil
+}
+
+func _agent_context_field_prompt_mode(args ...Value) (Value, error) {
+	axirCoverageMark("_agent_context_field_prompt_mode")
+	var v_state Value
+	var v_name Value
+	var v_value Value
+	var v_mode Value
+	var v_config Value
+	var v_configs Value
+	var v_configured Value
+	var v_empty_map Value
+	var v_first_mode Value
+	var v_inline Value
+	var v_inline_mode Value
+	var v_inlined Value
+	var v_is_string Value
+	var v_is_threshold Value
+	var v_keep Value
+	var v_kind Value
+	var v_last_mode Value
+	var v_max Value
+	var v_options Value
+	var v_reverse Value
+	var v_runtime_mode Value
+	var v_total Value
+	var v_units Value
+	var v_whole Value
+	var v_whole_mode Value
+	if len(args) > 0 { v_state = args[0] }
+	_ = v_state
+	if len(args) > 1 { v_name = args[1] }
+	_ = v_name
+	if len(args) > 2 { v_value = args[2] }
+	_ = v_value
+	if len(args) > 3 { v_mode = args[3] }
+	_ = v_mode
+	_ = v_config
+	_ = v_configs
+	_ = v_configured
+	_ = v_empty_map
+	_ = v_first_mode
+	_ = v_inline
+	_ = v_inline_mode
+	_ = v_inlined
+	_ = v_is_string
+	_ = v_is_threshold
+	_ = v_keep
+	_ = v_kind
+	_ = v_last_mode
+	_ = v_max
+	_ = v_options
+	_ = v_reverse
+	_ = v_runtime_mode
+	_ = v_total
+	_ = v_units
+	_ = v_whole
+	_ = v_whole_mode
+	v_empty_map = Object()
+	v_options = coreGet(v_state, "options", v_empty_map)
+	{ v, err := _agent_context_field_prompt_configs(v_options); if err != nil { return nil, err }; v_configs = v }
+	v_configured = _core_map_contains(v_configs, v_name)
+	if coreTruthy(v_configured) {
+	// empty
+	} else {
+		return v_mode, nil
+	}
+	v_config = coreGet(v_configs, v_name, nil)
+	{ v, err := _agent_context_field_inline_value(v_value, v_config); if err != nil { return nil, err }; v_inline = v }
+	v_inlined = coreGet(v_inline, "inlined", false)
+	v_kind = coreGet(v_config, "kind", "threshold")
+	v_is_threshold = _core_eq(v_kind, "threshold")
+	if coreTruthy(v_is_threshold) {
+		v_max = coreGet(v_config, "promptMaxChars", 1200)
+		if coreTruthy(v_inlined) {
+			v_inline_mode = _core_string_format("inline (<={} chars)", v_max)
+			return v_inline_mode, nil
+		} else {
+		// empty
+		}
+		v_runtime_mode = _core_string_format("runtime-only (>{} chars)", v_max)
+		return v_runtime_mode, nil
+	} else {
+	// empty
+	}
+	v_is_string = coreTypeIs(v_value, "string")
+	if coreTruthy(v_is_string) {
+	// empty
+	} else {
+		return "runtime-only (keepInPromptChars requires string)", nil
+	}
+	v_keep = coreGet(v_config, "keepInPromptChars", 0)
+	v_units = _core_string_utf16_units(v_value)
+	v_total = _core_len(v_units)
+	v_whole = _core_lte(v_total, v_keep)
+	if coreTruthy(v_whole) {
+		v_whole_mode = _core_string_format("inline (<={} chars)", v_keep)
+		return v_whole_mode, nil
+	} else {
+	// empty
+	}
+	v_reverse = coreGet(v_config, "reverseTruncate", false)
+	if coreTruthy(v_reverse) {
+		v_last_mode = _core_string_format("inline-truncated(last {} chars of {})", v_keep, v_total)
+		return v_last_mode, nil
+	} else {
+	// empty
+	}
+	v_first_mode = _core_string_format("inline-truncated(first {} chars of {})", v_keep, v_total)
+	return v_first_mode, nil
 }
 
 func _flow_factory(args ...Value) (Value, error) {
