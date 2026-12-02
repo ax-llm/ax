@@ -921,6 +921,7 @@ export class ActorAgentRLM<
       onMemoriesSearch: _oms,
       onLoadedMemories: _olm,
       onUsedMemories: _oum,
+      responderMemories: _respMem,
       contextMap: _cm,
       contextMapText: _cmt,
       mem: _mem,

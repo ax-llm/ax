@@ -212,6 +212,7 @@ export function initializeAgentInternal(
     onMemoriesSearch: _oms,
     onLoadedMemories: _olm,
     onUsedMemories: _oum,
+    responderMemories: _respMem,
     judgeOptions: _jo,
     inputUpdateCallback: _iuc,
     executorModelPolicy: _amp,

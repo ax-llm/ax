@@ -175,6 +175,18 @@ describe('createCatalogSkillsSearch', () => {
     const search = createCatalogSkillsSearch(CATALOG);
     expect(search(['xyzzy quux'])).toEqual([]);
   });
+
+  it('ranks entries listed without content but never loads them', () => {
+    const listed: AxAgentCatalogSkill[] = [
+      { id: 'release-checklist', name: 'Release checklist' },
+      CATALOG[1]!,
+    ];
+    const search = createCatalogSkillsSearch(listed);
+    expect(search(['release checklist'])).toEqual([]);
+    expect(
+      rankCatalogSkills('prepare the release checklist', listed)[0]?.id
+    ).toBe('release-checklist');
+  });
 });
 
 describe('rankCatalogSkills (advisory hint — strict guards)', () => {

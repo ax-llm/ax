@@ -401,7 +401,7 @@ export type AxAgentOptions<IN extends AxGenIn = AxGenIn> = Omit<
    * alreadyLoaded`. `recall()` itself returns nothing — the actor reads
    * `inputs.memories` next turn to see what landed. Memories loaded by
    * the distiller thread to the executor automatically; the responder
-   * does not receive the memories field. Memories live for one
+   * receives them only with `responderMemories: true`. Memories live for one
    * `.forward()` call; persist them externally to carry across calls.
    */
   onMemoriesSearch?: import('./memoriesTypes.js').AxAgentMemoriesSearchFn;
@@ -435,6 +435,17 @@ export type AxAgentOptions<IN extends AxGenIn = AxGenIn> = Omit<
    * distiller or executor (`{ id, reason?, stage }`). Unknown ids are dropped.
    */
   onUsedMemories?: import('./memoriesTypes.js').AxAgentUsedMemoriesCallback;
+
+  /**
+   * Also give the **responder** the memories loaded for the run (forward-time
+   * `memories` plus any the actor stages recalled), as an optional `memories`
+   * input rendered like the actor stages' Memories field. Use it when
+   * memories hold preferences about the answer itself ("amounts in EUR").
+   * Off by default; needs memories on (`onMemoriesSearch` or
+   * `memoriesCatalog`). `responderOptions.excludeFields: ['memories']` still
+   * removes it.
+   */
+  responderMemories?: boolean;
 
   /** Code runtime for the REPL loop (default: AxJSRuntime). */
   runtime?: import('../rlm.js').AxCodeRuntime;

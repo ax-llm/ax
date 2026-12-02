@@ -185,18 +185,20 @@ export async function forwardPipelineForEvaluation<
 
     // The executor stage's actor inputs include `executorRequest`,
     // `distilledContextSummary`, and (when memories mode is on) `memories`.
-    // The responder's signature does not, so drop them.
+    // The responder's signature does not, so drop them (memories come back
+    // rendered when `responderMemories` is on).
     const {
       executorRequest: _ignoreT,
       distilledContextSummary: _ignoreC,
       contextMetadata: _ignoreCM,
-      memories: _ignoreM,
+      memories: loadedMemories,
       ...nonCtxFromExecutor
     } = nonContextValues as Record<string, unknown>;
     const nonCtxForResponder = finalizeResponderNonContextValues(
       p,
       nonCtxFromExecutor,
-      nonCtxValues as Record<string, unknown>
+      nonCtxValues as Record<string, unknown>,
+      loadedMemories
     );
     const responderResult = await p.responder.forward(ai, {
       nonContextValues: nonCtxForResponder,

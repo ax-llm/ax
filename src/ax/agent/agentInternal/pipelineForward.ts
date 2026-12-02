@@ -38,7 +38,10 @@ import { AxAgentClarificationError } from './agentStateTypes.js';
 import { transcribeAgentAudioInputs } from './audioInputs.js';
 import type { AxAgent } from './coordinator.js';
 import { mergeDiscoveryPromptStateInto } from './discoveryHelpers.js';
-import { mergeUsedMemoryResults } from './memoriesHelpers.js';
+import {
+  mergeUsedMemoryResults,
+  renderMemoriesPromptMarkdown,
+} from './memoriesHelpers.js';
 import type {
   AxAgentUsedMemoriesCallback,
   AxAgentUsedMemory,
@@ -664,13 +667,16 @@ function buildExecutorInputsFromDistiller(p: any, state: any) {
  * values when auto-upgrade is on (the responder synthesizes from executor
  * evidence — it has no runtime to read full values from, so non-string
  * oversized values pass through untouched), then drops
- * `responderExcludeFields`. Shared by the flow, streaming, and evaluation
- * paths.
+ * `responderExcludeFields`. With `responderMemories` on, `memories` carries
+ * the run's loaded memories (the executor stage's, which include forward-time
+ * and recalled ones) rendered as markdown. Shared by the flow, streaming, and
+ * evaluation paths.
  */
 export function finalizeResponderNonContextValues(
   p: any,
   nonCtxFromExecutor: Record<string, unknown>,
-  originalNonCtxValues: Record<string, unknown>
+  originalNonCtxValues: Record<string, unknown>,
+  loadedMemories?: unknown
 ): Record<string, unknown> {
   const out: Record<string, unknown> = { ...nonCtxFromExecutor };
   const executorExclude: Set<string> = p.executorExcludeFields;
@@ -708,6 +714,16 @@ export function finalizeResponderNonContextValues(
 
   const responderExclude: Set<string> = p.responderExcludeFields;
   for (const key of responderExclude) delete out[key];
+  if (p.responderMemoriesEnabled === true) {
+    const memoriesMarkdown = renderMemoriesPromptMarkdown(
+      Array.isArray(loadedMemories) ? loadedMemories : undefined
+    );
+    if (memoriesMarkdown) {
+      out.memories = memoriesMarkdown;
+    } else {
+      delete out.memories;
+    }
+  }
   return out;
 }
 
@@ -724,7 +740,7 @@ function buildResponderInputFromExecutor(p: any, state: any) {
     executorRequest: _ignoreT,
     distilledContextSummary: _ignoreC,
     contextMetadata: _ignoreCM,
-    memories: _ignoreM,
+    memories: loadedMemories,
     ...nonCtxFromExecutor
   } = executorRun.nonContextValues as Record<string, unknown>;
   const originalNonCtxValues = state.originalNonCtxValues as Record<
@@ -734,7 +750,8 @@ function buildResponderInputFromExecutor(p: any, state: any) {
   const nonCtxForResponder = finalizeResponderNonContextValues(
     p,
     nonCtxFromExecutor,
-    originalNonCtxValues
+    originalNonCtxValues,
+    loadedMemories
   );
   const usedMemories = mergeUsedMemoryResults(
     state.distillerResult?.usedMemories,
@@ -1064,13 +1081,14 @@ export async function* streamingForwardPipeline<
         executorRequest: _ignoreT,
         distilledContextSummary: _ignoreC,
         contextMetadata: _ignoreCM,
-        memories: _ignoreM,
+        memories: loadedMemories,
         ...nonCtxFromExecutor
       } = executorRun.nonContextValues as Record<string, unknown>;
       const nonCtxForResponder = finalizeResponderNonContextValues(
         p,
         nonCtxFromExecutor,
-        nonCtxValues as Record<string, unknown>
+        nonCtxValues as Record<string, unknown>,
+        loadedMemories
       );
       yield* p.responder.streamingForward(responderAi, {
         nonContextValues: nonCtxForResponder,

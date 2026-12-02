@@ -106,7 +106,9 @@ module @ax.agent version "0.1" {
       core.set %state["llm_query_description"] = %llm_query_description
       %citations = core.call @resolve_agent_citations(%options, %sig)
       core.set %state["citations"] = %citations
-      %responder_signature = core.call @build_responder_signature(%sig, %context_fields, %citations)
+      %responder_memories = core.call @agent_resolve_responder_memories(%options, %policy_flags, %responder_exclude)
+      core.set %state["responder_memories"] = %responder_memories
+      %responder_signature = core.call @build_responder_signature(%sig, %context_fields, %citations, %responder_memories)
       core.set %state["responder_signature"] = %responder_signature
       core.set %state["chat_log"] = %chat_log
       core.set %state["usage"] = %usage
@@ -4535,38 +4537,30 @@ module @ax.agent version "0.1" {
     attr private = true
     type signature = "(json) -> json"
     body @entry(%catalog: json) {
+      // A catalog entry needs a name; content is optional. TS lists every
+      // catalog entry by id, name and description, and a host that serves
+      // skills through onSkillsSearch often lists them without their bodies.
       %empty = core.list
-      %base = core.call @agent_merge_skill_results(%empty, %catalog)
       %catalog_by_id = core.map
       %catalog_is_list = core.type_is %catalog type "list"
       core.if %catalog_is_list {
         core.for %raw in %catalog {
-          %normalized = core.call @agent_normalize_skill_entry(%raw)
+          %normalized = core.call @agent_normalize_catalog_skill_entry(%raw)
           %valid = core.type_is %normalized type "object"
           core.if %valid {
             %id = core.get %normalized["id"]
-            %description_raw = core.get %raw["description"] default null
-            %description_is_string = core.type_is %description_raw type "string"
-            core.if %description_is_string {
-              core.set %normalized["description"] = %description_raw
-            }
             core.set %catalog_by_id[%id] = %normalized
           }
         }
       }
-      %base_count = core.call intrinsic.len(%base)
-      %has_base = core.call intrinsic.gt(%base_count, 0)
-      core.if %has_base {
-        %ids = core.call intrinsic.map.keys(%catalog_by_id)
-        %sorted_ids = core.call intrinsic.list.sorted_strings(%ids)
-        %out = core.list
-        core.for %sorted_id in %sorted_ids {
-          %item = core.get %catalog_by_id[%sorted_id]
-          core.append %out, %item
-        }
-        core.return %out
+      %ids = core.call intrinsic.map.keys(%catalog_by_id)
+      %sorted_ids = core.call intrinsic.list.sorted_strings(%ids)
+      %out = core.list
+      core.for %sorted_id in %sorted_ids {
+        %item = core.get %catalog_by_id[%sorted_id]
+        core.append %out, %item
       }
-      core.return %empty
+      core.return %out
     }
   }
 
@@ -4629,10 +4623,13 @@ module @ax.agent version "0.1" {
         core.for %catalog_skill in %catalog {
           %catalog_id = core.get %catalog_skill["id"] default ""
           %matches = core.call intrinsic.eq(%catalog_id, %matched_id)
-          core.if %matches {
+          // An entry listed without content has no guide to load.
+          %result_content = core.get %catalog_skill["content"] default null
+          %has_content = core.type_is %result_content type "string"
+          %loadable = core.call intrinsic.and(%matches, %has_content)
+          core.if %loadable {
             %result = core.map
             %result_name = core.get %catalog_skill["name"] default %catalog_id
-            %result_content = core.get %catalog_skill["content"] default ""
             core.set %result["id"] = %catalog_id
             core.set %result["name"] = %result_name
             core.set %result["content"] = %result_content
@@ -8086,6 +8083,10 @@ module @ax.agent version "0.1" {
         core.call intrinsic.map.delete(%out, %key)
         core.call intrinsic.map.delete(%non_ctx, %key)
       }
+      %responder_memories = core.get %state["responder_memories"] default false
+      core.if %responder_memories {
+        %out = core.call @agent_responder_memories_value(%state, %out)
+      }
       core.return %out
     }
   }
@@ -8155,8 +8156,8 @@ module @ax.agent version "0.1" {
     attr core_kind = "func"
     attr emit_module = "agent"
     attr private = true
-    type signature = "(json, json, json) -> string"
-    body @entry(%sig: json, %context_fields: json, %citations: json) {
+    type signature = "(json, json, json, bool) -> string"
+    body @entry(%sig: json, %context_fields: json, %citations: json, %memories: bool) {
       %empty_list = core.list
       %input_fields = core.get %sig["input_fields"] default %empty_list
       %output_fields = core.get %sig["output_fields"] default %empty_list
@@ -8173,6 +8174,30 @@ module @ax.agent version "0.1" {
         core.if %not_context {
           %tok = core.call @agent_render_field_token(%field)
           core.append %input_tokens, %tok
+        }
+      }
+      // With responderMemories, TS adds an optional memories input before
+      // contextData unless the signature declares its own memories field.
+      core.if %memories {
+        %declares_memories = core.let false
+        core.for %mem_field in %input_fields {
+          %mem_fname = core.get %mem_field["name"] default ""
+          %is_memories_name = core.call intrinsic.eq(%mem_fname, "memories")
+          core.if %is_memories_name {
+            %declares_memories = core.let true
+          }
+        }
+        core.if %declares_memories {
+        } else {
+          %memories_field = core.map
+          core.set %memories_field["name"] = "memories"
+          %memories_type = core.map
+          core.set %memories_type["name"] = "string"
+          core.set %memories_field["type"] = %memories_type
+          core.set %memories_field["is_optional"] = true
+          core.set %memories_field["description"] = "Memories loaded for this run (facts, preferences, prior context), rendered as markdown blocks with `ID:` lines. Apply the ones that bear on the answer."
+          %memories_tok = core.call @agent_render_field_token(%memories_field)
+          core.append %input_tokens, %memories_tok
         }
       }
       %ctx_field = core.map
@@ -14686,6 +14711,101 @@ module @ax.agent version "0.1" {
       %out = core.call intrinsic.map.merge(%out, %envelope)
       core.set %out["version"] = %shifted
       core.return %out
+    }
+  }
+
+  op ax.agent.policy @agent_normalize_catalog_skill_entry {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    type signature = "(json) -> json"
+    body @entry(%entry: json) {
+      // Like @agent_normalize_skill_entry, but content may be absent: the
+      // catalog lists skills and the host's onSkillsSearch can load them.
+      %is_map = core.type_is %entry type "object"
+      core.if %is_map {
+      } else {
+        %none = core.call intrinsic.none()
+        core.return %none
+      }
+      %name_raw = core.get %entry["name"] default null
+      %name_is_string = core.type_is %name_raw type "string"
+      core.if %name_is_string {
+      } else {
+        %none = core.call intrinsic.none()
+        core.return %none
+      }
+      %name = core.string_trim %name_raw
+      %name_empty = core.call intrinsic.eq(%name, "")
+      core.if %name_empty {
+        %none = core.call intrinsic.none()
+        core.return %none
+      }
+      %id_raw = core.get %entry["id"] default %name
+      %id = core.let %name
+      %id_is_string = core.type_is %id_raw type "string"
+      core.if %id_is_string {
+        %id_trimmed = core.string_trim %id_raw
+        %id_has_value = core.call intrinsic.ne(%id_trimmed, "")
+        core.if %id_has_value {
+          %id = core.let %id_trimmed
+        }
+      }
+      %out = core.map
+      core.set %out["id"] = %id
+      core.set %out["name"] = %name
+      %content = core.get %entry["content"] default null
+      %content_is_string = core.type_is %content type "string"
+      core.if %content_is_string {
+        core.set %out["content"] = %content
+      }
+      %description = core.get %entry["description"] default null
+      %description_is_string = core.type_is %description type "string"
+      core.if %description_is_string {
+        core.set %out["description"] = %description
+      }
+      core.return %out
+    }
+  }
+
+  op ax.agent.policy @agent_resolve_responder_memories {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    type signature = "(json, json, json) -> bool"
+    body @entry(%options: json, %policy_flags: json, %responder_exclude: json) {
+      // TS responderMemories: on only when asked for, with memories on, and
+      // memories not in responderOptions.excludeFields.
+      %camel = core.get %options["responderMemories"] default false
+      %requested = core.get %options["responder_memories"] default %camel
+      %requested_on = core.call intrinsic.eq(%requested, true)
+      %memories_mode = core.get %policy_flags["memoriesMode"] default false
+      %excluded = core.call intrinsic.contains(%responder_exclude, "memories")
+      %not_excluded = core.call intrinsic.not(%excluded)
+      %on = core.call intrinsic.and(%requested_on, %memories_mode)
+      %enabled = core.call intrinsic.and(%on, %not_excluded)
+      core.return %enabled
+    }
+  }
+
+  op ax.agent.semantic @agent_responder_memories_value {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    type signature = "(json, json) -> json"
+    body @entry(%state: json, %values: json) {
+      // The responder's memories input: the run's loaded memories (forward-time
+      // and recalled) rendered like the actor stages' Memories field.
+      %empty_list = core.list
+      %loaded_memories = core.get %state["loaded_memories"] default %empty_list
+      %memories_text = core.call @agent_render_loaded_memories(%loaded_memories)
+      %has_memories = core.call intrinsic.truthy(%memories_text)
+      core.if %has_memories {
+        core.set %values["memories"] = %memories_text
+      } else {
+        core.call intrinsic.map.delete(%values, "memories")
+      }
+      core.return %values
     }
   }
 }

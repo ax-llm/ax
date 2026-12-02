@@ -39094,7 +39094,9 @@ Value Core::_agent_factory(Value signature, Value options) {
   Core::set(state, Value("llm_query_description"), llm_query_description);
   Value citations = Core::_resolve_agent_citations(options, sig);
   Core::set(state, Value("citations"), citations);
-  Value responder_signature = Core::_build_responder_signature(sig, context_fields, citations);
+  Value responder_memories = Core::_agent_resolve_responder_memories(options, policy_flags, responder_exclude);
+  Core::set(state, Value("responder_memories"), responder_memories);
+  Value responder_signature = Core::_build_responder_signature(sig, context_fields, citations, responder_memories);
   Core::set(state, Value("responder_signature"), responder_signature);
   Core::set(state, Value("chat_log"), chat_log);
   Core::set(state, Value("usage"), usage);
@@ -41122,54 +41124,6 @@ Value Core::_agent_eval_function_calls(Value traces) {
   return calls;
 }
 
-Value Core::_select_agent_executor_model(Value policy, Value actor_model_state) {
-  axir_coverage_mark("_select_agent_executor_model");
-  Value none = Core::none();
-  Value is_list = Core::type_is(policy, Value("list"));
-  if (Core::truthy(is_list)) {
-    // empty
-  }
-  if (!Core::truthy(is_list)) {
-    return none;
-  }
-  Value errors = Core::get(actor_model_state, Value("consecutiveErrorTurns"), Value(0));
-  Value matched = Core::get(actor_model_state, Value("matchedNamespaces"), Value());
-  Value matched_is_list = Core::type_is(matched, Value("list"));
-  if (Core::truthy(matched_is_list)) {
-    // empty
-  }
-  if (!Core::truthy(matched_is_list)) {
-    matched = Value::array();
-  }
-  Value selected = Core::none();
-  for (auto entry : Core::iter(policy)) {
-    Value model = Core::get(entry, Value("model"), Value(""));
-    Value above = Core::get(entry, Value("aboveErrorTurns"), Value());
-    Value namespaces = Core::get(entry, Value("namespaces"), Value());
-    Value trigger = Value(false);
-    Value has_above = Core::is_not_none(above);
-    if (Core::truthy(has_above)) {
-      Value error_trigger = Core::gte(errors, above);
-      if (Core::truthy(error_trigger)) {
-        trigger = Value(true);
-      }
-    }
-    Value namespaces_is_list = Core::type_is(namespaces, Value("list"));
-    if (Core::truthy(namespaces_is_list)) {
-      for (auto namespace_ : Core::iter(namespaces)) {
-        Value namespace_match = Core::contains(matched, namespace_);
-        if (Core::truthy(namespace_match)) {
-          trigger = Value(true);
-        }
-      }
-    }
-    if (Core::truthy(trigger)) {
-      selected = model;
-    }
-  }
-  return selected;
-}
-
 Value Core::_agent_eval_run(Value state, Value marks) {
   axir_coverage_mark("_agent_eval_run");
   Value empty_list = Value::array();
@@ -41249,6 +41203,54 @@ Value Core::_agent_eval_run(Value state, Value marks) {
   Core::set(run, Value("turnCount"), turn_count);
   Core::set(run, Value("failureSignals"), signals);
   return run;
+}
+
+Value Core::_select_agent_executor_model(Value policy, Value actor_model_state) {
+  axir_coverage_mark("_select_agent_executor_model");
+  Value none = Core::none();
+  Value is_list = Core::type_is(policy, Value("list"));
+  if (Core::truthy(is_list)) {
+    // empty
+  }
+  if (!Core::truthy(is_list)) {
+    return none;
+  }
+  Value errors = Core::get(actor_model_state, Value("consecutiveErrorTurns"), Value(0));
+  Value matched = Core::get(actor_model_state, Value("matchedNamespaces"), Value());
+  Value matched_is_list = Core::type_is(matched, Value("list"));
+  if (Core::truthy(matched_is_list)) {
+    // empty
+  }
+  if (!Core::truthy(matched_is_list)) {
+    matched = Value::array();
+  }
+  Value selected = Core::none();
+  for (auto entry : Core::iter(policy)) {
+    Value model = Core::get(entry, Value("model"), Value(""));
+    Value above = Core::get(entry, Value("aboveErrorTurns"), Value());
+    Value namespaces = Core::get(entry, Value("namespaces"), Value());
+    Value trigger = Value(false);
+    Value has_above = Core::is_not_none(above);
+    if (Core::truthy(has_above)) {
+      Value error_trigger = Core::gte(errors, above);
+      if (Core::truthy(error_trigger)) {
+        trigger = Value(true);
+      }
+    }
+    Value namespaces_is_list = Core::type_is(namespaces, Value("list"));
+    if (Core::truthy(namespaces_is_list)) {
+      for (auto namespace_ : Core::iter(namespaces)) {
+        Value namespace_match = Core::contains(matched, namespace_);
+        if (Core::truthy(namespace_match)) {
+          trigger = Value(true);
+        }
+      }
+    }
+    if (Core::truthy(trigger)) {
+      selected = model;
+    }
+  }
+  return selected;
 }
 
 Value Core::_agent_compute_effective_chat_budget(Value base_budget, Value fixed_overhead_chars) {
@@ -43468,37 +43470,26 @@ Value Core::_agent_merge_skill_results(Value existing, Value incoming) {
 Value Core::_agent_normalize_skill_catalog(Value catalog) {
   axir_coverage_mark("_agent_normalize_skill_catalog");
   Value empty = Value::array();
-  Value base = Core::_agent_merge_skill_results(empty, catalog);
   Value catalog_by_id = Value::object();
   Value catalog_is_list = Core::type_is(catalog, Value("list"));
   if (Core::truthy(catalog_is_list)) {
     for (auto raw : Core::iter(catalog)) {
-      Value normalized = Core::_agent_normalize_skill_entry(raw);
+      Value normalized = Core::_agent_normalize_catalog_skill_entry(raw);
       Value valid = Core::type_is(normalized, Value("object"));
       if (Core::truthy(valid)) {
         Value id = Core::get(normalized, Value("id"), Value());
-        Value description_raw = Core::get(raw, Value("description"), Value());
-        Value description_is_string = Core::type_is(description_raw, Value("string"));
-        if (Core::truthy(description_is_string)) {
-          Core::set(normalized, Value("description"), description_raw);
-        }
         Core::set(catalog_by_id, id, normalized);
       }
     }
   }
-  Value base_count = Core::len(base);
-  Value has_base = Core::gt(base_count, Value(0));
-  if (Core::truthy(has_base)) {
-    Value ids = Core::map_keys(catalog_by_id);
-    Value sorted_ids = Core::sorted_strings(ids);
-    Value out = Value::array();
-    for (auto sorted_id : Core::iter(sorted_ids)) {
-      Value item = Core::get(catalog_by_id, sorted_id, Value());
-      Core::append(out, item);
-    }
-    return out;
+  Value ids = Core::map_keys(catalog_by_id);
+  Value sorted_ids = Core::sorted_strings(ids);
+  Value out = Value::array();
+  for (auto sorted_id : Core::iter(sorted_ids)) {
+    Value item = Core::get(catalog_by_id, sorted_id, Value());
+    Core::append(out, item);
   }
-  return empty;
+  return out;
 }
 
 Value Core::_agent_catalog_skill_search(Value catalog, Value searches) {
@@ -43556,10 +43547,12 @@ Value Core::_agent_catalog_skill_search(Value catalog, Value searches) {
     for (auto catalog_skill : Core::iter(catalog)) {
       Value catalog_id = Core::get(catalog_skill, Value("id"), Value(""));
       Value matches = Core::eq(catalog_id, matched_id);
-      if (Core::truthy(matches)) {
+      Value result_content = Core::get(catalog_skill, Value("content"), Value());
+      Value has_content = Core::type_is(result_content, Value("string"));
+      Value loadable = Core::and_(matches, has_content);
+      if (Core::truthy(loadable)) {
         Value result = Value::object();
         Value result_name = Core::get(catalog_skill, Value("name"), catalog_id);
-        Value result_content = Core::get(catalog_skill, Value("content"), Value(""));
         Core::set(result, Value("id"), catalog_id);
         Core::set(result, Value("name"), result_name);
         Core::set(result, Value("content"), result_content);
@@ -46678,6 +46671,10 @@ Value Core::_build_responder_inputs(Value state, Value values, Value executor_pa
     Core::map_delete(out, key);
     Core::map_delete(non_ctx, key);
   }
+  Value responder_memories = Core::get(state, Value("responder_memories"), Value(false));
+  if (Core::truthy(responder_memories)) {
+    out = Core::_agent_responder_memories_value(state, out);
+  }
   return out;
 }
 
@@ -46737,7 +46734,7 @@ Value Core::_agent_render_field_token(Value field) {
   return result;
 }
 
-Value Core::_build_responder_signature(Value sig, Value context_fields, Value citations) {
+Value Core::_build_responder_signature(Value sig, Value context_fields, Value citations, Value memories) {
   axir_coverage_mark("_build_responder_signature");
   Value empty_list = Value::array();
   Value input_fields = Core::get(sig, Value("input_fields"), empty_list);
@@ -46755,6 +46752,30 @@ Value Core::_build_responder_signature(Value sig, Value context_fields, Value ci
     if (Core::truthy(not_context)) {
       Value tok = Core::_agent_render_field_token(field);
       Core::append(input_tokens, tok);
+    }
+  }
+  if (Core::truthy(memories)) {
+    Value declares_memories = Value(false);
+    for (auto mem_field : Core::iter(input_fields)) {
+      Value mem_fname = Core::get(mem_field, Value("name"), Value(""));
+      Value is_memories_name = Core::eq(mem_fname, Value("memories"));
+      if (Core::truthy(is_memories_name)) {
+        declares_memories = Value(true);
+      }
+    }
+    if (Core::truthy(declares_memories)) {
+      // empty
+    }
+    if (!Core::truthy(declares_memories)) {
+      Value memories_field = Value::object();
+      Core::set(memories_field, Value("name"), Value("memories"));
+      Value memories_type = Value::object();
+      Core::set(memories_type, Value("name"), Value("string"));
+      Core::set(memories_field, Value("type"), memories_type);
+      Core::set(memories_field, Value("is_optional"), Value(true));
+      Core::set(memories_field, Value("description"), Value("Memories loaded for this run (facts, preferences, prior context), rendered as markdown blocks with `ID:` lines. Apply the ones that bear on the answer."));
+      Value memories_tok = Core::_agent_render_field_token(memories_field);
+      Core::append(input_tokens, memories_tok);
     }
   }
   Value ctx_field = Value::object();
@@ -52471,6 +52492,85 @@ Value Core::_agent_stream_retry_version(Value state, Value envelope) {
   out = Core::map_merge(out, envelope);
   Core::set(out, Value("version"), shifted);
   return out;
+}
+
+Value Core::_agent_normalize_catalog_skill_entry(Value entry) {
+  axir_coverage_mark("_agent_normalize_catalog_skill_entry");
+  Value is_map = Core::type_is(entry, Value("object"));
+  if (Core::truthy(is_map)) {
+    // empty
+  }
+  if (!Core::truthy(is_map)) {
+    Value none = Core::none();
+    return none;
+  }
+  Value name_raw = Core::get(entry, Value("name"), Value());
+  Value name_is_string = Core::type_is(name_raw, Value("string"));
+  if (Core::truthy(name_is_string)) {
+    // empty
+  }
+  if (!Core::truthy(name_is_string)) {
+    Value none = Core::none();
+    return none;
+  }
+  Value name = Core::string_trim(name_raw);
+  Value name_empty = Core::eq(name, Value(""));
+  if (Core::truthy(name_empty)) {
+    Value none = Core::none();
+    return none;
+  }
+  Value id_raw = Core::get(entry, Value("id"), name);
+  Value id = name;
+  Value id_is_string = Core::type_is(id_raw, Value("string"));
+  if (Core::truthy(id_is_string)) {
+    Value id_trimmed = Core::string_trim(id_raw);
+    Value id_has_value = Core::ne(id_trimmed, Value(""));
+    if (Core::truthy(id_has_value)) {
+      id = id_trimmed;
+    }
+  }
+  Value out = Value::object();
+  Core::set(out, Value("id"), id);
+  Core::set(out, Value("name"), name);
+  Value content = Core::get(entry, Value("content"), Value());
+  Value content_is_string = Core::type_is(content, Value("string"));
+  if (Core::truthy(content_is_string)) {
+    Core::set(out, Value("content"), content);
+  }
+  Value description = Core::get(entry, Value("description"), Value());
+  Value description_is_string = Core::type_is(description, Value("string"));
+  if (Core::truthy(description_is_string)) {
+    Core::set(out, Value("description"), description);
+  }
+  return out;
+}
+
+Value Core::_agent_resolve_responder_memories(Value options, Value policy_flags, Value responder_exclude) {
+  axir_coverage_mark("_agent_resolve_responder_memories");
+  Value camel = Core::get(options, Value("responderMemories"), Value(false));
+  Value requested = Core::get(options, Value("responder_memories"), camel);
+  Value requested_on = Core::eq(requested, Value(true));
+  Value memories_mode = Core::get(policy_flags, Value("memoriesMode"), Value(false));
+  Value excluded = Core::contains(responder_exclude, Value("memories"));
+  Value not_excluded = Core::not_(excluded);
+  Value on = Core::and_(requested_on, memories_mode);
+  Value enabled = Core::and_(on, not_excluded);
+  return enabled;
+}
+
+Value Core::_agent_responder_memories_value(Value state, Value values) {
+  axir_coverage_mark("_agent_responder_memories_value");
+  Value empty_list = Value::array();
+  Value loaded_memories = Core::get(state, Value("loaded_memories"), empty_list);
+  Value memories_text = Core::_agent_render_loaded_memories(loaded_memories);
+  Value has_memories = Core::truthy_value(memories_text);
+  if (Core::truthy(has_memories)) {
+    Core::set(values, Value("memories"), memories_text);
+  }
+  if (!Core::truthy(has_memories)) {
+    Core::map_delete(values, Value("memories"));
+  }
+  return values;
 }
 
 Value Core::_flow_factory(Value options) {
