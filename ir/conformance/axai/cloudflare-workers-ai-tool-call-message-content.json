@@ -1,0 +1,131 @@
+{
+  "base_url": "https://workers-ai.test/v1",
+  "expected_output": {
+    "model_usage": {
+      "ai": "cloudflare-workers-ai",
+      "model": "@cf/openai/gpt-oss-20b",
+      "tokens": {
+        "completion_tokens": 2,
+        "prompt_tokens": 1,
+        "total_tokens": 3
+      }
+    },
+    "remote_id": "chatcmpl_workers_ai_tool",
+    "results": [
+      {
+        "content": "ok",
+        "finish_reason": "stop",
+        "function_calls": [],
+        "id": "0",
+        "index": 0
+      }
+    ]
+  },
+  "expected_transport_request": {
+    "json": {
+      "messages": [
+        {
+          "content": "Refund order A100",
+          "role": "user"
+        },
+        {
+          "content": "",
+          "role": "assistant",
+          "tool_calls": [
+            {
+              "function": {
+                "arguments": "{\"orderId\":\"A100\"}",
+                "name": "lookupOrder"
+              },
+              "id": "call-1",
+              "type": "function"
+            }
+          ]
+        },
+        {
+          "content": "{\"amount\":20}",
+          "role": "tool",
+          "tool_call_id": "call-1"
+        }
+      ]
+    },
+    "method": "POST",
+    "url": "https://workers-ai.test/v1/chat/completions"
+  },
+  "kind": "ai_chat",
+  "model": "@cf/openai/gpt-oss-20b",
+  "name": "cloudflare-workers-ai-tool-call-message-content",
+  "provider": "cloudflare-workers-ai",
+  "request": {
+    "chat_prompt": [
+      {
+        "content": "Refund order A100",
+        "role": "user"
+      },
+      {
+        "functionCalls": [
+          {
+            "function": {
+              "name": "lookupOrder",
+              "params": {
+                "orderId": "A100"
+              }
+            },
+            "id": "call-1",
+            "type": "function"
+          }
+        ],
+        "role": "assistant"
+      },
+      {
+        "functionId": "call-1",
+        "result": "{\"amount\":20}",
+        "role": "function"
+      }
+    ],
+    "functions": [
+      {
+        "description": "Look up an order",
+        "name": "lookupOrder",
+        "parameters": {
+          "properties": {
+            "orderId": {
+              "type": "string"
+            }
+          },
+          "required": ["orderId"],
+          "type": "object"
+        }
+      }
+    ],
+    "model_config": {
+      "stream": false
+    }
+  },
+  "transport_responses": [
+    {
+      "json": {
+        "choices": [
+          {
+            "finish_reason": "stop",
+            "index": 0,
+            "message": {
+              "content": "ok",
+              "refusal": null,
+              "role": "assistant"
+            }
+          }
+        ],
+        "id": "chatcmpl_workers_ai_tool",
+        "model": "@cf/openai/gpt-oss-20b",
+        "object": "chat.completion",
+        "usage": {
+          "completion_tokens": 2,
+          "prompt_tokens": 1,
+          "total_tokens": 3
+        }
+      },
+      "status": 200
+    }
+  ]
+}

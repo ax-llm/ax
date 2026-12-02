@@ -1027,6 +1027,7 @@ struct Core {
   static Value _anthropic_document_input(Value part);
   static Value _provider_validate_documents(Value profile, Value request, Value options);
   static Value _anthropic_document_part(Value doc);
+  static Value _provider_apply_tool_call_message_content(Value payload);
   static Value chat_session_mode_enabled(Value options);
   static Value _eval_codepoints_impl(Value text);
   static Value fold_stream(Value events);
