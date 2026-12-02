@@ -6,7 +6,7 @@
       "type": "archive",
       "description": "Build or debug TypeScript LLM applications with @ax-llm/ax. Use for Ax providers, structured generation, signatures, agents and tools, memory, MCP, workflows, audio, and optimization.",
       "url": "ax-llm/skill.tar.gz",
-      "digest": "sha256:9a03422b4259c55877ade7ba5523709bc4f31f727b790d3be1a5063435a60466"
+      "digest": "sha256:6e6e97c6fd4fe6a7cef34e6ec6a8524cff064d1d8641bdc04d6dfbcaed35a2af"
     },
     {
       "name": "ax-ai",
@@ -76,7 +76,7 @@
       "type": "skill-md",
       "description": "This skill helps an LLM generate correct AxAgent memory retrieval, context-map, and dynamic skill-loading code using @ax-llm/ax. Use when the user asks about contextMap, AxAgentContextMap, onMemoriesSearch, memoriesCatalog, recall(...), inputs.memories, onLoadedMemories, onUsedMemories, onSkillsSearch, skillsCatalog, AxAgentCatalogSkill, discover({ skills }), onLoadedSkills, onUsedSkills, preloaded skills, preloading memories at forward time, relevanceRanking hints, loaded memory/skill IDs, or carrying memories across forward() calls.",
       "url": "ax-agent-memory-skills/SKILL.md",
-      "digest": "sha256:644d475058fb2db92673d1b75338b50bdebc847dfbc511a06c515846bc8020cd"
+      "digest": "sha256:7f7f56b76dc178ea4ab2a29e927e9048919985e6fd56c47ddafcff0540129d0c"
     },
     {
       "name": "ax-agent-observability",

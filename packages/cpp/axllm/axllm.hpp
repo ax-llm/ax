@@ -1405,8 +1405,8 @@ struct Core {
   static Value _resolve_agent_executor_model_policy(Value options);
   static Value _agent_eval_marks(Value state);
   static Value _agent_eval_function_calls(Value traces);
-  static Value _select_agent_executor_model(Value policy, Value actor_model_state);
   static Value _agent_eval_run(Value state, Value marks);
+  static Value _select_agent_executor_model(Value policy, Value actor_model_state);
   static Value _agent_compute_effective_chat_budget(Value base_budget, Value fixed_overhead_chars);
   static Value _agent_action_log_char_count(Value entries);
   static Value _build_agent_run_prediction(Value state, Value marks, Value completion, Value usage, Value trace);
@@ -1527,7 +1527,7 @@ struct Core {
   static Value _build_executor_inputs(Value state, Value values, Value distiller_payload);
   static Value _build_responder_inputs(Value state, Value values, Value executor_payload);
   static Value _agent_render_field_token(Value field);
-  static Value _build_responder_signature(Value sig, Value context_fields, Value citations);
+  static Value _build_responder_signature(Value sig, Value context_fields, Value citations, Value memories);
   static Value _resolve_agent_citations(Value options, Value sig);
   static Value _agent_collect_citation_ids(Value ids, Value node, Value depth);
   static Value _agent_begin_citation_checks(Value state, Value executor_payload);
@@ -1662,6 +1662,9 @@ struct Core {
   static Value _agent_responder_stage_forward(Value stage, Value client, Value values, Value options);
   static Value _agent_responder_stage_streaming_forward(Value stage, Value state, Value client, Value values, Value options, Value sink);
   static Value _agent_stream_retry_version(Value state, Value envelope);
+  static Value _agent_normalize_catalog_skill_entry(Value entry);
+  static Value _agent_resolve_responder_memories(Value options, Value policy_flags, Value responder_exclude);
+  static Value _agent_responder_memories_value(Value state, Value values);
   static Value _flow_factory(Value options);
   static Value _program_descriptor(Value kind, Value id, Value metadata);
   static Value _program_trace_event(Value program_id, Value kind, Value payload);

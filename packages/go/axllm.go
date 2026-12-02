@@ -77630,6 +77630,7 @@ func _agent_factory(args ...Value) (Value, error) {
 	var v_responder_description Value
 	var v_responder_exclude Value
 	var v_responder_exclude_camel Value
+	var v_responder_memories Value
 	var v_responder_options Value
 	var v_responder_options_camel Value
 	var v_responder_signature Value
@@ -77735,6 +77736,7 @@ func _agent_factory(args ...Value) (Value, error) {
 	_ = v_responder_description
 	_ = v_responder_exclude
 	_ = v_responder_exclude_camel
+	_ = v_responder_memories
 	_ = v_responder_options
 	_ = v_responder_options_camel
 	_ = v_responder_signature
@@ -77857,7 +77859,9 @@ func _agent_factory(args ...Value) (Value, error) {
 	if err := coreSet(v_state, "llm_query_description", v_llm_query_description); err != nil { return nil, err }
 	{ v, err := _resolve_agent_citations(v_options, v_sig); if err != nil { return nil, err }; v_citations = v }
 	if err := coreSet(v_state, "citations", v_citations); err != nil { return nil, err }
-	{ v, err := _build_responder_signature(v_sig, v_context_fields, v_citations); if err != nil { return nil, err }; v_responder_signature = v }
+	{ v, err := _agent_resolve_responder_memories(v_options, v_policy_flags, v_responder_exclude); if err != nil { return nil, err }; v_responder_memories = v }
+	if err := coreSet(v_state, "responder_memories", v_responder_memories); err != nil { return nil, err }
+	{ v, err := _build_responder_signature(v_sig, v_context_fields, v_citations, v_responder_memories); if err != nil { return nil, err }; v_responder_signature = v }
 	if err := coreSet(v_state, "responder_signature", v_responder_signature); err != nil { return nil, err }
 	if err := coreSet(v_state, "chat_log", v_chat_log); err != nil { return nil, err }
 	if err := coreSet(v_state, "usage", v_usage); err != nil { return nil, err }
@@ -81886,100 +81890,6 @@ func _agent_eval_function_calls(args ...Value) (Value, error) {
 	return v_calls, nil
 }
 
-func _select_agent_executor_model(args ...Value) (Value, error) {
-	axirCoverageMark("_select_agent_executor_model")
-	var v_policy Value
-	var v_actor_model_state Value
-	var v_above Value
-	var v_entry Value
-	var v_error_trigger Value
-	var v_errors Value
-	var v_has_above Value
-	var v_is_list Value
-	var v_matched Value
-	var v_matched_is_list Value
-	var v_model Value
-	var v_namespace Value
-	var v_namespace_match Value
-	var v_namespaces Value
-	var v_namespaces_is_list Value
-	var v_none Value
-	var v_selected Value
-	var v_trigger Value
-	if len(args) > 0 { v_policy = args[0] }
-	_ = v_policy
-	if len(args) > 1 { v_actor_model_state = args[1] }
-	_ = v_actor_model_state
-	_ = v_above
-	_ = v_entry
-	_ = v_error_trigger
-	_ = v_errors
-	_ = v_has_above
-	_ = v_is_list
-	_ = v_matched
-	_ = v_matched_is_list
-	_ = v_model
-	_ = v_namespace
-	_ = v_namespace_match
-	_ = v_namespaces
-	_ = v_namespaces_is_list
-	_ = v_none
-	_ = v_selected
-	_ = v_trigger
-	v_none = _core_none()
-	v_is_list = coreTypeIs(v_policy, "list")
-	if coreTruthy(v_is_list) {
-	// empty
-	} else {
-		return v_none, nil
-	}
-	v_errors = coreGet(v_actor_model_state, "consecutiveErrorTurns", 0)
-	v_matched = coreGet(v_actor_model_state, "matchedNamespaces", nil)
-	v_matched_is_list = coreTypeIs(v_matched, "list")
-	if coreTruthy(v_matched_is_list) {
-	// empty
-	} else {
-		v_matched = MutableArray()
-	}
-	v_selected = _core_none()
-	for _, v_entry = range coreIter(v_policy) {
-		v_model = coreGet(v_entry, "model", "")
-		v_above = coreGet(v_entry, "aboveErrorTurns", nil)
-		v_namespaces = coreGet(v_entry, "namespaces", nil)
-		v_trigger = false
-		v_has_above = _core_is_not_none(v_above)
-		if coreTruthy(v_has_above) {
-			v_error_trigger = _core_gte(v_errors, v_above)
-			if coreTruthy(v_error_trigger) {
-				v_trigger = true
-			} else {
-			// empty
-			}
-		} else {
-		// empty
-		}
-		v_namespaces_is_list = coreTypeIs(v_namespaces, "list")
-		if coreTruthy(v_namespaces_is_list) {
-			for _, v_namespace = range coreIter(v_namespaces) {
-				v_namespace_match = _core_contains(v_matched, v_namespace)
-				if coreTruthy(v_namespace_match) {
-					v_trigger = true
-				} else {
-				// empty
-				}
-			}
-		} else {
-		// empty
-		}
-		if coreTruthy(v_trigger) {
-			v_selected = v_model
-		} else {
-		// empty
-		}
-	}
-	return v_selected, nil
-}
-
 func _agent_eval_run(args ...Value) (Value, error) {
 	axirCoverageMark("_agent_eval_run")
 	var v_state Value
@@ -82157,6 +82067,100 @@ func _agent_eval_run(args ...Value) (Value, error) {
 	if err := coreSet(v_run, "turnCount", v_turn_count); err != nil { return nil, err }
 	if err := coreSet(v_run, "failureSignals", v_signals); err != nil { return nil, err }
 	return v_run, nil
+}
+
+func _select_agent_executor_model(args ...Value) (Value, error) {
+	axirCoverageMark("_select_agent_executor_model")
+	var v_policy Value
+	var v_actor_model_state Value
+	var v_above Value
+	var v_entry Value
+	var v_error_trigger Value
+	var v_errors Value
+	var v_has_above Value
+	var v_is_list Value
+	var v_matched Value
+	var v_matched_is_list Value
+	var v_model Value
+	var v_namespace Value
+	var v_namespace_match Value
+	var v_namespaces Value
+	var v_namespaces_is_list Value
+	var v_none Value
+	var v_selected Value
+	var v_trigger Value
+	if len(args) > 0 { v_policy = args[0] }
+	_ = v_policy
+	if len(args) > 1 { v_actor_model_state = args[1] }
+	_ = v_actor_model_state
+	_ = v_above
+	_ = v_entry
+	_ = v_error_trigger
+	_ = v_errors
+	_ = v_has_above
+	_ = v_is_list
+	_ = v_matched
+	_ = v_matched_is_list
+	_ = v_model
+	_ = v_namespace
+	_ = v_namespace_match
+	_ = v_namespaces
+	_ = v_namespaces_is_list
+	_ = v_none
+	_ = v_selected
+	_ = v_trigger
+	v_none = _core_none()
+	v_is_list = coreTypeIs(v_policy, "list")
+	if coreTruthy(v_is_list) {
+	// empty
+	} else {
+		return v_none, nil
+	}
+	v_errors = coreGet(v_actor_model_state, "consecutiveErrorTurns", 0)
+	v_matched = coreGet(v_actor_model_state, "matchedNamespaces", nil)
+	v_matched_is_list = coreTypeIs(v_matched, "list")
+	if coreTruthy(v_matched_is_list) {
+	// empty
+	} else {
+		v_matched = MutableArray()
+	}
+	v_selected = _core_none()
+	for _, v_entry = range coreIter(v_policy) {
+		v_model = coreGet(v_entry, "model", "")
+		v_above = coreGet(v_entry, "aboveErrorTurns", nil)
+		v_namespaces = coreGet(v_entry, "namespaces", nil)
+		v_trigger = false
+		v_has_above = _core_is_not_none(v_above)
+		if coreTruthy(v_has_above) {
+			v_error_trigger = _core_gte(v_errors, v_above)
+			if coreTruthy(v_error_trigger) {
+				v_trigger = true
+			} else {
+			// empty
+			}
+		} else {
+		// empty
+		}
+		v_namespaces_is_list = coreTypeIs(v_namespaces, "list")
+		if coreTruthy(v_namespaces_is_list) {
+			for _, v_namespace = range coreIter(v_namespaces) {
+				v_namespace_match = _core_contains(v_matched, v_namespace)
+				if coreTruthy(v_namespace_match) {
+					v_trigger = true
+				} else {
+				// empty
+				}
+			}
+		} else {
+		// empty
+		}
+		if coreTruthy(v_trigger) {
+			v_selected = v_model
+		} else {
+		// empty
+		}
+	}
+	return v_selected, nil
 }
 
 func _agent_compute_effective_chat_budget(args ...Value) (Value, error) {
@@ -86854,14 +86858,9 @@ func _agent_merge_skill_results(args ...Value) (Value, error) {
 func _agent_normalize_skill_catalog(args ...Value) (Value, error) {
 	axirCoverageMark("_agent_normalize_skill_catalog")
 	var v_catalog Value
-	var v_base Value
-	var v_base_count Value
 	var v_catalog_by_id Value
 	var v_catalog_is_list Value
-	var v_description_is_string Value
-	var v_description_raw Value
 	var v_empty Value
-	var v_has_base Value
 	var v_id Value
 	var v_ids Value
 	var v_item Value
@@ -86873,14 +86872,9 @@ func _agent_normalize_skill_catalog(args ...Value) (Value, error) {
 	var v_valid Value
 	if len(args) > 0 { v_catalog = args[0] }
 	_ = v_catalog
-	_ = v_base
-	_ = v_base_count
 	_ = v_catalog_by_id
 	_ = v_catalog_is_list
-	_ = v_description_is_string
-	_ = v_description_raw
 	_ = v_empty
-	_ = v_has_base
 	_ = v_id
 	_ = v_ids
 	_ = v_item
@@ -86891,22 +86885,14 @@ func _agent_normalize_skill_catalog(args ...Value) (Value, error) {
 	_ = v_sorted_ids
 	_ = v_valid
 	v_empty = MutableArray()
-	{ v, err := _agent_merge_skill_results(v_empty, v_catalog); if err != nil { return nil, err }; v_base = v }
 	v_catalog_by_id = Object()
 	v_catalog_is_list = coreTypeIs(v_catalog, "list")
 	if coreTruthy(v_catalog_is_list) {
 		for _, v_raw = range coreIter(v_catalog) {
-			{ v, err := _agent_normalize_skill_entry(v_raw); if err != nil { return nil, err }; v_normalized = v }
+			{ v, err := _agent_normalize_catalog_skill_entry(v_raw); if err != nil { return nil, err }; v_normalized = v }
 			v_valid = coreTypeIs(v_normalized, "object")
 			if coreTruthy(v_valid) {
 				v_id = coreGet(v_normalized, "id", nil)
-				v_description_raw = coreGet(v_raw, "description", nil)
-				v_description_is_string = coreTypeIs(v_description_raw, "string")
-				if coreTruthy(v_description_is_string) {
-					if err := coreSet(v_normalized, "description", v_description_raw); err != nil { return nil, err }
-				} else {
-				// empty
-				}
 				if err := coreSet(v_catalog_by_id, v_id, v_normalized); err != nil { return nil, err }
 			} else {
 			// empty
@@ -86915,21 +86901,14 @@ func _agent_normalize_skill_catalog(args ...Value) (Value, error) {
 	} else {
 	// empty
 	}
-	v_base_count = _core_len(v_base)
-	v_has_base = _core_gt(v_base_count, 0)
-	if coreTruthy(v_has_base) {
-		v_ids = _core_map_keys(v_catalog_by_id)
-		v_sorted_ids = _core_sorted_strings(v_ids)
-		v_out = MutableArray()
-		for _, v_sorted_id = range coreIter(v_sorted_ids) {
-			v_item = coreGet(v_catalog_by_id, v_sorted_id, nil)
-			v_out = coreAppend(v_out, v_item)
-		}
-		return v_out, nil
-	} else {
-	// empty
+	v_ids = _core_map_keys(v_catalog_by_id)
+	v_sorted_ids = _core_sorted_strings(v_ids)
+	v_out = MutableArray()
+	for _, v_sorted_id = range coreIter(v_sorted_ids) {
+		v_item = coreGet(v_catalog_by_id, v_sorted_id, nil)
+		v_out = coreAppend(v_out, v_item)
 	}
-	return v_empty, nil
+	return v_out, nil
 }
 
 func _agent_catalog_skill_search(args ...Value) (Value, error) {
@@ -86948,9 +86927,11 @@ func _agent_catalog_skill_search(args ...Value) (Value, error) {
 	var v_docs Value
 	var v_fields Value
 	var v_fresh Value
+	var v_has_content Value
 	var v_has_description Value
 	var v_id Value
 	var v_id_field Value
+	var v_loadable Value
 	var v_matched_id Value
 	var v_matched_ids Value
 	var v_matches Value
@@ -86982,9 +86963,11 @@ func _agent_catalog_skill_search(args ...Value) (Value, error) {
 	_ = v_docs
 	_ = v_fields
 	_ = v_fresh
+	_ = v_has_content
 	_ = v_has_description
 	_ = v_id
 	_ = v_id_field
+	_ = v_loadable
 	_ = v_matched_id
 	_ = v_matched_ids
 	_ = v_matches
@@ -87057,10 +87040,12 @@ func _agent_catalog_skill_search(args ...Value) (Value, error) {
 		for _, v_catalog_skill = range coreIter(v_catalog) {
 			v_catalog_id = coreGet(v_catalog_skill, "id", "")
 			v_matches = _core_eq(v_catalog_id, v_matched_id)
-			if coreTruthy(v_matches) {
+			v_result_content = coreGet(v_catalog_skill, "content", nil)
+			v_has_content = coreTypeIs(v_result_content, "string")
+			v_loadable = _core_and(v_matches, v_has_content)
+			if coreTruthy(v_loadable) {
 				v_result = Object()
 				v_result_name = coreGet(v_catalog_skill, "name", v_catalog_id)
-				v_result_content = coreGet(v_catalog_skill, "content", "")
 				if err := coreSet(v_result, "id", v_catalog_id); err != nil { return nil, err }
 				if err := coreSet(v_result, "name", v_result_name); err != nil { return nil, err }
 				if err := coreSet(v_result, "content", v_result_content); err != nil { return nil, err }
@@ -93515,6 +93500,7 @@ func _build_responder_inputs(args ...Value) (Value, error) {
 	var v_non_ctx Value
 	var v_ordered_payload Value
 	var v_out Value
+	var v_responder_memories Value
 	var v_split Value
 	var v_task Value
 	if len(args) > 0 { v_state = args[0] }
@@ -93538,6 +93524,7 @@ func _build_responder_inputs(args ...Value) (Value, error) {
 	_ = v_non_ctx
 	_ = v_ordered_payload
 	_ = v_out
+	_ = v_responder_memories
 	_ = v_split
 	_ = v_task
 	v_empty_list = MutableArray()
@@ -93569,6 +93556,12 @@ func _build_responder_inputs(args ...Value) (Value, error) {
 	for _, v_key = range coreIter(v_exclude) {
 		_core_map_delete(v_out, v_key)
 		_core_map_delete(v_non_ctx, v_key)
+	}
+	v_responder_memories = coreGet(v_state, "responder_memories", false)
+	if coreTruthy(v_responder_memories) {
+		{ v, err := _agent_responder_memories_value(v_state, v_out); if err != nil { return nil, err }; v_out = v }
+	} else {
+	// empty
 	}
 	return v_out, nil
 }
@@ -93695,6 +93688,7 @@ func _build_responder_signature(args ...Value) (Value, error) {
 	var v_sig Value
 	var v_context_fields Value
 	var v_citations Value
+	var v_memories Value
 	var v_body_parts Value
 	var v_citations_description Value
 	var v_citations_enabled Value
@@ -93705,6 +93699,7 @@ func _build_responder_signature(args ...Value) (Value, error) {
 	var v_ctx_field Value
 	var v_ctx_tok Value
 	var v_ctx_type Value
+	var v_declares_memories Value
 	var v_desc_none Value
 	var v_description Value
 	var v_empty_list Value
@@ -93716,6 +93711,12 @@ func _build_responder_signature(args ...Value) (Value, error) {
 	var v_input_tokens Value
 	var v_inputs_joined Value
 	var v_is_context Value
+	var v_is_memories_name Value
+	var v_mem_field Value
+	var v_mem_fname Value
+	var v_memories_field Value
+	var v_memories_tok Value
+	var v_memories_type Value
 	var v_not_context Value
 	var v_ofield Value
 	var v_otok Value
@@ -93730,6 +93731,8 @@ func _build_responder_signature(args ...Value) (Value, error) {
 	_ = v_context_fields
 	if len(args) > 2 { v_citations = args[2] }
 	_ = v_citations
+	if len(args) > 3 { v_memories = args[3] }
+	_ = v_memories
 	_ = v_body_parts
 	_ = v_citations_description
 	_ = v_citations_enabled
@@ -93740,6 +93743,7 @@ func _build_responder_signature(args ...Value) (Value, error) {
 	_ = v_ctx_field
 	_ = v_ctx_tok
 	_ = v_ctx_type
+	_ = v_declares_memories
 	_ = v_desc_none
 	_ = v_description
 	_ = v_empty_list
@@ -93751,6 +93755,12 @@ func _build_responder_signature(args ...Value) (Value, error) {
 	_ = v_input_tokens
 	_ = v_inputs_joined
 	_ = v_is_context
+	_ = v_is_memories_name
+	_ = v_mem_field
+	_ = v_mem_fname
+	_ = v_memories_field
+	_ = v_memories_tok
+	_ = v_memories_type
 	_ = v_not_context
 	_ = v_ofield
 	_ = v_otok
@@ -93780,6 +93790,33 @@ func _build_responder_signature(args ...Value) (Value, error) {
 		} else {
 		// empty
 		}
+	}
+	if coreTruthy(v_memories) {
+		v_declares_memories = false
+		for _, v_mem_field = range coreIter(v_input_fields) {
+			v_mem_fname = coreGet(v_mem_field, "name", "")
+			v_is_memories_name = _core_eq(v_mem_fname, "memories")
+			if coreTruthy(v_is_memories_name) {
+				v_declares_memories = true
+			} else {
+			// empty
+			}
+		}
+		if coreTruthy(v_declares_memories) {
+		// empty
+		} else {
+			v_memories_field = Object()
+			if err := coreSet(v_memories_field, "name", "memories"); err != nil { return nil, err }
+			v_memories_type = Object()
+			if err := coreSet(v_memories_type, "name", "string"); err != nil { return nil, err }
+			if err := coreSet(v_memories_field, "type", v_memories_type); err != nil { return nil, err }
+			if err := coreSet(v_memories_field, "is_optional", true); err != nil { return nil, err }
+			if err := coreSet(v_memories_field, "description", "Memories loaded for this run (facts, preferences, prior context), rendered as markdown blocks with `ID:` lines. Apply the ones that bear on the answer."); err != nil { return nil, err }
+			{ v, err := _agent_render_field_token(v_memories_field); if err != nil { return nil, err }; v_memories_tok = v }
+			v_input_tokens = coreAppend(v_input_tokens, v_memories_tok)
+		}
+	} else {
+	// empty
 	}
 	v_ctx_field = Object()
 	if err := coreSet(v_ctx_field, "name", "contextData"); err != nil { return nil, err }
@@ -105805,6 +105842,166 @@ func _agent_stream_retry_version(args ...Value) (Value, error) {
 	v_out = _core_map_merge(v_out, v_envelope)
 	if err := coreSet(v_out, "version", v_shifted); err != nil { return nil, err }
 	return v_out, nil
+}
+
+func _agent_normalize_catalog_skill_entry(args ...Value) (Value, error) {
+	axirCoverageMark("_agent_normalize_catalog_skill_entry")
+	var v_entry Value
+	var v_content Value
+	var v_content_is_string Value
+	var v_description Value
+	var v_description_is_string Value
+	var v_id Value
+	var v_id_has_value Value
+	var v_id_is_string Value
+	var v_id_raw Value
+	var v_id_trimmed Value
+	var v_is_map Value
+	var v_name Value
+	var v_name_empty Value
+	var v_name_is_string Value
+	var v_name_raw Value
+	var v_none Value
+	var v_out Value
+	if len(args) > 0 { v_entry = args[0] }
+	_ = v_entry
+	_ = v_content
+	_ = v_content_is_string
+	_ = v_description
+	_ = v_description_is_string
+	_ = v_id
+	_ = v_id_has_value
+	_ = v_id_is_string
+	_ = v_id_raw
+	_ = v_id_trimmed
+	_ = v_is_map
+	_ = v_name
+	_ = v_name_empty
+	_ = v_name_is_string
+	_ = v_name_raw
+	_ = v_none
+	_ = v_out
+	v_is_map = coreTypeIs(v_entry, "object")
+	if coreTruthy(v_is_map) {
+	// empty
+	} else {
+		v_none = _core_none()
+		return v_none, nil
+	}
+	v_name_raw = coreGet(v_entry, "name", nil)
+	v_name_is_string = coreTypeIs(v_name_raw, "string")
+	if coreTruthy(v_name_is_string) {
+	// empty
+	} else {
+		v_none = _core_none()
+		return v_none, nil
+	}
+	v_name = coreStringTrim(v_name_raw)
+	v_name_empty = _core_eq(v_name, "")
+	if coreTruthy(v_name_empty) {
+		v_none = _core_none()
+		return v_none, nil
+	} else {
+	// empty
+	}
+	v_id_raw = coreGet(v_entry, "id", v_name)
+	v_id = v_name
+	v_id_is_string = coreTypeIs(v_id_raw, "string")
+	if coreTruthy(v_id_is_string) {
+		v_id_trimmed = coreStringTrim(v_id_raw)
+		v_id_has_value = _core_ne(v_id_trimmed, "")
+		if coreTruthy(v_id_has_value) {
+			v_id = v_id_trimmed
+		} else {
+		// empty
+		}
+	} else {
+	// empty
+	}
+	v_out = Object()
+	if err := coreSet(v_out, "id", v_id); err != nil { return nil, err }
+	if err := coreSet(v_out, "name", v_name); err != nil { return nil, err }
+	v_content = coreGet(v_entry, "content", nil)
+	v_content_is_string = coreTypeIs(v_content, "string")
+	if coreTruthy(v_content_is_string) {
+		if err := coreSet(v_out, "content", v_content); err != nil { return nil, err }
+	} else {
+	// empty
+	}
+	v_description = coreGet(v_entry, "description", nil)
+	v_description_is_string = coreTypeIs(v_description, "string")
+	if coreTruthy(v_description_is_string) {
+		if err := coreSet(v_out, "description", v_description); err != nil { return nil, err }
+	} else {
+	// empty
+	}
+	return v_out, nil
+}
+
+func _agent_resolve_responder_memories(args ...Value) (Value, error) {
+	axirCoverageMark("_agent_resolve_responder_memories")
+	var v_options Value
+	var v_policy_flags Value
+	var v_responder_exclude Value
+	var v_camel Value
+	var v_enabled Value
+	var v_excluded Value
+	var v_memories_mode Value
+	var v_not_excluded Value
+	var v_on Value
+	var v_requested Value
+	var v_requested_on Value
+	if len(args) > 0 { v_options = args[0] }
+	_ = v_options
+	if len(args) > 1 { v_policy_flags = args[1] }
+	_ = v_policy_flags
+	if len(args) > 2 { v_responder_exclude = args[2] }
+	_ = v_responder_exclude
+	_ = v_camel
+	_ = v_enabled
+	_ = v_excluded
+	_ = v_memories_mode
+	_ = v_not_excluded
+	_ = v_on
+	_ = v_requested
+	_ = v_requested_on
+	v_camel = coreGet(v_options, "responderMemories", false)
+	v_requested = coreGet(v_options, "responder_memories", v_camel)
+	v_requested_on = _core_eq(v_requested, true)
+	v_memories_mode = coreGet(v_policy_flags, "memoriesMode", false)
+	v_excluded = _core_contains(v_responder_exclude, "memories")
+	v_not_excluded = _core_not(v_excluded)
+	v_on = _core_and(v_requested_on, v_memories_mode)
+	v_enabled = _core_and(v_on, v_not_excluded)
+	return v_enabled, nil
+}
+
+func _agent_responder_memories_value(args ...Value) (Value, error) {
+	axirCoverageMark("_agent_responder_memories_value")
+	var v_state Value
+	var v_values Value
+	var v_empty_list Value
+	var v_has_memories Value
+	var v_loaded_memories Value
+	var v_memories_text Value
+	if len(args) > 0 { v_state = args[0] }
+	_ = v_state
+	if len(args) > 1 { v_values = args[1] }
+	_ = v_values
+	_ = v_empty_list
+	_ = v_has_memories
+	_ = v_loaded_memories
+	_ = v_memories_text
+	v_empty_list = MutableArray()
+	v_loaded_memories = coreGet(v_state, "loaded_memories", v_empty_list)
+	{ v, err := _agent_render_loaded_memories(v_loaded_memories); if err != nil { return nil, err }; v_memories_text = v }
+	v_has_memories = _core_truthy(v_memories_text)
+	if coreTruthy(v_has_memories) {
+		if err := coreSet(v_values, "memories", v_memories_text); err != nil { return nil, err }
+	} else {
+		_core_map_delete(v_values, "memories")
+	}
+	return v_values, nil
 }
 
 func _flow_factory(args ...Value) (Value, error) {

@@ -120,7 +120,9 @@ export function createCatalogSkillsSearch(
       { text: skill.id, identifier: true },
       { text: skill.name, weight: 2 },
       ...(skill.description ? [{ text: skill.description, weight: 2 }] : []),
-      { text: skill.content.slice(0, SKILLS_CATALOG_RANK_CONTENT_CHARS) },
+      {
+        text: (skill.content ?? '').slice(0, SKILLS_CATALOG_RANK_CONTENT_CHARS),
+      },
     ],
   }));
   const byId = new Map(catalog.map((skill) => [skill.id, skill]));
@@ -138,10 +140,16 @@ export function createCatalogSkillsSearch(
         }
       }
     }
-    return matchedIds
-      .map((id) => byId.get(id))
-      .filter((skill): skill is AxAgentCatalogSkill => skill !== undefined)
-      .map(({ id, name, content }) => ({ id, name, content }));
+    return (
+      matchedIds
+        .map((id) => byId.get(id))
+        // An entry listed without content has no guide to load.
+        .filter(
+          (skill): skill is AxAgentCatalogSkill & { content: string } =>
+            typeof skill?.content === 'string'
+        )
+        .map(({ id, name, content }) => ({ id, name, content }))
+    );
   };
 }
 
@@ -161,7 +169,9 @@ export function rankCatalogSkills(
       { text: skill.id, identifier: true },
       { text: skill.name, weight: 2 },
       ...(skill.description ? [{ text: skill.description, weight: 2 }] : []),
-      { text: skill.content.slice(0, SKILLS_CATALOG_RANK_CONTENT_CHARS) },
+      {
+        text: (skill.content ?? '').slice(0, SKILLS_CATALOG_RANK_CONTENT_CHARS),
+      },
     ],
   }));
   const nameById = new Map(catalog.map((skill) => [skill.id, skill.name]));

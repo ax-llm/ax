@@ -1,19 +1,34 @@
 import { type AxIField, f } from '../../dsp/sig.js';
 
+/** Description of the responder's optional `memories` input. */
+export const RESPONDER_MEMORIES_FIELD_DESCRIPTION =
+  'Memories loaded for this run (facts, preferences, prior context), rendered as markdown blocks with `ID:` lines. Apply the ones that bear on the answer.';
+
 /**
  * Build the signature consumed by the **responder** stage:
- *   { ...nonContextInputs, contextData } -> outputFields
+ *   { ...nonContextInputs, memories?, contextData } -> outputFields
  *
  * `contextData` is the reshape of the upstream actor's `final(task, evidence)`
- * payload (see `buildResponderContextData`). Output fields are the agent's
- * own user-facing outputs.
+ * payload (see `buildResponderContextData`). `memories` is present only with
+ * the agent's `responderMemories` option. Output fields are the agent's own
+ * user-facing outputs.
  */
 export function buildFinalResponderSignature(
   nonContextInputs: readonly AxIField[],
-  outputFields: readonly AxIField[]
+  outputFields: readonly AxIField[],
+  options?: Readonly<{ memories?: boolean }>
 ) {
-  return f()
-    .addInputFields(nonContextInputs)
+  let builder = f().addInputFields(nonContextInputs);
+  if (
+    options?.memories &&
+    !nonContextInputs.some((field) => field.name === 'memories')
+  ) {
+    builder = builder.input(
+      'memories',
+      f.string(RESPONDER_MEMORIES_FIELD_DESCRIPTION).optional()
+    );
+  }
+  return builder
     .input(
       'contextData',
       f.json('Context data to help synthesize the final answer.')

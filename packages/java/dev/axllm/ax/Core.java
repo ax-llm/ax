@@ -37231,7 +37231,9 @@ final class Core {
     Core.set(state, "llm_query_description", llm_query_description);
     Object citations = Core._resolve_agent_citations(options, sig);
     Core.set(state, "citations", citations);
-    Object responder_signature = Core._build_responder_signature(sig, context_fields, citations);
+    Object responder_memories = Core._agent_resolve_responder_memories(options, policy_flags, responder_exclude);
+    Core.set(state, "responder_memories", responder_memories);
+    Object responder_signature = Core._build_responder_signature(sig, context_fields, citations, responder_memories);
     Core.set(state, "responder_signature", responder_signature);
     Core.set(state, "chat_log", chat_log);
     Core.set(state, "usage", usage);
@@ -39279,54 +39281,6 @@ final class Core {
     return calls;
   }
 
-  static Object _select_agent_executor_model(Object policy, Object actor_model_state) {
-    axirCoverageMark("_select_agent_executor_model");
-    Object none = Core.none();
-    Object is_list = Core.typeIs(policy, "list");
-    if (Core.truthy(is_list)) {
-      // empty
-    }
-    if (!Core.truthy(is_list)) {
-      return none;
-    }
-    Object errors = Core.get(actor_model_state, "consecutiveErrorTurns", 0);
-    Object matched = Core.get(actor_model_state, "matchedNamespaces", null);
-    Object matched_is_list = Core.typeIs(matched, "list");
-    if (Core.truthy(matched_is_list)) {
-      // empty
-    }
-    if (!Core.truthy(matched_is_list)) {
-      matched = new java.util.ArrayList<Object>();
-    }
-    Object selected = Core.none();
-    for (Object entry : Core.iter(policy)) {
-      Object model = Core.get(entry, "model", "");
-      Object above = Core.get(entry, "aboveErrorTurns", null);
-      Object namespaces = Core.get(entry, "namespaces", null);
-      Object trigger = Boolean.FALSE;
-      Object has_above = Core.isNotNone(above);
-      if (Core.truthy(has_above)) {
-        Object error_trigger = Core.gte(errors, above);
-        if (Core.truthy(error_trigger)) {
-          trigger = Boolean.TRUE;
-        }
-      }
-      Object namespaces_is_list = Core.typeIs(namespaces, "list");
-      if (Core.truthy(namespaces_is_list)) {
-        for (Object namespace : Core.iter(namespaces)) {
-          Object namespace_match = Core.contains(matched, namespace);
-          if (Core.truthy(namespace_match)) {
-            trigger = Boolean.TRUE;
-          }
-        }
-      }
-      if (Core.truthy(trigger)) {
-        selected = model;
-      }
-    }
-    return selected;
-  }
-
   static Object _agent_eval_run(Object state, Object marks) {
     axirCoverageMark("_agent_eval_run");
     Object empty_list = new java.util.ArrayList<Object>();
@@ -39406,6 +39360,54 @@ final class Core {
     Core.set(run, "turnCount", turn_count);
     Core.set(run, "failureSignals", signals);
     return run;
+  }
+
+  static Object _select_agent_executor_model(Object policy, Object actor_model_state) {
+    axirCoverageMark("_select_agent_executor_model");
+    Object none = Core.none();
+    Object is_list = Core.typeIs(policy, "list");
+    if (Core.truthy(is_list)) {
+      // empty
+    }
+    if (!Core.truthy(is_list)) {
+      return none;
+    }
+    Object errors = Core.get(actor_model_state, "consecutiveErrorTurns", 0);
+    Object matched = Core.get(actor_model_state, "matchedNamespaces", null);
+    Object matched_is_list = Core.typeIs(matched, "list");
+    if (Core.truthy(matched_is_list)) {
+      // empty
+    }
+    if (!Core.truthy(matched_is_list)) {
+      matched = new java.util.ArrayList<Object>();
+    }
+    Object selected = Core.none();
+    for (Object entry : Core.iter(policy)) {
+      Object model = Core.get(entry, "model", "");
+      Object above = Core.get(entry, "aboveErrorTurns", null);
+      Object namespaces = Core.get(entry, "namespaces", null);
+      Object trigger = Boolean.FALSE;
+      Object has_above = Core.isNotNone(above);
+      if (Core.truthy(has_above)) {
+        Object error_trigger = Core.gte(errors, above);
+        if (Core.truthy(error_trigger)) {
+          trigger = Boolean.TRUE;
+        }
+      }
+      Object namespaces_is_list = Core.typeIs(namespaces, "list");
+      if (Core.truthy(namespaces_is_list)) {
+        for (Object namespace : Core.iter(namespaces)) {
+          Object namespace_match = Core.contains(matched, namespace);
+          if (Core.truthy(namespace_match)) {
+            trigger = Boolean.TRUE;
+          }
+        }
+      }
+      if (Core.truthy(trigger)) {
+        selected = model;
+      }
+    }
+    return selected;
   }
 
   static Object _agent_compute_effective_chat_budget(Object base_budget, Object fixed_overhead_chars) {
@@ -41625,37 +41627,26 @@ final class Core {
   static Object _agent_normalize_skill_catalog(Object catalog) {
     axirCoverageMark("_agent_normalize_skill_catalog");
     Object empty = new java.util.ArrayList<Object>();
-    Object base = Core._agent_merge_skill_results(empty, catalog);
     Object catalog_by_id = new java.util.LinkedHashMap<String, Object>();
     Object catalog_is_list = Core.typeIs(catalog, "list");
     if (Core.truthy(catalog_is_list)) {
       for (Object raw : Core.iter(catalog)) {
-        Object normalized = Core._agent_normalize_skill_entry(raw);
+        Object normalized = Core._agent_normalize_catalog_skill_entry(raw);
         Object valid = Core.typeIs(normalized, "object");
         if (Core.truthy(valid)) {
           Object id = Core.get(normalized, "id", null);
-          Object description_raw = Core.get(raw, "description", null);
-          Object description_is_string = Core.typeIs(description_raw, "string");
-          if (Core.truthy(description_is_string)) {
-            Core.set(normalized, "description", description_raw);
-          }
           Core.set(catalog_by_id, id, normalized);
         }
       }
     }
-    Object base_count = Core.len(base);
-    Object has_base = Core.gt(base_count, 0);
-    if (Core.truthy(has_base)) {
-      Object ids = Core.mapKeys(catalog_by_id);
-      Object sorted_ids = Core.sortedStrings(ids);
-      Object out = new java.util.ArrayList<Object>();
-      for (Object sorted_id : Core.iter(sorted_ids)) {
-        Object item = Core.get(catalog_by_id, sorted_id, null);
-        Core.append(out, item);
-      }
-      return out;
+    Object ids = Core.mapKeys(catalog_by_id);
+    Object sorted_ids = Core.sortedStrings(ids);
+    Object out = new java.util.ArrayList<Object>();
+    for (Object sorted_id : Core.iter(sorted_ids)) {
+      Object item = Core.get(catalog_by_id, sorted_id, null);
+      Core.append(out, item);
     }
-    return empty;
+    return out;
   }
 
   static Object _agent_catalog_skill_search(Object catalog, Object searches) {
@@ -41713,10 +41704,12 @@ final class Core {
       for (Object catalog_skill : Core.iter(catalog)) {
         Object catalog_id = Core.get(catalog_skill, "id", "");
         Object matches = Core.eq(catalog_id, matched_id);
-        if (Core.truthy(matches)) {
+        Object result_content = Core.get(catalog_skill, "content", null);
+        Object has_content = Core.typeIs(result_content, "string");
+        Object loadable = Core.and(matches, has_content);
+        if (Core.truthy(loadable)) {
           Object result = new java.util.LinkedHashMap<String, Object>();
           Object result_name = Core.get(catalog_skill, "name", catalog_id);
-          Object result_content = Core.get(catalog_skill, "content", "");
           Core.set(result, "id", catalog_id);
           Core.set(result, "name", result_name);
           Core.set(result, "content", result_content);
@@ -44833,6 +44826,10 @@ final class Core {
       Core.mapDelete(out, key);
       Core.mapDelete(non_ctx, key);
     }
+    Object responder_memories = Core.get(state, "responder_memories", Boolean.FALSE);
+    if (Core.truthy(responder_memories)) {
+      out = Core._agent_responder_memories_value(state, out);
+    }
     return out;
   }
 
@@ -44892,7 +44889,7 @@ final class Core {
     return result;
   }
 
-  static Object _build_responder_signature(Object sig, Object context_fields, Object citations) {
+  static Object _build_responder_signature(Object sig, Object context_fields, Object citations, Object memories) {
     axirCoverageMark("_build_responder_signature");
     Object empty_list = new java.util.ArrayList<Object>();
     Object input_fields = Core.get(sig, "input_fields", empty_list);
@@ -44910,6 +44907,30 @@ final class Core {
       if (Core.truthy(not_context)) {
         Object tok = Core._agent_render_field_token(field);
         Core.append(input_tokens, tok);
+      }
+    }
+    if (Core.truthy(memories)) {
+      Object declares_memories = Boolean.FALSE;
+      for (Object mem_field : Core.iter(input_fields)) {
+        Object mem_fname = Core.get(mem_field, "name", "");
+        Object is_memories_name = Core.eq(mem_fname, "memories");
+        if (Core.truthy(is_memories_name)) {
+          declares_memories = Boolean.TRUE;
+        }
+      }
+      if (Core.truthy(declares_memories)) {
+        // empty
+      }
+      if (!Core.truthy(declares_memories)) {
+        Object memories_field = new java.util.LinkedHashMap<String, Object>();
+        Core.set(memories_field, "name", "memories");
+        Object memories_type = new java.util.LinkedHashMap<String, Object>();
+        Core.set(memories_type, "name", "string");
+        Core.set(memories_field, "type", memories_type);
+        Core.set(memories_field, "is_optional", Boolean.TRUE);
+        Core.set(memories_field, "description", "Memories loaded for this run (facts, preferences, prior context), rendered as markdown blocks with `ID:` lines. Apply the ones that bear on the answer.");
+        Object memories_tok = Core._agent_render_field_token(memories_field);
+        Core.append(input_tokens, memories_tok);
       }
     }
     Object ctx_field = new java.util.LinkedHashMap<String, Object>();
@@ -50614,6 +50635,85 @@ final class Core {
     out = Core.mapMerge(out, envelope);
     Core.set(out, "version", shifted);
     return out;
+  }
+
+  static Object _agent_normalize_catalog_skill_entry(Object entry) {
+    axirCoverageMark("_agent_normalize_catalog_skill_entry");
+    Object is_map = Core.typeIs(entry, "object");
+    if (Core.truthy(is_map)) {
+      // empty
+    }
+    if (!Core.truthy(is_map)) {
+      Object none = Core.none();
+      return none;
+    }
+    Object name_raw = Core.get(entry, "name", null);
+    Object name_is_string = Core.typeIs(name_raw, "string");
+    if (Core.truthy(name_is_string)) {
+      // empty
+    }
+    if (!Core.truthy(name_is_string)) {
+      Object none = Core.none();
+      return none;
+    }
+    Object name = Core.stringTrim(name_raw);
+    Object name_empty = Core.eq(name, "");
+    if (Core.truthy(name_empty)) {
+      Object none = Core.none();
+      return none;
+    }
+    Object id_raw = Core.get(entry, "id", name);
+    Object id = name;
+    Object id_is_string = Core.typeIs(id_raw, "string");
+    if (Core.truthy(id_is_string)) {
+      Object id_trimmed = Core.stringTrim(id_raw);
+      Object id_has_value = Core.ne(id_trimmed, "");
+      if (Core.truthy(id_has_value)) {
+        id = id_trimmed;
+      }
+    }
+    Object out = new java.util.LinkedHashMap<String, Object>();
+    Core.set(out, "id", id);
+    Core.set(out, "name", name);
+    Object content = Core.get(entry, "content", null);
+    Object content_is_string = Core.typeIs(content, "string");
+    if (Core.truthy(content_is_string)) {
+      Core.set(out, "content", content);
+    }
+    Object description = Core.get(entry, "description", null);
+    Object description_is_string = Core.typeIs(description, "string");
+    if (Core.truthy(description_is_string)) {
+      Core.set(out, "description", description);
+    }
+    return out;
+  }
+
+  static Object _agent_resolve_responder_memories(Object options, Object policy_flags, Object responder_exclude) {
+    axirCoverageMark("_agent_resolve_responder_memories");
+    Object camel = Core.get(options, "responderMemories", Boolean.FALSE);
+    Object requested = Core.get(options, "responder_memories", camel);
+    Object requested_on = Core.eq(requested, Boolean.TRUE);
+    Object memories_mode = Core.get(policy_flags, "memoriesMode", Boolean.FALSE);
+    Object excluded = Core.contains(responder_exclude, "memories");
+    Object not_excluded = Core.not(excluded);
+    Object on = Core.and(requested_on, memories_mode);
+    Object enabled = Core.and(on, not_excluded);
+    return enabled;
+  }
+
+  static Object _agent_responder_memories_value(Object state, Object values) {
+    axirCoverageMark("_agent_responder_memories_value");
+    Object empty_list = new java.util.ArrayList<Object>();
+    Object loaded_memories = Core.get(state, "loaded_memories", empty_list);
+    Object memories_text = Core._agent_render_loaded_memories(loaded_memories);
+    Object has_memories = Core.truthyValue(memories_text);
+    if (Core.truthy(has_memories)) {
+      Core.set(values, "memories", memories_text);
+    }
+    if (!Core.truthy(has_memories)) {
+      Core.mapDelete(values, "memories");
+    }
+    return values;
   }
 
   static Object _flow_factory(Object options) {

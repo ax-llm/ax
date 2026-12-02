@@ -284,6 +284,11 @@ export class AxAgent<IN extends AxGenIn, OUT extends AxGenOut>
   /** Field names stripped from responder inputs (from responderOptions.excludeFields). */
   public readonly responderExcludeFields: Set<string>;
   /**
+   * Whether the responder gets the run's loaded memories (`responderMemories`
+   * with memories on, and `memories` not in responderOptions.excludeFields).
+   */
+  public readonly responderMemoriesEnabled: boolean;
+  /**
    * Per-stage AI service overrides. When set, the corresponding stage uses
    * this AI service instead of the one passed positionally to `forward()`.
    * `forward(ai, ...)` is the fallback when the stage-specific override is
@@ -350,6 +355,10 @@ export class AxAgent<IN extends AxGenIn, OUT extends AxGenOut>
     this.responderExcludeFields = new Set(
       options.responderOptions?.excludeFields ?? []
     );
+    this.responderMemoriesEnabled =
+      options.responderMemories === true &&
+      memoriesEnabledFromOptions(options) &&
+      !this.responderExcludeFields.has('memories');
     this.distillerAi = options.contextOptions?.ai;
     this.executorAi = options.executorOptions?.ai;
     this.responderAi = options.responderOptions?.ai;
@@ -518,7 +527,8 @@ export class AxAgent<IN extends AxGenIn, OUT extends AxGenOut>
       {
         signature: buildFinalResponderSignature(
           responderNonCtxInputFields,
-          responderOutputFields
+          responderOutputFields,
+          { memories: this.responderMemoriesEnabled }
         ),
         contextFieldMeta: ctxInputFields,
         role: 'final',
@@ -981,7 +991,8 @@ export class AxAgent<IN extends AxGenIn, OUT extends AxGenOut>
     // synthesizer's underlying program to match the new fields.
     const nextResponderSig = buildFinalResponderSignature(
       responderNonCtxInputFields,
-      responderOutputFields
+      responderOutputFields,
+      { memories: this.responderMemoriesEnabled }
     );
     (this.responder as any).program?.setSignature?.(nextResponderSig);
     (this as any).fullSignature = nextSig;

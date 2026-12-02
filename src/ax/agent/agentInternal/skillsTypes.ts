@@ -12,9 +12,11 @@ export type AxAgentSkillResult = {
 /**
  * A skill in a host-provided static catalog (`skillsCatalog` option). Unlike
  * `skills` (which preloads full content into the prompt), a catalog entry is
- * only loaded when matched — by the built-in local search that backs
- * `discover({ skills })` when no `onSkillsSearch` callback is provided, and by
- * the advisory relevance hint.
+ * only listed (id, name, description) under Available Skills and loaded when
+ * matched — by the built-in local search that backs `discover({ skills })`
+ * when no `onSkillsSearch` callback is provided, and by the advisory
+ * relevance hint. With an `onSkillsSearch` callback serving the bodies, the
+ * catalog may list skills without `content`.
  */
 export type AxAgentCatalogSkill = {
   /** Stable identifier — dedup key, prompt label, and usage telemetry key. */
@@ -23,8 +25,12 @@ export type AxAgentCatalogSkill = {
   name: string;
   /** Optional short "when to use" description (high-signal for matching). */
   description?: string;
-  /** Full markdown body returned when the skill is loaded. */
-  content: string;
+  /**
+   * Full markdown body returned when the built-in catalog search loads the
+   * skill. Optional: an entry without it is listed but only `onSkillsSearch`
+   * can load it.
+   */
+  content?: string;
 };
 
 export type AxAgentSkillsSearchFn = (

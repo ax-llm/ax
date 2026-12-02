@@ -111561,6 +111561,7 @@ fn _agent_factory(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_responder_description = CoreValue::Null;
     let mut v_responder_exclude = CoreValue::Null;
     let mut v_responder_exclude_camel = CoreValue::Null;
+    let mut v_responder_memories = CoreValue::Null;
     let mut v_responder_options = CoreValue::Null;
     let mut v_responder_options_camel = CoreValue::Null;
     let mut v_responder_signature = CoreValue::Null;
@@ -111788,10 +111789,21 @@ fn _agent_factory(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     )?;
     v_citations = _resolve_agent_citations(&[v_options.clone(), v_sig.clone()])?;
     core_set(&v_state, CoreValue::from("citations"), v_citations.clone())?;
+    v_responder_memories = _agent_resolve_responder_memories(&[
+        v_options.clone(),
+        v_policy_flags.clone(),
+        v_responder_exclude.clone(),
+    ])?;
+    core_set(
+        &v_state,
+        CoreValue::from("responder_memories"),
+        v_responder_memories.clone(),
+    )?;
     v_responder_signature = _build_responder_signature(&[
         v_sig.clone(),
         v_context_fields.clone(),
         v_citations.clone(),
+        v_responder_memories.clone(),
     ])?;
     core_set(
         &v_state,
@@ -117908,89 +117920,6 @@ fn _agent_eval_function_calls(args: &[CoreValue]) -> Result<CoreValue, AxError> 
     unreachable_code,
     clippy::all
 )]
-fn _select_agent_executor_model(args: &[CoreValue]) -> Result<CoreValue, AxError> {
-    axir_coverage_mark("_select_agent_executor_model");
-    let mut v_policy = core_arg(args, 0);
-    let mut v_actor_model_state = core_arg(args, 1);
-    let mut v_above = CoreValue::Null;
-    let mut v_entry = CoreValue::Null;
-    let mut v_error_trigger = CoreValue::Null;
-    let mut v_errors = CoreValue::Null;
-    let mut v_has_above = CoreValue::Null;
-    let mut v_is_list = CoreValue::Null;
-    let mut v_matched = CoreValue::Null;
-    let mut v_matched_is_list = CoreValue::Null;
-    let mut v_model = CoreValue::Null;
-    let mut v_namespace = CoreValue::Null;
-    let mut v_namespace_match = CoreValue::Null;
-    let mut v_namespaces = CoreValue::Null;
-    let mut v_namespaces_is_list = CoreValue::Null;
-    let mut v_none = CoreValue::Null;
-    let mut v_selected = CoreValue::Null;
-    let mut v_trigger = CoreValue::Null;
-    v_none = core_none(&[])?;
-    v_is_list = core_type_is(&v_policy, CoreValue::from("list"));
-    if core_truthy(&v_is_list) {
-    } else {
-        return Ok(v_none.clone());
-    }
-    v_errors = core_get(
-        &v_actor_model_state,
-        &CoreValue::from("consecutiveErrorTurns"),
-        CoreValue::Num(0f64),
-    );
-    v_matched = core_get(
-        &v_actor_model_state,
-        &CoreValue::from("matchedNamespaces"),
-        CoreValue::Null,
-    );
-    v_matched_is_list = core_type_is(&v_matched, CoreValue::from("list"));
-    if core_truthy(&v_matched_is_list) {
-    } else {
-        v_matched = CoreValue::new_list();
-    }
-    v_selected = core_none(&[])?;
-    for v_entry in core_iter(&v_policy)? {
-        let mut v_entry = v_entry;
-        v_model = core_get(&v_entry, &CoreValue::from("model"), CoreValue::from(""));
-        v_above = core_get(
-            &v_entry,
-            &CoreValue::from("aboveErrorTurns"),
-            CoreValue::Null,
-        );
-        v_namespaces = core_get(&v_entry, &CoreValue::from("namespaces"), CoreValue::Null);
-        v_trigger = CoreValue::Bool(false);
-        v_has_above = core_is_not_none(&[v_above.clone()])?;
-        if core_truthy(&v_has_above) {
-            v_error_trigger = core_gte(&[v_errors.clone(), v_above.clone()])?;
-            if core_truthy(&v_error_trigger) {
-                v_trigger = CoreValue::Bool(true);
-            }
-        }
-        v_namespaces_is_list = core_type_is(&v_namespaces, CoreValue::from("list"));
-        if core_truthy(&v_namespaces_is_list) {
-            for v_namespace in core_iter(&v_namespaces)? {
-                let mut v_namespace = v_namespace;
-                v_namespace_match = core_contains(&[v_matched.clone(), v_namespace.clone()])?;
-                if core_truthy(&v_namespace_match) {
-                    v_trigger = CoreValue::Bool(true);
-                }
-            }
-        }
-        if core_truthy(&v_trigger) {
-            v_selected = v_model.clone();
-        }
-    }
-    return Ok(v_selected.clone());
-}
-
-#[allow(
-    unused_variables,
-    unused_assignments,
-    unused_mut,
-    unreachable_code,
-    clippy::all
-)]
 fn _agent_eval_run(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     axir_coverage_mark("_agent_eval_run");
     let mut v_state = core_arg(args, 0);
@@ -118156,6 +118085,89 @@ fn _agent_eval_run(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     core_set(&v_run, CoreValue::from("turnCount"), v_turn_count.clone())?;
     core_set(&v_run, CoreValue::from("failureSignals"), v_signals.clone())?;
     return Ok(v_run.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _select_agent_executor_model(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_select_agent_executor_model");
+    let mut v_policy = core_arg(args, 0);
+    let mut v_actor_model_state = core_arg(args, 1);
+    let mut v_above = CoreValue::Null;
+    let mut v_entry = CoreValue::Null;
+    let mut v_error_trigger = CoreValue::Null;
+    let mut v_errors = CoreValue::Null;
+    let mut v_has_above = CoreValue::Null;
+    let mut v_is_list = CoreValue::Null;
+    let mut v_matched = CoreValue::Null;
+    let mut v_matched_is_list = CoreValue::Null;
+    let mut v_model = CoreValue::Null;
+    let mut v_namespace = CoreValue::Null;
+    let mut v_namespace_match = CoreValue::Null;
+    let mut v_namespaces = CoreValue::Null;
+    let mut v_namespaces_is_list = CoreValue::Null;
+    let mut v_none = CoreValue::Null;
+    let mut v_selected = CoreValue::Null;
+    let mut v_trigger = CoreValue::Null;
+    v_none = core_none(&[])?;
+    v_is_list = core_type_is(&v_policy, CoreValue::from("list"));
+    if core_truthy(&v_is_list) {
+    } else {
+        return Ok(v_none.clone());
+    }
+    v_errors = core_get(
+        &v_actor_model_state,
+        &CoreValue::from("consecutiveErrorTurns"),
+        CoreValue::Num(0f64),
+    );
+    v_matched = core_get(
+        &v_actor_model_state,
+        &CoreValue::from("matchedNamespaces"),
+        CoreValue::Null,
+    );
+    v_matched_is_list = core_type_is(&v_matched, CoreValue::from("list"));
+    if core_truthy(&v_matched_is_list) {
+    } else {
+        v_matched = CoreValue::new_list();
+    }
+    v_selected = core_none(&[])?;
+    for v_entry in core_iter(&v_policy)? {
+        let mut v_entry = v_entry;
+        v_model = core_get(&v_entry, &CoreValue::from("model"), CoreValue::from(""));
+        v_above = core_get(
+            &v_entry,
+            &CoreValue::from("aboveErrorTurns"),
+            CoreValue::Null,
+        );
+        v_namespaces = core_get(&v_entry, &CoreValue::from("namespaces"), CoreValue::Null);
+        v_trigger = CoreValue::Bool(false);
+        v_has_above = core_is_not_none(&[v_above.clone()])?;
+        if core_truthy(&v_has_above) {
+            v_error_trigger = core_gte(&[v_errors.clone(), v_above.clone()])?;
+            if core_truthy(&v_error_trigger) {
+                v_trigger = CoreValue::Bool(true);
+            }
+        }
+        v_namespaces_is_list = core_type_is(&v_namespaces, CoreValue::from("list"));
+        if core_truthy(&v_namespaces_is_list) {
+            for v_namespace in core_iter(&v_namespaces)? {
+                let mut v_namespace = v_namespace;
+                v_namespace_match = core_contains(&[v_matched.clone(), v_namespace.clone()])?;
+                if core_truthy(&v_namespace_match) {
+                    v_trigger = CoreValue::Bool(true);
+                }
+            }
+        }
+        if core_truthy(&v_trigger) {
+            v_selected = v_model.clone();
+        }
+    }
+    return Ok(v_selected.clone());
 }
 
 #[allow(
@@ -123121,14 +123133,9 @@ fn _agent_merge_skill_results(args: &[CoreValue]) -> Result<CoreValue, AxError> 
 fn _agent_normalize_skill_catalog(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     axir_coverage_mark("_agent_normalize_skill_catalog");
     let mut v_catalog = core_arg(args, 0);
-    let mut v_base = CoreValue::Null;
-    let mut v_base_count = CoreValue::Null;
     let mut v_catalog_by_id = CoreValue::Null;
     let mut v_catalog_is_list = CoreValue::Null;
-    let mut v_description_is_string = CoreValue::Null;
-    let mut v_description_raw = CoreValue::Null;
     let mut v_empty = CoreValue::Null;
-    let mut v_has_base = CoreValue::Null;
     let mut v_id = CoreValue::Null;
     let mut v_ids = CoreValue::Null;
     let mut v_item = CoreValue::Null;
@@ -123139,45 +123146,28 @@ fn _agent_normalize_skill_catalog(args: &[CoreValue]) -> Result<CoreValue, AxErr
     let mut v_sorted_ids = CoreValue::Null;
     let mut v_valid = CoreValue::Null;
     v_empty = CoreValue::new_list();
-    v_base = _agent_merge_skill_results(&[v_empty.clone(), v_catalog.clone()])?;
     v_catalog_by_id = CoreValue::new_map();
     v_catalog_is_list = core_type_is(&v_catalog, CoreValue::from("list"));
     if core_truthy(&v_catalog_is_list) {
         for v_raw in core_iter(&v_catalog)? {
             let mut v_raw = v_raw;
-            v_normalized = _agent_normalize_skill_entry(&[v_raw.clone()])?;
+            v_normalized = _agent_normalize_catalog_skill_entry(&[v_raw.clone()])?;
             v_valid = core_type_is(&v_normalized, CoreValue::from("object"));
             if core_truthy(&v_valid) {
                 v_id = core_get(&v_normalized, &CoreValue::from("id"), CoreValue::Null);
-                v_description_raw =
-                    core_get(&v_raw, &CoreValue::from("description"), CoreValue::Null);
-                v_description_is_string =
-                    core_type_is(&v_description_raw, CoreValue::from("string"));
-                if core_truthy(&v_description_is_string) {
-                    core_set(
-                        &v_normalized,
-                        CoreValue::from("description"),
-                        v_description_raw.clone(),
-                    )?;
-                }
                 core_set(&v_catalog_by_id, v_id.clone(), v_normalized.clone())?;
             }
         }
     }
-    v_base_count = core_len(&[v_base.clone()])?;
-    v_has_base = core_gt(&[v_base_count.clone(), CoreValue::Num(0f64)])?;
-    if core_truthy(&v_has_base) {
-        v_ids = core_map_keys(&[v_catalog_by_id.clone()])?;
-        v_sorted_ids = core_sorted_strings(&[v_ids.clone()])?;
-        v_out = CoreValue::new_list();
-        for v_sorted_id in core_iter(&v_sorted_ids)? {
-            let mut v_sorted_id = v_sorted_id;
-            v_item = core_get(&v_catalog_by_id, &v_sorted_id.clone(), CoreValue::Null);
-            core_append(&v_out, v_item.clone())?;
-        }
-        return Ok(v_out.clone());
+    v_ids = core_map_keys(&[v_catalog_by_id.clone()])?;
+    v_sorted_ids = core_sorted_strings(&[v_ids.clone()])?;
+    v_out = CoreValue::new_list();
+    for v_sorted_id in core_iter(&v_sorted_ids)? {
+        let mut v_sorted_id = v_sorted_id;
+        v_item = core_get(&v_catalog_by_id, &v_sorted_id.clone(), CoreValue::Null);
+        core_append(&v_out, v_item.clone())?;
     }
-    return Ok(v_empty.clone());
+    return Ok(v_out.clone());
 }
 
 #[allow(
@@ -123203,9 +123193,11 @@ fn _agent_catalog_skill_search(args: &[CoreValue]) -> Result<CoreValue, AxError>
     let mut v_docs = CoreValue::Null;
     let mut v_fields = CoreValue::Null;
     let mut v_fresh = CoreValue::Null;
+    let mut v_has_content = CoreValue::Null;
     let mut v_has_description = CoreValue::Null;
     let mut v_id = CoreValue::Null;
     let mut v_id_field = CoreValue::Null;
+    let mut v_loadable = CoreValue::Null;
     let mut v_matched_id = CoreValue::Null;
     let mut v_matched_ids = CoreValue::Null;
     let mut v_matches = CoreValue::Null;
@@ -123315,17 +123307,19 @@ fn _agent_catalog_skill_search(args: &[CoreValue]) -> Result<CoreValue, AxError>
                 CoreValue::from(""),
             );
             v_matches = core_eq(&[v_catalog_id.clone(), v_matched_id.clone()])?;
-            if core_truthy(&v_matches) {
+            v_result_content = core_get(
+                &v_catalog_skill,
+                &CoreValue::from("content"),
+                CoreValue::Null,
+            );
+            v_has_content = core_type_is(&v_result_content, CoreValue::from("string"));
+            v_loadable = core_and(&[v_matches.clone(), v_has_content.clone()])?;
+            if core_truthy(&v_loadable) {
                 v_result = CoreValue::new_map();
                 v_result_name = core_get(
                     &v_catalog_skill,
                     &CoreValue::from("name"),
                     v_catalog_id.clone(),
-                );
-                v_result_content = core_get(
-                    &v_catalog_skill,
-                    &CoreValue::from("content"),
-                    CoreValue::from(""),
                 );
                 core_set(&v_result, CoreValue::from("id"), v_catalog_id.clone())?;
                 core_set(&v_result, CoreValue::from("name"), v_result_name.clone())?;
@@ -130949,6 +130943,7 @@ fn _build_responder_inputs(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_non_ctx = CoreValue::Null;
     let mut v_ordered_payload = CoreValue::Null;
     let mut v_out = CoreValue::Null;
+    let mut v_responder_memories = CoreValue::Null;
     let mut v_split = CoreValue::Null;
     let mut v_task = CoreValue::Null;
     v_empty_list = CoreValue::new_list();
@@ -131013,6 +131008,14 @@ fn _build_responder_inputs(args: &[CoreValue]) -> Result<CoreValue, AxError> {
         let mut v_key = v_key;
         core_map_delete(&[v_out.clone(), v_key.clone()])?;
         core_map_delete(&[v_non_ctx.clone(), v_key.clone()])?;
+    }
+    v_responder_memories = core_get(
+        &v_state,
+        &CoreValue::from("responder_memories"),
+        CoreValue::Bool(false),
+    );
+    if core_truthy(&v_responder_memories) {
+        v_out = _agent_responder_memories_value(&[v_state.clone(), v_out.clone()])?;
     }
     return Ok(v_out.clone());
 }
@@ -131131,6 +131134,7 @@ fn _build_responder_signature(args: &[CoreValue]) -> Result<CoreValue, AxError> 
     let mut v_sig = core_arg(args, 0);
     let mut v_context_fields = core_arg(args, 1);
     let mut v_citations = core_arg(args, 2);
+    let mut v_memories = core_arg(args, 3);
     let mut v_body_parts = CoreValue::Null;
     let mut v_citations_description = CoreValue::Null;
     let mut v_citations_enabled = CoreValue::Null;
@@ -131141,6 +131145,7 @@ fn _build_responder_signature(args: &[CoreValue]) -> Result<CoreValue, AxError> 
     let mut v_ctx_field = CoreValue::Null;
     let mut v_ctx_tok = CoreValue::Null;
     let mut v_ctx_type = CoreValue::Null;
+    let mut v_declares_memories = CoreValue::Null;
     let mut v_desc_none = CoreValue::Null;
     let mut v_description = CoreValue::Null;
     let mut v_empty_list = CoreValue::Null;
@@ -131152,6 +131157,12 @@ fn _build_responder_signature(args: &[CoreValue]) -> Result<CoreValue, AxError> 
     let mut v_input_tokens = CoreValue::Null;
     let mut v_inputs_joined = CoreValue::Null;
     let mut v_is_context = CoreValue::Null;
+    let mut v_is_memories_name = CoreValue::Null;
+    let mut v_mem_field = CoreValue::Null;
+    let mut v_mem_fname = CoreValue::Null;
+    let mut v_memories_field = CoreValue::Null;
+    let mut v_memories_tok = CoreValue::Null;
+    let mut v_memories_type = CoreValue::Null;
     let mut v_not_context = CoreValue::Null;
     let mut v_ofield = CoreValue::Null;
     let mut v_otok = CoreValue::Null;
@@ -131185,6 +131196,45 @@ fn _build_responder_signature(args: &[CoreValue]) -> Result<CoreValue, AxError> 
         if core_truthy(&v_not_context) {
             v_tok = _agent_render_field_token(&[v_field.clone()])?;
             core_append(&v_input_tokens, v_tok.clone())?;
+        }
+    }
+    if core_truthy(&v_memories) {
+        v_declares_memories = CoreValue::Bool(false);
+        for v_mem_field in core_iter(&v_input_fields)? {
+            let mut v_mem_field = v_mem_field;
+            v_mem_fname = core_get(&v_mem_field, &CoreValue::from("name"), CoreValue::from(""));
+            v_is_memories_name = core_eq(&[v_mem_fname.clone(), CoreValue::from("memories")])?;
+            if core_truthy(&v_is_memories_name) {
+                v_declares_memories = CoreValue::Bool(true);
+            }
+        }
+        if core_truthy(&v_declares_memories) {
+        } else {
+            v_memories_field = CoreValue::new_map();
+            core_set(
+                &v_memories_field,
+                CoreValue::from("name"),
+                CoreValue::from("memories"),
+            )?;
+            v_memories_type = CoreValue::new_map();
+            core_set(
+                &v_memories_type,
+                CoreValue::from("name"),
+                CoreValue::from("string"),
+            )?;
+            core_set(
+                &v_memories_field,
+                CoreValue::from("type"),
+                v_memories_type.clone(),
+            )?;
+            core_set(
+                &v_memories_field,
+                CoreValue::from("is_optional"),
+                CoreValue::Bool(true),
+            )?;
+            core_set(&v_memories_field, CoreValue::from("description"), CoreValue::from("Memories loaded for this run (facts, preferences, prior context), rendered as markdown blocks with `ID:` lines. Apply the ones that bear on the answer."))?;
+            v_memories_tok = _agent_render_field_token(&[v_memories_field.clone()])?;
+            core_append(&v_input_tokens, v_memories_tok.clone())?;
         }
     }
     v_ctx_field = CoreValue::new_map();
@@ -143949,6 +143999,159 @@ fn _agent_stream_retry_version(args: &[CoreValue]) -> Result<CoreValue, AxError>
     unreachable_code,
     clippy::all
 )]
+fn _agent_normalize_catalog_skill_entry(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_agent_normalize_catalog_skill_entry");
+    let mut v_entry = core_arg(args, 0);
+    let mut v_content = CoreValue::Null;
+    let mut v_content_is_string = CoreValue::Null;
+    let mut v_description = CoreValue::Null;
+    let mut v_description_is_string = CoreValue::Null;
+    let mut v_id = CoreValue::Null;
+    let mut v_id_has_value = CoreValue::Null;
+    let mut v_id_is_string = CoreValue::Null;
+    let mut v_id_raw = CoreValue::Null;
+    let mut v_id_trimmed = CoreValue::Null;
+    let mut v_is_map = CoreValue::Null;
+    let mut v_name = CoreValue::Null;
+    let mut v_name_empty = CoreValue::Null;
+    let mut v_name_is_string = CoreValue::Null;
+    let mut v_name_raw = CoreValue::Null;
+    let mut v_none = CoreValue::Null;
+    let mut v_out = CoreValue::Null;
+    v_is_map = core_type_is(&v_entry, CoreValue::from("object"));
+    if core_truthy(&v_is_map) {
+    } else {
+        v_none = core_none(&[])?;
+        return Ok(v_none.clone());
+    }
+    v_name_raw = core_get(&v_entry, &CoreValue::from("name"), CoreValue::Null);
+    v_name_is_string = core_type_is(&v_name_raw, CoreValue::from("string"));
+    if core_truthy(&v_name_is_string) {
+    } else {
+        v_none = core_none(&[])?;
+        return Ok(v_none.clone());
+    }
+    v_name = core_string_trim(&v_name_raw);
+    v_name_empty = core_eq(&[v_name.clone(), CoreValue::from("")])?;
+    if core_truthy(&v_name_empty) {
+        v_none = core_none(&[])?;
+        return Ok(v_none.clone());
+    }
+    v_id_raw = core_get(&v_entry, &CoreValue::from("id"), v_name.clone());
+    v_id = v_name.clone();
+    v_id_is_string = core_type_is(&v_id_raw, CoreValue::from("string"));
+    if core_truthy(&v_id_is_string) {
+        v_id_trimmed = core_string_trim(&v_id_raw);
+        v_id_has_value = core_ne(&[v_id_trimmed.clone(), CoreValue::from("")])?;
+        if core_truthy(&v_id_has_value) {
+            v_id = v_id_trimmed.clone();
+        }
+    }
+    v_out = CoreValue::new_map();
+    core_set(&v_out, CoreValue::from("id"), v_id.clone())?;
+    core_set(&v_out, CoreValue::from("name"), v_name.clone())?;
+    v_content = core_get(&v_entry, &CoreValue::from("content"), CoreValue::Null);
+    v_content_is_string = core_type_is(&v_content, CoreValue::from("string"));
+    if core_truthy(&v_content_is_string) {
+        core_set(&v_out, CoreValue::from("content"), v_content.clone())?;
+    }
+    v_description = core_get(&v_entry, &CoreValue::from("description"), CoreValue::Null);
+    v_description_is_string = core_type_is(&v_description, CoreValue::from("string"));
+    if core_truthy(&v_description_is_string) {
+        core_set(
+            &v_out,
+            CoreValue::from("description"),
+            v_description.clone(),
+        )?;
+    }
+    return Ok(v_out.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _agent_resolve_responder_memories(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_agent_resolve_responder_memories");
+    let mut v_options = core_arg(args, 0);
+    let mut v_policy_flags = core_arg(args, 1);
+    let mut v_responder_exclude = core_arg(args, 2);
+    let mut v_camel = CoreValue::Null;
+    let mut v_enabled = CoreValue::Null;
+    let mut v_excluded = CoreValue::Null;
+    let mut v_memories_mode = CoreValue::Null;
+    let mut v_not_excluded = CoreValue::Null;
+    let mut v_on = CoreValue::Null;
+    let mut v_requested = CoreValue::Null;
+    let mut v_requested_on = CoreValue::Null;
+    v_camel = core_get(
+        &v_options,
+        &CoreValue::from("responderMemories"),
+        CoreValue::Bool(false),
+    );
+    v_requested = core_get(
+        &v_options,
+        &CoreValue::from("responder_memories"),
+        v_camel.clone(),
+    );
+    v_requested_on = core_eq(&[v_requested.clone(), CoreValue::Bool(true)])?;
+    v_memories_mode = core_get(
+        &v_policy_flags,
+        &CoreValue::from("memoriesMode"),
+        CoreValue::Bool(false),
+    );
+    v_excluded = core_contains(&[v_responder_exclude.clone(), CoreValue::from("memories")])?;
+    v_not_excluded = core_not(&[v_excluded.clone()])?;
+    v_on = core_and(&[v_requested_on.clone(), v_memories_mode.clone()])?;
+    v_enabled = core_and(&[v_on.clone(), v_not_excluded.clone()])?;
+    return Ok(v_enabled.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _agent_responder_memories_value(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_agent_responder_memories_value");
+    let mut v_state = core_arg(args, 0);
+    let mut v_values = core_arg(args, 1);
+    let mut v_empty_list = CoreValue::Null;
+    let mut v_has_memories = CoreValue::Null;
+    let mut v_loaded_memories = CoreValue::Null;
+    let mut v_memories_text = CoreValue::Null;
+    v_empty_list = CoreValue::new_list();
+    v_loaded_memories = core_get(
+        &v_state,
+        &CoreValue::from("loaded_memories"),
+        v_empty_list.clone(),
+    );
+    v_memories_text = _agent_render_loaded_memories(&[v_loaded_memories.clone()])?;
+    v_has_memories = core_truthy_value(&[v_memories_text.clone()])?;
+    if core_truthy(&v_has_memories) {
+        core_set(
+            &v_values,
+            CoreValue::from("memories"),
+            v_memories_text.clone(),
+        )?;
+    } else {
+        core_map_delete(&[v_values.clone(), CoreValue::from("memories")])?;
+    }
+    return Ok(v_values.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
 fn _flow_factory(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     axir_coverage_mark("_flow_factory");
     let mut v_options = core_arg(args, 0);
@@ -154221,7 +154424,7 @@ fn mcp_tool_call_outcome(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     return Ok(v_out.clone());
 }
 
-// END AXIR CORE EMITTED FUNCTIONS (1158 of 1158 core functions)
+// END AXIR CORE EMITTED FUNCTIONS (1161 of 1161 core functions)
 
 fn run_ai_session_events_fixture(fixture: &Value) -> AxResult<()> {
     let state = core_value_from_json(&json!({}));

@@ -369,6 +369,15 @@ async function record(name: string, spec: Case): Promise<JsonMap | undefined> {
           : withFunc(item)
     );
   }
+  // The ports read scripted host skill search results from the options; TS
+  // takes them as an onSkillsSearch callback.
+  const skillSearchResults = options.skillSearchResults;
+  if (skillSearchResults && typeof skillSearchResults === 'object') {
+    const bySearch = skillSearchResults as Record<string, unknown[]>;
+    options.onSkillsSearch = (searches: readonly string[]) =>
+      searches.flatMap((search) => bySearch[search] ?? []);
+    delete options.skillSearchResults;
+  }
   for (const label of spec.observers ?? []) {
     if (label === 'used_memories') options.onUsedMemories = observe(label);
     if (label === 'used_skills') options.onUsedSkills = observe(label);
@@ -994,6 +1003,50 @@ const cases: Record<string, Case> = {
     },
     features: { functions: false, streaming: false, structured_outputs: false },
     responses: [...baseActors(), { content: 'Answer: Refunds take 30 days.' }],
+    runtime_script: baseRuntime(),
+    first_requests: true,
+  }),
+  // A catalog listed without skill bodies (the host loads them through
+  // onSkillsSearch) still shows under Available Skills in both actor stages.
+  'agent-first-requests-skills-catalog-listed': legacyCompletionFixture({
+    kind: 'agent_forward',
+    options: {
+      directResponse: 'off',
+      skillSearchResults: {},
+      skillsCatalog: [
+        {
+          id: 'shipping',
+          name: 'Shipping policy',
+          description: 'How shipping works',
+        },
+        { id: 'refunds', name: 'Refund policy' },
+      ],
+    },
+    features: { functions: false, streaming: false, structured_outputs: false },
+    responses: [...baseActors(), { content: 'Answer: Refunds take 30 days.' }],
+    runtime_script: baseRuntime(),
+    first_requests: true,
+  }),
+  // responderMemories: the responder gets the run's memories as an optional
+  // Memories input ahead of Context Data.
+  'agent-first-requests-responder-memories': legacyCompletionFixture({
+    kind: 'agent_forward',
+    input: {
+      question: 'How much is the refund?',
+      memories: [
+        { id: 'units', content: 'Always use metric units.' },
+        { id: 'currency', content: 'Quote amounts in EUR.' },
+      ],
+    },
+    options: {
+      directResponse: 'off',
+      responderMemories: true,
+      memoriesCatalog: [
+        { id: 'mem-refunds', content: 'Refunds settle in 30 days.' },
+      ],
+    },
+    features: { functions: false, streaming: false, structured_outputs: false },
+    responses: [...baseActors(), { content: 'Answer: 30 EUR.' }],
     runtime_script: baseRuntime(),
     first_requests: true,
   }),
