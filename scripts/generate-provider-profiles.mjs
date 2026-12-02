@@ -97,6 +97,7 @@ const allowedRequestRuleKeys = new Set([
   'enumMaps',
   'constructObjects',
   'imageURLShape',
+  'toolCallMessageContent',
   'reasoningObjectFields',
   'optionDialect',
   'thinkingBoolean',
@@ -221,6 +222,12 @@ const validateRequestRules = (rules, context) => {
   }
   if (rules.imageURLShape && rules.imageURLShape !== 'object') {
     throw new Error(`${context} has invalid image URL shape`);
+  }
+  if (
+    rules.toolCallMessageContent &&
+    rules.toolCallMessageContent !== 'string'
+  ) {
+    throw new Error(`${context} has invalid tool call message content`);
   }
   if (rules.optionDialect && rules.optionDialect !== 'search-parameters') {
     throw new Error(`${context} has invalid option dialect`);

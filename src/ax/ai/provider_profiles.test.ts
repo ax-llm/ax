@@ -317,6 +317,57 @@ describe('named AI deployment profiles', () => {
     expect(capture.body?.model).toBe('reka-flash');
   });
 
+  it('sends string content on Workers AI tool-call messages only', async () => {
+    // ax-llm/ax#939: Workers AI rejects an assistant tool-call message whose
+    // `content` is missing or null; OpenAI-compatible endpoints accept it.
+    const toolCallMessage = async (name: string) => {
+      const capture: Capture = {};
+      const service = ai({
+        name: name as 'cloudflare-workers-ai',
+        apiKey: 'key',
+        apiURL: 'https://workers-ai.test/v1',
+        config: { model: '@cf/openai/gpt-oss-20b', stream: false },
+        options: { fetch: createMockFetch(capture) },
+      });
+      await service.chat({
+        chatPrompt: [
+          { role: 'user', content: 'Refund order A100' },
+          {
+            role: 'assistant',
+            functionCalls: [
+              {
+                id: 'call-1',
+                type: 'function',
+                function: { name: 'lookupOrder', params: { orderId: 'A100' } },
+              },
+            ],
+          },
+          { role: 'function', functionId: 'call-1', result: '{"amount":20}' },
+        ],
+        functions: [
+          {
+            name: 'lookupOrder',
+            description: 'Look up an order',
+            parameters: {
+              type: 'object',
+              properties: { orderId: { type: 'string' } },
+            },
+          },
+        ],
+      });
+      return (capture.body!.messages as Record<string, unknown>[])[1];
+    };
+
+    expect(await toolCallMessage('cloudflare-workers-ai')).toMatchObject({
+      role: 'assistant',
+      content: '',
+      tool_calls: [{ id: 'call-1' }],
+    });
+    expect(await toolCallMessage('openai-compatible')).not.toHaveProperty(
+      'content'
+    );
+  });
+
   it('applies native DeepSeek rules only in the DeepSeek profile', async () => {
     const capture: Capture = {};
     const service = ai({

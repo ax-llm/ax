@@ -2516,6 +2516,77 @@ writeFixture('deepseek-max-tokens-stream', {
   expected_transport_json_absent: ['max_completion_tokens'],
 });
 
+// Workers AI validates every message against a schema that requires a string
+// `content`. Granite 4.0 H Micro and gpt-oss-20b answer HTTP 400 when the
+// assistant tool-call message has no `content` or `content: null`, and accept
+// `content: ""` (ax-llm/ax#939, measured 2026-12-01).
+writeFixture('cloudflare-workers-ai-tool-call-message-content', {
+  kind: 'ai_chat',
+  provider: 'cloudflare-workers-ai',
+  model: '@cf/openai/gpt-oss-20b',
+  base_url: 'https://workers-ai.test/v1',
+  request: {
+    chat_prompt: [
+      { role: 'user', content: 'Refund order A100' },
+      {
+        role: 'assistant',
+        functionCalls: [
+          {
+            id: 'call-1',
+            type: 'function',
+            function: { name: 'lookupOrder', params: { orderId: 'A100' } },
+          },
+        ],
+      },
+      { role: 'function', functionId: 'call-1', result: '{"amount":20}' },
+    ],
+    functions: [
+      {
+        name: 'lookupOrder',
+        description: 'Look up an order',
+        parameters: {
+          type: 'object',
+          properties: { orderId: { type: 'string' } },
+          required: ['orderId'],
+        },
+      },
+    ],
+    model_config: { stream: false },
+  },
+  transport_responses: [
+    compatibleResponse('chatcmpl_workers_ai_tool', '@cf/openai/gpt-oss-20b'),
+  ],
+  expected_output: compatibleExpectedOutput(
+    'cloudflare-workers-ai',
+    'chatcmpl_workers_ai_tool',
+    '@cf/openai/gpt-oss-20b'
+  ),
+  expected_transport_request: {
+    method: 'POST',
+    url: 'https://workers-ai.test/v1/chat/completions',
+    json: {
+      messages: [
+        { role: 'user', content: 'Refund order A100' },
+        {
+          role: 'assistant',
+          content: '',
+          tool_calls: [
+            {
+              id: 'call-1',
+              type: 'function',
+              function: {
+                name: 'lookupOrder',
+                arguments: '{"orderId":"A100"}',
+              },
+            },
+          ],
+        },
+        { role: 'tool', content: '{"amount":20}', tool_call_id: 'call-1' },
+      ],
+    },
+  },
+});
+
 for (const profileCase of [
   {
     name: 'grok-default-max-thinking',

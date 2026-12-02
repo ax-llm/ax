@@ -1,15 +1,15 @@
 {
   "target": "python",
   "enforced": true,
-  "emitted_functions": 1159,
+  "emitted_functions": 1160,
   "files": {
     "axllm/agent.py": {
       "emitted_lines": 13583,
       "total_lines": 16551
     },
     "axllm/ai.py": {
-      "emitted_lines": 17252,
-      "total_lines": 21251
+      "emitted_lines": 17289,
+      "total_lines": 21288
     },
     "axllm/flow.py": {
       "emitted_lines": 2615,
