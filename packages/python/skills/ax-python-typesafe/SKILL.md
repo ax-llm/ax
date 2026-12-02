@@ -1,7 +1,7 @@
 ---
 name: "ax-python-typesafe"
 description: "Use when writing Python code with `axllm` for Typesafe Jev image inputs, boolean/class/rubric score/box signatures, decision evidence and provenance, native Noul/Choice/Score/Box, structured criteria and hybrid generation."
-version: "25.4.17"
+version: "25.4.18"
 ---
 # Typesafe / Jev For Python
 
