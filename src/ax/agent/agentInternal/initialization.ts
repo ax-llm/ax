@@ -24,6 +24,7 @@ import {
   createCatalogSkillsSearch,
   createMutableSkillsPromptState,
   ingestSkillResults,
+  normalizeCatalogSkills,
 } from './skillsHelpers.js';
 import { resolveStagePolicy } from './stagePolicy.js';
 
@@ -87,7 +88,7 @@ export function initializeAgentInternal(
   // Skills: a static catalog backs discover({skills}) with a built-in local
   // search when the host provides no callback; the host callback always wins.
   const skillsCatalog = Array.isArray(options.skillsCatalog)
-    ? options.skillsCatalog.slice()
+    ? normalizeCatalogSkills(options.skillsCatalog)
     : undefined;
   s.skillsCatalog = skillsCatalog;
   s.onSkillsSearch =

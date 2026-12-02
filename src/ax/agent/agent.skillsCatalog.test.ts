@@ -339,3 +339,51 @@ describe('skills catalog — end to end', () => {
     expect(first).toBe(second);
   });
 });
+
+// ----- Entry shapes, as the generated ports normalize them -----
+
+describe('skills catalog — empty name and id (port parity)', () => {
+  const listedIn = async (catalog: AxAgentCatalogSkill[]) => {
+    const capture: ExecutorCapture = { systems: [], users: [] };
+    const mockAI = makeSkillsMockAI(capture);
+    const a = agent('query:string -> answer:string', {
+      ai: mockAI,
+      runtime: makeSkillsDiscoverRuntime('release'),
+      skillsCatalog: catalog,
+      maxTurns: 4,
+    });
+    await a.forward(mockAI, { query: 'help me ship the release' });
+    const system = capture.systems[0] ?? '';
+    const start = system.indexOf('### Available Skills');
+    expect(start).toBeGreaterThanOrEqual(0);
+    // The list: the run of `- ` lines right after the heading.
+    const lines = system.slice(start).split('\n').slice(1);
+    const first = lines.findIndex((line) => line.startsWith('- '));
+    const end = lines.findIndex(
+      (line, i) => i > first && !line.startsWith('- ')
+    );
+    return lines.slice(first, end);
+  };
+
+  it('drops an entry whose name is empty or blank', async () => {
+    const lines = await listedIn([
+      { id: 'unnamed', name: '', content: 'Hidden guide.' },
+      { id: 'blank', name: '   ', content: 'Hidden guide.' },
+      CATALOG[0]!,
+    ]);
+    expect(lines).toEqual([
+      '- `release-checklist` — Release checklist — Steps for shipping a new package release safely',
+    ]);
+  });
+
+  it('lists an entry whose id is empty or blank under its name', async () => {
+    const lines = await listedIn([
+      { id: '', name: 'Refund policy', content: 'Refunds settle in 30 days.' },
+      { id: '  ', name: 'Shipping policy', content: 'Ships in 2 days.' },
+    ]);
+    expect(lines).toEqual([
+      '- `Refund policy` — Refund policy',
+      '- `Shipping policy` — Shipping policy',
+    ]);
+  });
+});

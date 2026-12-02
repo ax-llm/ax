@@ -280,6 +280,52 @@ jobs:
       - name: Check generated package freshness
         run: npm run axir:check-packages
 
+  axir-input-shapes:
+    name: AxIR Input Shapes
+    # Option shapes TypeScript and the generated ports must treat alike (the
+    # ax-llm/ax#941 class). See docs/AXIR_INPUT_SHAPE_CHECKS.md. About a minute
+    # after setup: the TS schema walk, the IR check, and a TS-vs-Python run
+    # over schema-generated option variants.
+    needs: changes
+    if: needs.changes.outputs.core == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: '.node-version'
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - name: Setup Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: '1.27.x'
+          cache: false
+      - name: Cache AxIR Go outputs
+        uses: actions/cache@v6
+        with:
+          path: |
+            ${{ env.AXIR_BIN_CACHE }}
+            ${{ env.GOCACHE }}
+            ${{ env.GOMODCACHE }}
+          key: ${{ runner.os }}-go1.27-axir-go-${{ hashFiles('tools/axir/go.mod', 'tools/axir/**/*.go') }}
+          restore-keys: |
+            ${{ runner.os }}-go1.27-axir-go-
+      - name: Setup Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.x'
+      - name: Install dependencies
+        run: npm ci
+      - name: Check the agent option schema is up to date
+        run: npm run axir:option-schema:check
+      - name: Check IR option normalizers against the schema
+        run: npm run axir:input-shapes
+      - name: Compare TypeScript and the Python port on option variants
+        run: npm run axir:input-diff
+
   axir-go-fast:
     name: AxIR Go Tests (fast)
     # Every change: these static checks also read the docs, the examples and
@@ -522,6 +568,7 @@ jobs:
       - repo-checks
       - axir-go-fast
       - workspace-tests
+      - axir-input-shapes
       - generated-examples
       - axir-packages
       - website
@@ -561,7 +608,8 @@ jobs:
 
           for result in \
             "${{ needs.build.result }}" \
-            "${{ needs.workspace-tests.result }}"; do
+            "${{ needs.workspace-tests.result }}" \
+            "${{ needs.axir-input-shapes.result }}"; do
             if [ "$result" != "$expected" ]; then
               echo "Core CI shard result $result, expected $expected"
               exit 1
