@@ -41,6 +41,8 @@ func run(args []string) error {
 		return runAudit(args[1:])
 	case "verify":
 		return runVerify(args[1:])
+	case "input-shapes":
+		return runInputShapes(args[1:])
 	case "help", "-h", "--help":
 		fmt.Print(usageText())
 		return nil
@@ -96,6 +98,55 @@ func runCheck(args []string) error {
 	}
 	if failed {
 		return fmt.Errorf("axir check failed")
+	}
+	return nil
+}
+
+func runInputShapes(args []string) error {
+	fs := flag.NewFlagSet("input-shapes", flag.ContinueOnError)
+	fs.SetOutput(os.Stderr)
+	schemaPath := fs.String("schema", "ir/axcore/data/agent-option-schema.json", "option schema generated from the TypeScript types")
+	optionList := fs.String("options", "", "comma-separated schema options to check (default: every object or list-of-object option)")
+	asJSON := fs.Bool("json", false, "print the report as JSON")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() != 1 {
+		return fmt.Errorf("input-shapes requires exactly one .axir root file")
+	}
+	bundle, err := axir.LoadBundle(fs.Arg(0))
+	if err != nil {
+		return err
+	}
+	schema, err := axir.LoadShapeSchema(*schemaPath)
+	if err != nil {
+		return err
+	}
+	var options []string
+	for _, item := range strings.Split(*optionList, ",") {
+		if item = strings.TrimSpace(item); item != "" {
+			options = append(options, item)
+		}
+	}
+	report := axir.CheckInputShapes(bundle, schema, options)
+	if *asJSON {
+		out, err := axir.DumpJSON(report)
+		if err != nil {
+			return err
+		}
+		fmt.Println(string(out))
+	} else {
+		for _, line := range report.Checked {
+			fmt.Println(line)
+		}
+		for _, finding := range report.Findings {
+			fmt.Println(finding.String())
+		}
+	}
+	for _, finding := range report.Findings {
+		if finding.Severity == "error" {
+			return fmt.Errorf("axir input-shapes: %d finding(s)", len(report.Findings))
+		}
 	}
 	return nil
 }
@@ -461,6 +512,8 @@ commands:
   lint [--profile llm-core] <roots...>   lint for the LLM authoring profile
   explain --symbol NAME <root>           explain a lowered symbol
   compile --target python|java|cpp|go|rust --out DIR <file>
+  input-shapes [--schema FILE] [--options a,b] [--json] <root>
+                                         compare IR option normalizers with the TS option schema
   verify [--mode dev|release] [--jobs N] [--progress|--no-progress] [--targets python,java,cpp,go,rust] [--workdir DIR] [--runtime-profiles javascript-quickjs,javascript-goja] <root>
 `
 }

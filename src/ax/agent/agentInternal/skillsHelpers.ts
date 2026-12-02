@@ -98,6 +98,33 @@ export function ingestSkillResults(
   }
 }
 
+/**
+ * Shape `skillsCatalog` entries as the generated ports do (AxIR
+ * `@agent_normalize_catalog_skill_entry`): an entry whose name is empty or
+ * blank is dropped, and an empty or blank id falls back to the name. Other
+ * values are kept as given, and entries whose id or name is not a string
+ * (outside the type) pass through unchanged.
+ */
+export function normalizeCatalogSkills(
+  catalog: readonly AxAgentCatalogSkill[]
+): AxAgentCatalogSkill[] {
+  const out: AxAgentCatalogSkill[] = [];
+  for (const skill of catalog) {
+    if (
+      !skill ||
+      typeof skill !== 'object' ||
+      typeof skill.name !== 'string' ||
+      typeof skill.id !== 'string'
+    ) {
+      out.push(skill);
+      continue;
+    }
+    if (skill.name.trim() === '') continue;
+    out.push(skill.id.trim() === '' ? { ...skill, id: skill.name } : skill);
+  }
+  return out;
+}
+
 /** Per-search result cap for the built-in catalog search. */
 const SKILLS_CATALOG_SEARCH_TOP_K = 2;
 /** Chars of content indexed per catalog skill — bounds tokenization cost. */

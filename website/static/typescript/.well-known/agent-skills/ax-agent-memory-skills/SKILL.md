@@ -284,6 +284,7 @@ type AxAgentCatalogSkill = {
 Rules:
 
 - Every entry is listed under `### Available Skills` (in the distiller and executor prompts), with or without `content`. An entry without `content` can only be loaded by `onSkillsSearch`; the built-in search never returns it. Use that shape when the host serves skill bodies itself and the catalog only advertises them.
+- An entry with an empty or blank `name` is skipped, and an entry with an empty or blank `id` is listed and searched under its `name`, as in every language port.
 
 - If both `skillsCatalog` and `onSkillsSearch` are set, the host callback handles all `discover({ skills })` searches; the catalog still powers the `### Available Skills` index and the advisory `relevanceRanking` hint.
 - Catalog content is NOT preloaded into the prompt (unlike `skills`); entries load only when matched. Use `skills` for guides that must always be in context, `skillsCatalog` for a larger set loaded on demand.
