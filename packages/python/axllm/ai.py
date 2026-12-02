@@ -9515,7 +9515,7 @@ def _fold_chat_stream_chunk_impl(target: Any, chunk: Any) -> None:
             name_nonempty = _core_truthy(name)
             append_name = _core_and(name_text, name_nonempty)
             if append_name:
-                old_name = _core_get(existing_fn, "name", "")
+                old_name = _ai_stream_text_or_empty(existing_fn, "name")
                 joined_name = _core_add(old_name, name)
                 existing_fn["name"] = joined_name
             else:
@@ -9525,7 +9525,7 @@ def _fold_chat_stream_chunk_impl(target: Any, chunk: Any) -> None:
             params_nonempty = _core_truthy(params)
             append_params = _core_and(params_text, params_nonempty)
             if append_params:
-                old_params = _core_get(existing_fn, "params", "")
+                old_params = _ai_stream_text_or_empty(existing_fn, "params")
                 joined_params = _core_add(old_params, params)
                 existing_fn["params"] = joined_params
             else:
@@ -10568,6 +10568,18 @@ def _ai_merge_citation_metadata(target: Any, incoming: Any) -> None:
     else:
         pass
     return None
+
+
+def _ai_stream_text_or_empty(fields: Any, key: str) -> str:
+    _core_coverage_mark("_ai_stream_text_or_empty")
+    value = _core_get(fields, key, None)
+    out = ""
+    is_text = _core_type_is(value, "string")
+    if is_text:
+        out = value
+    else:
+        pass
+    return out
 
 
 def provider_route_recommendation(providers: Any, request: Any, options: Any) -> Any:

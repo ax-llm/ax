@@ -1,0 +1,140 @@
+{
+  "expected_output": {
+    "answer": "ok"
+  },
+  "expected_request": {
+    "model_config": {
+      "stream": true
+    }
+  },
+  "expected_request_count": 2,
+  "expected_tool_calls": [
+    {
+      "args": {
+        "key": "a"
+      },
+      "name": "lookup"
+    },
+    {
+      "args": {
+        "key": "b"
+      },
+      "name": "lookup"
+    }
+  ],
+  "forward_options": {
+    "stream": true
+  },
+  "input": {
+    "question": "Status?"
+  },
+  "kind": "forward",
+  "name": "stream-forward-tool-call-missing-first-params",
+  "responses": [
+    {
+      "stream": [
+        {
+          "results": [
+            {
+              "function_calls": [
+                {
+                  "function": {
+                    "name": "lookup"
+                  },
+                  "id": "call_1",
+                  "type": "function"
+                },
+                {
+                  "function": {
+                    "name": "lookup",
+                    "params": null
+                  },
+                  "id": "call_2",
+                  "type": "function"
+                }
+              ],
+              "index": 0
+            }
+          ]
+        },
+        {
+          "results": [
+            {
+              "function_calls": [
+                {
+                  "function": {
+                    "name": "",
+                    "params": "{\"key\":"
+                  },
+                  "id": "call_1",
+                  "type": "function"
+                },
+                {
+                  "function": {
+                    "name": "",
+                    "params": "{\"key\":"
+                  },
+                  "id": "call_2",
+                  "type": "function"
+                }
+              ],
+              "index": 0
+            }
+          ]
+        },
+        {
+          "results": [
+            {
+              "finish_reason": "function_call",
+              "function_calls": [
+                {
+                  "function": {
+                    "name": "",
+                    "params": "\"a\"}"
+                  },
+                  "id": "call_1",
+                  "type": "function"
+                },
+                {
+                  "function": {
+                    "name": "",
+                    "params": "\"b\"}"
+                  },
+                  "id": "call_2",
+                  "type": "function"
+                }
+              ],
+              "index": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "stream": [
+        {
+          "results": [
+            {
+              "content": "Answer: ok",
+              "finish_reason": "stop",
+              "index": 0
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "signature": "question:string -> answer:string",
+  "tools": [
+    {
+      "args": {
+        "key": {
+          "type": "string"
+        }
+      },
+      "description": "Look up a key",
+      "name": "lookup",
+      "result": "status is green"
+    }
+  ]
+}

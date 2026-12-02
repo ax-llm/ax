@@ -12801,7 +12801,7 @@ Value Core::_fold_chat_stream_chunk_impl(Value target, Value chunk) {
       Value name_nonempty = Core::truthy_value(name);
       Value append_name = Core::and_(name_text, name_nonempty);
       if (Core::truthy(append_name)) {
-        Value old_name = Core::get(existing_fn, Value("name"), Value(""));
+        Value old_name = Core::_ai_stream_text_or_empty(existing_fn, Value("name"));
         Value joined_name = Core::add(old_name, name);
         Core::set(existing_fn, Value("name"), joined_name);
       }
@@ -12810,7 +12810,7 @@ Value Core::_fold_chat_stream_chunk_impl(Value target, Value chunk) {
       Value params_nonempty = Core::truthy_value(params);
       Value append_params = Core::and_(params_text, params_nonempty);
       if (Core::truthy(append_params)) {
-        Value old_params = Core::get(existing_fn, Value("params"), Value(""));
+        Value old_params = Core::_ai_stream_text_or_empty(existing_fn, Value("params"));
         Value joined_params = Core::add(old_params, params);
         Core::set(existing_fn, Value("params"), joined_params);
       }
@@ -13823,6 +13823,17 @@ Value Core::_ai_merge_citation_metadata(Value target, Value incoming) {
     Core::set(target, Value("citations"), citations);
   }
   return Value();
+}
+
+Value Core::_ai_stream_text_or_empty(Value fields, Value key) {
+  axir_coverage_mark("_ai_stream_text_or_empty");
+  Value value = Core::get(fields, key, Value());
+  Value out = Value("");
+  Value is_text = Core::type_is(value, Value("string"));
+  if (Core::truthy(is_text)) {
+    out = value;
+  }
+  return out;
 }
 
 Value Core::provider_route_recommendation(Value providers, Value request, Value options) {
