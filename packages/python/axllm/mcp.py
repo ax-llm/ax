@@ -449,8 +449,10 @@ def event_resolve_path(ingress: Any, path: Any, continuation: Any) -> Any:
     segments = _core_get(path, "segments", segments_empty)
     for segment in segments:
         object = _core_type_is(current, "object")
-        array = _core_type_is(current, "array")
-        container = _core_or(object, array)
+        list = _core_type_is(current, "list")
+        numeric = _core_type_is(segment, "number")
+        indexed = _core_and(list, numeric)
+        container = _core_or(object, indexed)
         if container:
             current = _core_get(current, segment, none)
         else:
@@ -500,6 +502,26 @@ def mcp_resolve_known_era(configured: str, hint: str, cached: str, stored: str) 
     out["era"] = "modern"
     out["probe"] = True
     return out
+
+
+def mcp_select_mutual_version(error_data: Any, client_versions: list[Any]) -> str:
+    _core_coverage_mark("mcp_select_mutual_version")
+    is_object = _core_type_is(error_data, "object")
+    if is_object:
+        supported = _core_get(error_data, "supported", None)
+        supported_list = _core_type_is(supported, "list")
+        if supported_list:
+            for version in client_versions:
+                mutual = _core_contains(supported, version)
+                if mutual:
+                    return version
+                else:
+                    pass
+        else:
+            pass
+    else:
+        pass
+    return ""
 
 
 def event_map_input(ingress: Any, plan: Any, signature_fields: list[Any], continuation: Any) -> Any:
@@ -555,26 +577,6 @@ def event_map_input(ingress: Any, plan: Any, signature_fields: list[Any], contin
     else:
         pass
     return result
-
-
-def mcp_select_mutual_version(error_data: Any, client_versions: list[Any]) -> str:
-    _core_coverage_mark("mcp_select_mutual_version")
-    is_object = _core_type_is(error_data, "object")
-    if is_object:
-        supported = _core_get(error_data, "supported", None)
-        supported_list = _core_type_is(supported, "list")
-        if supported_list:
-            for version in client_versions:
-                mutual = _core_contains(supported, version)
-                if mutual:
-                    return version
-                else:
-                    pass
-        else:
-            pass
-    else:
-        pass
-    return ""
 
 
 def mcp_build_request_meta(existing: Any, protocol_version: str, client_capabilities: Any, client_info: Any, log_level: str, traceparent: str, tracestate: str) -> Any:

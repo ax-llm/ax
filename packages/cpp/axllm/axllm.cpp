@@ -55802,8 +55802,10 @@ Value Core::event_resolve_path(Value ingress, Value path, Value continuation) {
   Value segments = Core::get(path, Value("segments"), segments_empty);
   for (auto segment : Core::iter(segments)) {
     Value object = Core::type_is(current, Value("object"));
-    Value array = Core::type_is(current, Value("array"));
-    Value container = Core::or_(object, array);
+    Value list = Core::type_is(current, Value("list"));
+    Value numeric = Core::type_is(segment, Value("number"));
+    Value indexed = Core::and_(list, numeric);
+    Value container = Core::or_(object, indexed);
     if (Core::truthy(container)) {
       current = Core::get(current, segment, none);
     }
@@ -55852,6 +55854,24 @@ Value Core::mcp_resolve_known_era(Value configured, Value hint, Value cached, Va
   Core::set(out, Value("era"), Value("modern"));
   Core::set(out, Value("probe"), Value(true));
   return out;
+}
+
+Value Core::mcp_select_mutual_version(Value error_data, Value client_versions) {
+  axir_coverage_mark("mcp_select_mutual_version");
+  Value is_object = Core::type_is(error_data, Value("object"));
+  if (Core::truthy(is_object)) {
+    Value supported = Core::get(error_data, Value("supported"), Value());
+    Value supported_list = Core::type_is(supported, Value("list"));
+    if (Core::truthy(supported_list)) {
+      for (auto version : Core::iter(client_versions)) {
+        Value mutual = Core::contains(supported, version);
+        if (Core::truthy(mutual)) {
+          return version;
+        }
+      }
+    }
+  }
+  return Value("");
 }
 
 Value Core::event_map_input(Value ingress, Value plan, Value signature_fields, Value continuation) {
@@ -55911,24 +55931,6 @@ Value Core::event_map_input(Value ingress, Value plan, Value signature_fields, V
     Core::set(result, Value("error"), error);
   }
   return result;
-}
-
-Value Core::mcp_select_mutual_version(Value error_data, Value client_versions) {
-  axir_coverage_mark("mcp_select_mutual_version");
-  Value is_object = Core::type_is(error_data, Value("object"));
-  if (Core::truthy(is_object)) {
-    Value supported = Core::get(error_data, Value("supported"), Value());
-    Value supported_list = Core::type_is(supported, Value("list"));
-    if (Core::truthy(supported_list)) {
-      for (auto version : Core::iter(client_versions)) {
-        Value mutual = Core::contains(supported, version);
-        if (Core::truthy(mutual)) {
-          return version;
-        }
-      }
-    }
-  }
-  return Value("");
 }
 
 Value Core::mcp_build_request_meta(Value existing, Value protocol_version, Value client_capabilities, Value client_info, Value log_level, Value traceparent, Value tracestate) {

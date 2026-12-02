@@ -112800,11 +112800,11 @@ func event_resolve_path(args ...Value) (Value, error) {
 	var v_ingress Value
 	var v_path Value
 	var v_continuation Value
-	var v_array Value
 	var v_candidate Value
 	var v_container Value
 	var v_current Value
 	var v_event Value
+	var v_indexed Value
 	var v_is_constant Value
 	var v_is_continuation Value
 	var v_is_correlation Value
@@ -112817,8 +112817,10 @@ func event_resolve_path(args ...Value) (Value, error) {
 	var v_keys Value
 	var v_keys_empty Value
 	var v_kind Value
+	var v_list Value
 	var v_matches Value
 	var v_none Value
+	var v_numeric Value
 	var v_object Value
 	var v_root Value
 	var v_segment Value
@@ -112830,11 +112832,11 @@ func event_resolve_path(args ...Value) (Value, error) {
 	_ = v_path
 	if len(args) > 2 { v_continuation = args[2] }
 	_ = v_continuation
-	_ = v_array
 	_ = v_candidate
 	_ = v_container
 	_ = v_current
 	_ = v_event
+	_ = v_indexed
 	_ = v_is_constant
 	_ = v_is_continuation
 	_ = v_is_correlation
@@ -112847,8 +112849,10 @@ func event_resolve_path(args ...Value) (Value, error) {
 	_ = v_keys
 	_ = v_keys_empty
 	_ = v_kind
+	_ = v_list
 	_ = v_matches
 	_ = v_none
+	_ = v_numeric
 	_ = v_object
 	_ = v_root
 	_ = v_segment
@@ -112921,8 +112925,10 @@ func event_resolve_path(args ...Value) (Value, error) {
 	v_segments = coreGet(v_path, "segments", v_segments_empty)
 	for _, v_segment = range coreIter(v_segments) {
 		v_object = coreTypeIs(v_current, "object")
-		v_array = coreTypeIs(v_current, "array")
-		v_container = _core_or(v_object, v_array)
+		v_list = coreTypeIs(v_current, "list")
+		v_numeric = coreTypeIs(v_segment, "number")
+		v_indexed = _core_and(v_list, v_numeric)
+		v_container = _core_or(v_object, v_indexed)
 		if coreTruthy(v_container) {
 			v_current = coreGet(v_current, v_segment, v_none)
 		} else {
@@ -113016,6 +113022,46 @@ func mcp_resolve_known_era(args ...Value) (Value, error) {
 	if err := coreSet(v_out, "era", "modern"); err != nil { return nil, err }
 	if err := coreSet(v_out, "probe", true); err != nil { return nil, err }
 	return v_out, nil
+}
+
+func mcp_select_mutual_version(args ...Value) (Value, error) {
+	axirCoverageMark("mcp_select_mutual_version")
+	var v_error_data Value
+	var v_client_versions Value
+	var v_is_object Value
+	var v_mutual Value
+	var v_supported Value
+	var v_supported_list Value
+	var v_version Value
+	if len(args) > 0 { v_error_data = args[0] }
+	_ = v_error_data
+	if len(args) > 1 { v_client_versions = args[1] }
+	_ = v_client_versions
+	_ = v_is_object
+	_ = v_mutual
+	_ = v_supported
+	_ = v_supported_list
+	_ = v_version
+	v_is_object = coreTypeIs(v_error_data, "object")
+	if coreTruthy(v_is_object) {
+		v_supported = coreGet(v_error_data, "supported", nil)
+		v_supported_list = coreTypeIs(v_supported, "list")
+		if coreTruthy(v_supported_list) {
+			for _, v_version = range coreIter(v_client_versions) {
+				v_mutual = _core_contains(v_supported, v_version)
+				if coreTruthy(v_mutual) {
+					return v_version, nil
+				} else {
+				// empty
+				}
+			}
+		} else {
+		// empty
+		}
+	} else {
+	// empty
+	}
+	return "", nil
 }
 
 func event_map_input(args ...Value) (Value, error) {
@@ -113134,46 +113180,6 @@ func event_map_input(args ...Value) (Value, error) {
 	// empty
 	}
 	return v_result, nil
-}
-
-func mcp_select_mutual_version(args ...Value) (Value, error) {
-	axirCoverageMark("mcp_select_mutual_version")
-	var v_error_data Value
-	var v_client_versions Value
-	var v_is_object Value
-	var v_mutual Value
-	var v_supported Value
-	var v_supported_list Value
-	var v_version Value
-	if len(args) > 0 { v_error_data = args[0] }
-	_ = v_error_data
-	if len(args) > 1 { v_client_versions = args[1] }
-	_ = v_client_versions
-	_ = v_is_object
-	_ = v_mutual
-	_ = v_supported
-	_ = v_supported_list
-	_ = v_version
-	v_is_object = coreTypeIs(v_error_data, "object")
-	if coreTruthy(v_is_object) {
-		v_supported = coreGet(v_error_data, "supported", nil)
-		v_supported_list = coreTypeIs(v_supported, "list")
-		if coreTruthy(v_supported_list) {
-			for _, v_version = range coreIter(v_client_versions) {
-				v_mutual = _core_contains(v_supported, v_version)
-				if coreTruthy(v_mutual) {
-					return v_version, nil
-				} else {
-				// empty
-				}
-			}
-		} else {
-		// empty
-		}
-	} else {
-	// empty
-	}
-	return "", nil
 }
 
 func mcp_build_request_meta(args ...Value) (Value, error) {

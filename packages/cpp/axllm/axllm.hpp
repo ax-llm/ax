@@ -1744,8 +1744,8 @@ struct Core {
   static Value event_retry_transition(Value invocation_started, Value retry_safety, Value attempt, Value max_attempts);
   static Value event_resolve_path(Value ingress, Value path, Value continuation);
   static Value mcp_resolve_known_era(Value configured, Value hint, Value cached, Value stored);
-  static Value event_map_input(Value ingress, Value plan, Value signature_fields, Value continuation);
   static Value mcp_select_mutual_version(Value error_data, Value client_versions);
+  static Value event_map_input(Value ingress, Value plan, Value signature_fields, Value continuation);
   static Value mcp_build_request_meta(Value existing, Value protocol_version, Value client_capabilities, Value client_info, Value log_level, Value traceparent, Value tracestate);
   static Value mcp_client_capabilities(Value has_roots, Value has_sampling, Value has_elicitation, Value era, Value tasks_extension);
   static Value event_normalize_input(Value input, Value signature_fields);

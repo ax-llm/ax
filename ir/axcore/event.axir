@@ -270,8 +270,10 @@ module @ax.event version "0.1" {
       %segments = core.get %path["segments"] default %segments_empty
       core.for %segment in %segments {
         %object = core.type_is %current type "object"
-        %array = core.type_is %current type "array"
-        %container = core.call intrinsic.or(%object, %array)
+        %list = core.type_is %current type "list"
+        %numeric = core.type_is %segment type "number"
+        %indexed = core.call intrinsic.and(%list, %numeric)
+        %container = core.call intrinsic.or(%object, %indexed)
         core.if %container {
           %current = core.get %current[%segment] default %none
         } else {

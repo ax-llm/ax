@@ -1,0 +1,105 @@
+{
+  "name": "event input paths walk through lists like TypeScript",
+  "kind": "event",
+  "operation": "mapping",
+  "ingress": {
+    "event": {
+      "specversion": "1.0",
+      "id": "mapping-array-1",
+      "source": "test://axevent",
+      "type": "event.mapping.array",
+      "data": {
+        "items": [
+          {
+            "name": "first",
+            "tags": ["a", "b"]
+          },
+          {
+            "name": "second",
+            "tags": ["c"]
+          }
+        ],
+        "matrix": [[1, 2], [3, 4]]
+      }
+    },
+    "trust": "authenticated"
+  },
+  "plan": {
+    "project": {
+      "root": "data",
+      "segments": ["items", 0]
+    },
+    "fields": [
+      {
+        "field": "secondName",
+        "path": {
+          "root": "data",
+          "segments": ["items", 1, "name"]
+        }
+      },
+      {
+        "field": "firstTag",
+        "path": {
+          "root": "data",
+          "segments": ["items", 0, "tags", 1]
+        }
+      },
+      {
+        "field": "cell",
+        "path": {
+          "root": "data",
+          "segments": ["matrix", 1, 0]
+        }
+      },
+      {
+        "field": "missingItem",
+        "path": {
+          "root": "data",
+          "segments": ["items", 5, "name"]
+        }
+      },
+      {
+        "field": "listKey",
+        "path": {
+          "root": "data",
+          "segments": ["items", "name"]
+        }
+      }
+    ]
+  },
+  "signature_fields": [
+    {
+      "name": "name",
+      "optional": false
+    },
+    {
+      "name": "secondName",
+      "optional": false
+    },
+    {
+      "name": "firstTag",
+      "optional": false
+    },
+    {
+      "name": "cell",
+      "optional": false
+    },
+    {
+      "name": "missingItem",
+      "optional": true
+    },
+    {
+      "name": "listKey",
+      "optional": true
+    }
+  ],
+  "expected": {
+    "ok": true,
+    "value": {
+      "name": "first",
+      "secondName": "second",
+      "firstTag": "b",
+      "cell": 3
+    }
+  }
+}
