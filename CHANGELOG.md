@@ -1,5 +1,15 @@
 # Changelog
 
+## [25.4.18](https://github.com/ax-llm/ax/compare/25.4.17...25.4.18) (2026-12-02)
+
+### Bug Fixes
+
+* **agent:** list skillsCatalog entries without content; add opt-in responderMemories ([#941](https://github.com/ax-llm/ax/issues/941)) ([#943](https://github.com/ax-llm/ax/issues/943)) ([906f620](https://github.com/ax-llm/ax/commit/906f62064ef31b6bdcfbf864995fae13329b6c86))
+* **agent:** match TS for agent option shapes the ports read from plain maps ([#941](https://github.com/ax-llm/ax/issues/941) audit) ([#945](https://github.com/ax-llm/ax/issues/945)) ([8f6b5c6](https://github.com/ax-llm/ax/commit/8f6b5c60c92866415d7dd88ad8debe78d6c61a45))
+* **ai:** join streamed tool-call arguments when the first chunk has none ([#940](https://github.com/ax-llm/ax/issues/940)) ([#944](https://github.com/ax-llm/ax/issues/944)) ([db20bf6](https://github.com/ax-llm/ax/commit/db20bf6c99ecdb51eb7ade4d566010a160a0be64))
+* **ai:** send string content on Workers AI tool-call messages ([#942](https://github.com/ax-llm/ax/issues/942)) ([7dd8f34](https://github.com/ax-llm/ax/commit/7dd8f347179911b80e564603443846fd2979ca17)), closes [#939](https://github.com/ax-llm/ax/issues/939)
+* **axir:** event paths walk into lists in every port; reject unknown type_is names ([#947](https://github.com/ax-llm/ax/issues/947)) ([29c08bb](https://github.com/ax-llm/ax/commit/29c08bb64ebcf688a424bd5bc24e091e9bb45dbf)), closes [#945](https://github.com/ax-llm/ax/issues/945)
+
 ## [25.4.17](https://github.com/ax-llm/ax/compare/25.4.16...25.4.17) (2026-12-01)
 
 ### Features
