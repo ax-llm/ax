@@ -989,6 +989,68 @@ writeFixture('stream-forward-tool-loop', {
   expected_request_count: 2,
 });
 
+// #940: OpenAI-compatible servers (e.g. Cloudflare Workers AI) may send the
+// first streamed tool-call delta with only the id and name, no argument text.
+// A missing or null first `params` must count as empty when later deltas join.
+writeFixture('stream-forward-tool-call-missing-first-params', {
+  kind: 'forward',
+  signature: 'question:string -> answer:string',
+  input: { question: 'Status?' },
+  tools: [lookupTool],
+  forward_options: { stream: true },
+  responses: [
+    streamed(
+      chunk({
+        function_calls: [
+          { id: 'call_1', type: 'function', function: { name: 'lookup' } },
+          {
+            id: 'call_2',
+            type: 'function',
+            function: { name: 'lookup', params: null },
+          },
+        ],
+      }),
+      chunk({
+        function_calls: [
+          {
+            id: 'call_1',
+            type: 'function',
+            function: { name: '', params: '{"key":' },
+          },
+          {
+            id: 'call_2',
+            type: 'function',
+            function: { name: '', params: '{"key":' },
+          },
+        ],
+      }),
+      chunk({
+        function_calls: [
+          {
+            id: 'call_1',
+            type: 'function',
+            function: { name: '', params: '"a"}' },
+          },
+          {
+            id: 'call_2',
+            type: 'function',
+            function: { name: '', params: '"b"}' },
+          },
+        ],
+        finish_reason: 'function_call',
+      })
+    ),
+    streamed(chunk({ content: 'Answer: ok', finish_reason: 'stop' })),
+  ],
+  expected_output: { answer: 'ok' },
+  expected_tool_calls: [
+    { name: 'lookup', args: { key: 'a' } },
+    { name: 'lookup', args: { key: 'b' } },
+  ],
+  expected_request: streamRequest,
+  expected_request_count: 2,
+});
+
 writeFixture('stream-forward-function-rung', {
   kind: 'forward',
   signature: 'question:string -> user:object{name:string}',

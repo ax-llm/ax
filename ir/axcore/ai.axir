@@ -1547,7 +1547,7 @@ module @ax.ai version "0.1" {
           %name_nonempty = core.call intrinsic.truthy(%name)
           %append_name = core.call intrinsic.and(%name_text, %name_nonempty)
           core.if %append_name {
-            %old_name = core.get %existing_fn["name"] default ""
+            %old_name = core.call @ai_stream_text_or_empty(%existing_fn, "name")
             %joined_name = core.call intrinsic.add(%old_name, %name)
             core.set %existing_fn["name"] = %joined_name
           }
@@ -1556,7 +1556,7 @@ module @ax.ai version "0.1" {
           %params_nonempty = core.call intrinsic.truthy(%params)
           %append_params = core.call intrinsic.and(%params_text, %params_nonempty)
           core.if %append_params {
-            %old_params = core.get %existing_fn["params"] default ""
+            %old_params = core.call @ai_stream_text_or_empty(%existing_fn, "params")
             %joined_params = core.call intrinsic.add(%old_params, %params)
             core.set %existing_fn["params"] = %joined_params
           }
@@ -2064,6 +2064,25 @@ module @ax.ai version "0.1" {
         core.set %target["citations"] = %citations
       }
       core.return
+    }
+  }
+
+  // #940: a streamed function call's first delta may carry no name or argument
+  // text (absent or null), so later deltas join onto "" instead of null.
+  op ax.ai.semantic @ai_stream_text_or_empty {
+    attr core_kind = "func"
+    attr emit_module = "ai"
+    attr private = true
+    tag "src/ax/ai/util.ts"
+    type signature = "(json, string) -> string"
+    body @entry(%fields: json, %key: string) {
+      %value = core.get %fields[%key]
+      %out = core.let ""
+      %is_text = core.type_is %value type "string"
+      core.if %is_text {
+        %out = core.let %value
+      }
+      core.return %out
     }
   }
 

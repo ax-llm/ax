@@ -10980,7 +10980,7 @@ final class Core {
         Object name_nonempty = Core.truthyValue(name);
         Object append_name = Core.and(name_text, name_nonempty);
         if (Core.truthy(append_name)) {
-          Object old_name = Core.get(existing_fn, "name", "");
+          Object old_name = Core._ai_stream_text_or_empty(existing_fn, "name");
           Object joined_name = Core.add(old_name, name);
           Core.set(existing_fn, "name", joined_name);
         }
@@ -10989,7 +10989,7 @@ final class Core {
         Object params_nonempty = Core.truthyValue(params);
         Object append_params = Core.and(params_text, params_nonempty);
         if (Core.truthy(append_params)) {
-          Object old_params = Core.get(existing_fn, "params", "");
+          Object old_params = Core._ai_stream_text_or_empty(existing_fn, "params");
           Object joined_params = Core.add(old_params, params);
           Core.set(existing_fn, "params", joined_params);
         }
@@ -12002,6 +12002,17 @@ final class Core {
       Core.set(target, "citations", citations);
     }
     return null;
+  }
+
+  static Object _ai_stream_text_or_empty(Object fields, Object key) {
+    axirCoverageMark("_ai_stream_text_or_empty");
+    Object value = Core.get(fields, key, null);
+    Object out = "";
+    Object is_text = Core.typeIs(value, "string");
+    if (Core.truthy(is_text)) {
+      out = value;
+    }
+    return out;
   }
 
   static Object provider_route_recommendation(Object providers, Object request, Object options) {

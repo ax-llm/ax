@@ -101,17 +101,25 @@ export function mergeFunctionCalls(
 
     if (fc) {
       if (typeof Fc.function.name === 'string' && Fc.function.name.length > 0) {
-        fc.function.name += Fc.function.name;
+        fc.function.name = (fc.function.name ?? '') + Fc.function.name;
       }
 
       if (
         typeof Fc.function.params === 'string' &&
         Fc.function.params.length > 0
       ) {
-        fc.function.params += Fc.function.params;
+        // The first delta of a streamed call may carry no argument text at all
+        // (OpenAI-compatible servers may omit `arguments` there), so treat a
+        // missing value as empty instead of concatenating onto `undefined`.
+        fc.function.params =
+          (typeof fc.function.params === 'string' ? fc.function.params : '') +
+          Fc.function.params;
       }
 
-      if (typeof Fc.function.params === 'object') {
+      if (
+        Fc.function.params !== null &&
+        typeof Fc.function.params === 'object'
+      ) {
         fc.function.params = Fc.function.params;
       }
     } else {

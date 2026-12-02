@@ -21809,7 +21809,7 @@ func _fold_chat_stream_chunk_impl(args ...Value) (Value, error) {
 			v_name_nonempty = _core_truthy(v_name)
 			v_append_name = _core_and(v_name_text, v_name_nonempty)
 			if coreTruthy(v_append_name) {
-				v_old_name = coreGet(v_existing_fn, "name", "")
+				{ v, err := _ai_stream_text_or_empty(v_existing_fn, "name"); if err != nil { return nil, err }; v_old_name = v }
 				v_joined_name = _core_add(v_old_name, v_name)
 				if err := coreSet(v_existing_fn, "name", v_joined_name); err != nil { return nil, err }
 			} else {
@@ -21820,7 +21820,7 @@ func _fold_chat_stream_chunk_impl(args ...Value) (Value, error) {
 			v_params_nonempty = _core_truthy(v_params)
 			v_append_params = _core_and(v_params_text, v_params_nonempty)
 			if coreTruthy(v_append_params) {
-				v_old_params = coreGet(v_existing_fn, "params", "")
+				{ v, err := _ai_stream_text_or_empty(v_existing_fn, "params"); if err != nil { return nil, err }; v_old_params = v }
 				v_joined_params = _core_add(v_old_params, v_params)
 				if err := coreSet(v_existing_fn, "params", v_joined_params); err != nil { return nil, err }
 			} else {
@@ -23831,6 +23831,31 @@ func _ai_merge_citation_metadata(args ...Value) (Value, error) {
 	// empty
 	}
 	return nil, nil
+}
+
+func _ai_stream_text_or_empty(args ...Value) (Value, error) {
+	axirCoverageMark("_ai_stream_text_or_empty")
+	var v_fields Value
+	var v_key Value
+	var v_is_text Value
+	var v_out Value
+	var v_value Value
+	if len(args) > 0 { v_fields = args[0] }
+	_ = v_fields
+	if len(args) > 1 { v_key = args[1] }
+	_ = v_key
+	_ = v_is_text
+	_ = v_out
+	_ = v_value
+	v_value = coreGet(v_fields, v_key, nil)
+	v_out = ""
+	v_is_text = coreTypeIs(v_value, "string")
+	if coreTruthy(v_is_text) {
+		v_out = v_value
+	} else {
+	// empty
+	}
+	return v_out, nil
 }
 
 func provider_route_recommendation(args ...Value) (Value, error) {

@@ -57498,11 +57498,8 @@ fn _fold_chat_stream_chunk_impl(args: &[CoreValue]) -> Result<CoreValue, AxError
             v_name_nonempty = core_truthy_value(&[v_name.clone()])?;
             v_append_name = core_and(&[v_name_text.clone(), v_name_nonempty.clone()])?;
             if core_truthy(&v_append_name) {
-                v_old_name = core_get(
-                    &v_existing_fn,
-                    &CoreValue::from("name"),
-                    CoreValue::from(""),
-                );
+                v_old_name =
+                    _ai_stream_text_or_empty(&[v_existing_fn.clone(), CoreValue::from("name")])?;
                 v_joined_name = core_add(&[v_old_name.clone(), v_name.clone()])?;
                 core_set(
                     &v_existing_fn,
@@ -57515,11 +57512,8 @@ fn _fold_chat_stream_chunk_impl(args: &[CoreValue]) -> Result<CoreValue, AxError
             v_params_nonempty = core_truthy_value(&[v_params.clone()])?;
             v_append_params = core_and(&[v_params_text.clone(), v_params_nonempty.clone()])?;
             if core_truthy(&v_append_params) {
-                v_old_params = core_get(
-                    &v_existing_fn,
-                    &CoreValue::from("params"),
-                    CoreValue::from(""),
-                );
+                v_old_params =
+                    _ai_stream_text_or_empty(&[v_existing_fn.clone(), CoreValue::from("params")])?;
                 v_joined_params = core_add(&[v_old_params.clone(), v_params.clone()])?;
                 core_set(
                     &v_existing_fn,
@@ -59491,6 +59485,29 @@ fn _ai_merge_citation_metadata(args: &[CoreValue]) -> Result<CoreValue, AxError>
         core_set(&v_target, CoreValue::from("citations"), v_citations.clone())?;
     }
     return Ok(CoreValue::Null);
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _ai_stream_text_or_empty(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_ai_stream_text_or_empty");
+    let mut v_fields = core_arg(args, 0);
+    let mut v_key = core_arg(args, 1);
+    let mut v_is_text = CoreValue::Null;
+    let mut v_out = CoreValue::Null;
+    let mut v_value = CoreValue::Null;
+    v_value = core_get(&v_fields, &v_key.clone(), CoreValue::Null);
+    v_out = CoreValue::from("");
+    v_is_text = core_type_is(&v_value, CoreValue::from("string"));
+    if core_truthy(&v_is_text) {
+        v_out = v_value.clone();
+    }
+    return Ok(v_out.clone());
 }
 
 #[allow(
@@ -154307,7 +154324,7 @@ fn mcp_tool_call_outcome(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     return Ok(v_out.clone());
 }
 
-// END AXIR CORE EMITTED FUNCTIONS (1159 of 1159 core functions)
+// END AXIR CORE EMITTED FUNCTIONS (1160 of 1160 core functions)
 
 fn run_ai_session_events_fixture(fixture: &Value) -> AxResult<()> {
     let state = core_value_from_json(&json!({}));

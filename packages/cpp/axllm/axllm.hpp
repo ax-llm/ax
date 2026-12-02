@@ -822,6 +822,7 @@ struct Core {
   static Value router_embed_route(Value request, Value entries);
   static Value _provider_route_score(Value provider, Value requirements);
   static Value _ai_merge_citation_metadata(Value target, Value incoming);
+  static Value _ai_stream_text_or_empty(Value fields, Value key);
   static Value provider_route_recommendation(Value providers, Value request, Value options);
   static Value _provider_route_any_supports(Value providers, Value path);
   static Value provider_route_validation(Value providers, Value request, Value processing, Value options);
