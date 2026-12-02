@@ -4583,6 +4583,11 @@ module @ax.provider version "0.1" {
       core.if %image_object {
         %payload = core.call @provider_apply_image_url_object_shape(%payload)
       }
+      %tool_call_content = core.get %rules["toolCallMessageContent"] default ""
+      %tool_call_content_string = core.call intrinsic.eq(%tool_call_content, "string")
+      core.if %tool_call_content_string {
+        %payload = core.call @provider_apply_tool_call_message_content(%payload)
+      }
       %option_dialect = core.get %rules["optionDialect"] default ""
       %search_parameters = core.call intrinsic.eq(%option_dialect, "search-parameters")
       core.if %search_parameters {
@@ -13354,6 +13359,45 @@ module @ax.provider version "0.1" {
         core.set %out["cache_control"] = %control
       }
       core.return %out
+    }
+  }
+
+  op ax.provider.semantic @provider_apply_tool_call_message_content {
+    attr core_kind = "func"
+    attr emit_module = "ai"
+    attr private = true
+    tag "provider-profile-request-transforms"
+    type signature = "(payload:json) -> json"
+    body @entry(%payload: json) {
+      %empty_list = core.list
+      %messages = core.get %payload["messages"] default %empty_list
+      %messages_is_list = core.type_is %messages type "list"
+      core.if %messages_is_list {
+      } else {
+        core.return %payload
+      }
+      %next_messages = core.list
+      core.for %message in %messages {
+        %role = core.get %message["role"] default ""
+        %is_assistant = core.call intrinsic.eq(%role, "assistant")
+        %tool_calls = core.get %message["tool_calls"] default %empty_list
+        %has_tool_calls = core.call intrinsic.truthy(%tool_calls)
+        %content = core.get %message["content"]
+        %has_content = core.call intrinsic.is_not_none(%content)
+        %missing_content = core.call intrinsic.not(%has_content)
+        %is_tool_call_message = core.call intrinsic.and(%is_assistant, %has_tool_calls)
+        %needs_content = core.call intrinsic.and(%is_tool_call_message, %missing_content)
+        core.if %needs_content {
+          %message_seed = core.map
+          %message_copy = core.call intrinsic.map.merge(%message, %message_seed)
+          core.set %message_copy["content"] = ""
+          core.append %next_messages, %message_copy
+        } else {
+          core.append %next_messages, %message
+        }
+      }
+      core.set %payload["messages"] = %next_messages
+      core.return %payload
     }
   }
 }

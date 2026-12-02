@@ -117,6 +117,12 @@ export type AxAIProfileRequestRules = {
   enumMaps?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
   constructObjects?: Readonly<Record<string, Readonly<Record<string, string>>>>;
   imageURLShape?: 'object';
+  /**
+   * `'string'`: an assistant message that carries `tool_calls` always sends
+   * `content` as a string, `''` when it has no text. Some OpenAI-compatible
+   * endpoints reject the message when `content` is missing or null.
+   */
+  toolCallMessageContent?: 'string';
   reasoningObjectFields?: readonly string[];
   optionDialect?: 'search-parameters';
   thinkingBoolean?: { path: readonly string[] };
@@ -466,6 +472,27 @@ const applyImageURLShape = (payload: Record<string, unknown>): void => {
   }
 };
 
+const applyToolCallMessageContent = (
+  payload: Record<string, unknown>
+): void => {
+  const messages = payload.messages;
+  if (!Array.isArray(messages)) return;
+  payload.messages = messages.map((message) => {
+    if (!message || typeof message !== 'object') return message;
+    const record = message as Record<string, unknown>;
+    const hasToolCalls =
+      Array.isArray(record.tool_calls) && record.tool_calls.length > 0;
+    if (
+      record.role !== 'assistant' ||
+      !hasToolCalls ||
+      (record.content !== undefined && record.content !== null)
+    ) {
+      return message;
+    }
+    return { ...record, content: '' };
+  });
+};
+
 const snakeCaseObject = (value: unknown): unknown => {
   if (Array.isArray(value)) return value.map(snakeCaseObject);
   if (!value || typeof value !== 'object') return value;
@@ -636,6 +663,9 @@ const applyRequestRules = (
     if (Object.keys(nested).length > 0) payload[target] = nested;
   }
   if (rules.imageURLShape === 'object') applyImageURLShape(payload);
+  if (rules.toolCallMessageContent === 'string') {
+    applyToolCallMessageContent(payload);
+  }
   if (rules.optionDialect === 'search-parameters') {
     const raw =
       (options as Record<string, unknown>).searchParameters ??

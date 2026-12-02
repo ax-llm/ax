@@ -2852,11 +2852,15 @@ export const axAIProviderProfiles = {
         "dialect": "openai-chat"
       }
     },
+    "request": {
+      "toolCallMessageContent": "string"
+    },
     "modelRules": [],
     "sources": [
-      "https://developers.cloudflare.com/workers-ai/configuration/open-ai-compatibility/"
+      "https://developers.cloudflare.com/workers-ai/configuration/open-ai-compatibility/",
+      "https://github.com/ax-llm/ax/issues/939"
     ],
-    "reviewedAt": "2026-08-17"
+    "reviewedAt": "2026-12-01"
   },
   "featherless": {
     "id": "featherless",
