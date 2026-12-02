@@ -53992,8 +53992,10 @@ final class Core {
     Object segments = Core.get(path, "segments", segments_empty);
     for (Object segment : Core.iter(segments)) {
       Object object = Core.typeIs(current, "object");
-      Object array = Core.typeIs(current, "array");
-      Object container = Core.or(object, array);
+      Object list = Core.typeIs(current, "list");
+      Object numeric = Core.typeIs(segment, "number");
+      Object indexed = Core.and(list, numeric);
+      Object container = Core.or(object, indexed);
       if (Core.truthy(container)) {
         current = Core.get(current, segment, none);
       }
@@ -54042,6 +54044,24 @@ final class Core {
     Core.set(out, "era", "modern");
     Core.set(out, "probe", Boolean.TRUE);
     return out;
+  }
+
+  static Object mcp_select_mutual_version(Object error_data, Object client_versions) {
+    axirCoverageMark("mcp_select_mutual_version");
+    Object is_object = Core.typeIs(error_data, "object");
+    if (Core.truthy(is_object)) {
+      Object supported = Core.get(error_data, "supported", null);
+      Object supported_list = Core.typeIs(supported, "list");
+      if (Core.truthy(supported_list)) {
+        for (Object version : Core.iter(client_versions)) {
+          Object mutual = Core.contains(supported, version);
+          if (Core.truthy(mutual)) {
+            return version;
+          }
+        }
+      }
+    }
+    return "";
   }
 
   static Object event_map_input(Object ingress, Object plan, Object signature_fields, Object continuation) {
@@ -54101,24 +54121,6 @@ final class Core {
       Core.set(result, "error", error);
     }
     return result;
-  }
-
-  static Object mcp_select_mutual_version(Object error_data, Object client_versions) {
-    axirCoverageMark("mcp_select_mutual_version");
-    Object is_object = Core.typeIs(error_data, "object");
-    if (Core.truthy(is_object)) {
-      Object supported = Core.get(error_data, "supported", null);
-      Object supported_list = Core.typeIs(supported, "list");
-      if (Core.truthy(supported_list)) {
-        for (Object version : Core.iter(client_versions)) {
-          Object mutual = Core.contains(supported, version);
-          if (Core.truthy(mutual)) {
-            return version;
-          }
-        }
-      }
-    }
-    return "";
   }
 
   static Object mcp_build_request_meta(Object existing, Object protocol_version, Object client_capabilities, Object client_info, Object log_level, Object traceparent, Object tracestate) {

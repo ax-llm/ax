@@ -170,3 +170,31 @@ func TestCheckTypeUsageDiagnostics(t *testing.T) {
 		t.Fatalf("strict rebind warning = %d, want 1 (%v)", got, strict)
 	}
 }
+
+func TestCheckTypeUsageRejectsUnknownTypeIsNames(t *testing.T) {
+	bundle, symbols := parseTypeFixture(t, typeFixture(`  op core.func @type_names {
+    type signature = "(json) -> json"
+    body @entry(%value: json) {
+      %a = core.type_is %value type "object"
+      %b = core.type_is %value type "list"
+      %c = core.type_is %value type "string"
+      %d = core.type_is %value type "number"
+      %e = core.type_is %value type "boolean"
+      %f = core.type_is %value type "null"
+      %g = core.type_is %value type "json"
+      %h = core.type_is %value type "date"
+      %bad_bool = core.type_is %value type "bool"
+      %bad_array = core.type_is %value type "array"
+      core.return %value
+    }
+  }`))
+	ds := CheckTypeUsage(bundle, symbols, CheckOptions{})
+	if got := diagnosticsContaining(t, ds, "error", "is not a known type name"); got != 2 {
+		t.Fatalf("unknown type_is name diagnostics = %d, want 2 (%v)", got, ds)
+	}
+	for _, name := range []string{`"bool"`, `"array"`} {
+		if got := diagnosticsContaining(t, ds, "error", "core.type_is type "+name); got != 1 {
+			t.Fatalf("diagnostics for %s = %d, want 1 (%v)", name, got, ds)
+		}
+	}
+}

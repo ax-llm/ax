@@ -238,7 +238,10 @@ func (w *typeUsageWalker) walk(stmts []CoreStmt, kinds map[string]string, inTry 
 			w.setKind(kinds, stmt.Result, "string", line)
 		case "string_trim":
 			w.setKind(kinds, stmt.Result, "string", line)
-		case "type_is", "regex_match":
+		case "type_is":
+			w.checkTypeIsName(stmt, line)
+			w.setKind(kinds, stmt.Result, "bool", line)
+		case "regex_match":
 			w.setKind(kinds, stmt.Result, "bool", line)
 		case "get":
 			w.requireContainer(kinds, stmt.Target, "core.get target", line)
@@ -262,6 +265,43 @@ func (w *typeUsageWalker) walk(stmts []CoreStmt, kinds map[string]string, inTry 
 				w.errorf(line, "raises but does not declare throws (and is not inside core.try)")
 			}
 		}
+	}
+}
+
+// coreTypeIsNames are the type names every port's core.type_is helper
+// understands. Any other name is always false in every port, so a typo such as
+// "bool" or "array" silently turns a check off.
+var coreTypeIsNames = map[string]bool{
+	"object":  true,
+	"list":    true,
+	"string":  true,
+	"number":  true,
+	"boolean": true,
+	"null":    true,
+	"json":    true,
+	"date":    true,
+}
+
+func (w *typeUsageWalker) checkTypeIsName(stmt CoreStmt, line int) {
+	attr, ok := Attr(stmt.Op, "type")
+	if !ok {
+		return
+	}
+	var name string
+	switch v := attr.Value.(type) {
+	case QuotedString:
+		name = string(v)
+	case string:
+		if strings.HasPrefix(v, "%") {
+			return // a type name chosen at run time cannot be checked here
+		}
+		name = v
+	default:
+		w.errorf(line, "core.type_is type must be a string; got %v", attr.Value)
+		return
+	}
+	if !coreTypeIsNames[name] {
+		w.errorf(line, "core.type_is type %q is not a known type name (object, list, string, number, boolean, null, json, date)", name)
 	}
 }
 

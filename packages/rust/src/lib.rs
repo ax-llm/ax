@@ -150990,11 +150990,11 @@ fn event_resolve_path(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_ingress = core_arg(args, 0);
     let mut v_path = core_arg(args, 1);
     let mut v_continuation = core_arg(args, 2);
-    let mut v_array = CoreValue::Null;
     let mut v_candidate = CoreValue::Null;
     let mut v_container = CoreValue::Null;
     let mut v_current = CoreValue::Null;
     let mut v_event = CoreValue::Null;
+    let mut v_indexed = CoreValue::Null;
     let mut v_is_constant = CoreValue::Null;
     let mut v_is_continuation = CoreValue::Null;
     let mut v_is_correlation = CoreValue::Null;
@@ -151007,8 +151007,10 @@ fn event_resolve_path(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_keys = CoreValue::Null;
     let mut v_keys_empty = CoreValue::Null;
     let mut v_kind = CoreValue::Null;
+    let mut v_list = CoreValue::Null;
     let mut v_matches = CoreValue::Null;
     let mut v_none = CoreValue::Null;
+    let mut v_numeric = CoreValue::Null;
     let mut v_object = CoreValue::Null;
     let mut v_root = CoreValue::Null;
     let mut v_segment = CoreValue::Null;
@@ -151085,8 +151087,10 @@ fn event_resolve_path(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     for v_segment in core_iter(&v_segments)? {
         let mut v_segment = v_segment;
         v_object = core_type_is(&v_current, CoreValue::from("object"));
-        v_array = core_type_is(&v_current, CoreValue::from("array"));
-        v_container = core_or(&[v_object.clone(), v_array.clone()])?;
+        v_list = core_type_is(&v_current, CoreValue::from("list"));
+        v_numeric = core_type_is(&v_segment, CoreValue::from("number"));
+        v_indexed = core_and(&[v_list.clone(), v_numeric.clone()])?;
+        v_container = core_or(&[v_object.clone(), v_indexed.clone()])?;
         if core_truthy(&v_container) {
             v_current = core_get(&v_current, &v_segment.clone(), v_none.clone());
         } else {
@@ -151158,6 +151162,43 @@ fn mcp_resolve_known_era(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     core_set(&v_out, CoreValue::from("era"), CoreValue::from("modern"))?;
     core_set(&v_out, CoreValue::from("probe"), CoreValue::Bool(true))?;
     return Ok(v_out.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn mcp_select_mutual_version(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("mcp_select_mutual_version");
+    let mut v_error_data = core_arg(args, 0);
+    let mut v_client_versions = core_arg(args, 1);
+    let mut v_is_object = CoreValue::Null;
+    let mut v_mutual = CoreValue::Null;
+    let mut v_supported = CoreValue::Null;
+    let mut v_supported_list = CoreValue::Null;
+    let mut v_version = CoreValue::Null;
+    v_is_object = core_type_is(&v_error_data, CoreValue::from("object"));
+    if core_truthy(&v_is_object) {
+        v_supported = core_get(
+            &v_error_data,
+            &CoreValue::from("supported"),
+            CoreValue::Null,
+        );
+        v_supported_list = core_type_is(&v_supported, CoreValue::from("list"));
+        if core_truthy(&v_supported_list) {
+            for v_version in core_iter(&v_client_versions)? {
+                let mut v_version = v_version;
+                v_mutual = core_contains(&[v_supported.clone(), v_version.clone()])?;
+                if core_truthy(&v_mutual) {
+                    return Ok(v_version.clone());
+                }
+            }
+        }
+    }
+    return Ok(CoreValue::from(""));
 }
 
 #[allow(
@@ -151266,43 +151307,6 @@ fn event_map_input(args: &[CoreValue]) -> Result<CoreValue, AxError> {
         core_set(&v_result, CoreValue::from("error"), v_error.clone())?;
     }
     return Ok(v_result.clone());
-}
-
-#[allow(
-    unused_variables,
-    unused_assignments,
-    unused_mut,
-    unreachable_code,
-    clippy::all
-)]
-fn mcp_select_mutual_version(args: &[CoreValue]) -> Result<CoreValue, AxError> {
-    axir_coverage_mark("mcp_select_mutual_version");
-    let mut v_error_data = core_arg(args, 0);
-    let mut v_client_versions = core_arg(args, 1);
-    let mut v_is_object = CoreValue::Null;
-    let mut v_mutual = CoreValue::Null;
-    let mut v_supported = CoreValue::Null;
-    let mut v_supported_list = CoreValue::Null;
-    let mut v_version = CoreValue::Null;
-    v_is_object = core_type_is(&v_error_data, CoreValue::from("object"));
-    if core_truthy(&v_is_object) {
-        v_supported = core_get(
-            &v_error_data,
-            &CoreValue::from("supported"),
-            CoreValue::Null,
-        );
-        v_supported_list = core_type_is(&v_supported, CoreValue::from("list"));
-        if core_truthy(&v_supported_list) {
-            for v_version in core_iter(&v_client_versions)? {
-                let mut v_version = v_version;
-                v_mutual = core_contains(&[v_supported.clone(), v_version.clone()])?;
-                if core_truthy(&v_mutual) {
-                    return Ok(v_version.clone());
-                }
-            }
-        }
-    }
-    return Ok(CoreValue::from(""));
 }
 
 #[allow(
