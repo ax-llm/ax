@@ -19,7 +19,7 @@ module @ax.agent version "0.1" {
         %sig = core.let %signature
       }
       %context_camel = core.get %options["contextFields"] default %empty_list
-      %context_fields = core.get %options["context_fields"] default %context_camel
+      %context_fields = core.call @agent_context_field_names(%options, %context_camel)
       %executor_options = core.get %options["executor_options"] default %empty_map
       %executor_options_camel = core.get %options["executorOptions"] default %executor_options
       %responder_options = core.get %options["responder_options"] default %empty_map
@@ -443,7 +443,7 @@ module @ax.agent version "0.1" {
       %empty_map = core.map
       %raw_camel = core.get %options["autoUpgrade"] default true
       %raw = core.get %options["auto_upgrade"] default %raw_camel
-      %root_is_bool = core.type_is %raw type "bool"
+      %root_is_bool = core.type_is %raw type "boolean"
       %root_is_object = core.type_is %raw type "object"
       %root_enabled = core.let true
       %function_enabled = core.let true
@@ -460,7 +460,7 @@ module @ax.agent version "0.1" {
           %raw_function = core.get %raw["function_discovery"] default %raw_function
           %raw_context = core.get %raw["contextFields"] default true
           %raw_context = core.get %raw["context_fields"] default %raw_context
-          %raw_function_is_bool = core.type_is %raw_function type "bool"
+          %raw_function_is_bool = core.type_is %raw_function type "boolean"
           core.if %raw_function_is_bool {
             %function_enabled = core.let %raw_function
           } else {
@@ -470,7 +470,7 @@ module @ax.agent version "0.1" {
               %function_enabled = core.let true
             }
           }
-          %raw_context_is_bool = core.type_is %raw_context type "bool"
+          %raw_context_is_bool = core.type_is %raw_context type "boolean"
           core.if %raw_context_is_bool {
             %context_enabled = core.let %raw_context
           } else {
@@ -596,7 +596,7 @@ module @ax.agent version "0.1" {
       %has_function_discovery = core.call intrinsic.or(%has_function_discovery_camel, %has_function_discovery_snake)
       %function_discovery_camel = core.get %options["functionDiscovery"] default false
       %function_discovery_direct = core.get %options["function_discovery"] default %function_discovery_camel
-      %function_discovery = core.let %function_discovery_direct
+      %function_discovery = core.call @agent_option_truthy(%function_discovery_direct)
       core.if %has_function_discovery {
       } else {
         %auto_function = core.get %auto_upgrade["functionDiscovery"] default null
@@ -661,7 +661,7 @@ module @ax.agent version "0.1" {
       %inspect_camel = core.get %options["hasInspectRuntime"] default false
       %inspect_direct = core.get %options["has_inspect_runtime"] default %inspect_camel
       %context_config = core.get %options["context"] default null
-      %has_context_config = core.type_is %context_config type "object"
+      %has_context_config = core.call @agent_inspect_runtime_requested(%options, %context_config)
       %inspect_mode = core.call intrinsic.or(%inspect_direct, %has_context_config)
       %relevance_camel = core.get %options["relevanceRanking"] default true
       %relevance_raw = core.get %options["relevance_ranking"] default %relevance_camel
@@ -6924,7 +6924,7 @@ module @ax.agent version "0.1" {
       core.if %is_number {
         core.return "number"
       }
-      %is_bool = core.type_is %value type "bool"
+      %is_bool = core.type_is %value type "boolean"
       core.if %is_bool {
         core.return "boolean"
       }
@@ -7827,7 +7827,7 @@ module @ax.agent version "0.1" {
     body @entry(%state: json, %context: json) {
       // TS buildRLMVariablesInfo: "- {name}: type={type}, size={size},
       // prompt={mode}" per context value, plus its shape. A declared context
-      // field is runtime-only (the ports take no per-field prompt config); an
+      // field is runtime-only unless its prompt config says otherwise; an
       // auto-promoted value keeps a preview of its first previewChars chars.
       %empty_list = core.list
       %context_fields = core.get %state["context_fields"] default %empty_list
@@ -7876,6 +7876,7 @@ module @ax.agent version "0.1" {
             %mode = core.call intrinsic.string.format("inline-truncated stringified(first {} chars)", %preview_chars)
           }
         }
+        %mode = core.call @agent_context_field_prompt_mode(%state, %ck, %cv, %mode)
         %line = core.call intrinsic.string.format("- {}: type={}, size={}, prompt={}", %ck, %value_type, %size, %mode)
         %shape_keys = core.list
         %shape_label = core.let ""
@@ -8224,7 +8225,7 @@ module @ax.agent version "0.1" {
         %include_memory_ids = core.get %citations["includeMemoryIds"] default true
         %citations_description = core.let "IDs of the evidence entries that directly support the answer: use the exact top-level keys of the contextData.evidence object. Cite only entries actually used. Leave empty when contextData.evidence is absent or was not needed."
         core.if %include_memory_ids {
-          %citations_description = core.let "IDs of the evidence entries that directly support the answer: use the exact top-level keys of the contextData.evidence object, plus the id of any records inside it that were relied on (e.g. loaded memories). Cite only entries actually used. Leave empty when contextData.evidence is absent or was not needed."
+          %citations_description = core.let "IDs of the evidence entries that directly support the answer: use the exact top-level keys of the contextData.evidence object, plus the `id` of any records inside it that were relied on (e.g. loaded memories). Cite only entries actually used. Leave empty when contextData.evidence is absent or was not needed."
         }
         core.set %citations_field["description"] = %citations_description
         %citations_type = core.map
@@ -11889,6 +11890,12 @@ module @ax.agent version "0.1" {
       core.if %memories_enabled {
         core.append %distiller, "memories?:string(cache) \"Memories already loaded for this run, rendered as markdown blocks with `ID:` lines. In JS, read `inputs.memories` as `[{ id, content }]`. Call `recall(...)` to load more.\""
       }
+      // TS buildSplitPrograms: a context field with a prompt config is an
+      // optional cached distiller input that carries its inline value.
+      %inline_context_tokens = core.call @agent_inline_context_field_tokens(%state, %inputs)
+      core.for %inline_context_token in %inline_context_tokens {
+        core.append %distiller, %inline_context_token
+      }
       core.if %context_metadata_enabled {
         core.append %distiller, "contextMetadata?:string(cache) \"Metadata about pre-loaded context variables (type and size)\""
       }
@@ -12043,6 +12050,7 @@ module @ax.agent version "0.1" {
       %empty_list = core.list
       %empty_map = core.map
       %out = core.call intrinsic.map.merge(%non_ctx, %empty_map)
+      %out = core.call @agent_add_inline_context_values(%state, %out, %context)
       %loaded_memories = core.get %state["loaded_memories"] default %empty_list
       %memories_text = core.call @agent_render_loaded_memories(%loaded_memories)
       %has_memories = core.call intrinsic.truthy(%memories_text)
@@ -12600,7 +12608,7 @@ module @ax.agent version "0.1" {
       core.if %is_string {
         core.return "string"
       }
-      %is_bool = core.type_is %value type "bool"
+      %is_bool = core.type_is %value type "boolean"
       core.if %is_bool {
         core.return "boolean"
       }
@@ -14806,6 +14814,354 @@ module @ax.agent version "0.1" {
         core.call intrinsic.map.delete(%values, "memories")
       }
       core.return %values
+    }
+  }
+
+  op ax.agent.policy @agent_option_truthy {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    type signature = "(json) -> bool"
+    body @entry(%value: json) {
+      // TS reads a non-boolean switch such as functionDiscovery by its
+      // truthiness; the actor templates take a boolean.
+      %negated = core.call intrinsic.not(%value)
+      %out = core.call intrinsic.not(%negated)
+      core.return %out
+    }
+  }
+
+  op ax.agent.policy @agent_inspect_runtime_requested {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    type signature = "(json, json) -> bool throws"
+    body @entry(%options: json, %context_config: json) {
+      %has_context_config = core.type_is %context_config type "object"
+      core.if %has_context_config {
+        core.return true
+      }
+      // TS hasInspectRuntime: the context policy preset turns on state
+      // inspection (lean and adaptive do).
+      %empty_map = core.map
+      %policy = core.call @resolve_agent_context_policy(%options)
+      %inspection = core.get %policy["stateInspection"] default %empty_map
+      %enabled = core.get %inspection["enabled"] default false
+      core.return %enabled
+    }
+  }
+
+  op ax.agent.policy @agent_context_field_names {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    type signature = "(json, json) -> json throws"
+    body @entry(%options: json, %context_camel: json) {
+      // TS normalizeContextFields: an entry is a field name, or
+      // {field, promptMaxChars} / {field, keepInPromptChars, reverseTruncate?}
+      // whose prompt config is read by @agent_context_field_prompt_configs.
+      %raw = core.get %options["context_fields"] default %context_camel
+      %is_list = core.type_is %raw type "list"
+      core.if %is_list {
+      } else {
+        core.return %raw
+      }
+      %names = core.list
+      core.for %entry in %raw {
+        %is_object = core.type_is %entry type "object"
+        core.if %is_object {
+          %field = core.get %entry["field"] default ""
+          %has_keep = core.call intrinsic.map.contains(%entry, "keepInPromptChars")
+          %has_max = core.call intrinsic.map.contains(%entry, "promptMaxChars")
+          %has_reverse = core.call intrinsic.map.contains(%entry, "reverseTruncate")
+          %both = core.call intrinsic.and(%has_keep, %has_max)
+          core.if %both {
+            %both_message = core.call intrinsic.string.format("contextField \"{}\" cannot set both promptMaxChars and keepInPromptChars", %field)
+            %both_error = core.call intrinsic.error.runtime(%both_message)
+            core.raise %both_error
+          }
+          %no_keep = core.call intrinsic.not(%has_keep)
+          %reverse_alone = core.call intrinsic.and(%has_reverse, %no_keep)
+          core.if %reverse_alone {
+            %reverse_message = core.call intrinsic.string.format("contextField \"{}\" reverseTruncate requires keepInPromptChars", %field)
+            %reverse_error = core.call intrinsic.error.runtime(%reverse_message)
+            core.raise %reverse_error
+          }
+          core.if %has_keep {
+            %keep = core.get %entry["keepInPromptChars"] default null
+            %keep_valid = core.call @agent_context_field_limit_valid(%keep)
+            %keep_invalid = core.call intrinsic.not(%keep_valid)
+            core.if %keep_invalid {
+              %keep_message = core.call intrinsic.string.format("contextField \"{}\" keepInPromptChars must be a finite number >= 0", %field)
+              %keep_error = core.call intrinsic.error.runtime(%keep_message)
+              core.raise %keep_error
+            }
+          }
+          core.if %has_max {
+            %max = core.get %entry["promptMaxChars"] default null
+            %max_valid = core.call @agent_context_field_limit_valid(%max)
+            %max_invalid = core.call intrinsic.not(%max_valid)
+            core.if %max_invalid {
+              %max_message = core.call intrinsic.string.format("contextField \"{}\" promptMaxChars must be a finite number >= 0", %field)
+              %max_error = core.call intrinsic.error.runtime(%max_message)
+              core.raise %max_error
+            }
+          }
+          core.append %names, %field
+        } else {
+          core.append %names, %entry
+        }
+      }
+      core.return %names
+    }
+  }
+
+  op ax.agent.policy @agent_context_field_limit_valid {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    type signature = "(json) -> bool"
+    body @entry(%value: json) {
+      %is_number = core.type_is %value type "number"
+      core.if %is_number {
+        %non_negative = core.call intrinsic.gte(%value, 0)
+        core.return %non_negative
+      }
+      core.return false
+    }
+  }
+
+  op ax.agent.policy @agent_context_field_prompt_configs {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    type signature = "(json) -> json"
+    body @entry(%options: json) {
+      // Field name -> TS AxContextFieldPromptConfig: {kind: "threshold",
+      // promptMaxChars} (default 1200) or {kind: "truncate",
+      // keepInPromptChars, reverseTruncate}. Plain-name entries have none.
+      %empty_list = core.list
+      %camel = core.get %options["contextFields"] default %empty_list
+      %raw = core.get %options["context_fields"] default %camel
+      %configs = core.map
+      %is_list = core.type_is %raw type "list"
+      core.if %is_list {
+        core.for %entry in %raw {
+          %is_object = core.type_is %entry type "object"
+          core.if %is_object {
+            %field = core.get %entry["field"] default ""
+            %config = core.map
+            %has_keep = core.call intrinsic.map.contains(%entry, "keepInPromptChars")
+            core.if %has_keep {
+              %keep = core.get %entry["keepInPromptChars"] default 0
+              %reverse_raw = core.get %entry["reverseTruncate"] default false
+              %reverse = core.call intrinsic.eq(%reverse_raw, true)
+              core.set %config["kind"] = "truncate"
+              core.set %config["keepInPromptChars"] = %keep
+              core.set %config["reverseTruncate"] = %reverse
+            } else {
+              %max = core.get %entry["promptMaxChars"] default 1200
+              %max_none = core.call intrinsic.is_none(%max)
+              core.if %max_none {
+                %max = core.let 1200
+              }
+              core.set %config["kind"] = "threshold"
+              core.set %config["promptMaxChars"] = %max
+            }
+            core.set %configs[%field] = %config
+          }
+        }
+      }
+      core.return %configs
+    }
+  }
+
+  op ax.agent.semantic @agent_inline_context_field_tokens {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    type signature = "(json, json) -> list<string>"
+    body @entry(%state: json, %inputs: json) {
+      // TS optionalCachedActorInputField: each configured context field, in
+      // signature order, as an optional cached distiller input.
+      %empty_map = core.map
+      %options = core.get %state["options"] default %empty_map
+      %configs = core.call @agent_context_field_prompt_configs(%options)
+      %tokens = core.list
+      core.for %field in %inputs {
+        %name = core.get %field["name"]
+        %configured = core.call intrinsic.map.contains(%configs, %name)
+        core.if %configured {
+          %attrs = core.map
+          %type = core.get %field["type"]
+          %description = core.get %field["description"]
+          %title = core.get %field["title"]
+          %internal = core.get %field["is_internal"] default false
+          core.set %attrs["name"] = %name
+          core.set %attrs["type"] = %type
+          core.set %attrs["description"] = %description
+          core.set %attrs["title"] = %title
+          core.set %attrs["is_optional"] = true
+          core.set %attrs["is_internal"] = %internal
+          core.set %attrs["is_cached"] = true
+          %cached_field = core.call intrinsic.record.new("Field", %attrs)
+          %rendered = core.call @signature_render_field_impl(%cached_field)
+          core.append %tokens, %rendered
+        }
+      }
+      core.return %tokens
+    }
+  }
+
+  op ax.agent.semantic @agent_estimate_value_size {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    type signature = "(json) -> number"
+    body @entry(%value: json) {
+      // TS estimateValueSize: a string's length, else its JSON text's.
+      %is_string = core.type_is %value type "string"
+      %text = core.let ""
+      core.if %is_string {
+        %text = core.let %value
+      } else {
+        %text = core.call intrinsic.json.stringify(%value)
+      }
+      %units = core.call intrinsic.string.utf16_units(%text)
+      %size = core.call intrinsic.len(%units)
+      core.return %size
+    }
+  }
+
+  op ax.agent.semantic @agent_context_field_inline_value {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    type signature = "(json, json) -> json"
+    body @entry(%value: json, %config: json) {
+      // TS buildContextFieldPromptInlineValue, as {inlined, value}.
+      %out = core.map
+      core.set %out["inlined"] = false
+      %kind = core.get %config["kind"] default "threshold"
+      %is_threshold = core.call intrinsic.eq(%kind, "threshold")
+      core.if %is_threshold {
+        %max = core.get %config["promptMaxChars"] default 1200
+        %size = core.call @agent_estimate_value_size(%value)
+        %fits = core.call intrinsic.lte(%size, %max)
+        core.if %fits {
+          core.set %out["inlined"] = true
+          core.set %out["value"] = %value
+        }
+        core.return %out
+      }
+      %is_string = core.type_is %value type "string"
+      core.if %is_string {
+      } else {
+        core.return %out
+      }
+      %keep = core.get %config["keepInPromptChars"] default 0
+      %reverse = core.get %config["reverseTruncate"] default false
+      %units = core.call intrinsic.string.utf16_units(%value)
+      %total = core.call intrinsic.len(%units)
+      core.set %out["inlined"] = true
+      %whole = core.call intrinsic.lte(%total, %keep)
+      core.if %whole {
+        core.set %out["value"] = %value
+        core.return %out
+      }
+      %negative_keep = core.call intrinsic.mul(%keep, -1)
+      %dropped = core.call intrinsic.add(%total, %negative_keep)
+      core.if %reverse {
+        %suffix = core.call @context_map_utf16_suffix(%value, %keep)
+        %reversed = core.call intrinsic.string.format("[truncated {} chars]...{}", %dropped, %suffix)
+        core.set %out["value"] = %reversed
+      } else {
+        %prefix = core.call @agent_utf16_prefix(%value, %keep)
+        %forward = core.call intrinsic.string.format("{}...[truncated {} chars]", %prefix, %dropped)
+        core.set %out["value"] = %forward
+      }
+      core.return %out
+    }
+  }
+
+  op ax.agent.semantic @agent_add_inline_context_values {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    type signature = "(json, json, json) -> json"
+    body @entry(%state: json, %values: json, %context: json) {
+      // TS actorInlineContextValues: a configured context field's inline
+      // value joins the distiller's values (in its signature slot).
+      %empty_map = core.map
+      %options = core.get %state["options"] default %empty_map
+      %configs = core.call @agent_context_field_prompt_configs(%options)
+      core.for %name in %configs {
+        %present = core.call intrinsic.map.contains(%context, %name)
+        core.if %present {
+          %config = core.get %configs[%name]
+          %value = core.get %context[%name]
+          %inline = core.call @agent_context_field_inline_value(%value, %config)
+          %inlined = core.get %inline["inlined"] default false
+          core.if %inlined {
+            %inline_value = core.get %inline["value"] default null
+            core.set %values[%name] = %inline_value
+          }
+        }
+      }
+      core.return %values
+    }
+  }
+
+  op ax.agent.semantic @agent_context_field_prompt_mode {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    type signature = "(json, string, json, string) -> string"
+    body @entry(%state: json, %name: string, %value: json, %mode: string) {
+      // TS describeContextFieldPromptMode for a declared field with a prompt
+      // config; any other field keeps the mode it was given.
+      %empty_map = core.map
+      %options = core.get %state["options"] default %empty_map
+      %configs = core.call @agent_context_field_prompt_configs(%options)
+      %configured = core.call intrinsic.map.contains(%configs, %name)
+      core.if %configured {
+      } else {
+        core.return %mode
+      }
+      %config = core.get %configs[%name]
+      %inline = core.call @agent_context_field_inline_value(%value, %config)
+      %inlined = core.get %inline["inlined"] default false
+      %kind = core.get %config["kind"] default "threshold"
+      %is_threshold = core.call intrinsic.eq(%kind, "threshold")
+      core.if %is_threshold {
+        %max = core.get %config["promptMaxChars"] default 1200
+        core.if %inlined {
+          %inline_mode = core.call intrinsic.string.format("inline (<={} chars)", %max)
+          core.return %inline_mode
+        }
+        %runtime_mode = core.call intrinsic.string.format("runtime-only (>{} chars)", %max)
+        core.return %runtime_mode
+      }
+      %is_string = core.type_is %value type "string"
+      core.if %is_string {
+      } else {
+        core.return "runtime-only (keepInPromptChars requires string)"
+      }
+      %keep = core.get %config["keepInPromptChars"] default 0
+      %units = core.call intrinsic.string.utf16_units(%value)
+      %total = core.call intrinsic.len(%units)
+      %whole = core.call intrinsic.lte(%total, %keep)
+      core.if %whole {
+        %whole_mode = core.call intrinsic.string.format("inline (<={} chars)", %keep)
+        core.return %whole_mode
+      }
+      %reverse = core.get %config["reverseTruncate"] default false
+      core.if %reverse {
+        %last_mode = core.call intrinsic.string.format("inline-truncated(last {} chars of {})", %keep, %total)
+        core.return %last_mode
+      }
+      %first_mode = core.call intrinsic.string.format("inline-truncated(first {} chars of {})", %keep, %total)
+      core.return %first_mode
     }
   }
 }

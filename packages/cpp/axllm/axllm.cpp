@@ -39007,7 +39007,7 @@ Value Core::_agent_factory(Value signature, Value options) {
     sig = signature;
   }
   Value context_camel = Core::get(options, Value("contextFields"), empty_list);
-  Value context_fields = Core::get(options, Value("context_fields"), context_camel);
+  Value context_fields = Core::_agent_context_field_names(options, context_camel);
   Value executor_options = Core::get(options, Value("executor_options"), empty_map);
   Value executor_options_camel = Core::get(options, Value("executorOptions"), executor_options);
   Value responder_options = Core::get(options, Value("responder_options"), empty_map);
@@ -39424,7 +39424,7 @@ Value Core::_resolve_agent_auto_upgrade(Value options) {
   Value empty_map = Value::object();
   Value raw_camel = Core::get(options, Value("autoUpgrade"), Value(true));
   Value raw = Core::get(options, Value("auto_upgrade"), raw_camel);
-  Value root_is_bool = Core::type_is(raw, Value("bool"));
+  Value root_is_bool = Core::type_is(raw, Value("boolean"));
   Value root_is_object = Core::type_is(raw, Value("object"));
   Value root_enabled = Value(true);
   Value function_enabled = Value(true);
@@ -39442,7 +39442,7 @@ Value Core::_resolve_agent_auto_upgrade(Value options) {
       raw_function = Core::get(raw, Value("function_discovery"), raw_function);
       Value raw_context = Core::get(raw, Value("contextFields"), Value(true));
       raw_context = Core::get(raw, Value("context_fields"), raw_context);
-      Value raw_function_is_bool = Core::type_is(raw_function, Value("bool"));
+      Value raw_function_is_bool = Core::type_is(raw_function, Value("boolean"));
       if (Core::truthy(raw_function_is_bool)) {
         function_enabled = raw_function;
       }
@@ -39453,7 +39453,7 @@ Value Core::_resolve_agent_auto_upgrade(Value options) {
           function_enabled = Value(true);
         }
       }
-      Value raw_context_is_bool = Core::type_is(raw_context, Value("bool"));
+      Value raw_context_is_bool = Core::type_is(raw_context, Value("boolean"));
       if (Core::truthy(raw_context_is_bool)) {
         context_enabled = raw_context;
       }
@@ -39566,7 +39566,7 @@ Value Core::_agent_policy_flags(Value options, Value callable_split, Value auto_
   Value has_function_discovery = Core::or_(has_function_discovery_camel, has_function_discovery_snake);
   Value function_discovery_camel = Core::get(options, Value("functionDiscovery"), Value(false));
   Value function_discovery_direct = Core::get(options, Value("function_discovery"), function_discovery_camel);
-  Value function_discovery = function_discovery_direct;
+  Value function_discovery = Core::_agent_option_truthy(function_discovery_direct);
   if (Core::truthy(has_function_discovery)) {
     // empty
   }
@@ -39634,7 +39634,7 @@ Value Core::_agent_policy_flags(Value options, Value callable_split, Value auto_
   Value inspect_camel = Core::get(options, Value("hasInspectRuntime"), Value(false));
   Value inspect_direct = Core::get(options, Value("has_inspect_runtime"), inspect_camel);
   Value context_config = Core::get(options, Value("context"), Value());
-  Value has_context_config = Core::type_is(context_config, Value("object"));
+  Value has_context_config = Core::_agent_inspect_runtime_requested(options, context_config);
   Value inspect_mode = Core::or_(inspect_direct, has_context_config);
   Value relevance_camel = Core::get(options, Value("relevanceRanking"), Value(true));
   Value relevance_raw = Core::get(options, Value("relevance_ranking"), relevance_camel);
@@ -45611,7 +45611,7 @@ Value Core::_agent_value_kind(Value value) {
   if (Core::truthy(is_number)) {
     return Value("number");
   }
-  Value is_bool = Core::type_is(value, Value("bool"));
+  Value is_bool = Core::type_is(value, Value("boolean"));
   if (Core::truthy(is_bool)) {
     return Value("boolean");
   }
@@ -46474,6 +46474,7 @@ Value Core::_agent_render_context_metadata(Value state, Value context) {
         mode = Core::string_format(Value("inline-truncated stringified(first {} chars)"), preview_chars);
       }
     }
+    mode = Core::_agent_context_field_prompt_mode(state, ck, cv, mode);
     Value line = Core::string_format(Value("- {}: type={}, size={}, prompt={}"), ck, value_type, size, mode);
     Value shape_keys = Value::array();
     Value shape_label = Value("");
@@ -46800,7 +46801,7 @@ Value Core::_build_responder_signature(Value sig, Value context_fields, Value ci
     Value include_memory_ids = Core::get(citations, Value("includeMemoryIds"), Value(true));
     Value citations_description = Value("IDs of the evidence entries that directly support the answer: use the exact top-level keys of the contextData.evidence object. Cite only entries actually used. Leave empty when contextData.evidence is absent or was not needed.");
     if (Core::truthy(include_memory_ids)) {
-      citations_description = Value("IDs of the evidence entries that directly support the answer: use the exact top-level keys of the contextData.evidence object, plus the id of any records inside it that were relied on (e.g. loaded memories). Cite only entries actually used. Leave empty when contextData.evidence is absent or was not needed.");
+      citations_description = Value("IDs of the evidence entries that directly support the answer: use the exact top-level keys of the contextData.evidence object, plus the `id` of any records inside it that were relied on (e.g. loaded memories). Cite only entries actually used. Leave empty when contextData.evidence is absent or was not needed.");
     }
     Core::set(citations_field, Value("description"), citations_description);
     Value citations_type = Value::object();
@@ -50073,6 +50074,10 @@ Value Core::_agent_rlm_actor_signatures(Value state, Value contract) {
   if (Core::truthy(memories_enabled)) {
     Core::append(distiller, Value("memories?:string(cache) \"Memories already loaded for this run, rendered as markdown blocks with `ID:` lines. In JS, read `inputs.memories` as `[{ id, content }]`. Call `recall(...)` to load more.\""));
   }
+  Value inline_context_tokens = Core::_agent_inline_context_field_tokens(state, inputs);
+  for (auto inline_context_token : Core::iter(inline_context_tokens)) {
+    Core::append(distiller, inline_context_token);
+  }
   if (Core::truthy(context_metadata_enabled)) {
     Core::append(distiller, Value("contextMetadata?:string(cache) \"Metadata about pre-loaded context variables (type and size)\""));
   }
@@ -50201,6 +50206,7 @@ Value Core::_agent_rlm_distiller_values(Value state, Value non_ctx, Value contex
   Value empty_list = Value::array();
   Value empty_map = Value::object();
   Value out = Core::map_merge(non_ctx, empty_map);
+  out = Core::_agent_add_inline_context_values(state, out, context);
   Value loaded_memories = Core::get(state, Value("loaded_memories"), empty_list);
   Value memories_text = Core::_agent_render_loaded_memories(loaded_memories);
   Value has_memories = Core::truthy_value(memories_text);
@@ -50702,7 +50708,7 @@ Value Core::_agent_js_value_type(Value value) {
   if (Core::truthy(is_string)) {
     return Value("string");
   }
-  Value is_bool = Core::type_is(value, Value("bool"));
+  Value is_bool = Core::type_is(value, Value("boolean"));
   if (Core::truthy(is_bool)) {
     return Value("boolean");
   }
@@ -52571,6 +52577,298 @@ Value Core::_agent_responder_memories_value(Value state, Value values) {
     Core::map_delete(values, Value("memories"));
   }
   return values;
+}
+
+Value Core::_agent_option_truthy(Value value) {
+  axir_coverage_mark("_agent_option_truthy");
+  Value negated = Core::not_(value);
+  Value out = Core::not_(negated);
+  return out;
+}
+
+Value Core::_agent_inspect_runtime_requested(Value options, Value context_config) {
+  axir_coverage_mark("_agent_inspect_runtime_requested");
+  Value has_context_config = Core::type_is(context_config, Value("object"));
+  if (Core::truthy(has_context_config)) {
+    return Value(true);
+  }
+  Value empty_map = Value::object();
+  Value policy = Core::_resolve_agent_context_policy(options);
+  Value inspection = Core::get(policy, Value("stateInspection"), empty_map);
+  Value enabled = Core::get(inspection, Value("enabled"), Value(false));
+  return enabled;
+}
+
+Value Core::_agent_context_field_names(Value options, Value context_camel) {
+  axir_coverage_mark("_agent_context_field_names");
+  Value raw = Core::get(options, Value("context_fields"), context_camel);
+  Value is_list = Core::type_is(raw, Value("list"));
+  if (Core::truthy(is_list)) {
+    // empty
+  }
+  if (!Core::truthy(is_list)) {
+    return raw;
+  }
+  Value names = Value::array();
+  for (auto entry : Core::iter(raw)) {
+    Value is_object = Core::type_is(entry, Value("object"));
+    if (Core::truthy(is_object)) {
+      Value field = Core::get(entry, Value("field"), Value(""));
+      Value has_keep = Core::map_contains(entry, Value("keepInPromptChars"));
+      Value has_max = Core::map_contains(entry, Value("promptMaxChars"));
+      Value has_reverse = Core::map_contains(entry, Value("reverseTruncate"));
+      Value both = Core::and_(has_keep, has_max);
+      if (Core::truthy(both)) {
+        Value both_message = Core::string_format(Value("contextField \"{}\" cannot set both promptMaxChars and keepInPromptChars"), field);
+        Value both_error = Core::runtime_error(both_message);
+        Core::raise_error(both_error);
+      }
+      Value no_keep = Core::not_(has_keep);
+      Value reverse_alone = Core::and_(has_reverse, no_keep);
+      if (Core::truthy(reverse_alone)) {
+        Value reverse_message = Core::string_format(Value("contextField \"{}\" reverseTruncate requires keepInPromptChars"), field);
+        Value reverse_error = Core::runtime_error(reverse_message);
+        Core::raise_error(reverse_error);
+      }
+      if (Core::truthy(has_keep)) {
+        Value keep = Core::get(entry, Value("keepInPromptChars"), Value());
+        Value keep_valid = Core::_agent_context_field_limit_valid(keep);
+        Value keep_invalid = Core::not_(keep_valid);
+        if (Core::truthy(keep_invalid)) {
+          Value keep_message = Core::string_format(Value("contextField \"{}\" keepInPromptChars must be a finite number >= 0"), field);
+          Value keep_error = Core::runtime_error(keep_message);
+          Core::raise_error(keep_error);
+        }
+      }
+      if (Core::truthy(has_max)) {
+        Value max = Core::get(entry, Value("promptMaxChars"), Value());
+        Value max_valid = Core::_agent_context_field_limit_valid(max);
+        Value max_invalid = Core::not_(max_valid);
+        if (Core::truthy(max_invalid)) {
+          Value max_message = Core::string_format(Value("contextField \"{}\" promptMaxChars must be a finite number >= 0"), field);
+          Value max_error = Core::runtime_error(max_message);
+          Core::raise_error(max_error);
+        }
+      }
+      Core::append(names, field);
+    }
+    if (!Core::truthy(is_object)) {
+      Core::append(names, entry);
+    }
+  }
+  return names;
+}
+
+Value Core::_agent_context_field_limit_valid(Value value) {
+  axir_coverage_mark("_agent_context_field_limit_valid");
+  Value is_number = Core::type_is(value, Value("number"));
+  if (Core::truthy(is_number)) {
+    Value non_negative = Core::gte(value, Value(0));
+    return non_negative;
+  }
+  return Value(false);
+}
+
+Value Core::_agent_context_field_prompt_configs(Value options) {
+  axir_coverage_mark("_agent_context_field_prompt_configs");
+  Value empty_list = Value::array();
+  Value camel = Core::get(options, Value("contextFields"), empty_list);
+  Value raw = Core::get(options, Value("context_fields"), camel);
+  Value configs = Value::object();
+  Value is_list = Core::type_is(raw, Value("list"));
+  if (Core::truthy(is_list)) {
+    for (auto entry : Core::iter(raw)) {
+      Value is_object = Core::type_is(entry, Value("object"));
+      if (Core::truthy(is_object)) {
+        Value field = Core::get(entry, Value("field"), Value(""));
+        Value config = Value::object();
+        Value has_keep = Core::map_contains(entry, Value("keepInPromptChars"));
+        if (Core::truthy(has_keep)) {
+          Value keep = Core::get(entry, Value("keepInPromptChars"), Value(0));
+          Value reverse_raw = Core::get(entry, Value("reverseTruncate"), Value(false));
+          Value reverse = Core::eq(reverse_raw, Value(true));
+          Core::set(config, Value("kind"), Value("truncate"));
+          Core::set(config, Value("keepInPromptChars"), keep);
+          Core::set(config, Value("reverseTruncate"), reverse);
+        }
+        if (!Core::truthy(has_keep)) {
+          Value max = Core::get(entry, Value("promptMaxChars"), Value(1200));
+          Value max_none = Core::is_none(max);
+          if (Core::truthy(max_none)) {
+            max = Value(1200);
+          }
+          Core::set(config, Value("kind"), Value("threshold"));
+          Core::set(config, Value("promptMaxChars"), max);
+        }
+        Core::set(configs, field, config);
+      }
+    }
+  }
+  return configs;
+}
+
+Value Core::_agent_inline_context_field_tokens(Value state, Value inputs) {
+  axir_coverage_mark("_agent_inline_context_field_tokens");
+  Value empty_map = Value::object();
+  Value options = Core::get(state, Value("options"), empty_map);
+  Value configs = Core::_agent_context_field_prompt_configs(options);
+  Value tokens = Value::array();
+  for (auto field : Core::iter(inputs)) {
+    Value name = Core::get(field, Value("name"), Value());
+    Value configured = Core::map_contains(configs, name);
+    if (Core::truthy(configured)) {
+      Value attrs = Value::object();
+      Value type = Core::get(field, Value("type"), Value());
+      Value description = Core::get(field, Value("description"), Value());
+      Value title = Core::get(field, Value("title"), Value());
+      Value internal = Core::get(field, Value("is_internal"), Value(false));
+      Core::set(attrs, Value("name"), name);
+      Core::set(attrs, Value("type"), type);
+      Core::set(attrs, Value("description"), description);
+      Core::set(attrs, Value("title"), title);
+      Core::set(attrs, Value("is_optional"), Value(true));
+      Core::set(attrs, Value("is_internal"), internal);
+      Core::set(attrs, Value("is_cached"), Value(true));
+      Value cached_field = Core::record_new(Value("Field"), attrs);
+      Value rendered = Core::_signature_render_field_impl(cached_field);
+      Core::append(tokens, rendered);
+    }
+  }
+  return tokens;
+}
+
+Value Core::_agent_estimate_value_size(Value value) {
+  axir_coverage_mark("_agent_estimate_value_size");
+  Value is_string = Core::type_is(value, Value("string"));
+  Value text = Value("");
+  if (Core::truthy(is_string)) {
+    text = value;
+  }
+  if (!Core::truthy(is_string)) {
+    text = Core::json_stringify(value);
+  }
+  Value units = Core::string_utf16_units(text);
+  Value size = Core::len(units);
+  return size;
+}
+
+Value Core::_agent_context_field_inline_value(Value value, Value config) {
+  axir_coverage_mark("_agent_context_field_inline_value");
+  Value out = Value::object();
+  Core::set(out, Value("inlined"), Value(false));
+  Value kind = Core::get(config, Value("kind"), Value("threshold"));
+  Value is_threshold = Core::eq(kind, Value("threshold"));
+  if (Core::truthy(is_threshold)) {
+    Value max = Core::get(config, Value("promptMaxChars"), Value(1200));
+    Value size = Core::_agent_estimate_value_size(value);
+    Value fits = Core::lte(size, max);
+    if (Core::truthy(fits)) {
+      Core::set(out, Value("inlined"), Value(true));
+      Core::set(out, Value("value"), value);
+    }
+    return out;
+  }
+  Value is_string = Core::type_is(value, Value("string"));
+  if (Core::truthy(is_string)) {
+    // empty
+  }
+  if (!Core::truthy(is_string)) {
+    return out;
+  }
+  Value keep = Core::get(config, Value("keepInPromptChars"), Value(0));
+  Value reverse = Core::get(config, Value("reverseTruncate"), Value(false));
+  Value units = Core::string_utf16_units(value);
+  Value total = Core::len(units);
+  Core::set(out, Value("inlined"), Value(true));
+  Value whole = Core::lte(total, keep);
+  if (Core::truthy(whole)) {
+    Core::set(out, Value("value"), value);
+    return out;
+  }
+  Value negative_keep = Core::mul(keep, Value(-1));
+  Value dropped = Core::add(total, negative_keep);
+  if (Core::truthy(reverse)) {
+    Value suffix = Core::_context_map_utf16_suffix(value, keep);
+    Value reversed = Core::string_format(Value("[truncated {} chars]...{}"), dropped, suffix);
+    Core::set(out, Value("value"), reversed);
+  }
+  if (!Core::truthy(reverse)) {
+    Value prefix = Core::_agent_utf16_prefix(value, keep);
+    Value forward = Core::string_format(Value("{}...[truncated {} chars]"), prefix, dropped);
+    Core::set(out, Value("value"), forward);
+  }
+  return out;
+}
+
+Value Core::_agent_add_inline_context_values(Value state, Value values, Value context) {
+  axir_coverage_mark("_agent_add_inline_context_values");
+  Value empty_map = Value::object();
+  Value options = Core::get(state, Value("options"), empty_map);
+  Value configs = Core::_agent_context_field_prompt_configs(options);
+  for (auto name : Core::iter(configs)) {
+    Value present = Core::map_contains(context, name);
+    if (Core::truthy(present)) {
+      Value config = Core::get(configs, name, Value());
+      Value value = Core::get(context, name, Value());
+      Value inline_ = Core::_agent_context_field_inline_value(value, config);
+      Value inlined = Core::get(inline_, Value("inlined"), Value(false));
+      if (Core::truthy(inlined)) {
+        Value inline_value = Core::get(inline_, Value("value"), Value());
+        Core::set(values, name, inline_value);
+      }
+    }
+  }
+  return values;
+}
+
+Value Core::_agent_context_field_prompt_mode(Value state, Value name, Value value, Value mode) {
+  axir_coverage_mark("_agent_context_field_prompt_mode");
+  Value empty_map = Value::object();
+  Value options = Core::get(state, Value("options"), empty_map);
+  Value configs = Core::_agent_context_field_prompt_configs(options);
+  Value configured = Core::map_contains(configs, name);
+  if (Core::truthy(configured)) {
+    // empty
+  }
+  if (!Core::truthy(configured)) {
+    return mode;
+  }
+  Value config = Core::get(configs, name, Value());
+  Value inline_ = Core::_agent_context_field_inline_value(value, config);
+  Value inlined = Core::get(inline_, Value("inlined"), Value(false));
+  Value kind = Core::get(config, Value("kind"), Value("threshold"));
+  Value is_threshold = Core::eq(kind, Value("threshold"));
+  if (Core::truthy(is_threshold)) {
+    Value max = Core::get(config, Value("promptMaxChars"), Value(1200));
+    if (Core::truthy(inlined)) {
+      Value inline_mode = Core::string_format(Value("inline (<={} chars)"), max);
+      return inline_mode;
+    }
+    Value runtime_mode = Core::string_format(Value("runtime-only (>{} chars)"), max);
+    return runtime_mode;
+  }
+  Value is_string = Core::type_is(value, Value("string"));
+  if (Core::truthy(is_string)) {
+    // empty
+  }
+  if (!Core::truthy(is_string)) {
+    return Value("runtime-only (keepInPromptChars requires string)");
+  }
+  Value keep = Core::get(config, Value("keepInPromptChars"), Value(0));
+  Value units = Core::string_utf16_units(value);
+  Value total = Core::len(units);
+  Value whole = Core::lte(total, keep);
+  if (Core::truthy(whole)) {
+    Value whole_mode = Core::string_format(Value("inline (<={} chars)"), keep);
+    return whole_mode;
+  }
+  Value reverse = Core::get(config, Value("reverseTruncate"), Value(false));
+  if (Core::truthy(reverse)) {
+    Value last_mode = Core::string_format(Value("inline-truncated(last {} chars of {})"), keep, total);
+    return last_mode;
+  }
+  Value first_mode = Core::string_format(Value("inline-truncated(first {} chars of {})"), keep, total);
+  return first_mode;
 }
 
 Value Core::_flow_factory(Value options) {

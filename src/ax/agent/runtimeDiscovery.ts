@@ -163,8 +163,10 @@ export function normalizeAgentFunctionCollection(
   const functions: AxAgentFunction[] = [...agentFunctions];
 
   for (const group of remaining as readonly AxAgentFunctionGroup[]) {
-    const namespace = group.namespace.trim();
-    const title = group.title.trim();
+    // Untyped callers (and the AxIR ports) may leave these out: a missing
+    // namespace fails the check below, and a missing title is the namespace.
+    const namespace = String(group.namespace ?? '').trim();
+    const title = String(group.title ?? namespace).trim();
     const selectionCriteria = group.selectionCriteria?.trim() || undefined;
     const description = group.description?.trim() || undefined;
     const alwaysInclude = group.alwaysInclude === true;

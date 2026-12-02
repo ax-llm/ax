@@ -37196,7 +37196,7 @@ final class Core {
       sig = signature;
     }
     Object context_camel = Core.get(options, "contextFields", empty_list);
-    Object context_fields = Core.get(options, "context_fields", context_camel);
+    Object context_fields = Core._agent_context_field_names(options, context_camel);
     Object executor_options = Core.get(options, "executor_options", empty_map);
     Object executor_options_camel = Core.get(options, "executorOptions", executor_options);
     Object responder_options = Core.get(options, "responder_options", empty_map);
@@ -37613,7 +37613,7 @@ final class Core {
     Object empty_map = new java.util.LinkedHashMap<String, Object>();
     Object raw_camel = Core.get(options, "autoUpgrade", Boolean.TRUE);
     Object raw = Core.get(options, "auto_upgrade", raw_camel);
-    Object root_is_bool = Core.typeIs(raw, "bool");
+    Object root_is_bool = Core.typeIs(raw, "boolean");
     Object root_is_object = Core.typeIs(raw, "object");
     Object root_enabled = Boolean.TRUE;
     Object function_enabled = Boolean.TRUE;
@@ -37631,7 +37631,7 @@ final class Core {
         raw_function = Core.get(raw, "function_discovery", raw_function);
         Object raw_context = Core.get(raw, "contextFields", Boolean.TRUE);
         raw_context = Core.get(raw, "context_fields", raw_context);
-        Object raw_function_is_bool = Core.typeIs(raw_function, "bool");
+        Object raw_function_is_bool = Core.typeIs(raw_function, "boolean");
         if (Core.truthy(raw_function_is_bool)) {
           function_enabled = raw_function;
         }
@@ -37642,7 +37642,7 @@ final class Core {
             function_enabled = Boolean.TRUE;
           }
         }
-        Object raw_context_is_bool = Core.typeIs(raw_context, "bool");
+        Object raw_context_is_bool = Core.typeIs(raw_context, "boolean");
         if (Core.truthy(raw_context_is_bool)) {
           context_enabled = raw_context;
         }
@@ -37755,7 +37755,7 @@ final class Core {
     Object has_function_discovery = Core.or(has_function_discovery_camel, has_function_discovery_snake);
     Object function_discovery_camel = Core.get(options, "functionDiscovery", Boolean.FALSE);
     Object function_discovery_direct = Core.get(options, "function_discovery", function_discovery_camel);
-    Object function_discovery = function_discovery_direct;
+    Object function_discovery = Core._agent_option_truthy(function_discovery_direct);
     if (Core.truthy(has_function_discovery)) {
       // empty
     }
@@ -37823,7 +37823,7 @@ final class Core {
     Object inspect_camel = Core.get(options, "hasInspectRuntime", Boolean.FALSE);
     Object inspect_direct = Core.get(options, "has_inspect_runtime", inspect_camel);
     Object context_config = Core.get(options, "context", null);
-    Object has_context_config = Core.typeIs(context_config, "object");
+    Object has_context_config = Core._agent_inspect_runtime_requested(options, context_config);
     Object inspect_mode = Core.or(inspect_direct, has_context_config);
     Object relevance_camel = Core.get(options, "relevanceRanking", Boolean.TRUE);
     Object relevance_raw = Core.get(options, "relevance_ranking", relevance_camel);
@@ -43819,7 +43819,7 @@ final class Core {
     if (Core.truthy(is_number)) {
       return "number";
     }
-    Object is_bool = Core.typeIs(value, "bool");
+    Object is_bool = Core.typeIs(value, "boolean");
     if (Core.truthy(is_bool)) {
       return "boolean";
     }
@@ -44681,6 +44681,7 @@ final class Core {
           mode = Core.stringFormat("inline-truncated stringified(first {} chars)", preview_chars);
         }
       }
+      mode = Core._agent_context_field_prompt_mode(state, ck, cv, mode);
       Object line = Core.stringFormat("- {}: type={}, size={}, prompt={}", ck, value_type, size, mode);
       Object shape_keys = new java.util.ArrayList<Object>();
       Object shape_label = "";
@@ -45007,7 +45008,7 @@ final class Core {
       Object include_memory_ids = Core.get(citations, "includeMemoryIds", Boolean.TRUE);
       Object citations_description = "IDs of the evidence entries that directly support the answer: use the exact top-level keys of the contextData.evidence object. Cite only entries actually used. Leave empty when contextData.evidence is absent or was not needed.";
       if (Core.truthy(include_memory_ids)) {
-        citations_description = "IDs of the evidence entries that directly support the answer: use the exact top-level keys of the contextData.evidence object, plus the id of any records inside it that were relied on (e.g. loaded memories). Cite only entries actually used. Leave empty when contextData.evidence is absent or was not needed.";
+        citations_description = "IDs of the evidence entries that directly support the answer: use the exact top-level keys of the contextData.evidence object, plus the `id` of any records inside it that were relied on (e.g. loaded memories). Cite only entries actually used. Leave empty when contextData.evidence is absent or was not needed.";
       }
       Core.set(citations_field, "description", citations_description);
       Object citations_type = new java.util.LinkedHashMap<String, Object>();
@@ -48272,6 +48273,10 @@ final class Core {
     if (Core.truthy(memories_enabled)) {
       Core.append(distiller, "memories?:string(cache) \"Memories already loaded for this run, rendered as markdown blocks with `ID:` lines. In JS, read `inputs.memories` as `[{ id, content }]`. Call `recall(...)` to load more.\"");
     }
+    Object inline_context_tokens = Core._agent_inline_context_field_tokens(state, inputs);
+    for (Object inline_context_token : Core.iter(inline_context_tokens)) {
+      Core.append(distiller, inline_context_token);
+    }
     if (Core.truthy(context_metadata_enabled)) {
       Core.append(distiller, "contextMetadata?:string(cache) \"Metadata about pre-loaded context variables (type and size)\"");
     }
@@ -48400,6 +48405,7 @@ final class Core {
     Object empty_list = new java.util.ArrayList<Object>();
     Object empty_map = new java.util.LinkedHashMap<String, Object>();
     Object out = Core.mapMerge(non_ctx, empty_map);
+    out = Core._agent_add_inline_context_values(state, out, context);
     Object loaded_memories = Core.get(state, "loaded_memories", empty_list);
     Object memories_text = Core._agent_render_loaded_memories(loaded_memories);
     Object has_memories = Core.truthyValue(memories_text);
@@ -48901,7 +48907,7 @@ final class Core {
     if (Core.truthy(is_string)) {
       return "string";
     }
-    Object is_bool = Core.typeIs(value, "bool");
+    Object is_bool = Core.typeIs(value, "boolean");
     if (Core.truthy(is_bool)) {
       return "boolean";
     }
@@ -50766,6 +50772,298 @@ final class Core {
       Core.mapDelete(values, "memories");
     }
     return values;
+  }
+
+  static Object _agent_option_truthy(Object value) {
+    axirCoverageMark("_agent_option_truthy");
+    Object negated = Core.not(value);
+    Object out = Core.not(negated);
+    return out;
+  }
+
+  static Object _agent_inspect_runtime_requested(Object options, Object context_config) {
+    axirCoverageMark("_agent_inspect_runtime_requested");
+    Object has_context_config = Core.typeIs(context_config, "object");
+    if (Core.truthy(has_context_config)) {
+      return Boolean.TRUE;
+    }
+    Object empty_map = new java.util.LinkedHashMap<String, Object>();
+    Object policy = Core._resolve_agent_context_policy(options);
+    Object inspection = Core.get(policy, "stateInspection", empty_map);
+    Object enabled = Core.get(inspection, "enabled", Boolean.FALSE);
+    return enabled;
+  }
+
+  static Object _agent_context_field_names(Object options, Object context_camel) {
+    axirCoverageMark("_agent_context_field_names");
+    Object raw = Core.get(options, "context_fields", context_camel);
+    Object is_list = Core.typeIs(raw, "list");
+    if (Core.truthy(is_list)) {
+      // empty
+    }
+    if (!Core.truthy(is_list)) {
+      return raw;
+    }
+    Object names = new java.util.ArrayList<Object>();
+    for (Object entry : Core.iter(raw)) {
+      Object is_object = Core.typeIs(entry, "object");
+      if (Core.truthy(is_object)) {
+        Object field = Core.get(entry, "field", "");
+        Object has_keep = Core.mapContains(entry, "keepInPromptChars");
+        Object has_max = Core.mapContains(entry, "promptMaxChars");
+        Object has_reverse = Core.mapContains(entry, "reverseTruncate");
+        Object both = Core.and(has_keep, has_max);
+        if (Core.truthy(both)) {
+          Object both_message = Core.stringFormat("contextField \"{}\" cannot set both promptMaxChars and keepInPromptChars", field);
+          Object both_error = Core.runtimeError(both_message);
+          throw Core.asRuntime(both_error);
+        }
+        Object no_keep = Core.not(has_keep);
+        Object reverse_alone = Core.and(has_reverse, no_keep);
+        if (Core.truthy(reverse_alone)) {
+          Object reverse_message = Core.stringFormat("contextField \"{}\" reverseTruncate requires keepInPromptChars", field);
+          Object reverse_error = Core.runtimeError(reverse_message);
+          throw Core.asRuntime(reverse_error);
+        }
+        if (Core.truthy(has_keep)) {
+          Object keep = Core.get(entry, "keepInPromptChars", null);
+          Object keep_valid = Core._agent_context_field_limit_valid(keep);
+          Object keep_invalid = Core.not(keep_valid);
+          if (Core.truthy(keep_invalid)) {
+            Object keep_message = Core.stringFormat("contextField \"{}\" keepInPromptChars must be a finite number >= 0", field);
+            Object keep_error = Core.runtimeError(keep_message);
+            throw Core.asRuntime(keep_error);
+          }
+        }
+        if (Core.truthy(has_max)) {
+          Object max = Core.get(entry, "promptMaxChars", null);
+          Object max_valid = Core._agent_context_field_limit_valid(max);
+          Object max_invalid = Core.not(max_valid);
+          if (Core.truthy(max_invalid)) {
+            Object max_message = Core.stringFormat("contextField \"{}\" promptMaxChars must be a finite number >= 0", field);
+            Object max_error = Core.runtimeError(max_message);
+            throw Core.asRuntime(max_error);
+          }
+        }
+        Core.append(names, field);
+      }
+      if (!Core.truthy(is_object)) {
+        Core.append(names, entry);
+      }
+    }
+    return names;
+  }
+
+  static Object _agent_context_field_limit_valid(Object value) {
+    axirCoverageMark("_agent_context_field_limit_valid");
+    Object is_number = Core.typeIs(value, "number");
+    if (Core.truthy(is_number)) {
+      Object non_negative = Core.gte(value, 0);
+      return non_negative;
+    }
+    return Boolean.FALSE;
+  }
+
+  static Object _agent_context_field_prompt_configs(Object options) {
+    axirCoverageMark("_agent_context_field_prompt_configs");
+    Object empty_list = new java.util.ArrayList<Object>();
+    Object camel = Core.get(options, "contextFields", empty_list);
+    Object raw = Core.get(options, "context_fields", camel);
+    Object configs = new java.util.LinkedHashMap<String, Object>();
+    Object is_list = Core.typeIs(raw, "list");
+    if (Core.truthy(is_list)) {
+      for (Object entry : Core.iter(raw)) {
+        Object is_object = Core.typeIs(entry, "object");
+        if (Core.truthy(is_object)) {
+          Object field = Core.get(entry, "field", "");
+          Object config = new java.util.LinkedHashMap<String, Object>();
+          Object has_keep = Core.mapContains(entry, "keepInPromptChars");
+          if (Core.truthy(has_keep)) {
+            Object keep = Core.get(entry, "keepInPromptChars", 0);
+            Object reverse_raw = Core.get(entry, "reverseTruncate", Boolean.FALSE);
+            Object reverse = Core.eq(reverse_raw, Boolean.TRUE);
+            Core.set(config, "kind", "truncate");
+            Core.set(config, "keepInPromptChars", keep);
+            Core.set(config, "reverseTruncate", reverse);
+          }
+          if (!Core.truthy(has_keep)) {
+            Object max = Core.get(entry, "promptMaxChars", 1200);
+            Object max_none = Core.isNone(max);
+            if (Core.truthy(max_none)) {
+              max = 1200;
+            }
+            Core.set(config, "kind", "threshold");
+            Core.set(config, "promptMaxChars", max);
+          }
+          Core.set(configs, field, config);
+        }
+      }
+    }
+    return configs;
+  }
+
+  static Object _agent_inline_context_field_tokens(Object state, Object inputs) {
+    axirCoverageMark("_agent_inline_context_field_tokens");
+    Object empty_map = new java.util.LinkedHashMap<String, Object>();
+    Object options = Core.get(state, "options", empty_map);
+    Object configs = Core._agent_context_field_prompt_configs(options);
+    Object tokens = new java.util.ArrayList<Object>();
+    for (Object field : Core.iter(inputs)) {
+      Object name = Core.get(field, "name", null);
+      Object configured = Core.mapContains(configs, name);
+      if (Core.truthy(configured)) {
+        Object attrs = new java.util.LinkedHashMap<String, Object>();
+        Object type = Core.get(field, "type", null);
+        Object description = Core.get(field, "description", null);
+        Object title = Core.get(field, "title", null);
+        Object internal = Core.get(field, "is_internal", Boolean.FALSE);
+        Core.set(attrs, "name", name);
+        Core.set(attrs, "type", type);
+        Core.set(attrs, "description", description);
+        Core.set(attrs, "title", title);
+        Core.set(attrs, "is_optional", Boolean.TRUE);
+        Core.set(attrs, "is_internal", internal);
+        Core.set(attrs, "is_cached", Boolean.TRUE);
+        Object cached_field = Core.recordNew("Field", attrs);
+        Object rendered = Core._signature_render_field_impl(cached_field);
+        Core.append(tokens, rendered);
+      }
+    }
+    return tokens;
+  }
+
+  static Object _agent_estimate_value_size(Object value) {
+    axirCoverageMark("_agent_estimate_value_size");
+    Object is_string = Core.typeIs(value, "string");
+    Object text = "";
+    if (Core.truthy(is_string)) {
+      text = value;
+    }
+    if (!Core.truthy(is_string)) {
+      text = Core.jsonStringify(value);
+    }
+    Object units = Core.stringUTF16Units(text);
+    Object size = Core.len(units);
+    return size;
+  }
+
+  static Object _agent_context_field_inline_value(Object value, Object config) {
+    axirCoverageMark("_agent_context_field_inline_value");
+    Object out = new java.util.LinkedHashMap<String, Object>();
+    Core.set(out, "inlined", Boolean.FALSE);
+    Object kind = Core.get(config, "kind", "threshold");
+    Object is_threshold = Core.eq(kind, "threshold");
+    if (Core.truthy(is_threshold)) {
+      Object max = Core.get(config, "promptMaxChars", 1200);
+      Object size = Core._agent_estimate_value_size(value);
+      Object fits = Core.lte(size, max);
+      if (Core.truthy(fits)) {
+        Core.set(out, "inlined", Boolean.TRUE);
+        Core.set(out, "value", value);
+      }
+      return out;
+    }
+    Object is_string = Core.typeIs(value, "string");
+    if (Core.truthy(is_string)) {
+      // empty
+    }
+    if (!Core.truthy(is_string)) {
+      return out;
+    }
+    Object keep = Core.get(config, "keepInPromptChars", 0);
+    Object reverse = Core.get(config, "reverseTruncate", Boolean.FALSE);
+    Object units = Core.stringUTF16Units(value);
+    Object total = Core.len(units);
+    Core.set(out, "inlined", Boolean.TRUE);
+    Object whole = Core.lte(total, keep);
+    if (Core.truthy(whole)) {
+      Core.set(out, "value", value);
+      return out;
+    }
+    Object negative_keep = Core.mul(keep, -1);
+    Object dropped = Core.add(total, negative_keep);
+    if (Core.truthy(reverse)) {
+      Object suffix = Core._context_map_utf16_suffix(value, keep);
+      Object reversed = Core.stringFormat("[truncated {} chars]...{}", dropped, suffix);
+      Core.set(out, "value", reversed);
+    }
+    if (!Core.truthy(reverse)) {
+      Object prefix = Core._agent_utf16_prefix(value, keep);
+      Object forward = Core.stringFormat("{}...[truncated {} chars]", prefix, dropped);
+      Core.set(out, "value", forward);
+    }
+    return out;
+  }
+
+  static Object _agent_add_inline_context_values(Object state, Object values, Object context) {
+    axirCoverageMark("_agent_add_inline_context_values");
+    Object empty_map = new java.util.LinkedHashMap<String, Object>();
+    Object options = Core.get(state, "options", empty_map);
+    Object configs = Core._agent_context_field_prompt_configs(options);
+    for (Object name : Core.iter(configs)) {
+      Object present = Core.mapContains(context, name);
+      if (Core.truthy(present)) {
+        Object config = Core.get(configs, name, null);
+        Object value = Core.get(context, name, null);
+        Object inline = Core._agent_context_field_inline_value(value, config);
+        Object inlined = Core.get(inline, "inlined", Boolean.FALSE);
+        if (Core.truthy(inlined)) {
+          Object inline_value = Core.get(inline, "value", null);
+          Core.set(values, name, inline_value);
+        }
+      }
+    }
+    return values;
+  }
+
+  static Object _agent_context_field_prompt_mode(Object state, Object name, Object value, Object mode) {
+    axirCoverageMark("_agent_context_field_prompt_mode");
+    Object empty_map = new java.util.LinkedHashMap<String, Object>();
+    Object options = Core.get(state, "options", empty_map);
+    Object configs = Core._agent_context_field_prompt_configs(options);
+    Object configured = Core.mapContains(configs, name);
+    if (Core.truthy(configured)) {
+      // empty
+    }
+    if (!Core.truthy(configured)) {
+      return mode;
+    }
+    Object config = Core.get(configs, name, null);
+    Object inline = Core._agent_context_field_inline_value(value, config);
+    Object inlined = Core.get(inline, "inlined", Boolean.FALSE);
+    Object kind = Core.get(config, "kind", "threshold");
+    Object is_threshold = Core.eq(kind, "threshold");
+    if (Core.truthy(is_threshold)) {
+      Object max = Core.get(config, "promptMaxChars", 1200);
+      if (Core.truthy(inlined)) {
+        Object inline_mode = Core.stringFormat("inline (<={} chars)", max);
+        return inline_mode;
+      }
+      Object runtime_mode = Core.stringFormat("runtime-only (>{} chars)", max);
+      return runtime_mode;
+    }
+    Object is_string = Core.typeIs(value, "string");
+    if (Core.truthy(is_string)) {
+      // empty
+    }
+    if (!Core.truthy(is_string)) {
+      return "runtime-only (keepInPromptChars requires string)";
+    }
+    Object keep = Core.get(config, "keepInPromptChars", 0);
+    Object units = Core.stringUTF16Units(value);
+    Object total = Core.len(units);
+    Object whole = Core.lte(total, keep);
+    if (Core.truthy(whole)) {
+      Object whole_mode = Core.stringFormat("inline (<={} chars)", keep);
+      return whole_mode;
+    }
+    Object reverse = Core.get(config, "reverseTruncate", Boolean.FALSE);
+    if (Core.truthy(reverse)) {
+      Object last_mode = Core.stringFormat("inline-truncated(last {} chars of {})", keep, total);
+      return last_mode;
+    }
+    Object first_mode = Core.stringFormat("inline-truncated(first {} chars of {})", keep, total);
+    return first_mode;
   }
 
   static Object _flow_factory(Object options) {

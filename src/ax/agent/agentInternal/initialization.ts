@@ -103,8 +103,11 @@ export function initializeAgentInternal(
   s.onUsedSkills = options.onUsedSkills;
   // Memories: a static catalog backs recall(...) with a built-in local search
   // when the host provides no callback; the host callback always wins.
+  // Entries recall() can never load (no string id, or no string content) are
+  // dropped up front, as the AxIR ports do; the relevance ranker would
+  // otherwise fail on them when the executor stage starts.
   const memoriesCatalog = Array.isArray(options.memoriesCatalog)
-    ? options.memoriesCatalog.slice()
+    ? options.memoriesCatalog.filter(isLoadableCatalogMemory)
     : undefined;
   s.memoriesCatalog = memoriesCatalog;
   s.onMemoriesSearch =
@@ -315,7 +318,7 @@ export function initializeAgentInternal(
     }
     if (fn.examples) {
       for (const [index, example] of fn.examples.entries()) {
-        if (!example.code.trim()) {
+        if (typeof example.code !== 'string' || !example.code.trim()) {
           throw new Error(
             `Agent function "${fn.name}" example at index ${index} must define non-empty code`
           );
@@ -336,5 +339,13 @@ export function initializeAgentInternal(
   s.program.register(
     s.actorProgram as unknown as Readonly<AxTunable<any, any> & AxUsable>,
     'actor'
+  );
+}
+
+function isLoadableCatalogMemory(entry: unknown): boolean {
+  if (!entry || typeof entry !== 'object') return false;
+  const { id, content } = entry as { id?: unknown; content?: unknown };
+  return (
+    typeof id === 'string' && id.trim() !== '' && typeof content === 'string'
   );
 }

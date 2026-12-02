@@ -1667,6 +1667,16 @@ struct Core {
   static Value _agent_normalize_catalog_skill_entry(Value entry);
   static Value _agent_resolve_responder_memories(Value options, Value policy_flags, Value responder_exclude);
   static Value _agent_responder_memories_value(Value state, Value values);
+  static Value _agent_option_truthy(Value value);
+  static Value _agent_inspect_runtime_requested(Value options, Value context_config);
+  static Value _agent_context_field_names(Value options, Value context_camel);
+  static Value _agent_context_field_limit_valid(Value value);
+  static Value _agent_context_field_prompt_configs(Value options);
+  static Value _agent_inline_context_field_tokens(Value state, Value inputs);
+  static Value _agent_estimate_value_size(Value value);
+  static Value _agent_context_field_inline_value(Value value, Value config);
+  static Value _agent_add_inline_context_values(Value state, Value values, Value context);
+  static Value _agent_context_field_prompt_mode(Value state, Value name, Value value, Value mode);
   static Value _flow_factory(Value options);
   static Value _program_descriptor(Value kind, Value id, Value metadata);
   static Value _program_trace_event(Value program_id, Value kind, Value payload);
