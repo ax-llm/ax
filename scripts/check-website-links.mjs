@@ -1092,8 +1092,8 @@ function collectQualityFailures(rel, html, failures) {
         );
       }
     }
-    if (!hasClass(html, 'section', 'home-graphjin')) {
-      failures.push(`${rel}: homepage missing GraphJin cross-promo`);
+    if (!hasClass(html, 'section', 'home-deeporg')) {
+      failures.push(`${rel}: homepage missing DeepORG cross-promo`);
     }
     const sections = [
       ...html.matchAll(/<section\b[^>]*>[\s\S]*?<\/section>/gi),
@@ -1102,7 +1102,7 @@ function collectQualityFailures(rel, html, failures) {
     for (const sectionClass of [
       'home-foundations',
       'home-use-cases',
-      'home-graphjin',
+      'home-deeporg',
       'home-quick-install',
       'home-code-story',
       'home-agent-section',
@@ -1142,11 +1142,29 @@ function collectQualityFailures(rel, html, failures) {
         }
       }
     }
-    if (!html.includes('Connect your databases to AI with GraphJin')) {
+    if (
+      !html.includes(
+        'Connect your databases, APIs, and files to AI with DeepORG'
+      )
+    ) {
       failures.push(`${rel}: homepage missing database benefit heading`);
     }
+    for (const deeporgTerm of [
+      'npm install -g deeporg',
+      'claude mcp add --transport http --scope user deeporg',
+      'https://github.com/dosco/deeporg',
+    ]) {
+      if (!html.includes(deeporgTerm)) {
+        failures.push(
+          `${rel}: homepage DeepORG section missing ${deeporgTerm}`
+        );
+      }
+    }
+    if (/graphjin\.com|claude mcp add graphjin/i.test(html)) {
+      failures.push(`${rel}: homepage still links the old GraphJin setup`);
+    }
     if (html.includes('Also checkout')) {
-      failures.push(`${rel}: homepage still uses the old GraphJin cross-promo`);
+      failures.push(`${rel}: homepage still uses the old cross-promo`);
     }
     if (countOccurrences(html, 'language-mark-') < 6) {
       failures.push(`${rel}: homepage missing language logo marks`);

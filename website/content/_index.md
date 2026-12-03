@@ -97,25 +97,26 @@ description: "Build AI features and agents with DSPy-style programming, RLM agen
 </div>
 </section>
 
-<section id="graphjin" class="home-section home-graphjin" aria-labelledby="graphjin-title">
-<div class="home-graphjin-header">
-  <div class="home-graphjin-heading">
-    <p class="home-section-label">AI for your databases</p>
-    <h2 id="graphjin-title">Connect your databases to AI with GraphJin.</h2>
-    <p>Ask questions across your databases in plain English. GraphJin connects the data and enforces configured access rules; its built-in agent uses Ax to investigate questions and assemble answers.</p>
+<section id="deeporg" class="home-section home-deeporg" aria-labelledby="deeporg-title">
+<div class="home-deeporg-header">
+  <div class="home-deeporg-heading">
+    <p class="home-section-label">AI for your company's data</p>
+    <h2 id="deeporg-title">Connect your databases, APIs, and files to AI with DeepORG.</h2>
+    <p>Ask questions across your databases, APIs, and files in plain English. DeepORG (formerly GraphJin) connects the data and enforces your access rules; its built-in agent uses Ax to investigate questions and assemble answers.</p>
   </div>
-  <div class="home-actions home-graphjin-actions">
-    <a href="https://graphjin.com/start/demos/">Try GraphJin with sample data</a>
-    <a class="home-button-secondary" href="https://graphjin.com/agentic/server-agent/">How GraphJin uses Ax</a>
+  <div class="home-actions home-deeporg-actions">
+    <a href="https://deeporg.io/start/quick-start/">Try DeepORG with sample data</a>
+    <a class="home-button-secondary" href="https://deeporg.io/agentic/server-agent/">How DeepORG uses Ax</a>
   </div>
 </div>
-<p class="home-inline-note">Already using Claude Code? These commands connect it to a GraphJin demo with sample data. Connecting your own databases requires a separate GraphJin configuration.</p>
-<div class="home-graphjin-demo">
-  <div class="home-graphjin-command-row" aria-label="GraphJin setup commands">
-    <div class="home-graphjin-command" aria-label="Install GraphJin"><span>$</span><code><span class="home-install-command">npm install -g graphjin</span></code></div>
-    <div class="home-graphjin-command" aria-label="Add GraphJin as an MCP server"><span>$</span><code><span class="home-install-command">claude mcp add graphjin -- graphjin mcp --demo</span></code></div>
+<p class="home-inline-note">Install it and run <code>deeporg</code>. A setup page opens in your browser: choose the sample data or connect a database, then pick a model. Already using Claude Code? Add DeepORG as an MCP server, type <code>/mcp</code>, choose <code>deeporg</code>, and authenticate.</p>
+<div class="home-deeporg-demo">
+  <div class="home-deeporg-command-row" aria-label="DeepORG setup commands">
+    <div class="home-deeporg-command" aria-label="Install DeepORG"><span>$</span><code><span class="home-install-command">npm install -g deeporg</span></code></div>
+    <div class="home-deeporg-command" aria-label="Start DeepORG and open its setup page"><span>$</span><code><span class="home-install-command">deeporg</span></code></div>
+    <div class="home-deeporg-command home-deeporg-command-wide" aria-label="Add DeepORG to Claude Code as an MCP server"><span>$</span><code><span class="home-install-command">claude mcp add --transport http --scope user deeporg http://127.0.0.1:8080/api/v1/mcp</span></code></div>
   </div>
-  <div class="home-graphjin-terminal" aria-label="GraphJin demo conversation">
+  <div class="home-deeporg-terminal" aria-label="DeepORG example conversation">
     <div class="home-panel-title">Example question and answer</div>
 <pre><code>Q: which customers churned last month,
    and what did they have in common?&#10;
@@ -124,18 +125,18 @@ A: 9 of 12 churned accounts were on the Starter plan.
    Median tenure: 4 months.</code></pre>
   </div>
 </div>
-<div class="home-graphjin-status">
+<div class="home-deeporg-status">
   <span aria-hidden="true"></span>
-  <p>Queries checked against the schema · configured access rules enforced</p>
-  <a href="https://github.com/dosco/graphjin">GraphJin source code</a>
+  <p>Queries checked against the schema · your access rules enforced · changes wait for approval</p>
+  <a href="https://github.com/dosco/deeporg">DeepORG source code</a>
 </div>
-<div class="home-graphjin-proof">
-  <div class="home-graphjin-proof-heading">
+<div class="home-deeporg-proof">
+  <div class="home-deeporg-proof-heading">
     <p class="home-section-label">Proof, in public</p>
     <h3>DeepORG benchmark</h3>
-    <a href="https://graphjin.com/benchmark/">Read the published results</a>
+    <a href="https://deeporg.io/benchmarks/deeporg/">Read the published results</a>
   </div>
-  <p class="home-inline-note">GraphJin publishes task results, costs, and safety checks with the models and methodology used. Read the current report to see what was tested.</p>
+  <p class="home-inline-note">DeepORG publishes task results, costs, and safety checks with the models and methodology used. Read the current report to see what was tested.</p>
 </div>
 </section>
 

@@ -65,7 +65,7 @@ Context fields and host-owned tools keep bulky values in the runtime. The model 
 
 ### Can an agent call my existing functions or a database?
 
-Yes. Functions become typed tools, MCP servers become discoverable external tools, and runtimes can register host callables in-process. [GraphJin](https://graphjin.com) is the shipped production example: it embeds the Ax Go agent beside its query engine so model-written steps operate on data the host owns.
+Yes. Functions become typed tools, MCP servers become discoverable external tools, and runtimes can register host callables in-process. [DeepORG](https://deeporg.io) (formerly GraphJin) is the shipped production example: it embeds the Ax Go agent beside its query engine so model-written steps operate on data the host owns.
 
 ## Improving Quality
 
