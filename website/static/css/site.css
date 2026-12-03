@@ -1999,8 +1999,8 @@ pre.mermaid {
     view-transition-name: home-output-panel;
   }
 
-  [data-home-language-root] .home-graphjin .home-install,
-  [data-home-language-root] .home-graphjin .home-output-panel {
+  [data-home-language-root] .home-deeporg .home-install,
+  [data-home-language-root] .home-deeporg .home-output-panel {
     view-transition-name: none;
   }
 }
@@ -3767,7 +3767,7 @@ pre.mermaid {
   font-size: 0.78rem;
 }
 
-.home-graphjin-header {
+.home-deeporg-header {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: var(--home-space-5);
@@ -3775,16 +3775,16 @@ pre.mermaid {
   margin-bottom: var(--home-space-4);
 }
 
-.home-graphjin-heading {
+.home-deeporg-heading {
   max-width: 52rem;
 }
 
-.home-graphjin-heading .home-section-label {
+.home-deeporg-heading .home-section-label {
   color: var(--accent-2);
   margin-bottom: 0.55rem;
 }
 
-.home-graphjin-heading > p:last-child {
+.home-deeporg-heading > p:last-child {
   max-width: 54ch;
   margin: 0.85rem 0 0;
   color: var(--muted);
@@ -3792,26 +3792,26 @@ pre.mermaid {
   line-height: 1.5;
 }
 
-.home-graphjin-actions {
+.home-deeporg-actions {
   justify-content: flex-end;
   margin: 0 0 0.15rem;
 }
 
-.home-graphjin-demo {
+.home-deeporg-demo {
   overflow: hidden;
   border: 1px solid var(--line-strong);
   border-radius: var(--home-card-radius);
   background: var(--code-bg);
 }
 
-.home-graphjin-command-row {
+.home-deeporg-command-row {
   display: grid;
   grid-template-columns: minmax(15rem, 0.72fr) minmax(24rem, 1.28fr);
   border-bottom: 1px solid var(--install-border);
   background: var(--install-bg);
 }
 
-.home-graphjin-command {
+.home-deeporg-command {
   display: flex;
   align-items: center;
   gap: 0.62rem;
@@ -3820,16 +3820,25 @@ pre.mermaid {
   color: var(--install-ink);
 }
 
-.home-graphjin-command + .home-graphjin-command {
+.home-deeporg-command + .home-deeporg-command {
   border-left: 1px solid var(--install-border);
 }
 
-.home-graphjin-command > span {
+.home-deeporg-command-wide {
+  grid-column: 1 / -1;
+  border-top: 1px solid var(--install-border);
+}
+
+.home-deeporg-command + .home-deeporg-command-wide {
+  border-left: 0;
+}
+
+.home-deeporg-command > span {
   color: var(--install-prompt);
   font-family: var(--font-mono);
 }
 
-.home-graphjin-command code {
+.home-deeporg-command code {
   overflow-x: auto;
   border: 0;
   background: transparent;
@@ -3838,17 +3847,17 @@ pre.mermaid {
   white-space: nowrap;
 }
 
-.home-graphjin-terminal {
+.home-deeporg-terminal {
   min-height: 15rem;
   padding: 1.65rem 1.5rem 1.75rem;
 }
 
-.home-graphjin-terminal .home-panel-title {
+.home-deeporg-terminal .home-panel-title {
   color: var(--syntax-comment);
   margin-bottom: 1.15rem;
 }
 
-.home-graphjin-terminal pre {
+.home-deeporg-terminal pre {
   overflow-x: auto;
   margin: 0;
   border: 0;
@@ -3859,14 +3868,14 @@ pre.mermaid {
   padding: 0;
 }
 
-.home-graphjin-terminal code {
+.home-deeporg-terminal code {
   border: 0;
   background: transparent;
   color: inherit;
   padding: 0;
 }
 
-.home-graphjin-status {
+.home-deeporg-status {
   display: flex;
   align-items: center;
   gap: 0.6rem;
@@ -3875,7 +3884,7 @@ pre.mermaid {
   padding: 1rem 0.15rem;
 }
 
-.home-graphjin-status > span {
+.home-deeporg-status > span {
   flex: 0 0 auto;
   width: 0.52rem;
   height: 0.52rem;
@@ -3883,19 +3892,19 @@ pre.mermaid {
   background: var(--green);
 }
 
-.home-graphjin-status p {
+.home-deeporg-status p {
   margin: 0;
   font-size: 0.94rem;
   line-height: 1.45;
 }
 
-.home-graphjin-status a {
+.home-deeporg-status a {
   margin-left: auto;
   font-size: 0.9rem;
   white-space: nowrap;
 }
 
-.home-graphjin-proof {
+.home-deeporg-proof {
   display: grid;
   grid-template-columns: minmax(12rem, 0.78fr) minmax(0, 4fr);
   gap: var(--home-space-4);
@@ -3903,7 +3912,7 @@ pre.mermaid {
   padding-top: var(--home-space-5);
 }
 
-.home-graphjin-proof-heading {
+.home-deeporg-proof-heading {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -3911,21 +3920,21 @@ pre.mermaid {
   padding-right: var(--home-space-3);
 }
 
-.home-graphjin-proof-heading h3 {
+.home-deeporg-proof-heading h3 {
   margin: 0 0 0.55rem;
 }
 
-.home-graphjin-proof-heading a {
+.home-deeporg-proof-heading a {
   font-size: 0.9rem;
 }
 
-.home-graphjin .home-stats {
+.home-deeporg .home-stats {
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 0;
   margin: 0;
 }
 
-.home-graphjin .home-stats div {
+.home-deeporg .home-stats div {
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -3933,7 +3942,7 @@ pre.mermaid {
   padding: 0.75rem 1rem;
 }
 
-.home-graphjin .home-stats strong {
+.home-deeporg .home-stats strong {
   font-size: clamp(2rem, 3.35vw, 3rem);
 }
 
@@ -4179,44 +4188,44 @@ pre.mermaid {
     align-items: flex-start;
   }
 
-  .home-graphjin-header {
+  .home-deeporg-header {
     grid-template-columns: 1fr;
     gap: var(--home-space-3);
     align-items: start;
   }
 
-  .home-graphjin-actions {
+  .home-deeporg-actions {
     justify-content: flex-start;
   }
 
-  .home-graphjin-command-row {
+  .home-deeporg-command-row {
     grid-template-columns: 1fr;
   }
 
-  .home-graphjin-command + .home-graphjin-command {
+  .home-deeporg-command + .home-deeporg-command {
     border-top: 1px solid var(--install-border);
     border-left: 0;
   }
 
-  .home-graphjin-proof {
+  .home-deeporg-proof {
     grid-template-columns: 1fr;
     gap: var(--home-space-3);
   }
 
-  .home-graphjin-proof-heading {
+  .home-deeporg-proof-heading {
     padding-right: 0;
   }
 
-  .home-graphjin .home-stats {
+  .home-deeporg .home-stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     border-top: 1px solid var(--line);
   }
 
-  .home-graphjin .home-stats div:nth-child(odd) {
+  .home-deeporg .home-stats div:nth-child(odd) {
     border-left: 0;
   }
 
-  .home-graphjin .home-stats div:nth-child(n + 3) {
+  .home-deeporg .home-stats div:nth-child(n + 3) {
     border-top: 1px solid var(--line);
   }
 
@@ -4295,47 +4304,47 @@ pre.mermaid {
     grid-template-columns: 1fr;
   }
 
-  .home-graphjin-status {
+  .home-deeporg-status {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
     align-items: start;
   }
 
-  .home-graphjin-status a {
+  .home-deeporg-status a {
     grid-column: 2;
     margin-left: 0;
     white-space: normal;
   }
 
-  .home-graphjin-terminal {
+  .home-deeporg-terminal {
     min-height: 0;
     padding: 1.25rem 1rem 1.35rem;
   }
 
-  .home-graphjin-terminal pre {
+  .home-deeporg-terminal pre {
     font-size: 0.82rem;
     overflow-x: visible;
     overflow-wrap: anywhere;
     white-space: pre-wrap;
   }
 
-  .home-graphjin-command code {
+  .home-deeporg-command code {
     overflow-x: visible;
     overflow-wrap: anywhere;
     white-space: normal;
   }
 
-  .home-graphjin-command .home-install-command {
+  .home-deeporg-command .home-install-command {
     overflow-x: visible;
     overflow-wrap: anywhere;
     white-space: normal;
   }
 
-  .home-graphjin .home-stats div {
+  .home-deeporg .home-stats div {
     padding: 1rem 0.45rem;
   }
 
-  .home-graphjin .home-stats strong {
+  .home-deeporg .home-stats strong {
     font-size: 2rem;
   }
 

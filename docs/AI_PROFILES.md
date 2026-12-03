@@ -220,7 +220,7 @@ WebLLM. Generated Go, Python, Rust, Java, and C++ packages follow the same
 boundary: their named factories resolve a profile and construct a retained
 transport client; branded client constructors no longer exist.
 
-### GraphJin Vertex migration
+### DeepORG (formerly GraphJin) Vertex migration
 
 Remove the request-rewriting `responseFormatClient`. Select Vertex explicitly,
 let the profile resolve the model's output modes, and refresh credentials at the
@@ -247,7 +247,7 @@ prompt and client-side validation, so do not append a second schema prompt. To
 make the rich-output choice explicit, pass
 `structured_output_mode: "json_object"` in the generated Go forward options.
 This mapping is scoped from the
-[GraphJin compatibility workaround](https://github.com/dosco/graphjin/commit/e8a6e1a5fd59242eb406c7062c21a90da8e15353),
+[DeepORG compatibility workaround](https://github.com/dosco/deeporg/commit/e8a6e1a5fd59242eb406c7062c21a90da8e15353),
 Google's official [structured-output](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/maas/capabilities/structured-output)
 and [thinking](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/maas/capabilities/thinking)
 documentation, and the official [Vertex OpenAI-compatible endpoint guide](https://cloud.google.com/vertex-ai/generative-ai/docs/multimodal/call-vertex-using-openai-library).
