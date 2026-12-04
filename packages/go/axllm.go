@@ -90897,6 +90897,9 @@ func _agent_runtime_execute_step(args ...Value) (Value, error) {
 	var v_completion_type Value
 	var v_context_policy Value
 	var v_current_memories Value
+	var v_discover_error Value
+	var v_discover_is_policy Value
+	var v_discover_message Value
 	var v_discover_request Value
 	var v_dropped Value
 	var v_empty_list Value
@@ -90907,6 +90910,7 @@ func _agent_runtime_execute_step(args ...Value) (Value, error) {
 	var v_has_completion Value
 	var v_has_discover Value
 	var v_has_guidance Value
+	var v_has_pending_discover Value
 	var v_has_recall Value
 	var v_has_status Value
 	var v_has_used Value
@@ -90925,6 +90929,7 @@ func _agent_runtime_execute_step(args ...Value) (Value, error) {
 	var v_notice Value
 	var v_output Value
 	var v_output_is_string Value
+	var v_pending_discover Value
 	var v_prefix Value
 	var v_raw Value
 	var v_recall_request Value
@@ -90954,6 +90959,9 @@ func _agent_runtime_execute_step(args ...Value) (Value, error) {
 	_ = v_completion_type
 	_ = v_context_policy
 	_ = v_current_memories
+	_ = v_discover_error
+	_ = v_discover_is_policy
+	_ = v_discover_message
 	_ = v_discover_request
 	_ = v_dropped
 	_ = v_empty_list
@@ -90964,6 +90972,7 @@ func _agent_runtime_execute_step(args ...Value) (Value, error) {
 	_ = v_has_completion
 	_ = v_has_discover
 	_ = v_has_guidance
+	_ = v_has_pending_discover
 	_ = v_has_recall
 	_ = v_has_status
 	_ = v_has_used
@@ -90982,6 +90991,7 @@ func _agent_runtime_execute_step(args ...Value) (Value, error) {
 	_ = v_notice
 	_ = v_output
 	_ = v_output_is_string
+	_ = v_pending_discover
 	_ = v_prefix
 	_ = v_raw
 	_ = v_recall_request
@@ -91039,6 +91049,34 @@ func _agent_runtime_execute_step(args ...Value) (Value, error) {
 		// empty
 		}
 		if err := coreSet(v_normalized, "output", v_rendered); err != nil { return nil, err }
+	}
+	v_pending_discover = coreGet(v_normalized, "discover_request", nil)
+	v_has_pending_discover = _core_is_not_none(v_pending_discover)
+	if coreTruthy(v_has_pending_discover) {
+		{
+			__flow, __err := func() (coreFlow, error) {
+				if _, err := _normalize_agent_discover_request(v_state, v_pending_discover); err != nil { return coreFlow{}, err }
+				return coreFlow{}, nil
+			}()
+			if __err == nil && __flow.kind == coreFlowReturn { return __flow.value, nil }
+			if __err != nil {
+				v_discover_error = errorValue(__err)
+				v_discover_message = _core_exception_message(v_discover_error)
+				v_discover_is_policy = _core_string_starts_with(v_discover_message, "[POLICY]")
+				if coreTruthy(v_discover_is_policy) {
+				// empty
+				} else {
+					v_discover_message = _core_string_format("[POLICY] {}", v_discover_message)
+				}
+				if err := coreSet(v_normalized, "kind", "error"); err != nil { return nil, err }
+				if err := coreSet(v_normalized, "is_error", true); err != nil { return nil, err }
+				if err := coreSet(v_normalized, "error", v_discover_message); err != nil { return nil, err }
+				if err := coreSet(v_normalized, "error_category", "runtime"); err != nil { return nil, err }
+				_core_map_delete(v_normalized, "discover_request")
+			}
+		}
+	} else {
+	// empty
 	}
 	if _, err := _agent_runtime_append_action_log(v_state, v_normalized); err != nil { return nil, err }
 	if _, err := _agent_record_trace_event(v_state, "runtime_execute", v_normalized); err != nil { return nil, err }

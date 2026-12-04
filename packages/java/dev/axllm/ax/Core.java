@@ -43638,6 +43638,27 @@ final class Core {
       }
       Core.set(normalized, "output", rendered);
     }
+    Object pending_discover = Core.get(normalized, "discover_request", null);
+    Object has_pending_discover = Core.isNotNone(pending_discover);
+    if (Core.truthy(has_pending_discover)) {
+      try {
+        Core._normalize_agent_discover_request(state, pending_discover);
+      } catch (RuntimeException discover_error) {
+        Object discover_message = Core.exceptionMessage(discover_error);
+        Object discover_is_policy = Core.stringStartsWith(discover_message, "[POLICY]");
+        if (Core.truthy(discover_is_policy)) {
+          // empty
+        }
+        if (!Core.truthy(discover_is_policy)) {
+          discover_message = Core.stringFormat("[POLICY] {}", discover_message);
+        }
+        Core.set(normalized, "kind", "error");
+        Core.set(normalized, "is_error", Boolean.TRUE);
+        Core.set(normalized, "error", discover_message);
+        Core.set(normalized, "error_category", "runtime");
+        Core.mapDelete(normalized, "discover_request");
+      }
+    }
     Core._agent_runtime_append_action_log(state, normalized);
     Core._agent_record_trace_event(state, "runtime_execute", normalized);
     Object step_error = Core.get(normalized, "is_error", Boolean.FALSE);

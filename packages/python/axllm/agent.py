@@ -9444,6 +9444,25 @@ def _agent_runtime_execute_step(state: Any, runtime: Any, session: Any, code: st
         else:
             pass
         normalized["output"] = rendered
+    pending_discover = _core_get(normalized, "discover_request", None)
+    has_pending_discover = _core_is_not_none(pending_discover)
+    if has_pending_discover:
+        try:
+            _normalize_agent_discover_request(state, pending_discover)
+        except Exception as discover_error:
+            discover_message = _core_exception_message(discover_error)
+            discover_is_policy = _core_string_starts_with(discover_message, "[POLICY]")
+            if discover_is_policy:
+                pass
+            else:
+                discover_message = _core_string_format("[POLICY] {}", discover_message)
+            normalized["kind"] = "error"
+            normalized["is_error"] = True
+            normalized["error"] = discover_message
+            normalized["error_category"] = "runtime"
+            _core_map_delete(normalized, "discover_request")
+    else:
+        pass
     _agent_runtime_append_action_log(state, normalized)
     _agent_record_trace_event(state, "runtime_execute", normalized)
     step_error = _core_get(normalized, "is_error", False)

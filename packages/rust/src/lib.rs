@@ -128087,6 +128087,9 @@ fn _agent_runtime_execute_step(args: &[CoreValue]) -> Result<CoreValue, AxError>
     let mut v_completion_type = CoreValue::Null;
     let mut v_context_policy = CoreValue::Null;
     let mut v_current_memories = CoreValue::Null;
+    let mut v_discover_error = CoreValue::Null;
+    let mut v_discover_is_policy = CoreValue::Null;
+    let mut v_discover_message = CoreValue::Null;
     let mut v_discover_request = CoreValue::Null;
     let mut v_dropped = CoreValue::Null;
     let mut v_empty_list = CoreValue::Null;
@@ -128097,6 +128100,7 @@ fn _agent_runtime_execute_step(args: &[CoreValue]) -> Result<CoreValue, AxError>
     let mut v_has_completion = CoreValue::Null;
     let mut v_has_discover = CoreValue::Null;
     let mut v_has_guidance = CoreValue::Null;
+    let mut v_has_pending_discover = CoreValue::Null;
     let mut v_has_recall = CoreValue::Null;
     let mut v_has_status = CoreValue::Null;
     let mut v_has_used = CoreValue::Null;
@@ -128115,6 +128119,7 @@ fn _agent_runtime_execute_step(args: &[CoreValue]) -> Result<CoreValue, AxError>
     let mut v_notice = CoreValue::Null;
     let mut v_output = CoreValue::Null;
     let mut v_output_is_string = CoreValue::Null;
+    let mut v_pending_discover = CoreValue::Null;
     let mut v_prefix = CoreValue::Null;
     let mut v_raw = CoreValue::Null;
     let mut v_recall_request = CoreValue::Null;
@@ -128219,6 +128224,60 @@ fn _agent_runtime_execute_step(args: &[CoreValue]) -> Result<CoreValue, AxError>
             ])?;
         }
         core_set(&v_normalized, CoreValue::from("output"), v_rendered.clone())?;
+    }
+    v_pending_discover = core_get(
+        &v_normalized,
+        &CoreValue::from("discover_request"),
+        CoreValue::Null,
+    );
+    v_has_pending_discover = core_is_not_none(&[v_pending_discover.clone()])?;
+    if core_truthy(&v_has_pending_discover) {
+        let __core_try: Result<CoreFlow, AxError> = (|| {
+            _normalize_agent_discover_request(&[v_state.clone(), v_pending_discover.clone()])?;
+            Ok(CoreFlow::Normal)
+        })();
+        match __core_try {
+            Ok(CoreFlow::Normal) => {}
+            Ok(CoreFlow::Return(value)) => return Ok(value),
+            Ok(CoreFlow::Break) => unreachable!("break outside loop"),
+            Ok(CoreFlow::Continue) => unreachable!("continue outside loop"),
+            Err(__core_caught) => {
+                v_discover_error = CoreValue::Error(std::rc::Rc::new(__core_caught));
+                v_discover_message = core_exception_message(&[v_discover_error.clone()])?;
+                v_discover_is_policy = core_string_starts_with(&[
+                    v_discover_message.clone(),
+                    CoreValue::from("[POLICY]"),
+                ])?;
+                if core_truthy(&v_discover_is_policy) {
+                } else {
+                    v_discover_message = core_string_format(&[
+                        CoreValue::from("[POLICY] {}"),
+                        v_discover_message.clone(),
+                    ])?;
+                }
+                core_set(
+                    &v_normalized,
+                    CoreValue::from("kind"),
+                    CoreValue::from("error"),
+                )?;
+                core_set(
+                    &v_normalized,
+                    CoreValue::from("is_error"),
+                    CoreValue::Bool(true),
+                )?;
+                core_set(
+                    &v_normalized,
+                    CoreValue::from("error"),
+                    v_discover_message.clone(),
+                )?;
+                core_set(
+                    &v_normalized,
+                    CoreValue::from("error_category"),
+                    CoreValue::from("runtime"),
+                )?;
+                core_map_delete(&[v_normalized.clone(), CoreValue::from("discover_request")])?;
+            }
+        }
     }
     _agent_runtime_append_action_log(&[v_state.clone(), v_normalized.clone()])?;
     _agent_record_trace_event(&[

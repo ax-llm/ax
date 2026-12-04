@@ -45430,6 +45430,28 @@ Value Core::_agent_runtime_execute_step(Value state, Value runtime, Value sessio
     }
     Core::set(normalized, Value("output"), rendered);
   }
+  Value pending_discover = Core::get(normalized, Value("discover_request"), Value());
+  Value has_pending_discover = Core::is_not_none(pending_discover);
+  if (Core::truthy(has_pending_discover)) {
+    try {
+      Core::_normalize_agent_discover_request(state, pending_discover);
+    } catch (const std::exception& e) {
+      Value discover_error = Core::exception_value(e);
+      Value discover_message = Core::exception_message(discover_error);
+      Value discover_is_policy = Core::string_starts_with(discover_message, Value("[POLICY]"));
+      if (Core::truthy(discover_is_policy)) {
+        // empty
+      }
+      if (!Core::truthy(discover_is_policy)) {
+        discover_message = Core::string_format(Value("[POLICY] {}"), discover_message);
+      }
+      Core::set(normalized, Value("kind"), Value("error"));
+      Core::set(normalized, Value("is_error"), Value(true));
+      Core::set(normalized, Value("error"), discover_message);
+      Core::set(normalized, Value("error_category"), Value("runtime"));
+      Core::map_delete(normalized, Value("discover_request"));
+    }
+  }
   Core::_agent_runtime_append_action_log(state, normalized);
   Core::_agent_record_trace_event(state, Value("runtime_execute"), normalized);
   Value step_error = Core::get(normalized, Value("is_error"), Value(false));
