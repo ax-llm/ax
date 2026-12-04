@@ -1,0 +1,23 @@
+name: External Contribution Policy Trigger
+
+# GitHub blocks pull_request_target on public repositories by default since
+# 2026-12-02. This workflow runs on pull_request with no permissions and runs
+# no code. When it finishes, external-contribution-policy.yml starts through
+# workflow_run and evaluates the pull request with the trusted copy from main.
+# A pull request can change or delete this file; that only stops the policy
+# status from appearing, and the required check then keeps the PR blocked.
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize, edited, ready_for_review]
+
+permissions: {}
+
+jobs:
+  request-policy-check:
+    name: Request policy check
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Hand off to the policy workflow
+        run: echo "External Contribution Policy runs when this workflow completes."

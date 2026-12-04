@@ -13,6 +13,7 @@ import {
   MAX_LEDGER_BYTES,
   POLICY_COMMENT_MARKER,
   parseLedgerText,
+  resolveWorkflowRunPullNumber,
   runExternalContributionPolicy,
 } from './external-contribution-policy.mjs';
 
@@ -731,85 +732,6 @@ describe('policy comments and runner', () => {
     ]);
   });
 
-  it('uses matching signed event metadata when the API hides membership', async () => {
-    const pull = pullFixture({
-      author_association: 'COLLABORATOR',
-      changed_files: 99,
-    });
-    const mocks = githubMock({ pull, files: [], comments: [] });
-    const context = contextFixture();
-    context.eventName = 'pull_request_target';
-    context.payload.number = 700;
-    context.payload.pull_request = {
-      number: 700,
-      author_association: 'MEMBER',
-      user: { login: 'member', type: 'User' },
-      head: { sha: 'head-sha' },
-    };
-    const result = await runExternalContributionPolicy({
-      github: mocks.github,
-      context,
-      core: { info: vi.fn() },
-      prNumber: 700,
-    });
-    expect(result).toEqual(
-      expect.objectContaining({ ok: true, trusted: true })
-    );
-    expect(mocks.paginate).toHaveBeenCalledOnce();
-  });
-
-  it('uses an allowlisted user ID from matching signed event metadata', async () => {
-    const pull = pullFixture({
-      author_association: 'COLLABORATOR',
-      changed_files: 99,
-    });
-    const mocks = githubMock({ pull, files: [], comments: [] });
-    const context = contextFixture();
-    context.eventName = 'pull_request_target';
-    context.payload.number = 700;
-    context.payload.pull_request = {
-      number: 700,
-      author_association: 'COLLABORATOR',
-      user: { id: 832235, login: 'dosco', type: 'User' },
-      head: { sha: 'head-sha' },
-    };
-    const result = await runExternalContributionPolicy({
-      github: mocks.github,
-      context,
-      core: { info: vi.fn() },
-      prNumber: 700,
-    });
-    expect(result).toEqual(
-      expect.objectContaining({ ok: true, trusted: true })
-    );
-    expect(mocks.paginate).toHaveBeenCalledOnce();
-  });
-
-  it('ignores signed event metadata for a different head commit', async () => {
-    const pull = pullFixture({ author_association: 'COLLABORATOR' });
-    const mocks = githubMock({
-      pull,
-      files: [file('packages/go/axllm.go')],
-      comments: [],
-    });
-    const context = contextFixture();
-    context.eventName = 'pull_request_target';
-    context.payload.number = 700;
-    context.payload.pull_request = {
-      number: 700,
-      author_association: 'MEMBER',
-      user: { login: 'member', type: 'User' },
-      head: { sha: 'different-head' },
-    };
-    const result = await runExternalContributionPolicy({
-      github: mocks.github,
-      context,
-      core: { info: vi.fn() },
-      prNumber: 700,
-    });
-    expect(result).toEqual(expect.objectContaining({ ok: false }));
-  });
-
   it('treats a bot with a member association as external', async () => {
     const pull = pullFixture({
       author_association: 'MEMBER',
@@ -960,3 +882,81 @@ function githubMock({ pull, files, comments, contents = [] }) {
     },
   };
 }
+
+describe('resolveWorkflowRunPullNumber', () => {
+  function runContext(run) {
+    return {
+      repo: { owner: 'ax-llm', repo: 'ax' },
+      payload: { repository: { default_branch: 'main' }, workflow_run: run },
+    };
+  }
+
+  function prRun(overrides = {}) {
+    return {
+      event: 'pull_request',
+      head_sha: 'head-sha',
+      head_branch: 'feature',
+      head_repository: { owner: { login: 'contributor' } },
+      pull_requests: [],
+      ...overrides,
+    };
+  }
+
+  function listMock(pulls) {
+    const list = vi.fn(async () => ({ data: pulls }));
+    return { list, github: { rest: { pulls: { list } } } };
+  }
+
+  it('finds a fork pull request by its head owner and branch', async () => {
+    const { list, github } = listMock([
+      { number: 12, head: { sha: 'older' } },
+      { number: 34, head: { sha: 'head-sha' } },
+    ]);
+    const number = await resolveWorkflowRunPullNumber({
+      github,
+      context: runContext(prRun()),
+      core: { info: vi.fn() },
+    });
+    expect(number).toBe(34);
+    expect(list).toHaveBeenCalledWith(
+      expect.objectContaining({
+        owner: 'ax-llm',
+        repo: 'ax',
+        state: 'open',
+        base: 'main',
+        head: 'contributor:feature',
+      })
+    );
+  });
+
+  it('uses the open pull request when the branch moved past the run', async () => {
+    const { github } = listMock([{ number: 56, head: { sha: 'newer' } }]);
+    const number = await resolveWorkflowRunPullNumber({
+      github,
+      context: runContext(prRun()),
+      core: { info: vi.fn() },
+    });
+    expect(number).toBe(56);
+  });
+
+  it('skips when no open pull request matches', async () => {
+    const { github } = listMock([]);
+    const number = await resolveWorkflowRunPullNumber({
+      github,
+      context: runContext(prRun()),
+      core: { info: vi.fn() },
+    });
+    expect(number).toBeNull();
+  });
+
+  it('skips runs not started by a pull request', async () => {
+    const { list, github } = listMock([{ number: 1, head: { sha: 'x' } }]);
+    const number = await resolveWorkflowRunPullNumber({
+      github,
+      context: runContext(prRun({ event: 'push' })),
+      core: { info: vi.fn() },
+    });
+    expect(number).toBeNull();
+    expect(list).not.toHaveBeenCalled();
+  });
+});
