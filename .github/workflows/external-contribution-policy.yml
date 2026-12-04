@@ -1,9 +1,13 @@
 name: External Contribution Policy Runner
 
 on:
-  pull_request_target:
-    branches: [main]
-    types: [opened, reopened, synchronize, edited, ready_for_review]
+  # GitHub blocks pull_request_target on public repositories by default since
+  # 2026-12-02. external-contribution-policy-trigger.yml runs on pull_request
+  # without permissions; its completion starts this workflow, which runs from
+  # main with the token the policy needs.
+  workflow_run:
+    workflows: [External Contribution Policy Trigger]
+    types: [completed]
   workflow_dispatch:
     inputs:
       pr_number:
@@ -17,7 +21,7 @@ permissions:
   statuses: write
 
 concurrency:
-  group: external-contribution-policy-${{ github.event.pull_request.number || inputs.pr_number }}
+  group: external-contribution-policy-${{ github.event.workflow_run.head_repository.full_name || 'dispatch' }}-${{ github.event.workflow_run.head_branch || inputs.pr_number }}
   cancel-in-progress: true
 
 jobs:
@@ -25,11 +29,12 @@ jobs:
     name: Publish policy status
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.event == 'pull_request'
     env:
-      PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
+      DISPATCH_PR_NUMBER: ${{ inputs.pr_number }}
     steps:
-      # pull_request_target is privileged. Check out only the current default
-      # branch and never the pull request head or merge commit.
+      # This job is privileged. Check out only the current default branch and
+      # never the pull request head or merge commit.
       - name: Check out trusted policy code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -45,9 +50,14 @@ jobs:
           script: |
             const { pathToFileURL } = require('node:url');
             const policy = await import(pathToFileURL(process.env.POLICY_MODULE).href);
+            const prNumber =
+              context.eventName === 'workflow_run'
+                ? await policy.resolveWorkflowRunPullNumber({ github, context, core })
+                : process.env.DISPATCH_PR_NUMBER;
+            if (!prNumber) return;
             await policy.runExternalContributionPolicy({
               github,
               context,
               core,
-              prNumber: process.env.PR_NUMBER,
+              prNumber,
             });

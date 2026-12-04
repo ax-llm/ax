@@ -32,6 +32,7 @@ Commit both `ir/axir-backlog.json` and the rendered
 are maintainer-owned and must not be changed. The `axir-no-impact` escape hatch
 does not apply to external pull requests.
 
-The `External Contribution Policy` status runs automatically. If it fails,
-remove the listed files or update the backlog entry; the policy comment and
-status will refresh on the next push.
+The `External Contribution Policy` status runs automatically once a maintainer
+has approved the pull request's workflow runs. If it fails, remove the listed
+files or update the backlog entry; the policy comment and status will refresh
+on the next push.

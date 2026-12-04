@@ -99,25 +99,10 @@ export function isTrustedAuthor({ association, id, login, type } = {}) {
   return isTrustedAssociation(association) || trustedUserIds.has(Number(id));
 }
 
-function pullRequestAuthorMetadata({ context, pull, prNumber }) {
-  const eventPull =
-    context.eventName === 'pull_request_target'
-      ? context.payload.pull_request
-      : undefined;
-  const eventNumber = Number(context.payload.number ?? eventPull?.number);
-  if (
-    eventPull &&
-    eventNumber === prNumber &&
-    eventPull.head?.sha === pull.head.sha
-  ) {
-    return {
-      association: eventPull.author_association,
-      id: eventPull.user?.id,
-      login: eventPull.user?.login,
-      type: eventPull.user?.type,
-      source: 'signed pull_request_target event',
-    };
-  }
+// The policy runs on workflow_run (GitHub blocks pull_request_target on public
+// repositories by default since 2026-12-02), and that event carries no pull
+// request, so the author always comes from the pull request API.
+function pullRequestAuthorMetadata(pull) {
   return {
     association: pull.author_association,
     id: pull.user?.id,
@@ -125,6 +110,45 @@ function pullRequestAuthorMetadata({ context, pull, prNumber }) {
     type: pull.user?.type,
     source: 'pull request API',
   };
+}
+
+// Finds the open pull request a finished trigger run was for. The trigger runs
+// on pull_request with no permissions; this runs from main with the token the
+// policy needs. A fork's run lists no pull requests, so look the pull request
+// up by its head instead. The head branch name comes from the contributor and
+// is only ever passed to the API as data.
+export async function resolveWorkflowRunPullNumber({ github, context, core }) {
+  const run = context.payload.workflow_run;
+  if (run?.event !== 'pull_request') {
+    core.info('Skipping: run was not started by a pull request.');
+    return null;
+  }
+  const headOwner = run.head_repository?.owner?.login;
+  const headBranch = run.head_branch;
+  if (!headOwner || !headBranch) {
+    core.info('Skipping: run has no head repository or branch.');
+    return null;
+  }
+  const base = context.payload.repository?.default_branch ?? 'main';
+  const pulls = (
+    await github.rest.pulls.list({
+      owner: context.repo.owner,
+      repo: context.repo.repo,
+      state: 'open',
+      base,
+      head: `${headOwner}:${headBranch}`,
+      per_page: 10,
+    })
+  ).data;
+  const pull =
+    pulls.find((candidate) => candidate.head?.sha === run.head_sha) ?? pulls[0];
+  if (!pull) {
+    core.info(
+      `Skipping: no open pull request into ${base} from ${headOwner}:${headBranch}.`
+    );
+    return null;
+  }
+  return pull.number;
 }
 
 export function classifyExternalPath(filePath) {
@@ -663,7 +687,7 @@ export async function runExternalContributionPolicy({
   const pull = (
     await github.rest.pulls.get({ owner, repo, pull_number: number })
   ).data;
-  const author = pullRequestAuthorMetadata({ context, pull, prNumber: number });
+  const author = pullRequestAuthorMetadata(pull);
   const trusted = isTrustedAuthor(author);
   core.info(
     `PR #${number} author metadata (${author.source}): login=${author.login ?? 'unknown'}, id=${author.id ?? 'unknown'}, type=${author.type ?? 'unknown'}, association=${author.association ?? 'unknown'}, trusted=${trusted}.`
