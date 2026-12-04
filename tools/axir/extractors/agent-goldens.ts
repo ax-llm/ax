@@ -2996,6 +2996,67 @@ writeFixture(
   })
 );
 
+// A discover() the agent cannot serve is the actor's error, as in TS where
+// the runtime global throws [POLICY]: the run continues and the next prompt
+// shows why, instead of the whole forward failing.
+writeFixture(
+  'runtime-forward-discover-tools-disabled-continues',
+  legacyCompletionFixture({
+    kind: 'agent_forward',
+    signature: 'question:string -> answer:string',
+    options: {
+      runtime: { language: 'Python' },
+      functions: [{ name: 'search', description: 'Search docs' }],
+    },
+    input: { question: 'Find docs' },
+    responses: [
+      {
+        content:
+          '{"completion":{"type":"final","args":["Discover tools first",{}]}}',
+      },
+      {
+        content: 'Python Code: discover({"tools":["search"]})',
+      },
+      {
+        content: 'Python Code: final("Answer", {"answer": "Recovered"})',
+      },
+      { content: 'Answer: Recovered' },
+    ],
+    runtime_script: [
+      {
+        expected_code: 'discover({"tools":["search"]})',
+        result: { discover: { tools: ['search'] } },
+      },
+      {
+        expected_code: 'final("Answer", {"answer": "Recovered"})',
+        result: {
+          type: 'final',
+          args: ['Answer', { answer: 'Recovered' }],
+        },
+      },
+    ],
+    expected_output: { answer: 'Recovered' },
+    expected_request_count: 4,
+    expected_request_contains: [
+      '[POLICY] discover({ tools }) requires function discovery to be enabled',
+    ],
+    expected_executed: [
+      'discover({"tools":["search"]})',
+      'final("Answer", {"answer": "Recovered"})',
+    ],
+    expected_action_log_subset: [
+      {
+        kind: 'error',
+        code: 'discover({"tools":["search"]})',
+        tags: ['error'],
+        error:
+          '[POLICY] discover({ tools }) requires function discovery to be enabled',
+      },
+      { kind: 'final', code: 'final("Answer", {"answer": "Recovered"})' },
+    ],
+  })
+);
+
 writeFixture(
   'runtime-forward-recall-continues',
   legacyCompletionFixture({

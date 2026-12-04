@@ -6709,6 +6709,29 @@ module @ax.agent version "0.1" {
         }
         core.set %normalized["output"] = %rendered
       }
+      // TS checks a discover() request inside the runtime global, so a bad
+      // one throws a [POLICY] error the actor reads and can recover from.
+      // Here the request is applied after the step, where the same check
+      // raised a fatal error that ended the whole run. Check it before the
+      // step is logged and make a bad request this step's error instead.
+      %pending_discover = core.get %normalized["discover_request"] default null
+      %has_pending_discover = core.call intrinsic.is_not_none(%pending_discover)
+      core.if %has_pending_discover {
+        core.try {
+          core.call @normalize_agent_discover_request(%state, %pending_discover)
+        } catch %discover_error {
+          %discover_message = core.call intrinsic.exception.message(%discover_error)
+          %discover_is_policy = core.call intrinsic.string.starts_with(%discover_message, "[POLICY]")
+          core.if %discover_is_policy {} else {
+            %discover_message = core.call intrinsic.string.format("[POLICY] {}", %discover_message)
+          }
+          core.set %normalized["kind"] = "error"
+          core.set %normalized["is_error"] = true
+          core.set %normalized["error"] = %discover_message
+          core.set %normalized["error_category"] = "runtime"
+          core.call intrinsic.map.delete(%normalized, "discover_request")
+        }
+      }
       core.call @agent_runtime_append_action_log(%state, %normalized)
       core.call @agent_record_trace_event(%state, "runtime_execute", %normalized)
       %step_error = core.get %normalized["is_error"] default false

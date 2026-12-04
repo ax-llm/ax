@@ -1,0 +1,86 @@
+{
+  "expected_action_log_subset": [
+    {
+      "code": "discover({\"tools\":[\"search\"]})",
+      "error": "[POLICY] discover({ tools }) requires function discovery to be enabled",
+      "kind": "error",
+      "tags": ["error"]
+    },
+    {
+      "code": "final(\"Answer\", {\"answer\": \"Recovered\"})",
+      "kind": "final"
+    }
+  ],
+  "expected_executed": [
+    "final(\"Discover tools first\", {})",
+    "discover({\"tools\":[\"search\"]})",
+    "final(\"Answer\", {\"answer\": \"Recovered\"})"
+  ],
+  "expected_output": {
+    "answer": "Recovered"
+  },
+  "expected_request_contains": [
+    "[POLICY] discover({ tools }) requires function discovery to be enabled"
+  ],
+  "expected_request_count": 4,
+  "input": {
+    "question": "Find docs"
+  },
+  "kind": "agent_forward",
+  "name": "runtime-forward-discover-tools-disabled-continues",
+  "options": {
+    "runtime": {
+      "language": "Python"
+    },
+    "functions": [
+      {
+        "description": "Search docs",
+        "name": "search"
+      }
+    ]
+  },
+  "responses": [
+    {
+      "content": "Python Code: final(\"Discover tools first\", {})"
+    },
+    {
+      "content": "Python Code: discover({\"tools\":[\"search\"]})"
+    },
+    {
+      "content": "Python Code: final(\"Answer\", {\"answer\": \"Recovered\"})"
+    },
+    {
+      "content": "Answer: Recovered"
+    }
+  ],
+  "runtime_script": [
+    {
+      "expected_code": "final(\"Discover tools first\", {})",
+      "result": {
+        "args": ["Discover tools first", {}],
+        "type": "final"
+      }
+    },
+    {
+      "expected_code": "discover({\"tools\":[\"search\"]})",
+      "result": {
+        "discover": {
+          "tools": ["search"]
+        }
+      }
+    },
+    {
+      "expected_code": "final(\"Answer\", {\"answer\": \"Recovered\"})",
+      "result": {
+        "args": [
+          "Answer",
+          {
+            "answer": "Recovered"
+          }
+        ],
+        "type": "final"
+      }
+    }
+  ],
+  "signature": "question:string -> answer:string"
+}
