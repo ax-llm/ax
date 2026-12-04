@@ -3,7 +3,7 @@ plugins {
 }
 
 group = 'dev.axllm'
-version = '25.4.18'
+version = '25.4.19'
 
 java {
   toolchain {

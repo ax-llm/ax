@@ -1,5 +1,15 @@
 # Changelog
 
+## [25.4.19](https://github.com/ax-llm/ax/compare/25.4.18...25.4.19) (2026-12-04)
+
+### Features
+
+* **axir:** check agent option shapes between TS and the ports in CI ([#941](https://github.com/ax-llm/ax/issues/941) class) ([#946](https://github.com/ax-llm/ax/issues/946)) ([7f246d2](https://github.com/ax-llm/ax/commit/7f246d26619854097c66e05f59a89b58408fab04))
+
+### Bug Fixes
+
+* **agent:** a bad discover() is the actor's step error in the ports, not a fatal one ([#950](https://github.com/ax-llm/ax/issues/950)) ([23f1c9b](https://github.com/ax-llm/ax/commit/23f1c9b6a42d80ff814a4e805686318a307ce3df))
+
 ## [25.4.18](https://github.com/ax-llm/ax/compare/25.4.17...25.4.18) (2026-12-02)
 
 ### Bug Fixes
