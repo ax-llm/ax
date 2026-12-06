@@ -96,7 +96,7 @@ flowchart LR
   executor --> runtime["Runtime session"]
   runtime --> executor
   executor -->|evidence descriptor only| responder["Responder AxGen"]
-  distiller -->|respond() skip executor| responder
+  distiller -->|"respond() skips executor"| responder
   responder --> output["Typed result"]
 ```
 

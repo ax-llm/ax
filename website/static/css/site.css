@@ -1620,7 +1620,7 @@ th {
 
 .mermaid-frame pre,
 pre.mermaid {
-  min-width: 34rem;
+  min-width: 0;
   margin: 0;
   border: 0;
   background: transparent;
@@ -4254,10 +4254,6 @@ pre.mermaid {
     min-width: 0;
   }
 
-  .mermaid-frame pre,
-  pre.mermaid {
-    min-width: 32rem;
-  }
 }
 
 @media (max-width: 560px) {
