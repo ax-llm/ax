@@ -1523,7 +1523,9 @@ async function collectSVGTextClutterFailures(failures) {
       if (text.includes(',')) {
         failures.push(`${rel}: visible SVG text must not use comma-list copy`);
       }
-      if (/[.!?]/.test(text)) {
+      // Code labels (class "m") may contain dotted calls like kb.find().
+      const isCodeLabel = /\bclass=["'][^"']*\bm\b/i.test(attrs);
+      if (/[!?]/.test(text) || (!isCodeLabel && text.includes('.'))) {
         failures.push(
           `${rel}: visible SVG text must stay label-like: "${text}"`
         );

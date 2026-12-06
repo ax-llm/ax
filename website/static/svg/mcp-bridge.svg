@@ -1,58 +1,74 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 420" role="img" aria-labelledby="title desc">
-  <title id="title">MCP tool bridge</title>
-  <desc id="desc">MCP servers expose tools, resources, and prompts that Ax can adapt into functions for ax generation and agents.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" class="axd" viewBox="0 0 640 252" role="img" aria-labelledby="mcp-title mcp-desc">
+  <title id="mcp-title">How MCP connects to Ax</title>
+  <desc id="mcp-desc">An MCP server offers tools, resources, and prompts. AxMCPClient talks to it, keeping the protocol state for tool calls, tasks and cancellation, notifications, and tracing, and ax(), agent(), and flow() use those tools natively.</desc>
   <style>
-    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
-    .ink { fill: #0a2540; }
-    .muted { fill: #61758a; }
-    .flow { fill: none; stroke: #9aa8ba; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
-    .thin { fill: none; stroke: #c8d3df; stroke-width: 1.4; stroke-linecap: round; }
-    .blue { fill: #067ab8; }
-    .teal { fill: #0a8f7a; }
-    .amber { fill: #a97009; }
-    .rust { fill: #b34836; }
-    .green { fill: #0a8852; }
-    .soft-blue { fill: #e7f4ff; }
-    .soft-teal { fill: #e7fbf5; }
-    .soft-amber { fill: #fff5da; }
-    .soft-rust { fill: #fff0eb; }
-    .soft-green { fill: #e9fbf2; }
-    .big { font-size: 21px; font-weight: 760; }
-    .label { font-size: 13px; font-weight: 700; }
-    .small { font-size: 10px; font-weight: 620; }
-    @media (prefers-color-scheme: dark) {
-      .ink { fill: #f4f7fb; }
-      .muted { fill: #aab8cb; }
-      .flow { stroke: #78879d; }
-      .thin { stroke: #34445c; }
-      .soft-blue { fill: #10263a; }
-      .soft-teal { fill: #11342e; }
-      .soft-amber { fill: #302614; }
-      .soft-rust { fill: #351f1b; }
-      .soft-green { fill: #123323; }
-    }
+    .axd text{font-family:var(--font-sans,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif);fill:var(--ink,#132033)}
+    .axd .h{font-size:15px;font-weight:700;fill:var(--heading,#070a12)}
+    .axd .s{font-size:12.5px;fill:var(--muted,#536173)}
+    .axd .xs{font-size:11px;font-weight:600;fill:var(--faint,#758196)}
+    .axd .m{font-family:var(--font-mono,ui-monospace,Menlo,Consolas,monospace);font-size:12px}
+    .axd .box{fill:var(--panel,#fff);stroke:var(--line-strong,#c8d2de);stroke-width:1.2}
+    .axd .wire{fill:none;stroke:var(--faint,#758196);stroke-width:1.6}
+    .axd .dash{stroke-dasharray:4 4}
+    .axd .grid{fill:none;stroke:var(--line,#e3e8ee);stroke-width:1}
+    .axd .axis{fill:none;stroke:var(--line-strong,#c8d2de);stroke-width:1.4}
+    .axd .arrow{fill:var(--faint,#758196)}
+    .axd .ring{stroke:var(--panel,#fff);stroke-width:2}
+    .axd .t-blue{fill:var(--blue,#0878b8);fill-opacity:.09;stroke:var(--blue,#0878b8);stroke-opacity:.55;stroke-width:1.2}
+    .axd .f-blue{fill:var(--blue,#0878b8)}
+    .axd .k-blue{fill:none;stroke:var(--blue,#0878b8);stroke-width:1.6}
+    .axd .t-teal{fill:var(--teal,#0b8f7f);fill-opacity:.09;stroke:var(--teal,#0b8f7f);stroke-opacity:.55;stroke-width:1.2}
+    .axd .f-teal{fill:var(--teal,#0b8f7f)}
+    .axd .k-teal{fill:none;stroke:var(--teal,#0b8f7f);stroke-width:1.6}
+    .axd .t-violet{fill:var(--violet,#6d5cff);fill-opacity:.09;stroke:var(--violet,#6d5cff);stroke-opacity:.55;stroke-width:1.2}
+    .axd .f-violet{fill:var(--violet,#6d5cff)}
+    .axd .k-violet{fill:none;stroke:var(--violet,#6d5cff);stroke-width:1.6}
+    .axd .t-amber{fill:var(--amber,#9f6b12);fill-opacity:.09;stroke:var(--amber,#9f6b12);stroke-opacity:.55;stroke-width:1.2}
+    .axd .f-amber{fill:var(--amber,#9f6b12)}
+    .axd .k-amber{fill:none;stroke:var(--amber,#9f6b12);stroke-width:1.6}
+    .axd .t-green{fill:var(--green,#0a8852);fill-opacity:.09;stroke:var(--green,#0a8852);stroke-opacity:.55;stroke-width:1.2}
+    .axd .f-green{fill:var(--green,#0a8852)}
+    .axd .k-green{fill:none;stroke:var(--green,#0a8852);stroke-width:1.6}
+    .axd .t-rust{fill:var(--rust,#b34836);fill-opacity:.09;stroke:var(--rust,#b34836);stroke-opacity:.55;stroke-width:1.2}
+    .axd .f-rust{fill:var(--rust,#b34836)}
+    .axd .k-rust{fill:none;stroke:var(--rust,#b34836);stroke-width:1.6}
+    .axd .muted-dot{fill:var(--faint,#758196);fill-opacity:.45}
+    .axd .area{fill:var(--violet,#6d5cff);fill-opacity:.07}
   </style>
   <defs>
-    <marker id="arrow-mcp" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
-      <path d="M0 0 10 5 0 10Z" fill="#9aa8ba"/>
+    <marker id="mcp-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path class="arrow" d="M0 0L10 5L0 10z"/>
     </marker>
   </defs>
-
-  <text class="ink big" x="88" y="210">MCP</text>
-  <path class="flow" marker-end="url(#arrow-mcp)" d="M232 214H374"/>
-
-  <g>
-    <circle class="soft-teal" cx="420" cy="122" r="28"/><circle class="teal" cx="420" cy="122" r="6"/><text class="label" x="462" y="127" fill="#0a8f7a">tools</text>
-    <circle class="soft-blue" cx="420" cy="214" r="28"/><circle class="blue" cx="420" cy="214" r="6"/><text class="label" x="462" y="219" fill="#067ab8">resources</text>
-    <circle class="soft-amber" cx="420" cy="306" r="28"/><circle class="amber" cx="420" cy="306" r="6"/><text class="label" x="462" y="311" fill="#a97009">prompts</text>
-  </g>
-
-  <path class="flow" marker-end="url(#arrow-mcp)" d="M534 122C592 138 634 166 668 196M548 214H668M534 306C594 286 634 258 668 230"/>
-  <circle class="soft-rust" cx="708" cy="214" r="44"/>
-  <circle class="rust" cx="708" cy="214" r="8"/>
-  <text class="label" x="660" y="288" fill="#b34836">MCP client</text>
-
-  <path class="thin" d="M750 188C806 150 834 128 866 120M750 238C806 276 834 296 866 306"/>
-  <circle class="soft-blue" cx="866" cy="120" r="26"/><circle class="blue" cx="866" cy="120" r="6"/><text class="label" x="836" y="166" fill="#067ab8">ax()</text>
-  <circle class="soft-green" cx="866" cy="306" r="26"/><circle class="green" cx="866" cy="306" r="6"/><text class="label" x="824" y="352" fill="#0a8852">agent()</text>
+  <rect class="t-amber" x="20" y="40" width="170" height="176" rx="10"/>
+  <text class="h" x="38" y="68">MCP server</text>
+  <text class="s" x="38" y="88">another service</text>
+  <rect class="box" x="36" y="102" width="138" height="28" rx="8"/>
+  <text class="s" style="fill:var(--ink,#132033)" x="50" y="121">tools</text>
+  <rect class="box" x="36" y="138" width="138" height="28" rx="8"/>
+  <text class="s" style="fill:var(--ink,#132033)" x="50" y="157">resources</text>
+  <rect class="box" x="36" y="174" width="138" height="28" rx="8"/>
+  <text class="s" style="fill:var(--ink,#132033)" x="50" y="193">prompts</text>
+  <path class="wire" marker-start="url(#mcp-arrow)" marker-end="url(#mcp-arrow)" d="M194 128H240"/>
+  <rect class="t-teal" x="244" y="28" width="200" height="200" rx="10"/>
+  <text class="h" x="262" y="56">AxMCPClient</text>
+  <text class="s" x="262" y="76">keeps the protocol state</text>
+  <rect class="box" x="260" y="90" width="168" height="26" rx="8"/>
+  <text class="s" style="fill:var(--ink,#132033)" x="274" y="107.5">tool calls</text>
+  <rect class="box" x="260" y="124" width="168" height="26" rx="8"/>
+  <text class="s" style="fill:var(--ink,#132033)" x="274" y="141.5">tasks and cancel</text>
+  <rect class="box" x="260" y="158" width="168" height="26" rx="8"/>
+  <text class="s" style="fill:var(--ink,#132033)" x="274" y="175.5">notifications</text>
+  <rect class="box" x="260" y="192" width="168" height="26" rx="8"/>
+  <text class="s" style="fill:var(--ink,#132033)" x="274" y="209.5">tracing</text>
+  <path class="wire" marker-end="url(#mcp-arrow)" d="M444 128C478 128 478 78 506 78"/>
+  <rect class="t-violet" x="510" y="58" width="110" height="40" rx="20"/>
+  <text class="m" x="565" y="82.5" text-anchor="middle" style="font-weight:700;font-size:13px">ax()</text>
+  <path class="wire" marker-end="url(#mcp-arrow)" d="M444 128C478 128 478 130 506 130"/>
+  <rect class="t-violet" x="510" y="110" width="110" height="40" rx="20"/>
+  <text class="m" x="565" y="134.5" text-anchor="middle" style="font-weight:700;font-size:13px">agent()</text>
+  <path class="wire" marker-end="url(#mcp-arrow)" d="M444 128C478 128 478 182 506 182"/>
+  <rect class="t-violet" x="510" y="162" width="110" height="40" rx="20"/>
+  <text class="m" x="565" y="186.5" text-anchor="middle" style="font-weight:700;font-size:13px">flow()</text>
+  <text class="s" x="565" y="236" text-anchor="middle">use MCP tools natively</text>
 </svg>
