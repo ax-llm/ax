@@ -776,8 +776,10 @@ function collectQualityFailures(rel, html, failures) {
     if (!hasClass(html, 'div', 'home-language-bar')) {
       failures.push(`${rel}: homepage missing sticky language bar`);
     }
-    if (!hasClass(html, 'div', 'home-proof-strip')) {
-      failures.push(`${rel}: homepage missing shared-framework explanation`);
+    if (hasClass(html, 'div', 'home-proof-strip')) {
+      failures.push(
+        `${rel}: homepage proof strip repeats the hero; keep it removed`
+      );
     }
     if (!hasClass(html, 'div', 'home-example-tabs')) {
       failures.push(`${rel}: homepage missing hero example tabs`);
@@ -935,30 +937,38 @@ function collectQualityFailures(rel, html, failures) {
         failures.push(`${rel}: homepage missing research term ${researchTerm}`);
       }
     }
+    // Homepage diagrams are inlined (data-svg) so they follow the site's
+    // light/dark toggle instead of the OS color scheme.
     for (const svg of [
       'signature-runtime',
-      'semantic-network',
-      'axir-compiler',
-      'language-matrix',
       'rlm-loop',
-      'agent-tree',
-      'context-growth',
       'pareto-frontier',
-      'production-loop',
-      'mcp-bridge',
       'provider-router',
+      'production-loop',
+      'axir-compiler',
     ]) {
-      if (!html.includes(`/svg/${svg}.svg`)) {
-        failures.push(`${rel}: homepage missing static SVG ${svg}`);
+      if (!new RegExp(`data-svg=(?:"${svg}"|${svg}[\\s>])`).test(html)) {
+        failures.push(`${rel}: homepage missing inline diagram ${svg}`);
       }
     }
-    if (countOccurrences(html, '<span class="home-card-icon') < 14) {
+    for (const removedSvg of [
+      'semantic-network',
+      'language-matrix',
+      'context-growth',
+    ]) {
+      if (html.includes(removedSvg)) {
+        failures.push(
+          `${rel}: homepage still shows removed diagram ${removedSvg}`
+        );
+      }
+    }
+    if (countOccurrences(html, '<span class="home-card-icon') < 12) {
       failures.push(`${rel}: homepage production/pattern cards need SVG icons`);
     }
     if (!hasClass(html, 'figure', 'home-code-block')) {
       failures.push(`${rel}: homepage missing highlighted code panels`);
     }
-    if (countOccurrences(html, 'data-home-code-panel') < 78) {
+    if (countOccurrences(html, 'data-home-code-panel') < 48) {
       failures.push(
         `${rel}: homepage missing multilingual rotating code variants`
       );
@@ -1024,7 +1034,7 @@ function collectQualityFailures(rel, html, failures) {
       failures.push(`${rel}: homepage missing agent feature grid`);
     }
     const agentCodeIndex = html.indexOf('home-agent-code');
-    const rlmSvgIndex = html.indexOf('/svg/rlm-loop.svg');
+    const rlmSvgIndex = html.search(/data-svg=(?:"rlm-loop"|rlm-loop[\s>])/);
     if (agentCodeIndex < 0 || rlmSvgIndex < 0 || agentCodeIndex > rlmSvgIndex) {
       failures.push(
         `${rel}: homepage agent code must appear before RLM graphic`
@@ -1058,8 +1068,10 @@ function collectQualityFailures(rel, html, failures) {
     if (!hasClass(html, 'div', 'home-stats')) {
       failures.push(`${rel}: homepage missing production stats`);
     }
-    if (!hasClass(html, 'div', 'home-pattern-grid')) {
-      failures.push(`${rel}: homepage missing signature pattern cards`);
+    if (hasClass(html, 'div', 'home-pattern-grid')) {
+      failures.push(
+        `${rel}: homepage pattern grid repeats the use cases; keep it removed`
+      );
     }
     if (!hasClass(html, 'div', 'home-provider-layout')) {
       failures.push(`${rel}: homepage missing provider/type section`);
@@ -1102,8 +1114,8 @@ function collectQualityFailures(rel, html, failures) {
     for (const sectionClass of [
       'home-foundations',
       'home-use-cases',
-      'home-deeporg',
       'home-quick-install',
+      'home-deeporg',
       'home-code-story',
       'home-agent-section',
       'home-audio-section',

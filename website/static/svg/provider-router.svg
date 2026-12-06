@@ -1,82 +1,75 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 420" role="img" aria-labelledby="title desc">
-  <title id="title">Provider router map</title>
-  <desc id="desc">An Ax request routes through ai provider selection to OpenAI, Anthropic, Gemini, Responses, and OpenAI-compatible endpoints.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" class="axd" viewBox="0 0 640 290" role="img" aria-labelledby="prov-title prov-desc">
+  <title id="prov-title">One program, many model providers</title>
+  <desc id="prov-desc">Your program calls ai(), which can point at OpenAI, Anthropic Claude, Google Gemini, other hosted providers, OpenAI-compatible APIs, or local models without changing the program.</desc>
   <style>
-    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
-    .ink { fill: #0a2540; }
-    .muted { fill: #61758a; }
-    .flow { fill: none; stroke: #9aa8ba; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
-    .thin { fill: none; stroke: #c8d3df; stroke-width: 1.4; stroke-linecap: round; }
-    .blue { fill: #067ab8; }
-    .teal { fill: #0a8f7a; }
-    .amber { fill: #a97009; }
-    .rust { fill: #b34836; }
-    .green { fill: #0a8852; }
-    .violet { fill: #635bff; }
-    .soft-blue { fill: #e7f4ff; }
-    .soft-teal { fill: #e7fbf5; }
-    .soft-amber { fill: #fff5da; }
-    .soft-rust { fill: #fff0eb; }
-    .soft-green { fill: #e9fbf2; }
-    .soft-violet { fill: #f1efff; }
-    .big { font-size: 21px; font-weight: 760; }
-    .label { font-size: 13px; font-weight: 700; }
-    .small { font-size: 10px; font-weight: 620; }
-    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; }
-    @media (prefers-color-scheme: dark) {
-      .ink { fill: #f4f7fb; }
-      .muted { fill: #aab8cb; }
-      .flow { stroke: #78879d; }
-      .thin { stroke: #34445c; }
-      .soft-blue { fill: #10263a; }
-      .soft-teal { fill: #11342e; }
-      .soft-amber { fill: #302614; }
-      .soft-rust { fill: #351f1b; }
-      .soft-green { fill: #123323; }
-      .soft-violet { fill: #221f45; }
-    }
+    .axd text{font-family:var(--font-sans,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif);fill:var(--ink,#132033)}
+    .axd .h{font-size:15px;font-weight:700;fill:var(--heading,#070a12)}
+    .axd .s{font-size:12.5px;fill:var(--muted,#536173)}
+    .axd .xs{font-size:11px;font-weight:600;fill:var(--faint,#758196)}
+    .axd .m{font-family:var(--font-mono,ui-monospace,Menlo,Consolas,monospace);font-size:12px}
+    .axd .box{fill:var(--panel,#fff);stroke:var(--line-strong,#c8d2de);stroke-width:1.2}
+    .axd .wire{fill:none;stroke:var(--faint,#758196);stroke-width:1.6}
+    .axd .dash{stroke-dasharray:4 4}
+    .axd .grid{fill:none;stroke:var(--line,#e3e8ee);stroke-width:1}
+    .axd .axis{fill:none;stroke:var(--line-strong,#c8d2de);stroke-width:1.4}
+    .axd .arrow{fill:var(--faint,#758196)}
+    .axd .ring{stroke:var(--panel,#fff);stroke-width:2}
+    .axd .t-blue{fill:var(--blue,#0878b8);fill-opacity:.09;stroke:var(--blue,#0878b8);stroke-opacity:.55;stroke-width:1.2}
+    .axd .f-blue{fill:var(--blue,#0878b8)}
+    .axd .k-blue{fill:none;stroke:var(--blue,#0878b8);stroke-width:1.6}
+    .axd .t-teal{fill:var(--teal,#0b8f7f);fill-opacity:.09;stroke:var(--teal,#0b8f7f);stroke-opacity:.55;stroke-width:1.2}
+    .axd .f-teal{fill:var(--teal,#0b8f7f)}
+    .axd .k-teal{fill:none;stroke:var(--teal,#0b8f7f);stroke-width:1.6}
+    .axd .t-violet{fill:var(--violet,#6d5cff);fill-opacity:.09;stroke:var(--violet,#6d5cff);stroke-opacity:.55;stroke-width:1.2}
+    .axd .f-violet{fill:var(--violet,#6d5cff)}
+    .axd .k-violet{fill:none;stroke:var(--violet,#6d5cff);stroke-width:1.6}
+    .axd .t-amber{fill:var(--amber,#9f6b12);fill-opacity:.09;stroke:var(--amber,#9f6b12);stroke-opacity:.55;stroke-width:1.2}
+    .axd .f-amber{fill:var(--amber,#9f6b12)}
+    .axd .k-amber{fill:none;stroke:var(--amber,#9f6b12);stroke-width:1.6}
+    .axd .t-green{fill:var(--green,#0a8852);fill-opacity:.09;stroke:var(--green,#0a8852);stroke-opacity:.55;stroke-width:1.2}
+    .axd .f-green{fill:var(--green,#0a8852)}
+    .axd .k-green{fill:none;stroke:var(--green,#0a8852);stroke-width:1.6}
+    .axd .t-rust{fill:var(--rust,#b34836);fill-opacity:.09;stroke:var(--rust,#b34836);stroke-opacity:.55;stroke-width:1.2}
+    .axd .f-rust{fill:var(--rust,#b34836)}
+    .axd .k-rust{fill:none;stroke:var(--rust,#b34836);stroke-width:1.6}
+    .axd .muted-dot{fill:var(--faint,#758196);fill-opacity:.45}
+    .axd .area{fill:var(--violet,#6d5cff);fill-opacity:.07}
   </style>
   <defs>
-    <marker id="arrow-provider" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
-      <path d="M0 0 10 5 0 10Z" fill="#9aa8ba"/>
+    <marker id="prov-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path class="arrow" d="M0 0L10 5L0 10z"/>
     </marker>
   </defs>
-
-  <text class="ink big" x="88" y="206">Ax request</text>
-  <text class="mono muted" x="90" y="232">chat stream embed</text>
-  <path class="flow" marker-end="url(#arrow-provider)" d="M280 214H412"/>
-
-  <circle class="soft-teal" cx="470" cy="214" r="52"/>
-  <circle class="teal" cx="470" cy="214" r="9"/>
-  <text class="label" x="452" y="286" fill="#0a8f7a">ai()</text>
-
-  <g>
-    <path class="flow" marker-end="url(#arrow-provider)" d="M522 202C610 106 704 88 814 92"/>
-    <circle class="soft-green" cx="842" cy="92" r="27"/><circle class="green" cx="842" cy="92" r="6"/><text class="label" x="882" y="97" fill="#0a8852">OpenAI</text>
-  </g>
-  <g>
-    <path class="flow" marker-end="url(#arrow-provider)" d="M524 210C614 150 706 144 814 150"/>
-    <circle class="soft-amber" cx="842" cy="150" r="27"/><circle class="amber" cx="842" cy="150" r="6"/><text class="label" x="882" y="155" fill="#a97009">Claude</text>
-  </g>
-  <g>
-    <path class="flow" marker-end="url(#arrow-provider)" d="M524 216H814"/>
-    <circle class="soft-blue" cx="842" cy="216" r="27"/><circle class="blue" cx="842" cy="216" r="6"/><text class="label" x="882" y="221" fill="#067ab8">Gemini</text>
-  </g>
-  <g>
-    <path class="flow" marker-end="url(#arrow-provider)" d="M524 224C616 286 706 292 814 288"/>
-    <circle class="soft-rust" cx="842" cy="288" r="27"/><circle class="rust" cx="842" cy="288" r="6"/><text class="label" x="882" y="293" fill="#b34836">Responses</text>
-  </g>
-  <g>
-    <path class="thin" d="M544 250C640 340 734 356 858 348"/>
-    <circle class="soft-violet" cx="886" cy="348" r="27"/><circle class="violet" cx="886" cy="348" r="6"/><text class="label" x="758" y="354" fill="#635bff">compatible</text>
-  </g>
-
-  <g>
-    <circle class="muted" cx="98" cy="304" r="3"/>
-    <text class="small muted" x="112" y="308">usage</text>
-    <circle class="muted" cx="176" cy="304" r="3"/>
-    <text class="small muted" x="190" y="308">retries</text>
-    <circle class="muted" cx="254" cy="304" r="3"/>
-    <text class="small muted" x="268" y="308">traces</text>
-  </g>
+  <rect class="t-violet" x="20" y="112" width="180" height="76" rx="10"/>
+  <text class="h" x="38" y="142">Your program</text>
+  <text class="s" x="38" y="164">signatures · agents · flows</text>
+  <path class="wire" marker-end="url(#prov-arrow)" d="M200 150H244"/>
+  <rect class="box" x="248" y="126" width="96" height="48" rx="24"/>
+  <text class="m" x="296" y="155" text-anchor="middle" style="font-weight:700;font-size:14px">ai()</text>
+  <path class="wire" d="M344 150C384 150 384 38 420 38"/>
+  <rect class="box" x="420" y="22" width="200" height="32" rx="16"/>
+  <circle class="f-blue" cx="438" cy="38" r="5"/>
+  <text class="s" style="fill:var(--ink,#132033);font-weight:600" x="452" y="42.5">OpenAI</text>
+  <path class="wire" d="M344 150C384 150 384 82 420 82"/>
+  <rect class="box" x="420" y="66" width="200" height="32" rx="16"/>
+  <circle class="f-amber" cx="438" cy="82" r="5"/>
+  <text class="s" style="fill:var(--ink,#132033);font-weight:600" x="452" y="86.5">Anthropic Claude</text>
+  <path class="wire" d="M344 150C384 150 384 126 420 126"/>
+  <rect class="box" x="420" y="110" width="200" height="32" rx="16"/>
+  <circle class="f-teal" cx="438" cy="126" r="5"/>
+  <text class="s" style="fill:var(--ink,#132033);font-weight:600" x="452" y="130.5">Google Gemini</text>
+  <path class="wire" d="M344 150C384 150 384 170 420 170"/>
+  <rect class="box" x="420" y="154" width="200" height="32" rx="16"/>
+  <circle class="f-rust" cx="438" cy="170" r="5"/>
+  <text class="s" style="fill:var(--ink,#132033);font-weight:600" x="452" y="174.5">DeepSeek · Mistral · Grok</text>
+  <path class="wire" d="M344 150C384 150 384 214 420 214"/>
+  <rect class="box" x="420" y="198" width="200" height="32" rx="16"/>
+  <circle class="f-violet" cx="438" cy="214" r="5"/>
+  <text class="s" style="fill:var(--ink,#132033);font-weight:600" x="452" y="218.5">OpenAI-compatible APIs</text>
+  <path class="wire" d="M344 150C384 150 384 258 420 258"/>
+  <rect class="box" x="420" y="242" width="200" height="32" rx="16"/>
+  <circle class="f-green" cx="438" cy="258" r="5"/>
+  <text class="s" style="fill:var(--ink,#132033);font-weight:600" x="452" y="262.5">Local models</text>
+  <text class="s" x="20" y="226">Switch providers in one place</text>
+  <text class="s" x="20" y="244">the program stays the same</text>
 </svg>

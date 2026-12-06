@@ -1,85 +1,72 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 420" role="img" aria-labelledby="title desc">
-  <title id="title">AxIR compiler pipeline</title>
-  <desc id="desc">TypeScript reference behavior is captured in AxIR, lowered through a core model, emitted as native packages, and verified with conformance fixtures.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" class="axd" viewBox="0 0 640 300" role="img" aria-labelledby="axir-title axir-desc">
+  <title id="axir-title">AxIR compiles one core into native libraries</title>
+  <desc id="axir-desc">TypeScript is the reference library. Its behavior is captured as test fixtures for the AxIR core, which compiles to native Python, Java, C++, Go, and Rust libraries, each checked by axir verify.</desc>
   <style>
-    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
-    .ink { fill: #0a2540; }
-    .muted { fill: #61758a; }
-    .flow { fill: none; stroke: #9aa8ba; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
-    .thin { fill: none; stroke: #c8d3df; stroke-width: 1.4; stroke-linecap: round; }
-    .dash { fill: none; stroke: #bcc8d6; stroke-width: 1.4; stroke-dasharray: 5 7; }
-    .blue { fill: #067ab8; }
-    .teal { fill: #0a8f7a; }
-    .amber { fill: #a97009; }
-    .rust { fill: #b34836; }
-    .green { fill: #0a8852; }
-    .violet { fill: #635bff; }
-    .soft-blue { fill: #e7f4ff; }
-    .soft-teal { fill: #e7fbf5; }
-    .soft-amber { fill: #fff5da; }
-    .soft-rust { fill: #fff0eb; }
-    .soft-green { fill: #e9fbf2; }
-    .soft-violet { fill: #f1efff; }
-    .big { font-size: 21px; font-weight: 760; }
-    .label { font-size: 13px; font-weight: 700; }
-    .small { font-size: 10px; font-weight: 620; }
-    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; }
-    @media (prefers-color-scheme: dark) {
-      .ink { fill: #f4f7fb; }
-      .muted { fill: #aab8cb; }
-      .flow { stroke: #78879d; }
-      .thin { stroke: #34445c; }
-      .dash { stroke: #50627b; }
-      .soft-blue { fill: #10263a; }
-      .soft-teal { fill: #11342e; }
-      .soft-amber { fill: #302614; }
-      .soft-rust { fill: #351f1b; }
-      .soft-green { fill: #123323; }
-      .soft-violet { fill: #221f45; }
-    }
+    .axd text{font-family:var(--font-sans,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif);fill:var(--ink,#132033)}
+    .axd .h{font-size:15px;font-weight:700;fill:var(--heading,#070a12)}
+    .axd .s{font-size:12.5px;fill:var(--muted,#536173)}
+    .axd .xs{font-size:11px;font-weight:600;fill:var(--faint,#758196)}
+    .axd .m{font-family:var(--font-mono,ui-monospace,Menlo,Consolas,monospace);font-size:12px}
+    .axd .box{fill:var(--panel,#fff);stroke:var(--line-strong,#c8d2de);stroke-width:1.2}
+    .axd .wire{fill:none;stroke:var(--faint,#758196);stroke-width:1.6}
+    .axd .dash{stroke-dasharray:4 4}
+    .axd .grid{fill:none;stroke:var(--line,#e3e8ee);stroke-width:1}
+    .axd .axis{fill:none;stroke:var(--line-strong,#c8d2de);stroke-width:1.4}
+    .axd .arrow{fill:var(--faint,#758196)}
+    .axd .ring{stroke:var(--panel,#fff);stroke-width:2}
+    .axd .t-blue{fill:var(--blue,#0878b8);fill-opacity:.09;stroke:var(--blue,#0878b8);stroke-opacity:.55;stroke-width:1.2}
+    .axd .f-blue{fill:var(--blue,#0878b8)}
+    .axd .k-blue{fill:none;stroke:var(--blue,#0878b8);stroke-width:1.6}
+    .axd .t-teal{fill:var(--teal,#0b8f7f);fill-opacity:.09;stroke:var(--teal,#0b8f7f);stroke-opacity:.55;stroke-width:1.2}
+    .axd .f-teal{fill:var(--teal,#0b8f7f)}
+    .axd .k-teal{fill:none;stroke:var(--teal,#0b8f7f);stroke-width:1.6}
+    .axd .t-violet{fill:var(--violet,#6d5cff);fill-opacity:.09;stroke:var(--violet,#6d5cff);stroke-opacity:.55;stroke-width:1.2}
+    .axd .f-violet{fill:var(--violet,#6d5cff)}
+    .axd .k-violet{fill:none;stroke:var(--violet,#6d5cff);stroke-width:1.6}
+    .axd .t-amber{fill:var(--amber,#9f6b12);fill-opacity:.09;stroke:var(--amber,#9f6b12);stroke-opacity:.55;stroke-width:1.2}
+    .axd .f-amber{fill:var(--amber,#9f6b12)}
+    .axd .k-amber{fill:none;stroke:var(--amber,#9f6b12);stroke-width:1.6}
+    .axd .t-green{fill:var(--green,#0a8852);fill-opacity:.09;stroke:var(--green,#0a8852);stroke-opacity:.55;stroke-width:1.2}
+    .axd .f-green{fill:var(--green,#0a8852)}
+    .axd .k-green{fill:none;stroke:var(--green,#0a8852);stroke-width:1.6}
+    .axd .t-rust{fill:var(--rust,#b34836);fill-opacity:.09;stroke:var(--rust,#b34836);stroke-opacity:.55;stroke-width:1.2}
+    .axd .f-rust{fill:var(--rust,#b34836)}
+    .axd .k-rust{fill:none;stroke:var(--rust,#b34836);stroke-width:1.6}
+    .axd .muted-dot{fill:var(--faint,#758196);fill-opacity:.45}
+    .axd .area{fill:var(--violet,#6d5cff);fill-opacity:.07}
   </style>
   <defs>
-    <marker id="arrow-axir" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
-      <path d="M0 0 10 5 0 10Z" fill="#9aa8ba"/>
+    <marker id="axir-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path class="arrow" d="M0 0L10 5L0 10z"/>
     </marker>
   </defs>
-
-  <text class="ink big" x="78" y="178">TypeScript</text>
-  <text class="mono muted" x="80" y="204">reference</text>
-  <path class="flow" marker-end="url(#arrow-axir)" d="M250 190H354"/>
-
-  <g>
-    <circle class="soft-teal" cx="398" cy="190" r="40"/>
-    <circle class="teal" cx="398" cy="190" r="8"/>
-    <text class="label" x="365" y="252" fill="#0a8f7a">AxIR</text>
-  </g>
-  <path class="flow" marker-end="url(#arrow-axir)" d="M440 190H546"/>
-
-  <g>
-    <circle class="soft-amber" cx="588" cy="190" r="36"/>
-    <circle class="amber" cx="588" cy="190" r="8"/>
-    <text class="label" x="564" y="252" fill="#a97009">Core</text>
-  </g>
-  <path class="flow" marker-end="url(#arrow-axir)" d="M626 190H728"/>
-
-  <g>
-    <circle class="soft-blue" cx="768" cy="190" r="36"/>
-    <circle class="blue" cx="768" cy="190" r="8"/>
-    <text class="label" x="746" y="252" fill="#067ab8">emit</text>
-  </g>
-
-  <path class="dash" d="M768 230V282"/>
-  <path class="thin" d="M768 282C698 292 638 312 590 330M768 282C718 296 690 310 664 330M768 282C768 298 752 312 732 330M768 282C810 296 844 312 872 330M768 282C840 292 888 312 922 330"/>
-  <g>
-    <circle class="soft-blue" cx="590" cy="330" r="22"/><circle class="blue" cx="590" cy="330" r="5"/><text class="small" x="568" y="370" fill="#067ab8">Python</text>
-    <circle class="soft-amber" cx="664" cy="330" r="22"/><circle class="amber" cx="664" cy="330" r="5"/><text class="small" x="650" y="370" fill="#a97009">Java</text>
-    <circle class="soft-rust" cx="732" cy="330" r="22"/><circle class="rust" cx="732" cy="330" r="5"/><text class="small" x="722" y="370" fill="#b34836">C++</text>
-    <circle class="soft-green" cx="872" cy="330" r="22"/><circle class="green" cx="872" cy="330" r="5"/><text class="small" x="864" y="370" fill="#0a8852">Go</text>
-    <circle class="soft-violet" cx="922" cy="330" r="22"/><circle class="violet" cx="922" cy="330" r="5"/><text class="small" x="910" y="370" fill="#635bff">Rust</text>
-  </g>
-
-  <path class="flow" marker-end="url(#arrow-axir)" d="M590 330C430 354 270 328 148 282"/>
-  <circle class="soft-blue" cx="120" cy="270" r="24"/>
-  <circle class="blue" cx="120" cy="270" r="6"/>
-  <text class="label" x="74" y="322" fill="#067ab8">verify</text>
+  <rect class="t-blue" x="20" y="20" width="200" height="64" rx="10"/>
+  <text class="h" x="38" y="46">TypeScript</text>
+  <text class="s" x="38" y="67">reference library</text>
+  <path class="wire dash" marker-end="url(#axir-arrow)" d="M120 84V140"/>
+  <text class="s" x="130" y="117">test fixtures</text>
+  <rect class="t-violet" x="20" y="144" width="200" height="72" rx="10"/>
+  <text class="h" x="38" y="172">AxIR core</text>
+  <text class="s" x="38" y="194">shared behavior written once</text>
+  <path class="wire" d="M220 180C330 180 330 47 396 47"/>
+  <rect class="box" x="400" y="30" width="220" height="34" rx="8"/>
+  <text class="h" style="font-size:14px" x="418" y="52">Python</text>
+  <text class="s f-green" x="604" y="51.5" text-anchor="end">✓ checked</text>
+  <path class="wire" d="M220 180C330 180 330 93 396 93"/>
+  <rect class="box" x="400" y="76" width="220" height="34" rx="8"/>
+  <text class="h" style="font-size:14px" x="418" y="98">Java</text>
+  <text class="s f-green" x="604" y="97.5" text-anchor="end">✓ checked</text>
+  <path class="wire" d="M220 180C330 180 330 139 396 139"/>
+  <rect class="box" x="400" y="122" width="220" height="34" rx="8"/>
+  <text class="h" style="font-size:14px" x="418" y="144">C++</text>
+  <text class="s f-green" x="604" y="143.5" text-anchor="end">✓ checked</text>
+  <path class="wire" d="M220 180C330 180 330 185 396 185"/>
+  <rect class="box" x="400" y="168" width="220" height="34" rx="8"/>
+  <text class="h" style="font-size:14px" x="418" y="190">Go</text>
+  <text class="s f-green" x="604" y="189.5" text-anchor="end">✓ checked</text>
+  <path class="wire" d="M220 180C330 180 330 231 396 231"/>
+  <rect class="box" x="400" y="214" width="220" height="34" rx="8"/>
+  <text class="h" style="font-size:14px" x="418" y="236">Rust</text>
+  <text class="s f-green" x="604" y="235.5" text-anchor="end">✓ checked</text>
+  <text class="s" x="20" y="284"><tspan class="m">axir verify</tspan> checks every library</text>
 </svg>

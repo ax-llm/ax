@@ -1,112 +1,64 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 420" role="img" aria-labelledby="title desc">
-  <title id="title">Signature to runtime pipeline</title>
-  <desc id="desc">A signature feeds prompt, schema, and example lanes into provider execution, retry feedback, and typed output.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" class="axd" viewBox="0 0 640 324" role="img" aria-labelledby="sig-title sig-desc">
+  <title id="sig-title">How Ax runs a signature</title>
+  <desc id="sig-desc">You write a signature. Ax builds the prompt, calls the model, checks the reply, retries with feedback if it is invalid, and returns typed fields.</desc>
   <style>
-    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
-    .ink { fill: #0a2540; }
-    .muted { fill: #61758a; }
-    .flow { fill: none; stroke: #93a4b8; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-    .quiet { fill: none; stroke: #c9d4e0; stroke-width: 1.2; stroke-linecap: round; }
-    .lane { fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-    .blue-stroke { stroke: #067ab8; }
-    .teal-stroke { stroke: #0a8f7a; }
-    .amber-stroke { stroke: #a97009; }
-    .rust-stroke { stroke: #b34836; }
-    .green-stroke { stroke: #0a8852; }
-    .violet-stroke { stroke: #635bff; }
-    .blue { fill: #067ab8; }
-    .teal { fill: #0a8f7a; }
-    .amber { fill: #a97009; }
-    .rust { fill: #b34836; }
-    .green { fill: #0a8852; }
-    .violet { fill: #635bff; }
-    .soft-blue { fill: #e7f4ff; }
-    .soft-teal { fill: #e7fbf5; }
-    .soft-amber { fill: #fff5da; }
-    .soft-rust { fill: #fff0eb; }
-    .soft-green { fill: #e9fbf2; }
-    .soft-violet { fill: #f1efff; }
-    .core { font-size: 21px; font-weight: 760; }
-    .label { font-size: 14px; font-weight: 720; }
-    .small { font-size: 10px; font-weight: 650; }
-    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 10px; }
-    @media (prefers-color-scheme: dark) {
-      .ink { fill: #f4f7fb; }
-      .muted { fill: #aab8cb; }
-      .flow { stroke: #7f8ea3; }
-      .quiet { stroke: #34445c; }
-      .soft-blue { fill: #10263a; }
-      .soft-teal { fill: #11342e; }
-      .soft-amber { fill: #302614; }
-      .soft-rust { fill: #351f1b; }
-      .soft-green { fill: #123323; }
-      .soft-violet { fill: #221f45; }
-    }
+    .axd text{font-family:var(--font-sans,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif);fill:var(--ink,#132033)}
+    .axd .h{font-size:15px;font-weight:700;fill:var(--heading,#070a12)}
+    .axd .s{font-size:12.5px;fill:var(--muted,#536173)}
+    .axd .xs{font-size:11px;font-weight:600;fill:var(--faint,#758196)}
+    .axd .m{font-family:var(--font-mono,ui-monospace,Menlo,Consolas,monospace);font-size:12px}
+    .axd .box{fill:var(--panel,#fff);stroke:var(--line-strong,#c8d2de);stroke-width:1.2}
+    .axd .wire{fill:none;stroke:var(--faint,#758196);stroke-width:1.6}
+    .axd .dash{stroke-dasharray:4 4}
+    .axd .grid{fill:none;stroke:var(--line,#e3e8ee);stroke-width:1}
+    .axd .axis{fill:none;stroke:var(--line-strong,#c8d2de);stroke-width:1.4}
+    .axd .arrow{fill:var(--faint,#758196)}
+    .axd .ring{stroke:var(--panel,#fff);stroke-width:2}
+    .axd .t-blue{fill:var(--blue,#0878b8);fill-opacity:.09;stroke:var(--blue,#0878b8);stroke-opacity:.55;stroke-width:1.2}
+    .axd .f-blue{fill:var(--blue,#0878b8)}
+    .axd .k-blue{fill:none;stroke:var(--blue,#0878b8);stroke-width:1.6}
+    .axd .t-teal{fill:var(--teal,#0b8f7f);fill-opacity:.09;stroke:var(--teal,#0b8f7f);stroke-opacity:.55;stroke-width:1.2}
+    .axd .f-teal{fill:var(--teal,#0b8f7f)}
+    .axd .k-teal{fill:none;stroke:var(--teal,#0b8f7f);stroke-width:1.6}
+    .axd .t-violet{fill:var(--violet,#6d5cff);fill-opacity:.09;stroke:var(--violet,#6d5cff);stroke-opacity:.55;stroke-width:1.2}
+    .axd .f-violet{fill:var(--violet,#6d5cff)}
+    .axd .k-violet{fill:none;stroke:var(--violet,#6d5cff);stroke-width:1.6}
+    .axd .t-amber{fill:var(--amber,#9f6b12);fill-opacity:.09;stroke:var(--amber,#9f6b12);stroke-opacity:.55;stroke-width:1.2}
+    .axd .f-amber{fill:var(--amber,#9f6b12)}
+    .axd .k-amber{fill:none;stroke:var(--amber,#9f6b12);stroke-width:1.6}
+    .axd .t-green{fill:var(--green,#0a8852);fill-opacity:.09;stroke:var(--green,#0a8852);stroke-opacity:.55;stroke-width:1.2}
+    .axd .f-green{fill:var(--green,#0a8852)}
+    .axd .k-green{fill:none;stroke:var(--green,#0a8852);stroke-width:1.6}
+    .axd .t-rust{fill:var(--rust,#b34836);fill-opacity:.09;stroke:var(--rust,#b34836);stroke-opacity:.55;stroke-width:1.2}
+    .axd .f-rust{fill:var(--rust,#b34836)}
+    .axd .k-rust{fill:none;stroke:var(--rust,#b34836);stroke-width:1.6}
+    .axd .muted-dot{fill:var(--faint,#758196);fill-opacity:.45}
+    .axd .area{fill:var(--violet,#6d5cff);fill-opacity:.07}
   </style>
   <defs>
-    <marker id="arrow-signature" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
-      <path d="M0 0 10 5 0 10Z" fill="#93a4b8"/>
-    </marker>
-    <marker id="arrow-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto">
-      <path d="M0 0 10 5 0 10Z" fill="#067ab8"/>
-    </marker>
-    <marker id="arrow-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto">
-      <path d="M0 0 10 5 0 10Z" fill="#0a8f7a"/>
-    </marker>
-    <marker id="arrow-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto">
-      <path d="M0 0 10 5 0 10Z" fill="#a97009"/>
-    </marker>
-    <marker id="arrow-violet" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
-      <path d="M0 0 10 5 0 10Z" fill="#635bff"/>
+    <marker id="sig-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path class="arrow" d="M0 0L10 5L0 10z"/>
     </marker>
   </defs>
-
-  <g>
-    <circle class="soft-teal" cx="144" cy="210" r="58"/>
-    <circle class="teal" cx="144" cy="210" r="8"/>
-    <text class="ink core" x="144" y="202" text-anchor="middle">signature</text>
-    <text class="mono muted" x="144" y="229" text-anchor="middle">input -> output</text>
-  </g>
-
-  <path class="flow" marker-end="url(#arrow-signature)" d="M204 210H286"/>
-  <path class="quiet" d="M287 146V274"/>
-  <path class="lane blue-stroke" marker-end="url(#arrow-blue)" d="M288 146C398 92 524 104 634 158"/>
-  <path class="lane teal-stroke" marker-end="url(#arrow-teal)" d="M288 210H634"/>
-  <path class="lane amber-stroke" marker-end="url(#arrow-amber)" d="M288 274C398 326 524 312 634 246"/>
-
-  <g>
-    <circle class="soft-blue" cx="344" cy="126" r="26"/>
-    <circle class="blue" cx="344" cy="126" r="6"/>
-    <text class="label" x="382" y="111" fill="#067ab8">prompt</text>
-  </g>
-  <g>
-    <circle class="soft-teal" cx="344" cy="210" r="26"/>
-    <circle class="teal" cx="344" cy="210" r="6"/>
-    <text class="label" x="382" y="191" fill="#0a8f7a">schema</text>
-  </g>
-  <g>
-    <circle class="soft-amber" cx="344" cy="294" r="26"/>
-    <circle class="amber" cx="344" cy="294" r="6"/>
-    <text class="label" x="382" y="324" fill="#a97009">examples</text>
-  </g>
-
-  <g>
-    <circle class="soft-rust" cx="668" cy="174" r="38"/>
-    <circle class="rust" cx="668" cy="174" r="7"/>
-    <text class="label" x="714" y="179" fill="#b34836">provider</text>
-  </g>
-  <g>
-    <circle class="soft-green" cx="668" cy="256" r="32"/>
-    <circle class="green" cx="668" cy="256" r="7"/>
-    <text class="label" x="714" y="261" fill="#0a8852">retry</text>
-  </g>
-  <path class="lane rust-stroke" d="M646 206C624 224 622 240 644 258"/>
-  <path class="lane green-stroke" marker-end="url(#arrow-teal)" d="M686 254C716 232 716 201 687 181"/>
-
-  <path class="lane violet-stroke" marker-end="url(#arrow-violet)" d="M742 214H830"/>
-  <g>
-    <circle class="soft-violet" cx="876" cy="214" r="38"/>
-    <circle class="violet" cx="876" cy="214" r="7"/>
-    <text class="label" x="876" y="274" fill="#635bff" text-anchor="middle">output</text>
-  </g>
+  <rect class="t-violet" x="20" y="16" width="600" height="64" rx="10"/>
+  <text class="h" x="40" y="42">Your signature</text>
+  <text class="m" x="40" y="64">review -&gt; sentiment:class</text>
+  <path class="wire" marker-end="url(#sig-arrow)" d="M110 80V108"/>
+  <rect class="box" x="20" y="112" width="180" height="70" rx="10"/>
+  <text class="h" x="38" y="141">Builds the prompt</text>
+  <text class="s" x="38" y="162">from fields and examples</text>
+  <rect class="box" x="230" y="112" width="180" height="70" rx="10"/>
+  <text class="h" x="248" y="141">Calls the model</text>
+  <text class="s" x="248" y="162">any supported provider</text>
+  <rect class="box" x="440" y="112" width="180" height="70" rx="10"/>
+  <text class="h" x="458" y="141">Checks the reply</text>
+  <text class="s" x="458" y="162">parses and validates fields</text>
+  <path class="wire" marker-end="url(#sig-arrow)" d="M200 147H226"/>
+  <path class="wire" marker-end="url(#sig-arrow)" d="M410 147H436"/>
+  <path class="wire dash" marker-end="url(#sig-arrow)" d="M500 182C500 214 330 214 330 188"/>
+  <text class="s" x="415" y="228" text-anchor="middle">retry with feedback if invalid</text>
+  <path class="wire" marker-end="url(#sig-arrow)" d="M580 182V248"/>
+  <rect class="t-green" x="20" y="252" width="600" height="60" rx="10"/>
+  <text class="h" x="40" y="277">Your app gets typed fields</text>
+  <text class="m" x="40" y="298">{ sentiment: "positive" }</text>
 </svg>
