@@ -1,5 +1,17 @@
-{{ $name := .Get 0 }}
-{{ $alt := .Get 1 | default $name }}
+{{- $name := .Get 0 -}}
+{{- $alt := .Get 1 | default $name -}}
+{{- $path := printf "static/svg/%s.svg" $name -}}
+{{- $source := "" -}}
+{{- if fileExists $path }}{{ $source = readFile $path }}{{ end -}}
+{{- /* Diagrams drawn with the shared `axd` style read the site's color
+       variables, so they are inlined to follow the light/dark toggle.
+       Older diagrams stay as images (their styles are not scoped). */ -}}
+{{- if strings.Contains $source `class="axd"` }}
+<figure class="svg-figure svg-inline" data-svg="{{ $name }}">
+{{ $source | safeHTML }}
+</figure>
+{{- else }}
 <figure class="svg-figure">
   <img src="{{ printf "svg/%s.svg" $name | relURL }}" alt="{{ $alt }}">
 </figure>
+{{- end }}

@@ -1,45 +1,68 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 420" role="img" aria-labelledby="title desc">
-  <title id="title">Pareto frontier</title>
-  <desc id="desc">GEPA keeps multiple optimized candidates visible along a quality, speed, and cost frontier.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" class="axd" viewBox="0 0 640 328" role="img" aria-labelledby="pareto-title pareto-desc">
+  <title id="pareto-title">GEPA keeps the best tradeoffs</title>
+  <desc id="pareto-desc">Each dot is a tested version of your program, plotted by cost and quality. GEPA keeps the versions no other version beats on both, so you can pick the cheapest, a balanced one, or the best quality.</desc>
   <style>
-    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
-    .ink { fill: #0a2540; }
-    .muted { fill: #61758a; }
-    .axis { stroke: #aab7c4; stroke-width: 1.7; }
-    .grid { stroke: #e3e8ee; stroke-width: 1; }
-    .frontier { fill: none; stroke: #635bff; stroke-width: 3.4; stroke-linecap: round; }
-    .frontier-soft { fill: none; stroke: #635bff; stroke-width: 10; stroke-linecap: round; opacity: 0.12; }
-    .dominated { fill: #aab7c4; opacity: 0.5; }
-    .label { font-size: 12px; font-weight: 700; }
-    .small { font-size: 10px; font-weight: 620; }
-    @media (prefers-color-scheme: dark) {
-      .ink { fill: #f4f7fb; }
-      .muted { fill: #aab8cb; }
-      .axis { stroke: #64748b; }
-      .grid { stroke: #263246; }
-      .dominated { fill: #64748b; }
-    }
+    .axd text{font-family:var(--font-sans,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif);fill:var(--ink,#132033)}
+    .axd .h{font-size:15px;font-weight:700;fill:var(--heading,#070a12)}
+    .axd .s{font-size:12.5px;fill:var(--muted,#536173)}
+    .axd .xs{font-size:11px;font-weight:600;fill:var(--faint,#758196)}
+    .axd .m{font-family:var(--font-mono,ui-monospace,Menlo,Consolas,monospace);font-size:12px}
+    .axd .box{fill:var(--panel,#fff);stroke:var(--line-strong,#c8d2de);stroke-width:1.2}
+    .axd .wire{fill:none;stroke:var(--faint,#758196);stroke-width:1.6}
+    .axd .dash{stroke-dasharray:4 4}
+    .axd .grid{fill:none;stroke:var(--line,#e3e8ee);stroke-width:1}
+    .axd .axis{fill:none;stroke:var(--line-strong,#c8d2de);stroke-width:1.4}
+    .axd .arrow{fill:var(--faint,#758196)}
+    .axd .ring{stroke:var(--panel,#fff);stroke-width:2}
+    .axd .t-blue{fill:var(--blue,#0878b8);fill-opacity:.09;stroke:var(--blue,#0878b8);stroke-opacity:.55;stroke-width:1.2}
+    .axd .f-blue{fill:var(--blue,#0878b8)}
+    .axd .k-blue{fill:none;stroke:var(--blue,#0878b8);stroke-width:1.6}
+    .axd .t-teal{fill:var(--teal,#0b8f7f);fill-opacity:.09;stroke:var(--teal,#0b8f7f);stroke-opacity:.55;stroke-width:1.2}
+    .axd .f-teal{fill:var(--teal,#0b8f7f)}
+    .axd .k-teal{fill:none;stroke:var(--teal,#0b8f7f);stroke-width:1.6}
+    .axd .t-violet{fill:var(--violet,#6d5cff);fill-opacity:.09;stroke:var(--violet,#6d5cff);stroke-opacity:.55;stroke-width:1.2}
+    .axd .f-violet{fill:var(--violet,#6d5cff)}
+    .axd .k-violet{fill:none;stroke:var(--violet,#6d5cff);stroke-width:1.6}
+    .axd .t-amber{fill:var(--amber,#9f6b12);fill-opacity:.09;stroke:var(--amber,#9f6b12);stroke-opacity:.55;stroke-width:1.2}
+    .axd .f-amber{fill:var(--amber,#9f6b12)}
+    .axd .k-amber{fill:none;stroke:var(--amber,#9f6b12);stroke-width:1.6}
+    .axd .t-green{fill:var(--green,#0a8852);fill-opacity:.09;stroke:var(--green,#0a8852);stroke-opacity:.55;stroke-width:1.2}
+    .axd .f-green{fill:var(--green,#0a8852)}
+    .axd .k-green{fill:none;stroke:var(--green,#0a8852);stroke-width:1.6}
+    .axd .t-rust{fill:var(--rust,#b34836);fill-opacity:.09;stroke:var(--rust,#b34836);stroke-opacity:.55;stroke-width:1.2}
+    .axd .f-rust{fill:var(--rust,#b34836)}
+    .axd .k-rust{fill:none;stroke:var(--rust,#b34836);stroke-width:1.6}
+    .axd .muted-dot{fill:var(--faint,#758196);fill-opacity:.45}
+    .axd .area{fill:var(--violet,#6d5cff);fill-opacity:.07}
   </style>
-  <g transform="translate(116 56)">
-    <g class="grid">
-      <path d="M0 250H720M0 188H720M0 126H720M0 64H720"/>
-      <path d="M144 0V310M288 0V310M432 0V310M576 0V310"/>
-    </g>
-    <path class="axis" d="M0 310H740M0 310V0"/>
-    <path class="frontier-soft" d="M60 58C142 72 196 112 252 154S376 222 486 246 620 268 698 284"/>
-    <path class="frontier" d="M60 58C142 72 196 112 252 154S376 222 486 246 620 268 698 284"/>
-    <circle cx="60" cy="58" r="9" fill="#b34836"/>
-    <circle cx="204" cy="116" r="9" fill="#a97009"/>
-    <circle cx="338" cy="202" r="9" fill="#0a8f7a"/>
-    <circle cx="486" cy="246" r="9" fill="#067ab8"/>
-    <circle cx="698" cy="284" r="9" fill="#635bff"/>
-    <circle class="dominated" cx="230" cy="236" r="7"/>
-    <circle class="dominated" cx="416" cy="284" r="7"/>
-    <circle class="dominated" cx="604" cy="316" r="7"/>
-    <text class="small muted" x="316" y="350">cost</text>
-    <text class="small muted" x="-34" y="166" transform="rotate(-90 -34 166)">quality</text>
-    <text class="label" x="76" y="44" fill="#b34836">quality</text>
-    <text class="label" x="350" y="194" fill="#0a8f7a">balanced</text>
-    <text class="label" x="558" y="238" fill="#635bff">cost</text>
-  </g>
+  <defs>
+    <marker id="pareto-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path class="arrow" d="M0 0L10 5L0 10z"/>
+    </marker>
+  </defs>
+  <path class="grid" d="M70 95H610M70 160H610M70 225H610M205 30V290M340 30V290M475 30V290"/>
+  <path class="area" d="M110 290L110 222L190 150L290 108L420 80L565 64L565 290Z"/>
+  <path class="k-violet" d="M110 222L190 150L290 108L420 80L565 64"/>
+  <circle class="muted-dot" cx="222" cy="238" r="5.5"/>
+  <circle class="muted-dot" cx="262" cy="196" r="5.5"/>
+  <circle class="muted-dot" cx="360" cy="168" r="5.5"/>
+  <circle class="muted-dot" cx="300" cy="258" r="5.5"/>
+  <circle class="muted-dot" cx="452" cy="136" r="5.5"/>
+  <circle class="muted-dot" cx="530" cy="116" r="5.5"/>
+  <circle class="muted-dot" cx="560" cy="196" r="5.5"/>
+  <circle class="f-violet ring" cx="110" cy="222" r="7"/>
+  <circle class="f-violet ring" cx="190" cy="150" r="7"/>
+  <circle class="f-violet ring" cx="290" cy="108" r="7"/>
+  <circle class="f-violet ring" cx="420" cy="80" r="7"/>
+  <circle class="f-violet ring" cx="565" cy="64" r="7"/>
+  <path class="axis" d="M70 30V290H610"/>
+  <text class="s" x="124" y="240">Cheapest</text>
+  <text class="s" x="290" y="92" text-anchor="middle">Balanced</text>
+  <text class="s" x="565" y="48" text-anchor="end">Best quality</text>
+  <text class="xs" x="340" y="316" text-anchor="middle">Cost per run →</text>
+  <text class="xs" x="40" y="160" text-anchor="middle" transform="rotate(-90 40 160)">Quality score →</text>
+  <circle class="f-violet ring" cx="396" cy="250" r="6"/>
+  <text class="s" x="408" y="254">Best tradeoffs (keep these)</text>
+  <circle class="muted-dot" cx="396" cy="272" r="5"/>
+  <text class="s" x="408" y="276">Beaten on cost and quality</text>
 </svg>

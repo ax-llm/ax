@@ -1605,11 +1605,17 @@ th {
   overflow-x: auto;
 }
 
-.svg-figure img {
+.svg-figure img,
+.svg-inline svg {
   display: block;
   width: 100%;
   height: auto;
   border-radius: 0;
+}
+
+.svg-inline svg {
+  max-width: 44rem;
+  overflow: visible;
 }
 
 .mermaid-frame pre,
