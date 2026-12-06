@@ -1,48 +1,72 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 420" role="img" aria-labelledby="title desc">
-  <title id="title">Agent tree</title>
-  <desc id="desc">An Ax agent discovers function groups, calls tools, delegates to child agents, uses memory, and connects to MCP.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" class="axd" viewBox="0 0 640 340" role="img" aria-labelledby="tree-title tree-desc">
+  <title id="tree-title">What an agent can call</title>
+  <desc id="tree-desc">An agent has one list of callables: your host functions as namespaced tools, child agents that are specialists with their own tools, and tools from MCP servers. With discovery, the agent loads a group's details only when it needs them.</desc>
   <style>
-    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
-    .ink { fill: #0a2540; }
-    .muted { fill: #61758a; }
-    .link { fill: none; stroke: #bcc8d6; stroke-width: 1.8; stroke-linecap: round; }
-    .blue { fill: #067ab8; }
-    .teal { fill: #0a8f7a; }
-    .amber { fill: #a97009; }
-    .green { fill: #0a8852; }
-    .violet { fill: #635bff; }
-    .soft-blue { fill: #e7f4ff; }
-    .soft-teal { fill: #e7fbf5; }
-    .soft-amber { fill: #fff5da; }
-    .soft-green { fill: #e9fbf2; }
-    .soft-violet { fill: #f1efff; }
-    .core { font-size: 21px; font-weight: 760; }
-    .label { font-size: 13px; font-weight: 700; }
-    .small { font-size: 10px; font-weight: 620; }
-    @media (prefers-color-scheme: dark) {
-      .ink { fill: #f4f7fb; }
-      .muted { fill: #aab8cb; }
-      .link { stroke: #465873; }
-      .soft-blue { fill: #10263a; }
-      .soft-teal { fill: #11342e; }
-      .soft-amber { fill: #302614; }
-      .soft-green { fill: #123323; }
-      .soft-violet { fill: #221f45; }
-    }
+    .axd text{font-family:var(--font-sans,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif);fill:var(--ink,#132033)}
+    .axd .h{font-size:15px;font-weight:700;fill:var(--heading,#070a12)}
+    .axd .s{font-size:12.5px;fill:var(--muted,#536173)}
+    .axd .xs{font-size:11px;font-weight:600;fill:var(--faint,#758196)}
+    .axd .m{font-family:var(--font-mono,ui-monospace,Menlo,Consolas,monospace);font-size:12px}
+    .axd .box{fill:var(--panel,#fff);stroke:var(--line-strong,#c8d2de);stroke-width:1.2}
+    .axd .wire{fill:none;stroke:var(--faint,#758196);stroke-width:1.6}
+    .axd .dash{stroke-dasharray:4 4}
+    .axd .grid{fill:none;stroke:var(--line,#e3e8ee);stroke-width:1}
+    .axd .axis{fill:none;stroke:var(--line-strong,#c8d2de);stroke-width:1.4}
+    .axd .arrow{fill:var(--faint,#758196)}
+    .axd .ring{stroke:var(--panel,#fff);stroke-width:2}
+    .axd .t-blue{fill:var(--blue,#0878b8);fill-opacity:.09;stroke:var(--blue,#0878b8);stroke-opacity:.55;stroke-width:1.2}
+    .axd .f-blue{fill:var(--blue,#0878b8)}
+    .axd .k-blue{fill:none;stroke:var(--blue,#0878b8);stroke-width:1.6}
+    .axd .t-teal{fill:var(--teal,#0b8f7f);fill-opacity:.09;stroke:var(--teal,#0b8f7f);stroke-opacity:.55;stroke-width:1.2}
+    .axd .f-teal{fill:var(--teal,#0b8f7f)}
+    .axd .k-teal{fill:none;stroke:var(--teal,#0b8f7f);stroke-width:1.6}
+    .axd .t-violet{fill:var(--violet,#6d5cff);fill-opacity:.09;stroke:var(--violet,#6d5cff);stroke-opacity:.55;stroke-width:1.2}
+    .axd .f-violet{fill:var(--violet,#6d5cff)}
+    .axd .k-violet{fill:none;stroke:var(--violet,#6d5cff);stroke-width:1.6}
+    .axd .t-amber{fill:var(--amber,#9f6b12);fill-opacity:.09;stroke:var(--amber,#9f6b12);stroke-opacity:.55;stroke-width:1.2}
+    .axd .f-amber{fill:var(--amber,#9f6b12)}
+    .axd .k-amber{fill:none;stroke:var(--amber,#9f6b12);stroke-width:1.6}
+    .axd .t-green{fill:var(--green,#0a8852);fill-opacity:.09;stroke:var(--green,#0a8852);stroke-opacity:.55;stroke-width:1.2}
+    .axd .f-green{fill:var(--green,#0a8852)}
+    .axd .k-green{fill:none;stroke:var(--green,#0a8852);stroke-width:1.6}
+    .axd .t-rust{fill:var(--rust,#b34836);fill-opacity:.09;stroke:var(--rust,#b34836);stroke-opacity:.55;stroke-width:1.2}
+    .axd .f-rust{fill:var(--rust,#b34836)}
+    .axd .k-rust{fill:none;stroke:var(--rust,#b34836);stroke-width:1.6}
+    .axd .muted-dot{fill:var(--faint,#758196);fill-opacity:.45}
+    .axd .area{fill:var(--violet,#6d5cff);fill-opacity:.07}
   </style>
-
-  <circle class="soft-teal" cx="490" cy="112" r="56"/><circle class="teal" cx="490" cy="112" r="9"/>
-  <text class="ink core" x="454" y="205">agent()</text>
-
-  <path class="link" d="M470 166C404 226 328 250 238 264M490 170V266M512 166C584 226 662 250 752 264"/>
-  <path class="link" d="M238 264C204 302 184 328 156 356M238 264C270 300 294 326 326 356M490 266C460 302 440 328 410 356M490 266C522 302 546 328 580 356M752 264C722 302 704 328 678 356M752 264C786 302 808 328 840 356"/>
-
-  <g>
-    <circle class="soft-teal" cx="238" cy="264" r="29"/><circle class="teal" cx="238" cy="264" r="6"/><text class="label" x="124" y="269" fill="#0a8f7a">groups</text>
-    <circle class="soft-amber" cx="490" cy="266" r="29"/><circle class="amber" cx="490" cy="266" r="6"/><text class="label" x="528" y="271" fill="#a97009">tools</text>
-    <circle class="soft-blue" cx="752" cy="264" r="29"/><circle class="blue" cx="752" cy="264" r="6"/><text class="label" x="792" y="269" fill="#067ab8">children</text>
-    <circle class="soft-violet" cx="156" cy="356" r="21"/><circle class="violet" cx="156" cy="356" r="5"/><text class="small muted" x="184" y="360">discover</text>
-    <circle class="soft-green" cx="410" cy="356" r="21"/><circle class="green" cx="410" cy="356" r="5"/><text class="small muted" x="438" y="360">memory</text>
-    <circle class="soft-teal" cx="678" cy="356" r="21"/><circle class="teal" cx="678" cy="356" r="5"/><text class="small muted" x="706" y="360">MCP</text>
-  </g>
+  <defs>
+    <marker id="tree-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path class="arrow" d="M0 0L10 5L0 10z"/>
+    </marker>
+  </defs>
+  <rect class="t-violet" x="170" y="16" width="300" height="64" rx="10"/>
+  <text class="h" x="320" y="44" text-anchor="middle">Your agent</text>
+  <text class="s" x="320" y="65" text-anchor="middle">one list of callables</text>
+  <path class="wire" d="M320 80C320 104 115 100 115 124" marker-end="url(#tree-arrow)"/>
+  <rect class="t-blue" x="20" y="128" width="190" height="168" rx="10"/>
+  <text class="h" x="36" y="154">Tools</text>
+  <text class="s" x="36" y="174">your host functions</text>
+  <rect class="box" x="34" y="190" width="162" height="36" rx="8"/>
+  <text class="m" x="48" y="213">kb.findPolicy()</text>
+  <rect class="box" x="34" y="236" width="162" height="36" rx="8"/>
+  <text class="m" x="48" y="259">email.send()</text>
+  <path class="wire" d="M320 80C320 104 320 100 320 124" marker-end="url(#tree-arrow)"/>
+  <rect class="t-teal" x="225" y="128" width="190" height="168" rx="10"/>
+  <text class="h" x="241" y="154">Child agents</text>
+  <text class="s" x="241" y="174">specialists with own tools</text>
+  <rect class="box" x="239" y="190" width="162" height="36" rx="8"/>
+  <text class="m" x="253" y="213">team.writer()</text>
+  <rect class="box" x="239" y="236" width="162" height="36" rx="8"/>
+  <text class="m" x="253" y="259">team.research()</text>
+  <path class="wire" d="M320 80C320 104 525 100 525 124" marker-end="url(#tree-arrow)"/>
+  <rect class="t-amber" x="430" y="128" width="190" height="168" rx="10"/>
+  <text class="h" x="446" y="154">MCP servers</text>
+  <text class="s" x="446" y="174">tools from other services</text>
+  <rect class="box" x="444" y="190" width="162" height="36" rx="8"/>
+  <text class="m" x="458" y="213">github.search()</text>
+  <rect class="box" x="444" y="236" width="162" height="36" rx="8"/>
+  <text class="m" x="458" y="259">docs.lookup()</text>
+  <text class="m" x="20" y="326">discover()</text>
+  <text class="s" x="102" y="326">loads a group only when needed</text>
 </svg>
