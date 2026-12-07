@@ -107755,7 +107755,11 @@ func _flow_project_returns(args ...Value) (Value, error) {
 	axirCoverageMark("_flow_project_returns")
 	var v_state Value
 	var v_returns Value
+	var v_candidate Value
+	var v_candidate_value Value
 	var v_empty_map Value
+	var v_found Value
+	var v_has_fallbacks Value
 	var v_has_returns Value
 	var v_key Value
 	var v_keys Value
@@ -107769,7 +107773,11 @@ func _flow_project_returns(args ...Value) (Value, error) {
 	_ = v_state
 	if len(args) > 1 { v_returns = args[1] }
 	_ = v_returns
+	_ = v_candidate
+	_ = v_candidate_value
 	_ = v_empty_map
+	_ = v_found
+	_ = v_has_fallbacks
 	_ = v_has_returns
 	_ = v_key
 	_ = v_keys
@@ -107794,7 +107802,22 @@ func _flow_project_returns(args ...Value) (Value, error) {
 		v_keys = _core_map_keys(v_spec)
 		for _, v_key = range coreIter(v_keys) {
 			v_path = coreGet(v_spec, v_key, nil)
-			{ v, err := _flow_get_path(v_state, v_path); if err != nil { return nil, err }; v_value = v }
+			v_has_fallbacks = coreTypeIs(v_path, "list")
+			v_value = _core_none()
+			if coreTruthy(v_has_fallbacks) {
+				for _, v_candidate = range coreIter(v_path) {
+					{ v, err := _flow_get_path(v_state, v_candidate); if err != nil { return nil, err }; v_candidate_value = v }
+					v_found = _core_is_not_none(v_candidate_value)
+					if coreTruthy(v_found) {
+						v_value = v_candidate_value
+						break
+					} else {
+					// empty
+					}
+				}
+			} else {
+				{ v, err := _flow_get_path(v_state, v_path); if err != nil { return nil, err }; v_value = v }
+			}
 			if err := coreSet(v_projected, v_key, v_value); err != nil { return nil, err }
 		}
 		v_output = v_projected
@@ -110789,6 +110812,7 @@ func _flow_mermaid_compile(args ...Value) (Value, error) {
 	var v_b Value
 	var v_back_edges Value
 	var v_bad_ambiguity Value
+	var v_bad_duplicate Value
 	var v_before_end Value
 	var v_binding_only Value
 	var v_body Value
@@ -110797,6 +110821,7 @@ func _flow_mermaid_compile(args ...Value) (Value, error) {
 	var v_body_index Value
 	var v_body_info Value
 	var v_body_step Value
+	var v_branch_path Value
 	var v_closes_cycle Value
 	var v_compatible Value
 	var v_compile_id Value
@@ -110808,7 +110833,6 @@ func _flow_mermaid_compile(args ...Value) (Value, error) {
 	var v_conditions Value
 	var v_decision Value
 	var v_directives Value
-	var v_duplicate Value
 	var v_edge Value
 	var v_edge_line_number Value
 	var v_edges Value
@@ -110873,6 +110897,7 @@ func _flow_mermaid_compile(args ...Value) (Value, error) {
 	var v_node_bindings Value
 	var v_not_self Value
 	var v_one_incoming Value
+	var v_only_producer Value
 	var v_options Value
 	var v_opts Value
 	var v_order Value
@@ -110883,9 +110908,11 @@ func _flow_mermaid_compile(args ...Value) (Value, error) {
 	var v_parent_guard Value
 	var v_parts Value
 	var v_path Value
+	var v_paths Value
 	var v_points_backward Value
 	var v_producer Value
 	var v_producer_count Value
+	var v_producer_names Value
 	var v_producers Value
 	var v_program Value
 	var v_reachable Value
@@ -110895,16 +110922,21 @@ func _flow_mermaid_compile(args ...Value) (Value, error) {
 	var v_resolved Value
 	var v_returns Value
 	var v_same_only Value
+	var v_seen_field Value
 	var v_self Value
 	var v_self_loop Value
 	var v_self_while Value
+	var v_shared_output Value
+	var v_sibling_branches Value
 	var v_signature Value
 	var v_signature_text Value
 	var v_starts_if Value
 	var v_starts_while Value
 	var v_step Value
 	var v_steps Value
+	var v_terminal_field_order Value
 	var v_terminal_fields Value
+	var v_terminal_producers Value
 	var v_to Value
 	var v_to_index Value
 	var v_type Value
@@ -110923,6 +110955,7 @@ func _flow_mermaid_compile(args ...Value) (Value, error) {
 	_ = v_b
 	_ = v_back_edges
 	_ = v_bad_ambiguity
+	_ = v_bad_duplicate
 	_ = v_before_end
 	_ = v_binding_only
 	_ = v_body
@@ -110931,6 +110964,7 @@ func _flow_mermaid_compile(args ...Value) (Value, error) {
 	_ = v_body_index
 	_ = v_body_info
 	_ = v_body_step
+	_ = v_branch_path
 	_ = v_closes_cycle
 	_ = v_compatible
 	_ = v_compile_id
@@ -110942,7 +110976,6 @@ func _flow_mermaid_compile(args ...Value) (Value, error) {
 	_ = v_conditions
 	_ = v_decision
 	_ = v_directives
-	_ = v_duplicate
 	_ = v_edge
 	_ = v_edge_line_number
 	_ = v_edges
@@ -111007,6 +111040,7 @@ func _flow_mermaid_compile(args ...Value) (Value, error) {
 	_ = v_node_bindings
 	_ = v_not_self
 	_ = v_one_incoming
+	_ = v_only_producer
 	_ = v_options
 	_ = v_opts
 	_ = v_order
@@ -111017,9 +111051,11 @@ func _flow_mermaid_compile(args ...Value) (Value, error) {
 	_ = v_parent_guard
 	_ = v_parts
 	_ = v_path
+	_ = v_paths
 	_ = v_points_backward
 	_ = v_producer
 	_ = v_producer_count
+	_ = v_producer_names
 	_ = v_producers
 	_ = v_program
 	_ = v_reachable
@@ -111029,16 +111065,21 @@ func _flow_mermaid_compile(args ...Value) (Value, error) {
 	_ = v_resolved
 	_ = v_returns
 	_ = v_same_only
+	_ = v_seen_field
 	_ = v_self
 	_ = v_self_loop
 	_ = v_self_while
+	_ = v_shared_output
+	_ = v_sibling_branches
 	_ = v_signature
 	_ = v_signature_text
 	_ = v_starts_if
 	_ = v_starts_while
 	_ = v_step
 	_ = v_steps
+	_ = v_terminal_field_order
 	_ = v_terminal_fields
+	_ = v_terminal_producers
 	_ = v_to
 	_ = v_to_index
 	_ = v_type
@@ -111413,6 +111454,8 @@ func _flow_mermaid_compile(args ...Value) (Value, error) {
 		}
 	}
 	v_terminal_fields = Object()
+	v_terminal_producers = Object()
+	v_terminal_field_order = MutableArray()
 	v_returns = Object()
 	for _, v_id = range coreIter(v_compile_order) {
 		v_has_outgoing = false
@@ -111435,20 +111478,47 @@ func _flow_mermaid_compile(args ...Value) (Value, error) {
 				v_outputs = coreGet(v_info, "outputs", v_empty_list)
 				for _, v_field = range coreIter(v_outputs) {
 					v_name = coreGet(v_field, "name", "")
-					v_duplicate = _core_map_contains(v_terminal_fields, v_name)
-					if coreTruthy(v_duplicate) {
-						v_message = _core_string_format("Output field \"{}\" is produced by multiple terminal nodes", v_name)
-						if _, err := _flow_mermaid_fail(v_message, 1); err != nil { return nil, err }
-					} else {
+					v_seen_field = _core_map_contains(v_terminal_fields, v_name)
+					v_field_producers = coreGet(v_terminal_producers, v_name, v_empty_list)
+					if coreTruthy(v_seen_field) {
 					// empty
+					} else {
+						if err := coreSet(v_terminal_fields, v_name, v_field); err != nil { return nil, err }
+						v_terminal_field_order = coreAppend(v_terminal_field_order, v_name)
+						v_field_producers = MutableArray()
 					}
-					if err := coreSet(v_terminal_fields, v_name, v_field); err != nil { return nil, err }
-					v_path = _core_string_format("{}Result.{}", v_id, v_name)
-					if err := coreSet(v_returns, v_name, v_path); err != nil { return nil, err }
+					v_field_producers = coreAppend(v_field_producers, v_id)
+					if err := coreSet(v_terminal_producers, v_name, v_field_producers); err != nil { return nil, err }
 				}
 			} else {
 			// empty
 			}
+		}
+	}
+	for _, v_name = range coreIter(v_terminal_field_order) {
+		v_field_producers = coreGet(v_terminal_producers, v_name, v_empty_list)
+		v_producer_count = _core_len(v_field_producers)
+		v_shared_output = _core_gt(v_producer_count, 1)
+		if coreTruthy(v_shared_output) {
+			{ v, err := _flow_mermaid_guards_compatible(v_field_producers, v_guards); if err != nil { return nil, err }; v_sibling_branches = v }
+			v_bad_duplicate = _core_not(v_sibling_branches)
+			if coreTruthy(v_bad_duplicate) {
+				v_producer_names = _core_string_join(", ", v_field_producers)
+				v_message = _core_string_format("Output field \"{}\" is produced by multiple terminal nodes: {}", v_name, v_producer_names)
+				if _, err := _flow_mermaid_fail(v_message, 1); err != nil { return nil, err }
+			} else {
+			// empty
+			}
+			v_paths = MutableArray()
+			for _, v_producer = range coreIter(v_field_producers) {
+				v_branch_path = _core_string_format("{}Result.{}", v_producer, v_name)
+				v_paths = coreAppend(v_paths, v_branch_path)
+			}
+			if err := coreSet(v_returns, v_name, v_paths); err != nil { return nil, err }
+		} else {
+			v_only_producer = _core_list_get(v_field_producers, 0, "")
+			v_path = _core_string_format("{}Result.{}", v_only_producer, v_name)
+			if err := coreSet(v_returns, v_name, v_path); err != nil { return nil, err }
 		}
 	}
 	if err := coreSet(v_flow, "returns", v_returns); err != nil { return nil, err }
@@ -130714,6 +130784,17 @@ func runConformanceFlowMermaid(fixture map[string]Value) {
 	assertEqual(first.String(), expected, "flow mermaid render")
 	second := NewFlow(first.String(), bindings)
 	assertEqual(second.String(), expected, "flow mermaid canonical roundtrip")
+	if operation == "forward" {
+		client := &conformanceScriptedAI{Responses: asSlice(coreGet(fixture, "responses", Array()))}
+		output, err := first.Forward(context.Background(), client, asMap(coreGet(fixture, "input", Object())), Object())
+		if err != nil {
+			panic(err)
+		}
+		assertEqual(output, coreGet(fixture, "expected_output", nil), "flow mermaid forward output")
+		if expectedCount := coreGet(fixture, "expected_request_count", nil); expectedCount != nil && len(client.Requests) != int(num(expectedCount)) {
+			panic(AxError{Category: "fixture", Message: fmt.Sprintf("expected %d requests, got %d", int(num(expectedCount)), len(client.Requests))})
+		}
+	}
 }
 
 func conformanceValidateFlowDemos(fixture map[string]Value) {

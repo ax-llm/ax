@@ -53365,7 +53365,21 @@ Value Core::_flow_project_returns(Value state, Value returns) {
     Value keys = Core::map_keys(spec);
     for (auto key : Core::iter(keys)) {
       Value path = Core::get(spec, key, Value());
-      Value value = Core::_flow_get_path(state, path);
+      Value has_fallbacks = Core::type_is(path, Value("list"));
+      Value value = Core::none();
+      if (Core::truthy(has_fallbacks)) {
+        for (auto candidate : Core::iter(path)) {
+          Value candidate_value = Core::_flow_get_path(state, candidate);
+          Value found = Core::is_not_none(candidate_value);
+          if (Core::truthy(found)) {
+            value = candidate_value;
+            break;
+          }
+        }
+      }
+      if (!Core::truthy(has_fallbacks)) {
+        value = Core::_flow_get_path(state, path);
+      }
       Core::set(projected, key, value);
     }
     output = projected;
@@ -55097,6 +55111,8 @@ Value Core::_flow_mermaid_compile(Value ast, Value bindings) {
     }
   }
   Value terminal_fields = Value::object();
+  Value terminal_producers = Value::object();
+  Value terminal_field_order = Value::array();
   Value returns = Value::object();
   for (auto id : Core::iter(compile_order)) {
     Value has_outgoing = Value(false);
@@ -55118,16 +55134,45 @@ Value Core::_flow_mermaid_compile(Value ast, Value bindings) {
         Value outputs = Core::get(info, Value("outputs"), empty_list);
         for (auto field : Core::iter(outputs)) {
           Value name = Core::get(field, Value("name"), Value(""));
-          Value duplicate = Core::map_contains(terminal_fields, name);
-          if (Core::truthy(duplicate)) {
-            Value message = Core::string_format(Value("Output field \"{}\" is produced by multiple terminal nodes"), name);
-            Core::_flow_mermaid_fail(message, Value(1));
+          Value seen_field = Core::map_contains(terminal_fields, name);
+          Value field_producers = Core::get(terminal_producers, name, empty_list);
+          if (Core::truthy(seen_field)) {
+            // empty
           }
-          Core::set(terminal_fields, name, field);
-          Value path = Core::string_format(Value("{}Result.{}"), id, name);
-          Core::set(returns, name, path);
+          if (!Core::truthy(seen_field)) {
+            Core::set(terminal_fields, name, field);
+            Core::append(terminal_field_order, name);
+            field_producers = Value::array();
+          }
+          Core::append(field_producers, id);
+          Core::set(terminal_producers, name, field_producers);
         }
       }
+    }
+  }
+  for (auto name : Core::iter(terminal_field_order)) {
+    Value field_producers = Core::get(terminal_producers, name, empty_list);
+    Value producer_count = Core::len(field_producers);
+    Value shared_output = Core::gt(producer_count, Value(1));
+    if (Core::truthy(shared_output)) {
+      Value sibling_branches = Core::_flow_mermaid_guards_compatible(field_producers, guards);
+      Value bad_duplicate = Core::not_(sibling_branches);
+      if (Core::truthy(bad_duplicate)) {
+        Value producer_names = Core::string_join(Value(", "), field_producers);
+        Value message = Core::string_format(Value("Output field \"{}\" is produced by multiple terminal nodes: {}"), name, producer_names);
+        Core::_flow_mermaid_fail(message, Value(1));
+      }
+      Value paths = Value::array();
+      for (auto producer : Core::iter(field_producers)) {
+        Value branch_path = Core::string_format(Value("{}Result.{}"), producer, name);
+        Core::append(paths, branch_path);
+      }
+      Core::set(returns, name, paths);
+    }
+    if (!Core::truthy(shared_output)) {
+      Value only_producer = Core::list_get(field_producers, Value(0), Value(""));
+      Value path = Core::string_format(Value("{}Result.{}"), only_producer, name);
+      Core::set(returns, name, path);
     }
   }
   Core::set(flow, Value("returns"), returns);

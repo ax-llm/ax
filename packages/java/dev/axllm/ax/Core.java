@@ -51557,7 +51557,21 @@ final class Core {
       Object keys = Core.mapKeys(spec);
       for (Object key : Core.iter(keys)) {
         Object path = Core.get(spec, key, null);
-        Object value = Core._flow_get_path(state, path);
+        Object has_fallbacks = Core.typeIs(path, "list");
+        Object value = Core.none();
+        if (Core.truthy(has_fallbacks)) {
+          for (Object candidate : Core.iter(path)) {
+            Object candidate_value = Core._flow_get_path(state, candidate);
+            Object found = Core.isNotNone(candidate_value);
+            if (Core.truthy(found)) {
+              value = candidate_value;
+              break;
+            }
+          }
+        }
+        if (!Core.truthy(has_fallbacks)) {
+          value = Core._flow_get_path(state, path);
+        }
         Core.set(projected, key, value);
       }
       output = projected;
@@ -53286,6 +53300,8 @@ final class Core {
       }
     }
     Object terminal_fields = new java.util.LinkedHashMap<String, Object>();
+    Object terminal_producers = new java.util.LinkedHashMap<String, Object>();
+    Object terminal_field_order = new java.util.ArrayList<Object>();
     Object returns = new java.util.LinkedHashMap<String, Object>();
     for (Object id : Core.iter(compile_order)) {
       Object has_outgoing = Boolean.FALSE;
@@ -53307,16 +53323,45 @@ final class Core {
           Object outputs = Core.get(info, "outputs", empty_list);
           for (Object field : Core.iter(outputs)) {
             Object name = Core.get(field, "name", "");
-            Object duplicate = Core.mapContains(terminal_fields, name);
-            if (Core.truthy(duplicate)) {
-              Object message = Core.stringFormat("Output field \"{}\" is produced by multiple terminal nodes", name);
-              Core._flow_mermaid_fail(message, 1);
+            Object seen_field = Core.mapContains(terminal_fields, name);
+            Object field_producers = Core.get(terminal_producers, name, empty_list);
+            if (Core.truthy(seen_field)) {
+              // empty
             }
-            Core.set(terminal_fields, name, field);
-            Object path = Core.stringFormat("{}Result.{}", id, name);
-            Core.set(returns, name, path);
+            if (!Core.truthy(seen_field)) {
+              Core.set(terminal_fields, name, field);
+              Core.append(terminal_field_order, name);
+              field_producers = new java.util.ArrayList<Object>();
+            }
+            Core.append(field_producers, id);
+            Core.set(terminal_producers, name, field_producers);
           }
         }
+      }
+    }
+    for (Object name : Core.iter(terminal_field_order)) {
+      Object field_producers = Core.get(terminal_producers, name, empty_list);
+      Object producer_count = Core.len(field_producers);
+      Object shared_output = Core.gt(producer_count, 1);
+      if (Core.truthy(shared_output)) {
+        Object sibling_branches = Core._flow_mermaid_guards_compatible(field_producers, guards);
+        Object bad_duplicate = Core.not(sibling_branches);
+        if (Core.truthy(bad_duplicate)) {
+          Object producer_names = Core.stringJoin(", ", field_producers);
+          Object message = Core.stringFormat("Output field \"{}\" is produced by multiple terminal nodes: {}", name, producer_names);
+          Core._flow_mermaid_fail(message, 1);
+        }
+        Object paths = new java.util.ArrayList<Object>();
+        for (Object producer : Core.iter(field_producers)) {
+          Object branch_path = Core.stringFormat("{}Result.{}", producer, name);
+          Core.append(paths, branch_path);
+        }
+        Core.set(returns, name, paths);
+      }
+      if (!Core.truthy(shared_output)) {
+        Object only_producer = Core.listGet(field_producers, 0, "");
+        Object path = Core.stringFormat("{}Result.{}", only_producer, name);
+        Core.set(returns, name, path);
       }
     }
     Core.set(flow, "returns", returns);

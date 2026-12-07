@@ -1,0 +1,24 @@
+{
+  "kind": "flow_mermaid",
+  "name": "mermaid-error-duplicate-terminal-output",
+  "operation": "error",
+  "source": {
+    "tsDerived": true,
+    "extractor": "tools/axir/extractors/flow-goldens.ts",
+    "reference": [
+      "src/ax/flow/flow.ts",
+      "src/ax/flow/steps.ts",
+      "src/ax/flow/executor.ts",
+      "src/ax/flow/executionPlanner.ts",
+      "src/ax/flow/mermaid.ts",
+      "src/ax/flow/dependencyAnalyzer.ts",
+      "src/ax/dsp/program.ts"
+    ],
+    "name": "mermaid-error-duplicate-terminal-output",
+    "observed": {
+      "error": "Output field \"answerText\" is produced by multiple terminal nodes: alpha, beta (line 5: \"alpha, beta\") — Rename one output or converge the terminals into a final node"
+    }
+  },
+  "document": "flowchart TD\n%%ax split: topicText:string -> questionText:string\n%%ax alpha: questionText:string -> answerText:string\n%%ax beta: questionText:string -> answerText:string\nsplit --> alpha & beta",
+  "expected_error_contains": "Output field \"answerText\" is produced by multiple terminal nodes: alpha, beta"
+}

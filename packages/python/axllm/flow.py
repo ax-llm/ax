@@ -1123,7 +1123,19 @@ def _flow_project_returns(state: Any, returns: Any) -> Any:
         keys = _core_map_keys(spec)
         for key in keys:
             path = _core_get(spec, key, None)
-            value = _flow_get_path(state, path)
+            has_fallbacks = _core_type_is(path, "list")
+            value = _core_none()
+            if has_fallbacks:
+                for candidate in path:
+                    candidate_value = _flow_get_path(state, candidate)
+                    found = _core_is_not_none(candidate_value)
+                    if found:
+                        value = candidate_value
+                        break
+                    else:
+                        pass
+            else:
+                value = _flow_get_path(state, path)
             projected[key] = value
         output = projected
     else:
@@ -2839,6 +2851,8 @@ def _flow_mermaid_compile(ast: Any, bindings: Any) -> Any:
             else:
                 pass
     terminal_fields = {}
+    terminal_producers = {}
+    terminal_field_order = []
     returns = {}
     for id in compile_order:
         has_outgoing = False
@@ -2859,17 +2873,40 @@ def _flow_mermaid_compile(ast: Any, bindings: Any) -> Any:
                 outputs = _core_get(info, "outputs", empty_list)
                 for field in outputs:
                     name = _core_get(field, "name", "")
-                    duplicate = _core_map_contains(terminal_fields, name)
-                    if duplicate:
-                        message = _core_string_format("Output field \"{}\" is produced by multiple terminal nodes", name)
-                        _flow_mermaid_fail(message, 1)
-                    else:
+                    seen_field = _core_map_contains(terminal_fields, name)
+                    field_producers = _core_get(terminal_producers, name, empty_list)
+                    if seen_field:
                         pass
-                    terminal_fields[name] = field
-                    path = _core_string_format("{}Result.{}", id, name)
-                    returns[name] = path
+                    else:
+                        terminal_fields[name] = field
+                        terminal_field_order.append(name)
+                        field_producers = []
+                    field_producers.append(id)
+                    terminal_producers[name] = field_producers
             else:
                 pass
+    for name in terminal_field_order:
+        field_producers = _core_get(terminal_producers, name, empty_list)
+        producer_count = _core_len(field_producers)
+        shared_output = _core_gt(producer_count, 1)
+        if shared_output:
+            sibling_branches = _flow_mermaid_guards_compatible(field_producers, guards)
+            bad_duplicate = _core_not(sibling_branches)
+            if bad_duplicate:
+                producer_names = _core_string_join(", ", field_producers)
+                message = _core_string_format("Output field \"{}\" is produced by multiple terminal nodes: {}", name, producer_names)
+                _flow_mermaid_fail(message, 1)
+            else:
+                pass
+            paths = []
+            for producer in field_producers:
+                branch_path = _core_string_format("{}Result.{}", producer, name)
+                paths.append(branch_path)
+            returns[name] = paths
+        else:
+            only_producer = _core_list_get(field_producers, 0, "")
+            path = _core_string_format("{}Result.{}", only_producer, name)
+            returns[name] = path
     flow["returns"] = returns
     flow["mermaidAst"] = ast
     flow["mermaidBindings"] = bindings

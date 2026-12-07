@@ -4592,6 +4592,13 @@ static void run_flow_mermaid(Value fixture) {
   assert_equal(first.str(), expected, "flow mermaid render");
   AxFlow second(first.str(), bindings);
   assert_equal(second.str(), expected, "flow mermaid canonical roundtrip");
+  if (operation == "forward") {
+    ConformanceScriptedAI client(Core::get(fixture, "responses", Value::array()));
+    Value output = first.forward(client, Core::get(fixture, "input", Value::object()), Value::object());
+    assert_equal(output, Core::get(fixture, "expected_output"), "flow mermaid forward output");
+    Value expected_count = Core::get(fixture, "expected_request_count");
+    if (!expected_count.is_null() && client.requests.size() != static_cast<size_t>(std::stoul(display(expected_count)))) throw AxError("fixture", "expected request count mismatch");
+  }
 }
 
 static void run_kind(Value fixture);

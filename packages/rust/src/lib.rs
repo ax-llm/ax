@@ -19268,7 +19268,31 @@ fn run_flow_mermaid_fixture(fixture: &Value) -> AxResult<()> {
         "flow mermaid canonical roundtrip",
         &Value::String(second.to_string()),
         expected,
-    )
+    )?;
+    if operation == "forward" {
+        let responses = fixture
+            .get("responses")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        let mut client = FixtureClient::scripted(responses, router_default_features());
+        let mut runnable = first;
+        let input = fixture.get("input").cloned().unwrap_or_else(|| json!({}));
+        let output = runnable.forward(&mut client, input)?;
+        expect_json_equal(
+            "flow mermaid forward output",
+            &output,
+            fixture.get("expected_output").unwrap_or(&Value::Null),
+        )?;
+        if let Some(expected) = fixture.get("expected_request_count") {
+            expect_json_equal(
+                "flow mermaid request count",
+                &json!(client.requests.len()),
+                expected,
+            )?;
+        }
+    }
+    Ok(())
 }
 
 fn run_optimize_fixture(fixture: &Value) -> AxResult<()> {
@@ -145926,7 +145950,11 @@ fn _flow_project_returns(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     axir_coverage_mark("_flow_project_returns");
     let mut v_state = core_arg(args, 0);
     let mut v_returns = core_arg(args, 1);
+    let mut v_candidate = CoreValue::Null;
+    let mut v_candidate_value = CoreValue::Null;
     let mut v_empty_map = CoreValue::Null;
+    let mut v_found = CoreValue::Null;
+    let mut v_has_fallbacks = CoreValue::Null;
     let mut v_has_returns = CoreValue::Null;
     let mut v_key = CoreValue::Null;
     let mut v_keys = CoreValue::Null;
@@ -145950,7 +145978,21 @@ fn _flow_project_returns(args: &[CoreValue]) -> Result<CoreValue, AxError> {
         for v_key in core_iter(&v_keys)? {
             let mut v_key = v_key;
             v_path = core_get(&v_spec, &v_key.clone(), CoreValue::Null);
-            v_value = _flow_get_path(&[v_state.clone(), v_path.clone()])?;
+            v_has_fallbacks = core_type_is(&v_path, CoreValue::from("list"));
+            v_value = core_none(&[])?;
+            if core_truthy(&v_has_fallbacks) {
+                for v_candidate in core_iter(&v_path)? {
+                    let mut v_candidate = v_candidate;
+                    v_candidate_value = _flow_get_path(&[v_state.clone(), v_candidate.clone()])?;
+                    v_found = core_is_not_none(&[v_candidate_value.clone()])?;
+                    if core_truthy(&v_found) {
+                        v_value = v_candidate_value.clone();
+                        break;
+                    }
+                }
+            } else {
+                v_value = _flow_get_path(&[v_state.clone(), v_path.clone()])?;
+            }
             core_set(&v_projected, v_key.clone(), v_value.clone())?;
         }
         v_output = v_projected.clone();
@@ -149027,6 +149069,7 @@ fn _flow_mermaid_compile(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_b = CoreValue::Null;
     let mut v_back_edges = CoreValue::Null;
     let mut v_bad_ambiguity = CoreValue::Null;
+    let mut v_bad_duplicate = CoreValue::Null;
     let mut v_before_end = CoreValue::Null;
     let mut v_binding_only = CoreValue::Null;
     let mut v_body = CoreValue::Null;
@@ -149035,6 +149078,7 @@ fn _flow_mermaid_compile(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_body_index = CoreValue::Null;
     let mut v_body_info = CoreValue::Null;
     let mut v_body_step = CoreValue::Null;
+    let mut v_branch_path = CoreValue::Null;
     let mut v_closes_cycle = CoreValue::Null;
     let mut v_compatible = CoreValue::Null;
     let mut v_compile_id = CoreValue::Null;
@@ -149046,7 +149090,6 @@ fn _flow_mermaid_compile(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_conditions = CoreValue::Null;
     let mut v_decision = CoreValue::Null;
     let mut v_directives = CoreValue::Null;
-    let mut v_duplicate = CoreValue::Null;
     let mut v_edge = CoreValue::Null;
     let mut v_edge_line_number = CoreValue::Null;
     let mut v_edges = CoreValue::Null;
@@ -149111,6 +149154,7 @@ fn _flow_mermaid_compile(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_node_bindings = CoreValue::Null;
     let mut v_not_self = CoreValue::Null;
     let mut v_one_incoming = CoreValue::Null;
+    let mut v_only_producer = CoreValue::Null;
     let mut v_options = CoreValue::Null;
     let mut v_opts = CoreValue::Null;
     let mut v_order = CoreValue::Null;
@@ -149121,9 +149165,11 @@ fn _flow_mermaid_compile(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_parent_guard = CoreValue::Null;
     let mut v_parts = CoreValue::Null;
     let mut v_path = CoreValue::Null;
+    let mut v_paths = CoreValue::Null;
     let mut v_points_backward = CoreValue::Null;
     let mut v_producer = CoreValue::Null;
     let mut v_producer_count = CoreValue::Null;
+    let mut v_producer_names = CoreValue::Null;
     let mut v_producers = CoreValue::Null;
     let mut v_program = CoreValue::Null;
     let mut v_reachable = CoreValue::Null;
@@ -149133,16 +149179,21 @@ fn _flow_mermaid_compile(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_resolved = CoreValue::Null;
     let mut v_returns = CoreValue::Null;
     let mut v_same_only = CoreValue::Null;
+    let mut v_seen_field = CoreValue::Null;
     let mut v_self = CoreValue::Null;
     let mut v_self_loop = CoreValue::Null;
     let mut v_self_while = CoreValue::Null;
+    let mut v_shared_output = CoreValue::Null;
+    let mut v_sibling_branches = CoreValue::Null;
     let mut v_signature = CoreValue::Null;
     let mut v_signature_text = CoreValue::Null;
     let mut v_starts_if = CoreValue::Null;
     let mut v_starts_while = CoreValue::Null;
     let mut v_step = CoreValue::Null;
     let mut v_steps = CoreValue::Null;
+    let mut v_terminal_field_order = CoreValue::Null;
     let mut v_terminal_fields = CoreValue::Null;
+    let mut v_terminal_producers = CoreValue::Null;
     let mut v_to = CoreValue::Null;
     let mut v_to_index = CoreValue::Null;
     let mut v_type = CoreValue::Null;
@@ -149634,6 +149685,8 @@ fn _flow_mermaid_compile(args: &[CoreValue]) -> Result<CoreValue, AxError> {
         }
     }
     v_terminal_fields = CoreValue::new_map();
+    v_terminal_producers = CoreValue::new_map();
+    v_terminal_field_order = CoreValue::new_list();
     v_returns = CoreValue::new_map();
     for v_id in core_iter(&v_compile_order)? {
         let mut v_id = v_id;
@@ -149656,25 +149709,71 @@ fn _flow_mermaid_compile(args: &[CoreValue]) -> Result<CoreValue, AxError> {
                 for v_field in core_iter(&v_outputs)? {
                     let mut v_field = v_field;
                     v_name = core_get(&v_field, &CoreValue::from("name"), CoreValue::from(""));
-                    v_duplicate = core_map_contains(&[v_terminal_fields.clone(), v_name.clone()])?;
-                    if core_truthy(&v_duplicate) {
-                        v_message = core_string_format(&[
-                            CoreValue::from(
-                                "Output field \"{}\" is produced by multiple terminal nodes",
-                            ),
-                            v_name.clone(),
-                        ])?;
-                        _flow_mermaid_fail(&[v_message.clone(), CoreValue::Num(1f64)])?;
+                    v_seen_field = core_map_contains(&[v_terminal_fields.clone(), v_name.clone()])?;
+                    v_field_producers =
+                        core_get(&v_terminal_producers, &v_name.clone(), v_empty_list.clone());
+                    if core_truthy(&v_seen_field) {
+                    } else {
+                        core_set(&v_terminal_fields, v_name.clone(), v_field.clone())?;
+                        core_append(&v_terminal_field_order, v_name.clone())?;
+                        v_field_producers = CoreValue::new_list();
                     }
-                    core_set(&v_terminal_fields, v_name.clone(), v_field.clone())?;
-                    v_path = core_string_format(&[
-                        CoreValue::from("{}Result.{}"),
-                        v_id.clone(),
+                    core_append(&v_field_producers, v_id.clone())?;
+                    core_set(
+                        &v_terminal_producers,
                         v_name.clone(),
-                    ])?;
-                    core_set(&v_returns, v_name.clone(), v_path.clone())?;
+                        v_field_producers.clone(),
+                    )?;
                 }
             }
+        }
+    }
+    for v_name in core_iter(&v_terminal_field_order)? {
+        let mut v_name = v_name;
+        v_field_producers = core_get(&v_terminal_producers, &v_name.clone(), v_empty_list.clone());
+        v_producer_count = core_len(&[v_field_producers.clone()])?;
+        v_shared_output = core_gt(&[v_producer_count.clone(), CoreValue::Num(1f64)])?;
+        if core_truthy(&v_shared_output) {
+            v_sibling_branches =
+                _flow_mermaid_guards_compatible(&[v_field_producers.clone(), v_guards.clone()])?;
+            v_bad_duplicate = core_not(&[v_sibling_branches.clone()])?;
+            if core_truthy(&v_bad_duplicate) {
+                v_producer_names = core_string_join_intrinsic(&[
+                    CoreValue::from(", "),
+                    v_field_producers.clone(),
+                ])?;
+                v_message = core_string_format(&[
+                    CoreValue::from(
+                        "Output field \"{}\" is produced by multiple terminal nodes: {}",
+                    ),
+                    v_name.clone(),
+                    v_producer_names.clone(),
+                ])?;
+                _flow_mermaid_fail(&[v_message.clone(), CoreValue::Num(1f64)])?;
+            }
+            v_paths = CoreValue::new_list();
+            for v_producer in core_iter(&v_field_producers)? {
+                let mut v_producer = v_producer;
+                v_branch_path = core_string_format(&[
+                    CoreValue::from("{}Result.{}"),
+                    v_producer.clone(),
+                    v_name.clone(),
+                ])?;
+                core_append(&v_paths, v_branch_path.clone())?;
+            }
+            core_set(&v_returns, v_name.clone(), v_paths.clone())?;
+        } else {
+            v_only_producer = core_list_get(&[
+                v_field_producers.clone(),
+                CoreValue::Num(0f64),
+                CoreValue::from(""),
+            ])?;
+            v_path = core_string_format(&[
+                CoreValue::from("{}Result.{}"),
+                v_only_producer.clone(),
+                v_name.clone(),
+            ])?;
+            core_set(&v_returns, v_name.clone(), v_path.clone())?;
         }
     }
     core_set(&v_flow, CoreValue::from("returns"), v_returns.clone())?;

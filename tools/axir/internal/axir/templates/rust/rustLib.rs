@@ -12800,7 +12800,19 @@ fn run_flow_mermaid_fixture(fixture: &Value) -> AxResult<()> {
     let expected = fixture.get("expected_rerendered").or_else(|| fixture.get("expected_rendered")).unwrap_or(&Value::Null);
     expect_json_equal("flow mermaid render", &Value::String(first.to_string()), expected)?;
     let second = flow_with_bindings(&first.to_string(), bindings);
-    expect_json_equal("flow mermaid canonical roundtrip", &Value::String(second.to_string()), expected)
+    expect_json_equal("flow mermaid canonical roundtrip", &Value::String(second.to_string()), expected)?;
+    if operation == "forward" {
+        let responses = fixture.get("responses").and_then(Value::as_array).cloned().unwrap_or_default();
+        let mut client = FixtureClient::scripted(responses, router_default_features());
+        let mut runnable = first;
+        let input = fixture.get("input").cloned().unwrap_or_else(|| json!({}));
+        let output = runnable.forward(&mut client, input)?;
+        expect_json_equal("flow mermaid forward output", &output, fixture.get("expected_output").unwrap_or(&Value::Null))?;
+        if let Some(expected) = fixture.get("expected_request_count") {
+            expect_json_equal("flow mermaid request count", &json!(client.requests.len()), expected)?;
+        }
+    }
+    Ok(())
 }
 
 fn run_optimize_fixture(fixture: &Value) -> AxResult<()> {

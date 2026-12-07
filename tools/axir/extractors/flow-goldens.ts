@@ -1240,6 +1240,18 @@ const writeMermaidFixtures = () => {
         expected: 'produced by alpha and beta at the same distance',
       },
       {
+        name: 'mermaid-error-duplicate-terminal-output',
+        document: [
+          'flowchart TD',
+          '%%ax split: topicText:string -> questionText:string',
+          '%%ax alpha: questionText:string -> answerText:string',
+          '%%ax beta: questionText:string -> answerText:string',
+          'split --> alpha & beta',
+        ],
+        expected:
+          'Output field "answerText" is produced by multiple terminal nodes: alpha, beta',
+      },
+      {
         name: 'mermaid-error-missing-condition',
         document: [
           'flowchart TD',
@@ -1803,6 +1815,68 @@ const writeNodeControlPathFixtures = async () => {
   }
 };
 
+// Sibling branches of one decision may end the flow with the same output
+// field; the flow returns whichever branch ran, whether it is the first or
+// the last producer of that field.
+const writeMermaidForwardFixtures = async () => {
+  const document = [
+    'flowchart TD',
+    '  %%ax triage: ticketText:string -> kind:class "bug, billing"',
+    '  %%ax bugReply: ticketText:string -> replyText:string',
+    '  %%ax billingReply: ticketText:string -> replyText:string',
+    '  triage{kind}',
+    '  triage -->|bug| bugReply',
+    '  triage -->|billing| billingReply',
+  ].join('\n');
+  const cases = [
+    {
+      name: 'mermaid-branch-shared-terminal-output-first',
+      input: { ticketText: 'The export button crashes.' },
+      responses: [
+        { content: 'Kind: bug' },
+        { content: 'Reply Text: Fix scheduled' },
+      ],
+    },
+    {
+      name: 'mermaid-branch-shared-terminal-output-last',
+      input: { ticketText: 'I was charged twice.' },
+      responses: [
+        { content: 'Kind: billing' },
+        { content: 'Reply Text: Refund issued' },
+      ],
+    },
+  ];
+  for (const { name, input, responses } of cases) {
+    let requests = 0;
+    const ai = new AxMockAIService({
+      features: { functions: false, streaming: false },
+      chatResponse: async () => {
+        const content = responses[requests]?.content ?? '';
+        requests++;
+        return { results: [{ index: 0, content }] } as never;
+      },
+    });
+    const wf = flow(document);
+    const rendered = String(wf);
+    const rerendered = String(flow(rendered));
+    const output = await wf.forward(ai, input);
+    writeFixture(flowDir, `${name}.json`, {
+      kind: 'flow_mermaid',
+      name,
+      operation: 'forward',
+      source: source(name, { rendered, rerendered, output }),
+      document,
+      condition_names: [],
+      expected_rendered: rendered,
+      expected_rerendered: rerendered,
+      input,
+      responses,
+      expected_output: output,
+      expected_request_count: requests,
+    });
+  }
+};
+
 writeProgramFixtures();
 writePlanFixtures();
 await runSimpleForward();
@@ -1814,5 +1888,6 @@ await writeControlFlowRuntimeFixtures();
 writeDemoFixture();
 writeMermaidFixtures();
 await writeNodeControlPathFixtures();
+await writeMermaidForwardFixtures();
 
 console.log('wrote TS-derived AxFlow AxIR conformance fixtures');

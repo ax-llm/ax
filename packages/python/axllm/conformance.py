@@ -2128,6 +2128,12 @@ def _run_flow_mermaid(fixture):
     _assert_equal(str(first), expected, "flow mermaid render")
     second = flow(str(first), bindings)
     _assert_equal(str(second), expected, "flow mermaid canonical roundtrip")
+    if operation == "forward":
+        client = ConformanceScriptedAI(fixture.get("responses") or [], [], [])
+        output = first.forward(client, fixture.get("input") or {}, {})
+        _assert_equal(output, fixture["expected_output"], "flow mermaid forward output")
+        if "expected_request_count" in fixture and len(client.requests) != fixture["expected_request_count"]:
+            raise FixtureError(f"expected {fixture['expected_request_count']} requests, got {len(client.requests)}")
 
 
 def _run_optimize(fixture):

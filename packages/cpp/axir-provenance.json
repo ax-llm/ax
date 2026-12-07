@@ -4,8 +4,8 @@
   "emitted_functions": 1173,
   "files": {
     "axllm/axllm.cpp": {
-      "emitted_lines": 54225,
-      "total_lines": 65150
+      "emitted_lines": 54270,
+      "total_lines": 65195
     }
   }
 }
