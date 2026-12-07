@@ -896,6 +896,11 @@ export const apiCall = async <TRequest = unknown, TResponse = unknown>(
             console.log(`[AxAI] Respecting Retry-After header: ${delay}ms`);
           }
         }
+        // Release the connection held by the unread body before retrying.
+        if (!errorResponseBodyRead) {
+          await res.body?.cancel().catch(() => {});
+        }
+
         attempt++;
         updateRetryMetrics(metrics);
 
