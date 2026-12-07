@@ -4241,7 +4241,7 @@
       "status": "open",
       "title": "Keep CRLF split across MCP Streamable HTTP SSE chunks",
       "createdAt": "2026-12-07",
-      "sourcePR": null,
+      "sourcePR": 961,
       "sourceCommit": "f72a5d8562521b1bcf65e8c6fd88493e00d971d0",
       "tsPaths": [
         "src/ax/mcp/transports/httpStreamTransport.ts",
