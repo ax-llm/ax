@@ -946,6 +946,7 @@ function collectQualityFailures(rel, html, failures) {
       'provider-router',
       'production-loop',
       'axir-compiler',
+      'flow-mermaid',
     ]) {
       if (!new RegExp(`data-svg=(?:"${svg}"|${svg}[\\s>])`).test(html)) {
         failures.push(`${rel}: homepage missing inline diagram ${svg}`);
@@ -968,7 +969,18 @@ function collectQualityFailures(rel, html, failures) {
     if (!hasClass(html, 'figure', 'home-code-block')) {
       failures.push(`${rel}: homepage missing highlighted code panels`);
     }
-    if (countOccurrences(html, 'data-home-code-panel') < 48) {
+    for (const flowTerm of [
+      'Rules in the signature',
+      'Write a whole workflow as a Mermaid diagram.',
+      '%%ax triage',
+    ]) {
+      if (!html.includes(flowTerm)) {
+        failures.push(
+          `${rel}: homepage missing flow/signature term ${flowTerm}`
+        );
+      }
+    }
+    if (countOccurrences(html, 'data-home-code-panel') < 54) {
       failures.push(
         `${rel}: homepage missing multilingual rotating code variants`
       );

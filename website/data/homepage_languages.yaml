@@ -45,14 +45,32 @@ languages:
         const extract = ax(
           "doc:string -> names:string[], dates:date[], amounts:number[]"
         );
-    signatureFluent:
-      filename: fields.ts
+    signatureRich:
+      filename: triage.ts
       code: |
-        const sig = f()
-          .input("document", f.string().min(10))
-          .output("summary", f.string().max(500))
-          .output("tags", f.string().array())
-          .build();
+        const triage = ax(`
+          ticket:string(max 2000) ->
+          contact:object{
+            name:string,
+            email:string(format email)
+          },
+          priority:number(min 1, max 5)
+        `);
+    flowMermaid:
+      filename: support.ts
+      code: |
+        const support = flow(`flowchart TD
+          %%ax triage: ticket:string -> kind:class "bug, billing"
+          %%ax bugReply: ticket:string -> draft:string
+          %%ax billingReply: ticket:string -> draft:string
+          %%ax polish: draft:string -> reply:string(max 300)
+          triage{kind}
+          triage -->|bug| bugReply
+          triage -->|billing| billingReply
+          bugReply & billingReply --> polish
+        `);
+
+        const { reply } = await support.forward(llm, { ticket });
     signatureSchema:
       filename: schema.ts
       code: |
@@ -155,13 +173,32 @@ languages:
         extract = ax(
             "doc:string -> names:string[], dates:date[], amounts:number[]"
         )
-    signatureFluent:
-      filename: fields.py
+    signatureRich:
+      filename: triage.py
       code: |
-        analyze = ax(
-            "document:string -> summary:string, tags:string[]"
-        )
-        result = analyze.forward(llm, {"document": text})
+        triage = ax("""
+          ticket:string(max 2000) ->
+          contact:object{
+            name:string,
+            email:string(format email)
+          },
+          priority:number(min 1, max 5)
+        """)
+    flowMermaid:
+      filename: support.py
+      code: |
+        support = flow("""flowchart TD
+          %%ax triage: ticket:string -> kind:class "bug, billing"
+          %%ax bugReply: ticket:string -> draft:string
+          %%ax billingReply: ticket:string -> draft:string
+          %%ax polish: draft:string -> reply:string(max 300)
+          triage{kind}
+          triage -->|bug| bugReply
+          triage -->|billing| billingReply
+          bugReply & billingReply --> polish
+        """)
+
+        result = support.forward(llm, {"ticket": ticket})
     signatureSchema:
       filename: schema.py
       code: |
@@ -265,13 +302,33 @@ languages:
         var extract = Ax.ax(
           "doc:string -> names:string[], dates:date[], amounts:number[]"
         );
-    signatureFluent:
-      filename: Fields.java
+    signatureRich:
+      filename: Triage.java
       code: |
-        var analyze = Ax.ax(
-          "document:string -> summary:string, tags:string[]"
-        );
-        var result = analyze.forward(llm, Map.of("document", text));
+        var triage = Ax.ax("""
+            ticket:string(max 2000) ->
+            contact:object{
+              name:string,
+              email:string(format email)
+            },
+            priority:number(min 1, max 5)
+            """);
+    flowMermaid:
+      filename: Support.java
+      code: |
+        AxFlow support = Ax.flow("""
+            flowchart TD
+              %%ax triage: ticket:string -> kind:class "bug, billing"
+              %%ax bugReply: ticket:string -> draft:string
+              %%ax billingReply: ticket:string -> draft:string
+              %%ax polish: draft:string -> reply:string(max 300)
+              triage{kind}
+              triage -->|bug| bugReply
+              triage -->|billing| billingReply
+              bugReply & billingReply --> polish
+            """);
+
+        var result = support.forward(llm, Map.of("ticket", ticket));
     signatureSchema:
       filename: Schema.java
       code: |
@@ -372,13 +429,32 @@ languages:
         auto extract = axllm::ax(
           "doc:string -> names:string[], dates:date[], amounts:number[]"
         );
-    signatureFluent:
-      filename: fields.cpp
+    signatureRich:
+      filename: triage.cpp
       code: |
-        auto analyze = axllm::ax(
-          "document:string -> summary:string, tags:string[]"
-        );
-        auto result = analyze.forward(*llm, axllm::object({{"document", text}}));
+        auto triage = axllm::ax(R"(
+          ticket:string(max 2000) ->
+          contact:object{
+            name:string,
+            email:string(format email)
+          },
+          priority:number(min 1, max 5)
+        )");
+    flowMermaid:
+      filename: support.cpp
+      code: |
+        std::string mermaid = R"(flowchart TD
+          %%ax triage: ticket:string -> kind:class "bug, billing"
+          %%ax bugReply: ticket:string -> draft:string
+          %%ax billingReply: ticket:string -> draft:string
+          %%ax polish: draft:string -> reply:string(max 300)
+          triage{kind}
+          triage -->|bug| bugReply
+          triage -->|billing| billingReply
+          bugReply & billingReply --> polish)";
+        auto support = axllm::flow(mermaid);
+
+        auto result = support.forward(*llm, axllm::object({{"ticket", ticket}}));
     signatureSchema:
       filename: schema.cpp
       code: |
@@ -481,15 +557,32 @@ languages:
           "doc:string -> names:string[], dates:date[], amounts:number[]",
           nil,
         )
-    signatureFluent:
-      filename: fields.go
+    signatureRich:
+      filename: triage.go
       code: |
-        analyze := ax.NewAx(
-          "document:string -> summary:string, tags:string[]",
-          nil,
-        )
-        result, err := analyze.Forward(ctx, llm, map[string]ax.Value{
-          "document": text,
+        triage := ax.NewAx(`
+          ticket:string(max 2000) ->
+          contact:object{
+            name:string,
+            email:string(format email)
+          },
+          priority:number(min 1, max 5)
+        `, nil)
+    flowMermaid:
+      filename: support.go
+      code: |
+        support := ax.NewFlow(`flowchart TD
+          %%ax triage: ticket:string -> kind:class "bug, billing"
+          %%ax bugReply: ticket:string -> draft:string
+          %%ax billingReply: ticket:string -> draft:string
+          %%ax polish: draft:string -> reply:string(max 300)
+          triage{kind}
+          triage -->|bug| bugReply
+          triage -->|billing| billingReply
+          bugReply & billingReply --> polish`)
+
+        result, err := support.Forward(ctx, llm, map[string]ax.Value{
+          "ticket": ticket,
         }, nil)
     signatureSchema:
       filename: schema.go
@@ -592,15 +685,31 @@ languages:
         let mut extract = ax(
           "doc:string -> names:string[], dates:date[], amounts:number[]"
         )?;
-    signatureFluent:
-      filename: fields.rs
+    signatureRich:
+      filename: triage.rs
       code: |
-        let mut analyze = ax(
-          "document:string -> summary:string, tags:string[]"
-        )?;
-        let result = analyze.forward(&mut llm, json!({
-          "document": text
-        }))?;
+        let mut triage = ax(r#"
+          ticket:string(max 2000) ->
+          contact:object{
+            name:string,
+            email:string(format email)
+          },
+          priority:number(min 1, max 5)
+        "#)?;
+    flowMermaid:
+      filename: support.rs
+      code: |
+        let mut support = flow(r#"flowchart TD
+          %%ax triage: ticket:string -> kind:class "bug, billing"
+          %%ax bugReply: ticket:string -> draft:string
+          %%ax billingReply: ticket:string -> draft:string
+          %%ax polish: draft:string -> reply:string(max 300)
+          triage{kind}
+          triage -->|bug| bugReply
+          triage -->|billing| billingReply
+          bugReply & billingReply --> polish"#);
+
+        let result = support.forward(&mut llm, json!({"ticket": ticket}))?;
     signatureSchema:
       filename: schema.rs
       code: |
