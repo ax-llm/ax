@@ -2131,6 +2131,12 @@ public final class Conformance {
     assertEqual(first.toString(), expected, "flow mermaid render");
     AxFlow second = new AxFlow(first.toString(), bindings);
     assertEqual(second.toString(), expected, "flow mermaid canonical roundtrip");
+    if ("forward".equals(operation)) {
+      ConformanceScriptedAI client = new ConformanceScriptedAI(Core.asList(fixture.getOrDefault("responses", List.of())), List.of());
+      Object output = first.forward(client, Core.asMap(fixture.getOrDefault("input", Map.of())), new LinkedHashMap<>());
+      assertEqual(output, fixture.get("expected_output"), "flow mermaid forward output");
+      if (fixture.containsKey("expected_request_count") && client.requests.size() != Core.asInt(fixture.get("expected_request_count"))) throw new FixtureError("expected request count mismatch");
+    }
   }
 
   static void runOptimize(Map<String, Object> fixture) {

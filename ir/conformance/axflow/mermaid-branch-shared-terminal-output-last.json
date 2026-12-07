@@ -1,0 +1,45 @@
+{
+  "kind": "flow_mermaid",
+  "name": "mermaid-branch-shared-terminal-output-last",
+  "operation": "forward",
+  "source": {
+    "tsDerived": true,
+    "extractor": "tools/axir/extractors/flow-goldens.ts",
+    "reference": [
+      "src/ax/flow/flow.ts",
+      "src/ax/flow/steps.ts",
+      "src/ax/flow/executor.ts",
+      "src/ax/flow/executionPlanner.ts",
+      "src/ax/flow/mermaid.ts",
+      "src/ax/flow/dependencyAnalyzer.ts",
+      "src/ax/dsp/program.ts"
+    ],
+    "name": "mermaid-branch-shared-terminal-output-last",
+    "observed": {
+      "rendered": "flowchart TD\n  %%ax triage: ticketText:string -> kind:class \"bug | billing\"\n  %%ax bugReply: ticketText:string -> replyText:string\n  %%ax billingReply: ticketText:string -> replyText:string\n\n  triage{kind}\n  bugReply[Bug reply]\n  triage -->|bug| bugReply\n  billingReply[Billing reply]\n  triage -->|billing| billingReply\n",
+      "rerendered": "flowchart TD\n  %%ax triage: ticketText:string -> kind:class \"bug | billing\"\n  %%ax bugReply: ticketText:string -> replyText:string\n  %%ax billingReply: ticketText:string -> replyText:string\n\n  triage{kind}\n  bugReply[Bug reply]\n  triage -->|bug| bugReply\n  billingReply[Billing reply]\n  triage -->|billing| billingReply\n",
+      "output": {
+        "replyText": "Refund issued"
+      }
+    }
+  },
+  "document": "flowchart TD\n  %%ax triage: ticketText:string -> kind:class \"bug, billing\"\n  %%ax bugReply: ticketText:string -> replyText:string\n  %%ax billingReply: ticketText:string -> replyText:string\n  triage{kind}\n  triage -->|bug| bugReply\n  triage -->|billing| billingReply",
+  "condition_names": [],
+  "expected_rendered": "flowchart TD\n  %%ax triage: ticketText:string -> kind:class \"bug | billing\"\n  %%ax bugReply: ticketText:string -> replyText:string\n  %%ax billingReply: ticketText:string -> replyText:string\n\n  triage{kind}\n  bugReply[Bug reply]\n  triage -->|bug| bugReply\n  billingReply[Billing reply]\n  triage -->|billing| billingReply\n",
+  "expected_rerendered": "flowchart TD\n  %%ax triage: ticketText:string -> kind:class \"bug | billing\"\n  %%ax bugReply: ticketText:string -> replyText:string\n  %%ax billingReply: ticketText:string -> replyText:string\n\n  triage{kind}\n  bugReply[Bug reply]\n  triage -->|bug| bugReply\n  billingReply[Billing reply]\n  triage -->|billing| billingReply\n",
+  "input": {
+    "ticketText": "I was charged twice."
+  },
+  "responses": [
+    {
+      "content": "Kind: billing"
+    },
+    {
+      "content": "Reply Text: Refund issued"
+    }
+  ],
+  "expected_output": {
+    "replyText": "Refund issued"
+  },
+  "expected_request_count": 2
+}

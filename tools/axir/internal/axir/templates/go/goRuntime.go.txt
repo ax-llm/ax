@@ -16826,6 +16826,17 @@ func runConformanceFlowMermaid(fixture map[string]Value) {
 	assertEqual(first.String(), expected, "flow mermaid render")
 	second := NewFlow(first.String(), bindings)
 	assertEqual(second.String(), expected, "flow mermaid canonical roundtrip")
+	if operation == "forward" {
+		client := &conformanceScriptedAI{Responses: asSlice(coreGet(fixture, "responses", Array()))}
+		output, err := first.Forward(context.Background(), client, asMap(coreGet(fixture, "input", Object())), Object())
+		if err != nil {
+			panic(err)
+		}
+		assertEqual(output, coreGet(fixture, "expected_output", nil), "flow mermaid forward output")
+		if expectedCount := coreGet(fixture, "expected_request_count", nil); expectedCount != nil && len(client.Requests) != int(num(expectedCount)) {
+			panic(AxError{Category: "fixture", Message: fmt.Sprintf("expected %d requests, got %d", int(num(expectedCount)), len(client.Requests))})
+		}
+	}
 }
 
 func conformanceValidateFlowDemos(fixture map[string]Value) {

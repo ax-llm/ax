@@ -478,7 +478,20 @@ module @ax.flow version "0.1" {
         %keys = core.call intrinsic.map.keys(%spec)
         core.for %key in %keys {
           %path = core.get %spec[%key]
-          %value = core.call @flow_get_path(%state, %path)
+          %has_fallbacks = core.type_is %path type "list"
+          %value = core.call intrinsic.none()
+          core.if %has_fallbacks {
+            core.for %candidate in %path {
+              %candidate_value = core.call @flow_get_path(%state, %candidate)
+              %found = core.call intrinsic.is_not_none(%candidate_value)
+              core.if %found {
+                %value = core.let %candidate_value
+                core.break
+              }
+            }
+          } else {
+            %value = core.call @flow_get_path(%state, %path)
+          }
           core.set %projected[%key] = %value
         }
         %output = core.let %projected
@@ -2327,6 +2340,8 @@ module @ax.flow version "0.1" {
       }
 
       %terminal_fields = core.map
+      %terminal_producers = core.map
+      %terminal_field_order = core.list
       %returns = core.map
       core.for %id in %compile_order {
         %has_outgoing = core.let false
@@ -2346,16 +2361,42 @@ module @ax.flow version "0.1" {
             %outputs = core.get %info["outputs"] default %empty_list
             core.for %field in %outputs {
               %name = core.get %field["name"] default ""
-              %duplicate = core.call intrinsic.map.contains(%terminal_fields, %name)
-              core.if %duplicate {
-                %message = core.call intrinsic.string.format("Output field \"{}\" is produced by multiple terminal nodes", %name)
-                core.call @flow_mermaid_fail(%message, 1)
+              %seen_field = core.call intrinsic.map.contains(%terminal_fields, %name)
+              %field_producers = core.get %terminal_producers[%name] default %empty_list
+              core.if %seen_field {
+              } else {
+                core.set %terminal_fields[%name] = %field
+                core.append %terminal_field_order, %name
+                %field_producers = core.list
               }
-              core.set %terminal_fields[%name] = %field
-              %path = core.call intrinsic.string.format("{}Result.{}", %id, %name)
-              core.set %returns[%name] = %path
+              core.append %field_producers, %id
+              core.set %terminal_producers[%name] = %field_producers
             }
           }
+        }
+      }
+      core.for %name in %terminal_field_order {
+        %field_producers = core.get %terminal_producers[%name] default %empty_list
+        %producer_count = core.call intrinsic.len(%field_producers)
+        %shared_output = core.call intrinsic.gt(%producer_count, 1)
+        core.if %shared_output {
+          %sibling_branches = core.call @flow_mermaid_guards_compatible(%field_producers, %guards)
+          %bad_duplicate = core.call intrinsic.not(%sibling_branches)
+          core.if %bad_duplicate {
+            %producer_names = core.call intrinsic.string.join(", ", %field_producers)
+            %message = core.call intrinsic.string.format("Output field \"{}\" is produced by multiple terminal nodes: {}", %name, %producer_names)
+            core.call @flow_mermaid_fail(%message, 1)
+          }
+          %paths = core.list
+          core.for %producer in %field_producers {
+            %branch_path = core.call intrinsic.string.format("{}Result.{}", %producer, %name)
+            core.append %paths, %branch_path
+          }
+          core.set %returns[%name] = %paths
+        } else {
+          %only_producer = core.call intrinsic.list.get(%field_producers, 0, "")
+          %path = core.call intrinsic.string.format("{}Result.{}", %only_producer, %name)
+          core.set %returns[%name] = %path
         }
       }
       core.set %flow["returns"] = %returns
