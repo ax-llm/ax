@@ -25,6 +25,7 @@ This ledger tracks portable TypeScript behavior that should be migrated into AxI
 
 - `axir-2026-12-07-keep-crlf-split-across-mcp-streamable-http-sse-chunks` [axmcp] Keep CRLF split across MCP Streamable HTTP SSE chunks
   - Status: open
+  - Source PR: #961
   - Source commit: `f72a5d8562521b1bcf65e8c6fd88493e00d971d0`
   - TS paths: `src/ax/mcp/transports/httpStreamTransport.ts`, `src/ax/mcp/transports/httpStreamTransport.test.ts`
   - Impact: Generated Python, Java, C++, Go, and Rust Streamable HTTP transports may normalize line endings per network chunk, so a CRLF line ending that straddles two chunks reads as a blank line, dispatches the SSE event early, and splits a multi-line JSON-RPC data field in two.
