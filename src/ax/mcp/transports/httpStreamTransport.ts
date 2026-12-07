@@ -785,24 +785,26 @@ export class AxMCPStreamableHTTPTransport implements AxMCPTransport {
     try {
       for (;;) {
         const { done, value } = await reader.read();
-        if (done) {
-          const result = await dispatch();
-          if (result !== undefined) return result;
-          return undefined;
+        if (!done) {
+          receivedBytes += value.byteLength;
+          if (
+            receivedBytes > (this.options.maxResponseBytes ?? 16 * 1024 * 1024)
+          ) {
+            throw new Error(
+              `MCP response exceeded ${this.options.maxResponseBytes ?? 16 * 1024 * 1024} bytes`
+            );
+          }
+          buffer += decoder.decode(value, { stream: true });
         }
-        receivedBytes += value.byteLength;
-        if (
-          receivedBytes > (this.options.maxResponseBytes ?? 16 * 1024 * 1024)
-        ) {
-          throw new Error(
-            `MCP response exceeded ${this.options.maxResponseBytes ?? 16 * 1024 * 1024} bytes`
-          );
-        }
-        buffer += decoder
-          .decode(value, { stream: true })
-          .replace(/\r\n|\r/g, '\n');
-        const lines = buffer.split('\n');
-        buffer = lines.pop() ?? '';
+        // A \r\n line terminator can straddle a chunk boundary. Hold a
+        // trailing \r back until the next chunk shows what follows it, so the
+        // \n that completes it is not read as a blank line that dispatches the
+        // event early. At the end of the stream the \r ends a line on its own.
+        const heldCarriageReturn = !done && buffer.endsWith('\r') ? '\r' : '';
+        const lines = (heldCarriageReturn ? buffer.slice(0, -1) : buffer)
+          .replace(/\r\n|\r/g, '\n')
+          .split('\n');
+        buffer = (lines.pop() ?? '') + heldCarriageReturn;
         for (const line of lines) {
           if (line === '') {
             const result = await dispatch();
@@ -829,6 +831,7 @@ export class AxMCPStreamableHTTPTransport implements AxMCPTransport {
             if (!Number.isNaN(parsed)) retry = parsed;
           }
         }
+        if (done) return await dispatch();
       }
     } finally {
       reader.releaseLock();
