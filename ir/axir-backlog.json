@@ -4235,6 +4235,29 @@
       "completedAt": "2026-11-30",
       "completedByCommit": "6da344b6b933d5b3d7f7748c0f0fc89d864aa700",
       "verification": "Python, Java, C++, Go and Rust retry a cut-off responder reply unchanged up to three more times, streamed or not; streamed retries continue the delta version numbers. Fixtures recorded from TS: agent-forward-cut-off-reply-responder, agent-forward-cut-off-reply-responder-exhausted, agent-streaming-forward-cut-off-reply-responder. axir:verify:dev passes in all five ports (2228 fixtures each)."
+    },
+    {
+      "id": "axir-2026-12-07-keep-every-gemini-candidate-and-text-part",
+      "status": "open",
+      "title": "Keep every Gemini candidate and every text part",
+      "createdAt": "2026-12-07",
+      "sourcePR": null,
+      "sourceCommit": "24f2f7bccb35c06f27d8f877f09c2b50d2550711",
+      "tsPaths": [
+        "src/ax/ai/google-gemini/api.ts",
+        "src/ax/ai/google-gemini/api.test.ts",
+        "src/ax/ai/google-gemini/types.ts"
+      ],
+      "portableSurface": "axai",
+      "impact": "The TypeScript Gemini adapter now numbers each returned candidate (so sampleCount > 1 keeps every sample) and joins every non-thought text part of a candidate instead of keeping only the last. The generated Python port already does both in _gemini_normalize_chat_response; the Java, C++, Go, and Rust ports should be checked for the same behavior.",
+      "suggestedAxirWork": [
+        "Add or update the TS-derived conformance fixture.",
+        "Update AxIR/Core or descriptor data to match the portable TS behavior.",
+        "Run npm run axir:conformance:check and npm run test:axir."
+      ],
+      "completedAt": null,
+      "completedByCommit": null,
+      "verification": null
     }
   ],
   "nonPortableExemptions": [
