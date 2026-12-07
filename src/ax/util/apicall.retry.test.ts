@@ -146,8 +146,8 @@ describe('apiCall Retry-After header', () => {
     expect(result).toEqual({ result: 'success' });
   });
 
-  it('should cancel the body of a response it retries', async () => {
-    const cancel = vi.fn();
+  it('should retry without waiting for response body cancellation', async () => {
+    const cancel = vi.fn(() => new Promise<void>(() => {}));
     const mockFetch = vi
       .fn()
       .mockResolvedValueOnce(
@@ -175,7 +175,6 @@ describe('apiCall Retry-After header', () => {
 
     expect(mockFetch).toHaveBeenCalledTimes(2);
     expect(await promise).toEqual({ result: 'success' });
-    // An unread body keeps the connection busy until it is garbage collected.
     expect(cancel).toHaveBeenCalledTimes(1);
   });
 });
