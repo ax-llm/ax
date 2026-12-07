@@ -896,6 +896,12 @@ export const apiCall = async <TRequest = unknown, TResponse = unknown>(
             console.log(`[AxAI] Respecting Retry-After header: ${delay}ms`);
           }
         }
+        // Start releasing the unread body. A teed stream's cancellation can
+        // remain pending until its other branch finishes.
+        if (!errorResponseBodyRead) {
+          void res.body?.cancel().catch(() => {});
+        }
+
         attempt++;
         updateRetryMetrics(metrics);
 

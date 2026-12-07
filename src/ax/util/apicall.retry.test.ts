@@ -145,4 +145,36 @@ describe('apiCall Retry-After header', () => {
     const result = await promise;
     expect(result).toEqual({ result: 'success' });
   });
+
+  it('should retry without waiting for response body cancellation', async () => {
+    const cancel = vi.fn(() => new Promise<void>(() => {}));
+    const mockFetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(new ReadableStream({ cancel }), { status: 503 })
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ result: 'success' }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        })
+      );
+
+    const config: AxAPIConfig = {
+      url: 'https://api.example.com/test',
+      fetch: mockFetch,
+      retry: {
+        maxRetries: 3,
+        initialDelayMs: 1000,
+        maxDelayMs: 5000,
+      },
+    };
+
+    const promise = apiCall(config, { test: 'data' });
+    await vi.advanceTimersByTimeAsync(7000);
+
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+    expect(await promise).toEqual({ result: 'success' });
+    expect(cancel).toHaveBeenCalledTimes(1);
+  });
 });
