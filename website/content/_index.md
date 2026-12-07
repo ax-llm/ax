@@ -164,10 +164,10 @@ A: 9 of 12 churned accounts were on the Starter plan.
     <p>Name the inputs and outputs in one line. Use arrays, dates, numbers, and other field types to describe the result you need.</p>
   </article>
   <article class="home-code-card">
-    <div class="home-card-icon icon-teal" aria-hidden="true">F</div>
-    <h3>Fields and constraints</h3>
-{{< home-code topic="signatureFluent" group="signature-fluent" compact="true" label="Fields and constraints" >}}
-    <p>Build a signature in code when you need rules such as a maximum summary length or a list of tags.</p>
+    <div class="home-card-icon icon-teal" aria-hidden="true">R</div>
+    <h3>Rules in the signature</h3>
+{{< home-code topic="signatureRich" group="signature-rich" compact="true" label="Rules in the signature" >}}
+    <p>Add limits, formats, and nested objects right in the signature text. Ax checks every reply against them.</p>
   </article>
   <article class="home-code-card">
     <div class="home-card-icon icon-blue" aria-hidden="true">Z</div>
@@ -175,6 +175,20 @@ A: 9 of 12 churned accounts were on the Starter plan.
 {{< home-code topic="signatureSchema" group="signature-schema" compact="true" label="Structured schema output" >}}
     <p>Use a supported schema builder to define the output shape and constraints, such as a score from one to ten.</p>
   </article>
+</div>
+<div class="home-resource-row home-resource-row-tight home-flow-mermaid" id="flows-as-diagrams">
+  <div>
+    <p class="home-section-label">Flows as diagrams</p>
+    <h3>Write a whole workflow as a Mermaid diagram.</h3>
+    <p>Each step's signature goes on a <code>%%ax</code> line. Ax connects the steps by field name, turns labelled arrows into branches, and runs the diagram as one program. <code>String(flow)</code> turns it back into a diagram.</p>
+    <p><a href="/typescript/subsystems/flow/#mermaid-source" data-home-lang-href="subsystems/flow/#mermaid-source">See the flow diagram format</a>.</p>
+  </div>
+  <div>
+{{< svg "flow-mermaid" "The support flow as a diagram" >}}
+  </div>
+  <div class="home-flow-code">
+{{< home-code topic="flowMermaid" group="flow-mermaid" compact="true" label="Flow from a diagram" >}}
+  </div>
 </div>
 </section>
 

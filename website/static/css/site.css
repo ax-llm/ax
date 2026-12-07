@@ -2950,6 +2950,14 @@ pre.mermaid {
   margin: 0;
 }
 
+.home-flow-mermaid {
+  align-items: center;
+}
+
+.home-flow-mermaid > .home-flow-code {
+  grid-column: 1 / -1;
+}
+
 .home-section-label {
   color: var(--faint);
   font-size: 0.78rem;

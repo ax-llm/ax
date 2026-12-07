@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="axd" viewBox="0 0 640 310" role="img" aria-labelledby="fmer-title fmer-desc">
+  <title id="fmer-title">The support flow as a diagram</title>
+  <desc id="fmer-desc">A triage step decides the ticket kind. Bug tickets go to bugReply and billing tickets to billingReply; each writes a draft. Both feed polish, which returns the final reply of at most 300 characters.</desc>
+  <style>
+    .axd text{font-family:var(--font-sans,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif);fill:var(--ink,#132033)}
+    .axd .h{font-size:15px;font-weight:700;fill:var(--heading,#070a12)}
+    .axd .s{font-size:12.5px;fill:var(--muted,#536173)}
+    .axd .xs{font-size:11px;font-weight:600;fill:var(--faint,#758196)}
+    .axd .m{font-family:var(--font-mono,ui-monospace,Menlo,Consolas,monospace);font-size:12px}
+    .axd .box{fill:var(--panel,#fff);stroke:var(--line-strong,#c8d2de);stroke-width:1.2}
+    .axd .wire{fill:none;stroke:var(--faint,#758196);stroke-width:1.6}
+    .axd .dash{stroke-dasharray:4 4}
+    .axd .grid{fill:none;stroke:var(--line,#e3e8ee);stroke-width:1}
+    .axd .axis{fill:none;stroke:var(--line-strong,#c8d2de);stroke-width:1.4}
+    .axd .arrow{fill:var(--faint,#758196)}
+    .axd .ring{stroke:var(--panel,#fff);stroke-width:2}
+    .axd .t-blue{fill:var(--blue,#0878b8);fill-opacity:.09;stroke:var(--blue,#0878b8);stroke-opacity:.55;stroke-width:1.2}
+    .axd .f-blue{fill:var(--blue,#0878b8)}
+    .axd .k-blue{fill:none;stroke:var(--blue,#0878b8);stroke-width:1.6}
+    .axd .t-teal{fill:var(--teal,#0b8f7f);fill-opacity:.09;stroke:var(--teal,#0b8f7f);stroke-opacity:.55;stroke-width:1.2}
+    .axd .f-teal{fill:var(--teal,#0b8f7f)}
+    .axd .k-teal{fill:none;stroke:var(--teal,#0b8f7f);stroke-width:1.6}
+    .axd .t-violet{fill:var(--violet,#6d5cff);fill-opacity:.09;stroke:var(--violet,#6d5cff);stroke-opacity:.55;stroke-width:1.2}
+    .axd .f-violet{fill:var(--violet,#6d5cff)}
+    .axd .k-violet{fill:none;stroke:var(--violet,#6d5cff);stroke-width:1.6}
+    .axd .t-amber{fill:var(--amber,#9f6b12);fill-opacity:.09;stroke:var(--amber,#9f6b12);stroke-opacity:.55;stroke-width:1.2}
+    .axd .f-amber{fill:var(--amber,#9f6b12)}
+    .axd .k-amber{fill:none;stroke:var(--amber,#9f6b12);stroke-width:1.6}
+    .axd .t-green{fill:var(--green,#0a8852);fill-opacity:.09;stroke:var(--green,#0a8852);stroke-opacity:.55;stroke-width:1.2}
+    .axd .f-green{fill:var(--green,#0a8852)}
+    .axd .k-green{fill:none;stroke:var(--green,#0a8852);stroke-width:1.6}
+    .axd .t-rust{fill:var(--rust,#b34836);fill-opacity:.09;stroke:var(--rust,#b34836);stroke-opacity:.55;stroke-width:1.2}
+    .axd .f-rust{fill:var(--rust,#b34836)}
+    .axd .k-rust{fill:none;stroke:var(--rust,#b34836);stroke-width:1.6}
+    .axd .muted-dot{fill:var(--faint,#758196);fill-opacity:.45}
+    .axd .area{fill:var(--violet,#6d5cff);fill-opacity:.07}
+  </style>
+  <defs>
+    <marker id="fmer-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path class="arrow" d="M0 0L10 5L0 10z"/>
+    </marker>
+  </defs>
+  <polygon class="t-violet" points="320,16 404,58 320,100 236,58"/>
+  <text class="h" x="320" y="56" text-anchor="middle">triage</text>
+  <text class="s" x="320" y="75" text-anchor="middle">by kind</text>
+  <path class="wire" marker-end="url(#fmer-arrow)" d="M236 58C190 58 190 92 190 124"/>
+  <text class="s" x="178" y="96" text-anchor="end">bug</text>
+  <path class="wire" marker-end="url(#fmer-arrow)" d="M404 58C450 58 450 92 450 124"/>
+  <text class="s" x="462" y="96">billing</text>
+  <rect class="box" x="100" y="128" width="180" height="62" rx="10"/>
+  <text class="h" x="190" y="154" text-anchor="middle">bugReply</text>
+  <text class="s" x="190" y="175" text-anchor="middle">ticket → draft</text>
+  <rect class="box" x="360" y="128" width="180" height="62" rx="10"/>
+  <text class="h" x="450" y="154" text-anchor="middle">billingReply</text>
+  <text class="s" x="450" y="175" text-anchor="middle">ticket → draft</text>
+  <path class="wire" marker-end="url(#fmer-arrow)" d="M190 190C190 218 290 210 290 232"/>
+  <path class="wire" marker-end="url(#fmer-arrow)" d="M450 190C450 218 350 210 350 232"/>
+  <rect class="t-green" x="210" y="236" width="220" height="62" rx="10"/>
+  <text class="h" x="320" y="262" text-anchor="middle">polish</text>
+  <text class="s" x="320" y="283" text-anchor="middle">draft → reply(max 300)</text>
+</svg>
