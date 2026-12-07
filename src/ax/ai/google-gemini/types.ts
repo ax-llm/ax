@@ -227,6 +227,7 @@ export type AxAIGoogleGeminiChatResponse = {
   responseId?: string;
   modelVersion?: string;
   candidates: {
+    index?: number;
     content: AxAIGoogleGeminiContent;
 
     finishReason:
