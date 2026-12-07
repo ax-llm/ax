@@ -420,6 +420,33 @@ describe('AxMCPStreamableHTTPTransport', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it('cancels a retried response body without waiting for it', async () => {
+    const cancel = vi.fn(() => new Promise<void>(() => {}));
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(new ReadableStream({ cancel }), { status: 503 })
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({ jsonrpc: '2.0', id: 'list-1', result: {} })
+      );
+    vi.stubGlobal('fetch', fetchMock);
+    const transport = new AxMCPStreamableHTTPTransport(
+      'https://mcp.example/mcp',
+      { retry: { maxAttempts: 2, baseDelayMs: 0 } }
+    );
+
+    await expect(
+      transport.send({
+        jsonrpc: '2.0',
+        id: 'list-1',
+        method: 'tools/list',
+      })
+    ).resolves.toMatchObject({ id: 'list-1' });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(cancel).toHaveBeenCalledTimes(1);
+  });
+
   it('does not retry ambiguous tools/call requests', async () => {
     const fetchMock = vi.fn(async () => new Response('', { status: 503 }));
     vi.stubGlobal('fetch', fetchMock);
