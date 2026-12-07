@@ -903,6 +903,9 @@ export class AxMCPStreamableHTTPTransport implements AxMCPTransport {
         return response;
       }
       const delayMs = this.retryDelayMs(response, attempt);
+      // Start releasing the unread body. A teed stream's cancellation can
+      // remain pending until its other branch finishes.
+      void response.body?.cancel().catch(() => {});
       await this.delay(delayMs, init.signal ?? undefined);
     }
   }
