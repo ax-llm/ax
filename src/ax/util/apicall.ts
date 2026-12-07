@@ -578,6 +578,26 @@ function calculateRetryDelay(
   return delay * (0.75 + Math.random() * 0.5);
 }
 
+// Wait before a retry, but stop as soon as the attempt's signal aborts, which
+// the caller's abort does; the next attempt then throws AxAIServiceAbortedError.
+function waitForRetry(delayMs: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal?.aborted) {
+      resolve();
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, delayMs);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
 function parseRetryAfter(header: string | null): number | undefined {
   if (!header) return undefined;
 
@@ -914,7 +934,10 @@ export const apiCall = async <TRequest = unknown, TResponse = unknown>(
           'metrics.lastRetryTime': metrics.lastRetryTime,
         });
 
-        await new Promise((resolve) => setTimeout(resolve, delay));
+        // The request timeout does not cover the wait; a caller abort ends it.
+        clearTimeout(timeoutId);
+        timeoutId = undefined;
+        await waitForRetry(delay, combinedAbortController.signal);
         continue;
       }
 
@@ -1188,7 +1211,10 @@ export const apiCall = async <TRequest = unknown, TResponse = unknown>(
           'metrics.lastRetryTime': metrics.lastRetryTime,
         });
 
-        await new Promise((resolve) => setTimeout(resolve, delay));
+        // The request timeout does not cover the wait; a caller abort ends it.
+        clearTimeout(timeoutId);
+        timeoutId = undefined;
+        await waitForRetry(delay, combinedAbortController.signal);
         continue;
       }
 
