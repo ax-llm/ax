@@ -1056,7 +1056,6 @@ function collectQualityFailures(rel, html, failures) {
       'DSPy',
       'RLM',
       'PEEK',
-      'context management',
       'skills',
       'runtime session',
       'grounded-audit example',

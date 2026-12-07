@@ -4584,19 +4584,6 @@ pre.mermaid {
   color: var(--heading);
 }
 
-.home-skills-note {
-  margin: 1rem 0 0;
-  color: var(--muted);
-  font-size: 0.92rem;
-  line-height: 1.55;
-}
-
-.home-skills-note a {
-  color: var(--heading);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
 .home-actions .home-hero-stats {
   margin: 0 0 0 0.4rem;
   align-self: center;
