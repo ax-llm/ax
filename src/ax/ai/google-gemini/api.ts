@@ -1626,8 +1626,9 @@ class AxAIGoogleGeminiImpl
   ): AxChatResponse => {
     let mapsWidgetToken: string | undefined;
     const results: AxChatResponseResult[] = resp.candidates?.map(
-      (candidate) => {
-        const result: AxChatResponseResult = { index: 0 };
+      (candidate, i) => {
+        // The API omits index 0 (proto3 default) and numbers the rest.
+        const result: AxChatResponseResult = { index: candidate.index ?? i };
 
         switch (candidate.finishReason) {
           case 'MAX_TOKENS':
@@ -1716,7 +1717,7 @@ class AxAIGoogleGeminiImpl
                 ...(thoughtSignature ? { signature: thoughtSignature } : {}),
               });
             } else {
-              result.content = part.text;
+              result.content = (result.content ?? '') + part.text;
             }
             continue;
           }

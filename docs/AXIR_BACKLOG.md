@@ -30,6 +30,13 @@ This ledger tracks portable TypeScript behavior that should be migrated into AxI
   - TS paths: `src/ax/mcp/transports/httpStreamTransport.ts`, `src/ax/mcp/transports/httpStreamTransport.test.ts`
   - Impact: Generated Python, Java, C++, Go, and Rust Streamable HTTP transports may normalize line endings per network chunk, so a CRLF line ending that straddles two chunks reads as a blank line, dispatches the SSE event early, and splits a multi-line JSON-RPC data field in two.
   - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
+- `axir-2026-12-07-keep-every-gemini-candidate-and-text-part` [axai] Keep every Gemini candidate and every text part
+  - Status: open
+  - Source PR: #962
+  - Source commit: `24f2f7bccb35c06f27d8f877f09c2b50d2550711`
+  - TS paths: `src/ax/ai/google-gemini/api.ts`, `src/ax/ai/google-gemini/api.test.ts`, `src/ax/ai/google-gemini/types.ts`
+  - Impact: The TypeScript Gemini adapter now numbers each returned candidate (so sampleCount > 1 keeps every sample) and joins every non-thought text part of a candidate instead of keeping only the last. The generated ports should be checked for the same behavior.
+  - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
 
 ## Done
 

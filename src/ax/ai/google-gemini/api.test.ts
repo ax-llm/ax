@@ -958,6 +958,89 @@ describe('AxAIGoogleGemini model key preset merging', () => {
     expect(capture.lastBody?.generationConfig?.candidateCount).toBe(3);
   });
 
+  it('gives each returned candidate its own result index', async () => {
+    const ai = new AxAIGoogleGemini({
+      apiKey: 'key',
+      config: { model: AxAIGoogleGeminiModel.Gemini25Flash },
+      models: [],
+    });
+
+    // The API omits index 0 (proto3 default) and numbers the rest.
+    const fetch = createMockFetch(
+      {
+        candidates: [
+          {
+            content: { parts: [{ text: 'first' }] },
+            finishReason: 'STOP',
+          },
+          {
+            content: { parts: [{ text: 'second' }] },
+            finishReason: 'STOP',
+            index: 1,
+          },
+        ],
+      },
+      {}
+    );
+
+    ai.setOptions({ fetch });
+
+    const res = await ai.chat(
+      {
+        chatPrompt: [{ role: 'user', content: 'hi' }],
+        modelConfig: { n: 2 },
+      },
+      { stream: false }
+    );
+
+    if (res instanceof ReadableStream) {
+      throw new Error('expected a non-streaming response');
+    }
+    expect(res.results.map((r) => [r.index, r.content])).toEqual([
+      [0, 'first'],
+      [1, 'second'],
+    ]);
+  });
+
+  it('keeps every text part of a candidate, not only the last', async () => {
+    const ai = new AxAIGoogleGemini({
+      apiKey: 'key',
+      config: { model: AxAIGoogleGeminiModel.Gemini25Flash },
+      models: [],
+    });
+
+    const fetch = createMockFetch(
+      {
+        candidates: [
+          {
+            content: {
+              parts: [
+                { text: 'Hello, ' },
+                { functionCall: { name: 'lookup', args: { q: 'x' } } },
+                { text: 'world' },
+              ],
+            },
+            finishReason: 'STOP',
+          },
+        ],
+      },
+      {}
+    );
+
+    ai.setOptions({ fetch });
+
+    const res = await ai.chat(
+      { chatPrompt: [{ role: 'user', content: 'hi' }] },
+      { stream: false }
+    );
+
+    if (res instanceof ReadableStream) {
+      throw new Error('expected a non-streaming response');
+    }
+    expect(res.results[0]?.content).toBe('Hello, world');
+    expect(res.results[0]?.functionCalls?.[0]?.function.name).toBe('lookup');
+  });
+
   it.each([
     AxAIGoogleGeminiModel.Gemini38Flash,
     AxAIGoogleGeminiModel.Gemini37Flash,
