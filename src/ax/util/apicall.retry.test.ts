@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { type AxAPIConfig, apiCall } from './apicall.js';
+import {
+  type AxAPIConfig,
+  AxAIServiceAbortedError,
+  apiCall,
+} from './apicall.js';
 
 describe('apiCall Retry-After header', () => {
   beforeEach(() => {
@@ -144,6 +148,43 @@ describe('apiCall Retry-After header', () => {
     expect(mockFetch).toHaveBeenCalledTimes(2);
     const result = await promise;
     expect(result).toEqual({ result: 'success' });
+  });
+
+  it('stops waiting for a retry when the caller aborts', async () => {
+    const mockFetch = vi.fn().mockResolvedValue(
+      new Response('Too Many Requests', {
+        status: 429,
+        headers: { 'Retry-After': '5' },
+      })
+    );
+    const abortController = new AbortController();
+
+    const config: AxAPIConfig = {
+      url: 'https://api.example.com/test',
+      fetch: mockFetch,
+      abortSignal: abortController.signal,
+      retry: {
+        maxRetries: 3,
+        initialDelayMs: 1000,
+        maxDelayMs: 10000,
+      },
+    };
+
+    const promise = apiCall(config, { test: 'data' });
+    const outcome = promise.then(
+      () => 'resolved',
+      (error: unknown) => error
+    );
+
+    await vi.advanceTimersByTimeAsync(100);
+    abortController.abort('caller gave up');
+    await vi.advanceTimersByTimeAsync(1);
+
+    // The 5s Retry-After wait is cut short; no second request is sent.
+    expect(await Promise.race([outcome, 'still waiting'])).toBeInstanceOf(
+      AxAIServiceAbortedError
+    );
+    expect(mockFetch).toHaveBeenCalledTimes(1);
   });
 
   it('should retry without waiting for response body cancellation', async () => {
