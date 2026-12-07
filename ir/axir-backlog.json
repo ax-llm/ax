@@ -4286,7 +4286,7 @@
       "status": "open",
       "title": "Cancel retried MCP Streamable HTTP response body",
       "createdAt": "2026-12-07",
-      "sourcePR": null,
+      "sourcePR": 966,
       "sourceCommit": "7dbcb2fcb6cf620f9381f0e5538f64111de75dff",
       "tsPaths": [
         "src/ax/mcp/transports/httpStreamTransport.ts",
