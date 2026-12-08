@@ -1,5 +1,11 @@
 # Changelog
 
+## [25.4.21](https://github.com/ax-llm/ax/compare/25.4.20...25.4.21) (2026-12-08)
+
+### Bug Fixes
+
+* **mcp:** cancel retried Streamable HTTP response bodies without blocking retries ([#971](https://github.com/ax-llm/ax/issues/971)) ([af0b4fc](https://github.com/ax-llm/ax/commit/af0b4fcf5b31114be549acc40dbfb9eee006271e)), closes [#966](https://github.com/ax-llm/ax/issues/966)
+
 ## [25.4.20](https://github.com/ax-llm/ax/compare/25.4.19...25.4.20) (2026-12-08)
 
 ### Bug Fixes

@@ -6,112 +6,112 @@
       "type": "archive",
       "description": "Use when writing Go code with `github.com/ax-llm/ax/packages/go` for using the generated Ax package, factory functions, package docs, examples, and API reference.",
       "url": "ax-go-llm/skill.tar.gz",
-      "digest": "sha256:d894fc8d9b9d1c8da9a1c3fe4cb2021b7328fbcc3068c06a9325fefe584242fb"
+      "digest": "sha256:c94c43bf1dedf760c5b66952eaf5ff8ef7f12a21001b4f47b380dff89fde8a12"
     },
     {
       "name": "ax-go-ai",
       "type": "skill-md",
       "description": "Use when writing Go code with `github.com/ax-llm/ax/packages/go` for named deployment profiles, generic provider clients, model selection, OpenAI-compatible calls, Responses, Gemini, Anthropic, routers, and balancers.",
       "url": "ax-go-ai/SKILL.md",
-      "digest": "sha256:4122c7433ff29a393228ae233b0a4de2819a3b5bab2ea03d8a182d3f25008d1d"
+      "digest": "sha256:014e498194b9b9cd81cf445dd01542ac98ae3501fc7b56c3c3ec2336d806c3c5"
     },
     {
       "name": "ax-go-typesafe",
       "type": "skill-md",
       "description": "Use when writing Go code with `github.com/ax-llm/ax/packages/go` for Typesafe Jev image inputs, boolean/class/rubric score/box signatures, decision evidence and provenance, native Noul/Choice/Score/Box, structured criteria and hybrid generation.",
       "url": "ax-go-typesafe/SKILL.md",
-      "digest": "sha256:5e8b998506c75658c8358b88f36a58b0a37b85f5a356c6157045b50c9151db4d"
+      "digest": "sha256:c46783deef5e388166f69d075ec26218ec4ba8496d3aa9c68c5d18a35ed701cc"
     },
     {
       "name": "ax-go-audio",
       "type": "skill-md",
       "description": "Use when writing Go code with `github.com/ax-llm/ax/packages/go` for audio input/output, OpenAI Responses audio mapping, realtime event folding, and generated package audio examples.",
       "url": "ax-go-audio/SKILL.md",
-      "digest": "sha256:c0cd49151c1cabc73561266eec6364a323ae0dde42852d4298cd48e9f257bbff"
+      "digest": "sha256:a848303ba2e63496c8eedded7a6f205b25c0c6f6b6eed0d77202c98b3c276db5"
     },
     {
       "name": "ax-go-signature",
       "type": "skill-md",
       "description": "Use when writing Go code with `github.com/ax-llm/ax/packages/go` for string signatures, field descriptors, JSON schema output, validation, and typed tool argument shapes.",
       "url": "ax-go-signature/SKILL.md",
-      "digest": "sha256:05d679922065e48c5793d7c7ffd66a310c4df8fc210b015b4700edc6705b9be4"
+      "digest": "sha256:b4fee5c914e4e2c09771596116f6d6cf0b91f0af0b883bb859ef70711619d06f"
     },
     {
       "name": "ax-go-gen",
       "type": "skill-md",
       "description": "Use when writing Go code with `github.com/ax-llm/ax/packages/go` for AxGen programs, forward calls, indexed multi-sampling, result pickers, streaming, tools, assertions, traces, usage, and output parsing.",
       "url": "ax-go-gen/SKILL.md",
-      "digest": "sha256:9afdd55abb2e0b6460898d4130c45f04c74082fd7d361de2e374254a10b7b622"
+      "digest": "sha256:cf90518ba6c45d63569fa954450fe69e5ae12789b782f62454f899fac743fdad"
     },
     {
       "name": "ax-go-flow",
       "type": "skill-md",
       "description": "Use when writing Go code with `github.com/ax-llm/ax/packages/go` for flows, nodes, program graphs, nested programs, dynamic options, caching, and optimizer components.",
       "url": "ax-go-flow/SKILL.md",
-      "digest": "sha256:2b9216542a90bda535d2aabda112d2d079b89a95a134941dc182d4e56d477811"
+      "digest": "sha256:52ae66bd1d9180a685608c91fd134cffdc90d503bd05686cf5bce486852ddc29"
     },
     {
       "name": "ax-go-agent",
       "type": "skill-md",
       "description": "Use when writing Go code with `github.com/ax-llm/ax/packages/go` for agents, child delegation, tools, MCP, citations, persistent playbook learning, stage instructions, runtime state, final typed responses, and direct-respond executor skipping.",
       "url": "ax-go-agent/SKILL.md",
-      "digest": "sha256:9f8634b5dd572efffb1a2160d8ae984d2995c15f53ca8e1f7c5c775f659ad71e"
+      "digest": "sha256:15ccad90a9267514133cc957b2ef1601c19deb838a9fa263aba72e38a0772c94"
     },
     {
       "name": "ax-go-agent-rlm",
       "type": "skill-md",
       "description": "Use when writing Go code with `github.com/ax-llm/ax/packages/go` for RLM executor loops, AxCodeRuntime sessions, runtime envelopes, process runtimes, and optional runtime profiles.",
       "url": "ax-go-agent-rlm/SKILL.md",
-      "digest": "sha256:e7e8250a9bef3cecd4d2a9dccdbc753146e44e148e86ed7221ac0bcdf573dc21"
+      "digest": "sha256:f289cdc5380388361aec5286db457fc4eaa7c2bb8448f0fcba93840eae43f07f"
     },
     {
       "name": "ax-go-agent-memory-skills",
       "type": "skill-md",
       "description": "Use when writing Go code with `github.com/ax-llm/ax/packages/go` for agent memory, recall callbacks, dynamic skill discovery, loaded-skill state, and used-skill tracking.",
       "url": "ax-go-agent-memory-skills/SKILL.md",
-      "digest": "sha256:11b0359e218bb63bf30ff12ea224b07b53a533eb2065277176ca3abcfb7c7bc8"
+      "digest": "sha256:3214f53bbe846b2dea5dfc3a5b02067d9406e4deb7420a5fde009060ff4d53bc"
     },
     {
       "name": "ax-go-agent-observability",
       "type": "skill-md",
       "description": "Use when writing Go code with `github.com/ax-llm/ax/packages/go` for agent tracing, centralized and multi-tenant usage accounting, action logs, runtime diagnostics, replay, and production debugging.",
       "url": "ax-go-agent-observability/SKILL.md",
-      "digest": "sha256:00c121c10f53d06da06734b2c3bc8ca06c4f33776b255c1d440a72f8de2eb1ef"
+      "digest": "sha256:f3a5148d1a0d9d9ffbeeeea6f7a5ddacf76c7fad621764c26593c8431895e56a"
     },
     {
       "name": "ax-go-agent-optimize",
       "type": "skill-md",
       "description": "Use when writing Go code with `github.com/ax-llm/ax/packages/go` for agent optimization, verified agent-playbook evolution, evaluators, judges, optimizer artifacts, BootstrapFewShot, and GEPA.",
       "url": "ax-go-agent-optimize/SKILL.md",
-      "digest": "sha256:6931b814b6c2399fc10c3ac5195b9aa3ac4e2db58b35a4441fe39e8dcbc71539"
+      "digest": "sha256:60362fa81874490fce4b25f0963bb47453898c53ce28d0bb035e5c0ee34c8fe9"
     },
     {
       "name": "ax-go-agent-context",
       "type": "skill-md",
       "description": "Use when writing Go code with `github.com/ax-llm/ax/packages/go` for deciding between context maps, trajectory context policy, offline optimization (ACE/GEPA), and memory recall for long-context agents.",
       "url": "ax-go-agent-context/SKILL.md",
-      "digest": "sha256:97527f111133a88c8b8c7664cffe122dadd306baaf00c53489761d1c86f5ac14"
+      "digest": "sha256:cdd956f044e6b57af43a0073e41d9a2c84df9cf88a75005c41bfb7bbd498fa84"
     },
     {
       "name": "ax-go-gepa",
       "type": "skill-md",
       "description": "Use when writing Go code with `github.com/ax-llm/ax/packages/go` for GEPA, Pareto tradeoffs, reflection clients, metric budgets, optimizer state, and artifacts.",
       "url": "ax-go-gepa/SKILL.md",
-      "digest": "sha256:d331767a59b7c8aa8106565eb2e3cdc6e71f1c2b15d0661796a2f5d96c92d2b4"
+      "digest": "sha256:3ce27f124f6d32190798a96f498e85d7e50f1fd8e905a202d9f0a5b5e8ff9484"
     },
     {
       "name": "ax-go-refine",
       "type": "skill-md",
       "description": "Use when writing Go code with `github.com/ax-llm/ax/packages/go` for reward-scored generation, iterative candidate improvement, evaluator feedback, and optimizer-backed refinement patterns.",
       "url": "ax-go-refine/SKILL.md",
-      "digest": "sha256:6be6d51fcfa041009fde0b6222a4affd1e7b33a645ee6790415cdc3c6b88d25b"
+      "digest": "sha256:ce699e8cccecfd33420cf98568dd9764baa5da2fae328ce9bed5c9e517a03a52"
     },
     {
       "name": "ax-go-playbook",
       "type": "skill-md",
       "description": "Use when writing Go code with `github.com/ax-llm/ax/packages/go` for the playbook() context-engineering surface, agent-bound verified evolution, run-end learning, online updates, and rendering a playbook into a program.",
       "url": "ax-go-playbook/SKILL.md",
-      "digest": "sha256:f34a1f4cc09869230d26dd679d84d22b2b6565d21ff3c35eced0d591bb4bb6c8"
+      "digest": "sha256:4408d59e6174659837d100ba5b7164c8d60324d452fbd3d8058ed1ee1006f922"
     }
   ]
 }
