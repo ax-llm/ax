@@ -1,0 +1,35 @@
+{
+  "name": "mcp-sse-response-framing",
+  "kind": "mcp",
+  "operation": "sse_response_framing",
+  "cases": [
+    {
+      "name": "split CRLF inside event",
+      "chunks": [
+        "event: message\r\ndata: {\"jsonrpc\":\"2.0\",\"id\":\"req-1\",\r",
+        "\ndata: \"result\":{\"ok\":true}}\r\n\r\n"
+      ],
+      "expected": {
+        "jsonrpc": "2.0",
+        "id": "req-1",
+        "result": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "name": "CR-terminated lines at end of stream",
+      "chunks": [
+        "event: message\rdata: {\"jsonrpc\":\"2.0\",\"id\":\"req-1\",\r",
+        "data: \"result\":{\"ok\":true}}\r"
+      ],
+      "expected": {
+        "jsonrpc": "2.0",
+        "id": "req-1",
+        "result": {
+          "ok": true
+        }
+      }
+    }
+  ]
+}

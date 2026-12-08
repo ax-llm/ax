@@ -84,6 +84,8 @@ func TestCoreFuncRegistryFromAxCore(t *testing.T) {
 		"mcp_inheritance_plan":                 "_mcp_inheritance_plan",
 		"mcp_oauth_validate_issuer":            "mcp_oauth_validate_issuer",
 		"mcp_tool_call_outcome":                "mcp_tool_call_outcome",
+		"mcp_sse_data_frames":                  "_mcp_sse_data_frames",
+		"mcp_append_sse_data_frame":            "_mcp_append_sse_data_frame",
 	} {
 		if got := names[sym]; got != want {
 			t.Fatalf("registry name for @%s = %q, want %q", sym, got, want)
@@ -94,8 +96,8 @@ func TestCoreFuncRegistryFromAxCore(t *testing.T) {
 	for _, spec := range specs {
 		byModule[spec.Module]++
 	}
-	if byModule["mcp"] != 57 {
-		t.Fatalf("expected the 57 MCP/UCP/event core functions in the registry, got %d", byModule["mcp"])
+	if byModule["mcp"] != 59 {
+		t.Fatalf("expected the 59 MCP/UCP/event core functions in the registry, got %d", byModule["mcp"])
 	}
 	if byModule[""] != 0 {
 		t.Fatal("registry contains specs without emit_module")

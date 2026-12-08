@@ -18454,7 +18454,9 @@ final class Core {
     Object maps_widget_token = Core.none();
     for (Object candidate : Core.iter(candidates)) {
       Object result = new java.util.LinkedHashMap<String, Object>();
-      Object candidate_index = Core.len(results);
+      Object candidate_position = Core.len(results);
+      Object provided_index = Core.get(candidate, "index", null);
+      Object candidate_index = Core.coalesce(provided_index, candidate_position);
       Core.set(result, "index", candidate_index);
       Object finish = Core.get(candidate, "finishReason", "STOP");
       Object is_max = Core.eq(finish, "MAX_TOKENS");
@@ -53773,6 +53775,53 @@ final class Core {
     return out;
   }
 
+  static Object _mcp_sse_data_frames(Object body) {
+    axirCoverageMark("_mcp_sse_data_frames");
+    Object normalized_crlf = Core.stringReplace(body, "\r\n", "\n");
+    Object normalized = Core.stringReplace(normalized_crlf, "\r", "\n");
+    Object lines = Core.stringSplit(normalized, "\n");
+    Object frames = new java.util.ArrayList<Object>();
+    Object data = new java.util.ArrayList<Object>();
+    for (Object line : Core.iter(lines)) {
+      Object is_blank = Core.eq(line, "");
+      if (Core.truthy(is_blank)) {
+        Core._mcp_append_sse_data_frame(frames, data);
+        data = new java.util.ArrayList<Object>();
+      }
+      if (!Core.truthy(is_blank)) {
+        Object field = Core.stringSplitOnce(line, ":");
+        Object key = Core.get(field, "left", line);
+        Object is_data = Core.eq(key, "data");
+        if (Core.truthy(is_data)) {
+          Object value = Core.get(field, "right", "");
+          Object has_space = Core.stringStartsWith(value, " ");
+          if (Core.truthy(has_space)) {
+            value = Core.stringSlice(value, 1);
+          }
+          Core.append(data, value);
+        }
+      }
+    }
+    Core._mcp_append_sse_data_frame(frames, data);
+    return frames;
+  }
+
+  static Object _mcp_append_sse_data_frame(Object frames, Object data) {
+    axirCoverageMark("_mcp_append_sse_data_frame");
+    Object body = Core.stringJoin("\n", data);
+    Object trimmed = Core.stringTrim(body);
+    Object empty = Core.eq(trimmed, "");
+    Object done = Core.eq(trimmed, "[DONE]");
+    Object skip = Core.or(empty, done);
+    if (Core.truthy(skip)) {
+      // empty
+    }
+    if (!Core.truthy(skip)) {
+      Core.append(frames, body);
+    }
+    return null;
+  }
+
   static Object event_runtime_descriptor(Object routes, Object options) {
     axirCoverageMark("event_runtime_descriptor");
     Object empty = new java.util.LinkedHashMap<String, Object>();
@@ -53787,22 +53836,6 @@ final class Core {
     Core.set(out, "durability", "volatile");
     Core.set(out, "coordination", "single-worker");
     Core.set(out, "implicitWake", Boolean.FALSE);
-    return out;
-  }
-
-  static Object mcp_execution_context_descriptor(Object namespaces, Object inheritance) {
-    axirCoverageMark("mcp_execution_context_descriptor");
-    Object out = new java.util.LinkedHashMap<String, Object>();
-    Core.set(out, "namespaces", namespaces);
-    Object missing = Core.isNone(inheritance);
-    if (Core.truthy(missing)) {
-      Core.set(out, "inheritance", "all");
-    }
-    if (!Core.truthy(missing)) {
-      Core.set(out, "inheritance", inheritance);
-    }
-    Core.set(out, "native", Boolean.TRUE);
-    Core.set(out, "lossyAdapter", Boolean.FALSE);
     return out;
   }
 
@@ -53874,6 +53907,22 @@ final class Core {
     return commands;
   }
 
+  static Object mcp_execution_context_descriptor(Object namespaces, Object inheritance) {
+    axirCoverageMark("mcp_execution_context_descriptor");
+    Object out = new java.util.LinkedHashMap<String, Object>();
+    Core.set(out, "namespaces", namespaces);
+    Object missing = Core.isNone(inheritance);
+    if (Core.truthy(missing)) {
+      Core.set(out, "inheritance", "all");
+    }
+    if (!Core.truthy(missing)) {
+      Core.set(out, "inheritance", inheritance);
+    }
+    Core.set(out, "native", Boolean.TRUE);
+    Core.set(out, "lossyAdapter", Boolean.FALSE);
+    return out;
+  }
+
   static Object mcp_protocol_constants() {
     axirCoverageMark("mcp_protocol_constants");
     Object versions = new java.util.ArrayList<Object>();
@@ -53906,6 +53955,28 @@ final class Core {
     }
     if (!Core.truthy(missing)) {
       Core.set(out, "Mcp-Name", name);
+    }
+    return out;
+  }
+
+  static Object event_retry_transition(Object invocation_started, Object retry_safety, Object attempt, Object max_attempts) {
+    axirCoverageMark("event_retry_transition");
+    Object out = new java.util.LinkedHashMap<String, Object>();
+    Object idempotent = Core.eq(retry_safety, "idempotent");
+    Object can_retry = Core.lt(attempt, max_attempts);
+    Object pre_invocation = Core.not(invocation_started);
+    Object safe = Core.or(pre_invocation, idempotent);
+    Object retry = Core.and(safe, can_retry);
+    Core.set(out, "retry", retry);
+    Core.set(out, "status", "failed");
+    if (Core.truthy(invocation_started)) {
+      if (Core.truthy(idempotent)) {
+        // empty
+      }
+      if (!Core.truthy(idempotent)) {
+        Core.set(out, "status", "outcome_unknown");
+        Core.set(out, "retry", Boolean.FALSE);
+      }
     }
     return out;
   }
@@ -53985,28 +54056,6 @@ final class Core {
     return out;
   }
 
-  static Object event_retry_transition(Object invocation_started, Object retry_safety, Object attempt, Object max_attempts) {
-    axirCoverageMark("event_retry_transition");
-    Object out = new java.util.LinkedHashMap<String, Object>();
-    Object idempotent = Core.eq(retry_safety, "idempotent");
-    Object can_retry = Core.lt(attempt, max_attempts);
-    Object pre_invocation = Core.not(invocation_started);
-    Object safe = Core.or(pre_invocation, idempotent);
-    Object retry = Core.and(safe, can_retry);
-    Core.set(out, "retry", retry);
-    Core.set(out, "status", "failed");
-    if (Core.truthy(invocation_started)) {
-      if (Core.truthy(idempotent)) {
-        // empty
-      }
-      if (!Core.truthy(idempotent)) {
-        Core.set(out, "status", "outcome_unknown");
-        Core.set(out, "retry", Boolean.FALSE);
-      }
-    }
-    return out;
-  }
-
   static Object event_resolve_path(Object ingress, Object path, Object continuation) {
     axirCoverageMark("event_resolve_path");
     Object none = Core.none();
@@ -54072,64 +54121,6 @@ final class Core {
     return current;
   }
 
-  static Object mcp_resolve_known_era(Object configured, Object hint, Object cached, Object stored) {
-    axirCoverageMark("mcp_resolve_known_era");
-    Object out = new java.util.LinkedHashMap<String, Object>();
-    Object configured_modern = Core.eq(configured, "modern");
-    Object configured_legacy = Core.eq(configured, "legacy");
-    Object configured_known = Core.or(configured_modern, configured_legacy);
-    if (Core.truthy(configured_known)) {
-      Core.set(out, "era", configured);
-      Core.set(out, "probe", Boolean.FALSE);
-      return out;
-    }
-    Object hint_modern = Core.eq(hint, "modern");
-    Object hint_legacy = Core.eq(hint, "legacy");
-    Object hint_known = Core.or(hint_modern, hint_legacy);
-    if (Core.truthy(hint_known)) {
-      Core.set(out, "era", hint);
-      Core.set(out, "probe", Boolean.FALSE);
-      return out;
-    }
-    Object cached_modern = Core.eq(cached, "modern");
-    Object cached_legacy = Core.eq(cached, "legacy");
-    Object cached_known = Core.or(cached_modern, cached_legacy);
-    if (Core.truthy(cached_known)) {
-      Core.set(out, "era", cached);
-      Core.set(out, "probe", Boolean.FALSE);
-      return out;
-    }
-    Object stored_modern = Core.eq(stored, "modern");
-    Object stored_legacy = Core.eq(stored, "legacy");
-    Object stored_known = Core.or(stored_modern, stored_legacy);
-    if (Core.truthy(stored_known)) {
-      Core.set(out, "era", stored);
-      Core.set(out, "probe", Boolean.FALSE);
-      return out;
-    }
-    Core.set(out, "era", "modern");
-    Core.set(out, "probe", Boolean.TRUE);
-    return out;
-  }
-
-  static Object mcp_select_mutual_version(Object error_data, Object client_versions) {
-    axirCoverageMark("mcp_select_mutual_version");
-    Object is_object = Core.typeIs(error_data, "object");
-    if (Core.truthy(is_object)) {
-      Object supported = Core.get(error_data, "supported", null);
-      Object supported_list = Core.typeIs(supported, "list");
-      if (Core.truthy(supported_list)) {
-        for (Object version : Core.iter(client_versions)) {
-          Object mutual = Core.contains(supported, version);
-          if (Core.truthy(mutual)) {
-            return version;
-          }
-        }
-      }
-    }
-    return "";
-  }
-
   static Object event_map_input(Object ingress, Object plan, Object signature_fields, Object continuation) {
     axirCoverageMark("event_map_input");
     Object none = Core.none();
@@ -54189,66 +54180,62 @@ final class Core {
     return result;
   }
 
-  static Object mcp_build_request_meta(Object existing, Object protocol_version, Object client_capabilities, Object client_info, Object log_level, Object traceparent, Object tracestate) {
-    axirCoverageMark("mcp_build_request_meta");
-    Object empty = new java.util.LinkedHashMap<String, Object>();
-    Object out = empty;
-    Object existing_object = Core.typeIs(existing, "object");
-    if (Core.truthy(existing_object)) {
-      out = Core.mapMerge(empty, existing);
+  static Object mcp_resolve_known_era(Object configured, Object hint, Object cached, Object stored) {
+    axirCoverageMark("mcp_resolve_known_era");
+    Object out = new java.util.LinkedHashMap<String, Object>();
+    Object configured_modern = Core.eq(configured, "modern");
+    Object configured_legacy = Core.eq(configured, "legacy");
+    Object configured_known = Core.or(configured_modern, configured_legacy);
+    if (Core.truthy(configured_known)) {
+      Core.set(out, "era", configured);
+      Core.set(out, "probe", Boolean.FALSE);
+      return out;
     }
-    Core.set(out, "io.modelcontextprotocol/protocolVersion", protocol_version);
-    Core.set(out, "io.modelcontextprotocol/clientCapabilities", client_capabilities);
-    Core.set(out, "io.modelcontextprotocol/clientInfo", client_info);
-    Object log_missing = Core.isNone(log_level);
-    Object has_log = Core.not(log_missing);
-    if (Core.truthy(has_log)) {
-      Core.set(out, "io.modelcontextprotocol/logLevel", log_level);
+    Object hint_modern = Core.eq(hint, "modern");
+    Object hint_legacy = Core.eq(hint, "legacy");
+    Object hint_known = Core.or(hint_modern, hint_legacy);
+    if (Core.truthy(hint_known)) {
+      Core.set(out, "era", hint);
+      Core.set(out, "probe", Boolean.FALSE);
+      return out;
     }
-    Object has_traceparent = Core.truthyValue(traceparent);
-    if (Core.truthy(has_traceparent)) {
-      Core.set(out, "traceparent", traceparent);
+    Object cached_modern = Core.eq(cached, "modern");
+    Object cached_legacy = Core.eq(cached, "legacy");
+    Object cached_known = Core.or(cached_modern, cached_legacy);
+    if (Core.truthy(cached_known)) {
+      Core.set(out, "era", cached);
+      Core.set(out, "probe", Boolean.FALSE);
+      return out;
     }
-    Object has_tracestate = Core.truthyValue(tracestate);
-    if (Core.truthy(has_tracestate)) {
-      Core.set(out, "tracestate", tracestate);
+    Object stored_modern = Core.eq(stored, "modern");
+    Object stored_legacy = Core.eq(stored, "legacy");
+    Object stored_known = Core.or(stored_modern, stored_legacy);
+    if (Core.truthy(stored_known)) {
+      Core.set(out, "era", stored);
+      Core.set(out, "probe", Boolean.FALSE);
+      return out;
     }
+    Core.set(out, "era", "modern");
+    Core.set(out, "probe", Boolean.TRUE);
     return out;
   }
 
-  static Object mcp_client_capabilities(Object has_roots, Object has_sampling, Object has_elicitation, Object era, Object tasks_extension) {
-    axirCoverageMark("mcp_client_capabilities");
-    Object out = new java.util.LinkedHashMap<String, Object>();
-    if (Core.truthy(has_roots)) {
-      Object roots = new java.util.LinkedHashMap<String, Object>();
-      Core.set(roots, "listChanged", Boolean.TRUE);
-      Core.set(out, "roots", roots);
+  static Object mcp_select_mutual_version(Object error_data, Object client_versions) {
+    axirCoverageMark("mcp_select_mutual_version");
+    Object is_object = Core.typeIs(error_data, "object");
+    if (Core.truthy(is_object)) {
+      Object supported = Core.get(error_data, "supported", null);
+      Object supported_list = Core.typeIs(supported, "list");
+      if (Core.truthy(supported_list)) {
+        for (Object version : Core.iter(client_versions)) {
+          Object mutual = Core.contains(supported, version);
+          if (Core.truthy(mutual)) {
+            return version;
+          }
+        }
+      }
     }
-    if (Core.truthy(has_sampling)) {
-      Object sampling = new java.util.LinkedHashMap<String, Object>();
-      Object sampling_context = new java.util.LinkedHashMap<String, Object>();
-      Object sampling_tools = new java.util.LinkedHashMap<String, Object>();
-      Core.set(sampling, "context", sampling_context);
-      Core.set(sampling, "tools", sampling_tools);
-      Core.set(out, "sampling", sampling);
-    }
-    if (Core.truthy(has_elicitation)) {
-      Object elicitation = new java.util.LinkedHashMap<String, Object>();
-      Object elicitation_form = new java.util.LinkedHashMap<String, Object>();
-      Object elicitation_url = new java.util.LinkedHashMap<String, Object>();
-      Core.set(elicitation, "form", elicitation_form);
-      Core.set(elicitation, "url", elicitation_url);
-      Core.set(out, "elicitation", elicitation);
-    }
-    Object modern = Core.eq(era, "modern");
-    Object add_tasks = Core.and(modern, tasks_extension);
-    if (Core.truthy(add_tasks)) {
-      Object extensions = new java.util.LinkedHashMap<String, Object>();
-      Object tasks = new java.util.LinkedHashMap<String, Object>();
-      Core.set(extensions, "io.modelcontextprotocol/tasks", tasks);
-      Core.set(out, "extensions", extensions);
-    }
-    return out;
+    return "";
   }
 
   static Object event_normalize_input(Object input, Object signature_fields) {
@@ -54292,31 +54279,29 @@ final class Core {
     return result;
   }
 
-  static Object mcp_negotiate_extensions(Object client_ext, Object server_ext) {
-    axirCoverageMark("mcp_negotiate_extensions");
-    Object out = new java.util.LinkedHashMap<String, Object>();
-    Object client_object = Core.typeIs(client_ext, "object");
-    Object server_object = Core.typeIs(server_ext, "object");
-    Object both_objects = Core.and(client_object, server_object);
-    if (Core.truthy(both_objects)) {
-      Object names = Core.mapKeys(client_ext);
-      for (Object name : Core.iter(names)) {
-        Object server_has = Core.mapContains(server_ext, name);
-        if (Core.truthy(server_has)) {
-          Object client_value = Core.get(client_ext, name, null);
-          Object server_value = Core.get(server_ext, name, null);
-          Object client_value_object = Core.typeIs(client_value, "object");
-          Object server_value_object = Core.typeIs(server_value, "object");
-          Object values_objects = Core.and(client_value_object, server_value_object);
-          if (Core.truthy(values_objects)) {
-            Object merged = Core.mapMerge(client_value, server_value);
-            Core.set(out, name, merged);
-          }
-          if (!Core.truthy(values_objects)) {
-            Core.set(out, name, server_value);
-          }
-        }
-      }
+  static Object mcp_build_request_meta(Object existing, Object protocol_version, Object client_capabilities, Object client_info, Object log_level, Object traceparent, Object tracestate) {
+    axirCoverageMark("mcp_build_request_meta");
+    Object empty = new java.util.LinkedHashMap<String, Object>();
+    Object out = empty;
+    Object existing_object = Core.typeIs(existing, "object");
+    if (Core.truthy(existing_object)) {
+      out = Core.mapMerge(empty, existing);
+    }
+    Core.set(out, "io.modelcontextprotocol/protocolVersion", protocol_version);
+    Core.set(out, "io.modelcontextprotocol/clientCapabilities", client_capabilities);
+    Core.set(out, "io.modelcontextprotocol/clientInfo", client_info);
+    Object log_missing = Core.isNone(log_level);
+    Object has_log = Core.not(log_missing);
+    if (Core.truthy(has_log)) {
+      Core.set(out, "io.modelcontextprotocol/logLevel", log_level);
+    }
+    Object has_traceparent = Core.truthyValue(traceparent);
+    if (Core.truthy(has_traceparent)) {
+      Core.set(out, "traceparent", traceparent);
+    }
+    Object has_tracestate = Core.truthyValue(tracestate);
+    if (Core.truthy(has_tracestate)) {
+      Core.set(out, "tracestate", tracestate);
     }
     return out;
   }
@@ -54354,30 +54339,39 @@ final class Core {
     return result;
   }
 
-  static Object mcp_request_name(Object method, Object params) {
-    axirCoverageMark("mcp_request_name");
-    Object params_object = Core.typeIs(params, "object");
-    if (Core.truthy(params_object)) {
-      Object tools_call = Core.eq(method, "tools/call");
-      Object prompts_get = Core.eq(method, "prompts/get");
-      Object named = Core.or(tools_call, prompts_get);
-      if (Core.truthy(named)) {
-        Object name = Core.get(params, "name", "");
-        Object name_string = Core.typeIs(name, "string");
-        if (Core.truthy(name_string)) {
-          return name;
-        }
-      }
-      Object resources_read = Core.eq(method, "resources/read");
-      if (Core.truthy(resources_read)) {
-        Object uri = Core.get(params, "uri", "");
-        Object uri_string = Core.typeIs(uri, "string");
-        if (Core.truthy(uri_string)) {
-          return uri;
-        }
-      }
+  static Object mcp_client_capabilities(Object has_roots, Object has_sampling, Object has_elicitation, Object era, Object tasks_extension) {
+    axirCoverageMark("mcp_client_capabilities");
+    Object out = new java.util.LinkedHashMap<String, Object>();
+    if (Core.truthy(has_roots)) {
+      Object roots = new java.util.LinkedHashMap<String, Object>();
+      Core.set(roots, "listChanged", Boolean.TRUE);
+      Core.set(out, "roots", roots);
     }
-    return "";
+    if (Core.truthy(has_sampling)) {
+      Object sampling = new java.util.LinkedHashMap<String, Object>();
+      Object sampling_context = new java.util.LinkedHashMap<String, Object>();
+      Object sampling_tools = new java.util.LinkedHashMap<String, Object>();
+      Core.set(sampling, "context", sampling_context);
+      Core.set(sampling, "tools", sampling_tools);
+      Core.set(out, "sampling", sampling);
+    }
+    if (Core.truthy(has_elicitation)) {
+      Object elicitation = new java.util.LinkedHashMap<String, Object>();
+      Object elicitation_form = new java.util.LinkedHashMap<String, Object>();
+      Object elicitation_url = new java.util.LinkedHashMap<String, Object>();
+      Core.set(elicitation, "form", elicitation_form);
+      Core.set(elicitation, "url", elicitation_url);
+      Core.set(out, "elicitation", elicitation);
+    }
+    Object modern = Core.eq(era, "modern");
+    Object add_tasks = Core.and(modern, tasks_extension);
+    if (Core.truthy(add_tasks)) {
+      Object extensions = new java.util.LinkedHashMap<String, Object>();
+      Object tasks = new java.util.LinkedHashMap<String, Object>();
+      Core.set(extensions, "io.modelcontextprotocol/tasks", tasks);
+      Core.set(out, "extensions", extensions);
+    }
+    return out;
   }
 
   static Object event_delivery_due(Object status, Object available_at, Object now) {
@@ -54386,6 +54380,35 @@ final class Core {
     Object ready = Core.lte(available_at, now);
     Object due = Core.and(queued, ready);
     return due;
+  }
+
+  static Object mcp_negotiate_extensions(Object client_ext, Object server_ext) {
+    axirCoverageMark("mcp_negotiate_extensions");
+    Object out = new java.util.LinkedHashMap<String, Object>();
+    Object client_object = Core.typeIs(client_ext, "object");
+    Object server_object = Core.typeIs(server_ext, "object");
+    Object both_objects = Core.and(client_object, server_object);
+    if (Core.truthy(both_objects)) {
+      Object names = Core.mapKeys(client_ext);
+      for (Object name : Core.iter(names)) {
+        Object server_has = Core.mapContains(server_ext, name);
+        if (Core.truthy(server_has)) {
+          Object client_value = Core.get(client_ext, name, null);
+          Object server_value = Core.get(server_ext, name, null);
+          Object client_value_object = Core.typeIs(client_value, "object");
+          Object server_value_object = Core.typeIs(server_value, "object");
+          Object values_objects = Core.and(client_value_object, server_value_object);
+          if (Core.truthy(values_objects)) {
+            Object merged = Core.mapMerge(client_value, server_value);
+            Core.set(out, name, merged);
+          }
+          if (!Core.truthy(values_objects)) {
+            Core.set(out, name, server_value);
+          }
+        }
+      }
+    }
+    return out;
   }
 
   static Object event_strict_delivery_eligible(Object candidate, Object deliveries) {
@@ -54427,6 +54450,55 @@ final class Core {
     return eligible;
   }
 
+  static Object mcp_request_name(Object method, Object params) {
+    axirCoverageMark("mcp_request_name");
+    Object params_object = Core.typeIs(params, "object");
+    if (Core.truthy(params_object)) {
+      Object tools_call = Core.eq(method, "tools/call");
+      Object prompts_get = Core.eq(method, "prompts/get");
+      Object named = Core.or(tools_call, prompts_get);
+      if (Core.truthy(named)) {
+        Object name = Core.get(params, "name", "");
+        Object name_string = Core.typeIs(name, "string");
+        if (Core.truthy(name_string)) {
+          return name;
+        }
+      }
+      Object resources_read = Core.eq(method, "resources/read");
+      if (Core.truthy(resources_read)) {
+        Object uri = Core.get(params, "uri", "");
+        Object uri_string = Core.typeIs(uri, "string");
+        if (Core.truthy(uri_string)) {
+          return uri;
+        }
+      }
+    }
+    return "";
+  }
+
+  static Object event_capacity_transition(Object pending, Object queued_bytes, Object envelope_bytes, Object max_pending, Object max_queued_bytes, Object max_envelope_bytes) {
+    axirCoverageMark("event_capacity_transition");
+    Object out = new java.util.LinkedHashMap<String, Object>();
+    Object next_pending = Core.add(pending, 1);
+    Object next_bytes = Core.add(queued_bytes, envelope_bytes);
+    Object pending_ok = Core.lte(next_pending, max_pending);
+    Object queue_ok = Core.lte(next_bytes, max_queued_bytes);
+    Object envelope_ok = Core.lte(envelope_bytes, max_envelope_bytes);
+    Object queue_capacity = Core.and(pending_ok, queue_ok);
+    Object accepted = Core.and(queue_capacity, envelope_ok);
+    Core.set(out, "accepted", accepted);
+    Core.set(out, "nextPending", next_pending);
+    Core.set(out, "nextQueuedBytes", next_bytes);
+    Core.set(out, "reason", "capacity");
+    if (Core.truthy(envelope_ok)) {
+      // empty
+    }
+    if (!Core.truthy(envelope_ok)) {
+      Core.set(out, "reason", "envelope_too_large");
+    }
+    return out;
+  }
+
   static Object mcp_header_value_plan(Object value) {
     axirCoverageMark("mcp_header_value_plan");
     Object out = new java.util.LinkedHashMap<String, Object>();
@@ -54443,6 +54515,15 @@ final class Core {
     if (!Core.truthy(encode)) {
       Core.set(out, "mode", "plain");
     }
+    return out;
+  }
+
+  static Object event_debounce_transition(Object now, Object debounce_ms, Object has_queued_predecessor) {
+    axirCoverageMark("event_debounce_transition");
+    Object out = new java.util.LinkedHashMap<String, Object>();
+    Object available_at = Core.add(now, debounce_ms);
+    Core.set(out, "availableAt", available_at);
+    Core.set(out, "coalescePredecessor", has_queued_predecessor);
     return out;
   }
 
@@ -54581,38 +54662,6 @@ final class Core {
       }
     }
     return bindings;
-  }
-
-  static Object event_capacity_transition(Object pending, Object queued_bytes, Object envelope_bytes, Object max_pending, Object max_queued_bytes, Object max_envelope_bytes) {
-    axirCoverageMark("event_capacity_transition");
-    Object out = new java.util.LinkedHashMap<String, Object>();
-    Object next_pending = Core.add(pending, 1);
-    Object next_bytes = Core.add(queued_bytes, envelope_bytes);
-    Object pending_ok = Core.lte(next_pending, max_pending);
-    Object queue_ok = Core.lte(next_bytes, max_queued_bytes);
-    Object envelope_ok = Core.lte(envelope_bytes, max_envelope_bytes);
-    Object queue_capacity = Core.and(pending_ok, queue_ok);
-    Object accepted = Core.and(queue_capacity, envelope_ok);
-    Core.set(out, "accepted", accepted);
-    Core.set(out, "nextPending", next_pending);
-    Core.set(out, "nextQueuedBytes", next_bytes);
-    Core.set(out, "reason", "capacity");
-    if (Core.truthy(envelope_ok)) {
-      // empty
-    }
-    if (!Core.truthy(envelope_ok)) {
-      Core.set(out, "reason", "envelope_too_large");
-    }
-    return out;
-  }
-
-  static Object event_debounce_transition(Object now, Object debounce_ms, Object has_queued_predecessor) {
-    axirCoverageMark("event_debounce_transition");
-    Object out = new java.util.LinkedHashMap<String, Object>();
-    Object available_at = Core.add(now, debounce_ms);
-    Core.set(out, "availableAt", available_at);
-    Core.set(out, "coalescePredecessor", has_queued_predecessor);
-    return out;
   }
 
   static Object event_normalize_mcp(Object namespace, Object method, Object params) {

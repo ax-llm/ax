@@ -1214,6 +1214,13 @@ pub fn run_mcp_conformance_fixture(fixture: &Value) -> AxResult<()> {
         if let Some(expected)=test.get("expected_error").and_then(Value::as_str){assert_eq!(result.expect_err("Expected inheritance rejection").message,expected);}else{assert_eq!(result?,test["expected"]);}
       }return Ok(());
     }
+    if operation == "sse_response_framing" {
+        for test in fixture["cases"].as_array().unwrap() {
+            let body: String = test["chunks"].as_array().unwrap().iter().map(|chunk| chunk.as_str().unwrap()).collect();
+            assert_eq!(crate::parse_sse_events(&body)?, vec![test["expected"].clone()], "{}", test["name"]);
+        }
+        return Ok(());
+    }
     if operation=="tool_task_handling" {
       let tool=fixture["tool"].as_str().unwrap_or_default();let args=fixture.get("arguments").cloned().unwrap_or_else(||json!({}));
       for case in fixture["cases"].as_array().unwrap(){let label=case["name"].as_str().unwrap_or_default();let transport=Arc::new(Mutex::new(Box::new(AxMCPScriptedTransport::new(case["responses"].as_array().unwrap().clone())) as Box<dyn AxMCPTransport>));let mut options=fixture["client_options"].clone();options["era"]=case["era"].clone();let mut client=AxMCPClient::from_shared_transport(transport.clone(),options);client.init()?;let before=transport.lock().unwrap().sent_requests().len();

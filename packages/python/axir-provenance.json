@@ -1,15 +1,15 @@
 {
   "target": "python",
   "enforced": true,
-  "emitted_functions": 1173,
+  "emitted_functions": 1175,
   "files": {
     "axllm/agent.py": {
       "emitted_lines": 13997,
       "total_lines": 16965
     },
     "axllm/ai.py": {
-      "emitted_lines": 17289,
-      "total_lines": 21288
+      "emitted_lines": 17291,
+      "total_lines": 21290
     },
     "axllm/flow.py": {
       "emitted_lines": 2652,
@@ -20,8 +20,8 @@
       "total_lines": 17645
     },
     "axllm/mcp.py": {
-      "emitted_lines": 2409,
-      "total_lines": 5791
+      "emitted_lines": 2453,
+      "total_lines": 5827
     },
     "axllm/prompt.py": {
       "emitted_lines": 189,

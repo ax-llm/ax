@@ -1168,6 +1168,15 @@ func AxMCPValidateEndpoint(endpoint string, options map[string]Value) (string, e
 
 func runMCPConformanceFixture(fixture map[string]Value) {
 	op := display(coreGet(fixture, "operation", "initialize"))
+  if op == "sse_response_framing" {
+    for _, raw := range asSlice(fixture["cases"]) {
+      test := asMap(raw)
+      var body strings.Builder
+      for _, chunk := range asSlice(test["chunks"]) { body.WriteString(display(chunk)) }
+      assertEqual(iterSSE(body.String()), Array(test["expected"]), display(test["name"]))
+    }
+    return
+  }
   if op=="inheritance_context" || op=="inheritance_agent_context" {
     for _,raw:=range asSlice(fixture["cases"]){test:=asMap(raw);clients:=[]*AxMCPClient{};transports:=map[string]*AxMCPScriptedTransport{}
       for _,item:=range asSlice(fixture["clients"]){spec:=asMap(item);name:=display(spec["namespace"]);transport:=NewAxMCPScriptedTransport(asSlice(spec["responses"]));transports[name]=transport;clients=append(clients,NewAxMCPClient(transport,Object("namespace",name,"era","modern")))}

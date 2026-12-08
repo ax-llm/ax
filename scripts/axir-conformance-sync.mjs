@@ -554,6 +554,7 @@ async function runSync({ repoRoot, write }) {
       'mcp-task-handling-goldens.ts',
       'AxMCP'
     );
+    runConformanceExtractor(repoRoot, tempRoot, 'mcp-sse-goldens.ts', 'AxMCP SSE');
     runConformanceExtractor(
       repoRoot,
       tempRoot,

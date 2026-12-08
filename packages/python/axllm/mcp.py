@@ -153,6 +153,50 @@ def ucp_normalize_outcome(operation: str, response: Any) -> Any:
     return out
 
 
+def _mcp_sse_data_frames(body: str) -> list[Any]:
+    _core_coverage_mark("_mcp_sse_data_frames")
+    normalized_crlf = _core_string_replace(body, "\r\n", "\n")
+    normalized = _core_string_replace(normalized_crlf, "\r", "\n")
+    lines = _core_string_split(normalized, "\n")
+    frames = []
+    data = []
+    for line in lines:
+        is_blank = _core_eq(line, "")
+        if is_blank:
+            _mcp_append_sse_data_frame(frames, data)
+            data = []
+        else:
+            field = _core_string_split_once(line, ":")
+            key = _core_get(field, "left", line)
+            is_data = _core_eq(key, "data")
+            if is_data:
+                value = _core_get(field, "right", "")
+                has_space = _core_string_starts_with(value, " ")
+                if has_space:
+                    value = _core_string_slice(value, 1)
+                else:
+                    pass
+                data.append(value)
+            else:
+                pass
+    _mcp_append_sse_data_frame(frames, data)
+    return frames
+
+
+def _mcp_append_sse_data_frame(frames: list[Any], data: list[Any]) -> None:
+    _core_coverage_mark("_mcp_append_sse_data_frame")
+    body = _core_string_join("\n", data)
+    trimmed = str(body).strip("\t\n\x0b\x0c\r \xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff")
+    empty = _core_eq(trimmed, "")
+    done = _core_eq(trimmed, "[DONE]")
+    skip = _core_or(empty, done)
+    if skip:
+        pass
+    else:
+        frames.append(body)
+    return None
+
+
 def event_runtime_descriptor(routes: list[Any], options: Any) -> Any:
     _core_coverage_mark("event_runtime_descriptor")
     empty = {}
@@ -168,20 +212,6 @@ def event_runtime_descriptor(routes: list[Any], options: Any) -> Any:
     out["durability"] = "volatile"
     out["coordination"] = "single-worker"
     out["implicitWake"] = False
-    return out
-
-
-def mcp_execution_context_descriptor(namespaces: list[Any], inheritance: Any) -> Any:
-    _core_coverage_mark("mcp_execution_context_descriptor")
-    out = {}
-    out["namespaces"] = namespaces
-    missing = _core_is_none(inheritance)
-    if missing:
-        out["inheritance"] = "all"
-    else:
-        out["inheritance"] = inheritance
-    out["native"] = True
-    out["lossyAdapter"] = False
     return out
 
 
@@ -255,6 +285,20 @@ def event_route_commands(event: Any, routes: list[Any], identity_scope: str, tru
     return commands
 
 
+def mcp_execution_context_descriptor(namespaces: list[Any], inheritance: Any) -> Any:
+    _core_coverage_mark("mcp_execution_context_descriptor")
+    out = {}
+    out["namespaces"] = namespaces
+    missing = _core_is_none(inheritance)
+    if missing:
+        out["inheritance"] = "all"
+    else:
+        out["inheritance"] = inheritance
+    out["native"] = True
+    out["lossyAdapter"] = False
+    return out
+
+
 def mcp_protocol_constants() -> Any:
     _core_coverage_mark("mcp_protocol_constants")
     versions = []
@@ -284,6 +328,27 @@ def mcp_modern_request_headers(method: str, name: str, protocol_version: str) ->
         pass
     else:
         out["Mcp-Name"] = name
+    return out
+
+
+def event_retry_transition(invocation_started: bool, retry_safety: str, attempt: int, max_attempts: int) -> Any:
+    _core_coverage_mark("event_retry_transition")
+    out = {}
+    idempotent = _core_eq(retry_safety, "idempotent")
+    can_retry = _core_lt(attempt, max_attempts)
+    pre_invocation = _core_not(invocation_started)
+    safe = _core_or(pre_invocation, idempotent)
+    retry = _core_and(safe, can_retry)
+    out["retry"] = retry
+    out["status"] = "failed"
+    if invocation_started:
+        if idempotent:
+            pass
+        else:
+            out["status"] = "outcome_unknown"
+            out["retry"] = False
+    else:
+        pass
     return out
 
 
@@ -369,27 +434,6 @@ def mcp_classify_discovery_result(result: Any) -> Any:
     return out
 
 
-def event_retry_transition(invocation_started: bool, retry_safety: str, attempt: int, max_attempts: int) -> Any:
-    _core_coverage_mark("event_retry_transition")
-    out = {}
-    idempotent = _core_eq(retry_safety, "idempotent")
-    can_retry = _core_lt(attempt, max_attempts)
-    pre_invocation = _core_not(invocation_started)
-    safe = _core_or(pre_invocation, idempotent)
-    retry = _core_and(safe, can_retry)
-    out["retry"] = retry
-    out["status"] = "failed"
-    if invocation_started:
-        if idempotent:
-            pass
-        else:
-            out["status"] = "outcome_unknown"
-            out["retry"] = False
-    else:
-        pass
-    return out
-
-
 def event_resolve_path(ingress: Any, path: Any, continuation: Any) -> Any:
     _core_coverage_mark("event_resolve_path")
     none = _core_none()
@@ -460,6 +504,61 @@ def event_resolve_path(ingress: Any, path: Any, continuation: Any) -> Any:
     return current
 
 
+def event_map_input(ingress: Any, plan: Any, signature_fields: list[Any], continuation: Any) -> Any:
+    _core_coverage_mark("event_map_input")
+    none = _core_none()
+    out = {}
+    result = {}
+    error = none
+    project_path = _core_get(plan, "project", none)
+    projection = none
+    has_project = _core_is_not_none(project_path)
+    if has_project:
+        projection = event_resolve_path(ingress, project_path, continuation)
+    else:
+        pass
+    mappings_empty = []
+    mappings = _core_get(plan, "fields", mappings_empty)
+    for field in signature_fields:
+        name = _core_get(field, "name", "")
+        optional = _core_get(field, "optional", False)
+        selector = none
+        for mapping in mappings:
+            destination = _core_get(mapping, "field", "")
+            matches = _core_eq(destination, name)
+            if matches:
+                selector = _core_get(mapping, "path", none)
+            else:
+                pass
+        value = none
+        has_selector = _core_is_not_none(selector)
+        if has_selector:
+            value = event_resolve_path(ingress, selector, continuation)
+        else:
+            project_object = _core_type_is(projection, "object")
+            if project_object:
+                value = _core_get(projection, name, none)
+            else:
+                pass
+        missing = _core_is_none(value)
+        if missing:
+            if optional:
+                pass
+            else:
+                error = _core_string_format("Required signature input {} was not present", name)
+        else:
+            out[name] = value
+    failed = _core_is_not_none(error)
+    result["ok"] = True
+    result["value"] = out
+    if failed:
+        result["ok"] = False
+        result["error"] = error
+    else:
+        pass
+    return result
+
+
 def mcp_resolve_known_era(configured: str, hint: str, cached: str, stored: str) -> Any:
     _core_coverage_mark("mcp_resolve_known_era")
     out = {}
@@ -524,50 +623,30 @@ def mcp_select_mutual_version(error_data: Any, client_versions: list[Any]) -> st
     return ""
 
 
-def event_map_input(ingress: Any, plan: Any, signature_fields: list[Any], continuation: Any) -> Any:
-    _core_coverage_mark("event_map_input")
+def event_normalize_input(input: Any, signature_fields: list[Any]) -> Any:
+    _core_coverage_mark("event_normalize_input")
     none = _core_none()
     out = {}
     result = {}
     error = none
-    project_path = _core_get(plan, "project", none)
-    projection = none
-    has_project = _core_is_not_none(project_path)
-    if has_project:
-        projection = event_resolve_path(ingress, project_path, continuation)
+    is_object = _core_type_is(input, "object")
+    if is_object:
+        for field in signature_fields:
+            name = _core_get(field, "name", "")
+            optional = _core_get(field, "optional", False)
+            value = _core_get(input, name, none)
+            missing = _core_is_none(value)
+            if missing:
+                if optional:
+                    pass
+                else:
+                    error = _core_string_format("Required signature input {} was not present", name)
+            else:
+                encoded = _core_json_stringify(value)
+                clone = _core_json_parse(encoded)
+                out[name] = clone
     else:
-        pass
-    mappings_empty = []
-    mappings = _core_get(plan, "fields", mappings_empty)
-    for field in signature_fields:
-        name = _core_get(field, "name", "")
-        optional = _core_get(field, "optional", False)
-        selector = none
-        for mapping in mappings:
-            destination = _core_get(mapping, "field", "")
-            matches = _core_eq(destination, name)
-            if matches:
-                selector = _core_get(mapping, "path", none)
-            else:
-                pass
-        value = none
-        has_selector = _core_is_not_none(selector)
-        if has_selector:
-            value = event_resolve_path(ingress, selector, continuation)
-        else:
-            project_object = _core_type_is(projection, "object")
-            if project_object:
-                value = _core_get(projection, name, none)
-            else:
-                pass
-        missing = _core_is_none(value)
-        if missing:
-            if optional:
-                pass
-            else:
-                error = _core_string_format("Required signature input {} was not present", name)
-        else:
-            out[name] = value
+        error = "Mapped event input must be an object"
     failed = _core_is_not_none(error)
     result["ok"] = True
     result["value"] = out
@@ -610,6 +689,36 @@ def mcp_build_request_meta(existing: Any, protocol_version: str, client_capabili
     return out
 
 
+def event_continuation_match(continuations: list[Any], identity_scope: str, kind: str, value: str, now: float) -> Any:
+    _core_coverage_mark("event_continuation_match")
+    result = _core_none()
+    for continuation in continuations:
+        scope = _core_get(continuation, "identityScope", "")
+        scope_match = _core_eq(scope, identity_scope)
+        expires = _core_get(continuation, "expiresAt", None)
+        no_expiry = _core_is_none(expires)
+        active = no_expiry
+        if no_expiry:
+            pass
+        else:
+            active = _core_lt(now, expires)
+        correlations_empty = []
+        correlations = _core_get(continuation, "correlation", correlations_empty)
+        for correlation in correlations:
+            candidate_kind = _core_get(correlation, "kind", "")
+            candidate_value = _core_get(correlation, "value", "")
+            kind_match = _core_eq(candidate_kind, kind)
+            value_match = _core_eq(candidate_value, value)
+            key_match = _core_and(kind_match, value_match)
+            scope_active = _core_and(scope_match, active)
+            match = _core_and(scope_active, key_match)
+            if match:
+                result = continuation
+            else:
+                pass
+    return result
+
+
 def mcp_client_capabilities(has_roots: bool, has_sampling: bool, has_elicitation: bool, era: str, tasks_extension: bool) -> Any:
     _core_coverage_mark("mcp_client_capabilities")
     out = {}
@@ -649,39 +758,12 @@ def mcp_client_capabilities(has_roots: bool, has_sampling: bool, has_elicitation
     return out
 
 
-def event_normalize_input(input: Any, signature_fields: list[Any]) -> Any:
-    _core_coverage_mark("event_normalize_input")
-    none = _core_none()
-    out = {}
-    result = {}
-    error = none
-    is_object = _core_type_is(input, "object")
-    if is_object:
-        for field in signature_fields:
-            name = _core_get(field, "name", "")
-            optional = _core_get(field, "optional", False)
-            value = _core_get(input, name, none)
-            missing = _core_is_none(value)
-            if missing:
-                if optional:
-                    pass
-                else:
-                    error = _core_string_format("Required signature input {} was not present", name)
-            else:
-                encoded = _core_json_stringify(value)
-                clone = _core_json_parse(encoded)
-                out[name] = clone
-    else:
-        error = "Mapped event input must be an object"
-    failed = _core_is_not_none(error)
-    result["ok"] = True
-    result["value"] = out
-    if failed:
-        result["ok"] = False
-        result["error"] = error
-    else:
-        pass
-    return result
+def event_delivery_due(status: str, available_at: float, now: float) -> bool:
+    _core_coverage_mark("event_delivery_due")
+    queued = _core_eq(status, "queued")
+    ready = _core_lte(available_at, now)
+    due = _core_and(queued, ready)
+    return due
 
 
 def mcp_negotiate_extensions(client_ext: Any, server_ext: Any) -> Any:
@@ -710,75 +792,6 @@ def mcp_negotiate_extensions(client_ext: Any, server_ext: Any) -> Any:
     else:
         pass
     return out
-
-
-def event_continuation_match(continuations: list[Any], identity_scope: str, kind: str, value: str, now: float) -> Any:
-    _core_coverage_mark("event_continuation_match")
-    result = _core_none()
-    for continuation in continuations:
-        scope = _core_get(continuation, "identityScope", "")
-        scope_match = _core_eq(scope, identity_scope)
-        expires = _core_get(continuation, "expiresAt", None)
-        no_expiry = _core_is_none(expires)
-        active = no_expiry
-        if no_expiry:
-            pass
-        else:
-            active = _core_lt(now, expires)
-        correlations_empty = []
-        correlations = _core_get(continuation, "correlation", correlations_empty)
-        for correlation in correlations:
-            candidate_kind = _core_get(correlation, "kind", "")
-            candidate_value = _core_get(correlation, "value", "")
-            kind_match = _core_eq(candidate_kind, kind)
-            value_match = _core_eq(candidate_value, value)
-            key_match = _core_and(kind_match, value_match)
-            scope_active = _core_and(scope_match, active)
-            match = _core_and(scope_active, key_match)
-            if match:
-                result = continuation
-            else:
-                pass
-    return result
-
-
-def mcp_request_name(method: str, params: Any) -> str:
-    _core_coverage_mark("mcp_request_name")
-    params_object = _core_type_is(params, "object")
-    if params_object:
-        tools_call = _core_eq(method, "tools/call")
-        prompts_get = _core_eq(method, "prompts/get")
-        named = _core_or(tools_call, prompts_get)
-        if named:
-            name = _core_get(params, "name", "")
-            name_string = _core_type_is(name, "string")
-            if name_string:
-                return name
-            else:
-                pass
-        else:
-            pass
-        resources_read = _core_eq(method, "resources/read")
-        if resources_read:
-            uri = _core_get(params, "uri", "")
-            uri_string = _core_type_is(uri, "string")
-            if uri_string:
-                return uri
-            else:
-                pass
-        else:
-            pass
-    else:
-        pass
-    return ""
-
-
-def event_delivery_due(status: str, available_at: float, now: float) -> bool:
-    _core_coverage_mark("event_delivery_due")
-    queued = _core_eq(status, "queued")
-    ready = _core_lte(available_at, now)
-    due = _core_and(queued, ready)
-    return due
 
 
 def event_strict_delivery_eligible(candidate: Any, deliveries: list[Any]) -> bool:
@@ -821,6 +834,58 @@ def event_strict_delivery_eligible(candidate: Any, deliveries: list[Any]) -> boo
     return eligible
 
 
+def mcp_request_name(method: str, params: Any) -> str:
+    _core_coverage_mark("mcp_request_name")
+    params_object = _core_type_is(params, "object")
+    if params_object:
+        tools_call = _core_eq(method, "tools/call")
+        prompts_get = _core_eq(method, "prompts/get")
+        named = _core_or(tools_call, prompts_get)
+        if named:
+            name = _core_get(params, "name", "")
+            name_string = _core_type_is(name, "string")
+            if name_string:
+                return name
+            else:
+                pass
+        else:
+            pass
+        resources_read = _core_eq(method, "resources/read")
+        if resources_read:
+            uri = _core_get(params, "uri", "")
+            uri_string = _core_type_is(uri, "string")
+            if uri_string:
+                return uri
+            else:
+                pass
+        else:
+            pass
+    else:
+        pass
+    return ""
+
+
+def event_capacity_transition(pending: int, queued_bytes: int, envelope_bytes: int, max_pending: int, max_queued_bytes: int, max_envelope_bytes: int) -> Any:
+    _core_coverage_mark("event_capacity_transition")
+    out = {}
+    next_pending = _core_add(pending, 1)
+    next_bytes = _core_add(queued_bytes, envelope_bytes)
+    pending_ok = _core_lte(next_pending, max_pending)
+    queue_ok = _core_lte(next_bytes, max_queued_bytes)
+    envelope_ok = _core_lte(envelope_bytes, max_envelope_bytes)
+    queue_capacity = _core_and(pending_ok, queue_ok)
+    accepted = _core_and(queue_capacity, envelope_ok)
+    out["accepted"] = accepted
+    out["nextPending"] = next_pending
+    out["nextQueuedBytes"] = next_bytes
+    out["reason"] = "capacity"
+    if envelope_ok:
+        pass
+    else:
+        out["reason"] = "envelope_too_large"
+    return out
+
+
 def mcp_header_value_plan(value: str) -> Any:
     _core_coverage_mark("mcp_header_value_plan")
     out = {}
@@ -835,6 +900,15 @@ def mcp_header_value_plan(value: str) -> Any:
         out["mode"] = "encode"
     else:
         out["mode"] = "plain"
+    return out
+
+
+def event_debounce_transition(now: float, debounce_ms: float, has_queued_predecessor: bool) -> Any:
+    _core_coverage_mark("event_debounce_transition")
+    out = {}
+    available_at = _core_add(now, debounce_ms)
+    out["availableAt"] = available_at
+    out["coalescePredecessor"] = has_queued_predecessor
     return out
 
 
@@ -985,36 +1059,6 @@ def mcp_param_header_bindings(input_schema: Any) -> Any:
         else:
             pass
     return bindings
-
-
-def event_capacity_transition(pending: int, queued_bytes: int, envelope_bytes: int, max_pending: int, max_queued_bytes: int, max_envelope_bytes: int) -> Any:
-    _core_coverage_mark("event_capacity_transition")
-    out = {}
-    next_pending = _core_add(pending, 1)
-    next_bytes = _core_add(queued_bytes, envelope_bytes)
-    pending_ok = _core_lte(next_pending, max_pending)
-    queue_ok = _core_lte(next_bytes, max_queued_bytes)
-    envelope_ok = _core_lte(envelope_bytes, max_envelope_bytes)
-    queue_capacity = _core_and(pending_ok, queue_ok)
-    accepted = _core_and(queue_capacity, envelope_ok)
-    out["accepted"] = accepted
-    out["nextPending"] = next_pending
-    out["nextQueuedBytes"] = next_bytes
-    out["reason"] = "capacity"
-    if envelope_ok:
-        pass
-    else:
-        out["reason"] = "envelope_too_large"
-    return out
-
-
-def event_debounce_transition(now: float, debounce_ms: float, has_queued_predecessor: bool) -> Any:
-    _core_coverage_mark("event_debounce_transition")
-    out = {}
-    available_at = _core_add(now, debounce_ms)
-    out["availableAt"] = available_at
-    out["coalescePredecessor"] = has_queued_predecessor
-    return out
 
 
 def event_normalize_mcp(namespace: str, method: str, params: Any) -> Any:
@@ -4981,19 +5025,7 @@ def ax_mcp_stdio_decode(line: str) -> dict[str, Any]:
 
 
 def _ax_mcp_parse_sse(text: str) -> list[dict[str, Any]]:
-    # Extract JSON-RPC messages from the `data:` frames of an SSE body. Mirrors
-    # the AI module's streaming SSE reader but stays self-contained so the MCP
-    # module keeps no cross-module dependency (TestPythonModulesSelfContained).
-    messages: list[dict[str, Any]] = []
-    for raw in text.splitlines():
-        line = raw.strip()
-        if not line.startswith("data:"):
-            continue
-        data = line[5:].strip()
-        if not data or data == "[DONE]":
-            continue
-        messages.append(json.loads(data))
-    return messages
+    return [json.loads(payload) for payload in _mcp_sse_data_frames(text)]
 
 
 def ax_mcp_pkce_verifier() -> str:
@@ -5127,6 +5159,10 @@ def run_mcp_conformance_fixture(fixture: dict[str, Any]) -> None:
     operation = fixture.get("operation", "initialize")
     expected_error = fixture.get("expected_error_contains")
     try:
+        if operation == "sse_response_framing":
+            for case in fixture["cases"]:
+                assert _ax_mcp_parse_sse("".join(case["chunks"])) == [case["expected"]], case["name"]
+            return
         if operation in ("inheritance_context", "inheritance_agent_context"):
             for case in fixture["cases"]:
                 clients, transports = [], {}

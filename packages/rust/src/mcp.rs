@@ -5616,6 +5616,23 @@ pub fn run_mcp_conformance_fixture(fixture: &Value) -> AxResult<()> {
         }
         return Ok(());
     }
+    if operation == "sse_response_framing" {
+        for test in fixture["cases"].as_array().unwrap() {
+            let body: String = test["chunks"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|chunk| chunk.as_str().unwrap())
+                .collect();
+            assert_eq!(
+                crate::parse_sse_events(&body)?,
+                vec![test["expected"].clone()],
+                "{}",
+                test["name"]
+            );
+        }
+        return Ok(());
+    }
     if operation == "tool_task_handling" {
         let tool = fixture["tool"].as_str().unwrap_or_default();
         let args = fixture

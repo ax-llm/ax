@@ -8806,6 +8806,80 @@ writeFixture('gemini-3-thought-signature-replay-without-function-calls', {
   },
 });
 
+for (const stream of [false, true]) {
+  const parts = (first: string, second: string) => ({
+    finishReason: 'STOP',
+    content: { parts: [{ text: first }, { text: second }] },
+  });
+  const initial = {
+    candidates: [
+      parts('first ', 'sample'),
+      { ...parts('third ', 'sample'), index: 2 },
+    ],
+  };
+  const continuation = {
+    candidates: [{ ...parts(' more ', 'text'), index: 2 }],
+  };
+  const body = [initial, continuation]
+    .map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`)
+    .join('');
+  const model = AxAIGoogleGeminiModel.Gemini25Flash;
+  const service = new AxAIGoogleGemini({
+    apiKey: 'test-key',
+    config: { model },
+    options: {
+      fetch: async () =>
+        stream
+          ? new Response(body, {
+              headers: { 'Content-Type': 'text/event-stream' },
+            })
+          : Response.json(initial),
+    },
+  });
+  const output = await service.chat(
+    {
+      chatPrompt: [{ role: 'user', content: 'give me multiple answers' }],
+      modelConfig: { n: 3 },
+    },
+    { stream }
+  );
+  const normalize = (
+    response: import('../../../src/ax/ai/types.js').AxChatResponse
+  ) => ({
+    results: response.results.map(({ index, content, finishReason }) => ({
+      index,
+      content: content ?? '',
+      function_calls: [],
+      finish_reason: finishReason ?? 'stop',
+    })),
+    model_usage: null,
+  });
+  const expected: Json[] = [];
+  if (output instanceof ReadableStream) {
+    const reader = output.getReader();
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      expected.push(normalize(chunk.value));
+    }
+  } else {
+    expected.push(normalize(output));
+  }
+  writeFixture(`gemini-candidate-text-${stream ? 'stream' : 'chat'}`, {
+    kind: stream ? 'ai_stream' : 'ai_chat',
+    provider: 'google-gemini',
+    request: {
+      model,
+      chat_prompt: [{ role: 'user', content: 'give me multiple answers' }],
+      model_config: { n: 3, stream },
+    },
+    transport_responses: [
+      stream ? { status: 200, body } : { status: 200, json: initial },
+    ],
+    expected_output: stream ? expected : expected[0]!,
+  });
+}
+
 writeFixture('gemini-streaming-text', {
   kind: 'ai_stream',
   provider: 'google-gemini',

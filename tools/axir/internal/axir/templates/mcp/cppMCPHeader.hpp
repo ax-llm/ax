@@ -430,6 +430,7 @@ class AxMCPStreamableHTTPTransport : public AxMCPTransport {
   std::condition_variable listen_wait_condition_;
   std::string last_event_id_;
   std::string sse_buffer_;
+  bool sse_after_cr_ = false;
   void listen_loop();
   void request_stream_loop(Value message);
   void consume_sse_chunk(const char* data,std::size_t size);
