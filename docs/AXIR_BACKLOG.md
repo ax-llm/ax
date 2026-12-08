@@ -1751,6 +1751,16 @@ No entries.
   - Completed at: 2026-11-30
   - Completed by: `6da344b6b933d5b3d7f7748c0f0fc89d864aa700`
   - Verification: `Python, Java, C++, Go and Rust retry a cut-off responder reply unchanged up to three more times, streamed or not; streamed retries continue the delta version numbers. Fixtures recorded from TS: agent-forward-cut-off-reply-responder, agent-forward-cut-off-reply-responder-exhausted, agent-streaming-forward-cut-off-reply-responder. axir:verify:dev passes in all five ports (2228 fixtures each).`
+- `axir-2026-12-07-cancel-retried-mcp-streamable-http-response-body` [axmcp] Cancel retried MCP Streamable HTTP response body
+  - Status: done
+  - Source PR: #966
+  - Source commit: `7dbcb2fcb6cf620f9381f0e5538f64111de75dff`
+  - TS paths: `src/ax/mcp/transports/httpStreamTransport.ts`, `src/ax/mcp/transports/httpStreamTransport.test.ts`
+  - Impact: The TypeScript Streamable HTTP transport now starts cancelling the unread body of a 429/502/503/504 response it is about to retry, so the connection is released instead of being held until garbage collection. The generated ports should be checked for the same leak.
+  - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
+  - Completed at: 2026-12-08
+  - Completed by: `working-tree`
+  - Verification: `No port change needed: the Python, Java, C++, Go, and Rust Streamable HTTP transports make one attempt per request and fail on a non-2xx status without retrying (Python raises from urllib HTTPError; Go defers res.Body.Close and returns an HTTP error), so no retried response body is ever left unread. TypeScript fix verified against a real local HTTP server: before the fix the 503 connection stayed open after the retry succeeded; after it the connection is released.`
 - `axir-2026-12-07-keep-crlf-split-across-mcp-streamable-http-sse-chunks` [axmcp] Keep CRLF split across MCP Streamable HTTP SSE chunks
   - Status: done
   - Source PR: #961

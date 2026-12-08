@@ -4400,6 +4400,28 @@
       "verification": "Python, Java, C++, Go and Rust retry a cut-off responder reply unchanged up to three more times, streamed or not; streamed retries continue the delta version numbers. Fixtures recorded from TS: agent-forward-cut-off-reply-responder, agent-forward-cut-off-reply-responder-exhausted, agent-streaming-forward-cut-off-reply-responder. axir:verify:dev passes in all five ports (2228 fixtures each)."
     },
     {
+      "id": "axir-2026-12-07-cancel-retried-mcp-streamable-http-response-body",
+      "status": "done",
+      "title": "Cancel retried MCP Streamable HTTP response body",
+      "createdAt": "2026-12-08",
+      "sourcePR": 966,
+      "sourceCommit": "7dbcb2fcb6cf620f9381f0e5538f64111de75dff",
+      "tsPaths": [
+        "src/ax/mcp/transports/httpStreamTransport.ts",
+        "src/ax/mcp/transports/httpStreamTransport.test.ts"
+      ],
+      "portableSurface": "axmcp",
+      "impact": "The TypeScript Streamable HTTP transport now starts cancelling the unread body of a 429/502/503/504 response it is about to retry, so the connection is released instead of being held until garbage collection. The generated ports should be checked for the same leak.",
+      "suggestedAxirWork": [
+        "Add or update the TS-derived conformance fixture.",
+        "Update AxIR/Core or descriptor data to match the portable TS behavior.",
+        "Run npm run axir:conformance:check and npm run test:axir."
+      ],
+      "completedAt": "2026-12-08",
+      "completedByCommit": "working-tree",
+      "verification": "No port change needed: the Python, Java, C++, Go, and Rust Streamable HTTP transports make one attempt per request and fail on a non-2xx status without retrying (Python raises from urllib HTTPError; Go defers res.Body.Close and returns an HTTP error), so no retried response body is ever left unread. TypeScript fix verified against a real local HTTP server: before the fix the 503 connection stayed open after the retry succeeded; after it the connection is released."
+    },
+    {
       "id": "axir-2026-12-07-keep-crlf-split-across-mcp-streamable-http-sse-chunks",
       "status": "done",
       "title": "Keep CRLF split across MCP Streamable HTTP SSE chunks",
