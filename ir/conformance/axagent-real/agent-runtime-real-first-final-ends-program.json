@@ -1,0 +1,36 @@
+{
+  "kind": "agent_runtime_real",
+  "name": "agent-runtime-real-first-final-ends-program",
+  "runtime_engine": "javascript",
+  "signature": "question:string -> answer:string",
+  "input": {
+    "question": "Report the first completion"
+  },
+  "options": {
+    "runtime": {
+      "language": "JavaScript"
+    }
+  },
+  "responses": [
+    {
+      "content": "{\"javascriptCode\":\"final(\\\"Execute runtime code\\\", {})\"}"
+    },
+    {
+      "content": "{\"javascriptCode\":\"if (true) { await final(\\\"Report first-967\\\", {answer: \\\"first-967\\\"}); }\\nawait final(\\\"Report \\\" + \\\"second\\\" + \\\"-967\\\", {answer: \\\"second\\\" + \\\"-967\\\"});\"}"
+    },
+    {
+      "content": "Answer: first-967"
+    }
+  ],
+  "expected_output": {
+    "answer": "first-967"
+  },
+  "expected_request_count": 3,
+  "expected_request_contains": ["first-967"],
+  "expected_stage_request_not_contains": [
+    {
+      "index": 2,
+      "absent": ["second-967"]
+    }
+  ]
+}

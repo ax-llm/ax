@@ -429,3 +429,73 @@ func TestRuntimeWithoutObservationBoundariesKeepsItsOwnOutputLimit(t *testing.T)
 		t.Fatalf("kept %d characters then %q, want Goja's own 16384-byte cut and its notice", kept, rest)
 	}
 }
+
+func completionArgs(t *testing.T, result ax.Value) (string, []ax.Value) {
+	t.Helper()
+	payload := payloadMap(t, result)
+	if payload["is_error"] == true {
+		t.Fatalf("turn failed: %v", payload)
+	}
+	args, _ := payload["args"].([]ax.Value)
+	return fmt.Sprint(payload["type"]), args
+}
+
+// TS's final() throws AxAgentProtocolCompletionSignal, so the first final()
+// reached ends the program. A later fallback final() must not replace it
+// (issue #967).
+func TestFirstFinalEndsTheProgram(t *testing.T) {
+	session := newTestSession(t)
+	result := session.Execute(`if (true) { await final('FIRST', {a: 1}); }
+console.log('after final');
+await final({status: 'blocked', answer: 'SECOND'});`, nil)
+	kind, args := completionArgs(t, result)
+	if kind != "final" || len(args) == 0 || args[0] != "FIRST" {
+		t.Fatalf("completion = %v %v, want the FIRST final", kind, args)
+	}
+	if logs, ok := payloadMap(t, result)["logs"]; ok {
+		t.Fatalf("code after final() ran: logs = %v", logs)
+	}
+}
+
+func TestAskClarificationAndRespondEndTheProgram(t *testing.T) {
+	for _, code := range []string{
+		`await askClarification('Which account?'); await final('LATER');`,
+		`await respond('Answer directly'); await final('LATER');`,
+	} {
+		session := newTestSession(t)
+		kind, _ := completionArgs(t, session.Execute(code, nil))
+		if kind == "final" {
+			t.Fatalf("%s: a later final() replaced the first completion", code)
+		}
+	}
+}
+
+// As in TS, the signal is catchable, and a completion recorded earlier in the
+// turn wins over a later error or an un-awaited final()'s rejection.
+func TestCompletionSignalIsCatchableAndWinsOverLaterErrors(t *testing.T) {
+	session := newTestSession(t)
+	kind, args := completionArgs(t, session.Execute(`let caught = '';
+try { await final('KEPT'); } catch (e) { caught = e.name; }
+console.log(caught);
+throw new Error('later failure');`, nil))
+	if kind != "final" || args[0] != "KEPT" {
+		t.Fatalf("completion = %v %v, want KEPT", kind, args)
+	}
+	session = newTestSession(t)
+	kind, args = completionArgs(t, session.Execute(`void (async () => { await final('DETACHED'); })();
+await query_catalog({});`, nil))
+	if kind != "final" || args[0] != "DETACHED" {
+		t.Fatalf("completion = %v %v, want DETACHED", kind, args)
+	}
+}
+
+// The distiller's final(task, evidence) still keeps the evidence even though
+// final() no longer returns.
+func TestFinalStillKeepsDistillerEvidence(t *testing.T) {
+	session := newTestSession(t)
+	completionArgs(t, session.Execute(`await final('hand off', {rows: [1, 2]});`, nil))
+	next := payloadMap(t, session.Execute(`console.log(String(distilledContext.rows.length));`, nil))
+	if logs := logsOf(t, next); len(logs) != 1 || logs[0] != "2" {
+		t.Fatalf("distilledContext after final = %v", next)
+	}
+}

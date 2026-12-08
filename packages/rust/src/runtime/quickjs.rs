@@ -2193,9 +2193,34 @@ NativePromise.prototype.then = function (onFulfilled, onRejected) {
   return nativeThen.call(this, own(onFulfilled), own(onRejected));
 };
 
+// src/ax/agent/completion.ts: final/respond/askClarification (and the
+// guideAgent protocol call) record the completion and then throw
+// AxAgentProtocolCompletionSignal, so the first one reached ends the
+// program. A completion recorded earlier in the turn also wins over a later
+// error (runtimeExecutionHelpers.ts executeActorCode).
+class AxAgentProtocolCompletionSignal extends Error {
+  constructor(type) {
+    super('AxAgent protocol completion: ' + type);
+    this.name = 'AxAgentProtocolCompletionSignal';
+    this.type = type;
+  }
+}
+const TERMINAL_COMPLETIONS = new Set(['final', 'respond', 'askClarification', 'guide_agent']);
+function isCompletionSignal(error) {
+  return error instanceof AxAgentProtocolCompletionSignal;
+}
+function hasTerminalCompletion() {
+  const completed = globalThis.__ax_completion;
+  return !!completed && TERMINAL_COMPLETIONS.has(completed.type || completed.kind);
+}
+globalThis.__ax_completion_signal = function (value) {
+  globalThis.__ax_completion = value;
+  return new AxAgentProtocolCompletionSignal(value.type || value.kind);
+};
+
 globalThis.__ax_track_rejection = function (promise, reason, handled) {
   if (handled) rejectedPromises.delete(promise);
-  else rejectedPromises.set(promise, reason);
+  else if (!isCompletionSignal(reason)) rejectedPromises.set(promise, reason);
 };
 globalThis.__ax_clear_rejections = function () { rejectedPromises.clear(); };
 globalThis.__ax_detached_error = function () {
@@ -2223,6 +2248,7 @@ globalThis.__ax_pause_discovery = function () {
 globalThis.__ax_complete_action = function (value) {
   const name = value.type || value.kind;
   __ax_before_action(name);
+  if (TERMINAL_COMPLETIONS.has(name)) throw __ax_completion_signal(value);
   globalThis.__ax_completion = value;
   if (name === 'discover' || name === 'recall') __ax_pause_discovery();
   return value;
@@ -2318,7 +2344,9 @@ globalThis.__ax_run_turn = async function (source, options) {
   try {
     return await new AsyncFunction(persist, body)(save);
   } catch (error) {
-    if (!turn.observations.isPause(error)) throw error;
+    if (turn.observations.isPause(error)) return undefined;
+    if (isCompletionSignal(error) || hasTerminalCompletion()) return undefined;
+    throw error;
   } finally {
     turn.finished = true;
     for (const name of globalWrites) {
@@ -2349,7 +2377,8 @@ globalThis.__ax_install_final_evidence = function () {
     return;
   }
   const wrapped = function () {
-    const result = hostFinal.apply(this, arguments);
+    // Keep the evidence before calling final: final throws the completion
+    // signal, so nothing after the call runs (as in buildDistillerFinalWrapperCode).
     const context = arguments[1];
     if (
       globalThis.__ax_phase !== 'executor' &&
@@ -2360,7 +2389,7 @@ globalThis.__ax_install_final_evidence = function () {
     ) {
       globalThis.distilledContext = context;
     }
-    return result;
+    return hostFinal.apply(this, arguments);
   };
   wrapped.__ax_final_evidence = true;
   const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'final') || {};
