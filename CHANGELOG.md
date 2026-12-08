@@ -1,5 +1,16 @@
 # Changelog
 
+## [25.4.20](https://github.com/ax-llm/ax/compare/25.4.19...25.4.20) (2026-12-08)
+
+### Bug Fixes
+
+* **agent:** end the actor program at the first final() in every port ([#967](https://github.com/ax-llm/ax/issues/967)) ([#968](https://github.com/ax-llm/ax/issues/968)) ([329332f](https://github.com/ax-llm/ax/commit/329332f075f3bc97bb930cfbc4f49d9d5fa47619))
+* **axir:** let sibling flow branches end with the same output ([#959](https://github.com/ax-llm/ax/issues/959)) ([aec76b0](https://github.com/ax-llm/ax/commit/aec76b0c442569fcfa36c81b24b15e8943665561))
+* **axir:** preserve Gemini candidates and MCP SSE framing ([#969](https://github.com/ax-llm/ax/issues/969)) ([09e0fb9](https://github.com/ax-llm/ax/commit/09e0fb90b92ed16277958a2f49fa93e78bef801e))
+* **gemini:** preserve candidate indexes and text parts ([#965](https://github.com/ax-llm/ax/issues/965)) ([7d2e80b](https://github.com/ax-llm/ax/commit/7d2e80b11e03cad1be8ef4e9ec8fb9698eb0c865)), closes [#961](https://github.com/ax-llm/ax/issues/961)
+* **mcp:** keep Streamable HTTP SSE events whole when \r\n is split across chunks ([#961](https://github.com/ax-llm/ax/issues/961)) ([8827e11](https://github.com/ax-llm/ax/commit/8827e115fbe40602e1f4175f96fb2cdf00e7e9e9))
+* **util:** cancel retried response bodies without blocking retries ([#964](https://github.com/ax-llm/ax/issues/964)) ([0880d60](https://github.com/ax-llm/ax/commit/0880d606267ecb3c55145032b5b142019056ddd5))
+
 ## [25.4.19](https://github.com/ax-llm/ax/compare/25.4.18...25.4.19) (2026-12-04)
 
 ### Features
