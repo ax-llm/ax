@@ -9287,7 +9287,9 @@ module @ax.provider version "0.1" {
       %maps_widget_token = core.call intrinsic.none()
       core.for %candidate in %candidates {
         %result = core.map
-        %candidate_index = core.call intrinsic.len(%results)
+        %candidate_position = core.call intrinsic.len(%results)
+        %provided_index = core.get %candidate["index"]
+        %candidate_index = core.call intrinsic.coalesce(%provided_index, %candidate_position)
         core.set %result["index"] = %candidate_index
         %finish = core.get %candidate["finishReason"] default "STOP"
         %is_max = core.call intrinsic.eq(%finish, "MAX_TOKENS")

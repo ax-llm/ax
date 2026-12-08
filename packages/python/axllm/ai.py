@@ -17260,7 +17260,9 @@ def _gemini_normalize_chat_response(raw: Any, ai_name: str, model: str) -> AxCha
     maps_widget_token = _core_none()
     for candidate in candidates:
         result = {}
-        candidate_index = _core_len(results)
+        candidate_position = _core_len(results)
+        provided_index = _core_get(candidate, "index", None)
+        candidate_index = _core_coalesce(provided_index, candidate_position)
         result["index"] = candidate_index
         finish = _core_get(candidate, "finishReason", "STOP")
         is_max = _core_eq(finish, "MAX_TOKENS")

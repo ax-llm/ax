@@ -20268,7 +20268,9 @@ Value Core::_gemini_normalize_chat_response(Value raw, Value ai_name, Value mode
   Value maps_widget_token = Core::none();
   for (auto candidate : Core::iter(candidates)) {
     Value result = Value::object();
-    Value candidate_index = Core::len(results);
+    Value candidate_position = Core::len(results);
+    Value provided_index = Core::get(candidate, Value("index"), Value());
+    Value candidate_index = Core::coalesce(provided_index, candidate_position);
     Core::set(result, Value("index"), candidate_index);
     Value finish = Core::get(candidate, Value("finishReason"), Value("STOP"));
     Value is_max = Core::eq(finish, Value("MAX_TOKENS"));
@@ -55584,6 +55586,53 @@ Value Core::ucp_normalize_outcome(Value operation, Value response) {
   return out;
 }
 
+Value Core::_mcp_sse_data_frames(Value body) {
+  axir_coverage_mark("_mcp_sse_data_frames");
+  Value normalized_crlf = Core::string_replace(body, Value("\r\n"), Value("\n"));
+  Value normalized = Core::string_replace(normalized_crlf, Value("\r"), Value("\n"));
+  Value lines = Core::string_split(normalized, Value("\n"));
+  Value frames = Value::array();
+  Value data = Value::array();
+  for (auto line : Core::iter(lines)) {
+    Value is_blank = Core::eq(line, Value(""));
+    if (Core::truthy(is_blank)) {
+      Core::_mcp_append_sse_data_frame(frames, data);
+      data = Value::array();
+    }
+    if (!Core::truthy(is_blank)) {
+      Value field = Core::string_split_once(line, Value(":"));
+      Value key = Core::get(field, Value("left"), line);
+      Value is_data = Core::eq(key, Value("data"));
+      if (Core::truthy(is_data)) {
+        Value value = Core::get(field, Value("right"), Value(""));
+        Value has_space = Core::string_starts_with(value, Value(" "));
+        if (Core::truthy(has_space)) {
+          value = Core::string_slice(value, Value(1));
+        }
+        Core::append(data, value);
+      }
+    }
+  }
+  Core::_mcp_append_sse_data_frame(frames, data);
+  return frames;
+}
+
+Value Core::_mcp_append_sse_data_frame(Value frames, Value data) {
+  axir_coverage_mark("_mcp_append_sse_data_frame");
+  Value body = Core::string_join(Value("\n"), data);
+  Value trimmed = Core::string_trim(body);
+  Value empty = Core::eq(trimmed, Value(""));
+  Value done = Core::eq(trimmed, Value("[DONE]"));
+  Value skip = Core::or_(empty, done);
+  if (Core::truthy(skip)) {
+    // empty
+  }
+  if (!Core::truthy(skip)) {
+    Core::append(frames, body);
+  }
+  return Value();
+}
+
 Value Core::event_runtime_descriptor(Value routes, Value options) {
   axir_coverage_mark("event_runtime_descriptor");
   Value empty = Value::object();
@@ -55598,22 +55647,6 @@ Value Core::event_runtime_descriptor(Value routes, Value options) {
   Core::set(out, Value("durability"), Value("volatile"));
   Core::set(out, Value("coordination"), Value("single-worker"));
   Core::set(out, Value("implicitWake"), Value(false));
-  return out;
-}
-
-Value Core::mcp_execution_context_descriptor(Value namespaces, Value inheritance) {
-  axir_coverage_mark("mcp_execution_context_descriptor");
-  Value out = Value::object();
-  Core::set(out, Value("namespaces"), namespaces);
-  Value missing = Core::is_none(inheritance);
-  if (Core::truthy(missing)) {
-    Core::set(out, Value("inheritance"), Value("all"));
-  }
-  if (!Core::truthy(missing)) {
-    Core::set(out, Value("inheritance"), inheritance);
-  }
-  Core::set(out, Value("native"), Value(true));
-  Core::set(out, Value("lossyAdapter"), Value(false));
   return out;
 }
 
@@ -55685,6 +55718,22 @@ Value Core::event_route_commands(Value event, Value routes, Value identity_scope
   return commands;
 }
 
+Value Core::mcp_execution_context_descriptor(Value namespaces, Value inheritance) {
+  axir_coverage_mark("mcp_execution_context_descriptor");
+  Value out = Value::object();
+  Core::set(out, Value("namespaces"), namespaces);
+  Value missing = Core::is_none(inheritance);
+  if (Core::truthy(missing)) {
+    Core::set(out, Value("inheritance"), Value("all"));
+  }
+  if (!Core::truthy(missing)) {
+    Core::set(out, Value("inheritance"), inheritance);
+  }
+  Core::set(out, Value("native"), Value(true));
+  Core::set(out, Value("lossyAdapter"), Value(false));
+  return out;
+}
+
 Value Core::mcp_protocol_constants() {
   axir_coverage_mark("mcp_protocol_constants");
   Value versions = Value::array();
@@ -55717,6 +55766,28 @@ Value Core::mcp_modern_request_headers(Value method, Value name, Value protocol_
   }
   if (!Core::truthy(missing)) {
     Core::set(out, Value("Mcp-Name"), name);
+  }
+  return out;
+}
+
+Value Core::event_retry_transition(Value invocation_started, Value retry_safety, Value attempt, Value max_attempts) {
+  axir_coverage_mark("event_retry_transition");
+  Value out = Value::object();
+  Value idempotent = Core::eq(retry_safety, Value("idempotent"));
+  Value can_retry = Core::lt(attempt, max_attempts);
+  Value pre_invocation = Core::not_(invocation_started);
+  Value safe = Core::or_(pre_invocation, idempotent);
+  Value retry = Core::and_(safe, can_retry);
+  Core::set(out, Value("retry"), retry);
+  Core::set(out, Value("status"), Value("failed"));
+  if (Core::truthy(invocation_started)) {
+    if (Core::truthy(idempotent)) {
+      // empty
+    }
+    if (!Core::truthy(idempotent)) {
+      Core::set(out, Value("status"), Value("outcome_unknown"));
+      Core::set(out, Value("retry"), Value(false));
+    }
   }
   return out;
 }
@@ -55796,28 +55867,6 @@ Value Core::mcp_classify_discovery_result(Value result) {
   return out;
 }
 
-Value Core::event_retry_transition(Value invocation_started, Value retry_safety, Value attempt, Value max_attempts) {
-  axir_coverage_mark("event_retry_transition");
-  Value out = Value::object();
-  Value idempotent = Core::eq(retry_safety, Value("idempotent"));
-  Value can_retry = Core::lt(attempt, max_attempts);
-  Value pre_invocation = Core::not_(invocation_started);
-  Value safe = Core::or_(pre_invocation, idempotent);
-  Value retry = Core::and_(safe, can_retry);
-  Core::set(out, Value("retry"), retry);
-  Core::set(out, Value("status"), Value("failed"));
-  if (Core::truthy(invocation_started)) {
-    if (Core::truthy(idempotent)) {
-      // empty
-    }
-    if (!Core::truthy(idempotent)) {
-      Core::set(out, Value("status"), Value("outcome_unknown"));
-      Core::set(out, Value("retry"), Value(false));
-    }
-  }
-  return out;
-}
-
 Value Core::event_resolve_path(Value ingress, Value path, Value continuation) {
   axir_coverage_mark("event_resolve_path");
   Value none = Core::none();
@@ -55883,64 +55932,6 @@ Value Core::event_resolve_path(Value ingress, Value path, Value continuation) {
   return current;
 }
 
-Value Core::mcp_resolve_known_era(Value configured, Value hint, Value cached, Value stored) {
-  axir_coverage_mark("mcp_resolve_known_era");
-  Value out = Value::object();
-  Value configured_modern = Core::eq(configured, Value("modern"));
-  Value configured_legacy = Core::eq(configured, Value("legacy"));
-  Value configured_known = Core::or_(configured_modern, configured_legacy);
-  if (Core::truthy(configured_known)) {
-    Core::set(out, Value("era"), configured);
-    Core::set(out, Value("probe"), Value(false));
-    return out;
-  }
-  Value hint_modern = Core::eq(hint, Value("modern"));
-  Value hint_legacy = Core::eq(hint, Value("legacy"));
-  Value hint_known = Core::or_(hint_modern, hint_legacy);
-  if (Core::truthy(hint_known)) {
-    Core::set(out, Value("era"), hint);
-    Core::set(out, Value("probe"), Value(false));
-    return out;
-  }
-  Value cached_modern = Core::eq(cached, Value("modern"));
-  Value cached_legacy = Core::eq(cached, Value("legacy"));
-  Value cached_known = Core::or_(cached_modern, cached_legacy);
-  if (Core::truthy(cached_known)) {
-    Core::set(out, Value("era"), cached);
-    Core::set(out, Value("probe"), Value(false));
-    return out;
-  }
-  Value stored_modern = Core::eq(stored, Value("modern"));
-  Value stored_legacy = Core::eq(stored, Value("legacy"));
-  Value stored_known = Core::or_(stored_modern, stored_legacy);
-  if (Core::truthy(stored_known)) {
-    Core::set(out, Value("era"), stored);
-    Core::set(out, Value("probe"), Value(false));
-    return out;
-  }
-  Core::set(out, Value("era"), Value("modern"));
-  Core::set(out, Value("probe"), Value(true));
-  return out;
-}
-
-Value Core::mcp_select_mutual_version(Value error_data, Value client_versions) {
-  axir_coverage_mark("mcp_select_mutual_version");
-  Value is_object = Core::type_is(error_data, Value("object"));
-  if (Core::truthy(is_object)) {
-    Value supported = Core::get(error_data, Value("supported"), Value());
-    Value supported_list = Core::type_is(supported, Value("list"));
-    if (Core::truthy(supported_list)) {
-      for (auto version : Core::iter(client_versions)) {
-        Value mutual = Core::contains(supported, version);
-        if (Core::truthy(mutual)) {
-          return version;
-        }
-      }
-    }
-  }
-  return Value("");
-}
-
 Value Core::event_map_input(Value ingress, Value plan, Value signature_fields, Value continuation) {
   axir_coverage_mark("event_map_input");
   Value none = Core::none();
@@ -56000,66 +55991,62 @@ Value Core::event_map_input(Value ingress, Value plan, Value signature_fields, V
   return result;
 }
 
-Value Core::mcp_build_request_meta(Value existing, Value protocol_version, Value client_capabilities, Value client_info, Value log_level, Value traceparent, Value tracestate) {
-  axir_coverage_mark("mcp_build_request_meta");
-  Value empty = Value::object();
-  Value out = empty;
-  Value existing_object = Core::type_is(existing, Value("object"));
-  if (Core::truthy(existing_object)) {
-    out = Core::map_merge(empty, existing);
+Value Core::mcp_resolve_known_era(Value configured, Value hint, Value cached, Value stored) {
+  axir_coverage_mark("mcp_resolve_known_era");
+  Value out = Value::object();
+  Value configured_modern = Core::eq(configured, Value("modern"));
+  Value configured_legacy = Core::eq(configured, Value("legacy"));
+  Value configured_known = Core::or_(configured_modern, configured_legacy);
+  if (Core::truthy(configured_known)) {
+    Core::set(out, Value("era"), configured);
+    Core::set(out, Value("probe"), Value(false));
+    return out;
   }
-  Core::set(out, Value("io.modelcontextprotocol/protocolVersion"), protocol_version);
-  Core::set(out, Value("io.modelcontextprotocol/clientCapabilities"), client_capabilities);
-  Core::set(out, Value("io.modelcontextprotocol/clientInfo"), client_info);
-  Value log_missing = Core::is_none(log_level);
-  Value has_log = Core::not_(log_missing);
-  if (Core::truthy(has_log)) {
-    Core::set(out, Value("io.modelcontextprotocol/logLevel"), log_level);
+  Value hint_modern = Core::eq(hint, Value("modern"));
+  Value hint_legacy = Core::eq(hint, Value("legacy"));
+  Value hint_known = Core::or_(hint_modern, hint_legacy);
+  if (Core::truthy(hint_known)) {
+    Core::set(out, Value("era"), hint);
+    Core::set(out, Value("probe"), Value(false));
+    return out;
   }
-  Value has_traceparent = Core::truthy_value(traceparent);
-  if (Core::truthy(has_traceparent)) {
-    Core::set(out, Value("traceparent"), traceparent);
+  Value cached_modern = Core::eq(cached, Value("modern"));
+  Value cached_legacy = Core::eq(cached, Value("legacy"));
+  Value cached_known = Core::or_(cached_modern, cached_legacy);
+  if (Core::truthy(cached_known)) {
+    Core::set(out, Value("era"), cached);
+    Core::set(out, Value("probe"), Value(false));
+    return out;
   }
-  Value has_tracestate = Core::truthy_value(tracestate);
-  if (Core::truthy(has_tracestate)) {
-    Core::set(out, Value("tracestate"), tracestate);
+  Value stored_modern = Core::eq(stored, Value("modern"));
+  Value stored_legacy = Core::eq(stored, Value("legacy"));
+  Value stored_known = Core::or_(stored_modern, stored_legacy);
+  if (Core::truthy(stored_known)) {
+    Core::set(out, Value("era"), stored);
+    Core::set(out, Value("probe"), Value(false));
+    return out;
   }
+  Core::set(out, Value("era"), Value("modern"));
+  Core::set(out, Value("probe"), Value(true));
   return out;
 }
 
-Value Core::mcp_client_capabilities(Value has_roots, Value has_sampling, Value has_elicitation, Value era, Value tasks_extension) {
-  axir_coverage_mark("mcp_client_capabilities");
-  Value out = Value::object();
-  if (Core::truthy(has_roots)) {
-    Value roots = Value::object();
-    Core::set(roots, Value("listChanged"), Value(true));
-    Core::set(out, Value("roots"), roots);
+Value Core::mcp_select_mutual_version(Value error_data, Value client_versions) {
+  axir_coverage_mark("mcp_select_mutual_version");
+  Value is_object = Core::type_is(error_data, Value("object"));
+  if (Core::truthy(is_object)) {
+    Value supported = Core::get(error_data, Value("supported"), Value());
+    Value supported_list = Core::type_is(supported, Value("list"));
+    if (Core::truthy(supported_list)) {
+      for (auto version : Core::iter(client_versions)) {
+        Value mutual = Core::contains(supported, version);
+        if (Core::truthy(mutual)) {
+          return version;
+        }
+      }
+    }
   }
-  if (Core::truthy(has_sampling)) {
-    Value sampling = Value::object();
-    Value sampling_context = Value::object();
-    Value sampling_tools = Value::object();
-    Core::set(sampling, Value("context"), sampling_context);
-    Core::set(sampling, Value("tools"), sampling_tools);
-    Core::set(out, Value("sampling"), sampling);
-  }
-  if (Core::truthy(has_elicitation)) {
-    Value elicitation = Value::object();
-    Value elicitation_form = Value::object();
-    Value elicitation_url = Value::object();
-    Core::set(elicitation, Value("form"), elicitation_form);
-    Core::set(elicitation, Value("url"), elicitation_url);
-    Core::set(out, Value("elicitation"), elicitation);
-  }
-  Value modern = Core::eq(era, Value("modern"));
-  Value add_tasks = Core::and_(modern, tasks_extension);
-  if (Core::truthy(add_tasks)) {
-    Value extensions = Value::object();
-    Value tasks = Value::object();
-    Core::set(extensions, Value("io.modelcontextprotocol/tasks"), tasks);
-    Core::set(out, Value("extensions"), extensions);
-  }
-  return out;
+  return Value("");
 }
 
 Value Core::event_normalize_input(Value input, Value signature_fields) {
@@ -56103,31 +56090,29 @@ Value Core::event_normalize_input(Value input, Value signature_fields) {
   return result;
 }
 
-Value Core::mcp_negotiate_extensions(Value client_ext, Value server_ext) {
-  axir_coverage_mark("mcp_negotiate_extensions");
-  Value out = Value::object();
-  Value client_object = Core::type_is(client_ext, Value("object"));
-  Value server_object = Core::type_is(server_ext, Value("object"));
-  Value both_objects = Core::and_(client_object, server_object);
-  if (Core::truthy(both_objects)) {
-    Value names = Core::map_keys(client_ext);
-    for (auto name : Core::iter(names)) {
-      Value server_has = Core::map_contains(server_ext, name);
-      if (Core::truthy(server_has)) {
-        Value client_value = Core::get(client_ext, name, Value());
-        Value server_value = Core::get(server_ext, name, Value());
-        Value client_value_object = Core::type_is(client_value, Value("object"));
-        Value server_value_object = Core::type_is(server_value, Value("object"));
-        Value values_objects = Core::and_(client_value_object, server_value_object);
-        if (Core::truthy(values_objects)) {
-          Value merged = Core::map_merge(client_value, server_value);
-          Core::set(out, name, merged);
-        }
-        if (!Core::truthy(values_objects)) {
-          Core::set(out, name, server_value);
-        }
-      }
-    }
+Value Core::mcp_build_request_meta(Value existing, Value protocol_version, Value client_capabilities, Value client_info, Value log_level, Value traceparent, Value tracestate) {
+  axir_coverage_mark("mcp_build_request_meta");
+  Value empty = Value::object();
+  Value out = empty;
+  Value existing_object = Core::type_is(existing, Value("object"));
+  if (Core::truthy(existing_object)) {
+    out = Core::map_merge(empty, existing);
+  }
+  Core::set(out, Value("io.modelcontextprotocol/protocolVersion"), protocol_version);
+  Core::set(out, Value("io.modelcontextprotocol/clientCapabilities"), client_capabilities);
+  Core::set(out, Value("io.modelcontextprotocol/clientInfo"), client_info);
+  Value log_missing = Core::is_none(log_level);
+  Value has_log = Core::not_(log_missing);
+  if (Core::truthy(has_log)) {
+    Core::set(out, Value("io.modelcontextprotocol/logLevel"), log_level);
+  }
+  Value has_traceparent = Core::truthy_value(traceparent);
+  if (Core::truthy(has_traceparent)) {
+    Core::set(out, Value("traceparent"), traceparent);
+  }
+  Value has_tracestate = Core::truthy_value(tracestate);
+  if (Core::truthy(has_tracestate)) {
+    Core::set(out, Value("tracestate"), tracestate);
   }
   return out;
 }
@@ -56165,30 +56150,39 @@ Value Core::event_continuation_match(Value continuations, Value identity_scope, 
   return result;
 }
 
-Value Core::mcp_request_name(Value method, Value params) {
-  axir_coverage_mark("mcp_request_name");
-  Value params_object = Core::type_is(params, Value("object"));
-  if (Core::truthy(params_object)) {
-    Value tools_call = Core::eq(method, Value("tools/call"));
-    Value prompts_get = Core::eq(method, Value("prompts/get"));
-    Value named = Core::or_(tools_call, prompts_get);
-    if (Core::truthy(named)) {
-      Value name = Core::get(params, Value("name"), Value(""));
-      Value name_string = Core::type_is(name, Value("string"));
-      if (Core::truthy(name_string)) {
-        return name;
-      }
-    }
-    Value resources_read = Core::eq(method, Value("resources/read"));
-    if (Core::truthy(resources_read)) {
-      Value uri = Core::get(params, Value("uri"), Value(""));
-      Value uri_string = Core::type_is(uri, Value("string"));
-      if (Core::truthy(uri_string)) {
-        return uri;
-      }
-    }
+Value Core::mcp_client_capabilities(Value has_roots, Value has_sampling, Value has_elicitation, Value era, Value tasks_extension) {
+  axir_coverage_mark("mcp_client_capabilities");
+  Value out = Value::object();
+  if (Core::truthy(has_roots)) {
+    Value roots = Value::object();
+    Core::set(roots, Value("listChanged"), Value(true));
+    Core::set(out, Value("roots"), roots);
   }
-  return Value("");
+  if (Core::truthy(has_sampling)) {
+    Value sampling = Value::object();
+    Value sampling_context = Value::object();
+    Value sampling_tools = Value::object();
+    Core::set(sampling, Value("context"), sampling_context);
+    Core::set(sampling, Value("tools"), sampling_tools);
+    Core::set(out, Value("sampling"), sampling);
+  }
+  if (Core::truthy(has_elicitation)) {
+    Value elicitation = Value::object();
+    Value elicitation_form = Value::object();
+    Value elicitation_url = Value::object();
+    Core::set(elicitation, Value("form"), elicitation_form);
+    Core::set(elicitation, Value("url"), elicitation_url);
+    Core::set(out, Value("elicitation"), elicitation);
+  }
+  Value modern = Core::eq(era, Value("modern"));
+  Value add_tasks = Core::and_(modern, tasks_extension);
+  if (Core::truthy(add_tasks)) {
+    Value extensions = Value::object();
+    Value tasks = Value::object();
+    Core::set(extensions, Value("io.modelcontextprotocol/tasks"), tasks);
+    Core::set(out, Value("extensions"), extensions);
+  }
+  return out;
 }
 
 Value Core::event_delivery_due(Value status, Value available_at, Value now) {
@@ -56197,6 +56191,35 @@ Value Core::event_delivery_due(Value status, Value available_at, Value now) {
   Value ready = Core::lte(available_at, now);
   Value due = Core::and_(queued, ready);
   return due;
+}
+
+Value Core::mcp_negotiate_extensions(Value client_ext, Value server_ext) {
+  axir_coverage_mark("mcp_negotiate_extensions");
+  Value out = Value::object();
+  Value client_object = Core::type_is(client_ext, Value("object"));
+  Value server_object = Core::type_is(server_ext, Value("object"));
+  Value both_objects = Core::and_(client_object, server_object);
+  if (Core::truthy(both_objects)) {
+    Value names = Core::map_keys(client_ext);
+    for (auto name : Core::iter(names)) {
+      Value server_has = Core::map_contains(server_ext, name);
+      if (Core::truthy(server_has)) {
+        Value client_value = Core::get(client_ext, name, Value());
+        Value server_value = Core::get(server_ext, name, Value());
+        Value client_value_object = Core::type_is(client_value, Value("object"));
+        Value server_value_object = Core::type_is(server_value, Value("object"));
+        Value values_objects = Core::and_(client_value_object, server_value_object);
+        if (Core::truthy(values_objects)) {
+          Value merged = Core::map_merge(client_value, server_value);
+          Core::set(out, name, merged);
+        }
+        if (!Core::truthy(values_objects)) {
+          Core::set(out, name, server_value);
+        }
+      }
+    }
+  }
+  return out;
 }
 
 Value Core::event_strict_delivery_eligible(Value candidate, Value deliveries) {
@@ -56238,6 +56261,55 @@ Value Core::event_strict_delivery_eligible(Value candidate, Value deliveries) {
   return eligible;
 }
 
+Value Core::mcp_request_name(Value method, Value params) {
+  axir_coverage_mark("mcp_request_name");
+  Value params_object = Core::type_is(params, Value("object"));
+  if (Core::truthy(params_object)) {
+    Value tools_call = Core::eq(method, Value("tools/call"));
+    Value prompts_get = Core::eq(method, Value("prompts/get"));
+    Value named = Core::or_(tools_call, prompts_get);
+    if (Core::truthy(named)) {
+      Value name = Core::get(params, Value("name"), Value(""));
+      Value name_string = Core::type_is(name, Value("string"));
+      if (Core::truthy(name_string)) {
+        return name;
+      }
+    }
+    Value resources_read = Core::eq(method, Value("resources/read"));
+    if (Core::truthy(resources_read)) {
+      Value uri = Core::get(params, Value("uri"), Value(""));
+      Value uri_string = Core::type_is(uri, Value("string"));
+      if (Core::truthy(uri_string)) {
+        return uri;
+      }
+    }
+  }
+  return Value("");
+}
+
+Value Core::event_capacity_transition(Value pending, Value queued_bytes, Value envelope_bytes, Value max_pending, Value max_queued_bytes, Value max_envelope_bytes) {
+  axir_coverage_mark("event_capacity_transition");
+  Value out = Value::object();
+  Value next_pending = Core::add(pending, Value(1));
+  Value next_bytes = Core::add(queued_bytes, envelope_bytes);
+  Value pending_ok = Core::lte(next_pending, max_pending);
+  Value queue_ok = Core::lte(next_bytes, max_queued_bytes);
+  Value envelope_ok = Core::lte(envelope_bytes, max_envelope_bytes);
+  Value queue_capacity = Core::and_(pending_ok, queue_ok);
+  Value accepted = Core::and_(queue_capacity, envelope_ok);
+  Core::set(out, Value("accepted"), accepted);
+  Core::set(out, Value("nextPending"), next_pending);
+  Core::set(out, Value("nextQueuedBytes"), next_bytes);
+  Core::set(out, Value("reason"), Value("capacity"));
+  if (Core::truthy(envelope_ok)) {
+    // empty
+  }
+  if (!Core::truthy(envelope_ok)) {
+    Core::set(out, Value("reason"), Value("envelope_too_large"));
+  }
+  return out;
+}
+
 Value Core::mcp_header_value_plan(Value value) {
   axir_coverage_mark("mcp_header_value_plan");
   Value out = Value::object();
@@ -56254,6 +56326,15 @@ Value Core::mcp_header_value_plan(Value value) {
   if (!Core::truthy(encode)) {
     Core::set(out, Value("mode"), Value("plain"));
   }
+  return out;
+}
+
+Value Core::event_debounce_transition(Value now, Value debounce_ms, Value has_queued_predecessor) {
+  axir_coverage_mark("event_debounce_transition");
+  Value out = Value::object();
+  Value available_at = Core::add(now, debounce_ms);
+  Core::set(out, Value("availableAt"), available_at);
+  Core::set(out, Value("coalescePredecessor"), has_queued_predecessor);
   return out;
 }
 
@@ -56392,38 +56473,6 @@ Value Core::mcp_param_header_bindings(Value input_schema) {
     }
   }
   return bindings;
-}
-
-Value Core::event_capacity_transition(Value pending, Value queued_bytes, Value envelope_bytes, Value max_pending, Value max_queued_bytes, Value max_envelope_bytes) {
-  axir_coverage_mark("event_capacity_transition");
-  Value out = Value::object();
-  Value next_pending = Core::add(pending, Value(1));
-  Value next_bytes = Core::add(queued_bytes, envelope_bytes);
-  Value pending_ok = Core::lte(next_pending, max_pending);
-  Value queue_ok = Core::lte(next_bytes, max_queued_bytes);
-  Value envelope_ok = Core::lte(envelope_bytes, max_envelope_bytes);
-  Value queue_capacity = Core::and_(pending_ok, queue_ok);
-  Value accepted = Core::and_(queue_capacity, envelope_ok);
-  Core::set(out, Value("accepted"), accepted);
-  Core::set(out, Value("nextPending"), next_pending);
-  Core::set(out, Value("nextQueuedBytes"), next_bytes);
-  Core::set(out, Value("reason"), Value("capacity"));
-  if (Core::truthy(envelope_ok)) {
-    // empty
-  }
-  if (!Core::truthy(envelope_ok)) {
-    Core::set(out, Value("reason"), Value("envelope_too_large"));
-  }
-  return out;
-}
-
-Value Core::event_debounce_transition(Value now, Value debounce_ms, Value has_queued_predecessor) {
-  axir_coverage_mark("event_debounce_transition");
-  Value out = Value::object();
-  Value available_at = Core::add(now, debounce_ms);
-  Core::set(out, Value("availableAt"), available_at);
-  Core::set(out, Value("coalescePredecessor"), has_queued_predecessor);
-  return out;
 }
 
 Value Core::event_normalize_mcp(Value namespace_, Value method, Value params) {

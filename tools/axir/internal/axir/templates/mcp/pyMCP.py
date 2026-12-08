@@ -2573,19 +2573,7 @@ def ax_mcp_stdio_decode(line: str) -> dict[str, Any]:
 
 
 def _ax_mcp_parse_sse(text: str) -> list[dict[str, Any]]:
-    # Extract JSON-RPC messages from the `data:` frames of an SSE body. Mirrors
-    # the AI module's streaming SSE reader but stays self-contained so the MCP
-    # module keeps no cross-module dependency (TestPythonModulesSelfContained).
-    messages: list[dict[str, Any]] = []
-    for raw in text.splitlines():
-        line = raw.strip()
-        if not line.startswith("data:"):
-            continue
-        data = line[5:].strip()
-        if not data or data == "[DONE]":
-            continue
-        messages.append(json.loads(data))
-    return messages
+    return [json.loads(payload) for payload in _mcp_sse_data_frames(text)]
 
 
 def ax_mcp_pkce_verifier() -> str:
@@ -2719,6 +2707,10 @@ def run_mcp_conformance_fixture(fixture: dict[str, Any]) -> None:
     operation = fixture.get("operation", "initialize")
     expected_error = fixture.get("expected_error_contains")
     try:
+        if operation == "sse_response_framing":
+            for case in fixture["cases"]:
+                assert _ax_mcp_parse_sse("".join(case["chunks"])) == [case["expected"]], case["name"]
+            return
         if operation in ("inheritance_context", "inheritance_agent_context"):
             for case in fixture["cases"]:
                 clients, transports = [], {}

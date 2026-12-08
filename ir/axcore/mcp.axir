@@ -46,6 +46,60 @@ module @ax.mcp version "0.1" {
     type signature = "(url:string, options?:json) -> AxMCPWebSocketTransport"
   }
 
+  op ax.mcp.semantic @mcp_sse_data_frames {
+    attr core_kind = "func"
+    attr emit_module = "mcp"
+    attr private = true
+    tag "src/ax/mcp/transports/httpStreamTransport.ts"
+    type signature = "(string) -> list<string>"
+    body @entry(%body: string) {
+      %normalized_crlf = core.call intrinsic.string.replace(%body, "\r\n", "\n")
+      %normalized = core.call intrinsic.string.replace(%normalized_crlf, "\r", "\n")
+      %lines = core.call intrinsic.string.split(%normalized, "\n")
+      %frames = core.list
+      %data = core.list
+      core.for %line in %lines {
+        %is_blank = core.call intrinsic.eq(%line, "")
+        core.if %is_blank {
+          core.call @mcp_append_sse_data_frame(%frames, %data)
+          %data = core.list
+        } else {
+          %field = core.call intrinsic.string.split_once(%line, ":")
+          %key = core.get %field["left"] default %line
+          %is_data = core.call intrinsic.eq(%key, "data")
+          core.if %is_data {
+            %value = core.get %field["right"] default ""
+            %has_space = core.call intrinsic.string.starts_with(%value, " ")
+            core.if %has_space {
+              %value = core.call intrinsic.string.slice(%value, 1)
+            }
+            core.append %data, %value
+          }
+        }
+      }
+      core.call @mcp_append_sse_data_frame(%frames, %data)
+      core.return %frames
+    }
+  }
+
+  op ax.mcp.semantic @mcp_append_sse_data_frame {
+    attr core_kind = "func"
+    attr emit_module = "mcp"
+    attr private = true
+    type signature = "(list<string>, list<string>) -> void"
+    body @entry(%frames: list<string>, %data: list<string>) {
+      %body = core.call intrinsic.string.join("\n", %data)
+      %trimmed = core.string_trim %body
+      %empty = core.call intrinsic.eq(%trimmed, "")
+      %done = core.call intrinsic.eq(%trimmed, "[DONE]")
+      %skip = core.call intrinsic.or(%empty, %done)
+      core.if %skip {} else {
+        core.append %frames, %body
+      }
+      core.return
+    }
+  }
+
   op ax.mcp.record @AxMCPStdioTransport {
     attr core_kind = "record"
     attr public = true

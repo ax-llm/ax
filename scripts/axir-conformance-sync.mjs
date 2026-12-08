@@ -557,6 +557,12 @@ async function runSync({ repoRoot, write }) {
     runConformanceExtractor(
       repoRoot,
       tempRoot,
+      'mcp-sse-goldens.ts',
+      'AxMCP SSE'
+    );
+    runConformanceExtractor(
+      repoRoot,
+      tempRoot,
       'event-identity-goldens.ts',
       'AxEvent identity validation'
     );
