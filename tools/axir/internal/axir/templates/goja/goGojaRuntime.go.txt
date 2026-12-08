@@ -378,8 +378,10 @@ func (s *Session) executeLocked(code string, options map[string]ax.Value) ax.Val
 		}
 		return runtimeError(fmt.Sprint(actorError.Export()), category)
 	}
+	// A completion recorded this turn wins over a rejection left behind,
+	// such as the completion signal of an un-awaited final().
 	for _, promise := range rejected {
-		if unhandled[promise] {
+		if unhandled[promise] && !terminalCompletion(s.completion) {
 			return runtimeError(promise.Result().String(), "runtime")
 		}
 	}
@@ -639,11 +641,29 @@ func (s *Session) setPrimitive(name string, builder func([]ax.Value) ax.Value) {
 			args = append(args, normalizeExport(arg.Export()))
 		}
 		s.completion = builder(args)
+		if terminalCompletion(s.completion) {
+			// TS's AxAgentProtocolCompletionSignal: the first final /
+			// respond / askClarification / guideAgent reached ends the
+			// program; __ax_run_turn treats the signal as completion.
+			panic(s.turnHook("__ax_completion_signal", s.vm.ToValue(s.completion)))
+		}
 		if name == "discover" || name == "recall" {
 			s.turnHook("__ax_pause_discovery")
 		}
 		return s.vm.ToValue(s.completion)
 	}))
+}
+
+func terminalCompletion(value ax.Value) bool {
+	completion, ok := value.(map[string]ax.Value)
+	if !ok {
+		return false
+	}
+	switch completion["type"] {
+	case "final", "respond", "askClarification", "guide_agent":
+		return true
+	}
+	return false
 }
 
 func (s *Session) callTurnHook(name string, args ...gojavm.Value) (gojavm.Value, error) {
