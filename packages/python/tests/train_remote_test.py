@@ -21,12 +21,14 @@ from train_test import EXAMPLE, REFUSED, Support, exact, make_agent, make_helper
 
 from axllm.train import Episode, lockstep_rollouts, rollout, rollout_groups, sft_records  # noqa: E402
 from axllm.train.remote import (  # noqa: E402
+    REVISION,
     EpisodeGone,
     EpisodeTimeout,
     NoCapacity,
     NothingAwaiting,
     RemoteAgent,
     RemoteEpisode,
+    StepError,
     StepServer,
 )
 
@@ -59,6 +61,73 @@ class RemoteTest(unittest.TestCase):
         self.assertEqual(sft_records([far]), sft_records([local]))
         self.assertEqual(self.server._open, {})
 
+    def test_stages_default_to_the_servers(self):
+        remote = self.serve(stages=["executor", "responder"], support=None)
+
+        def policy(observation):
+            if observation.stage == "distiller":
+                return json.dumps({"pythonCode": "final('Answer the question', {})"})
+            if observation.stage == "responder":
+                return "Answer: 5"
+            return reply(self.program, PASSING)
+
+        run = rollout(remote, EXAMPLE, policy=policy)
+        self.assertEqual(run.score, 1.0)
+        self.assertEqual([turn.trained for turn in run.turns], [False, True, True])
+
+    def test_run_info_examples_and_episode_ids(self):
+        def run(client, example, options):
+            prediction = make_agent().forward(client, {"question": example["question"]}, options)
+            return {"prediction": prediction, "score": 1.0, "info": {"task_id": "t-1", "grade": {"exact": 1}}}
+
+        remote = self.serve(run=run, metric=None, examples=[EXAMPLE])
+        self.assertEqual(remote.info()["revision"], REVISION)
+        self.assertEqual(remote.examples(), [EXAMPLE])
+        seen = []
+        result = rollout(remote, EXAMPLE, policy=lambda o: seen.append(o.episode_id) or reply(self.program, PASSING))
+        self.assertEqual(result.info, {"task_id": "t-1", "grade": {"exact": 1}})
+        self.assertTrue(seen[0].startswith("step-"))
+        with self.assertRaises(StepError) as raised:
+            self.serve().examples()
+        self.assertEqual(raised.exception.code, 404)
+
+    def test_lockstep_waves_fit_the_servers_capacity(self):
+        remote = self.serve(capacity=1)
+        examples = [EXAMPLE, EXAMPLE, EXAMPLE]
+        batches = []
+
+        def policy(observations):
+            batches.append(len(observations))
+            return [reply(self.program, PASSING) for _ in observations]
+
+        runs = lockstep_rollouts(remote, examples, policy=policy)
+        self.assertEqual([run.score for run in runs], [1.0, 1.0, 1.0])
+        self.assertEqual(batches, [1, 1, 1])
+        runs = lockstep_rollouts(remote, examples, policy=policy, wave=8)
+        self.assertEqual(len(runs), 3)
+
+    def test_retries_start_a_lost_run_again(self):
+        remote = self.serve(capacity=1)
+        holder = RemoteEpisode(remote, EXAMPLE)
+        holder.reset()
+        with self.assertRaises(NoCapacity):
+            rollout(remote, EXAMPLE, policy=lambda o: reply(self.program, PASSING))
+        threading.Timer(0.3, holder.abandon).start()
+        run = rollout(remote, EXAMPLE, policy=lambda o: reply(self.program, PASSING), retries=4, retry_backoff=0.1)
+        self.assertEqual(run.score, 1.0)
+        # A run lost mid-way in a lock-step wave starts again; the others go on.
+        lost = []
+
+        def policy(observations):
+            if not lost:
+                lost.append(observations[0].episode_id)
+                remote._call("DELETE", f"/step/{observations[0].episode_id}")
+            return [reply(self.program, PASSING) for _ in observations]
+
+        runs = lockstep_rollouts(remote, [EXAMPLE], policy=policy, retries=1, retry_backoff=0.0)
+        self.assertEqual([run.score for run in runs], [1.0])
+        self.assertEqual(len(lost), 1)
+
     def test_reply_contract_and_stages_come_from_the_server(self):
         remote = self.serve()
         self.assertEqual(remote.stages, ("executor",))
@@ -66,7 +135,7 @@ class RemoteTest(unittest.TestCase):
 
     def test_settings_that_belong_to_the_server_are_refused(self):
         remote = self.serve()
-        with self.assertRaisesRegex(ValueError, "metric and support"):
+        with self.assertRaisesRegex(ValueError, "metric, support"):
             rollout(remote, EXAMPLE, policy=lambda o: "x", metric=exact)
         with self.assertRaisesRegex(ValueError, "trains"):
             rollout(remote, EXAMPLE, policy=lambda o: "x", stages=["executor", "responder"])

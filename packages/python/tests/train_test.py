@@ -21,6 +21,7 @@ from axllm.train import (
     Episode,
     Observation,
     Turn,
+    check_reply,
     group_advantages,
     lockstep_rollouts,
     rollout,
@@ -349,6 +350,95 @@ class EpisodeTest(unittest.TestCase):
         self.assertEqual(batches, [2, 1])
         with self.assertRaises(TypeError):
             lockstep_rollouts(program, [EXAMPLE], policy=policy, metric=exact)
+
+    def test_lockstep_observations_name_their_episode(self):
+        program = make_agent()
+        seen = []
+
+        def policy(observations):
+            seen.append([observation.episode_id for observation in observations])
+            return [reply(program, "final('a', {'answer': '5'})") for _ in observations]
+
+        lockstep_rollouts(make_agent, [EXAMPLE, EXAMPLE], policy=policy, metric=exact, support=Support())
+        self.assertEqual(len(seen), 1)
+        self.assertEqual(len(set(seen[0])), 2)
+        self.assertTrue(all(episode_id.startswith("local-") for episode_id in seen[0]))
+
+    def test_routes_send_an_untrained_stage_to_the_policy(self):
+        program = make_agent()
+        asked = []
+
+        def policy(observation):
+            asked.append(observation.stage)
+            if observation.stage == "responder":
+                return "Answer: 5"
+            return reply(program, "final('answer', {'answer': '5'})")
+
+        run = rollout(program, EXAMPLE, policy=policy, metric=exact, support=Support(),
+                      routes={"responder": "policy"})
+        self.assertEqual(run.score, 1.0)
+        self.assertEqual(asked, ["executor", "responder"])
+        self.assertEqual([(t.stage, t.trained, t.completion is not None) for t in run.turns],
+                         [("distiller", False, False), ("executor", True, True), ("responder", False, True)])
+        with self.assertRaisesRegex(ValueError, "is trained"):
+            rollout(program, EXAMPLE, policy=policy, metric=exact, support=Support(), routes={"executor": "support"})
+        with self.assertRaisesRegex(ValueError, "no support model"):
+            rollout(program, EXAMPLE, policy=policy, metric=exact, routes={"responder": "support"})
+        with self.assertRaisesRegex(ValueError, "'policy' or 'support'"):
+            rollout(program, EXAMPLE, policy=policy, metric=exact, routes={"responder": "model"})
+
+    def test_routes_send_helper_calls_to_the_policy(self):
+        program = make_helper_agent()
+        asked = []
+
+        def policy(observation):
+            asked.append(observation.stage)
+            return "Five." if not observation.stage else reply(program, "ask()")
+
+        run = rollout(program, EXAMPLE, policy=policy, metric=exact, support=Support(), routes={"helper": "policy"})
+        self.assertIsNone(run.error)
+        self.assertIn("", asked)
+        self.assertEqual([turn.stage for turn in run.turns], ["distiller", "executor", "responder"])
+
+    def test_a_run_function_replaces_forward_and_metric(self):
+        def run(client, example, options):
+            agent_ = make_agent()
+            prediction = agent_.forward(client, {"question": example["question"]}, options)
+            passed = str(prediction.get("answer")) == example["answer"]
+            return {"prediction": prediction, "score": 1.0 if passed else 0.0, "info": {"passed": passed}}
+
+        program = make_agent()
+        result = rollout(None, EXAMPLE, policy=lambda o: reply(program, "final('a', {'answer': '5'})"),
+                         support=Support(), run=run)
+        self.assertEqual((result.score, result.info), (1.0, {"passed": True}))
+        self.assertEqual([turn.stage for turn in result.turns], ["distiller", "executor", "responder"])
+
+    def test_a_cut_off_completion_is_asked_for_again(self):
+        program = make_agent()
+        answers = [Completion(reply(program, "final('a', {'answer': '5'})"), finish_reason="length"),
+                   reply(program, "final('a', {'answer': '5'})")]
+        run = rollout(program, EXAMPLE, policy=lambda o, a=answers: a.pop(0), metric=exact, support=Support())
+        executor = [turn for turn in run.turns if turn.stage == "executor"]
+        self.assertEqual([turn.accepted for turn in executor], [False, True])
+        self.assertIsNone(executor[0].correction)
+        self.assertEqual(executor[1].messages, executor[0].messages)
+
+
+class CheckReplyTest(unittest.TestCase):
+    def test_the_agent_rules(self):
+        contract = make_agent().get_reply_contract("executor")
+        name, title = contract["codeFieldName"], contract["codeFieldTitle"]
+        two = "```py\nx = 1\n```\n```py\ny = 2\n```"
+        self.assertEqual(check_reply(contract, json.dumps({name: " final(1) "})), "final(1)")
+        self.assertEqual(check_reply(contract, f"{title}: final(1)"), "final(1)")
+        self.assertEqual(check_reply(contract, "final(1)"), "final(1)")
+        self.assertEqual(check_reply(contract, "<think>hm</think>final(1)"), "final(1)")
+        for refused in (json.dumps({"answer": "5"}), json.dumps([1]), "", two, f"{title}: {two}",
+                        json.dumps({name: two})):
+            with self.assertRaises(ValueError, msg=refused):
+                check_reply(contract, refused)
+        with self.assertRaisesRegex(ValueError, "not JSON"):
+            check_reply(contract, "final(1)", strict_json=True)
 
 
 def turn(index, prompt, completion, logprobs=None, trained=True):

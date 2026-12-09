@@ -68,11 +68,32 @@ train on tokens need the `Completion` form. Set `finish_reason="length"` on a
 of it and asks again, as it does for a provider's cut-off reply, instead of
 correcting it as a malformed reply.
 
+Each observation also names its run: `episode_id` (an `Episode`'s, or a
+step server's episode id), and `run_id` when the run was started with one,
+so a batch policy can tell the runs of a batch apart.
+
+`routes` decides who answers a stage you do not train: a stage name, or
+`"helper"` for calls without a stage (`llmQuery`, checkpoint summaries),
+mapped to `"policy"` or `"support"`. A stage routed to the policy is
+answered by it but recorded as not trained.
+
+`check_reply(contract, text)` applies a stage's reply contract to a reply the
+way the agent does. It returns the code the stage would run, or raises
+`ValueError` saying why the agent would refuse the reply and ask again. Use
+it to check a trained model's replies offline.
+
 The metric is the one the optimizers use: it gets
 `{"prediction": ..., "example": ...}` and returns a number. A run the agent
 cannot finish (it runs out of steps, say) keeps its error on `run.error` and
 scores `error_score` (0 by default). An error the policy or the metric raises
 ends the rollout instead, since that is a bug in your setup, not a bad run.
+
+For a run that is more than one forward, or that grades itself, pass
+`run=` instead of the metric: `run(client, example, options)` gets the
+policy client, the whole example and the forward options (pass them to
+every agent forward; they carry `on_turn_record`), and returns
+`{"prediction": ..., "score": ..., "info": {...}}`. The `info` lands in
+`run.info`, as do a step server's extra result fields.
 
 Run `examples/agent_training_no_key.py` in the Python package to see all of it
 with a scripted policy and no key.

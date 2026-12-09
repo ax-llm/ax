@@ -29,8 +29,12 @@ from __future__ import annotations
 import copy
 import importlib
 import inspect
+import itertools
+import json
 import queue
+import re
 import threading
+import time
 import warnings
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable, Mapping, Sequence
@@ -48,6 +52,7 @@ __all__ = [
     "TrainingSequence",
     "Turn",
     "chat_messages",
+    "check_reply",
     "group_advantages",
     "load",
     "make",
@@ -59,6 +64,10 @@ __all__ = [
 ]
 
 DEFAULT_STAGES = ("executor",)
+# The routing key for model calls without a stage identity (``llmQuery``,
+# checkpoint summaries and other helper calls).
+HELPER = "helper"
+ROUTES = ("policy", "support")
 
 
 @dataclass
@@ -68,16 +77,26 @@ class Observation:
     ``messages`` is the exact prompt; ``functions`` and ``response_format``
     are what the request sent, if anything. ``identity`` is the call's stage
     identity (``agentId``, ``stage``, ``componentId``, ``turn``, ``runId``).
+    ``episode_id`` names the run the call belongs to when it comes from an
+    :class:`Episode` (a step server's episode id for a remote one), so a
+    batch policy can tell the runs of a batch apart.
     """
 
     identity: dict[str, Any]
     messages: list[dict[str, Any]]
     functions: Any = None
     response_format: Any = None
+    episode_id: str | None = None
 
     @property
     def stage(self) -> str:
         return str(self.identity.get("stage", ""))
+
+    @property
+    def run_id(self) -> str | None:
+        """The run id the run was started with (``usageContext.runId``), if any."""
+        value = self.identity.get("runId")
+        return None if value is None else str(value)
 
     @property
     def turn(self) -> int:
@@ -185,7 +204,10 @@ class Run:
     trainer gives every turn it trains on the same return, which is what
     group-relative methods do anyway. ``error`` is set when the agent's run
     failed; the run then scores ``error_score`` (0.0 unless you said
-    otherwise) and its turns up to the failure are kept.
+    otherwise) and its turns up to the failure are kept. ``info`` holds what
+    the run's grader reported beside the score: the extra fields of a step
+    server's result (a pass flag, a grade breakdown, a task id), or the
+    ``info`` a ``run`` function returned.
     """
 
     example: dict[str, Any]
@@ -193,6 +215,7 @@ class Run:
     score: float
     turns: list[Turn]
     error: str | None = None
+    info: dict[str, Any] = field(default_factory=dict)
 
     @property
     def trained_turns(self) -> list[Turn]:
@@ -264,6 +287,12 @@ class PolicyAI(AxBaseAI):
     stage identity (checkpoint summaries, ``llmQuery`` and other helper calls)
     are not part of a pipeline stage and go to ``support`` too, or the policy.
 
+    ``routes`` changes who answers a stage that is not trained: it maps a
+    stage name, or ``"helper"`` for calls without a stage, to ``"policy"`` or
+    ``"support"``. A call routed to the policy from a stage not in ``stages``
+    is answered by the policy but recorded as not trained. Trained stages
+    always go to the policy.
+
     ``features`` are the client features Ax renders prompts for. Keep them the
     same between collecting data and training on it, or the prompts differ.
     """
@@ -275,6 +304,7 @@ class PolicyAI(AxBaseAI):
         support: Any = None,
         stages: Iterable[str] = DEFAULT_STAGES,
         features: Mapping[str, Any] | None = None,
+        routes: Mapping[str, str] | None = None,
         name: str = "axllm-train-policy",
         model: str = "policy",
     ):
@@ -284,6 +314,7 @@ class PolicyAI(AxBaseAI):
         self.policy = policy
         self.support = support
         self.stages = frozenset(stages)
+        self.routes = _check_routes(routes, self.stages, support)
         # Every call answered, in order: (identity, trained, completion or None).
         self.calls: list[tuple[dict[str, Any], bool, Completion | None]] = []
         self._lock = threading.Lock()
@@ -302,7 +333,10 @@ class PolicyAI(AxBaseAI):
         identity = options.get("stageIdentity") or options.get("stage_identity") or {}
         stage = str(identity.get("stage", "")) if identity else ""
         trained = stage in self.stages
-        if not trained and self.support is not None:
+        route = self.routes.get(stage or HELPER)
+        if route is None:
+            route = "policy" if trained or self.support is None else "support"
+        if route == "support":
             response = self.support.chat(request, {k: v for k, v in options.items() if k != "runtime_hooks"})
             with self._lock:
                 self.calls.append((copy.deepcopy(identity), False, None))
@@ -327,6 +361,18 @@ class PolicyAI(AxBaseAI):
             "results": [{"index": 0, "content": completion.text, "finish_reason": completion.finish_reason}],
             "model_usage": usage,
         }
+
+
+def _check_routes(routes: Mapping[str, str] | None, stages: frozenset[str], support: Any) -> dict[str, str]:
+    out = dict(routes or {})
+    for stage, route in out.items():
+        if route not in ROUTES:
+            raise ValueError(f"route {stage!r} to 'policy' or 'support', not {route!r}")
+        if route == "support" and stage in stages:
+            raise ValueError(f"{stage!r} is trained, so the policy answers it; it cannot be routed to support")
+        if route == "support" and support is None:
+            raise ValueError(f"{stage!r} is routed to support, but no support model was given")
+    return out
 
 
 def _input_values(program: Any, example: Mapping[str, Any]) -> dict[str, Any]:
@@ -364,6 +410,9 @@ def _join_turns(records: list[dict[str, Any]], client: PolicyAI) -> list[Turn]:
     return turns
 
 
+RunFn = Callable[[Any, dict[str, Any], dict[str, Any]], Mapping[str, Any]]
+
+
 def rollout(
     program: Any,
     example: Mapping[str, Any],
@@ -371,29 +420,45 @@ def rollout(
     policy: Policy,
     metric: Metric | None = None,
     support: Any = None,
-    stages: Iterable[str] = DEFAULT_STAGES,
+    stages: Iterable[str] | None = None,
     features: Mapping[str, Any] | None = None,
     forward_options: Mapping[str, Any] | None = None,
     error_score: float = 0.0,
+    routes: Mapping[str, str] | None = None,
+    run: RunFn | None = None,
+    retries: int = 0,
+    retry_backoff: float = 1.0,
 ) -> Run:
     """Run ``program`` once on ``example`` and score it.
 
     ``program`` is an agent, or a function that returns a fresh agent. An
     error the policy or the metric raises ends the rollout with that error; an
     error in the agent's own run is kept on the run, which scores
-    ``error_score``.
+    ``error_score``. ``stages`` defaults to ``("executor",)``; ``routes`` is
+    :class:`PolicyAI`'s routing table.
+
+    ``run`` replaces the agent's forward and the metric, for a run that does
+    more than one forward: it is called as ``run(client, example, options)``
+    with the policy client, the whole example and the forward options (pass
+    them to every agent forward: they carry ``on_turn_record``), and returns
+    ``{"prediction": ..., "score": ..., "info": {...}}``. ``program`` is then
+    not called.
 
     ``program`` can also be an :class:`axllm.train.remote.RemoteAgent`: the
     run then happens on its step server, which has the metric and support
-    model, so leave those out.
+    model, so leave those out. ``stages`` then defaults to the server's.
+    ``retries`` starts a remote run again, after ``retry_backoff`` seconds
+    (doubling each time, at most 30), when the server lost it (410), timed it
+    out (504) or had no free slot (503).
     """
     if _is_remote(program):
         _check_remote(program, metric=metric, support=support, stages=stages, features=features,
-                      forward_options=forward_options, error_score=error_score)
-        return _remote_rollout(program, example, policy)
-    if metric is None:
+                      forward_options=forward_options, error_score=error_score, routes=routes, run=run)
+        return _remote_rollout(program, example, policy, retries=retries, retry_backoff=retry_backoff)
+    if metric is None and run is None:
         raise TypeError("rollout needs a metric")
-    agent = _agent_of(program)
+    stages = DEFAULT_STAGES if stages is None else stages
+    agent = _agent_of(program) if run is None else None
     failures: list[BaseException] = []
 
     def guarded(observation: Observation) -> Completion | str:
@@ -403,14 +468,21 @@ def rollout(
             failures.append(error)
             raise
 
-    client = PolicyAI(guarded, support=support, stages=stages, features=features)
+    client = PolicyAI(guarded, support=support, stages=stages, features=features, routes=routes)
     records: list[dict[str, Any]] = []
     options = dict(forward_options or {})
     options["on_turn_record"] = records.append
     prediction = None
     error = None
+    result: Mapping[str, Any] = {}
     try:
-        prediction = agent.forward(client, _input_values(agent, example), options)
+        if run is not None:
+            result = run(client, dict(example), options)
+            if not isinstance(result, Mapping):
+                raise TypeError("run returns {'prediction': ..., 'score': ..., 'info': {...}}")
+            prediction = result.get("prediction")
+        else:
+            prediction = agent.forward(client, _input_values(agent, example), options)
     except BaseException as exc:
         if failures:
             raise failures[0]
@@ -420,6 +492,9 @@ def rollout(
     turns = _join_turns(records, client)
     if error is not None:
         return Run(example=dict(example), prediction=None, score=float(error_score), turns=turns, error=error)
+    if run is not None:
+        return Run(example=dict(example), prediction=prediction, score=float(result.get("score") or 0.0),
+                   turns=turns, info=dict(result.get("info") or {}))
     score = float(metric({"prediction": prediction, "example": dict(example)}))
     return Run(example=dict(example), prediction=prediction, score=score, turns=turns)
 
@@ -430,30 +505,48 @@ def _is_remote(program: Any) -> bool:
     return isinstance(program, RemoteAgent)
 
 
-def _check_remote(program: Any, *, metric: Any, support: Any, stages: Iterable[str], features: Any,
-                  forward_options: Any, error_score: float) -> None:
-    """Refuse settings that belong to the step server, so none is silently ignored."""
-    if metric is not None or support is not None:
-        raise ValueError("a remote agent is scored and supported by its step server; leave out metric and support")
-    if features is not None or forward_options is not None or error_score != 0.0:
-        raise ValueError("features, forward_options and error_score are set on the step server for a remote agent")
-    if set(stages) != set(program.stages):
+def _check_remote(program: Any, *, metric: Any, support: Any, stages: Iterable[str] | None, features: Any,
+                  forward_options: Any, error_score: float, routes: Any = None, run: Any = None) -> None:
+    """Refuse settings that belong to the step server, so none is silently ignored.
+
+    ``stages`` left out means the server's; given, it must match them.
+    """
+    if metric is not None or support is not None or run is not None:
+        raise ValueError(
+            "a remote agent is scored and supported by its step server; leave out metric, support and run")
+    if features is not None or forward_options is not None or error_score != 0.0 or routes:
+        raise ValueError(
+            "features, forward_options, error_score and routes are set on the step server for a remote agent")
+    if stages is not None and set(stages) != set(program.stages):
         raise ValueError(f"the step server trains {sorted(program.stages)}, not {sorted(set(stages))}")
 
 
-def _remote_rollout(program: Any, example: Mapping[str, Any], policy: Policy) -> Run:
-    from .remote import RemoteEpisode
+def _retry_wait(attempt: int, retry_backoff: float) -> None:
+    time.sleep(min(30.0, max(0.0, retry_backoff) * (2 ** attempt)))
 
-    episode = RemoteEpisode(program, example)
-    try:
-        observation = episode.reset()
-        while observation is not None:
-            observation = episode.step(policy(observation))
-    except BaseException:
-        episode.abandon()
-        raise
-    assert episode.run is not None
-    return episode.run
+
+def _remote_rollout(program: Any, example: Mapping[str, Any], policy: Policy, *, retries: int = 0,
+                    retry_backoff: float = 1.0) -> Run:
+    from .remote import RETRYABLE, RemoteEpisode
+
+    for attempt in itertools.count():
+        episode = RemoteEpisode(program, example)
+        try:
+            observation = episode.reset()
+            while observation is not None:
+                observation = episode.step(policy(observation))
+        except RETRYABLE:
+            episode.abandon()
+            if attempt >= retries:
+                raise
+            _retry_wait(attempt, retry_backoff)
+            continue
+        except BaseException:
+            episode.abandon()
+            raise
+        assert episode.run is not None
+        return episode.run
+    raise AssertionError("unreachable")
 
 
 def _agent_of(program: Any) -> Any:
@@ -472,16 +565,21 @@ def rollout_groups(
     metric: Metric | None = None,
     n: int = 8,
     support: Any = None,
-    stages: Iterable[str] = DEFAULT_STAGES,
+    stages: Iterable[str] | None = None,
     features: Mapping[str, Any] | None = None,
     forward_options: Mapping[str, Any] | None = None,
     error_score: float = 0.0,
+    routes: Mapping[str, str] | None = None,
+    run: RunFn | None = None,
+    retries: int = 0,
+    retry_backoff: float = 1.0,
 ) -> list[Group]:
     """One group of ``n`` runs per example, each run scored by ``metric``.
 
     GRPO compares the runs in a group, so a group whose runs all score the
     same teaches nothing. The commonest cause is a policy sampling greedily
-    (temperature 0); a warning says how many groups came back flat.
+    (temperature 0); a warning says how many groups came back flat. The
+    other options are :func:`rollout`'s, applied to each run.
     """
     if n < 1:
         raise ValueError(f"a group needs at least one run, got {n}")
@@ -494,7 +592,8 @@ def rollout_groups(
     for example in examples:
         runs = [
             rollout(program, example, policy=policy, metric=metric, support=support, stages=stages,
-                    features=features, forward_options=forward_options, error_score=error_score)
+                    features=features, forward_options=forward_options, error_score=error_score, routes=routes,
+                    run=run, retries=retries, retry_backoff=retry_backoff)
             for _ in range(n)
         ]
         groups.append(Group(example=dict(example), runs=runs))
@@ -522,6 +621,76 @@ def group_advantages(group: Sequence[Any]) -> list[float]:
     values = [float(getattr(item, "score", getattr(item, "reward", 0.0))) for item in group]
     mean = sum(values) / len(values)
     return [value - mean for value in values]
+
+
+_THINK = re.compile(r"<think>[\s\S]*?</think>")
+_STRAY_THINK = re.compile(r"[^\n]*</think>")
+_FENCE = re.compile(r"```([A-Za-z0-9_-]+)?[ \t]*$")
+_FENCE_WITH_LANGUAGE = re.compile(r"```[A-Za-z0-9_-]+[ \t]*$")
+
+
+def _fenced_blocks(code: str) -> int:
+    # The agent's fence policy (agent_runtime_code_fence_violation): an
+    # opening fence starts a block; a bare fence inside one closes it.
+    inside, count = False, 0
+    for line in code.replace("\r\n", "\n").split("\n"):
+        if not _FENCE.search(line):
+            continue
+        if inside and not _FENCE_WITH_LANGUAGE.search(line):
+            inside = False
+        else:
+            count += 1
+            inside = True
+    return count
+
+
+def check_reply(contract: Mapping[str, Any], text: str, *, strict_json: bool = False) -> str:
+    """The code a distiller or executor stage would run for ``text``.
+
+    ``contract`` is the stage's reply contract (``get_reply_contract``, or a
+    step server's ``reply_contracts``). Raises ``ValueError`` saying why when
+    the agent would refuse the reply and ask again. The rules are the agent's:
+
+    * A JSON object must carry the code field as a non-empty string; any
+      other JSON value is refused.
+    * Other text is the code field's value: what follows
+      ``<Code Field Title>:`` when the text starts with that label, else the
+      whole text. With ``strict_json`` (a stage that asks for one JSON object
+      because the provider has no native structured outputs) it is refused.
+    * The reply as written may hold at most one fenced code block.
+
+    The code is returned as the agent reads it from the reply, before the
+    runtime strips a single fence around it. Code that would raise when run
+    is not refused: it runs and comes back as a runtime error.
+    """
+    name = str(contract.get("codeFieldName") or "javascriptCode")
+    title = str(contract.get("codeFieldTitle") or "Javascript Code")
+    content = _STRAY_THINK.sub("", _THINK.sub("", str(text))).strip()
+    try:
+        parsed: Any = json.loads(content)
+        is_json = True
+    except ValueError:
+        parsed, is_json = None, False
+    if is_json:
+        if not isinstance(parsed, Mapping):
+            raise ValueError("the reply is JSON but not an object; it must be one JSON object")
+        code = parsed.get(name)
+        if not isinstance(code, str) or not code.strip():
+            raise ValueError(f"the reply has no {name!r} field with code in it")
+        code = code.strip()
+        written = code
+    else:
+        if strict_json:
+            raise ValueError("the stage takes one JSON object, and the reply is not JSON")
+        label = f"{title}:"
+        code = content[len(label):].strip() if content.startswith(label) else content
+        if not code:
+            raise ValueError("the reply is empty")
+        index = content.find(label)
+        written = content[index + len(label):].strip() if index >= 0 else content
+    if _fenced_blocks(written) > 1:
+        raise ValueError("the reply has more than one fenced code block; it must contain at most one")
+    return code
 
 
 def chat_messages(messages: Sequence[Mapping[str, Any]]) -> list[dict[str, str]]:
@@ -682,6 +851,7 @@ def training_sequence(turns: Sequence[Turn], *, max_completion_tokens: int | Non
 
 
 _DONE = object()
+_EPISODE_IDS = itertools.count(1)
 
 
 class Episode:
@@ -697,7 +867,10 @@ class Episode:
     and either returns None when the run has finished; :attr:`run` then holds
     it, scored. ``abandon()`` stops a run early. ``program`` should be a fresh
     agent (or a function returning one) per episode: an agent instance runs
-    one forward at a time.
+    one forward at a time. The other options are :func:`rollout`'s.
+
+    Every observation carries the episode's ``episode_id`` (``local-<n>``, or
+    the step server's id for a remote agent).
     """
 
     def __init__(
@@ -707,28 +880,34 @@ class Episode:
         *,
         metric: Metric | None = None,
         support: Any = None,
-        stages: Iterable[str] = DEFAULT_STAGES,
+        stages: Iterable[str] | None = None,
         features: Mapping[str, Any] | None = None,
         forward_options: Mapping[str, Any] | None = None,
         error_score: float = 0.0,
         timeout: float | None = 600.0,
+        routes: Mapping[str, str] | None = None,
+        run: RunFn | None = None,
     ):
         # A remote agent's run happens on its step server; this episode only
         # relays observations and completions.
         self._remote = None
+        self.episode_id: str | None = f"local-{next(_EPISODE_IDS)}"
         if _is_remote(program):
             from .remote import RemoteEpisode
 
             _check_remote(program, metric=metric, support=support, stages=stages, features=features,
-                          forward_options=forward_options, error_score=error_score)
+                          forward_options=forward_options, error_score=error_score, routes=routes, run=run)
             self._remote = RemoteEpisode(program, example)
-        elif metric is None:
+            self.episode_id = None
+        elif metric is None and run is None:
             raise TypeError("Episode needs a metric")
         self._program = program
         self._example = dict(example)
         self._metric = metric
         self._support = support
-        self._stages = tuple(stages)
+        self._stages = DEFAULT_STAGES if stages is None else tuple(stages)
+        self._routes = routes
+        self._run = run
         self._features = features
         self._forward_options = forward_options
         self._error_score = error_score
@@ -748,6 +927,7 @@ class Episode:
     def _policy(self, observation: Observation) -> Completion | str:
         if self._abandoned.is_set():
             raise EpisodeAbandoned("the episode was abandoned")
+        observation.episode_id = self.episode_id
         self._asks.put(observation)
         answer = self._answers.get()
         if answer is _DONE:
@@ -759,7 +939,8 @@ class Episode:
             self.run = rollout(
                 self._program, self._example, policy=self._policy, metric=self._metric,
                 support=self._support, stages=self._stages, features=self._features,
-                forward_options=self._forward_options, error_score=self._error_score)
+                forward_options=self._forward_options, error_score=self._error_score, routes=self._routes,
+                run=self._run)
         except BaseException as error:
             self.error = error
         finally:
@@ -783,6 +964,7 @@ class Episode:
         """Start the run and return its first observation, or None if it made no call."""
         if self._remote is not None:
             observation = self._remote.reset()
+            self.episode_id = self._remote.episode_id
             self.run = self._remote.run
             return observation
         if self._thread is not None:
@@ -828,37 +1010,76 @@ def lockstep_rollouts(
     policy: BatchPolicy,
     metric: Metric | None = None,
     support: Any = None,
-    stages: Iterable[str] = DEFAULT_STAGES,
+    stages: Iterable[str] | None = None,
     features: Mapping[str, Any] | None = None,
     forward_options: Mapping[str, Any] | None = None,
     error_score: float = 0.0,
-    wave: int = 8,
+    wave: int | None = None,
+    routes: Mapping[str, str] | None = None,
+    run: RunFn | None = None,
+    retries: int = 0,
+    retry_backoff: float = 1.0,
 ) -> list[Run]:
     """Run every example at once, asking the policy for completions in batches.
 
     A trainer that generates in batches wants every open run's observation at
     the same time. Runs go in waves of at most ``wave``; each round answers
-    every waiting observation of the wave with one ``policy`` call. Runs are
-    returned in the order of ``examples``.
+    every waiting observation of the wave with one ``policy`` call (each
+    observation's ``episode_id`` names its run). Runs are returned in the
+    order of ``examples``, one per example: a run that cannot finish raises
+    rather than leave a gap.
 
-    ``program`` must be a function returning a fresh agent: each run needs
-    its own, as an agent instance runs one forward at a time.
+    ``wave`` defaults to 8, or to a remote agent's capacity, and never
+    exceeds that capacity: a wave opens all its episodes before stepping
+    them, so a larger wave could wait for a slot it holds itself.
+    ``retries`` starts a remote run again when the server lost it, timed it
+    out or had no free slot, as in :func:`rollout`; the other runs of the
+    wave go on. The other options are :func:`rollout`'s.
+
+    ``program`` must be a function returning a fresh agent (or a remote
+    agent): each run needs its own, as an agent instance runs one forward at
+    a time.
     """
+    from .remote import RETRYABLE
+
     if hasattr(program, "forward"):
         raise TypeError("lockstep_rollouts needs a function that returns a fresh agent for each run")
+    capacity = int(program.info().get("capacity") or 0) if _is_remote(program) else 0
+    size = wave if wave is not None else (capacity or 8)
+    if capacity:
+        size = min(size, capacity)
+    size = max(1, size)
     runs: list[Run | None] = [None] * len(examples)
-    size = max(1, wave)
+
+    def make(index: int) -> Episode:
+        return Episode(program, examples[index], metric=metric, support=support, stages=stages, features=features,
+                       forward_options=forward_options, error_score=error_score, routes=routes, run=run)
+
     for start in range(0, len(examples), size):
         indexes = list(range(start, min(start + size, len(examples))))
-        episodes = {
-            index: Episode(program, examples[index], metric=metric, support=support, stages=stages,
-                           features=features, forward_options=forward_options, error_score=error_score)
-            for index in indexes
-        }
+        episodes: dict[int, Episode] = {}
+        attempts = {index: 0 for index in indexes}
+
+        def begin(index: int, step: Callable[[], Observation | None] | None = None) -> Observation | None:
+            # Starts (or steps) a run, starting it again when the server lost it.
+            while True:
+                try:
+                    if step is None:
+                        episodes[index] = make(index)
+                        return episodes[index].reset()
+                    return step()
+                except RETRYABLE:
+                    episodes[index].abandon()
+                    if attempts[index] >= retries:
+                        raise
+                    _retry_wait(attempts[index], retry_backoff)
+                    attempts[index] += 1
+                    step = None
+
         pending: dict[int, Observation] = {}
         try:
-            for index, episode in episodes.items():
-                observation = episode.reset()
+            for index in indexes:
+                observation = begin(index)
                 if observation is not None:
                     pending[index] = observation
             while pending:
@@ -868,13 +1089,17 @@ def lockstep_rollouts(
                     raise RuntimeError(f"the batch policy answered {len(answers)} of {len(order)} observations")
                 pending = {}
                 for index, answer in zip(order, answers):
-                    observation = episodes[index].step(answer)
+                    observation = begin(index, lambda index=index, answer=answer: episodes[index].step(answer))
                     if observation is not None:
                         pending[index] = observation
         except BaseException:
             for episode in episodes.values():
                 episode.abandon()
             raise
-        for index, episode in episodes.items():
-            runs[index] = episode.run
-    return [run for run in runs if run is not None]
+        for index in indexes:
+            finished = episodes[index].run
+            if finished is None:
+                raise RuntimeError(f"the run of example {index} ended without a result")
+            runs[index] = finished
+    # Every slot was filled above.
+    return [finished for finished in runs if finished is not None]
