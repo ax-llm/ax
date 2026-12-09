@@ -245,14 +245,24 @@ the stages you do not train as well, untrained. Each step reports
 gradient), `sampled_tokens`, `prompt_tokens` and Tinker's own metrics.
 
 The loops wait on each Tinker call (`.result()`), so call them from ordinary
-code rather than inside a running event loop.
+code rather than inside a running event loop. Every wait gives up after
+`timeout` seconds (600 by default; `None` waits forever) with
+`TinkerTimeoutError`. That matters most when an account's billing is blocked:
+Tinker answers HTTP 402, and the SDK pauses and retries every request for up to
+an hour instead of failing. `check_access()` makes the SDK's single,
+unretried access check and raises `tinker.BillingError` at once, so call it
+before a job. A timeout or a billing, key or permission error ends a loop with
+that error. A `TinkerPolicy` that hits one raises it at once on every later
+call, so runs playing at the same time stop together.
 
 `examples/tinker_sdk_no_key.py` runs SFT, a GRPO step and the checkpoint
 hand-off against stand-in Tinker clients, with no key.
 `examples/tinker_sdk_real_run.py` trains for real: it prints a cost estimate
 from the token counts and per-million-token prices you give it (or
 `--fetch-prices`, the pricing file the cookbook reads), refuses without
-`TINKER_API_KEY`, and asks before creating any client.
+`TINKER_API_KEY`, and asks before creating any client. It then runs
+`check_access()` and stops with exit code 3 if Tinker refuses the account, and
+gives every call `--call-timeout` seconds.
 
 #### The cookbook's RL loop: `axllm.train.tinker`
 

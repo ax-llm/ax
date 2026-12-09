@@ -8,7 +8,10 @@ the base model on held-out questions, trains, saves the weights, opens the
 checkpoint as an Ax client with ``ai_from_checkpoint`` and scores it again.
 
 Before it creates any Tinker client it prints a cost estimate and asks you to
-confirm (or pass ``--yes``). Tinker bills four kinds of tokens; give their
+confirm (or pass ``--yes``). Then it checks the account once and stops at once
+if Tinker refuses it (a blocked billing status is HTTP 402, which the SDK would
+otherwise wait out for up to an hour), and every Tinker call gives up after
+``--call-timeout`` seconds. Tinker bills four kinds of tokens; give their
 USD-per-million prices for your model from the Models & Pricing page, or pass
 ``--fetch-prices`` to read them from the pricing file the Tinker cookbook uses
 (``tinker_cookbook.utils.cost_estimation.PRICING_URL``). The estimate is
@@ -103,6 +106,8 @@ def parse_args(argv):
     parser.add_argument("--max-tokens", type=int, default=512)
     parser.add_argument("--temperature", type=float, default=1.0)
     parser.add_argument("--concurrency", type=int, default=8)
+    parser.add_argument("--call-timeout", type=float, default=600.0,
+                        help="seconds one Tinker call may take before the run stops")
     parser.add_argument("--est-prompt-tokens", type=int, default=2000, help="per sampled call, for the estimate")
     parser.add_argument("--est-completion-tokens", type=int, default=300, help="per sampled call")
     parser.add_argument("--est-calls-per-run", type=int, default=3, help="distiller, executor turns, responder")
@@ -132,6 +137,22 @@ def parse_args(argv):
     return args
 
 
+def fatal(error):
+    """A Tinker failure no other question would get past: a timeout, billing, key or permission."""
+    import tinker
+
+    from axllm.train.tinker_sdk import TinkerTimeoutError
+
+    seen = set()
+    while error is not None and id(error) not in seen:
+        seen.add(id(error))
+        if isinstance(error, (TinkerTimeoutError, tinker.BillingError, tinker.AuthenticationError,
+                              tinker.PermissionDeniedError)):
+            return error
+        error = error.__cause__ or error.__context__
+    return None
+
+
 def score(ai, examples):
     total = 0.0
     for example in examples:
@@ -139,6 +160,9 @@ def score(ai, examples):
             prediction = make_agent().forward(ai, {"question": example["question"]})
             total += exact({"prediction": prediction, "example": example})
         except Exception as error:  # noqa: BLE001 - a run the agent cannot finish scores 0
+            cause = fatal(error)
+            if cause is not None:
+                raise cause
             print(f"  {example['question']}: {type(error).__name__}: {error}")
     return total / len(examples)
 
@@ -165,16 +189,28 @@ def main(argv=None):
     from tinker_cookbook import model_info, renderers
     from tinker_cookbook.tokenizer_utils import get_tokenizer
 
-    from axllm.train.tinker_sdk import TinkerAI, ai_from_checkpoint, grpo_train
+    from axllm.train.tinker_sdk import TinkerAI, ai_from_checkpoint, check_access, grpo_train
+
+    try:
+        check_access()
+    except tinker.BillingError as error:
+        print(f"Tinker refused this account's billing status (HTTP 402): {error}. Add a payment method or "
+              "prepaid balance in the Tinker console; nothing was started", file=sys.stderr)
+        return 3
+    except tinker.TinkerError as error:
+        print(f"Tinker is not reachable with this key: {type(error).__name__}: {error}; nothing was started",
+              file=sys.stderr)
+        return 3
 
     renderer_name = args.renderer or model_info.get_recommended_renderer_name(args.base_model)
     renderer = renderers.get_renderer(renderer_name, tokenizer=get_tokenizer(args.base_model))
     train, held_out = questions(args.train_examples, 1), questions(args.eval_examples, 2)
 
     service = tinker.ServiceClient()
-    training_client = service.create_lora_training_client(base_model=args.base_model, rank=args.lora_rank).result()
-    base = TinkerAI(training_client.save_weights_and_get_sampling_client().result(), renderer,
-                    max_tokens=args.max_tokens)
+    training_client = service.create_lora_training_client(base_model=args.base_model,
+                                                          rank=args.lora_rank).result(args.call_timeout)
+    base = TinkerAI(training_client.save_weights_and_get_sampling_client(), renderer,
+                    max_tokens=args.max_tokens, timeout=args.call_timeout)
     before = score(base, held_out)
     print(f"base model: {before:.2f} on {len(held_out)} held-out questions")
 
@@ -191,10 +227,10 @@ def main(argv=None):
                         group_size=args.group_size, groups_per_step=args.groups_per_step, steps=args.steps,
                         learning_rate=args.learning_rate, max_tokens=args.max_tokens,
                         temperature=args.temperature, concurrency=args.concurrency,
-                        save_as=f"ax-grpo-{int(started)}", on_step=on_step)
+                        save_as=f"ax-grpo-{int(started)}", on_step=on_step, timeout=args.call_timeout)
     print(f"checkpoint {result.checkpoint}")
     trained = ai_from_checkpoint(result.checkpoint, renderer=renderer, service_client=service,
-                                 max_tokens=args.max_tokens)
+                                 max_tokens=args.max_tokens, timeout=args.call_timeout)
     after = score(trained, held_out)
     print(f"after GRPO: {after:.2f} on {len(held_out)} held-out questions (base {before:.2f})")
     log.write(json.dumps({"checkpoint": result.checkpoint, "before": before, "after": after}) + "\n")

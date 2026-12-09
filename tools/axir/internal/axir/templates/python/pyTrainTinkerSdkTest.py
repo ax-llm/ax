@@ -395,6 +395,85 @@ class TinkerSdkTest(unittest.TestCase):
         direct = ai_from_checkpoint(done(sampler), renderer_name="qwen3", base_model=MODEL)
         self.assertIs(direct.sampling_client, sampler)
 
+    def billing_error(self):
+        import httpx
+
+        response = httpx.Response(402, request=httpx.Request("POST", "https://tinker.invalid/api/v1/asample"))
+        return tinker.BillingError("Access is blocked due to billing status", response=response, body=None)
+
+    def test_a_sample_that_never_returns_times_out_and_stops_the_policy(self):
+        from axllm.train.tinker_sdk import TinkerPolicy, TinkerTimeoutError
+
+        class Held:
+            """Stands in for a sampler while Tinker holds a 402: the future never resolves."""
+
+            calls = 0
+
+            def sample(self, **request):
+                Held.calls += 1
+                return AwaitableConcurrentFuture(Future())
+
+        policy = TinkerPolicy(Held(), self.renderer, timeout=0.05)
+        messages = [{"role": "user", "content": "2 + 3?"}]
+        with self.assertRaisesRegex(TinkerTimeoutError, "402"):
+            policy.complete(messages)
+        with self.assertRaises(TinkerTimeoutError):
+            policy.complete(messages)
+        self.assertEqual(Held.calls, 1)  # the second call failed without asking Tinker again
+
+    def test_a_billing_error_ends_grpo_without_training(self):
+        from axllm.train.tinker_sdk import grpo_train
+
+        error = self.billing_error()
+
+        class Refused:
+            calls = 0
+
+            def sample(self, **request):
+                Refused.calls += 1
+                future = Future()
+                future.set_exception(error)
+                return AwaitableConcurrentFuture(future)
+
+        trainer = ScriptedTrainer(Refused())
+        with self.assertRaises(tinker.BillingError):
+            grpo_train(trainer, make_agent, [EXAMPLE], metric=exact, renderer=self.renderer, group_size=2,
+                       steps=1, concurrency=1)
+        self.assertEqual(trainer.called("forward_backward"), [])
+        self.assertEqual(Refused.calls, 1)  # the second run stopped without asking
+
+    def test_a_billing_error_reaches_the_caller_of_an_ax_program(self):
+        from axllm import ax
+        from axllm.train.tinker_sdk import TinkerAI
+
+        error = self.billing_error()
+
+        class Refused:
+            def sample(self, **request):
+                future = Future()
+                future.set_exception(error)
+                return AwaitableConcurrentFuture(future)
+
+        with self.assertRaises(Exception) as caught:
+            ax("question:string -> answer:string").forward(TinkerAI(Refused(), self.renderer),
+                                                            {"question": "What is 2 + 3?"})
+        chain, seen = caught.exception, []
+        while chain is not None and chain not in seen:
+            seen.append(chain)
+            chain = chain.__cause__ or chain.__context__
+        self.assertTrue(any(isinstance(item, tinker.BillingError) for item in seen), seen)
+
+    def test_check_access_is_the_sdks_one_request_check(self):
+        from unittest import mock
+
+        from axllm.train.tinker_sdk import check_access
+
+        error = self.billing_error()
+        with mock.patch.object(tinker.auth, "raise_if_tinker_not_accessible", side_effect=error) as check:
+            with self.assertRaises(tinker.BillingError):
+                check_access()
+        check.assert_called_once_with()
+
 
 if __name__ == "__main__":
     unittest.main()

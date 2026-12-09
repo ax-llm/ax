@@ -19,7 +19,11 @@ a Tinker ``TrainingClient`` and ``SamplingClient`` itself:
   Ax client.
 
 The calls block until Tinker answers (``.result()`` on the SDK's futures), so
-call them from ordinary code, not from inside a running event loop.
+call them from ordinary code, not from inside a running event loop. Each wait
+gives up after ``timeout`` seconds (:data:`DEFAULT_TIMEOUT`) with
+:class:`TinkerTimeoutError`: while an account's billing is blocked (HTTP 402)
+the SDK holds every request for up to an hour instead of failing. Call
+:func:`check_access` first to hear about that at once.
 """
 
 from __future__ import annotations
@@ -29,6 +33,7 @@ import math
 import random
 import warnings
 from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as _FutureTimeout
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable, Mapping, Sequence
 
@@ -56,10 +61,13 @@ from . import (
 )
 
 __all__ = [
+    "DEFAULT_TIMEOUT",
     "TinkerAI",
     "TinkerPolicy",
+    "TinkerTimeoutError",
     "TrainResult",
     "ai_from_checkpoint",
+    "check_access",
     "grpo_train",
     "run_datums",
     "save_checkpoint",
@@ -68,14 +76,56 @@ __all__ = [
 ]
 
 
-def _ready(value: Any) -> Any:
+DEFAULT_TIMEOUT = 600.0
+"""Seconds one Tinker call may take before it is given up on; ``None`` waits forever."""
+
+
+class TinkerTimeoutError(TimeoutError):
+    """Tinker did not answer a call within its timeout.
+
+    A blocked account is the usual cause: on HTTP 402 the SDK pauses and
+    retries every request for up to an hour rather than failing.
+    """
+
+
+# Errors no retry or later call can fix: a sampling policy that hits one stops answering.
+_FATAL = (TinkerTimeoutError, tinker.AuthenticationError, tinker.BillingError, tinker.PermissionDeniedError)
+
+
+def check_access() -> None:
+    """Raise at once unless Tinker will serve this account.
+
+    One request, not retried: ``tinker.BillingError`` when billing is blocked
+    (HTTP 402), ``tinker.AuthenticationError`` when the key is rejected, and
+    another ``tinker.TinkerError`` when there is no key or no connection. Call
+    it before a job, because the SDK's own calls wait out a 402 instead.
+    """
+    tinker.auth.raise_if_tinker_not_accessible()
+
+
+def _wait(value: Any, timeout: float | None, what: str) -> Any:
+    # The SDK's futures take a timeout; the SDK raises concurrent.futures.TimeoutError.
+    result = getattr(value, "result", None)
+    if not callable(result):
+        return value
+    if timeout is None:
+        return result()
+    try:
+        return result(timeout)
+    except _FutureTimeout as error:
+        raise TinkerTimeoutError(
+            f"Tinker did not finish {what} within {timeout:g}s. While an account's billing is blocked "
+            "(HTTP 402) the SDK holds every request for up to an hour instead of failing; check_access() "
+            "reports that at once") from error
+
+
+def _ready(value: Any, timeout: float | None = DEFAULT_TIMEOUT) -> Any:
     """The client itself, given the client or the SDK's future of one.
 
     ``create_lora_training_client``, ``create_sampling_client`` and
     ``save_weights_and_get_sampling_client`` return a future of the client.
     """
-    result = getattr(value, "result", None)
-    return result() if callable(result) else value
+    return _wait(value, timeout, "creating a client")
 
 
 def _adam(learning_rate: float) -> tinker.AdamParams:
@@ -103,11 +153,19 @@ class TinkerPolicy:
     renderer parses out of it (without any thinking). The :class:`Completion`
     keeps the exact prompt ids, the sampled ids and their log-probabilities,
     which is what :func:`run_datums` trains on.
+
+    Each sample waits at most ``timeout`` seconds. Once a call fails in a way
+    no retry fixes (a timeout, or a billing, authentication or permission
+    error) every later call raises that error at once, so runs playing at the
+    same time stop instead of each waiting out its own timeout.
     """
 
     def __init__(self, sampling_client: Any, renderer: renderers.Renderer, *, max_tokens: int = 1024,
-                 temperature: float = 1.0, stop: Sequence[str] | Sequence[int] | None = None):
-        self.sampling_client = _ready(sampling_client)
+                 temperature: float = 1.0, stop: Sequence[str] | Sequence[int] | None = None,
+                 timeout: float | None = DEFAULT_TIMEOUT):
+        self.sampling_client = _ready(sampling_client, timeout)
+        self.timeout = timeout
+        self.failure: BaseException | None = None
         self.renderer = renderer
         self.max_tokens = max_tokens
         self.temperature = temperature
@@ -125,7 +183,14 @@ class TinkerPolicy:
             temperature=self.temperature if temperature is None else float(temperature),
             stop=self.stop if stop is None else list(stop),
         )
-        response = self.sampling_client.sample(prompt=prompt, num_samples=1, sampling_params=params).result()
+        if self.failure is not None:
+            raise self.failure
+        try:
+            response = _wait(self.sampling_client.sample(prompt=prompt, num_samples=1, sampling_params=params),
+                             self.timeout, "a sample")
+        except _FATAL as error:
+            self.failure = error
+            raise
         if len(response.sequences) != 1:
             raise RuntimeError(f"asked Tinker for one sequence and got {len(response.sequences)}")
         sequence = response.sequences[0]
@@ -164,13 +229,15 @@ class TinkerAI(AxBaseAI):
 
     def __init__(self, sampling_client: Any, renderer: renderers.Renderer, *, max_tokens: int = 1024,
                  temperature: float = 0.0, model: str = "tinker", name: str = "tinker",
-                 features: Mapping[str, Any] | None = None, options: Mapping[str, Any] | None = None):
+                 features: Mapping[str, Any] | None = None, options: Mapping[str, Any] | None = None,
+                 timeout: float | None = DEFAULT_TIMEOUT):
         if features is None:
             features = {"functions": False, "streaming": False}
         super().__init__(name=name, model=model, embed_model=None, features=dict(features),
                          model_config={"temperature": temperature},
                          options=dict(options or {}))
-        self.policy = TinkerPolicy(sampling_client, renderer, max_tokens=max_tokens, temperature=temperature)
+        self.policy = TinkerPolicy(sampling_client, renderer, max_tokens=max_tokens, temperature=temperature,
+                                   timeout=timeout)
 
     @property
     def sampling_client(self) -> Any:
@@ -212,20 +279,21 @@ class TinkerAI(AxBaseAI):
         }
 
 
-def save_checkpoint(training_client: Any, name: str, *, ttl_seconds: int | None = None) -> str:
+def save_checkpoint(training_client: Any, name: str, *, ttl_seconds: int | None = None,
+                    timeout: float | None = DEFAULT_TIMEOUT) -> str:
     """Save the current weights for sampling and return their ``tinker://`` path."""
-    client = _ready(training_client)
+    client = _ready(training_client, timeout)
     if ttl_seconds is None:
-        response = client.save_weights_for_sampler(name).result()
+        response = _wait(client.save_weights_for_sampler(name), timeout, "saving weights")
     else:
-        response = client.save_weights_for_sampler(name, ttl_seconds=ttl_seconds).result()
+        response = _wait(client.save_weights_for_sampler(name, ttl_seconds=ttl_seconds), timeout, "saving weights")
     return str(response.path)
 
 
 def ai_from_checkpoint(checkpoint: Any, *, renderer: renderers.Renderer | None = None,
                        renderer_name: str | None = None, base_model: str | None = None,
                        service_client: Any = None, max_tokens: int = 1024, temperature: float = 0.0,
-                       **ai_options: Any) -> TinkerAI:
+                       timeout: float | None = DEFAULT_TIMEOUT, **ai_options: Any) -> TinkerAI:
     """An Ax client for trained weights.
 
     ``checkpoint`` is a ``tinker://`` path (from :func:`save_checkpoint` or a
@@ -241,17 +309,18 @@ def ai_from_checkpoint(checkpoint: Any, *, renderer: renderers.Renderer | None =
     if isinstance(checkpoint, str):
         if service_client is None:
             service_client = tinker.ServiceClient()
-        sampling_client = _ready(service_client.create_sampling_client(model_path=checkpoint))
+        sampling_client = _ready(service_client.create_sampling_client(model_path=checkpoint), timeout)
         model = checkpoint
     else:
-        sampling_client = _ready(checkpoint)
+        sampling_client = _ready(checkpoint, timeout)
         model = base_model or "tinker"
     if renderer is None:
         base = base_model or sampling_client.get_base_model()
         name = renderer_name or model_info.get_recommended_renderer_name(base)
         renderer = renderers.get_renderer(name, tokenizer=get_tokenizer(base))
     ai_options.setdefault("model", model)
-    return TinkerAI(sampling_client, renderer, max_tokens=max_tokens, temperature=temperature, **ai_options)
+    return TinkerAI(sampling_client, renderer, max_tokens=max_tokens, temperature=temperature, timeout=timeout,
+                    **ai_options)
 
 
 def _row_messages(row: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -294,14 +363,14 @@ def sft_datums(rows: Iterable[Mapping[str, Any]], renderer: renderers.Renderer, 
 
 
 def _step(training_client: Any, data: list[tinker.Datum], loss_fn: str, learning_rate: float,
-          loss_fn_config: Mapping[str, Any] | None) -> tuple[Any, Any]:
+          loss_fn_config: Mapping[str, Any] | None, timeout: float | None) -> tuple[Any, Any]:
     # Both requests are sent before either is waited on, so they share Tinker's clock cycle.
     if loss_fn_config is None:
         backward = training_client.forward_backward(data, loss_fn=loss_fn)
     else:
         backward = training_client.forward_backward(data, loss_fn=loss_fn, loss_fn_config=dict(loss_fn_config))
     optim = training_client.optim_step(_adam(learning_rate))
-    return backward.result(), optim.result()
+    return _wait(backward, timeout, "forward_backward"), _wait(optim, timeout, "optim_step")
 
 
 def _engine_metrics(backward: Any, optim: Any) -> dict[str, Any]:
@@ -313,7 +382,8 @@ def _engine_metrics(backward: Any, optim: Any) -> dict[str, Any]:
 def sft_train(training_client: Any, rows: Sequence[Mapping[str, Any]], renderer: renderers.Renderer, *,
               epochs: int = 1, batch_size: int = 8, learning_rate: float = 1e-4, max_length: int | None = None,
               reduction: str = "mean", shuffle_seed: int | None = 0, save_as: str | None = None,
-              on_step: Callable[[dict[str, Any]], None] | None = None) -> TrainResult:
+              on_step: Callable[[dict[str, Any]], None] | None = None,
+              timeout: float | None = DEFAULT_TIMEOUT) -> TrainResult:
     """Supervised fine-tuning on ``sft_records(..., prompt_completion=True)`` rows.
 
     One ``forward_backward`` (``cross_entropy``) and one ``optim_step`` per
@@ -321,11 +391,11 @@ def sft_train(training_client: Any, rows: Sequence[Mapping[str, Any]], renderer:
     epoch unless ``shuffle_seed`` is None. Each step's metrics hold the batch
     size, its tokens and trained tokens, ``train_mean_nll`` and whatever
     Tinker reported. ``save_as`` saves the weights at the end (see
-    :class:`TrainResult`).
+    :class:`TrainResult`). Each Tinker call waits at most ``timeout`` seconds.
     """
     if epochs <= 0 or batch_size <= 0:
         raise ValueError("epochs and batch_size must be positive")
-    client = _ready(training_client)
+    client = _ready(training_client, timeout)
     datums = sft_datums(rows, renderer, max_length=max_length, reduction=reduction)
     if not datums:
         raise ValueError("no SFT rows to train on")
@@ -336,7 +406,7 @@ def sft_train(training_client: Any, rows: Sequence[Mapping[str, Any]], renderer:
             random.Random(shuffle_seed + epoch).shuffle(order)
         for start in range(0, len(order), batch_size):
             batch = [datums[index] for index in order[start:start + batch_size]]
-            backward, optim = _step(client, batch, "cross_entropy", learning_rate, None)
+            backward, optim = _step(client, batch, "cross_entropy", learning_rate, None, timeout)
             logprobs = [output["logprobs"] for output in backward.loss_fn_outputs]
             weights = [datum.loss_fn_inputs["weights"] for datum in batch]
             metrics: dict[str, Any] = {
@@ -354,7 +424,7 @@ def sft_train(training_client: Any, rows: Sequence[Mapping[str, Any]], renderer:
             if on_step is not None:
                 on_step(metrics)
     if save_as is not None:
-        result.checkpoint = save_checkpoint(client, save_as)
+        result.checkpoint = save_checkpoint(client, save_as, timeout=timeout)
     return result
 
 
@@ -424,7 +494,8 @@ def grpo_train(training_client: Any, program: Any, examples: Sequence[Mapping[st
                forward_options: Mapping[str, Any] | None = None, error_score: float = 0.0,
                loss_fn: str = "importance_sampling", loss_fn_config: Mapping[str, Any] | None = None,
                concurrency: int = 8, save_as: str | None = None,
-               on_step: Callable[[dict[str, Any]], None] | None = None) -> TrainResult:
+               on_step: Callable[[dict[str, Any]], None] | None = None,
+               timeout: float | None = DEFAULT_TIMEOUT) -> TrainResult:
     """GRPO on your examples and metric, on a Tinker ``TrainingClient``.
 
     Each step saves the current weights for sampling
@@ -450,6 +521,10 @@ def grpo_train(training_client: Any, program: Any, examples: Sequence[Mapping[st
     of the step's trained turns that carried a gradient), ``sampled_tokens``
     and ``prompt_tokens`` (over every stage call the policy answered) and
     whatever Tinker reported.
+
+    Each Tinker call waits at most ``timeout`` seconds. A timeout, or a
+    billing, authentication or permission error, ends the loop with that
+    error rather than scoring the runs it broke.
     """
     if group_size < 2:
         raise ValueError("GRPO compares the runs of a group, so group_size must be at least 2")
@@ -460,7 +535,7 @@ def grpo_train(training_client: Any, program: Any, examples: Sequence[Mapping[st
     if temperature == 0.0:
         warnings.warn("sampling at temperature 0 makes every run in a group alike, and GRPO learns nothing "
                       "from a group that scored the same", stacklevel=2)
-    client = _ready(training_client)
+    client = _ready(training_client, timeout)
     examples = [dict(example) for example in examples]
     per_step = groups_per_step or min(len(examples), 8)
     per_pass = math.ceil(len(examples) / per_step)
@@ -471,8 +546,9 @@ def grpo_train(training_client: Any, program: Any, examples: Sequence[Mapping[st
     for step in range(total):
         start = (step % per_pass) * per_step
         batch = examples[start:start + per_step]
-        sampling_client = _ready(client.save_weights_and_get_sampling_client())
-        policy = TinkerPolicy(sampling_client, renderer, max_tokens=max_tokens, temperature=temperature)
+        sampling_client = _ready(client.save_weights_and_get_sampling_client(), timeout)
+        policy = TinkerPolicy(sampling_client, renderer, max_tokens=max_tokens, temperature=temperature,
+                              timeout=timeout)
         groups = _play(program, batch, group_size=group_size, policy=policy, concurrency=concurrency,
                        run_options=run_options)
 
@@ -506,11 +582,11 @@ def grpo_train(training_client: Any, program: Any, examples: Sequence[Mapping[st
         }
         if data:
             backward, optim = _step(client, [_without_mask(datum) for datum in data], loss_fn, learning_rate,
-                                    loss_fn_config)
+                                    loss_fn_config, timeout)
             metrics.update(_engine_metrics(backward, optim))
         result.steps.append(metrics)
         if on_step is not None:
             on_step(metrics)
     if save_as is not None:
-        result.checkpoint = save_checkpoint(client, save_as)
+        result.checkpoint = save_checkpoint(client, save_as, timeout=timeout)
     return result
