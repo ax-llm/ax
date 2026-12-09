@@ -7,9 +7,9 @@
 // agent's QuickJS runtime runs the executor's JavaScript.
 
 use axllm::runtime::quickjs::QuickJsCodeRuntime;
-use axllm::train::{StepOptions, StepServer};
+use axllm::train::{StepOptions, StepResult, StepServer};
 use axllm::{agent_with_options, AxAIClient, AxError, AxResult};
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 use std::time::Duration;
 
 struct Support;
@@ -41,6 +41,14 @@ impl AxAIClient for Support {
     }
 }
 
+fn make_agent() -> AxResult<axllm::AxAgent> {
+    agent_with_options(
+        "question:string -> answer:string",
+        json!({"directResponse": "off", "functionDiscovery": false}),
+    )?
+    .with_runtime(Box::new(QuickJsCodeRuntime::new()))
+}
+
 fn text(value: &Value) -> String {
     match value {
         Value::String(text) => text.clone(),
@@ -49,20 +57,26 @@ fn text(value: &Value) -> String {
 }
 
 fn main() -> AxResult<()> {
-    let options = StepOptions::new(
-        || {
-            agent_with_options(
-                "question:string -> answer:string",
-                json!({"directResponse": "off", "functionDiscovery": false}),
-            )?
-            .with_runtime(Box::new(QuickJsCodeRuntime::new()))
-        },
-        |prediction: &Value, example: &Value| {
-            let got = prediction.get("answer").map(text).unwrap_or_default();
-            let want = example.get("answer").map(text).unwrap_or_default();
-            Ok(if got == want { 1.0 } else { 0.0 })
-        },
-    )
+    // The run function: the agent's forward, graded here, with the grade as
+    // run info beside the score.
+    let options = StepOptions::with_run_fn(make_agent, |client, example, options, cancellation| {
+        let prediction = make_agent()?.forward_with_cancellation(
+            client,
+            json!({"question": example["question"]}),
+            options,
+            cancellation,
+        )?;
+        let passed = prediction.get("answer").map(text) == example.get("answer").map(text);
+        let mut info = Map::new();
+        info.insert("passed".into(), json!(passed));
+        info.insert("grade".into(), json!({"exact": if passed { 1 } else { 0 }}));
+        Ok(StepResult {
+            prediction,
+            score: if passed { 1.0 } else { 0.0 },
+            info,
+        })
+    })
+    .with_examples(|| Ok(vec![json!({"question": "What is 2 + 3?", "answer": "5"})]))
     .with_support(|| Support);
     let server = StepServer::new(StepOptions {
         capacity: 2,

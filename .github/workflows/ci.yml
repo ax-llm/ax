@@ -336,7 +336,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.core == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     # Checks out and runs tests only; it writes nothing.
     permissions:
       contents: read
@@ -357,8 +357,38 @@ jobs:
         with:
           go-version: '1.27.x'
           cache: false
+      - name: Setup Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Cache Cargo and Maven downloads
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/git
+            ~/.cargo/registry
+            ${{ env.CARGO_TARGET_DIR }}
+            /tmp/axir-quickjs4j-cp/m2
+          key: ${{ runner.os }}-step-servers-v1-${{ hashFiles('packages/rust/Cargo.toml', 'scripts/step-server-check/rust/Cargo.toml', 'packages/java/examples/runtime_profiles/quickjs4j-pom.xml') }}
+          restore-keys: |
+            ${{ runner.os }}-step-servers-v1-
+      - name: Install C++ QuickJS runtime
+        run: |
+          sudo apt-get update && sudo apt-get install --yes libquickjs
+          quickjs_archive=$(dpkg -L libquickjs | awk '/\/libquickjs\.a$/ { print; exit }')
+          test -f "$quickjs_archive"
+          echo "AXIR_QUICKJS_CFLAGS=-I/usr/include/quickjs" >> "$GITHUB_ENV"
+          echo "AXIR_QUICKJS_LDFLAGS=$quickjs_archive -lm -ldl -pthread" >> "$GITHUB_ENV"
       - name: Install dependencies
         run: npm ci
+      # The check gives each server five minutes to start; build the compiled
+      # ones first so their first start does not spend that on a cold build.
+      - name: Build the Java, Rust and C++ step servers
+        run: |
+          sh scripts/step-server-check/java/run.sh --build
+          cargo build --quiet --manifest-path scripts/step-server-check/rust/Cargo.toml
+          sh scripts/step-server-check/cpp/run.sh --build
       - name: Check every step server against the Python client
         run: node scripts/step-server-check.mjs
 

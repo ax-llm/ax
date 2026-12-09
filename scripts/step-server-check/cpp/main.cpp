@@ -50,15 +50,27 @@ class Support : public AxBaseAI {
 
 }  // namespace
 
+AxAgent make_agent() {
+  return agent("question:string -> answer:string", object({{"directResponse", "off"}, {"functionDiscovery", false}}));
+}
+
 int main() {
   static runtime::quickjs::QuickJsCodeRuntime quickjs;
   train::StepOptions options;
-  options.program = [] {
-    return agent("question:string -> answer:string", object({{"directResponse", "off"}, {"functionDiscovery", false}}));
+  options.program = make_agent;
+  // The run function: the agent's forward, graded here, with the grade as run
+  // info beside the score.
+  options.run = [](AIClient& client, const Value& example, Value forward) {
+    AxAgent agent = make_agent();
+    Value prediction = agent.forward(client, object({{"question", Core::get(example, "question")}}), forward);
+    bool passed = equal(Core::get(prediction, "answer"), Core::get(example, "answer"));
+    train::StepResult result;
+    result.prediction = prediction;
+    result.score = passed ? 1.0 : 0.0;
+    result.info = object({{"passed", passed}, {"grade", object({{"exact", passed ? 1 : 0}})}});
+    return result;
   };
-  options.metric = [](const Value& prediction, const Value& example) {
-    return equal(Core::get(prediction, "answer"), Core::get(example, "answer")) ? 1.0 : 0.0;
-  };
+  options.examples = [] { return array({object({{"question", "What is 2 + 3?"}, {"answer", "5"}})}); };
   options.support = std::make_shared<Support>();
   options.forward_options = object({{"runtime", Core::code_runtime_ref(quickjs)}});
   options.capacity = 2;

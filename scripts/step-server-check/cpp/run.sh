@@ -2,6 +2,8 @@
 # Compiles packages/cpp with native QuickJS and starts the step server. Run
 # from the repository root. QuickJS comes from AXIR_QUICKJS_CFLAGS and
 # AXIR_QUICKJS_LDFLAGS when set, else from Homebrew or Debian's libquickjs.
+# It compiles again only when a source is newer than the last build; `--build`
+# builds and exits.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../../.." && pwd)
@@ -29,10 +31,15 @@ if [ -z "$cflags" ] || [ -z "$ldflags" ]; then
   exit 1
 fi
 build="${TMPDIR:-/tmp}/ax-step-server-check-cpp"
+bin="$build/step_server"
 mkdir -p "$build"
-# shellcheck disable=SC2086
-${CXX:-g++} -std=c++17 -w -I "$package" $cflags \
-  "$package/axllm/axllm.cpp" "$package/axllm/train.cpp" \
-  "$package/axllm/runtime/quickjs/quickjs_runtime.cpp" "$here/main.cpp" \
-  $ldflags -o "$build/step_server" >&2
-exec "$build/step_server"
+if [ ! -x "$bin" ] || [ -n "$(find "$package/axllm" "$here/main.cpp" \( -name '*.cpp' -o -name '*.hpp' -o -name '*.inc' \) -newer "$bin" -print | head -n 1)" ]; then
+  # shellcheck disable=SC2086
+  ${CXX:-g++} -std=c++17 -w -I "$package" $cflags \
+    "$package/axllm/axllm.cpp" "$package/axllm/train.cpp" \
+    "$package/axllm/runtime/quickjs/quickjs_runtime.cpp" "$here/main.cpp" \
+    $ldflags -o "$bin.tmp" >&2
+  mv "$bin.tmp" "$bin"
+fi
+if [ "${1:-}" = "--build" ]; then exit 0; fi
+exec "$bin"

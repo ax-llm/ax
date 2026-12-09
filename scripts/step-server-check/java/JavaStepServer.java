@@ -46,11 +46,24 @@ public final class JavaStepServer {
     @Override public Map<String, Object> speak(Map<String, Object> request) { throw new UnsupportedOperationException(); }
   }
 
+  static AxAgent makeAgent() {
+    return Ax.agent("question:string -> answer:string", new LinkedHashMap<>(Map.of(
+      "runtime", new AxQuickJsCodeRuntime(), "directResponse", "off", "functionDiscovery", false)));
+  }
+
   public static void main(String[] args) throws Exception {
-    AxStepServer server = new AxStepServer(new AxStepServer.Options(
-      () -> Ax.agent("question:string -> answer:string", new LinkedHashMap<>(Map.of(
-        "runtime", new AxQuickJsCodeRuntime(), "directResponse", "off", "functionDiscovery", false))),
-      (prediction, example) -> String.valueOf(prediction.get("answer")).equals(String.valueOf(example.get("answer"))) ? 1 : 0)
+    // The run function: the agent's forward, graded here, with the grade as
+    // run info beside the score.
+    AxStepServer.Run run = (client, example, options) -> {
+      Map<String, Object> prediction = makeAgent().forward(client, Map.of("question", example.get("question")), options);
+      boolean passed = String.valueOf(prediction.get("answer")).equals(String.valueOf(example.get("answer")));
+      Map<String, Object> info = new LinkedHashMap<>();
+      info.put("passed", passed);
+      info.put("grade", Map.of("exact", passed ? 1 : 0));
+      return new AxStepServer.Result(prediction, passed ? 1 : 0, info);
+    };
+    AxStepServer server = new AxStepServer(new AxStepServer.Options(JavaStepServer::makeAgent, run)
+      .examples(() -> List.of(Map.of("question", "What is 2 + 3?", "answer", "5")))
       .support(new Support())
       .capacity(2)
       .timeout(Duration.ofMinutes(1)));
