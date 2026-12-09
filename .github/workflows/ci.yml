@@ -326,6 +326,39 @@ jobs:
       - name: Compare TypeScript and the Python port on option variants
         run: npm run axir:input-diff
 
+  step-servers:
+    name: Step Servers (ax-step/1)
+    # Starts every ax-step/1 step server listed in
+    # scripts/step-server-check/servers.json with a scripted agent and runs
+    # the Python client's contract test against it, then checks the test
+    # fails against a deliberately broken server. No model is called. To add
+    # a server, append one entry to servers.json and its toolchain here.
+    needs: changes
+    if: needs.changes.outputs.core == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: '.node-version'
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - name: Setup Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.x'
+      - name: Setup Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: '1.27.x'
+          cache: false
+      - name: Install dependencies
+        run: npm ci
+      - name: Check every step server against the Python client
+        run: node scripts/step-server-check.mjs
+
   axir-go-fast:
     name: AxIR Go Tests (fast)
     # Every change: these static checks also read the docs, the examples and
@@ -569,6 +602,7 @@ jobs:
       - axir-go-fast
       - workspace-tests
       - axir-input-shapes
+      - step-servers
       - generated-examples
       - axir-packages
       - website
@@ -609,7 +643,8 @@ jobs:
           for result in \
             "${{ needs.build.result }}" \
             "${{ needs.workspace-tests.result }}" \
-            "${{ needs.axir-input-shapes.result }}"; do
+            "${{ needs.axir-input-shapes.result }}" \
+            "${{ needs.step-servers.result }}"; do
             if [ "$result" != "$expected" ]; then
               echo "Core CI shard result $result, expected $expected"
               exit 1

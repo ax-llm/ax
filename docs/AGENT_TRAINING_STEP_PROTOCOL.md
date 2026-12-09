@@ -136,3 +136,14 @@ A step server renders prompts for a client that advertises no native function
 calling and no streaming, the same as `axllm.train`'s in-process policy
 client. If you collect SFT data one way and train another way, keep those
 features the same, or the prompts will differ.
+
+## Checking a server
+
+`node scripts/step-server-check.mjs` starts every server listed in
+`scripts/step-server-check/servers.json`, each serving the same scripted
+agent, and runs the Python client's contract test
+(`scripts/step-server-check/client_test.py`) against it. No model is called.
+It also runs the test against a deliberately broken server, which must fail.
+CI runs it in the `Step Servers (ax-step/1)` job. To check a new server,
+append one entry to `servers.json`; `scripts/step-server-check.mjs` says what
+the server must serve.
