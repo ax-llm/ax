@@ -14,7 +14,8 @@ a Tinker ``TrainingClient`` and ``SamplingClient`` itself:
 * :func:`grpo_train` -- GRPO on your examples and metric: each step plays
   ``group_size`` runs of each example with the current weights and trains on
   the runs' own sampled tokens with Tinker's ``importance_sampling`` loss.
-  Every stage the program records is trained unless you name ``stages``.
+  Without ``stages`` it trains the program's default stages: an agent's
+  executor, every stage another program records, a step server's own.
 * :func:`save_checkpoint` and :func:`ai_from_checkpoint` -- save the weights
   for sampling and get a ``tinker://`` path back, and turn that path into an
   Ax client.
@@ -49,17 +50,21 @@ from tinker_cookbook.supervised.common import compute_mean_nll
 from tinker_cookbook.supervised.data import conversation_to_datum
 from tinker_cookbook.tokenizer_utils import get_tokenizer
 
+from ..agent import AxAgent
 from ..ai import AxBaseAI, AxUnsupportedCapabilityError
 from . import (
+    DEFAULT_STAGES,
     Completion,
     Group,
     Metric,
     Observation,
     Run,
+    _agent_of,
     _is_remote,
     chat_messages,
     rollout,
 )
+from .tinker import reply_of
 
 __all__ = [
     "DEFAULT_TIMEOUT",
@@ -70,6 +75,7 @@ __all__ = [
     "ai_from_checkpoint",
     "check_access",
     "grpo_train",
+    "reply_of",
     "run_datums",
     "save_checkpoint",
     "sft_datums",
@@ -174,6 +180,11 @@ def _visible_text(tokens: Sequence[int], tokenizer: Any, is_special: Callable[[i
     return _THINK_BLOCK.sub("", "".join(spans)).strip()
 
 
+# One reading of a parsed reply for both Tinker adapters: the text without thinking, or a
+# native call to Ax's output function as the reply (see axllm.train.tinker.reply_of).
+_default_reply_of = reply_of
+
+
 @dataclass
 class TrainResult:
     """What a training loop did: one metrics dict per optimizer step.
@@ -191,8 +202,9 @@ class TinkerPolicy:
 
     Each observation's messages are rendered with ``renderer`` (the model's
     chat template), one sequence is sampled, and the reply text is what the
-    renderer parses out of it, without any thinking. A reply the renderer
-    cannot parse (it stopped on a request's own stop sequence, or ran out of
+    renderer parses out of it, read by ``reply_of`` (default :func:`reply_of`:
+    the text without any thinking, or the arguments of a native call to Ax's
+    output function). A reply the renderer cannot parse (it stopped on a request's own stop sequence, or ran out of
     tokens mid-structure) is read token by token instead: the renderer's
     special tokens are dropped and so is any thinking, finished or not.
 
@@ -212,8 +224,10 @@ class TinkerPolicy:
 
     def __init__(self, sampling_client: Any, renderer: renderers.Renderer, *, max_tokens: int = 1024,
                  temperature: float = 1.0, stop: Sequence[str] | Sequence[int] | None = None,
-                 timeout: float | None = DEFAULT_TIMEOUT):
+                 timeout: float | None = DEFAULT_TIMEOUT,
+                 reply_of: Callable[[Mapping[str, Any]], str] | None = None):
         self.sampling_client = _ready(sampling_client, timeout)
+        self.reply_of = reply_of if reply_of is not None else _default_reply_of
         self.timeout = timeout
         self.failure: BaseException | None = None
         self.renderer = renderer
@@ -273,7 +287,7 @@ class TinkerPolicy:
     def _reply_text(self, tokens: list[int], message: Mapping[str, Any], termination: Any) -> str:
         content = message.get("content")
         if not isinstance(content, str) or termination != ParseTermination.MALFORMED:
-            return get_text_content(message)  # parsed: the text parts, without thinking
+            return self.reply_of(message)  # parsed: text parts, thinking and tool calls apart
         # The renderer fell back to the raw decoded reply, special tokens and thinking included.
         return _visible_text(tokens, self.renderer.tokenizer, self._special)
 
@@ -294,20 +308,20 @@ class TinkerAI(AxBaseAI):
     ``"length"`` and no content, so Ax raises "Max tokens reached before
     completion" (and an agent asks again) rather than retrying a half-written
     answer as a validation error. See :class:`TinkerPolicy` for how replies
-    are read.
+    are read; ``reply_of`` is passed to it.
     """
 
     def __init__(self, sampling_client: Any, renderer: renderers.Renderer, *, max_tokens: int = 1024,
                  temperature: float = 0.0, model: str = "tinker", name: str = "tinker",
                  features: Mapping[str, Any] | None = None, options: Mapping[str, Any] | None = None,
-                 timeout: float | None = DEFAULT_TIMEOUT):
+                 timeout: float | None = DEFAULT_TIMEOUT, reply_of: Callable[[Mapping[str, Any]], str] | None = None):
         if features is None:
             features = {"functions": False, "streaming": False}
         super().__init__(name=name, model=model, embed_model=None, features=dict(features),
                          model_config={"temperature": temperature},
                          options=dict(options or {}))
         self.policy = TinkerPolicy(sampling_client, renderer, max_tokens=max_tokens, temperature=temperature,
-                                   timeout=timeout)
+                                   timeout=timeout, reply_of=reply_of)
 
     @property
     def sampling_client(self) -> Any:
@@ -456,8 +470,8 @@ def sft_train(training_client: Any, rows: Sequence[Mapping[str, Any]], renderer:
     """Supervised fine-tuning on ``sft_records(..., prompt_completion=True)`` rows.
 
     The rows decide which stages are trained: ``sft_records`` keeps executor
-    turns unless given ``stages``. To train the stages :func:`grpo_train`
-    trains by default (every one the program recorded), pass them, for
+    turns unless given ``stages``, which for an agent is what :func:`grpo_train`
+    trains by default too. For another program pass the stages to train, for
     example ``stages={turn.stage for run in runs for turn in run.turns}``.
 
     One ``forward_backward`` (``cross_entropy``) and one ``optim_step`` per
@@ -505,8 +519,8 @@ def sft_train(training_client: Any, rows: Sequence[Mapping[str, Any]], renderer:
 def run_datums(run: Run, advantage: float, *, include_provenance: bool = True) -> list[tinker.Datum]:
     """``importance_sampling`` datums for one run's trained turns, all at ``advantage``.
 
-    The trained turns are the ones the rollout marked trained: with
-    :func:`grpo_train`'s default, every turn the program recorded.
+    The trained turns are the ones the rollout marked trained (see
+    :func:`grpo_train` for which stages those are by default).
 
     The turns become a cookbook trajectory and the cookbook's own
     ``trajectory_to_data`` builds the datums: one datum while each turn's
@@ -545,29 +559,51 @@ def _without_mask(datum: tinker.Datum) -> tinker.Datum:
     return dataclasses.replace(datum, loss_fn_inputs={k: v for k, v in datum.loss_fn_inputs.items() if k != "mask"})
 
 
-def _every_stage_trained(run: Run) -> Run:
-    # Played with no stage marked trained and no support model, so the policy answered every
-    # stage call; each turn the program recorded is now trained, whatever its stage.
-    return dataclasses.replace(run, turns=[dataclasses.replace(turn, trained=turn.completion is not None)
-                                           for turn in run.turns])
+# Stages no default trains: the agent's context summaries.
+_NEVER_DEFAULT = frozenset({"summarizer"})
+
+
+def _rollout(program: Any, example: Mapping[str, Any], *, policy: TinkerPolicy, stages: tuple[str, ...] | None,
+             run_options: dict[str, Any]) -> Run:
+    """One run. ``stages=None`` means the program's default stages.
+
+    That is the executor for an agent and every stage the run records for any
+    other program (an AxGen's own stage, each node of an AxFlow), except an
+    agent's ``summarizer`` calls, which are never trained by default. A remote
+    program's stages were resolved to its step server's before this.
+    """
+    if stages is not None:
+        return rollout(program, example, policy=policy, stages=stages, **run_options)
+    agent = _agent_of(program)
+    if isinstance(agent, AxAgent):
+        return rollout(agent, example, policy=policy, stages=DEFAULT_STAGES, **run_options)
+    if run_options.get("support") is not None:
+        raise ValueError(f"{type(agent).__name__} trains every stage it records by default, which leaves a "
+                         "support model nothing to answer; name the trained stages (stages=...)")
+    # No stage is marked trained while playing, so the policy answers every call; each turn
+    # the program recorded is then trained, whatever its stage. A run decided before any
+    # call (a step server grading at reset) has no turns and trains nothing.
+    run = rollout(agent, example, policy=policy, stages=(), **run_options)
+    return dataclasses.replace(run, turns=[
+        dataclasses.replace(turn, trained=turn.completion is not None and turn.stage not in _NEVER_DEFAULT)
+        for turn in run.turns])
 
 
 def _play(program: Any, batch: Sequence[Mapping[str, Any]], *, group_size: int, policy: TinkerPolicy,
-          concurrency: int, run_options: dict[str, Any], every_stage: bool) -> list[Group]:
+          concurrency: int, stages: tuple[str, ...] | None, run_options: dict[str, Any]) -> list[Group]:
     jobs = [example for example in batch for _ in range(group_size)]
+    play = dict(policy=policy, stages=stages, run_options=run_options)
     if concurrency <= 1:
-        runs = [rollout(program, example, policy=policy, **run_options) for example in jobs]
+        runs = [_rollout(program, example, **play) for example in jobs]
     else:
         pool = ThreadPoolExecutor(max_workers=concurrency, thread_name_prefix="axllm-tinker-sdk")
         try:
-            futures = [pool.submit(rollout, program, example, policy=policy, **run_options) for example in jobs]
+            futures = [pool.submit(_rollout, program, example, **play) for example in jobs]
             runs = [future.result() for future in futures]
         except BaseException:
             pool.shutdown(wait=True, cancel_futures=True)
             raise
         pool.shutdown(wait=True)
-    if every_stage:
-        runs = [_every_stage_trained(run) for run in runs]
     return [Group(example=dict(example), runs=runs[index * group_size:(index + 1) * group_size])
             for index, example in enumerate(batch)]
 
@@ -581,7 +617,8 @@ def grpo_train(training_client: Any, program: Any, examples: Sequence[Mapping[st
                loss_fn: str = "importance_sampling", loss_fn_config: Mapping[str, Any] | None = None,
                concurrency: int = 8, save_as: str | None = None,
                on_step: Callable[[dict[str, Any]], None] | None = None,
-               timeout: float | None = DEFAULT_TIMEOUT) -> TrainResult:
+               timeout: float | None = DEFAULT_TIMEOUT,
+               reply_of: Callable[[Mapping[str, Any]], str] | None = None) -> TrainResult:
     """GRPO on your examples and metric, on a Tinker ``TrainingClient``.
 
     Each step saves the current weights for sampling
@@ -599,12 +636,16 @@ def grpo_train(training_client: Any, program: Any, examples: Sequence[Mapping[st
     function returning a fresh agent (runs play ``concurrency`` at a time, and
     an agent runs one forward at a time) or a ``RemoteAgent``.
 
-    Without ``stages`` every stage is trained: the policy answers every stage
-    call and each turn the program records (distiller, executor, responder,
-    whatever it ran) is trained. Name ``stages`` to train only those; the
-    policy then answers the others too, untrained, unless ``support`` answers
-    them. ``support`` therefore needs ``stages``. A ``RemoteAgent`` trains
-    the stages its step server was given.
+    ``stages`` names the stages trained; the policy answers the others too,
+    untrained, unless ``support`` answers them. Without ``stages`` the
+    program's default stages are trained: an agent's executor, every stage
+    any other program records (an AxGen's own stage, each node of an AxFlow;
+    ``support`` then needs ``stages``), and for a ``RemoteAgent`` the stages
+    its step server trains.
+
+    ``reply_of`` turns a parsed reply into the text Ax reads (see
+    :class:`TinkerPolicy`); by default the text without thinking, or the
+    output function's arguments when the model called it natively.
 
     Each step's metrics: ``mean_score``, ``runs``, ``run_errors``,
     ``groups_skipped`` (all runs scored the same), ``datums``, ``tokens``
@@ -626,30 +667,25 @@ def grpo_train(training_client: Any, program: Any, examples: Sequence[Mapping[st
     if temperature == 0.0:
         warnings.warn("sampling at temperature 0 makes every run in a group alike, and GRPO learns nothing "
                       "from a group that scored the same", stacklevel=2)
-    every_stage = stages is None
-    if every_stage and _is_remote(program):
-        stages, every_stage = tuple(program.stages), False
-    if every_stage and support is not None:
-        raise ValueError("support answers the stages you do not train, so name the trained stages "
-                         "(stages=...) to give a support model; without stages every stage is trained")
+    if stages is None and _is_remote(program):
+        stages = program.stages
+    trained = None if stages is None else tuple(stages)
     client = _ready(training_client, timeout)
     examples = [dict(example) for example in examples]
     per_step = groups_per_step or min(len(examples), 8)
     per_pass = math.ceil(len(examples) / per_step)
     total = steps if steps is not None else per_pass
-    # Every stage: no stage is marked trained while playing, so the policy answers every call,
-    # and each recorded turn is marked trained afterwards (_every_stage_trained).
-    run_options = dict(metric=metric, support=support, stages=() if every_stage else tuple(stages),
-                       features=features, forward_options=forward_options, error_score=error_score)
+    run_options = dict(metric=metric, support=support, features=features, forward_options=forward_options,
+                       error_score=error_score)
     result = TrainResult()
     for step in range(total):
         start = (step % per_pass) * per_step
         batch = examples[start:start + per_step]
         sampling_client = _ready(client.save_weights_and_get_sampling_client(), timeout)
         policy = TinkerPolicy(sampling_client, renderer, max_tokens=max_tokens, temperature=temperature,
-                              timeout=timeout)
+                              timeout=timeout, reply_of=reply_of)
         groups = _play(program, batch, group_size=group_size, policy=policy, concurrency=concurrency,
-                       run_options=run_options, every_stage=every_stage)
+                       stages=trained, run_options=run_options)
 
         data: list[tinker.Datum] = []
         skipped = trained_turns = signal_turns = 0

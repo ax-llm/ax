@@ -89,8 +89,7 @@ def estimate(args):
     eval_calls = 2 * args.eval_examples * args.est_calls_per_run  # before and after training
     prefill = (calls + eval_calls) * args.est_prompt_tokens
     sampled = (calls + eval_calls) * completion
-    trained_calls = args.est_calls_per_run if args.est_trained_calls_per_run is None else args.est_trained_calls_per_run
-    trained = runs * trained_calls * (args.est_prompt_tokens + completion)
+    trained = runs * args.est_trained_calls_per_run * (args.est_prompt_tokens + completion)
     usd = (prefill * args.prefill_price + sampled * args.sample_price + trained * args.train_price) / 1_000_000
     return {"runs": runs, "sampling_calls": calls + eval_calls, "prefill_tokens": prefill,
             "sampled_tokens": sampled, "trained_tokens": trained, "usd": usd}
@@ -115,8 +114,7 @@ def parse_args(argv):
     parser.add_argument("--est-prompt-tokens", type=int, default=2000, help="per sampled call, for the estimate")
     parser.add_argument("--est-completion-tokens", type=int, default=300, help="per sampled call")
     parser.add_argument("--est-calls-per-run", type=int, default=3, help="distiller, executor turns, responder")
-    parser.add_argument("--est-trained-calls-per-run", type=int, default=None,
-                        help="default: --est-calls-per-run, since grpo_train trains every stage")
+    parser.add_argument("--est-trained-calls-per-run", type=int, default=1, help="executor turns")
     parser.add_argument("--prefill-price", type=float, help="USD per million prompt tokens")
     parser.add_argument("--sample-price", type=float, help="USD per million sampled tokens")
     parser.add_argument("--train-price", type=float, help="USD per million trained tokens")

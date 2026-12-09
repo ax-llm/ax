@@ -289,6 +289,22 @@ class TinkerSdkTest(unittest.TestCase):
         self.assertEqual(len(data), 2)
         self.assertEqual(trained_text(self.tokenizer, data[0]), "<think>\nThe user asks for 2 + 3, so the")
 
+    def test_reply_of_reads_native_tool_calls(self):
+        from axllm.train.tinker_sdk import reply_of
+
+        def call(name, arguments):
+            return {"type": "function", "function": {"name": name, "arguments": arguments}}
+
+        text = [{"type": "thinking", "thinking": "Plan."}, {"type": "text", "text": "Done."}]
+        self.assertEqual(reply_of({"role": "assistant", "content": text}), "Done.")
+        output = {"role": "assistant", "content": text, "tool_calls": [call("__axOutput", ' {"answer": "5"} ')]}
+        self.assertEqual(reply_of(output), '{"answer": "5"}')
+        both = {"role": "assistant", "content": "", "tool_calls": [call("lookup", '{"id": 1}'),
+                                                                     call("__axOutput", {"answer": "5"})]}
+        self.assertEqual(reply_of(both), '{"answer": "5"}')
+        other = {"role": "assistant", "content": "", "tool_calls": [call("lookup", "not json")]}
+        self.assertEqual(json.loads(reply_of(other)), {"name": "lookup", "arguments": "not json"})
+
     def test_unparsed_replies_lose_special_tokens_and_thinking(self):
         from axllm.train.tinker_sdk import _visible_text
 
@@ -425,10 +441,9 @@ class TinkerSdkTest(unittest.TestCase):
         sampler = self.sampler(agent_script(self.program, answers))
         trainer = ScriptedTrainer(sampler)
         examples = [EXAMPLE, {"question": "What is 1 + 1?", "answer": "2"}]
-        # Named stages win over the default: only the executor's turns are trained.
+        # Without stages an agent trains its executor only.
         result = grpo_train(trainer, make_agent, examples, metric=exact, renderer=self.renderer, group_size=2,
-                            steps=1, learning_rate=1e-5, concurrency=4, save_as="grpo-final",
-                            stages=("executor",))
+                            steps=1, learning_rate=1e-5, concurrency=4, save_as="grpo-final")
         [step] = result.steps
         self.assertEqual((step["runs"], step["groups_skipped"], step["datums"]), (4, 1, 2))
         self.assertEqual(step["mean_score"], 0.75)
@@ -449,7 +464,7 @@ class TinkerSdkTest(unittest.TestCase):
         self.assertEqual(result.checkpoint, "tinker://scripted-run/sampler_weights/grpo-final")
         self.assertEqual(len(trainer.wire), 1)
 
-    def test_grpo_trains_every_recorded_stage_by_default(self):
+    def test_grpo_named_stages_win_over_the_agents_default(self):
         from axllm.train.tinker_sdk import grpo_train
 
         counts = {}
@@ -461,7 +476,7 @@ class TinkerSdkTest(unittest.TestCase):
         sampler = self.sampler(agent_script(self.program, answers))
         trainer = ScriptedTrainer(sampler)
         result = grpo_train(trainer, make_agent, [EXAMPLE], metric=exact, renderer=self.renderer, group_size=2,
-                            steps=1, concurrency=1)
+                            steps=1, concurrency=1, stages=("distiller", "executor", "responder"))
         [step] = result.steps
         # Each run recorded a distiller, an executor and a responder turn, and all of them are trained.
         self.assertEqual((step["runs"], step["trained_turns"], step["coverage"]), (2, 6, 1.0))
@@ -474,12 +489,89 @@ class TinkerSdkTest(unittest.TestCase):
         responder = sorted(found.group(0) for found in (re.search(r"Answer: \d", text) for text in texts) if found)
         self.assertEqual(responder, ["Answer: 5", "Answer: 6"])
 
+    def test_grpo_trains_every_stage_another_program_records(self):
+        from axllm.train.tinker_sdk import grpo_train
+
+        class TwoStages:
+            """Stands in for an AxFlow of two nodes: one model call per stage, each recorded as a turn.
+
+            Between them it summarizes, as an agent's summarizer does; that stage is never trained by default.
+            """
+
+            def forward(self, client, values, options):
+                answer = None
+                for stage in ("draft", "summarizer", "check"):
+                    identity = {"stage": stage, "turn": 0}
+                    messages = [{"role": "user", "content": f"{stage}: {values['question']}"}]
+                    response = client.chat({"chat_prompt": messages}, {"stageIdentity": identity})
+                    answer = response["results"][0]["content"]
+                    options["on_turn_record"]({"identity": identity, "messages": messages, "reply": answer,
+                                               "accepted": True})
+                return {"answer": answer.removeprefix("Answer: ")}
+
+            @staticmethod
+            def make():
+                return TwoStages()
+
+        flip = {"check": 0}
+
+        def script(prompt):
+            if "check:" in prompt:
+                flip["check"] += 1
+                return f"Answer: {5 if flip['check'] % 2 else 6}", "stop"
+            if "summarizer:" in prompt:
+                return "in short", "stop"
+            return "draft it", "stop"
+
+        trainer = ScriptedTrainer(self.sampler(script))
+        result = grpo_train(trainer, TwoStages.make, [EXAMPLE], metric=exact, renderer=self.renderer, group_size=2,
+                            steps=1, concurrency=1)
+        [step] = result.steps
+        self.assertEqual((step["runs"], step["trained_turns"], step["coverage"]), (2, 4, 1.0))
+        [(_, data, _, _)] = trainer.called("forward_backward")
+        texts = sorted(trained_text(self.tokenizer, datum) for datum in data)
+        self.assertEqual(sum("draft it" in text for text in texts), 2)
+        self.assertEqual(sum("Answer: " in text for text in texts), 2)
+        # Named stages still win; a support model needs them, since by default nothing is left to answer.
+        self.assertFalse(any("in short" in text for text in texts))
+        named = grpo_train(ScriptedTrainer(self.sampler(script)), TwoStages.make, [EXAMPLE], metric=exact,
+                           renderer=self.renderer, group_size=2, steps=1, concurrency=1, stages=("check",))
+        self.assertEqual(named.steps[0]["trained_turns"], 2)
+        with self.assertRaisesRegex(ValueError, "stages"):
+            grpo_train(ScriptedTrainer(self.sampler(script)), TwoStages.make, [EXAMPLE], metric=exact,
+                       renderer=self.renderer, group_size=2, steps=1, concurrency=1, support=Support())
+
+    def test_a_run_decided_without_a_model_call_trains_nothing(self):
+        from axllm.train import Run
+        from axllm.train.tinker_sdk import grpo_train, run_datums
+
+        self.assertEqual(run_datums(Run(example=EXAMPLE, prediction=None, score=1.0, turns=[]), 0.5), [])
+
+        class Decided:
+            """Stands in for an episode a step server grades at reset: a score and no model call."""
+
+            calls = 0
+
+            def forward(self, client, values, options):
+                Decided.calls += 1
+                return {"answer": "5" if Decided.calls % 2 else "6"}
+
+        sampler = self.sampler(lambda prompt: ("unused", "stop"))
+        trainer = ScriptedTrainer(sampler)
+        result = grpo_train(trainer, lambda: Decided(), [EXAMPLE], metric=exact, renderer=self.renderer, group_size=2,
+                            steps=1, concurrency=1)
+        [step] = result.steps
+        # The runs scored apart but have no turns: nothing is sampled or sent.
+        self.assertEqual((step["runs"], step["mean_score"], step["groups_skipped"]), (2, 0.5, 0))
+        self.assertEqual((step["trained_turns"], step["datums"], step["sampled_tokens"]), (0, 0, 0))
+        self.assertEqual((sampler.requests, trainer.called("forward_backward")), ([], []))
+
     def test_grpo_with_no_signal_sends_nothing(self):
         from axllm.train.tinker_sdk import grpo_train
 
         trainer = ScriptedTrainer(self.sampler(agent_script(self.program)))
         result = grpo_train(trainer, make_agent, [EXAMPLE], metric=exact, renderer=self.renderer, group_size=2,
-                            steps=2, support=Support(), stages=("executor",), concurrency=1)
+                            steps=2, support=Support(), concurrency=1)
         self.assertEqual([step["groups_skipped"] for step in result.steps], [1, 1])
         self.assertEqual(trainer.called("forward_backward"), [])
         self.assertEqual(len(trainer.called("save_weights_and_get_sampling_client")), 2)
@@ -492,10 +584,6 @@ class TinkerSdkTest(unittest.TestCase):
             grpo_train(trainer, make_agent, [EXAMPLE], metric=exact, renderer=self.renderer, group_size=1)
         with self.assertRaisesRegex(TypeError, "fresh agent"):
             grpo_train(trainer, self.program, [EXAMPLE], metric=exact, renderer=self.renderer, group_size=2)
-        # Without stages every stage is trained, which leaves a support model nothing to answer.
-        with self.assertRaisesRegex(ValueError, "stages"):
-            grpo_train(trainer, make_agent, [EXAMPLE], metric=exact, renderer=self.renderer, group_size=2,
-                       support=Support())
 
     def test_checkpoint_to_ai(self):
         from axllm import ax
@@ -615,11 +703,52 @@ class InklingReplyTest(unittest.TestCase):
         # Cut off a few words into the thinking block, as seen live.
         self.in_thinking = self.reply[:names.index("<|content_thinking|>") + 4]
 
-    def complete(self, tokens, stop_reason):
+    def complete(self, tokens, stop_reason, **options):
         from axllm.train.tinker_sdk import TinkerPolicy
 
-        policy = TinkerPolicy(TokenSampler([(tokens, stop_reason)]), self.renderer)
+        policy = TinkerPolicy(TokenSampler([(tokens, stop_reason)]), self.renderer, **options)
         return policy.complete([{"role": "user", "content": "What is 2 + 3?"}])
+
+    def sampled(self, content, *calls):
+        """The tokens Inkling samples for one reply: ``content`` and native calls of (name, arguments)."""
+        message = {"role": "assistant", "content": content}
+        if calls:
+            message["tool_calls"] = [renderers.ToolCall(function=renderers.ToolCall.FunctionBody(
+                name=name, arguments=json.dumps(arguments)), id=f"call_{index}")
+                for index, (name, arguments) in enumerate(calls)]
+        model_input, weights = self.renderer.build_supervised_example(
+            [{"role": "user", "content": "What is 2 + 3?"}, message],
+            train_on_what=TrainOnWhat.LAST_ASSISTANT_MESSAGE)
+        return [token for token, weight in zip(model_input.to_ints(), weights.tolist()) if weight > 0]
+
+    def test_a_native_call_to_the_output_function_is_the_reply(self):
+        code = {"pythonCode": "final('answer', {'answer': '5'})"}
+        thinking = {"type": "thinking", "thinking": "I will answer through the output function."}
+        tokens = self.sampled([thinking, {"type": "text", "text": "Calling it."}], ("__axOutput", code))
+        parsed, _ = self.renderer.parse_response(tokens)
+        self.assertEqual(parsed["tool_calls"][0].function.name, "__axOutput")  # moved out of the text
+        reply = self.complete(tokens, "stop")
+        self.assertEqual((json.loads(reply.text), reply.finish_reason), (code, "stop"))
+        # Any other call is passed on, after the text, for Ax to refuse.
+        other = self.complete(self.sampled("Looking.", ("llmQuery", {"query": "2 + 3"})), "stop").text
+        self.assertEqual(other.split("\n"), ["Looking.", json.dumps({"name": "llmQuery",
+                                                                     "arguments": {"query": "2 + 3"}})])
+        # reply_of replaces the reading.
+        self.assertEqual(self.complete(tokens, "stop", reply_of=lambda message: "mine").text, "mine")
+
+    def test_an_agent_runs_on_inkling_calling_the_output_function(self):
+        from axllm.train.tinker_sdk import TinkerAI
+
+        program = make_agent()
+        field = program.get_reply_contract("executor")["codeFieldName"]
+        sampler = TokenSampler([
+            (self.sampled(json.dumps({"pythonCode": "final('Answer the question', {})"})), "stop"),
+            (self.sampled("", ("__axOutput", {field: "final('answer', {'answer': '5'})"})), "stop"),
+            (self.sampled("Answer: 5"), "stop"),
+        ])
+        prediction = program.forward(TinkerAI(sampler, self.renderer), {"question": "What is 2 + 3?"})
+        self.assertEqual(prediction["answer"], "5")
+        self.assertEqual(len(sampler.requests), 3)  # the executor's call was taken as its reply
 
     def test_reply_text_has_no_special_tokens_and_no_thinking(self):
         whole = self.complete(self.reply, "stop")
