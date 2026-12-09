@@ -77,6 +77,7 @@
     "constructor.playbook": {"source":"src/ax/agent/agentInternal/agentOptimizeTypes.ts","required":false,"kind":"ref","type":"AxAgentPlaybookConfig"},
     "constructor.promptCacheKey": {"source":"src/ax/ai/types.ts","required":false,"kind":"string"},
     "constructor.promptCacheRetention": {"source":"src/ax/ai/types.ts","required":false,"kind":"enum","values":["24h","in_memory"]},
+    "constructor.promptLayout": {"source":"src/ax/agent/agentInternal/agentOptimizeTypes.ts","required":false,"kind":"enum","values":["append","fresh"]},
     "constructor.promptLevel": {"source":"src/ax/agent/agentInternal/agentOptimizeTypes.ts","required":false,"kind":"enum","values":["default","detailed"]},
     "constructor.promptTemplate": {"source":"src/ax/dsp/types.ts","required":false,"kind":"host_object","type":"AxPromptTemplate"},
     "constructor.rateLimiter": {"source":"src/ax/ai/types.ts","required":false,"kind":"function"},
