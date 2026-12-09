@@ -81,8 +81,12 @@ func main() {
 	steps, err := train.NewStepServer(train.StepOptions{
 		Program: newAgent,
 		// The run function: the agent's forward, graded here, with the grade
-		// as run info beside the score.
+		// as run info beside the score. An example marked "decide" is graded
+		// at reset, before any model call.
 		Run: func(ctx context.Context, client ax.AIClient, example map[string]ax.Value, options map[string]ax.Value) (train.StepResult, error) {
+			if decide, _ := example["decide"].(bool); decide {
+				return train.StepResult{Score: 1, Info: map[string]any{"passed": true, "decided_at_reset": true}}, nil
+			}
 			prediction, err := newAgent().Forward(ctx, client, map[string]ax.Value{"question": example["question"]}, options)
 			if err != nil {
 				return train.StepResult{}, err

@@ -62,6 +62,31 @@ const server = (
   });
 
 describe('AxStepServer', () => {
+  it('returns a result at reset for a run graded before any model call', async () => {
+    const steps = server({
+      metric: undefined,
+      run: async () => ({
+        prediction: null,
+        score: 1,
+        info: { passed: true },
+      }),
+    });
+    const first = await steps.handle({
+      method: 'POST',
+      path: '/step/reset',
+      body: { example: EXAMPLE },
+    });
+    expect(first.status).toBe(200);
+    expect(first.body).toMatchObject({
+      done: true,
+      status: 'completed',
+      score: 1,
+      turns: [],
+      passed: true,
+    });
+    expect(first.body.observation).toBeUndefined();
+  });
+
   it('routes, a run function with info, and examples', async () => {
     const steps = server({
       routes: { responder: 'policy' },

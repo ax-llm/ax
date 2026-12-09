@@ -62,8 +62,21 @@ to the agent and keeps the whole example for the metric. If you give a
 `run_id`, it becomes `usageContext.runId`, and each call's stage identity
 carries it.
 
-The response is the first observation. If the run ended without asking the
-trainer anything, the response is the result instead.
+The response is the first observation, or a finished result.
+
+A server may grade an episode at reset, before the agent makes any model
+call: a task it refuses outright, say, or one it decides without the model.
+The reset response is then the result, with `done: true`, the `score`, any
+run info and an empty `turns` list, and no `observation`. The episode is
+already over: a step for it gets 410, and DELETE gets 410 too. The same
+happens when a run fails before its first model call (`status: "failed"`).
+This has been part of `ax-step/1` since revision 1, so it needs no new
+revision; a client must handle it on every reset. The Python client turns it into a
+`Run` with that score and info and no turns, and asks the policy for
+nothing. GRPO groups, SFT records and the TRL, verl and Tinker adapters take
+such a run as one with no trained turns: it keeps its place and score in its
+group and carries no gradient. The Ax servers return one when their run
+function returns before calling the model.
 
 When every slot is in use, a server answers 503 `no_capacity` at once (the
 Ax servers do). A server may instead hold the reset until a slot frees, and

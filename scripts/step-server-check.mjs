@@ -25,7 +25,9 @@
 // - run it through the server's run function (StepOptions.Run, `run`), which
 //   forwards the agent with the options it is given, scores 1 when `answer`
 //   equals the example's and 0 otherwise, and returns the info
-//   `{"passed": <bool>, "grade": {"exact": <1 or 0>}}`;
+//   `{"passed": <bool>, "grade": {"exact": <1 or 0>}}`; for an example with
+//   `"decide": true` it returns at once, before any model call, with score 1
+//   and info `{"passed": true, "decided_at_reset": true}` (graded at reset);
 // - serve the examples `[{"question": "What is 2 + 3?", "answer": "5"}]` at
 //   GET /step/examples;
 // - answer the other stages with a scripted support model: the distiller

@@ -192,6 +192,15 @@ file of `sft_records` rows and trains only the last message of each. The
 cookbook trains whole batches and drops a partial one, so it refuses a file
 with fewer records than `batch_size` (32 by default).
 
+A run can end before the policy is asked anything: a step server may grade
+the episode at reset (a task it refuses outright), or the run fails first.
+`AxMessageEnv.initial_observation` then raises `EndedAtReset`, which carries
+the finished run; `AxEnv` turns it into a finished episode with the run's
+score as its reward, no observation and nothing to sample, so training and
+the cookbook's evaluation both count it. Its metrics add
+`axllm/ended_at_reset` and each numeric field of the run's info as
+`axllm/info/<field>`.
+
 The renderer moves a native tool call out of the reply text. The agent is sent
 `reply_of(message)`: the text without thinking, or, when the model called Ax's
 output function (`__axOutput`), only that call's arguments. Any other call is

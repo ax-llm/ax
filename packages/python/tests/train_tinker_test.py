@@ -176,6 +176,35 @@ class TinkerEnvTest(unittest.TestCase):
         self.assertEqual(assemble_training_data([group], compute_advantages([group]))[0], [])
         self.assertEqual(episode_threads(), [])
 
+    def test_a_run_graded_at_reset_scores_samples_nothing_and_evaluates(self):
+        from tinker_cookbook.rl.metric_util import RLTestSetEvaluator
+
+        from axllm.train.remote import RemoteAgent, StepServer
+        from axllm.train.tinker import AxDataset, AxGroupBuilder
+
+        def run(client, example, options):
+            # The server refuses the task at reset: graded, no model call.
+            return {"prediction": {"answer": "refused"}, "score": 1.0, "info": {"passed": True}}
+
+        server = StepServer(make_agent, run=run, support=Support())
+        remote = RemoteAgent(server.start())
+        self.addCleanup(server.stop)
+        builder = AxGroupBuilder(program=remote, example=EXAMPLE, metric=None, support=None, group_size=2,
+                                 renderer=self.renderer)
+        policy = ScriptedCompleter(self.tokenizer, self.renderer,
+                                   lambda call, prompt: (reply(self.program, PASSING), "stop"))
+        group = asyncio.run(do_group_rollout(builder, policy))
+        self.assertEqual(group.get_total_rewards(), [1.0, 1.0])
+        self.assertEqual(policy.calls, 0)
+        self.assertEqual(assemble_training_data([group], compute_advantages([group]))[0], [])
+        self.assertEqual(server._open, {})
+        # The cookbook's evaluation of such a test set.
+        test = AxDataset(remote, [EXAMPLE, EXAMPLE], metric=None, support=None, groups_per_batch=2, group_size=2,
+                         renderer=self.renderer)
+        metrics = asyncio.run(RLTestSetEvaluator(test, max_tokens=64).eval_token_completer(policy))
+        self.assertEqual(metrics["test/env/all/reward/total"], 1.0)
+        self.assertEqual(policy.calls, 0)
+
     def test_a_remote_agent_brings_its_own_support(self):
         from axllm.train.remote import RemoteAgent, StepServer
         from axllm.train.tinker import AxGroupBuilder

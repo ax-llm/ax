@@ -206,6 +206,20 @@ func TestARunFunctionGradesWithInfoAndExamplesAreServed(t *testing.T) {
 	}
 }
 
+func TestARunGradedAtResetIsAResultWithNoTurns(t *testing.T) {
+	url := serve(t, StepOptions{Support: scriptedSupport{},
+		Run: func(context.Context, ax.AIClient, map[string]ax.Value, map[string]ax.Value) (StepResult, error) {
+			return StepResult{Score: 1, Info: map[string]any{"passed": true}}, nil
+		},
+	})
+	status, body := call(t, "POST", url+"/step/reset", map[string]any{"example": example})
+	turns, _ := body["turns"].([]any)
+	if status != 200 || body["done"] != true || body["status"] != "completed" || body["score"] != 1.0 ||
+		body["passed"] != true || turns == nil || len(turns) != 0 || body["observation"] != nil {
+		t.Fatalf("reset: %d %v", status, body)
+	}
+}
+
 func TestAnAgentFailureIsAFailedResult(t *testing.T) {
 	url := serve(t, StepOptions{Support: scriptedSupport{fail: "responder"}, ErrorScore: -1})
 	_, first := call(t, "POST", url+"/step/reset", map[string]any{"example": example})

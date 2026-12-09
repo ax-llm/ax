@@ -79,7 +79,10 @@ EXAMPLES = [{"question": "What is 2 + 3?", "answer": "5"}]
 
 def run(client, example, options):
     # The run function: the agent's forward, graded here, with the grade as
-    # run info beside the score.
+    # run info beside the score. An example marked "decide" is graded at
+    # reset, before any model call.
+    if example.get("decide"):
+        return {"prediction": None, "score": 1.0, "info": {"passed": True, "decided_at_reset": True}}
     prediction = make_agent().forward(client, {"question": example["question"]}, options)
     passed = str(prediction.get("answer")) == str(example["answer"])
     return {"prediction": prediction, "score": 1.0 if passed else 0.0,

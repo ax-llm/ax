@@ -58,7 +58,7 @@ from tinker_cookbook.supervised.data import FromConversationFileBuilder
 from tinker_cookbook.supervised.types import ChatDatasetBuilderCommonConfig
 from tinker_cookbook.tokenizer_utils import get_tokenizer
 
-from . import DEFAULT_STAGES, Completion, Episode, Metric, Observation, _is_remote, chat_messages, load, make
+from . import DEFAULT_STAGES, Completion, Episode, Metric, Observation, Run, _is_remote, chat_messages, load, make
 from . import remote as _remote
 
 __all__ = [
@@ -67,6 +67,7 @@ __all__ = [
     "AxEnv",
     "AxGroupBuilder",
     "AxMessageEnv",
+    "EndedAtReset",
     "reply_of",
     "sft_dataset_builder",
 ]
@@ -88,8 +89,21 @@ def _stages(program: Any, stages: Sequence[str] | None) -> tuple[str, ...] | Non
     return tuple(program.stages) if _is_remote(program) else DEFAULT_STAGES
 
 
-class _FinishedEarly(Exception):
-    """The run ended before its first trained call, so there is nothing to sample."""
+class EndedAtReset(Exception):
+    """The run ended before the policy was asked anything: nothing to sample.
+
+    A step server may grade an episode at reset (a task it refuses outright,
+    say), and a run can fail before its first trained call. ``run`` is the
+    finished run, with its score and info; :class:`AxEnv` turns this into a
+    finished episode with that reward and no observation.
+    """
+
+    def __init__(self, run: Run | None):
+        super().__init__("the run ended before the policy was asked anything")
+        self.run = run
+
+
+_FinishedEarly = EndedAtReset
 
 
 # Each open run holds a worker thread while it waits for the policy. The pool
@@ -270,7 +284,7 @@ class AxMessageEnv(MessageEnv):
             raise
         if observation is None:
             self._release()
-            raise _FinishedEarly()
+            raise EndedAtReset(self.episode.run)
         return self._messages(observation)
 
     async def step(self, message: renderers.Message) -> MessageStepResult:
@@ -330,20 +344,21 @@ class AxEnv(EnvFromMessageEnv):
     async def initial_observation(self) -> Any:
         try:
             result = await super().initial_observation()
-        except _FinishedEarly:
-            # The run ended (usually failed) before the policy was asked
-            # anything. End it the cookbook's way for a rollout with nothing to
-            # sample: no training tokens, but its score counts in the group.
-            episode = self.message_env.episode
-            run = episode.run
+        except EndedAtReset as ended:
+            # The run ended before the policy was asked anything: a step
+            # server graded it at reset, or it failed first. End it the
+            # cookbook's way for a rollout with nothing to sample: no training
+            # tokens, but its score counts in the group and in evaluation.
+            run = ended.run
             score = run.score if run is not None else self.message_env.error_score
             error = run.error if run is not None else "the run ended before the policy was asked anything"
-            return types.InitialObservationOverflow(
-                reward=score,
-                metrics={"axllm/score": score, "axllm/turns": float(len(run.turns)) if run is not None else 0.0,
-                         "axllm/error": 1.0 if error else 0.0,
-                         f"{types.STOP_METRIC_PREFIX}{types.StopReason.COMPLETED}": 1.0},
-                logs={"error": error or ""})
+            metrics = {"axllm/score": score, "axllm/turns": float(len(run.turns)) if run is not None else 0.0,
+                       "axllm/error": 1.0 if error else 0.0, "axllm/ended_at_reset": 1.0,
+                       f"{types.STOP_METRIC_PREFIX}{types.StopReason.COMPLETED}": 1.0}
+            for key, value in (getattr(run, "info", None) or {}).items():
+                if isinstance(value, (bool, int, float)):
+                    metrics[f"axllm/info/{key}"] = float(value)
+            return types.InitialObservationOverflow(reward=score, metrics=metrics, logs={"error": error or ""})
         if isinstance(result, types.InitialObservationOverflow):
             await self.message_env.abandon()
         else:

@@ -48,8 +48,16 @@ const makeAgent = () =>
 const steps = new AxStepServer({
   program: makeAgent as never,
   // The run function: the agent's forward, graded here, with the grade as
-  // run info beside the score.
+  // run info beside the score. An example marked "decide" is graded at
+  // reset, before any model call.
   run: async (ai, example, options) => {
+    if (example.decide) {
+      return {
+        prediction: null,
+        score: 1,
+        info: { passed: true, decided_at_reset: true },
+      };
+    }
     const prediction = (await makeAgent().forward(
       ai,
       { question: String(example.question) },

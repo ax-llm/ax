@@ -134,6 +134,24 @@ class StepServerContract(unittest.TestCase):
         self.assertFalse(body["turns"][1]["record"].get("correction"))
         self.assertIsNone(body["turns"][1]["record"].get("execution"))
 
+    def test_a_run_graded_at_reset_has_a_result_and_no_turns(self):
+        decided = {**EXAMPLE, "decide": True}
+        body = self.remote._call("POST", "/step/reset", {"example": decided})
+        self.assertNotIn("observation", body)
+        self.assertEqual((body["done"], body["status"], body["score"], body["error"], body["turns"]),
+                         (True, "completed", 1.0, None, []))
+        self.assertEqual((body["passed"], body["decided_at_reset"]), (True, True))
+        # The episode is over: nothing waits for a completion.
+        with self.assertRaises(EpisodeGone):
+            self.remote._call("POST", "/step", {"episode_id": body["episode_id"], "completion": self.passing})
+
+        def never(observation):
+            raise AssertionError("a run graded at reset asks for no completion")
+
+        run = rollout(self.remote, decided, policy=never)
+        self.assertEqual((run.score, run.turns, run.error), (1.0, [], None))
+        self.assertEqual(run.info, {"passed": True, "decided_at_reset": True})
+
     def test_the_server_lists_its_examples(self):
         self.assertEqual(self.remote.examples(), [EXAMPLE])
 

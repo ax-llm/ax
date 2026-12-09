@@ -19,7 +19,14 @@ sys.path.insert(0, os.path.dirname(__file__))
 
 from train_test import EXAMPLE, REFUSED, Support, exact, make_agent, make_helper_agent, reply  # noqa: E402
 
-from axllm.train import Episode, lockstep_rollouts, rollout, rollout_groups, sft_records  # noqa: E402
+from axllm.train import (  # noqa: E402
+    Episode,
+    lockstep_rollouts,
+    rollout,
+    rollout_groups,
+    sft_records,
+    training_sequence,
+)
 from axllm.train.remote import (  # noqa: E402
     REVISION,
     EpisodeGone,
@@ -90,6 +97,46 @@ class RemoteTest(unittest.TestCase):
         with self.assertRaises(StepError) as raised:
             self.serve().examples()
         self.assertEqual(raised.exception.code, 404)
+
+    def test_a_run_graded_at_reset_is_a_run_with_no_turns(self):
+        def run(client, example, options):
+            if example.get("refuse"):
+                # Graded at reset: no model call at all.
+                return {"prediction": None, "score": 1.0, "info": {"passed": True, "decided": "reset"}}
+            prediction = make_agent().forward(client, {"question": example["question"]}, options)
+            return {"prediction": prediction, "score": 1.0, "info": {"passed": True}}
+
+        remote = self.serve(run=run, metric=None)
+        refuse = {**EXAMPLE, "refuse": True}
+
+        def never(observation):
+            raise AssertionError("no completion is requested for a run graded at reset")
+
+        body = remote._call("POST", "/step/reset", {"example": refuse})
+        self.assertEqual((body["done"], body["score"], body["turns"], "observation" in body),
+                         (True, 1.0, [], False))
+        run_ = rollout(remote, refuse, policy=never)
+        self.assertEqual((run_.score, run_.turns, run_.trained_turns, run_.error, run_.info),
+                         (1.0, [], [], None, {"passed": True, "decided": "reset"}))
+        episode = Episode(remote, refuse)
+        self.assertIsNone(episode.reset())
+        self.assertTrue(episode.done)
+        self.assertEqual(episode.run.score, 1.0)
+        groups = rollout_groups(remote, [refuse], policy=never, n=2)
+        self.assertEqual((groups[0].scores, groups[0].advantages), ([1.0, 1.0], [0.0, 0.0]))
+        self.assertEqual(sft_records(groups), [])
+        self.assertIsNone(training_sequence(groups[0].runs[0].turns))
+        batches = []
+
+        def batch(observations):
+            batches.append(len(observations))
+            return [reply(self.program, PASSING) for _ in observations]
+
+        runs = lockstep_rollouts(remote, [refuse, EXAMPLE, refuse], policy=batch)
+        self.assertEqual([(len(r.turns), r.info.get("decided")) for r in runs],
+                         [(0, "reset"), (3, None), (0, "reset")])
+        self.assertEqual(batches, [1])
+        self.assertEqual(self.server._open, {})
 
     def test_lockstep_waves_fit_the_servers_capacity(self):
         remote = self.serve(capacity=1)
