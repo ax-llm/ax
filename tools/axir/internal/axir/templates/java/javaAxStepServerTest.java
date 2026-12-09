@@ -270,6 +270,31 @@ public final class AxStepServerTest {
     });
   }
 
+  static void aRunGradedAtResetIsAResultWithNoTurns() throws Exception {
+    AxStepServer.Options decided = new AxStepServer.Options(AxStepServerTest::makeAgent, (client, example, forward) -> {
+      if (example.containsKey("fail")) throw new IllegalStateException("refused before any model call");
+      return new AxStepServer.Result(null, 1, Map.of("passed", true));
+    }).support(new Support()).capacity(1).errorScore(-1);
+    serve(decided, (server, url) -> {
+      Reply reset = call("POST", url + "/step/reset", Map.of("example", EXAMPLE));
+      Map<String, Object> body = reset.body();
+      check(reset.status() == 200 && !body.containsKey("observation"), "reset " + reset);
+      check(Boolean.TRUE.equals(body.get("done")) && "completed".equals(body.get("status"))
+          && ((Number) body.get("score")).doubleValue() == 1 && body.containsKey("error") && body.get("error") == null
+          && List.of().equals(body.get("turns")) && Boolean.TRUE.equals(body.get("passed")), "result " + body);
+      // The episode is over and its slot is free.
+      check(call("POST", url + "/step", Map.of("episode_id", body.get("episode_id"), "completion", PASSING)).status() == 410, "step after a result at reset");
+      check(call("DELETE", url + "/step/" + body.get("episode_id"), null).status() == 410, "delete after a result at reset");
+      Map<String, Object> failing = new LinkedHashMap<>(EXAMPLE);
+      failing.put("fail", true);
+      Reply failed = call("POST", url + "/step/reset", Map.of("example", failing));
+      check(failed.status() == 200 && !failed.body().containsKey("observation") && Boolean.TRUE.equals(failed.body().get("done"))
+          && "failed".equals(failed.body().get("status")) && ((Number) failed.body().get("score")).doubleValue() == -1
+          && String.valueOf(failed.body().get("error")).contains("refused") && List.of().equals(failed.body().get("turns")), "failed " + failed);
+      check(call("POST", url + "/step/reset", Map.of("example", EXAMPLE)).status() == 200, "the slot is free");
+    });
+  }
+
   static void routesSendAStageToTheTrainerAndAreChecked() throws Exception {
     serve(options().routes(Map.of("distiller", "policy")), (server, url) -> {
       Map<String, Object> first = reset(url);
@@ -379,6 +404,7 @@ public final class AxStepServerTest {
     withoutSupportTheTrainerAnswersEveryStage();
     aCutOffCompletionIsAskedForAgain();
     aRunFunctionGradesTheRunAndItsInfoJoinsTheResult();
+    aRunGradedAtResetIsAResultWithNoTurns();
     routesSendAStageToTheTrainerAndAreChecked();
     anAgentFailureIsAFailedResult();
     statusCodes();

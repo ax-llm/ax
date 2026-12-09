@@ -422,6 +422,86 @@ fn a_run_function_grades_the_run_and_its_info_joins_the_result() {
 }
 
 #[test]
+fn a_run_graded_at_reset_is_a_result_with_no_turns() {
+    let mut options =
+        StepOptions::with_run_fn(make_agent, |_client, example, _options, _cancellation| {
+            if example.get("fail").is_some() {
+                return Err(AxError::runtime("refused before any model call"));
+            }
+            let mut info = Map::new();
+            info.insert("passed".into(), json!(true));
+            Ok(StepResult {
+                prediction: Value::Null,
+                score: 1.0,
+                info,
+            })
+        })
+        .with_support(Support::default);
+    options.capacity = 1;
+    options.error_score = -1.0;
+    let server = StepServer::new(options).unwrap();
+    let url = server.start("127.0.0.1:0").unwrap();
+    let (status, body) = call(
+        "POST",
+        &format!("{url}/step/reset"),
+        Some(json!({"example": example()})),
+    );
+    assert_eq!(status, 200, "{body}");
+    assert!(body.get("observation").is_none(), "{body}");
+    assert_eq!(
+        (
+            &body["done"],
+            &body["status"],
+            &body["score"],
+            &body["error"],
+            &body["turns"],
+            &body["passed"]
+        ),
+        (
+            &json!(true),
+            &json!("completed"),
+            &json!(1.0),
+            &Value::Null,
+            &json!([]),
+            &json!(true)
+        )
+    );
+    // The episode is over and its slot is free.
+    let id = body["episode_id"].as_str().unwrap().to_string();
+    let (status, _) = call(
+        "POST",
+        &format!("{url}/step"),
+        Some(json!({"episode_id": id, "completion": PASSING})),
+    );
+    assert_eq!(status, 410);
+    assert_eq!(call("DELETE", &format!("{url}/step/{id}"), None).0, 410);
+    let mut failing = example();
+    failing["fail"] = json!(true);
+    let (status, failed) = call(
+        "POST",
+        &format!("{url}/step/reset"),
+        Some(json!({"example": failing})),
+    );
+    assert_eq!(status, 200, "{failed}");
+    assert!(failed.get("observation").is_none(), "{failed}");
+    assert_eq!(
+        (
+            &failed["done"],
+            &failed["status"],
+            &failed["score"],
+            &failed["turns"]
+        ),
+        (&json!(true), &json!("failed"), &json!(-1.0), &json!([]))
+    );
+    assert!(
+        failed["error"].as_str().unwrap_or("").contains("refused"),
+        "{failed}"
+    );
+    assert!(server.inner.open.lock().unwrap().is_empty());
+    server.stop();
+}
+
+#[test]
 fn routes_send_a_stage_to_the_trainer_and_are_checked() {
     let (server, url) = serve(|options| options.with_route("distiller", "policy"));
     let (_, first) = call(

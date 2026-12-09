@@ -53,8 +53,12 @@ public final class JavaStepServer {
 
   public static void main(String[] args) throws Exception {
     // The run function: the agent's forward, graded here, with the grade as
-    // run info beside the score.
+    // run info beside the score. An example marked "decide" is graded at
+    // reset, before any model call.
     AxStepServer.Run run = (client, example, options) -> {
+      if (Boolean.TRUE.equals(example.get("decide"))) {
+        return new AxStepServer.Result(null, 1, Map.of("passed", true, "decided_at_reset", true));
+      }
       Map<String, Object> prediction = makeAgent().forward(client, Map.of("question", example.get("question")), options);
       boolean passed = String.valueOf(prediction.get("answer")).equals(String.valueOf(example.get("answer")));
       Map<String, Object> info = new LinkedHashMap<>();

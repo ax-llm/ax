@@ -299,6 +299,42 @@ void a_run_function_grades_the_run_and_its_info_joins_the_result() {
   check(none.status == 404 && text(Core::get(none.body, "error")) == "not_found", "no examples " + stringify(none.body));
 }
 
+void a_run_graded_at_reset_is_a_result_with_no_turns() {
+  StepOptions given = options();
+  given.metric = nullptr;
+  given.capacity = 1;
+  given.error_score = -1;
+  given.run = [](AIClient&, const Value& example, Value) {
+    if (Core::truthy(Core::map_contains(example, Value("fail")))) throw std::runtime_error("refused before any model call");
+    train::StepResult result;
+    result.score = 1;
+    result.info = object({{"passed", true}});
+    return result;
+  };
+  StepServer server(std::move(given));
+  std::string url = server.start("127.0.0.1", 0);
+  Reply reset = call("POST", url, "/step/reset", object({{"example", example()}}));
+  const Value& body = reset.body;
+  check(reset.status == 200 && !Core::truthy(Core::map_contains(body, Value("observation"))), "reset " + stringify(body));
+  check(equal(Core::get(body, "done"), true) && text(Core::get(body, "status")) == "completed" && equal(Core::get(body, "score"), 1) &&
+            Core::truthy(Core::map_contains(body, Value("error"))) && Core::get(body, "error").is_null() &&
+            stringify(Core::get(body, "turns")) == "[]" && equal(Core::get(body, "passed"), true),
+        "result " + stringify(body));
+  // The episode is over and its slot is free.
+  Value id = Core::get(body, "episode_id");
+  check(call("POST", url, "/step", object({{"episode_id", id}, {"completion", PASSING}})).status == 410, "step after a result at reset");
+  check(call("DELETE", url, "/step/" + text(id)).status == 410, "delete after a result at reset");
+  Value failing = example();
+  Core::set(failing, Value("fail"), Value(true));
+  Reply failed = call("POST", url, "/step/reset", object({{"example", failing}}));
+  check(failed.status == 200 && !Core::truthy(Core::map_contains(failed.body, Value("observation"))) &&
+            equal(Core::get(failed.body, "done"), true) && text(Core::get(failed.body, "status")) == "failed" &&
+            equal(Core::get(failed.body, "score"), -1) && text(Core::get(failed.body, "error")).find("refused") != std::string::npos &&
+            stringify(Core::get(failed.body, "turns")) == "[]",
+        "failed " + stringify(failed.body));
+  check(call("POST", url, "/step/reset", object({{"example", example()}})).status == 200, "the slot is free");
+}
+
 void routes_send_a_stage_to_the_trainer_and_are_checked() {
   {
     StepOptions given = options();
@@ -435,6 +471,7 @@ int main() {
     without_support_the_trainer_answers_every_stage();
     a_cut_off_completion_is_asked_for_again();
     a_run_function_grades_the_run_and_its_info_joins_the_result();
+    a_run_graded_at_reset_is_a_result_with_no_turns();
     routes_send_a_stage_to_the_trainer_and_are_checked();
     an_agent_failure_is_a_failed_result();
     status_codes();

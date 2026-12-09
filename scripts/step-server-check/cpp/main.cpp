@@ -59,8 +59,15 @@ int main() {
   train::StepOptions options;
   options.program = make_agent;
   // The run function: the agent's forward, graded here, with the grade as run
-  // info beside the score.
+  // info beside the score. An example marked "decide" is graded at reset,
+  // before any model call.
   options.run = [](AIClient& client, const Value& example, Value forward) {
+    if (equal(Core::get(example, "decide"), true)) {
+      train::StepResult decided;
+      decided.score = 1;
+      decided.info = object({{"passed", true}, {"decided_at_reset", true}});
+      return decided;
+    }
     AxAgent agent = make_agent();
     Value prediction = agent.forward(client, object({{"question", Core::get(example, "question")}}), forward);
     bool passed = equal(Core::get(prediction, "answer"), Core::get(example, "answer"));

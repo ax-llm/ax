@@ -58,8 +58,15 @@ fn text(value: &Value) -> String {
 
 fn main() -> AxResult<()> {
     // The run function: the agent's forward, graded here, with the grade as
-    // run info beside the score.
+    // run info beside the score. An example marked "decide" is graded at
+    // reset, before any model call.
     let options = StepOptions::with_run_fn(make_agent, |client, example, options, cancellation| {
+        if example.get("decide") == Some(&json!(true)) {
+            let mut info = Map::new();
+            info.insert("passed".into(), json!(true));
+            info.insert("decided_at_reset".into(), json!(true));
+            return Ok(StepResult { prediction: Value::Null, score: 1.0, info });
+        }
         let prediction = make_agent()?.forward_with_cancellation(
             client,
             json!({"question": example["question"]}),
