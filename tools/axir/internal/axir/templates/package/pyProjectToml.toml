@@ -29,7 +29,7 @@ realtime = ["websocket-client>=1.7"]
 # Agent training (axllm.train needs none of these; each adapter needs its own):
 # `pip install axllm[trl]` for Hugging Face TRL SFT and GRPO,
 # `pip install axllm[verl]` for verl's agent loop (Linux, GPUs, vLLM or SGLang),
-# `pip install axllm[tinker]` for the Tinker cookbook.
+# `pip install axllm[tinker]` for Tinker (the SDK loops and the cookbook adapter; the cookbook brings the SDK).
 trl = ["trl>=1.19", "transformers>=5", "datasets>=4", "torch>=2.6"]
 verl = ["verl>=0.10"]
 tinker = ["tinker-cookbook>=0.8"]

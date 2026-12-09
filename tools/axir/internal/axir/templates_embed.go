@@ -794,6 +794,9 @@ var pyTrainVerl string
 //go:embed templates/python/pyTrainTinker.py
 var pyTrainTinker string
 
+//go:embed templates/python/pyTrainTinkerSdk.py
+var pyTrainTinkerSdk string
+
 //go:embed templates/python/pyTrainTest.py
 var pyTrainTest string
 
@@ -805,6 +808,15 @@ var pyTrainVerlTest string
 
 //go:embed templates/python/pyTrainTinkerTest.py
 var pyTrainTinkerTest string
+
+//go:embed templates/python/pyTrainTinkerSdkTest.py
+var pyTrainTinkerSdkTest string
+
+//go:embed templates/python/pyTinkerSdkNoKeyExample.py
+var pyTinkerSdkNoKeyExample string
+
+//go:embed templates/python/pyTinkerSdkRealRunExample.py
+var pyTinkerSdkRealRunExample string
 
 //go:embed templates/python/pyTrainingNoKeyExample.py
 var pyTrainingNoKeyExample string
