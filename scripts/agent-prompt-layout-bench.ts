@@ -1,7 +1,8 @@
 /**
  * Compares the executor's prompt layouts, 'fresh' (the default) and 'append',
- * on a real provider: answer accuracy, executor turns, prompt tokens and the
- * share of executor prompt tokens served from the provider's prompt cache.
+ * on a real provider: answer accuracy, executor turns, prompt tokens, the
+ * share of prompt tokens served from the provider's prompt cache as the
+ * provider's usage reports it, and what the run cost.
  *
  * It costs money, so it prints an estimate and stops unless given --run.
  *
@@ -9,13 +10,15 @@
  *   npx tsx scripts/agent-prompt-layout-bench.ts --run            # spend it
  *
  * Options (all optional):
- *   --provider anthropic|openai|google-gemini   (default anthropic)
- *   --model <id>                                 (default per provider)
+ *   --provider openai|anthropic|google-gemini   (default openai)
+ *   --model <id>       (default per provider; gpt-6-luna for openai)
  *   --tasks <n>        tasks per arm (default 12)
  *   --repeats <n>      runs of each task per arm (default 2)
  *   --max-turns <n>    executor turn limit (default 8)
- *   --price-in <usd>   price per million uncached prompt tokens
- *   --price-out <usd>  price per million completion tokens
+ *   --price-in <usd>          price per million uncached prompt tokens
+ *   --price-out <usd>         price per million completion tokens
+ *   --price-cache-read <usd>  price per million prompt tokens read from cache
+ *   --price-cache-write <usd> price per million prompt tokens written to cache
  *   --seed <n>         task generator seed (default 7)
  *
  * Keys: ANTHROPIC_APIKEY, OPENAI_APIKEY or GOOGLE_APIKEY.
@@ -27,39 +30,67 @@
  * context caching on, the tasks interleaved so neither arm warms the cache
  * for the other's prefix (the prompts differ from the first executor turn's
  * reply on).
+ *
+ * Cache figures and cost come from the usage the provider reports on every
+ * model call (axGlobals.onUsage), so they include the distiller, the
+ * responder and any helper call; the executor's own figures come from its
+ * turn records. OpenAI and Gemini count cached tokens inside promptTokens;
+ * Anthropic reports them beside it.
  */
 
 import {
+  AxAIOpenAIModel,
   type AxAIService,
   AxJSRuntime,
+  type AxTokenUsage,
   type AxTurnRecord,
   agent,
   ai,
+  axGlobals,
 } from '../src/ax/index.js';
 
 type Provider = 'anthropic' | 'openai' | 'google-gemini';
 
+// List prices per million tokens (src/ax/ai/*/info.ts). promptIncludesCache:
+// whether the provider's promptTokens already count the cached tokens.
 const DEFAULTS: Record<
   Provider,
-  { model: string; key: string; priceIn: number; priceOut: number }
+  {
+    model: string;
+    key: string;
+    priceIn: number;
+    priceOut: number;
+    priceCacheRead: number;
+    priceCacheWrite: number;
+    promptIncludesCache: boolean;
+  }
 > = {
+  openai: {
+    model: AxAIOpenAIModel.GPT6Luna,
+    key: 'OPENAI_APIKEY',
+    priceIn: 0.1,
+    priceOut: 0.5,
+    priceCacheRead: 0.01,
+    priceCacheWrite: 0.125,
+    promptIncludesCache: true,
+  },
   anthropic: {
     model: 'claude-haiku-4-5',
     key: 'ANTHROPIC_APIKEY',
     priceIn: 1,
     priceOut: 5,
-  },
-  openai: {
-    model: 'gpt-5.4-mini',
-    key: 'OPENAI_APIKEY',
-    priceIn: 0.75,
-    priceOut: 4.5,
+    priceCacheRead: 0.1,
+    priceCacheWrite: 1.25,
+    promptIncludesCache: false,
   },
   'google-gemini': {
     model: 'gemini-2.5-flash',
     key: 'GOOGLE_APIKEY',
     priceIn: 0.3,
     priceOut: 2.5,
+    priceCacheRead: 0.03,
+    priceCacheWrite: 0.3,
+    promptIncludesCache: true,
   },
 };
 
@@ -68,7 +99,7 @@ function arg(name: string): string | undefined {
   return at >= 0 ? process.argv[at + 1] : undefined;
 }
 
-const provider = (arg('provider') ?? 'anthropic') as Provider;
+const provider = (arg('provider') ?? 'openai') as Provider;
 if (!(provider in DEFAULTS)) {
   throw new Error(`unknown provider ${provider}`);
 }
@@ -79,6 +110,12 @@ const repeats = Number(arg('repeats') ?? 2);
 const maxTurns = Number(arg('max-turns') ?? 8);
 const priceIn = Number(arg('price-in') ?? defaults.priceIn);
 const priceOut = Number(arg('price-out') ?? defaults.priceOut);
+const priceCacheRead = Number(
+  arg('price-cache-read') ?? defaults.priceCacheRead
+);
+const priceCacheWrite = Number(
+  arg('price-cache-write') ?? defaults.priceCacheWrite
+);
 const seed = Number(arg('seed') ?? 7);
 const run = process.argv.includes('--run');
 
@@ -202,7 +239,8 @@ console.log(
     `Prompt layout benchmark: ${provider} ${model}`,
     `  ${taskCount} tasks x ${repeats} repeats x 2 layouts = ${2 * runs} agent runs`,
     `  up to ${2 * runs * (maxTurns + 2)} model calls (${maxTurns} executor turns, distiller, responder)`,
-    `  prices: $${priceIn}/M prompt tokens, $${priceOut}/M completion tokens (cache discounts not counted)`,
+    `  prices per million tokens: $${priceIn} prompt, $${priceOut} completion, $${priceCacheRead} cache read, $${priceCacheWrite} cache write`,
+    '  the estimate bills every prompt token as uncached, so caching can only lower it',
     `  estimated cost: about $${expected.toFixed(2)}, at most about $${worst.toFixed(2)} if every run uses every turn`,
   ].join('\n')
 );
@@ -222,6 +260,58 @@ const llm = ai({
   apiKey,
   config: { model },
 } as never) as AxAIService;
+
+// One usage report's prompt tokens, split the same way for every provider.
+type Split = {
+  prompt: number;
+  uncached: number;
+  cacheRead: number;
+  cacheWrite: number;
+  completion: number;
+};
+const emptySplit = (): Split => ({
+  prompt: 0,
+  uncached: 0,
+  cacheRead: 0,
+  cacheWrite: 0,
+  completion: 0,
+});
+function split(usage: Readonly<AxTokenUsage> | undefined): Split {
+  const cacheRead = usage?.cacheReadTokens ?? 0;
+  const cacheWrite = usage?.cacheCreationTokens ?? 0;
+  const reported = usage?.promptTokens ?? 0;
+  const prompt = defaults.promptIncludesCache
+    ? reported
+    : reported + cacheRead + cacheWrite;
+  return {
+    prompt,
+    uncached: Math.max(0, prompt - cacheRead - cacheWrite),
+    cacheRead,
+    cacheWrite,
+    completion: usage?.completionTokens ?? 0,
+  };
+}
+const addSplit = (into: Split, tokens: Split) => {
+  into.prompt += tokens.prompt;
+  into.uncached += tokens.uncached;
+  into.cacheRead += tokens.cacheRead;
+  into.cacheWrite += tokens.cacheWrite;
+  into.completion += tokens.completion;
+};
+const usd = (tokens: Split) =>
+  (tokens.uncached * priceIn +
+    tokens.cacheRead * priceCacheRead +
+    tokens.cacheWrite * priceCacheWrite +
+    tokens.completion * priceOut) /
+  1_000_000;
+
+// Every chat call's reported usage, charged to the layout being run.
+const spent = { fresh: emptySplit(), append: emptySplit() };
+let current: 'fresh' | 'append' = 'fresh';
+axGlobals.onUsage = (event) => {
+  if (event.operation === 'chat') addSplit(spent[current], split(event.tokens));
+};
+const totalUsd = () => usd(spent.fresh) + usd(spent.append);
 
 type Tally = {
   runs: number;
@@ -260,6 +350,7 @@ async function runOnce(layout: 'fresh' | 'append', task: Task) {
   );
   const turns = new Set<number>();
   tally.runs++;
+  current = layout;
   try {
     const result = await program.forward(
       llm,
@@ -267,15 +358,14 @@ async function runOnce(layout: 'fresh' | 'append', task: Task) {
       {
         contextCache: { cacheBreakpoint: 'after-examples' },
         onTurnRecord: (record: Readonly<AxTurnRecord>) => {
-          const usage = record.usage;
-          if (record.identity.stage === 'executor') {
-            turns.add(record.identity.turn);
-            tally.executorCalls++;
-            tally.promptTokens += usage?.promptTokens ?? 0;
-            tally.cacheReadTokens += usage?.cacheReadTokens ?? 0;
-            tally.cacheCreationTokens += usage?.cacheCreationTokens ?? 0;
-          }
-          tally.completionTokens += usage?.completionTokens ?? 0;
+          if (record.identity.stage !== 'executor') return;
+          const tokens = split(record.usage);
+          turns.add(record.identity.turn);
+          tally.executorCalls++;
+          tally.promptTokens += tokens.prompt;
+          tally.cacheReadTokens += tokens.cacheRead;
+          tally.cacheCreationTokens += tokens.cacheWrite;
+          tally.completionTokens += tokens.completion;
         },
       }
     );
@@ -299,27 +389,31 @@ for (let repeat = 0; repeat < repeats; repeat++) {
     const order: ('fresh' | 'append')[] =
       (index + repeat) % 2 === 0 ? ['fresh', 'append'] : ['append', 'fresh'];
     for (const layout of order) await runOnce(layout, task);
-    console.log(`task ${index + 1}/${tasks.length}, repeat ${repeat + 1}`);
+    console.log(
+      `task ${index + 1}/${tasks.length}, repeat ${repeat + 1}: $${totalUsd().toFixed(4)} spent so far`
+    );
   }
 }
 
+const percent = (part: number, whole: number) =>
+  whole ? `${((100 * part) / whole).toFixed(1)}%` : 'n/a';
 const rows = (['fresh', 'append'] as const).map((layout) => {
   const t = tallies[layout];
-  const uncached = t.promptTokens - t.cacheReadTokens;
+  const all = spent[layout];
   return {
     layout,
     accuracy: `${t.correct}/${t.runs}`,
     failed: t.failed,
     'turns/run': (t.executorTurns / t.runs).toFixed(2),
     'executor prompt tokens': t.promptTokens,
-    'cache hit rate': t.promptTokens
-      ? `${((100 * t.cacheReadTokens) / t.promptTokens).toFixed(1)}%`
-      : 'n/a',
-    'cache writes': t.cacheCreationTokens,
-    'cost at list price ($)': cost(uncached, t.completionTokens).toFixed(2),
+    'executor cache reads': t.cacheReadTokens,
+    'executor cache hit rate': percent(t.cacheReadTokens, t.promptTokens),
+    'executor cache writes': t.cacheCreationTokens,
+    'all calls cache hit rate': percent(all.cacheRead, all.prompt),
+    'cost ($)': usd(all).toFixed(4),
   };
 });
 console.table(rows);
 console.log(
-  'The cost column leaves out cached tokens, which providers bill at a discount, not for free.'
+  `Total spent, from the usage the provider reported: $${totalUsd().toFixed(4)}`
 );
