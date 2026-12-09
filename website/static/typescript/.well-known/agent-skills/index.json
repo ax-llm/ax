@@ -6,7 +6,7 @@
       "type": "archive",
       "description": "Build or debug TypeScript LLM applications with @ax-llm/ax. Use for Ax providers, structured generation, signatures, agents and tools, memory, MCP, workflows, audio, and optimization.",
       "url": "ax-llm/skill.tar.gz",
-      "digest": "sha256:1b15ceffe1de1fdfceb8e4e432c9f5b84b0127b0c69b910c8613bbcc4e713826"
+      "digest": "sha256:01bbaa992685cefd89001ccbcae2ecef00c47af93b8efd7d9e2aa836321f5058"
     },
     {
       "name": "ax-ai",
@@ -41,7 +41,7 @@
       "type": "archive",
       "description": "This skill helps an LLM generate correct AxGen code using @ax-llm/ax. Use when the user asks about ax(), AxGen, generators, forward(), streamingForward(), validation, assertions, streaming assertions, field processors, step hooks, self-tuning, or structured outputs. For MCP clients, transports, prompts, resources, tasks, subscriptions, or authentication use ax-mcp alongside this skill.",
       "url": "ax-gen/skill.tar.gz",
-      "digest": "sha256:e6c0884697eb068d23fae3e2b0ef347f40e04c5e11e8a152c206f51c1c681b74"
+      "digest": "sha256:27f73627e6a615449416698df6a562a1490e1917231d271cd958a0cfbafed45a"
     },
     {
       "name": "ax-mcp",
@@ -69,7 +69,7 @@
       "type": "skill-md",
       "description": "This skill helps an LLM generate correct AxAgent RLM/runtime code using @ax-llm/ax. Use when the user asks about RLM code execution, AxJSRuntime, contextFields, contextPolicy, liveRuntimeState, promptLevel, stage prompt controls, executorModelPolicy, maxRuntimeChars, agent.test(...), llmQuery(...), recursionOptions, or long-running agent runtime behavior.",
       "url": "ax-agent-rlm/SKILL.md",
-      "digest": "sha256:75d6e4ba1a74caf815eacd49047a660e48573067ce96ead1231eb456621c6258"
+      "digest": "sha256:3b5d8eeeb8a30fa1f7d9b9b2d99c4426ce0202f334ad31fceb67136f48f38a5a"
     },
     {
       "name": "ax-agent-memory-skills",

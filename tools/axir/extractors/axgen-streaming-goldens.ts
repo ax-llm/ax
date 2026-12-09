@@ -2711,6 +2711,68 @@ const cases: Record<string, Case> = {
       { results: [{ index: 0, content: '', finish_reason: 'length' }] },
     ],
   },
+  // A cut-off answer whose content does not parse also fails as cut off,
+  // without a correction: the model ran out of tokens, it did not leave a
+  // field out. The second response, which would parse, is never requested.
+  'errors-max-tokens-unparseable-content': {
+    kind: 'forward',
+    signature: 'question:string -> answer:string, reason:string',
+    responses: [
+      {
+        results: [
+          { index: 0, content: 'Answer: cut sh', finish_reason: 'length' },
+        ],
+      },
+      { results: [{ index: 0, content: 'Answer: hi\nReason: done' }] },
+    ],
+  },
+  'errors-max-tokens-unparseable-structured': {
+    kind: 'forward',
+    signature: 'question:string -> answer:string, detail:object{ note:string }',
+    features: nativeFeatures,
+    responses: [
+      {
+        results: [
+          {
+            index: 0,
+            content: '{"answer":"hi","detail":{"no',
+            finish_reason: 'length',
+          },
+        ],
+      },
+      {
+        results: [
+          { index: 0, content: '{"answer":"hi","detail":{"note":"n"}}' },
+        ],
+      },
+    ],
+  },
+  // A cut-off answer whose content parses still fails as cut off, after its
+  // outputs parse.
+  'errors-max-tokens-parseable-multi-field': {
+    kind: 'forward',
+    signature: 'question:string -> answer:string, reason:string',
+    responses: [
+      {
+        results: [
+          {
+            index: 0,
+            content: 'Answer: hi\nReason: cut sh',
+            finish_reason: 'length',
+          },
+        ],
+      },
+      { results: [{ index: 0, content: 'Answer: hi\nReason: done' }] },
+    ],
+  },
+  'errors-max-tokens-empty-content-multi-field': {
+    kind: 'forward',
+    signature: 'question:string -> answer:string, reason:string',
+    responses: [
+      { results: [{ index: 0, content: '', finish_reason: 'length' }] },
+      { results: [{ index: 0, content: 'Answer: hi\nReason: done' }] },
+    ],
+  },
   'errors-streaming-max-tokens': {
     signature: 'question:string -> answer:string',
     responses: [

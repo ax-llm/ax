@@ -80,10 +80,12 @@ export async function* processResponse<OUT extends AxGenOut>({
         state.values[thoughtFieldName] = result.thought;
       }
 
-      extractValues(signature, state.values, result.content, {
-        strictMode,
-        treatAllFieldsOptional,
-      });
+      extractCutOffAware(result, (content) =>
+        extractValues(signature, state.values, content, {
+          strictMode,
+          treatAllFieldsOptional,
+        })
+      );
 
       const promptFuncs = await signatureToolCallingManager.processResults(
         state.values
@@ -173,38 +175,42 @@ export async function* processResponse<OUT extends AxGenOut>({
         state.functionsExecuted = new Set([...state.functionsExecuted, ...fx]);
       }
     } else if (result.content) {
-      if (signature.hasComplexFields() || strictStructuredJson) {
-        try {
-          const json = parseStructuredFinal(
-            signature,
-            result.content,
-            parseJsonStringFields,
-            strictStructuredJson
-          );
-          Object.assign(state.values, selectOutputFields(signature, json));
-        } catch (e) {
-          if (e instanceof SyntaxError) {
-            if (strictStructuredJson) {
-              throw new ValidationError(
-                'Structured output must be one JSON object with no prose or Markdown fences.'
-              );
+      // A reply cut off at the token limit whose content does not parse is
+      // reported as cut off, not retried as a validation error.
+      extractCutOffAware(result, (content) => {
+        if (signature.hasComplexFields() || strictStructuredJson) {
+          try {
+            const json = parseStructuredFinal(
+              signature,
+              content,
+              parseJsonStringFields,
+              strictStructuredJson
+            );
+            Object.assign(state.values, selectOutputFields(signature, json));
+          } catch (e) {
+            if (e instanceof SyntaxError) {
+              if (strictStructuredJson) {
+                throw new ValidationError(
+                  'Structured output must be one JSON object with no prose or Markdown fences.'
+                );
+              }
+              extractValues(signature, state.values, content, {
+                strictMode,
+                treatAllFieldsOptional,
+              });
+            } else if (e instanceof ValidationError) {
+              throw e;
+            } else {
+              throw e;
             }
-            extractValues(signature, state.values, result.content, {
-              strictMode,
-              treatAllFieldsOptional,
-            });
-          } else if (e instanceof ValidationError) {
-            throw e;
-          } else {
-            throw e;
           }
+        } else {
+          extractValues(signature, state.values, content, {
+            strictMode,
+            treatAllFieldsOptional,
+          });
         }
-      } else {
-        extractValues(signature, state.values, result.content, {
-          strictMode,
-          treatAllFieldsOptional,
-        });
-      }
+      });
     }
 
     if (
@@ -241,9 +247,7 @@ export async function* processResponse<OUT extends AxGenOut>({
     }
 
     if (result.finishReason === 'length') {
-      throw new Error(
-        `Max tokens reached before completion\nContent: ${result.content}`
-      );
+      throw maxTokensError(result.content);
     }
   }
 
@@ -274,5 +278,31 @@ export async function* processResponse<OUT extends AxGenOut>({
 
   for (const delta of deltas) {
     yield delta;
+  }
+}
+
+function maxTokensError(content: string | undefined): Error {
+  return new Error(`Max tokens reached before completion\nContent: ${content}`);
+}
+
+/**
+ * Runs the extraction of a reply's content. When the reply was cut off at the
+ * token limit and its content does not parse, the reply is reported as cut
+ * off ("Max tokens reached before completion"), the same as an empty cut-off
+ * reply, rather than as a validation error the generator would correct. A
+ * cut-off reply whose content parses is left to the token-limit check after
+ * the field processors and assertions.
+ */
+function extractCutOffAware(
+  result: { content?: string; finishReason?: string },
+  extract: (content: string) => void
+): void {
+  try {
+    extract(result.content ?? '');
+  } catch (e) {
+    if (result.finishReason === 'length') {
+      throw maxTokensError(result.content);
+    }
+    throw e;
   }
 }

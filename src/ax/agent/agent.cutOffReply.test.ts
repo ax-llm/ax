@@ -21,6 +21,7 @@ async function runAgent(
 ) {
   let executorCalls = 0;
   const executorPrompts: string[] = [];
+  const executorChats: string[] = [];
   const ai = new AxMockAIService<string>({
     features: { functions: false, streaming: false },
     chatResponse: async ({ chatPrompt }): Promise<AxChatResponse> => {
@@ -41,6 +42,7 @@ async function runAgent(
       if (system.includes('You (`executor`)')) {
         executorCalls++;
         executorPrompts.push(prompt);
+        executorChats.push(JSON.stringify(chatPrompt.slice(1)));
         return {
           results: [{ index: 0, ...executorReply(executorCalls, prompt) }],
         };
@@ -60,7 +62,7 @@ async function runAgent(
       (output) => ({ answer: output.answer, error: undefined }),
       (error: unknown) => ({ answer: undefined, error: error as Error })
     );
-  return { ...outcome, executorCalls, executorPrompts };
+  return { ...outcome, executorCalls, executorPrompts, executorChats };
 }
 
 const cutOff: ExecutorReply = { content: '', finishReason: 'length' };
@@ -93,6 +95,21 @@ describe('actor turn recovery from a cut-off model reply', () => {
       'Max tokens reached before completion'
     );
     expect(run.executorCalls).toBe(1 + MAX_CUT_OFF_REPLY_RETRIES);
+  });
+
+  it('asks again unchanged when a cut-off reply has content that does not parse', async () => {
+    // The model was cut off right after the field label: the content is not
+    // empty, but it is not a usable step either. It is retried as cut off,
+    // not corrected as a missing field.
+    const labelOnly: ExecutorReply = {
+      content: 'Javascript Code:',
+      finishReason: 'length',
+    };
+    const run = await runAgent((call) => (call === 1 ? labelOnly : finish));
+    expect(run.answer).toBe('done');
+    expect(run.executorCalls).toBe(2);
+    expect(run.executorChats[1]).toBe(run.executorChats[0]);
+    expect(run.executorChats[1]).not.toContain('Required field is missing');
   });
 
   it('does not spend an extra call when the reply is usable', async () => {

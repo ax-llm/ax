@@ -1461,6 +1461,37 @@ const cases: Record<string, Case> = {
     ],
     runtime_script: baseRuntime(),
   }),
+  // A cut-off reply whose text does not parse is cut off too, not a missing
+  // field: the turn asks again with the same prompt and no correction. The
+  // executor's requests are pinned, so a correction would show.
+  'agent-forward-cut-off-reply-unparseable-label': legacyCompletionFixture({
+    kind: 'agent_forward',
+    options: { directResponse: 'off' },
+    features: { functions: false, streaming: false, structured_outputs: false },
+    responses: [
+      actor(DISTILL),
+      cutOff('Javascript Code:'),
+      actor(EXECUTE),
+      { content: 'Answer: Refunds take 30 days.' },
+    ],
+    runtime_script: baseRuntime(),
+    first_requests: true,
+    pin_stage_requests: ['executor'],
+  }),
+  'agent-forward-cut-off-reply-unparseable-json': legacyCompletionFixture({
+    kind: 'agent_forward',
+    options: { directResponse: 'off' },
+    features: { functions: false, streaming: false, structured_outputs: false },
+    responses: [
+      actor(DISTILL),
+      cutOff('{"javascriptCode":"console.log(\\"part'),
+      actor(EXECUTE),
+      { content: 'Answer: Refunds take 30 days.' },
+    ],
+    runtime_script: baseRuntime(),
+    first_requests: true,
+    pin_stage_requests: ['executor'],
+  }),
   // The distiller's turn recovers the same way; its requests are pinned.
   'agent-forward-cut-off-reply-distiller': legacyCompletionFixture({
     kind: 'agent_forward',
