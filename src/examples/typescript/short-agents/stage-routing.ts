@@ -26,7 +26,7 @@ const strong = ai({
 const cheap = ai({
   name: 'openai',
   apiKey,
-  config: { model: AxAIOpenAIModel.GPT54Mini },
+  config: { model: AxAIOpenAIModel.GPT6Luna },
 });
 
 // Every distiller, executor and responder call carries options.stageIdentity:

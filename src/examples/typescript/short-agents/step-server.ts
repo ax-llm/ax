@@ -23,7 +23,7 @@ if (!apiKey) throw new Error('Set OPENAI_APIKEY to run this example.');
 const support = ai({
   name: 'openai',
   apiKey,
-  config: { model: AxAIOpenAIModel.GPT54Mini },
+  config: { model: AxAIOpenAIModel.GPT6Luna },
 });
 
 const steps = new AxStepServer({
