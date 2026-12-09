@@ -280,6 +280,57 @@ describe('AxStepServer', () => {
     expect(timeout.status).toBe(504);
   });
 
+  it('hands helper calls to the trainer without support, but gives them no turn', async () => {
+    const steps = server({ support: undefined });
+    const answers: Record<string, string> = {
+      distiller: 'Javascript Code: await final("Answer the question", {})',
+      executor:
+        'Javascript Code: const said = await llmQuery("What is 2 + 3?"); await final("answer", { answer: "5" })',
+      responder: 'Answer: 5',
+    };
+    const asked: string[] = [];
+    let response = await steps.handle({
+      method: 'POST',
+      path: '/step/reset',
+      body: { example: EXAMPLE },
+    });
+    while (response.status === 200 && response.body.done === false) {
+      const observation = response.body.observation as {
+        identity: { stage?: string };
+      };
+      const stage = observation.identity?.stage ?? '';
+      asked.push(stage);
+      response = await steps.handle({
+        method: 'POST',
+        path: '/step',
+        body: {
+          episode_id: response.body.episode_id,
+          completion: answers[stage] ?? 'Five.',
+        },
+      });
+    }
+    expect(response.status).toBe(200);
+    expect(response.body.score).toBe(1);
+    // The helper call reached the trainer with no stage ...
+    expect(asked).toEqual(['distiller', 'executor', '', 'responder']);
+    // ... and has no turn, so a client pairs only the stage calls' completions.
+    const turns = response.body.turns as {
+      from_trainer: boolean;
+      record: { identity: { stage: string }; reply: string };
+    }[];
+    expect(turns.map((turn) => turn.record.identity.stage)).toEqual([
+      'distiller',
+      'executor',
+      'responder',
+    ]);
+    expect(turns.every((turn) => turn.from_trainer)).toBe(true);
+    expect(turns.map((turn) => turn.record.reply)).toEqual([
+      answers.distiller,
+      answers.executor,
+      answers.responder,
+    ]);
+  });
+
   it('refuses bad requests', async () => {
     const steps = server();
     expect(

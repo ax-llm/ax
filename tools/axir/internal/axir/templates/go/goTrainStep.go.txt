@@ -287,8 +287,10 @@ func (s *StepServer) lookup(id string) *stepEpisode {
 	return s.open[id]
 }
 
-// finish ends an episode once: it unblocks a parked call, cancels the run and
-// waits for it to stop.
+// finish ends an episode once: it unblocks a parked call and cancels the run.
+// It does not wait for the run to stop: an agent stuck in a tool or in code
+// that ignores the context keeps its goroutine until that returns, but no
+// request, reap or Close waits on it.
 func (s *StepServer) finish(episode *stepEpisode) {
 	s.mu.Lock()
 	delete(s.open, episode.id)
@@ -306,7 +308,6 @@ func (s *StepServer) finish(episode *stepEpisode) {
 		close(parked.reply)
 	}
 	episode.cancel()
-	<-episode.done
 }
 
 func (e *stepEpisode) setBusy(busy bool) {
@@ -334,10 +335,15 @@ func (s *StepServer) advance(episode *stepEpisode) (int, map[string]any) {
 }
 
 func (s *StepServer) completed(episode *stepEpisode) (int, map[string]any) {
-	s.finish(episode)
 	episode.mu.Lock()
+	closed := episode.closed
 	prediction, runErr, records := episode.prediction, episode.runErr, episode.records
 	episode.mu.Unlock()
+	if closed {
+		// Abandoned (DELETE, reap or Close) while this request was in flight.
+		return gone()
+	}
+	s.finish(episode)
 	status, score, errorText := "completed", s.options.ErrorScore, any(nil)
 	if runErr != nil {
 		status, errorText = "failed", runErr.Error()

@@ -11,6 +11,7 @@ import ast
 import json
 import re
 import threading
+import time
 import unittest
 import warnings
 
@@ -60,8 +61,46 @@ class LiteralRuntime(AxCodeRuntime):
         return LiteralSession()
 
 
+class HelperSession(LiteralSession):
+    """Also runs ``ask()``: one ``llmQuery`` helper call, then the answer 5.
+
+    ``slow(seconds)`` sleeps and returns, for tests that need a run that is
+    busy between model calls.
+    """
+
+    def __init__(self, runtime):
+        self.runtime = runtime
+
+    def execute(self, code, options=None):
+        code = code.strip()
+        if code == "ask()":
+            self.runtime.callables["llmQuery"]({"query": "What is 2 + 3?", "context": {}})
+            return RuntimeEnvelope.final("answer", {"answer": "5"})
+        if code.startswith("slow(") and code.endswith(")"):
+            time.sleep(float(code[5:-1]))
+            return RuntimeEnvelope.error("slept")
+        return super().execute(code, options)
+
+
+class HelperRuntime(AxCodeRuntime):
+    language = "Python"
+
+    def __init__(self):
+        self.callables = {}
+
+    def register_callable(self, name, fn):
+        self.callables[name] = fn
+
+    def create_session(self, globals, options=None):
+        return HelperSession(self)
+
+
+def make_helper_agent():
+    return agent("question:string -> answer:string", {"runtime": HelperRuntime(), "directResponse": "off"})
+
+
 class Support(AxBaseAI):
-    """Answers the distiller and the responder; refuses to answer anything else."""
+    """Answers the distiller, the responder and helper calls (no stage); refuses the rest."""
 
     def __init__(self):
         super().__init__(name="support", model="support", embed_model="none",
@@ -86,6 +125,8 @@ class Support(AxBaseAI):
             prompt = json.dumps(request.get("chat_prompt"))
             found = re.findall(r'answer\\\\?": \\\\?"([^"\\\\]*)', prompt)
             content = f"Answer: {found[-1] if found else 'unknown'}"
+        elif stage is None:
+            content = "Five."
         else:
             raise AssertionError(f"support asked for the {stage} stage")
         return {"results": [{"index": 0, "content": content, "finish_reason": "stop"}]}
@@ -202,6 +243,38 @@ class RolloutTest(unittest.TestCase):
         self.assertEqual(run.score, 1.0)
         self.assertEqual([turn.trained for turn in run.turns], [False, True, False])
         self.assertTrue(all(turn.completion is not None for turn in run.turns))
+
+
+    def test_helper_calls_are_not_turns(self):
+        program = make_helper_agent()
+        support = Support()
+        run = rollout(program, EXAMPLE, policy=lambda observation: reply(program, "ask()"), metric=exact,
+                      support=support)
+        self.assertIsNone(run.error)
+        self.assertEqual(run.score, 1.0)
+        self.assertIn(None, support.stages)
+        self.assertEqual([turn.stage for turn in run.turns], ["distiller", "executor", "responder"])
+
+    def test_without_support_the_policy_answers_helper_calls_but_they_are_not_turns(self):
+        program = make_helper_agent()
+        asked = []
+
+        def policy(observation):
+            asked.append(observation.stage)
+            if observation.stage == "distiller":
+                return json.dumps({"pythonCode": "final('Answer the question', {})"})
+            if observation.stage == "responder":
+                return "Answer: 5"
+            if observation.stage == "executor":
+                return reply(program, "ask()")
+            return "Five."
+
+        run = rollout(program, EXAMPLE, policy=policy, metric=exact)
+        self.assertEqual(run.score, 1.0)
+        self.assertEqual(asked, ["distiller", "executor", "", "responder"])
+        self.assertEqual([(turn.stage, turn.completion.text) for turn in run.turns],
+                         [("distiller", json.dumps({"pythonCode": "final('Answer the question', {})"})),
+                          ("executor", reply(program, "ask()")), ("responder", "Answer: 5")])
 
 
 class GroupTest(unittest.TestCase):

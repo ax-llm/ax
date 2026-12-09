@@ -115,6 +115,23 @@ class TinkerEnvTest(unittest.TestCase):
         self.assertEqual(group.get_total_rewards(), [0.0])
         self.assertEqual(episode_threads(), [])
 
+    def test_a_run_that_fails_before_the_policy_is_asked_scores_and_samples_nothing(self):
+        from axllm.train.tinker import AxGroupBuilder
+
+        class BrokenSupport(Support):
+            def _chat(self, request, options):
+                raise RuntimeError("the support model is down")
+
+        builder = AxGroupBuilder(program=make_agent, example=EXAMPLE, metric=exact, support=BrokenSupport(),
+                                 group_size=2, renderer=self.renderer, error_score=-1.0)
+        policy = ScriptedCompleter(self.tokenizer, self.renderer,
+                                   lambda call, prompt: (reply(self.program, PASSING), "stop"))
+        group = asyncio.run(do_group_rollout(builder, policy))
+        self.assertEqual(group.get_total_rewards(), [-1.0, -1.0])
+        self.assertEqual(policy.calls, 0)
+        self.assertEqual(assemble_training_data([group], compute_advantages([group]))[0], [])
+        self.assertEqual(episode_threads(), [])
+
     def test_a_remote_agent_brings_its_own_support(self):
         from axllm.train.remote import RemoteAgent, StepServer
         from axllm.train.tinker import AxGroupBuilder

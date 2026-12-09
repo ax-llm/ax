@@ -339,12 +339,17 @@ def _input_values(program: Any, example: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _join_turns(records: list[dict[str, Any]], client: PolicyAI) -> list[Turn]:
-    """Pair each turn record with the call that produced it, in order."""
-    calls = list(client.calls)
+    """Pair each turn record with the call that produced it, in order.
+
+    Only calls from a pipeline stage have a record. Helper calls without a
+    stage identity (``llmQuery``, checkpoint summaries) have none and are not
+    turns, whoever answered them.
+    """
+    calls = [call for call in client.calls if call[0].get("stage")]
     if len(calls) != len(records):
         raise RuntimeError(
-            f"the run made {len(calls)} model calls but recorded {len(records)} turns; "
-            "every call through the policy client should have one record")
+            f"the run made {len(calls)} stage model calls but recorded {len(records)} turns; "
+            "every stage call through the policy client should have one record")
     turns = []
     for index, (record, (identity, trained, completion)) in enumerate(zip(records, calls)):
         if (record.get("identity") or {}) != identity:
@@ -759,7 +764,7 @@ class Episode:
         try:
             item = self._asks.get(timeout=self._timeout)
         except queue.Empty:
-            self.abandon()
+            self.abandon(wait=False)
             raise TimeoutError("the agent neither asked for a completion nor finished in time") from None
         if item is _DONE:
             self._waiting = False
@@ -793,8 +798,13 @@ class Episode:
         self._answers.put(Completion.coerce(completion))
         return self._next()
 
-    def abandon(self) -> None:
-        """Stop the run early. Safe to call more than once or after it finished."""
+    def abandon(self, *, wait: bool = True) -> None:
+        """Stop the run early. Safe to call more than once or after it finished.
+
+        With ``wait`` it waits (up to the timeout) for the agent to stop. The
+        agent notices at its next model call; one stuck in a tool or in code
+        keeps its worker thread until that returns.
+        """
         if self._remote is not None:
             self._remote.abandon()
             return
@@ -802,7 +812,7 @@ class Episode:
         if self._waiting:
             self._waiting = False
             self._answers.put(_DONE)
-        if self._thread is not None:
+        if wait and self._thread is not None:
             self._thread.join(timeout=self._timeout)
 
 

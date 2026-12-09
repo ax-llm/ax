@@ -121,7 +121,10 @@ class RemoteEpisode:
         self.run_id = run_id
         self.episode_id: str | None = None
         self.run: Run | None = None
-        self._completions: list[Completion] = []
+        # Each completion sent, and whether it answered a stage call. Helper
+        # calls (no stage identity) have no turn, so they are not paired.
+        self._completions: list[tuple[bool, Completion]] = []
+        self._observation: Observation | None = None
         self._finished = False
 
     @property
@@ -132,14 +135,16 @@ class RemoteEpisode:
         self.episode_id = response.get("episode_id", self.episode_id)
         if not response.get("done"):
             raw = response.get("observation") or {}
-            return Observation(identity=dict(raw.get("identity") or {}), messages=list(raw.get("messages") or []),
-                               functions=raw.get("functions"), response_format=raw.get("response_format"))
+            self._observation = Observation(
+                identity=dict(raw.get("identity") or {}), messages=list(raw.get("messages") or []),
+                functions=raw.get("functions"), response_format=raw.get("response_format"))
+            return self._observation
         self._finished = True
-        sent = iter(self._completions)
+        sent = iter([completion for staged, completion in self._completions if staged])
         turns = []
         for index, entry in enumerate(response.get("turns") or []):
             # The server hands out the calls the trainer answers, in order, so
-            # the n-th such turn is the n-th completion sent.
+            # the n-th such turn is the n-th completion sent for a stage call.
             asked = bool(entry.get("from_trainer"))
             turns.append(Turn(index=index, record=dict(entry.get("record") or {}),
                               trained=bool(entry.get("trained")), completion=next(sent, None) if asked else None))
@@ -159,7 +164,7 @@ class RemoteEpisode:
         if self.episode_id is None or self._finished:
             raise RuntimeError("the episode is not waiting for a completion")
         completion = Completion.coerce(completion)
-        self._completions.append(completion)
+        self._completions.append((bool(self._observation and self._observation.stage), completion))
         return self._handle(self.agent._call("POST", "/step", {
             "episode_id": self.episode_id, "completion": completion.text,
             "prompt_tokens": completion.prompt_tokens, "completion_tokens": completion.completion_tokens}))
@@ -261,7 +266,7 @@ class StepServer:
         entry = self._close(episode_id)
         if entry is None:
             return 410, {"error": "episode_gone", "message": "That episode has ended or was reclaimed."}
-        entry.episode.abandon()
+        entry.episode.abandon(wait=False)
         return 200, {"episode_id": episode_id, "done": True, "status": "abandoned"}
 
     def _close(self, episode_id: str) -> _Open | None:
@@ -277,8 +282,11 @@ class StepServer:
                          "message": "The agent neither asked for a completion nor finished in time."}
         except Exception as error:  # noqa: BLE001 - reported to the trainer
             self._close(episode_id)
-            entry.episode.abandon()
+            entry.episode.abandon(wait=False)
             return 500, {"error": "episode_failed", "message": f"{type(error).__name__}: {error}"}
+        if episode_id not in self._open:
+            # Abandoned (DELETE, reap or stop) while this request was in flight.
+            return 410, {"error": "episode_gone", "message": "That episode has ended or was reclaimed."}
         entry.deadline = time.monotonic() + self.timeout
         if observation is not None:
             return 200, {"episode_id": episode_id, "done": False, "observation": {
@@ -286,7 +294,8 @@ class StepServer:
                 "functions": observation.functions, "response_format": observation.response_format}}
         self._close(episode_id)
         run = entry.episode.run
-        assert run is not None
+        if run is None:
+            return 410, {"error": "episode_gone", "message": "That episode has ended or was reclaimed."}
         return 200, {
             "episode_id": episode_id, "done": True, "status": "failed" if run.error else "completed",
             "score": run.score, "error": run.error, "prediction": _plain(run.prediction),
@@ -301,7 +310,7 @@ class StepServer:
             stale = [key for key, entry in self._open.items() if entry.deadline < now and not entry.lock.locked()]
             entries = [self._open.pop(key) for key in stale]
         for entry in entries:
-            entry.episode.abandon()
+            entry.episode.abandon(wait=False)
         return len(entries)
 
     # -- HTTP --
@@ -379,7 +388,7 @@ class StepServer:
             entries = list(self._open.values())
             self._open.clear()
         for entry in entries:
-            entry.episode.abandon()
+            entry.episode.abandon(wait=False)
 
 
 def _plain(value: Any) -> Any:

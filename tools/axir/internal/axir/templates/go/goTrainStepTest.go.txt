@@ -206,11 +206,15 @@ func TestStatusCodes(t *testing.T) {
 }
 
 func TestIdleEpisodesAreReclaimedAndStuckOnesTimeOut(t *testing.T) {
-	server, _ := NewStepServer(StepOptions{Program: makeAgent, Metric: exact, Support: scriptedSupport{}, Timeout: 100 * time.Millisecond})
+	// Long enough for the agent's first call under the race detector.
+	server, _ := NewStepServer(StepOptions{Program: makeAgent, Metric: exact, Support: scriptedSupport{}, Timeout: time.Second})
 	httpServer := httptest.NewServer(server)
 	defer httpServer.Close()
-	_, first := call(t, "POST", httpServer.URL+"/step/reset", map[string]any{"example": example})
-	time.Sleep(150 * time.Millisecond)
+	status, first := call(t, "POST", httpServer.URL+"/step/reset", map[string]any{"example": example})
+	if status != 200 {
+		t.Fatalf("reset: %d %v", status, first)
+	}
+	time.Sleep(1100 * time.Millisecond)
 	if reaped := server.Reap(); reaped != 1 {
 		t.Fatalf("reaped %d", reaped)
 	}
@@ -230,4 +234,74 @@ type blocking struct{ scriptedSupport }
 func (blocking) Chat(ctx context.Context, _ map[string]ax.Value, _ map[string]ax.Value) (ax.Value, error) {
 	<-ctx.Done()
 	return nil, ctx.Err()
+}
+
+// deaf never answers and ignores cancellation for a while, like a tool that
+// does not check its context.
+type deaf struct{ scriptedSupport }
+
+func (deaf) Chat(context.Context, map[string]ax.Value, map[string]ax.Value) (ax.Value, error) {
+	time.Sleep(2 * time.Second)
+	return nil, fmt.Errorf("too late")
+}
+
+func TestATimeoutDoesNotWaitForAStuckAgent(t *testing.T) {
+	server, _ := NewStepServer(StepOptions{Program: makeAgent, Metric: exact, Support: deaf{}, Timeout: 100 * time.Millisecond})
+	httpServer := httptest.NewServer(server)
+	defer httpServer.Close()
+	started := time.Now()
+	if status, _ := call(t, "POST", httpServer.URL+"/step/reset", map[string]any{"example": example}); status != 504 {
+		t.Fatalf("stuck agent: %d", status)
+	}
+	if elapsed := time.Since(started); elapsed > time.Second {
+		t.Fatalf("the 504 took %s", elapsed)
+	}
+	started = time.Now()
+	server.Close()
+	if elapsed := time.Since(started); elapsed > 100*time.Millisecond {
+		t.Fatalf("Close took %s", elapsed)
+	}
+}
+
+// slowResponder answers the responder late, so a step is in flight for a while.
+type slowResponder struct{ scriptedSupport }
+
+func (s slowResponder) Chat(ctx context.Context, values map[string]ax.Value, options map[string]ax.Value) (ax.Value, error) {
+	if stageOf(options["stageIdentity"]) == "responder" {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
+	return s.scriptedSupport.Chat(ctx, values, options)
+}
+
+func TestAStepWaitingWhenItsEpisodeIsAbandonedGets410(t *testing.T) {
+	url := serve(t, StepOptions{Support: slowResponder{}})
+	_, first := call(t, "POST", url+"/step/reset", map[string]any{"example": example})
+	id := first["episode_id"]
+	result := make(chan int, 1)
+	go func() {
+		data, _ := json.Marshal(map[string]any{"episode_id": id, "completion": passing})
+		response, err := http.Post(url+"/step", "application/json", bytes.NewReader(data))
+		if err != nil {
+			result <- 0
+			return
+		}
+		response.Body.Close()
+		result <- response.StatusCode
+	}()
+	time.Sleep(100 * time.Millisecond)
+	if status, _ := call(t, "DELETE", fmt.Sprintf("%s/step/%s", url, id), nil); status != 200 {
+		t.Fatalf("delete: %d", status)
+	}
+	select {
+	case status := <-result:
+		if status != 410 {
+			t.Fatalf("the waiting step got %d, want 410", status)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the waiting step never answered")
+	}
 }

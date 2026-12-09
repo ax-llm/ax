@@ -17,11 +17,12 @@ import urllib.request
 
 sys.path.insert(0, os.path.dirname(__file__))
 
-from train_test import EXAMPLE, Support, exact, make_agent, reply  # noqa: E402
+from train_test import EXAMPLE, Support, exact, make_agent, make_helper_agent, reply  # noqa: E402
 
 from axllm.train import Episode, lockstep_rollouts, rollout, rollout_groups, sft_records  # noqa: E402
 from axllm.train.remote import (  # noqa: E402
     EpisodeGone,
+    EpisodeTimeout,
     NoCapacity,
     NothingAwaiting,
     RemoteAgent,
@@ -131,7 +132,67 @@ class RemoteTest(unittest.TestCase):
         self.assertEqual(self.server.reap(), 1)
         with self.assertRaises(EpisodeGone):
             episode.step(reply(self.program, PASSING))
+        # Reaping does not wait for the run; the parked agent stops at once.
+        deadline = time.monotonic() + 2
+        while any(t.name == "axllm-episode" for t in threading.enumerate()) and time.monotonic() < deadline:
+            time.sleep(0.02)
         self.assertEqual([t for t in threading.enumerate() if t.name == "axllm-episode"], [])
+
+    def helper_server(self, **options):
+        options.setdefault("metric", exact)
+        self.server = StepServer(make_helper_agent, **options)
+        url = self.server.start()
+        self.addCleanup(self.server.stop)
+        self.program = make_helper_agent()
+        return RemoteAgent(url, timeout=30)
+
+    def test_completions_for_helper_calls_are_not_paired_with_turns(self):
+        # No support: the trainer answers every call, helper calls included,
+        # and only stage calls have turns.
+        remote = self.helper_server()
+        distilled = json.dumps({"pythonCode": "final('Answer the question', {})"})
+
+        def policy(observation):
+            return {"distiller": distilled, "executor": reply(self.program, "ask()"),
+                    "responder": "Answer: 5"}.get(observation.stage, "Five.")
+
+        run = rollout(remote, EXAMPLE, policy=policy)
+        self.assertEqual(run.score, 1.0)
+        self.assertEqual([(turn.stage, turn.completion.text) for turn in run.turns],
+                         [("distiller", distilled), ("executor", reply(self.program, "ask()")),
+                          ("responder", "Answer: 5")])
+
+    def test_a_step_waiting_when_its_episode_is_abandoned_gets_410(self):
+        remote = self.helper_server(support=Support())
+        episode = RemoteEpisode(remote, EXAMPLE)
+        episode.reset()
+        caught = []
+
+        def step():
+            try:
+                episode.step(reply(self.program, "slow(0.5)"))
+            except Exception as error:  # noqa: BLE001 - asserted below
+                caught.append(error)
+
+        stepping = threading.Thread(target=step)
+        stepping.start()
+        time.sleep(0.1)
+        started = time.monotonic()
+        remote._call("DELETE", f"/step/{episode.episode_id}")
+        self.assertLess(time.monotonic() - started, 0.3)
+        stepping.join(5)
+        self.assertEqual([type(error) for error in caught], [EpisodeGone])
+        self.assertEqual(self.server._open, {})
+
+    def test_a_timeout_answers_504_after_one_timeout(self):
+        remote = self.helper_server(support=Support(), timeout=0.5)
+        episode = RemoteEpisode(remote, EXAMPLE)
+        episode.reset()
+        started = time.monotonic()
+        with self.assertRaises(EpisodeTimeout):
+            episode.step(reply(self.program, "slow(3)"))
+        self.assertLess(time.monotonic() - started, 0.9)
+        self.assertEqual(self.server._open, {})
 
     def test_bad_requests(self):
         remote = self.serve()

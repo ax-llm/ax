@@ -91,15 +91,22 @@ A result:
 - `status` is `completed` when the metric scored the run. It is `failed` when
   the agent's own run failed. A failed run scores the server's error score
   (0 by default), and `error` says why.
-- `turns` holds one entry per model call, in the order the calls were made.
-  `record` is the turn record that `onTurnRecord` produced. `trained` says
+- `turns` holds one entry per stage model call (distiller, executor,
+  responder), in the order the calls were made. `record` is the turn record
+  that `onTurnRecord` produced. `trained` says
   whether the call's stage is one being trained. `from_trainer` says whether
   the trainer answered the call. That is true for every trained call, and for
   every call when the server has no support model.
 
   The trainer answered the calls marked `from_trainer` in order, so the n-th
-  such turn is the n-th completion it sent. That is how a client pairs the
-  sampled token ids with each turn.
+  such turn is the n-th completion it sent for a stage call. That is how a
+  client pairs the sampled token ids with each turn.
+
+  Helper calls (`llmQuery`, checkpoint summaries) carry no stage, so their
+  observation's `identity` has no `stage`. They go to the support model when
+  the server has one; otherwise the trainer answers them. Either way they have
+  no turn record and no entry in `turns`, so a client leaves the completions
+  it sent for them out of the pairing.
 
 ## Status codes
 
@@ -108,13 +115,20 @@ A result:
 | 400 | `invalid_body` | The body is not the JSON this call takes. | Fix the request. |
 | 404 | `not_found` | There is no such path. | Fix the URL. |
 | 409 | `nothing_awaiting` | The episode exists but is not waiting for a completion, for example because of a duplicate or late step. | Do not resend. The response to the earlier step is the one that counts. |
-| 410 | `episode_gone` | The episode has ended. It was abandoned, it finished, or the server reclaimed it after it sat idle past the server's timeout. | Start the example again. |
+| 410 | `episode_gone` | The episode has ended. It was abandoned, it finished, or the server reclaimed it after it sat idle past the server's timeout. A step that was waiting when the episode was abandoned gets this too. | Start the example again. |
 | 503 | `no_capacity` | Every episode slot is in use. | Retry after another episode ends. |
 | 504 | `episode_timeout` | The agent neither asked for a completion nor finished within the timeout, so the server ended the run. | Start the example again. |
 | 500 | `episode_failed` | The server failed, for example because the metric raised an error. This is different from a failure in the agent's own run, which comes back as a `failed` result. | Report it. |
 
 The server reclaims any episode that nobody drives for longer than its
-timeout. A trainer that crashes therefore does not hold slots forever.
+timeout, so a trainer that crashes does not hold slots forever. The Python
+server does this on its own. The TypeScript and Go servers do it when their
+host calls `reap()` (`Reap`, or `ReapUntil(ctx)` in Go) now and then.
+
+Abandoning an episode, a timeout, and reclaiming do not wait for the agent to
+stop. The agent stops at its next model call; one stuck in a tool or in code
+keeps running in the background until that returns, but its slot is already
+free.
 
 ## Keep the prompts the same
 

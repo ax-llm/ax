@@ -48,6 +48,10 @@ from . import DEFAULT_STAGES, Episode, Metric, Observation, _is_remote, chat_mes
 
 __all__ = ["AxDataset", "AxDatasetBuilder", "AxEnv", "AxGroupBuilder", "AxMessageEnv", "sft_dataset_builder"]
 
+class _FinishedEarly(Exception):
+    """The run ended before its first trained call, so there is nothing to sample."""
+
+
 # Each open run holds a worker thread while it waits for the policy.
 _threads = ThreadPoolExecutor(max_workers=64, thread_name_prefix="axllm-tinker")
 
@@ -78,7 +82,7 @@ class AxMessageEnv(MessageEnv):
             await self.abandon()
             raise
         if observation is None:
-            raise RuntimeError("the agent finished without asking the policy anything")
+            raise _FinishedEarly()
         return self._messages(observation)
 
     async def step(self, message: renderers.Message) -> MessageStepResult:
@@ -119,7 +123,22 @@ class AxEnv(EnvFromMessageEnv):
         super().__init__(renderer, message_env, **kwargs)
 
     async def initial_observation(self) -> Any:
-        result = await super().initial_observation()
+        try:
+            result = await super().initial_observation()
+        except _FinishedEarly:
+            # The run ended (usually failed) before the policy was asked
+            # anything. End it the cookbook's way for a rollout with nothing to
+            # sample: no training tokens, but its score counts in the group.
+            episode = self.message_env.episode
+            run = episode.run
+            score = run.score if run is not None else float(episode._error_score)
+            error = run.error if run is not None else "the run ended before the policy was asked anything"
+            return types.InitialObservationOverflow(
+                reward=score,
+                metrics={"axllm/score": score, "axllm/turns": float(len(run.turns)) if run is not None else 0.0,
+                         "axllm/error": 1.0 if error else 0.0,
+                         f"{types.STOP_METRIC_PREFIX}{types.StopReason.COMPLETED}": 1.0},
+                logs={"error": error or ""})
         if isinstance(result, types.InitialObservationOverflow):
             await self.message_env.abandon()
         return result
