@@ -144,6 +144,12 @@ Agent prompts are long (the executor prompt for a one-field signature is about
 1,700 tokens), so raise TRL's `max_length` for SFT; with the default of 1,024
 the reply is cut off and every row is dropped.
 
+With `lockstep=True` the rollout function runs a batch's prompts at once, in
+waves of `wave` runs. For a step server `wave` defaults to the server's
+capacity, because a wave opens all its episodes before answering any.
+`retries=` plays a run that lost its remote episode (410, 503 or 504) again,
+after `retry_backoff` seconds, doubling each time.
+
 ### verl: `pip install axllm[verl]`
 
 `axllm.train.verl.AxAgentLoop` is a verl agent loop. verl generates through
@@ -159,9 +165,20 @@ in the file named by `actor_rollout_ref.rollout.agent.agent_loop_config_path`:
   support: my_project.training:make_support
 ```
 
-Write the dataset with `axllm.train.verl.example_rows(examples)`. Raise
-`actor_rollout_ref.rollout.prompt_length` and `data.max_prompt_length` to fit
-agent prompts; the loop refuses a first prompt that does not fit.
+Write the dataset with `axllm.train.verl.example_rows(examples)`. Each row
+has verl's `ability` column: the example's own `ability` field, or else the
+`ability=` argument (a string, `"agent"` by default, or a function of the
+example). Raise `actor_rollout_ref.rollout.prompt_length` and
+`data.max_prompt_length` to fit agent prompts; the loop refuses a first prompt
+that does not fit.
+
+`concurrency` is how many runs one loop process plays at once. For a step
+server it defaults to the server's capacity, so a process never opens more
+episodes than the server holds; otherwise it is 32. Several verl worker
+processes each get that many, so lower it when they share one server.
+`retries` plays a run that lost its remote episode (410, 503 or 504) again,
+after `retry_backoff` seconds, doubling each time; the output's
+`extra_fields["axllm_attempts"]` says how many tries it took.
 
 ### Tinker: `pip install axllm[tinker]`
 
@@ -171,7 +188,38 @@ cookbook ends an episode on its own), `AxGroupBuilder`, `AxDataset`, and
 `AxDatasetBuilder` for `tinker_cookbook.rl.train.Config`. Tinker samples only
 the policy, so a `support` model is required. The score arrives on the last
 step; every earlier step earns 0. `sft_dataset_builder(path, ...)` reads a JSONL
-file of `sft_records` rows and trains only the last message of each.
+file of `sft_records` rows and trains only the last message of each. The
+cookbook trains whole batches and drops a partial one, so it refuses a file
+with fewer records than `batch_size` (32 by default).
+
+The renderer moves a native tool call out of the reply text. The agent is sent
+`reply_of(message)`: the text without thinking, or, when the model called Ax's
+output function (`__axOutput`), only that call's arguments. Any other call is
+added to the text as `{"name": ..., "arguments": ...}`, so the agent refuses
+what the model did. Pass your own `reply_of=` to the group builder, or
+override `AxMessageEnv.reply_of`. Each reply goes to the agent with its token
+counts: the length of the prompt it was sampled from and the number of tokens
+sampled.
+
+The group builder and `AxDataset` take these options too. `AxDatasetBuilder`
+takes them by name, with functions and classes as import paths, plus
+`group_builder` for your own group builder class:
+
+- `max_turns` stops a run after that many replies; it scores `error_score`
+  and its last step carries the cookbook's `stop/max_turns` metric.
+- `retries` makes the group's rollout strategy the cookbook's
+  `RetryOnFailure`, which plays a failed run again in a fresh environment, up
+  to `retries` times per run in the group. A start that loses its remote
+  episode (410, 503 or 504) is also tried again in place, after
+  `retry_backoff` seconds, doubling each time.
+- `concurrency` caps the open runs of one program on an event loop. For a
+  step server it defaults to the server's capacity; an in-process agent has
+  no cap unless you set one.
+- `tag_fields` names example fields whose values become logging tags; the
+  cookbook reports metrics per tag.
+- `message_env_cls` and `env_factory` make each run's environments, so a
+  subclass of `AxMessageEnv` or `AxEnv` needs no new `make_envs`;
+  `AxDataset(group_builder_cls=...)` does the same for the group builder.
 
 ## 4. Agents in another process or language
 
@@ -200,7 +248,8 @@ groups = rollout_groups(remote, examples, policy=policy, n=8)
 ```
 
 The verl loop and the Tinker dataset builder also take the server's URL as
-`program`.
+`program`. Leave `stages` out of the adapters and they train the server's
+stages.
 
 ## What has been run for real
 

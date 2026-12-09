@@ -13,7 +13,10 @@ from __future__ import annotations
 
 import asyncio
 import os
+import shutil
 import sys
+import tempfile
+import threading
 import unittest
 
 sys.path.insert(0, os.path.dirname(__file__))
@@ -145,6 +148,72 @@ class VerlAgentLoopTest(unittest.TestCase):
         outputs = asyncio.run(batch())
         self.assertEqual([o.reward_score for o in outputs], [1.0] * 4)
         self.assertEqual(len(manager.calls), 4)
+
+    def serve(self, **options):
+        from axllm.train.remote import StepServer
+
+        server = StepServer(make_agent, metric=exact, support=Support(), **options)
+        url = server.start()
+        self.addCleanup(server.stop)
+        return server, url
+
+    def test_concurrency_defaults_to_the_servers_capacity(self):
+        _, url = self.serve(capacity=3)
+        loop, _ = self.loop([], program=url, metric=None, support=None)
+        self.assertEqual((loop.concurrency, loop.threads._max_workers), (3, 3))
+        loop, _ = self.loop([], program=url, metric=None, support=None, concurrency=5)
+        self.assertEqual(loop.concurrency, 5)
+        loop, _ = self.loop([])
+        self.assertEqual(loop.concurrency, 32)
+
+    def test_a_run_that_loses_its_episode_is_played_again(self):
+        from axllm.train.remote import NoCapacity, RemoteAgent, RemoteEpisode
+
+        server, url = self.serve(capacity=1)
+        # Another trainer holds the only slot for a moment.
+        holder = RemoteEpisode(RemoteAgent(url), EXAMPLE)
+        holder.reset()
+        timer = threading.Timer(0.3, holder.abandon)
+        timer.start()
+        self.addCleanup(timer.cancel)
+        loop, _ = self.loop([reply(self.program, PASSING)], program=url, metric=None, support=None,
+                            retries=8, retry_backoff=0.05)
+        output = asyncio.run(loop.run({}, **self.sample(EXAMPLE)))
+        self.assertEqual(output.reward_score, 1.0)
+        holder = RemoteEpisode(RemoteAgent(url), EXAMPLE)
+        holder.reset()
+        self.addCleanup(holder.abandon)
+        loop, _ = self.loop([reply(self.program, PASSING)], program=url, metric=None, support=None)
+        with self.assertRaises(NoCapacity):
+            asyncio.run(loop.run({}, **self.sample(EXAMPLE)))
+
+    def test_rows_carry_an_ability(self):
+        from axllm.train.verl import example_rows
+
+        rows = example_rows([EXAMPLE, {**EXAMPLE, "ability": "math"}])
+        self.assertEqual([row["ability"] for row in rows], ["agent", "math"])
+        rows = example_rows([{**EXAMPLE, "category": "sums"}], ability=lambda example: example["category"])
+        self.assertEqual(rows[0]["ability"], "sums")
+        self.assertEqual(example_rows([EXAMPLE], ability="qa")[0]["ability"], "qa")
+
+    def test_rows_read_by_verls_dataset_play_as_runs(self):
+        import pandas
+        from verl.utils.dataset.rl_dataset import RLHFDataset
+
+        from axllm.train.verl import example_rows
+
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder)
+        path = os.path.join(folder, "train.parquet")
+        pandas.DataFrame(example_rows([EXAMPLE, {"question": "What is 1 + 1?", "answer": "2"}])).to_parquet(path)
+        dataset = RLHFDataset([path], self.tokenizer, OmegaConf.create(
+            {"filter_overlong_prompts": False, "cache_dir": folder}))
+        sample = dataset[0]
+        self.assertEqual((sample["ability"], sample["agent_name"]), ("agent", "axllm"))
+        loop, _ = self.loop([reply(self.program, PASSING)])
+        kwargs = {key: value for key, value in sample.items() if key != "dummy_tensor"}
+        output = asyncio.run(loop.run({}, **kwargs))
+        self.assertEqual(output.reward_score, 1.0)
 
 
 if __name__ == "__main__":

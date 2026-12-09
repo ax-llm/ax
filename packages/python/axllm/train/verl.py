@@ -25,30 +25,66 @@ factory, metric and (optionally) support model factory by import path::
       stages: [executor]
 
 and write rows with :func:`example_rows`, which sets ``agent_name: axllm``.
+
+Left out, ``stages`` are the step server's for a remote agent, else the
+executor. ``concurrency`` caps the runs one loop process plays at once (each
+holds a thread). For a step server it defaults to the server's capacity, so a
+process never opens more episodes than the server holds; otherwise 32.
+``retries`` plays a run that lost its remote episode (410, 503, 504) again,
+after ``retry_backoff`` seconds, doubling each time.
 """
 
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any, Mapping, Sequence
+from typing import Any, Callable, Mapping, Sequence
 from uuid import uuid4
 
 from verl.experimental.agent_loop.agent_loop import AgentLoopBase, AgentLoopOutput, register
 
 from . import DEFAULT_STAGES, Completion, Observation, Run, _is_remote, chat_messages, load, make, rollout, training_sequence
+from . import remote as _remote
 
 __all__ = ["AxAgentLoop", "example_of", "example_rows"]
 
 
+# A remote run lost its episode: it is gone (410), the server had no free
+# slot (503), or the server ended it for taking too long (504).
+_LOST = getattr(_remote, "RETRYABLE", (_remote.EpisodeGone, _remote.NoCapacity, _remote.EpisodeTimeout))
+
+# What this axllm.train's rollout does itself: read stages=None as the step
+# server's stages, and play a lost remote run again (retries=).
+_ROLLOUT = inspect.signature(rollout).parameters
+_STAGES_FROM_SERVER = _ROLLOUT["stages"].default is None
+_ROLLOUT_RETRIES = "retries" in _ROLLOUT
+
+_DEFAULT_CONCURRENCY = 32
+
+
 def example_rows(examples: Sequence[Mapping[str, Any]], *, agent_name: str = "axllm",
-                 data_source: str = "axllm") -> list[dict[str, Any]]:
-    """Examples as verl dataset rows (write them to parquet with pandas)."""
+                 data_source: str = "axllm",
+                 ability: str | Callable[[Mapping[str, Any]], str] = "agent") -> list[dict[str, Any]]:
+    """Examples as verl dataset rows (write them to parquet with pandas).
+
+    ``ability`` is verl's task-category column, which its example datasets
+    carry and reward or logging code may group by: an example's own
+    ``ability`` field, else ``ability`` (a string, or a function of the
+    example such as ``lambda example: example["category"]``).
+    """
+    def ability_of(example: Mapping[str, Any]) -> str:
+        if example.get("ability") is not None:
+            return str(example["ability"])
+        return str(ability(example) if callable(ability) else ability)
+
     return [{
         "data_source": data_source,
         "agent_name": agent_name,
+        "ability": ability_of(example),
         "prompt": [{"role": "user", "content": json.dumps(dict(example), sort_keys=True)}],
         # Unused: the agent loop returns the metric score as the reward.
         "reward_model": {"style": "rule", "ground_truth": ""},
@@ -86,9 +122,10 @@ def _thread_pool(size: int) -> ThreadPoolExecutor:
 @register("axllm")
 class AxAgentLoop(AgentLoopBase):
     def __init__(self, *args: Any, program: Any = None, metric: Any = None, support: Any = None,
-                 stages: Sequence[str] = DEFAULT_STAGES, features: Mapping[str, Any] | None = None,
+                 stages: Sequence[str] | None = None, features: Mapping[str, Any] | None = None,
                  forward_options: Mapping[str, Any] | None = None, error_score: float = 0.0,
-                 concurrency: int = 32, **kwargs: Any):
+                 concurrency: int | None = None, retries: int = 0, retry_backoff: float = 1.0,
+                 **kwargs: Any):
         super().__init__(*args, **kwargs)
         self.program = load(program)
         self.metric = load(metric)
@@ -97,19 +134,54 @@ class AxAgentLoop(AgentLoopBase):
                              "or program as the URL of a step server")
         # A support entry names a model, or a class or function that makes one.
         self.support = make(support)
-        self.stages = tuple(stages)
+        if stages is not None:
+            self.stages: tuple[str, ...] | None = tuple(stages)
+        elif _STAGES_FROM_SERVER:
+            self.stages = None
+        else:
+            self.stages = tuple(self.program.stages) if _is_remote(self.program) else DEFAULT_STAGES
         self.features = dict(features) if features else None
         self.forward_options = dict(forward_options) if forward_options else None
         self.error_score = float(error_score)
         self.prompt_length = self.rollout_config.prompt_length
         self.response_length = self.rollout_config.response_length
-        self.threads = _thread_pool(max(1, int(concurrency)))
+        self.retries = max(0, int(retries))
+        self.retry_backoff = float(retry_backoff)
+        if concurrency is None:
+            capacity = 0
+            if _is_remote(self.program):
+                capacity = getattr(self.program, "capacity", None)
+                if capacity is None:
+                    capacity = self.program.info().get("capacity")
+                capacity = int(capacity or 0)
+            concurrency = capacity if capacity > 0 else _DEFAULT_CONCURRENCY
+        self.concurrency = max(1, int(concurrency))
+        self.threads = _thread_pool(self.concurrency)
 
     async def run(self, sampling_params: dict[str, Any], **kwargs: Any) -> AgentLoopOutput:
         example = example_of(kwargs)
         loop = asyncio.get_running_loop()
-        run = await loop.run_in_executor(self.threads, self._play, example, dict(sampling_params), loop)
+        run = await loop.run_in_executor(self.threads, self._attempts, example, dict(sampling_params), loop)
         return self._output(run)
+
+    def _attempts(self, example: dict[str, Any], sampling_params: dict[str, Any],
+                  loop: asyncio.AbstractEventLoop) -> Run:
+        """Play the run, again after a lost remote episode, up to ``retries`` times.
+
+        A group with a missing run has no advantages, so a lost episode is
+        played again rather than dropped. Where ``rollout`` retries itself,
+        it does this.
+        """
+        tries = 0 if _ROLLOUT_RETRIES else self.retries
+        for attempt in range(tries + 1):
+            if attempt:
+                time.sleep(min(self.retry_backoff * 2 ** (attempt - 1), 30.0))
+            try:
+                return self._play(example, sampling_params, loop)
+            except _LOST:
+                if attempt == tries:
+                    raise
+        raise AssertionError("unreachable")
 
     def _play(self, example: dict[str, Any], sampling_params: dict[str, Any],
               loop: asyncio.AbstractEventLoop) -> Run:
@@ -130,9 +202,10 @@ class AxAgentLoop(AgentLoopBase):
                 prompt_tokens=len(prompt_ids), completion_tokens=len(ids),
             )
 
+        retry = {"retries": self.retries, "retry_backoff": self.retry_backoff} if _ROLLOUT_RETRIES else {}
         return rollout(self.program, example, policy=complete, metric=self.metric, support=self.support,
                        stages=self.stages, features=self.features, forward_options=self.forward_options,
-                       error_score=self.error_score)
+                       error_score=self.error_score, **retry)
 
     def _output(self, run: Run) -> AgentLoopOutput:
         sequence = training_sequence(run.turns, max_completion_tokens=self.response_length)

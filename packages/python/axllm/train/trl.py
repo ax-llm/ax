@@ -35,8 +35,10 @@ Usage::
 
 from __future__ import annotations
 
+import inspect
 import json
 import statistics
+import time
 from typing import Any, Callable, Iterable, Mapping, Sequence
 
 import torch
@@ -47,11 +49,14 @@ from . import (
     Completion,
     Metric,
     Observation,
+    Run,
+    _is_remote,
     chat_messages,
     lockstep_rollouts,
     rollout,
     training_sequence,
 )
+from . import remote as _remote
 
 __all__ = [
     "HFPolicy",
@@ -61,6 +66,34 @@ __all__ = [
     "metric_reward",
     "sft_dataset",
 ]
+
+
+# A remote run lost its episode: it is gone (410), the server had no free
+# slot (503), or the server ended it for taking too long (504).
+_LOST = getattr(_remote, "RETRYABLE", (_remote.EpisodeGone, _remote.NoCapacity, _remote.EpisodeTimeout))
+
+# What this axllm.train does itself: read stages=None as the step server's
+# stages, retry a lost remote run (retries=), and size a lockstep wave to the
+# server's capacity (wave=None).
+_ROLLOUT = inspect.signature(rollout).parameters
+_LOCKSTEP = inspect.signature(lockstep_rollouts).parameters
+_STAGES_FROM_SERVER = _ROLLOUT["stages"].default is None
+_ROLLOUT_RETRIES = "retries" in _ROLLOUT
+_LOCKSTEP_RETRIES = "retries" in _LOCKSTEP
+_LOCKSTEP_SIZES_WAVE = _LOCKSTEP["wave"].default is None
+
+
+def _capacity(program: Any) -> int:
+    if not _is_remote(program):
+        return 0
+    capacity = getattr(program, "capacity", None)
+    if capacity is None:
+        capacity = program.info().get("capacity")
+    return max(0, int(capacity or 0))
+
+
+def _backoff(retry_backoff: float, attempt: int) -> None:
+    time.sleep(min(retry_backoff * 2 ** (attempt - 1), 30.0))
 
 
 def sft_dataset(records: Iterable[Mapping[str, Any]]) -> Dataset:
@@ -203,11 +236,14 @@ def grpo_rollout_func(
     *,
     metric: Metric | None = None,
     support: Any = None,
-    stages: Iterable[str] = DEFAULT_STAGES,
+    stages: Iterable[str] | None = None,
     features: Mapping[str, Any] | None = None,
     forward_options: Mapping[str, Any] | None = None,
     policy: Callable[[Any], Any] | None = None,
     lockstep: bool = False,
+    wave: int | None = None,
+    retries: int = 0,
+    retry_backoff: float = 1.0,
 ) -> Callable[[list[Any], Any], dict[str, list]]:
     """A TRL ``rollout_func`` that plays each prompt as a scored agent run.
 
@@ -219,24 +255,70 @@ def grpo_rollout_func(
 
     TRL hands the function each prompt ``num_generations`` times, so each
     prompt is one run, and the runs of one example form its group.
+
+    ``wave`` is how many runs ``lockstep`` opens at once; for a step server it
+    defaults to the server's capacity, since a wave opens all its episodes
+    before answering any. ``retries`` plays a run that lost its remote episode
+    (410, 503, 504) again, after ``retry_backoff`` seconds, doubling each
+    time; in lockstep the whole batch is played again, unless
+    ``lockstep_rollouts`` retries runs itself.
     """
     make_policy = policy or HFPolicy.from_trainer
-    wanted = tuple(stages)
+    retries = max(0, int(retries))
+    if stages is not None:
+        wanted: tuple[str, ...] | None = tuple(stages)
+    elif _STAGES_FROM_SERVER:
+        wanted = None
+    else:
+        wanted = tuple(program.stages) if _is_remote(program) else DEFAULT_STAGES
+
+    def lockstep_options() -> dict[str, Any]:
+        options: dict[str, Any] = {}
+        size = wave
+        if size is None and not _LOCKSTEP_SIZES_WAVE:
+            size = _capacity(program) or None
+        if size is not None:
+            options["wave"] = size
+        if _LOCKSTEP_RETRIES:
+            options.update(retries=retries, retry_backoff=retry_backoff)
+        return options
+
+    def one_run(example: dict[str, Any], sample: Any) -> Run:
+        retry = {"retries": retries, "retry_backoff": retry_backoff} if _ROLLOUT_RETRIES else {}
+        tries = 0 if _ROLLOUT_RETRIES else retries
+        for attempt in range(tries + 1):
+            if attempt:
+                _backoff(retry_backoff, attempt)
+            try:
+                return rollout(program, example, policy=sample, metric=metric, support=support, stages=wanted,
+                               features=features, forward_options=forward_options, **retry)
+            except _LOST:
+                if attempt == tries:
+                    raise
+        raise AssertionError("unreachable")
+
+    def batch_runs(examples: list[dict[str, Any]], sample: Any) -> list[Run]:
+        tries = 0 if _LOCKSTEP_RETRIES else retries
+        for attempt in range(tries + 1):
+            if attempt:
+                _backoff(retry_backoff, attempt)
+            try:
+                return lockstep_rollouts(
+                    program, examples, policy=sample, metric=metric, support=support, stages=wanted,
+                    features=features, forward_options=forward_options, **lockstep_options())
+            except _LOST:
+                if attempt == tries:
+                    raise
+        raise AssertionError("unreachable")
 
     def rollout_func(prompts: list[Any], trainer: Any) -> dict[str, list]:
         tokenizer = trainer.processing_class
         sample = make_policy(trainer)
         examples = [_example_of(prompt) for prompt in prompts]
-        if lockstep:
-            runs = lockstep_rollouts(
-                program, examples, policy=sample, metric=metric, support=support, stages=wanted,
-                features=features, forward_options=forward_options)
-        else:
-            runs = [
-                rollout(program, example, policy=sample, metric=metric, support=support, stages=wanted,
-                        features=features, forward_options=forward_options)
-                for example in examples
-            ]
+        runs = batch_runs(examples, sample) if lockstep else [one_run(example, sample) for example in examples]
+        if len(runs) != len(examples) or any(run is None for run in runs):
+            # TRL pairs each output row with its prompt by position.
+            raise RuntimeError(f"{len(runs)} runs came back for {len(examples)} prompts")
         limit = trainer.args.max_completion_length
         fallback = _eos_ids(tokenizer)[:1]
         out: dict[str, list] = {key: [] for key in (

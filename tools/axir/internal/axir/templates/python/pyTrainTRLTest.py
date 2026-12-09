@@ -14,7 +14,9 @@ from __future__ import annotations
 import os
 import sys
 import tempfile
+import threading
 import unittest
+from types import SimpleNamespace
 
 sys.path.insert(0, os.path.dirname(__file__))
 
@@ -101,6 +103,57 @@ class TRLTest(unittest.TestCase):
         self.assertGreater(logged["reward_std"], 0.0)
         self.assertEqual(logged["axllm/turn_coverage"], 1.0)
         self.assertEqual(logged["axllm/errors"], 0.0)
+
+    def answer(self, observation):
+        from axllm.train import chat_messages
+        from axllm.train.trl import chat_prompt_ids
+
+        text = reply(self.program, PASSING)
+        ids = self.tokenizer(text, add_special_tokens=False)["input_ids"] + [self.tokenizer.eos_token_id]
+        return Completion(text=text, prompt_ids=chat_prompt_ids(self.tokenizer, chat_messages(observation.messages)),
+                          completion_ids=ids, logprobs=[-0.5] * len(ids))
+
+    def trainer(self):
+        return SimpleNamespace(processing_class=self.tokenizer, args=SimpleNamespace(max_completion_length=256))
+
+    def serve(self, capacity):
+        from axllm.train.remote import RemoteAgent, StepServer
+
+        server = StepServer(make_agent, metric=exact, support=Support(), capacity=capacity)
+        remote = RemoteAgent(server.start())
+        self.addCleanup(server.stop)
+        return server, remote
+
+    def test_a_lockstep_wave_defaults_to_the_servers_capacity(self):
+        from axllm.train.trl import example_dataset, grpo_rollout_func
+
+        server, remote = self.serve(capacity=2)
+        rollout_func = grpo_rollout_func(
+            remote, lockstep=True, policy=lambda trainer: lambda batch: [self.answer(o) for o in batch])
+        prompts = [row["prompt"] for row in example_dataset([EXAMPLE] * 5)]
+        # A wave of 8 would open five episodes on a two-slot server at once.
+        out = rollout_func(prompts, self.trainer())
+        self.assertEqual(out["axllm_score"], [1.0] * 5)
+        self.assertEqual(server._open, {})
+
+    def test_a_run_that_loses_its_episode_is_played_again(self):
+        from axllm.train.remote import NoCapacity, RemoteEpisode
+        from axllm.train.trl import example_dataset, grpo_rollout_func
+
+        _, remote = self.serve(capacity=1)
+        holder = RemoteEpisode(remote, EXAMPLE)
+        holder.reset()
+        timer = threading.Timer(0.3, holder.abandon)
+        timer.start()
+        self.addCleanup(timer.cancel)
+        prompts = [row["prompt"] for row in example_dataset([EXAMPLE])]
+        rollout_func = grpo_rollout_func(remote, policy=lambda trainer: self.answer, retries=8, retry_backoff=0.05)
+        self.assertEqual(rollout_func(prompts, self.trainer())["axllm_score"], [1.0])
+        holder = RemoteEpisode(remote, EXAMPLE)
+        holder.reset()
+        self.addCleanup(holder.abandon)
+        with self.assertRaises(NoCapacity):
+            grpo_rollout_func(remote, policy=lambda trainer: self.answer)(prompts, self.trainer())
 
 
 if __name__ == "__main__":
