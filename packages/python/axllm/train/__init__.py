@@ -64,8 +64,9 @@ __all__ = [
 ]
 
 DEFAULT_STAGES = ("executor",)
-# The routing key for model calls without a stage identity (``llmQuery``,
-# checkpoint summaries and other helper calls).
+# The routing key for model calls without a stage identity (``llmQuery`` and
+# other helper calls). The agent's summarizer calls carry the stage
+# ``summarizer`` and are routed like any stage that is not trained.
 HELPER = "helper"
 ROUTES = ("policy", "support")
 
@@ -110,7 +111,10 @@ class Completion:
     Only ``text`` and ``finish_reason`` reach the agent. ``finish_reason`` is
     ``"stop"``, or ``"length"`` when the engine cut the completion off at its
     token limit: the agent then treats the reply as cut off and asks again,
-    instead of correcting it as a malformed reply. The token fields are for the
+    instead of correcting it as a malformed reply. Until Ax core reports a
+    cut-off reply that does not parse as cut off, a ``"length"`` completion
+    whose text does not parse is still corrected as malformed; send empty
+    text with it to be sure of the cut-off retry. The token fields are for the
     trainer: an engine that sampled the completion has the exact prompt and
     completion ids and their log-probabilities, and keeping them with the turn
     means nothing downstream tokenizes the text again and hopes it comes out
@@ -284,8 +288,10 @@ class PolicyAI(AxBaseAI):
     Each agent model call carries its stage identity. Calls from a stage in
     ``stages`` go to ``policy``; the rest go to ``support`` when one is given,
     and to the policy otherwise (recorded as not trained). Calls without a
-    stage identity (checkpoint summaries, ``llmQuery`` and other helper calls)
-    are not part of a pipeline stage and go to ``support`` too, or the policy.
+    stage identity (``llmQuery`` and other helper calls) are not part of a
+    pipeline stage and go to ``support`` too, or the policy. The agent's
+    summarizer calls carry the stage ``summarizer``, so they are routed like
+    any stage that is not trained.
 
     ``routes`` changes who answers a stage that is not trained: it maps a
     stage name, or ``"helper"`` for calls without a stage, to ``"policy"`` or
@@ -393,8 +399,8 @@ def _join_turns(records: list[dict[str, Any]], client: PolicyAI) -> list[Turn]:
     """Pair each turn record with the call that produced it, in order.
 
     Only calls from a pipeline stage have a record. Helper calls without a
-    stage identity (``llmQuery``, checkpoint summaries) have none and are not
-    turns, whoever answered them.
+    stage identity (``llmQuery``) have none and are not turns, whoever
+    answered them. Summarizer calls have a stage and a record.
     """
     calls = [call for call in client.calls if call[0].get("stage")]
     if len(calls) != len(records):

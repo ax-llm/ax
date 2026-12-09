@@ -168,11 +168,15 @@ A result:
   such turn is the n-th completion it sent for a stage call. That is how a
   client pairs the sampled token ids with each turn.
 
-  Helper calls (`llmQuery`, checkpoint summaries) carry no stage, so their
+  Helper calls (`llmQuery`) carry no stage, so their
   observation's `identity` has no `stage`. They go to the support model when
   the server has one; otherwise the trainer answers them. Either way they have
   no turn record and no entry in `turns`, so a client leaves the completions
   it sent for them out of the pairing.
+
+  The agent's summarizer calls carry the stage `summarizer`. They are staged
+  turns like any other: they have turn records and entries in `turns`, and
+  they are not trained unless a client asks for that stage.
 
 ## Status codes
 

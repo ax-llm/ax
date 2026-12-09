@@ -66,14 +66,17 @@ token ids, the sampled token ids and their log-probabilities. Engines that
 train on tokens need the `Completion` form. Set `finish_reason="length"` on a
 `Completion` the engine cut off at its token limit: the agent then runs none
 of it and asks again, as it does for a provider's cut-off reply, instead of
-correcting it as a malformed reply.
+correcting it as a malformed reply. Until Ax core reports a cut-off reply
+that does not parse as cut off, such a completion whose text does not parse
+is still corrected as malformed; send empty text with it to be sure.
 
 Each observation also names its run: `episode_id` (an `Episode`'s, or a
 step server's episode id), and `run_id` when the run was started with one,
 so a batch policy can tell the runs of a batch apart.
 
 `routes` decides who answers a stage you do not train: a stage name, or
-`"helper"` for calls without a stage (`llmQuery`, checkpoint summaries),
+`"helper"` for calls without a stage (`llmQuery`; the agent's summarizer
+calls carry the stage `summarizer`),
 mapped to `"policy"` or `"support"`. A stage routed to the policy is
 answered by it but recorded as not trained.
 
