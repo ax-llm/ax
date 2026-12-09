@@ -54,6 +54,7 @@ struct AgentPause {
 
 struct Answer {
   std::string text;
+  std::string finish_reason = "stop";
   double prompt_tokens = 0;
   double completion_tokens = 0;
 };
@@ -65,6 +66,12 @@ struct Episode {
   std::mutex mutex;
   std::condition_variable changed;
   std::vector<Value> records;
+  // How each trainer completion for a stage call ended, in call order.
+  std::vector<std::string> finish_reasons;
+  // Set by a run function: its score and info.
+  bool graded = false;
+  double score = 0;
+  Value info;
   // A call the agent made that no request has handed out yet.
   bool has_pending = false;
   Value pending;
@@ -141,6 +148,11 @@ StepResponse failure(int status, const std::string& code, const std::string& mes
   return StepResponse{status, object({{"error", code}, {"message", message}})};
 }
 
+bool is_result_field(const std::string& key) {
+  static const std::set<std::string> fields = {"episode_id", "done", "status", "score", "error", "prediction", "turns"};
+  return fields.count(key) > 0;
+}
+
 StepResponse gone() {
   return failure(410, "episode_gone", "That episode has ended or was reclaimed.");
 }
@@ -204,6 +216,8 @@ struct StepServer::Shared : std::enable_shared_from_this<StepServer::Shared> {
 
   StepResponse handle(const std::string& method, std::string path, const std::string& body);
   StepResponse info();
+  StepResponse examples();
+  std::string route_of(const std::string& stage) const;
   StepResponse reset(const Value& request);
   StepResponse step(const Value& request);
   StepResponse abandon(const std::string& id);
@@ -228,6 +242,7 @@ class StepClient : public AxBaseAI {
   // The prompts are rendered for no native functions and no streaming, as in
   // the other Ax step servers.
   Value get_features(Value) override {
+    if (!shared_->options.features.is_null()) return shared_->options.features;
     return object({{"functions", false}, {"streaming", false}});
   }
   Value embed(Value) override { throw AxError("runtime", "a step-driven agent does not embed"); }
@@ -237,7 +252,8 @@ class StepClient : public AxBaseAI {
  protected:
   Value do_chat(Value request, Value options) override {
     Value identity = identity_of(options);
-    if (shared_->options.support && shared_->stages.count(stage_of(identity)) == 0) {
+    std::string stage = stage_of(identity);
+    if (shared_->route_of(stage) == "support" && shared_->options.support) {
       return shared_->options.support->chat(request, options);
     }
     Value observation = Value::object();
@@ -259,8 +275,9 @@ class StepClient : public AxBaseAI {
       if (episode_->closed) throw abandoned();
       answer = episode_->reply;
       episode_->has_reply = false;
+      if (!stage.empty()) episode_->finish_reasons.push_back(answer.finish_reason);
     }
-    Value result = object({{"index", 0}, {"content", answer.text}, {"finish_reason", "stop"}});
+    Value result = object({{"index", 0}, {"content", answer.text}, {"finish_reason", answer.finish_reason}});
     Value tokens = object({
       {"promptTokens", answer.prompt_tokens},
       {"completionTokens", answer.completion_tokens},
@@ -298,6 +315,7 @@ StepResponse StepServer::Shared::handle(const std::string& method, std::string p
   auto query = path.find('?');
   if (query != std::string::npos) path = path.substr(0, query);
   if (method == "GET" && path == "/step/info") return info();
+  if (method == "GET" && path == "/step/examples") return examples();
   if (method == "POST" && (path == "/step/reset" || path == "/step")) {
     Value request;
     if (body.size() <= MAX_BODY) {
@@ -316,6 +334,24 @@ StepResponse StepServer::Shared::handle(const std::string& method, std::string p
     if (!id.empty() && id.find('/') == std::string::npos) return abandon(id);
   }
   return failure(404, "not_found", path);
+}
+
+StepResponse StepServer::Shared::examples() {
+  if (!options.examples) return failure(404, "not_found", "this server offers no examples");
+  try {
+    Value examples = options.examples();
+    return StepResponse{200, object({{"examples", examples.is_array() ? plain(examples) : Value::array()}})};
+  } catch (...) {
+    return failure(500, "episode_failed", error_text(std::current_exception()));
+  }
+}
+
+// route_of says who answers a model call from stage ("" for a helper call).
+std::string StepServer::Shared::route_of(const std::string& stage) const {
+  if (stages.count(stage) > 0) return "policy";
+  auto found = options.routes.find(stage.empty() ? "helper" : stage);
+  if (found != options.routes.end()) return found->second;
+  return options.support ? "support" : "policy";
 }
 
 StepResponse StepServer::Shared::info() {
@@ -339,6 +375,7 @@ StepResponse StepServer::Shared::info() {
   for (const auto& stage : options.stages) Core::append(stage_list, Value(stage));
   return StepResponse{200, object({
     {"protocol", PROTOCOL},
+    {"revision", REVISION},
     {"stages", stage_list},
     {"capacity", options.capacity},
     {"reply_contracts", cached},
@@ -378,6 +415,14 @@ StepResponse StepServer::Shared::step(const Value& request) {
   Value id = Core::get(request, "episode_id");
   Value completion = Core::get(request, "completion");
   if (!completion.is_string()) return failure(400, "invalid_body", "step takes {\"episode_id\", \"completion\"}");
+  Value reason = Core::get(request, "finish_reason");
+  std::string finish_reason = "stop";
+  if (!reason.is_null()) {
+    if (!reason.is_string() || (std::get<std::string>(reason.data) != "stop" && std::get<std::string>(reason.data) != "length")) {
+      return failure(400, "invalid_body", "finish_reason is \"stop\" or \"length\"");
+    }
+    finish_reason = std::get<std::string>(reason.data);
+  }
   auto episode = lookup(id.is_string() ? std::get<std::string>(id.data) : std::string());
   if (!episode) return gone();
   {
@@ -386,7 +431,7 @@ StepResponse StepServer::Shared::step(const Value& request) {
     if (episode->busy || !episode->parked) return failure(409, "nothing_awaiting", "This episode is not waiting for a completion.");
     episode->busy = true;
     episode->parked = false;
-    episode->reply = Answer{std::get<std::string>(completion.data), number(Core::get(request, "prompt_tokens")), number(Core::get(request, "completion_tokens"))};
+    episode->reply = Answer{std::get<std::string>(completion.data), finish_reason, number(Core::get(request, "prompt_tokens")), number(Core::get(request, "completion_tokens"))};
     episode->has_reply = true;
     episode->changed.notify_all();
   }
@@ -483,6 +528,10 @@ StepResponse StepServer::Shared::completed(const std::shared_ptr<Episode>& episo
   bool failed = false;
   std::string run_error;
   std::vector<Value> records;
+  std::vector<std::string> finish_reasons;
+  bool graded = false;
+  double graded_score = 0;
+  Value info;
   {
     std::lock_guard<std::mutex> lock(episode->mutex);
     if (episode->closed) return gone();
@@ -490,10 +539,16 @@ StepResponse StepServer::Shared::completed(const std::shared_ptr<Episode>& episo
     failed = episode->failed;
     run_error = episode->run_error;
     records = episode->records;
+    finish_reasons = episode->finish_reasons;
+    graded = episode->graded;
+    graded_score = episode->score;
+    info = episode->info;
   }
   finish(episode);
   double score = options.error_score;
-  if (!failed) {
+  if (!failed && graded) {
+    score = graded_score;
+  } else if (!failed) {
     try {
       score = options.metric(prediction, episode->example);
     } catch (...) {
@@ -501,36 +556,43 @@ StepResponse StepServer::Shared::completed(const std::shared_ptr<Episode>& episo
     }
   }
   Value turns = Value::array();
+  std::size_t answered = 0;
   for (const auto& record : records) {
-    bool trained = stages.count(stage_of(Core::get(record, "identity"))) > 0;
-    Core::append(turns, object({{"trained", trained}, {"from_trainer", trained || !options.support}, {"record", plain(record)}}));
+    std::string stage = stage_of(Core::get(record, "identity"));
+    bool trained = stages.count(stage) > 0;
+    bool from_trainer = route_of(stage) == "policy";
+    Value finish_reason;
+    if (from_trainer && answered < finish_reasons.size()) finish_reason = Value(finish_reasons[answered++]);
+    Core::append(turns, object({{"trained", trained}, {"from_trainer", from_trainer}, {"finish_reason", finish_reason}, {"record", plain(record)}}));
   }
-  return StepResponse{200, object({
-    {"episode_id", episode->id},
-    {"done", true},
-    {"status", failed ? "failed" : "completed"},
-    {"score", score},
-    {"error", failed ? Value(run_error) : Value()},
-    {"prediction", plain(prediction)},
-    {"turns", turns},
-  })};
+  Value body = Value::object();
+  if (!failed && graded && info.is_object()) {
+    for (const auto& entry : *std::get<std::shared_ptr<Object>>(info.data)) {
+      if (!is_result_field(entry.first)) Core::set(body, Value(entry.first), plain(entry.second));
+    }
+  }
+  Core::set(body, "episode_id", Value(episode->id));
+  Core::set(body, "done", Value(true));
+  Core::set(body, "status", Value(failed ? "failed" : "completed"));
+  Core::set(body, "score", Value(score));
+  Core::set(body, "error", failed ? Value(run_error) : Value());
+  Core::set(body, "prediction", plain(prediction));
+  Core::set(body, "turns", turns);
+  return StepResponse{200, body};
 }
 
 // play runs the agent; trained-stage calls are parked for the trainer.
 void StepServer::Shared::play(std::shared_ptr<Episode> episode, std::string run_id) {
   Value prediction;
   bool failed = false;
+  bool graded = false;
+  StepResult result;
   std::string run_error;
   {
     std::unique_lock<std::mutex> hold(agent_lock());
     agent_hold = &hold;
     current_episode = episode.get();
     try {
-      AxAgent agent = options.program();
-      Value values = Value::object();
-      for (const auto& name : input_names(agent)) {
-        if (Core::truthy(Core::map_contains(episode->example, Value(name)))) Core::set(values, Value(name), Core::get(episode->example, Value(name)));
-      }
       Value forward = Value::object();
       if (options.forward_options.is_object()) {
         for (const auto& entry : *std::get<std::shared_ptr<Object>>(options.forward_options.data)) Core::set(forward, Value(entry.first), entry.second);
@@ -546,8 +608,22 @@ void StepServer::Shared::play(std::shared_ptr<Episode> episode, std::string run_
       }
       Core::set(forward, "onTurnRecord", turn_record_observer());
       StepClient client(shared_from_this(), episode);
-      prediction = agent.forward(client, values, forward, &episode->cancellation);
+      if (options.run) {
+        episode->cancellation.throw_if_cancelled();
+        AxCancellationScope scope(&episode->cancellation);
+        result = options.run(client, episode->example, forward);
+        prediction = result.prediction;
+        graded = true;
+      } else {
+        AxAgent agent = options.program();
+        Value values = Value::object();
+        for (const auto& name : input_names(agent)) {
+          if (Core::truthy(Core::map_contains(episode->example, Value(name)))) Core::set(values, Value(name), Core::get(episode->example, Value(name)));
+        }
+        prediction = agent.forward(client, values, forward, &episode->cancellation);
+      }
     } catch (...) {
+      graded = false;
       failed = true;
       run_error = error_text(std::current_exception());
     }
@@ -556,6 +632,9 @@ void StepServer::Shared::play(std::shared_ptr<Episode> episode, std::string run_
   }
   std::lock_guard<std::mutex> lock(episode->mutex);
   episode->prediction = prediction;
+  episode->graded = graded;
+  episode->score = result.score;
+  episode->info = result.info;
   if (failed && !episode->closed) {
     episode->failed = true;
     episode->run_error = run_error;
@@ -565,10 +644,25 @@ void StepServer::Shared::play(std::shared_ptr<Episode> episode, std::string run_
 }
 
 StepServer::StepServer(StepOptions options) : shared_(std::make_shared<Shared>()) {
-  if (!options.program || !options.metric) throw std::invalid_argument("a step server needs a program and a metric");
+  if (!options.program || (!options.metric && !options.run)) {
+    throw std::invalid_argument("a step server needs a program, and a metric or a run function");
+  }
   if (options.timeout.count() <= 0) options.timeout = std::chrono::minutes(5);
   if (options.stages.empty()) options.stages = {"executor"};
   shared_->stages = std::set<std::string>(options.stages.begin(), options.stages.end());
+  for (const auto& entry : options.routes) {
+    const std::string& stage = entry.first;
+    const std::string& route = entry.second;
+    if (route != "policy" && route != "support") {
+      throw std::invalid_argument("route " + stage + " to policy or support, not " + route);
+    }
+    if (route == "support" && shared_->stages.count(stage) > 0) {
+      throw std::invalid_argument(stage + " is trained, so it cannot go to support");
+    }
+    if (route == "support" && !options.support) {
+      throw std::invalid_argument(stage + " goes to support, but there is no support model");
+    }
+  }
   shared_->options = std::move(options);
 }
 

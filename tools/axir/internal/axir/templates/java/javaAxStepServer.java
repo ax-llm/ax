@@ -31,7 +31,8 @@ import java.util.function.Supplier;
  * in the Ax repository): every model call from a trained stage is parked and
  * handed to the trainer as an observation, the trainer's completion is the
  * model's reply, and when the run ends the server scores it with the metric
- * and returns the score and the run's turn records. The Python client is
+ * (or a run function grades it) and returns the score and the run's turn
+ * records. The Python client is
  * {@code axllm.train.remote.RemoteAgent}.
  *
  * <p>{@link #handle(String, String, String)} answers one request without any
@@ -41,7 +42,11 @@ import java.util.function.Supplier;
 public final class AxStepServer implements HttpHandler, AutoCloseable {
   /** The protocol AxStepServer speaks. */
   public static final String PROTOCOL = "ax-step/1";
+  /** The protocol revision AxStepServer speaks ({@code revision} in GET /step/info). */
+  public static final int REVISION = 2;
   private static final int MAX_BODY = 4 << 20;
+  // The result fields a client reads; a run's info may not use them.
+  private static final Set<String> RESULT_FIELDS = Set.of("episode_id", "done", "status", "score", "error", "prediction", "turns");
 
   /** Scores a finished run: the agent's prediction against the example. */
   @FunctionalInterface
@@ -49,10 +54,28 @@ public final class AxStepServer implements HttpHandler, AutoCloseable {
     double score(Map<String, Object> prediction, Map<String, Object> example) throws Exception;
   }
 
+  /** What a run function returns: the prediction, the score, and info that becomes extra fields of the result. */
+  public record Result(Map<String, Object> prediction, double score, Map<String, Object> info) {}
+
+  /**
+   * Runs one episode instead of the program's forward and the metric. It gets
+   * the model to use (the trainer for trained stages, support for the rest),
+   * the whole example and the forward options to pass to every agent forward
+   * (they carry onTurnRecord, the run id and the episode's cancellation).
+   */
+  @FunctionalInterface
+  public interface Run {
+    Result run(AiClient client, Map<String, Object> example, Map<String, Object> options) throws Exception;
+  }
+
   /** Configures an AxStepServer. */
   public static final class Options {
     final Supplier<AxAgent> program;
     final Metric metric;
+    final Run run;
+    Supplier<List<Map<String, Object>>> examples;
+    Map<String, Object> features;
+    Map<String, String> routes = Map.of();
     AiClient support;
     List<String> stages = List.of("executor");
     Map<String, Object> forwardOptions = Map.of();
@@ -64,7 +87,27 @@ public final class AxStepServer implements HttpHandler, AutoCloseable {
     public Options(Supplier<AxAgent> program, Metric metric) {
       this.program = program;
       this.metric = metric;
+      this.run = null;
     }
+
+    /** Episodes are run and graded by {@code run}; {@code program} only supplies the reply contracts. */
+    public Options(Supplier<AxAgent> program, Run run) {
+      this.program = program;
+      this.metric = null;
+      this.run = run;
+    }
+
+    /** What GET /step/examples serves; without it that answers 404. */
+    public Options examples(Supplier<List<Map<String, Object>>> examples) { this.examples = examples; return this; }
+    /** The client features prompts are rendered for. Default: no native functions, no streaming. */
+    public Options features(Map<String, Object> features) { this.features = new LinkedHashMap<>(features); return this; }
+    /**
+     * Who answers a stage nobody trains: a stage name, or "helper" for calls
+     * without a stage, mapped to "policy" (the trainer, recorded as not
+     * trained) or "support". By default support answers them, or the trainer
+     * when there is none. Trained stages go to the trainer.
+     */
+    public Options routes(Map<String, String> routes) { this.routes = new LinkedHashMap<>(routes); return this; }
 
     /** Answers the stages the trainer does not train. Without one the trainer is asked for those too, and they are recorded as not trained. */
     public Options support(AiClient support) { this.support = support; return this; }
@@ -93,13 +136,35 @@ public final class AxStepServer implements HttpHandler, AutoCloseable {
   private ScheduledExecutorService reaper;
 
   public AxStepServer(Options options) {
-    if (options == null || options.program == null || options.metric == null) {
-      throw new IllegalArgumentException("a step server needs a program and a metric");
+    if (options == null || options.program == null || (options.metric == null && options.run == null)) {
+      throw new IllegalArgumentException("a step server needs a program, and a metric or a run function");
     }
     if (options.timeout == null || options.timeout.isZero() || options.timeout.isNegative()) options.timeout = Duration.ofMinutes(5);
     if (options.stages == null || options.stages.isEmpty()) options.stages = List.of("executor");
+    if (options.routes == null) options.routes = Map.of();
     this.options = options;
     this.stages = new HashSet<>(options.stages);
+    for (Map.Entry<String, String> entry : options.routes.entrySet()) {
+      String stage = entry.getKey();
+      String route = entry.getValue();
+      if (!"policy".equals(route) && !"support".equals(route)) {
+        throw new IllegalArgumentException("route " + stage + " to policy or support, not " + route);
+      }
+      if ("support".equals(route) && stages.contains(stage)) {
+        throw new IllegalArgumentException(stage + " is trained, so it cannot go to support");
+      }
+      if ("support".equals(route) && options.support == null) {
+        throw new IllegalArgumentException(stage + " goes to support, but there is no support model");
+      }
+    }
+  }
+
+  // routeOf says who answers a model call from stage ("" for a helper call).
+  private String routeOf(String stage) {
+    if (stages.contains(stage)) return "policy";
+    String route = options.routes.get(stage.isEmpty() ? "helper" : stage);
+    if (route != null) return route;
+    return options.support != null ? "support" : "policy";
   }
 
   /** Answers one request: {@code body} is the request's text, or null. */
@@ -107,6 +172,7 @@ public final class AxStepServer implements HttpHandler, AutoCloseable {
     int query = path.indexOf('?');
     if (query >= 0) path = path.substring(0, query);
     if ("GET".equals(method) && "/step/info".equals(path)) return info();
+    if ("GET".equals(method) && "/step/examples".equals(path)) return examples();
     if ("POST".equals(method) && ("/step/reset".equals(path) || "/step".equals(path))) {
       Map<String, Object> request = null;
       try {
@@ -146,6 +212,18 @@ public final class AxStepServer implements HttpHandler, AutoCloseable {
     }
   }
 
+  private Response examples() {
+    if (options.examples == null) return failure(404, "not_found", "this server offers no examples");
+    try {
+      List<Map<String, Object>> examples = options.examples.get();
+      Map<String, Object> body = new LinkedHashMap<>();
+      body.put("examples", examples == null ? List.of() : plain(examples));
+      return new Response(200, body);
+    } catch (RuntimeException error) {
+      return failure(500, "episode_failed", String.valueOf(error.getMessage()));
+    }
+  }
+
   private synchronized Response info() {
     if (contracts == null) {
       try {
@@ -159,6 +237,7 @@ public final class AxStepServer implements HttpHandler, AutoCloseable {
     }
     Map<String, Object> body = new LinkedHashMap<>();
     body.put("protocol", PROTOCOL);
+    body.put("revision", REVISION);
     body.put("stages", options.stages);
     body.put("capacity", options.capacity);
     body.put("reply_contracts", contracts);
@@ -189,6 +268,11 @@ public final class AxStepServer implements HttpHandler, AutoCloseable {
   private Response step(Map<String, Object> request) {
     String id = request.get("episode_id") instanceof String text ? text : "";
     if (!(request.get("completion") instanceof String completion)) return failure(400, "invalid_body", "step takes {\"episode_id\", \"completion\"}");
+    Object reason = request.get("finish_reason");
+    if (reason != null && !"stop".equals(reason) && !"length".equals(reason)) {
+      return failure(400, "invalid_body", "finish_reason is \"stop\" or \"length\"");
+    }
+    String finishReason = reason == null ? "stop" : (String) reason;
     Episode episode = lookup(id);
     if (episode == null) return gone();
     synchronized (episode) {
@@ -196,7 +280,7 @@ public final class AxStepServer implements HttpHandler, AutoCloseable {
       if (episode.busy || !episode.parked) return failure(409, "nothing_awaiting", "This episode is not waiting for a completion.");
       episode.busy = true;
       episode.parked = false;
-      episode.reply = new Answer(completion, number(request.get("prompt_tokens")), number(request.get("completion_tokens")));
+      episode.reply = new Answer(completion, finishReason, number(request.get("prompt_tokens")), number(request.get("completion_tokens")));
       episode.notifyAll();
     }
     try {
@@ -347,17 +431,25 @@ public final class AxStepServer implements HttpHandler, AutoCloseable {
     Map<String, Object> prediction;
     String runError;
     List<Map<String, Object>> records;
+    List<String> finishReasons;
+    Result graded;
     synchronized (episode) {
       if (episode.closed) return gone();
       prediction = episode.prediction;
       runError = episode.runError;
       records = new ArrayList<>(episode.records);
+      finishReasons = new ArrayList<>(episode.finishReasons);
+      graded = episode.graded;
     }
     finish(episode);
     String status = "completed";
     double score = options.errorScore;
+    Map<String, Object> info = Map.of();
     if (runError != null) {
       status = "failed";
+    } else if (graded != null) {
+      score = graded.score();
+      if (graded.info() != null) info = graded.info();
     } else {
       try {
         score = options.metric.score(prediction, episode.example);
@@ -366,15 +458,22 @@ public final class AxStepServer implements HttpHandler, AutoCloseable {
       }
     }
     List<Object> turns = new ArrayList<>();
+    int answered = 0;
     for (Map<String, Object> record : records) {
-      boolean trained = stages.contains(stageOf(record.get("identity")));
+      String stage = stageOf(record.get("identity"));
+      boolean trained = stages.contains(stage);
+      boolean fromTrainer = "policy".equals(routeOf(stage));
       Map<String, Object> turn = new LinkedHashMap<>();
       turn.put("trained", trained);
-      turn.put("from_trainer", trained || options.support == null);
+      turn.put("from_trainer", fromTrainer);
+      turn.put("finish_reason", fromTrainer && answered < finishReasons.size() ? finishReasons.get(answered++) : null);
       turn.put("record", plain(record));
       turns.add(turn);
     }
     Map<String, Object> body = new LinkedHashMap<>();
+    for (Map.Entry<String, Object> entry : info.entrySet()) {
+      if (!RESULT_FIELDS.contains(entry.getKey())) body.put(entry.getKey(), plain(entry.getValue()));
+    }
     body.put("episode_id", episode.id);
     body.put("done", true);
     body.put("status", status);
@@ -388,13 +487,9 @@ public final class AxStepServer implements HttpHandler, AutoCloseable {
   // play runs the agent; trained-stage calls are parked for the trainer.
   private void play(Episode episode, String runId) {
     Map<String, Object> prediction = null;
+    Result graded = null;
     String runError = null;
     try {
-      AxAgent agent = options.program.get();
-      Map<String, Object> values = new LinkedHashMap<>();
-      for (String name : inputNames(agent.signature)) {
-        if (episode.example.containsKey(name)) values.put(name, episode.example.get(name));
-      }
       Map<String, Object> forward = new LinkedHashMap<>(options.forwardOptions == null ? Map.of() : options.forwardOptions);
       if (!runId.isEmpty()) {
         Map<String, Object> usage = new LinkedHashMap<>(Core.asMap(forward.getOrDefault("usageContext", Map.of())));
@@ -404,12 +499,27 @@ public final class AxStepServer implements HttpHandler, AutoCloseable {
       forward.put("onTurnRecord", (Consumer<Map<String, Object>>) record -> {
         synchronized (episode) { episode.records.add(record); }
       });
-      prediction = agent.forwardWithCancellation(new StepClient(episode), values, forward, episode.cancellation);
+      StepClient client = new StepClient(episode);
+      if (options.run != null) {
+        forward.put("cancellation", episode.cancellation);
+        graded = options.run.run(client, episode.example, forward);
+        if (graded == null) throw new IllegalStateException("the run function returned no result");
+        prediction = graded.prediction();
+      } else {
+        AxAgent agent = options.program.get();
+        Map<String, Object> values = new LinkedHashMap<>();
+        for (String name : inputNames(agent.signature)) {
+          if (episode.example.containsKey(name)) values.put(name, episode.example.get(name));
+        }
+        prediction = agent.forwardWithCancellation(client, values, forward, episode.cancellation);
+      }
     } catch (Throwable error) {
+      graded = null;
       runError = error.getMessage() == null ? error.toString() : error.getMessage();
     }
     synchronized (episode) {
       episode.prediction = prediction;
+      episode.graded = graded;
       if (runError != null && !episode.closed) episode.runError = runError;
       episode.done = true;
       episode.notifyAll();
@@ -426,18 +536,19 @@ public final class AxStepServer implements HttpHandler, AutoCloseable {
       this.episode = episode;
     }
 
-    // The prompts are rendered for no native functions and no streaming, as in
-    // the other Ax step servers.
+    // The prompts are rendered for the server's features: by default no native
+    // functions and no streaming, as in the other Ax step servers.
     @Override
     public Map<String, Object> getFeatures(String model) {
-      return Map.of("functions", false, "streaming", false);
+      Map<String, Object> features = AxStepServer.this.options.features;
+      return features != null ? features : Map.of("functions", false, "streaming", false);
     }
 
     @Override
     public Map<String, Object> chat(Map<String, Object> request, Map<String, Object> callOptions) throws Exception {
       Map<String, Object> callMap = callOptions == null ? Map.of() : callOptions;
       AiClient support = AxStepServer.this.options.support;
-      if (!stages.contains(stageOf(identity(callMap))) && support != null) {
+      if ("support".equals(routeOf(stageOf(identity(callMap)))) && support != null) {
         if (support instanceof AxAIService service) return service.chat(request, callMap);
         return support.chat(request);
       }
@@ -469,11 +580,12 @@ public final class AxStepServer implements HttpHandler, AutoCloseable {
         if (episode.closed) throw abandoned();
         answer = episode.reply;
         episode.reply = null;
+        if (!stageOf(identity).isEmpty()) episode.finishReasons.add(answer.finishReason);
       }
       Map<String, Object> result = new LinkedHashMap<>();
       result.put("index", 0);
       result.put("content", answer.text);
-      result.put("finish_reason", "stop");
+      result.put("finish_reason", answer.finishReason);
       Map<String, Object> tokens = new LinkedHashMap<>();
       tokens.put("promptTokens", answer.promptTokens);
       tokens.put("completionTokens", answer.completionTokens);
@@ -573,13 +685,17 @@ public final class AxStepServer implements HttpHandler, AutoCloseable {
     return failure(410, "episode_gone", "That episode has ended or was reclaimed.");
   }
 
-  private record Answer(String text, long promptTokens, long completionTokens) {}
+  private record Answer(String text, String finishReason, long promptTokens, long completionTokens) {}
 
   private static final class Episode {
     final String id;
     final Map<String, Object> example;
     final AxCancellationToken cancellation = new AxCancellationToken();
     final List<Map<String, Object>> records = new ArrayList<>();
+    // How each trainer completion for a stage call ended, in call order.
+    final List<String> finishReasons = new ArrayList<>();
+    // Set by a run function: its score and info.
+    Result graded;
     // A call the agent made that no request has handed out yet.
     Map<String, Object> pending;
     // A call handed to the trainer and waiting for its completion.

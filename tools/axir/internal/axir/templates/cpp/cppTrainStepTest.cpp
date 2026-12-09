@@ -189,6 +189,7 @@ void info_carries_the_reply_contracts() {
   Value executor = Core::get(Core::get(reply.body, "reply_contracts"), "executor");
   check(stringify(executor) == stringify(make_agent().get_reply_contract("executor")), "executor contract " + stringify(executor));
   check(text(Core::get(executor, "language")) == "JavaScript", "language " + stringify(executor));
+  check(equal(Core::get(reply.body, "revision"), 2), "revision " + stringify(reply.body));
   check(stringify(Core::get(reply.body, "stages")) == "[\"executor\"]", "stages " + stringify(reply.body));
 }
 
@@ -238,6 +239,96 @@ void without_support_the_trainer_answers_every_stage() {
   std::vector<std::string> marks;
   for (const auto& turn : items(Core::get(body, "turns"))) marks.push_back(stringify(Core::get(turn, "trained")) + "/" + stringify(Core::get(turn, "from_trainer")));
   check(marks == std::vector<std::string>({"false/true", "true/true", "false/true"}), "marks " + stringify(Core::get(body, "turns")));
+  std::vector<std::string> reasons;
+  for (const auto& turn : items(Core::get(body, "turns"))) reasons.push_back(stringify(Core::get(turn, "finish_reason")));
+  check(reasons == std::vector<std::string>({"\"stop\"", "\"stop\"", "\"stop\""}), "finish reasons " + stringify(Core::get(body, "turns")));
+}
+
+void a_cut_off_completion_is_asked_for_again() {
+  StepServer server(options());
+  std::string url = server.start("127.0.0.1", 0);
+  Value first = call("POST", url, "/step/reset", object({{"example", example()}})).body;
+  Value id = Core::get(first, "episode_id");
+  Reply refused = call("POST", url, "/step", object({{"episode_id", id}, {"completion", PASSING}, {"finish_reason", "truncated"}}));
+  check(refused.status == 400 && text(Core::get(refused.body, "error")) == "invalid_body", "a bad finish_reason: " + stringify(refused.body));
+  Value second = call("POST", url, "/step", object({{"episode_id", id}, {"completion", PASSING}, {"finish_reason", "length"}})).body;
+  check(equal(Core::get(second, "done"), false), "a cut-off reply is asked for again: " + stringify(second));
+  check(stringify(Core::get(Core::get(second, "observation"), "messages")) == stringify(Core::get(Core::get(first, "observation"), "messages")), "the same prompt again");
+  Value last = call("POST", url, "/step", object({{"episode_id", id}, {"completion", PASSING}, {"finish_reason", Value()}})).body;
+  check(equal(Core::get(last, "score"), 1), "score " + stringify(last));
+  std::vector<std::string> got;
+  for (const auto& turn : items(Core::get(last, "turns"))) {
+    Value record = Core::get(turn, "record");
+    got.push_back(text(Core::get(Core::get(record, "identity"), "stage")) + "/" + stringify(Core::get(turn, "from_trainer")) + "/" +
+                  stringify(Core::get(turn, "finish_reason")) + "/" + stringify(Core::get(record, "accepted")));
+  }
+  std::vector<std::string> want = {"distiller/false/null/true", "executor/true/\"length\"/false", "executor/true/\"stop\"/true", "responder/false/null/true"};
+  check(got == want, "turns " + stringify(Core::get(last, "turns")));
+  Value cut = Core::get(items(Core::get(last, "turns"))[1], "record");
+  Value correction = Core::get(cut, "correction");
+  check((correction.is_null() || text(correction).empty()) && Core::get(cut, "execution").is_null(), "the cut-off turn " + stringify(cut));
+}
+
+void a_run_function_grades_the_run_and_its_info_joins_the_result() {
+  StepOptions given = options();
+  given.metric = nullptr;
+  given.run = [](AIClient& client, const Value& example, Value forward) {
+    AxAgent agent = make_agent();
+    Value prediction = agent.forward(client, object({{"question", Core::get(example, "question")}}), forward);
+    bool passed = text(Core::get(prediction, "answer")) == text(Core::get(example, "answer"));
+    train::StepResult result;
+    result.prediction = prediction;
+    result.score = passed ? 1 : 0;
+    result.info = object({{"passed", passed}, {"grade", object({{"exact", passed ? 1 : 0}})}, {"score", 99}, {"turns", "mine"}});
+    return result;
+  };
+  given.examples = [] { return array({example()}); };
+  StepServer server(std::move(given));
+  std::string url = server.start("127.0.0.1", 0);
+  Reply examples = call("GET", url, "/step/examples");
+  check(examples.status == 200 && stringify(examples.body) == stringify(object({{"examples", array({example()})}})), "examples " + stringify(examples.body));
+  Value first = call("POST", url, "/step/reset", object({{"example", example()}, {"run_id", "graded"}})).body;
+  check(text(Core::get(Core::get(Core::get(first, "observation"), "identity"), "runId")) == "graded", "run id " + stringify(first));
+  Value last = step(url, Core::get(first, "episode_id"), PASSING);
+  check(equal(Core::get(last, "score"), 1) && equal(Core::get(last, "passed"), true), "result " + stringify(last));
+  check(stringify(Core::get(last, "grade")) == "{\"exact\":1}", "grade " + stringify(last));
+  check(items(Core::get(last, "turns")).size() == 3, "run info cannot replace the turns: " + stringify(last));
+  StepServer plain_server(options());
+  std::string plain_url = plain_server.start("127.0.0.1", 0);
+  Reply none = call("GET", plain_url, "/step/examples");
+  check(none.status == 404 && text(Core::get(none.body, "error")) == "not_found", "no examples " + stringify(none.body));
+}
+
+void routes_send_a_stage_to_the_trainer_and_are_checked() {
+  {
+    StepOptions given = options();
+    given.routes = {{"distiller", "policy"}};
+    StepServer server(std::move(given));
+    std::string url = server.start("127.0.0.1", 0);
+    Value first = call("POST", url, "/step/reset", object({{"example", example()}})).body;
+    check(text(Core::get(Core::get(Core::get(first, "observation"), "identity"), "stage")) == "distiller", "first stage " + stringify(first));
+    Value second = step(url, Core::get(first, "episode_id"), "Javascript Code: await final(\"Answer the question\", {})");
+    Value last = step(url, Core::get(second, "episode_id"), PASSING);
+    std::vector<std::string> marks;
+    for (const auto& turn : items(Core::get(last, "turns"))) {
+      marks.push_back(text(Core::get(Core::get(Core::get(turn, "record"), "identity"), "stage")) + "/" + stringify(Core::get(turn, "trained")) + "/" +
+                      stringify(Core::get(turn, "from_trainer")));
+    }
+    check(marks == std::vector<std::string>({"distiller/false/true", "executor/true/true", "responder/false/false"}), "marks " + stringify(Core::get(last, "turns")));
+  }
+  struct Bad { std::string stage, route; bool support; };
+  for (const auto& bad : {Bad{"distiller", "elsewhere", true}, Bad{"executor", "support", true}, Bad{"distiller", "support", false}}) {
+    StepOptions given = options();
+    if (!bad.support) given.support = nullptr;
+    given.routes = {{bad.stage, bad.route}};
+    bool refused = false;
+    try {
+      StepServer server(std::move(given));
+    } catch (const std::invalid_argument&) {
+      refused = true;
+    }
+    check(refused, "route " + bad.stage + " -> " + bad.route);
+  }
 }
 
 void an_agent_failure_is_a_failed_result() {
@@ -342,6 +433,9 @@ int main() {
     info_carries_the_reply_contracts();
     a_run_is_parked_answered_and_scored();
     without_support_the_trainer_answers_every_stage();
+    a_cut_off_completion_is_asked_for_again();
+    a_run_function_grades_the_run_and_its_info_joins_the_result();
+    routes_send_a_stage_to_the_trainer_and_are_checked();
     an_agent_failure_is_a_failed_result();
     status_codes();
     idle_episodes_are_reclaimed_and_stuck_ones_time_out();

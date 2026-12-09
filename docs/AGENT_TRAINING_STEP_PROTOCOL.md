@@ -206,7 +206,10 @@ free.
 ## Server options
 
 Each Ax server takes the same options (Python `StepServer(...)` keywords,
-TypeScript `AxStepServer` options, Go `StepOptions` fields):
+TypeScript `AxStepServer` options, Go and C++ `StepOptions` fields, Rust
+`StepOptions` fields and builders, Java `AxStepServer.Options` methods). Java
+takes `run` as the second constructor argument in place of the metric, and
+Rust as `StepOptions::with_run_fn`:
 
 | Option | Meaning |
 | :--- | :--- |

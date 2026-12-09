@@ -6,8 +6,8 @@
 // C++ agent. It speaks ax-step/1 (docs/AGENT_TRAINING_STEP_PROTOCOL.md in the
 // Ax repository): every model call from a trained stage is parked and handed
 // to the trainer as an observation, the trainer's completion is the model's
-// reply, and when the run ends the server scores it with the metric and
-// returns the score and the run's turn records. The Python client is
+// reply, and when the run ends the server scores it with the metric (or a run
+// function grades it) and returns the score and the run's turn records. The Python client is
 // axllm.train.remote.RemoteAgent.
 //
 // StepServer::handle answers one request without any HTTP stack, and
@@ -23,6 +23,7 @@
 
 #include <chrono>
 #include <functional>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -31,12 +32,42 @@ namespace axllm::train {
 
 // The protocol StepServer speaks.
 inline constexpr const char* PROTOCOL = "ax-step/1";
+// The protocol revision StepServer speaks (revision in GET /step/info).
+inline constexpr int REVISION = 2;
+
+// What a run function returns.
+struct StepResult {
+  Value prediction;
+  double score = 0;
+  // Becomes extra fields of the result: a pass flag, a grade breakdown, a
+  // task id. Clients keep them as the run's info.
+  Value info = Value::object();
+};
 
 struct StepOptions {
-  // Returns a fresh agent: every episode runs its own.
+  // Returns a fresh agent: every episode runs its own. With `run`, it only
+  // supplies the reply contracts.
   std::function<AxAgent()> program;
-  // Scores a finished run: the agent's prediction against the example.
+  // Scores a finished run: the agent's prediction against the example. Not
+  // needed with `run`.
   std::function<double(const Value& prediction, const Value& example)> metric;
+  // Runs one episode instead of the program's forward and the metric, for a
+  // run that does more than one forward or grades itself. It gets the model to
+  // use (the trainer for trained stages, support for the rest), the whole
+  // example and the forward options to pass to every agent forward (they carry
+  // onTurnRecord and the run id). It runs inside the episode's cancellation
+  // scope.
+  std::function<StepResult(AIClient& client, const Value& example, Value options)> run;
+  // What GET /step/examples serves; without it that answers 404.
+  std::function<Value()> examples;
+  // The client features prompts are rendered for. Default: no native
+  // functions, no streaming.
+  Value features;
+  // Who answers a stage nobody trains: a stage name, or "helper" for calls
+  // without a stage, mapped to "policy" (the trainer, recorded as not
+  // trained) or "support". By default support answers them, or the trainer
+  // when there is none. Trained stages go to the trainer.
+  std::map<std::string, std::string> routes;
   // Answers the stages the trainer does not train. Without one the trainer is
   // asked for those too, and they are recorded as not trained.
   std::shared_ptr<AIClient> support;

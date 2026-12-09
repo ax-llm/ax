@@ -164,6 +164,7 @@ fn info_carries_the_reply_contracts() {
     let contract = make_agent().unwrap().reply_contract("executor").unwrap();
     assert_eq!(status, 200, "{body}");
     assert_eq!(body["protocol"], PROTOCOL);
+    assert_eq!(body["revision"], 2);
     assert_eq!(body["stages"], json!(["executor"]));
     assert_eq!(body["reply_contracts"]["executor"], contract);
     assert_eq!(
@@ -284,7 +285,198 @@ fn without_support_the_trainer_answers_every_stage() {
         Value::Array(marks),
         json!([[false, true], [true, true], [false, true]])
     );
+    let reasons: Vec<Value> = body["turns"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|turn| turn["finish_reason"].clone())
+        .collect();
+    assert_eq!(Value::Array(reasons), json!(["stop", "stop", "stop"]));
     server.stop();
+}
+
+#[test]
+fn a_cut_off_completion_is_asked_for_again() {
+    let (server, url) = serve(|options| options);
+    let (_, first) = call(
+        "POST",
+        &format!("{url}/step/reset"),
+        Some(json!({"example": example()})),
+    );
+    let id = first["episode_id"].clone();
+    let (status, refused) = call(
+        "POST",
+        &format!("{url}/step"),
+        Some(json!({"episode_id": id, "completion": PASSING, "finish_reason": "truncated"})),
+    );
+    assert_eq!(
+        (status, refused["error"].clone()),
+        (400, json!("invalid_body"))
+    );
+    let (_, second) = call(
+        "POST",
+        &format!("{url}/step"),
+        Some(json!({"episode_id": id, "completion": PASSING, "finish_reason": "length"})),
+    );
+    assert_eq!(second["done"], false, "{second}");
+    assert_eq!(
+        second["observation"]["messages"],
+        first["observation"]["messages"]
+    );
+    let (_, last) = call(
+        "POST",
+        &format!("{url}/step"),
+        Some(json!({"episode_id": id, "completion": PASSING, "finish_reason": null})),
+    );
+    assert_eq!(last["score"], 1.0, "{last}");
+    let got: Vec<Value> = last["turns"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|turn| {
+            json!([
+                turn["record"]["identity"]["stage"],
+                turn["from_trainer"],
+                turn["finish_reason"],
+                turn["record"]["accepted"]
+            ])
+        })
+        .collect();
+    assert_eq!(
+        Value::Array(got),
+        json!([
+            ["distiller", false, null, true],
+            ["executor", true, "length", false],
+            ["executor", true, "stop", true],
+            ["responder", false, null, true]
+        ])
+    );
+    let cut = &last["turns"][1]["record"];
+    assert!(
+        cut.get("correction")
+            .map(|value| value.is_null() || value == "")
+            .unwrap_or(true),
+        "{cut}"
+    );
+    assert!(
+        cut.get("execution").map(Value::is_null).unwrap_or(true),
+        "{cut}"
+    );
+    server.stop();
+}
+
+#[test]
+fn a_run_function_grades_the_run_and_its_info_joins_the_result() {
+    let options = StepOptions::with_run_fn(make_agent, |client, example, options, cancellation| {
+        let mut agent = make_agent()?;
+        let prediction = agent.forward_with_cancellation(
+            client,
+            json!({"question": example["question"]}),
+            options,
+            cancellation,
+        )?;
+        let passed = prediction["answer"] == example["answer"];
+        let mut info = Map::new();
+        info.insert("passed".into(), json!(passed));
+        info.insert("grade".into(), json!({"exact": if passed { 1 } else { 0 }}));
+        info.insert("score".into(), json!(99));
+        info.insert("turns".into(), json!("mine"));
+        Ok(StepResult {
+            prediction,
+            score: if passed { 1.0 } else { 0.0 },
+            info,
+        })
+    })
+    .with_support(Support::default)
+    .with_examples(|| Ok(vec![example()]));
+    let server = StepServer::new(options).unwrap();
+    let url = server.start("127.0.0.1:0").unwrap();
+    assert_eq!(
+        call("GET", &format!("{url}/step/examples"), None),
+        (200, json!({"examples": [example()]}))
+    );
+    let (_, first) = call(
+        "POST",
+        &format!("{url}/step/reset"),
+        Some(json!({"example": example(), "run_id": "graded"})),
+    );
+    assert_eq!(first["observation"]["identity"]["runId"], "graded");
+    let (_, last) = call(
+        "POST",
+        &format!("{url}/step"),
+        Some(json!({"episode_id": first["episode_id"], "completion": PASSING})),
+    );
+    assert_eq!(last["score"], 1.0, "{last}");
+    assert_eq!(last["passed"], true);
+    assert_eq!(last["grade"], json!({"exact": 1}));
+    assert!(
+        last["turns"].is_array(),
+        "run info cannot replace the turns: {last}"
+    );
+    assert_eq!(last["turns"].as_array().unwrap().len(), 3);
+    server.stop();
+    let (plain, plain_url) = serve(|options| options);
+    let (status, body) = call("GET", &format!("{plain_url}/step/examples"), None);
+    assert_eq!((status, body["error"].clone()), (404, json!("not_found")));
+    plain.stop();
+}
+
+#[test]
+fn routes_send_a_stage_to_the_trainer_and_are_checked() {
+    let (server, url) = serve(|options| options.with_route("distiller", "policy"));
+    let (_, first) = call(
+        "POST",
+        &format!("{url}/step/reset"),
+        Some(json!({"example": example()})),
+    );
+    assert_eq!(
+        first["observation"]["identity"]["stage"], "distiller",
+        "{first}"
+    );
+    let (_, second) = call(
+        "POST",
+        &format!("{url}/step"),
+        Some(
+            json!({"episode_id": first["episode_id"], "completion": r#"Javascript Code: await final("Answer the question", {})"#}),
+        ),
+    );
+    let (_, last) = call(
+        "POST",
+        &format!("{url}/step"),
+        Some(json!({"episode_id": second["episode_id"], "completion": PASSING})),
+    );
+    let marks: Vec<Value> = last["turns"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|turn| {
+            json!([
+                turn["record"]["identity"]["stage"],
+                turn["trained"],
+                turn["from_trainer"]
+            ])
+        })
+        .collect();
+    assert_eq!(
+        Value::Array(marks),
+        json!([
+            ["distiller", false, true],
+            ["executor", true, true],
+            ["responder", false, false]
+        ])
+    );
+    server.stop();
+    for (stage, route, support) in [
+        ("distiller", "elsewhere", true),
+        ("executor", "support", true),
+        ("distiller", "support", false),
+    ] {
+        let mut options = StepOptions::new(make_agent, exact).with_route(stage, route);
+        if support {
+            options = options.with_support(Support::default);
+        }
+        assert!(StepServer::new(options).is_err(), "{stage} -> {route}");
+    }
 }
 
 #[test]

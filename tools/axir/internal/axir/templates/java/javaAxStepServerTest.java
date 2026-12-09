@@ -155,6 +155,7 @@ public final class AxStepServerTest {
     serve(options(), (server, url) -> {
       Reply reply = call("GET", url + "/step/info", null);
       check(reply.status() == 200 && AxStepServer.PROTOCOL.equals(reply.body().get("protocol")), "info: " + reply);
+      check(((Number) reply.body().get("revision")).intValue() == 2, "revision " + reply.body());
       Map<String, Object> executor = map(map(reply.body().get("reply_contracts")).get("executor"));
       check(executor.equals(Json.parse(Json.stringify(makeAgent().getReplyContract("executor")))), "executor contract " + executor);
       check("JavaScript".equals(executor.get("language")), "language " + executor);
@@ -206,7 +207,94 @@ public final class AxStepServerTest {
       List<Object> marks = new ArrayList<>();
       for (Object raw : list(body.get("turns"))) marks.add(List.of(map(raw).get("trained"), map(raw).get("from_trainer")));
       check(marks.equals(List.of(List.of(false, true), List.of(true, true), List.of(false, true))), "marks " + marks);
+      List<Object> reasons = new ArrayList<>();
+      for (Object raw : list(body.get("turns"))) reasons.add(map(raw).get("finish_reason"));
+      check(reasons.equals(List.of("stop", "stop", "stop")), "finish reasons " + reasons);
     });
+  }
+
+  static void aCutOffCompletionIsAskedForAgain() throws Exception {
+    serve(options(), (server, url) -> {
+      Map<String, Object> first = reset(url);
+      Object id = first.get("episode_id");
+      Reply refused = call("POST", url + "/step", Map.of("episode_id", id, "completion", PASSING, "finish_reason", "truncated"));
+      check(refused.status() == 400 && "invalid_body".equals(refused.body().get("error")), "a bad finish_reason: " + refused);
+      Map<String, Object> second = call("POST", url + "/step", Map.of("episode_id", id, "completion", PASSING, "finish_reason", "length")).body();
+      check(Boolean.FALSE.equals(second.get("done")), "a cut-off reply is asked for again: " + second);
+      check(map(second.get("observation")).get("messages").equals(map(first.get("observation")).get("messages")), "the same prompt again");
+      Map<String, Object> withNull = new LinkedHashMap<>();
+      withNull.put("episode_id", id);
+      withNull.put("completion", PASSING);
+      withNull.put("finish_reason", null);
+      Map<String, Object> last = call("POST", url + "/step", withNull).body();
+      check(((Number) last.get("score")).doubleValue() == 1.0, "score " + last);
+      List<Object> got = new ArrayList<>();
+      for (Object raw : list(last.get("turns"))) {
+        Map<String, Object> turn = map(raw);
+        Map<String, Object> record = map(turn.get("record"));
+        got.add(Arrays.asList(map(record.get("identity")).get("stage"), turn.get("from_trainer"), turn.get("finish_reason"), record.get("accepted")));
+      }
+      List<Object> want = List.of(Arrays.asList("distiller", false, null, true), Arrays.asList("executor", true, "length", false),
+        Arrays.asList("executor", true, "stop", true), Arrays.asList("responder", false, null, true));
+      check(got.equals(want), "turns " + got);
+      Map<String, Object> cut = map(map(list(last.get("turns")).get(1)).get("record"));
+      Object correction = cut.get("correction");
+      check((correction == null || "".equals(correction)) && cut.get("execution") == null, "the cut-off turn " + cut);
+    });
+  }
+
+  static void aRunFunctionGradesTheRunAndItsInfoJoinsTheResult() throws Exception {
+    AxStepServer.Options graded = new AxStepServer.Options(AxStepServerTest::makeAgent, (client, example, forward) -> {
+      Map<String, Object> prediction = makeAgent().forward(client, Map.of("question", example.get("question")), forward);
+      boolean passed = String.valueOf(prediction.get("answer")).equals(String.valueOf(example.get("answer")));
+      Map<String, Object> info = new LinkedHashMap<>();
+      info.put("passed", passed);
+      info.put("grade", Map.of("exact", passed ? 1 : 0));
+      info.put("score", 99);
+      info.put("turns", "mine");
+      return new AxStepServer.Result(prediction, passed ? 1 : 0, info);
+    }).support(new Support()).examples(() -> List.of(EXAMPLE));
+    serve(graded, (server, url) -> {
+      Reply examples = call("GET", url + "/step/examples", null);
+      check(examples.status() == 200 && examples.body().equals(Map.of("examples", List.of(EXAMPLE))), "examples " + examples);
+      Map<String, Object> first = call("POST", url + "/step/reset", Map.of("example", EXAMPLE, "run_id", "graded")).body();
+      check("graded".equals(map(map(first.get("observation")).get("identity")).get("runId")), "run id " + first);
+      Map<String, Object> last = call("POST", url + "/step", Map.of("episode_id", first.get("episode_id"), "completion", PASSING)).body();
+      check(((Number) last.get("score")).doubleValue() == 1.0 && Boolean.TRUE.equals(last.get("passed")), "result " + last);
+      check("{\"exact\":1}".equals(Json.stringify(last.get("grade"))), "grade " + last);
+      check(last.get("turns") instanceof List<?> turns && turns.size() == 3, "run info cannot replace the turns: " + last);
+    });
+    serve(options(), (server, url) -> {
+      Reply none = call("GET", url + "/step/examples", null);
+      check(none.status() == 404 && "not_found".equals(none.body().get("error")), "no examples " + none);
+    });
+  }
+
+  static void routesSendAStageToTheTrainerAndAreChecked() throws Exception {
+    serve(options().routes(Map.of("distiller", "policy")), (server, url) -> {
+      Map<String, Object> first = reset(url);
+      check("distiller".equals(map(map(first.get("observation")).get("identity")).get("stage")), "first stage " + first);
+      Map<String, Object> second = call("POST", url + "/step", Map.of("episode_id", first.get("episode_id"), "completion", "Javascript Code: await final(\"Answer the question\", {})")).body();
+      Map<String, Object> last = call("POST", url + "/step", Map.of("episode_id", second.get("episode_id"), "completion", PASSING)).body();
+      List<Object> marks = new ArrayList<>();
+      for (Object raw : list(last.get("turns"))) {
+        Map<String, Object> turn = map(raw);
+        marks.add(List.of(map(map(turn.get("record")).get("identity")).get("stage"), turn.get("trained"), turn.get("from_trainer")));
+      }
+      check(marks.equals(List.of(List.of("distiller", false, true), List.of("executor", true, true), List.of("responder", false, false))), "marks " + marks);
+    });
+    Object[][] bad = {{"distiller", "elsewhere", true}, {"executor", "support", true}, {"distiller", "support", false}};
+    for (Object[] route : bad) {
+      AxStepServer.Options given = new AxStepServer.Options(AxStepServerTest::makeAgent, AxStepServerTest::exact).routes(Map.of((String) route[0], (String) route[1]));
+      if ((Boolean) route[2]) given.support(new Support());
+      boolean refused = false;
+      try {
+        new AxStepServer(given);
+      } catch (IllegalArgumentException expected) {
+        refused = true;
+      }
+      check(refused, "route " + route[0] + " -> " + route[1]);
+    }
   }
 
   static void anAgentFailureIsAFailedResult() throws Exception {
@@ -289,6 +377,9 @@ public final class AxStepServerTest {
     infoCarriesTheReplyContracts();
     aRunIsParkedAnsweredAndScored();
     withoutSupportTheTrainerAnswersEveryStage();
+    aCutOffCompletionIsAskedForAgain();
+    aRunFunctionGradesTheRunAndItsInfoJoinsTheResult();
+    routesSendAStageToTheTrainerAndAreChecked();
     anAgentFailureIsAFailedResult();
     statusCodes();
     idleEpisodesAreReclaimedAndStuckOnesTimeOut();

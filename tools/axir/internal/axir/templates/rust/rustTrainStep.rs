@@ -5,7 +5,8 @@
 //! the Ax repository): every model call from a trained stage is parked and
 //! handed to the trainer as an observation, the trainer's completion is the
 //! model's reply, and when the run ends the server scores it with the metric
-//! and returns the score and the run's turn records. The Python client is
+//! (or a run function grades it) and returns the score and the run's turn
+//! records. The Python client is
 //! `axllm.train.remote.RemoteAgent`.
 //!
 //! [`StepServer::handle`] answers one request and needs no HTTP stack;
@@ -18,7 +19,7 @@ use crate::{
 };
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
@@ -27,6 +28,20 @@ use std::time::{Duration, Instant};
 /// The protocol [`StepServer`] speaks.
 pub const PROTOCOL: &str = "ax-step/1";
 
+/// The protocol revision [`StepServer`] speaks (`revision` in `GET /step/info`).
+pub const REVISION: u32 = 2;
+
+// The result fields a client reads; a run's info may not use them.
+const RESULT_FIELDS: [&str; 7] = [
+    "episode_id",
+    "done",
+    "status",
+    "score",
+    "error",
+    "prediction",
+    "turns",
+];
+
 /// Returns a fresh agent: every episode runs its own, on its own thread.
 pub type StepProgram = Arc<dyn Fn() -> AxResult<AxAgent> + Send + Sync>;
 /// Scores a finished run: the agent's prediction against the example.
@@ -34,16 +49,51 @@ pub type StepMetric = Arc<dyn Fn(&Value, &Value) -> AxResult<f64> + Send + Sync>
 /// Returns the model for the stages the trainer does not train. Each episode
 /// gets its own, made on the episode's thread.
 pub type StepSupport = Arc<dyn Fn() -> Box<dyn AxAIClient> + Send + Sync>;
+/// Runs one episode instead of the program's forward and the metric. It gets
+/// the model to use (the trainer for trained stages, support for the rest),
+/// the whole example, the forward options to pass to every agent forward
+/// (they carry onTurnRecord and the run id) and the episode's cancellation.
+pub type StepRun = Arc<
+    dyn Fn(&mut StepClient, &Value, Value, &AxCancellationToken) -> AxResult<StepResult>
+        + Send
+        + Sync,
+>;
+/// Returns what `GET /step/examples` serves.
+pub type StepExamples = Arc<dyn Fn() -> AxResult<Vec<Value>> + Send + Sync>;
+
+/// What a run function returns.
+#[derive(Clone, Debug, Default)]
+pub struct StepResult {
+    pub prediction: Value,
+    pub score: f64,
+    /// Becomes extra fields of the result: a pass flag, a grade breakdown, a
+    /// task id. Clients keep them as the run's info.
+    pub info: Map<String, Value>,
+}
 
 const MAX_BODY: usize = 4 << 20;
 
 /// Configures a [`StepServer`].
 #[derive(Clone)]
 pub struct StepOptions {
-    /// Returns a fresh agent: every episode runs its own.
+    /// Returns a fresh agent: every episode runs its own. With `run`, it only
+    /// supplies the reply contracts.
     pub program: StepProgram,
-    /// Scores a finished run.
-    pub metric: StepMetric,
+    /// Scores a finished run. Not needed with `run`.
+    pub metric: Option<StepMetric>,
+    /// Replaces the program's forward and the metric, for a run that does
+    /// more than one forward or grades itself.
+    pub run: Option<StepRun>,
+    /// What `GET /step/examples` serves; without it that answers 404.
+    pub examples: Option<StepExamples>,
+    /// The client features prompts are rendered for. Default: no native
+    /// functions, no streaming.
+    pub features: Option<Value>,
+    /// Who answers a stage nobody trains: a stage name, or "helper" for calls
+    /// without a stage, mapped to "policy" (the trainer, recorded as not
+    /// trained) or "support". By default support answers them, or the trainer
+    /// when there is none. Trained stages go to the trainer.
+    pub routes: BTreeMap<String, String>,
     /// Answers the stages the trainer does not train. Without one the trainer
     /// is asked for those too, and they are recorded as not trained.
     pub support: Option<StepSupport>,
@@ -68,7 +118,11 @@ impl StepOptions {
     {
         Self {
             program: Arc::new(program),
-            metric: Arc::new(metric),
+            metric: Some(Arc::new(metric)),
+            run: None,
+            examples: None,
+            features: None,
+            routes: BTreeMap::new(),
             support: None,
             stages: vec!["executor".to_string()],
             forward_options: json!({}),
@@ -76,6 +130,43 @@ impl StepOptions {
             timeout: Duration::from_secs(300),
             capacity: 0,
         }
+    }
+
+    /// Options whose episodes `run` runs and grades; `program` only supplies
+    /// the reply contracts.
+    pub fn with_run_fn<P, R>(program: P, run: R) -> Self
+    where
+        P: Fn() -> AxResult<AxAgent> + Send + Sync + 'static,
+        R: Fn(&mut StepClient, &Value, Value, &AxCancellationToken) -> AxResult<StepResult>
+            + Send
+            + Sync
+            + 'static,
+    {
+        let mut options = Self::new(program, |_: &Value, _: &Value| Ok(0.0));
+        options.metric = None;
+        options.run = Some(Arc::new(run));
+        options
+    }
+
+    /// Sets what `GET /step/examples` serves.
+    pub fn with_examples<F>(mut self, examples: F) -> Self
+    where
+        F: Fn() -> AxResult<Vec<Value>> + Send + Sync + 'static,
+    {
+        self.examples = Some(Arc::new(examples));
+        self
+    }
+
+    /// Routes a stage nobody trains (or "helper") to "policy" or "support".
+    pub fn with_route(mut self, stage: &str, route: &str) -> Self {
+        self.routes.insert(stage.to_string(), route.to_string());
+        self
+    }
+
+    /// Sets the client features prompts are rendered for.
+    pub fn with_features(mut self, features: Value) -> Self {
+        self.features = Some(features);
+        self
     }
 
     /// Sets the support model; `support` makes one per episode.
@@ -91,6 +182,7 @@ impl StepOptions {
 
 struct Answer {
     text: String,
+    finish_reason: String,
     prompt_tokens: i64,
     completion_tokens: i64,
 }
@@ -105,6 +197,10 @@ struct EpisodeState {
     closed: bool,
     done: bool,
     records: Vec<Value>,
+    // How each trainer completion for a stage call ended, in call order.
+    finish_reasons: Vec<String>,
+    // Set by a run function: its score and info.
+    graded: Option<(f64, Map<String, Value>)>,
     prediction: Value,
     run_error: Option<String>,
     deadline: Instant,
@@ -144,7 +240,27 @@ impl StepServer {
         if options.stages.is_empty() {
             options.stages = vec!["executor".to_string()];
         }
-        let stages = options.stages.iter().cloned().collect();
+        if options.metric.is_none() && options.run.is_none() {
+            return Err(AxError::runtime("a step server needs a metric or a run function"));
+        }
+        let stages: BTreeSet<String> = options.stages.iter().cloned().collect();
+        for (stage, route) in &options.routes {
+            if route != "policy" && route != "support" {
+                return Err(AxError::runtime(format!(
+                    "route {stage} to policy or support, not {route}"
+                )));
+            }
+            if route == "support" && stages.contains(stage) {
+                return Err(AxError::runtime(format!(
+                    "{stage} is trained, so it cannot go to support"
+                )));
+            }
+            if route == "support" && options.support.is_none() {
+                return Err(AxError::runtime(format!(
+                    "{stage} goes to support, but there is no support model"
+                )));
+            }
+        }
         Ok(Self {
             inner: Arc::new(Inner {
                 options,
@@ -163,6 +279,13 @@ impl StepServer {
         let path = path.split('?').next().unwrap_or("");
         match (method, path) {
             ("GET", "/step/info") => self.info(),
+            ("GET", "/step/examples") => match &self.inner.options.examples {
+                None => failure(404, "not_found", "this server offers no examples"),
+                Some(examples) => match examples() {
+                    Ok(examples) => (200, json!({ "examples": examples })),
+                    Err(error) => failure(500, "episode_failed", &error.to_string()),
+                },
+            },
             ("POST", "/step/reset") | ("POST", "/step") => {
                 let request = if body.len() > MAX_BODY {
                     None
@@ -214,6 +337,7 @@ impl StepServer {
             200,
             json!({
                 "protocol": PROTOCOL,
+                "revision": REVISION,
                 "stages": self.inner.options.stages,
                 "capacity": self.inner.options.capacity,
                 "reply_contracts": contracts.clone().unwrap_or(Value::Null),
@@ -249,6 +373,8 @@ impl StepServer {
                     closed: false,
                     done: false,
                     records: Vec::new(),
+                    finish_reasons: Vec::new(),
+                    graded: None,
                     prediction: Value::Null,
                     run_error: None,
                     deadline: Instant::now() + self.inner.options.timeout,
@@ -289,6 +415,17 @@ impl StepServer {
                 r#"step takes {"episode_id", "completion"}"#,
             );
         };
+        let finish_reason = match request.get("finish_reason") {
+            None | Some(Value::Null) => "stop",
+            Some(Value::String(reason)) if reason == "stop" || reason == "length" => reason.as_str(),
+            Some(_) => {
+                return failure(
+                    400,
+                    "invalid_body",
+                    r#"finish_reason is "stop" or "length""#,
+                )
+            }
+        };
         let Some(episode) = self.lookup(id) else {
             return gone();
         };
@@ -308,6 +445,7 @@ impl StepServer {
             state.parked = false;
             state.reply = Some(Answer {
                 text: completion.to_string(),
+                finish_reason: finish_reason.to_string(),
                 prompt_tokens: number(request.get("prompt_tokens")),
                 completion_tokens: number(request.get("completion_tokens")),
             });
@@ -487,7 +625,7 @@ impl StepServer {
     }
 
     fn completed(&self, episode: &Episode) -> (u16, Value) {
-        let (prediction, run_error, records) = {
+        let (prediction, run_error, records, finish_reasons, graded) = {
             let state = episode.state.lock().unwrap();
             if state.closed {
                 return gone();
@@ -496,13 +634,20 @@ impl StepServer {
                 state.prediction.clone(),
                 state.run_error.clone(),
                 state.records.clone(),
+                state.finish_reasons.clone(),
+                state.graded.clone(),
             )
         };
         self.finish(episode);
         let options = &self.inner.options;
-        let (status, score, error) = match run_error {
-            Some(error) => ("failed", options.error_score, Value::String(error)),
-            None => match (options.metric)(&prediction, &episode.example) {
+        let mut info = Map::new();
+        let (status, score, error) = match (run_error, graded, &options.metric) {
+            (Some(error), _, _) => ("failed", options.error_score, Value::String(error)),
+            (None, Some((score, graded_info)), _) => {
+                info = graded_info;
+                ("completed", score, Value::Null)
+            }
+            (None, None, Some(metric)) => match metric(&prediction, &episode.example) {
                 Ok(score) => ("completed", score, Value::Null),
                 Err(error) => {
                     return failure(
@@ -512,35 +657,73 @@ impl StepServer {
                     )
                 }
             },
+            (None, None, None) => ("completed", options.error_score, Value::Null),
         };
+        let mut finish_reasons = finish_reasons.into_iter();
         let turns: Vec<Value> = records
             .into_iter()
             .map(|record| {
-                let trained = self.inner.stages.contains(&stage_of(record.get("identity")));
+                let stage = stage_of(record.get("identity"));
+                let trained = self.inner.stages.contains(&stage);
+                let from_trainer = route_of(&self.inner, &stage) == "policy";
+                let finish_reason = if from_trainer {
+                    finish_reasons.next().map(Value::String).unwrap_or(Value::Null)
+                } else {
+                    Value::Null
+                };
                 json!({
                     "trained": trained,
-                    "from_trainer": trained || options.support.is_none(),
+                    "from_trainer": from_trainer,
+                    "finish_reason": finish_reason,
                     "record": record,
                 })
             })
             .collect();
-        (
-            200,
-            json!({
-                "episode_id": episode.id, "done": true, "status": status, "score": score,
-                "error": error, "prediction": prediction, "turns": turns,
-            }),
-        )
+        let mut body: Map<String, Value> = info
+            .into_iter()
+            .filter(|(key, _)| !RESULT_FIELDS.contains(&key.as_str()))
+            .collect();
+        for (key, value) in [
+            ("episode_id", Value::String(episode.id.clone())),
+            ("done", Value::Bool(true)),
+            ("status", Value::String(status.to_string())),
+            ("score", json!(score)),
+            ("error", error),
+            ("prediction", prediction),
+            ("turns", Value::Array(turns)),
+        ] {
+            body.insert(key.to_string(), value);
+        }
+        (200, Value::Object(body))
+    }
+}
+
+// route_of says who answers a model call from `stage` ("" for a helper call).
+fn route_of<'a>(inner: &'a Inner, stage: &str) -> &'a str {
+    if inner.stages.contains(stage) {
+        return "policy";
+    }
+    let key = if stage.is_empty() { "helper" } else { stage };
+    if let Some(route) = inner.options.routes.get(key) {
+        return route.as_str();
+    }
+    if inner.options.support.is_some() {
+        "support"
+    } else {
+        "policy"
     }
 }
 
 // play runs the agent on its own thread; trained-stage calls are parked for
 // the trainer.
 fn play(inner: Arc<Inner>, episode: Arc<Episode>, run_id: String) {
-    let outcome = run_agent(&inner, &episode, &run_id);
+    let outcome = run_episode(&inner, &episode, &run_id);
     let mut state = episode.state.lock().unwrap();
     match outcome {
-        Ok(prediction) => state.prediction = prediction,
+        Ok((prediction, graded)) => {
+            state.prediction = prediction;
+            state.graded = graded;
+        }
         Err(error) => {
             if !state.closed {
                 state.run_error = Some(error.to_string());
@@ -551,19 +734,13 @@ fn play(inner: Arc<Inner>, episode: Arc<Episode>, run_id: String) {
     episode.changed.notify_all();
 }
 
-fn run_agent(inner: &Arc<Inner>, episode: &Arc<Episode>, run_id: &str) -> AxResult<Value> {
-    let mut agent = (inner.options.program)()?;
-    let signature = signature_from_record(&core_get(
-        &agent.state,
-        &CoreValue::from("signature"),
-        CoreValue::Null,
-    ))?;
-    let mut values = Map::new();
-    for field in &signature.inputs {
-        if let Some(value) = episode.example.get(&field.name) {
-            values.insert(field.name.clone(), value.clone());
-        }
-    }
+type Graded = Option<(f64, Map<String, Value>)>;
+
+fn run_episode(
+    inner: &Arc<Inner>,
+    episode: &Arc<Episode>,
+    run_id: &str,
+) -> AxResult<(Value, Graded)> {
     let mut options = match &inner.options.forward_options {
         Value::Object(map) => map.clone(),
         _ => Map::new(),
@@ -589,17 +766,40 @@ fn run_agent(inner: &Arc<Inner>, episode: &Arc<Episode>, run_id: &str) -> AxResu
         episode: episode.clone(),
         support: inner.options.support.as_ref().map(|make| make()),
     };
-    agent.forward_with_cancellation(
+    if let Some(run) = &inner.options.run {
+        let result = run(
+            &mut client,
+            &episode.example,
+            Value::Object(options),
+            &episode.cancellation,
+        )?;
+        return Ok((result.prediction, Some((result.score, result.info))));
+    }
+    let mut agent = (inner.options.program)()?;
+    let signature = signature_from_record(&core_get(
+        &agent.state,
+        &CoreValue::from("signature"),
+        CoreValue::Null,
+    ))?;
+    let mut values = Map::new();
+    for field in &signature.inputs {
+        if let Some(value) = episode.example.get(&field.name) {
+            values.insert(field.name.clone(), value.clone());
+        }
+    }
+    let prediction = agent.forward_with_cancellation(
         &mut client,
         Value::Object(values),
         Value::Object(options),
         &episode.cancellation,
-    )
+    )?;
+    Ok((prediction, None))
 }
 
-// StepClient is the model the agent sees: support for the stages nobody
-// trains, the trainer for the rest.
-struct StepClient {
+/// The model a step-driven agent sees: the trainer for trained stages (and
+/// the stages routed to it), the support model for the rest. A run function
+/// passes it to every agent forward.
+pub struct StepClient {
     inner: Arc<Inner>,
     episode: Arc<Episode>,
     support: Option<Box<dyn AxAIClient>>,
@@ -611,7 +811,8 @@ impl StepClient {
             .get("stageIdentity")
             .or_else(|| options.get("stage_identity"))
             .cloned();
-        if !self.inner.stages.contains(&stage_of(identity.as_ref())) {
+        let stage = stage_of(identity.as_ref());
+        if route_of(&self.inner, &stage) == "support" {
             if let Some(support) = self.support.as_mut() {
                 return support.chat_with_options(request, options);
             }
@@ -638,8 +839,11 @@ impl StepClient {
                 return Err(abandoned());
             }
             if let Some(answer) = state.reply.take() {
+                if !stage.is_empty() {
+                    state.finish_reasons.push(answer.finish_reason.clone());
+                }
                 return Ok(json!({
-                    "results": [{"index": 0, "content": answer.text, "finish_reason": "stop"}],
+                    "results": [{"index": 0, "content": answer.text, "finish_reason": answer.finish_reason}],
                     "model_usage": {"ai": "ax-step", "model": "ax-step", "tokens": {
                         "promptTokens": answer.prompt_tokens,
                         "completionTokens": answer.completion_tokens,
@@ -665,10 +869,14 @@ impl AxAIClient for StepClient {
         "ax-step".to_string()
     }
 
-    // The prompts are rendered for no native functions and no streaming, as in
-    // the other Ax step servers.
+    // The prompts are rendered for the server's features: by default no native
+    // functions and no streaming, as in the other Ax step servers.
     fn get_features(&self, _model: Option<&str>) -> Value {
-        json!({"functions": false, "streaming": false})
+        self.inner
+            .options
+            .features
+            .clone()
+            .unwrap_or_else(|| json!({"functions": false, "streaming": false}))
     }
 
     fn embed(&mut self, _request: Value) -> AxResult<Value> {
