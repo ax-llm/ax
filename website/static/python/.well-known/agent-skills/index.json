@@ -6,7 +6,7 @@
       "type": "archive",
       "description": "Use when writing Python code with `axllm` for using the generated Ax package, factory functions, package docs, examples, and API reference.",
       "url": "ax-python-llm/skill.tar.gz",
-      "digest": "sha256:0a2eea4d208b1672fad9cc5fa95548442ed90a712f5c46f8eb96ad05ab2d4fed"
+      "digest": "sha256:da9265fc7878cf7a24f1b5bf57c21dab59b06567d4f87456e77f268cccb1e3f1"
     },
     {
       "name": "ax-python-ai",
@@ -76,7 +76,7 @@
       "type": "skill-md",
       "description": "Use when writing Python code with `axllm` for agent tracing, centralized and multi-tenant usage accounting, action logs, runtime diagnostics, replay, and production debugging.",
       "url": "ax-python-agent-observability/SKILL.md",
-      "digest": "sha256:a3c70fb25c008049d41c291badde07049256fbef6d5a3215d0828ac4014ca6e5"
+      "digest": "sha256:4897d11e58890a51ffb16cbd97eb5cedf8c592f3fb735936e2e54229ce7392f8"
     },
     {
       "name": "ax-python-agent-optimize",

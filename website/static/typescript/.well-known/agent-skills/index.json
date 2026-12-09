@@ -6,7 +6,7 @@
       "type": "archive",
       "description": "Build or debug TypeScript LLM applications with @ax-llm/ax. Use for Ax providers, structured generation, signatures, agents and tools, memory, MCP, workflows, audio, and optimization.",
       "url": "ax-llm/skill.tar.gz",
-      "digest": "sha256:2e2f92e897cf49891add83934c036bbcad8d8b690e501ded62daf8d3fb712873"
+      "digest": "sha256:8b08de3662ecde8fe80272c2f4ad5116d606434e09feb7e7f06e207b9503b52b"
     },
     {
       "name": "ax-ai",
@@ -81,9 +81,9 @@
     {
       "name": "ax-agent-observability",
       "type": "skill-md",
-      "description": "This skill helps an LLM generate correct AxAgent observability code using @ax-llm/ax. Use when the user asks about axGlobals.onUsage, usageContext, centralized or multi-tenant usage accounting, actorTurnCallback, onContextEvent, agentStatusCallback, onFunctionCall, reportSuccess, reportFailure, getChatLog(), getUsage(), resetUsage(), debug traces, progress updates, or telemetry for AxAgent runs.",
+      "description": "This skill helps an LLM generate correct AxAgent observability code using @ax-llm/ax. Use when the user asks about axGlobals.onUsage, usageContext, stageIdentity, onTurnRecord, turn records for training, getReplyContract, per-stage model routing, centralized or multi-tenant usage accounting, actorTurnCallback, onContextEvent, agentStatusCallback, onFunctionCall, reportSuccess, reportFailure, getChatLog(), getUsage(), resetUsage(), debug traces, progress updates, or telemetry for AxAgent runs.",
       "url": "ax-agent-observability/SKILL.md",
-      "digest": "sha256:cb162b6d9db96d1042856ca37e3de727f81b5ea65f6fa14e658080aa352757ca"
+      "digest": "sha256:d9a4b9002629d6b68e06ef8242a88963f0824a6905ec29b18c48312fac5f163f"
     },
     {
       "name": "ax-agent-optimize",
