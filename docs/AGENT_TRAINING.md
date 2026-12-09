@@ -47,9 +47,10 @@ See `src/examples/typescript/short-agents/turn-records.ts`.
 ## 2. `axllm.train` (Python, no extra dependencies)
 
 `axllm.train` runs an agent on your examples with the model being trained (the
-*policy*) answering the stages you train, by default only the executor. A
-separate `support` model answers the other stages; without one, the policy
-answers them too, untrained.
+*policy*) answering the stages you train, by default only the executor
+(`axllm.train.tinker_sdk.grpo_train` trains every stage unless you name
+them). A separate `support` model answers the other stages; without one, the
+policy answers them too, untrained.
 
 | Function | What it gives you |
 | :--- | :--- |
@@ -224,10 +225,10 @@ prediction = make_agent().forward(ai, {"question": "What is 2 + 3?"})
 
 | Name | What it does |
 | :--- | :--- |
-| `TinkerPolicy(sampling_client, renderer, max_tokens=, temperature=)` | An `axllm.train` policy: renders the prompt with the model's chat template, samples one sequence, and returns a `Completion` with the reply text, the prompt and sampled token ids and their log-probabilities |
+| `TinkerPolicy(sampling_client, renderer, max_tokens=, temperature=)` | An `axllm.train` policy: renders the prompt with the model's chat template, samples one sequence, and returns a `Completion` with the reply text (no thinking, no special tokens), the prompt and sampled token ids and their log-probabilities |
 | `TinkerAI(sampling_client, renderer, max_tokens=, temperature=0)` | An Ax AI client on a `SamplingClient`, for `ax`, agents and flows; reports token usage; a request's `max_tokens` and `temperature` override the defaults |
 | `sft_train(training_client, rows, renderer, epochs=, batch_size=, learning_rate=)` | Supervised fine-tuning on `sft_records` rows: one `forward_backward` (`cross_entropy`) and one `optim_step` per batch, weight on the last message only (`sft_datums` builds the datums) |
-| `grpo_train(training_client, program, examples, metric=, renderer=, group_size=, ...)` | GRPO: each step saves the weights for sampling, plays `group_size` runs of each example with a `TinkerPolicy`, and trains with `importance_sampling` |
+| `grpo_train(training_client, program, examples, metric=, renderer=, group_size=, stages=, ...)` | GRPO: each step saves the weights for sampling, plays `group_size` runs of each example with a `TinkerPolicy`, and trains with `importance_sampling`; every stage is trained unless `stages` names some |
 | `save_checkpoint(training_client, name)` | Saves the weights for sampling and returns their `tinker://` path; the loops do this at the end when given `save_as` |
 | `ai_from_checkpoint(path_or_sampling_client, renderer=, renderer_name=, base_model=, service_client=)` | A `TinkerAI` for saved weights; without a renderer it builds the base model's recommended one |
 
@@ -238,8 +239,14 @@ the sampler's log-probabilities (`run_datums`, which uses the cookbook's
 `trajectory_to_data`): a retry after a refused reply extends the prompt it
 corrects and joins its datum, and an executor turn rendered afresh starts a
 new one. Runs play `concurrency` at a time (8 by default), so `program` is a
-function returning a fresh agent. Without a `support` model the policy answers
-the stages you do not train as well, untrained. Each step reports
+function returning a fresh agent. Without `stages`, every stage is trained:
+the policy answers every stage call, and each turn the program records
+(distiller, executor turns, responder) is trained. Name `stages` to train only
+those; the policy then answers the others too, untrained, unless a `support`
+model answers them, so a `support` model needs `stages`. A `RemoteAgent`
+trains the stages its step server was given. To fine-tune the same stages
+with `sft_train`, pass them to `sft_records`, which keeps only executor turns
+by default. Each step reports
 `mean_score`, `runs`, `run_errors`, `groups_skipped`, `datums`, `tokens`,
 `trained_turns`, `coverage` (the share of trained turns that carried a
 gradient), `sampled_tokens`, `prompt_tokens` and Tinker's own metrics.
@@ -254,6 +261,16 @@ unretried access check and raises `tinker.BillingError` at once, so call it
 before a job. A timeout or a billing, key or permission error ends a loop with
 that error. A `TinkerPolicy` that hits one raises it at once on every later
 call, so runs playing at the same time stop together.
+
+Both read a reply the way the renderer parses it, without its thinking. A
+reply the renderer cannot parse (it stopped on a request's own stop sequence,
+or ran out of tokens mid-structure) is read token by token, without the
+renderer's special tokens and without any thinking, finished or not. A reply
+cut off at `max_tokens` comes back with no text and finish reason `length`:
+an `ax` program then fails with "Max tokens reached before completion" and an
+agent asks the stage again, instead of retrying a half-written answer as a
+validation error. What the reply had written outside its thinking is kept in
+the `Completion`'s `extra["partial_text"]`, and its tokens are still trained.
 
 `examples/tinker_sdk_no_key.py` runs SFT, a GRPO step and the checkpoint
 hand-off against stand-in Tinker clients, with no key.

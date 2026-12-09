@@ -14,6 +14,7 @@ a Tinker ``TrainingClient`` and ``SamplingClient`` itself:
 * :func:`grpo_train` -- GRPO on your examples and metric: each step plays
   ``group_size`` runs of each example with the current weights and trains on
   the runs' own sampled tokens with Tinker's ``importance_sampling`` loss.
+  Every stage the program records is trained unless you name ``stages``.
 * :func:`save_checkpoint` and :func:`ai_from_checkpoint` -- save the weights
   for sampling and get a ``tinker://`` path back, and turn that path into an
   Ax client.
@@ -31,6 +32,7 @@ from __future__ import annotations
 import dataclasses
 import math
 import random
+import re
 import warnings
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as _FutureTimeout
@@ -40,7 +42,7 @@ from typing import Any, Callable, Iterable, Mapping, Sequence
 import tinker
 from tinker_cookbook import model_info, renderers
 from tinker_cookbook.completers import TokensWithLogprobs
-from tinker_cookbook.renderers import TrainOnWhat, get_text_content
+from tinker_cookbook.renderers import ParseTermination, TrainOnWhat, get_text_content
 from tinker_cookbook.rl.data_processing import trajectory_to_data
 from tinker_cookbook.rl.types import Trajectory, Transition
 from tinker_cookbook.supervised.common import compute_mean_nll
@@ -49,7 +51,6 @@ from tinker_cookbook.tokenizer_utils import get_tokenizer
 
 from ..ai import AxBaseAI, AxUnsupportedCapabilityError
 from . import (
-    DEFAULT_STAGES,
     Completion,
     Group,
     Metric,
@@ -133,6 +134,46 @@ def _adam(learning_rate: float) -> tinker.AdamParams:
     return tinker.AdamParams(learning_rate=learning_rate, beta1=0.9, beta2=0.95, eps=1e-8)
 
 
+# A thinking block written as text (Qwen3, DeepSeek): closed, or cut off at the end of the reply.
+_THINK_BLOCK = re.compile(r"<think>.*?(?:</think>|\Z)", re.DOTALL)
+
+
+def _special_token_test(tokenizer: Any) -> Callable[[int], bool]:
+    """Whether a token id is one of the tokenizer's special tokens."""
+    tml = getattr(tokenizer, "tml_tokenizer", None)
+    if tml is not None and callable(getattr(tml, "is_special_token", None)):
+        return lambda token: bool(tml.is_special_token(token))  # Inkling and other tml_renderers models
+    special = set(getattr(tokenizer, "all_special_ids", None) or ())
+    for token, added in (getattr(tokenizer, "added_tokens_decoder", None) or {}).items():
+        if getattr(added, "special", False):
+            special.add(int(token))
+    return special.__contains__
+
+
+def _visible_text(tokens: Sequence[int], tokenizer: Any, is_special: Callable[[int], bool]) -> str:
+    """The reply's text with the special tokens and every thinking block taken out.
+
+    Special tokens split the reply into spans; a span opened by a thinking
+    token (one whose name says ``think``, such as Inkling's
+    ``<|content_thinking|>``, but not a closing ``</think>``) is thinking,
+    finished or cut off, and is dropped.
+    """
+    spans: list[str] = []
+    run: list[int] = []
+    thinking = False
+    for token in [*tokens, None]:
+        if token is not None and not is_special(token):
+            run.append(token)
+            continue
+        if run and not thinking:
+            spans.append(tokenizer.decode(run))
+        run = []
+        if token is not None:
+            name = tokenizer.decode([token]).strip().lower()
+            thinking = "think" in name and not name.startswith("</")
+    return _THINK_BLOCK.sub("", "".join(spans)).strip()
+
+
 @dataclass
 class TrainResult:
     """What a training loop did: one metrics dict per optimizer step.
@@ -150,9 +191,18 @@ class TinkerPolicy:
 
     Each observation's messages are rendered with ``renderer`` (the model's
     chat template), one sequence is sampled, and the reply text is what the
-    renderer parses out of it (without any thinking). The :class:`Completion`
-    keeps the exact prompt ids, the sampled ids and their log-probabilities,
-    which is what :func:`run_datums` trains on.
+    renderer parses out of it, without any thinking. A reply the renderer
+    cannot parse (it stopped on a request's own stop sequence, or ran out of
+    tokens mid-structure) is read token by token instead: the renderer's
+    special tokens are dropped and so is any thinking, finished or not.
+
+    A reply cut off at ``max_tokens`` comes back with ``finish_reason``
+    ``"length"`` and empty ``text``, which Ax reports as a cut-off (an agent
+    asks again) instead of trying to read a half-written answer. What it had
+    written outside its thinking is kept in ``extra["partial_text"]``.
+
+    The :class:`Completion` keeps the exact prompt ids, the sampled ids and
+    their log-probabilities, which is what :func:`run_datums` trains on.
 
     Each sample waits at most ``timeout`` seconds. Once a call fails in a way
     no retry fixes (a timeout, or a billing, authentication or permission
@@ -170,6 +220,7 @@ class TinkerPolicy:
         self.max_tokens = max_tokens
         self.temperature = temperature
         self.stop = list(stop) if stop is not None else list(renderer.get_stop_sequences())
+        self._special = _special_token_test(getattr(renderer, "tokenizer", None))
 
     def __call__(self, observation: Observation) -> Completion:
         return self.complete(chat_messages(observation.messages))
@@ -197,21 +248,34 @@ class TinkerPolicy:
         tokens = [int(token) for token in sequence.tokens]
         logprobs = None if sequence.logprobs is None else [float(value) for value in sequence.logprobs]
         message, termination = self.renderer.parse_response(tokens)
+        text = self._reply_text(tokens, message, termination)
+        cut = sequence.stop_reason == "length"
         prompt_ids = prompt.to_ints()
+        extra = {
+            "stop_reason": sequence.stop_reason,
+            "termination": str(termination),
+            "sequence_id": getattr(sequence, "sequence_id", None),
+            "prompt_cache_hit_tokens": int(getattr(response, "prompt_cache_hit_tokens", 0) or 0),
+        }
+        if cut:
+            extra["partial_text"] = text
         return Completion(
-            text=get_text_content(message),
+            text="" if cut else text,
             prompt_ids=prompt_ids,
             completion_ids=tokens,
             logprobs=logprobs,
             prompt_tokens=len(prompt_ids),
             completion_tokens=len(tokens),
-            extra={
-                "stop_reason": sequence.stop_reason,
-                "termination": str(termination),
-                "sequence_id": getattr(sequence, "sequence_id", None),
-                "prompt_cache_hit_tokens": int(getattr(response, "prompt_cache_hit_tokens", 0) or 0),
-            },
+            extra=extra,
+            finish_reason="length" if cut else "stop",
         )
+
+    def _reply_text(self, tokens: list[int], message: Mapping[str, Any], termination: Any) -> str:
+        content = message.get("content")
+        if not isinstance(content, str) or termination != ParseTermination.MALFORMED:
+            return get_text_content(message)  # parsed: the text parts, without thinking
+        # The renderer fell back to the raw decoded reply, special tokens and thinking included.
+        return _visible_text(tokens, self.renderer.tokenizer, self._special)
 
 
 class TinkerAI(AxBaseAI):
@@ -225,6 +289,12 @@ class TinkerAI(AxBaseAI):
 
     Function calling is off: Ax describes the functions in the prompt and reads
     the calls from the reply, as for any model without native tool calls.
+
+    A reply cut off at the token limit is returned with ``finish_reason``
+    ``"length"`` and no content, so Ax raises "Max tokens reached before
+    completion" (and an agent asks again) rather than retrying a half-written
+    answer as a validation error. See :class:`TinkerPolicy` for how replies
+    are read.
     """
 
     def __init__(self, sampling_client: Any, renderer: renderers.Renderer, *, max_tokens: int = 1024,
@@ -264,9 +334,8 @@ class TinkerAI(AxBaseAI):
         messages = chat_messages(request.get("chat_prompt") or request.get("chatPrompt") or [])
         completion = self.policy.complete(messages, max_tokens=max_tokens, temperature=config.get("temperature"),
                                           stop=stop or None)
-        finish = "length" if completion.extra.get("stop_reason") == "length" else "stop"
         return {
-            "results": [{"index": 0, "content": completion.text, "finish_reason": finish}],
+            "results": [{"index": 0, "content": completion.text, "finish_reason": completion.finish_reason}],
             "model_usage": {
                 "ai": self.name,
                 "model": str(request.get("model") or self.model),
@@ -386,6 +455,11 @@ def sft_train(training_client: Any, rows: Sequence[Mapping[str, Any]], renderer:
               timeout: float | None = DEFAULT_TIMEOUT) -> TrainResult:
     """Supervised fine-tuning on ``sft_records(..., prompt_completion=True)`` rows.
 
+    The rows decide which stages are trained: ``sft_records`` keeps executor
+    turns unless given ``stages``. To train the stages :func:`grpo_train`
+    trains by default (every one the program recorded), pass them, for
+    example ``stages={turn.stage for run in runs for turn in run.turns}``.
+
     One ``forward_backward`` (``cross_entropy``) and one ``optim_step`` per
     batch of ``batch_size`` rows, for ``epochs`` passes; rows are shuffled per
     epoch unless ``shuffle_seed`` is None. Each step's metrics hold the batch
@@ -431,6 +505,9 @@ def sft_train(training_client: Any, rows: Sequence[Mapping[str, Any]], renderer:
 def run_datums(run: Run, advantage: float, *, include_provenance: bool = True) -> list[tinker.Datum]:
     """``importance_sampling`` datums for one run's trained turns, all at ``advantage``.
 
+    The trained turns are the ones the rollout marked trained: with
+    :func:`grpo_train`'s default, every turn the program recorded.
+
     The turns become a cookbook trajectory and the cookbook's own
     ``trajectory_to_data`` builds the datums: one datum while each turn's
     prompt extends the sequence so far (a retry after a refused reply), and a
@@ -468,8 +545,15 @@ def _without_mask(datum: tinker.Datum) -> tinker.Datum:
     return dataclasses.replace(datum, loss_fn_inputs={k: v for k, v in datum.loss_fn_inputs.items() if k != "mask"})
 
 
+def _every_stage_trained(run: Run) -> Run:
+    # Played with no stage marked trained and no support model, so the policy answered every
+    # stage call; each turn the program recorded is now trained, whatever its stage.
+    return dataclasses.replace(run, turns=[dataclasses.replace(turn, trained=turn.completion is not None)
+                                           for turn in run.turns])
+
+
 def _play(program: Any, batch: Sequence[Mapping[str, Any]], *, group_size: int, policy: TinkerPolicy,
-          concurrency: int, run_options: dict[str, Any]) -> list[Group]:
+          concurrency: int, run_options: dict[str, Any], every_stage: bool) -> list[Group]:
     jobs = [example for example in batch for _ in range(group_size)]
     if concurrency <= 1:
         runs = [rollout(program, example, policy=policy, **run_options) for example in jobs]
@@ -482,6 +566,8 @@ def _play(program: Any, batch: Sequence[Mapping[str, Any]], *, group_size: int, 
             pool.shutdown(wait=True, cancel_futures=True)
             raise
         pool.shutdown(wait=True)
+    if every_stage:
+        runs = [_every_stage_trained(run) for run in runs]
     return [Group(example=dict(example), runs=runs[index * group_size:(index + 1) * group_size])
             for index, example in enumerate(batch)]
 
@@ -490,7 +576,7 @@ def grpo_train(training_client: Any, program: Any, examples: Sequence[Mapping[st
                metric: Metric | None, renderer: renderers.Renderer, group_size: int = 8,
                groups_per_step: int | None = None, steps: int | None = None, learning_rate: float = 4e-5,
                max_tokens: int = 1024, temperature: float = 1.0, support: Any = None,
-               stages: Iterable[str] = DEFAULT_STAGES, features: Mapping[str, Any] | None = None,
+               stages: Iterable[str] | None = None, features: Mapping[str, Any] | None = None,
                forward_options: Mapping[str, Any] | None = None, error_score: float = 0.0,
                loss_fn: str = "importance_sampling", loss_fn_config: Mapping[str, Any] | None = None,
                concurrency: int = 8, save_as: str | None = None,
@@ -511,9 +597,14 @@ def grpo_train(training_client: Any, program: Any, examples: Sequence[Mapping[st
     Examples are taken ``groups_per_step`` at a time (all of them, up to 8, by
     default) and cycled; ``steps`` defaults to one pass. ``program`` is a
     function returning a fresh agent (runs play ``concurrency`` at a time, and
-    an agent runs one forward at a time) or a ``RemoteAgent``. ``support``
-    answers the stages you do not train; without it the policy answers them
-    too, untrained.
+    an agent runs one forward at a time) or a ``RemoteAgent``.
+
+    Without ``stages`` every stage is trained: the policy answers every stage
+    call and each turn the program records (distiller, executor, responder,
+    whatever it ran) is trained. Name ``stages`` to train only those; the
+    policy then answers the others too, untrained, unless ``support`` answers
+    them. ``support`` therefore needs ``stages``. A ``RemoteAgent`` trains
+    the stages its step server was given.
 
     Each step's metrics: ``mean_score``, ``runs``, ``run_errors``,
     ``groups_skipped`` (all runs scored the same), ``datums``, ``tokens``
@@ -535,13 +626,21 @@ def grpo_train(training_client: Any, program: Any, examples: Sequence[Mapping[st
     if temperature == 0.0:
         warnings.warn("sampling at temperature 0 makes every run in a group alike, and GRPO learns nothing "
                       "from a group that scored the same", stacklevel=2)
+    every_stage = stages is None
+    if every_stage and _is_remote(program):
+        stages, every_stage = tuple(program.stages), False
+    if every_stage and support is not None:
+        raise ValueError("support answers the stages you do not train, so name the trained stages "
+                         "(stages=...) to give a support model; without stages every stage is trained")
     client = _ready(training_client, timeout)
     examples = [dict(example) for example in examples]
     per_step = groups_per_step or min(len(examples), 8)
     per_pass = math.ceil(len(examples) / per_step)
     total = steps if steps is not None else per_pass
-    run_options = dict(metric=metric, support=support, stages=tuple(stages), features=features,
-                       forward_options=forward_options, error_score=error_score)
+    # Every stage: no stage is marked trained while playing, so the policy answers every call,
+    # and each recorded turn is marked trained afterwards (_every_stage_trained).
+    run_options = dict(metric=metric, support=support, stages=() if every_stage else tuple(stages),
+                       features=features, forward_options=forward_options, error_score=error_score)
     result = TrainResult()
     for step in range(total):
         start = (step % per_pass) * per_step
@@ -550,7 +649,7 @@ def grpo_train(training_client: Any, program: Any, examples: Sequence[Mapping[st
         policy = TinkerPolicy(sampling_client, renderer, max_tokens=max_tokens, temperature=temperature,
                               timeout=timeout)
         groups = _play(program, batch, group_size=group_size, policy=policy, concurrency=concurrency,
-                       run_options=run_options)
+                       run_options=run_options, every_stage=every_stage)
 
         data: list[tinker.Datum] = []
         skipped = trained_turns = signal_turns = 0

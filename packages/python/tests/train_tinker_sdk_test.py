@@ -11,7 +11,9 @@ and the datum builders are the cookbook's; the agents are real Ax agents
 whose parser reads every reply.
 
 Skipped unless the Tinker SDK, the cookbook and the tiny test model are
-installed (``pip install axllm[tinker]``).
+installed (``pip install axllm[tinker]``). The cut-off tests also use the
+tokenizer and ``tml_v0`` renderer of Tinker's free Inkling model, and are
+skipped without them.
 """
 
 from __future__ import annotations
@@ -45,6 +47,15 @@ except Exception as error:  # pragma: no cover - environment dependent
     SKIP_REASON = f"the Tinker SDK, the cookbook or the tiny test model is unavailable: {error}"
 else:
     SKIP_REASON = ""
+
+INKLING = "thinkingmachines/Inkling-2-Mini:peft:65536:free"
+try:
+    INKLING_TOKENIZER = get_tokenizer(INKLING)
+except Exception as error:  # pragma: no cover - environment dependent
+    INKLING_TOKENIZER = None
+    INKLING_SKIP_REASON = f"the Inkling tokenizer is unavailable: {error}"
+else:
+    INKLING_SKIP_REASON = ""
 
 from train_test import EXAMPLE, Support, exact, make_agent, reply  # noqa: E402
 
@@ -155,6 +166,29 @@ def as_list(tensor):
     return [float(value) for value in tensor.tolist()]
 
 
+class TokenSampler:
+    """Stands in for ``tinker.SamplingClient``: answers each call with the next (token ids, stop reason)."""
+
+    def __init__(self, replies):
+        self.replies = iter(replies)
+        self.requests = []
+
+    def sample(self, prompt, num_samples, sampling_params, **options):
+        self.requests.append((prompt, num_samples, sampling_params))
+        ids, reason = next(self.replies)
+        sequence = types.SampledSequence(stop_reason=reason, sequence_id=f"seq-{len(self.requests)}",
+                                         tokens_np=np.array(ids, dtype=np.int32),
+                                         logprobs_np=np.full(len(ids), -0.2, dtype=np.float32))
+        return done(types.SampleResponse(sequences=[sequence]))
+
+
+def trained_text(tokenizer, datum):
+    """The tokens a datum carries an advantage on, decoded."""
+    advantages = datum.loss_fn_inputs["advantages"].tolist()
+    targets = datum.loss_fn_inputs["target_tokens"].tolist()
+    return tokenizer.decode([int(t) for t, a in zip(targets, advantages) if a])
+
+
 @unittest.skipIf(MODEL is None, SKIP_REASON)
 class TinkerSdkTest(unittest.TestCase):
     def setUp(self):
@@ -218,6 +252,63 @@ class TinkerSdkTest(unittest.TestCase):
         self.assertEqual(prediction["answer"], "5")
         # Distiller, executor, responder: all sampled from the one model.
         self.assertEqual(len(sampler.requests), 3)
+
+    def test_an_agent_asks_again_after_a_cut_off_reply(self):
+        from axllm.train import rollout
+        from axllm.train.tinker_sdk import TinkerAI, TinkerPolicy, run_datums
+
+        def cut_once(script):
+            state = {"cut": False}
+
+            def answer(prompt):
+                if "Executor Request" in prompt and not state["cut"]:
+                    state["cut"] = True
+                    return "<think>\nThe user asks for 2 + 3, so the", "length"
+                return script(prompt)
+
+            return answer
+
+        # As an Ax client: the cut-off executor reply is asked again, and the agent finishes.
+        sampler = self.sampler(cut_once(agent_script(self.program)))
+        prediction = self.program.forward(TinkerAI(sampler, self.renderer), {"question": "What is 2 + 3?"})
+        self.assertEqual(prediction["answer"], "5")
+        self.assertEqual(len(sampler.requests), 4)  # distiller, executor cut off, executor again, responder
+
+        # As a training policy: the cut-off turn is refused without a correction and is still trained.
+        run = rollout(make_agent(), EXAMPLE, policy=TinkerPolicy(self.sampler(cut_once(agent_script(self.program))),
+                                                                 self.renderer), metric=exact)
+        self.assertEqual(run.score, 1.0)
+        executor = [turn for turn in run.turns if turn.stage == "executor"]
+        self.assertEqual([turn.accepted for turn in executor], [False, True])
+        self.assertIsNone(executor[0].correction)
+        cut = executor[0].completion
+        self.assertEqual((cut.text, cut.finish_reason, cut.extra["partial_text"]), ("", "length", ""))
+        self.assertEqual(self.tokenizer.decode(cut.completion_ids), "<think>\nThe user asks for 2 + 3, so the")
+        # Asked again with the same prompt, so the cut-off reply is a datum of its own.
+        data = run_datums(run, 1.0)
+        self.assertEqual(len(data), 2)
+        self.assertEqual(trained_text(self.tokenizer, data[0]), "<think>\nThe user asks for 2 + 3, so the")
+
+    def test_unparsed_replies_lose_special_tokens_and_thinking(self):
+        from axllm.train.tinker_sdk import _visible_text
+
+        class Pieces:
+            """A tokenizer whose token ids are indexes into a list of pieces."""
+
+            def __init__(self, *pieces):
+                self.pieces = pieces
+
+            def decode(self, ids):
+                return "".join(self.pieces[i] for i in ids)
+
+        tokens = Pieces("<s>", "<think>", "</think>", "Plan it.", "Answer: 5", "\n")
+        special = {0, 1, 2}.__contains__
+        self.assertEqual(_visible_text([0, 1, 3, 2, 5, 4, 0], tokens, special), "Answer: 5")
+        self.assertEqual(_visible_text([0, 1, 3], tokens, special), "")  # thinking cut off
+        # A thinking block written as text rather than special tokens, closed or cut off.
+        text = Pieces("<think>\nPlan it.", "</think>\n\nAnswer: 5")
+        self.assertEqual(_visible_text([0, 1], text, lambda token: False), "Answer: 5")
+        self.assertEqual(_visible_text([0], text, lambda token: False), "")
 
     def test_sft_datums_are_the_cookbooks_with_weight_on_the_reply(self):
         from axllm.train import rollout, sft_records
@@ -334,8 +425,10 @@ class TinkerSdkTest(unittest.TestCase):
         sampler = self.sampler(agent_script(self.program, answers))
         trainer = ScriptedTrainer(sampler)
         examples = [EXAMPLE, {"question": "What is 1 + 1?", "answer": "2"}]
+        # Named stages win over the default: only the executor's turns are trained.
         result = grpo_train(trainer, make_agent, examples, metric=exact, renderer=self.renderer, group_size=2,
-                            steps=1, learning_rate=1e-5, concurrency=4, save_as="grpo-final")
+                            steps=1, learning_rate=1e-5, concurrency=4, save_as="grpo-final",
+                            stages=("executor",))
         [step] = result.steps
         self.assertEqual((step["runs"], step["groups_skipped"], step["datums"]), (4, 1, 2))
         self.assertEqual(step["mean_score"], 0.75)
@@ -356,12 +449,37 @@ class TinkerSdkTest(unittest.TestCase):
         self.assertEqual(result.checkpoint, "tinker://scripted-run/sampler_weights/grpo-final")
         self.assertEqual(len(trainer.wire), 1)
 
+    def test_grpo_trains_every_recorded_stage_by_default(self):
+        from axllm.train.tinker_sdk import grpo_train
+
+        counts = {}
+
+        def answers(question):
+            counts[question] = counts.get(question, 0) + 1
+            return "5" if counts[question] % 2 else "6"
+
+        sampler = self.sampler(agent_script(self.program, answers))
+        trainer = ScriptedTrainer(sampler)
+        result = grpo_train(trainer, make_agent, [EXAMPLE], metric=exact, renderer=self.renderer, group_size=2,
+                            steps=1, concurrency=1)
+        [step] = result.steps
+        # Each run recorded a distiller, an executor and a responder turn, and all of them are trained.
+        self.assertEqual((step["runs"], step["trained_turns"], step["coverage"]), (2, 6, 1.0))
+        # Each stage renders its own prompt, so every turn is a datum of its own.
+        [(_, data, _, _)] = trainer.called("forward_backward")
+        self.assertEqual(len(data), 6)
+        texts = [trained_text(self.tokenizer, datum) for datum in data]
+        self.assertEqual(sum("Answer the question" in text for text in texts), 2)  # the distiller
+        self.assertEqual(sum("final('answer'" in text for text in texts), 2)  # the executor
+        responder = sorted(found.group(0) for found in (re.search(r"Answer: \d", text) for text in texts) if found)
+        self.assertEqual(responder, ["Answer: 5", "Answer: 6"])
+
     def test_grpo_with_no_signal_sends_nothing(self):
         from axllm.train.tinker_sdk import grpo_train
 
         trainer = ScriptedTrainer(self.sampler(agent_script(self.program)))
         result = grpo_train(trainer, make_agent, [EXAMPLE], metric=exact, renderer=self.renderer, group_size=2,
-                            steps=2, support=Support(), concurrency=1)
+                            steps=2, support=Support(), stages=("executor",), concurrency=1)
         self.assertEqual([step["groups_skipped"] for step in result.steps], [1, 1])
         self.assertEqual(trainer.called("forward_backward"), [])
         self.assertEqual(len(trainer.called("save_weights_and_get_sampling_client")), 2)
@@ -374,6 +492,10 @@ class TinkerSdkTest(unittest.TestCase):
             grpo_train(trainer, make_agent, [EXAMPLE], metric=exact, renderer=self.renderer, group_size=1)
         with self.assertRaisesRegex(TypeError, "fresh agent"):
             grpo_train(trainer, self.program, [EXAMPLE], metric=exact, renderer=self.renderer, group_size=2)
+        # Without stages every stage is trained, which leaves a support model nothing to answer.
+        with self.assertRaisesRegex(ValueError, "stages"):
+            grpo_train(trainer, make_agent, [EXAMPLE], metric=exact, renderer=self.renderer, group_size=2,
+                       support=Support())
 
     def test_checkpoint_to_ai(self):
         from axllm import ax
@@ -473,6 +595,75 @@ class TinkerSdkTest(unittest.TestCase):
             with self.assertRaises(tinker.BillingError):
                 check_access()
         check.assert_called_once_with()
+
+
+@unittest.skipIf(MODEL is None or INKLING_TOKENIZER is None, SKIP_REASON or INKLING_SKIP_REASON)
+class InklingReplyTest(unittest.TestCase):
+    """Replies of Tinker's free Inkling model, cut off and whole, in its real tokens."""
+
+    def setUp(self):
+        self.renderer = renderers.get_renderer("tml_v0", tokenizer=INKLING_TOKENIZER)
+        messages = [{"role": "user", "content": "What is 2 + 3?"},
+                    {"role": "assistant", "content": [
+                        {"type": "thinking", "thinking": "The user asks for 2 + 3, which is 5."},
+                        {"type": "text", "text": "Answer: 5"}]}]
+        model_input, weights = self.renderer.build_supervised_example(
+            messages, train_on_what=TrainOnWhat.LAST_ASSISTANT_MESSAGE)
+        self.reply = [token for token, weight in zip(model_input.to_ints(), weights.tolist()) if weight > 0]
+        names = [INKLING_TOKENIZER.decode([token]) for token in self.reply]
+        self.assertEqual(names[-2:], ["<|end_message|>", "<|content_model_end_sampling|>"])
+        # Cut off a few words into the thinking block, as seen live.
+        self.in_thinking = self.reply[:names.index("<|content_thinking|>") + 4]
+
+    def complete(self, tokens, stop_reason):
+        from axllm.train.tinker_sdk import TinkerPolicy
+
+        policy = TinkerPolicy(TokenSampler([(tokens, stop_reason)]), self.renderer)
+        return policy.complete([{"role": "user", "content": "What is 2 + 3?"}])
+
+    def test_reply_text_has_no_special_tokens_and_no_thinking(self):
+        whole = self.complete(self.reply, "stop")
+        self.assertEqual((whole.text, whole.finish_reason, whole.extra["termination"]),
+                         ("Answer: 5", "stop", "stop_sequence"))
+        # Stopped (on a request's own stop sequence, say) before the message closed: the
+        # renderer falls back to the raw decoded reply, which is read token by token.
+        raw, _ = self.renderer.parse_response(self.reply[:-2])
+        self.assertIn("<|content_thinking|>", raw["content"])
+        unclosed = self.complete(self.reply[:-2], "stop")
+        self.assertEqual((unclosed.text, unclosed.finish_reason, unclosed.extra["termination"]),
+                         ("Answer: 5", "stop", "malformed"))
+        self.assertEqual(self.complete(self.in_thinking, "stop").text, "")
+
+    def test_a_cut_off_reply_is_empty_and_finishes_on_length(self):
+        # The live case: the raw fallback holds the special tokens and the unfinished thinking.
+        raw, termination = self.renderer.parse_response(self.in_thinking)
+        self.assertEqual(str(termination), "malformed")
+        self.assertTrue(raw["content"].startswith("<|message_model|><|content_thinking|>The user"), raw)
+        cut = self.complete(self.in_thinking, "length")
+        self.assertEqual((cut.text, cut.finish_reason, cut.extra["partial_text"]), ("", "length", ""))
+        self.assertEqual(cut.completion_ids, self.in_thinking)
+        # Cut off in the answer: the answer so far is kept aside, without the thinking.
+        late = self.complete(self.reply[:-3], "length")
+        self.assertEqual((late.text, late.finish_reason), ("", "length"))
+        self.assertTrue(late.extra["partial_text"].startswith("Answer"), late.extra)
+        self.assertNotIn("<|", late.extra["partial_text"])
+
+    def test_a_cut_off_reply_ends_an_ax_program_as_a_cut_off(self):
+        from axllm import ax
+        from axllm.train.tinker_sdk import TinkerAI
+
+        # Two output fields, so the raw text of a cut-off reply would not parse as an answer.
+        sampler = TokenSampler([(self.in_thinking, "length")] * 4)
+        with self.assertRaises(Exception) as caught:
+            ax("question:string -> working:string, answer:string").forward(TinkerAI(sampler, self.renderer),
+                                                                            {"question": "What is 2 + 3?"})
+        chain, messages = caught.exception, []
+        while chain is not None and str(chain) not in messages:
+            messages.append(str(chain))
+            chain = chain.__cause__ or chain.__context__
+        self.assertTrue(any("Max tokens reached before completion" in message for message in messages), messages)
+        self.assertFalse(any("Required field" in message for message in messages), messages)
+        self.assertEqual(len(sampler.requests), 1)  # reported at once, not retried as a validation error
 
 
 if __name__ == "__main__":
