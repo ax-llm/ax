@@ -31,3 +31,42 @@ export function buildAgentStageIdentity(
     ...(runId !== undefined ? { runId } : {}),
   };
 }
+
+/**
+ * Counts a run's summarizer calls. `AxAgent` puts a fresh one in each run's
+ * options; the symbol survives the option spreads down to the actor loops and
+ * is ignored by JSON and cache keys.
+ */
+export const axAgentSummarizerTurns = Symbol('ax.agentSummarizerTurns');
+
+export type AxAgentSummarizerTurns = { next: number };
+
+/**
+ * Builds the identity of the agent's own helper calls, the trajectory and
+ * tombstone summarizers: stage `summarizer`, with the agent id of the stage
+ * that asked for the summary and a turn that counts the run's summarizer
+ * calls from 0.
+ */
+export function buildAgentSummarizerIdentity(
+  options:
+    | Readonly<{
+        executionPath?: string;
+        usageContext?: AxUsageContext;
+        [axAgentSummarizerTurns]?: AxAgentSummarizerTurns;
+      }>
+    | undefined
+): AxStageIdentity {
+  const counter = options?.[axAgentSummarizerTurns];
+  const turn = counter ? counter.next++ : 0;
+  const path = options?.executionPath;
+  const stagePath = /\/(?:distiller|executor|responder)$/;
+  const agentId = !path ? 'root' : path.replace(stagePath, '') || 'root';
+  const runId = options?.usageContext?.runId;
+  return {
+    agentId,
+    stage: 'summarizer',
+    componentId: 'agent.stage.summarizer',
+    turn,
+    ...(runId !== undefined ? { runId } : {}),
+  };
+}

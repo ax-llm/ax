@@ -2921,7 +2921,7 @@ def _run_agent_forward(fixture):
             forward_options.update(control_options)
             if forward_runtime is not None:
                 forward_options["runtime"] = forward_runtime
-            if "expected_turn_records" in fixture or "turn_record_error" in fixture:
+            if "expected_turn_records" in fixture or "turn_record_error" in fixture or "expected_turn_record_identities" in fixture:
                 def _record_turn(record):
                     if "turn_record_error" in fixture:
                         raise RuntimeError(fixture["turn_record_error"])
@@ -3187,6 +3187,10 @@ def _assert_agent_run_projections(fixture, ag, client, deltas, control_events, o
 def _assert_agent_turn_records(fixture, ag, turn_records):
     if "expected_turn_records" in fixture:
         _assert_equal(turn_records, fixture["expected_turn_records"], "turn records")
+    # The stage identity of each turn record, in order.
+    if "expected_turn_record_identities" in fixture:
+        identities = [record.get("identity") for record in turn_records]
+        _assert_equal(identities, fixture["expected_turn_record_identities"], "turn record identities")
     expected = fixture.get("expected_logged_session_options")
     if expected is None:
         return

@@ -14651,7 +14651,7 @@ fn run_agent_forward_contract_fixture(fixture: &Value) -> AxResult<()> {
         if let Some(options) = forward_options.as_object_mut() {
             install_semantic_observer(options, "onUsedSkills", "forward.used_skills", false);
             install_semantic_observer(options, "onUsedMemories", "forward.used_memories", false);
-            if fixture.get("expected_turn_records").is_some() || fixture.get("turn_record_error").is_some() {
+            if fixture.get("expected_turn_records").is_some() || fixture.get("turn_record_error").is_some() || fixture.get("expected_turn_record_identities").is_some() {
                 let records = turn_records.clone();
                 let failure = fixture.get("turn_record_error").and_then(Value::as_str).map(str::to_string);
                 options.insert(
@@ -15153,6 +15153,14 @@ fn agent_request_stage(request: &Value) -> &'static str {
 fn assert_agent_turn_records(agent: &AxAgent, fixture: &Value, turn_records: &[Value]) -> AxResult<()> {
     if let Some(expected) = fixture.get("expected_turn_records") {
         expect_json_equal("turn records", &Value::Array(turn_records.to_vec()), expected)?;
+    }
+    // The stage identity of each turn record, in order.
+    if let Some(expected) = fixture.get("expected_turn_record_identities") {
+        let identities: Vec<Value> = turn_records
+            .iter()
+            .map(|record| record.get("identity").cloned().unwrap_or(Value::Null))
+            .collect();
+        expect_json_equal("turn record identities", &Value::Array(identities), expected)?;
     }
     let Some(expected) = fixture.get("expected_logged_session_options") else {
         return Ok(());

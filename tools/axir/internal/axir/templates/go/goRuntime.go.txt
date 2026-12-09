@@ -18003,7 +18003,7 @@ func runConformanceAgentRuntimeReal(fixture map[string]Value) {
 	// The turn records the run hands onTurnRecord, in call order, checked as
 	// the scripted runner checks them.
 	turnRecords := []Value{}
-	if coreGet(fixture, "expected_turn_records", nil) != nil || coreGet(fixture, "turn_record_error", nil) != nil {
+	if coreGet(fixture, "expected_turn_records", nil) != nil || coreGet(fixture, "turn_record_error", nil) != nil || coreGet(fixture, "expected_turn_record_identities", nil) != nil {
 		forwardOptions["onTurnRecord"] = AxTurnRecordFn(func(record map[string]Value) error {
 			if message := coreGet(fixture, "turn_record_error", nil); message != nil {
 				return errors.New(display(message))
@@ -18413,7 +18413,7 @@ func runConformanceAgentForward(fixture map[string]Value) {
 		if forwardRuntime != nil {
 			forwardOptions["runtime"] = forwardRuntime
 		}
-		if coreGet(fixture, "expected_turn_records", nil) != nil || coreGet(fixture, "turn_record_error", nil) != nil {
+		if coreGet(fixture, "expected_turn_records", nil) != nil || coreGet(fixture, "turn_record_error", nil) != nil || coreGet(fixture, "expected_turn_record_identities", nil) != nil {
 			forwardOptions["onTurnRecord"] = AxTurnRecordFn(func(record map[string]Value) error {
 				if message := coreGet(fixture, "turn_record_error", nil); message != nil {
 					return errors.New(display(message))
@@ -18762,6 +18762,14 @@ func runConformanceAgentForward(fixture map[string]Value) {
 func assertAgentTurnRecords(ag *AxAgent, fixture map[string]Value, turnRecords []Value) {
 	if expected := coreGet(fixture, "expected_turn_records", nil); expected != nil {
 		assertEqual(turnRecords, expected, "turn records")
+	}
+	// The stage identity of each turn record, in order.
+	if expected := coreGet(fixture, "expected_turn_record_identities", nil); expected != nil {
+		identities := []Value{}
+		for _, record := range turnRecords {
+			identities = append(identities, coreGet(asMap(record), "identity", nil))
+		}
+		assertEqual(identities, expected, "turn record identities")
 	}
 	expected := coreGet(fixture, "expected_logged_session_options", nil)
 	if expected == nil {

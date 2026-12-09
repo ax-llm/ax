@@ -21576,6 +21576,7 @@ fn run_agent_forward_contract_fixture(fixture: &Value) -> AxResult<()> {
             install_semantic_observer(options, "onUsedMemories", "forward.used_memories", false);
             if fixture.get("expected_turn_records").is_some()
                 || fixture.get("turn_record_error").is_some()
+                || fixture.get("expected_turn_record_identities").is_some()
             {
                 let records = turn_records.clone();
                 let failure = fixture
@@ -22265,6 +22266,18 @@ fn assert_agent_turn_records(
         expect_json_equal(
             "turn records",
             &Value::Array(turn_records.to_vec()),
+            expected,
+        )?;
+    }
+    // The stage identity of each turn record, in order.
+    if let Some(expected) = fixture.get("expected_turn_record_identities") {
+        let identities: Vec<Value> = turn_records
+            .iter()
+            .map(|record| record.get("identity").cloned().unwrap_or(Value::Null))
+            .collect();
+        expect_json_equal(
+            "turn record identities",
+            &Value::Array(identities),
             expected,
         )?;
     }
@@ -120747,9 +120760,15 @@ fn _agent_apply_llm_tombstone_summary(args: &[CoreValue]) -> Result<CoreValue, A
     let mut v_instruction = CoreValue::Null;
     let mut v_kind = CoreValue::Null;
     let mut v_llm_input = CoreValue::Null;
+    let mut v_messages = CoreValue::Null;
     let mut v_pending = CoreValue::Null;
+    let mut v_request = CoreValue::Null;
+    let mut v_response = CoreValue::Null;
+    let mut v_summarizer_options = CoreValue::Null;
     let mut v_summary_chars = CoreValue::Null;
+    let mut v_sys = CoreValue::Null;
     let mut v_tombstone = CoreValue::Null;
+    let mut v_usr = CoreValue::Null;
     v_empty_list = CoreValue::new_list();
     v_entries = core_get(
         &v_state,
@@ -120770,12 +120789,39 @@ fn _agent_apply_llm_tombstone_summary(args: &[CoreValue]) -> Result<CoreValue, A
                 CoreValue::from(""),
             );
             v_instruction = CoreValue::from("You are an internal AxAgent tombstone summarizer.\n\nWrite the output as exactly one concise line.\n- Start with [TOMBSTONE]:\n- Summarize the resolved error and the successful fix.\n- Mention one failed approach to avoid when possible.\n- Do not include code fences, bullet points, or extra prose.\n- Keep it roughly 20-40 tokens.");
-            v_tombstone = _context_map_complete(&[
+            v_messages = CoreValue::new_list();
+            v_sys = CoreValue::new_map();
+            core_set(&v_sys, CoreValue::from("role"), CoreValue::from("system"))?;
+            core_set(&v_sys, CoreValue::from("content"), v_instruction.clone())?;
+            core_append(&v_messages, v_sys.clone())?;
+            v_usr = CoreValue::new_map();
+            core_set(&v_usr, CoreValue::from("role"), CoreValue::from("user"))?;
+            core_set(&v_usr, CoreValue::from("content"), v_llm_input.clone())?;
+            core_append(&v_messages, v_usr.clone())?;
+            v_request = CoreValue::new_map();
+            core_set(
+                &v_request,
+                CoreValue::from("chat_prompt"),
+                v_messages.clone(),
+            )?;
+            v_summarizer_options =
+                _agent_summarizer_options(&[v_state.clone(), v_options.clone()])?;
+            v_response = core_ai_complete_once(&[
                 v_client.clone(),
-                v_instruction.clone(),
-                v_llm_input.clone(),
-                v_options.clone(),
+                v_request.clone(),
+                v_summarizer_options.clone(),
             ])?;
+            _agent_summarizer_record(&[
+                v_summarizer_options.clone(),
+                v_options.clone(),
+                v_request.clone(),
+                v_response.clone(),
+            ])?;
+            v_tombstone = core_get(
+                &v_response,
+                &CoreValue::from("content"),
+                CoreValue::from(""),
+            );
             v_has_text = core_ne(&[v_tombstone.clone(), CoreValue::from("")])?;
             if core_truthy(&v_has_text) {
                 core_set(&v_entry, CoreValue::from("tombstone"), v_tombstone.clone())?;
@@ -134849,6 +134895,78 @@ fn _agent_turn_execution(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     unreachable_code,
     clippy::all
 )]
+fn _agent_summarizer_options(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_agent_summarizer_options");
+    let mut v_state = core_arg(args, 0);
+    let mut v_run_options = core_arg(args, 1);
+    let mut v_next_turn = CoreValue::Null;
+    let mut v_out = CoreValue::Null;
+    let mut v_turn = CoreValue::Null;
+    v_turn = core_get(
+        &v_state,
+        &CoreValue::from("summarizer_turns"),
+        CoreValue::Num(0f64),
+    );
+    v_next_turn = core_add(&[v_turn.clone(), CoreValue::Num(1f64)])?;
+    core_set(
+        &v_state,
+        CoreValue::from("summarizer_turns"),
+        v_next_turn.clone(),
+    )?;
+    v_out = _agent_stage_identity_options(&[
+        v_run_options.clone(),
+        CoreValue::from("summarizer"),
+        v_turn.clone(),
+        v_run_options.clone(),
+    ])?;
+    return Ok(v_out.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _agent_summarizer_record(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_agent_summarizer_record");
+    let mut v_summarizer_options = core_arg(args, 0);
+    let mut v_run_options = core_arg(args, 1);
+    let mut v_request = core_arg(args, 2);
+    let mut v_response = core_arg(args, 3);
+    let mut v_accepted = CoreValue::Null;
+    let mut v_content = CoreValue::Null;
+    let mut v_outcome = CoreValue::Null;
+    let mut v_recorder = CoreValue::Null;
+    let mut v_recording = CoreValue::Null;
+    v_recorder = _agent_turn_recorder_new(&[v_summarizer_options.clone(), v_run_options.clone()])?;
+    v_recording = core_type_is(&v_recorder, CoreValue::from("object"));
+    if core_truthy(&v_recording) {
+    } else {
+        return Ok(CoreValue::Null);
+    }
+    _model_call_begin_impl(&[v_recorder.clone(), v_request.clone()])?;
+    _model_call_respond_impl(&[v_recorder.clone(), v_response.clone()])?;
+    v_content = core_get(
+        &v_response,
+        &CoreValue::from("content"),
+        CoreValue::from(""),
+    );
+    v_accepted = core_ne(&[v_content.clone(), CoreValue::from("")])?;
+    _model_call_settle_impl(&[v_recorder.clone(), v_accepted.clone(), CoreValue::from("")])?;
+    v_outcome = CoreValue::new_map();
+    _agent_turn_records_flush(&[v_recorder.clone(), v_run_options.clone(), v_outcome.clone()])?;
+    return Ok(CoreValue::Null);
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
 fn _agent_stage_identity_options(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     axir_coverage_mark("_agent_stage_identity_options");
     let mut v_stage_options = core_arg(args, 0);
@@ -135620,6 +135738,7 @@ fn _agent_apply_llm_checkpoint_summary(args: &[CoreValue]) -> Result<CoreValue, 
     let mut v_pending = CoreValue::Null;
     let mut v_request = CoreValue::Null;
     let mut v_response = CoreValue::Null;
+    let mut v_summarizer_options = CoreValue::Null;
     let mut v_sys = CoreValue::Null;
     let mut v_text = CoreValue::Null;
     let mut v_updated = CoreValue::Null;
@@ -135659,8 +135778,19 @@ fn _agent_apply_llm_checkpoint_summary(args: &[CoreValue]) -> Result<CoreValue, 
                 CoreValue::from("chat_prompt"),
                 v_messages.clone(),
             )?;
-            v_response =
-                core_ai_complete_once(&[v_client.clone(), v_request.clone(), v_options.clone()])?;
+            v_summarizer_options =
+                _agent_summarizer_options(&[v_state.clone(), v_options.clone()])?;
+            v_response = core_ai_complete_once(&[
+                v_client.clone(),
+                v_request.clone(),
+                v_summarizer_options.clone(),
+            ])?;
+            _agent_summarizer_record(&[
+                v_summarizer_options.clone(),
+                v_options.clone(),
+                v_request.clone(),
+                v_response.clone(),
+            ])?;
             v_text = core_get(
                 &v_response,
                 &CoreValue::from("content"),
@@ -136372,49 +136502,6 @@ fn _context_map_evict_to_budget(args: &[CoreValue]) -> Result<CoreValue, AxError
     }
     v_last = _context_map_remove_items(&[v_text.clone(), v_removed.clone()])?;
     return Ok(v_last.clone());
-}
-
-#[allow(
-    unused_variables,
-    unused_assignments,
-    unused_mut,
-    unreachable_code,
-    clippy::all
-)]
-fn _context_map_complete(args: &[CoreValue]) -> Result<CoreValue, AxError> {
-    axir_coverage_mark("_context_map_complete");
-    let mut v_client = core_arg(args, 0);
-    let mut v_system = core_arg(args, 1);
-    let mut v_user = core_arg(args, 2);
-    let mut v_options = core_arg(args, 3);
-    let mut v_content = CoreValue::Null;
-    let mut v_messages = CoreValue::Null;
-    let mut v_request = CoreValue::Null;
-    let mut v_response = CoreValue::Null;
-    let mut v_sys = CoreValue::Null;
-    let mut v_usr = CoreValue::Null;
-    v_messages = CoreValue::new_list();
-    v_sys = CoreValue::new_map();
-    core_set(&v_sys, CoreValue::from("role"), CoreValue::from("system"))?;
-    core_set(&v_sys, CoreValue::from("content"), v_system.clone())?;
-    core_append(&v_messages, v_sys.clone())?;
-    v_usr = CoreValue::new_map();
-    core_set(&v_usr, CoreValue::from("role"), CoreValue::from("user"))?;
-    core_set(&v_usr, CoreValue::from("content"), v_user.clone())?;
-    core_append(&v_messages, v_usr.clone())?;
-    v_request = CoreValue::new_map();
-    core_set(
-        &v_request,
-        CoreValue::from("chat_prompt"),
-        v_messages.clone(),
-    )?;
-    v_response = core_ai_complete_once(&[v_client.clone(), v_request.clone(), v_options.clone()])?;
-    v_content = core_get(
-        &v_response,
-        &CoreValue::from("content"),
-        CoreValue::from(""),
-    );
-    return Ok(v_content.clone());
 }
 
 #[allow(
@@ -138557,6 +138644,11 @@ fn _agent_run_actor_stages(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_used_memories_payload = CoreValue::Null;
     let mut v_used_skills = CoreValue::Null;
     let mut v_used_skills_payload = CoreValue::Null;
+    core_set(
+        &v_state,
+        CoreValue::from("summarizer_turns"),
+        CoreValue::Num(0f64),
+    )?;
     v_empty_list = CoreValue::new_list();
     v_empty_map = CoreValue::new_map();
     core_set(
@@ -157325,7 +157417,7 @@ fn mcp_tool_call_outcome(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     return Ok(v_out.clone());
 }
 
-// END AXIR CORE EMITTED FUNCTIONS (1191 of 1191 core functions)
+// END AXIR CORE EMITTED FUNCTIONS (1192 of 1192 core functions)
 
 fn run_ai_session_events_fixture(fixture: &Value) -> AxResult<()> {
     let state = core_value_from_json(&json!({}));

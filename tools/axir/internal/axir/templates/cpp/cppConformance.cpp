@@ -2639,7 +2639,7 @@ static void run_agent_forward(Value fixture) {
       install_semantic_observer(forward_options, "onUsedMemories", "forward.used_memories", false);
       if (run_control_handle) Core::set(forward_options, "control", run_control_handle->value());
       if (!forward_runtime.is_null()) Core::set(forward_options, "runtime", forward_runtime);
-      if (!Core::get(fixture, "expected_turn_records").is_null() || !Core::get(fixture, "turn_record_error").is_null()) {
+      if (!Core::get(fixture, "expected_turn_records").is_null() || !Core::get(fixture, "turn_record_error").is_null() || !Core::get(fixture, "expected_turn_record_identities").is_null()) {
         Value failure = Core::get(fixture, "turn_record_error");
         Core::set(forward_options, "onTurnRecord", register_agent_observer([&turn_records, failure](Value record) {
           if (!failure.is_null()) throw AxError("runtime", display(failure));
@@ -2864,6 +2864,13 @@ static void run_agent_forward(Value fixture) {
 static void assert_agent_turn_records(AxAgent& ag, Value fixture, Value turn_records) {
   Value expected_turn_records = Core::get(fixture, "expected_turn_records");
   if (!expected_turn_records.is_null()) assert_equal(turn_records, expected_turn_records, "turn records");
+  // The stage identity of each turn record, in order.
+  Value expected_identities = Core::get(fixture, "expected_turn_record_identities");
+  if (!expected_identities.is_null()) {
+    Value identities = Value::array();
+    for (const auto& record : Core::iter(turn_records)) Core::append(identities, Core::get(record, "identity"));
+    assert_equal(identities, expected_identities, "turn record identities");
+  }
   Value expected = Core::get(fixture, "expected_logged_session_options");
   if (expected.is_null()) return;
   // With onTurnRecord set, each logged create_session entry, in the action

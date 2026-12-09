@@ -99,14 +99,14 @@ const routed = new Proxy(cheap, {
 }) as AxAIService;
 ```
 
-- Fields: `agentId` (the agent's execution path: `root`, or `root/<child>` for a child agent), `stage` (`distiller`, `executor`, `responder`), `componentId` (`agent.stage.<stage>`), `turn` (the stage's turn in this run, from 0; retries of one turn share it), and `runId` (copied from `usageContext.runId` when set).
+- Fields: `agentId` (the agent's execution path: `root`, or `root/<child>` for a child agent), `stage` (`distiller`, `executor`, `responder`, or `summarizer` for the agent's own trajectory and tombstone summaries), `componentId` (`agent.stage.<stage>`), `turn` (the stage's turn in this run, from 0; retries of one turn share it; for `summarizer`, the count of the run's summarizer calls before it), and `runId` (copied from `usageContext.runId` when set).
 - The same keys and values reach the AI client in the Python, Go, Rust, Java and C++ packages (as `stageIdentity` and `stage_identity` in the options map).
-- Ax sets it per call and never inherits it: child agents carry their own, and tool calls and internal helper calls (checkpoint summaries, `llmQuery`, context-map upkeep, playbook learning) carry none. Treat a call without one as not belonging to a pipeline stage.
+- Ax sets it per call and never inherits it: child agents carry their own, and tool calls and the other internal helper calls (`llmQuery`, context-map upkeep, playbook learning) carry none. Treat a call without one as not belonging to a pipeline stage.
 - Runnable example: `src/examples/typescript/short-agents/stage-routing.ts`.
 
 ## Turn Records For Training
 
-Pass `onTurnRecord` in the forward (or streaming forward) options to get one `AxTurnRecord` for every model call the agent's distiller, executor and responder make, in call order. Use it to build fine-tuning or reinforcement-learning data from real runs without parsing chat logs.
+Pass `onTurnRecord` in the forward (or streaming forward) options to get one `AxTurnRecord` for every model call the agent's distiller, executor and responder make, and for its own `summarizer` calls, in call order. Use it to build fine-tuning or reinforcement-learning data from real runs without parsing chat logs.
 
 ```typescript
 import type { AxTurnRecord } from '@ax-llm/ax';

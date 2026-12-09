@@ -1567,6 +1567,8 @@ struct Core {
   static Value _agent_turn_recorder_attach(Value turn_options, Value recorder);
   static Value _agent_turn_records_flush(Value recorder, Value run_options, Value outcome);
   static Value _agent_turn_execution(Value code, Value runtime_step);
+  static Value _agent_summarizer_options(Value state, Value run_options);
+  static Value _agent_summarizer_record(Value summarizer_options, Value run_options, Value request, Value response);
   static Value _agent_stage_identity_options(Value stage_options, Value stage, Value turn, Value run_options);
   static Value _agent_stage_options(Value state, Value stage, Value forward_options);
   static Value _agent_runtime_code_fence_violation(Value code);
@@ -1580,7 +1582,6 @@ struct Core {
   static Value _context_map_update_scores(Value scores, Value tags, Value item_ids);
   static Value _context_map_apply_operations(Value text, Value operations);
   static Value _context_map_evict_to_budget(Value text, Value scores, Value max_chars);
-  static Value _context_map_complete(Value client, Value system, Value user, Value options);
   static Value _format_context_map_trajectory(Value state);
   static Value _agent_evolve_context_map(Value state, Value client, Value options);
   static Value _agent_transcribe_one_audio(Value client, Value audio, Value transcribe_opts, Value options);

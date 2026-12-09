@@ -231,11 +231,17 @@ export type AxUsageContext = {
 export type AxStageIdentity = Readonly<{
   /** The agent's execution path: `root`, or `root/<child>` for a child agent. */
   agentId: string;
-  /** The pipeline stage. Applications may add their own stage names. */
-  stage: 'distiller' | 'executor' | 'responder' | (string & {});
+  /**
+   * The pipeline stage, or `summarizer` for the agent's own trajectory and
+   * tombstone summaries. Applications may add their own stage names.
+   */
+  stage: 'distiller' | 'executor' | 'responder' | 'summarizer' | (string & {});
   /** The same component id the agent's trace events use: `agent.stage.<stage>`. */
   componentId: string;
-  /** The stage's turn within this run, from 0. Retries of one turn share it. */
+  /**
+   * The stage's turn within this run, from 0. Retries of one turn share it.
+   * For `summarizer`, the number of summarizer calls the run made before it.
+   */
   turn: number;
   /** The run id from `usageContext.runId`, when the caller set one. */
   runId?: string;

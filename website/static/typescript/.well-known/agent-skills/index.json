@@ -6,7 +6,7 @@
       "type": "archive",
       "description": "Build or debug TypeScript LLM applications with @ax-llm/ax. Use for Ax providers, structured generation, signatures, agents and tools, memory, MCP, workflows, audio, and optimization.",
       "url": "ax-llm/skill.tar.gz",
-      "digest": "sha256:11d1c6a45b103fbe5d5058e1091c0b3f482a70b9e54cf651b5bbaebf11c1bf8d"
+      "digest": "sha256:1b15ceffe1de1fdfceb8e4e432c9f5b84b0127b0c69b910c8613bbcc4e713826"
     },
     {
       "name": "ax-ai",
@@ -83,7 +83,7 @@
       "type": "skill-md",
       "description": "This skill helps an LLM generate correct AxAgent observability code using @ax-llm/ax. Use when the user asks about axGlobals.onUsage, usageContext, stageIdentity, onTurnRecord, turn records for training, getReplyContract, per-stage model routing, centralized or multi-tenant usage accounting, actorTurnCallback, onContextEvent, agentStatusCallback, onFunctionCall, reportSuccess, reportFailure, getChatLog(), getUsage(), resetUsage(), debug traces, progress updates, or telemetry for AxAgent runs.",
       "url": "ax-agent-observability/SKILL.md",
-      "digest": "sha256:4edf9a2011676d39fe872e8b296186941e18bdec8f96e1e20870db9d781c466b"
+      "digest": "sha256:ec0b613461a18c24b0c968eb590e9c49f67381802198988be33aa757358d95cd"
     },
     {
       "name": "ax-agent-optimize",

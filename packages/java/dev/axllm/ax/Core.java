@@ -40488,7 +40488,21 @@ final class Core {
       if (Core.truthy(pending)) {
         Object llm_input = Core.get(entry, "tombstone_llm_input", "");
         Object instruction = "You are an internal AxAgent tombstone summarizer.\n\nWrite the output as exactly one concise line.\n- Start with [TOMBSTONE]:\n- Summarize the resolved error and the successful fix.\n- Mention one failed approach to avoid when possible.\n- Do not include code fences, bullet points, or extra prose.\n- Keep it roughly 20-40 tokens.";
-        Object tombstone = Core._context_map_complete(client, instruction, llm_input, options);
+        Object messages = new java.util.ArrayList<Object>();
+        Object sys = new java.util.LinkedHashMap<String, Object>();
+        Core.set(sys, "role", "system");
+        Core.set(sys, "content", instruction);
+        Core.append(messages, sys);
+        Object usr = new java.util.LinkedHashMap<String, Object>();
+        Core.set(usr, "role", "user");
+        Core.set(usr, "content", llm_input);
+        Core.append(messages, usr);
+        Object request = new java.util.LinkedHashMap<String, Object>();
+        Core.set(request, "chat_prompt", messages);
+        Object summarizer_options = Core._agent_summarizer_options(state, options);
+        Object response = Core.aiCompleteOnce(client, request, summarizer_options);
+        Core._agent_summarizer_record(summarizer_options, options, request, response);
+        Object tombstone = Core.get(response, "content", "");
         Object has_text = Core.ne(tombstone, "");
         if (Core.truthy(has_text)) {
           Core.set(entry, "tombstone", tombstone);
@@ -46503,6 +46517,35 @@ final class Core {
     return outcome;
   }
 
+  static Object _agent_summarizer_options(Object state, Object run_options) {
+    axirCoverageMark("_agent_summarizer_options");
+    Object turn = Core.get(state, "summarizer_turns", 0);
+    Object next_turn = Core.add(turn, 1);
+    Core.set(state, "summarizer_turns", next_turn);
+    Object out = Core._agent_stage_identity_options(run_options, "summarizer", turn, run_options);
+    return out;
+  }
+
+  static Object _agent_summarizer_record(Object summarizer_options, Object run_options, Object request, Object response) {
+    axirCoverageMark("_agent_summarizer_record");
+    Object recorder = Core._agent_turn_recorder_new(summarizer_options, run_options);
+    Object recording = Core.typeIs(recorder, "object");
+    if (Core.truthy(recording)) {
+      // empty
+    }
+    if (!Core.truthy(recording)) {
+      return null;
+    }
+    Core._model_call_begin_impl(recorder, request);
+    Core._model_call_respond_impl(recorder, response);
+    Object content = Core.get(response, "content", "");
+    Object accepted = Core.ne(content, "");
+    Core._model_call_settle_impl(recorder, accepted, "");
+    Object outcome = new java.util.LinkedHashMap<String, Object>();
+    Core._agent_turn_records_flush(recorder, run_options, outcome);
+    return null;
+  }
+
   static Object _agent_stage_identity_options(Object stage_options, Object stage, Object turn, Object run_options) {
     axirCoverageMark("_agent_stage_identity_options");
     Object path_snake = Core.get(run_options, "execution_path", "root");
@@ -46850,7 +46893,9 @@ final class Core {
         Core.append(messages, usr);
         Object request = new java.util.LinkedHashMap<String, Object>();
         Core.set(request, "chat_prompt", messages);
-        Object response = Core.aiCompleteOnce(client, request, options);
+        Object summarizer_options = Core._agent_summarizer_options(state, options);
+        Object response = Core.aiCompleteOnce(client, request, summarizer_options);
+        Core._agent_summarizer_record(summarizer_options, options, request, response);
         Object text = Core.get(response, "content", "");
         Object has_text = Core.ne(text, "");
         if (Core.truthy(has_text)) {
@@ -47222,24 +47267,6 @@ final class Core {
     }
     Object last = Core._context_map_remove_items(text, removed);
     return last;
-  }
-
-  static Object _context_map_complete(Object client, Object system, Object user, Object options) {
-    axirCoverageMark("_context_map_complete");
-    Object messages = new java.util.ArrayList<Object>();
-    Object sys = new java.util.LinkedHashMap<String, Object>();
-    Core.set(sys, "role", "system");
-    Core.set(sys, "content", system);
-    Core.append(messages, sys);
-    Object usr = new java.util.LinkedHashMap<String, Object>();
-    Core.set(usr, "role", "user");
-    Core.set(usr, "content", user);
-    Core.append(messages, usr);
-    Object request = new java.util.LinkedHashMap<String, Object>();
-    Core.set(request, "chat_prompt", messages);
-    Object response = Core.aiCompleteOnce(client, request, options);
-    Object content = Core.get(response, "content", "");
-    return content;
   }
 
   static Object _format_context_map_trajectory(Object state) {
@@ -48047,6 +48074,7 @@ final class Core {
 
   static Object _agent_run_actor_stages(Object state, Object distiller, Object executor, Object client, Object values, Object options) {
     axirCoverageMark("_agent_run_actor_stages");
+    Core.set(state, "summarizer_turns", 0);
     Object empty_list = new java.util.ArrayList<Object>();
     Object empty_map = new java.util.LinkedHashMap<String, Object>();
     Core.set(state, "native_tool_names", empty_list);

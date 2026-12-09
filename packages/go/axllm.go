@@ -84427,9 +84427,15 @@ func _agent_apply_llm_tombstone_summary(args ...Value) (Value, error) {
 	var v_instruction Value
 	var v_kind Value
 	var v_llm_input Value
+	var v_messages Value
 	var v_pending Value
+	var v_request Value
+	var v_response Value
+	var v_summarizer_options Value
 	var v_summary_chars Value
+	var v_sys Value
 	var v_tombstone Value
+	var v_usr Value
 	if len(args) > 0 { v_state = args[0] }
 	_ = v_state
 	if len(args) > 1 { v_client = args[1] }
@@ -84444,9 +84450,15 @@ func _agent_apply_llm_tombstone_summary(args ...Value) (Value, error) {
 	_ = v_instruction
 	_ = v_kind
 	_ = v_llm_input
+	_ = v_messages
 	_ = v_pending
+	_ = v_request
+	_ = v_response
+	_ = v_summarizer_options
 	_ = v_summary_chars
+	_ = v_sys
 	_ = v_tombstone
+	_ = v_usr
 	v_empty_list = MutableArray()
 	v_entries = coreGet(v_state, "action_log", v_empty_list)
 	for _, v_entry = range coreIter(v_entries) {
@@ -84454,7 +84466,21 @@ func _agent_apply_llm_tombstone_summary(args ...Value) (Value, error) {
 		if coreTruthy(v_pending) {
 			v_llm_input = coreGet(v_entry, "tombstone_llm_input", "")
 			v_instruction = "You are an internal AxAgent tombstone summarizer.\n\nWrite the output as exactly one concise line.\n- Start with [TOMBSTONE]:\n- Summarize the resolved error and the successful fix.\n- Mention one failed approach to avoid when possible.\n- Do not include code fences, bullet points, or extra prose.\n- Keep it roughly 20-40 tokens."
-			{ v, err := _context_map_complete(v_client, v_instruction, v_llm_input, v_options); if err != nil { return nil, err }; v_tombstone = v }
+			v_messages = MutableArray()
+			v_sys = Object()
+			if err := coreSet(v_sys, "role", "system"); err != nil { return nil, err }
+			if err := coreSet(v_sys, "content", v_instruction); err != nil { return nil, err }
+			v_messages = coreAppend(v_messages, v_sys)
+			v_usr = Object()
+			if err := coreSet(v_usr, "role", "user"); err != nil { return nil, err }
+			if err := coreSet(v_usr, "content", v_llm_input); err != nil { return nil, err }
+			v_messages = coreAppend(v_messages, v_usr)
+			v_request = Object()
+			if err := coreSet(v_request, "chat_prompt", v_messages); err != nil { return nil, err }
+			{ v, err := _agent_summarizer_options(v_state, v_options); if err != nil { return nil, err }; v_summarizer_options = v }
+			{ v, err := _core_ai_complete_once(v_client, v_request, v_summarizer_options); if err != nil { return nil, err }; v_response = v }
+			if _, err := _agent_summarizer_record(v_summarizer_options, v_options, v_request, v_response); err != nil { return nil, err }
+			v_tombstone = coreGet(v_response, "content", "")
 			v_has_text = _core_ne(v_tombstone, "")
 			if coreTruthy(v_has_text) {
 				if err := coreSet(v_entry, "tombstone", v_tombstone); err != nil { return nil, err }
@@ -97076,6 +97102,68 @@ func _agent_turn_execution(args ...Value) (Value, error) {
 	return v_outcome, nil
 }
 
+func _agent_summarizer_options(args ...Value) (Value, error) {
+	axirCoverageMark("_agent_summarizer_options")
+	var v_state Value
+	var v_run_options Value
+	var v_next_turn Value
+	var v_out Value
+	var v_turn Value
+	if len(args) > 0 { v_state = args[0] }
+	_ = v_state
+	if len(args) > 1 { v_run_options = args[1] }
+	_ = v_run_options
+	_ = v_next_turn
+	_ = v_out
+	_ = v_turn
+	v_turn = coreGet(v_state, "summarizer_turns", 0)
+	v_next_turn = _core_add(v_turn, 1)
+	if err := coreSet(v_state, "summarizer_turns", v_next_turn); err != nil { return nil, err }
+	{ v, err := _agent_stage_identity_options(v_run_options, "summarizer", v_turn, v_run_options); if err != nil { return nil, err }; v_out = v }
+	return v_out, nil
+}
+
+func _agent_summarizer_record(args ...Value) (Value, error) {
+	axirCoverageMark("_agent_summarizer_record")
+	var v_summarizer_options Value
+	var v_run_options Value
+	var v_request Value
+	var v_response Value
+	var v_accepted Value
+	var v_content Value
+	var v_outcome Value
+	var v_recorder Value
+	var v_recording Value
+	if len(args) > 0 { v_summarizer_options = args[0] }
+	_ = v_summarizer_options
+	if len(args) > 1 { v_run_options = args[1] }
+	_ = v_run_options
+	if len(args) > 2 { v_request = args[2] }
+	_ = v_request
+	if len(args) > 3 { v_response = args[3] }
+	_ = v_response
+	_ = v_accepted
+	_ = v_content
+	_ = v_outcome
+	_ = v_recorder
+	_ = v_recording
+	{ v, err := _agent_turn_recorder_new(v_summarizer_options, v_run_options); if err != nil { return nil, err }; v_recorder = v }
+	v_recording = coreTypeIs(v_recorder, "object")
+	if coreTruthy(v_recording) {
+	// empty
+	} else {
+		return nil, nil
+	}
+	if _, err := _model_call_begin_impl(v_recorder, v_request); err != nil { return nil, err }
+	if _, err := _model_call_respond_impl(v_recorder, v_response); err != nil { return nil, err }
+	v_content = coreGet(v_response, "content", "")
+	v_accepted = _core_ne(v_content, "")
+	if _, err := _model_call_settle_impl(v_recorder, v_accepted, ""); err != nil { return nil, err }
+	v_outcome = Object()
+	if _, err := _agent_turn_records_flush(v_recorder, v_run_options, v_outcome); err != nil { return nil, err }
+	return nil, nil
+}
+
 func _agent_stage_identity_options(args ...Value) (Value, error) {
 	axirCoverageMark("_agent_stage_identity_options")
 	var v_stage_options Value
@@ -97768,6 +97856,7 @@ func _agent_apply_llm_checkpoint_summary(args ...Value) (Value, error) {
 	var v_pending Value
 	var v_request Value
 	var v_response Value
+	var v_summarizer_options Value
 	var v_sys Value
 	var v_text Value
 	var v_updated Value
@@ -97788,6 +97877,7 @@ func _agent_apply_llm_checkpoint_summary(args ...Value) (Value, error) {
 	_ = v_pending
 	_ = v_request
 	_ = v_response
+	_ = v_summarizer_options
 	_ = v_sys
 	_ = v_text
 	_ = v_updated
@@ -97811,7 +97901,9 @@ func _agent_apply_llm_checkpoint_summary(args ...Value) (Value, error) {
 			v_messages = coreAppend(v_messages, v_usr)
 			v_request = Object()
 			if err := coreSet(v_request, "chat_prompt", v_messages); err != nil { return nil, err }
-			{ v, err := _core_ai_complete_once(v_client, v_request, v_options); if err != nil { return nil, err }; v_response = v }
+			{ v, err := _agent_summarizer_options(v_state, v_options); if err != nil { return nil, err }; v_summarizer_options = v }
+			{ v, err := _core_ai_complete_once(v_client, v_request, v_summarizer_options); if err != nil { return nil, err }; v_response = v }
+			if _, err := _agent_summarizer_record(v_summarizer_options, v_options, v_request, v_response); err != nil { return nil, err }
 			v_text = coreGet(v_response, "content", "")
 			v_has_text = _core_ne(v_text, "")
 			if coreTruthy(v_has_text) {
@@ -98568,48 +98660,6 @@ func _context_map_evict_to_budget(args ...Value) (Value, error) {
 	}
 	{ v, err := _context_map_remove_items(v_text, v_removed); if err != nil { return nil, err }; v_last = v }
 	return v_last, nil
-}
-
-func _context_map_complete(args ...Value) (Value, error) {
-	axirCoverageMark("_context_map_complete")
-	var v_client Value
-	var v_system Value
-	var v_user Value
-	var v_options Value
-	var v_content Value
-	var v_messages Value
-	var v_request Value
-	var v_response Value
-	var v_sys Value
-	var v_usr Value
-	if len(args) > 0 { v_client = args[0] }
-	_ = v_client
-	if len(args) > 1 { v_system = args[1] }
-	_ = v_system
-	if len(args) > 2 { v_user = args[2] }
-	_ = v_user
-	if len(args) > 3 { v_options = args[3] }
-	_ = v_options
-	_ = v_content
-	_ = v_messages
-	_ = v_request
-	_ = v_response
-	_ = v_sys
-	_ = v_usr
-	v_messages = MutableArray()
-	v_sys = Object()
-	if err := coreSet(v_sys, "role", "system"); err != nil { return nil, err }
-	if err := coreSet(v_sys, "content", v_system); err != nil { return nil, err }
-	v_messages = coreAppend(v_messages, v_sys)
-	v_usr = Object()
-	if err := coreSet(v_usr, "role", "user"); err != nil { return nil, err }
-	if err := coreSet(v_usr, "content", v_user); err != nil { return nil, err }
-	v_messages = coreAppend(v_messages, v_usr)
-	v_request = Object()
-	if err := coreSet(v_request, "chat_prompt", v_messages); err != nil { return nil, err }
-	{ v, err := _core_ai_complete_once(v_client, v_request, v_options); if err != nil { return nil, err }; v_response = v }
-	v_content = coreGet(v_response, "content", "")
-	return v_content, nil
 }
 
 func _format_context_map_trajectory(args ...Value) (Value, error) {
@@ -100683,6 +100733,7 @@ func _agent_run_actor_stages(args ...Value) (Value, error) {
 	_ = v_used_memories_payload
 	_ = v_used_skills
 	_ = v_used_skills_payload
+	if err := coreSet(v_state, "summarizer_turns", 0); err != nil { return nil, err }
 	v_empty_list = MutableArray()
 	v_empty_map = Object()
 	if err := coreSet(v_state, "native_tool_names", v_empty_list); err != nil { return nil, err }
@@ -133514,7 +133565,7 @@ func runConformanceAgentRuntimeReal(fixture map[string]Value) {
 	// The turn records the run hands onTurnRecord, in call order, checked as
 	// the scripted runner checks them.
 	turnRecords := []Value{}
-	if coreGet(fixture, "expected_turn_records", nil) != nil || coreGet(fixture, "turn_record_error", nil) != nil {
+	if coreGet(fixture, "expected_turn_records", nil) != nil || coreGet(fixture, "turn_record_error", nil) != nil || coreGet(fixture, "expected_turn_record_identities", nil) != nil {
 		forwardOptions["onTurnRecord"] = AxTurnRecordFn(func(record map[string]Value) error {
 			if message := coreGet(fixture, "turn_record_error", nil); message != nil {
 				return errors.New(display(message))
@@ -133924,7 +133975,7 @@ func runConformanceAgentForward(fixture map[string]Value) {
 		if forwardRuntime != nil {
 			forwardOptions["runtime"] = forwardRuntime
 		}
-		if coreGet(fixture, "expected_turn_records", nil) != nil || coreGet(fixture, "turn_record_error", nil) != nil {
+		if coreGet(fixture, "expected_turn_records", nil) != nil || coreGet(fixture, "turn_record_error", nil) != nil || coreGet(fixture, "expected_turn_record_identities", nil) != nil {
 			forwardOptions["onTurnRecord"] = AxTurnRecordFn(func(record map[string]Value) error {
 				if message := coreGet(fixture, "turn_record_error", nil); message != nil {
 					return errors.New(display(message))
@@ -134273,6 +134324,14 @@ func runConformanceAgentForward(fixture map[string]Value) {
 func assertAgentTurnRecords(ag *AxAgent, fixture map[string]Value, turnRecords []Value) {
 	if expected := coreGet(fixture, "expected_turn_records", nil); expected != nil {
 		assertEqual(turnRecords, expected, "turn records")
+	}
+	// The stage identity of each turn record, in order.
+	if expected := coreGet(fixture, "expected_turn_record_identities", nil); expected != nil {
+		identities := []Value{}
+		for _, record := range turnRecords {
+			identities = append(identities, coreGet(asMap(record), "identity", nil))
+		}
+		assertEqual(identities, expected, "turn record identities")
 	}
 	expected := coreGet(fixture, "expected_logged_session_options", nil)
 	if expected == nil {

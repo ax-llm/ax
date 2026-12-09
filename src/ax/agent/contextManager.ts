@@ -15,6 +15,11 @@ import {
   extractTopLevelDurableWriteTargets,
   stripJsStringsAndComments,
 } from '../util/jsAnalysis.js';
+import { buildAgentSummarizerIdentity } from './agentInternal/stageIdentity.js';
+import {
+  StageTurnRecorder,
+  turnRecordCallback,
+} from './agentInternal/turnRecords.js';
 import type {
   AxAgentContextStage,
   AxAgentOnContextEvent,
@@ -1041,8 +1046,11 @@ function sanitizeInternalSummaryOptions(
     mem: _mem,
     description: _description,
     maxSteps: _maxSteps,
+    onTurnRecord: _onTurnRecord,
     ...rest
-  } = options ?? {};
+  } = (options ?? {}) as Readonly<InternalSummaryForwardOptions> & {
+    onTurnRecord?: unknown;
+  };
 
   return Object.fromEntries(
     Object.entries(rest).filter(([, value]) => value !== undefined)
@@ -1064,14 +1072,32 @@ function buildInternalSummaryProgramOptions(
   });
 }
 
-function buildInternalSummaryCallOptions(
+/**
+ * Starts one summarizer call: its options carry the `summarizer` stage
+ * identity, and when the run records turns, the call gets a turn record like
+ * any stage call. `flush` hands it over; call it outside the summarizer's own
+ * error fallback, so an error from onTurnRecord still ends the run.
+ */
+function startSummarizerCall(
   options: Readonly<InternalSummaryForwardOptions> | undefined,
   defaults: Readonly<InternalSummaryForwardOptions> | undefined = undefined
-): InternalSummaryForwardOptions {
-  return {
+): { options: InternalSummaryForwardOptions; flush: () => Promise<void> } {
+  const stageIdentity = buildAgentSummarizerIdentity(options);
+  const callOptions: InternalSummaryForwardOptions = {
     ...sanitizeInternalSummaryOptions(defaults),
     ...sanitizeInternalSummaryOptions(options),
     maxSteps: 1,
+    stageIdentity,
+  };
+  const onTurnRecord = turnRecordCallback(options);
+  const recorder = onTurnRecord
+    ? new StageTurnRecorder(onTurnRecord, stageIdentity)
+    : undefined;
+  return {
+    options: recorder ? recorder.options(callOptions) : callOptions,
+    flush: async () => {
+      await recorder?.flush();
+    },
   };
 }
 
@@ -1111,6 +1137,8 @@ export async function generateTombstoneAsync(
     }
   );
 
+  const call = startSummarizerCall(requestForwardOptions);
+  let tombstone: string;
   try {
     const result = await summarizer.forward(
       ai,
@@ -1119,22 +1147,23 @@ export async function generateTombstoneAsync(
         errorOutput: errorEntry.output.slice(0, 300),
         resolutionCode: resolutionEntry.code.slice(0, 500),
       },
-      buildInternalSummaryCallOptions(requestForwardOptions)
+      call.options
     );
     const text =
       typeof result.tombstone === 'string'
         ? result.tombstone.trim()
         : String(result.tombstone).trim();
-    return (
+    tombstone =
       text ||
-      buildDeterministicResolvedErrorTombstone(errorEntry, resolutionEntry)
-    );
+      buildDeterministicResolvedErrorTombstone(errorEntry, resolutionEntry);
   } catch {
-    return buildDeterministicResolvedErrorTombstone(
+    tombstone = buildDeterministicResolvedErrorTombstone(
       errorEntry,
       resolutionEntry
     );
   }
+  await call.flush();
+  return tombstone;
 }
 
 /** Maximum chars to preserve per code block in working state. */
@@ -1569,14 +1598,12 @@ export async function generateCheckpointSummaryAsync(
       }
     );
 
+    const call = startSummarizerCall(requestForwardOptions, summarizerOptions);
     try {
       const result = await summarizer.forward(
         ai,
         { turns: serializeTrajectoryEntries(trajectory) },
-        buildInternalSummaryCallOptions(
-          requestForwardOptions,
-          summarizerOptions
-        )
+        call.options
       );
       const text =
         typeof result.checkpointSummary === 'string'
@@ -1594,6 +1621,7 @@ export async function generateCheckpointSummaryAsync(
         supersessionNotes
       );
     }
+    await call.flush();
   } else {
     trajectorySummary =
       supersessionNotes.length > 0

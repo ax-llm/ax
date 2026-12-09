@@ -2400,3 +2400,133 @@ await record('agent-forward-resume-clarification-state', {
     { ...baseRuntime()[1]!, expected_bindings: savedBindings },
   ],
 });
+
+// The agent's own helper calls carry the stage `summarizer`, so a trainer or
+// router can place them without reading the prompt. TS makes them for its
+// trajectory checkpoints; the ports make theirs for a resolved-error tombstone
+// (agent-tombstone-llm), at another point of the run. The identity is TS's:
+// the first summarizer call of a TS run whose actor log outgrows the budget.
+// Like a stage call, a summarizer call has its turn record, so a trainer that
+// pairs each staged call with its record finds one.
+{
+  const name = 'agent-tombstone-llm-stage-identity';
+  const identities: (Json | null)[] = [];
+  const recordIdentities: Json[] = [];
+  let executorCalls = 0;
+  const ai = new AxMockAIService<string>({
+    features: { functions: false, streaming: false },
+    chatResponse: async ({ chatPrompt }, chatOptions) => {
+      identities.push((chatOptions?.stageIdentity ?? null) as Json);
+      const system = String(chatPrompt[0]?.content ?? '');
+      const reply = (content: string): AxChatResponse => ({
+        results: [{ index: 0, content, finishReason: 'stop' }],
+      });
+      if (system.includes('trajectory summarizer')) {
+        return reply('Checkpoint Summary: Objective: none');
+      }
+      if (system.includes('You (`distiller`)')) {
+        return reply('Javascript Code: await final("Answer the question", {})');
+      }
+      if (system.includes('You (`executor`)')) {
+        executorCalls++;
+        return reply(
+          executorCalls <= 6
+            ? `Javascript Code: console.log('${executorCalls}${'x'.repeat(3000)}')`
+            : 'Javascript Code: await final("Answer the question", { answer: "Paris" })'
+        );
+      }
+      return reply('Answer: Paris');
+    },
+  });
+  await agent('question:string -> answer:string', {
+    functionDiscovery: false,
+    directResponse: 'off',
+    maxTurns: 10,
+    runtime: new AxJSRuntime(),
+    contextPolicy: { preset: 'lean', budget: 'compact' },
+  }).forward(
+    ai,
+    { question: 'Capital of France?' },
+    {
+      usageContext: { runId: 'run-7' },
+      onTurnRecord: (record) => {
+        recordIdentities.push(record.identity as Json);
+      },
+    }
+  );
+  if (JSON.stringify(recordIdentities) !== JSON.stringify(identities)) {
+    throw new Error(`${name}: TS did not record every call in call order`);
+  }
+  const summarizer = identities.find(
+    (identity) => (identity as JsonMap | null)?.stage === 'summarizer'
+  );
+  if (!summarizer || identities.some((identity) => !identity)) {
+    throw new Error(`${name}: TS sent a summarizer call without its identity`);
+  }
+  const stage = (stageName: string): JsonMap => ({
+    ...(summarizer as JsonMap),
+    stage: stageName,
+    componentId: `agent.stage.${stageName}`,
+  });
+  writeFixture(name, {
+    kind: 'agent_forward',
+    description:
+      "Port-only: the ports' tombstone summarizer call carries the summarizer stage identity TS gives its own summarizer calls.",
+    signature: 'question:string -> answer:string',
+    input: { question: 'Capital of France?' },
+    options: { contextFields: [], tombstoning: true, actorMode: 'completion' },
+    forward_options: { usageContext: { runId: 'run-7' } },
+    restore_runtime_state: {
+      action_log: [
+        {
+          code: 'callThing()',
+          output: 'TypeError: callThing is not a function',
+          tags: ['error'],
+          turn: 1,
+          type: 'code',
+        },
+        {
+          code: 'defineThing(); callThing()',
+          output: 'ok',
+          tags: [],
+          turn: 2,
+          type: 'code',
+        },
+      ],
+    },
+    responses: [
+      {
+        content: JSON.stringify({
+          completion: { type: 'final', args: ['Answer the question', {}] },
+        }),
+      },
+      {
+        content: JSON.stringify({
+          completion: {
+            type: 'final',
+            args: ['Answer the question', { answer: 'Paris' }],
+          },
+        }),
+      },
+      {
+        content:
+          '[TOMBSTONE]: Resolved the callThing TypeError by defining it before use.',
+      },
+      { content: 'Answer: Paris' },
+    ],
+    expected_output: { answer: 'Paris' },
+    expected_request_count: 4,
+    expected_chat_stage_identities: [
+      stage('distiller'),
+      stage('executor'),
+      summarizer,
+      stage('responder'),
+    ],
+    expected_turn_record_identities: [
+      stage('distiller'),
+      stage('executor'),
+      summarizer,
+      stage('responder'),
+    ],
+  });
+}

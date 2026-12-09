@@ -42281,7 +42281,21 @@ Value Core::_agent_apply_llm_tombstone_summary(Value state, Value client, Value 
     if (Core::truthy(pending)) {
       Value llm_input = Core::get(entry, Value("tombstone_llm_input"), Value(""));
       Value instruction = Value("You are an internal AxAgent tombstone summarizer.\n\nWrite the output as exactly one concise line.\n- Start with [TOMBSTONE]:\n- Summarize the resolved error and the successful fix.\n- Mention one failed approach to avoid when possible.\n- Do not include code fences, bullet points, or extra prose.\n- Keep it roughly 20-40 tokens.");
-      Value tombstone = Core::_context_map_complete(client, instruction, llm_input, options);
+      Value messages = Value::array();
+      Value sys = Value::object();
+      Core::set(sys, Value("role"), Value("system"));
+      Core::set(sys, Value("content"), instruction);
+      Core::append(messages, sys);
+      Value usr = Value::object();
+      Core::set(usr, Value("role"), Value("user"));
+      Core::set(usr, Value("content"), llm_input);
+      Core::append(messages, usr);
+      Value request = Value::object();
+      Core::set(request, Value("chat_prompt"), messages);
+      Value summarizer_options = Core::_agent_summarizer_options(state, options);
+      Value response = Core::ai_complete_once(client, request, summarizer_options);
+      Core::_agent_summarizer_record(summarizer_options, options, request, response);
+      Value tombstone = Core::get(response, Value("content"), Value(""));
       Value has_text = Core::ne(tombstone, Value(""));
       if (Core::truthy(has_text)) {
         Core::set(entry, Value("tombstone"), tombstone);
@@ -48299,6 +48313,35 @@ Value Core::_agent_turn_execution(Value code, Value runtime_step) {
   return outcome;
 }
 
+Value Core::_agent_summarizer_options(Value state, Value run_options) {
+  axir_coverage_mark("_agent_summarizer_options");
+  Value turn = Core::get(state, Value("summarizer_turns"), Value(0));
+  Value next_turn = Core::add(turn, Value(1));
+  Core::set(state, Value("summarizer_turns"), next_turn);
+  Value out = Core::_agent_stage_identity_options(run_options, Value("summarizer"), turn, run_options);
+  return out;
+}
+
+Value Core::_agent_summarizer_record(Value summarizer_options, Value run_options, Value request, Value response) {
+  axir_coverage_mark("_agent_summarizer_record");
+  Value recorder = Core::_agent_turn_recorder_new(summarizer_options, run_options);
+  Value recording = Core::type_is(recorder, Value("object"));
+  if (Core::truthy(recording)) {
+    // empty
+  }
+  if (!Core::truthy(recording)) {
+    return Value();
+  }
+  Core::_model_call_begin_impl(recorder, request);
+  Core::_model_call_respond_impl(recorder, response);
+  Value content = Core::get(response, Value("content"), Value(""));
+  Value accepted = Core::ne(content, Value(""));
+  Core::_model_call_settle_impl(recorder, accepted, Value(""));
+  Value outcome = Value::object();
+  Core::_agent_turn_records_flush(recorder, run_options, outcome);
+  return Value();
+}
+
 Value Core::_agent_stage_identity_options(Value stage_options, Value stage, Value turn, Value run_options) {
   axir_coverage_mark("_agent_stage_identity_options");
   Value path_snake = Core::get(run_options, Value("execution_path"), Value("root"));
@@ -48647,7 +48690,9 @@ Value Core::_agent_apply_llm_checkpoint_summary(Value state, Value client, Value
       Core::append(messages, usr);
       Value request = Value::object();
       Core::set(request, Value("chat_prompt"), messages);
-      Value response = Core::ai_complete_once(client, request, options);
+      Value summarizer_options = Core::_agent_summarizer_options(state, options);
+      Value response = Core::ai_complete_once(client, request, summarizer_options);
+      Core::_agent_summarizer_record(summarizer_options, options, request, response);
       Value text = Core::get(response, Value("content"), Value(""));
       Value has_text = Core::ne(text, Value(""));
       if (Core::truthy(has_text)) {
@@ -49019,24 +49064,6 @@ Value Core::_context_map_evict_to_budget(Value text, Value scores, Value max_cha
   }
   Value last = Core::_context_map_remove_items(text, removed);
   return last;
-}
-
-Value Core::_context_map_complete(Value client, Value system, Value user, Value options) {
-  axir_coverage_mark("_context_map_complete");
-  Value messages = Value::array();
-  Value sys = Value::object();
-  Core::set(sys, Value("role"), Value("system"));
-  Core::set(sys, Value("content"), system);
-  Core::append(messages, sys);
-  Value usr = Value::object();
-  Core::set(usr, Value("role"), Value("user"));
-  Core::set(usr, Value("content"), user);
-  Core::append(messages, usr);
-  Value request = Value::object();
-  Core::set(request, Value("chat_prompt"), messages);
-  Value response = Core::ai_complete_once(client, request, options);
-  Value content = Core::get(response, Value("content"), Value(""));
-  return content;
 }
 
 Value Core::_format_context_map_trajectory(Value state) {
@@ -49847,6 +49874,7 @@ Value Core::_agent_dispatch_runtime_group(Value state, Value requests, Value opt
 
 Value Core::_agent_run_actor_stages(Value state, Value distiller, Value executor, Value client, Value values, Value options) {
   axir_coverage_mark("_agent_run_actor_stages");
+  Core::set(state, Value("summarizer_turns"), Value(0));
   Value empty_list = Value::array();
   Value empty_map = Value::object();
   Core::set(state, Value("native_tool_names"), empty_list);

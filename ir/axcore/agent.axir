@@ -2977,7 +2977,21 @@ module @ax.agent version "0.1" {
         core.if %pending {
           %llm_input = core.get %entry["tombstone_llm_input"] default ""
           %instruction = core.let "You are an internal AxAgent tombstone summarizer.\n\nWrite the output as exactly one concise line.\n- Start with [TOMBSTONE]:\n- Summarize the resolved error and the successful fix.\n- Mention one failed approach to avoid when possible.\n- Do not include code fences, bullet points, or extra prose.\n- Keep it roughly 20-40 tokens."
-          %tombstone = core.call @context_map_complete(%client, %instruction, %llm_input, %options)
+          %messages = core.list
+          %sys = core.map
+          core.set %sys["role"] = "system"
+          core.set %sys["content"] = %instruction
+          core.append %messages, %sys
+          %usr = core.map
+          core.set %usr["role"] = "user"
+          core.set %usr["content"] = %llm_input
+          core.append %messages, %usr
+          %request = core.map
+          core.set %request["chat_prompt"] = %messages
+          %summarizer_options = core.call @agent_summarizer_options(%state, %options)
+          %response = core.call intrinsic.ai.complete_once(%client, %request, %summarizer_options)
+          core.call @agent_summarizer_record(%summarizer_options, %options, %request, %response)
+          %tombstone = core.get %response["content"] default ""
           %has_text = core.call intrinsic.ne(%tombstone, "")
           core.if %has_text {
             core.set %entry["tombstone"] = %tombstone
@@ -9610,6 +9624,51 @@ module @ax.agent version "0.1" {
     }
   }
 
+  op ax.agent.semantic @agent_summarizer_options {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    tag "source:src/ax/agent/agentInternal/stageIdentity.ts#buildAgentSummarizerIdentity"
+    type signature = "(json, json) -> json"
+    body @entry(%state: json, %run_options: json) {
+      // The agent's own helper calls (the trajectory and tombstone
+      // summarizers) carry a stage too, `summarizer`, so an AI service can
+      // place them without reading the prompt. Its turn counts the run's
+      // summarizer calls, from 0.
+      %turn = core.get %state["summarizer_turns"] default 0
+      %next_turn = core.call intrinsic.add(%turn, 1)
+      core.set %state["summarizer_turns"] = %next_turn
+      %out = core.call @agent_stage_identity_options(%run_options, "summarizer", %turn, %run_options)
+      core.return %out
+    }
+  }
+
+  op ax.agent.semantic @agent_summarizer_record {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    tag "source:src/ax/agent/contextManager.ts#forwardSummarizer"
+    type signature = "(json, json, json, json) -> void throws"
+    body @entry(%summarizer_options: json, %run_options: json, %request: json, %response: json) {
+      // A summarizer call gets a turn record like any stage call, so a
+      // trainer that pairs each staged call with its record finds one. Its
+      // reply is used when it has text.
+      %recorder = core.call @agent_turn_recorder_new(%summarizer_options, %run_options)
+      %recording = core.type_is %recorder type "object"
+      core.if %recording {} else {
+        core.return
+      }
+      core.call @model_call_begin_impl(%recorder, %request)
+      core.call @model_call_respond_impl(%recorder, %response)
+      %content = core.get %response["content"] default ""
+      %accepted = core.call intrinsic.ne(%content, "")
+      core.call @model_call_settle_impl(%recorder, %accepted, "")
+      %outcome = core.map
+      core.call @agent_turn_records_flush(%recorder, %run_options, %outcome)
+      core.return
+    }
+  }
+
   op ax.agent.semantic @agent_stage_identity_options {
     attr core_kind = "func"
     attr emit_module = "agent"
@@ -10003,7 +10062,9 @@ module @ax.agent version "0.1" {
           core.append %messages, %usr
           %request = core.map
           core.set %request["chat_prompt"] = %messages
-          %response = core.call intrinsic.ai.complete_once(%client, %request, %options)
+          %summarizer_options = core.call @agent_summarizer_options(%state, %options)
+          %response = core.call intrinsic.ai.complete_once(%client, %request, %summarizer_options)
+          core.call @agent_summarizer_record(%summarizer_options, %options, %request, %response)
           %text = core.get %response["content"] default ""
           %has_text = core.call intrinsic.ne(%text, "")
           core.if %has_text {
@@ -10401,29 +10462,6 @@ module @ax.agent version "0.1" {
       }
       %last = core.call @context_map_remove_items(%text, %removed)
       core.return %last
-    }
-  }
-
-  op ax.agent.semantic @context_map_complete {
-    attr core_kind = "func"
-    attr emit_module = "agent"
-    attr private = true
-    type signature = "(json, json, json, json) -> json throws"
-    body @entry(%client: json, %system: json, %user: json, %options: json) {
-      %messages = core.list
-      %sys = core.map
-      core.set %sys["role"] = "system"
-      core.set %sys["content"] = %system
-      core.append %messages, %sys
-      %usr = core.map
-      core.set %usr["role"] = "user"
-      core.set %usr["content"] = %user
-      core.append %messages, %usr
-      %request = core.map
-      core.set %request["chat_prompt"] = %messages
-      %response = core.call intrinsic.ai.complete_once(%client, %request, %options)
-      %content = core.get %response["content"] default ""
-      core.return %content
     }
   }
 
@@ -11298,6 +11336,9 @@ module @ax.agent version "0.1" {
       // the distiller, then the executor or the direct-respond skip, with
       // the clarification checks. As TypeScript does, the used memories and
       // skills are reported before the responder runs.
+
+      // The summarizer's turns count from 0 in each run.
+      core.set %state["summarizer_turns"] = 0
       %empty_list = core.list
       %empty_map = core.map
       core.set %state["native_tool_names"] = %empty_list

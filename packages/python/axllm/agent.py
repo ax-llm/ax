@@ -77,6 +77,9 @@ from .ai import (
     merge_attributed_options,
 )
 from .gen import (
+    _model_call_begin_impl,
+    _model_call_respond_impl,
+    _model_call_settle_impl,
     _model_call_take_impl,
     chat_session_mode_enabled,
     chat_session_validate_required_arguments,
@@ -6002,7 +6005,21 @@ def _agent_apply_llm_tombstone_summary(state: Any, client: Any, options: Any) ->
         if pending:
             llm_input = _core_get(entry, "tombstone_llm_input", "")
             instruction = "You are an internal AxAgent tombstone summarizer.\n\nWrite the output as exactly one concise line.\n- Start with [TOMBSTONE]:\n- Summarize the resolved error and the successful fix.\n- Mention one failed approach to avoid when possible.\n- Do not include code fences, bullet points, or extra prose.\n- Keep it roughly 20-40 tokens."
-            tombstone = _context_map_complete(client, instruction, llm_input, options)
+            messages = []
+            sys = {}
+            sys["role"] = "system"
+            sys["content"] = instruction
+            messages.append(sys)
+            usr = {}
+            usr["role"] = "user"
+            usr["content"] = llm_input
+            messages.append(usr)
+            request = {}
+            request["chat_prompt"] = messages
+            summarizer_options = _agent_summarizer_options(state, options)
+            response = _core_ai_complete_once(client, request, summarizer_options)
+            _agent_summarizer_record(summarizer_options, options, request, response)
+            tombstone = _core_get(response, "content", "")
             has_text = _core_ne(tombstone, "")
             if has_text:
                 entry["tombstone"] = tombstone
@@ -12058,6 +12075,33 @@ def _agent_turn_execution(code: str, runtime_step: Any) -> Any:
     return outcome
 
 
+def _agent_summarizer_options(state: Any, run_options: Any) -> Any:
+    _core_coverage_mark("_agent_summarizer_options")
+    turn = _core_get(state, "summarizer_turns", 0)
+    next_turn = _core_add(turn, 1)
+    state["summarizer_turns"] = next_turn
+    out = _agent_stage_identity_options(run_options, "summarizer", turn, run_options)
+    return out
+
+
+def _agent_summarizer_record(summarizer_options: Any, run_options: Any, request: Any, response: Any) -> None:
+    _core_coverage_mark("_agent_summarizer_record")
+    recorder = _agent_turn_recorder_new(summarizer_options, run_options)
+    recording = _core_type_is(recorder, "object")
+    if recording:
+        pass
+    else:
+        return None
+    _model_call_begin_impl(recorder, request)
+    _model_call_respond_impl(recorder, response)
+    content = _core_get(response, "content", "")
+    accepted = _core_ne(content, "")
+    _model_call_settle_impl(recorder, accepted, "")
+    outcome = {}
+    _agent_turn_records_flush(recorder, run_options, outcome)
+    return None
+
+
 def _agent_stage_identity_options(stage_options: Any, stage: str, turn: int, run_options: Any) -> Any:
     _core_coverage_mark("_agent_stage_identity_options")
     path_snake = _core_get(run_options, "execution_path", "root")
@@ -12407,7 +12451,9 @@ def _agent_apply_llm_checkpoint_summary(state: Any, client: Any, options: Any) -
             messages.append(usr)
             request = {}
             request["chat_prompt"] = messages
-            response = _core_ai_complete_once(client, request, options)
+            summarizer_options = _agent_summarizer_options(state, options)
+            response = _core_ai_complete_once(client, request, summarizer_options)
+            _agent_summarizer_record(summarizer_options, options, request, response)
             text = _core_get(response, "content", "")
             has_text = _core_ne(text, "")
             if has_text:
@@ -12781,24 +12827,6 @@ def _context_map_evict_to_budget(text: Any, scores: Any, max_chars: Any) -> Any:
             pass
     last = _context_map_remove_items(text, removed)
     return last
-
-
-def _context_map_complete(client: Any, system: Any, user: Any, options: Any) -> Any:
-    _core_coverage_mark("_context_map_complete")
-    messages = []
-    sys = {}
-    sys["role"] = "system"
-    sys["content"] = system
-    messages.append(sys)
-    usr = {}
-    usr["role"] = "user"
-    usr["content"] = user
-    messages.append(usr)
-    request = {}
-    request["chat_prompt"] = messages
-    response = _core_ai_complete_once(client, request, options)
-    content = _core_get(response, "content", "")
-    return content
 
 
 def _format_context_map_trajectory(state: Any) -> Any:
@@ -13568,6 +13596,7 @@ def _agent_dispatch_runtime_group(state: Any, requests: Any, options: Any, resul
 
 def _agent_run_actor_stages(state: Any, distiller: Any, executor: Any, client: Any, values: Any, options: Any) -> Any:
     _core_coverage_mark("_agent_run_actor_stages")
+    state["summarizer_turns"] = 0
     empty_list = []
     empty_map = {}
     state["native_tool_names"] = empty_list

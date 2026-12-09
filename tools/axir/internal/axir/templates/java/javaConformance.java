@@ -2585,6 +2585,12 @@ public final class Conformance {
 
   static void assertAgentTurnRecords(AxAgent agent, Map<String, Object> fixture, List<Object> turnRecords) {
     if (fixture.containsKey("expected_turn_records")) assertEqual(turnRecords, fixture.get("expected_turn_records"), "turn records");
+    // The stage identity of each turn record, in order.
+    if (fixture.containsKey("expected_turn_record_identities")) {
+      List<Object> identities = new ArrayList<>();
+      for (Object record : turnRecords) identities.add(((Map<?, ?>) record).get("identity"));
+      assertEqual(identities, fixture.get("expected_turn_record_identities"), "turn record identities");
+    }
     if (!fixture.containsKey("expected_logged_session_options")) return;
     Object expected = fixture.get("expected_logged_session_options");
     // With onTurnRecord set, the action log and the trace still hold JSON
@@ -3052,7 +3058,7 @@ public final class Conformance {
         }
         forwardOptions.putAll(controlOptions);
         if (forwardRuntime != null) forwardOptions.put("runtime", forwardRuntime);
-        if (fixture.containsKey("expected_turn_records") || fixture.containsKey("turn_record_error")) {
+        if (fixture.containsKey("expected_turn_records") || fixture.containsKey("turn_record_error") || fixture.containsKey("expected_turn_record_identities")) {
           java.util.function.Consumer<Map<String, Object>> recordTurn = record -> {
             if (fixture.containsKey("turn_record_error")) throw new RuntimeException(String.valueOf(fixture.get("turn_record_error")));
             turnRecords.add(record);

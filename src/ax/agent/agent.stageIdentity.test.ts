@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { AxMockAIService } from '../ai/mock/api.js';
 import type { AxChatResponse, AxStageIdentity } from '../ai/types.js';
-import { buildAgentStageIdentity } from './agentInternal/stageIdentity.js';
+import { AxJSRuntime } from '../funcs/jsRuntime.js';
+import {
+  axAgentSummarizerTurns,
+  buildAgentStageIdentity,
+  buildAgentSummarizerIdentity,
+} from './agentInternal/stageIdentity.js';
+import type { AxTurnRecord } from './agentInternal/turnRecords.js';
 import { agent } from './index.js';
 
 function reply(content: string): AxChatResponse {
@@ -117,5 +123,98 @@ describe('stage identity on model requests', () => {
     expect(buildAgentStageIdentity('responder', 0, undefined).agentId).toBe(
       'root'
     );
+  });
+
+  it("names the summarizer stage of the agent's own trajectory summaries", async () => {
+    for (const streaming of [false, true]) {
+      const identities: (AxStageIdentity | undefined)[] = [];
+      let executorCalls = 0;
+      const ai = new AxMockAIService<string>({
+        features: { functions: false, streaming: false },
+        chatResponse: async ({ chatPrompt }, chatOptions) => {
+          identities.push(chatOptions?.stageIdentity);
+          const system = String(chatPrompt[0]?.content ?? '');
+          if (system.includes('trajectory summarizer')) {
+            return reply('Checkpoint Summary: Objective: none');
+          }
+          if (system.includes('You (`distiller`)')) {
+            return reply(
+              'Javascript Code: await final("Report the value", {})'
+            );
+          }
+          if (system.includes('You (`executor`)')) {
+            executorCalls++;
+            return reply(
+              executorCalls <= 6
+                ? `Javascript Code: console.log('${executorCalls}${'x'.repeat(3000)}')`
+                : 'Javascript Code: await final("Report the value", { value: 2 })'
+            );
+          }
+          return reply('Answer: 2');
+        },
+      });
+      const program = agent('task:string -> answer:string', {
+        functionDiscovery: false,
+        directResponse: 'off',
+        maxTurns: 10,
+        runtime: new AxJSRuntime(),
+        contextPolicy: { preset: 'lean', budget: 'compact' },
+      });
+      const values = { task: 'Add one and one.' };
+      const records: AxTurnRecord[] = [];
+      const forwardOptions = {
+        usageContext: { runId: 'run-1' },
+        onTurnRecord: (record: AxTurnRecord) => {
+          records.push(record);
+        },
+      };
+      if (streaming) {
+        for await (const _ of program.streamingForward(
+          ai,
+          values,
+          forwardOptions
+        )) {
+          // drain
+        }
+      } else {
+        await program.forward(ai, values, forwardOptions);
+      }
+      const summarizer = identities.filter(
+        (identity) => identity?.stage === 'summarizer'
+      );
+      expect(summarizer.length).toBeGreaterThan(0);
+      expect(identities.every((identity) => identity !== undefined)).toBe(true);
+      // Every call, the summarizer's too, has its turn record, in call order.
+      expect(records.map((record) => record.identity)).toEqual(identities);
+      const summaryRecord = records.find(
+        (record) => record.identity.stage === 'summarizer'
+      );
+      expect(summaryRecord?.reply).toBe('Checkpoint Summary: Objective: none');
+      expect(summaryRecord?.accepted).toBe(true);
+      summarizer.forEach((identity, turn) => {
+        expect(identity).toEqual({
+          agentId: 'root',
+          stage: 'summarizer',
+          componentId: 'agent.stage.summarizer',
+          turn,
+          runId: 'run-1',
+        });
+      });
+    }
+  });
+
+  it("reads the summarizer's agent id from the stage that asked for it", () => {
+    const options = {
+      executionPath: 'root/researcher/distiller',
+      [axAgentSummarizerTurns]: { next: 3 },
+    };
+    expect(buildAgentSummarizerIdentity(options)).toEqual({
+      agentId: 'root/researcher',
+      stage: 'summarizer',
+      componentId: 'agent.stage.summarizer',
+      turn: 3,
+    });
+    expect(buildAgentSummarizerIdentity(options).turn).toBe(4);
+    expect(buildAgentSummarizerIdentity(undefined).agentId).toBe('root');
   });
 });
