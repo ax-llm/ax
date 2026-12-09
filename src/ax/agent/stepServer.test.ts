@@ -62,6 +62,51 @@ const server = (
   });
 
 describe('AxStepServer', () => {
+  it('takes a completion with finish_reason "length" as cut off', async () => {
+    const steps = server();
+    const first = await steps.handle({
+      method: 'POST',
+      path: '/step/reset',
+      body: { example: EXAMPLE },
+    });
+    const id = first.body.episode_id as string;
+    const bad = await steps.handle({
+      method: 'POST',
+      path: '/step',
+      body: { episode_id: id, completion: PASSING, finish_reason: 'cut' },
+    });
+    expect(bad).toMatchObject({ status: 400, body: { error: 'invalid_body' } });
+    const cut = await steps.handle({
+      method: 'POST',
+      path: '/step',
+      body: { episode_id: id, completion: PASSING, finish_reason: 'length' },
+    });
+    expect(cut.body.done).toBe(false);
+    // The retry asks with the same prompt: nothing was corrected.
+    expect((cut.body.observation as { messages: unknown[] }).messages).toEqual(
+      (first.body.observation as { messages: unknown[] }).messages
+    );
+    const last = await steps.handle({
+      method: 'POST',
+      path: '/step',
+      body: { episode_id: id, completion: PASSING },
+    });
+    expect(last.body.score).toBe(1);
+    const turns = last.body.turns as {
+      finish_reason: string | null;
+      record: { accepted: boolean; correction?: string };
+    }[];
+    expect(
+      turns.map((turn) => [turn.finish_reason, turn.record.accepted])
+    ).toEqual([
+      [null, true],
+      ['length', false],
+      ['stop', true],
+      [null, true],
+    ]);
+    expect(turns[1]?.record.correction).toBeUndefined();
+  });
+
   it('serves the protocol info with the reply contracts', async () => {
     const { status, body } = await server().handle({
       method: 'GET',

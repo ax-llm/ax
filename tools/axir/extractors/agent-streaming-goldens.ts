@@ -1895,6 +1895,31 @@ const cases: Record<string, Case> = {
     runtime_script: baseRuntime(),
     turn_records: true,
   }),
+  // A reply cut off at the output limit has a turn record: refused, with no
+  // correction and no execution, and the retry's prompt is the first one's.
+  // Its text would have parsed: the finish reason alone refuses it. This is
+  // how a step server's trainer reports a completion its engine cut off.
+  'agent-forward-cut-off-reply-turn-records': legacyCompletionFixture({
+    kind: 'agent_forward',
+    options: { directResponse: 'off' },
+    features: { functions: false, streaming: false },
+    responses: [
+      actor(DISTILL),
+      {
+        results: [
+          {
+            index: 0,
+            content: JSON.stringify({ javascriptCode: EXECUTE }),
+            finish_reason: 'length',
+          },
+        ],
+      },
+      actor(EXECUTE),
+      { content: 'Answer: Refunds take 30 days.' },
+    ],
+    runtime_script: baseRuntime(),
+    turn_records: true,
+  }),
   'agent-forward-turn-record-error': legacyCompletionFixture({
     kind: 'agent_forward',
     options: { directResponse: 'off' },

@@ -88,10 +88,14 @@ class Observation:
 class Completion:
     """What a policy returns for one observation.
 
-    Only ``text`` reaches the agent. The token fields are for the trainer: an
-    engine that sampled the completion has the exact prompt and completion ids
-    and their log-probabilities, and keeping them with the turn means nothing
-    downstream tokenizes the text again and hopes it comes out the same.
+    Only ``text`` and ``finish_reason`` reach the agent. ``finish_reason`` is
+    ``"stop"``, or ``"length"`` when the engine cut the completion off at its
+    token limit: the agent then treats the reply as cut off and asks again,
+    instead of correcting it as a malformed reply. The token fields are for the
+    trainer: an engine that sampled the completion has the exact prompt and
+    completion ids and their log-probabilities, and keeping them with the turn
+    means nothing downstream tokenizes the text again and hopes it comes out
+    the same.
     """
 
     text: str
@@ -101,6 +105,7 @@ class Completion:
     prompt_tokens: int = 0
     completion_tokens: int = 0
     extra: dict[str, Any] = field(default_factory=dict)
+    finish_reason: str = "stop"
 
     @staticmethod
     def coerce(value: "Completion | str") -> "Completion":
@@ -319,7 +324,7 @@ class PolicyAI(AxBaseAI):
                 "totalTokens": completion.prompt_tokens + completion.completion_tokens,
             }}
         return {
-            "results": [{"index": 0, "content": completion.text, "finish_reason": "stop"}],
+            "results": [{"index": 0, "content": completion.text, "finish_reason": completion.finish_reason}],
             "model_usage": usage,
         }
 

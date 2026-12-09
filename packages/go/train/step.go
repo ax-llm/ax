@@ -65,6 +65,7 @@ type StepServer struct {
 
 type stepAnswer struct {
 	text             string
+	finishReason     string
 	promptTokens     int64
 	completionTokens int64
 }
@@ -87,6 +88,8 @@ type stepEpisode struct {
 	closed     bool
 	deadline   time.Time
 	records    []map[string]ax.Value
+	// How each trainer completion for a stage call ended, in call order.
+	finishReasons []string
 	prediction ax.Value
 	runErr     error
 }
@@ -203,6 +206,14 @@ func (s *StepServer) step(request map[string]any) (int, map[string]any) {
 	if !ok {
 		return failure(http.StatusBadRequest, "invalid_body", `step takes {"episode_id", "completion"}`)
 	}
+	finishReason := "stop"
+	if value, present := request["finish_reason"]; present && value != nil {
+		reason, _ := value.(string)
+		if reason != "stop" && reason != "length" {
+			return failure(http.StatusBadRequest, "invalid_body", `finish_reason is "stop" or "length"`)
+		}
+		finishReason = reason
+	}
 	episode := s.lookup(id)
 	if episode == nil {
 		return gone()
@@ -220,7 +231,7 @@ func (s *StepServer) step(request map[string]any) (int, map[string]any) {
 	episode.busy, episode.parked = true, nil
 	episode.mu.Unlock()
 	defer episode.setBusy(false)
-	parked.reply <- stepAnswer{text: completion, promptTokens: number(request["prompt_tokens"]),
+	parked.reply <- stepAnswer{text: completion, finishReason: finishReason, promptTokens: number(request["prompt_tokens"]),
 		completionTokens: number(request["completion_tokens"])}
 	return s.advance(episode)
 }
@@ -338,6 +349,7 @@ func (s *StepServer) completed(episode *stepEpisode) (int, map[string]any) {
 	episode.mu.Lock()
 	closed := episode.closed
 	prediction, runErr, records := episode.prediction, episode.runErr, episode.records
+	finishReasons := append([]string(nil), episode.finishReasons...)
 	episode.mu.Unlock()
 	if closed {
 		// Abandoned (DELETE, reap or Close) while this request was in flight.
@@ -357,8 +369,13 @@ func (s *StepServer) completed(episode *stepEpisode) (int, map[string]any) {
 	turns := make([]map[string]any, 0, len(records))
 	for _, record := range records {
 		trained := s.stages[stageOf(record["identity"])]
+		fromTrainer := trained || s.options.Support == nil
+		var finishReason any
+		if fromTrainer && len(finishReasons) > 0 {
+			finishReason, finishReasons = finishReasons[0], finishReasons[1:]
+		}
 		turns = append(turns, map[string]any{
-			"trained": trained, "from_trainer": trained || s.options.Support == nil, "record": plain(record),
+			"trained": trained, "from_trainer": fromTrainer, "finish_reason": finishReason, "record": plain(record),
 		})
 	}
 	return http.StatusOK, map[string]any{
@@ -435,8 +452,13 @@ func (c *stepClient) Chat(ctx context.Context, values map[string]ax.Value, optio
 		if !ok {
 			return nil, errAbandoned
 		}
+		if stageOf(identity) != "" {
+			c.episode.mu.Lock()
+			c.episode.finishReasons = append(c.episode.finishReasons, answer.finishReason)
+			c.episode.mu.Unlock()
+		}
 		return map[string]ax.Value{
-			"results": []ax.Value{map[string]ax.Value{"index": int64(0), "content": answer.text, "finish_reason": "stop"}},
+			"results": []ax.Value{map[string]ax.Value{"index": int64(0), "content": answer.text, "finish_reason": answer.finishReason}},
 			"model_usage": map[string]ax.Value{"ai": "ax-step", "model": "ax-step", "tokens": map[string]ax.Value{
 				"promptTokens": answer.promptTokens, "completionTokens": answer.completionTokens,
 				"totalTokens": answer.promptTokens + answer.completionTokens,

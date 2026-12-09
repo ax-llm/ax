@@ -13,7 +13,7 @@ import unittest
 import urllib.error
 import urllib.request
 
-from axllm.train import rollout
+from axllm.train import Completion, rollout
 from axllm.train.remote import (
     EpisodeGone,
     NoCapacity,
@@ -96,6 +96,41 @@ class StepServerContract(unittest.TestCase):
         # The retry's prompt is the refused prompt, the refused reply and the correction.
         self.assertEqual(executor[1].messages[: len(executor[0].messages)], executor[0].messages)
         self.assertEqual(executor[1].messages[len(executor[0].messages)]["content"], REFUSED)
+
+    def test_a_cut_off_completion_is_asked_for_again(self):
+        # finish_reason "length": the agent treats the reply as cut off at the
+        # token limit, runs none of it and asks again with the same prompt,
+        # rather than correcting it as a malformed reply.
+        answers = [Completion(self.passing, finish_reason="length"), Completion(self.passing)]
+        run = rollout(self.remote, EXAMPLE, policy=lambda observation, a=list(answers): a.pop(0))
+        self.assertIsNone(run.error)
+        self.assertEqual(run.score, 1.0)
+        executor = [t for t in run.turns if t.stage == "executor"]
+        self.assertEqual([t.accepted for t in executor], [False, True])
+        self.assertFalse(executor[0].correction)
+        self.assertIsNone(executor[0].execution)
+        self.assertEqual(executor[1].messages, executor[0].messages)
+        self.assertEqual([t.completion.finish_reason for t in run.trained_turns], ["length", "stop"])
+
+    def test_the_result_names_each_finish_reason_and_old_clients_still_work(self):
+        body = self.remote._call("POST", "/step/reset", {"example": EXAMPLE})
+        episode_id = body["episode_id"]
+        status, refused = raw("POST", "/step", json.dumps(
+            {"episode_id": episode_id, "completion": self.passing, "finish_reason": "truncated"}).encode())
+        self.assertEqual((status, refused.get("error")), (400, "invalid_body"))
+        body = self.remote._call("POST", "/step", {
+            "episode_id": episode_id, "completion": self.passing, "finish_reason": "length"})
+        self.assertFalse(body["done"])
+        # A client from before finish_reason sends none: the completion stopped.
+        body = self.remote._call("POST", "/step", {"episode_id": episode_id, "completion": self.passing})
+        self.assertTrue(body["done"])
+        self.assertEqual(body["score"], 1.0)
+        self.assertEqual([(t["record"]["identity"]["stage"], t["from_trainer"], t["finish_reason"],
+                           t["record"]["accepted"]) for t in body["turns"]],
+                         [("distiller", False, None, True), ("executor", True, "length", False),
+                          ("executor", True, "stop", True), ("responder", False, None, True)])
+        self.assertFalse(body["turns"][1]["record"].get("correction"))
+        self.assertIsNone(body["turns"][1]["record"].get("execution"))
 
     def test_the_run_id_reaches_every_turn(self):
         episode = RemoteEpisode(self.remote, EXAMPLE, run_id="contract-run")

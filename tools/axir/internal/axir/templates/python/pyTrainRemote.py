@@ -41,6 +41,8 @@ __all__ = [
 ]
 
 PROTOCOL = "ax-step/1"
+# How a completion ended: "length" when the engine cut it off at its token limit.
+FINISH_REASONS = ("stop", "length")
 
 
 class StepError(RuntimeError):
@@ -167,6 +169,7 @@ class RemoteEpisode:
         self._completions.append((bool(self._observation and self._observation.stage), completion))
         return self._handle(self.agent._call("POST", "/step", {
             "episode_id": self.episode_id, "completion": completion.text,
+            "finish_reason": getattr(completion, "finish_reason", None) or "stop",
             "prompt_tokens": completion.prompt_tokens, "completion_tokens": completion.completion_tokens}))
 
     def abandon(self) -> None:
@@ -245,6 +248,11 @@ class StepServer:
         completion = body.get("completion")
         if not isinstance(completion, str):
             return 400, {"error": "invalid_body", "message": "step takes {\"episode_id\", \"completion\"}"}
+        finish_reason = body.get("finish_reason")
+        if finish_reason is None:
+            finish_reason = "stop"
+        if finish_reason not in FINISH_REASONS:
+            return 400, {"error": "invalid_body", "message": "finish_reason is \"stop\" or \"length\""}
         with self._lock:
             entry = self._open.get(episode_id)
         if entry is None:
@@ -257,7 +265,8 @@ class StepServer:
             if not entry.episode._waiting:
                 return 409, {"error": "nothing_awaiting", "message": "This episode is not waiting for a completion."}
             answer = Completion(completion, prompt_tokens=int(body.get("prompt_tokens") or 0),
-                                completion_tokens=int(body.get("completion_tokens") or 0))
+                                completion_tokens=int(body.get("completion_tokens") or 0),
+                                finish_reason=finish_reason)
             return self._advance(episode_id, entry, lambda: entry.episode.step(answer))
         finally:
             entry.lock.release()
@@ -300,6 +309,7 @@ class StepServer:
             "episode_id": episode_id, "done": True, "status": "failed" if run.error else "completed",
             "score": run.score, "error": run.error, "prediction": _plain(run.prediction),
             "turns": [{"trained": turn.trained, "from_trainer": turn.completion is not None,
+                       "finish_reason": turn.completion.finish_reason if turn.completion else None,
                        "record": _plain(turn.record)} for turn in run.turns],
         }
 

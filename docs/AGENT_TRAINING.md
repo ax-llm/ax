@@ -63,7 +63,10 @@ answers them too, untrained.
 The policy is a function from an `Observation` (the messages, the stage and the
 turn) to the reply text, or to a `Completion` that also carries the prompt
 token ids, the sampled token ids and their log-probabilities. Engines that
-train on tokens need the `Completion` form.
+train on tokens need the `Completion` form. Set `finish_reason="length"` on a
+`Completion` the engine cut off at its token limit: the agent then runs none
+of it and asks again, as it does for a provider's cut-off reply, instead of
+correcting it as a malformed reply.
 
 The metric is the one the optimizers use: it gets
 `{"prediction": ..., "example": ...}` and returns a number. A run the agent

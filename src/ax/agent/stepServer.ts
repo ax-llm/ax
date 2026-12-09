@@ -56,7 +56,14 @@ export type AxStepServerOptions = {
 export type AxStepRequest = { method: string; path: string; body?: unknown };
 export type AxStepResponse = { status: number; body: Record<string, unknown> };
 
-type Answer = { text: string; promptTokens: number; completionTokens: number };
+type FinishReason = 'stop' | 'length';
+
+type Answer = {
+  text: string;
+  finishReason: FinishReason;
+  promptTokens: number;
+  completionTokens: number;
+};
 
 type Parked = {
   observation: Record<string, unknown>;
@@ -76,6 +83,8 @@ class EpisodeAbandonedError extends Error {
 class StepEpisode {
   readonly abort = new AbortController();
   readonly records: AxTurnRecord[] = [];
+  /** How each trainer completion for a stage call ended, in call order. */
+  readonly finishReasons: FinishReason[] = [];
   deadline: number;
   parked?: Parked;
   busy = false;
@@ -281,6 +290,10 @@ export class AxStepServer {
         'step takes {"episode_id", "completion"}'
       );
     }
+    const finishReason = body.finish_reason ?? 'stop';
+    if (finishReason !== 'stop' && finishReason !== 'length') {
+      return fail(400, 'invalid_body', 'finish_reason is "stop" or "length"');
+    }
     const episode = this.open.get(id);
     if (!episode) {
       return gone();
@@ -298,6 +311,7 @@ export class AxStepServer {
     try {
       parked.answer({
         text: body.completion,
+        finishReason,
         promptTokens: Number(body.prompt_tokens ?? 0) || 0,
         completionTokens: Number(body.completion_tokens ?? 0) || 0,
       });
@@ -378,14 +392,23 @@ export class AxStepServer {
         score,
         error: episode.error ?? null,
         prediction: plain(episode.prediction),
-        turns: episode.records.map((record) => {
-          const trained = this.stages.has(String(record.identity?.stage ?? ''));
-          return {
-            trained,
-            from_trainer: trained || !this.options.support,
-            record: plain(record),
-          };
-        }),
+        turns: (() => {
+          const finishReasons = [...episode.finishReasons];
+          return episode.records.map((record) => {
+            const trained = this.stages.has(
+              String(record.identity?.stage ?? '')
+            );
+            const fromTrainer = trained || !this.options.support;
+            return {
+              trained,
+              from_trainer: fromTrainer,
+              finish_reason: fromTrainer
+                ? (finishReasons.shift() ?? null)
+                : null,
+              record: plain(record),
+            };
+          });
+        })(),
       },
     };
   }
@@ -428,8 +451,13 @@ export class AxStepServer {
             },
           });
         });
+        if (stage) {
+          episode.finishReasons.push(reply.finishReason);
+        }
         return {
-          results: [{ index: 0, content: reply.text, finishReason: 'stop' }],
+          results: [
+            { index: 0, content: reply.text, finishReason: reply.finishReason },
+          ],
           modelUsage: {
             ai: 'ax-step',
             model: 'ax-step',

@@ -1256,9 +1256,14 @@ module @ax.gen version "0.1" {
             core.call intrinsic.axgen.memory_add_correction(%gen, %response, %validation_error)
             core.continue
           }
+          // A forward that fails here ends with its reply refused. It is
+          // settled now, not by the recorder's next call: a retry of the
+          // stage (the agent's cut-off retry) may record through a copy of
+          // the options, which would not see this call pending.
           %assertion_failure = core.get %parsed_bundle["assertion_failure"]
           %assertion_failed = core.call intrinsic.is_not_none(%assertion_failure)
           core.if %assertion_failed {
+            core.call @model_call_settle_impl(%model_calls, false, "")
             %assertion_fatal = core.call @generate_failed_impl(%assertion_failure)
             core.raise %assertion_fatal
           }
@@ -1267,6 +1272,7 @@ module @ax.gen version "0.1" {
           %length_failure = core.call @max_tokens_error_impl(%response)
           %length_failed = core.call intrinsic.is_not_none(%length_failure)
           core.if %length_failed {
+            core.call @model_call_settle_impl(%model_calls, false, "")
             %length_fatal = core.call @generate_failed_impl(%length_failure)
             core.raise %length_fatal
           }

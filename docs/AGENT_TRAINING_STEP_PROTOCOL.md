@@ -51,11 +51,20 @@ trainer anything, the response is the result instead.
 
 ## `POST /step`
 
-Request: `{"episode_id": "...", "completion": "...", "prompt_tokens": 0, "completion_tokens": 0}`.
+Request: `{"episode_id": "...", "completion": "...", "finish_reason": "stop", "prompt_tokens": 0, "completion_tokens": 0}`.
 
-This answers the parked call with the completion. The token counts are
-optional; the server reports them as the call's usage. The response is the
-next observation or the result.
+This answers the parked call with the completion. The response is the next
+observation or the result.
+
+- `finish_reason` says how the completion ended: `"stop"` (the default when
+  it is missing or null), or `"length"` when the trainer's engine cut it off
+  at its token limit. Any other value is a 400 `invalid_body`. The agent
+  takes a `"length"` completion as a cut-off reply, the same as one a
+  provider cut off: nothing in it runs, and the agent asks again (the same
+  prompt the first time; Ax's cut-off retry). Sent as `"stop"`, the same
+  truncated text would be read as a malformed reply and corrected instead.
+  The Python client sends `Completion.finish_reason`.
+- The token counts are optional; the server reports them as the call's usage.
 
 ## `DELETE /step/{episode_id}`
 
@@ -85,7 +94,7 @@ A result:
 ```json
 {"episode_id": "step-3", "done": true, "status": "completed",
  "score": 1.0, "error": null, "prediction": {"answer": "5"},
- "turns": [{"trained": true, "from_trainer": true, "record": {...}}]}
+ "turns": [{"trained": true, "from_trainer": true, "finish_reason": "stop", "record": {...}}]}
 ```
 
 - `status` is `completed` when the metric scored the run. It is `failed` when
@@ -96,7 +105,10 @@ A result:
   that `onTurnRecord` produced. `trained` says
   whether the call's stage is one being trained. `from_trainer` says whether
   the trainer answered the call. That is true for every trained call, and for
-  every call when the server has no support model.
+  every call when the server has no support model. `finish_reason` is the
+  `finish_reason` the trainer sent for that call, and null when the trainer
+  did not answer it. A cut-off call's `record` has `accepted: false`, no
+  `correction` and no `execution`.
 
   The trainer answered the calls marked `from_trainer` in order, so the n-th
   such turn is the n-th completion it sent for a stage call. That is how a

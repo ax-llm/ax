@@ -45,11 +45,14 @@ const steps = new AxStepServer({
       functionDiscovery: false,
       directResponse: 'off',
     })) as never,
-  metric: (async ({ prediction, example }) =>
-    String((prediction as { answer?: unknown }).answer) ===
-    String((example as { answer: unknown }).answer)
-      ? 1
-      : 0) as never,
+  metric: (async ({
+    prediction,
+    example,
+  }: {
+    prediction: { answer?: unknown };
+    example: { answer?: unknown };
+  }) =>
+    String(prediction.answer) === String(example.answer) ? 1 : 0) as never,
   support,
   capacity: 2,
   timeoutMs: 60_000,
