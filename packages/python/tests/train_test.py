@@ -142,6 +142,11 @@ def exact(payload):
 
 EXAMPLE = {"question": "What is 2 + 3?", "answer": "5"}
 
+# A JSON reply without the code field: the agent refuses it and asks again
+# with a correction. (Plain text with no code field label is not refused: it
+# is the code, and it runs.)
+REFUSED = json.dumps({"answer": "5"})
+
 
 def reply(program, code):
     contract = program.get_reply_contract("executor")
@@ -179,7 +184,7 @@ class RolloutTest(unittest.TestCase):
 
     def test_refused_reply_has_a_correction_and_is_left_out_of_sft(self):
         program = make_agent()
-        replies = iter(["I think the answer is five.", reply(program, "final('answer', {'answer': '5'})")])
+        replies = iter([REFUSED, reply(program, "final('answer', {'answer': '5'})")])
         run = rollout(program, EXAMPLE, policy=lambda observation: next(replies), metric=exact, support=Support())
         executor = [turn for turn in run.turns if turn.stage == "executor"]
         self.assertEqual([turn.accepted for turn in executor], [False, True])
@@ -315,7 +320,7 @@ class EpisodeTest(unittest.TestCase):
         observation = episode.reset()
         self.assertIsInstance(observation, Observation)
         self.assertEqual(observation.stage, "executor")
-        observation = episode.step("not json")
+        observation = episode.step(REFUSED)
         self.assertEqual(observation.stage, "executor")
         self.assertIsNone(episode.step(reply(program, "final('a', {'answer': '5'})")))
         self.assertEqual(episode.run.score, 1.0)

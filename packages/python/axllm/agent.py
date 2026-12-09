@@ -12220,7 +12220,30 @@ def _agent_record_runtime_code_fence_violation(state: Any, code: str) -> Any:
     guidance_entry["turn"] = turn
     guidance_entry["guidance"] = guidance
     guidance_entry["triggeredBy"] = "runtime policy"
-    guidance_log.append(guidance_entry)
+    guidance_count = _core_len(guidance_log)
+    last_guidance_index = _core_add(guidance_count, -1)
+    empty_entry = {}
+    last_guidance = _core_list_get(guidance_log, last_guidance_index, empty_entry)
+    has_last_guidance = _core_gt(guidance_count, 0)
+    last_trigger = _core_get(last_guidance, "triggeredBy", "")
+    last_text = _core_get(last_guidance, "guidance", "")
+    same_trigger = _core_eq(last_trigger, "runtime policy")
+    same_text = _core_eq(last_text, guidance)
+    same_guidance = _core_and(same_trigger, same_text)
+    repeated = _core_and(has_last_guidance, same_guidance)
+    if repeated:
+        collapsed_log = []
+        guidance_position = 0
+        for existing_entry in guidance_log:
+            is_last_entry = _core_eq(guidance_position, last_guidance_index)
+            if is_last_entry:
+                collapsed_log.append(guidance_entry)
+            else:
+                collapsed_log.append(existing_entry)
+            guidance_position = _core_add(guidance_position, 1)
+        guidance_log = collapsed_log
+    else:
+        guidance_log.append(guidance_entry)
     state["guidance_log"] = guidance_log
     _agent_record_trace_event(state, "error", action)
     return action
@@ -12242,6 +12265,62 @@ def _extract_agent_runtime_code(state: Any, executor_output: Any) -> str:
     else:
         pass
     return code
+
+
+def _agent_raw_reply_code(state: Any, stage: Any, parsed_code: str) -> str:
+    _core_coverage_mark("_agent_raw_reply_code")
+    fallback = str(parsed_code).strip("\t\n\x0b\x0c\r \xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff")
+    logs = _core_agent_stage_chat_log(stage)
+    count = _core_len(logs)
+    no_logs = _core_eq(count, 0)
+    if no_logs:
+        return fallback
+    else:
+        pass
+    last_index = _core_add(count, -1)
+    empty_map = {}
+    last = _core_list_get(logs, last_index, empty_map)
+    response = _core_get(last, "response", empty_map)
+    content = _core_get(response, "content", None)
+    has_content = _core_type_is(content, "string")
+    if has_content:
+        pass
+    else:
+        return fallback
+    content = _core_regex_replace("<think>[\\s\\S]*?</think>", "", content)
+    content = _core_regex_replace("[^\\n]*</think>", "", content)
+    content = str(content).strip("\t\n\x0b\x0c\r \xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff")
+    runtime_contract = _core_get(state, "runtime_contract", empty_map)
+    code_field_name = _core_get(runtime_contract, "code_field_name", "javascriptCode")
+    code_field_title = _core_get(runtime_contract, "code_field_title", "Javascript Code")
+    parsed = _core_none()
+    try:
+        parsed = _core_json_parse(content)
+    except Exception as json_error:
+        pass
+    is_object = _core_type_is(parsed, "object")
+    if is_object:
+        field_value = _core_get(parsed, code_field_name, None)
+        field_is_text = _core_type_is(field_value, "string")
+        if field_is_text:
+            field_code = str(field_value).strip("\t\n\x0b\x0c\r \xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff")
+            return field_code
+        else:
+            pass
+    else:
+        pass
+    prefix = _core_string_format("{}:", code_field_title)
+    prefix_index = _core_string_index_of(content, prefix, 0)
+    has_prefix = _core_gte(prefix_index, 0)
+    if has_prefix:
+        prefix_length = _core_len(prefix)
+        value_start = _core_add(prefix_index, prefix_length)
+        labelled = _core_string_slice(content, value_start)
+        labelled_code = str(labelled).strip("\t\n\x0b\x0c\r \xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff")
+        return labelled_code
+    else:
+        pass
+    return content
 
 
 def _agent_apply_llm_checkpoint_summary(state: Any, client: Any, options: Any) -> Any:
@@ -13560,9 +13639,10 @@ def _agent_run_actor_stages(state: Any, distiller: Any, executor: Any, client: A
             distiller_response_event["component_id"] = "agent.stage.distiller"
             _agent_record_trace_event(state, "stage_response", distiller_response_event)
             distiller_code_raw = _extract_agent_runtime_code(state, distiller_output)
-            distiller_fence_violation = _agent_runtime_code_fence_violation(distiller_code_raw)
+            distiller_reply_code = _agent_raw_reply_code(state, distiller, distiller_code_raw)
+            distiller_fence_violation = _agent_runtime_code_fence_violation(distiller_reply_code)
             if distiller_fence_violation:
-                distiller_fence_action = _agent_record_runtime_code_fence_violation(state, distiller_code_raw)
+                distiller_fence_action = _agent_record_runtime_code_fence_violation(state, distiller_reply_code)
                 distiller_fence_refusal = _core_get(distiller_fence_action, "output", "")
                 distiller_fence_outcome = {}
                 distiller_fence_outcome["refusal"] = distiller_fence_refusal
@@ -13767,9 +13847,10 @@ def _agent_run_actor_stages(state: Any, distiller: Any, executor: Any, client: A
             executor_response_event["component_id"] = "agent.stage.executor"
             _agent_record_trace_event(state, "stage_response", executor_response_event)
             raw_code = _extract_agent_runtime_code(state, executor_output)
-            fence_violation = _agent_runtime_code_fence_violation(raw_code)
+            reply_code = _agent_raw_reply_code(state, executor, raw_code)
+            fence_violation = _agent_runtime_code_fence_violation(reply_code)
             if fence_violation:
-                fence_action = _agent_record_runtime_code_fence_violation(state, raw_code)
+                fence_action = _agent_record_runtime_code_fence_violation(state, reply_code)
                 fence_refusal = _core_get(fence_action, "output", "")
                 fence_outcome = {}
                 fence_outcome["refusal"] = fence_refusal

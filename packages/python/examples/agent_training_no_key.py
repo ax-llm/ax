@@ -107,7 +107,8 @@ def main():
     episode = Episode(make_agent(), example, metric=exact, support=ScriptedSupport())
     observation = episode.reset()
     print(f"episode asks the policy for the {observation.stage} stage, turn {observation.turn}")
-    observation = episode.step("I think it is five.")
+    # A reply without the code field is refused and asked for again.
+    observation = episode.step(json.dumps({"answer": "5"}))
     print(f"a reply the agent refuses is sent back with a correction: {observation is not None}")
     assert episode.step(write("final('answer', {'answer': '5'})")) is None
     print(f"episode done, score {episode.run.score:.1f}")

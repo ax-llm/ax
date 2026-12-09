@@ -32,7 +32,7 @@ except Exception as error:  # pragma: no cover - environment dependent
 else:
     SKIP_REASON = ""
 
-from train_test import EXAMPLE, Support, exact, make_agent, reply  # noqa: E402
+from train_test import EXAMPLE, REFUSED, Support, exact, make_agent, reply  # noqa: E402
 
 PASSING = "final('answer', {'answer': '5'})"
 
@@ -86,7 +86,7 @@ class VerlAgentLoopTest(unittest.TestCase):
         return {"raw_prompt": [{"role": "user", "content": "unused"}], "extra_info": {"example": example, "index": 0}}
 
     def test_a_refused_reply_and_its_retry_become_one_masked_sequence(self):
-        loop, manager = self.loop(["I think it is five.", reply(self.program, PASSING)])
+        loop, manager = self.loop([REFUSED, reply(self.program, PASSING)])
         output = asyncio.run(loop.run({"temperature": 1.0}, **self.sample(EXAMPLE)))
         self.assertEqual(output.reward_score, 1.0)
         self.assertEqual(output.extra_fields["axllm_coverage"], 1.0)
@@ -94,7 +94,7 @@ class VerlAgentLoopTest(unittest.TestCase):
         self.assertEqual(output.num_turns, 4)
         first, second = manager.calls
         self.assertEqual(output.prompt_ids, first)
-        sampled = [len(self.tokenizer("I think it is five.", add_special_tokens=False)["input_ids"]) + 1,
+        sampled = [len(self.tokenizer(REFUSED, add_special_tokens=False)["input_ids"]) + 1,
                    len(self.tokenizer(reply(self.program, PASSING), add_special_tokens=False)["input_ids"]) + 1]
         self.assertEqual(sum(output.response_mask), sum(sampled))
         self.assertEqual(output.response_mask[: sampled[0]], [1] * sampled[0])

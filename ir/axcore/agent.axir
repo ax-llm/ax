@@ -9776,7 +9776,35 @@ module @ax.agent version "0.1" {
       core.set %guidance_entry["turn"] = %turn
       core.set %guidance_entry["guidance"] = %guidance
       core.set %guidance_entry["triggeredBy"] = "runtime policy"
-      core.append %guidance_log, %guidance_entry
+      // TS appendGuidanceEntry: the same guidance again only moves the last
+      // entry to this turn, so repeated violations do not pile up.
+      %guidance_count = core.call intrinsic.len(%guidance_log)
+      %last_guidance_index = core.call intrinsic.add(%guidance_count, -1)
+      %empty_entry = core.map
+      %last_guidance = core.call intrinsic.list.get(%guidance_log, %last_guidance_index, %empty_entry)
+      %has_last_guidance = core.call intrinsic.gt(%guidance_count, 0)
+      %last_trigger = core.get %last_guidance["triggeredBy"] default ""
+      %last_text = core.get %last_guidance["guidance"] default ""
+      %same_trigger = core.call intrinsic.eq(%last_trigger, "runtime policy")
+      %same_text = core.call intrinsic.eq(%last_text, %guidance)
+      %same_guidance = core.call intrinsic.and(%same_trigger, %same_text)
+      %repeated = core.call intrinsic.and(%has_last_guidance, %same_guidance)
+      core.if %repeated {
+        %collapsed_log = core.list
+        %guidance_position = core.let 0
+        core.for %existing_entry in %guidance_log {
+          %is_last_entry = core.call intrinsic.eq(%guidance_position, %last_guidance_index)
+          core.if %is_last_entry {
+            core.append %collapsed_log, %guidance_entry
+          } else {
+            core.append %collapsed_log, %existing_entry
+          }
+          %guidance_position = core.call intrinsic.add(%guidance_position, 1)
+        }
+        %guidance_log = core.let %collapsed_log
+      } else {
+        core.append %guidance_log, %guidance_entry
+      }
       core.set %state["guidance_log"] = %guidance_log
       core.call @agent_record_trace_event(%state, "error", %action)
       core.return %action
@@ -9802,6 +9830,68 @@ module @ax.agent version "0.1" {
         core.raise %error
       }
       core.return %code
+    }
+  }
+
+  op ax.agent.semantic @agent_raw_reply_code {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    tag "source:src/ax/agent/agentInternal/actorLoopTurn.ts#extractRawActorCode"
+    type signature = "(json, json, string) -> string"
+    body @entry(%state: json, %stage: json, %parsed_code: string) {
+      // Parsing a code field keeps only its first Markdown fence, so the
+      // fence check reads the code as the model wrote it in the stage's last
+      // reply: the code field of a JSON reply, the text after the code
+      // field's label, or else the whole reply. Without a reply it reads
+      // the parsed code.
+      %fallback = core.string_trim %parsed_code
+      %logs = core.call intrinsic.agent.stage_chat_log(%stage)
+      %count = core.call intrinsic.len(%logs)
+      %no_logs = core.call intrinsic.eq(%count, 0)
+      core.if %no_logs {
+        core.return %fallback
+      }
+      %last_index = core.call intrinsic.add(%count, -1)
+      %empty_map = core.map
+      %last = core.call intrinsic.list.get(%logs, %last_index, %empty_map)
+      %response = core.get %last["response"] default %empty_map
+      %content = core.get %response["content"] default null
+      %has_content = core.type_is %content type "string"
+      core.if %has_content {} else {
+        core.return %fallback
+      }
+      %content = core.call intrinsic.regex.replace("<think>[\\s\\S]*?</think>", "", %content)
+      %content = core.call intrinsic.regex.replace("[^\\n]*</think>", "", %content)
+      %content = core.string_trim %content
+      %runtime_contract = core.get %state["runtime_contract"] default %empty_map
+      %code_field_name = core.get %runtime_contract["code_field_name"] default "javascriptCode"
+      %code_field_title = core.get %runtime_contract["code_field_title"] default "Javascript Code"
+      %parsed = core.call intrinsic.none()
+      core.try {
+        %parsed = core.call intrinsic.json.parse(%content)
+      } catch %json_error {
+      }
+      %is_object = core.type_is %parsed type "object"
+      core.if %is_object {
+        %field_value = core.get %parsed[%code_field_name] default null
+        %field_is_text = core.type_is %field_value type "string"
+        core.if %field_is_text {
+          %field_code = core.string_trim %field_value
+          core.return %field_code
+        }
+      }
+      %prefix = core.call intrinsic.string.format("{}:", %code_field_title)
+      %prefix_index = core.call intrinsic.string.index_of(%content, %prefix, 0)
+      %has_prefix = core.call intrinsic.gte(%prefix_index, 0)
+      core.if %has_prefix {
+        %prefix_length = core.call intrinsic.len(%prefix)
+        %value_start = core.call intrinsic.add(%prefix_index, %prefix_length)
+        %labelled = core.call intrinsic.string.slice(%content, %value_start)
+        %labelled_code = core.string_trim %labelled
+        core.return %labelled_code
+      }
+      core.return %content
     }
   }
 
@@ -11258,9 +11348,10 @@ module @ax.agent version "0.1" {
           core.set %distiller_response_event["component_id"] = "agent.stage.distiller"
           core.call @agent_record_trace_event(%state, "stage_response", %distiller_response_event)
           %distiller_code_raw = core.call @extract_agent_runtime_code(%state, %distiller_output)
-          %distiller_fence_violation = core.call @agent_runtime_code_fence_violation(%distiller_code_raw)
+          %distiller_reply_code = core.call @agent_raw_reply_code(%state, %distiller, %distiller_code_raw)
+          %distiller_fence_violation = core.call @agent_runtime_code_fence_violation(%distiller_reply_code)
           core.if %distiller_fence_violation {
-            %distiller_fence_action = core.call @agent_record_runtime_code_fence_violation(%state, %distiller_code_raw)
+            %distiller_fence_action = core.call @agent_record_runtime_code_fence_violation(%state, %distiller_reply_code)
             // The reply parsed, but the agent would not run it.
             %distiller_fence_refusal = core.get %distiller_fence_action["output"] default ""
             %distiller_fence_outcome = core.map
@@ -11474,9 +11565,10 @@ module @ax.agent version "0.1" {
           core.set %executor_response_event["component_id"] = "agent.stage.executor"
           core.call @agent_record_trace_event(%state, "stage_response", %executor_response_event)
           %raw_code = core.call @extract_agent_runtime_code(%state, %executor_output)
-          %fence_violation = core.call @agent_runtime_code_fence_violation(%raw_code)
+          %reply_code = core.call @agent_raw_reply_code(%state, %executor, %raw_code)
+          %fence_violation = core.call @agent_runtime_code_fence_violation(%reply_code)
           core.if %fence_violation {
-            %fence_action = core.call @agent_record_runtime_code_fence_violation(%state, %raw_code)
+            %fence_action = core.call @agent_record_runtime_code_fence_violation(%state, %reply_code)
             // The reply parsed, but the agent would not run it.
             %fence_refusal = core.get %fence_action["output"] default ""
             %fence_outcome = core.map

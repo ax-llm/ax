@@ -744,6 +744,8 @@ const baseRuntime = (): ScriptStep[] => [
   step(EXECUTE, 'final', 'Answer the question', EVIDENCE),
 ];
 const baseActors = (): ResponseSpec[] => [actor(DISTILL), actor(EXECUTE)];
+// Replies with no code field label (agent-forward-plain-text-executor-reply).
+const TWO_FENCES = '```js\nconsole.log(1)\n```\n```js\nconsole.log(2)\n```';
 // A reply the output limit cut off, with the text that arrived before it.
 const cutOff = (content = ''): ResponseSpec => ({
   results: [{ index: 0, content, finish_reason: 'length' }],
@@ -1871,6 +1873,28 @@ const cases: Record<string, Case> = {
     turn_records: true,
   },
   // An error from onTurnRecord ends the run.
+  // An executor reply with no code field label is the code. With native
+  // structured outputs the agent asks for one JSON object, but a reply that
+  // is not JSON is read as text, and a lone output field takes unlabelled
+  // text (a json_object rung refuses it instead). This is the step server's
+  // client: no native functions, no streaming. Two fenced blocks, with or
+  // without the label, are refused before anything runs: the fence check
+  // reads the reply as written, not the parsed field, which keeps only the
+  // first block. Plain code with no label and no fence runs.
+  'agent-forward-plain-text-executor-reply': legacyCompletionFixture({
+    kind: 'agent_forward',
+    options: { directResponse: 'off' },
+    features: { functions: false, streaming: false },
+    responses: [
+      actor(DISTILL),
+      { content: TWO_FENCES },
+      { content: `Javascript Code: ${TWO_FENCES}` },
+      { content: EXECUTE },
+      { content: 'Answer: Refunds take 30 days.' },
+    ],
+    runtime_script: baseRuntime(),
+    turn_records: true,
+  }),
   'agent-forward-turn-record-error': legacyCompletionFixture({
     kind: 'agent_forward',
     options: { directResponse: 'off' },

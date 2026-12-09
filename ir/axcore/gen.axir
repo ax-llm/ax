@@ -424,7 +424,9 @@ module @ax.gen version "0.1" {
         %schema_options = core.map
         core.set %schema_options["strictStructuredOutputs"] = true
         core.set %schema_options["flexibleJsonFieldsAsString"] = true
-        %output_schema = core.call @schema_to_json_schema_impl(%output_fields, "output", %schema_options)
+        // As in TS, the schema's title is "Schema"; the wrapper names it
+        // "output".
+        %output_schema = core.call @schema_to_json_schema_impl(%output_fields, "Schema", %schema_options)
         %schema_wrap = core.map
         core.set %schema_wrap["name"] = "output"
         core.set %schema_wrap["strict"] = true
@@ -432,8 +434,12 @@ module @ax.gen version "0.1" {
         %response_format = core.map
         core.set %response_format["type"] = "json_schema"
         core.set %response_format["schema"] = %schema_wrap
+        // TS sends decisionFields only for a signature with decision fields.
         %decisions = core.call @evidence_request_fields_impl(%output_fields)
-        core.set %response_format["decisionFields"] = %decisions
+        %has_decisions = core.call intrinsic.truthy(%decisions)
+        core.if %has_decisions {
+          core.set %response_format["decisionFields"] = %decisions
+        }
         %annotations = core.call @signature_output_value_descriptions_impl(%output_fields)
         %has_annotations = core.call intrinsic.truthy(%annotations)
         core.if %has_annotations {
@@ -771,7 +777,30 @@ module @ax.gen version "0.1" {
               core.raise %strict_error
             }
           } else {
-            %output = core.call @parse_output_fields_impl(%content, %output_fields)
+            // TS parseStructuredFinal, and extractValues when the answer is
+            // not JSON (response/nonStreaming.ts). Text answers always
+            // follow extractValues, so a lone output field takes unlabelled
+            // text, as it does in a stream.
+            %json_parsed = core.let false
+            %json_value = core.call intrinsic.none()
+            core.try {
+              %json_value = core.call @parse_output_impl(%content)
+              %json_parsed = core.let true
+            } catch %json_error {
+            }
+            core.if %json_parsed {
+              %json_is_map = core.type_is %json_value type "object"
+              %json_not_map = core.call intrinsic.not(%json_is_map)
+              core.if %json_not_map {
+                %shape_error = core.call intrinsic.error.validation("Structured output must be a JSON object matching the output fields.")
+                core.raise %shape_error
+              }
+              %output = core.let %json_value
+            } else {
+              %structured_text = core.call @parse_text_contract_output_impl(%content, %output_fields, %strict_mode)
+              %output = core.get %structured_text["values"]
+              %extracted = core.get %structured_text["extracted"] default false
+            }
           }
         }
         core.if %validate_exact_json {

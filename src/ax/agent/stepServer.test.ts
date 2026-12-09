@@ -47,7 +47,8 @@ const exact = async ({
 
 const EXAMPLE = { question: 'What is 2 + 3?', answer: '5' };
 const PASSING = 'Javascript Code: await final("answer", { answer: "5" })';
-// Two fenced blocks: the agent refuses the reply and asks again.
+// Two fenced blocks: the agent refuses the reply and asks again. Plain text
+// with no code field label is not refused: it is the code, and it runs.
 const REFUSED = '```js\nconsole.log(1)\n```\n```js\nconsole.log(2)\n```';
 
 const server = (

@@ -64,6 +64,8 @@ func exact(prediction ax.Value, example map[string]ax.Value) (float64, error) {
 }
 
 const passing = `Javascript Code: await final("answer", { answer: "5" })`
+// Two fenced blocks: the agent refuses the reply and asks again. Plain text
+// with no code field label is not refused: it is the code, and it runs.
 const refused = "```js\nconsole.log(1)\n```\n```js\nconsole.log(2)\n```"
 
 var example = map[string]any{"question": "What is 2 + 3?", "answer": "5"}

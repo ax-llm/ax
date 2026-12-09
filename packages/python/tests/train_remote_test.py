@@ -17,7 +17,7 @@ import urllib.request
 
 sys.path.insert(0, os.path.dirname(__file__))
 
-from train_test import EXAMPLE, Support, exact, make_agent, make_helper_agent, reply  # noqa: E402
+from train_test import EXAMPLE, REFUSED, Support, exact, make_agent, make_helper_agent, reply  # noqa: E402
 
 from axllm.train import Episode, lockstep_rollouts, rollout, rollout_groups, sft_records  # noqa: E402
 from axllm.train.remote import (  # noqa: E402
@@ -45,7 +45,7 @@ class RemoteTest(unittest.TestCase):
 
     def test_a_remote_run_matches_the_in_process_run(self):
         remote = self.serve()
-        answers = ["I think it is five.", reply(self.program, PASSING)]
+        answers = [REFUSED, reply(self.program, PASSING)]
         local = rollout(make_agent, EXAMPLE, policy=lambda o, a=list(answers): a.pop(0), metric=exact,
                         support=Support())
         far = rollout(remote, EXAMPLE, policy=lambda o, a=list(answers): a.pop(0))
