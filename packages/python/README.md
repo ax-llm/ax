@@ -14,6 +14,14 @@ Realtime audio over WebSocket is an opt-in extra (pulls `websocket-client`):
 pip install axllm[realtime]
 ```
 
+Training an agent's model on its own runs (`axllm.train`) needs no extra; each training engine is one:
+
+```bash
+pip install axllm[trl]     # Hugging Face TRL: SFT and GRPO
+pip install axllm[verl]    # verl agent loop (Linux, GPUs)
+pip install axllm[tinker]  # Tinker cookbook
+```
+
 ```python
 from axllm import s
 
@@ -67,6 +75,7 @@ Shared Ax behavior is Core-owned. The generated target code stays focused on idi
 - `python examples/optimizer_artifact.py`: optimizer artifact save/load/apply lifecycle
 - `python examples/gepa_local_optimizer.py`: local GEPA optimizer artifact generation
 - `python examples/ace_playbook.py`: grow an evolving context playbook with `playbook()` (offline, scripted client)
+- `python examples/agent_training_no_key.py`: collect scored agent runs for training (a GRPO group with advantages, SFT rows, and a step-by-step episode) with a scripted policy and support model
 - `python examples/agent_playbook.py`: attach a seeded agent playbook, exercise stage instructions and citations, learn from run-end failures, and verify accept/rollback evolution (offline, scripted client)
 - `python examples/mcp_scripted_tools.py`: MCP tool discovery and invocation through a scripted transport
 - `python examples/mcp_modern_roundtrip.py`: modern MCP discovery, cache, task, and roots MRTR over an in-process HTTP loopback

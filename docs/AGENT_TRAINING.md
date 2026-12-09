@@ -1,0 +1,165 @@
+# Training a Model for an Ax Agent
+
+You can train the model behind an Ax agent on the agent's own runs, using the
+examples and metric you already have for the optimizers. Ax plays each run,
+records every model call exactly as it was sent, keeps track of what the agent
+did with each reply, and scores the run with your metric. A training engine
+then uses those runs for supervised fine-tuning (SFT) or reinforcement
+learning (GRPO and similar).
+
+Training happens in three layers. The first two are in every Ax language; the
+third is a Python package, because the training engines are Python.
+
+## 1. Turn records (every language)
+
+An agent run is several model calls: the distiller, one or more executor turns,
+and the responder. Pass `onTurnRecord` (Python `on_turn_record`) as a forward
+option and the agent hands you one record per call as it finishes:
+
+```ts
+const records: AxTurnRecord[] = [];
+await agent.forward(ai, values, { onTurnRecord: (r) => records.push(r) });
+```
+
+Each record holds:
+
+- `identity`: the agent (`agentId`), the `stage`, the stage's `turn` (retries
+  of one turn share it) and the `runId` you passed in `usageContext`,
+- `messages`: the prompt exactly as it was sent to the model,
+- `reply`: the model's text,
+- `accepted`: whether the agent took the reply; when it did not, `correction`
+  holds the message the agent sent back,
+- `execution`: for a distiller or executor call whose code ran, the code, the
+  output the next turn's prompt shows for it, and whether it was an error,
+- token usage.
+
+If the callback raises, the run ends with that error, so a trainer that goes
+away does not leave runs going.
+
+`getReplyContract(stage)` (Python `get_reply_contract`) says how the executor
+or distiller expects a reply to be written: the code language, the name and
+title of the code field, and the output fields. Use it to write valid replies
+in tests and scripted policies without copying prompt text.
+
+See `src/examples/typescript/short-agents/turn-records.ts`.
+
+## 2. `axllm.train` (Python, no extra dependencies)
+
+`axllm.train` runs an agent on your examples with the model being trained (the
+*policy*) answering the stages you train, by default only the executor. A
+separate `support` model answers the other stages; without one, the policy
+answers them too, untrained.
+
+| Function | What it gives you |
+| :--- | :--- |
+| `rollout(program, example, policy=, metric=, support=)` | One scored `Run`, with every call as a `Turn` |
+| `rollout_groups(program, examples, n=8, ...)` | GRPO groups: `n` runs of each example, with `scores` and `advantages` |
+| `sft_records(runs, min_score=1.0)` | Chat SFT rows from passing runs; the target is the reply exactly as the agent accepted it |
+| `training_sequence(run.turns)` | The one token sequence a run supports, for engines that train one sequence per attempt |
+| `Episode(program, example, ...)` | A run driven one model call at a time: `reset()`, `step(completion)`, `abandon()` |
+| `lockstep_rollouts(make_agent, examples, policy=batch_policy)` | Many runs at once, with the policy asked for completions in batches |
+
+The policy is a function from an `Observation` (the messages, the stage and the
+turn) to the reply text, or to a `Completion` that also carries the prompt
+token ids, the sampled token ids and their log-probabilities. Engines that
+train on tokens need the `Completion` form.
+
+The metric is the one the optimizers use: it gets
+`{"prediction": ..., "example": ...}` and returns a number. A run the agent
+cannot finish (it runs out of steps, say) keeps its error on `run.error` and
+scores `error_score` (0 by default). An error the policy or the metric raises
+ends the rollout instead, since that is a bug in your setup, not a bad run.
+
+Run `examples/agent_training_no_key.py` in the Python package to see all of it
+with a scripted policy and no key.
+
+### Which turns get trained
+
+`sft_records` keeps the accepted turns of the runs you select. It leaves out
+refused replies and, unless you pass `allow_runtime_errors=True`, turns whose
+code raised an error.
+
+RL engines such as TRL's `GRPOTrainer` and verl train one token sequence per
+run. With the executor's default prompt layout each turn is rendered afresh,
+so a later turn's prompt does not extend the earlier one, and only part of a
+run fits one sequence. `training_sequence` takes the first trained turn plus
+any retries after a refused reply (a retry extends the prompt it corrects).
+The later turns are still played by the policy and still count towards the
+score. The share of turns that was trained is reported as coverage
+(`axllm/turn_coverage` in TRL logs, `axllm_coverage` in verl). The Tinker
+cookbook does not have this limit: it splits a run into one training example
+for each place the prompt stops extending.
+
+## 3. Training engine adapters (Python extras)
+
+### Hugging Face TRL: `pip install axllm[trl]`
+
+```python
+from trl import GRPOConfig, GRPOTrainer, SFTConfig, SFTTrainer
+from axllm.train import rollout_groups, sft_records
+from axllm.train.trl import example_dataset, grpo_rollout_func, metric_reward, sft_dataset
+
+# SFT on good runs (from a strong model, or a scripted expert).
+groups = rollout_groups(make_agent, examples, policy=teacher, metric=metric, n=1, support=support)
+rows = sft_records(groups, min_score=1.0, prompt_completion=True)
+SFTTrainer(model=model_id, train_dataset=sft_dataset(rows),
+           args=SFTConfig(completion_only_loss=True, max_length=8192, ...)).train()
+
+# GRPO with the trainer's own model playing the executor.
+GRPOTrainer(
+    model=model_id,
+    reward_funcs=metric_reward,
+    train_dataset=example_dataset(examples),
+    rollout_func=grpo_rollout_func(make_agent, metric=metric, support=support),
+    args=GRPOConfig(num_generations=8, temperature=0.8, ...),
+).train()
+```
+
+Agent prompts are long (the executor prompt for a one-field signature is about
+1,700 tokens), so raise TRL's `max_length` for SFT; with the default of 1,024
+the reply is cut off and every row is dropped.
+
+### verl: `pip install axllm[verl]`
+
+`axllm.train.verl.AxAgentLoop` is a verl agent loop. verl generates through
+its rollout server with the current weights, and the loop returns the run's
+metric score as the reward, so no verl reward function is involved. Register it
+in the file named by `actor_rollout_ref.rollout.agent.agent_loop_config_path`:
+
+```yaml
+- name: axllm
+  _target_: axllm.train.verl.AxAgentLoop
+  program: my_project.training:make_agent
+  metric: my_project.training:metric
+  support: my_project.training:make_support
+```
+
+Write the dataset with `axllm.train.verl.example_rows(examples)`. Raise
+`actor_rollout_ref.rollout.prompt_length` and `data.max_prompt_length` to fit
+agent prompts; the loop refuses a first prompt that does not fit.
+
+### Tinker: `pip install axllm[tinker]`
+
+`axllm.train.tinker` turns runs into Tinker cookbook environments:
+`AxMessageEnv` (a `MessageEnv`), `AxEnv` (which stops the run when the
+cookbook ends an episode on its own), `AxGroupBuilder`, `AxDataset`, and
+`AxDatasetBuilder` for `tinker_cookbook.rl.train.Config`. Tinker samples only
+the policy, so a `support` model is required. The score arrives on the last
+step; every earlier step earns 0. `sft_dataset_builder(path, ...)` reads a JSONL
+file of `sft_records` rows and trains only the last message of each.
+
+## What has been run for real
+
+- TRL SFT ran on a Mac (Apple MPS) with a real Python agent, its real reply
+  parser and Qwen2.5-0.5B-Instruct, on addition questions with an exact-match
+  metric. Before SFT the model wrote no executor reply the agent accepted (0
+  of 16, score 0); after 12 steps on 8 passing runs it wrote accepted replies
+  that scored 1.0 on all 8 training questions and all 4 held-out ones.
+- TRL GRPO ran real `GRPOTrainer` steps on CPU through `grpo_rollout_func`,
+  with the trainer's own model playing the executor. The package tests run one
+  real `SFTTrainer` setup and one real `GRPOTrainer` step on a tiny model.
+- verl and Tinker: tested only with stand-ins. verl needs Linux GPUs with vLLM
+  or SGLang, and Tinker sampling is paid. The tests use verl's own registry,
+  config instantiation and output conversion, and the Tinker cookbook's own
+  renderer, group rollout, advantages and data assembly, with a scripted
+  policy that writes real tokens. Neither adapter has trained a model yet.

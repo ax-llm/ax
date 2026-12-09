@@ -1,0 +1,306 @@
+"""axllm.train against a real agent: every reply goes through Ax's own parser.
+
+The policy and the support model are scripted, but nothing else is stood in for: the
+agent renders its real prompts, parses each reply with the rules it applies to
+any model, refuses what it would refuse, and runs accepted code in a runtime.
+The runtime only runs a literal ``final(...)`` call, read with ``ast``; it
+never executes model text.
+"""
+
+import ast
+import json
+import re
+import threading
+import unittest
+import warnings
+
+from axllm import AxBaseAI, AxCodeRuntime, AxCodeSession, RuntimeEnvelope, agent
+from axllm.train import (
+    Completion,
+    Episode,
+    Observation,
+    Turn,
+    group_advantages,
+    lockstep_rollouts,
+    rollout,
+    rollout_groups,
+    sft_records,
+    training_sequence,
+)
+
+
+class LiteralSession(AxCodeSession):
+    """Runs ``final(<literals>)`` and nothing else."""
+
+    def execute(self, code, options=None):
+        try:
+            tree = ast.parse(code.strip(), mode="eval")
+        except SyntaxError as error:
+            return RuntimeEnvelope.error(f"SyntaxError: {error.msg}")
+        call = tree.body
+        if not (isinstance(call, ast.Call) and isinstance(call.func, ast.Name) and call.func.id == "final"):
+            return RuntimeEnvelope.error("only a final(...) call runs here")
+        try:
+            args = [ast.literal_eval(arg) for arg in call.args]
+        except ValueError:
+            return RuntimeEnvelope.error("final(...) takes literal arguments here")
+        return RuntimeEnvelope.final(*args)
+
+    def snapshot_globals(self, options=None):
+        return {"version": 1, "bindings": {}, "globals": {}, "closed": False}
+
+    def patch_globals(self, snapshot, options=None):
+        return snapshot
+
+
+class LiteralRuntime(AxCodeRuntime):
+    language = "Python"
+
+    def create_session(self, globals, options=None):
+        return LiteralSession()
+
+
+class Support(AxBaseAI):
+    """Answers the distiller and the responder; refuses to answer anything else."""
+
+    def __init__(self):
+        super().__init__(name="support", model="support", embed_model="none",
+                         features={"functions": False, "streaming": False}, options={})
+        self.stages = []
+
+    def _embed(self, request, options):
+        raise NotImplementedError
+
+    def transcribe(self, request, options=None):
+        raise NotImplementedError
+
+    def speak(self, request, options=None):
+        raise NotImplementedError
+
+    def _chat(self, request, options):
+        stage = ((options or {}).get("stageIdentity") or {}).get("stage")
+        self.stages.append(stage)
+        if stage == "distiller":
+            content = json.dumps({"pythonCode": "final('Answer the question', {})"})
+        elif stage == "responder":
+            prompt = json.dumps(request.get("chat_prompt"))
+            found = re.findall(r'answer\\\\?": \\\\?"([^"\\\\]*)', prompt)
+            content = f"Answer: {found[-1] if found else 'unknown'}"
+        else:
+            raise AssertionError(f"support asked for the {stage} stage")
+        return {"results": [{"index": 0, "content": content, "finish_reason": "stop"}]}
+
+
+def make_agent():
+    return agent("question:string -> answer:string", {"runtime": LiteralRuntime(), "directResponse": "off"})
+
+
+def exact(payload):
+    return 1.0 if str(payload["prediction"].get("answer")) == str(payload["example"]["answer"]) else 0.0
+
+
+EXAMPLE = {"question": "What is 2 + 3?", "answer": "5"}
+
+
+def reply(program, code):
+    contract = program.get_reply_contract("executor")
+    return json.dumps({contract["codeFieldName"]: code})
+
+
+class RolloutTest(unittest.TestCase):
+    def test_turns_scores_and_tokens(self):
+        program = make_agent()
+        seen = []
+
+        def policy(observation):
+            seen.append(observation)
+            return Completion(reply(program, "final('answer', {'answer': '5'})"),
+                              prompt_ids=[1, 2], completion_ids=[3], logprobs=[-0.5])
+
+        support = Support()
+        run = rollout(program, EXAMPLE, policy=policy, metric=exact, support=support)
+        self.assertIsNone(run.error)
+        self.assertEqual(run.score, 1.0)
+        self.assertEqual(run.prediction, {"answer": "5"})
+        self.assertEqual([turn.stage for turn in run.turns], ["distiller", "executor", "responder"])
+        self.assertEqual([turn.trained for turn in run.turns], [False, True, False])
+        self.assertEqual(support.stages, ["distiller", "responder"])
+        executor = run.turns[1]
+        self.assertTrue(executor.accepted)
+        self.assertEqual(executor.reply, reply(program, "final('answer', {'answer': '5'})"))
+        self.assertEqual(executor.execution["code"], "final('answer', {'answer': '5'})")
+        self.assertFalse(executor.execution["isError"])
+        self.assertEqual(executor.completion_ids, [3])
+        # The policy saw exactly the prompt the turn record holds.
+        self.assertEqual(len(seen), 1)
+        self.assertEqual(seen[0].stage, "executor")
+        self.assertEqual(seen[0].messages, executor.messages)
+
+    def test_refused_reply_has_a_correction_and_is_left_out_of_sft(self):
+        program = make_agent()
+        replies = iter(["I think the answer is five.", reply(program, "final('answer', {'answer': '5'})")])
+        run = rollout(program, EXAMPLE, policy=lambda observation: next(replies), metric=exact, support=Support())
+        executor = [turn for turn in run.turns if turn.stage == "executor"]
+        self.assertEqual([turn.accepted for turn in executor], [False, True])
+        self.assertTrue(executor[0].correction)
+        self.assertIsNone(executor[0].execution)
+        # The retry's prompt is the refused prompt, the refused reply and the correction.
+        self.assertEqual(executor[1].messages[: len(executor[0].messages)], executor[0].messages)
+        rows = sft_records([run], min_score=1.0)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["messages"][-1], {"role": "assistant", "content": executor[1].reply})
+
+    def test_runtime_error_turn_is_kept_but_not_trained_on_by_default(self):
+        program = make_agent()
+        replies = iter([reply(program, "lookup()"), reply(program, "final('answer', {'answer': '5'})")])
+        run = rollout(program, EXAMPLE, policy=lambda observation: next(replies), metric=exact, support=Support())
+        executor = [turn for turn in run.turns if turn.stage == "executor"]
+        self.assertTrue(executor[0].accepted)
+        self.assertTrue(executor[0].execution["isError"])
+        self.assertEqual(len(sft_records([run])), 1)
+        self.assertEqual(len(sft_records([run], allow_runtime_errors=True)), 2)
+        rows = sft_records([run], prompt_completion=True)
+        self.assertEqual(set(rows[0]), {"prompt", "completion"})
+        self.assertEqual(rows[0]["completion"][0]["role"], "assistant")
+
+    def test_wrong_answer_scores_zero_and_min_score_filters_it(self):
+        program = make_agent()
+        run = rollout(program, EXAMPLE, policy=lambda observation: reply(program, "final('a', {'answer': '6'})"),
+                      metric=exact, support=Support())
+        self.assertEqual(run.score, 0.0)
+        self.assertEqual(sft_records([run], min_score=1.0), [])
+        self.assertEqual(len(sft_records([run])), 1)
+
+    def test_agent_failure_is_kept_on_the_run(self):
+        # Code that never calls final() runs the executor out of turns.
+        program = make_agent()
+        run = rollout(program, EXAMPLE, policy=lambda observation: reply(program, "lookup()"),
+                      metric=exact, support=Support(), error_score=-1.0)
+        self.assertIsNotNone(run.error)
+        self.assertEqual(run.score, -1.0)
+        self.assertEqual(sft_records([run]), [])
+        self.assertTrue(run.turns)
+
+    def test_policy_failure_ends_the_rollout(self):
+        def policy(observation):
+            raise RuntimeError("trainer is gone")
+
+        with self.assertRaisesRegex(RuntimeError, "trainer is gone"):
+            rollout(make_agent(), EXAMPLE, policy=policy, metric=exact, support=Support())
+
+    def test_without_support_the_policy_answers_every_stage_untrained(self):
+        program = make_agent()
+
+        def policy(observation):
+            if observation.stage == "distiller":
+                return json.dumps({"pythonCode": "final('Answer the question', {})"})
+            if observation.stage == "responder":
+                return "Answer: 5"
+            return reply(program, "final('answer', {'answer': '5'})")
+
+        run = rollout(program, EXAMPLE, policy=policy, metric=exact)
+        self.assertEqual(run.score, 1.0)
+        self.assertEqual([turn.trained for turn in run.turns], [False, True, False])
+        self.assertTrue(all(turn.completion is not None for turn in run.turns))
+
+
+class GroupTest(unittest.TestCase):
+    def test_groups_advantages_and_flat_warning(self):
+        program = make_agent()
+        answers = iter(["5", "6", "5", "5"])
+
+        def policy(observation):
+            return reply(program, f"final('a', {{'answer': '{next(answers)}'}})")
+
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            groups = rollout_groups(program, [EXAMPLE, EXAMPLE], policy=policy, metric=exact, n=2, support=Support())
+        self.assertEqual([group.scores for group in groups], [[1.0, 0.0], [1.0, 1.0]])
+        self.assertEqual(groups[0].advantages, [0.5, -0.5])
+        self.assertEqual(group_advantages(groups[1].runs), [0.0, 0.0])
+        self.assertTrue(any("1 of 2 groups" in str(w.message) for w in caught))
+
+    def test_greedy_policy_warns(self):
+        program = make_agent()
+
+        class Greedy:
+            temperature = 0.0
+
+            def __call__(self, observation):
+                return reply(program, "final('a', {'answer': '5'})")
+
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            rollout_groups(program, [EXAMPLE], policy=Greedy(), metric=exact, n=2, support=Support())
+        self.assertTrue(any("temperature 0" in str(w.message) for w in caught))
+
+
+class EpisodeTest(unittest.TestCase):
+    def test_step_by_step_matches_rollout(self):
+        program = make_agent()
+        episode = Episode(make_agent, EXAMPLE, metric=exact, support=Support())
+        observation = episode.reset()
+        self.assertIsInstance(observation, Observation)
+        self.assertEqual(observation.stage, "executor")
+        observation = episode.step("not json")
+        self.assertEqual(observation.stage, "executor")
+        self.assertIsNone(episode.step(reply(program, "final('a', {'answer': '5'})")))
+        self.assertEqual(episode.run.score, 1.0)
+        self.assertEqual([turn.accepted for turn in episode.run.trained_turns], [False, True])
+
+    def test_abandon_frees_the_worker(self):
+        episode = Episode(make_agent, EXAMPLE, metric=exact, support=Support())
+        self.assertIsNotNone(episode.reset())
+        episode.abandon()
+        self.assertIsNone(episode.run)
+        self.assertFalse(any(thread.name == "axllm-episode" for thread in threading.enumerate()))
+        with self.assertRaises(RuntimeError):
+            episode.step("too late")
+
+    def test_lockstep_batches_observations(self):
+        program = make_agent()
+        batches = []
+
+        def policy(observations):
+            batches.append(len(observations))
+            return [reply(program, "final('a', {'answer': '5'})") for _ in observations]
+
+        runs = lockstep_rollouts(make_agent, [EXAMPLE, {"question": "What is 1 + 1?", "answer": "2"}, EXAMPLE],
+                                 policy=policy, metric=exact, support=Support(), wave=2)
+        self.assertEqual([run.score for run in runs], [1.0, 0.0, 1.0])
+        self.assertEqual(batches, [2, 1])
+        with self.assertRaises(TypeError):
+            lockstep_rollouts(program, [EXAMPLE], policy=policy, metric=exact)
+
+
+def turn(index, prompt, completion, logprobs=None, trained=True):
+    return Turn(index=index, record={"identity": {"stage": "executor", "turn": index}}, trained=trained,
+                completion=Completion("x", prompt_ids=prompt, completion_ids=completion, logprobs=logprobs))
+
+
+class SequenceTest(unittest.TestCase):
+    def test_extending_turns_join_and_the_first_that_does_not_stops_it(self):
+        turns = [
+            turn(0, [1, 2], [3], [-0.1]),
+            turn(1, [1, 2, 3, 9], [4], [-0.2]),  # a retry: extends the sequence
+            turn(2, [1, 7], [5], [-0.3]),        # rendered afresh: stops it
+        ]
+        sequence = training_sequence(turns)
+        self.assertEqual(sequence.prompt_ids, [1, 2])
+        self.assertEqual(sequence.completion_ids, [3, 9, 4])
+        self.assertEqual(sequence.completion_mask, [1, 0, 1])
+        self.assertEqual(sequence.logprobs, [-0.1, 0.0, -0.2])
+        self.assertEqual((sequence.turns_used, sequence.turns_trained), (2, 3))
+
+    def test_untrained_turns_are_skipped_and_missing_ids_refused(self):
+        self.assertIsNone(training_sequence([turn(0, [1], [2], trained=False)]))
+        with self.assertRaisesRegex(ValueError, "no token ids"):
+            training_sequence([Turn(index=0, record={"identity": {"stage": "executor"}}, trained=True)])
+
+    def test_limit_truncates(self):
+        sequence = training_sequence([turn(0, [1], [2, 3, 4])], max_completion_tokens=2)
+        self.assertEqual(sequence.completion_ids, [2, 3])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -33,6 +33,7 @@ export const generatedExamples = [
   ['python', 'optimizer_artifact.py'],
   ['python', 'gepa_local_optimizer.py'],
   ['python', 'mcp_scripted_tools.py'],
+  ['python', 'agent_training_no_key.py'],
   ['java', 'SignatureSchemaExample.java'],
   ['java', 'ModelCatalogExample.java'],
   ['java', 'ProviderMappingNoKeyExample.java'],
