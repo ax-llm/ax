@@ -105,3 +105,51 @@ describe('AxDockerSession Docker list states', () => {
     }
   });
 });
+
+describe('AxDockerSession command output', () => {
+  it('strips Docker stream frame headers from command output', async () => {
+    // Without a TTY, Docker frames stdout and stderr behind 8-byte headers,
+    // even when the response is labelled as a raw stream.
+    const frame = (stream: number, text: string) => {
+      const payload = Buffer.from(text);
+      const header = Buffer.alloc(8);
+      header[0] = stream;
+      header.writeUInt32BE(payload.length, 4);
+      return Buffer.concat([header, payload]);
+    };
+    const server = createServer((request, response) => {
+      const path = new URL(request.url ?? '/', 'http://localhost').pathname;
+      if (path === '/containers/box/json') {
+        response.setHeader('Content-Type', 'application/json');
+        response.end(JSON.stringify({ State: { Status: 'running' } }));
+      } else if (path === '/containers/box/exec') {
+        response.setHeader('Content-Type', 'application/json');
+        response.end(JSON.stringify({ Id: 'exec-2' }));
+      } else if (path === '/exec/exec-2/start') {
+        response.setHeader('Content-Type', 'application/vnd.docker.raw-stream');
+        response.end(
+          Buffer.concat([
+            frame(1, 'hello\n'),
+            frame(2, 'warn\n'),
+            frame(1, 'é'),
+          ])
+        );
+      } else {
+        response.writeHead(404).end();
+      }
+    });
+    await new Promise<void>((resolve) =>
+      server.listen(0, '127.0.0.1', resolve)
+    );
+    const port = (server.address() as AddressInfo).port;
+    try {
+      const session = new AxDockerSession(`http://127.0.0.1:${port}`);
+      await session.connectToContainer('box');
+      await expect(session.executeCommand('sh script.sh')).resolves.toBe(
+        'hello\nwarn\né'
+      );
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+});
