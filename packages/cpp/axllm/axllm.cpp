@@ -8726,6 +8726,12 @@ Value Core::_openai_is_gpt6_astra_impl(Value model) {
   return is_astra;
 }
 
+Value Core::_openai_requires_reasoning_impl(Value model) {
+  axir_coverage_mark("_openai_requires_reasoning_impl");
+  Value requires = Core::regex_match(Value("^(?:(?:[a-z]+(?:-[a-z]+)*\\.)?openai\\.)?gpt-6(?:-astra|\\.1-sol)($|-)"), model);
+  return requires;
+}
+
 Value Core::_apply_model_key_option_impl(Value options, Value entry, Value camel, Value snake) {
   axir_coverage_mark("_apply_model_key_option_impl");
   Value call_camel = Core::get(options, camel, Value());
@@ -8745,16 +8751,21 @@ Value Core::_apply_model_key_option_impl(Value options, Value entry, Value camel
   return Value();
 }
 
-Value Core::_openai_requires_reasoning_impl(Value model) {
-  axir_coverage_mark("_openai_requires_reasoning_impl");
-  Value requires = Core::regex_match(Value("^(?:(?:[a-z]+(?:-[a-z]+)*\\.)?openai\\.)?gpt-6(?:-astra|\\.1-sol)($|-)"), model);
-  return requires;
-}
-
 Value Core::_openai_is_bedrock_model_impl(Value model) {
   axir_coverage_mark("_openai_is_bedrock_model_impl");
   Value is_bedrock = Core::regex_match(Value("^(?:[a-z]+(?:-[a-z]+)*\\.)?openai\\."), model);
   return is_bedrock;
+}
+
+Value Core::_openai_supports_breakpoint_caching_impl(Value model) {
+  axir_coverage_mark("_openai_supports_breakpoint_caching_impl");
+  Value is_gpt56 = Core::_openai_is_gpt56_family_impl(model);
+  Value is_gpt6 = Core::_openai_is_gpt6_family_impl(model);
+  Value family = Core::or_(is_gpt56, is_gpt6);
+  Value is_bedrock = Core::_openai_is_bedrock_model_impl(model);
+  Value on_openai = Core::not_(is_bedrock);
+  Value supported = Core::and_(family, on_openai);
+  return supported;
 }
 
 Value Core::merge_model_config(Value base, Value override, Value options) {
@@ -8796,17 +8807,6 @@ Value Core::merge_model_config(Value base, Value override, Value options) {
     }
   }
   return out;
-}
-
-Value Core::_openai_supports_breakpoint_caching_impl(Value model) {
-  axir_coverage_mark("_openai_supports_breakpoint_caching_impl");
-  Value is_gpt56 = Core::_openai_is_gpt56_family_impl(model);
-  Value is_gpt6 = Core::_openai_is_gpt6_family_impl(model);
-  Value family = Core::or_(is_gpt56, is_gpt6);
-  Value is_bedrock = Core::_openai_is_bedrock_model_impl(model);
-  Value on_openai = Core::not_(is_bedrock);
-  Value supported = Core::and_(family, on_openai);
-  return supported;
 }
 
 Value Core::_openai_supports_chat_sessions_impl(Value model) {
@@ -8888,121 +8888,6 @@ Value Core::google_decisions_truthy(Value value) {
   Value truthy = Core::truthy_value(value);
   truthy = Core::or_(truthy, collection);
   return truthy;
-}
-
-Value Core::validate_chat_request(Value request) {
-  axir_coverage_mark("validate_chat_request");
-  Value realtime = Core::get(request, Value("realtime"), Value());
-  Value has_realtime = Core::truthy_value(realtime);
-  if (Core::truthy(has_realtime)) {
-    Value error = Core::ai_error_unsupported(Value("OpenAI-compatible beta does not support realtime requests"));
-    Core::raise_error(error);
-  }
-  Value prompt = Core::get(request, Value("chat_prompt"), Value());
-  Value prompt_is_list = Core::type_is(prompt, Value("list"));
-  Value prompt_len = Core::len(prompt);
-  Value prompt_empty = Core::eq(prompt_len, Value(0));
-  Value prompt_not_list = Core::not_(prompt_is_list);
-  Value bad_prompt = Core::or_(prompt_not_list, prompt_empty);
-  if (Core::truthy(bad_prompt)) {
-    Value error = Core::ai_error_response(Value("Chat prompt is empty"));
-    Core::raise_error(error);
-  }
-  for (auto message : Core::iter(prompt)) {
-    Value role = Core::get(message, Value("role"), Value());
-    Value role_is_text = Core::type_is(role, Value("string"));
-    Value role_given = Value(false);
-    if (Core::truthy(role_is_text)) {
-      role_given = Core::ne(role, Value(""));
-    }
-    Value role_missing = Core::not_(role_given);
-    if (Core::truthy(role_missing)) {
-      Value received_role = Value("undefined");
-      if (Core::truthy(role_is_text)) {
-        received_role = Core::json_pretty(role);
-      }
-      Value missing_role_text = Core::string_format(Value("Chat request message must have a role, received: {}"), received_role);
-      Value missing_role_error = Core::ai_error_response(missing_role_text);
-      Core::raise_error(missing_role_error);
-    }
-    Value is_system = Core::eq(role, Value("system"));
-    Value is_user = Core::eq(role, Value("user"));
-    Value is_assistant = Core::eq(role, Value("assistant"));
-    Value is_function = Core::eq(role, Value("function"));
-    Value valid_left = Core::or_(is_system, is_user);
-    Value valid_right = Core::or_(is_assistant, is_function);
-    Value valid_role = Core::or_(valid_left, valid_right);
-    Value invalid_role = Core::not_(valid_role);
-    if (Core::truthy(invalid_role)) {
-      Value role_json = Core::json_pretty(role);
-      Value message_text = Core::string_format(Value("Unsupported message role: {}"), role_json);
-      Value error = Core::ai_error_response(message_text);
-      Core::raise_error(error);
-    }
-    Value content = Core::get(message, Value("content"), Value());
-    Value content_is_list = Core::type_is(content, Value("list"));
-    Value user_items = Core::and_(is_user, content_is_list);
-    if (Core::truthy(user_items)) {
-      Value item_index = Value(0);
-      for (auto item : Core::iter(content)) {
-        Value item_is_map = Core::type_is(item, Value("object"));
-        Value item_is_list = Core::type_is(item, Value("list"));
-        Value item_is_object = Core::or_(item_is_map, item_is_list);
-        Value item_not_map = Core::not_(item_is_object);
-        if (Core::truthy(item_not_map)) {
-          Value item_json = Core::json_pretty(item);
-          Value item_text = Core::string_format(Value("User message content item at index {} must be an object, received: {}"), item_index, item_json);
-          Value item_error = Core::ai_error_response(item_text);
-          Core::raise_error(item_error);
-        }
-        Value item_type = Core::get(item, Value("type"), Value());
-        Value item_type_is_text = Core::type_is(item_type, Value("string"));
-        Value item_type_given = Value(false);
-        if (Core::truthy(item_type_is_text)) {
-          item_type_given = Core::ne(item_type, Value(""));
-        }
-        Value item_type_missing = Core::not_(item_type_given);
-        if (Core::truthy(item_type_missing)) {
-          Value received_type = Value("undefined");
-          if (Core::truthy(item_type_is_text)) {
-            received_type = Core::json_pretty(item_type);
-          }
-          Value type_text = Core::string_format(Value("User message content item at index {} must have a type, received: {}"), item_index, received_type);
-          Value type_error = Core::ai_error_response(type_text);
-          Core::raise_error(type_error);
-        }
-        Value is_document = Core::eq(item_type, Value("document"));
-        if (Core::truthy(is_document)) {
-          Core::_validate_document_input(item);
-        }
-        Value next_item_index = Core::add(item_index, Value(1));
-        item_index = next_item_index;
-      }
-    }
-    Value empty_function_calls = Value::array();
-    Value function_calls_snake = Core::get(message, Value("function_calls"), empty_function_calls);
-    Value function_calls = Core::get(message, Value("functionCalls"), function_calls_snake);
-    Value thought = Core::get(message, Value("thought"), Value());
-    Value has_content = Core::truthy_value(content);
-    Value has_calls = Core::truthy_value(function_calls);
-    Value has_thought = Core::truthy_value(thought);
-    Value has_assistant_payload = Core::or_(has_content, has_calls);
-    has_assistant_payload = Core::or_(has_assistant_payload, has_thought);
-    Value images = Core::get(message, Value("images"), Value());
-    Value has_images = Core::truthy_value(images);
-    Value thought_blocks_snake = Core::get(message, Value("thought_blocks"), empty_function_calls);
-    Value thought_blocks = Core::get(message, Value("thoughtBlocks"), thought_blocks_snake);
-    Value has_thought_blocks = Core::truthy_value(thought_blocks);
-    has_assistant_payload = Core::or_(has_assistant_payload, has_images);
-    has_assistant_payload = Core::or_(has_assistant_payload, has_thought_blocks);
-    Value missing_assistant_payload = Core::not_(has_assistant_payload);
-    Value bad_assistant = Core::and_(is_assistant, missing_assistant_payload);
-    if (Core::truthy(bad_assistant)) {
-      Value error = Core::ai_error_response(Value("Assistant content is required when no tool calls are provided"));
-      Core::raise_error(error);
-    }
-  }
-  return Value();
 }
 
 Value Core::decisions_build_chat_request(Value request, Value options) {
@@ -9322,6 +9207,121 @@ Value Core::decisions_build_chat_request(Value request, Value options) {
   }
   Core::decisions_validate_request(payload);
   return payload;
+}
+
+Value Core::validate_chat_request(Value request) {
+  axir_coverage_mark("validate_chat_request");
+  Value realtime = Core::get(request, Value("realtime"), Value());
+  Value has_realtime = Core::truthy_value(realtime);
+  if (Core::truthy(has_realtime)) {
+    Value error = Core::ai_error_unsupported(Value("OpenAI-compatible beta does not support realtime requests"));
+    Core::raise_error(error);
+  }
+  Value prompt = Core::get(request, Value("chat_prompt"), Value());
+  Value prompt_is_list = Core::type_is(prompt, Value("list"));
+  Value prompt_len = Core::len(prompt);
+  Value prompt_empty = Core::eq(prompt_len, Value(0));
+  Value prompt_not_list = Core::not_(prompt_is_list);
+  Value bad_prompt = Core::or_(prompt_not_list, prompt_empty);
+  if (Core::truthy(bad_prompt)) {
+    Value error = Core::ai_error_response(Value("Chat prompt is empty"));
+    Core::raise_error(error);
+  }
+  for (auto message : Core::iter(prompt)) {
+    Value role = Core::get(message, Value("role"), Value());
+    Value role_is_text = Core::type_is(role, Value("string"));
+    Value role_given = Value(false);
+    if (Core::truthy(role_is_text)) {
+      role_given = Core::ne(role, Value(""));
+    }
+    Value role_missing = Core::not_(role_given);
+    if (Core::truthy(role_missing)) {
+      Value received_role = Value("undefined");
+      if (Core::truthy(role_is_text)) {
+        received_role = Core::json_pretty(role);
+      }
+      Value missing_role_text = Core::string_format(Value("Chat request message must have a role, received: {}"), received_role);
+      Value missing_role_error = Core::ai_error_response(missing_role_text);
+      Core::raise_error(missing_role_error);
+    }
+    Value is_system = Core::eq(role, Value("system"));
+    Value is_user = Core::eq(role, Value("user"));
+    Value is_assistant = Core::eq(role, Value("assistant"));
+    Value is_function = Core::eq(role, Value("function"));
+    Value valid_left = Core::or_(is_system, is_user);
+    Value valid_right = Core::or_(is_assistant, is_function);
+    Value valid_role = Core::or_(valid_left, valid_right);
+    Value invalid_role = Core::not_(valid_role);
+    if (Core::truthy(invalid_role)) {
+      Value role_json = Core::json_pretty(role);
+      Value message_text = Core::string_format(Value("Unsupported message role: {}"), role_json);
+      Value error = Core::ai_error_response(message_text);
+      Core::raise_error(error);
+    }
+    Value content = Core::get(message, Value("content"), Value());
+    Value content_is_list = Core::type_is(content, Value("list"));
+    Value user_items = Core::and_(is_user, content_is_list);
+    if (Core::truthy(user_items)) {
+      Value item_index = Value(0);
+      for (auto item : Core::iter(content)) {
+        Value item_is_map = Core::type_is(item, Value("object"));
+        Value item_is_list = Core::type_is(item, Value("list"));
+        Value item_is_object = Core::or_(item_is_map, item_is_list);
+        Value item_not_map = Core::not_(item_is_object);
+        if (Core::truthy(item_not_map)) {
+          Value item_json = Core::json_pretty(item);
+          Value item_text = Core::string_format(Value("User message content item at index {} must be an object, received: {}"), item_index, item_json);
+          Value item_error = Core::ai_error_response(item_text);
+          Core::raise_error(item_error);
+        }
+        Value item_type = Core::get(item, Value("type"), Value());
+        Value item_type_is_text = Core::type_is(item_type, Value("string"));
+        Value item_type_given = Value(false);
+        if (Core::truthy(item_type_is_text)) {
+          item_type_given = Core::ne(item_type, Value(""));
+        }
+        Value item_type_missing = Core::not_(item_type_given);
+        if (Core::truthy(item_type_missing)) {
+          Value received_type = Value("undefined");
+          if (Core::truthy(item_type_is_text)) {
+            received_type = Core::json_pretty(item_type);
+          }
+          Value type_text = Core::string_format(Value("User message content item at index {} must have a type, received: {}"), item_index, received_type);
+          Value type_error = Core::ai_error_response(type_text);
+          Core::raise_error(type_error);
+        }
+        Value is_document = Core::eq(item_type, Value("document"));
+        if (Core::truthy(is_document)) {
+          Core::_validate_document_input(item);
+        }
+        Value next_item_index = Core::add(item_index, Value(1));
+        item_index = next_item_index;
+      }
+    }
+    Value empty_function_calls = Value::array();
+    Value function_calls_snake = Core::get(message, Value("function_calls"), empty_function_calls);
+    Value function_calls = Core::get(message, Value("functionCalls"), function_calls_snake);
+    Value thought = Core::get(message, Value("thought"), Value());
+    Value has_content = Core::truthy_value(content);
+    Value has_calls = Core::truthy_value(function_calls);
+    Value has_thought = Core::truthy_value(thought);
+    Value has_assistant_payload = Core::or_(has_content, has_calls);
+    has_assistant_payload = Core::or_(has_assistant_payload, has_thought);
+    Value images = Core::get(message, Value("images"), Value());
+    Value has_images = Core::truthy_value(images);
+    Value thought_blocks_snake = Core::get(message, Value("thought_blocks"), empty_function_calls);
+    Value thought_blocks = Core::get(message, Value("thoughtBlocks"), thought_blocks_snake);
+    Value has_thought_blocks = Core::truthy_value(thought_blocks);
+    has_assistant_payload = Core::or_(has_assistant_payload, has_images);
+    has_assistant_payload = Core::or_(has_assistant_payload, has_thought_blocks);
+    Value missing_assistant_payload = Core::not_(has_assistant_payload);
+    Value bad_assistant = Core::and_(is_assistant, missing_assistant_payload);
+    if (Core::truthy(bad_assistant)) {
+      Value error = Core::ai_error_response(Value("Assistant content is required when no tool calls are provided"));
+      Core::raise_error(error);
+    }
+  }
+  return Value();
 }
 
 Value Core::google_decisions_build_chat_request(Value request, Value options) {
@@ -9855,12 +9855,6 @@ Value Core::normalize_stream_delta(Value raw, Value state) {
   return response;
 }
 
-Value Core::build_embed_request(Value service, Value request, Value options) {
-  axir_coverage_mark("build_embed_request");
-  Value payload = Core::openai_build_embed_request(request);
-  return payload;
-}
-
 Value Core::typesafe_build_chat_request(Value request, Value options) {
   axir_coverage_mark("typesafe_build_chat_request");
   Value empty_map = Value::object();
@@ -10172,6 +10166,12 @@ Value Core::typesafe_build_chat_request(Value request, Value options) {
     Core::set(payload, Value("assets"), assets);
   }
   Core::typesafe_validate_request(payload);
+  return payload;
+}
+
+Value Core::build_embed_request(Value service, Value request, Value options) {
+  axir_coverage_mark("build_embed_request");
+  Value payload = Core::openai_build_embed_request(request);
   return payload;
 }
 
@@ -11554,6 +11554,38 @@ Value Core::_openai_normalize_choice_impl(Value choice, Value raw, Value reasoni
   return out;
 }
 
+Value Core::google_decisions_space(Value unit) {
+  axir_coverage_mark("google_decisions_space");
+  Value spaces = Value::array();
+  Core::append(spaces, Value(9));
+  Core::append(spaces, Value(10));
+  Core::append(spaces, Value(11));
+  Core::append(spaces, Value(12));
+  Core::append(spaces, Value(13));
+  Core::append(spaces, Value(32));
+  Core::append(spaces, Value(160));
+  Core::append(spaces, Value(5760));
+  Core::append(spaces, Value(8192));
+  Core::append(spaces, Value(8193));
+  Core::append(spaces, Value(8194));
+  Core::append(spaces, Value(8195));
+  Core::append(spaces, Value(8196));
+  Core::append(spaces, Value(8197));
+  Core::append(spaces, Value(8198));
+  Core::append(spaces, Value(8199));
+  Core::append(spaces, Value(8200));
+  Core::append(spaces, Value(8201));
+  Core::append(spaces, Value(8202));
+  Core::append(spaces, Value(8232));
+  Core::append(spaces, Value(8233));
+  Core::append(spaces, Value(8239));
+  Core::append(spaces, Value(8287));
+  Core::append(spaces, Value(12288));
+  Core::append(spaces, Value(65279));
+  Value space = Core::contains(spaces, unit);
+  return space;
+}
+
 Value Core::_chat_result_to_completion(Value result, Value fallback_index) {
   axir_coverage_mark("_chat_result_to_completion");
   Value content = Core::get(result, Value("content"), Value(""));
@@ -11625,38 +11657,6 @@ Value Core::_chat_result_to_completion(Value result, Value fallback_index) {
   }
   Core::_ai_merge_citation_metadata(completion, result);
   return completion;
-}
-
-Value Core::google_decisions_space(Value unit) {
-  axir_coverage_mark("google_decisions_space");
-  Value spaces = Value::array();
-  Core::append(spaces, Value(9));
-  Core::append(spaces, Value(10));
-  Core::append(spaces, Value(11));
-  Core::append(spaces, Value(12));
-  Core::append(spaces, Value(13));
-  Core::append(spaces, Value(32));
-  Core::append(spaces, Value(160));
-  Core::append(spaces, Value(5760));
-  Core::append(spaces, Value(8192));
-  Core::append(spaces, Value(8193));
-  Core::append(spaces, Value(8194));
-  Core::append(spaces, Value(8195));
-  Core::append(spaces, Value(8196));
-  Core::append(spaces, Value(8197));
-  Core::append(spaces, Value(8198));
-  Core::append(spaces, Value(8199));
-  Core::append(spaces, Value(8200));
-  Core::append(spaces, Value(8201));
-  Core::append(spaces, Value(8202));
-  Core::append(spaces, Value(8232));
-  Core::append(spaces, Value(8233));
-  Core::append(spaces, Value(8239));
-  Core::append(spaces, Value(8287));
-  Core::append(spaces, Value(12288));
-  Core::append(spaces, Value(65279));
-  Value space = Core::contains(spaces, unit);
-  return space;
 }
 
 Value Core::typesafe_response_context(Value payload, Value options, Value request) {
@@ -12267,6 +12267,55 @@ Value Core::ai_context_cache_recovery(Value current_entry, Value cache_name, Val
   return out;
 }
 
+Value Core::openai_normalize_error(Value status, Value body, Value request, Value options) {
+  axir_coverage_mark("openai_normalize_error");
+  Value error_request = Core::_ai_error_request(request, options);
+  Value message = body;
+  Value code = Core::none();
+  Value body_is_object = Core::type_is(body, Value("object"));
+  if (Core::truthy(body_is_object)) {
+    Value error_body = Core::get(body, Value("error"), body);
+    Value error_is_object = Core::type_is(error_body, Value("object"));
+    if (Core::truthy(error_is_object)) {
+      Value body_text = Core::string_str(body);
+      Value message_value = Core::get(error_body, Value("message"), body_text);
+      Value code_value = Core::get(error_body, Value("code"), Value());
+      message = message_value;
+      code = code_value;
+    }
+    if (!Core::truthy(error_is_object)) {
+      Value message_value = Core::string_str(error_body);
+      message = message_value;
+    }
+  }
+  Value is_401 = Core::eq(status, Value(401));
+  Value is_403 = Core::eq(status, Value(403));
+  Value is_auth = Core::or_(is_401, is_403);
+  if (Core::truthy(is_auth)) {
+    Value error = Core::ai_error_auth(message, status, code, body, error_request);
+    return error;
+  }
+  Value is_408 = Core::eq(status, Value(408));
+  Value is_504 = Core::eq(status, Value(504));
+  Value is_timeout = Core::or_(is_408, is_504);
+  if (Core::truthy(is_timeout)) {
+    Value error = Core::ai_error_timeout(message, status, code, body, error_request, Value(true));
+    return error;
+  }
+  Value is_429 = Core::eq(status, Value(429));
+  Value is_500 = Core::eq(status, Value(500));
+  Value is_502 = Core::eq(status, Value(502));
+  Value is_503 = Core::eq(status, Value(503));
+  Value is_529 = Core::eq(status, Value(529));
+  Value retry_left = Core::or_(is_429, is_500);
+  Value retry_right = Core::or_(is_502, is_503);
+  Value retry_some = Core::or_(retry_left, retry_right);
+  Value retry_more = Core::or_(retry_some, is_504);
+  Value retryable = Core::or_(retry_more, is_529);
+  Value error = Core::ai_error_status(message, status, code, body, error_request, retryable);
+  return error;
+}
+
 Value Core::ai_gemini_cache_ops(Value cache_name, Value ttl_seconds, Value api_key, Value model, Value create_body, Value options) {
   axir_coverage_mark("ai_gemini_cache_ops");
   Value ttl = Core::string_format(Value("{}s"), ttl_seconds);
@@ -12326,55 +12375,6 @@ Value Core::ai_gemini_cache_ops(Value cache_name, Value ttl_seconds, Value api_k
   Core::set(out, Value("update"), update);
   Core::set(out, Value("delete"), delete_op);
   return out;
-}
-
-Value Core::openai_normalize_error(Value status, Value body, Value request, Value options) {
-  axir_coverage_mark("openai_normalize_error");
-  Value error_request = Core::_ai_error_request(request, options);
-  Value message = body;
-  Value code = Core::none();
-  Value body_is_object = Core::type_is(body, Value("object"));
-  if (Core::truthy(body_is_object)) {
-    Value error_body = Core::get(body, Value("error"), body);
-    Value error_is_object = Core::type_is(error_body, Value("object"));
-    if (Core::truthy(error_is_object)) {
-      Value body_text = Core::string_str(body);
-      Value message_value = Core::get(error_body, Value("message"), body_text);
-      Value code_value = Core::get(error_body, Value("code"), Value());
-      message = message_value;
-      code = code_value;
-    }
-    if (!Core::truthy(error_is_object)) {
-      Value message_value = Core::string_str(error_body);
-      message = message_value;
-    }
-  }
-  Value is_401 = Core::eq(status, Value(401));
-  Value is_403 = Core::eq(status, Value(403));
-  Value is_auth = Core::or_(is_401, is_403);
-  if (Core::truthy(is_auth)) {
-    Value error = Core::ai_error_auth(message, status, code, body, error_request);
-    return error;
-  }
-  Value is_408 = Core::eq(status, Value(408));
-  Value is_504 = Core::eq(status, Value(504));
-  Value is_timeout = Core::or_(is_408, is_504);
-  if (Core::truthy(is_timeout)) {
-    Value error = Core::ai_error_timeout(message, status, code, body, error_request, Value(true));
-    return error;
-  }
-  Value is_429 = Core::eq(status, Value(429));
-  Value is_500 = Core::eq(status, Value(500));
-  Value is_502 = Core::eq(status, Value(502));
-  Value is_503 = Core::eq(status, Value(503));
-  Value is_529 = Core::eq(status, Value(529));
-  Value retry_left = Core::or_(is_429, is_500);
-  Value retry_right = Core::or_(is_502, is_503);
-  Value retry_some = Core::or_(retry_left, retry_right);
-  Value retry_more = Core::or_(retry_some, is_504);
-  Value retryable = Core::or_(retry_more, is_529);
-  Value error = Core::ai_error_status(message, status, code, body, error_request, retryable);
-  return error;
 }
 
 Value Core::provider_normalize_profile(Value profile) {
@@ -13084,6 +13084,59 @@ Value Core::ai_verbose_stream_log(Value status) {
   return text;
 }
 
+Value Core::_provider_features_support(Value features, Value path) {
+  axir_coverage_mark("_provider_features_support");
+  Value media = Core::get(features, Value("media"), Value());
+  Value caching = Core::get(features, Value("caching"), Value());
+  Value is_functions = Core::eq(path, Value("functions"));
+  if (Core::truthy(is_functions)) {
+    Value value = Core::get(features, Value("functions"), Value(false));
+    return value;
+  }
+  Value is_streaming = Core::eq(path, Value("streaming"));
+  if (Core::truthy(is_streaming)) {
+    Value value_streaming = Core::get(features, Value("streaming"), Value(false));
+    return value_streaming;
+  }
+  Value is_images = Core::eq(path, Value("images"));
+  if (Core::truthy(is_images)) {
+    Value images = Core::get(media, Value("images"), Value());
+    Value value_images = Core::get(images, Value("supported"), Value(false));
+    return value_images;
+  }
+  Value is_audio = Core::eq(path, Value("audio"));
+  if (Core::truthy(is_audio)) {
+    Value audio = Core::get(media, Value("audio"), Value());
+    Value value_audio = Core::get(audio, Value("supported"), Value(false));
+    return value_audio;
+  }
+  Value is_audio_output = Core::eq(path, Value("audio_output"));
+  if (Core::truthy(is_audio_output)) {
+    Value audio = Core::get(media, Value("audio"), Value());
+    Value output = Core::get(audio, Value("output"), Value());
+    Value supported = Core::get(output, Value("supported"), Value(false));
+    return supported;
+  }
+  Value is_files = Core::eq(path, Value("files"));
+  if (Core::truthy(is_files)) {
+    Value files = Core::get(media, Value("files"), Value());
+    Value value_files = Core::get(files, Value("supported"), Value(false));
+    return value_files;
+  }
+  Value is_urls = Core::eq(path, Value("urls"));
+  if (Core::truthy(is_urls)) {
+    Value urls = Core::get(media, Value("urls"), Value());
+    Value value_urls = Core::get(urls, Value("supported"), Value(false));
+    return value_urls;
+  }
+  Value is_caching = Core::eq(path, Value("caching"));
+  if (Core::truthy(is_caching)) {
+    Value value_caching = Core::get(caching, Value("supported"), Value(false));
+    return value_caching;
+  }
+  return Value(false);
+}
+
 Value Core::_chat_result_function_call_problems(Value result, Value result_index) {
   axir_coverage_mark("_chat_result_function_call_problems");
   Value empty = Value::array();
@@ -13263,59 +13316,6 @@ Value Core::_chat_result_function_call_problems(Value result, Value result_index
   Core::set(out, Value("unnamed"), unnamed);
   Core::set(out, Value("call"), call_problem);
   return out;
-}
-
-Value Core::_provider_features_support(Value features, Value path) {
-  axir_coverage_mark("_provider_features_support");
-  Value media = Core::get(features, Value("media"), Value());
-  Value caching = Core::get(features, Value("caching"), Value());
-  Value is_functions = Core::eq(path, Value("functions"));
-  if (Core::truthy(is_functions)) {
-    Value value = Core::get(features, Value("functions"), Value(false));
-    return value;
-  }
-  Value is_streaming = Core::eq(path, Value("streaming"));
-  if (Core::truthy(is_streaming)) {
-    Value value_streaming = Core::get(features, Value("streaming"), Value(false));
-    return value_streaming;
-  }
-  Value is_images = Core::eq(path, Value("images"));
-  if (Core::truthy(is_images)) {
-    Value images = Core::get(media, Value("images"), Value());
-    Value value_images = Core::get(images, Value("supported"), Value(false));
-    return value_images;
-  }
-  Value is_audio = Core::eq(path, Value("audio"));
-  if (Core::truthy(is_audio)) {
-    Value audio = Core::get(media, Value("audio"), Value());
-    Value value_audio = Core::get(audio, Value("supported"), Value(false));
-    return value_audio;
-  }
-  Value is_audio_output = Core::eq(path, Value("audio_output"));
-  if (Core::truthy(is_audio_output)) {
-    Value audio = Core::get(media, Value("audio"), Value());
-    Value output = Core::get(audio, Value("output"), Value());
-    Value supported = Core::get(output, Value("supported"), Value(false));
-    return supported;
-  }
-  Value is_files = Core::eq(path, Value("files"));
-  if (Core::truthy(is_files)) {
-    Value files = Core::get(media, Value("files"), Value());
-    Value value_files = Core::get(files, Value("supported"), Value(false));
-    return value_files;
-  }
-  Value is_urls = Core::eq(path, Value("urls"));
-  if (Core::truthy(is_urls)) {
-    Value urls = Core::get(media, Value("urls"), Value());
-    Value value_urls = Core::get(urls, Value("supported"), Value(false));
-    return value_urls;
-  }
-  Value is_caching = Core::eq(path, Value("caching"));
-  if (Core::truthy(is_caching)) {
-    Value value_caching = Core::get(caching, Value("supported"), Value(false));
-    return value_caching;
-  }
-  return Value(false);
 }
 
 Value Core::provider_route_preprocess_request(Value features, Value request, Value processing) {
@@ -47764,6 +47764,33 @@ Value Core::_agent_controlled_stage_forward(Value stage, Value client, Value val
   return output;
 }
 
+Value Core::_agent_stage_identity_options(Value stage_options, Value stage, Value turn, Value run_options) {
+  axir_coverage_mark("_agent_stage_identity_options");
+  Value path_snake = Core::get(run_options, Value("execution_path"), Value("root"));
+  Value agent_id = Core::get(run_options, Value("executionPath"), path_snake);
+  Value identity = Value::object();
+  Core::set(identity, Value("agentId"), agent_id);
+  Core::set(identity, Value("stage"), stage);
+  Value component_id = Core::string_format(Value("agent.stage.{}"), stage);
+  Core::set(identity, Value("componentId"), component_id);
+  Core::set(identity, Value("turn"), turn);
+  Value context_snake = Core::get(run_options, Value("usage_context"), Value());
+  Value context = Core::get(run_options, Value("usageContext"), context_snake);
+  Value has_context = Core::type_is(context, Value("object"));
+  if (Core::truthy(has_context)) {
+    Value run_id = Core::get(context, Value("runId"), Value());
+    Value has_run_id = Core::is_not_none(run_id);
+    if (Core::truthy(has_run_id)) {
+      Core::set(identity, Value("runId"), run_id);
+    }
+  }
+  Value empty_map = Value::object();
+  Value out = Core::map_merge(stage_options, empty_map);
+  Core::set(out, Value("stageIdentity"), identity);
+  Core::set(out, Value("stage_identity"), identity);
+  return out;
+}
+
 Value Core::_agent_stage_options(Value state, Value stage, Value forward_options) {
   axir_coverage_mark("_agent_stage_options");
   Value empty_map = Value::object();
@@ -49306,7 +49333,8 @@ Value Core::_agent_run_actor_stages(Value state, Value distiller, Value executor
       Core::set(distiller_request_event, Value("values"), distiller_values);
       Core::set(distiller_request_event, Value("component_id"), Value("agent.stage.distiller"));
       Core::_agent_record_trace_event(state, Value("stage_request"), distiller_request_event);
-      Value distiller_output = Core::_agent_actor_stage_forward(state, Value("distiller"), distiller, client, distiller_values, distiller_options);
+      Value distiller_turn_options = Core::_agent_stage_identity_options(distiller_options, Value("distiller"), distiller_step, options);
+      Value distiller_output = Core::_agent_actor_stage_forward(state, Value("distiller"), distiller, client, distiller_values, distiller_turn_options);
       Core::set(state, Value("restore_notice"), Value(""));
       Value distiller_response_event = Value::object();
       Core::set(distiller_response_event, Value("stage"), Value("distiller"));
@@ -49373,7 +49401,8 @@ Value Core::_agent_run_actor_stages(Value state, Value distiller, Value executor
     Core::set(distiller_request_event, Value("values"), distiller_values);
     Core::set(distiller_request_event, Value("component_id"), Value("agent.stage.distiller"));
     Core::_agent_record_trace_event(state, Value("stage_request"), distiller_request_event);
-    Value distiller_output = Core::_agent_controlled_stage_forward(distiller, client, distiller_values, distiller_options);
+    Value distiller_turn_options = Core::_agent_stage_identity_options(distiller_options, Value("distiller"), Value(0), options);
+    Value distiller_output = Core::_agent_controlled_stage_forward(distiller, client, distiller_values, distiller_turn_options);
     Value distiller_response_event = Value::object();
     Core::set(distiller_response_event, Value("stage"), Value("distiller"));
     Core::set(distiller_response_event, Value("output"), distiller_output);
@@ -49478,7 +49507,8 @@ Value Core::_agent_run_actor_stages(Value state, Value distiller, Value executor
       Core::set(executor_request_event, Value("values"), executor_values);
       Core::set(executor_request_event, Value("component_id"), Value("agent.stage.executor"));
       Core::_agent_record_trace_event(state, Value("stage_request"), executor_request_event);
-      Value executor_output = Core::_agent_actor_stage_forward(state, Value("executor"), executor, client, executor_values, executor_options);
+      Value executor_turn_options = Core::_agent_stage_identity_options(executor_options, Value("executor"), step, options);
+      Value executor_output = Core::_agent_actor_stage_forward(state, Value("executor"), executor, client, executor_values, executor_turn_options);
       Core::set(state, Value("restore_notice"), Value(""));
       shared_notice_set = Value(false);
       Value executor_response_event = Value::object();
@@ -49527,7 +49557,8 @@ Value Core::_agent_run_actor_stages(Value state, Value distiller, Value executor
     Core::set(executor_request_event, Value("values"), executor_values);
     Core::set(executor_request_event, Value("component_id"), Value("agent.stage.executor"));
     Core::_agent_record_trace_event(state, Value("stage_request"), executor_request_event);
-    Value executor_output = Core::_agent_executor_stage_forward(state, executor, client, executor_values, executor_options);
+    Value executor_turn_options = Core::_agent_stage_identity_options(executor_options, Value("executor"), Value(0), options);
+    Value executor_output = Core::_agent_executor_stage_forward(state, executor, client, executor_values, executor_turn_options);
     Value executor_response_event = Value::object();
     Core::set(executor_response_event, Value("stage"), Value("executor"));
     Core::set(executor_response_event, Value("output"), executor_output);
@@ -49551,7 +49582,8 @@ Value Core::_agent_run_actor_stages(Value state, Value distiller, Value executor
   Value prepared = Value::object();
   Core::set(prepared, Value("values"), values);
   Core::set(prepared, Value("executor_payload"), executor_payload);
-  Core::set(prepared, Value("responder_options"), responder_options);
+  Value responder_identity_options = Core::_agent_stage_identity_options(responder_options, Value("responder"), Value(0), options);
+  Core::set(prepared, Value("responder_options"), responder_identity_options);
   return prepared;
 }
 

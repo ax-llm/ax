@@ -3046,6 +3046,15 @@ public final class Conformance {
       if (client.chatOptions.isEmpty()) throw new FixtureError("fixture expected chat options but none were recorded");
       for (int index = 0; index < client.chatOptions.size(); index++) assertSubset(client.chatOptions.get(index), fixture.get("expected_chat_options_all_subset"), "chat options " + index);
     }
+    // The stage identity each chat call carried, in call order.
+    if (fixture.containsKey("expected_chat_stage_identities")) {
+      List<Object> identities = new ArrayList<>();
+      for (Object options : client.chatOptions) {
+        Map<String, Object> optionMap = Core.asMap(options);
+        identities.add(optionMap.containsKey("stageIdentity") ? optionMap.get("stageIdentity") : optionMap.get("stage_identity"));
+      }
+      assertEqual(identities, fixture.get("expected_chat_stage_identities"), "chat stage identities");
+    }
     Map<String, Object> exactProjection = Core.asMap(fixture.getOrDefault("exact_observable_projection", Map.of()));
     if (exactProjection.containsKey("stateRoundtrip")) assertEqual(stateRoundtripProjection, exactProjection.get("stateRoundtrip"), "exact agent state roundtrip projection");
     if (exactProjection.containsKey("ranking")) {

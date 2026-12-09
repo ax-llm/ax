@@ -18,6 +18,7 @@ import {
   retryCutOffReply,
   streamWithCutOffRetry,
 } from './agentInternal/cutOffReply.js';
+import { buildAgentStageIdentity } from './agentInternal/stageIdentity.js';
 import { buildResponderContextData } from './agentInternal/synthesizerContextData.js';
 import type { AxResolvedCitations } from './config.js';
 import { axBuildResponderDefinition } from './rlm.js';
@@ -365,6 +366,7 @@ export class Synthesizer<OUT extends AxGenOut = AxGenOut> {
       ...configuredOptions,
       ...callOptions,
       maxSteps: 1,
+      stageIdentity: buildAgentStageIdentity('responder', 0, callOptions),
     };
     const citations = this.init.citations;
     if (citations?.enabled) {
@@ -412,6 +414,7 @@ export class Synthesizer<OUT extends AxGenOut = AxGenOut> {
       ...configuredOptions,
       ...callOptions,
       maxSteps: 1,
+      stageIdentity: buildAgentStageIdentity('responder', 0, callOptions),
     };
     const values = {
       ...args.nonContextValues,

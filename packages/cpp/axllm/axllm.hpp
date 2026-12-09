@@ -729,17 +729,17 @@ struct Core {
   static Value typesafe_validate_request(Value request);
   static Value _openai_is_gpt6_family_impl(Value model);
   static Value _openai_is_gpt6_astra_impl(Value model);
-  static Value _apply_model_key_option_impl(Value options, Value entry, Value camel, Value snake);
   static Value _openai_requires_reasoning_impl(Value model);
+  static Value _apply_model_key_option_impl(Value options, Value entry, Value camel, Value snake);
   static Value _openai_is_bedrock_model_impl(Value model);
-  static Value merge_model_config(Value base, Value override, Value options);
   static Value _openai_supports_breakpoint_caching_impl(Value model);
+  static Value merge_model_config(Value base, Value override, Value options);
   static Value _openai_supports_chat_sessions_impl(Value model);
   static Value google_decisions_prepare_request(Value request);
   static Value openai_reasoning_effort(Value model, Value budget);
   static Value google_decisions_truthy(Value value);
-  static Value validate_chat_request(Value request);
   static Value decisions_build_chat_request(Value request, Value options);
+  static Value validate_chat_request(Value request);
   static Value google_decisions_build_chat_request(Value request, Value options);
   static Value typesafe_decode_response(Value raw, Value questions);
   static Value openai_chat_reasoning_effort(Value model, Value budget);
@@ -749,8 +749,8 @@ struct Core {
   static Value typesafe_decode_models(Value raw);
   static Value normalize_chat_response(Value raw);
   static Value normalize_stream_delta(Value raw, Value state);
-  static Value build_embed_request(Value service, Value request, Value options);
   static Value typesafe_build_chat_request(Value request, Value options);
+  static Value build_embed_request(Value service, Value request, Value options);
   static Value normalize_embed_response(Value raw);
   static Value normalize_token_usage(Value usage);
   static Value _tool_result_content_impl(Value message);
@@ -777,8 +777,8 @@ struct Core {
   static Value _openai_normalize_chat_response_impl(Value raw, Value ai_name, Value model, Value reasoning_content_mode, Value reasoning_details_mode);
   static Value google_decisions_response_context(Value payload, Value options, Value request);
   static Value _openai_normalize_choice_impl(Value choice, Value raw, Value reasoning_content_mode, Value reasoning_details_mode);
-  static Value _chat_result_to_completion(Value result, Value fallback_index);
   static Value google_decisions_space(Value unit);
+  static Value _chat_result_to_completion(Value result, Value fallback_index);
   static Value typesafe_response_context(Value payload, Value options, Value request);
   static Value google_decisions_media(Value kind, Value mime, Value data, Value uri, Value resolution);
   static Value provider_validate_chat_request(Value profile, Value request, Value options);
@@ -794,8 +794,8 @@ struct Core {
   static Value _openai_stream_choice_impl(Value choice, Value index_ids, Value reasoning_content_mode, Value reasoning_details_mode);
   static Value ai_context_cache_plan(Value configured, Value supported, Value explicit_name, Value existing, Value now, Value refresh_window_ms, Value create_eligible);
   static Value ai_context_cache_recovery(Value current_entry, Value cache_name, Value external_registry);
-  static Value ai_gemini_cache_ops(Value cache_name, Value ttl_seconds, Value api_key, Value model, Value create_body, Value options);
   static Value openai_normalize_error(Value status, Value body, Value request, Value options);
+  static Value ai_gemini_cache_ops(Value cache_name, Value ttl_seconds, Value api_key, Value model, Value create_body, Value options);
   static Value provider_normalize_profile(Value profile);
   static Value provider_profile_registry();
   static Value fold_chat_response_stream(Value events);
@@ -813,8 +813,8 @@ struct Core {
   static Value ai_verbose_request_log(Value url, Value method, Value headers, Value body);
   static Value ai_verbose_response_log(Value status, Value body);
   static Value ai_verbose_stream_log(Value status);
-  static Value _chat_result_function_call_problems(Value result, Value result_index);
   static Value _provider_features_support(Value features, Value path);
+  static Value _chat_result_function_call_problems(Value result, Value result_index);
   static Value provider_route_preprocess_request(Value features, Value request, Value processing);
   static Value _provider_route_file_content(Value features, Value part, Value processing, Value slot);
   static Value router_embed_request(Value request, Value model, Value embed_model);
@@ -1552,6 +1552,7 @@ struct Core {
   static Value _agent_executor_stage_forward(Value state, Value stage, Value client, Value values, Value options);
   static Value _agent_record_native_calls(Value state, Value selected, Value traces, Value options);
   static Value _agent_controlled_stage_forward(Value stage, Value client, Value values, Value options);
+  static Value _agent_stage_identity_options(Value stage_options, Value stage, Value turn, Value run_options);
   static Value _agent_stage_options(Value state, Value stage, Value forward_options);
   static Value _agent_runtime_code_fence_violation(Value code);
   static Value _normalize_agent_runtime_code(Value code);

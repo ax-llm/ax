@@ -1449,6 +1449,7 @@ export class AxGen<IN = any, OUT extends AxGenOut = any>
         promptCacheRetention: options?.promptCacheRetention,
         excludeContentFromTrace: options?.excludeContentFromTrace,
         usageContext: options?.usageContext,
+        stageIdentity: options?.stageIdentity,
       } as AxAIServiceOptions & AxRuntimeHookFramedOptions
     );
 

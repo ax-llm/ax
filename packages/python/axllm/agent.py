@@ -11815,6 +11815,35 @@ def _agent_controlled_stage_forward(stage: Any, client: Any, values: Any, option
     return output
 
 
+def _agent_stage_identity_options(stage_options: Any, stage: str, turn: int, run_options: Any) -> Any:
+    _core_coverage_mark("_agent_stage_identity_options")
+    path_snake = _core_get(run_options, "execution_path", "root")
+    agent_id = _core_get(run_options, "executionPath", path_snake)
+    identity = {}
+    identity["agentId"] = agent_id
+    identity["stage"] = stage
+    component_id = _core_string_format("agent.stage.{}", stage)
+    identity["componentId"] = component_id
+    identity["turn"] = turn
+    context_snake = _core_get(run_options, "usage_context", None)
+    context = _core_get(run_options, "usageContext", context_snake)
+    has_context = _core_type_is(context, "object")
+    if has_context:
+        run_id = _core_get(context, "runId", None)
+        has_run_id = _core_is_not_none(run_id)
+        if has_run_id:
+            identity["runId"] = run_id
+        else:
+            pass
+    else:
+        pass
+    empty_map = {}
+    out = _core_map_merge(stage_options, empty_map)
+    out["stageIdentity"] = identity
+    out["stage_identity"] = identity
+    return out
+
+
 def _agent_stage_options(state: Any, stage: str, forward_options: Any) -> Any:
     _core_coverage_mark("_agent_stage_options")
     empty_map = {}
@@ -13327,7 +13356,8 @@ def _agent_run_actor_stages(state: Any, distiller: Any, executor: Any, client: A
             distiller_request_event["values"] = distiller_values
             distiller_request_event["component_id"] = "agent.stage.distiller"
             _agent_record_trace_event(state, "stage_request", distiller_request_event)
-            distiller_output = _agent_actor_stage_forward(state, "distiller", distiller, client, distiller_values, distiller_options)
+            distiller_turn_options = _agent_stage_identity_options(distiller_options, "distiller", distiller_step, options)
+            distiller_output = _agent_actor_stage_forward(state, "distiller", distiller, client, distiller_values, distiller_turn_options)
             state["restore_notice"] = ""
             distiller_response_event = {}
             distiller_response_event["stage"] = "distiller"
@@ -13392,7 +13422,8 @@ def _agent_run_actor_stages(state: Any, distiller: Any, executor: Any, client: A
         distiller_request_event["values"] = distiller_values
         distiller_request_event["component_id"] = "agent.stage.distiller"
         _agent_record_trace_event(state, "stage_request", distiller_request_event)
-        distiller_output = _agent_controlled_stage_forward(distiller, client, distiller_values, distiller_options)
+        distiller_turn_options = _agent_stage_identity_options(distiller_options, "distiller", 0, options)
+        distiller_output = _agent_controlled_stage_forward(distiller, client, distiller_values, distiller_turn_options)
         distiller_response_event = {}
         distiller_response_event["stage"] = "distiller"
         distiller_response_event["output"] = distiller_output
@@ -13499,7 +13530,8 @@ def _agent_run_actor_stages(state: Any, distiller: Any, executor: Any, client: A
             executor_request_event["values"] = executor_values
             executor_request_event["component_id"] = "agent.stage.executor"
             _agent_record_trace_event(state, "stage_request", executor_request_event)
-            executor_output = _agent_actor_stage_forward(state, "executor", executor, client, executor_values, executor_options)
+            executor_turn_options = _agent_stage_identity_options(executor_options, "executor", step, options)
+            executor_output = _agent_actor_stage_forward(state, "executor", executor, client, executor_values, executor_turn_options)
             state["restore_notice"] = ""
             shared_notice_set = False
             executor_response_event = {}
@@ -13552,7 +13584,8 @@ def _agent_run_actor_stages(state: Any, distiller: Any, executor: Any, client: A
         executor_request_event["values"] = executor_values
         executor_request_event["component_id"] = "agent.stage.executor"
         _agent_record_trace_event(state, "stage_request", executor_request_event)
-        executor_output = _agent_executor_stage_forward(state, executor, client, executor_values, executor_options)
+        executor_turn_options = _agent_stage_identity_options(executor_options, "executor", 0, options)
+        executor_output = _agent_executor_stage_forward(state, executor, client, executor_values, executor_turn_options)
         executor_response_event = {}
         executor_response_event["stage"] = "executor"
         executor_response_event["output"] = executor_output
@@ -13578,7 +13611,8 @@ def _agent_run_actor_stages(state: Any, distiller: Any, executor: Any, client: A
     prepared = {}
     prepared["values"] = values
     prepared["executor_payload"] = executor_payload
-    prepared["responder_options"] = responder_options
+    responder_identity_options = _agent_stage_identity_options(responder_options, "responder", 0, options)
+    prepared["responder_options"] = responder_identity_options
     return prepared
 
 

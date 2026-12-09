@@ -54,6 +54,14 @@ axllm::set_usage_observer(
 - Calculate currency cost downstream against a versioned provider/model pricing table.
 - Runnable provider example: `src/examples/cpp/generation/usage_observer.cpp`.
 
+## Stage Identity On Model Requests
+
+Every model call an agent's distiller, executor or responder makes carries its stage identity in the options passed to the AI client's chat call, under `stageIdentity` (also `stage_identity`). A custom AI client can read it to send each stage to a different model, meter usage per stage, or hand trained stages to a trainer, without reading the prompt.
+
+- The identity is a map with `agentId` (the agent's execution path: `root`, or `root/<child>` for a child agent), `stage` (`distiller`, `executor` or `responder`), `componentId` (`agent.stage.<stage>`, the id the agent's trace events use), `turn` (the stage's turn in this run, from 0; retries of one turn share it) and `runId` (from `usageContext.runId`, only when the caller set one).
+- The keys and values are the same in every Ax language, including TypeScript's `AxAIServiceOptions.stageIdentity`.
+- Ax sets it per call. Child agents get their own; tool calls and internal helper calls (checkpoint summaries, `llmQuery`, context-map upkeep, playbook learning) carry none, so treat a call without one as not belonging to a pipeline stage.
+
 ## Relevant API Surface
 
 - AxAI: `axllm::ai`, `axllm::google_gemini_decisions`, `axllm::AxAIGoogleGeminiDecisionsClient`, `axllm::openai_decisions`, `axllm::AxAIOpenAIDecisionsClient`, `axllm::typesafe`, `axllm::AxAITypesafeClient`, `axllm::AxCancellationToken`, `axllm::AxAIServiceAbortedError`, `axllm::get_supported_ai_models`, `axllm::AxCredentialRequest`, `axllm::AxCredentialProvider`, `axllm::AIClient::owned_worker_factory`, `axllm::AxChatSession`, `axllm::AxStreamHandler`, `axllm::OpenAICompatibleClient`, `axllm::OpenAIResponsesClient`, `axllm::GoogleGeminiClient`, `axllm::AnthropicClient`, `axllm::AxUsageContext`, `axllm::AxUsageEvent`, `axllm::AxUsageObserver`, `axllm::set_usage_observer`, `axllm::AxBeforeExecutionEvent`, `axllm::AxBeforeExecution`, `axllm::AxExecutionDeniedError`, `axllm::set_before_execution`, `axllm::AxRuntimeHooks`, `axllm::AxRateLimitInfo`, `axllm::AxRateLimiter`, `axllm::AxTracer`, `axllm::AxMeter`, `axllm::AxGlobals`, `axllm::set_rate_limiter`, `axllm::set_tracer`, `axllm::set_meter`, `axllm::AxBalancer`, `axllm::AxBalancerAdaptiveStrategy`, `axllm::AxBalancerStatsStore`, `axllm::AxInMemoryBalancerStatsStore`, `axllm::create_balancer_route_stats`, `axllm::update_balancer_route_stats`, `axllm::sample_balancer_route_health`, `axllm::MultiServiceRouter`, `axllm::ProviderRouter::get_compatibility_report`, `axllm::ProviderRouter`

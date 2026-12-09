@@ -2685,6 +2685,17 @@ static void run_agent_forward(Value fixture) {
     if (client.chat_options.empty()) throw AxError("fixture", "fixture expected chat options but none were recorded");
     for (size_t index = 0; index < client.chat_options.size(); ++index) assert_subset(client.chat_options[index], expected_all_chat_options, "chat options " + std::to_string(index));
   }
+  // The stage identity each chat call carried, in call order.
+  Value expected_stage_identities = Core::get(fixture, "expected_chat_stage_identities");
+  if (!expected_stage_identities.is_null()) {
+    Value identities = Value::array();
+    for (const auto& options : client.chat_options) {
+      Value identity = Core::get(options, "stageIdentity");
+      if (identity.is_null()) identity = Core::get(options, "stage_identity");
+      Core::append(identities, identity);
+    }
+    assert_equal(identities, expected_stage_identities, "chat stage identities");
+  }
   Value exact_projection = Core::get(fixture, "exact_observable_projection", Value::object());
   if (!Core::get(exact_projection, "stateRoundtrip").is_null()) assert_equal(state_roundtrip_projection, Core::get(exact_projection, "stateRoundtrip"), "exact agent state roundtrip projection");
   if (!Core::get(exact_projection, "ranking").is_null()) {

@@ -39,6 +39,7 @@ import {
   renderGuidanceLog,
   snapshotChatLogMessages,
 } from './guidanceHelpers.js';
+import { buildAgentStageIdentity } from './stageIdentity.js';
 import { AxAgentClarificationError } from './types.js';
 
 const ACTOR_CODE_POLICY_GUIDANCE =
@@ -324,6 +325,11 @@ export async function runActorTurn<_IN extends AxGenIn>(
     ...actorCallOptions,
     debugHideSystemPrompt,
     functions: runtimeContext.getNativeFunctions?.(actorCallOptions),
+    stageIdentity: buildAgentStageIdentity(
+      s.stagePolicy?.variant ?? 'executor',
+      turn,
+      _options
+    ),
   };
 
   const usageBefore = s.actorProgram.getUsage()?.length ?? 0;

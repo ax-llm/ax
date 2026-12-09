@@ -2992,6 +2992,13 @@ def _run_agent_forward(fixture):
             raise FixtureError("fixture expected chat options but none were recorded")
         for index, options in enumerate(client.chat_options):
             _assert_subset(options, fixture["expected_chat_options_all_subset"], f"chat options {index}")
+    # The stage identity each chat call carried, in call order.
+    if "expected_chat_stage_identities" in fixture:
+        identities = []
+        for options in client.chat_options:
+            options = options or {}
+            identities.append(options.get("stageIdentity", options.get("stage_identity")))
+        _assert_equal(identities, fixture["expected_chat_stage_identities"], "chat stage identities")
     projection = fixture.get("exact_observable_projection") or {}
     if "stateRoundtrip" in projection:
         _assert_equal(state_roundtrip_projection, projection["stateRoundtrip"], "exact agent state roundtrip projection")

@@ -302,6 +302,9 @@ type Case = {
   // name for it until the next major version, and pins that each chat call
   // gets it.
   call_timeout_ms?: number;
+  // Pin the stage identity (agent, stage, component, turn and run) that TS
+  // attaches to every ai.chat call, in call order.
+  stage_identity?: boolean;
   // Pin the first request of each stage (distiller, executor, responder)
   // in full: every message's role and content, as each port must send them.
   first_requests?: boolean;
@@ -530,6 +533,17 @@ async function record(name: string, spec: Case): Promise<JsonMap | undefined> {
     };
     fixture.expected_chat_options_all_subset = { timeoutMs: timeout };
     fixture.description = `An agent forward timeout reaches each of the ${chatOptions.length} stage ai.chat calls, as TS's forward timeout does (this extractor checks TS with timeout: ${timeout}).`;
+  }
+  if (spec.stage_identity) {
+    const identities = chatOptions.map(
+      (options) => (options.stageIdentity ?? null) as Json
+    );
+    if (identities.length === 0 || identities.some((value) => !value)) {
+      throw new Error(
+        `${name}: TS sent an ai.chat call without a stage identity`
+      );
+    }
+    fixture.expected_chat_stage_identities = identities;
   }
   if (spec.keeps_date_text) {
     if (kind !== 'agent_forward') {
@@ -1773,6 +1787,26 @@ const cases: Record<string, Case> = {
     runtime_script: baseRuntime(),
     call_timeout_ms: 250,
   }),
+  // Every stage model call carries its identity: the distiller's turn, the
+  // executor's two turns (the first fails at runtime), then the responder,
+  // with the run id the caller put in its usage context.
+  'agent-forward-stage-identity': legacyCompletionFixture({
+    kind: 'agent_forward',
+    options: { directResponse: 'off' },
+    forward_options: { usageContext: { runId: 'run-7' } },
+    responses: [
+      ...playbookActors(),
+      { content: 'Answer: Refunds take 30 days.' },
+    ],
+    runtime_script: playbookRuntime(),
+    stage_identity: true,
+  }),
+  'agent-streaming-forward-stage-identity': {
+    options: { directResponse: 'off' },
+    responses: [...playbookActors(), answerStream()],
+    runtime_script: playbookRuntime(),
+    stage_identity: true,
+  },
   'agent-forward-keeps-date-text-call-false': legacyCompletionFixture({
     kind: 'agent_forward',
     signature: DATED,

@@ -557,6 +557,14 @@ func renderSkill(spec packageSkillSpec, model AxRuntimeModel, target string) str
 			"- Calculate currency cost downstream against a versioned provider/model pricing table.",
 			"- Runnable provider example: `"+skillUsageObserverExamplePath(target)+"`.",
 			"",
+			"## Stage Identity On Model Requests",
+			"",
+			"Every model call an agent's distiller, executor or responder makes carries its stage identity in the options passed to the AI client's chat call, under `stageIdentity` (also `stage_identity`). A custom AI client can read it to send each stage to a different model, meter usage per stage, or hand trained stages to a trainer, without reading the prompt.",
+			"",
+			"- The identity is a map with `agentId` (the agent's execution path: `root`, or `root/<child>` for a child agent), `stage` (`distiller`, `executor` or `responder`), `componentId` (`agent.stage.<stage>`, the id the agent's trace events use), `turn` (the stage's turn in this run, from 0; retries of one turn share it) and `runId` (from `usageContext.runId`, only when the caller set one).",
+			"- The keys and values are the same in every Ax language, including TypeScript's `AxAIServiceOptions.stageIdentity`.",
+			"- Ax sets it per call. Child agents get their own; tool calls and internal helper calls (checkpoint summaries, `llmQuery`, context-map upkeep, playbook learning) carry none, so treat a call without one as not belonging to a pipeline stage.",
+			"",
 		) + "\n"
 	}
 	guardrails := []string{

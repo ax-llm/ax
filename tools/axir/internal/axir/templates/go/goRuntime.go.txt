@@ -18471,6 +18471,18 @@ func runConformanceAgentForward(fixture map[string]Value) {
 			assertSubset(options, expected, fmt.Sprintf("chat options %d", index))
 		}
 	}
+	// The stage identity each chat call carried, in call order.
+	if expected := coreGet(fixture, "expected_chat_stage_identities", nil); expected != nil {
+		identities := []Value{}
+		for _, options := range client.ChatOptions {
+			identity := coreGet(options, "stageIdentity", nil)
+			if identity == nil {
+				identity = coreGet(options, "stage_identity", nil)
+			}
+			identities = append(identities, identity)
+		}
+		assertEqual(identities, expected, "chat stage identities")
+	}
 	exactProjection := asMap(coreGet(fixture, "exact_observable_projection", Object()))
 	if expected := coreGet(exactProjection, "stateRoundtrip", nil); expected != nil {
 		assertEqual(stateRoundtripProjection, expected, "exact agent state roundtrip projection")

@@ -344,6 +344,7 @@
     "AxSignature",
     "AxSpan",
     "AxSpanStart",
+    "AxStageIdentity",
     "AxTracer",
     "AxUCPBinding",
     "AxUCPClient",

@@ -1,6 +1,6 @@
 ---
 name: ax-agent-observability
-description: This skill helps an LLM generate correct AxAgent observability code using @ax-llm/ax. Use when the user asks about axGlobals.onUsage, usageContext, centralized or multi-tenant usage accounting, actorTurnCallback, onContextEvent, agentStatusCallback, onFunctionCall, reportSuccess, reportFailure, getChatLog(), getUsage(), resetUsage(), debug traces, progress updates, or telemetry for AxAgent runs.
+description: This skill helps an LLM generate correct AxAgent observability code using @ax-llm/ax. Use when the user asks about axGlobals.onUsage, usageContext, stageIdentity, per-stage model routing, centralized or multi-tenant usage accounting, actorTurnCallback, onContextEvent, agentStatusCallback, onFunctionCall, reportSuccess, reportFailure, getChatLog(), getUsage(), resetUsage(), debug traces, progress updates, or telemetry for AxAgent runs.
 version: "__VERSION__"
 ---
 
@@ -17,6 +17,7 @@ Use this skill when an agent needs runtime visibility, progress reporting, traci
 - Need every runtime function call before execution -> use `onFunctionCall`.
 - Need model prompts/responses after a run -> use `getChatLog()`.
 - Need centralized chat/embed usage across APIs, users, agents, and services -> use `axGlobals.onUsage` plus `usageContext`.
+- Need to route, meter or record model calls by agent stage inside an `AxAIService` -> read `options.stageIdentity`.
 - Need token usage by actor/responder -> use `getUsage()` and `resetUsage()`.
 - Need usage split by context and task stages -> use `getStagedUsage()`.
 - Need Ax program traces -> use `getTraces()`.
@@ -82,6 +83,31 @@ Rules:
 - Token events do not estimate currency cost. Apply a versioned provider/model pricing table downstream.
 
 For direct AI calls and the complete event shape, also read `ax-ai`.
+
+## Stage Identity On Model Requests
+
+Every model call made by an agent's distiller, executor or responder carries `options.stageIdentity` (`AxStageIdentity`) into `AxAIService.chat(req, options)`. Read it in a wrapper service to route stages to different models, meter usage per stage, or hand trained stages to a trainer, without parsing prompts.
+
+```typescript
+import { ai, type AxAIService } from '@ax-llm/ax';
+
+const strong = ai({ name: 'openai', apiKey: process.env.OPENAI_APIKEY! });
+const cheap = ai({ name: 'openai', apiKey: process.env.OPENAI_APIKEY!, config: { model: 'gpt-5.4-mini' } });
+
+// Executor turns go to the strong model; the distiller and responder go to the cheap one.
+const routed = new Proxy(cheap, {
+  get(target, prop, receiver) {
+    if (prop !== 'chat') return Reflect.get(target, prop, receiver);
+    return (req: Parameters<AxAIService['chat']>[0], options?: Parameters<AxAIService['chat']>[1]) =>
+      (options?.stageIdentity?.stage === 'executor' ? strong : cheap).chat(req, options);
+  },
+}) as AxAIService;
+```
+
+- Fields: `agentId` (the agent's execution path: `root`, or `root/<child>` for a child agent), `stage` (`distiller`, `executor`, `responder`), `componentId` (`agent.stage.<stage>`), `turn` (the stage's turn in this run, from 0; retries of one turn share it), and `runId` (copied from `usageContext.runId` when set).
+- The same keys and values reach the AI client in the Python, Go, Rust, Java and C++ packages (as `stageIdentity` and `stage_identity` in the options map).
+- Ax sets it per call and never inherits it: child agents carry their own, and tool calls and internal helper calls (checkpoint summaries, `llmQuery`, context-map upkeep, playbook learning) carry none. Treat a call without one as not belonging to a pipeline stage.
+- Runnable example: `src/examples/typescript/short-agents/stage-routing.ts`.
 
 ## Actor Turn Callback
 

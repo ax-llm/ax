@@ -14756,6 +14756,21 @@ fn run_agent_forward_contract_fixture(fixture: &Value) -> AxResult<()> {
             expect_json_subset(&format!("chat options {index}"), options, expected)?;
         }
     }
+    // The stage identity each chat call carried, in call order.
+    if let Some(expected) = fixture.get("expected_chat_stage_identities") {
+        let identities: Vec<Value> = client
+            .chat_options
+            .iter()
+            .map(|options| {
+                options
+                    .get("stageIdentity")
+                    .or_else(|| options.get("stage_identity"))
+                    .cloned()
+                    .unwrap_or(Value::Null)
+            })
+            .collect();
+        expect_json_equal("chat stage identities", &Value::Array(identities), expected)?;
+    }
     let exact_projection = fixture.get("exact_observable_projection");
     if let Some(expected) = exact_projection.and_then(|projection| projection.get("stateRoundtrip")) {
         expect_json_equal(

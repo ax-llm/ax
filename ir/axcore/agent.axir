@@ -9331,6 +9331,44 @@ module @ax.agent version "0.1" {
     }
   }
 
+  op ax.agent.semantic @agent_stage_identity_options {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    tag "source:src/ax/agent/agentInternal/stageIdentity.ts#buildAgentStageIdentity"
+    type signature = "(json, string, i64, json) -> json"
+    body @entry(%stage_options: json, %stage: string, %turn: i64, %run_options: json) {
+      // Every stage model call says which agent, stage, turn and run it
+      // belongs to, so an AI service can route or record it without reading
+      // the prompt. The agent id is the run's execution path (root, or
+      // root/<child> for a child agent), as TS derives it from the stage path.
+      // It is set per call and never inherited: child options do not copy it.
+      %path_snake = core.get %run_options["execution_path"] default "root"
+      %agent_id = core.get %run_options["executionPath"] default %path_snake
+      %identity = core.map
+      core.set %identity["agentId"] = %agent_id
+      core.set %identity["stage"] = %stage
+      %component_id = core.call intrinsic.string.format("agent.stage.{}", %stage)
+      core.set %identity["componentId"] = %component_id
+      core.set %identity["turn"] = %turn
+      %context_snake = core.get %run_options["usage_context"] default null
+      %context = core.get %run_options["usageContext"] default %context_snake
+      %has_context = core.type_is %context type "object"
+      core.if %has_context {
+        %run_id = core.get %context["runId"] default null
+        %has_run_id = core.call intrinsic.is_not_none(%run_id)
+        core.if %has_run_id {
+          core.set %identity["runId"] = %run_id
+        }
+      }
+      %empty_map = core.map
+      %out = core.call intrinsic.map.merge(%stage_options, %empty_map)
+      core.set %out["stageIdentity"] = %identity
+      core.set %out["stage_identity"] = %identity
+      core.return %out
+    }
+  }
+
   op ax.agent.semantic @agent_stage_options {
     attr core_kind = "func"
     attr emit_module = "agent"
@@ -10997,7 +11035,8 @@ module @ax.agent version "0.1" {
           core.set %distiller_request_event["values"] = %distiller_values
           core.set %distiller_request_event["component_id"] = "agent.stage.distiller"
           core.call @agent_record_trace_event(%state, "stage_request", %distiller_request_event)
-          %distiller_output = core.call @agent_actor_stage_forward(%state, "distiller", %distiller, %client, %distiller_values, %distiller_options)
+          %distiller_turn_options = core.call @agent_stage_identity_options(%distiller_options, "distiller", %distiller_step, %options)
+          %distiller_output = core.call @agent_actor_stage_forward(%state, "distiller", %distiller, %client, %distiller_values, %distiller_turn_options)
           // TS shows a restore notice on the stage's first turn only.
           core.set %state["restore_notice"] = ""
           %distiller_response_event = core.map
@@ -11064,7 +11103,8 @@ module @ax.agent version "0.1" {
         core.set %distiller_request_event["values"] = %distiller_values
         core.set %distiller_request_event["component_id"] = "agent.stage.distiller"
         core.call @agent_record_trace_event(%state, "stage_request", %distiller_request_event)
-        %distiller_output = core.call @agent_controlled_stage_forward(%distiller, %client, %distiller_values, %distiller_options)
+        %distiller_turn_options = core.call @agent_stage_identity_options(%distiller_options, "distiller", 0, %options)
+        %distiller_output = core.call @agent_controlled_stage_forward(%distiller, %client, %distiller_values, %distiller_turn_options)
         %distiller_response_event = core.map
         core.set %distiller_response_event["stage"] = "distiller"
         core.set %distiller_response_event["output"] = %distiller_output
@@ -11173,7 +11213,8 @@ module @ax.agent version "0.1" {
           core.set %executor_request_event["values"] = %executor_values
           core.set %executor_request_event["component_id"] = "agent.stage.executor"
           core.call @agent_record_trace_event(%state, "stage_request", %executor_request_event)
-          %executor_output = core.call @agent_actor_stage_forward(%state, "executor", %executor, %client, %executor_values, %executor_options)
+          %executor_turn_options = core.call @agent_stage_identity_options(%executor_options, "executor", %step, %options)
+          %executor_output = core.call @agent_actor_stage_forward(%state, "executor", %executor, %client, %executor_values, %executor_turn_options)
           // TS shows the restore notice on the first turn only.
           core.set %state["restore_notice"] = ""
           %shared_notice_set = core.let false
@@ -11223,7 +11264,8 @@ module @ax.agent version "0.1" {
         core.set %executor_request_event["values"] = %executor_values
         core.set %executor_request_event["component_id"] = "agent.stage.executor"
         core.call @agent_record_trace_event(%state, "stage_request", %executor_request_event)
-        %executor_output = core.call @agent_executor_stage_forward(%state, %executor, %client, %executor_values, %executor_options)
+        %executor_turn_options = core.call @agent_stage_identity_options(%executor_options, "executor", 0, %options)
+        %executor_output = core.call @agent_executor_stage_forward(%state, %executor, %client, %executor_values, %executor_turn_options)
         %executor_response_event = core.map
         core.set %executor_response_event["stage"] = "executor"
         core.set %executor_response_event["output"] = %executor_output
@@ -11247,7 +11289,8 @@ module @ax.agent version "0.1" {
       %prepared = core.map
       core.set %prepared["values"] = %values
       core.set %prepared["executor_payload"] = %executor_payload
-      core.set %prepared["responder_options"] = %responder_options
+      %responder_identity_options = core.call @agent_stage_identity_options(%responder_options, "responder", 0, %options)
+      core.set %prepared["responder_options"] = %responder_identity_options
       core.return %prepared
     }
   }

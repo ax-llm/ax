@@ -65,7 +65,7 @@ module @ax.ai version "0.1" {
   op ax.ai.record @AxAIServiceOptions {
     attr core_kind = "record"
     tag "src/ax/ai/types.ts"
-    type fields = "debug?:bool,stream?:bool,functionCallMode?:string,timeout?:i64,retry?:json,useExpensiveModel?:string,thinkingTokenBudget?:string,showThoughts?:bool,serviceTier?:string,sessionId?:string,promptCacheKey?:string,promptCacheRetention?:string,contextCache?:json,usageContext?:AxUsageContext,cancellation?:AxCancellationToken"
+    type fields = "debug?:bool,stream?:bool,functionCallMode?:string,timeout?:i64,retry?:json,useExpensiveModel?:string,thinkingTokenBudget?:string,showThoughts?:bool,serviceTier?:string,sessionId?:string,promptCacheKey?:string,promptCacheRetention?:string,contextCache?:json,usageContext?:AxUsageContext,stageIdentity?:AxStageIdentity,cancellation?:AxCancellationToken"
   }
 
   op ax.ai.record @AxTokenUsage {
@@ -85,6 +85,13 @@ module @ax.ai version "0.1" {
     attr public = true
     tag "src/ax/ai/types.ts"
     type fields = "tenantId?:string,userId?:string,requestId?:string,runId?:string,parentRunId?:string,feature?:string,attributes?:json"
+  }
+
+  op ax.ai.record @AxStageIdentity {
+    attr core_kind = "record"
+    attr public = true
+    tag "src/ax/ai/types.ts"
+    type fields = "agentId:string,stage:string,componentId:string,turn:i64,runId?:string"
   }
 
   op ax.ai.record @AxUsageEvent {

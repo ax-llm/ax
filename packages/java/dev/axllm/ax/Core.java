@@ -6875,6 +6875,12 @@ final class Core {
     return is_astra;
   }
 
+  static Object _openai_requires_reasoning_impl(Object model) {
+    axirCoverageMark("_openai_requires_reasoning_impl");
+    Object requires = Core.regexMatch("^(?:(?:[a-z]+(?:-[a-z]+)*\\.)?openai\\.)?gpt-6(?:-astra|\\.1-sol)($|-)", model);
+    return requires;
+  }
+
   static Object _apply_model_key_option_impl(Object options, Object entry, Object camel, Object snake) {
     axirCoverageMark("_apply_model_key_option_impl");
     Object call_camel = Core.get(options, camel, null);
@@ -6894,16 +6900,21 @@ final class Core {
     return null;
   }
 
-  static Object _openai_requires_reasoning_impl(Object model) {
-    axirCoverageMark("_openai_requires_reasoning_impl");
-    Object requires = Core.regexMatch("^(?:(?:[a-z]+(?:-[a-z]+)*\\.)?openai\\.)?gpt-6(?:-astra|\\.1-sol)($|-)", model);
-    return requires;
-  }
-
   static Object _openai_is_bedrock_model_impl(Object model) {
     axirCoverageMark("_openai_is_bedrock_model_impl");
     Object is_bedrock = Core.regexMatch("^(?:[a-z]+(?:-[a-z]+)*\\.)?openai\\.", model);
     return is_bedrock;
+  }
+
+  static Object _openai_supports_breakpoint_caching_impl(Object model) {
+    axirCoverageMark("_openai_supports_breakpoint_caching_impl");
+    Object is_gpt56 = Core._openai_is_gpt56_family_impl(model);
+    Object is_gpt6 = Core._openai_is_gpt6_family_impl(model);
+    Object family = Core.or(is_gpt56, is_gpt6);
+    Object is_bedrock = Core._openai_is_bedrock_model_impl(model);
+    Object on_openai = Core.not(is_bedrock);
+    Object supported = Core.and(family, on_openai);
+    return supported;
   }
 
   static Object merge_model_config(Object base, Object override, Object options) {
@@ -6945,17 +6956,6 @@ final class Core {
       }
     }
     return out;
-  }
-
-  static Object _openai_supports_breakpoint_caching_impl(Object model) {
-    axirCoverageMark("_openai_supports_breakpoint_caching_impl");
-    Object is_gpt56 = Core._openai_is_gpt56_family_impl(model);
-    Object is_gpt6 = Core._openai_is_gpt6_family_impl(model);
-    Object family = Core.or(is_gpt56, is_gpt6);
-    Object is_bedrock = Core._openai_is_bedrock_model_impl(model);
-    Object on_openai = Core.not(is_bedrock);
-    Object supported = Core.and(family, on_openai);
-    return supported;
   }
 
   static Object _openai_supports_chat_sessions_impl(Object model) {
@@ -7037,121 +7037,6 @@ final class Core {
     Object truthy = Core.truthyValue(value);
     truthy = Core.or(truthy, collection);
     return truthy;
-  }
-
-  static Object validate_chat_request(Object request) {
-    axirCoverageMark("validate_chat_request");
-    Object realtime = Core.get(request, "realtime", null);
-    Object has_realtime = Core.truthyValue(realtime);
-    if (Core.truthy(has_realtime)) {
-      Object error = Core.aiErrorUnsupported("OpenAI-compatible beta does not support realtime requests");
-      throw Core.asRuntime(error);
-    }
-    Object prompt = Core.get(request, "chat_prompt", null);
-    Object prompt_is_list = Core.typeIs(prompt, "list");
-    Object prompt_len = Core.len(prompt);
-    Object prompt_empty = Core.eq(prompt_len, 0);
-    Object prompt_not_list = Core.not(prompt_is_list);
-    Object bad_prompt = Core.or(prompt_not_list, prompt_empty);
-    if (Core.truthy(bad_prompt)) {
-      Object error = Core.aiErrorResponse("Chat prompt is empty");
-      throw Core.asRuntime(error);
-    }
-    for (Object message : Core.iter(prompt)) {
-      Object role = Core.get(message, "role", null);
-      Object role_is_text = Core.typeIs(role, "string");
-      Object role_given = Boolean.FALSE;
-      if (Core.truthy(role_is_text)) {
-        role_given = Core.ne(role, "");
-      }
-      Object role_missing = Core.not(role_given);
-      if (Core.truthy(role_missing)) {
-        Object received_role = "undefined";
-        if (Core.truthy(role_is_text)) {
-          received_role = Core.jsonPretty(role);
-        }
-        Object missing_role_text = Core.stringFormat("Chat request message must have a role, received: {}", received_role);
-        Object missing_role_error = Core.aiErrorResponse(missing_role_text);
-        throw Core.asRuntime(missing_role_error);
-      }
-      Object is_system = Core.eq(role, "system");
-      Object is_user = Core.eq(role, "user");
-      Object is_assistant = Core.eq(role, "assistant");
-      Object is_function = Core.eq(role, "function");
-      Object valid_left = Core.or(is_system, is_user);
-      Object valid_right = Core.or(is_assistant, is_function);
-      Object valid_role = Core.or(valid_left, valid_right);
-      Object invalid_role = Core.not(valid_role);
-      if (Core.truthy(invalid_role)) {
-        Object role_json = Core.jsonPretty(role);
-        Object message_text = Core.stringFormat("Unsupported message role: {}", role_json);
-        Object error = Core.aiErrorResponse(message_text);
-        throw Core.asRuntime(error);
-      }
-      Object content = Core.get(message, "content", null);
-      Object content_is_list = Core.typeIs(content, "list");
-      Object user_items = Core.and(is_user, content_is_list);
-      if (Core.truthy(user_items)) {
-        Object item_index = 0;
-        for (Object item : Core.iter(content)) {
-          Object item_is_map = Core.typeIs(item, "object");
-          Object item_is_list = Core.typeIs(item, "list");
-          Object item_is_object = Core.or(item_is_map, item_is_list);
-          Object item_not_map = Core.not(item_is_object);
-          if (Core.truthy(item_not_map)) {
-            Object item_json = Core.jsonPretty(item);
-            Object item_text = Core.stringFormat("User message content item at index {} must be an object, received: {}", item_index, item_json);
-            Object item_error = Core.aiErrorResponse(item_text);
-            throw Core.asRuntime(item_error);
-          }
-          Object item_type = Core.get(item, "type", null);
-          Object item_type_is_text = Core.typeIs(item_type, "string");
-          Object item_type_given = Boolean.FALSE;
-          if (Core.truthy(item_type_is_text)) {
-            item_type_given = Core.ne(item_type, "");
-          }
-          Object item_type_missing = Core.not(item_type_given);
-          if (Core.truthy(item_type_missing)) {
-            Object received_type = "undefined";
-            if (Core.truthy(item_type_is_text)) {
-              received_type = Core.jsonPretty(item_type);
-            }
-            Object type_text = Core.stringFormat("User message content item at index {} must have a type, received: {}", item_index, received_type);
-            Object type_error = Core.aiErrorResponse(type_text);
-            throw Core.asRuntime(type_error);
-          }
-          Object is_document = Core.eq(item_type, "document");
-          if (Core.truthy(is_document)) {
-            Core._validate_document_input(item);
-          }
-          Object next_item_index = Core.add(item_index, 1);
-          item_index = next_item_index;
-        }
-      }
-      Object empty_function_calls = new java.util.ArrayList<Object>();
-      Object function_calls_snake = Core.get(message, "function_calls", empty_function_calls);
-      Object function_calls = Core.get(message, "functionCalls", function_calls_snake);
-      Object thought = Core.get(message, "thought", null);
-      Object has_content = Core.truthyValue(content);
-      Object has_calls = Core.truthyValue(function_calls);
-      Object has_thought = Core.truthyValue(thought);
-      Object has_assistant_payload = Core.or(has_content, has_calls);
-      has_assistant_payload = Core.or(has_assistant_payload, has_thought);
-      Object images = Core.get(message, "images", null);
-      Object has_images = Core.truthyValue(images);
-      Object thought_blocks_snake = Core.get(message, "thought_blocks", empty_function_calls);
-      Object thought_blocks = Core.get(message, "thoughtBlocks", thought_blocks_snake);
-      Object has_thought_blocks = Core.truthyValue(thought_blocks);
-      has_assistant_payload = Core.or(has_assistant_payload, has_images);
-      has_assistant_payload = Core.or(has_assistant_payload, has_thought_blocks);
-      Object missing_assistant_payload = Core.not(has_assistant_payload);
-      Object bad_assistant = Core.and(is_assistant, missing_assistant_payload);
-      if (Core.truthy(bad_assistant)) {
-        Object error = Core.aiErrorResponse("Assistant content is required when no tool calls are provided");
-        throw Core.asRuntime(error);
-      }
-    }
-    return null;
   }
 
   static Object decisions_build_chat_request(Object request, Object options) {
@@ -7471,6 +7356,121 @@ final class Core {
     }
     Core.decisions_validate_request(payload);
     return payload;
+  }
+
+  static Object validate_chat_request(Object request) {
+    axirCoverageMark("validate_chat_request");
+    Object realtime = Core.get(request, "realtime", null);
+    Object has_realtime = Core.truthyValue(realtime);
+    if (Core.truthy(has_realtime)) {
+      Object error = Core.aiErrorUnsupported("OpenAI-compatible beta does not support realtime requests");
+      throw Core.asRuntime(error);
+    }
+    Object prompt = Core.get(request, "chat_prompt", null);
+    Object prompt_is_list = Core.typeIs(prompt, "list");
+    Object prompt_len = Core.len(prompt);
+    Object prompt_empty = Core.eq(prompt_len, 0);
+    Object prompt_not_list = Core.not(prompt_is_list);
+    Object bad_prompt = Core.or(prompt_not_list, prompt_empty);
+    if (Core.truthy(bad_prompt)) {
+      Object error = Core.aiErrorResponse("Chat prompt is empty");
+      throw Core.asRuntime(error);
+    }
+    for (Object message : Core.iter(prompt)) {
+      Object role = Core.get(message, "role", null);
+      Object role_is_text = Core.typeIs(role, "string");
+      Object role_given = Boolean.FALSE;
+      if (Core.truthy(role_is_text)) {
+        role_given = Core.ne(role, "");
+      }
+      Object role_missing = Core.not(role_given);
+      if (Core.truthy(role_missing)) {
+        Object received_role = "undefined";
+        if (Core.truthy(role_is_text)) {
+          received_role = Core.jsonPretty(role);
+        }
+        Object missing_role_text = Core.stringFormat("Chat request message must have a role, received: {}", received_role);
+        Object missing_role_error = Core.aiErrorResponse(missing_role_text);
+        throw Core.asRuntime(missing_role_error);
+      }
+      Object is_system = Core.eq(role, "system");
+      Object is_user = Core.eq(role, "user");
+      Object is_assistant = Core.eq(role, "assistant");
+      Object is_function = Core.eq(role, "function");
+      Object valid_left = Core.or(is_system, is_user);
+      Object valid_right = Core.or(is_assistant, is_function);
+      Object valid_role = Core.or(valid_left, valid_right);
+      Object invalid_role = Core.not(valid_role);
+      if (Core.truthy(invalid_role)) {
+        Object role_json = Core.jsonPretty(role);
+        Object message_text = Core.stringFormat("Unsupported message role: {}", role_json);
+        Object error = Core.aiErrorResponse(message_text);
+        throw Core.asRuntime(error);
+      }
+      Object content = Core.get(message, "content", null);
+      Object content_is_list = Core.typeIs(content, "list");
+      Object user_items = Core.and(is_user, content_is_list);
+      if (Core.truthy(user_items)) {
+        Object item_index = 0;
+        for (Object item : Core.iter(content)) {
+          Object item_is_map = Core.typeIs(item, "object");
+          Object item_is_list = Core.typeIs(item, "list");
+          Object item_is_object = Core.or(item_is_map, item_is_list);
+          Object item_not_map = Core.not(item_is_object);
+          if (Core.truthy(item_not_map)) {
+            Object item_json = Core.jsonPretty(item);
+            Object item_text = Core.stringFormat("User message content item at index {} must be an object, received: {}", item_index, item_json);
+            Object item_error = Core.aiErrorResponse(item_text);
+            throw Core.asRuntime(item_error);
+          }
+          Object item_type = Core.get(item, "type", null);
+          Object item_type_is_text = Core.typeIs(item_type, "string");
+          Object item_type_given = Boolean.FALSE;
+          if (Core.truthy(item_type_is_text)) {
+            item_type_given = Core.ne(item_type, "");
+          }
+          Object item_type_missing = Core.not(item_type_given);
+          if (Core.truthy(item_type_missing)) {
+            Object received_type = "undefined";
+            if (Core.truthy(item_type_is_text)) {
+              received_type = Core.jsonPretty(item_type);
+            }
+            Object type_text = Core.stringFormat("User message content item at index {} must have a type, received: {}", item_index, received_type);
+            Object type_error = Core.aiErrorResponse(type_text);
+            throw Core.asRuntime(type_error);
+          }
+          Object is_document = Core.eq(item_type, "document");
+          if (Core.truthy(is_document)) {
+            Core._validate_document_input(item);
+          }
+          Object next_item_index = Core.add(item_index, 1);
+          item_index = next_item_index;
+        }
+      }
+      Object empty_function_calls = new java.util.ArrayList<Object>();
+      Object function_calls_snake = Core.get(message, "function_calls", empty_function_calls);
+      Object function_calls = Core.get(message, "functionCalls", function_calls_snake);
+      Object thought = Core.get(message, "thought", null);
+      Object has_content = Core.truthyValue(content);
+      Object has_calls = Core.truthyValue(function_calls);
+      Object has_thought = Core.truthyValue(thought);
+      Object has_assistant_payload = Core.or(has_content, has_calls);
+      has_assistant_payload = Core.or(has_assistant_payload, has_thought);
+      Object images = Core.get(message, "images", null);
+      Object has_images = Core.truthyValue(images);
+      Object thought_blocks_snake = Core.get(message, "thought_blocks", empty_function_calls);
+      Object thought_blocks = Core.get(message, "thoughtBlocks", thought_blocks_snake);
+      Object has_thought_blocks = Core.truthyValue(thought_blocks);
+      has_assistant_payload = Core.or(has_assistant_payload, has_images);
+      has_assistant_payload = Core.or(has_assistant_payload, has_thought_blocks);
+      Object missing_assistant_payload = Core.not(has_assistant_payload);
+      Object bad_assistant = Core.and(is_assistant, missing_assistant_payload);
+      if (Core.truthy(bad_assistant)) {
+        Object error = Core.aiErrorResponse("Assistant content is required when no tool calls are provided");
+        throw Core.asRuntime(error);
+      }
+    }
+    return null;
   }
 
   static Object google_decisions_build_chat_request(Object request, Object options) {
@@ -8003,12 +8003,6 @@ final class Core {
     return response;
   }
 
-  static Object build_embed_request(Object service, Object request, Object options) {
-    axirCoverageMark("build_embed_request");
-    Object payload = Core.openai_build_embed_request(request);
-    return payload;
-  }
-
   static Object typesafe_build_chat_request(Object request, Object options) {
     axirCoverageMark("typesafe_build_chat_request");
     Object empty_map = new java.util.LinkedHashMap<String, Object>();
@@ -8320,6 +8314,12 @@ final class Core {
       Core.set(payload, "assets", assets);
     }
     Core.typesafe_validate_request(payload);
+    return payload;
+  }
+
+  static Object build_embed_request(Object service, Object request, Object options) {
+    axirCoverageMark("build_embed_request");
+    Object payload = Core.openai_build_embed_request(request);
     return payload;
   }
 
@@ -9702,6 +9702,38 @@ final class Core {
     return out;
   }
 
+  static Object google_decisions_space(Object unit) {
+    axirCoverageMark("google_decisions_space");
+    Object spaces = new java.util.ArrayList<Object>();
+    Core.append(spaces, 9);
+    Core.append(spaces, 10);
+    Core.append(spaces, 11);
+    Core.append(spaces, 12);
+    Core.append(spaces, 13);
+    Core.append(spaces, 32);
+    Core.append(spaces, 160);
+    Core.append(spaces, 5760);
+    Core.append(spaces, 8192);
+    Core.append(spaces, 8193);
+    Core.append(spaces, 8194);
+    Core.append(spaces, 8195);
+    Core.append(spaces, 8196);
+    Core.append(spaces, 8197);
+    Core.append(spaces, 8198);
+    Core.append(spaces, 8199);
+    Core.append(spaces, 8200);
+    Core.append(spaces, 8201);
+    Core.append(spaces, 8202);
+    Core.append(spaces, 8232);
+    Core.append(spaces, 8233);
+    Core.append(spaces, 8239);
+    Core.append(spaces, 8287);
+    Core.append(spaces, 12288);
+    Core.append(spaces, 65279);
+    Object space = Core.contains(spaces, unit);
+    return space;
+  }
+
   static Object _chat_result_to_completion(Object result, Object fallback_index) {
     axirCoverageMark("_chat_result_to_completion");
     Object content = Core.get(result, "content", "");
@@ -9773,38 +9805,6 @@ final class Core {
     }
     Core._ai_merge_citation_metadata(completion, result);
     return completion;
-  }
-
-  static Object google_decisions_space(Object unit) {
-    axirCoverageMark("google_decisions_space");
-    Object spaces = new java.util.ArrayList<Object>();
-    Core.append(spaces, 9);
-    Core.append(spaces, 10);
-    Core.append(spaces, 11);
-    Core.append(spaces, 12);
-    Core.append(spaces, 13);
-    Core.append(spaces, 32);
-    Core.append(spaces, 160);
-    Core.append(spaces, 5760);
-    Core.append(spaces, 8192);
-    Core.append(spaces, 8193);
-    Core.append(spaces, 8194);
-    Core.append(spaces, 8195);
-    Core.append(spaces, 8196);
-    Core.append(spaces, 8197);
-    Core.append(spaces, 8198);
-    Core.append(spaces, 8199);
-    Core.append(spaces, 8200);
-    Core.append(spaces, 8201);
-    Core.append(spaces, 8202);
-    Core.append(spaces, 8232);
-    Core.append(spaces, 8233);
-    Core.append(spaces, 8239);
-    Core.append(spaces, 8287);
-    Core.append(spaces, 12288);
-    Core.append(spaces, 65279);
-    Object space = Core.contains(spaces, unit);
-    return space;
   }
 
   static Object typesafe_response_context(Object payload, Object options, Object request) {
@@ -10414,6 +10414,55 @@ final class Core {
     return out;
   }
 
+  static Object openai_normalize_error(Object status, Object body, Object request, Object options) {
+    axirCoverageMark("openai_normalize_error");
+    Object error_request = Core._ai_error_request(request, options);
+    Object message = body;
+    Object code = Core.none();
+    Object body_is_object = Core.typeIs(body, "object");
+    if (Core.truthy(body_is_object)) {
+      Object error_body = Core.get(body, "error", body);
+      Object error_is_object = Core.typeIs(error_body, "object");
+      if (Core.truthy(error_is_object)) {
+        Object body_text = Core.stringStr(body);
+        Object message_value = Core.get(error_body, "message", body_text);
+        Object code_value = Core.get(error_body, "code", null);
+        message = message_value;
+        code = code_value;
+      }
+      if (!Core.truthy(error_is_object)) {
+        Object message_value = Core.stringStr(error_body);
+        message = message_value;
+      }
+    }
+    Object is_401 = Core.eq(status, 401);
+    Object is_403 = Core.eq(status, 403);
+    Object is_auth = Core.or(is_401, is_403);
+    if (Core.truthy(is_auth)) {
+      Object error = Core.aiErrorAuth(message, status, code, body, error_request);
+      return error;
+    }
+    Object is_408 = Core.eq(status, 408);
+    Object is_504 = Core.eq(status, 504);
+    Object is_timeout = Core.or(is_408, is_504);
+    if (Core.truthy(is_timeout)) {
+      Object error = Core.aiErrorTimeout(message, status, code, body, error_request, Boolean.TRUE);
+      return error;
+    }
+    Object is_429 = Core.eq(status, 429);
+    Object is_500 = Core.eq(status, 500);
+    Object is_502 = Core.eq(status, 502);
+    Object is_503 = Core.eq(status, 503);
+    Object is_529 = Core.eq(status, 529);
+    Object retry_left = Core.or(is_429, is_500);
+    Object retry_right = Core.or(is_502, is_503);
+    Object retry_some = Core.or(retry_left, retry_right);
+    Object retry_more = Core.or(retry_some, is_504);
+    Object retryable = Core.or(retry_more, is_529);
+    Object error = Core.aiErrorStatus(message, status, code, body, error_request, retryable);
+    return error;
+  }
+
   static Object ai_gemini_cache_ops(Object cache_name, Object ttl_seconds, Object api_key, Object model, Object create_body, Object options) {
     axirCoverageMark("ai_gemini_cache_ops");
     Object ttl = Core.stringFormat("{}s", ttl_seconds);
@@ -10473,55 +10522,6 @@ final class Core {
     Core.set(out, "update", update);
     Core.set(out, "delete", delete_op);
     return out;
-  }
-
-  static Object openai_normalize_error(Object status, Object body, Object request, Object options) {
-    axirCoverageMark("openai_normalize_error");
-    Object error_request = Core._ai_error_request(request, options);
-    Object message = body;
-    Object code = Core.none();
-    Object body_is_object = Core.typeIs(body, "object");
-    if (Core.truthy(body_is_object)) {
-      Object error_body = Core.get(body, "error", body);
-      Object error_is_object = Core.typeIs(error_body, "object");
-      if (Core.truthy(error_is_object)) {
-        Object body_text = Core.stringStr(body);
-        Object message_value = Core.get(error_body, "message", body_text);
-        Object code_value = Core.get(error_body, "code", null);
-        message = message_value;
-        code = code_value;
-      }
-      if (!Core.truthy(error_is_object)) {
-        Object message_value = Core.stringStr(error_body);
-        message = message_value;
-      }
-    }
-    Object is_401 = Core.eq(status, 401);
-    Object is_403 = Core.eq(status, 403);
-    Object is_auth = Core.or(is_401, is_403);
-    if (Core.truthy(is_auth)) {
-      Object error = Core.aiErrorAuth(message, status, code, body, error_request);
-      return error;
-    }
-    Object is_408 = Core.eq(status, 408);
-    Object is_504 = Core.eq(status, 504);
-    Object is_timeout = Core.or(is_408, is_504);
-    if (Core.truthy(is_timeout)) {
-      Object error = Core.aiErrorTimeout(message, status, code, body, error_request, Boolean.TRUE);
-      return error;
-    }
-    Object is_429 = Core.eq(status, 429);
-    Object is_500 = Core.eq(status, 500);
-    Object is_502 = Core.eq(status, 502);
-    Object is_503 = Core.eq(status, 503);
-    Object is_529 = Core.eq(status, 529);
-    Object retry_left = Core.or(is_429, is_500);
-    Object retry_right = Core.or(is_502, is_503);
-    Object retry_some = Core.or(retry_left, retry_right);
-    Object retry_more = Core.or(retry_some, is_504);
-    Object retryable = Core.or(retry_more, is_529);
-    Object error = Core.aiErrorStatus(message, status, code, body, error_request, retryable);
-    return error;
   }
 
   static Object provider_normalize_profile(Object profile) {
@@ -11263,6 +11263,59 @@ final class Core {
     return text;
   }
 
+  static Object _provider_features_support(Object features, Object path) {
+    axirCoverageMark("_provider_features_support");
+    Object media = Core.get(features, "media", null);
+    Object caching = Core.get(features, "caching", null);
+    Object is_functions = Core.eq(path, "functions");
+    if (Core.truthy(is_functions)) {
+      Object value = Core.get(features, "functions", Boolean.FALSE);
+      return value;
+    }
+    Object is_streaming = Core.eq(path, "streaming");
+    if (Core.truthy(is_streaming)) {
+      Object value_streaming = Core.get(features, "streaming", Boolean.FALSE);
+      return value_streaming;
+    }
+    Object is_images = Core.eq(path, "images");
+    if (Core.truthy(is_images)) {
+      Object images = Core.get(media, "images", null);
+      Object value_images = Core.get(images, "supported", Boolean.FALSE);
+      return value_images;
+    }
+    Object is_audio = Core.eq(path, "audio");
+    if (Core.truthy(is_audio)) {
+      Object audio = Core.get(media, "audio", null);
+      Object value_audio = Core.get(audio, "supported", Boolean.FALSE);
+      return value_audio;
+    }
+    Object is_audio_output = Core.eq(path, "audio_output");
+    if (Core.truthy(is_audio_output)) {
+      Object audio = Core.get(media, "audio", null);
+      Object output = Core.get(audio, "output", null);
+      Object supported = Core.get(output, "supported", Boolean.FALSE);
+      return supported;
+    }
+    Object is_files = Core.eq(path, "files");
+    if (Core.truthy(is_files)) {
+      Object files = Core.get(media, "files", null);
+      Object value_files = Core.get(files, "supported", Boolean.FALSE);
+      return value_files;
+    }
+    Object is_urls = Core.eq(path, "urls");
+    if (Core.truthy(is_urls)) {
+      Object urls = Core.get(media, "urls", null);
+      Object value_urls = Core.get(urls, "supported", Boolean.FALSE);
+      return value_urls;
+    }
+    Object is_caching = Core.eq(path, "caching");
+    if (Core.truthy(is_caching)) {
+      Object value_caching = Core.get(caching, "supported", Boolean.FALSE);
+      return value_caching;
+    }
+    return Boolean.FALSE;
+  }
+
   static Object _chat_result_function_call_problems(Object result, Object result_index) {
     axirCoverageMark("_chat_result_function_call_problems");
     Object empty = new java.util.ArrayList<Object>();
@@ -11442,59 +11495,6 @@ final class Core {
     Core.set(out, "unnamed", unnamed);
     Core.set(out, "call", call_problem);
     return out;
-  }
-
-  static Object _provider_features_support(Object features, Object path) {
-    axirCoverageMark("_provider_features_support");
-    Object media = Core.get(features, "media", null);
-    Object caching = Core.get(features, "caching", null);
-    Object is_functions = Core.eq(path, "functions");
-    if (Core.truthy(is_functions)) {
-      Object value = Core.get(features, "functions", Boolean.FALSE);
-      return value;
-    }
-    Object is_streaming = Core.eq(path, "streaming");
-    if (Core.truthy(is_streaming)) {
-      Object value_streaming = Core.get(features, "streaming", Boolean.FALSE);
-      return value_streaming;
-    }
-    Object is_images = Core.eq(path, "images");
-    if (Core.truthy(is_images)) {
-      Object images = Core.get(media, "images", null);
-      Object value_images = Core.get(images, "supported", Boolean.FALSE);
-      return value_images;
-    }
-    Object is_audio = Core.eq(path, "audio");
-    if (Core.truthy(is_audio)) {
-      Object audio = Core.get(media, "audio", null);
-      Object value_audio = Core.get(audio, "supported", Boolean.FALSE);
-      return value_audio;
-    }
-    Object is_audio_output = Core.eq(path, "audio_output");
-    if (Core.truthy(is_audio_output)) {
-      Object audio = Core.get(media, "audio", null);
-      Object output = Core.get(audio, "output", null);
-      Object supported = Core.get(output, "supported", Boolean.FALSE);
-      return supported;
-    }
-    Object is_files = Core.eq(path, "files");
-    if (Core.truthy(is_files)) {
-      Object files = Core.get(media, "files", null);
-      Object value_files = Core.get(files, "supported", Boolean.FALSE);
-      return value_files;
-    }
-    Object is_urls = Core.eq(path, "urls");
-    if (Core.truthy(is_urls)) {
-      Object urls = Core.get(media, "urls", null);
-      Object value_urls = Core.get(urls, "supported", Boolean.FALSE);
-      return value_urls;
-    }
-    Object is_caching = Core.eq(path, "caching");
-    if (Core.truthy(is_caching)) {
-      Object value_caching = Core.get(caching, "supported", Boolean.FALSE);
-      return value_caching;
-    }
-    return Boolean.FALSE;
   }
 
   static Object provider_route_preprocess_request(Object features, Object request, Object processing) {
@@ -45970,6 +45970,33 @@ final class Core {
     return output;
   }
 
+  static Object _agent_stage_identity_options(Object stage_options, Object stage, Object turn, Object run_options) {
+    axirCoverageMark("_agent_stage_identity_options");
+    Object path_snake = Core.get(run_options, "execution_path", "root");
+    Object agent_id = Core.get(run_options, "executionPath", path_snake);
+    Object identity = new java.util.LinkedHashMap<String, Object>();
+    Core.set(identity, "agentId", agent_id);
+    Core.set(identity, "stage", stage);
+    Object component_id = Core.stringFormat("agent.stage.{}", stage);
+    Core.set(identity, "componentId", component_id);
+    Core.set(identity, "turn", turn);
+    Object context_snake = Core.get(run_options, "usage_context", null);
+    Object context = Core.get(run_options, "usageContext", context_snake);
+    Object has_context = Core.typeIs(context, "object");
+    if (Core.truthy(has_context)) {
+      Object run_id = Core.get(context, "runId", null);
+      Object has_run_id = Core.isNotNone(run_id);
+      if (Core.truthy(has_run_id)) {
+        Core.set(identity, "runId", run_id);
+      }
+    }
+    Object empty_map = new java.util.LinkedHashMap<String, Object>();
+    Object out = Core.mapMerge(stage_options, empty_map);
+    Core.set(out, "stageIdentity", identity);
+    Core.set(out, "stage_identity", identity);
+    return out;
+  }
+
   static Object _agent_stage_options(Object state, Object stage, Object forward_options) {
     axirCoverageMark("_agent_stage_options");
     Object empty_map = new java.util.LinkedHashMap<String, Object>();
@@ -47509,7 +47536,8 @@ final class Core {
         Core.set(distiller_request_event, "values", distiller_values);
         Core.set(distiller_request_event, "component_id", "agent.stage.distiller");
         Core._agent_record_trace_event(state, "stage_request", distiller_request_event);
-        Object distiller_output = Core._agent_actor_stage_forward(state, "distiller", distiller, client, distiller_values, distiller_options);
+        Object distiller_turn_options = Core._agent_stage_identity_options(distiller_options, "distiller", distiller_step, options);
+        Object distiller_output = Core._agent_actor_stage_forward(state, "distiller", distiller, client, distiller_values, distiller_turn_options);
         Core.set(state, "restore_notice", "");
         Object distiller_response_event = new java.util.LinkedHashMap<String, Object>();
         Core.set(distiller_response_event, "stage", "distiller");
@@ -47575,7 +47603,8 @@ final class Core {
       Core.set(distiller_request_event, "values", distiller_values);
       Core.set(distiller_request_event, "component_id", "agent.stage.distiller");
       Core._agent_record_trace_event(state, "stage_request", distiller_request_event);
-      Object distiller_output = Core._agent_controlled_stage_forward(distiller, client, distiller_values, distiller_options);
+      Object distiller_turn_options = Core._agent_stage_identity_options(distiller_options, "distiller", 0, options);
+      Object distiller_output = Core._agent_controlled_stage_forward(distiller, client, distiller_values, distiller_turn_options);
       Object distiller_response_event = new java.util.LinkedHashMap<String, Object>();
       Core.set(distiller_response_event, "stage", "distiller");
       Core.set(distiller_response_event, "output", distiller_output);
@@ -47680,7 +47709,8 @@ final class Core {
         Core.set(executor_request_event, "values", executor_values);
         Core.set(executor_request_event, "component_id", "agent.stage.executor");
         Core._agent_record_trace_event(state, "stage_request", executor_request_event);
-        Object executor_output = Core._agent_actor_stage_forward(state, "executor", executor, client, executor_values, executor_options);
+        Object executor_turn_options = Core._agent_stage_identity_options(executor_options, "executor", step, options);
+        Object executor_output = Core._agent_actor_stage_forward(state, "executor", executor, client, executor_values, executor_turn_options);
         Core.set(state, "restore_notice", "");
         shared_notice_set = Boolean.FALSE;
         Object executor_response_event = new java.util.LinkedHashMap<String, Object>();
@@ -47729,7 +47759,8 @@ final class Core {
       Core.set(executor_request_event, "values", executor_values);
       Core.set(executor_request_event, "component_id", "agent.stage.executor");
       Core._agent_record_trace_event(state, "stage_request", executor_request_event);
-      Object executor_output = Core._agent_executor_stage_forward(state, executor, client, executor_values, executor_options);
+      Object executor_turn_options = Core._agent_stage_identity_options(executor_options, "executor", 0, options);
+      Object executor_output = Core._agent_executor_stage_forward(state, executor, client, executor_values, executor_turn_options);
       Object executor_response_event = new java.util.LinkedHashMap<String, Object>();
       Core.set(executor_response_event, "stage", "executor");
       Core.set(executor_response_event, "output", executor_output);
@@ -47753,7 +47784,8 @@ final class Core {
     Object prepared = new java.util.LinkedHashMap<String, Object>();
     Core.set(prepared, "values", values);
     Core.set(prepared, "executor_payload", executor_payload);
-    Core.set(prepared, "responder_options", responder_options);
+    Object responder_identity_options = Core._agent_stage_identity_options(responder_options, "responder", 0, options);
+    Core.set(prepared, "responder_options", responder_identity_options);
     return prepared;
   }
 
