@@ -11,8 +11,8 @@
  *
  * What the fresh layout re-renders each turn is handled like this:
  *
- * - The action log is not repeated: each turn's result follows the reply that
- *   produced it, and the log is never compacted in the prompt.
+ * - The action log is not repeated: every entry a turn added follows the
+ *   reply that produced it, and the log is never compacted in the prompt.
  * - Guidance, live runtime state, discovered docs, loaded skills, memories and
  *   any other input are shown again only when their value changed: the part
  *   added at the end when the new value extends the one shown, the whole
@@ -99,6 +99,22 @@ export function appendResultText(entry: Readonly<ActionLogEntry>): string {
   const full = renderFullActionReplayEntry(entry);
   const head = `\`\`\`javascript\n${entry.code}\n\`\`\`\n`;
   return full.startsWith(head) ? full.slice(head.length) : full;
+}
+
+/**
+ * After a turn that the next prompt continues from: every action-log entry
+ * the turn added, in order, becomes one of the next message's results. The
+ * model sees all of it, as the fresh layout's action log would show it.
+ */
+export function noteTurnResults(
+  state: AppendPromptState,
+  entries: readonly Readonly<ActionLogEntry>[],
+  turnStart: number
+): void {
+  if (state.messages === undefined) return;
+  for (const entry of entries.slice(turnStart)) {
+    state.results.push(appendResultText(entry));
+  }
 }
 
 /**

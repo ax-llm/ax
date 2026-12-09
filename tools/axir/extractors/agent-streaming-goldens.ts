@@ -849,6 +849,33 @@ const layoutActors = (cutOffTwice = false): ResponseSpec[] => [
   actor(EXECUTE),
   { content: 'Answer: Refunds take 30 days.' },
 ];
+const CRM_LOOKUP: JsonMap = {
+  namespace: 'crm',
+  description: 'Customer records',
+  functions: [
+    {
+      name: 'lookup',
+      description: 'Look up a customer by id',
+      parameters: {
+        type: 'object',
+        properties: { id: { type: 'string' } },
+        required: ['id'],
+      },
+    },
+  ],
+};
+// Executor turns whose results carry more than their code's output: a tool
+// call (its result, the console line and the new runtime binding), then a
+// console line, then the final.
+const layoutRealActors = (): ResponseSpec[] => [
+  actor('final("Answer the question", {})'),
+  actor(
+    "const found = await crm.lookup({ id: 'c-1' }); console.log('found', JSON.stringify(found))"
+  ),
+  actor("console.log('days', 30)"),
+  actor('final("Answer the question", { answer: "30 days" })'),
+  { content: 'Answer: Refunds take 30 days.' },
+];
 const layoutRuntime = (): ScriptStep[] => [
   step(DISTILL, 'final', 'Answer the question', {}),
   { expected_code: 'console.log(15 + 15)', result: { output: '30' } },
@@ -1438,6 +1465,41 @@ const cases: Record<string, Case> = {
     runtime_script: [],
     real_runtime: true,
     turn_records: true,
+  }),
+  // The append layout in the real JavaScript runtime: each later executor
+  // turn extends the one before with everything the turn added to the action
+  // log (a tool result, console lines, new runtime bindings). The fresh twin
+  // pins the same run's default layout.
+  'agent-runtime-real-prompt-layout-append': legacyCompletionFixture({
+    kind: 'agent_forward',
+    options: {
+      directResponse: 'off',
+      promptLayout: 'append',
+      functionDiscovery: false,
+      functions: [CRM_LOOKUP],
+    },
+    port_options: { callable_results: { 'crm.lookup': { value: {} } } },
+    features: { functions: false, streaming: false, structured_outputs: false },
+    responses: layoutRealActors(),
+    runtime_script: [],
+    real_runtime: true,
+    turn_records: true,
+    prompt_layout: 'append',
+  }),
+  'agent-runtime-real-prompt-layout-fresh': legacyCompletionFixture({
+    kind: 'agent_forward',
+    options: {
+      directResponse: 'off',
+      functionDiscovery: false,
+      functions: [CRM_LOOKUP],
+    },
+    port_options: { callable_results: { 'crm.lookup': { value: {} } } },
+    features: { functions: false, streaming: false, structured_outputs: false },
+    responses: layoutRealActors(),
+    runtime_script: [],
+    real_runtime: true,
+    turn_records: true,
+    prompt_layout: 'fresh',
   }),
   // Two forwards on one agent: each stage of the second run restores its own
   // earlier actions and says so.

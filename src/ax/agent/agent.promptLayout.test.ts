@@ -5,8 +5,10 @@ import {
   appendObservation,
   continueAppendPrompt,
   newAppendPromptState,
+  noteTurnResults,
 } from './agentInternal/appendPrompt.js';
 import type { AxTurnRecord } from './agentInternal/turnRecords.js';
+import type { ActionLogEntry } from './contextManager.js';
 import { agent } from './index.js';
 
 function reply(content: string): AxChatResponse {
@@ -178,6 +180,23 @@ describe('promptLayout', () => {
     expect(state.messages).toBeUndefined();
     continueAppendPrompt(state, undefined);
     expect(state.messages).toBeUndefined();
+  });
+
+  it('shows every action-log entry the turn added', () => {
+    const entry = (turn: number, code: string, output: string) =>
+      ({ turn, code, output, tags: [] }) as unknown as ActionLogEntry;
+    const entries = [
+      entry(1, 'a()', 'old'),
+      entry(2, 'b()', 'first'),
+      entry(2, 'c()', 'second'),
+    ];
+    const state = newAppendPromptState();
+    noteTurnResults(state, entries, 1);
+    // Nothing to continue from yet: the next turn renders afresh.
+    expect(state.results).toEqual([]);
+    state.messages = [{ role: 'user', content: 'go' }];
+    noteTurnResults(state, entries, 1);
+    expect(state.results).toEqual(['Result:\nfirst', 'Result:\nsecond']);
   });
 
   it('shows only what changed, and the added part of a value that grew', () => {

@@ -143,8 +143,9 @@ TypeScript). The executor's first turn is rendered as usual. Each later turn
 sends the previous turn's prompt exactly as it went out, the reply the turn
 used as an assistant message, and one user message with what is new: the
 turn's result, then each input whose value changed since the model last saw
-it (only the added part when a value grew). The result is the action log
-entry without the code, since the reply already holds it. A scripted
+it (only the added part when a value grew). The result is every action log
+entry the turn added, each as the default layout's log shows it but without
+the code, since the reply already holds it. A scripted
 four-turn run trains all four executor turns in one sequence with the append
 layout, and one of four with the default.
 

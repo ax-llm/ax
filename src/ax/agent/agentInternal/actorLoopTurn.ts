@@ -30,9 +30,9 @@ import {
 import type { ActorLoopContext } from './actorLoopContext.js';
 import {
   appendObservation,
-  appendResultText,
   continueAppendPrompt,
   noteFreshValues,
+  noteTurnResults,
 } from './appendPrompt.js';
 import { forwardWithCutOffRetry } from './cutOffReply.js';
 import {
@@ -353,6 +353,8 @@ export async function runActorTurn<_IN extends AxGenIn>(
   }
 
   const usageBefore = s.actorProgram.getUsage()?.length ?? 0;
+  // Where this turn's action-log entries start, for the append layout.
+  const turnLogStart = actionLogEntries.length;
   const actorTurnCallback = rlm.actorTurnCallback;
 
   // With the append layout, a turn after the first sends the previous prompt,
@@ -499,10 +501,8 @@ export async function runActorTurn<_IN extends AxGenIn>(
           return calls.length > 0 ? { _functionCalls: calls } : {};
         })(),
       });
-      if (appendPrompt?.messages) {
-        appendPrompt.results.push(
-          appendResultText(actionLogEntries[actionLogEntries.length - 1]!)
-        );
+      if (appendPrompt) {
+        noteTurnResults(appendPrompt, actionLogEntries, turnLogStart);
       }
 
       if (actorTurnCallback) {
@@ -667,11 +667,7 @@ export async function runActorTurn<_IN extends AxGenIn>(
   await turnRecorder?.flush({ execution: { code, output, isError } });
   if (appendPrompt) {
     continueAppendPrompt(appendPrompt, turnRecorder?.used);
-    if (appendPrompt.messages) {
-      appendPrompt.results.push(
-        appendResultText(actionLogEntries[actionLogEntries.length - 1]!)
-      );
-    }
+    noteTurnResults(appendPrompt, actionLogEntries, turnLogStart);
   }
 
   if (actorTurnCallback) {
