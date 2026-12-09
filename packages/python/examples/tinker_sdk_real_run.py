@@ -41,11 +41,14 @@ class LiteralSession(AxCodeSession):
     def execute(self, code, options=None):
         try:
             call = ast.parse(code.strip(), mode="eval").body
+            if isinstance(call, ast.Await):  # the agent's prompt writes `await final(...)`
+                call = call.value
             assert isinstance(call, ast.Call) and getattr(call.func, "id", "") == "final"
             return RuntimeEnvelope.final(*[ast.literal_eval(arg) for arg in call.args])
         except (SyntaxError, ValueError, AssertionError):
             return RuntimeEnvelope.error(
-                "only a literal call runs here, such as final('answer', {'answer': '5'}); compute the value yourself")
+                "only one literal final call runs here, such as await final('answer', {'answer': '5'}); "
+                "compute the value yourself")
 
     def snapshot_globals(self, options=None):
         return {"version": 1, "bindings": {}, "globals": {}, "closed": False}
