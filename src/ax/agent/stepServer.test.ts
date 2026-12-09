@@ -62,6 +62,62 @@ const server = (
   });
 
 describe('AxStepServer', () => {
+  it('routes, a run function with info, and examples', async () => {
+    const steps = server({
+      routes: { responder: 'policy' },
+      metric: undefined,
+      run: async (ai, example, options) => ({
+        prediction: await makeAgent().forward(
+          ai,
+          { question: String(example.question) },
+          options as never
+        ),
+        score: 0.5,
+        info: { task_id: 't-1', score: 9 },
+      }),
+      examples: () => [EXAMPLE],
+    });
+    expect(
+      await steps.handle({ method: 'GET', path: '/step/examples' })
+    ).toEqual({ status: 200, body: { examples: [EXAMPLE] } });
+    expect(
+      (await server().handle({ method: 'GET', path: '/step/examples' })).status
+    ).toBe(404);
+    const first = await steps.handle({
+      method: 'POST',
+      path: '/step/reset',
+      body: { example: EXAMPLE },
+    });
+    const id = first.body.episode_id as string;
+    const second = await steps.handle({
+      method: 'POST',
+      path: '/step',
+      body: { episode_id: id, completion: PASSING },
+    });
+    expect(
+      (second.body.observation as { identity: { stage: string } }).identity
+        .stage
+    ).toBe('responder');
+    const last = await steps.handle({
+      method: 'POST',
+      path: '/step',
+      body: { episode_id: id, completion: 'Answer: 5' },
+    });
+    expect(last.body).toMatchObject({ score: 0.5, task_id: 't-1' });
+    const turns = last.body.turns as {
+      trained: boolean;
+      from_trainer: boolean;
+    }[];
+    expect(turns.map((turn) => [turn.trained, turn.from_trainer])).toEqual([
+      [false, false],
+      [true, true],
+      [false, true],
+    ]);
+    expect(() => server({ routes: { executor: 'support' } })).toThrow(
+      /trained/
+    );
+  });
+
   it('takes a completion with finish_reason "length" as cut off', async () => {
     const steps = server();
     const first = await steps.handle({

@@ -21,16 +21,32 @@ metric and returns the score along with the run's turn records.
 In Python, pass a `RemoteAgent` anywhere `axllm.train` takes a program:
 `rollout`, `rollout_groups`, `Episode`, `lockstep_rollouts`, and the TRL, verl
 and Tinker adapters. The metric and support model live on the server, so leave
-them out on the client.
+them out on the client; the trained stages default to the server's.
+`lockstep_rollouts` sizes its waves to the server's capacity, and `retries=`
+on `rollout`, `rollout_groups` and `lockstep_rollouts` starts a run again
+(with a doubling back-off) when the server answers 410, 503 or 504.
+
+## Revisions
+
+The protocol is `ax-step/1`; `GET /step/info` also names its `revision`. A
+client must accept any revision of `ax-step/1`, and a server must keep
+working for a client of an earlier revision: every addition is optional.
+
+| Revision | Adds |
+| :--- | :--- |
+| 1 | The original protocol. `GET /step/info` has no `revision`. |
+| 2 | `finish_reason` on `POST /step` and on each result turn; a result's extra fields (run info); `GET /step/examples`; `revision` in `GET /step/info`. |
 
 Every body is JSON. Every error body is `{"error": "<code>", "message": "..."}`.
 
 ## `GET /step/info`
 
 ```json
-{"protocol": "ax-step/1", "stages": ["executor"], "capacity": 8,
+{"protocol": "ax-step/1", "revision": 2, "stages": ["executor"], "capacity": 8,
  "reply_contracts": {"executor": {...}, "distiller": {...}}}
 ```
+
+- `revision`: the protocol revision (missing means 1).
 
 - `stages`: the stages the trainer trains.
 - `capacity`: how many episodes can be open at once (0 means no limit).
@@ -48,6 +64,23 @@ carries it.
 
 The response is the first observation. If the run ended without asking the
 trainer anything, the response is the result instead.
+
+When every slot is in use, a server answers 503 `no_capacity` at once (the
+Ax servers do). A server may instead hold the reset until a slot frees, and
+answer 503 if none frees within its timeout. Either way a client should keep
+at most `capacity` episodes open at once: a client that opens a batch of
+episodes before stepping any of them would otherwise wait on a slot it holds
+itself. Ax's `lockstep_rollouts` keeps its waves within the capacity.
+
+## `GET /step/examples` (revision 2, optional)
+
+```json
+{"examples": [{"question": "...", "answer": "..."}]}
+```
+
+The examples the server offers to train on, each one a valid `example` for
+`POST /step/reset`. A server that offers none answers 404 `not_found`, as
+does a revision-1 server. In Python, `RemoteAgent.examples()` returns them.
 
 ## `POST /step`
 
@@ -94,8 +127,15 @@ A result:
 ```json
 {"episode_id": "step-3", "done": true, "status": "completed",
  "score": 1.0, "error": null, "prediction": {"answer": "5"},
- "turns": [{"trained": true, "from_trainer": true, "finish_reason": "stop", "record": {...}}]}
+ "turns": [{"trained": true, "from_trainer": true, "finish_reason": "stop", "record": {...}}],
+ "passed": true, "grade": {"exact": 1}}
 ```
+
+- Every field other than `episode_id`, `done`, `status`, `score`, `error`,
+  `prediction` and `turns` is run info from the server's grader: a pass flag,
+  a grade breakdown, a task id (revision 2). A client keeps them; Python puts
+  them in `Run.info`. The Ax servers take them from their run function's
+  `info`.
 
 - `status` is `completed` when the metric scored the run. It is `failed` when
   the agent's own run failed. A failed run scores the server's error score
@@ -105,7 +145,8 @@ A result:
   that `onTurnRecord` produced. `trained` says
   whether the call's stage is one being trained. `from_trainer` says whether
   the trainer answered the call. That is true for every trained call, and for
-  every call when the server has no support model. `finish_reason` is the
+  every call when the server has no support model, and for the stages the
+  server routes to the trainer. `finish_reason` is the
   `finish_reason` the trainer sent for that call, and null when the trainer
   did not answer it. A cut-off call's `record` has `accepted: false`, no
   `correction` and no `execution`.
@@ -141,6 +182,23 @@ Abandoning an episode, a timeout, and reclaiming do not wait for the agent to
 stop. The agent stops at its next model call; one stuck in a tool or in code
 keeps running in the background until that returns, but its slot is already
 free.
+
+## Server options
+
+Each Ax server takes the same options (Python `StepServer(...)` keywords,
+TypeScript `AxStepServer` options, Go `StepOptions` fields):
+
+| Option | Meaning |
+| :--- | :--- |
+| `program` | A function returning a fresh agent. With `run` it only supplies the reply contracts. |
+| `metric` | Scores a finished run. Not needed with `run`. |
+| `run` | Runs an episode instead of the agent's forward and the metric: it gets the model, the whole example and the forward options to pass to every forward (they carry the turn-record callback and the run id), and returns the prediction, the score and `info`. |
+| `support` | Answers the stages nobody trains. |
+| `stages` | The stages the trainer trains. Default `executor`. |
+| `routes` | Who answers a stage nobody trains: a stage name, or `helper` for calls without a stage, mapped to `policy` (the trainer; recorded as not trained) or `support`. |
+| `features` | The client features prompts are rendered for. Default: no native functions, no streaming. |
+| `examples` | What `GET /step/examples` serves. |
+| `capacity`, `timeout`, `error_score`, `forward_options` | As above. |
 
 ## Keep the prompts the same
 

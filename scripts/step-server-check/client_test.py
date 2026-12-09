@@ -13,13 +13,14 @@ import unittest
 import urllib.error
 import urllib.request
 
-from axllm.train import Completion, rollout
+from axllm.train import Completion, check_reply, rollout
 from axllm.train.remote import (
     EpisodeGone,
     NoCapacity,
     NothingAwaiting,
     RemoteAgent,
     RemoteEpisode,
+    StepError,
 )
 
 URL = os.environ.get("AX_STEP_URL", "")
@@ -52,6 +53,7 @@ class StepServerContract(unittest.TestCase):
     def test_info_names_the_protocol_stages_capacity_and_contracts(self):
         info = self.remote.info()
         self.assertEqual(info["protocol"], "ax-step/1")
+        self.assertEqual(info["revision"], 2)
         self.assertEqual(info["stages"], ["executor"])
         self.assertEqual(info["capacity"], 2)
         for stage in ("executor", "distiller"):
@@ -131,6 +133,51 @@ class StepServerContract(unittest.TestCase):
                           ("executor", True, "stop", True), ("responder", False, None, True)])
         self.assertFalse(body["turns"][1]["record"].get("correction"))
         self.assertIsNone(body["turns"][1]["record"].get("execution"))
+
+    def test_the_server_lists_its_examples(self):
+        self.assertEqual(self.remote.examples(), [EXAMPLE])
+
+    def test_the_results_other_fields_are_run_info(self):
+        run = rollout(self.remote, EXAMPLE, policy=lambda observation: self.passing)
+        self.assertEqual(run.info, {"passed": True, "grade": {"exact": 1}})
+        wrong = json.dumps({self.contract["codeFieldName"]: self.code.replace('"5"', '"6"')})
+        run = rollout(self.remote, EXAMPLE, policy=lambda observation: wrong)
+        self.assertEqual((run.score, run.info), (0.0, {"passed": False, "grade": {"exact": 0}}))
+
+    def test_observations_name_their_episode(self):
+        episode = RemoteEpisode(self.remote, EXAMPLE)
+        observation = episode.reset()
+        self.assertEqual(observation.episode_id, episode.episode_id)
+        self.assertIsNone(episode.step(self.passing))
+
+    def test_check_reply_agrees_with_the_server(self):
+        name, title = self.contract["codeFieldName"], self.contract["codeFieldTitle"]
+        two = "```\nconsole.log(1)\n```\n```\nconsole.log(2)\n```"
+        replies = [
+            self.passing,
+            f"{title}: {self.code}",
+            self.code,
+            f"```\n{self.code}\n```",
+            json.dumps({name: "this is not code"}),
+            json.dumps({"answer": "5"}),
+            json.dumps([self.code]),
+            json.dumps({name: two}),
+            f"{title}: {two}",
+            two,
+        ]
+        for text in replies:
+            try:
+                check_reply(self.contract, text)
+                expected = True
+            except ValueError:
+                expected = False
+            episode = RemoteEpisode(self.remote, EXAMPLE)
+            episode.reset()
+            observation = episode.step(text)
+            while observation is not None:
+                observation = episode.step(self.passing)
+            first = [turn for turn in episode.run.turns if turn.stage == "executor"][0]
+            self.assertEqual(first.accepted, expected, text)
 
     def test_the_run_id_reaches_every_turn(self):
         episode = RemoteEpisode(self.remote, EXAMPLE, run_id="contract-run")

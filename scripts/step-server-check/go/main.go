@@ -71,19 +71,33 @@ func (support) Stream(context.Context, map[string]ax.Value, map[string]ax.Value)
 	return nil, fmt.Errorf("no stream")
 }
 
+func newAgent() *ax.AxAgent {
+	return ax.NewAgent("question:string -> answer:string", map[string]ax.Value{
+		"runtime": axgoja.NewRuntime(), "directResponse": "off", "functionDiscovery": false,
+	})
+}
+
 func main() {
 	steps, err := train.NewStepServer(train.StepOptions{
-		Program: func() *ax.AxAgent {
-			return ax.NewAgent("question:string -> answer:string", map[string]ax.Value{
-				"runtime": axgoja.NewRuntime(), "directResponse": "off", "functionDiscovery": false,
-			})
-		},
-		Metric: func(prediction ax.Value, example map[string]ax.Value) (float64, error) {
-			values, _ := plain(prediction).(map[string]any)
-			if fmt.Sprint(values["answer"]) == fmt.Sprint(example["answer"]) {
-				return 1, nil
+		Program: newAgent,
+		// The run function: the agent's forward, graded here, with the grade
+		// as run info beside the score.
+		Run: func(ctx context.Context, client ax.AIClient, example map[string]ax.Value, options map[string]ax.Value) (train.StepResult, error) {
+			prediction, err := newAgent().Forward(ctx, client, map[string]ax.Value{"question": example["question"]}, options)
+			if err != nil {
+				return train.StepResult{}, err
 			}
-			return 0, nil
+			values, _ := plain(prediction).(map[string]any)
+			passed := fmt.Sprint(values["answer"]) == fmt.Sprint(example["answer"])
+			score, exact := 0.0, 0
+			if passed {
+				score, exact = 1, 1
+			}
+			return train.StepResult{Prediction: prediction, Score: score,
+				Info: map[string]any{"passed": passed, "grade": map[string]any{"exact": exact}}}, nil
+		},
+		Examples: func() ([]map[string]any, error) {
+			return []map[string]any{{"question": "What is 2 + 3?", "answer": "5"}}, nil
 		},
 		Support:  support{},
 		Capacity: 2,

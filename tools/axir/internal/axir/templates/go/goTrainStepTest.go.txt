@@ -160,6 +160,52 @@ func TestARunIsParkedAnsweredAndScored(t *testing.T) {
 	}
 }
 
+func TestRoutesSendAStageNobodyTrainsToTheTrainer(t *testing.T) {
+	url := serve(t, StepOptions{Support: scriptedSupport{}, Routes: map[string]string{"responder": "policy"}})
+	_, first := call(t, "POST", url+"/step/reset", map[string]any{"example": example})
+	id := first["episode_id"]
+	_, second := call(t, "POST", url+"/step", map[string]any{"episode_id": id, "completion": passing})
+	if stage := second["observation"].(map[string]any)["identity"].(map[string]any)["stage"]; stage != "responder" {
+		t.Fatalf("the responder should be asked of the trainer: %v", second)
+	}
+	_, last := call(t, "POST", url+"/step", map[string]any{"episode_id": id, "completion": "Answer: 5"})
+	var got [][]any
+	for _, raw := range last["turns"].([]any) {
+		turn := raw.(map[string]any)
+		got = append(got, []any{turn["trained"], turn["from_trainer"]})
+	}
+	if last["score"] != 1.0 || fmt.Sprint(got) != fmt.Sprint([][]any{{false, false}, {true, true}, {false, true}}) {
+		t.Fatalf("result %v, turns %v", last["score"], got)
+	}
+	for _, routes := range []map[string]string{{"executor": "support"}, {"responder": "model"}} {
+		if _, err := NewStepServer(StepOptions{Program: makeAgent, Metric: exact, Support: scriptedSupport{}, Routes: routes}); err == nil {
+			t.Fatalf("routes %v should be refused", routes)
+		}
+	}
+}
+
+func TestARunFunctionGradesWithInfoAndExamplesAreServed(t *testing.T) {
+	url := serve(t, StepOptions{Support: scriptedSupport{},
+		Run: func(ctx context.Context, client ax.AIClient, example map[string]ax.Value, options map[string]ax.Value) (StepResult, error) {
+			prediction, err := makeAgent().Forward(ctx, client, map[string]ax.Value{"question": example["question"]}, options)
+			return StepResult{Prediction: prediction, Score: 0.5, Info: map[string]any{"task_id": "t-1", "score": 9}}, err
+		},
+		Examples: func() ([]map[string]any, error) { return []map[string]any{example}, nil },
+	})
+	if status, body := call(t, "GET", url+"/step/examples", nil); status != 200 || fmt.Sprint(body["examples"]) != fmt.Sprint([]any{example}) {
+		t.Fatalf("examples: %d %v", status, body)
+	}
+	_, first := call(t, "POST", url+"/step/reset", map[string]any{"example": example})
+	_, last := call(t, "POST", url+"/step", map[string]any{"episode_id": first["episode_id"], "completion": passing, "finish_reason": "stop"})
+	if last["score"] != 0.5 || last["task_id"] != "t-1" || len(last["turns"].([]any)) != 3 {
+		t.Fatalf("result %v", last)
+	}
+	plainURL := serve(t, StepOptions{Support: scriptedSupport{}})
+	if status, _ := call(t, "GET", plainURL+"/step/examples", nil); status != 404 {
+		t.Fatalf("a server without examples should answer 404, got %d", status)
+	}
+}
+
 func TestAnAgentFailureIsAFailedResult(t *testing.T) {
 	url := serve(t, StepOptions{Support: scriptedSupport{fail: "responder"}, ErrorScore: -1})
 	_, first := call(t, "POST", url+"/step/reset", map[string]any{"example": example})

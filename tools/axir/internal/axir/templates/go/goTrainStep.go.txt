@@ -26,15 +26,52 @@ import (
 // Protocol is the protocol StepServer speaks.
 const Protocol = "ax-step/1"
 
+// Revision is the protocol revision StepServer speaks (revision in GET /step/info).
+const Revision = 2
+
+// resultFields are the result fields a client reads; a run's Info may not use them.
+var resultFields = map[string]bool{
+	"episode_id": true, "done": true, "status": true, "score": true, "error": true, "prediction": true, "turns": true,
+}
+
+// StepResult is what a Run function returns.
+type StepResult struct {
+	Prediction ax.Value
+	Score      float64
+	// Info becomes extra fields of the result: a pass flag, a grade
+	// breakdown, a task id. Clients keep them as the run's info.
+	Info map[string]any
+}
+
+// RunFunc runs one episode instead of Program's forward and Metric. It gets
+// the model to use (the trainer for trained stages, support for the rest),
+// the whole example and the forward options to pass to every agent forward
+// (they carry onTurnRecord and the run id).
+type RunFunc func(ctx context.Context, client ax.AIClient, example map[string]ax.Value, options map[string]ax.Value) (StepResult, error)
+
 // Metric scores a finished run: the agent's prediction against the example.
 type Metric func(prediction ax.Value, example map[string]ax.Value) (float64, error)
 
 // StepOptions configures a StepServer.
 type StepOptions struct {
-	// Program returns a fresh agent: every episode runs its own.
+	// Program returns a fresh agent: every episode runs its own. With Run,
+	// it only supplies the reply contracts.
 	Program func() *ax.AxAgent
 	// Metric scores a finished run.
 	Metric Metric
+	// Run replaces Program's forward and Metric, for a run that does more
+	// than one forward or grades itself.
+	Run RunFunc
+	// Examples is what GET /step/examples serves; without it that answers 404.
+	Examples func() ([]map[string]any, error)
+	// Features are the client features prompts are rendered for. Default:
+	// no native functions, no streaming.
+	Features map[string]ax.Value
+	// Routes says who answers a stage nobody trains: a stage name, or
+	// "helper" for calls without a stage, mapped to "policy" (the trainer,
+	// recorded as not trained) or "support". By default Support answers them,
+	// or the trainer when there is none. Trained stages go to the trainer.
+	Routes map[string]string
 	// Support answers the stages the trainer does not train. Without one the
 	// trainer is asked for those too, and they are recorded as not trained.
 	Support ax.AIClient
@@ -88,6 +125,10 @@ type stepEpisode struct {
 	closed     bool
 	deadline   time.Time
 	records    []map[string]ax.Value
+	// Set by a Run function: its score and info.
+	scored bool
+	score  float64
+	info   map[string]any
 	// How each trainer completion for a stage call ended, in call order.
 	finishReasons []string
 	prediction ax.Value
@@ -98,8 +139,8 @@ var errAbandoned = errors.New("the episode was abandoned")
 
 // NewStepServer returns a server for options.
 func NewStepServer(options StepOptions) (*StepServer, error) {
-	if options.Program == nil || options.Metric == nil {
-		return nil, fmt.Errorf("a step server needs Program and Metric")
+	if options.Program == nil || (options.Metric == nil && options.Run == nil) {
+		return nil, fmt.Errorf("a step server needs Program, and Metric or Run")
 	}
 	if options.Timeout <= 0 {
 		options.Timeout = 5 * time.Minute
@@ -111,7 +152,35 @@ func NewStepServer(options StepOptions) (*StepServer, error) {
 	for _, stage := range options.Stages {
 		stages[stage] = true
 	}
+	for stage, route := range options.Routes {
+		switch {
+		case route != "policy" && route != "support":
+			return nil, fmt.Errorf("route %s to policy or support, not %s", stage, route)
+		case route == "support" && stages[stage]:
+			return nil, fmt.Errorf("%s is trained, so it cannot go to support", stage)
+		case route == "support" && options.Support == nil:
+			return nil, fmt.Errorf("%s goes to support, but there is no Support", stage)
+		}
+	}
 	return &StepServer{options: options, stages: stages, open: map[string]*stepEpisode{}}, nil
+}
+
+// routeOf says who answers a model call from stage ("" for a helper call).
+func (s *StepServer) routeOf(stage string) string {
+	if s.stages[stage] {
+		return "policy"
+	}
+	key := stage
+	if key == "" {
+		key = "helper"
+	}
+	if route, ok := s.options.Routes[key]; ok {
+		return route
+	}
+	if s.options.Support != nil {
+		return "support"
+	}
+	return "policy"
 }
 
 func (s *StepServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -130,6 +199,18 @@ func (s *StepServer) route(r *http.Request) (int, map[string]any) {
 	switch {
 	case r.Method == http.MethodGet && path == "/step/info":
 		return s.info()
+	case r.Method == http.MethodGet && path == "/step/examples":
+		if s.options.Examples == nil {
+			return failure(http.StatusNotFound, "not_found", "this server offers no examples")
+		}
+		examples, err := s.options.Examples()
+		if err != nil {
+			return failure(http.StatusInternalServerError, "episode_failed", err.Error())
+		}
+		if examples == nil {
+			examples = []map[string]any{}
+		}
+		return http.StatusOK, map[string]any{"examples": examples}
 	case r.Method == http.MethodPost && (path == "/step/reset" || path == "/step"):
 		body, err := io.ReadAll(io.LimitReader(r.Body, 4<<20))
 		var request map[string]any
@@ -168,7 +249,7 @@ func (s *StepServer) info() (int, map[string]any) {
 		s.contracts = contracts
 	}
 	return http.StatusOK, map[string]any{
-		"protocol": Protocol, "stages": s.options.Stages, "capacity": s.options.Capacity,
+		"protocol": Protocol, "revision": Revision, "stages": s.options.Stages, "capacity": s.options.Capacity,
 		"reply_contracts": plain(s.contracts),
 	}
 }
@@ -349,6 +430,7 @@ func (s *StepServer) completed(episode *stepEpisode) (int, map[string]any) {
 	episode.mu.Lock()
 	closed := episode.closed
 	prediction, runErr, records := episode.prediction, episode.runErr, episode.records
+	scored, runScore, info := episode.scored, episode.score, episode.info
 	finishReasons := append([]string(nil), episode.finishReasons...)
 	episode.mu.Unlock()
 	if closed {
@@ -359,6 +441,8 @@ func (s *StepServer) completed(episode *stepEpisode) (int, map[string]any) {
 	status, score, errorText := "completed", s.options.ErrorScore, any(nil)
 	if runErr != nil {
 		status, errorText = "failed", runErr.Error()
+	} else if scored {
+		score = runScore
 	} else {
 		value, err := s.options.Metric(prediction, episode.example)
 		if err != nil {
@@ -368,8 +452,9 @@ func (s *StepServer) completed(episode *stepEpisode) (int, map[string]any) {
 	}
 	turns := make([]map[string]any, 0, len(records))
 	for _, record := range records {
-		trained := s.stages[stageOf(record["identity"])]
-		fromTrainer := trained || s.options.Support == nil
+		stage := stageOf(record["identity"])
+		trained := s.stages[stage]
+		fromTrainer := s.routeOf(stage) == "policy"
 		var finishReason any
 		if fromTrainer && len(finishReasons) > 0 {
 			finishReason, finishReasons = finishReasons[0], finishReasons[1:]
@@ -378,22 +463,24 @@ func (s *StepServer) completed(episode *stepEpisode) (int, map[string]any) {
 			"trained": trained, "from_trainer": fromTrainer, "finish_reason": finishReason, "record": plain(record),
 		})
 	}
-	return http.StatusOK, map[string]any{
+	body := map[string]any{}
+	for key, value := range info {
+		if !resultFields[key] {
+			body[key] = plainAny(value)
+		}
+	}
+	for key, value := range map[string]any{
 		"episode_id": episode.id, "done": true, "status": status, "score": score, "error": errorText,
 		"prediction": plain(prediction), "turns": turns,
+	} {
+		body[key] = value
 	}
+	return http.StatusOK, body
 }
 
 // play runs the agent; trained-stage calls are parked for the trainer.
 func (s *StepServer) play(ctx context.Context, episode *stepEpisode, runID string) {
 	defer close(episode.done)
-	agent := s.options.Program()
-	values := map[string]ax.Value{}
-	for _, field := range agent.Signature.GetInputFields() {
-		if value, ok := episode.example[field.Name]; ok {
-			values[field.Name] = value
-		}
-	}
 	options := map[string]ax.Value{}
 	for key, value := range s.options.ForwardOptions {
 		options[key] = value
@@ -414,7 +501,25 @@ func (s *StepServer) play(ctx context.Context, episode *stepEpisode, runID strin
 		episode.mu.Unlock()
 		return nil
 	})
-	prediction, err := agent.Forward(ctx, &stepClient{server: s, episode: episode}, values, options)
+	client := &stepClient{server: s, episode: episode}
+	if s.options.Run != nil {
+		result, err := s.options.Run(ctx, client, episode.example, options)
+		episode.mu.Lock()
+		episode.prediction, episode.scored, episode.score, episode.info = result.Prediction, err == nil, result.Score, result.Info
+		if err != nil && !episode.closed {
+			episode.runErr = err
+		}
+		episode.mu.Unlock()
+		return
+	}
+	agent := s.options.Program()
+	values := map[string]ax.Value{}
+	for _, field := range agent.Signature.GetInputFields() {
+		if value, ok := episode.example[field.Name]; ok {
+			values[field.Name] = value
+		}
+	}
+	prediction, err := agent.Forward(ctx, client, values, options)
 	episode.mu.Lock()
 	episode.prediction = prediction
 	if err != nil && !episode.closed {
@@ -432,7 +537,7 @@ type stepClient struct {
 
 func (c *stepClient) Chat(ctx context.Context, values map[string]ax.Value, options map[string]ax.Value) (ax.Value, error) {
 	identity := options["stageIdentity"]
-	if !c.server.stages[stageOf(identity)] && c.server.options.Support != nil {
+	if c.server.routeOf(stageOf(identity)) == "support" {
 		return c.server.options.Support.Chat(ctx, values, options)
 	}
 	parked := &stepParked{
@@ -469,9 +574,12 @@ func (c *stepClient) Chat(ctx context.Context, values map[string]ax.Value, optio
 	}
 }
 
-// GetFeatures reports what the prompts are rendered for: no native functions
-// and no streaming, as in the other Ax step servers.
+// GetFeatures reports what the prompts are rendered for: StepOptions.Features,
+// or no native functions and no streaming, as in the other Ax step servers.
 func (c *stepClient) GetFeatures(string) map[string]ax.Value {
+	if c.server.options.Features != nil {
+		return c.server.options.Features
+	}
 	return map[string]ax.Value{"functions": false, "streaming": false}
 }
 
@@ -512,6 +620,19 @@ func plain(value ax.Value) any {
 	if value == nil {
 		return nil
 	}
+	data, err := json.Marshal(value)
+	if err != nil {
+		return fmt.Sprint(value)
+	}
+	var out any
+	if err := json.Unmarshal(data, &out); err != nil {
+		return fmt.Sprint(value)
+	}
+	return withoutOrder(out)
+}
+
+// plainAny is a Go value as plain JSON data.
+func plainAny(value any) any {
 	data, err := json.Marshal(value)
 	if err != nil {
 		return fmt.Sprint(value)

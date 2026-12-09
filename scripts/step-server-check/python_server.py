@@ -74,12 +74,20 @@ def make_agent():
     return agent("question:string -> answer:string", {"runtime": LiteralRuntime(), "directResponse": "off"})
 
 
-def exact(payload):
-    return 1.0 if str(payload["prediction"].get("answer")) == str(payload["example"]["answer"]) else 0.0
+EXAMPLES = [{"question": "What is 2 + 3?", "answer": "5"}]
+
+
+def run(client, example, options):
+    # The run function: the agent's forward, graded here, with the grade as
+    # run info beside the score.
+    prediction = make_agent().forward(client, {"question": example["question"]}, options)
+    passed = str(prediction.get("answer")) == str(example["answer"])
+    return {"prediction": prediction, "score": 1.0 if passed else 0.0,
+            "info": {"passed": passed, "grade": {"exact": 1 if passed else 0}}}
 
 
 def main():
-    server = StepServer(make_agent, metric=exact, support=Support(), capacity=2, timeout=60)
+    server = StepServer(make_agent, run=run, support=Support(), capacity=2, timeout=60, examples=EXAMPLES)
     url = server.start()
     print(f"AX_STEP_URL={url}", flush=True)
     stopped = threading.Event()

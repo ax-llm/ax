@@ -15,6 +15,18 @@ import type {
 
 /** The protocol this server speaks; see docs/AGENT_TRAINING_STEP_PROTOCOL.md. */
 export const AX_STEP_PROTOCOL = 'ax-step/1';
+/** The protocol revision this server speaks (`revision` in `GET /step/info`). */
+const AX_STEP_REVISION = 2;
+/** The result fields a client reads; a run's info may not use these names. */
+const RESULT_FIELDS = new Set([
+  'episode_id',
+  'done',
+  'status',
+  'score',
+  'error',
+  'prediction',
+  'turns',
+]);
 
 /** The part of an agent a step server uses. */
 export type AxStepServerAgent = {
@@ -28,10 +40,47 @@ export type AxStepServerAgent = {
 };
 
 export type AxStepServerOptions = {
-  /** Returns a fresh agent: every episode runs its own. */
+  /**
+   * Returns a fresh agent: every episode runs its own. With `run`, it only
+   * supplies the reply contracts.
+   */
   program: () => AxStepServerAgent;
   /** Scores a finished run; the same metric the optimizers take. */
-  metric: AxMetricFn;
+  metric?: AxMetricFn;
+  /**
+   * Replaces the agent's forward and the metric, for a run that does more
+   * than one forward or grades itself. It gets the model to use, the whole
+   * example and the forward options to pass to every forward (they carry
+   * `onTurnRecord`), and returns the prediction, the score and `info`: extra
+   * fields for the result (a pass flag, a grade breakdown, a task id).
+   */
+  run?: (
+    ai: AxAIService,
+    example: Record<string, unknown>,
+    options: Record<string, unknown>
+  ) => Promise<{
+    prediction: unknown;
+    score: number;
+    info?: Record<string, unknown>;
+  }>;
+  /** What `GET /step/examples` serves. Without it that answers 404. */
+  examples?:
+    | readonly Record<string, unknown>[]
+    | (() =>
+        | readonly Record<string, unknown>[]
+        | Promise<readonly Record<string, unknown>[]>);
+  /**
+   * The client features prompts are rendered for. Default: no native
+   * functions, no streaming, the same as axllm.train's policy client.
+   */
+  features?: Record<string, unknown>;
+  /**
+   * Who answers a stage nobody trains: a stage name, or `helper` for calls
+   * without a stage, mapped to `policy` (the trainer, recorded as not
+   * trained) or `support`. By default the support model answers them, or the
+   * trainer when there is none. Trained stages always go to the trainer.
+   */
+  routes?: Readonly<Record<string, 'policy' | 'support'>>;
   /**
    * Answers the stages the trainer does not train. Without one, the trainer
    * is asked for those too, and they are recorded as not trained.
@@ -91,6 +140,8 @@ class StepEpisode {
   closed = false;
   example: Record<string, unknown> = {};
   prediction: unknown;
+  score?: number;
+  info: Record<string, unknown> = {};
   error?: string;
   private events: Event[] = [];
   private waiter?: (event: Event) => void;
@@ -186,6 +237,31 @@ export class AxStepServer {
     this.stages = new Set(options.stages ?? ['executor']);
     this.timeoutMs = options.timeoutMs ?? 5 * 60_000;
     this.capacity = options.capacity ?? 0;
+    if (!options.metric && !options.run) {
+      throw new Error('a step server needs a metric or a run function');
+    }
+    for (const [stage, route] of Object.entries(options.routes ?? {})) {
+      if (route !== 'policy' && route !== 'support') {
+        throw new Error(`route ${stage} to policy or support, not ${route}`);
+      }
+      if (route === 'support' && this.stages.has(stage)) {
+        throw new Error(`${stage} is trained, so it cannot go to support`);
+      }
+      if (route === 'support' && !options.support) {
+        throw new Error(`${stage} goes to support, but there is no support`);
+      }
+    }
+  }
+
+  /** Who answers a model call from `stage` ('' for a helper call). */
+  private route(stage: string): 'policy' | 'support' {
+    if (this.stages.has(stage)) {
+      return 'policy';
+    }
+    return (
+      this.options.routes?.[stage || 'helper'] ??
+      (this.options.support ? 'support' : 'policy')
+    );
   }
 
   async handle(request: Readonly<AxStepRequest>): Promise<AxStepResponse> {
@@ -193,6 +269,9 @@ export class AxStepServer {
     const body = request.body;
     if (request.method === 'GET' && path === '/step/info') {
       return this.info();
+    }
+    if (request.method === 'GET' && path === '/step/examples') {
+      return this.listExamples();
     }
     if (
       request.method === 'POST' &&
@@ -246,11 +325,21 @@ export class AxStepServer {
       status: 200,
       body: {
         protocol: AX_STEP_PROTOCOL,
+        revision: AX_STEP_REVISION,
         stages: [...this.stages],
         capacity: this.capacity,
         reply_contracts: plain(this.contracts),
       },
     };
+  }
+
+  private async listExamples(): Promise<AxStepResponse> {
+    const source = this.options.examples;
+    if (!source) {
+      return fail(404, 'not_found', 'this server offers no examples');
+    }
+    const examples = typeof source === 'function' ? await source() : source;
+    return { status: 200, body: { examples: plain(examples) } };
   }
 
   private async reset(body: Record<string, unknown>): Promise<AxStepResponse> {
@@ -367,7 +456,9 @@ export class AxStepServer {
     this.finish(episode);
     const failed = episode.error !== undefined;
     let score = this.options.errorScore ?? 0;
-    if (!failed) {
+    if (!failed && episode.score !== undefined) {
+      score = episode.score;
+    } else if (!failed && this.options.metric) {
       try {
         score = Number(
           await this.options.metric({
@@ -383,9 +474,13 @@ export class AxStepServer {
         );
       }
     }
+    const info = Object.fromEntries(
+      Object.entries(episode.info).filter(([key]) => !RESULT_FIELDS.has(key))
+    );
     return {
       status: 200,
       body: {
+        ...(plain(info) as Record<string, unknown>),
         episode_id: episode.id,
         done: true,
         status: failed ? 'failed' : 'completed',
@@ -395,10 +490,9 @@ export class AxStepServer {
         turns: (() => {
           const finishReasons = [...episode.finishReasons];
           return episode.records.map((record) => {
-            const trained = this.stages.has(
-              String(record.identity?.stage ?? '')
-            );
-            const fromTrainer = trained || !this.options.support;
+            const stage = String(record.identity?.stage ?? '');
+            const trained = this.stages.has(stage);
+            const fromTrainer = this.route(stage) === 'policy';
             return {
               trained,
               from_trainer: fromTrainer,
@@ -423,14 +517,17 @@ export class AxStepServer {
     const { support } = this.options;
     const ai = new AxMockAIService<string>({
       name: 'ax-step',
-      features: { functions: false, streaming: false },
+      features: (this.options.features ?? {
+        functions: false,
+        streaming: false,
+      }) as never,
       chatResponse: async (
         req: Readonly<AxChatRequest<unknown>>,
         options?: Readonly<AxAIServiceOptions>
       ): Promise<AxChatResponse> => {
         const identity = options?.stageIdentity as AxStageIdentity | undefined;
         const stage = String(identity?.stage ?? '');
-        if (!this.stages.has(stage) && support) {
+        if (this.route(stage) === 'support' && support) {
           return (await support.chat(req, options)) as AxChatResponse;
         }
         if (episode.closed) {
@@ -471,29 +568,37 @@ export class AxStepServer {
       },
     });
     try {
-      const agent = this.options.program();
-      const names = new Set(
-        agent
-          .getSignature()
-          .getInputFields()
-          .map((field) => field.name)
-      );
-      const values = Object.fromEntries(
-        Object.entries(example).filter(([name]) => names.has(name))
-      );
       const forwardOptions = this.options.forwardOptions ?? {};
       const usageContext =
         typeof runId === 'string' && runId
           ? { ...((forwardOptions.usageContext as object) ?? {}), runId }
           : forwardOptions.usageContext;
-      episode.prediction = await agent.forward(ai, values, {
+      const runOptions = {
         ...forwardOptions,
         ...(usageContext ? { usageContext } : {}),
         abortSignal: episode.abort.signal,
         onTurnRecord: (record: Readonly<AxTurnRecord>) => {
           episode.records.push(record as AxTurnRecord);
         },
-      });
+      };
+      if (this.options.run) {
+        const result = await this.options.run(ai, example, runOptions);
+        episode.prediction = result.prediction;
+        episode.score = Number(result.score);
+        episode.info = result.info ?? {};
+      } else {
+        const agent = this.options.program();
+        const names = new Set(
+          agent
+            .getSignature()
+            .getInputFields()
+            .map((field) => field.name)
+        );
+        const values = Object.fromEntries(
+          Object.entries(example).filter(([name]) => names.has(name))
+        );
+        episode.prediction = await agent.forward(ai, values, runOptions);
+      }
     } catch (error) {
       if (!episode.closed) {
         episode.error = errorText(error);

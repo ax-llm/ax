@@ -21,7 +21,13 @@
 // - serve the scripted agent every server here serves: signature
 //   `question:string -> answer:string`, directResponse off, functionDiscovery
 //   off, trained stages ["executor"], capacity 2, a timeout of a minute or
-//   more, and the exact-match metric on `answer`;
+//   more;
+// - run it through the server's run function (StepOptions.Run, `run`), which
+//   forwards the agent with the options it is given, scores 1 when `answer`
+//   equals the example's and 0 otherwise, and returns the info
+//   `{"passed": <bool>, "grade": {"exact": <1 or 0>}}`;
+// - serve the examples `[{"question": "What is 2 + 3?", "answer": "5"}]` at
+//   GET /step/examples;
 // - answer the other stages with a scripted support model: the distiller
 //   with `<Code Field Title>: final("Answer the question", {})` (awaited in
 //   JavaScript), the responder with `Answer: <n>`, where n is the last number

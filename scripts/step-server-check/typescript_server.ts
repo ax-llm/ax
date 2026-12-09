@@ -39,20 +39,30 @@ const support = new AxMockAIService<string>({
   },
 });
 
+const makeAgent = () =>
+  agent('question:string -> answer:string', {
+    functionDiscovery: false,
+    directResponse: 'off',
+  });
+
 const steps = new AxStepServer({
-  program: (() =>
-    agent('question:string -> answer:string', {
-      functionDiscovery: false,
-      directResponse: 'off',
-    })) as never,
-  metric: (async ({
-    prediction,
-    example,
-  }: {
-    prediction: { answer?: unknown };
-    example: { answer?: unknown };
-  }) =>
-    String(prediction.answer) === String(example.answer) ? 1 : 0) as never,
+  program: makeAgent as never,
+  // The run function: the agent's forward, graded here, with the grade as
+  // run info beside the score.
+  run: async (ai, example, options) => {
+    const prediction = (await makeAgent().forward(
+      ai,
+      { question: String(example.question) },
+      options as never
+    )) as { answer?: unknown };
+    const passed = String(prediction.answer) === String(example.answer);
+    return {
+      prediction,
+      score: passed ? 1 : 0,
+      info: { passed, grade: { exact: passed ? 1 : 0 } },
+    };
+  },
+  examples: [{ question: 'What is 2 + 3?', answer: '5' }],
   support,
   capacity: 2,
   timeoutMs: 60_000,
