@@ -2170,6 +2170,7 @@ static Value verification_instruments_summary() {
 }
 
 static void assert_agent_trace(AxAgent& ag, Value fixture);
+static void assert_agent_turn_records(AxAgent& ag, Value fixture, Value turn_records);
 
 // Prompt-parity gate (G3): build a real agent and assert the RLM stage instructions
 // were rendered into agent state. A hollow agent has empty description keys, so this
@@ -2677,7 +2678,11 @@ static void run_agent_forward(Value fixture) {
       if (!clarification) throw AxError("fixture", std::string("expected a clarification error, got ") + error.what());
       assert_subset(clarification->state, Core::get(fixture, "expected_clarification_state"), "clarification state");
     }
-    if (ag) assert_agent_trace(*ag, fixture);
+    if (ag) {
+      assert_agent_trace(*ag, fixture);
+      // A run that fails still hands over a record for every call.
+      assert_agent_turn_records(*ag, fixture, turn_records);
+    }
     assert_agent_run_projections(fixture, ag.get(), client.requests, stream_deltas, control_events(), observer_calls, observer_marks);
     assert_request_roles(fixture, client);
     return;
@@ -2705,8 +2710,7 @@ static void run_agent_forward(Value fixture) {
     }
     assert_equal(identities, expected_stage_identities, "chat stage identities");
   }
-  Value expected_turn_records = Core::get(fixture, "expected_turn_records");
-  if (!expected_turn_records.is_null()) assert_equal(turn_records, expected_turn_records, "turn records");
+  assert_agent_turn_records(*ag, fixture, turn_records);
   Value expected_reply_contracts = Core::get(fixture, "expected_reply_contracts", Value::object());
   for (const auto& stage : std::vector<std::string>{"executor", "distiller"}) {
     Value expected_contract = Core::get(expected_reply_contracts, stage);
@@ -2855,6 +2859,11 @@ static void run_agent_forward(Value fixture) {
   if (!Core::get(fixture, "expected_action_log_subset").is_null()) assert_list_subset(Core::get(exported, "action_log", Value::array()), Core::get(fixture, "expected_action_log_subset"), "action log");
   if (runtime && !Core::get(fixture, "expected_executed").is_null()) assert_equal(Value(runtime->executed), Core::get(fixture, "expected_executed"), "executed code");
   assert_agent_trace(*ag, fixture);
+}
+
+static void assert_agent_turn_records(AxAgent& ag, Value fixture, Value turn_records) {
+  Value expected_turn_records = Core::get(fixture, "expected_turn_records");
+  if (!expected_turn_records.is_null()) assert_equal(turn_records, expected_turn_records, "turn records");
 }
 
 static void assert_agent_trace(AxAgent& ag, Value fixture) {

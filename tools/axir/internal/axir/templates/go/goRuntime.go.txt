@@ -17999,10 +17999,24 @@ func runConformanceAgentRuntimeReal(fixture map[string]Value) {
         }
         ag.AddChildAgent(display(child["namespace"]), display(child["name"]), NewAgent(display(child["signature"]), childOptions))
 	}
-	output, forwardErr := ag.Forward(context.Background(), client, asMap(coreGet(fixture, "input", Object())), asMap(coreGet(fixture, "forward_options", Object())))
+	forwardOptions := cloneMap(asMap(coreGet(fixture, "forward_options", Object())))
+	// The turn records the run hands onTurnRecord, in call order, checked as
+	// the scripted runner checks them.
+	turnRecords := []Value{}
+	if coreGet(fixture, "expected_turn_records", nil) != nil || coreGet(fixture, "turn_record_error", nil) != nil {
+		forwardOptions["onTurnRecord"] = AxTurnRecordFn(func(record map[string]Value) error {
+			if message := coreGet(fixture, "turn_record_error", nil); message != nil {
+				return errors.New(display(message))
+			}
+			turnRecords = append(turnRecords, record)
+			return nil
+		})
+	}
+	output, forwardErr := ag.Forward(context.Background(), client, asMap(coreGet(fixture, "input", Object())), forwardOptions)
 	if forwardErr != nil {
 		panic(forwardErr)
 	}
+	assertAgentTurnRecords(ag, fixture, turnRecords)
 	if expected := coreGet(fixture, "expected_output", nil); expected != nil {
 		assertEqual(output, expected, "agent_runtime_real output")
 	}
@@ -18486,6 +18500,8 @@ func runConformanceAgentForward(fixture map[string]Value) {
 		}
 		if ag != nil {
 			assertAgentTrace(ag, fixture)
+			// A run that fails still hands over a record for every call.
+			assertAgentTurnRecords(ag, fixture, turnRecords)
 		}
 		assertRunProjections()
 		return
@@ -18534,9 +18550,7 @@ func runConformanceAgentForward(fixture map[string]Value) {
 		}
 		assertEqual(identities, expected, "chat stage identities")
 	}
-	if expected := coreGet(fixture, "expected_turn_records", nil); expected != nil {
-		assertEqual(turnRecords, expected, "turn records")
-	}
+	assertAgentTurnRecords(ag, fixture, turnRecords)
 	for _, stage := range []string{"executor", "distiller"} {
 		expected := coreGet(asMap(coreGet(fixture, "expected_reply_contracts", Object())), stage, nil)
 		if expected == nil {
@@ -18743,6 +18757,12 @@ func runConformanceAgentForward(fixture map[string]Value) {
 		}
 	}
 	assertAgentTrace(ag, fixture)
+}
+
+func assertAgentTurnRecords(ag *AxAgent, fixture map[string]Value, turnRecords []Value) {
+	if expected := coreGet(fixture, "expected_turn_records", nil); expected != nil {
+		assertEqual(turnRecords, expected, "turn records")
+	}
 }
 
 func assertAgentTrace(ag *AxAgent, fixture map[string]Value) {

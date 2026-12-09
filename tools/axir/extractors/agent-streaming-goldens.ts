@@ -1314,6 +1314,22 @@ const cases: Record<string, Case> = {
     first_requests: true,
     pin_stage_requests: ['distiller', 'executor'],
   }),
+  // Turn records from a real engine: each call's record carries what the
+  // engine printed for the code it ran, a printed line, or "(no output)".
+  'agent-runtime-real-turn-records': legacyCompletionFixture({
+    kind: 'agent_forward',
+    options: { directResponse: 'off' },
+    features: { functions: false, streaming: false, structured_outputs: false },
+    responses: [
+      actor("console.log('checked')"),
+      actor('final("Answer the question", {})'),
+      actor('final("Answer the question", { answer: "none" })'),
+      { content: 'Answer: none' },
+    ],
+    runtime_script: [],
+    real_runtime: true,
+    turn_records: true,
+  }),
   // Two forwards on one agent: each stage of the second run restores its own
   // earlier actions and says so.
   'agent-first-requests-second-forward': legacyCompletionFixture({
@@ -1872,7 +1888,31 @@ const cases: Record<string, Case> = {
     runtime_script: baseRuntime(),
     turn_records: true,
   },
-  // An error from onTurnRecord ends the run.
+  // A responder whose every retry is refused ends the run. The last refused
+  // call is recorded like the others, not accepted.
+  'agent-forward-turn-records-retries-exhausted': legacyCompletionFixture({
+    kind: 'agent_forward',
+    options: { directResponse: 'off' },
+    forward_options: { maxRetries: 1 },
+    responses: [
+      ...baseActors(),
+      { content: 'Answer:' },
+      { content: 'Answer:' },
+    ],
+    runtime_script: baseRuntime(),
+    turn_records: true,
+  }),
+  'agent-streaming-forward-turn-records-retries-exhausted': {
+    options: { directResponse: 'off' },
+    forward_options: { maxRetries: 1 },
+    responses: [
+      ...baseActors(),
+      streamed(text('Answer:', true)),
+      streamed(text('Answer:', true)),
+    ],
+    runtime_script: baseRuntime(),
+    turn_records: true,
+  },
   // An executor reply with no code field label is the code. With native
   // structured outputs the agent asks for one JSON object, but a reply that
   // is not JSON is read as text, and a lone output field takes unlabelled
@@ -1920,6 +1960,7 @@ const cases: Record<string, Case> = {
     runtime_script: baseRuntime(),
     turn_records: true,
   }),
+  // An error from onTurnRecord ends the run.
   'agent-forward-turn-record-error': legacyCompletionFixture({
     kind: 'agent_forward',
     options: { directResponse: 'off' },

@@ -2583,6 +2583,10 @@ public final class Conformance {
     return out;
   }
 
+  static void assertAgentTurnRecords(AxAgent agent, Map<String, Object> fixture, List<Object> turnRecords) {
+    if (fixture.containsKey("expected_turn_records")) assertEqual(turnRecords, fixture.get("expected_turn_records"), "turn records");
+  }
+
   static void assertAgentTrace(AxAgent agent, Map<String, Object> fixture) {
     if (fixture.containsKey("expected_usage_subset")) assertSubset(agent.getUsage(), fixture.get("expected_usage_subset"), "agent usage");
     if (fixture.containsKey("expected_chat_log_length")) assertEqual(agent.getChatLog().size(), fixture.get("expected_chat_log_length"), "agent chat log length");
@@ -3042,7 +3046,11 @@ public final class Conformance {
     } catch (RuntimeException e) {
       String expected = (String) fixture.get("expected_error_contains");
       if (expected != null && String.valueOf(e.getMessage()).contains(expected)) {
-        if (agent != null) assertAgentTrace(agent, fixture);
+        if (agent != null) {
+          assertAgentTrace(agent, fixture);
+          // A run that fails still hands over a record for every call.
+          assertAgentTurnRecords(agent, fixture, turnRecords);
+        }
         assertAgentRunProjections(fixture, agent, client, streamDeltas, controlEvents, observerCalls, observerMarks);
         return;
       }
@@ -3064,7 +3072,7 @@ public final class Conformance {
       }
       assertEqual(identities, fixture.get("expected_chat_stage_identities"), "chat stage identities");
     }
-    if (fixture.containsKey("expected_turn_records")) assertEqual(turnRecords, fixture.get("expected_turn_records"), "turn records");
+    assertAgentTurnRecords(agent, fixture, turnRecords);
     for (Map.Entry<String, Object> contract : Core.asMap(fixture.getOrDefault("expected_reply_contracts", Map.of())).entrySet()) {
       assertEqual(agent.getReplyContract(contract.getKey()), contract.getValue(), contract.getKey() + " reply contract");
     }

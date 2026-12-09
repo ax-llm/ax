@@ -14741,6 +14741,8 @@ fn run_agent_forward_contract_fixture(fixture: &Value) -> AxResult<()> {
                         expect_json_subset("clarification state", &detail["state"], expected_state)?;
                     }
                     assert_run_projections(&mut agent, &client)?;
+                    // A run that fails still hands over a record for every call.
+                    assert_agent_turn_records(&agent, fixture, &turn_records.borrow())?;
                     return assert_agent_trace(&mut agent, fixture);
                 }
             }
@@ -14815,9 +14817,7 @@ fn run_agent_forward_contract_fixture(fixture: &Value) -> AxResult<()> {
             .collect();
         expect_json_equal("chat stage identities", &Value::Array(identities), expected)?;
     }
-    if let Some(expected) = fixture.get("expected_turn_records") {
-        expect_json_equal("turn records", &Value::Array(turn_records.borrow().clone()), expected)?;
-    }
+    assert_agent_turn_records(&agent, fixture, &turn_records.borrow())?;
     if let Some(contracts) = fixture.get("expected_reply_contracts").and_then(Value::as_object) {
         for (stage, expected) in contracts {
             expect_json_equal(&format!("{stage} reply contract"), &agent.reply_contract(stage)?, expected)?;
@@ -15148,6 +15148,13 @@ fn agent_request_stage(request: &Value) -> &'static str {
     } else {
         "responder"
     }
+}
+
+fn assert_agent_turn_records(_agent: &AxAgent, fixture: &Value, turn_records: &[Value]) -> AxResult<()> {
+    if let Some(expected) = fixture.get("expected_turn_records") {
+        expect_json_equal("turn records", &Value::Array(turn_records.to_vec()), expected)?;
+    }
+    Ok(())
 }
 
 fn assert_agent_trace(agent: &mut AxAgent, fixture: &Value) -> AxResult<()> {

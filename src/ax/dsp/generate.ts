@@ -3057,7 +3057,13 @@ export class AxGen<IN = any, OUT extends AxGenOut = any>
               if (errorFields) {
                 const correction =
                   this.promptTemplate.renderExtraFields(errorFields);
-                stepRecorder?.settle(false, correctionText(correction));
+                // The last attempt's correction is never sent: no retry
+                // follows, so its refused call carries none.
+                const retryFollows = errCount + 1 < validationAttemptCount;
+                stepRecorder?.settle(
+                  false,
+                  retryFollows ? correctionText(correction) : undefined
+                );
                 mem.addTag('error', options.sessionId);
                 mem.addRequest(
                   [

@@ -28290,6 +28290,7 @@ final class Core {
           }
           Object retries_exhausted = Core.gte(attempt, validation_retries);
           if (Core.truthy(retries_exhausted)) {
+            Core._model_call_settle_impl(model_calls, Boolean.FALSE, "");
             Object output_text = Core._attempt_output_impl(response);
             Object validation_exhausted = Core._unable_to_fix_impl(validation_error, output_text);
             throw Core.asRuntime(validation_exhausted);
@@ -30397,12 +30398,6 @@ final class Core {
     return Boolean.FALSE;
   }
 
-  static Object _set_examples(Object gen, Object examples) {
-    axirCoverageMark("_set_examples");
-    Core.set(gen, "examples", examples);
-    return gen;
-  }
-
   static Object _date_ascii_matches_impl(Object units, Object at, Object end, Object word) {
     axirCoverageMark("_date_ascii_matches_impl");
     Object length = Core.len(word);
@@ -30436,9 +30431,9 @@ final class Core {
     return Boolean.TRUE;
   }
 
-  static Object _set_demos(Object gen, Object demos) {
-    axirCoverageMark("_set_demos");
-    Core.set(gen, "demos", demos);
+  static Object _set_examples(Object gen, Object examples) {
+    axirCoverageMark("_set_examples");
+    Core.set(gen, "examples", examples);
     return gen;
   }
 
@@ -30449,6 +30444,12 @@ final class Core {
     Object t2 = Core._regex_copy_map(caps);
     Core.set(t1, "caps", t2);
     return t1;
+  }
+
+  static Object _set_demos(Object gen, Object demos) {
+    axirCoverageMark("_set_demos");
+    Core.set(gen, "demos", demos);
+    return gen;
   }
 
   static Object chat_session_record_unresolved(Object gen, Object state) {
@@ -30561,12 +30562,6 @@ final class Core {
     return value;
   }
 
-  static Object _apply_field_processors(Object gen, Object output) {
-    axirCoverageMark("_apply_field_processors");
-    Object processed = Core.axgenApplyFieldProcessors(gen, output);
-    return processed;
-  }
-
   static Object chat_session_close_state(Object state) {
     axirCoverageMark("chat_session_close_state");
     Core.set(state, "terminal", Boolean.TRUE);
@@ -30574,28 +30569,10 @@ final class Core {
     return unresolved;
   }
 
-  static Object _run_assertions(Object gen, Object output) {
-    axirCoverageMark("_run_assertions");
-    Object result = Core.axgenRunAssertions(gen, output);
-    Object status = Core.get(result, "status", "pass");
-    Object threw = Core.eq(status, "error");
-    if (Core.truthy(threw)) {
-      Object thrown = Core.get(result, "error", null);
-      return thrown;
-    }
-    Object failed = Core.eq(status, "fail");
-    if (Core.truthy(failed)) {
-      Object message = Core.get(result, "message", null);
-      Object has_message = Core.isNotNone(message);
-      if (Core.truthy(has_message)) {
-        Object assertion_error = Core.runtimeError(message);
-        throw Core.asRuntime(assertion_error);
-      }
-      Object message_less = Core.runtimeError("Assertion failed without message");
-      return message_less;
-    }
-    Object passed = Core.none();
-    return passed;
+  static Object _apply_field_processors(Object gen, Object output) {
+    axirCoverageMark("_apply_field_processors");
+    Object processed = Core.axgenApplyFieldProcessors(gen, output);
+    return processed;
   }
 
   static Object chat_session_transition(Object state, Object event) {
@@ -30717,6 +30694,30 @@ final class Core {
     return action;
   }
 
+  static Object _run_assertions(Object gen, Object output) {
+    axirCoverageMark("_run_assertions");
+    Object result = Core.axgenRunAssertions(gen, output);
+    Object status = Core.get(result, "status", "pass");
+    Object threw = Core.eq(status, "error");
+    if (Core.truthy(threw)) {
+      Object thrown = Core.get(result, "error", null);
+      return thrown;
+    }
+    Object failed = Core.eq(status, "fail");
+    if (Core.truthy(failed)) {
+      Object message = Core.get(result, "message", null);
+      Object has_message = Core.isNotNone(message);
+      if (Core.truthy(has_message)) {
+        Object assertion_error = Core.runtimeError(message);
+        throw Core.asRuntime(assertion_error);
+      }
+      Object message_less = Core.runtimeError("Assertion failed without message");
+      return message_less;
+    }
+    Object passed = Core.none();
+    return passed;
+  }
+
   static Object _date_expect_unit_impl(Object units, Object at, Object end, Object expected) {
     axirCoverageMark("_date_expect_unit_impl");
     Object inside = Core.lt(at, end);
@@ -30781,12 +30782,6 @@ final class Core {
     return updated_messages;
   }
 
-  static Object _record_trace(Object gen, Object input, Object output, Object status) {
-    axirCoverageMark("_record_trace");
-    Core.axgenRecordTrace(gen, input, output, status);
-    return null;
-  }
-
   static Object _regex_frame(Object todo, Object st) {
     axirCoverageMark("_regex_frame");
     Object t1 = new java.util.LinkedHashMap<String, Object>();
@@ -30795,10 +30790,10 @@ final class Core {
     return t1;
   }
 
-  static Object _should_continue_steps(Object gen, Object calls) {
-    axirCoverageMark("_should_continue_steps");
-    Object should_continue = Core.axgenShouldContinueSteps(gen, calls);
-    return should_continue;
+  static Object _record_trace(Object gen, Object input, Object output, Object status) {
+    axirCoverageMark("_record_trace");
+    Core.axgenRecordTrace(gen, input, output, status);
+    return null;
   }
 
   static Object _regex_search(Object n, Object u, Object initial, Object d) {
@@ -31299,6 +31294,12 @@ final class Core {
     return t225;
   }
 
+  static Object _should_continue_steps(Object gen, Object calls) {
+    axirCoverageMark("_should_continue_steps");
+    Object should_continue = Core.axgenShouldContinueSteps(gen, calls);
+    return should_continue;
+  }
+
   static Object _date_scan_datetime_impl(Object units, Object start, Object end) {
     axirCoverageMark("_date_scan_datetime_impl");
     Object none = Core.none();
@@ -31585,6 +31586,17 @@ final class Core {
     return is_noop;
   }
 
+  static Object chat_session_tool_argument_errors(Object schema, Object arguments) {
+    axirCoverageMark("chat_session_tool_argument_errors");
+    Object empty = new java.util.ArrayList<Object>();
+    Object no_schema = Core.isNone(schema);
+    if (Core.truthy(no_schema)) {
+      return empty;
+    }
+    Object errors = Core._chat_session_argument_errors(schema, schema, arguments, "", 0);
+    return errors;
+  }
+
   static Object _parse_json_string_value(Object value) {
     axirCoverageMark("_parse_json_string_value");
     Object is_string = Core.typeIs(value, "string");
@@ -31600,17 +31612,6 @@ final class Core {
       result = value;
     }
     return result;
-  }
-
-  static Object chat_session_tool_argument_errors(Object schema, Object arguments) {
-    axirCoverageMark("chat_session_tool_argument_errors");
-    Object empty = new java.util.ArrayList<Object>();
-    Object no_schema = Core.isNone(schema);
-    if (Core.truthy(no_schema)) {
-      return empty;
-    }
-    Object errors = Core._chat_session_argument_errors(schema, schema, arguments, "", 0);
-    return errors;
   }
 
   static Object _stream_text_missed_fields_impl(Object values, Object content, Object fields) {
@@ -32654,21 +32655,6 @@ final class Core {
     return out;
   }
 
-  static Object _completion_call_to_chat_impl(Object call) {
-    axirCoverageMark("_completion_call_to_chat_impl");
-    Object id = Core.get(call, "id", null);
-    Object name = Core.get(call, "name", null);
-    Object params = Core.get(call, "params", null);
-    Object function = new java.util.LinkedHashMap<String, Object>();
-    Core.set(function, "name", name);
-    Core.set(function, "params", params);
-    Object out = new java.util.LinkedHashMap<String, Object>();
-    Core.set(out, "id", id);
-    Core.set(out, "type", "function");
-    Core.set(out, "function", function);
-    return out;
-  }
-
   static Object _ace_resolve_curator_operation_targets(Object operations, Object playbook, Object reflection, Object generator_output) {
     axirCoverageMark("_ace_resolve_curator_operation_targets");
     Object op_count = Core.len(operations);
@@ -32798,6 +32784,21 @@ final class Core {
       }
     }
     return resolved;
+  }
+
+  static Object _completion_call_to_chat_impl(Object call) {
+    axirCoverageMark("_completion_call_to_chat_impl");
+    Object id = Core.get(call, "id", null);
+    Object name = Core.get(call, "name", null);
+    Object params = Core.get(call, "params", null);
+    Object function = new java.util.LinkedHashMap<String, Object>();
+    Core.set(function, "name", name);
+    Core.set(function, "params", params);
+    Object out = new java.util.LinkedHashMap<String, Object>();
+    Core.set(out, "id", id);
+    Core.set(out, "type", "function");
+    Core.set(out, "function", function);
+    return out;
   }
 
   static Object _tool_result_message_impl(Object call, Object result_text) {
@@ -32988,25 +32989,6 @@ final class Core {
     return messages;
   }
 
-  static Object _parse_text_field_value_impl(Object field, Object text) {
-    axirCoverageMark("_parse_text_field_value_impl");
-    text = Core.stringTrim(text);
-    Object typ = Core.get(field, "type", null);
-    Object name = Core.get(typ, "name", null);
-    Object array = Core.get(typ, "is_array", Boolean.FALSE);
-    Object is_boolean = Core.eq(name, "boolean");
-    Object numeric = Core.eq(name, "number");
-    Object json = Core.eq(name, "json");
-    Object parse = Core.or(is_boolean, numeric);
-    parse = Core.or(parse, array);
-    parse = Core.or(parse, json);
-    if (Core.truthy(parse)) {
-      Object value = Core.jsonParseStrict(text);
-      return value;
-    }
-    return text;
-  }
-
   static Object _date_js_hex4_impl(Object unit) {
     axirCoverageMark("_date_js_hex4_impl");
     Object hex = "0123456789abcdef";
@@ -33032,6 +33014,25 @@ final class Core {
     Object d2 = Core.listGet(digits, 1);
     Object d3 = Core.listGet(digits, 0);
     Object text = Core.stringFormat("{}{}{}{}", d0, d1, d2, d3);
+    return text;
+  }
+
+  static Object _parse_text_field_value_impl(Object field, Object text) {
+    axirCoverageMark("_parse_text_field_value_impl");
+    text = Core.stringTrim(text);
+    Object typ = Core.get(field, "type", null);
+    Object name = Core.get(typ, "name", null);
+    Object array = Core.get(typ, "is_array", Boolean.FALSE);
+    Object is_boolean = Core.eq(name, "boolean");
+    Object numeric = Core.eq(name, "number");
+    Object json = Core.eq(name, "json");
+    Object parse = Core.or(is_boolean, numeric);
+    parse = Core.or(parse, array);
+    parse = Core.or(parse, json);
+    if (Core.truthy(parse)) {
+      Object value = Core.jsonParseStrict(text);
+      return value;
+    }
     return text;
   }
 
@@ -33743,16 +33744,6 @@ final class Core {
     return result;
   }
 
-  static Object _function_call_forces_tool_impl(Object choice) {
-    axirCoverageMark("_function_call_forces_tool_impl");
-    Object is_required = Core.eq(choice, "required");
-    if (Core.truthy(is_required)) {
-      return Boolean.TRUE;
-    }
-    Object is_named = Core.typeIs(choice, "object");
-    return is_named;
-  }
-
   static Object _regex_read_name(Object s) {
     axirCoverageMark("_regex_read_name");
     Object c = Core.none();
@@ -33941,6 +33932,16 @@ final class Core {
     return name;
   }
 
+  static Object _function_call_forces_tool_impl(Object choice) {
+    axirCoverageMark("_function_call_forces_tool_impl");
+    Object is_required = Core.eq(choice, "required");
+    if (Core.truthy(is_required)) {
+      return Boolean.TRUE;
+    }
+    Object is_named = Core.typeIs(choice, "object");
+    return is_named;
+  }
+
   static Object _function_call_names_output_impl(Object choice) {
     axirCoverageMark("_function_call_names_output_impl");
     Object is_named = Core.typeIs(choice, "object");
@@ -33955,6 +33956,28 @@ final class Core {
     Object legacy = Core.eq(name, "__finalResult");
     Object reserved = Core.or(canonical, legacy);
     return reserved;
+  }
+
+  static Object _date_parts_of_ms_impl(Object millis) {
+    axirCoverageMark("_date_parts_of_ms_impl");
+    Object days = Core._date_floor_div_impl(millis, 86400000);
+    Object day_ms = Core.mul(days, -86400000);
+    Object within = Core.add(millis, day_ms);
+    Object parts = Core._date_civil_from_days_impl(days);
+    Object hour = Core._date_floor_div_impl(within, 3600000);
+    Object hour_ms = Core.mul(hour, -3600000);
+    within = Core.add(within, hour_ms);
+    Object minute = Core._date_floor_div_impl(within, 60000);
+    Object minute_ms = Core.mul(minute, -60000);
+    within = Core.add(within, minute_ms);
+    Object second = Core._date_floor_div_impl(within, 1000);
+    Object second_ms = Core.mul(second, -1000);
+    Object millisecond = Core.add(within, second_ms);
+    Core.set(parts, "hour", hour);
+    Core.set(parts, "minute", minute);
+    Core.set(parts, "second", second);
+    Core.set(parts, "millisecond", millisecond);
+    return parts;
   }
 
   static Object _append_structured_output_retry_messages_impl(Object messages, Object response, Object call, Object error, Object stage) {
@@ -33993,28 +34016,6 @@ final class Core {
     Core.set(correction, "content", correction_text);
     Core.append(with_call, correction);
     return with_call;
-  }
-
-  static Object _date_parts_of_ms_impl(Object millis) {
-    axirCoverageMark("_date_parts_of_ms_impl");
-    Object days = Core._date_floor_div_impl(millis, 86400000);
-    Object day_ms = Core.mul(days, -86400000);
-    Object within = Core.add(millis, day_ms);
-    Object parts = Core._date_civil_from_days_impl(days);
-    Object hour = Core._date_floor_div_impl(within, 3600000);
-    Object hour_ms = Core.mul(hour, -3600000);
-    within = Core.add(within, hour_ms);
-    Object minute = Core._date_floor_div_impl(within, 60000);
-    Object minute_ms = Core.mul(minute, -60000);
-    within = Core.add(within, minute_ms);
-    Object second = Core._date_floor_div_impl(within, 1000);
-    Object second_ms = Core.mul(second, -1000);
-    Object millisecond = Core.add(within, second_ms);
-    Core.set(parts, "hour", hour);
-    Core.set(parts, "minute", minute);
-    Core.set(parts, "second", second);
-    Core.set(parts, "millisecond", millisecond);
-    return parts;
   }
 
   static Object _date_same_day_impl(Object left, Object right) {
@@ -34075,16 +34076,6 @@ final class Core {
     return text;
   }
 
-  static Object _with_output_thought_impl(Object output, Object field, Object prefix, Object thought) {
-    axirCoverageMark("_with_output_thought_impl");
-    Object joined = Core.add(prefix, thought);
-    Object has_thought = Core.truthyValue(joined);
-    if (Core.truthy(has_thought)) {
-      Core.set(output, field, joined);
-    }
-    return output;
-  }
-
   static Object _date_same_parts_impl(Object left, Object right) {
     axirCoverageMark("_date_same_parts_impl");
     Object keys = new java.util.ArrayList<Object>();
@@ -34105,6 +34096,16 @@ final class Core {
       }
     }
     return Boolean.TRUE;
+  }
+
+  static Object _with_output_thought_impl(Object output, Object field, Object prefix, Object thought) {
+    axirCoverageMark("_with_output_thought_impl");
+    Object joined = Core.add(prefix, thought);
+    Object has_thought = Core.truthyValue(joined);
+    if (Core.truthy(has_thought)) {
+      Core.set(output, field, joined);
+    }
+    return output;
   }
 
   static Object _streaming_forward_impl(Object gen, Object client, Object values, Object options, Object sink) {
@@ -34623,6 +34624,13 @@ final class Core {
             }
             Object retries_exhausted = Core.gte(attempt, validation_retries);
             if (Core.truthy(retries_exhausted)) {
+              Object exhausted_unrecorded = Core.not(recorded);
+              if (Core.truthy(exhausted_unrecorded)) {
+                Object exhausted_folded = Core.fold_chat_response_stream(events);
+                Object exhausted_response = Core.chat_response_to_completion(exhausted_folded);
+                Core._model_call_respond_impl(model_calls, exhausted_response);
+              }
+              Core._model_call_settle_impl(model_calls, Boolean.FALSE, "");
               Object streaming_assertion = Boolean.FALSE;
               Object stream_outputs = new java.util.ArrayList<Object>();
               for (Object exhausted_state : Core.iter(states)) {
@@ -35567,15 +35575,6 @@ final class Core {
     return value;
   }
 
-  static Object _parse_text_contract_output_impl(Object content, Object output_fields, Object strict_mode) {
-    axirCoverageMark("_parse_text_contract_output_impl");
-    Object out = new java.util.LinkedHashMap<String, Object>();
-    Object values = Core._stream_text_extract_values_impl(content, output_fields, strict_mode);
-    Core.set(out, "values", values);
-    Core.set(out, "extracted", Boolean.TRUE);
-    return out;
-  }
-
   static Object _stream_json_strings_for_fields_impl(Object fields_map, Object values) {
     axirCoverageMark("_stream_json_strings_for_fields_impl");
     Object nested_fields = Core._stream_json_nested_fields_impl(fields_map);
@@ -35589,6 +35588,15 @@ final class Core {
       }
     }
     return null;
+  }
+
+  static Object _parse_text_contract_output_impl(Object content, Object output_fields, Object strict_mode) {
+    axirCoverageMark("_parse_text_contract_output_impl");
+    Object out = new java.util.LinkedHashMap<String, Object>();
+    Object values = Core._stream_text_extract_values_impl(content, output_fields, strict_mode);
+    Core.set(out, "values", values);
+    Core.set(out, "extracted", Boolean.TRUE);
+    return out;
   }
 
   static Object _generate_failed_impl(Object error) {
@@ -35646,6 +35654,19 @@ final class Core {
     return wrapped;
   }
 
+  static Object _stream_state_impl(Object index) {
+    axirCoverageMark("_stream_state_impl");
+    Object state = new java.util.LinkedHashMap<String, Object>();
+    Core.set(state, "index", index);
+    Core.set(state, "content", "");
+    Object values = new java.util.LinkedHashMap<String, Object>();
+    Core.set(state, "values", values);
+    Object xstate = Core._stream_text_state_impl();
+    Core.set(state, "xstate", xstate);
+    Core.set(state, "last_parse_length", 0);
+    return state;
+  }
+
   static Object _attempt_output_impl(Object response) {
     axirCoverageMark("_attempt_output_impl");
     Object empty_results = new java.util.ArrayList<Object>();
@@ -35668,44 +35689,6 @@ final class Core {
     }
     Object joined = Core.stringJoin("\n---\n", contents);
     return joined;
-  }
-
-  static Object _stream_state_impl(Object index) {
-    axirCoverageMark("_stream_state_impl");
-    Object state = new java.util.LinkedHashMap<String, Object>();
-    Core.set(state, "index", index);
-    Core.set(state, "content", "");
-    Object values = new java.util.LinkedHashMap<String, Object>();
-    Core.set(state, "values", values);
-    Object xstate = Core._stream_text_state_impl();
-    Core.set(state, "xstate", xstate);
-    Core.set(state, "last_parse_length", 0);
-    return state;
-  }
-
-  static Object _max_tokens_error_impl(Object response) {
-    axirCoverageMark("_max_tokens_error_impl");
-    Object empty_results = new java.util.ArrayList<Object>();
-    Object completions = Core.get(response, "results", empty_results);
-    Object count = Core.len(completions);
-    Object single = Core.eq(count, 0);
-    if (Core.truthy(single)) {
-      completions = new java.util.ArrayList<Object>();
-      Core.append(completions, response);
-    }
-    for (Object completion : Core.iter(completions)) {
-      Object finish_snake = Core.get(completion, "finish_reason", null);
-      Object finish = Core.get(completion, "finishReason", finish_snake);
-      Object cut = Core.eq(finish, "length");
-      if (Core.truthy(cut)) {
-        Object content = Core.get(completion, "content", "");
-        Object message = Core.add("Max tokens reached before completion\nContent: ", content);
-        Object error = Core.runtimeError(message);
-        return error;
-      }
-    }
-    Object none = Core.none();
-    return none;
   }
 
   static Object _stream_merge_value_impl(Object base, Object has_base, Object delta) {
@@ -35743,17 +35726,29 @@ final class Core {
     return delta;
   }
 
-  static Object _strict_mode_option_impl(Object base_options, Object options) {
-    axirCoverageMark("_strict_mode_option_impl");
-    Object empty = new java.util.LinkedHashMap<String, Object>();
-    Object call_options = Core.mapMerge(empty, options);
-    Object gen_options = Core.mapMerge(empty, base_options);
-    Object gen_snake = Core.get(gen_options, "strict_mode", Boolean.FALSE);
-    Object gen_strict = Core.get(gen_options, "strictMode", gen_snake);
-    Object call_snake = Core.get(call_options, "strict_mode", gen_strict);
-    Object strict = Core.get(call_options, "strictMode", call_snake);
-    Object strict_mode = Core.truthyValue(strict);
-    return strict_mode;
+  static Object _max_tokens_error_impl(Object response) {
+    axirCoverageMark("_max_tokens_error_impl");
+    Object empty_results = new java.util.ArrayList<Object>();
+    Object completions = Core.get(response, "results", empty_results);
+    Object count = Core.len(completions);
+    Object single = Core.eq(count, 0);
+    if (Core.truthy(single)) {
+      completions = new java.util.ArrayList<Object>();
+      Core.append(completions, response);
+    }
+    for (Object completion : Core.iter(completions)) {
+      Object finish_snake = Core.get(completion, "finish_reason", null);
+      Object finish = Core.get(completion, "finishReason", finish_snake);
+      Object cut = Core.eq(finish, "length");
+      if (Core.truthy(cut)) {
+        Object content = Core.get(completion, "content", "");
+        Object message = Core.add("Max tokens reached before completion\nContent: ", content);
+        Object error = Core.runtimeError(message);
+        return error;
+      }
+    }
+    Object none = Core.none();
+    return none;
   }
 
   static Object _stream_commit_delta_impl(Object committed, Object current, Object delta) {
@@ -35825,6 +35820,19 @@ final class Core {
       }
     }
     return effective;
+  }
+
+  static Object _strict_mode_option_impl(Object base_options, Object options) {
+    axirCoverageMark("_strict_mode_option_impl");
+    Object empty = new java.util.LinkedHashMap<String, Object>();
+    Object call_options = Core.mapMerge(empty, options);
+    Object gen_options = Core.mapMerge(empty, base_options);
+    Object gen_snake = Core.get(gen_options, "strict_mode", Boolean.FALSE);
+    Object gen_strict = Core.get(gen_options, "strictMode", gen_snake);
+    Object call_snake = Core.get(call_options, "strict_mode", gen_strict);
+    Object strict = Core.get(call_options, "strictMode", call_snake);
+    Object strict_mode = Core.truthyValue(strict);
+    return strict_mode;
   }
 
   static Object _feedback_message_impl(Object text) {
@@ -36089,14 +36097,6 @@ final class Core {
     return lookup;
   }
 
-  static Object _cache_lookup_option_impl(Object options) {
-    axirCoverageMark("_cache_lookup_option_impl");
-    Object empty = new java.util.LinkedHashMap<String, Object>();
-    Object call_options = Core.mapMerge(empty, options);
-    Object lookup = Core.get(call_options, "_ax_cache_lookup", null);
-    return lookup;
-  }
-
   static Object _stream_marker_incomplete_impl(Object marker) {
     axirCoverageMark("_stream_marker_incomplete_impl");
     Object no_marker = Core.isNone(marker);
@@ -36112,31 +36112,12 @@ final class Core {
     return open;
   }
 
-  static Object _apply_control_updates_impl(Object gen, Object messages, Object runtime_options, Object updates) {
-    axirCoverageMark("_apply_control_updates_impl");
-    Object steers = new java.util.ArrayList<Object>();
-    for (Object update : Core.iter(updates)) {
-      Object kind = Core.get(update, "type", "");
-      Object is_steer = Core.eq(kind, "steer");
-      if (Core.truthy(is_steer)) {
-        Object text = Core.get(update, "text", "");
-        Object message = new java.util.LinkedHashMap<String, Object>();
-        Core.set(message, "role", "user");
-        Core.set(message, "content", text);
-        Core.append(messages, message);
-        Core.append(steers, message);
-      }
-      if (!Core.truthy(is_steer)) {
-        Object level = Core.get(update, "level", null);
-        Core.set(runtime_options, "thinkingTokenBudget", level);
-      }
-    }
-    Object steer_count = Core.len(steers);
-    Object has_steers = Core.gt(steer_count, 0);
-    if (Core.truthy(has_steers)) {
-      Core.axgenMemoryAddRequest(gen, steers);
-    }
-    return messages;
+  static Object _cache_lookup_option_impl(Object options) {
+    axirCoverageMark("_cache_lookup_option_impl");
+    Object empty = new java.util.LinkedHashMap<String, Object>();
+    Object call_options = Core.mapMerge(empty, options);
+    Object lookup = Core.get(call_options, "_ax_cache_lookup", null);
+    return lookup;
   }
 
   static Object _stream_apply_structured_impl(Object state, Object fields, Object parsed, Object marker, Object held) {
@@ -36172,6 +36153,33 @@ final class Core {
       Core.append(deltas, visible);
     }
     return deltas;
+  }
+
+  static Object _apply_control_updates_impl(Object gen, Object messages, Object runtime_options, Object updates) {
+    axirCoverageMark("_apply_control_updates_impl");
+    Object steers = new java.util.ArrayList<Object>();
+    for (Object update : Core.iter(updates)) {
+      Object kind = Core.get(update, "type", "");
+      Object is_steer = Core.eq(kind, "steer");
+      if (Core.truthy(is_steer)) {
+        Object text = Core.get(update, "text", "");
+        Object message = new java.util.LinkedHashMap<String, Object>();
+        Core.set(message, "role", "user");
+        Core.set(message, "content", text);
+        Core.append(messages, message);
+        Core.append(steers, message);
+      }
+      if (!Core.truthy(is_steer)) {
+        Object level = Core.get(update, "level", null);
+        Core.set(runtime_options, "thinkingTokenBudget", level);
+      }
+    }
+    Object steer_count = Core.len(steers);
+    Object has_steers = Core.gt(steer_count, 0);
+    if (Core.truthy(has_steers)) {
+      Core.axgenMemoryAddRequest(gen, steers);
+    }
+    return messages;
   }
 
   static Object _structured_output_render_options_impl(Object selection) {
@@ -36814,49 +36822,6 @@ final class Core {
     return null;
   }
 
-  static Object _parse_answer_outputs(Object gen, Object output_fields, Object response, Object validate_exact_json, Object thought_field, Object thought_prefix, Object text_contract, Object strict_mode, Object parse_state) {
-    axirCoverageMark("_parse_answer_outputs");
-    Object empty_results = new java.util.ArrayList<Object>();
-    Object completions = Core.get(response, "results", empty_results);
-    Object completion_count = Core.len(completions);
-    Object missing_completions = Core.eq(completion_count, 0);
-    if (Core.truthy(missing_completions)) {
-      completions = new java.util.ArrayList<Object>();
-      Core.append(completions, response);
-    }
-    Object earlier = new java.util.ArrayList<Object>();
-    for (Object completion : Core.iter(completions)) {
-      Object content = Core.get(completion, "content", "");
-      Object has_content = Core.truthyValue(content);
-      Object no_content = Core.not(has_content);
-      Object finish_snake = Core.get(completion, "finish_reason", null);
-      Object finish = Core.get(completion, "finishReason", finish_snake);
-      Object cut = Core.eq(finish, "length");
-      Object empty_cut = Core.and(no_content, cut);
-      if (Core.truthy(empty_cut)) {
-        Object earlier_count = Core.len(earlier);
-        Object has_earlier = Core.gt(earlier_count, 0);
-        if (Core.truthy(has_earlier)) {
-          Object earlier_response = new java.util.LinkedHashMap<String, Object>();
-          Core.set(earlier_response, "results", earlier);
-          Object earlier_bundle = Core._parse_sample_outputs(gen, output_fields, earlier_response, validate_exact_json, thought_field, thought_prefix, text_contract, strict_mode, parse_state);
-          Object earlier_failure = Core.get(earlier_bundle, "assertion_failure", null);
-          Object earlier_failed = Core.isNotNone(earlier_failure);
-          if (Core.truthy(earlier_failed)) {
-            return earlier_bundle;
-          }
-        }
-        Object cut_error = Core.runtimeError("Max tokens reached before completion\nContent: ");
-        Object cut_bundle = new java.util.LinkedHashMap<String, Object>();
-        Core.set(cut_bundle, "assertion_failure", cut_error);
-        return cut_bundle;
-      }
-      Core.append(earlier, completion);
-    }
-    Object parsed = Core._parse_sample_outputs(gen, output_fields, response, validate_exact_json, thought_field, thought_prefix, text_contract, strict_mode, parse_state);
-    return parsed;
-  }
-
   static Object _stream_finalize_impl(Object gen, Object config, Object ctx, Object state) {
     axirCoverageMark("_stream_finalize_impl");
     Object out = new java.util.LinkedHashMap<String, Object>();
@@ -36982,6 +36947,49 @@ final class Core {
     Core.set(out, "feedback", feedback);
     Core.set(out, "output", transformed);
     return out;
+  }
+
+  static Object _parse_answer_outputs(Object gen, Object output_fields, Object response, Object validate_exact_json, Object thought_field, Object thought_prefix, Object text_contract, Object strict_mode, Object parse_state) {
+    axirCoverageMark("_parse_answer_outputs");
+    Object empty_results = new java.util.ArrayList<Object>();
+    Object completions = Core.get(response, "results", empty_results);
+    Object completion_count = Core.len(completions);
+    Object missing_completions = Core.eq(completion_count, 0);
+    if (Core.truthy(missing_completions)) {
+      completions = new java.util.ArrayList<Object>();
+      Core.append(completions, response);
+    }
+    Object earlier = new java.util.ArrayList<Object>();
+    for (Object completion : Core.iter(completions)) {
+      Object content = Core.get(completion, "content", "");
+      Object has_content = Core.truthyValue(content);
+      Object no_content = Core.not(has_content);
+      Object finish_snake = Core.get(completion, "finish_reason", null);
+      Object finish = Core.get(completion, "finishReason", finish_snake);
+      Object cut = Core.eq(finish, "length");
+      Object empty_cut = Core.and(no_content, cut);
+      if (Core.truthy(empty_cut)) {
+        Object earlier_count = Core.len(earlier);
+        Object has_earlier = Core.gt(earlier_count, 0);
+        if (Core.truthy(has_earlier)) {
+          Object earlier_response = new java.util.LinkedHashMap<String, Object>();
+          Core.set(earlier_response, "results", earlier);
+          Object earlier_bundle = Core._parse_sample_outputs(gen, output_fields, earlier_response, validate_exact_json, thought_field, thought_prefix, text_contract, strict_mode, parse_state);
+          Object earlier_failure = Core.get(earlier_bundle, "assertion_failure", null);
+          Object earlier_failed = Core.isNotNone(earlier_failure);
+          if (Core.truthy(earlier_failed)) {
+            return earlier_bundle;
+          }
+        }
+        Object cut_error = Core.runtimeError("Max tokens reached before completion\nContent: ");
+        Object cut_bundle = new java.util.LinkedHashMap<String, Object>();
+        Core.set(cut_bundle, "assertion_failure", cut_error);
+        return cut_bundle;
+      }
+      Core.append(earlier, completion);
+    }
+    Object parsed = Core._parse_sample_outputs(gen, output_fields, response, validate_exact_json, thought_field, thought_prefix, text_contract, strict_mode, parse_state);
+    return parsed;
   }
 
   static Object _stream_result_impl(Object run, Object options) {

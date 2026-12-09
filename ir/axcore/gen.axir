@@ -1234,6 +1234,11 @@ module @ax.gen version "0.1" {
             core.if %refusal { core.raise %validation_error }
             %retries_exhausted = core.call intrinsic.gte(%attempt, %validation_retries)
             core.if %retries_exhausted {
+              // The last refused reply is settled before the forward fails:
+              // a port may record through a copy of the options, which no
+              // later call of the recorder would see. No retry follows, so
+              // it carries no correction.
+              core.call @model_call_settle_impl(%model_calls, false, "")
               %output_text = core.call @attempt_output_impl(%response)
               %validation_exhausted = core.call @unable_to_fix_impl(%validation_error, %output_text)
               core.raise %validation_exhausted
@@ -2790,6 +2795,15 @@ module @ax.gen version "0.1" {
               }
               %retries_exhausted = core.call intrinsic.gte(%attempt, %validation_retries)
               core.if %retries_exhausted {
+                // The last refused reply is recorded and settled before the
+                // forward fails, as in forward; it carries no correction.
+                %exhausted_unrecorded = core.call intrinsic.not(%recorded)
+                core.if %exhausted_unrecorded {
+                  %exhausted_folded = core.call @fold_chat_response_stream(%events)
+                  %exhausted_response = core.call @chat_response_to_completion(%exhausted_folded)
+                  core.call @model_call_respond_impl(%model_calls, %exhausted_response)
+                }
+                core.call @model_call_settle_impl(%model_calls, false, "")
                 // As in TS, an exhausted streaming assertion surfaces as it is;
                 // other exhausted retries are "Unable to fix" failures.
                 %streaming_assertion = core.let false

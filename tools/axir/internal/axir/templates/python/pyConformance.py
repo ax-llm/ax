@@ -2949,6 +2949,7 @@ def _run_agent_forward(fixture):
                 _assert_subset(exc.state, fixture["expected_clarification_state"], "clarification state")
             if ag is not None:
                 _assert_agent_trace(ag, fixture)
+            _assert_agent_turn_records(fixture, ag, turn_records)
             _assert_agent_run_projections(fixture, ag, client, stream_deltas, control_events, observer_calls, observer_marks)
             return
         raise
@@ -2957,6 +2958,8 @@ def _run_agent_forward(fixture):
         if expected and expected in str(exc):
             if ag is not None:
                 _assert_agent_trace(ag, fixture)
+            # A run that fails still hands over a record for every call.
+            _assert_agent_turn_records(fixture, ag, turn_records)
             _assert_agent_run_projections(fixture, ag, client, stream_deltas, control_events, observer_calls, observer_marks)
             return
         raise
@@ -3007,8 +3010,7 @@ def _run_agent_forward(fixture):
             options = options or {}
             identities.append(options.get("stageIdentity", options.get("stage_identity")))
         _assert_equal(identities, fixture["expected_chat_stage_identities"], "chat stage identities")
-    if "expected_turn_records" in fixture:
-        _assert_equal(turn_records, fixture["expected_turn_records"], "turn records")
+    _assert_agent_turn_records(fixture, ag, turn_records)
     for stage, expected_contract in (fixture.get("expected_reply_contracts") or {}).items():
         _assert_equal(ag.get_reply_contract(stage), expected_contract, f"{stage} reply contract")
     projection = fixture.get("exact_observable_projection") or {}
@@ -3180,6 +3182,11 @@ def _assert_agent_run_projections(fixture, ag, client, deltas, control_events, o
     if "expected_chat_log_shape" in fixture and ag is not None:
         shape = [{"name": entry.get("name"), "stage": entry.get("stage")} for entry in ag.get_chat_log()]
         _assert_equal(shape, fixture["expected_chat_log_shape"], "agent chat log shape")
+
+
+def _assert_agent_turn_records(fixture, ag, turn_records):
+    if "expected_turn_records" in fixture:
+        _assert_equal(turn_records, fixture["expected_turn_records"], "turn records")
 
 
 def _assert_agent_trace(ag, fixture):

@@ -168,6 +168,47 @@ describe('turn records', () => {
     );
   });
 
+  it('records the last refused call of a failed run, with no correction', async () => {
+    const records: AxTurnRecord[] = [];
+    const ai = new AxMockAIService<string>({
+      features: { functions: false, streaming: false },
+      chatResponse: async ({ chatPrompt }) => {
+        const system = String(chatPrompt[0]?.content ?? '');
+        if (
+          system.includes('You (`distiller`)') ||
+          system.includes('You (`executor`)')
+        ) {
+          return reply('Javascript Code: await final("Report the value", {})');
+        }
+        return reply('Answer: two');
+      },
+    });
+    const program = agent('task:string -> answer:number', {
+      functionDiscovery: false,
+      directResponse: 'off',
+    });
+    await expect(
+      program.forward(
+        ai,
+        { task: 'x' },
+        {
+          maxRetries: 1,
+          onTurnRecord: (record) => {
+            records.push(record as AxTurnRecord);
+          },
+        }
+      )
+    ).rejects.toThrow();
+    const responder = records.filter(
+      (record) => record.identity.stage === 'responder'
+    );
+    expect(responder.map((record) => record.accepted)).toEqual([false, false]);
+    // The first refusal's correction was sent with the retry; the last one's
+    // never was.
+    expect(responder[0]!.correction).toBeTruthy();
+    expect(responder[1]!.correction).toBeUndefined();
+  });
+
   it('ends the run when onTurnRecord throws', async () => {
     const ai = new AxMockAIService<string>({
       features: { functions: false, streaming: false },
