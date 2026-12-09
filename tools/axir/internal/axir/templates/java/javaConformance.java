@@ -107,7 +107,7 @@ public final class Conformance {
       if (!responses.isEmpty() && Core.asMap(responses.get(0)).containsKey("stream")) {
         chatCalls++;
         requests.add(sentRequest(request));
-        chatOptions.add(new LinkedHashMap<>());
+        chatOptions.add(new LinkedHashMap<>(openingStreamOptions()));
         noteRequest();
         List<Object> chunks = Core.asList(Core.asMap(responses.remove(0)).get("stream"));
         return () -> new java.util.Iterator<Map<String, Object>>() {
@@ -127,7 +127,7 @@ public final class Conformance {
         for (Object event : streamEvents) out.add(Core.asMap(event));
         return out;
       }
-      return List.of(doChat(request, Map.of()));
+      return List.of(doChat(request, new LinkedHashMap<>(openingStreamOptions())));
     }
 
     public Map<String, Object> transcribe(Map<String, Object> request) {

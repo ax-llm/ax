@@ -73,6 +73,36 @@ public abstract class AxBaseAI implements AxAIService {
     return chat(request, Map.of());
   }
 
+  // The call options of the stream being opened on this thread. A service
+  // without streaming of its own answers a stream with one chat() reply, and
+  // that reply gets the caller's options (stage identity, model choice,
+  // cancellation) as a plain chat() call would.
+  private static final ThreadLocal<Map<String, Object>> OPENING_STREAM_OPTIONS = new ThreadLocal<>();
+
+  @Override
+  public AxChatStream openStream(Map<String, Object> request, Map<String, Object> callOptions, AxCancellationToken cancellation) throws Exception {
+    Map<String, Object> previous = OPENING_STREAM_OPTIONS.get();
+    OPENING_STREAM_OPTIONS.set(callOptions == null ? Map.of() : callOptions);
+    try {
+      return openStream(request, cancellation);
+    } finally {
+      if (previous == null) OPENING_STREAM_OPTIONS.remove(); else OPENING_STREAM_OPTIONS.set(previous);
+    }
+  }
+
+  /** The call options of the stream being opened on this thread; empty outside openStream. */
+  protected static Map<String, Object> openingStreamOptions() {
+    Map<String, Object> value = OPENING_STREAM_OPTIONS.get();
+    return value == null ? Map.of() : value;
+  }
+
+  @Override
+  public Iterable<Map<String, Object>> stream(Map<String, Object> request) throws Exception {
+    Map<String, Object> callOptions = new LinkedHashMap<>(openingStreamOptions());
+    callOptions.remove("stream");
+    return AxChatStream.lazy(() -> AxChatStream.fromIterable(java.util.List.of(chat(request, callOptions))));
+  }
+
   // A key from the client's model list stands for that entry's model and brings
   // the entry's defaults underneath the caller's settings. Returns the resolved
   // "request" and "options".
