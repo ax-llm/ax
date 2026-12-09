@@ -20,6 +20,7 @@ import {
   generateCheckpointSummaryAsync,
   getPromptFacingActionLogEntries,
 } from '../contextManager.js';
+import { resolvePromptLayout } from './appendPrompt.js';
 import { renderDiscoveryPromptMarkdown } from './discoveryHelpers.js';
 import { renderGuidanceLog } from './guidanceHelpers.js';
 import { renderMemoriesPromptMarkdown } from './memoriesHelpers.js';
@@ -120,6 +121,9 @@ export function buildActorLoopSetup(
     getRuntimeStateSummary,
   } = deps;
 
+  const appendLayout =
+    contextStage === 'executor' &&
+    resolvePromptLayout(s.options?.promptLayout) === 'append';
   const getPromptFacingEntries = () =>
     getPromptFacingActionLogEntries(actionLogEntries);
   const compactOlderObservations =
@@ -342,7 +346,12 @@ export function buildActorLoopSetup(
       return changed;
     };
 
-    if (!runtimeContext.effectiveContextConfig.checkpoints.enabled) {
+    // The append layout never shows a checkpoint summary to the executor,
+    // so it makes none.
+    if (
+      !runtimeContext.effectiveContextConfig.checkpoints.enabled ||
+      appendLayout
+    ) {
       return applyNext(undefined, 'disabled');
     }
 

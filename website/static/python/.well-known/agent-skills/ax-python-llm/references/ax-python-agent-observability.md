@@ -70,6 +70,7 @@ Set `on_turn_record` (a callable taking the record dict) in the agent's forward 
 - `AxAgent.reply_contract_for(signature, options, "executor")` returns the same contract from the agent's signature and options, without an agent or a run, for an agent built per run.
 - An AxGen takes the same option: its calls carry its `stage` option as their stage (`gen` by default, `componentId` `gen.<stage>`), and its reply contract lists its `outputFields`. An AxFlow labels each node's calls with the node name (`componentId` `flow.node.<name>`, `turn` counting that node's runs in the forward), so a trainer can train chosen nodes.
 - Records and contracts are the same in every Ax language, including TypeScript's `onTurnRecord` and `getReplyContract`.
+- By default each executor turn's prompt is rendered afresh, so a later turn's `messages` do not extend the earlier turn's. Set `"prompt_layout": "append"` in the agent's options when a trainer needs one token sequence per run: each later executor turn then sends the previous turn's `messages`, its `reply` as an assistant message, and one user message with the turn's result and the inputs that changed. The action log is not compacted in that layout and executor checkpoint summaries are off; a reply that came as a function call starts a fresh prompt. The distiller and responder keep the default layout.
 
 ## Relevant API Surface
 

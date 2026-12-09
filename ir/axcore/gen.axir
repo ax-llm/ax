@@ -485,6 +485,30 @@ module @ax.gen version "0.1" {
     }
   }
 
+  op ax.gen.semantic @prompt_override_impl {
+    attr core_kind = "func"
+    attr emit_module = "gen"
+    attr private = true
+    tag "src/ax/dsp/modelCallRecorder.ts#promptOverrideKey"
+    type signature = "(json) -> json"
+    body @entry(%runtime_options: json) {
+      // An agent's append prompt layout passes the chat prompt to send under
+      // this private key, in place of the one the forward would render: the
+      // previous turn's prompt, its reply and what is new. The forward takes
+      // it off its own options, so it never reaches the AI service.
+      %override = core.get %runtime_options["_ax_prompt_override"] default null
+      core.call intrinsic.map.delete(%runtime_options, "_ax_prompt_override")
+      %is_list = core.type_is %override type "list"
+      core.if %is_list {
+        %copy_text = core.call intrinsic.json.stringify(%override)
+        %copy = core.call intrinsic.json.parse(%copy_text)
+        core.return %copy
+      }
+      %none = core.call intrinsic.none()
+      core.return %none
+    }
+  }
+
   op ax.gen.semantic @model_call_begin_impl {
     attr core_kind = "func"
     attr emit_module = "gen"
@@ -1115,6 +1139,7 @@ module @ax.gen version "0.1" {
       %base_options = core.get %gen["options"]
       %runtime_options = core.call @merge_attributed_options(%base_options, %options)
       %model_calls = core.call @model_call_recorder_impl(%runtime_options)
+      %prompt_override = core.call @prompt_override_impl(%runtime_options)
       core.call @apply_model_config_option_impl(%runtime_options, %base_options, %options)
       // TS forward reads its cachingFunction first: a stored output comes
       // back without a request, and an error from the read propagates. A
@@ -1194,6 +1219,12 @@ module @ax.gen version "0.1" {
           core.append %ordered_messages, %message
         }
         %message_index = core.call intrinsic.add(%message_index, 1)
+      }
+      // The agent's append layout sends its own prompt: it already holds
+      // everything the first turn's render put in it.
+      %has_prompt_override = core.type_is %prompt_override type "list"
+      core.if %has_prompt_override {
+        %ordered_messages = core.let %prompt_override
       }
       %output_fields = core.get %signature["output_fields"]
       %output_fields = core.call @date_parse_fields_impl(%output_fields, %base_options, %options)
@@ -2484,6 +2515,7 @@ module @ax.gen version "0.1" {
       %base_options = core.get %gen["options"]
       %runtime_options = core.call @merge_attributed_options(%base_options, %options)
       %model_calls = core.call @model_call_recorder_impl(%runtime_options)
+      %prompt_override = core.call @prompt_override_impl(%runtime_options)
       core.call @apply_model_config_option_impl(%runtime_options, %base_options, %options)
       core.set %runtime_options["stream"] = true
       // TS streamingForward reads its cachingFunction first and ignores an
@@ -2559,6 +2591,12 @@ module @ax.gen version "0.1" {
           core.append %ordered_messages, %message
         }
         %message_index = core.call intrinsic.add(%message_index, 1)
+      }
+      // The agent's append layout sends its own prompt: it already holds
+      // everything the first turn's render put in it.
+      %has_prompt_override = core.type_is %prompt_override type "list"
+      core.if %has_prompt_override {
+        %ordered_messages = core.let %prompt_override
       }
       %output_fields = core.get %signature["output_fields"]
       %output_fields = core.call @date_parse_fields_impl(%output_fields, %base_options, %options)

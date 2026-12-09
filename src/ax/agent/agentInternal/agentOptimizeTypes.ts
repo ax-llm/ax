@@ -209,6 +209,13 @@ export type AxAgentPlaybookOptions = {
   | 'auto'
 >;
 
+/**
+ * How the executor's prompt is built from one turn to the next: rendered
+ * afresh every turn (`'fresh'`, the default), or extended by adding the
+ * model's reply and what is new to the end (`'append'`).
+ */
+export type AxAgentPromptLayout = 'fresh' | 'append';
+
 export type AxAgentOptions<IN extends AxGenIn = AxGenIn> = Omit<
   AxProgramForwardOptions<string>,
   'functions' | 'description' | 'onFunctionCall'
@@ -467,6 +474,24 @@ export type AxAgentOptions<IN extends AxGenIn = AxGenIn> = Omit<
   maxEvidenceChars?: number;
   /** Context replay, checkpointing, and runtime-state policy. */
   contextPolicy?: AxContextPolicyConfig;
+  /**
+   * How the executor's prompt is built from one turn to the next.
+   *
+   * - `'fresh'` (default): every turn renders the prompt afresh from the
+   *   current action log, guidance, runtime state and context pressure.
+   * - `'append'`: the first turn renders as usual. Every later turn sends the
+   *   previous turn's prompt unchanged, then the model's reply as an assistant
+   *   message, then a user message with what is new: the turn's result, and
+   *   any input field whose value changed since the model last saw it
+   *   (guidance, live runtime state, discovered docs, loaded skills,
+   *   memories). Each prompt extends the one before it, so a trainer can
+   *   train every turn of a run as one sequence and a provider can reuse the
+   *   whole earlier prompt from its cache. The prompt grows every turn: the
+   *   action log is never compacted in it, checkpoint summaries are off for
+   *   the executor, and no context-pressure hint follows the first turn. A
+   *   turn whose reply came as a function call is followed by a fresh prompt.
+   */
+  promptLayout?: AxAgentPromptLayout;
   /** Default options for the internal checkpoint summarizer. */
   summarizerOptions?: Omit<AxProgramForwardOptions<string>, 'functions'>;
   /**

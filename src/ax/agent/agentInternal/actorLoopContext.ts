@@ -3,6 +3,7 @@ import type {
   CheckpointSummaryState,
 } from '../contextManager.js';
 import type { buildActorLoopSetup } from './actorLoopSetup.js';
+import type { AppendPromptState } from './appendPrompt.js';
 import type {
   AxAgentContextStage,
   AxAgentEvalFunctionCall,
@@ -22,6 +23,8 @@ export interface MutableActorLoopState {
   actorFieldValues: Record<string, unknown>;
   usedMemories: AxAgentUsedMemory[];
   usedSkills: AxAgentUsedSkill[];
+  /** Set when the executor uses the append prompt layout. */
+  appendPrompt?: AppendPromptState;
 }
 
 export interface ActorLoopContext {

@@ -137,6 +137,38 @@ not have this limit: the cookbook adapter and `axllm.train.tinker_sdk` both
 split a run into one training example for each place the prompt stops
 extending, so every trained turn is trained.
 
+To train every turn as one sequence, build the agent with the append prompt
+layout (`prompt_layout="append"` in Python, `promptLayout: 'append'` in
+TypeScript). The executor's first turn is rendered as usual. Each later turn
+sends the previous turn's prompt exactly as it went out, the reply the turn
+used as an assistant message, and one user message with what is new: the
+turn's result, then each input whose value changed since the model last saw
+it (only the added part when a value grew). The result is the action log
+entry without the code, since the reply already holds it. A scripted
+four-turn run trains all four executor turns in one sequence with the append
+layout, and one of four with the default.
+
+What the default layout re-renders each turn is handled like this in the
+append layout:
+
+- The action log is never repeated or compacted in the prompt. A long run's
+  prompt keeps growing, so give it a model with room for it.
+- Checkpoint summaries are off for the executor, since no later turn could
+  show one. The summarized actor log (restore notice and checkpoint summary)
+  and the context-pressure hint appear on the first turn only.
+- The system prompt is the first turn's.
+- A reply cut off at the output limit is asked again with the cut-off note at
+  the end of the new message, and the next turn continues from the prompt
+  that got the reply.
+- A reply that came as a function call (the function-calling output
+  contract) cannot be followed by a user message, so the turn after it is
+  rendered afresh and a new sequence starts. So does a turn whose reply the
+  agent never used.
+
+The distiller and the responder keep the default layout. The same prefix lets
+a provider reuse its prompt cache from turn to turn; with context caching on,
+the cache breakpoint sits on the last reply.
+
 ## 3. Training engine adapters (Python extras)
 
 ### Hugging Face TRL: `pip install axllm[trl]`

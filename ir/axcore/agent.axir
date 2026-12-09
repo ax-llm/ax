@@ -59,6 +59,7 @@ module @ax.agent version "0.1" {
       %callable_inventory = core.call @normalize_agent_callable_inventory(%options)
       %callable_split = core.call @split_agent_callable_inventory(%callable_inventory)
       %auto_upgrade = core.call @resolve_agent_auto_upgrade(%options)
+      %prompt_layout = core.call @resolve_agent_prompt_layout(%options)
       %policy = core.call @normalize_agent_policy(%options)
       %policy_flags = core.call @agent_policy_flags(%options, %callable_split, %auto_upgrade)
       %policy_registry = core.call @agent_policy_registry(%policy, %policy_flags)
@@ -123,6 +124,12 @@ module @ax.agent version "0.1" {
       core.set %state["relevance_ranking_options"] = %relevance_ranking_options
       core.set %state["context_policy"] = %context_policy
       core.set %state["auto_upgrade"] = %auto_upgrade
+      // Kept only when it is not the default, so a default agent's state is
+      // unchanged.
+      %append_layout = core.call intrinsic.eq(%prompt_layout, "append")
+      core.if %append_layout {
+        core.set %state["prompt_layout"] = %prompt_layout
+      }
       %context_map_config = core.get %options["contextMap"] default null
       %has_cm_config = core.call intrinsic.is_not_none(%context_map_config)
       core.if %has_cm_config {
@@ -3132,6 +3139,16 @@ module @ax.agent version "0.1" {
       %policy = core.get %state["context_policy"] default null
       %checkpoints = core.get %policy["checkpoints"] default null
       %enabled = core.get %checkpoints["enabled"] default false
+      // The executor's append layout never shows a checkpoint summary, so it
+      // makes none.
+      %checkpoint_layout = core.get %state["prompt_layout"] default "fresh"
+      %checkpoint_append = core.call intrinsic.eq(%checkpoint_layout, "append")
+      %checkpoint_stage = core.get %state["active_stage"] default "executor"
+      %checkpoint_executor = core.call intrinsic.eq(%checkpoint_stage, "executor")
+      %append_executor = core.call intrinsic.and(%checkpoint_append, %checkpoint_executor)
+      core.if %append_executor {
+        %enabled = core.let false
+      }
       core.if %enabled {
       } else {
         %existing = core.get %state["checkpoint_state"] default null
@@ -9474,12 +9491,18 @@ module @ax.agent version "0.1" {
     attr emit_module = "agent"
     attr private = true
     tag "source:src/ax/agent/agentInternal/turnRecords.ts#StageTurnRecorder"
-    type signature = "(json, json) -> json"
-    body @entry(%turn_options: json, %run_options: json) {
+    type signature = "(json, json, bool) -> json"
+    body @entry(%turn_options: json, %run_options: json, %always: bool) {
       // A run with an onTurnRecord callback records each stage call's model
-      // calls under the call's stage identity. Without one nothing is kept.
-      %callback = core.get %run_options["_ax_turn_record"] default null
+      // calls under the call's stage identity. Without one nothing is kept,
+      // unless the caller needs the call the stage used (the executor's
+      // append prompt layout continues from it).
+      // As in TS, the key the agent moved it to comes first.
+      %callback_snake = core.get %run_options["on_turn_record"] default null
+      %callback_camel = core.get %run_options["onTurnRecord"] default %callback_snake
+      %callback = core.get %run_options["_ax_turn_record"] default %callback_camel
       %wanted = core.call intrinsic.is_not_none(%callback)
+      %wanted = core.call intrinsic.or(%wanted, %always)
       core.if %wanted {} else {
         %none = core.call intrinsic.none()
         core.return %none
@@ -9592,15 +9615,17 @@ module @ax.agent version "0.1" {
     attr emit_module = "agent"
     attr private = true
     tag "source:src/ax/agent/agentInternal/turnRecords.ts#StageTurnRecorder.flush"
-    type signature = "(json, json, json) -> void throws"
+    type signature = "(json, json, json) -> json throws"
     body @entry(%recorder: json, %run_options: json, %outcome: json) {
       // Hands each recorded call to onTurnRecord, in call order. The last
       // accepted call is the reply the stage used: the execution goes on it,
       // or a refusal marks it refused after all (the agent would not run it).
-      // An error from the callback ends the run.
+      // An error from the callback ends the run. Returns the used call, as
+      // recorded, or none.
+      %none_used = core.call intrinsic.none()
       %recording = core.type_is %recorder type "object"
       core.if %recording {} else {
-        core.return
+        core.return %none_used
       }
       %calls = core.call @model_call_take_impl(%recorder)
       %empty_map = core.map
@@ -9613,6 +9638,19 @@ module @ax.agent version "0.1" {
           %used = core.let %index
         }
         %index = core.call intrinsic.add(%index, 1)
+      }
+      %used_call = core.call intrinsic.list.get(%calls, %used, %none_used)
+      %none_found = core.call intrinsic.lt(%used, 0)
+      core.if %none_found {
+        %used_call = core.let %none_used
+      }
+      // As in TS, the key the agent moved it to comes first.
+      %callback_snake = core.get %run_options["on_turn_record"] default null
+      %callback_camel = core.get %run_options["onTurnRecord"] default %callback_snake
+      %callback = core.get %run_options["_ax_turn_record"] default %callback_camel
+      %has_callback = core.call intrinsic.is_not_none(%callback)
+      core.if %has_callback {} else {
+        core.return %used_call
       }
       %refusal = core.get %outcome["refusal"] default null
       %has_refusal = core.type_is %refusal type "string"
@@ -9640,7 +9678,7 @@ module @ax.agent version "0.1" {
         core.call intrinsic.agent.turn_record.emit(%emit_options, %record)
         %position = core.call intrinsic.add(%position, 1)
       }
-      core.return
+      core.return %used_call
     }
   }
 
@@ -9707,7 +9745,7 @@ module @ax.agent version "0.1" {
       // A summarizer call gets a turn record like any stage call, so a
       // trainer that pairs each staged call with its record finds one. Its
       // reply is used when it has text.
-      %recorder = core.call @agent_turn_recorder_new(%summarizer_options, %run_options)
+      %recorder = core.call @agent_turn_recorder_new(%summarizer_options, %run_options, false)
       %recording = core.type_is %recorder type "object"
       core.if %recording {} else {
         core.return
@@ -9719,6 +9757,301 @@ module @ax.agent version "0.1" {
       core.call @model_call_settle_impl(%recorder, %accepted, "")
       %outcome = core.map
       core.call @agent_turn_records_flush(%recorder, %run_options, %outcome)
+      core.return
+    }
+  }
+
+  op ax.agent.policy @resolve_agent_prompt_layout {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    tag "source:src/ax/agent/agentInternal/appendPrompt.ts#resolvePromptLayout"
+    type signature = "(json) -> string throws"
+    body @entry(%options: json) {
+      // How the executor's prompt grows from turn to turn: "fresh" (the
+      // default) renders it again, "append" extends the previous one.
+      %raw_camel = core.get %options["promptLayout"] default null
+      %raw = core.get %options["prompt_layout"] default %raw_camel
+      %unset = core.call intrinsic.is_none(%raw)
+      core.if %unset {
+        core.return "fresh"
+      }
+      %is_fresh = core.call intrinsic.eq(%raw, "fresh")
+      core.if %is_fresh {
+        core.return "fresh"
+      }
+      %is_append = core.call intrinsic.eq(%raw, "append")
+      core.if %is_append {
+        core.return "append"
+      }
+      %raw_text = core.call intrinsic.json.stringify(%raw)
+      %message = core.call intrinsic.string.format("promptLayout must be 'fresh' or 'append', got {}", %raw_text)
+      %error = core.call intrinsic.error.runtime(%message)
+      core.raise %error
+    }
+  }
+
+  op ax.agent.semantic @agent_append_prompt_new {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    tag "source:src/ax/agent/agentInternal/appendPrompt.ts#newAppendPromptState"
+    type signature = "(json) -> json throws"
+    body @entry(%state: json) {
+      // The executor's append layout state, or none with the fresh layout:
+      // the previous prompt and reply to continue from (none when the next
+      // turn renders afresh), each input field as the model last saw it, the
+      // finished turn's results, and the executor's input fields in order.
+      %layout = core.get %state["prompt_layout"] default "fresh"
+      %is_append = core.call intrinsic.eq(%layout, "append")
+      core.if %is_append {} else {
+        %none = core.call intrinsic.none()
+        core.return %none
+      }
+      %empty_list = core.list
+      %fields = core.list
+      %signature_text = core.get %state["executor_signature"] default ""
+      %has_signature = core.call intrinsic.ne(%signature_text, "")
+      core.if %has_signature {
+        %parsed = core.call @parse_signature(%signature_text)
+        %inputs = core.get %parsed["input_fields"] default %empty_list
+        core.for %field in %inputs {
+          %name = core.get %field["name"] default ""
+          %derived_title = core.call intrinsic.string.title_from_camel(%name)
+          %title = core.get %field["title"] default %derived_title
+          %title_missing = core.call intrinsic.is_none(%title)
+          core.if %title_missing {
+            %title = core.let %derived_title
+          }
+          %entry = core.map
+          core.set %entry["name"] = %name
+          core.set %entry["title"] = %title
+          core.append %fields, %entry
+        }
+      }
+      %append_state = core.map
+      %none_messages = core.call intrinsic.none()
+      core.set %append_state["messages"] = %none_messages
+      %shown = core.map
+      core.set %append_state["shown"] = %shown
+      %results = core.list
+      core.set %append_state["results"] = %results
+      core.set %append_state["fields"] = %fields
+      core.return %append_state
+    }
+  }
+
+  op ax.agent.semantic @agent_append_field_text {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    tag "source:src/ax/agent/agentInternal/appendPrompt.ts#fieldText"
+    type signature = "(json) -> string"
+    body @entry(%value: json) {
+      // A field value as text: strings as they are, anything else as JSON.
+      %missing = core.call intrinsic.is_none(%value)
+      core.if %missing {
+        core.return ""
+      }
+      %is_text = core.type_is %value type "string"
+      core.if %is_text {
+        core.return %value
+      }
+      %text = core.call intrinsic.json.stringify(%value)
+      core.return %text
+    }
+  }
+
+  op ax.agent.semantic @agent_append_prompt_note_fresh {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    tag "source:src/ax/agent/agentInternal/appendPrompt.ts#noteFreshValues"
+    type signature = "(json, json) -> void"
+    body @entry(%append_state: json, %values: json) {
+      // A freshly rendered turn showed every value: remember them.
+      %shown = core.map
+      %keys = core.call intrinsic.map.keys(%values)
+      core.for %key in %keys {
+        %value = core.get %values[%key] default null
+        %text = core.call @agent_append_field_text(%value)
+        %has_text = core.call intrinsic.ne(%text, "")
+        core.if %has_text {
+          core.set %shown[%key] = %text
+        }
+      }
+      core.set %append_state["shown"] = %shown
+      core.return
+    }
+  }
+
+  op ax.agent.semantic @agent_append_prompt_observation {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    tag "source:src/ax/agent/agentInternal/appendPrompt.ts#appendObservation"
+    type signature = "(json, json) -> string"
+    body @entry(%append_state: json, %values: json) {
+      // The user message that follows the previous reply: the turn's
+      // results, then each input field, in signature order, whose value
+      // changed since the model last saw it. A value that grew shows only
+      // what was added. The action log is never repeated (each result follows
+      // its reply), nor are the summarized log and context pressure, which
+      // describe the fresh layout's prompt.
+      %empty_list = core.list
+      %empty_map = core.map
+      %sections = core.list
+      %results = core.get %append_state["results"] default %empty_list
+      core.for %result in %results {
+        core.append %sections, %result
+      }
+      %cleared = core.list
+      core.set %append_state["results"] = %cleared
+      %shown = core.get %append_state["shown"] default %empty_map
+      %fields = core.get %append_state["fields"] default %empty_list
+      core.for %field in %fields {
+        %name = core.get %field["name"] default ""
+        %title = core.get %field["title"] default %name
+        %is_action_log = core.call intrinsic.eq(%name, "actionLog")
+        %is_summary = core.call intrinsic.eq(%name, "summarizedActorLog")
+        %is_pressure = core.call intrinsic.eq(%name, "contextPressure")
+        %skipped = core.call intrinsic.or(%is_action_log, %is_summary)
+        %skipped = core.call intrinsic.or(%skipped, %is_pressure)
+        core.if %skipped {
+          core.continue
+        }
+        %value = core.get %values[%name] default null
+        %text = core.call @agent_append_field_text(%value)
+        %empty_text = core.call intrinsic.eq(%text, "")
+        core.if %empty_text {
+          core.continue
+        }
+        %before = core.get %shown[%name] default ""
+        %same = core.call intrinsic.eq(%text, %before)
+        core.if %same {
+          core.continue
+        }
+        core.set %shown[%name] = %text
+        %delta = core.let %text
+        %had_before = core.call intrinsic.ne(%before, "")
+        %grew = core.call intrinsic.string.starts_with(%text, %before)
+        %value_grew = core.call intrinsic.and(%had_before, %grew)
+        core.if %value_grew {
+          %before_length = core.call intrinsic.len(%before)
+          %added = core.call intrinsic.string.slice(%text, %before_length)
+          %delta = core.string_trim %added
+        }
+        %has_delta = core.call intrinsic.ne(%delta, "")
+        core.if %has_delta {
+          %section = core.call intrinsic.string.format("{}: {}", %title, %delta)
+          core.append %sections, %section
+        }
+      }
+      core.set %append_state["shown"] = %shown
+      %section_count = core.call intrinsic.len(%sections)
+      %nothing_new = core.call intrinsic.eq(%section_count, 0)
+      core.if %nothing_new {
+        core.return "(no new output)"
+      }
+      %observation = core.call intrinsic.string.join("\n\n", %sections)
+      core.return %observation
+    }
+  }
+
+  op ax.agent.semantic @agent_append_result_text {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    tag "source:src/ax/agent/agentInternal/appendPrompt.ts#appendResultText"
+    type signature = "(json, json) -> string"
+    body @entry(%state: json, %entry: json) {
+      // A turn's action-log entry as the next prompt shows it: the fresh
+      // layout's rendering without the code block, which the reply before it
+      // already holds.
+      %full = core.call @agent_render_full_action_entry(%state, %entry)
+      %runtime_contract = core.get %state["runtime_contract"] default null
+      %fence = core.get %runtime_contract["code_fence_language"] default "javascript"
+      %js_fence = core.call intrinsic.eq(%fence, "js")
+      core.if %js_fence {
+        %fence = core.let "javascript"
+      }
+      %code = core.get %entry["code"] default ""
+      %head = core.call intrinsic.string.format("```{}\n{}\n```\n", %fence, %code)
+      %has_head = core.call intrinsic.string.starts_with(%full, %head)
+      core.if %has_head {
+        %head_length = core.call intrinsic.len(%head)
+        %rest = core.call intrinsic.string.slice(%full, %head_length)
+        core.return %rest
+      }
+      core.return %full
+    }
+  }
+
+  op ax.agent.semantic @agent_append_prompt_continue {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    tag "source:src/ax/agent/agentInternal/appendPrompt.ts#continueAppendPrompt"
+    type signature = "(json, json, json, json) -> void"
+    body @entry(%state: json, %append_state: json, %used: json, %log_start: json) {
+      // After a turn: the next prompt continues from the call whose reply the
+      // turn used, followed by what the turn added to the action log. Without
+      // such a call, or when its reply came as a function call (which no user
+      // message may follow), the next turn renders afresh.
+      %empty_list = core.list
+      %none = core.call intrinsic.none()
+      %results = core.list
+      core.set %append_state["results"] = %results
+      %has_used = core.type_is %used type "object"
+      core.if %has_used {} else {
+        core.set %append_state["messages"] = %none
+        core.return
+      }
+      %function_calls = core.get %used["functionCalls"] default %empty_list
+      %function_call_count = core.call intrinsic.len(%function_calls)
+      %called = core.call intrinsic.gt(%function_call_count, 0)
+      core.if %called {
+        core.set %append_state["messages"] = %none
+        core.return
+      }
+      %used_messages = core.get %used["messages"] default %empty_list
+      %messages = core.list
+      core.for %message in %used_messages {
+        %role = core.get %message["role"] default ""
+        %is_assistant = core.call intrinsic.eq(%role, "assistant")
+        core.if %is_assistant {
+          %empty_map = core.map
+          %copy = core.call intrinsic.map.merge(%message, %empty_map)
+          core.call intrinsic.map.delete(%copy, "cache")
+          core.append %messages, %copy
+        } else {
+          core.append %messages, %message
+        }
+      }
+      %reply = core.get %used["reply"] default ""
+      %reply_message = core.map
+      core.set %reply_message["role"] = "assistant"
+      core.set %reply_message["content"] = %reply
+      core.append %messages, %reply_message
+      core.set %append_state["messages"] = %messages
+      %entries = core.get %state["action_log"] default %empty_list
+      %position = core.let 0
+      core.for %entry in %entries {
+        %is_new = core.call intrinsic.gte(%position, %log_start)
+        %position = core.call intrinsic.add(%position, 1)
+        core.if %is_new {} else {
+          core.continue
+        }
+        %entry_type = core.get %entry["type"] default ""
+        %is_session_record = core.call intrinsic.eq(%entry_type, "runtime_session")
+        %audit_only = core.get %entry["observed_in_step"] default false
+        %hidden = core.call intrinsic.or(%is_session_record, %audit_only)
+        core.if %hidden {
+          core.continue
+        }
+        %text = core.call @agent_append_result_text(%state, %entry)
+        core.append %results, %text
+      }
       core.return
     }
   }
@@ -10795,7 +11128,7 @@ module @ax.agent version "0.1" {
       // ids against this run's evidence inside the responder's own
       // validation retries.
       core.call @agent_begin_citation_checks(%state, %executor_payload)
-      %responder_recorder = core.call @agent_turn_recorder_new(%responder_options, %options)
+      %responder_recorder = core.call @agent_turn_recorder_new(%responder_options, %options, false)
       %responder_recorded_options = core.call @agent_turn_recorder_attach(%responder_options, %responder_recorder)
       %responder_outcome = core.map
       %responder_output = core.map
@@ -11514,7 +11847,7 @@ module @ax.agent version "0.1" {
           core.set %distiller_request_event["component_id"] = "agent.stage.distiller"
           core.call @agent_record_trace_event(%state, "stage_request", %distiller_request_event)
           %distiller_turn_options = core.call @agent_stage_identity_options(%distiller_options, "distiller", %distiller_step, %options)
-          %distiller_recorder = core.call @agent_turn_recorder_new(%distiller_turn_options, %options)
+          %distiller_recorder = core.call @agent_turn_recorder_new(%distiller_turn_options, %options, false)
           %distiller_turn_options = core.call @agent_turn_recorder_attach(%distiller_turn_options, %distiller_recorder)
           %distiller_output = core.map
           core.try {
@@ -11609,7 +11942,7 @@ module @ax.agent version "0.1" {
         core.set %distiller_request_event["component_id"] = "agent.stage.distiller"
         core.call @agent_record_trace_event(%state, "stage_request", %distiller_request_event)
         %distiller_turn_options = core.call @agent_stage_identity_options(%distiller_options, "distiller", 0, %options)
-        %distiller_recorder = core.call @agent_turn_recorder_new(%distiller_turn_options, %options)
+        %distiller_recorder = core.call @agent_turn_recorder_new(%distiller_turn_options, %options, false)
         %distiller_turn_options = core.call @agent_turn_recorder_attach(%distiller_turn_options, %distiller_recorder)
         %distiller_output = core.map
         %distiller_outcome = core.map
@@ -11712,6 +12045,10 @@ module @ax.agent version "0.1" {
         }
         %max_steps = core.get %options["max_actor_steps"] default 4
         %step = core.let 0
+        // The executor's append prompt layout: a turn after the first sends
+        // the previous prompt, its reply and a message with what is new.
+        %append_prompt = core.call @agent_append_prompt_new(%state)
+        %append_recording = core.type_is %append_prompt type "object"
         core.loop {
           %too_many = core.call intrinsic.gte(%step, %max_steps)
           core.if %too_many {
@@ -11730,8 +12067,31 @@ module @ax.agent version "0.1" {
           core.set %executor_request_event["component_id"] = "agent.stage.executor"
           core.call @agent_record_trace_event(%state, "stage_request", %executor_request_event)
           %executor_turn_options = core.call @agent_stage_identity_options(%executor_options, "executor", %step, %options)
-          %executor_recorder = core.call @agent_turn_recorder_new(%executor_turn_options, %options)
+          %executor_recorder = core.call @agent_turn_recorder_new(%executor_turn_options, %options, %append_recording)
           %executor_turn_options = core.call @agent_turn_recorder_attach(%executor_turn_options, %executor_recorder)
+          %turn_log_empty = core.list
+          %turn_log = core.get %state["action_log"] default %turn_log_empty
+          %turn_log_start = core.call intrinsic.len(%turn_log)
+          core.if %append_recording {
+            %appended_messages = core.get %append_prompt["messages"] default null
+            %continues = core.type_is %appended_messages type "list"
+            core.if %continues {
+              %observation = core.call @agent_append_prompt_observation(%append_prompt, %executor_values)
+              %override = core.list
+              core.for %appended_message in %appended_messages {
+                core.append %override, %appended_message
+              }
+              %observation_message = core.map
+              core.set %observation_message["role"] = "user"
+              core.set %observation_message["content"] = %observation
+              core.append %override, %observation_message
+              %override_options = core.map
+              %executor_turn_options = core.call intrinsic.map.merge(%executor_turn_options, %override_options)
+              core.set %executor_turn_options["_ax_prompt_override"] = %override
+            } else {
+              core.call @agent_append_prompt_note_fresh(%append_prompt, %executor_values)
+            }
+          }
           %executor_output = core.map
           core.try {
             %executor_forwarded = core.call @agent_actor_stage_forward(%state, "executor", %executor, %client, %executor_values, %executor_turn_options)
@@ -11760,7 +12120,10 @@ module @ax.agent version "0.1" {
             %fence_refusal = core.get %fence_action["output"] default ""
             %fence_outcome = core.map
             core.set %fence_outcome["refusal"] = %fence_refusal
-            core.call @agent_turn_records_flush(%executor_recorder, %options, %fence_outcome)
+            %fence_used = core.call @agent_turn_records_flush(%executor_recorder, %options, %fence_outcome)
+            core.if %append_recording {
+              core.call @agent_append_prompt_continue(%state, %append_prompt, %fence_used, %turn_log_start)
+            }
             %step = core.call intrinsic.add(%step, 1)
             core.continue
           }
@@ -11775,7 +12138,10 @@ module @ax.agent version "0.1" {
             core.raise %execute_error
           }
           %turn_outcome = core.call @agent_turn_execution(%code, %runtime_step)
-          core.call @agent_turn_records_flush(%executor_recorder, %options, %turn_outcome)
+          %turn_used = core.call @agent_turn_records_flush(%executor_recorder, %options, %turn_outcome)
+          core.if %append_recording {
+            core.call @agent_append_prompt_continue(%state, %append_prompt, %turn_used, %turn_log_start)
+          }
           %session = core.get %state["runtime_session"] default %session
           %exec_step_error = core.get %runtime_step["is_error"] default false
           %exec_step_ok = core.call intrinsic.not(%exec_step_error)
@@ -11808,7 +12174,7 @@ module @ax.agent version "0.1" {
         core.set %executor_request_event["component_id"] = "agent.stage.executor"
         core.call @agent_record_trace_event(%state, "stage_request", %executor_request_event)
         %executor_turn_options = core.call @agent_stage_identity_options(%executor_options, "executor", 0, %options)
-        %executor_recorder = core.call @agent_turn_recorder_new(%executor_turn_options, %options)
+        %executor_recorder = core.call @agent_turn_recorder_new(%executor_turn_options, %options, false)
         %executor_turn_options = core.call @agent_turn_recorder_attach(%executor_turn_options, %executor_recorder)
         %executor_output = core.map
         %executor_outcome = core.map
@@ -12012,7 +12378,7 @@ module @ax.agent version "0.1" {
       %no_citation_version = core.call intrinsic.none()
       core.set %state["stream_citations"] = %no_citations
       core.set %state["stream_citation_version"] = %no_citation_version
-      %responder_recorder = core.call @agent_turn_recorder_new(%responder_options, %options)
+      %responder_recorder = core.call @agent_turn_recorder_new(%responder_options, %options, false)
       %responder_recorded_options = core.call @agent_turn_recorder_attach(%responder_options, %responder_recorder)
       %responder_outcome = core.map
       %responder_output = core.map
@@ -15068,6 +15434,39 @@ module @ax.agent version "0.1" {
       core.loop {
         %attempt_values = core.let %values
         %with_note = core.call intrinsic.gte(%attempt, 2)
+        %attempt_options = core.let %options
+        %prompt_override = core.get %options["_ax_prompt_override"] default null
+        %overridden = core.type_is %prompt_override type "list"
+        %note_in_override = core.call intrinsic.and(%with_note, %overridden)
+        core.if %note_in_override {
+          // The append layout's prompt is given whole: the note goes after
+          // what is new, at the end of its last message.
+          %empty_options = core.map
+          %noted_options = core.call intrinsic.map.merge(%options, %empty_options)
+          %override_text = core.call intrinsic.json.stringify(%prompt_override)
+          %noted_override = core.call intrinsic.json.parse(%override_text)
+          %override_count = core.call intrinsic.len(%noted_override)
+          %last_index = core.call intrinsic.add(%override_count, -1)
+          %noted_messages = core.list
+          %override_position = core.let 0
+          core.for %override_message in %noted_override {
+            %is_last = core.call intrinsic.eq(%override_position, %last_index)
+            core.if %is_last {
+              %last_content = core.get %override_message["content"] default ""
+              %noted_content = core.call intrinsic.string.format("{}\n\n{}", %last_content, "[NOTE: Your last reply could not be used: it was cut off at the output limit or was incomplete, so nothing ran. Think briefly and return a shorter, complete step now; continue the rest on later turns.]")
+              %noted_message = core.map
+              %noted_message = core.call intrinsic.map.merge(%noted_message, %override_message)
+              core.set %noted_message["content"] = %noted_content
+              core.append %noted_messages, %noted_message
+            } else {
+              core.append %noted_messages, %override_message
+            }
+            %override_position = core.call intrinsic.add(%override_position, 1)
+          }
+          core.set %noted_options["_ax_prompt_override"] = %noted_messages
+          %attempt_options = core.let %noted_options
+          %with_note = core.let false
+        }
         core.if %with_note {
           %empty_map = core.map
           %noted_values = core.call intrinsic.map.merge(%values, %empty_map)
@@ -15079,10 +15478,10 @@ module @ax.agent version "0.1" {
         %answered = core.let false
         core.try {
           core.if %is_executor {
-            %executor_reply = core.call @agent_executor_stage_forward(%state, %stage, %client, %attempt_values, %options)
+            %executor_reply = core.call @agent_executor_stage_forward(%state, %stage, %client, %attempt_values, %attempt_options)
             %output = core.let %executor_reply
           } else {
-            %distiller_reply = core.call @agent_controlled_stage_forward(%stage, %client, %attempt_values, %options)
+            %distiller_reply = core.call @agent_controlled_stage_forward(%stage, %client, %attempt_values, %attempt_options)
             %output = core.let %distiller_reply
           }
           %answered = core.let true

@@ -1784,7 +1784,7 @@ export function buildActionLog(entries: readonly ActionLogEntry[]): string {
   return buildActionLogWithPolicy(entries, {});
 }
 
-function renderFullActionReplayEntry(
+export function renderFullActionReplayEntry(
   entry: Readonly<ActionLogEntry>,
   output = entry.output
 ): string {

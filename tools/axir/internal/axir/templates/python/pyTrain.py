@@ -867,8 +867,10 @@ def training_sequence(turns: Sequence[Turn], *, max_completion_tokens: int | Non
     when each turn's prompt extends the sequence so far. With the executor's
     default prompt layout each turn is rendered afresh, so only the first
     trained turn, plus retries after a refused reply (whose prompt is the last
-    one, the refused reply and a correction), extends it. The sequence stops at
-    the first turn that does not; ``coverage`` says how much of the run it is.
+    one, the refused reply and a correction), extends it. With
+    ``prompt_layout="append"`` every executor turn extends the one before it,
+    unless a reply came as a function call. The sequence stops at the first
+    turn that does not; ``coverage`` says how much of the run it is.
 
     Every trained turn needs the ``prompt_ids`` and ``completion_ids`` the
     policy used. Rebuilding them by tokenizing the text again can disagree

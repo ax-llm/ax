@@ -6,7 +6,7 @@
       "type": "archive",
       "description": "Use when writing Java code with `dev.axllm:ax` for using the generated Ax package, factory functions, package docs, examples, and API reference.",
       "url": "ax-java-llm/skill.tar.gz",
-      "digest": "sha256:996972ed8297383657b1a76be9863d5ceafb3f441f4fc35249c80b854caf83ed"
+      "digest": "sha256:45e7232a7fe512219725c48b293bc39021e3a3b36714afcb2fb8e28a234d9e43"
     },
     {
       "name": "ax-java-ai",
@@ -76,7 +76,7 @@
       "type": "skill-md",
       "description": "Use when writing Java code with `dev.axllm:ax` for agent tracing, centralized and multi-tenant usage accounting, action logs, runtime diagnostics, replay, and production debugging.",
       "url": "ax-java-agent-observability/SKILL.md",
-      "digest": "sha256:ed5392002dc3a098c630d99560a89bc7fb310dcde9e37022f4e0f46d6895c4df"
+      "digest": "sha256:620dea0f91b547b8a2aa823eebed7ac89a85880bf4338e9501db5bf5cedd7f03"
     },
     {
       "name": "ax-java-agent-optimize",

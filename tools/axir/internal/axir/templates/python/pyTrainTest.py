@@ -587,6 +587,74 @@ def turn(index, prompt, completion, logprobs=None, trained=True):
                 completion=Completion("x", prompt_ids=prompt, completion_ids=completion, logprobs=logprobs))
 
 
+class NoteSession(LiteralSession):
+    """Also runs ``note('<text>')``, which prints the text and goes on."""
+
+    def execute(self, code, options=None):
+        code = code.strip()
+        match = re.fullmatch(r"note\('([^']*)'\)", code)
+        if match:
+            return {"output": match.group(1)}
+        return super().execute(code, options)
+
+
+class NoteRuntime(LiteralRuntime):
+    def create_session(self, globals, options=None):
+        return NoteSession()
+
+
+def chat_ids(messages):
+    """A toy chat template, one id per character."""
+    text = "".join(f"<|{m['role']}|>{m.get('content') or ''}<|end|>" for m in messages)
+    return [ord(c) for c in text + "<|assistant|>"]
+
+
+def layout_run(layout):
+    """Four executor turns: three notes, then final()."""
+    options = {"runtime": NoteRuntime(), "directResponse": "off"}
+    if layout is not None:
+        options["prompt_layout"] = layout
+    program = agent("question:string -> answer:string", options)
+    seen = []
+
+    def policy(observation):
+        step = len(seen)
+        seen.append(observation)
+        code = f"note('step {step}')" if step < 3 else "final('answer', {'answer': '5'})"
+        text = reply(program, code)
+        return Completion(text, prompt_ids=chat_ids(observation.messages),
+                          completion_ids=[ord(c) for c in text + "<|end|>"])
+
+    return rollout(program, EXAMPLE, policy=policy, metric=exact, support=Support()), seen
+
+
+class PromptLayoutTest(unittest.TestCase):
+    def test_default_layout_trains_the_first_turn_only(self):
+        for layout in (None, "fresh"):
+            run, seen = layout_run(layout)
+            self.assertEqual(run.score, 1.0)
+            self.assertEqual([len(o.messages) for o in seen], [2, 2, 2, 2])
+            sequence = training_sequence(run.turns)
+            self.assertEqual((sequence.turns_used, sequence.turns_trained), (1, 4))
+
+    def test_append_layout_trains_every_turn(self):
+        run, seen = layout_run("append")
+        self.assertEqual(run.score, 1.0)
+        self.assertEqual([len(o.messages) for o in seen], [2, 4, 6, 8])
+        executor = [turn for turn in run.turns if turn.stage == "executor"]
+        for before, after in zip(executor, executor[1:]):
+            prefix = before.messages + [{"role": "assistant", "content": before.reply}]
+            self.assertEqual(after.messages[: len(prefix)], prefix)
+        self.assertTrue(seen[1].messages[-1]["content"].startswith("Result:\nstep 0"))
+        sequence = training_sequence(run.turns)
+        self.assertEqual((sequence.turns_used, sequence.turns_trained), (4, 4))
+        self.assertEqual(sequence.coverage, 1.0)
+
+    def test_unknown_layout_is_refused(self):
+        with self.assertRaisesRegex(Exception, "promptLayout must be 'fresh' or 'append'"):
+            agent("question:string -> answer:string", {"runtime": NoteRuntime(), "prompt_layout": "rewrite"})
+
+
 class SequenceTest(unittest.TestCase):
     def test_extending_turns_join_and_the_first_that_does_not_stops_it(self):
         turns = [
