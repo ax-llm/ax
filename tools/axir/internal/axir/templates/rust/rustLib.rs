@@ -15150,9 +15150,41 @@ fn agent_request_stage(request: &Value) -> &'static str {
     }
 }
 
-fn assert_agent_turn_records(_agent: &AxAgent, fixture: &Value, turn_records: &[Value]) -> AxResult<()> {
+fn assert_agent_turn_records(agent: &AxAgent, fixture: &Value, turn_records: &[Value]) -> AxResult<()> {
     if let Some(expected) = fixture.get("expected_turn_records") {
         expect_json_equal("turn records", &Value::Array(turn_records.to_vec()), expected)?;
+    }
+    let Some(expected) = fixture.get("expected_logged_session_options") else {
+        return Ok(());
+    };
+    // With onTurnRecord set, each logged create_session entry, in the action
+    // log and in the trace, keeps the run's JSON options without the
+    // callback's handle.
+    let action_log = agent.get_action_log();
+    let trace = agent.export_trace()?;
+    let payloads: Vec<Value> = trace
+        .get("events")
+        .and_then(Value::as_array)
+        .map(|events| events.iter().filter_map(|event| event.get("payload").filter(|payload| payload.is_object()).cloned()).collect())
+        .unwrap_or_default();
+    for (label, entries) in [("action log", action_log), ("trace", payloads)] {
+        let mut logged = 0;
+        for entry in &entries {
+            if entry.get("action").and_then(Value::as_str) != Some("create_session") {
+                continue;
+            }
+            logged += 1;
+            let options = entry.get("options").cloned().unwrap_or(Value::Null);
+            expect_json_subset(&format!("{label} create_session options"), &options, expected)?;
+            for key in ["onTurnRecord", "on_turn_record"] {
+                if options.get(key).is_some() {
+                    return Err(AxError::new("fixture", format!("{label} create_session options log {key}")));
+                }
+            }
+        }
+        if logged == 0 {
+            return Err(AxError::new("fixture", format!("{label} has no create_session entry")));
+        }
     }
     Ok(())
 }

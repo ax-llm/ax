@@ -3187,6 +3187,32 @@ def _assert_agent_run_projections(fixture, ag, client, deltas, control_events, o
 def _assert_agent_turn_records(fixture, ag, turn_records):
     if "expected_turn_records" in fixture:
         _assert_equal(turn_records, fixture["expected_turn_records"], "turn records")
+    expected = fixture.get("expected_logged_session_options")
+    if expected is None:
+        return
+    # With on_turn_record set, the action log and the trace still encode as
+    # JSON, and each logged create_session entry keeps the run's JSON options
+    # without the callback.
+    action_log = ag.get_action_log()
+    trace = ag.export_trace()
+    try:
+        json.dumps(action_log)
+        json.dumps(trace)
+    except (TypeError, ValueError) as exc:
+        raise FixtureError(f"agent action log or trace does not encode as JSON: {exc}") from exc
+    sources = (
+        ("action log", [entry for entry in action_log if isinstance(entry, dict)]),
+        ("trace", [event.get("payload") for event in (trace.get("events") or []) if isinstance(event, dict) and isinstance(event.get("payload"), dict)]),
+    )
+    for label, entries in sources:
+        logged = [entry.get("options") for entry in entries if entry.get("action") == "create_session"]
+        if not logged:
+            raise FixtureError(f"{label} has no create_session entry")
+        for options in logged:
+            _assert_subset(options, expected, f"{label} create_session options")
+            for key in ("onTurnRecord", "on_turn_record"):
+                if key in (options or {}):
+                    raise FixtureError(f"{label} create_session options log {key}")
 
 
 def _assert_agent_trace(ag, fixture):

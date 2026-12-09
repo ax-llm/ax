@@ -9422,10 +9422,73 @@ def _agent_runtime_create_session(state: Any, runtime: Any, globals: Any, option
     state["runtime_session"] = session
     state["runtime_globals"] = globals
     entry = {}
-    entry["globals"] = globals
-    entry["options"] = runtime_options
+    logged_globals = _agent_logged_value(globals)
+    entry["globals"] = logged_globals
+    logged_options = _agent_logged_options(runtime_options)
+    entry["options"] = logged_options
     _agent_runtime_lifecycle_event(state, "create_session", entry)
     return session
+
+
+def _agent_logged_options(options: Any) -> Any:
+    _core_coverage_mark("_agent_logged_options")
+    logged = _agent_logged_value(options)
+    is_map = _core_type_is(logged, "object")
+    if is_map:
+        _core_map_delete(logged, "onTurnRecord")
+        _core_map_delete(logged, "on_turn_record")
+    else:
+        pass
+    return logged
+
+
+def _agent_logged_value(value: Any) -> Any:
+    _core_coverage_mark("_agent_logged_value")
+    is_list = _core_type_is(value, "list")
+    if is_list:
+        out_list = []
+        for item in value:
+            keep_item = _agent_logged_value_is_data(item)
+            if keep_item:
+                logged_item = _agent_logged_value(item)
+                out_list.append(logged_item)
+            else:
+                pass
+        return out_list
+    else:
+        pass
+    is_map = _core_type_is(value, "object")
+    if is_map:
+        out = {}
+        keys = _core_map_keys(value)
+        for key in keys:
+            entry_value = _core_get(value, key, None)
+            keep_entry = _agent_logged_value_is_data(entry_value)
+            if keep_entry:
+                logged_entry = _agent_logged_value(entry_value)
+                out[key] = logged_entry
+            else:
+                pass
+        return out
+    else:
+        pass
+    return value
+
+
+def _agent_logged_value_is_data(value: Any) -> bool:
+    _core_coverage_mark("_agent_logged_value_is_data")
+    is_map = _core_type_is(value, "object")
+    is_list = _core_type_is(value, "list")
+    is_string = _core_type_is(value, "string")
+    is_number = _core_type_is(value, "number")
+    is_boolean = _core_type_is(value, "boolean")
+    is_null = _core_type_is(value, "null")
+    container = _core_or(is_map, is_list)
+    text = _core_or(is_string, is_number)
+    flag = _core_or(is_boolean, is_null)
+    scalar = _core_or(text, flag)
+    is_data = _core_or(container, scalar)
+    return is_data
 
 
 def _agent_runtime_execute_step(state: Any, runtime: Any, session: Any, code: str, options: Any) -> Any:

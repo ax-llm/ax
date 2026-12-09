@@ -1505,6 +1505,9 @@ struct Core {
   static Value _agent_runtime_execution_options(Value state, Value options);
   static Value _agent_runtime_lifecycle_event(Value state, Value action, Value details);
   static Value _agent_runtime_create_session(Value state, Value runtime, Value globals, Value options);
+  static Value _agent_logged_options(Value options);
+  static Value _agent_logged_value(Value value);
+  static Value _agent_logged_value_is_data(Value value);
   static Value _agent_runtime_execute_step(Value state, Value runtime, Value session, Value code, Value options);
   static Value _agent_runtime_inspect_state(Value state, Value session, Value options);
   static Value _agent_runtime_export_session_state(Value state, Value session, Value options);

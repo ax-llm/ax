@@ -45698,10 +45698,70 @@ Value Core::_agent_runtime_create_session(Value state, Value runtime, Value glob
   Core::set(state, Value("runtime_session"), session);
   Core::set(state, Value("runtime_globals"), globals);
   Value entry = Value::object();
-  Core::set(entry, Value("globals"), globals);
-  Core::set(entry, Value("options"), runtime_options);
+  Value logged_globals = Core::_agent_logged_value(globals);
+  Core::set(entry, Value("globals"), logged_globals);
+  Value logged_options = Core::_agent_logged_options(runtime_options);
+  Core::set(entry, Value("options"), logged_options);
   Core::_agent_runtime_lifecycle_event(state, Value("create_session"), entry);
   return session;
+}
+
+Value Core::_agent_logged_options(Value options) {
+  axir_coverage_mark("_agent_logged_options");
+  Value logged = Core::_agent_logged_value(options);
+  Value is_map = Core::type_is(logged, Value("object"));
+  if (Core::truthy(is_map)) {
+    Core::map_delete(logged, Value("onTurnRecord"));
+    Core::map_delete(logged, Value("on_turn_record"));
+  }
+  return logged;
+}
+
+Value Core::_agent_logged_value(Value value) {
+  axir_coverage_mark("_agent_logged_value");
+  Value is_list = Core::type_is(value, Value("list"));
+  if (Core::truthy(is_list)) {
+    Value out_list = Value::array();
+    for (auto item : Core::iter(value)) {
+      Value keep_item = Core::_agent_logged_value_is_data(item);
+      if (Core::truthy(keep_item)) {
+        Value logged_item = Core::_agent_logged_value(item);
+        Core::append(out_list, logged_item);
+      }
+    }
+    return out_list;
+  }
+  Value is_map = Core::type_is(value, Value("object"));
+  if (Core::truthy(is_map)) {
+    Value out = Value::object();
+    Value keys = Core::map_keys(value);
+    for (auto key : Core::iter(keys)) {
+      Value entry_value = Core::get(value, key, Value());
+      Value keep_entry = Core::_agent_logged_value_is_data(entry_value);
+      if (Core::truthy(keep_entry)) {
+        Value logged_entry = Core::_agent_logged_value(entry_value);
+        Core::set(out, key, logged_entry);
+      }
+    }
+    return out;
+  }
+  return value;
+}
+
+Value Core::_agent_logged_value_is_data(Value value) {
+  axir_coverage_mark("_agent_logged_value_is_data");
+  Value is_map = Core::type_is(value, Value("object"));
+  Value is_list = Core::type_is(value, Value("list"));
+  Value is_string = Core::type_is(value, Value("string"));
+  Value is_number = Core::type_is(value, Value("number"));
+  Value is_boolean = Core::type_is(value, Value("boolean"));
+  Value is_null = Core::type_is(value, Value("null"));
+  Value container = Core::or_(is_map, is_list);
+  Value text = Core::or_(is_string, is_number);
+  Value flag = Core::or_(is_boolean, is_null);
+  Value scalar = Core::or_(text, flag);
+  Value is_data = Core::or_(container, scalar);
+  return is_data;
 }
 
 Value Core::_agent_runtime_execute_step(Value state, Value runtime, Value session, Value code, Value options) {

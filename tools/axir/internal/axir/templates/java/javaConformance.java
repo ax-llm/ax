@@ -2585,6 +2585,50 @@ public final class Conformance {
 
   static void assertAgentTurnRecords(AxAgent agent, Map<String, Object> fixture, List<Object> turnRecords) {
     if (fixture.containsKey("expected_turn_records")) assertEqual(turnRecords, fixture.get("expected_turn_records"), "turn records");
+    if (!fixture.containsKey("expected_logged_session_options")) return;
+    Object expected = fixture.get("expected_logged_session_options");
+    // With onTurnRecord set, the action log and the trace still hold JSON
+    // data only, and each logged create_session entry keeps the run's JSON
+    // options without the callback.
+    List<Object> actionLog = agent.getActionLog();
+    Map<String, Object> trace = agent.exportTrace();
+    assertJsonData(actionLog, "agent action log");
+    assertJsonData(trace, "agent trace");
+    List<Object> payloads = new ArrayList<>();
+    for (Object event : Core.asList(trace.getOrDefault("events", List.of()))) {
+      Object payload = Core.asMap(event).get("payload");
+      if (payload instanceof Map<?, ?>) payloads.add(payload);
+    }
+    for (Map.Entry<String, List<Object>> source : List.of(Map.entry("action log", actionLog), Map.entry("trace", payloads))) {
+      int logged = 0;
+      for (Object entry : source.getValue()) {
+        Map<String, Object> entryMap = Core.asMap(entry);
+        if (!"create_session".equals(entryMap.get("action"))) continue;
+        logged++;
+        Map<String, Object> options = Core.asMap(entryMap.get("options"));
+        assertSubset(options, expected, source.getKey() + " create_session options");
+        for (String key : List.of("onTurnRecord", "on_turn_record")) {
+          if (options.containsKey(key)) throw new FixtureError(source.getKey() + " create_session options log " + key);
+        }
+      }
+      if (logged == 0) throw new FixtureError(source.getKey() + " has no create_session entry");
+    }
+  }
+
+  static void assertJsonData(Object value, String label) {
+    if (value == null || value instanceof String || value instanceof Number || value instanceof Boolean) return;
+    if (value instanceof Map<?, ?> map) {
+      for (Map.Entry<?, ?> entry : map.entrySet()) {
+        if (!(entry.getKey() instanceof String)) throw new FixtureError(label + " has a key that is not a string");
+        assertJsonData(entry.getValue(), label + "." + entry.getKey());
+      }
+      return;
+    }
+    if (value instanceof List<?> list) {
+      for (int index = 0; index < list.size(); index++) assertJsonData(list.get(index), label + "[" + index + "]");
+      return;
+    }
+    throw new FixtureError(label + " is not JSON data: " + value.getClass().getName());
   }
 
   static void assertAgentTrace(AxAgent agent, Map<String, Object> fixture) {

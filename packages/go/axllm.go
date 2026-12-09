@@ -91431,6 +91431,8 @@ func _agent_runtime_create_session(args ...Value) (Value, error) {
 	var v_globals Value
 	var v_options Value
 	var v_entry Value
+	var v_logged_globals Value
+	var v_logged_options Value
 	var v_runtime_options Value
 	var v_session Value
 	if len(args) > 0 { v_state = args[0] }
@@ -91442,6 +91444,8 @@ func _agent_runtime_create_session(args ...Value) (Value, error) {
 	if len(args) > 3 { v_options = args[3] }
 	_ = v_options
 	_ = v_entry
+	_ = v_logged_globals
+	_ = v_logged_options
 	_ = v_runtime_options
 	_ = v_session
 	{ v, err := _agent_runtime_execution_options(v_state, v_options); if err != nil { return nil, err }; v_runtime_options = v }
@@ -91449,10 +91453,139 @@ func _agent_runtime_create_session(args ...Value) (Value, error) {
 	if err := coreSet(v_state, "runtime_session", v_session); err != nil { return nil, err }
 	if err := coreSet(v_state, "runtime_globals", v_globals); err != nil { return nil, err }
 	v_entry = Object()
-	if err := coreSet(v_entry, "globals", v_globals); err != nil { return nil, err }
-	if err := coreSet(v_entry, "options", v_runtime_options); err != nil { return nil, err }
+	{ v, err := _agent_logged_value(v_globals); if err != nil { return nil, err }; v_logged_globals = v }
+	if err := coreSet(v_entry, "globals", v_logged_globals); err != nil { return nil, err }
+	{ v, err := _agent_logged_options(v_runtime_options); if err != nil { return nil, err }; v_logged_options = v }
+	if err := coreSet(v_entry, "options", v_logged_options); err != nil { return nil, err }
 	if _, err := _agent_runtime_lifecycle_event(v_state, "create_session", v_entry); err != nil { return nil, err }
 	return v_session, nil
+}
+
+func _agent_logged_options(args ...Value) (Value, error) {
+	axirCoverageMark("_agent_logged_options")
+	var v_options Value
+	var v_is_map Value
+	var v_logged Value
+	if len(args) > 0 { v_options = args[0] }
+	_ = v_options
+	_ = v_is_map
+	_ = v_logged
+	{ v, err := _agent_logged_value(v_options); if err != nil { return nil, err }; v_logged = v }
+	v_is_map = coreTypeIs(v_logged, "object")
+	if coreTruthy(v_is_map) {
+		_core_map_delete(v_logged, "onTurnRecord")
+		_core_map_delete(v_logged, "on_turn_record")
+	} else {
+	// empty
+	}
+	return v_logged, nil
+}
+
+func _agent_logged_value(args ...Value) (Value, error) {
+	axirCoverageMark("_agent_logged_value")
+	var v_value Value
+	var v_entry_value Value
+	var v_is_list Value
+	var v_is_map Value
+	var v_item Value
+	var v_keep_entry Value
+	var v_keep_item Value
+	var v_key Value
+	var v_keys Value
+	var v_logged_entry Value
+	var v_logged_item Value
+	var v_out Value
+	var v_out_list Value
+	if len(args) > 0 { v_value = args[0] }
+	_ = v_value
+	_ = v_entry_value
+	_ = v_is_list
+	_ = v_is_map
+	_ = v_item
+	_ = v_keep_entry
+	_ = v_keep_item
+	_ = v_key
+	_ = v_keys
+	_ = v_logged_entry
+	_ = v_logged_item
+	_ = v_out
+	_ = v_out_list
+	v_is_list = coreTypeIs(v_value, "list")
+	if coreTruthy(v_is_list) {
+		v_out_list = MutableArray()
+		for _, v_item = range coreIter(v_value) {
+			{ v, err := _agent_logged_value_is_data(v_item); if err != nil { return nil, err }; v_keep_item = v }
+			if coreTruthy(v_keep_item) {
+				{ v, err := _agent_logged_value(v_item); if err != nil { return nil, err }; v_logged_item = v }
+				v_out_list = coreAppend(v_out_list, v_logged_item)
+			} else {
+			// empty
+			}
+		}
+		return v_out_list, nil
+	} else {
+	// empty
+	}
+	v_is_map = coreTypeIs(v_value, "object")
+	if coreTruthy(v_is_map) {
+		v_out = Object()
+		v_keys = _core_map_keys(v_value)
+		for _, v_key = range coreIter(v_keys) {
+			v_entry_value = coreGet(v_value, v_key, nil)
+			{ v, err := _agent_logged_value_is_data(v_entry_value); if err != nil { return nil, err }; v_keep_entry = v }
+			if coreTruthy(v_keep_entry) {
+				{ v, err := _agent_logged_value(v_entry_value); if err != nil { return nil, err }; v_logged_entry = v }
+				if err := coreSet(v_out, v_key, v_logged_entry); err != nil { return nil, err }
+			} else {
+			// empty
+			}
+		}
+		return v_out, nil
+	} else {
+	// empty
+	}
+	return v_value, nil
+}
+
+func _agent_logged_value_is_data(args ...Value) (Value, error) {
+	axirCoverageMark("_agent_logged_value_is_data")
+	var v_value Value
+	var v_container Value
+	var v_flag Value
+	var v_is_boolean Value
+	var v_is_data Value
+	var v_is_list Value
+	var v_is_map Value
+	var v_is_null Value
+	var v_is_number Value
+	var v_is_string Value
+	var v_scalar Value
+	var v_text Value
+	if len(args) > 0 { v_value = args[0] }
+	_ = v_value
+	_ = v_container
+	_ = v_flag
+	_ = v_is_boolean
+	_ = v_is_data
+	_ = v_is_list
+	_ = v_is_map
+	_ = v_is_null
+	_ = v_is_number
+	_ = v_is_string
+	_ = v_scalar
+	_ = v_text
+	v_is_map = coreTypeIs(v_value, "object")
+	v_is_list = coreTypeIs(v_value, "list")
+	v_is_string = coreTypeIs(v_value, "string")
+	v_is_number = coreTypeIs(v_value, "number")
+	v_is_boolean = coreTypeIs(v_value, "boolean")
+	v_is_null = coreTypeIs(v_value, "null")
+	v_container = _core_or(v_is_map, v_is_list)
+	v_text = _core_or(v_is_string, v_is_number)
+	v_flag = _core_or(v_is_boolean, v_is_null)
+	v_scalar = _core_or(v_text, v_flag)
+	v_is_data = _core_or(v_container, v_scalar)
+	return v_is_data, nil
 }
 
 func _agent_runtime_execute_step(args ...Value) (Value, error) {
@@ -134140,6 +134273,48 @@ func runConformanceAgentForward(fixture map[string]Value) {
 func assertAgentTurnRecords(ag *AxAgent, fixture map[string]Value, turnRecords []Value) {
 	if expected := coreGet(fixture, "expected_turn_records", nil); expected != nil {
 		assertEqual(turnRecords, expected, "turn records")
+	}
+	expected := coreGet(fixture, "expected_logged_session_options", nil)
+	if expected == nil {
+		return
+	}
+	// With onTurnRecord set, the action log and the trace still encode as
+	// JSON, and each logged create_session entry keeps the run's JSON options
+	// without the callback.
+	actionLog := ag.GetActionLog()
+	trace := ag.ExportTrace()
+	for label, value := range map[string]Value{"action log": actionLog, "trace": trace} {
+		if _, err := json.Marshal(value); err != nil {
+			panic(AxError{Category: "fixture", Message: "agent " + label + " does not encode as JSON: " + err.Error()})
+		}
+	}
+	payloads := []Value{}
+	for _, event := range asSlice(coreGet(trace, "events", Array())) {
+		if payload, ok := coreGet(event, "payload", nil).(map[string]Value); ok {
+			payloads = append(payloads, payload)
+		}
+	}
+	for _, source := range []struct {
+		label   string
+		entries []Value
+	}{{"action log", asSlice(actionLog)}, {"trace", payloads}} {
+		logged := 0
+		for _, entry := range source.entries {
+			if display(coreGet(entry, "action", nil)) != "create_session" {
+				continue
+			}
+			logged++
+			options := coreGet(entry, "options", nil)
+			assertSubset(options, expected, source.label+" create_session options")
+			for _, key := range []string{"onTurnRecord", "on_turn_record"} {
+				if _, ok := asMap(options)[key]; ok {
+					panic(AxError{Category: "fixture", Message: source.label + " create_session options log " + key})
+				}
+			}
+		}
+		if logged == 0 {
+			panic(AxError{Category: "fixture", Message: source.label + " has no create_session entry"})
+		}
 	}
 }
 

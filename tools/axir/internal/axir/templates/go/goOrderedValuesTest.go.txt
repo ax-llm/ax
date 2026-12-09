@@ -276,3 +276,50 @@ func TestRuntimeStringifySliceViewsAndCycles(t *testing.T) {
         t.Fatalf("a slice containing itself must be marked circular: got %v, error %v", got, err)
     }
 }
+
+// A run with onTurnRecord logs its options without the callback: the action
+// log and the trace still go through json.Marshal, as a server returning them
+// needs, and keep the options that are data.
+func TestTurnRecordRunLogsEncodeAsJSON(t *testing.T) {
+	distill := `final("Answer the question", {})`
+	execute := `final("Answer the question", {policy: "Refunds take 30 days."})`
+	reply := func(content string) Value {
+		return Object("results", Array(Object("content", content, "function_calls", Array())))
+	}
+	code := func(source string) Value {
+		text, _ := json.Marshal(map[string]any{"javascriptCode": source})
+		return reply(string(text))
+	}
+	client := &orderedValuesClient{responses: []Value{code(distill), code(execute), reply("Answer: Refunds take 30 days.")}}
+	runtime := newConformanceScriptedCodeRuntime(Array(
+		Object("expected_code", distill, "result", Object("type", "final", "args", Array("Answer the question", Object()))),
+		Object("expected_code", execute, "result", Object("type", "final", "args", Array("Answer the question", Object("policy", "Refunds take 30 days.")))),
+	), nil)
+	ag := NewAgent("question:string -> answer:string", Object("runtime", runtime, "directResponse", "off"))
+	records := 0
+	options := Object(
+		"usageContext", Object("runId", "run-7"),
+		"onTurnRecord", AxTurnRecordFn(func(map[string]Value) error { records++; return nil }),
+	)
+	if _, err := ag.Forward(context.Background(), client, Object("question", "How long do refunds take?"), options); err != nil {
+		t.Fatal(err)
+	}
+	if records != 3 {
+		t.Fatalf("got %d turn records, want 3", records)
+	}
+	for label, value := range map[string]Value{"action log": ag.GetActionLog(), "trace": ag.ExportTrace()} {
+		text, err := json.Marshal(value)
+		if err != nil {
+			t.Fatalf("%s does not encode as JSON: %v", label, err)
+		}
+		if strings.Contains(string(text), "onTurnRecord") {
+			t.Fatalf("%s logs the turn-record callback: %s", label, text)
+		}
+		if !strings.Contains(string(text), `"runId":"run-7"`) {
+			t.Fatalf("%s lost the run's usage context: %s", label, text)
+		}
+	}
+	if options["onTurnRecord"] == nil {
+		t.Fatal("the caller's options lost onTurnRecord")
+	}
+}

@@ -43904,10 +43904,70 @@ final class Core {
     Core.set(state, "runtime_session", session);
     Core.set(state, "runtime_globals", globals);
     Object entry = new java.util.LinkedHashMap<String, Object>();
-    Core.set(entry, "globals", globals);
-    Core.set(entry, "options", runtime_options);
+    Object logged_globals = Core._agent_logged_value(globals);
+    Core.set(entry, "globals", logged_globals);
+    Object logged_options = Core._agent_logged_options(runtime_options);
+    Core.set(entry, "options", logged_options);
     Core._agent_runtime_lifecycle_event(state, "create_session", entry);
     return session;
+  }
+
+  static Object _agent_logged_options(Object options) {
+    axirCoverageMark("_agent_logged_options");
+    Object logged = Core._agent_logged_value(options);
+    Object is_map = Core.typeIs(logged, "object");
+    if (Core.truthy(is_map)) {
+      Core.mapDelete(logged, "onTurnRecord");
+      Core.mapDelete(logged, "on_turn_record");
+    }
+    return logged;
+  }
+
+  static Object _agent_logged_value(Object value) {
+    axirCoverageMark("_agent_logged_value");
+    Object is_list = Core.typeIs(value, "list");
+    if (Core.truthy(is_list)) {
+      Object out_list = new java.util.ArrayList<Object>();
+      for (Object item : Core.iter(value)) {
+        Object keep_item = Core._agent_logged_value_is_data(item);
+        if (Core.truthy(keep_item)) {
+          Object logged_item = Core._agent_logged_value(item);
+          Core.append(out_list, logged_item);
+        }
+      }
+      return out_list;
+    }
+    Object is_map = Core.typeIs(value, "object");
+    if (Core.truthy(is_map)) {
+      Object out = new java.util.LinkedHashMap<String, Object>();
+      Object keys = Core.mapKeys(value);
+      for (Object key : Core.iter(keys)) {
+        Object entry_value = Core.get(value, key, null);
+        Object keep_entry = Core._agent_logged_value_is_data(entry_value);
+        if (Core.truthy(keep_entry)) {
+          Object logged_entry = Core._agent_logged_value(entry_value);
+          Core.set(out, key, logged_entry);
+        }
+      }
+      return out;
+    }
+    return value;
+  }
+
+  static Object _agent_logged_value_is_data(Object value) {
+    axirCoverageMark("_agent_logged_value_is_data");
+    Object is_map = Core.typeIs(value, "object");
+    Object is_list = Core.typeIs(value, "list");
+    Object is_string = Core.typeIs(value, "string");
+    Object is_number = Core.typeIs(value, "number");
+    Object is_boolean = Core.typeIs(value, "boolean");
+    Object is_null = Core.typeIs(value, "null");
+    Object container = Core.or(is_map, is_list);
+    Object text = Core.or(is_string, is_number);
+    Object flag = Core.or(is_boolean, is_null);
+    Object scalar = Core.or(text, flag);
+    Object is_data = Core.or(container, scalar);
+    return is_data;
   }
 
   static Object _agent_runtime_execute_step(Object state, Object runtime, Object session, Object code, Object options) {

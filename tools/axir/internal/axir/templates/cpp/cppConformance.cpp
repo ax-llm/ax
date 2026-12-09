@@ -2864,6 +2864,30 @@ static void run_agent_forward(Value fixture) {
 static void assert_agent_turn_records(AxAgent& ag, Value fixture, Value turn_records) {
   Value expected_turn_records = Core::get(fixture, "expected_turn_records");
   if (!expected_turn_records.is_null()) assert_equal(turn_records, expected_turn_records, "turn records");
+  Value expected = Core::get(fixture, "expected_logged_session_options");
+  if (expected.is_null()) return;
+  // With onTurnRecord set, each logged create_session entry, in the action
+  // log and in the trace, keeps the run's JSON options without the
+  // callback's handle.
+  Value trace = ag.export_trace();
+  Value payloads = Value::array();
+  for (const auto& event : Core::iter(Core::get(trace, "events", Value::array()))) {
+    Value payload = Core::get(event, "payload");
+    if (payload.is_object()) Core::append(payloads, payload);
+  }
+  for (const auto& [label, entries] : std::vector<std::pair<std::string, Value>>{{"action log", ag.get_action_log()}, {"trace", payloads}}) {
+    size_t logged = 0;
+    for (const auto& entry : Core::iter(entries)) {
+      if (display(Core::get(entry, "action", "")) != "create_session") continue;
+      ++logged;
+      Value options = Core::get(entry, "options", Value::object());
+      assert_subset(options, expected, label + " create_session options");
+      for (const std::string key : {"onTurnRecord", "on_turn_record"}) {
+        if (Core::truthy(Core::map_contains(options, key))) throw AxError("fixture", label + " create_session options log " + key);
+      }
+    }
+    if (logged == 0) throw AxError("fixture", label + " has no create_session entry");
+  }
 }
 
 static void assert_agent_trace(AxAgent& ag, Value fixture) {

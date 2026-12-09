@@ -22257,7 +22257,7 @@ fn agent_request_stage(request: &Value) -> &'static str {
 }
 
 fn assert_agent_turn_records(
-    _agent: &AxAgent,
+    agent: &AxAgent,
     fixture: &Value,
     turn_records: &[Value],
 ) -> AxResult<()> {
@@ -22267,6 +22267,58 @@ fn assert_agent_turn_records(
             &Value::Array(turn_records.to_vec()),
             expected,
         )?;
+    }
+    let Some(expected) = fixture.get("expected_logged_session_options") else {
+        return Ok(());
+    };
+    // With onTurnRecord set, each logged create_session entry, in the action
+    // log and in the trace, keeps the run's JSON options without the
+    // callback's handle.
+    let action_log = agent.get_action_log();
+    let trace = agent.export_trace()?;
+    let payloads: Vec<Value> = trace
+        .get("events")
+        .and_then(Value::as_array)
+        .map(|events| {
+            events
+                .iter()
+                .filter_map(|event| {
+                    event
+                        .get("payload")
+                        .filter(|payload| payload.is_object())
+                        .cloned()
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    for (label, entries) in [("action log", action_log), ("trace", payloads)] {
+        let mut logged = 0;
+        for entry in &entries {
+            if entry.get("action").and_then(Value::as_str) != Some("create_session") {
+                continue;
+            }
+            logged += 1;
+            let options = entry.get("options").cloned().unwrap_or(Value::Null);
+            expect_json_subset(
+                &format!("{label} create_session options"),
+                &options,
+                expected,
+            )?;
+            for key in ["onTurnRecord", "on_turn_record"] {
+                if options.get(key).is_some() {
+                    return Err(AxError::new(
+                        "fixture",
+                        format!("{label} create_session options log {key}"),
+                    ));
+                }
+            }
+        }
+        if logged == 0 {
+            return Err(AxError::new(
+                "fixture",
+                format!("{label} has no create_session entry"),
+            ));
+        }
     }
     Ok(())
 }
@@ -128869,6 +128921,8 @@ fn _agent_runtime_create_session(args: &[CoreValue]) -> Result<CoreValue, AxErro
     let mut v_globals = core_arg(args, 2);
     let mut v_options = core_arg(args, 3);
     let mut v_entry = CoreValue::Null;
+    let mut v_logged_globals = CoreValue::Null;
+    let mut v_logged_options = CoreValue::Null;
     let mut v_runtime_options = CoreValue::Null;
     let mut v_session = CoreValue::Null;
     v_runtime_options = _agent_runtime_execution_options(&[v_state.clone(), v_options.clone()])?;
@@ -128888,11 +128942,17 @@ fn _agent_runtime_create_session(args: &[CoreValue]) -> Result<CoreValue, AxErro
         v_globals.clone(),
     )?;
     v_entry = CoreValue::new_map();
-    core_set(&v_entry, CoreValue::from("globals"), v_globals.clone())?;
+    v_logged_globals = _agent_logged_value(&[v_globals.clone()])?;
+    core_set(
+        &v_entry,
+        CoreValue::from("globals"),
+        v_logged_globals.clone(),
+    )?;
+    v_logged_options = _agent_logged_options(&[v_runtime_options.clone()])?;
     core_set(
         &v_entry,
         CoreValue::from("options"),
-        v_runtime_options.clone(),
+        v_logged_options.clone(),
     )?;
     _agent_runtime_lifecycle_event(&[
         v_state.clone(),
@@ -128900,6 +128960,115 @@ fn _agent_runtime_create_session(args: &[CoreValue]) -> Result<CoreValue, AxErro
         v_entry.clone(),
     ])?;
     return Ok(v_session.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _agent_logged_options(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_agent_logged_options");
+    let mut v_options = core_arg(args, 0);
+    let mut v_is_map = CoreValue::Null;
+    let mut v_logged = CoreValue::Null;
+    v_logged = _agent_logged_value(&[v_options.clone()])?;
+    v_is_map = core_type_is(&v_logged, CoreValue::from("object"));
+    if core_truthy(&v_is_map) {
+        core_map_delete(&[v_logged.clone(), CoreValue::from("onTurnRecord")])?;
+        core_map_delete(&[v_logged.clone(), CoreValue::from("on_turn_record")])?;
+    }
+    return Ok(v_logged.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _agent_logged_value(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_agent_logged_value");
+    let mut v_value = core_arg(args, 0);
+    let mut v_entry_value = CoreValue::Null;
+    let mut v_is_list = CoreValue::Null;
+    let mut v_is_map = CoreValue::Null;
+    let mut v_item = CoreValue::Null;
+    let mut v_keep_entry = CoreValue::Null;
+    let mut v_keep_item = CoreValue::Null;
+    let mut v_key = CoreValue::Null;
+    let mut v_keys = CoreValue::Null;
+    let mut v_logged_entry = CoreValue::Null;
+    let mut v_logged_item = CoreValue::Null;
+    let mut v_out = CoreValue::Null;
+    let mut v_out_list = CoreValue::Null;
+    v_is_list = core_type_is(&v_value, CoreValue::from("list"));
+    if core_truthy(&v_is_list) {
+        v_out_list = CoreValue::new_list();
+        for v_item in core_iter(&v_value)? {
+            let mut v_item = v_item;
+            v_keep_item = _agent_logged_value_is_data(&[v_item.clone()])?;
+            if core_truthy(&v_keep_item) {
+                v_logged_item = _agent_logged_value(&[v_item.clone()])?;
+                core_append(&v_out_list, v_logged_item.clone())?;
+            }
+        }
+        return Ok(v_out_list.clone());
+    }
+    v_is_map = core_type_is(&v_value, CoreValue::from("object"));
+    if core_truthy(&v_is_map) {
+        v_out = CoreValue::new_map();
+        v_keys = core_map_keys(&[v_value.clone()])?;
+        for v_key in core_iter(&v_keys)? {
+            let mut v_key = v_key;
+            v_entry_value = core_get(&v_value, &v_key.clone(), CoreValue::Null);
+            v_keep_entry = _agent_logged_value_is_data(&[v_entry_value.clone()])?;
+            if core_truthy(&v_keep_entry) {
+                v_logged_entry = _agent_logged_value(&[v_entry_value.clone()])?;
+                core_set(&v_out, v_key.clone(), v_logged_entry.clone())?;
+            }
+        }
+        return Ok(v_out.clone());
+    }
+    return Ok(v_value.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _agent_logged_value_is_data(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_agent_logged_value_is_data");
+    let mut v_value = core_arg(args, 0);
+    let mut v_container = CoreValue::Null;
+    let mut v_flag = CoreValue::Null;
+    let mut v_is_boolean = CoreValue::Null;
+    let mut v_is_data = CoreValue::Null;
+    let mut v_is_list = CoreValue::Null;
+    let mut v_is_map = CoreValue::Null;
+    let mut v_is_null = CoreValue::Null;
+    let mut v_is_number = CoreValue::Null;
+    let mut v_is_string = CoreValue::Null;
+    let mut v_scalar = CoreValue::Null;
+    let mut v_text = CoreValue::Null;
+    v_is_map = core_type_is(&v_value, CoreValue::from("object"));
+    v_is_list = core_type_is(&v_value, CoreValue::from("list"));
+    v_is_string = core_type_is(&v_value, CoreValue::from("string"));
+    v_is_number = core_type_is(&v_value, CoreValue::from("number"));
+    v_is_boolean = core_type_is(&v_value, CoreValue::from("boolean"));
+    v_is_null = core_type_is(&v_value, CoreValue::from("null"));
+    v_container = core_or(&[v_is_map.clone(), v_is_list.clone()])?;
+    v_text = core_or(&[v_is_string.clone(), v_is_number.clone()])?;
+    v_flag = core_or(&[v_is_boolean.clone(), v_is_null.clone()])?;
+    v_scalar = core_or(&[v_text.clone(), v_flag.clone()])?;
+    v_is_data = core_or(&[v_container.clone(), v_scalar.clone()])?;
+    return Ok(v_is_data.clone());
 }
 
 #[allow(
@@ -157156,7 +157325,7 @@ fn mcp_tool_call_outcome(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     return Ok(v_out.clone());
 }
 
-// END AXIR CORE EMITTED FUNCTIONS (1188 of 1188 core functions)
+// END AXIR CORE EMITTED FUNCTIONS (1191 of 1191 core functions)
 
 fn run_ai_session_events_fixture(fixture: &Value) -> AxResult<()> {
     let state = core_value_from_json(&json!({}));

@@ -6661,11 +6661,94 @@ module @ax.agent version "0.1" {
       %session = core.call intrinsic.agent.runtime.create_session(%runtime, %globals, %runtime_options)
       core.set %state["runtime_session"] = %session
       core.set %state["runtime_globals"] = %globals
+      // The log keeps data only: the run keeps its callables (onTurnRecord,
+      // a run control, a memory), and the log still encodes as JSON.
       %entry = core.map
-      core.set %entry["globals"] = %globals
-      core.set %entry["options"] = %runtime_options
+      %logged_globals = core.call @agent_logged_value(%globals)
+      core.set %entry["globals"] = %logged_globals
+      %logged_options = core.call @agent_logged_options(%runtime_options)
+      core.set %entry["options"] = %logged_options
       core.call @agent_runtime_lifecycle_event(%state, "create_session", %entry)
       core.return %session
+    }
+  }
+
+  op ax.agent.runtime @agent_logged_options {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    type signature = "(json) -> json"
+    body @entry(%options: json) {
+      // Run options as the action log and the trace show them. Besides the
+      // values that are not data, the turn-record callback goes by name: a
+      // port that hands it over as a JSON handle would still log it.
+      %logged = core.call @agent_logged_value(%options)
+      %is_map = core.type_is %logged type "object"
+      core.if %is_map {
+        core.call intrinsic.map.delete(%logged, "onTurnRecord")
+        core.call intrinsic.map.delete(%logged, "on_turn_record")
+      }
+      core.return %logged
+    }
+  }
+
+  op ax.agent.runtime @agent_logged_value {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    type signature = "(json) -> json"
+    body @entry(%value: json) {
+      // A copy of a value with only its JSON data: maps, lists, strings,
+      // numbers, booleans and nulls. Anything else (a function, a host
+      // object) is left out of its map or list.
+      %is_list = core.type_is %value type "list"
+      core.if %is_list {
+        %out_list = core.list
+        core.for %item in %value {
+          %keep_item = core.call @agent_logged_value_is_data(%item)
+          core.if %keep_item {
+            %logged_item = core.call @agent_logged_value(%item)
+            core.append %out_list, %logged_item
+          }
+        }
+        core.return %out_list
+      }
+      %is_map = core.type_is %value type "object"
+      core.if %is_map {
+        %out = core.map
+        %keys = core.call intrinsic.map.keys(%value)
+        core.for %key in %keys {
+          %entry_value = core.get %value[%key]
+          %keep_entry = core.call @agent_logged_value_is_data(%entry_value)
+          core.if %keep_entry {
+            %logged_entry = core.call @agent_logged_value(%entry_value)
+            core.set %out[%key] = %logged_entry
+          }
+        }
+        core.return %out
+      }
+      core.return %value
+    }
+  }
+
+  op ax.agent.runtime @agent_logged_value_is_data {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    type signature = "(json) -> bool"
+    body @entry(%value: json) {
+      %is_map = core.type_is %value type "object"
+      %is_list = core.type_is %value type "list"
+      %is_string = core.type_is %value type "string"
+      %is_number = core.type_is %value type "number"
+      %is_boolean = core.type_is %value type "boolean"
+      %is_null = core.type_is %value type "null"
+      %container = core.call intrinsic.or(%is_map, %is_list)
+      %text = core.call intrinsic.or(%is_string, %is_number)
+      %flag = core.call intrinsic.or(%is_boolean, %is_null)
+      %scalar = core.call intrinsic.or(%text, %flag)
+      %is_data = core.call intrinsic.or(%container, %scalar)
+      core.return %is_data
     }
   }
 

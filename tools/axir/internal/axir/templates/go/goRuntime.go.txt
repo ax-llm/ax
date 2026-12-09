@@ -18763,6 +18763,48 @@ func assertAgentTurnRecords(ag *AxAgent, fixture map[string]Value, turnRecords [
 	if expected := coreGet(fixture, "expected_turn_records", nil); expected != nil {
 		assertEqual(turnRecords, expected, "turn records")
 	}
+	expected := coreGet(fixture, "expected_logged_session_options", nil)
+	if expected == nil {
+		return
+	}
+	// With onTurnRecord set, the action log and the trace still encode as
+	// JSON, and each logged create_session entry keeps the run's JSON options
+	// without the callback.
+	actionLog := ag.GetActionLog()
+	trace := ag.ExportTrace()
+	for label, value := range map[string]Value{"action log": actionLog, "trace": trace} {
+		if _, err := json.Marshal(value); err != nil {
+			panic(AxError{Category: "fixture", Message: "agent " + label + " does not encode as JSON: " + err.Error()})
+		}
+	}
+	payloads := []Value{}
+	for _, event := range asSlice(coreGet(trace, "events", Array())) {
+		if payload, ok := coreGet(event, "payload", nil).(map[string]Value); ok {
+			payloads = append(payloads, payload)
+		}
+	}
+	for _, source := range []struct {
+		label   string
+		entries []Value
+	}{{"action log", asSlice(actionLog)}, {"trace", payloads}} {
+		logged := 0
+		for _, entry := range source.entries {
+			if display(coreGet(entry, "action", nil)) != "create_session" {
+				continue
+			}
+			logged++
+			options := coreGet(entry, "options", nil)
+			assertSubset(options, expected, source.label+" create_session options")
+			for _, key := range []string{"onTurnRecord", "on_turn_record"} {
+				if _, ok := asMap(options)[key]; ok {
+					panic(AxError{Category: "fixture", Message: source.label + " create_session options log " + key})
+				}
+			}
+		}
+		if logged == 0 {
+			panic(AxError{Category: "fixture", Message: source.label + " has no create_session entry"})
+		}
+	}
 }
 
 func assertAgentTrace(ag *AxAgent, fixture map[string]Value) {

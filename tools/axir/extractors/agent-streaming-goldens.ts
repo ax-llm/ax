@@ -312,6 +312,10 @@ type Case = {
   // TS's onTurnRecord throws this message on the first record: the run ends
   // with it.
   turn_record_error?: string;
+  // Port-only: with onTurnRecord set, the ports' action log and trace must
+  // still encode as JSON, and each logged create_session entry must carry
+  // these options and no turn-record callback. TS logs no run options.
+  logged_session_options?: JsonMap;
   // Pin the first request of each stage (distiller, executor, responder)
   // in full: every message's role and content, as each port must send them.
   first_requests?: boolean;
@@ -584,6 +588,14 @@ async function record(name: string, spec: Case): Promise<JsonMap | undefined> {
       );
     }
     fixture.turn_record_error = spec.turn_record_error;
+  }
+  if (spec.logged_session_options) {
+    if (!spec.turn_records) {
+      throw new Error(`${name}: logged_session_options needs turn_records`);
+    }
+    fixture.expected_logged_session_options = clone(
+      spec.logged_session_options
+    );
   }
   if (spec.keeps_date_text) {
     if (kind !== 'agent_forward') {
@@ -1913,6 +1925,19 @@ const cases: Record<string, Case> = {
     runtime_script: baseRuntime(),
     turn_records: true,
   },
+  // The run options Ax logs (the action log's create_session entry, and the
+  // trace event that carries it) leave out onTurnRecord and any other
+  // callable, so the log still encodes as JSON; the run keeps them. TS logs
+  // no run options; the ports check their action log and trace.
+  'agent-forward-turn-records-logs-json-clean': legacyCompletionFixture({
+    kind: 'agent_forward',
+    options: { directResponse: 'off' },
+    forward_options: { usageContext: { runId: 'run-7' } },
+    responses: [...baseActors(), { content: 'Answer: Refunds take 30 days.' }],
+    runtime_script: baseRuntime(),
+    turn_records: true,
+    logged_session_options: { usageContext: { runId: 'run-7' } },
+  }),
   // An executor reply with no code field label is the code. With native
   // structured outputs the agent asks for one JSON object, but a reply that
   // is not JSON is read as text, and a lone output field takes unlabelled
