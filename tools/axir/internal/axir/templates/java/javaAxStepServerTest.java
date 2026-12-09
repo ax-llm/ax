@@ -213,6 +213,40 @@ public final class AxStepServerTest {
     });
   }
 
+  static void aSummarizerCallIsAStagedTurnPairedWithItsFinishReason() throws Exception {
+    // A tombstoning agent summarizes a resolved error with a call of stage
+    // "summarizer". Untrained, and with no support model it goes to the
+    // trainer; its turn must take the finish reason sent for it.
+    java.util.function.Supplier<AxAgent> tombstoning = () -> Ax.agent("question:string -> answer:string", new LinkedHashMap<>(Map.of(
+      "runtime", new FinalRuntime(), "directResponse", "off", "functionDiscovery", false, "tombstoning", true)));
+    serve(new AxStepServer.Options(tombstoning, AxStepServerTest::exact), (server, url) -> {
+      Map<String, Object> body = reset(url);
+      String[][] replies = {
+        {"distiller", "Javascript Code: await final(\"Answer the question\", {})", "stop"},
+        {"executor", "Javascript Code: callThing()", "stop"},
+        {"executor", PASSING, "stop"},
+        {"summarizer", "[TOMBSTONE]: callThing was undefined; answered directly.", "length"},
+        {"responder", "Answer: 5", "stop"},
+      };
+      for (String[] reply : replies) {
+        check(reply[0].equals(map(map(body.get("observation")).get("identity")).get("stage")), "stage " + body);
+        body = call("POST", url + "/step", Map.of("episode_id", body.get("episode_id"), "completion", reply[1], "finish_reason", reply[2])).body();
+      }
+      check(((Number) body.get("score")).doubleValue() == 1.0, "score " + body);
+      List<Object> marks = new ArrayList<>();
+      for (Object raw : list(body.get("turns"))) {
+        Map<String, Object> turn = map(raw);
+        marks.add(List.of(map(map(turn.get("record")).get("identity")).get("stage"), turn.get("trained"), turn.get("from_trainer"), turn.get("finish_reason")));
+      }
+      check(marks.equals(List.of(
+        List.of("distiller", false, true, "stop"),
+        List.of("executor", true, true, "stop"),
+        List.of("executor", true, true, "stop"),
+        List.of("summarizer", false, true, "length"),
+        List.of("responder", false, true, "stop"))), "marks " + marks);
+    });
+  }
+
   static void aCutOffCompletionIsAskedForAgain() throws Exception {
     serve(options(), (server, url) -> {
       Map<String, Object> first = reset(url);
@@ -402,6 +436,7 @@ public final class AxStepServerTest {
     infoCarriesTheReplyContracts();
     aRunIsParkedAnsweredAndScored();
     withoutSupportTheTrainerAnswersEveryStage();
+    aSummarizerCallIsAStagedTurnPairedWithItsFinishReason();
     aCutOffCompletionIsAskedForAgain();
     aRunFunctionGradesTheRunAndItsInfoJoinsTheResult();
     aRunGradedAtResetIsAResultWithNoTurns();

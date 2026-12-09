@@ -244,6 +244,41 @@ void without_support_the_trainer_answers_every_stage() {
   check(reasons == std::vector<std::string>({"\"stop\"", "\"stop\"", "\"stop\""}), "finish reasons " + stringify(Core::get(body, "turns")));
 }
 
+void a_summarizer_call_is_a_staged_turn_paired_with_its_finish_reason() {
+  // A tombstoning agent summarizes a resolved error with a call of stage
+  // "summarizer". Untrained, and with no support model it goes to the
+  // trainer; its turn must take the finish reason sent for it.
+  StepOptions given = options();
+  given.support = nullptr;
+  given.program = [] {
+    return agent("question:string -> answer:string", object({{"directResponse", "off"}, {"functionDiscovery", false}, {"tombstoning", true}}));
+  };
+  StepServer server(std::move(given));
+  std::string url = server.start("127.0.0.1", 0);
+  Value body = call("POST", url, "/step/reset", object({{"example", example()}})).body;
+  struct Answer { std::string stage, reply, reason; };
+  std::vector<Answer> replies = {
+    {"distiller", "Javascript Code: await final(\"Answer the question\", {})", "stop"},
+    {"executor", "Javascript Code: callThing()", "stop"},
+    {"executor", PASSING, "stop"},
+    {"summarizer", "[TOMBSTONE]: callThing was undefined; answered directly.", "length"},
+    {"responder", "Answer: 5", "stop"},
+  };
+  for (const auto& reply : replies) {
+    check(text(Core::get(Core::get(Core::get(body, "observation"), "identity"), "stage")) == reply.stage, "stage " + stringify(body));
+    body = call("POST", url, "/step", object({{"episode_id", Core::get(body, "episode_id")}, {"completion", reply.reply}, {"finish_reason", reply.reason}})).body;
+  }
+  check(equal(Core::get(body, "score"), 1), "score " + stringify(body));
+  std::vector<std::string> marks;
+  for (const auto& turn : items(Core::get(body, "turns"))) {
+    marks.push_back(text(Core::get(Core::get(Core::get(turn, "record"), "identity"), "stage")) + "/" + stringify(Core::get(turn, "trained")) + "/" +
+                    stringify(Core::get(turn, "from_trainer")) + "/" + stringify(Core::get(turn, "finish_reason")));
+  }
+  std::vector<std::string> want = {"distiller/false/true/\"stop\"", "executor/true/true/\"stop\"", "executor/true/true/\"stop\"",
+                                   "summarizer/false/true/\"length\"", "responder/false/true/\"stop\""};
+  check(marks == want, "turns " + stringify(Core::get(body, "turns")));
+}
+
 void a_cut_off_completion_is_asked_for_again() {
   StepServer server(options());
   std::string url = server.start("127.0.0.1", 0);
@@ -469,6 +504,7 @@ int main() {
     info_carries_the_reply_contracts();
     a_run_is_parked_answered_and_scored();
     without_support_the_trainer_answers_every_stage();
+    a_summarizer_call_is_a_staged_turn_paired_with_its_finish_reason();
     a_cut_off_completion_is_asked_for_again();
     a_run_function_grades_the_run_and_its_info_joins_the_result();
     a_run_graded_at_reset_is_a_result_with_no_turns();

@@ -354,10 +354,10 @@ HTTP with the `ax-step/1` protocol (see
   on the JDK's HTTP server.
 - Rust: `axllm::train::StepServer`.
 - C++: `axllm::train::StepServer` in `axllm/train.hpp`.
+- Python: `axllm.train.remote.StepServer`.
 
 `scripts/step-server-check/` has a small working server in each of these
 languages, all serving the same scripted agent with no model calls.
-- Python: `axllm.train.remote.StepServer`.
 
 The server keeps the agent, the support model, the runtime and the metric. On
 the trainer's side, `axllm.train.remote.RemoteAgent(url)` goes wherever

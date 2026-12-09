@@ -235,6 +235,57 @@ fn without_support_the_trainer_answers_every_stage() {
 }
 
 #[test]
+fn a_summarizer_call_is_a_staged_turn_paired_with_its_finish_reason() {
+    // A tombstoning agent summarizes a resolved error with a call of stage
+    // "summarizer". Untrained, and with no support model it goes to the
+    // trainer; its turn must take the finish reason sent for it.
+    let make = || -> AxResult<AxAgent> {
+        agent_with_options(
+            "question:string -> answer:string",
+            json!({"directResponse": "off", "functionDiscovery": false, "tombstoning": true}),
+        )?
+        .with_runtime(Box::new(FinalRuntime))
+    };
+    let server = StepServer::new(StepOptions::new(make, exact)).unwrap();
+    let url = server.start("127.0.0.1:0").unwrap();
+    let (_, mut body) = call("POST", &format!("{url}/step/reset"), Some(json!({"example": example()})));
+    let replies = [
+        ("distiller", r#"Javascript Code: await final("Answer the question", {})"#, "stop"),
+        ("executor", "Javascript Code: callThing()", "stop"),
+        ("executor", PASSING, "stop"),
+        ("summarizer", "[TOMBSTONE]: callThing was undefined; answered directly.", "length"),
+        ("responder", "Answer: 5", "stop"),
+    ];
+    for (stage, reply, reason) in replies {
+        assert_eq!(body["observation"]["identity"]["stage"], stage, "{body}");
+        body = call(
+            "POST",
+            &format!("{url}/step"),
+            Some(json!({"episode_id": body["episode_id"], "completion": reply, "finish_reason": reason})),
+        )
+        .1;
+    }
+    assert_eq!(body["score"], 1.0, "{body}");
+    let marks: Vec<Value> = body["turns"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|turn| json!([turn["record"]["identity"]["stage"], turn["trained"], turn["from_trainer"], turn["finish_reason"]]))
+        .collect();
+    assert_eq!(
+        Value::Array(marks),
+        json!([
+            ["distiller", false, true, "stop"],
+            ["executor", true, true, "stop"],
+            ["executor", true, true, "stop"],
+            ["summarizer", false, true, "length"],
+            ["responder", false, true, "stop"]
+        ])
+    );
+    server.stop();
+}
+
+#[test]
 fn a_cut_off_completion_is_asked_for_again() {
     let (server, url) = serve(|options| options);
     let (_, first) = call("POST", &format!("{url}/step/reset"), Some(json!({"example": example()})));
