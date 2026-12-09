@@ -248,7 +248,8 @@ def grpo_rollout_func(
     ``lockstep``, which runs a batch's prompts at once and samples their
     observations together). ``policy(trainer)`` returns the policy for the
     current weights; by default the trainer's own model samples
-    (:class:`HFPolicy`). ``support`` answers the stages you are not training.
+    (:class:`HFPolicy`). ``support`` answers the stages you are not training;
+    ``stages`` defaults to :func:`axllm.train.default_stages` of the program.
 
     TRL hands the function each prompt ``num_generations`` times, so each
     prompt is one run, and the runs of one example form its group.

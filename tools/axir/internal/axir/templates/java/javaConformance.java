@@ -3377,6 +3377,12 @@ public final class Conformance {
     }
     if (fixture.containsKey("expected_error_contains")) throw new FixtureError("expected agent runtime policy fixture to fail");
     if (fixture.containsKey("expected_runtime_contract_subset")) assertSubset(agent.getRuntimeContract(), fixture.get("expected_runtime_contract_subset"), "runtime contract");
+    // Each stage's reply contract, from the agent and from its signature and
+    // options alone (AxAgent.replyContractFor); both are TS's.
+    for (Map.Entry<String, Object> contract : Core.asMap(fixture.getOrDefault("expected_reply_contracts", Map.of())).entrySet()) {
+      assertEqual(agent.getReplyContract(contract.getKey()), contract.getValue(), contract.getKey() + " reply contract");
+      assertEqual(AxAgent.replyContractFor(fixture.getOrDefault("signature", "question:string -> answer:string"), Core.asMap(fixture.getOrDefault("options", Map.of())), contract.getKey()), contract.getValue(), contract.getKey() + " reply contract without an agent");
+    }
     if (fixture.containsKey("expected_policy_subset")) assertSubset(agent.getPolicy(), fixture.get("expected_policy_subset"), "agent policy");
     if (fixture.containsKey("expected_policy_registry_subset")) assertSubset(agent.getPolicyRegistry(), fixture.get("expected_policy_registry_subset"), "policy registry");
     if (fixture.containsKey("expected_state_subset")) assertSubset(agent.getState(), fixture.get("expected_state_subset"), "agent state");

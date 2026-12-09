@@ -3443,6 +3443,13 @@ def _run_agent_runtime_policy(fixture):
             _assert_equal([item["qualified_name"] for item in selected],case["expected"],"native agent selection")
     if "expected_runtime_contract_subset" in fixture:
         _assert_subset(ag.get_runtime_contract(), fixture["expected_runtime_contract_subset"], "runtime contract")
+    # Each stage's reply contract, from the agent and from its signature and
+    # options alone (AxAgent.reply_contract_for); both are TS's.
+    for stage, expected_contract in (fixture.get("expected_reply_contracts") or {}).items():
+        _assert_equal(ag.get_reply_contract(stage), expected_contract, f"{stage} reply contract")
+        static_contract = AxAgent.reply_contract_for(
+            fixture.get("signature", "question:string -> answer:string"), fixture.get("options") or {}, stage)
+        _assert_equal(static_contract, expected_contract, f"{stage} reply contract without an agent")
     if "expected_policy_subset" in fixture:
         _assert_subset(ag.get_policy(), fixture["expected_policy_subset"], "agent policy")
     if "expected_policy_registry_subset" in fixture:

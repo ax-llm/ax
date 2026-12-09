@@ -113,7 +113,7 @@
         "method.setState",
         "state.skillsPromptState"
       ],
-      "inventory_sha256": "0125658d4d389291b4f0f395994381dfa62ea738d02cc1128cdc90a3edb03608",
+      "inventory_sha256": "57dd5146727c8b9e76ef8983ed2e371fffac3a176a1fa952467abb9f947205a4",
       "classification": "target-specific",
       "rationale": "This public TypeScript surface is either a DSP-layer pass-through, an optimizer/coordinator-only surface, streaming-only behavior, or an observable whose generated-language API has a target-native shape. It is inventoried but is not claimed semantically identical by this AxAgent lifecycle enrollment.",
       "contract_id_prefix": "axagent.target",

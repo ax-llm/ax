@@ -22,6 +22,7 @@ The cookbook trains every turn: it starts a new training datum wherever an
 observation does not extend the last one, which is how executor turns are
 rendered by default.
 
+``stages`` defaults to :func:`axllm.train.default_stages` of the program.
 The stages you do not train need a ``support`` model, since Tinker samples
 only the policy; without one, a call from such a stage fails the run (an
 AxGen, which has one stage, needs none).

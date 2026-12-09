@@ -9410,6 +9410,7 @@ Value AxAgent::invoke_callable(Value qualified_name, Value args, Value options) 
 }
 Value AxAgent::export_runtime_state() const { return Core::_agent_export_runtime_state(state_); }
 Value AxAgent::get_reply_contract(const std::string& stage) const { return Core::_agent_reply_contract(state_, Value(stage)); }
+Value AxAgent::reply_contract_for(Value signature, Value options, const std::string& stage) { return Core::_agent_reply_contract_for(std::move(signature), std::move(options), Value(stage)); }
 Value AxAgent::restore_runtime_state(Value snapshot) { return Core::_agent_restore_runtime_state(state_, std::move(snapshot)); }
 Value AxAgent::get_optimizer_metadata() const { return Core::_agent_optimizer_metadata(state_); }
 Value AxAgent::get_optimizable_components() const {

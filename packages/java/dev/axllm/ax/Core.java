@@ -46649,6 +46649,13 @@ final class Core {
     return out;
   }
 
+  static Object _agent_reply_contract_for(Object signature, Object options, Object stage) {
+    axirCoverageMark("_agent_reply_contract_for");
+    Object state = Core._agent_factory(signature, options);
+    Object contract = Core._agent_reply_contract(state, stage);
+    return contract;
+  }
+
   static Object _agent_turn_recorder_attach(Object turn_options, Object recorder) {
     axirCoverageMark("_agent_turn_recorder_attach");
     Object recording = Core.typeIs(recorder, "object");

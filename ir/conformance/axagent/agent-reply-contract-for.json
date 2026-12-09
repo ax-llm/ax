@@ -1,0 +1,41 @@
+{
+  "description": "An agent's reply contracts from its signature and options, without an agent: the default JavaScript runtime.",
+  "expected_reply_contracts": {
+    "distiller": {
+      "codeFieldName": "javascriptCode",
+      "codeFieldTitle": "Javascript Code",
+      "language": "JavaScript",
+      "outputFields": [
+        {
+          "isOptional": false,
+          "name": "javascriptCode",
+          "title": "Javascript Code"
+        }
+      ]
+    },
+    "executor": {
+      "codeFieldName": "javascriptCode",
+      "codeFieldTitle": "Javascript Code",
+      "language": "JavaScript",
+      "outputFields": [
+        {
+          "isOptional": false,
+          "name": "javascriptCode",
+          "title": "Javascript Code"
+        }
+      ]
+    }
+  },
+  "kind": "agent_runtime_policy",
+  "name": "agent-reply-contract-for",
+  "options": {},
+  "signature": "question:string -> answer:string",
+  "source": {
+    "extractor": "tools/axir/extractors/train-turn-goldens.ts",
+    "reference": [
+      "src/ax/agent/agentInternal/coordinator.ts",
+      "src/ax/agent/AxAgent.ts"
+    ],
+    "tsDerived": true
+  }
+}

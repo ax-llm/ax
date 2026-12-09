@@ -136,6 +136,7 @@ const rows = records
 - A call that got no reply (a transport error or an aborted request) has no record. Internal helper calls (checkpoint summaries, `llmQuery`, context-map upkeep, playbook learning) carry no stage identity and have no record.
 - Ax awaits the callback before the run goes on. An error it throws ends the run with that error, so a trainer that has gone away stops the rollout.
 - `agent.getReplyContract('executor' | 'distiller')` says what a code-stage reply must carry, as data: `language`, `codeFieldName`, `codeFieldTitle` and the stage's `outputFields`. Use it to turn a trained model's text into a reply the stage accepts.
+- `AxAgent.replyContractFor(signature, config, stage)` returns the same contract from the signature and config alone, without an agent or a run, for an agent built per run.
 - The same records and contract are in the Python, Go, Rust, Java and C++ packages (the callback is `onTurnRecord`, or `on_turn_record` in Python).
 - `AxGen` and `AxFlow` take `onTurnRecord` too. An AxGen's calls carry its `stage` option as their stage (`"gen"` by default, `componentId` `gen.<stage>`), and `gen.getReplyContract()` returns its `outputFields`. An AxFlow labels each node's calls with the node name (`componentId` `flow.node.<name>`, `turn` counting that node's runs in the forward); `flow.getNodeNames()` lists the nodes and `flow.getReplyContract(node)` returns a node's contract.
 - Runnable example: `src/examples/typescript/short-agents/turn-records.ts`.

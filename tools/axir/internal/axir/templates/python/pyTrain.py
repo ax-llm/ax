@@ -79,12 +79,24 @@ ROUTES = ("policy", "support")
 def default_stages(program: Any) -> tuple[str, ...]:
     """The stages trained when none are given.
 
-    An AxFlow trains every node, an AxGen its own stage (its ``stage`` option,
-    or ``"gen"``), and an agent its executor.
+    ``stages=None`` means the program's default stages: for a remote program
+    (:class:`axllm.train.remote.RemoteAgent`), the stages its step server
+    trains (``program.stages``); for an agent, the executor; for an AxGen or
+    AxFlow, every stage it records (an AxGen's ``stage`` option, or ``"gen"``;
+    each node of an AxFlow). Every entry point that takes ``stages`` follows
+    this rule. ``program`` may be a function returning a fresh program; it is
+    called once to find out which kind.
     """
     from ..flow import AxFlow
     from ..gen import AxGen
 
+    if _is_remote(program):
+        stages = tuple(program.stages)
+        if not stages:
+            raise ValueError(f"the step server at {program.url} reports no trained stages")
+        return stages
+    if not hasattr(program, "forward") and callable(program):
+        program = program()
     if isinstance(program, AxFlow):
         names = tuple(program.get_node_names())
         if not names:
@@ -328,6 +340,9 @@ class PolicyAI(AxBaseAI):
     same between collecting data and training on it, or the prompts differ.
     With ``require_support``, a call that would go to the policy untrained
     fails instead.
+
+    A client has no program, so its ``stages`` default to an agent's (the
+    executor); the rollout helpers pass :func:`default_stages` of the program.
     """
 
     def __init__(
@@ -634,7 +649,8 @@ def rollout_groups(
 ) -> list[Group]:
     """One group of ``n`` runs per example, each run scored by ``metric``.
 
-    GRPO compares the runs in a group, so a group whose runs all score the
+    ``stages`` defaults to :func:`default_stages` of the program. GRPO
+    compares the runs in a group, so a group whose runs all score the
     same teaches nothing. The commonest cause is a policy sampling greedily
     (temperature 0); a warning says how many groups came back flat. The
     other options are :func:`rollout`'s, applied to each run.
@@ -796,7 +812,9 @@ def sft_records(
     it writes replies the runtime takes. Kept turns are from runs without an
     error, scoring at least ``min_score`` when given, in one of ``stages``,
     accepted by Ax, and (unless ``allow_runtime_errors``) whose code ran
-    without an error. Without ``stages``, the turns the policy answered.
+    without an error. Without ``stages``, the turns each run trained: the
+    program's default stages (:func:`default_stages`) unless the rollout
+    named others.
     """
     wanted = None if stages is None else frozenset(stages)
     rows = []
@@ -926,7 +944,8 @@ class Episode:
     and either returns None when the run has finished; :attr:`run` then holds
     it, scored. ``abandon()`` stops a run early. ``program`` should be a fresh
     agent (or a function returning one) per episode: an agent instance runs
-    one forward at a time. The other options are :func:`rollout`'s.
+    one forward at a time. ``stages`` defaults to :func:`default_stages` of
+    the program; the other options are :func:`rollout`'s.
 
     Every observation carries the episode's ``episode_id`` (``local-<n>``, or
     the step server's id for a remote agent).
@@ -1097,9 +1116,10 @@ def lockstep_rollouts(
     out or had no free slot, as in :func:`rollout`; the other runs of the
     wave go on. The other options are :func:`rollout`'s.
 
-    ``program`` must be a function returning a fresh agent (or a remote
-    agent): each run needs its own, as an agent instance runs one forward at
-    a time.
+    ``program`` must be a function returning a fresh agent (or a
+    :class:`axllm.train.remote.RemoteAgent`): each run needs its own, as an
+    agent instance runs one forward at a time. ``stages`` defaults to
+    :func:`default_stages` of the program.
     """
     from .remote import RETRYABLE
 

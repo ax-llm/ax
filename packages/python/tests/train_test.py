@@ -15,7 +15,7 @@ import time
 import unittest
 import warnings
 
-from axllm import AxBaseAI, AxCodeRuntime, AxCodeSession, RuntimeEnvelope, agent, ax, flow
+from axllm import AxAgent, AxBaseAI, AxCodeRuntime, AxCodeSession, RuntimeEnvelope, agent, ax, flow
 from axllm.train import (
     Completion,
     Episode,
@@ -156,6 +156,14 @@ def reply(program, code):
 
 
 class RolloutTest(unittest.TestCase):
+    def test_a_reply_contract_without_an_agent(self):
+        # From the signature and options alone, as the agent built from them says.
+        options = {"runtime": LiteralRuntime(), "directResponse": "off"}
+        for stage in ("executor", "distiller"):
+            contract = AxAgent.reply_contract_for("question:string -> answer:string", options, stage)
+            self.assertEqual(contract, make_agent().get_reply_contract(stage))
+            self.assertEqual(contract["codeFieldName"], "pythonCode")
+
     def test_turns_scores_and_tokens(self):
         program = make_agent()
         seen = []
@@ -321,6 +329,46 @@ class GenAndFlowTest(unittest.TestCase):
         self.assertEqual(default_stages(ax("question:string -> answer:string")), ("gen",))
         self.assertEqual(default_stages(ax("question:string -> answer:string", {"stage": "classify"})), ("classify",))
         self.assertEqual(default_stages(make_flow()), ("classify", "draft"))
+        # A function returning a fresh program counts as that program.
+        self.assertEqual(default_stages(make_agent), ("executor",))
+        self.assertEqual(default_stages(make_flow), ("classify", "draft"))
+        self.assertEqual(default_stages(lambda: ax("question:string -> label:string", {"stage": "pick"})), ("pick",))
+
+    def test_every_entry_point_trains_the_default_stages_without_stages(self):
+        # A flow's default is every node: with no stages and no support, the
+        # policy answers both nodes and both are trained.
+        question = {"question": "Why was I charged twice?"}
+        answers = {"classify": "Label: billing", "draft": "Draft Text: We will refund it."}
+
+        def policy(observation):
+            return answers[observation.stage]
+
+        def batch(observations):
+            return [policy(observation) for observation in observations]
+
+        trained = [("classify", True), ("draft", True)]
+        metric = lambda payload: 1.0  # noqa: E731
+        run = rollout(make_flow, question, policy=policy, metric=metric)
+        self.assertEqual([(turn.stage, turn.trained) for turn in run.turns], trained)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")  # every run scores 1: a flat group
+            groups = rollout_groups(make_flow, [question], policy=policy, metric=metric, n=2)
+        self.assertEqual([[(t.stage, t.trained) for t in r.turns] for r in groups[0].runs], [trained] * 2)
+        episode = Episode(make_flow, question, metric=metric)
+        stages = []
+        observation = episode.reset()
+        while observation is not None:
+            stages.append(observation.stage)
+            observation = episode.step(policy(observation))
+        self.assertEqual(stages, ["classify", "draft"])
+        runs = lockstep_rollouts(make_flow, [question] * 2, policy=batch, metric=metric)
+        self.assertEqual([[(t.stage, t.trained) for t in r.turns] for r in runs], [trained] * 2)
+        rows = sft_records([run], prompt_completion=True)
+        self.assertEqual([row["completion"][0]["content"] for row in rows], list(answers.values()))
+        # An AxGen's default is its own stage.
+        named = rollout(lambda: ax("question:string -> answer:string", {"stage": "pick"}), EXAMPLE,
+                        policy=lambda observation: "Answer: 5", metric=exact)
+        self.assertEqual([(turn.stage, turn.trained) for turn in named.turns], [("pick", True)])
 
     def test_an_axgen_trains_its_own_stage(self):
         program = ax("question:string -> answer:number")

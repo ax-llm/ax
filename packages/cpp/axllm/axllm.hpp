@@ -1570,6 +1570,7 @@ struct Core {
   static Value _agent_run_options(Value options);
   static Value _agent_turn_recorder_new(Value turn_options, Value run_options);
   static Value _agent_reply_contract(Value state, Value stage);
+  static Value _agent_reply_contract_for(Value signature, Value options, Value stage);
   static Value _agent_turn_recorder_attach(Value turn_options, Value recorder);
   static Value _agent_turn_records_flush(Value recorder, Value run_options, Value outcome);
   static Value _agent_turn_execution(Value code, Value runtime_step);
@@ -3007,6 +3008,11 @@ class AxAgent : public AxProgram {
   // codeFieldName, codeFieldTitle and the stage's outputFields (each name,
   // title, isOptional), as TypeScript's getReplyContract.
   Value get_reply_contract(const std::string& stage = "executor") const;
+  // A stage's reply contract from an agent's signature and options, without
+  // building the agent or running it: what get_reply_contract(stage) returns
+  // on AxAgent(signature, options), as TypeScript's AxAgent.replyContractFor.
+  // For a trainer whose agent is built per run.
+  static Value reply_contract_for(Value signature, Value options = Value::object(), const std::string& stage = "executor");
   Value restore_runtime_state(Value snapshot);
   Value get_optimizer_metadata() const;
   Value get_optimizable_components() const;

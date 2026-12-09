@@ -7271,6 +7271,19 @@ impl AxAgent {
         ])?))
     }
 
+    /// A stage's reply contract from an agent's signature and options,
+    /// without building the agent or running it: what `reply_contract(stage)`
+    /// returns on `agent_with_options(spec, options)`, as TypeScript's
+    /// `AxAgent.replyContractFor`. For a trainer whose agent is built per run.
+    pub fn reply_contract_for(spec: &str, options: Value, stage: &str) -> AxResult<Value> {
+        let signature = s(spec)?;
+        Ok(core_value_to_json(&_agent_reply_contract_for(&[
+            core_signature_value(&signature)?,
+            core_value_from_json(&options),
+            CoreValue::from(stage),
+        ])?))
+    }
+
     pub fn restore_runtime_state(&mut self, snapshot: Value) -> AxResult<Value> {
         Ok(core_value_to_json(&_agent_restore_runtime_state(&[
             self.state.clone(),
@@ -16128,6 +16141,20 @@ fn run_agent_runtime_policy_fixture(fixture: &Value) -> AxResult<()> {
     }
     if let Some(expected) = fixture.get("expected_runtime_contract_subset") {
         expect_json_subset("runtime contract", &agent.get_runtime_contract(), expected)?;
+    }
+    // Each stage's reply contract, from the agent and from its signature and
+    // options alone (AxAgent::reply_contract_for); both are TS's.
+    if let Some(contracts) = fixture.get("expected_reply_contracts").and_then(Value::as_object) {
+        let spec = fixture["signature"].as_str().unwrap_or("question:string -> answer:string");
+        let options = fixture.get("options").cloned().unwrap_or_else(|| json!({}));
+        for (stage, expected) in contracts {
+            expect_json_equal(&format!("{stage} reply contract"), &agent.reply_contract(stage)?, expected)?;
+            expect_json_equal(
+                &format!("{stage} reply contract without an agent"),
+                &AxAgent::reply_contract_for(spec, options.clone(), stage)?,
+                expected,
+            )?;
+        }
     }
     if let Some(expected) = fixture.get("expected_policy_subset") {
         expect_json_subset("agent policy", &agent.get_policy(), expected)?;

@@ -4,7 +4,11 @@
 // onTurnRecord, and the AxGen reply contract.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-
+import {
+  AxAgent,
+  agent,
+} from '../../../src/ax/agent/agentInternal/coordinator.js';
+import type { AxCodeRuntime } from '../../../src/ax/agent/rlm.js';
 import { AxMockAIService } from '../../../src/ax/ai/mock/api.js';
 import type { AxAIServiceOptions } from '../../../src/ax/ai/types.js';
 import { AxGen } from '../../../src/ax/dsp/generate.js';
@@ -33,7 +37,16 @@ function stable(value: unknown, parentKey = ''): unknown {
   return value;
 }
 
-function writeFixture(dir: string, name: string, fixture: JsonMap): void {
+function writeFixture(
+  dir: string,
+  name: string,
+  fixture: JsonMap,
+  reference = [
+    'src/ax/dsp/generate.ts',
+    'src/ax/dsp/modelCallRecorder.ts',
+    'src/ax/flow/executor.ts',
+  ]
+): void {
   const out = join(root, 'ir', 'conformance', dir);
   mkdirSync(out, { recursive: true });
   writeFileSync(
@@ -44,11 +57,7 @@ function writeFixture(dir: string, name: string, fixture: JsonMap): void {
         source: {
           tsDerived: true,
           extractor: 'tools/axir/extractors/train-turn-goldens.ts',
-          reference: [
-            'src/ax/dsp/generate.ts',
-            'src/ax/dsp/modelCallRecorder.ts',
-            'src/ax/flow/executor.ts',
-          ],
+          reference,
         },
         ...fixture,
       }),
@@ -152,6 +161,38 @@ async function genCases(): Promise<void> {
     });
   }
 
+  // A stage given on the call, as a caller names one AxGen used for several
+  // jobs (a finalize step, a selection step): the call's identity and its
+  // turn record carry it, with the run id from usageContext.
+  {
+    const replies = ['Answer: 2'];
+    const { ai, identities } = scripted(replies);
+    const gen = new AxGen<{ question: string }, { answer: number }>(signature);
+    const { records, onTurnRecord } = recorder();
+    const output = await gen.forward(ai, input, {
+      stage: 'finalize',
+      usageContext: { runId: 'run-3' },
+      onTurnRecord,
+    });
+    if (records.length !== 1) {
+      throw new Error(
+        `gen call stage: expected 1 record, got ${records.length}`
+      );
+    }
+    writeFixture('axgen', 'gen-forward-call-stage', {
+      kind: 'forward',
+      signature,
+      input,
+      features,
+      forward_options: { stage: 'finalize', usageContext: { runId: 'run-3' } },
+      responses: responses(replies),
+      expected_output: output as Json,
+      expected_request_count: 1,
+      expected_chat_stage_identities: identities,
+      expected_turn_records: records,
+    });
+  }
+
   // An error onTurnRecord throws ends the run with that error.
   {
     const replies = ['Answer: 2'];
@@ -242,5 +283,76 @@ async function flowCases(): Promise<void> {
   });
 }
 
+// An agent's reply contracts from its signature and options alone
+// (AxAgent.replyContractFor), each equal to what an agent built from them
+// returns. The ports check both. The fixture's runtime is JSON ({language});
+// TypeScript's is a runtime object with that language, never run.
+function agentReplyContractCases(): void {
+  const cases: {
+    name: string;
+    signature: string;
+    options: JsonMap;
+    description: string;
+  }[] = [
+    {
+      name: 'agent-reply-contract-for',
+      signature: 'question:string -> answer:string',
+      options: {},
+      description:
+        "An agent's reply contracts from its signature and options, without an agent: the default JavaScript runtime.",
+    },
+    {
+      name: 'agent-reply-contract-for-python',
+      signature:
+        'document:string, question:string -> answer:string, sources:string[]',
+      options: { contextFields: ['document'], runtime: { language: 'Python' } },
+      description:
+        "An agent's reply contracts from its signature and options, without an agent: a Python runtime names the code field pythonCode.",
+    },
+  ];
+  for (const spec of cases) {
+    const language = (spec.options.runtime as JsonMap | undefined)?.language;
+    const runtime: AxCodeRuntime | undefined =
+      typeof language === 'string'
+        ? {
+            language,
+            getUsageInstructions: () => `Write ${language}.`,
+            createSession: () => {
+              throw new Error('the reply contract fixture runs no code');
+            },
+          }
+        : undefined;
+    const config = { ...spec.options, ...(runtime ? { runtime } : {}) };
+    const contracts: JsonMap = {};
+    for (const stage of ['executor', 'distiller'] as const) {
+      const built = clone(
+        agent(spec.signature, config as any).getReplyContract(stage)
+      ) as Json;
+      const derived = clone(
+        AxAgent.replyContractFor(spec.signature, config as any, stage)
+      ) as Json;
+      if (JSON.stringify(built) !== JSON.stringify(derived)) {
+        throw new Error(
+          `${spec.name}: replyContractFor(${stage}) differs from the agent's getReplyContract`
+        );
+      }
+      contracts[stage] = built;
+    }
+    writeFixture(
+      'axagent',
+      spec.name,
+      {
+        kind: 'agent_runtime_policy',
+        description: spec.description,
+        signature: spec.signature,
+        options: spec.options,
+        expected_reply_contracts: contracts,
+      },
+      ['src/ax/agent/agentInternal/coordinator.ts', 'src/ax/agent/AxAgent.ts']
+    );
+  }
+}
+
 await genCases();
 await flowCases();
+agentReplyContractCases();

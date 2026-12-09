@@ -10084,6 +10084,19 @@ impl AxAgent {
         ])?))
     }
 
+    /// A stage's reply contract from an agent's signature and options,
+    /// without building the agent or running it: what `reply_contract(stage)`
+    /// returns on `agent_with_options(spec, options)`, as TypeScript's
+    /// `AxAgent.replyContractFor`. For a trainer whose agent is built per run.
+    pub fn reply_contract_for(spec: &str, options: Value, stage: &str) -> AxResult<Value> {
+        let signature = s(spec)?;
+        Ok(core_value_to_json(&_agent_reply_contract_for(&[
+            core_signature_value(&signature)?,
+            core_value_from_json(&options),
+            CoreValue::from(stage),
+        ])?))
+    }
+
     pub fn restore_runtime_state(&mut self, snapshot: Value) -> AxResult<Value> {
         Ok(core_value_to_json(&_agent_restore_runtime_state(&[
             self.state.clone(),
@@ -23417,6 +23430,29 @@ fn run_agent_runtime_policy_fixture(fixture: &Value) -> AxResult<()> {
     }
     if let Some(expected) = fixture.get("expected_runtime_contract_subset") {
         expect_json_subset("runtime contract", &agent.get_runtime_contract(), expected)?;
+    }
+    // Each stage's reply contract, from the agent and from its signature and
+    // options alone (AxAgent::reply_contract_for); both are TS's.
+    if let Some(contracts) = fixture
+        .get("expected_reply_contracts")
+        .and_then(Value::as_object)
+    {
+        let spec = fixture["signature"]
+            .as_str()
+            .unwrap_or("question:string -> answer:string");
+        let options = fixture.get("options").cloned().unwrap_or_else(|| json!({}));
+        for (stage, expected) in contracts {
+            expect_json_equal(
+                &format!("{stage} reply contract"),
+                &agent.reply_contract(stage)?,
+                expected,
+            )?;
+            expect_json_equal(
+                &format!("{stage} reply contract without an agent"),
+                &AxAgent::reply_contract_for(spec, options.clone(), stage)?,
+                expected,
+            )?;
+        }
     }
     if let Some(expected) = fixture.get("expected_policy_subset") {
         expect_json_subset("agent policy", &agent.get_policy(), expected)?;
@@ -135355,6 +135391,25 @@ fn _agent_reply_contract(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     unreachable_code,
     clippy::all
 )]
+fn _agent_reply_contract_for(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_agent_reply_contract_for");
+    let mut v_signature = core_arg(args, 0);
+    let mut v_options = core_arg(args, 1);
+    let mut v_stage = core_arg(args, 2);
+    let mut v_contract = CoreValue::Null;
+    let mut v_state = CoreValue::Null;
+    v_state = _agent_factory(&[v_signature.clone(), v_options.clone()])?;
+    v_contract = _agent_reply_contract(&[v_state.clone(), v_stage.clone()])?;
+    return Ok(v_contract.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
 fn _agent_turn_recorder_attach(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     axir_coverage_mark("_agent_turn_recorder_attach");
     let mut v_turn_options = core_arg(args, 0);
@@ -158165,7 +158220,7 @@ fn mcp_tool_call_outcome(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     return Ok(v_out.clone());
 }
 
-// END AXIR CORE EMITTED FUNCTIONS (1198 of 1198 core functions)
+// END AXIR CORE EMITTED FUNCTIONS (1199 of 1199 core functions)
 
 fn run_ai_session_events_fixture(fixture: &Value) -> AxResult<()> {
     let state = core_value_from_json(&json!({}));

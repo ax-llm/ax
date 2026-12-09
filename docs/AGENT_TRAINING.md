@@ -42,7 +42,12 @@ away does not leave runs going.
 `getReplyContract(stage)` (Python `get_reply_contract`) says how the executor
 or distiller expects a reply to be written: the code language, the name and
 title of the code field, and the output fields. Use it to write valid replies
-in tests and scripted policies without copying prompt text.
+in tests and scripted policies without copying prompt text. When the agent is
+built per run and there is none yet, `AxAgent.replyContractFor(signature,
+config, stage)` returns the same contract from the signature and config alone
+(Python `AxAgent.reply_contract_for`, Go `AgentReplyContractFor`, Java
+`AxAgent.replyContractFor`, Rust `AxAgent::reply_contract_for`, C++
+`AxAgent::reply_contract_for`).
 
 See `src/examples/typescript/short-agents/turn-records.ts`.
 
@@ -53,10 +58,16 @@ labelled with the node that made them.
 ## 2. `axllm.train` (Python, no extra dependencies)
 
 `axllm.train` runs a program on your examples with the model being trained (the
-*policy*) answering the stages you train. By default that is an agent's
-executor, an AxGen's own stage, or every node of an AxFlow
-(`default_stages(program)` says which). A separate `support` model answers the
+*policy*) answering the stages you train. A separate `support` model answers the
 other stages; without one, the policy answers them too, untrained.
+
+Every function and adapter that takes `stages` reads `stages=None` the same
+way: it means the program's default stages. For a remote program
+(`RemoteAgent`, section 4) those are the stages its step server trains
+(`program.stages`); for an agent, the executor; for an AxGen or AxFlow, every
+stage it records (an AxGen's own stage, each node of an AxFlow).
+`default_stages(program)` returns them; a function that returns a fresh
+program counts as that program.
 
 | Function | What it gives you |
 | :--- | :--- |
@@ -381,8 +392,8 @@ groups = rollout_groups(remote, examples, policy=policy, n=8)
 ```
 
 The verl loop and the Tinker dataset builder also take the server's URL as
-`program`. Leave `stages` out of the adapters and they train the server's
-stages.
+`program`. Without `stages`, the trainer and the adapters train the stages the
+server reports; passing `stages` that differ from the server's is refused.
 
 The step servers run agents only; an AxGen or AxFlow in another process has no
 step server yet.

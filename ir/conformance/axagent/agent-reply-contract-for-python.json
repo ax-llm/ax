@@ -1,0 +1,46 @@
+{
+  "description": "An agent's reply contracts from its signature and options, without an agent: a Python runtime names the code field pythonCode.",
+  "expected_reply_contracts": {
+    "distiller": {
+      "codeFieldName": "pythonCode",
+      "codeFieldTitle": "Python Code",
+      "language": "Python",
+      "outputFields": [
+        {
+          "isOptional": false,
+          "name": "pythonCode",
+          "title": "Python Code"
+        }
+      ]
+    },
+    "executor": {
+      "codeFieldName": "pythonCode",
+      "codeFieldTitle": "Python Code",
+      "language": "Python",
+      "outputFields": [
+        {
+          "isOptional": false,
+          "name": "pythonCode",
+          "title": "Python Code"
+        }
+      ]
+    }
+  },
+  "kind": "agent_runtime_policy",
+  "name": "agent-reply-contract-for-python",
+  "options": {
+    "contextFields": ["document"],
+    "runtime": {
+      "language": "Python"
+    }
+  },
+  "signature": "document:string, question:string -> answer:string, sources:string[]",
+  "source": {
+    "extractor": "tools/axir/extractors/train-turn-goldens.ts",
+    "reference": [
+      "src/ax/agent/agentInternal/coordinator.ts",
+      "src/ax/agent/AxAgent.ts"
+    ],
+    "tsDerived": true
+  }
+}

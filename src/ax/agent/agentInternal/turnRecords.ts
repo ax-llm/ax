@@ -17,7 +17,8 @@ export type AxAgentTurnRecordCallback = AxTurnRecordCallback;
  * @internal Run option under which an agent keeps its run's onTurnRecord.
  * The agent moves the callback here when a run starts, so the programs it
  * calls for help (llmQuery, summaries) never see an onTurnRecord: an AxGen
- * given one records its own calls, and helper calls have no record.
+ * given one records its own calls. The agent records its summarizer calls
+ * itself, under the `summarizer` stage; llmQuery calls have no record.
  */
 export const agentTurnRecordKey = Symbol.for('ax.agentTurnRecord');
 

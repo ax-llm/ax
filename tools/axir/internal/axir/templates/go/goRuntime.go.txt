@@ -8859,6 +8859,22 @@ func (a *AxAgent) GetReplyContract(stage string) (map[string]Value, error) {
 	}
 	return asMap(contract), nil
 }
+
+// AgentReplyContractFor says what a stage's reply must carry from an agent's
+// signature and options, without building the agent or running it: what
+// GetReplyContract(stage) returns on NewAgent(signature, options), as
+// TypeScript's AxAgent.replyContractFor. For a trainer whose agent is built
+// per run.
+func AgentReplyContractFor(signature string, options map[string]Value, stage string) (map[string]Value, error) {
+	if options == nil {
+		options = Object()
+	}
+	contract, err := _agent_reply_contract_for(signature, stripRuntimeHooks(options), stage)
+	if err != nil {
+		return nil, err
+	}
+	return asMap(contract), nil
+}
 func (a *AxAgent) RestoreRuntimeState(snapshot Value) Value {
 	return mustCore(_agent_restore_runtime_state(a.State, snapshot))
 }
@@ -17980,6 +17996,24 @@ func runConformanceAgentRuntimePolicy(fixture map[string]Value) {
 	}
 	if expected := coreGet(fixture, "expected_runtime_contract_subset", nil); expected != nil {
 		assertSubset(ag.GetRuntimeContract(), expected, "runtime contract")
+	}
+	// Each stage's reply contract, from the agent and from its signature and
+	// options alone (AgentReplyContractFor); both are TS's.
+	for _, stage := range []string{"executor", "distiller"} {
+		expected := coreGet(asMap(coreGet(fixture, "expected_reply_contracts", Object())), stage, nil)
+		if expected == nil {
+			continue
+		}
+		contract, err := ag.GetReplyContract(stage)
+		if err != nil {
+			panic(err)
+		}
+		assertEqual(contract, expected, stage+" reply contract")
+		static, err := AgentReplyContractFor(display(coreGet(fixture, "signature", "question:string -> answer:string")), asMap(coreGet(fixture, "options", Object())), stage)
+		if err != nil {
+			panic(err)
+		}
+		assertEqual(static, expected, stage+" reply contract without an agent")
 	}
 	if expected := coreGet(fixture, "expected_policy_subset", nil); expected != nil {
 		assertSubset(ag.GetPolicy(), expected, "agent policy")

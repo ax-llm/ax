@@ -3030,6 +3030,15 @@ static void run_agent_runtime_policy(Value fixture) {
   }
   if (!Core::get(fixture, "expected_error_contains").is_null()) throw AxError("fixture", "expected agent runtime policy fixture to fail");
   if (!Core::get(fixture, "expected_runtime_contract_subset").is_null()) assert_subset(ag->get_runtime_contract(), Core::get(fixture, "expected_runtime_contract_subset"), "runtime contract");
+  // Each stage's reply contract, from the agent and from its signature and
+  // options alone (AxAgent::reply_contract_for); both are TS's.
+  Value expected_static_contracts = Core::get(fixture, "expected_reply_contracts", Value::object());
+  for (const std::string stage : {"executor", "distiller"}) {
+    Value expected_contract = Core::get(expected_static_contracts, stage);
+    if (expected_contract.is_null()) continue;
+    assert_equal(ag->get_reply_contract(stage), expected_contract, stage + " reply contract");
+    assert_equal(AxAgent::reply_contract_for(Core::get(fixture, "signature", "question:string -> answer:string"), Core::get(fixture, "options", Value::object()), stage), expected_contract, stage + " reply contract without an agent");
+  }
   if (!Core::get(fixture, "expected_policy_subset").is_null()) assert_subset(ag->get_policy(), Core::get(fixture, "expected_policy_subset"), "agent policy");
   if (!Core::get(fixture, "expected_policy_registry_subset").is_null()) assert_subset(ag->get_policy_registry(), Core::get(fixture, "expected_policy_registry_subset"), "policy registry");
   if (!Core::get(fixture, "expected_state_subset").is_null()) assert_subset(ag->get_state(), Core::get(fixture, "expected_state_subset"), "agent state");

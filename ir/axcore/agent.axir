@@ -9550,6 +9550,23 @@ module @ax.agent version "0.1" {
     }
   }
 
+  op ax.agent.semantic @agent_reply_contract_for {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    tag "source:src/ax/agent/agentInternal/coordinator.ts#AxAgent.replyContractFor"
+    type signature = "(string|AxSignature, json, string) -> json throws"
+    body @entry(%signature: json, %options: json, %stage: string) {
+      // A stage's reply contract from the agent's signature and options,
+      // without an agent or a run: what getReplyContract returns on an agent
+      // built from them. A trainer whose agent is built per run reads it
+      // before the first run.
+      %state = core.call @agent_factory(%signature, %options)
+      %contract = core.call @agent_reply_contract(%state, %stage)
+      core.return %contract
+    }
+  }
+
   op ax.agent.semantic @agent_turn_recorder_attach {
     attr core_kind = "func"
     attr emit_module = "agent"

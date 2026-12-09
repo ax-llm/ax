@@ -2200,6 +2200,17 @@ class AxAgent:
         """
         return _agent_reply_contract(self.state, stage)
 
+    @staticmethod
+    def reply_contract_for(signature, options: dict[str, Any] | None = None, stage: str = "executor") -> dict[str, Any]:
+        """A stage's reply contract from a signature and options, without an agent.
+
+        Returns what ``get_reply_contract(stage)`` returns on
+        ``AxAgent(signature, options)``, without building the agent or running
+        it, as TypeScript's ``AxAgent.replyContractFor``. For a trainer whose
+        agent is built per run.
+        """
+        return _agent_reply_contract_for(signature, _strip_runtime_hooks(options), stage)
+
     def restore_runtime_state(self, snapshot):
         return _agent_restore_runtime_state(self.state, snapshot or {})
 

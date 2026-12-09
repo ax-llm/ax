@@ -667,6 +667,24 @@ export class AxAgent<IN extends AxGenIn, OUT extends AxGenOut>
     ).getReplyContract();
   }
 
+  /**
+   * A stage's reply contract from an agent's signature and config, before
+   * any run: what `getReplyContract(stage)` returns on
+   * `agent(signature, config)`. It builds that agent and runs nothing. For a
+   * trainer whose agent is built per run.
+   */
+  public static replyContractFor(
+    signature: string | AxSignature<any, any> | Readonly<AxSignatureConfig>,
+    config: Readonly<AxAgentConfig<any, any>> = {},
+    stage: 'executor' | 'distiller' = 'executor'
+  ): import('./turnRecords.js').AxAgentReplyContract {
+    const { ai, judgeAI, agentIdentity, ...options } = config;
+    return new AxAgent(
+      { ai, judgeAI, agentIdentity, signature },
+      { contextFields: [], ...options }
+    ).getReplyContract(stage);
+  }
+
   public stop(): void {
     this.pipelineFlow.stop();
     this.distiller.stop();
@@ -1497,8 +1515,9 @@ export function agent(
  * The options an agent run goes on with. The agent sets the stage identity
  * of each of its own model calls, so a stage the caller set (an AxFlow
  * labelling an agent node) is dropped, and onTurnRecord moves to a key only
- * the agent's stages read. Otherwise the agent's helper calls, which carry no
- * stage and have no record, would inherit the stage or record themselves.
+ * the agent's stages and summarizer calls read. Otherwise the agent's other
+ * helper calls (llmQuery), which carry no stage and have no record, would
+ * inherit the stage or record themselves.
  */
 function withoutCallerStage<O extends object | undefined>(options: O): O {
   if (

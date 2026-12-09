@@ -22,7 +22,7 @@ factory, metric and (optionally) support model factory by import path::
       program: my_project.training:make_agent
       metric: my_project.training:metric
       support: my_project.training:make_support   # optional
-      stages: [executor]   # optional: an agent trains executor, an AxGen its stage, an AxFlow every node
+      stages: [executor]   # optional; default_stages(program): a step server's stages, an agent's executor, an AxGen's or AxFlow's own
 
 and write rows with :func:`example_rows`, which sets ``agent_name: axllm``.
 
