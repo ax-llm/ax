@@ -1,0 +1,124 @@
+# The Ax Step Protocol (`ax-step/1`)
+
+This protocol lets a trainer in one process train the model behind an Ax agent
+that runs in another process, often in another language. Training engines are
+Python; many agents run in TypeScript or Go.
+
+The agent's process runs a *step server*. The server owns the agent, the
+model for the stages nobody trains (the *support* model), the code runtime
+and the metric. The trainer acts as the model for the stages it trains. Each
+call from such a stage is parked and handed to the trainer as an
+*observation*. The trainer sends back the model's reply (the *completion*),
+and the run continues. When the run ends, the server scores it with the
+metric and returns the score along with the run's turn records.
+
+| Language | Server | Client |
+| :--- | :--- | :--- |
+| Python | `axllm.train.remote.StepServer` | `axllm.train.remote.RemoteAgent` |
+| TypeScript | `AxStepServer` (`handle()` works behind any HTTP server) | |
+| Go | `train.StepServer` in `github.com/ax-llm/ax/packages/go/train` (an `http.Handler`) | |
+
+In Python, pass a `RemoteAgent` anywhere `axllm.train` takes a program:
+`rollout`, `rollout_groups`, `Episode`, `lockstep_rollouts`, and the TRL, verl
+and Tinker adapters. The metric and support model live on the server, so leave
+them out on the client.
+
+Every body is JSON. Every error body is `{"error": "<code>", "message": "..."}`.
+
+## `GET /step/info`
+
+```json
+{"protocol": "ax-step/1", "stages": ["executor"], "capacity": 8,
+ "reply_contracts": {"executor": {...}, "distiller": {...}}}
+```
+
+- `stages`: the stages the trainer trains.
+- `capacity`: how many episodes can be open at once (0 means no limit).
+- `reply_contracts`: what `getReplyContract` returns for each code-writing
+  stage, so the trainer can write valid replies.
+
+## `POST /step/reset`
+
+Request: `{"example": {...}, "run_id": "optional"}`.
+
+This starts a run on the example. The server passes the example's input fields
+to the agent and keeps the whole example for the metric. If you give a
+`run_id`, it becomes `usageContext.runId`, and each call's stage identity
+carries it.
+
+The response is the first observation. If the run ended without asking the
+trainer anything, the response is the result instead.
+
+## `POST /step`
+
+Request: `{"episode_id": "...", "completion": "...", "prompt_tokens": 0, "completion_tokens": 0}`.
+
+This answers the parked call with the completion. The token counts are
+optional; the server reports them as the call's usage. The response is the
+next observation or the result.
+
+## `DELETE /step/{episode_id}`
+
+This stops the run and frees its slot. The response is
+`{"episode_id": "...", "done": true, "status": "abandoned"}`.
+
+## Observations and results
+
+An observation:
+
+```json
+{"episode_id": "step-3", "done": false,
+ "observation": {
+   "identity": {"agentId": "root", "stage": "executor", "componentId": "agent.stage.executor", "turn": 0},
+   "messages": [{"role": "system", "content": "..."}, {"role": "user", "content": "..."}],
+   "functions": null,
+   "response_format": null}}
+```
+
+`messages` is the prompt exactly as the agent sent it. Ax keeps a
+`finishReason` on assistant messages in its own memory; the server drops it,
+because no provider sends it to the model. `functions` and `response_format`
+are what the request carried, if anything.
+
+A result:
+
+```json
+{"episode_id": "step-3", "done": true, "status": "completed",
+ "score": 1.0, "error": null, "prediction": {"answer": "5"},
+ "turns": [{"trained": true, "from_trainer": true, "record": {...}}]}
+```
+
+- `status` is `completed` when the metric scored the run. It is `failed` when
+  the agent's own run failed. A failed run scores the server's error score
+  (0 by default), and `error` says why.
+- `turns` holds one entry per model call, in the order the calls were made.
+  `record` is the turn record that `onTurnRecord` produced. `trained` says
+  whether the call's stage is one being trained. `from_trainer` says whether
+  the trainer answered the call. That is true for every trained call, and for
+  every call when the server has no support model.
+
+  The trainer answered the calls marked `from_trainer` in order, so the n-th
+  such turn is the n-th completion it sent. That is how a client pairs the
+  sampled token ids with each turn.
+
+## Status codes
+
+| Code | Error | Meaning | What a trainer does |
+| :--- | :--- | :--- | :--- |
+| 400 | `invalid_body` | The body is not the JSON this call takes. | Fix the request. |
+| 404 | `not_found` | There is no such path. | Fix the URL. |
+| 409 | `nothing_awaiting` | The episode exists but is not waiting for a completion, for example because of a duplicate or late step. | Do not resend. The response to the earlier step is the one that counts. |
+| 410 | `episode_gone` | The episode has ended. It was abandoned, it finished, or the server reclaimed it after it sat idle past the server's timeout. | Start the example again. |
+| 503 | `no_capacity` | Every episode slot is in use. | Retry after another episode ends. |
+| 504 | `episode_timeout` | The agent neither asked for a completion nor finished within the timeout, so the server ended the run. | Start the example again. |
+| 500 | `episode_failed` | The server failed, for example because the metric raised an error. This is different from a failure in the agent's own run, which comes back as a `failed` result. | Report it. |
+
+The server reclaims any episode that nobody drives for longer than its
+timeout. A trainer that crashes therefore does not hold slots forever.
+
+## Keep the prompts the same
+
+A step server renders prompts for a client that advertises no native function
+calling and no streaming, the same as `axllm.train`'s in-process policy
+client. If you collect SFT data one way and train another way, keep those
+features the same, or the prompts will differ.

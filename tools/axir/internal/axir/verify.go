@@ -762,7 +762,7 @@ func verifyPythonTarget(report VerifyTargetReport, conformanceRoot string) (Veri
 		return report, err
 	}
 	// The adapter tests skip themselves when TRL, verl or the Tinker cookbook is not installed.
-	for _, test := range []string{"train_test.py", "train_trl_test.py", "train_verl_test.py", "train_tinker_test.py"} {
+	for _, test := range []string{"train_test.py", "train_remote_test.py", "train_trl_test.py", "train_verl_test.py", "train_tinker_test.py"} {
 		if err := runVerifyCommand(&report, "Training tests "+test, "", env, python, filepath.Join(report.OutDir, "tests", test)); err != nil {
 			return report, err
 		}

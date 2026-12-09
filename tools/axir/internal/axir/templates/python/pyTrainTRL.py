@@ -201,7 +201,7 @@ def _example_of(prompt: Any) -> dict[str, Any]:
 def grpo_rollout_func(
     program: Any,
     *,
-    metric: Metric,
+    metric: Metric | None = None,
     support: Any = None,
     stages: Iterable[str] = DEFAULT_STAGES,
     features: Mapping[str, Any] | None = None,

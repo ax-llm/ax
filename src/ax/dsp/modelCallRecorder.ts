@@ -47,7 +47,7 @@ export type AxModelCall = {
  * carries its finishReason, which is Ax's bookkeeping: no provider sends it
  * to the model, and the other Ax languages do not keep it.
  */
-const promptAsSent = (
+export const promptAsSent = (
   prompt: AxChatRequest['chatPrompt']
 ): AxChatRequest['chatPrompt'] =>
   clone(prompt).map((message) => {

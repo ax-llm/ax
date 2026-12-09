@@ -8,7 +8,8 @@ then uses those runs for supervised fine-tuning (SFT) or reinforcement
 learning (GRPO and similar).
 
 Training happens in three layers. The first two are in every Ax language; the
-third is a Python package, because the training engines are Python.
+third is a Python package, because the training engines are Python. An agent
+in another process or language is trained through a step server (section 4).
 
 ## 1. Turn records (every language)
 
@@ -147,6 +148,35 @@ cookbook ends an episode on its own), `AxGroupBuilder`, `AxDataset`, and
 the policy, so a `support` model is required. The score arrives on the last
 step; every earlier step earns 0. `sft_dataset_builder(path, ...)` reads a JSONL
 file of `sft_records` rows and trains only the last message of each.
+
+## 4. Agents in another process or language
+
+Training engines are Python, but many agents run in TypeScript or Go. The
+agent's process can run a step server instead, and the trainer drives it over
+HTTP with the `ax-step/1` protocol (see
+[AGENT_TRAINING_STEP_PROTOCOL.md](AGENT_TRAINING_STEP_PROTOCOL.md)):
+
+- TypeScript: `AxStepServer`. Its `handle()` takes one request and returns the
+  response, so it works behind any HTTP server. See
+  `src/examples/typescript/short-agents/step-server.ts`.
+- Go: `train.NewStepServer` in `github.com/ax-llm/ax/packages/go/train`, an
+  `http.Handler`.
+- Python: `axllm.train.remote.StepServer`.
+
+The server keeps the agent, the support model, the runtime and the metric. On
+the trainer's side, `axllm.train.remote.RemoteAgent(url)` goes wherever
+`axllm.train` takes a program, without a metric or support model:
+
+```python
+from axllm.train import rollout_groups
+from axllm.train.remote import RemoteAgent
+
+remote = RemoteAgent("http://127.0.0.1:8090")
+groups = rollout_groups(remote, examples, policy=policy, n=8)
+```
+
+The verl loop and the Tinker dataset builder also take the server's URL as
+`program`.
 
 ## What has been run for real
 

@@ -115,6 +115,21 @@ class TinkerEnvTest(unittest.TestCase):
         self.assertEqual(group.get_total_rewards(), [0.0])
         self.assertEqual(episode_threads(), [])
 
+    def test_a_remote_agent_brings_its_own_support(self):
+        from axllm.train.remote import RemoteAgent, StepServer
+        from axllm.train.tinker import AxGroupBuilder
+
+        server = StepServer(make_agent, metric=exact, support=Support())
+        remote = RemoteAgent(server.start())
+        self.addCleanup(server.stop)
+        builder = AxGroupBuilder(program=remote, example=EXAMPLE, metric=None, support=None, group_size=2,
+                                 renderer=self.renderer)
+        policy = ScriptedCompleter(self.tokenizer, self.renderer,
+                                   lambda call, prompt: (reply(self.program, PASSING), "stop"))
+        group = asyncio.run(do_group_rollout(builder, policy))
+        self.assertEqual(group.get_total_rewards(), [1.0, 1.0])
+        self.assertEqual(server._open, {})
+
     def test_without_a_support_model_it_refuses(self):
         from axllm.train.tinker import AxMessageEnv
 

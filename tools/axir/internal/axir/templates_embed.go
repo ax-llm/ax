@@ -809,6 +809,18 @@ var pyTrainTinkerTest string
 //go:embed templates/python/pyTrainingNoKeyExample.py
 var pyTrainingNoKeyExample string
 
+//go:embed templates/python/pyTrainRemote.py
+var pyTrainRemote string
+
+//go:embed templates/python/pyTrainRemoteTest.py
+var pyTrainRemoteTest string
+
+//go:embed templates/go/goTrainStep.go.txt
+var goTrainStep string
+
+//go:embed templates/go/goTrainStepTest.go.txt
+var goTrainStepTest string
+
 //go:embed templates/go/goTypesafeMCPTest.go.txt
 var goTypesafeMCPTest string
 

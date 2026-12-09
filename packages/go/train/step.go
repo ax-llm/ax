@@ -1,0 +1,546 @@
+// Package train serves an Ax agent to a trainer in another process.
+//
+// Training engines are Python; StepServer lets one train the model behind a
+// Go agent. It speaks ax-step/1 (docs/AGENT_TRAINING_STEP_PROTOCOL.md in the
+// Ax repository): every model call from a trained stage is parked and handed
+// to the trainer as an observation, the trainer's completion is the model's
+// reply, and when the run ends the server scores it with the metric and
+// returns the score and the run's turn records. The Python client is
+// axllm.train.remote.RemoteAgent.
+package train
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+
+	ax "github.com/ax-llm/ax/packages/go"
+)
+
+// Protocol is the protocol StepServer speaks.
+const Protocol = "ax-step/1"
+
+// Metric scores a finished run: the agent's prediction against the example.
+type Metric func(prediction ax.Value, example map[string]ax.Value) (float64, error)
+
+// StepOptions configures a StepServer.
+type StepOptions struct {
+	// Program returns a fresh agent: every episode runs its own.
+	Program func() *ax.AxAgent
+	// Metric scores a finished run.
+	Metric Metric
+	// Support answers the stages the trainer does not train. Without one the
+	// trainer is asked for those too, and they are recorded as not trained.
+	Support ax.AIClient
+	// Stages the trainer trains. Default: executor.
+	Stages []string
+	// ForwardOptions for every run; onTurnRecord is the server's.
+	ForwardOptions map[string]ax.Value
+	// ErrorScore is the score of a run whose agent failed.
+	ErrorScore float64
+	// Timeout is how long the server waits for the agent's next call, and how
+	// long an episode nobody drives can wait before it is reclaimed. Default 5 minutes.
+	Timeout time.Duration
+	// Capacity caps open episodes; 0 for no limit.
+	Capacity int
+}
+
+// StepServer serves ax-step/1. It is an http.Handler; call Reap now and then
+// (or run ReapUntil) so episodes a crashed trainer left behind are reclaimed.
+type StepServer struct {
+	options StepOptions
+	stages  map[string]bool
+
+	mu        sync.Mutex
+	open      map[string]*stepEpisode
+	next      int64
+	contracts map[string]ax.Value
+}
+
+type stepAnswer struct {
+	text             string
+	promptTokens     int64
+	completionTokens int64
+}
+
+type stepParked struct {
+	observation map[string]any
+	reply       chan stepAnswer
+}
+
+type stepEpisode struct {
+	id      string
+	example map[string]ax.Value
+	cancel  context.CancelFunc
+	asks    chan *stepParked
+	done    chan struct{}
+
+	mu         sync.Mutex
+	parked     *stepParked
+	busy       bool
+	closed     bool
+	deadline   time.Time
+	records    []map[string]ax.Value
+	prediction ax.Value
+	runErr     error
+}
+
+var errAbandoned = errors.New("the episode was abandoned")
+
+// NewStepServer returns a server for options.
+func NewStepServer(options StepOptions) (*StepServer, error) {
+	if options.Program == nil || options.Metric == nil {
+		return nil, fmt.Errorf("a step server needs Program and Metric")
+	}
+	if options.Timeout <= 0 {
+		options.Timeout = 5 * time.Minute
+	}
+	if len(options.Stages) == 0 {
+		options.Stages = []string{"executor"}
+	}
+	stages := map[string]bool{}
+	for _, stage := range options.Stages {
+		stages[stage] = true
+	}
+	return &StepServer{options: options, stages: stages, open: map[string]*stepEpisode{}}, nil
+}
+
+func (s *StepServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	status, body := s.route(r)
+	data, err := json.Marshal(body)
+	if err != nil {
+		status, data = http.StatusInternalServerError, []byte(`{"error":"episode_failed","message":"unencodable response"}`)
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_, _ = w.Write(data)
+}
+
+func (s *StepServer) route(r *http.Request) (int, map[string]any) {
+	path := r.URL.Path
+	switch {
+	case r.Method == http.MethodGet && path == "/step/info":
+		return s.info()
+	case r.Method == http.MethodPost && (path == "/step/reset" || path == "/step"):
+		body, err := io.ReadAll(io.LimitReader(r.Body, 4<<20))
+		var request map[string]any
+		if err == nil {
+			err = json.Unmarshal(body, &request)
+		}
+		if err != nil || request == nil {
+			return failure(http.StatusBadRequest, "invalid_body", "the body must be a JSON object")
+		}
+		if path == "/step/reset" {
+			return s.reset(request)
+		}
+		return s.step(request)
+	case r.Method == http.MethodDelete && strings.HasPrefix(path, "/step/"):
+		id := strings.TrimPrefix(path, "/step/")
+		if id != "" && !strings.Contains(id, "/") {
+			return s.abandon(id)
+		}
+	}
+	return failure(http.StatusNotFound, "not_found", path)
+}
+
+func (s *StepServer) info() (int, map[string]any) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.contracts == nil {
+		agent := s.options.Program()
+		contracts := map[string]ax.Value{}
+		for _, stage := range []string{"executor", "distiller"} {
+			contract, err := agent.GetReplyContract(stage)
+			if err != nil {
+				return failure(http.StatusInternalServerError, "episode_failed", err.Error())
+			}
+			contracts[stage] = contract
+		}
+		s.contracts = contracts
+	}
+	return http.StatusOK, map[string]any{
+		"protocol": Protocol, "stages": s.options.Stages, "capacity": s.options.Capacity,
+		"reply_contracts": plain(s.contracts),
+	}
+}
+
+func (s *StepServer) reset(request map[string]any) (int, map[string]any) {
+	example, ok := request["example"].(map[string]any)
+	if !ok {
+		return failure(http.StatusBadRequest, "invalid_body", `reset takes {"example": {...}}`)
+	}
+	s.mu.Lock()
+	if s.options.Capacity > 0 && len(s.open) >= s.options.Capacity {
+		s.mu.Unlock()
+		return failure(http.StatusServiceUnavailable, "no_capacity",
+			fmt.Sprintf("all %d episode slots are in use", s.options.Capacity))
+	}
+	s.next++
+	ctx, cancel := context.WithCancel(context.Background())
+	episode := &stepEpisode{
+		id: fmt.Sprintf("step-%d", s.next), example: toValues(example), cancel: cancel,
+		asks: make(chan *stepParked), done: make(chan struct{}),
+		busy: true, deadline: time.Now().Add(s.options.Timeout),
+	}
+	s.open[episode.id] = episode
+	s.mu.Unlock()
+
+	runID, _ := request["run_id"].(string)
+	go s.play(ctx, episode, runID)
+	defer episode.setBusy(false)
+	return s.advance(episode)
+}
+
+func (s *StepServer) step(request map[string]any) (int, map[string]any) {
+	id, _ := request["episode_id"].(string)
+	completion, ok := request["completion"].(string)
+	if !ok {
+		return failure(http.StatusBadRequest, "invalid_body", `step takes {"episode_id", "completion"}`)
+	}
+	episode := s.lookup(id)
+	if episode == nil {
+		return gone()
+	}
+	episode.mu.Lock()
+	parked := episode.parked
+	if episode.closed {
+		episode.mu.Unlock()
+		return gone()
+	}
+	if episode.busy || parked == nil {
+		episode.mu.Unlock()
+		return failure(http.StatusConflict, "nothing_awaiting", "This episode is not waiting for a completion.")
+	}
+	episode.busy, episode.parked = true, nil
+	episode.mu.Unlock()
+	defer episode.setBusy(false)
+	parked.reply <- stepAnswer{text: completion, promptTokens: number(request["prompt_tokens"]),
+		completionTokens: number(request["completion_tokens"])}
+	return s.advance(episode)
+}
+
+func (s *StepServer) abandon(id string) (int, map[string]any) {
+	episode := s.lookup(id)
+	if episode == nil {
+		return gone()
+	}
+	s.finish(episode)
+	return http.StatusOK, map[string]any{"episode_id": id, "done": true, "status": "abandoned"}
+}
+
+// Reap ends episodes nobody has driven for longer than the timeout and
+// returns how many it ended.
+func (s *StepServer) Reap() int {
+	now := time.Now()
+	s.mu.Lock()
+	var stale []*stepEpisode
+	for _, episode := range s.open {
+		episode.mu.Lock()
+		if now.After(episode.deadline) && !episode.busy {
+			stale = append(stale, episode)
+		}
+		episode.mu.Unlock()
+	}
+	s.mu.Unlock()
+	for _, episode := range stale {
+		s.finish(episode)
+	}
+	return len(stale)
+}
+
+// ReapUntil reaps every second until ctx ends.
+func (s *StepServer) ReapUntil(ctx context.Context) {
+	ticker := time.NewTicker(time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			s.Reap()
+		}
+	}
+}
+
+// Close abandons every open episode.
+func (s *StepServer) Close() {
+	s.mu.Lock()
+	episodes := make([]*stepEpisode, 0, len(s.open))
+	for _, episode := range s.open {
+		episodes = append(episodes, episode)
+	}
+	s.mu.Unlock()
+	for _, episode := range episodes {
+		s.finish(episode)
+	}
+}
+
+func (s *StepServer) lookup(id string) *stepEpisode {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.open[id]
+}
+
+// finish ends an episode once: it unblocks a parked call, cancels the run and
+// waits for it to stop.
+func (s *StepServer) finish(episode *stepEpisode) {
+	s.mu.Lock()
+	delete(s.open, episode.id)
+	s.mu.Unlock()
+	episode.mu.Lock()
+	if episode.closed {
+		episode.mu.Unlock()
+		return
+	}
+	episode.closed = true
+	parked := episode.parked
+	episode.parked = nil
+	episode.mu.Unlock()
+	if parked != nil {
+		close(parked.reply)
+	}
+	episode.cancel()
+	<-episode.done
+}
+
+func (e *stepEpisode) setBusy(busy bool) {
+	e.mu.Lock()
+	e.busy = busy
+	e.mu.Unlock()
+}
+
+// advance waits for the agent's next call or the end of the run.
+func (s *StepServer) advance(episode *stepEpisode) (int, map[string]any) {
+	select {
+	case parked := <-episode.asks:
+		episode.mu.Lock()
+		episode.parked = parked
+		episode.deadline = time.Now().Add(s.options.Timeout)
+		episode.mu.Unlock()
+		return http.StatusOK, map[string]any{"episode_id": episode.id, "done": false, "observation": parked.observation}
+	case <-episode.done:
+		return s.completed(episode)
+	case <-time.After(s.options.Timeout):
+		s.finish(episode)
+		return failure(http.StatusGatewayTimeout, "episode_timeout",
+			"The agent neither asked for a completion nor finished in time.")
+	}
+}
+
+func (s *StepServer) completed(episode *stepEpisode) (int, map[string]any) {
+	s.finish(episode)
+	episode.mu.Lock()
+	prediction, runErr, records := episode.prediction, episode.runErr, episode.records
+	episode.mu.Unlock()
+	status, score, errorText := "completed", s.options.ErrorScore, any(nil)
+	if runErr != nil {
+		status, errorText = "failed", runErr.Error()
+	} else {
+		value, err := s.options.Metric(prediction, episode.example)
+		if err != nil {
+			return failure(http.StatusInternalServerError, "episode_failed", "the metric failed: "+err.Error())
+		}
+		score = value
+	}
+	turns := make([]map[string]any, 0, len(records))
+	for _, record := range records {
+		trained := s.stages[stageOf(record["identity"])]
+		turns = append(turns, map[string]any{
+			"trained": trained, "from_trainer": trained || s.options.Support == nil, "record": plain(record),
+		})
+	}
+	return http.StatusOK, map[string]any{
+		"episode_id": episode.id, "done": true, "status": status, "score": score, "error": errorText,
+		"prediction": plain(prediction), "turns": turns,
+	}
+}
+
+// play runs the agent; trained-stage calls are parked for the trainer.
+func (s *StepServer) play(ctx context.Context, episode *stepEpisode, runID string) {
+	defer close(episode.done)
+	agent := s.options.Program()
+	values := map[string]ax.Value{}
+	for _, field := range agent.Signature.GetInputFields() {
+		if value, ok := episode.example[field.Name]; ok {
+			values[field.Name] = value
+		}
+	}
+	options := map[string]ax.Value{}
+	for key, value := range s.options.ForwardOptions {
+		options[key] = value
+	}
+	if runID != "" {
+		usage := map[string]ax.Value{}
+		if existing, ok := options["usageContext"].(map[string]ax.Value); ok {
+			for key, value := range existing {
+				usage[key] = value
+			}
+		}
+		usage["runId"] = runID
+		options["usageContext"] = usage
+	}
+	options["onTurnRecord"] = ax.AxTurnRecordFn(func(record map[string]ax.Value) error {
+		episode.mu.Lock()
+		episode.records = append(episode.records, record)
+		episode.mu.Unlock()
+		return nil
+	})
+	prediction, err := agent.Forward(ctx, &stepClient{server: s, episode: episode}, values, options)
+	episode.mu.Lock()
+	episode.prediction = prediction
+	if err != nil && !episode.closed {
+		episode.runErr = err
+	}
+	episode.mu.Unlock()
+}
+
+// stepClient is the model the agent sees: support for the stages nobody
+// trains, the trainer for the rest.
+type stepClient struct {
+	server  *StepServer
+	episode *stepEpisode
+}
+
+func (c *stepClient) Chat(ctx context.Context, values map[string]ax.Value, options map[string]ax.Value) (ax.Value, error) {
+	identity := options["stageIdentity"]
+	if !c.server.stages[stageOf(identity)] && c.server.options.Support != nil {
+		return c.server.options.Support.Chat(ctx, values, options)
+	}
+	parked := &stepParked{
+		observation: map[string]any{
+			"identity": plainOr(identity, map[string]any{}), "messages": messages(values["chat_prompt"]),
+			"functions": plain(values["functions"]), "response_format": plain(values["response_format"]),
+		},
+		reply: make(chan stepAnswer, 1),
+	}
+	select {
+	case c.episode.asks <- parked:
+	case <-ctx.Done():
+		return nil, errAbandoned
+	}
+	select {
+	case answer, ok := <-parked.reply:
+		if !ok {
+			return nil, errAbandoned
+		}
+		return map[string]ax.Value{
+			"results": []ax.Value{map[string]ax.Value{"index": int64(0), "content": answer.text, "finish_reason": "stop"}},
+			"model_usage": map[string]ax.Value{"ai": "ax-step", "model": "ax-step", "tokens": map[string]ax.Value{
+				"promptTokens": answer.promptTokens, "completionTokens": answer.completionTokens,
+				"totalTokens": answer.promptTokens + answer.completionTokens,
+			}},
+		}, nil
+	case <-ctx.Done():
+		return nil, errAbandoned
+	}
+}
+
+// GetFeatures reports what the prompts are rendered for: no native functions
+// and no streaming, as in the other Ax step servers.
+func (c *stepClient) GetFeatures(string) map[string]ax.Value {
+	return map[string]ax.Value{"functions": false, "streaming": false}
+}
+
+func (c *stepClient) Embed(context.Context, map[string]ax.Value, map[string]ax.Value) (ax.Value, error) {
+	return nil, fmt.Errorf("a step-driven agent does not embed")
+}
+
+func (c *stepClient) Stream(context.Context, map[string]ax.Value, map[string]ax.Value) ([]ax.Value, error) {
+	return nil, fmt.Errorf("a step-driven agent does not stream")
+}
+
+func stageOf(identity ax.Value) string {
+	if m, ok := plain(identity).(map[string]any); ok {
+		stage, _ := m["stage"].(string)
+		return stage
+	}
+	return ""
+}
+
+// messages renders the prompt as sent: an assistant message's finishReason
+// is Ax's bookkeeping, which no provider sends to the model.
+func messages(prompt ax.Value) []any {
+	list, _ := plain(prompt).([]any)
+	out := make([]any, 0, len(list))
+	for _, item := range list {
+		if message, ok := item.(map[string]any); ok && message["role"] == "assistant" {
+			delete(message, "finishReason")
+			delete(message, "finish_reason")
+		}
+		out = append(out, item)
+	}
+	return out
+}
+
+// plain turns an Ax value into plain JSON data, without the "__order"
+// bookkeeping ordered maps carry.
+func plain(value ax.Value) any {
+	if value == nil {
+		return nil
+	}
+	data, err := json.Marshal(value)
+	if err != nil {
+		return fmt.Sprint(value)
+	}
+	var out any
+	if err := json.Unmarshal(data, &out); err != nil {
+		return fmt.Sprint(value)
+	}
+	return withoutOrder(out)
+}
+
+func plainOr(value ax.Value, fallback any) any {
+	if out := plain(value); out != nil {
+		return out
+	}
+	return fallback
+}
+
+func withoutOrder(value any) any {
+	switch typed := value.(type) {
+	case map[string]any:
+		out := make(map[string]any, len(typed))
+		for key, item := range typed {
+			if key != "__order" {
+				out[key] = withoutOrder(item)
+			}
+		}
+		return out
+	case []any:
+		for i, item := range typed {
+			typed[i] = withoutOrder(item)
+		}
+		return typed
+	default:
+		return value
+	}
+}
+
+func toValues(m map[string]any) map[string]ax.Value {
+	out := make(map[string]ax.Value, len(m))
+	for key, value := range m {
+		out[key] = value
+	}
+	return out
+}
+
+func number(value any) int64 {
+	if f, ok := value.(float64); ok {
+		return int64(f)
+	}
+	return 0
+}
+
+func failure(status int, code, message string) (int, map[string]any) {
+	return status, map[string]any{"error": code, "message": message}
+}
+
+func gone() (int, map[string]any) {
+	return failure(http.StatusGone, "episode_gone", "That episode has ended or was reclaimed.")
+}

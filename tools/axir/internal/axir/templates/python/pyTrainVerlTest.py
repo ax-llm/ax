@@ -32,7 +32,7 @@ except Exception as error:  # pragma: no cover - environment dependent
 else:
     SKIP_REASON = ""
 
-from train_test import EXAMPLE, make_agent, reply  # noqa: E402
+from train_test import EXAMPLE, Support, exact, make_agent, reply  # noqa: E402
 
 PASSING = "final('answer', {'answer': '5'})"
 
@@ -114,6 +114,17 @@ class VerlAgentLoopTest(unittest.TestCase):
         self.assertEqual(output.extra_fields["axllm_coverage"], 0.5)
         self.assertEqual(output.prompt_ids, manager.calls[0])
         self.assertEqual(output.response_mask, [1] * len(output.response_ids))
+
+    def test_a_step_server_url_is_a_remote_program(self):
+        from axllm.train.remote import StepServer
+
+        server = StepServer(make_agent, metric=exact, support=Support())
+        url = server.start()
+        self.addCleanup(server.stop)
+        loop, manager = self.loop([reply(self.program, PASSING)], program=url, metric=None, support=None)
+        output = asyncio.run(loop.run({}, **self.sample(EXAMPLE)))
+        self.assertEqual(output.reward_score, 1.0)
+        self.assertEqual(output.prompt_ids, manager.calls[0])
 
     def test_a_wrong_answer_scores_zero(self):
         loop, _ = self.loop([reply(self.program, "final('a', {'answer': '7'})")])

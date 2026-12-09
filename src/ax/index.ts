@@ -216,6 +216,13 @@ import {
   type AxRuntimePrimitiveStage,
   axRuntimePrimitives,
 } from './agent/runtimePrimitives.js';
+import {
+  type AxStepRequest,
+  type AxStepResponse,
+  AxStepServer,
+  type AxStepServerAgent,
+  type AxStepServerOptions,
+} from './agent/stepServer.js';
 import type {
   AxSynthesizerInit,
   AxSynthesizerOptions,
@@ -2334,6 +2341,10 @@ export type {
   AxStageOptions,
   AxStepContext,
   AxStepHooks,
+  AxStepRequest,
+  AxStepResponse,
+  AxStepServerAgent,
+  AxStepServerOptions,
   AxStepUsage,
   AxStreamingAssertion,
   AxStreamingEvent,
@@ -2521,6 +2532,7 @@ export {
   AxRunControl,
   AxSignature,
   AxSignatureBuilder,
+  AxStepServer,
   AxStopFunctionCallException,
   AxStreamingAssertionError,
   AxStringUtil,

@@ -1,0 +1,233 @@
+package train
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"regexp"
+	"sync"
+	"testing"
+	"time"
+
+	ax "github.com/ax-llm/ax/packages/go"
+	axgoja "github.com/ax-llm/ax/packages/go/runtime/goja"
+)
+
+// scriptedSupport answers the distiller and the responder; it refuses any other stage.
+type scriptedSupport struct{ fail string }
+
+var answerPattern = regexp.MustCompile(`answer\\*":\s*\\*"?([0-9]+)`)
+
+func (s scriptedSupport) Chat(_ context.Context, values map[string]ax.Value, options map[string]ax.Value) (ax.Value, error) {
+	stage := stageOf(options["stageIdentity"])
+	if stage == s.fail {
+		return nil, fmt.Errorf("the %s model is down", stage)
+	}
+	content := ""
+	switch stage {
+	case "distiller":
+		content = `Javascript Code: await final("Answer the question", {})`
+	case "responder":
+		prompt, _ := json.Marshal(plain(values["chat_prompt"]))
+		found := answerPattern.FindAllStringSubmatch(string(prompt), -1)
+		content = "Answer: unknown"
+		if len(found) > 0 {
+			content = "Answer: " + found[len(found)-1][1]
+		}
+	default:
+		return nil, fmt.Errorf("support asked for the %s stage", stage)
+	}
+	return map[string]ax.Value{"results": []ax.Value{map[string]ax.Value{"index": int64(0), "content": content, "finish_reason": "stop"}}}, nil
+}
+func (scriptedSupport) Embed(context.Context, map[string]ax.Value, map[string]ax.Value) (ax.Value, error) {
+	return nil, fmt.Errorf("no embed")
+}
+func (scriptedSupport) Stream(context.Context, map[string]ax.Value, map[string]ax.Value) ([]ax.Value, error) {
+	return nil, fmt.Errorf("no stream")
+}
+
+func makeAgent() *ax.AxAgent {
+	return ax.NewAgent("question:string -> answer:string", map[string]ax.Value{
+		"runtime": axgoja.NewRuntime(), "directResponse": "off", "functionDiscovery": false,
+	})
+}
+
+func exact(prediction ax.Value, example map[string]ax.Value) (float64, error) {
+	got := fmt.Sprint(plain(prediction).(map[string]any)["answer"])
+	if got == fmt.Sprint(example["answer"]) {
+		return 1, nil
+	}
+	return 0, nil
+}
+
+const passing = `Javascript Code: await final("answer", { answer: "5" })`
+const refused = "```js\nconsole.log(1)\n```\n```js\nconsole.log(2)\n```"
+
+var example = map[string]any{"question": "What is 2 + 3?", "answer": "5"}
+
+func serve(t *testing.T, options StepOptions) string {
+	t.Helper()
+	if options.Program == nil {
+		options.Program = makeAgent
+	}
+	if options.Metric == nil {
+		options.Metric = exact
+	}
+	server, err := NewStepServer(options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	httpServer := httptest.NewServer(server)
+	t.Cleanup(func() { server.Close(); httpServer.Close() })
+	return httpServer.URL
+}
+
+func call(t *testing.T, method, url string, body any) (int, map[string]any) {
+	t.Helper()
+	var reader *bytes.Reader
+	if body != nil {
+		data, _ := json.Marshal(body)
+		reader = bytes.NewReader(data)
+	} else {
+		reader = bytes.NewReader(nil)
+	}
+	request, _ := http.NewRequest(method, url, reader)
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	var out map[string]any
+	_ = json.NewDecoder(response.Body).Decode(&out)
+	return response.StatusCode, out
+}
+
+func TestInfoCarriesTheReplyContracts(t *testing.T) {
+	url := serve(t, StepOptions{Support: scriptedSupport{}})
+	status, body := call(t, "GET", url+"/step/info", nil)
+	contract, _ := makeAgent().GetReplyContract("executor")
+	if status != 200 || body["protocol"] != Protocol {
+		t.Fatalf("info: %d %v", status, body)
+	}
+	got := body["reply_contracts"].(map[string]any)["executor"].(map[string]any)
+	if got["codeFieldName"] != plain(contract).(map[string]any)["codeFieldName"] || got["language"] != "JavaScript" {
+		t.Fatalf("executor contract %v, want %v", got, plain(contract))
+	}
+}
+
+func TestARunIsParkedAnsweredAndScored(t *testing.T) {
+	url := serve(t, StepOptions{Support: scriptedSupport{}})
+	status, first := call(t, "POST", url+"/step/reset", map[string]any{"example": example, "run_id": "run-9"})
+	if status != 200 || first["done"] != false {
+		t.Fatalf("reset: %d %v", status, first)
+	}
+	identity := first["observation"].(map[string]any)["identity"].(map[string]any)
+	if identity["stage"] != "executor" || identity["runId"] != "run-9" {
+		t.Fatalf("identity %v", identity)
+	}
+	id := first["episode_id"]
+	if _, second := call(t, "POST", url+"/step", map[string]any{"episode_id": id, "completion": refused}); second["done"] != false {
+		t.Fatalf("a refused reply should come back as the next observation: %v", second)
+	}
+	status, last := call(t, "POST", url+"/step", map[string]any{"episode_id": id, "completion": passing, "prompt_tokens": 100, "completion_tokens": 9})
+	if status != 200 || last["done"] != true || last["status"] != "completed" || last["score"] != 1.0 {
+		t.Fatalf("result: %d %v", status, last)
+	}
+	var got [][]any
+	var fromTrainer []any
+	for _, raw := range last["turns"].([]any) {
+		turn := raw.(map[string]any)
+		record := turn["record"].(map[string]any)
+		got = append(got, []any{record["identity"].(map[string]any)["stage"], turn["trained"], record["accepted"]})
+		if turn["from_trainer"] == true {
+			fromTrainer = append(fromTrainer, record["reply"])
+		}
+	}
+	want := [][]any{{"distiller", false, true}, {"executor", true, false}, {"executor", true, true}, {"responder", false, true}}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("turns %v, want %v", got, want)
+	}
+	if fmt.Sprint(fromTrainer) != fmt.Sprint([]any{refused, passing}) {
+		t.Fatalf("trainer replies %v", fromTrainer)
+	}
+	if status, _ := call(t, "POST", url+"/step", map[string]any{"episode_id": id, "completion": passing}); status != 410 {
+		t.Fatalf("a finished episode should be gone, got %d", status)
+	}
+}
+
+func TestAnAgentFailureIsAFailedResult(t *testing.T) {
+	url := serve(t, StepOptions{Support: scriptedSupport{fail: "responder"}, ErrorScore: -1})
+	_, first := call(t, "POST", url+"/step/reset", map[string]any{"example": example})
+	_, last := call(t, "POST", url+"/step", map[string]any{"episode_id": first["episode_id"], "completion": passing})
+	if last["status"] != "failed" || last["score"] != -1.0 || last["error"] == nil {
+		t.Fatalf("result %v", last)
+	}
+}
+
+func TestStatusCodes(t *testing.T) {
+	url := serve(t, StepOptions{Support: scriptedSupport{}, Capacity: 1})
+	_, first := call(t, "POST", url+"/step/reset", map[string]any{"example": example})
+	if status, _ := call(t, "POST", url+"/step/reset", map[string]any{"example": example}); status != 503 {
+		t.Fatalf("over capacity: %d", status)
+	}
+	var wg sync.WaitGroup
+	statuses := make([]int, 2)
+	for i := range statuses {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			statuses[i], _ = call(t, "POST", url+"/step", map[string]any{"episode_id": first["episode_id"], "completion": passing})
+		}(i)
+	}
+	wg.Wait()
+	if !(statuses[0] == 200 && (statuses[1] == 409 || statuses[1] == 410)) && !(statuses[1] == 200 && (statuses[0] == 409 || statuses[0] == 410)) {
+		t.Fatalf("two answers to one call: %v", statuses)
+	}
+	if status, _ := call(t, "DELETE", fmt.Sprintf("%s/step/%v", url, first["episode_id"]), nil); status != 410 {
+		t.Fatalf("delete after finish: %d", status)
+	}
+	for _, bad := range []struct {
+		method, path string
+		body         any
+		status       int
+	}{
+		{"POST", "/step/reset", map[string]any{"example": 3}, 400},
+		{"POST", "/step", map[string]any{"episode_id": "x"}, 400},
+		{"GET", "/nope", nil, 404},
+		{"POST", "/step", map[string]any{"episode_id": "x", "completion": "y"}, 410},
+	} {
+		if status, _ := call(t, bad.method, url+bad.path, bad.body); status != bad.status {
+			t.Fatalf("%s %s: %d, want %d", bad.method, bad.path, status, bad.status)
+		}
+	}
+}
+
+func TestIdleEpisodesAreReclaimedAndStuckOnesTimeOut(t *testing.T) {
+	server, _ := NewStepServer(StepOptions{Program: makeAgent, Metric: exact, Support: scriptedSupport{}, Timeout: 100 * time.Millisecond})
+	httpServer := httptest.NewServer(server)
+	defer httpServer.Close()
+	_, first := call(t, "POST", httpServer.URL+"/step/reset", map[string]any{"example": example})
+	time.Sleep(150 * time.Millisecond)
+	if reaped := server.Reap(); reaped != 1 {
+		t.Fatalf("reaped %d", reaped)
+	}
+	if status, _ := call(t, "POST", httpServer.URL+"/step", map[string]any{"episode_id": first["episode_id"], "completion": passing}); status != 410 {
+		t.Fatalf("a reclaimed episode should be gone, got %d", status)
+	}
+
+	stuck := serve(t, StepOptions{Support: blocking{}, Timeout: 100 * time.Millisecond})
+	if status, _ := call(t, "POST", stuck+"/step/reset", map[string]any{"example": example}); status != 504 {
+		t.Fatalf("stuck agent: %d", status)
+	}
+}
+
+// blocking never answers until the run is cancelled.
+type blocking struct{ scriptedSupport }
+
+func (blocking) Chat(ctx context.Context, _ map[string]ax.Value, _ map[string]ax.Value) (ax.Value, error) {
+	<-ctx.Done()
+	return nil, ctx.Err()
+}

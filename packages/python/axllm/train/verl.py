@@ -38,7 +38,7 @@ from uuid import uuid4
 
 from verl.experimental.agent_loop.agent_loop import AgentLoopBase, AgentLoopOutput, register
 
-from . import DEFAULT_STAGES, Completion, Observation, Run, chat_messages, load, make, rollout, training_sequence
+from . import DEFAULT_STAGES, Completion, Observation, Run, _is_remote, chat_messages, load, make, rollout, training_sequence
 
 __all__ = ["AxAgentLoop", "example_of", "example_rows"]
 
@@ -90,10 +90,11 @@ class AxAgentLoop(AgentLoopBase):
                  forward_options: Mapping[str, Any] | None = None, error_score: float = 0.0,
                  concurrency: int = 32, **kwargs: Any):
         super().__init__(*args, **kwargs)
-        if program is None or metric is None:
-            raise ValueError("the axllm agent loop needs program and metric (as 'package.module:name')")
         self.program = load(program)
         self.metric = load(metric)
+        if self.program is None or (self.metric is None and not _is_remote(self.program)):
+            raise ValueError("the axllm agent loop needs program and metric (as 'package.module:name'), "
+                             "or program as the URL of a step server")
         # A support entry names a model, or a class or function that makes one.
         self.support = make(support)
         self.stages = tuple(stages)

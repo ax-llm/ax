@@ -138,6 +138,7 @@ const rows = records
 - `agent.getReplyContract('executor' | 'distiller')` says what a code-stage reply must carry, as data: `language`, `codeFieldName`, `codeFieldTitle` and the stage's `outputFields`. Use it to turn a trained model's text into a reply the stage accepts.
 - The same records and contract are in the Python, Go, Rust, Java and C++ packages (the callback is `onTurnRecord`, or `on_turn_record` in Python).
 - Runnable example: `src/examples/typescript/short-agents/turn-records.ts`.
+- To train the model behind a TypeScript agent from a Python trainer (TRL, verl, Tinker), serve the agent with `AxStepServer` (the `ax-step/1` protocol): trained-stage calls are handed to the trainer, a `support` model answers the other stages, and the server scores each run with your metric. `handle({ method, path, body })` works behind any HTTP server; call `reap()` now and then. The Python side is `axllm.train.remote.RemoteAgent(url)`. Example: `src/examples/typescript/short-agents/step-server.ts`; protocol: `docs/AGENT_TRAINING_STEP_PROTOCOL.md`.
 
 ## Actor Turn Callback
 

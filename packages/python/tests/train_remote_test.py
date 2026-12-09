@@ -1,0 +1,149 @@
+"""axllm.train against an agent behind a step server (ax-step/1).
+
+The server is the Python StepServer over real HTTP; the agent behind it is a
+real agent with a scripted support model, so every reply is parsed and
+refused exactly as in-process. Each test checks that a remote run comes back
+the same as the in-process one, and that the status codes mean what the
+protocol says.
+"""
+
+import json
+import os
+import sys
+import threading
+import time
+import unittest
+import urllib.request
+
+sys.path.insert(0, os.path.dirname(__file__))
+
+from train_test import EXAMPLE, Support, exact, make_agent, reply  # noqa: E402
+
+from axllm.train import Episode, lockstep_rollouts, rollout, rollout_groups, sft_records  # noqa: E402
+from axllm.train.remote import (  # noqa: E402
+    EpisodeGone,
+    NoCapacity,
+    NothingAwaiting,
+    RemoteAgent,
+    RemoteEpisode,
+    StepServer,
+)
+
+PASSING = "final('answer', {'answer': '5'})"
+
+
+class RemoteTest(unittest.TestCase):
+    def serve(self, **options):
+        options.setdefault("metric", exact)
+        options.setdefault("support", Support())
+        self.server = StepServer(make_agent, **options)
+        url = self.server.start()
+        self.addCleanup(self.server.stop)
+        self.program = make_agent()
+        return RemoteAgent(url)
+
+    def test_a_remote_run_matches_the_in_process_run(self):
+        remote = self.serve()
+        answers = ["I think it is five.", reply(self.program, PASSING)]
+        local = rollout(make_agent, EXAMPLE, policy=lambda o, a=list(answers): a.pop(0), metric=exact,
+                        support=Support())
+        far = rollout(remote, EXAMPLE, policy=lambda o, a=list(answers): a.pop(0))
+        self.assertEqual(far.score, local.score)
+        self.assertEqual(far.score, 1.0)
+        self.assertEqual(far.prediction, local.prediction)
+        self.assertEqual([(t.stage, t.trained, t.accepted, t.correction) for t in far.turns],
+                         [(t.stage, t.trained, t.accepted, t.correction) for t in local.turns])
+        self.assertEqual([t.messages for t in far.turns], [t.messages for t in local.turns])
+        self.assertEqual([t.completion.text for t in far.trained_turns], answers)
+        self.assertEqual(sft_records([far]), sft_records([local]))
+        self.assertEqual(self.server._open, {})
+
+    def test_reply_contract_and_stages_come_from_the_server(self):
+        remote = self.serve()
+        self.assertEqual(remote.stages, ("executor",))
+        self.assertEqual(remote.get_reply_contract("executor"), self.program.get_reply_contract("executor"))
+
+    def test_settings_that_belong_to_the_server_are_refused(self):
+        remote = self.serve()
+        with self.assertRaisesRegex(ValueError, "metric and support"):
+            rollout(remote, EXAMPLE, policy=lambda o: "x", metric=exact)
+        with self.assertRaisesRegex(ValueError, "trains"):
+            rollout(remote, EXAMPLE, policy=lambda o: "x", stages=["executor", "responder"])
+
+    def test_groups_episodes_and_lockstep_take_a_remote_agent(self):
+        remote = self.serve()
+        groups = rollout_groups(remote, [EXAMPLE], policy=lambda o: reply(self.program, PASSING), n=3)
+        self.assertEqual(groups[0].scores, [1.0, 1.0, 1.0])
+        episode = Episode(remote, EXAMPLE)
+        observation = episode.reset()
+        self.assertEqual(observation.stage, "executor")
+        self.assertIsNone(episode.step(reply(self.program, PASSING)))
+        self.assertEqual(episode.run.score, 1.0)
+        runs = lockstep_rollouts(remote, [EXAMPLE] * 3,
+                                 policy=lambda batch: [reply(self.program, PASSING)] * len(batch))
+        self.assertEqual([run.score for run in runs], [1.0] * 3)
+
+    def test_a_load_of_a_url_is_a_remote_agent(self):
+        from axllm.train import load
+
+        remote = self.serve()
+        self.assertIsInstance(load(remote.url), RemoteAgent)
+
+    def test_status_codes(self):
+        remote = self.serve(capacity=1)
+        first = RemoteEpisode(remote, EXAMPLE)
+        self.assertIsNotNone(first.reset())
+        with self.assertRaises(NoCapacity):
+            RemoteEpisode(remote, EXAMPLE).reset()
+        first.abandon()
+        with self.assertRaises(EpisodeGone):
+            remote._call("POST", "/step", {"episode_id": first.episode_id, "completion": "x"})
+        second = RemoteEpisode(remote, EXAMPLE)
+        second.reset()
+        # Two answers to one parked call: one is taken, the other is 409.
+        statuses = []
+
+        def answer():
+            try:
+                remote._call("POST", "/step", {"episode_id": second.episode_id,
+                                               "completion": reply(self.program, PASSING)})
+                statuses.append(200)
+            except NothingAwaiting:
+                statuses.append(409)
+            except EpisodeGone:
+                statuses.append(410)
+
+        threads = [threading.Thread(target=answer) for _ in range(2)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        self.assertEqual(statuses.count(200), 1)
+        self.assertIn(statuses[0] if statuses[0] != 200 else statuses[1], (409, 410))
+        with self.assertRaises(EpisodeGone):
+            remote._call("DELETE", f"/step/{second.episode_id}")
+
+    def test_an_idle_episode_is_reclaimed(self):
+        remote = self.serve(timeout=0.2)
+        episode = RemoteEpisode(remote, EXAMPLE)
+        episode.reset()
+        time.sleep(0.3)
+        self.assertEqual(self.server.reap(), 1)
+        with self.assertRaises(EpisodeGone):
+            episode.step(reply(self.program, PASSING))
+        self.assertEqual([t for t in threading.enumerate() if t.name == "axllm-episode"], [])
+
+    def test_bad_requests(self):
+        remote = self.serve()
+        for method, path, body, code in [("POST", "/step/reset", {"example": "no"}, 400),
+                                         ("POST", "/step", {"episode_id": "x"}, 400),
+                                         ("GET", "/nope", None, 404)]:
+            request = urllib.request.Request(remote.url + path, method=method,
+                                             data=json.dumps(body).encode() if body is not None else None)
+            with self.assertRaises(urllib.error.HTTPError) as caught:
+                urllib.request.urlopen(request)
+            self.assertEqual(caught.exception.code, code)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -44,7 +44,7 @@ from tinker_cookbook.supervised.data import FromConversationFileBuilder
 from tinker_cookbook.supervised.types import ChatDatasetBuilderCommonConfig
 from tinker_cookbook.tokenizer_utils import get_tokenizer
 
-from . import DEFAULT_STAGES, Episode, Metric, Observation, chat_messages, load, make
+from . import DEFAULT_STAGES, Episode, Metric, Observation, _is_remote, chat_messages, load, make
 
 __all__ = ["AxDataset", "AxDatasetBuilder", "AxEnv", "AxGroupBuilder", "AxMessageEnv", "sft_dataset_builder"]
 
@@ -55,11 +55,11 @@ _threads = ThreadPoolExecutor(max_workers=64, thread_name_prefix="axllm-tinker")
 class AxMessageEnv(MessageEnv):
     """One agent run on one example, spoken in messages."""
 
-    def __init__(self, program: Any, example: Mapping[str, Any], *, metric: Metric, support: Any,
+    def __init__(self, program: Any, example: Mapping[str, Any], *, metric: Metric | None, support: Any,
                  stages: Sequence[str] = DEFAULT_STAGES, features: Mapping[str, Any] | None = None,
                  forward_options: Mapping[str, Any] | None = None, error_score: float = 0.0,
                  timeout: float = 600.0):
-        if support is None:
+        if support is None and not _is_remote(program):
             raise ValueError(
                 "Tinker samples only the policy, so the stages you do not train need a support model")
         self.example = dict(example)
@@ -143,7 +143,7 @@ class AxGroupBuilder(types.EnvGroupBuilder):
 
     program: Any
     example: Mapping[str, Any]
-    metric: Metric
+    metric: Metric | None
     support: Any
     group_size: int
     renderer: renderers.Renderer
@@ -179,7 +179,7 @@ class AxGroupBuilder(types.EnvGroupBuilder):
 class AxDataset(types.RLDataset):
     """Batches of ``groups_per_batch`` examples, each run ``group_size`` times."""
 
-    def __init__(self, program: Any, examples: Sequence[Mapping[str, Any]], *, metric: Metric, support: Any,
+    def __init__(self, program: Any, examples: Sequence[Mapping[str, Any]], *, metric: Metric | None, support: Any,
                  groups_per_batch: int, group_size: int, renderer: renderers.Renderer, epochs: int = 1,
                  stages: Sequence[str] = DEFAULT_STAGES, features: Mapping[str, Any] | None = None,
                  forward_options: Mapping[str, Any] | None = None, error_score: float = 0.0,
@@ -230,15 +230,17 @@ class AxDatasetBuilder(types.RLDatasetBuilder):
     ``program``, ``metric`` and ``support`` name your agent factory, metric and
     support model (or a function making it), and ``examples`` your training
     examples (or a function returning them), as ``"package.module:name"``.
+    ``program`` may instead be the URL of a step server, which has its own
+    metric and support model.
     ``test_examples``, when given, become the cookbook's evaluation set.
     """
 
     program: str
     examples: str
-    metric: str
-    support: str
     model_name_for_tokenizer: str
     renderer_name: str
+    metric: str | None = None
+    support: str | None = None
     groups_per_batch: int = 8
     group_size: int = 8
     epochs: int = 1

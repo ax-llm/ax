@@ -213,11 +213,18 @@ class Group:
 def load(reference: Any) -> Any:
     """``"package.module:name"`` as the object it names; anything else as itself.
 
+    An ``http://`` or ``https://`` URL names a step server, as a
+    :class:`axllm.train.remote.RemoteAgent`.
+
     Engines that build the agent loop or dataset from a config file (verl,
     Tinker) name your agent factory, metric and support model this way.
     """
     if not isinstance(reference, str):
         return reference
+    if reference.startswith(("http://", "https://")):
+        from .remote import RemoteAgent
+
+        return RemoteAgent(reference)
     module, _, name = reference.partition(":")
     if not name:
         raise ValueError(f"{reference!r} is not 'package.module:name'")
@@ -352,7 +359,7 @@ def rollout(
     example: Mapping[str, Any],
     *,
     policy: Policy,
-    metric: Metric,
+    metric: Metric | None = None,
     support: Any = None,
     stages: Iterable[str] = DEFAULT_STAGES,
     features: Mapping[str, Any] | None = None,
@@ -365,7 +372,17 @@ def rollout(
     error the policy or the metric raises ends the rollout with that error; an
     error in the agent's own run is kept on the run, which scores
     ``error_score``.
+
+    ``program`` can also be an :class:`axllm.train.remote.RemoteAgent`: the
+    run then happens on its step server, which has the metric and support
+    model, so leave those out.
     """
+    if _is_remote(program):
+        _check_remote(program, metric=metric, support=support, stages=stages, features=features,
+                      forward_options=forward_options, error_score=error_score)
+        return _remote_rollout(program, example, policy)
+    if metric is None:
+        raise TypeError("rollout needs a metric")
     agent = _agent_of(program)
     failures: list[BaseException] = []
 
@@ -397,6 +414,38 @@ def rollout(
     return Run(example=dict(example), prediction=prediction, score=score, turns=turns)
 
 
+def _is_remote(program: Any) -> bool:
+    from .remote import RemoteAgent
+
+    return isinstance(program, RemoteAgent)
+
+
+def _check_remote(program: Any, *, metric: Any, support: Any, stages: Iterable[str], features: Any,
+                  forward_options: Any, error_score: float) -> None:
+    """Refuse settings that belong to the step server, so none is silently ignored."""
+    if metric is not None or support is not None:
+        raise ValueError("a remote agent is scored and supported by its step server; leave out metric and support")
+    if features is not None or forward_options is not None or error_score != 0.0:
+        raise ValueError("features, forward_options and error_score are set on the step server for a remote agent")
+    if set(stages) != set(program.stages):
+        raise ValueError(f"the step server trains {sorted(program.stages)}, not {sorted(set(stages))}")
+
+
+def _remote_rollout(program: Any, example: Mapping[str, Any], policy: Policy) -> Run:
+    from .remote import RemoteEpisode
+
+    episode = RemoteEpisode(program, example)
+    try:
+        observation = episode.reset()
+        while observation is not None:
+            observation = episode.step(policy(observation))
+    except BaseException:
+        episode.abandon()
+        raise
+    assert episode.run is not None
+    return episode.run
+
+
 def _agent_of(program: Any) -> Any:
     if hasattr(program, "forward"):
         return program
@@ -410,7 +459,7 @@ def rollout_groups(
     examples: Sequence[Mapping[str, Any]],
     *,
     policy: Policy,
-    metric: Metric,
+    metric: Metric | None = None,
     n: int = 8,
     support: Any = None,
     stages: Iterable[str] = DEFAULT_STAGES,
@@ -646,7 +695,7 @@ class Episode:
         program: Any,
         example: Mapping[str, Any],
         *,
-        metric: Metric,
+        metric: Metric | None = None,
         support: Any = None,
         stages: Iterable[str] = DEFAULT_STAGES,
         features: Mapping[str, Any] | None = None,
@@ -654,6 +703,17 @@ class Episode:
         error_score: float = 0.0,
         timeout: float | None = 600.0,
     ):
+        # A remote agent's run happens on its step server; this episode only
+        # relays observations and completions.
+        self._remote = None
+        if _is_remote(program):
+            from .remote import RemoteEpisode
+
+            _check_remote(program, metric=metric, support=support, stages=stages, features=features,
+                          forward_options=forward_options, error_score=error_score)
+            self._remote = RemoteEpisode(program, example)
+        elif metric is None:
+            raise TypeError("Episode needs a metric")
         self._program = program
         self._example = dict(example)
         self._metric = metric
@@ -711,6 +771,10 @@ class Episode:
 
     def reset(self) -> Observation | None:
         """Start the run and return its first observation, or None if it made no call."""
+        if self._remote is not None:
+            observation = self._remote.reset()
+            self.run = self._remote.run
+            return observation
         if self._thread is not None:
             raise RuntimeError("an episode runs once; make a new Episode for another run")
         self._thread = threading.Thread(target=self._work, name="axllm-episode", daemon=True)
@@ -719,6 +783,10 @@ class Episode:
 
     def step(self, completion: Completion | str) -> Observation | None:
         """Answer the parked call and return the next observation, or None when done."""
+        if self._remote is not None:
+            observation = self._remote.step(completion)
+            self.run = self._remote.run
+            return observation
         if not self._waiting:
             raise RuntimeError("the episode is not waiting for a completion")
         self._waiting = False
@@ -727,6 +795,9 @@ class Episode:
 
     def abandon(self) -> None:
         """Stop the run early. Safe to call more than once or after it finished."""
+        if self._remote is not None:
+            self._remote.abandon()
+            return
         self._abandoned.set()
         if self._waiting:
             self._waiting = False
@@ -740,7 +811,7 @@ def lockstep_rollouts(
     examples: Sequence[Mapping[str, Any]],
     *,
     policy: BatchPolicy,
-    metric: Metric,
+    metric: Metric | None = None,
     support: Any = None,
     stages: Iterable[str] = DEFAULT_STAGES,
     features: Mapping[str, Any] | None = None,
