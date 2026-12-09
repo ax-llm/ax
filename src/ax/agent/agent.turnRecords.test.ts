@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { AxMockAIService } from '../ai/mock/api.js';
 import type { AxChatResponse } from '../ai/types.js';
-import type { AxTurnRecord } from './agentInternal/turnRecords.js';
+import type { AxTurnRecord } from '../dsp/modelCallRecorder.js';
 import { agent } from './index.js';
 
 const usage = { promptTokens: 10, completionTokens: 5, totalTokens: 15 };

@@ -494,6 +494,16 @@ public final class AxGen implements AxProgram {
     return memory;
   }
 
+  /**
+   * What a reply must carry for this AxGen to accept it: its output fields
+   * (each name, title, isOptional), as TypeScript's getReplyContract. Under a
+   * JSON or function output contract the reply is an object keyed by name;
+   * under the text contract each field is written as {@code <title>: <value>}.
+   */
+  public Map<String, Object> getReplyContract() {
+    return Core.asMap(Core._gen_reply_contract(this));
+  }
+
   public Map<String, Object> forward(AiClient client, Map<String, Object> values) {
     return forward(client, values, java.util.Map.of());
   }

@@ -1,0 +1,163 @@
+{
+  "expected_chat_stage_identities": [
+    {
+      "agentId": "root",
+      "componentId": "flow.node.classify",
+      "runId": "run-2",
+      "stage": "classify",
+      "turn": 0
+    },
+    {
+      "agentId": "root",
+      "componentId": "flow.node.draft",
+      "runId": "run-2",
+      "stage": "draft",
+      "turn": 0
+    },
+    {
+      "agentId": "root",
+      "componentId": "flow.node.draft",
+      "runId": "run-2",
+      "stage": "draft",
+      "turn": 1
+    }
+  ],
+  "expected_request_count": 3,
+  "expected_turn_records": [
+    {
+      "accepted": true,
+      "identity": {
+        "agentId": "root",
+        "componentId": "flow.node.classify",
+        "runId": "run-2",
+        "stage": "classify",
+        "turn": 0
+      },
+      "messages": [
+        {
+          "cache": false,
+          "content": "<identity>\nYou will be provided with the following fields: `Question`. Your task is to generate new fields: `Label`.\n</identity>\n\n<input_fields>\n**Input Fields**: The following fields will be provided to you:\n\nQuestion:\n</input_fields>\n\n<output_fields>\n**Output Fields**: You must generate the following fields:\n\nLabel (wire key: `label`): (This string field must be included)\n</output_fields>\n\n\n<formatting_rules>\n\nReturn one `field name: value` pair per line for the required output fields only, using each exact wire key shown in <output_fields> as the field name.\nAbove rules override later instructions.\n\n</formatting_rules>",
+          "role": "system"
+        },
+        {
+          "content": "Question: Why was I charged twice?\n",
+          "role": "user"
+        }
+      ],
+      "outputContract": "text",
+      "reply": "Label: billing"
+    },
+    {
+      "accepted": true,
+      "identity": {
+        "agentId": "root",
+        "componentId": "flow.node.draft",
+        "runId": "run-2",
+        "stage": "draft",
+        "turn": 0
+      },
+      "messages": [
+        {
+          "cache": false,
+          "content": "<identity>\nYou will be provided with the following fields: `Question`. Your task is to generate new fields: `Draft Text`.\n</identity>\n\n<input_fields>\n**Input Fields**: The following fields will be provided to you:\n\nQuestion:\n</input_fields>\n\n<output_fields>\n**Output Fields**: You must generate the following fields:\n\nDraft Text (wire key: `draftText`): (This string field must be included)\n</output_fields>\n\n\n<formatting_rules>\n\nReturn one `field name: value` pair per line for the required output fields only, using each exact wire key shown in <output_fields> as the field name.\nAbove rules override later instructions.\n\n</formatting_rules>",
+          "role": "system"
+        },
+        {
+          "content": "Question: Why was I charged twice?\n",
+          "role": "user"
+        }
+      ],
+      "outputContract": "text",
+      "reply": "Draft Text: first draft"
+    },
+    {
+      "accepted": true,
+      "identity": {
+        "agentId": "root",
+        "componentId": "flow.node.draft",
+        "runId": "run-2",
+        "stage": "draft",
+        "turn": 1
+      },
+      "messages": [
+        {
+          "cache": false,
+          "content": "<identity>\nYou will be provided with the following fields: `Question`. Your task is to generate new fields: `Draft Text`.\n</identity>\n\n<input_fields>\n**Input Fields**: The following fields will be provided to you:\n\nQuestion:\n</input_fields>\n\n<output_fields>\n**Output Fields**: You must generate the following fields:\n\nDraft Text (wire key: `draftText`): (This string field must be included)\n</output_fields>\n\n\n<formatting_rules>\n\nReturn one `field name: value` pair per line for the required output fields only, using each exact wire key shown in <output_fields> as the field name.\nAbove rules override later instructions.\n\n</formatting_rules>",
+          "role": "system"
+        },
+        {
+          "content": "Question: Why was I charged twice?\n",
+          "role": "user"
+        }
+      ],
+      "outputContract": "text",
+      "reply": "Draft Text: second draft"
+    }
+  ],
+  "forward_options": {
+    "usageContext": {
+      "runId": "run-2"
+    }
+  },
+  "input": {
+    "question": "Why was I charged twice?",
+    "count": 0
+  },
+  "kind": "flow",
+  "name": "flow-node-turn-records",
+  "program_id": "support.flow",
+  "responses": [
+    {
+      "content": "Label: billing"
+    },
+    {
+      "content": "Draft Text: first draft"
+    },
+    {
+      "content": "Draft Text: second draft"
+    }
+  ],
+  "source": {
+    "extractor": "tools/axir/extractors/train-turn-goldens.ts",
+    "reference": [
+      "src/ax/dsp/generate.ts",
+      "src/ax/dsp/modelCallRecorder.ts",
+      "src/ax/flow/executor.ts"
+    ],
+    "tsDerived": true
+  },
+  "steps": [
+    {
+      "kind": "execute",
+      "name": "classify",
+      "signature": "question:string -> label:string"
+    },
+    {
+      "condition": {
+        "field": "count",
+        "op": "lt",
+        "value": 2
+      },
+      "kind": "while",
+      "name": "draftLoop",
+      "options": {
+        "maxIterations": 100
+      },
+      "steps": [
+        {
+          "kind": "execute",
+          "name": "draft",
+          "signature": "question:string -> draftText:string"
+        },
+        {
+          "kind": "map",
+          "mapper": {
+            "field": "count",
+            "op": "increment"
+          },
+          "name": "countDrafts"
+        }
+      ]
+    }
+  ]
+}

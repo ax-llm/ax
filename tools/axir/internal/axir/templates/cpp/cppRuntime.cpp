@@ -8580,6 +8580,8 @@ AxMemory& AxGen::get_memory() {
 
 #include "session.inc"
 
+Value AxGen::get_reply_contract() const { return Core::_gen_reply_contract(state_); }
+
 Value AxGen::forward(AIClient& client, Value values, Value options) {
   return forward(client, std::move(values), std::move(options), AxRuntimeHooks{});
 }

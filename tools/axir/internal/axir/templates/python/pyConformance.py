@@ -1505,6 +1505,34 @@ def _run_strip_internal(fixture):
     _assert_equal(result, fixture["expected_output"], "strip internal")
 
 
+def _fixture_turn_recorder(fixture, options):
+    """Ask for turn records when the fixture pins them or the callback's error."""
+    records = []
+    if "expected_turn_records" not in fixture and "turn_record_error" not in fixture:
+        return options, records
+    def _record_turn(record):
+        if "turn_record_error" in fixture:
+            raise RuntimeError(fixture["turn_record_error"])
+        records.append(record)
+    options = dict(options or {})
+    options["on_turn_record"] = _record_turn
+    return options, records
+
+
+def _assert_turn_fixture(fixture, client, records, program=None):
+    """The stage identity on each chat call, the turn records, the reply contract."""
+    if "expected_chat_stage_identities" in fixture:
+        identities = []
+        for options in client.chat_options:
+            options = options or {}
+            identities.append(options.get("stageIdentity", options.get("stage_identity")))
+        _assert_equal(identities, fixture["expected_chat_stage_identities"], "chat stage identities")
+    if "expected_turn_records" in fixture:
+        _assert_equal(records, fixture["expected_turn_records"], "turn records")
+    if "expected_reply_contract" in fixture:
+        _assert_equal(program.get_reply_contract(), fixture["expected_reply_contract"], "reply contract")
+
+
 def _run_forward(fixture):
     sig = _build_signature(fixture)
     tools, tool_calls = _build_tools(fixture.get("tools") or [])
@@ -1553,6 +1581,7 @@ def _run_forward(fixture):
     call_token = _fixture_cancellation(fixture.get("call_cancellation"))
     if call_token is not None:
         forward_options = {**(forward_options or {}), "cancellation": call_token}
+    forward_options, turn_records = _fixture_turn_recorder(fixture, forward_options)
     # The process-wide formatter, restored after the forward.
     previous_global_formatter = _snapshot_global_function_result_formatter()
     if "global_function_result_formatter" in fixture:
@@ -1583,6 +1612,7 @@ def _run_forward(fixture):
         _assert_equal(processor_calls, fixture["expected_processor_calls"], "field processor calls")
     if "expected_output" in fixture:
         _assert_equal(output, fixture["expected_output"], "forward output")
+    _assert_turn_fixture(fixture, client, turn_records, gen)
     if "expected_control_events" in fixture:
         _assert_equal(control_events, fixture["expected_control_events"], "run control events")
     _assert_request_roles(fixture, client)
@@ -1929,6 +1959,7 @@ def _run_streaming_forward(fixture):
     call_token = _fixture_cancellation(fixture.get("call_cancellation"))
     if call_token is not None:
         run_options["cancellation"] = call_token
+    run_options, turn_records = _fixture_turn_recorder(fixture, run_options)
     deltas = []
     stop_after = fixture.get("stop_after_deltas")
     try:
@@ -1958,6 +1989,7 @@ def _run_streaming_forward(fixture):
         _assert_equal(deltas, fixture.get("expected_deltas") or [], "streaming deltas")
         if stop_after is None:
             _assert_equal(output, fixture.get("expected_output"), "streaming output")
+        _assert_turn_fixture(fixture, client, turn_records, gen)
     if "expected_control_events" in fixture:
         _assert_equal(control_events, fixture["expected_control_events"], "run control events")
     _assert_session_log(fixture, client)
@@ -2077,6 +2109,7 @@ def _run_flow(fixture):
         forward_options = copy.deepcopy(fixture.get("forward_options") or {})
         if fixture.get("control"):
             control_events = _attach_fixture_control(fixture, client, forward_options)
+        forward_options, turn_records = _fixture_turn_recorder(fixture, forward_options)
         if fixture.get("operation") == "streaming":
             output = list(fl.streaming_forward(client, fixture.get("input") or {}, forward_options))
         else:
@@ -2093,6 +2126,7 @@ def _run_flow(fixture):
     if "expected_output" in fixture:
         _assert_equal(output, fixture["expected_output"], "flow output")
     _assert_flow_control_events(fixture, control_events, node_events)
+    _assert_turn_fixture(fixture, client, turn_records)
     if "expected_streaming_output" in fixture:
         _assert_equal(output, fixture["expected_streaming_output"], "flow streaming output")
     if "expected_request_count" in fixture and len(client.requests) != fixture["expected_request_count"]:

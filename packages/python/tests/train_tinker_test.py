@@ -220,11 +220,26 @@ class TinkerEnvTest(unittest.TestCase):
         self.assertEqual(group.get_total_rewards(), [1.0, 1.0])
         self.assertEqual(server._open, {})
 
-    def test_without_a_support_model_it_refuses(self):
+    def test_without_a_support_model_an_untrained_stage_fails_the_run(self):
+        # Tinker samples only the policy: the agent's distiller is not trained
+        # here and has no support model, so the run stops on its first call.
         from axllm.train.tinker import AxMessageEnv
 
+        env = AxMessageEnv(make_agent, EXAMPLE, metric=exact, support=None)
         with self.assertRaisesRegex(ValueError, "support model"):
-            AxMessageEnv(make_agent, EXAMPLE, metric=exact, support=None)
+            asyncio.run(env.initial_observation())
+
+    def test_an_axgen_trains_without_a_support_model(self):
+        # An AxGen's only call is its own stage, so nothing needs support.
+        from axllm import ax
+        from axllm.train.tinker import AxGroupBuilder
+
+        builder = AxGroupBuilder(program=lambda: ax("question:string -> answer:string"), example=EXAMPLE,
+                                 metric=exact, support=None, group_size=2, renderer=self.renderer)
+        policy = ScriptedCompleter(self.tokenizer, self.renderer, lambda call, prompt: ("Answer: 5", "stop"))
+        group = asyncio.run(do_group_rollout(builder, policy))
+        self.assertEqual(group.get_total_rewards(), [1.0, 1.0])
+        self.assertEqual([len(traj.transitions) for traj in group.trajectories_G], [1, 1])
 
     def test_dataset_batches_groups(self):
         from axllm.train.tinker import AxDataset

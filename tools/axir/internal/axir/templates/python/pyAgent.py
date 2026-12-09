@@ -35,6 +35,7 @@ from .session import _core_run_control_aborted
 from .gen import (
     AxGen,
     _StreamingConsumerStopped,
+    _core_agent_turn_record_emit,
     _core_ai_complete_once,
     _core_ai_client_features,
     _core_axgen_deprecation,
@@ -2881,19 +2882,6 @@ def _core_agent_observer_notify(state, forward_options, kind, payload):
             callback(copy.deepcopy(payload or []))
         except Exception:
             pass
-    return None
-
-
-def _core_agent_turn_record_emit(forward_options, record):
-    """Hand one turn record to the run's ``on_turn_record`` callback.
-
-    Unlike the observers above, an error the callback raises is not caught:
-    it ends the run, as it does in TypeScript.
-    """
-    forward_options = forward_options or {}
-    callback = forward_options.get("on_turn_record") or forward_options.get("onTurnRecord")
-    if callable(callback):
-        callback(copy.deepcopy(record))
     return None
 
 

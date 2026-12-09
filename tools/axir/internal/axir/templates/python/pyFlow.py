@@ -252,6 +252,47 @@ class AxFlow(AxProgram):
         self.runtime_hooks = AxRuntimeHooks(self.runtime_hooks.rate_limiter, self.runtime_hooks.tracer, meter)
         return self
 
+    def _program_steps(self):
+        """Every step that runs a program, in order, nested loop and branch steps too."""
+        found = []
+
+        def walk(steps):
+            for step in steps or []:
+                if not isinstance(step, dict):
+                    continue
+                if step.get("kind") == "execute" and step.get("program") is not None:
+                    found.append(step)
+                options = step.get("options") or {}
+                walk(options.get("steps"))
+                for branch in options.get("branches") or []:
+                    walk((branch or {}).get("steps"))
+
+        walk(self.state.get("steps"))
+        return found
+
+    def get_node_names(self) -> list[str]:
+        """The flow's node names, each once, in the order the flow first runs them.
+
+        Each node's model calls carry its name as their stage, so a trainer
+        can pass some of these as ``stages`` and leave the rest to support.
+        """
+        names: list[str] = []
+        for step in self._program_steps():
+            name = step.get("nodeName") or step.get("name")
+            if name not in names:
+                names.append(name)
+        return names
+
+    def get_reply_contract(self, node: str) -> dict[str, Any]:
+        """What a reply from ``node`` has to carry: that node program's reply contract."""
+        for step in self._program_steps():
+            if (step.get("nodeName") or step.get("name")) == node:
+                program = step["program"]
+                if not hasattr(program, "get_reply_contract"):
+                    raise ValueError(f"flow node {node!r} has no reply contract")
+                return program.get_reply_contract()
+        raise ValueError(f"flow has no node {node!r}; its nodes are {self.get_node_names()}")
+
     def execute(self, name: str, program, options: dict[str, Any] | None = None):
         opts = dict(options or {})
         if isinstance(program, AxGen):

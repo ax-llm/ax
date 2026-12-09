@@ -22,7 +22,7 @@ factory, metric and (optionally) support model factory by import path::
       program: my_project.training:make_agent
       metric: my_project.training:metric
       support: my_project.training:make_support   # optional
-      stages: [executor]
+      stages: [executor]   # optional: an agent trains executor, an AxGen its stage, an AxFlow every node
 
 and write rows with :func:`example_rows`, which sets ``agent_name: axllm``.
 
@@ -47,7 +47,7 @@ from uuid import uuid4
 
 from verl.experimental.agent_loop.agent_loop import AgentLoopBase, AgentLoopOutput, register
 
-from . import DEFAULT_STAGES, Completion, Observation, Run, _is_remote, chat_messages, load, make, rollout, training_sequence
+from . import Completion, Observation, Run, _is_remote, chat_messages, load, make, rollout, training_sequence
 from . import remote as _remote
 
 __all__ = ["AxAgentLoop", "example_of", "example_rows"]
@@ -57,10 +57,9 @@ __all__ = ["AxAgentLoop", "example_of", "example_rows"]
 # slot (503), or the server ended it for taking too long (504).
 _LOST = getattr(_remote, "RETRYABLE", (_remote.EpisodeGone, _remote.NoCapacity, _remote.EpisodeTimeout))
 
-# What this axllm.train's rollout does itself: read stages=None as the step
-# server's stages, and play a lost remote run again (retries=).
+# What this axllm.train's rollout does itself: play a lost remote run again
+# (retries=).
 _ROLLOUT = inspect.signature(rollout).parameters
-_STAGES_FROM_SERVER = _ROLLOUT["stages"].default is None
 _ROLLOUT_RETRIES = "retries" in _ROLLOUT
 
 _DEFAULT_CONCURRENCY = 32
@@ -134,12 +133,8 @@ class AxAgentLoop(AgentLoopBase):
                              "or program as the URL of a step server")
         # A support entry names a model, or a class or function that makes one.
         self.support = make(support)
-        if stages is not None:
-            self.stages: tuple[str, ...] | None = tuple(stages)
-        elif _STAGES_FROM_SERVER:
-            self.stages = None
-        else:
-            self.stages = tuple(self.program.stages) if _is_remote(self.program) else DEFAULT_STAGES
+        # None: default_stages(program), a step server's stages for a remote one.
+        self.stages = None if stages is None else tuple(stages)
         self.features = dict(features) if features else None
         self.forward_options = dict(forward_options) if forward_options else None
         self.error_score = float(error_score)

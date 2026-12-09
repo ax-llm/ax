@@ -35,6 +35,7 @@ from .session import _core_run_control_aborted
 from .gen import (
     AxGen,
     _StreamingConsumerStopped,
+    _core_agent_turn_record_emit,
     _core_ai_complete_once,
     _core_ai_client_features,
     _core_axgen_deprecation,
@@ -2900,19 +2901,6 @@ def _core_agent_observer_notify(state, forward_options, kind, payload):
             callback(copy.deepcopy(payload or []))
         except Exception:
             pass
-    return None
-
-
-def _core_agent_turn_record_emit(forward_options, record):
-    """Hand one turn record to the run's ``on_turn_record`` callback.
-
-    Unlike the observers above, an error the callback raises is not caught:
-    it ends the run, as it does in TypeScript.
-    """
-    forward_options = forward_options or {}
-    callback = forward_options.get("on_turn_record") or forward_options.get("onTurnRecord")
-    if callable(callback):
-        callback(copy.deepcopy(record))
     return None
 
 
@@ -11924,10 +11912,33 @@ def _agent_controlled_stage_forward(stage: Any, client: Any, values: Any, option
     return output
 
 
+def _agent_run_options(options: Any) -> Any:
+    _core_coverage_mark("_agent_run_options")
+    is_map = _core_type_is(options, "object")
+    if is_map:
+        pass
+    else:
+        return options
+    empty_map = {}
+    out = _core_map_merge(empty_map, options)
+    _core_map_delete(out, "stage")
+    _core_map_delete(out, "stageIdentity")
+    _core_map_delete(out, "stage_identity")
+    callback_snake = _core_get(out, "on_turn_record", None)
+    callback = _core_get(out, "onTurnRecord", callback_snake)
+    has_callback = _core_is_not_none(callback)
+    if has_callback:
+        out["_ax_turn_record"] = callback
+        _core_map_delete(out, "on_turn_record")
+        _core_map_delete(out, "onTurnRecord")
+    else:
+        pass
+    return out
+
+
 def _agent_turn_recorder_new(turn_options: Any, run_options: Any) -> Any:
     _core_coverage_mark("_agent_turn_recorder_new")
-    callback_snake = _core_get(run_options, "on_turn_record", None)
-    callback = _core_get(run_options, "onTurnRecord", callback_snake)
+    callback = _core_get(run_options, "_ax_turn_record", None)
     wanted = _core_is_not_none(callback)
     if wanted:
         pass
@@ -11941,6 +11952,9 @@ def _agent_turn_recorder_new(turn_options: Any, run_options: Any) -> Any:
     recorder["identity"] = identity
     calls = []
     recorder["calls"] = calls
+    emit_options = {}
+    emit_options["on_turn_record"] = callback
+    recorder["emit_options"] = emit_options
     return recorder
 
 
@@ -12043,7 +12057,8 @@ def _agent_turn_records_flush(recorder: Any, run_options: Any, outcome: Any) -> 
                     pass
         else:
             pass
-        _core_agent_turn_record_emit(run_options, record)
+        emit_options = _core_get(recorder, "emit_options", empty_map)
+        _core_agent_turn_record_emit(emit_options, record)
         position = _core_add(position, 1)
     return None
 
@@ -13012,6 +13027,12 @@ def _agent_run_llm_query_one(sub_gen: Any, client: Any, item: Any, options: Any)
     values["context"] = context
     sub_options = _core_map_merge(empty_map, options)
     _core_map_delete(sub_options, "runtime")
+    _core_map_delete(sub_options, "on_turn_record")
+    _core_map_delete(sub_options, "onTurnRecord")
+    _core_map_delete(sub_options, "_ax_turn_record")
+    _core_map_delete(sub_options, "stage")
+    _core_map_delete(sub_options, "stageIdentity")
+    _core_map_delete(sub_options, "stage_identity")
     parent_snake = _core_get(options, "execution_path", "root")
     parent = _core_get(options, "executionPath", parent_snake)
     path = _core_string_format("{}/llmQuery", parent)
@@ -13270,6 +13291,7 @@ def _agent_child_options(state: Any, qualified: str, options: Any) -> Any:
 
 def _agent_forward(state: Any, distiller: Any, executor: Any, responder: Any, client: Any, values: Any, options: Any) -> Any:
     _core_coverage_mark("_agent_forward")
+    options = _agent_run_options(options)
     none = _core_none()
     active = _core_get(state, "forward_active", False)
     if active:
@@ -14195,6 +14217,7 @@ def _agent_streaming_forward_impl(state: Any, distiller: Any, executor: Any, res
 
 def _agent_streaming_forward(state: Any, distiller: Any, executor: Any, responder: Any, client: Any, values: Any, options: Any, sink: Any) -> Any:
     _core_coverage_mark("_agent_streaming_forward")
+    options = _agent_run_options(options)
     none = _core_none()
     active = _core_get(state, "forward_active", False)
     if active:

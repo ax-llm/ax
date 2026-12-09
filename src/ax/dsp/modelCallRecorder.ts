@@ -1,6 +1,7 @@
 import type {
   AxChatRequest,
   AxChatResponseResult,
+  AxStageIdentity,
   AxTokenUsage,
 } from '../ai/types.js';
 
@@ -60,6 +61,47 @@ export const promptAsSent = (
       };
     return rest as typeof message;
   });
+
+/** What the executor ran for an accepted agent reply. */
+export type AxTurnRecordExecution = {
+  /** The code as the runtime ran it. */
+  code: string;
+  /** The output the agent logged for it, as the next turn's prompt shows it. */
+  output: string;
+  isError: boolean;
+};
+
+/**
+ * One model call of a run, in the order the calls happened: which stage
+ * made it, exactly what the model was given and wrote, and whether Ax took
+ * the reply. Agents, AxGen and AxFlow all produce them.
+ */
+export type AxTurnRecord = { identity: AxStageIdentity } & AxModelCall & {
+    /** Agent executor and distiller calls whose code ran. */
+    execution?: AxTurnRecordExecution;
+  };
+
+/**
+ * Receives each turn record of a run as soon as Ax knows how the call ended.
+ * Ax waits for it; an error it throws ends the run.
+ */
+export type AxTurnRecordCallback = (
+  record: Readonly<AxTurnRecord>
+) => void | Promise<void>;
+
+/**
+ * What a reply has to carry for an AxGen to accept it: its output fields.
+ * Under a JSON or function output contract the reply is an object keyed by
+ * field `name`; under the text contract each field is written as
+ * `<title>: <value>`.
+ */
+export type AxGenReplyContract = {
+  outputFields: readonly {
+    name: string;
+    title: string;
+    isOptional: boolean;
+  }[];
+};
 
 /** @internal Forward option key under which an AxGen records its model calls. */
 export const modelCallRecorderKey = Symbol.for('ax.modelCallRecorder');
@@ -183,4 +225,78 @@ export function correctionText(content: unknown): string {
       .join('');
   }
   return '';
+}
+
+/**
+ * The stage identity a program's model calls report when nothing set one:
+ * the program's `stage` (or `fallbackStage`), turn 0, and the run id from
+ * `usageContext.runId`.
+ */
+export const programStageIdentity = (
+  options: Readonly<{
+    stage?: string;
+    usageContext?: Readonly<{ runId?: string }>;
+  }>,
+  fallbackStage: string,
+  componentPrefix: string,
+  turn = 0
+): AxStageIdentity => {
+  const stage = options.stage || fallbackStage;
+  const runId = options.usageContext?.runId;
+  return {
+    agentId: 'root',
+    stage,
+    componentId: `${componentPrefix}.${stage}`,
+    turn,
+    ...(runId !== undefined ? { runId } : {}),
+  };
+};
+
+/**
+ * Starts a program forward that reports its own stage identity and, given
+ * `onTurnRecord`, records its own turns. Returns the options to run with and
+ * a `flush` that hands the recorded calls to `onTurnRecord` once the run
+ * ends. Returns undefined when there is nothing to do: an enclosing program
+ * (an agent) records this forward's calls, or there is neither a callback
+ * nor a stage to report.
+ */
+export function startProgramTurnRecording<O>(
+  options: O,
+  fallbackStage: string,
+  componentPrefix: string
+): { options: O; flush: () => Promise<void> } | undefined {
+  const values = (options ?? {}) as Record<string | symbol, unknown> & {
+    stage?: string;
+    stageIdentity?: AxStageIdentity;
+    onTurnRecord?: AxTurnRecordCallback;
+    usageContext?: { runId?: string };
+  };
+  if (values[modelCallRecorderKey]) return undefined;
+  const onTurnRecord =
+    typeof values.onTurnRecord === 'function' ? values.onTurnRecord : undefined;
+  if (!onTurnRecord && !values.stage && !values.stageIdentity) {
+    return undefined;
+  }
+  const identity =
+    values.stageIdentity ??
+    programStageIdentity(values, fallbackStage, componentPrefix);
+  if (!onTurnRecord) {
+    return {
+      options: { ...values, stageIdentity: identity } as O,
+      flush: async () => {},
+    };
+  }
+  const recorder = new ModelCallRecorder();
+  return {
+    options: {
+      ...values,
+      stageIdentity: identity,
+      [modelCallRecorderKey]: recorder,
+    } as O,
+    flush: async () => {
+      for (const call of recorder.take()) {
+        await onTurnRecord({ identity: { ...identity }, ...call });
+      }
+    },
+  };
 }

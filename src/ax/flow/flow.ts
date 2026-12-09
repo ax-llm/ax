@@ -55,6 +55,8 @@ import {
   checkAbortSignal,
   executeFlowSteps,
   executeNodeProgram,
+  flowNodeTurnsKey,
+  labelsNodeStages,
 } from './executor.js';
 import {
   type AxFlowLoggerFunction,
@@ -620,6 +622,32 @@ export class AxFlow<
     }));
   }
 
+  /**
+   * The node names, in the order they were defined. Each node's model calls
+   * report its name as their stage, so these are the stages a trainer can
+   * choose from.
+   */
+  public getNodeNames(): string[] {
+    return [...this.nodeGenerators.keys()];
+  }
+
+  /**
+   * What a reply to `node` has to carry for the node to accept it: its
+   * program's reply contract.
+   */
+  public getReplyContract(node: string): unknown {
+    const program = this.nodeGenerators.get(node);
+    if (!program) {
+      throw new Error(`Node '${node}' not found`);
+    }
+    const contract = (program as { getReplyContract?: () => unknown })
+      .getReplyContract;
+    if (typeof contract !== 'function') {
+      throw new Error(`Node '${node}' has no reply contract`);
+    }
+    return contract.call(program);
+  }
+
   public setNodeInstruction(name: string, instruction: string): boolean {
     const prog = this.nodeGenerators.get(name);
     if (!prog) return false;
@@ -836,6 +864,7 @@ export class AxFlow<
         ...(options as any),
         usageContext,
         [axRuntimeHookFrame]: { globals: globalHooks },
+        [flowNodeTurnsKey]: new Map<string, number>(),
         ...(childMCPExecutionContext
           ? { _mcpExecutionContext: childMCPExecutionContext }
           : {}),
@@ -1191,6 +1220,7 @@ export class AxFlow<
           inputs: nodeInputs as AxFlowState,
           options,
           recorder: this,
+          labelStage: labelsNodeStages(this),
         });
         return {
           ...state,

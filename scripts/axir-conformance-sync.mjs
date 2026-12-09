@@ -539,6 +539,12 @@ async function runSync({ repoRoot, write }) {
     runConformanceExtractor(
       repoRoot,
       tempRoot,
+      'train-turn-goldens.ts',
+      'AxGen and AxFlow turn records'
+    );
+    runConformanceExtractor(
+      repoRoot,
+      tempRoot,
       'mcp-authorization-goldens.ts',
       'AxMCP'
     );

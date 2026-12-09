@@ -15,13 +15,14 @@ import time
 import unittest
 import warnings
 
-from axllm import AxBaseAI, AxCodeRuntime, AxCodeSession, RuntimeEnvelope, agent
+from axllm import AxBaseAI, AxCodeRuntime, AxCodeSession, RuntimeEnvelope, agent, ax, flow
 from axllm.train import (
     Completion,
     Episode,
     Observation,
     Turn,
     check_reply,
+    default_stages,
     group_advantages,
     lockstep_rollouts,
     rollout,
@@ -281,6 +282,98 @@ class RolloutTest(unittest.TestCase):
         self.assertEqual([(turn.stage, turn.completion.text) for turn in run.turns],
                          [("distiller", json.dumps({"pythonCode": "final('Answer the question', {})"})),
                           ("executor", reply(program, "ask()")), ("responder", "Answer: 5")])
+
+
+class ByStage(AxBaseAI):
+    """Answers each stage with a fixed reply."""
+
+    def __init__(self, replies):
+        super().__init__(name="by-stage", model="by-stage", embed_model="none",
+                         features={"functions": False, "streaming": False}, options={})
+        self.replies = replies
+        self.stages = []
+
+    def _embed(self, request, options):
+        raise NotImplementedError
+
+    def transcribe(self, request, options=None):
+        raise NotImplementedError
+
+    def speak(self, request, options=None):
+        raise NotImplementedError
+
+    def _chat(self, request, options):
+        stage = ((options or {}).get("stageIdentity") or {}).get("stage")
+        self.stages.append(stage)
+        return {"results": [{"index": 0, "content": self.replies[stage], "finish_reason": "stop"}]}
+
+
+def make_flow():
+    fl = flow({"id": "support.flow"})
+    fl.execute("classify", ax("question:string -> label:string"))
+    fl.execute("draft", ax("question:string -> draftText:string"))
+    return fl
+
+
+class GenAndFlowTest(unittest.TestCase):
+    def test_default_stages_follow_the_program(self):
+        self.assertEqual(default_stages(make_agent()), ("executor",))
+        self.assertEqual(default_stages(ax("question:string -> answer:string")), ("gen",))
+        self.assertEqual(default_stages(ax("question:string -> answer:string", {"stage": "classify"})), ("classify",))
+        self.assertEqual(default_stages(make_flow()), ("classify", "draft"))
+
+    def test_an_axgen_trains_its_own_stage(self):
+        program = ax("question:string -> answer:number")
+        replies = iter(["Answer: five", "Answer: 5"])
+        seen = []
+
+        def policy(observation):
+            seen.append(observation.stage)
+            return next(replies)
+
+        run = rollout(program, EXAMPLE, policy=policy, metric=exact)
+        self.assertIsNone(run.error)
+        self.assertEqual(run.score, 1.0)
+        self.assertEqual(seen, ["gen", "gen"])
+        self.assertEqual([turn.stage for turn in run.turns], ["gen", "gen"])
+        self.assertEqual([turn.trained for turn in run.turns], [True, True])
+        # Ax refused the word and asked again: the first turn carries the correction.
+        self.assertFalse(run.turns[0].accepted)
+        self.assertTrue(run.turns[0].correction)
+        self.assertTrue(run.turns[1].accepted)
+        rows = sft_records([run], prompt_completion=True)
+        self.assertEqual([row["completion"][0]["content"] for row in rows], ["Answer: 5"])
+        self.assertEqual(program.get_reply_contract(),
+                         {"outputFields": [{"name": "answer", "title": "Answer", "isOptional": False}]})
+
+    def test_a_flow_trains_chosen_nodes_and_support_answers_the_rest(self):
+        support = ByStage({"draft": "Draft Text: We will refund the second charge."})
+        run = rollout(make_flow(), {"question": "Why was I charged twice?"},
+                      policy=lambda observation: "Label: billing", metric=lambda payload: 1.0,
+                      support=support, stages=("classify",))
+        self.assertIsNone(run.error)
+        self.assertEqual([(turn.stage, turn.trained) for turn in run.turns], [("classify", True), ("draft", False)])
+        self.assertEqual(support.stages, ["draft"])
+        self.assertEqual(run.turns[0].identity["componentId"], "flow.node.classify")
+        self.assertEqual(make_flow().get_reply_contract("draft"),
+                         {"outputFields": [{"name": "draftText", "title": "Draft Text", "isOptional": False}]})
+        with self.assertRaisesRegex(ValueError, "no node 'send'"):
+            make_flow().get_reply_contract("send")
+
+    def test_a_program_that_records_no_turn_is_refused(self):
+        class Plain:
+            signature = None
+
+            def forward(self, client, values, options=None):
+                return {"answer": "5"}
+
+        with self.assertRaisesRegex(RuntimeError, "without a turn record"):
+            rollout(Plain(), EXAMPLE, policy=lambda observation: "", metric=exact)
+
+    def test_without_support_an_untrained_stage_can_be_required_to_fail(self):
+        with self.assertRaisesRegex(ValueError, "no support model"):
+            rollout(make_flow(), {"question": "Why?"}, policy=lambda observation: "Label: billing",
+                    metric=lambda payload: 1.0, stages=("classify",), require_support=True)
 
 
 class GroupTest(unittest.TestCase):

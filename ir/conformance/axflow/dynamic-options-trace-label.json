@@ -29,6 +29,12 @@
         "abortSignal": {},
         "executionPath": "root/qa",
         "model": "gpt-flow-fixture",
+        "stageIdentity": {
+          "agentId": "root",
+          "componentId": "flow.node.qa",
+          "stage": "qa",
+          "turn": 0
+        },
         "traceLabel": "Node:qa (outer)"
       },
       "output": {

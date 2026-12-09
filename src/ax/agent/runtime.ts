@@ -16,6 +16,7 @@ import {
   type AxAgentSummarizerTurns,
   axAgentSummarizerTurns,
 } from './agentInternal/stageIdentity.js';
+import { turnRecordCallback } from './agentInternal/turnRecords.js';
 import type {
   RuntimeStateSnapshotEntry,
   RuntimeStateVariableProvenance,
@@ -165,9 +166,9 @@ export function buildInternalSummaryRequestOptions(
     customLabels: options?.customLabels,
     usageContext: options?.usageContext,
     executionPath: options?.executionPath,
-    // The run's turn recorder, for the summarizer's own calls.
-    onTurnRecord: (options as { onTurnRecord?: unknown } | undefined)
-      ?.onTurnRecord,
+    // The run's turn recorder, for the summarizer's own calls. The agent
+    // keeps it under a key of its own (see withoutCallerStage).
+    onTurnRecord: turnRecordCallback(options),
     [axAgentSummarizerTurns]: (
       options as
         | { [axAgentSummarizerTurns]?: AxAgentSummarizerTurns }

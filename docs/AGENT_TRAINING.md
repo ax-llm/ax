@@ -1,6 +1,7 @@
-# Training a Model for an Ax Agent
+# Training a Model for an Ax Program
 
-You can train the model behind an Ax agent on the agent's own runs, using the
+You can train the model behind an Ax agent, AxGen or AxFlow on the program's
+own runs, using the
 examples and metric you already have for the optimizers. Ax plays each run,
 records every model call exactly as it was sent, keeps track of what the agent
 did with each reply, and scores the run with your metric. A training engine
@@ -10,6 +11,7 @@ learning (GRPO and similar).
 Training happens in three layers. The first two are in every Ax language; the
 third is a Python package, because the training engines are Python. An agent
 in another process or language is trained through a step server (section 4).
+AxGen and AxFlow programs are covered in section 5.
 
 ## 1. Turn records (every language)
 
@@ -44,12 +46,17 @@ in tests and scripted policies without copying prompt text.
 
 See `src/examples/typescript/short-agents/turn-records.ts`.
 
+An AxGen and an AxFlow take the same option and hand you the same records
+(section 5): an AxGen's calls are its own stage, and an AxFlow's calls are
+labelled with the node that made them.
+
 ## 2. `axllm.train` (Python, no extra dependencies)
 
-`axllm.train` runs an agent on your examples with the model being trained (the
-*policy*) answering the stages you train, by default only the executor. A
-separate `support` model answers the other stages; without one, the policy
-answers them too, untrained.
+`axllm.train` runs a program on your examples with the model being trained (the
+*policy*) answering the stages you train. By default that is an agent's
+executor, an AxGen's own stage, or every node of an AxFlow
+(`default_stages(program)` says which). A separate `support` model answers the
+other stages; without one, the policy answers them too, untrained.
 
 | Function | What it gives you |
 | :--- | :--- |
@@ -294,7 +301,9 @@ gives every call `--call-timeout` seconds.
 `AxMessageEnv` (a `MessageEnv`), `AxEnv` (which stops the run when the
 cookbook ends an episode on its own), `AxGroupBuilder`, `AxDataset`, and
 `AxDatasetBuilder` for `tinker_cookbook.rl.train.Config`. Tinker samples only
-the policy, so a `support` model is required. The score arrives on the last
+the policy, so a call from a stage you do not train needs a `support` model;
+without one, that call fails the run. An AxGen trained whole needs none. The
+score arrives on the last
 step; every earlier step earns 0. `sft_dataset_builder(path, ...)` reads a JSONL
 file of `sft_records` rows and trains only the last message of each. The
 cookbook trains whole batches and drops a partial one, so it refuses a file
@@ -374,6 +383,58 @@ groups = rollout_groups(remote, examples, policy=policy, n=8)
 The verl loop and the Tinker dataset builder also take the server's URL as
 `program`. Leave `stages` out of the adapters and they train the server's
 stages.
+
+The step servers run agents only; an AxGen or AxFlow in another process has no
+step server yet.
+
+## 5. AxGen and AxFlow
+
+An AxGen is a single stage. Every forward reports the stage identity
+`{agentId: "root", stage, componentId: "gen.<stage>", turn: 0}`, where `stage`
+is the AxGen's `stage` option (set it in the constructor or on the call), or
+`"gen"` when you pass `onTurnRecord` without one. Each call is a turn record,
+so a reply Ax refuses (a word where a number belongs, a missing field) and the
+retry it asks for are two records, the first with the `correction` Ax sent.
+`getReplyContract()` (Python `get_reply_contract()`) returns the output fields
+a reply must carry: under the text contract each one is written as
+`<title>: <value>`, and under a JSON or function contract as an object keyed
+by `name`.
+
+An AxFlow labels each node's calls with the node's name:
+`{stage: "<node>", componentId: "flow.node.<node>", turn}`, where `turn`
+counts the node's runs in this forward, so a node in a loop has turns 0, 1, 2
+and so on. A stage you set on the flow call does not reach the nodes.
+`getNodeNames()` (Python `get_node_names()`) lists the nodes and
+`getReplyContract(node)` returns a node's contract. Calls made inside an agent
+node keep the agent's own stages.
+
+`axllm.train` takes either program wherever it takes an agent:
+
+```python
+from axllm import ax, flow
+from axllm.train import rollout, rollout_groups
+
+# An AxGen trains its one stage; no support model is needed.
+groups = rollout_groups(ax("question:string -> answer:number"), examples,
+                        policy=policy, metric=metric, n=8)
+
+# Train the classify node of a flow; the support model answers draft.
+def make_flow():
+    fl = flow({"id": "support.flow"})
+    fl.execute("classify", ax("question:string -> label:string"))
+    fl.execute("draft", ax("question:string -> draftText:string"))
+    return fl
+
+run = rollout(make_flow, example, policy=policy, metric=metric,
+              support=support, stages=("classify",))
+```
+
+A run that ends without a single turn record is refused: the program made no
+model call through the client it was given (a cached output, say, or a
+program that does not record turns), so there is nothing to train on.
+
+Run `examples/program_training_no_key.py` in the Python package to see both
+with a scripted policy and no key.
 
 ## What has been run for real
 

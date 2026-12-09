@@ -65,6 +65,7 @@ Set `"onTurnRecord"` (an `AxTurnRecordFn`, `func(record map[string]Value) error`
 - A call that got no reply has no record, and internal helper calls (no stage identity) have none.
 - The callback runs before the agent goes on. An error it returns or throws ends the run with that error.
 - `agent.GetReplyContract("executor")` (or `"distiller"`) says what a distiller or executor reply must carry, as data: `language`, `codeFieldName`, `codeFieldTitle` and the stage's `outputFields` (each `name`, `title`, `isOptional`). Use it to turn a trained model's text into a reply the stage accepts.
+- An AxGen takes the same option: its calls carry its `stage` option as their stage (`gen` by default, `componentId` `gen.<stage>`), and its reply contract lists its `outputFields`. An AxFlow labels each node's calls with the node name (`componentId` `flow.node.<name>`, `turn` counting that node's runs in the forward), so a trainer can train chosen nodes.
 - Records and contracts are the same in every Ax language, including TypeScript's `onTurnRecord` and `getReplyContract`.
 
 ## Relevant API Surface

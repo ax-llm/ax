@@ -9435,6 +9435,40 @@ module @ax.agent version "0.1" {
     }
   }
 
+  op ax.agent.semantic @agent_run_options {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    tag "source:src/ax/agent/agentInternal/coordinator.ts#withoutCallerStage"
+    type signature = "(json) -> json"
+    body @entry(%options: json) {
+      // The options an agent run goes on with. The agent sets the stage
+      // identity of each of its own model calls, so a stage the caller set
+      // (an AxFlow labelling an agent node) is dropped, and onTurnRecord
+      // moves to a key only the agent's stages read. Otherwise the agent's
+      // helper calls (llmQuery, summaries), which carry no stage and have no
+      // record, would inherit the stage or record themselves.
+      %is_map = core.type_is %options type "object"
+      core.if %is_map {} else {
+        core.return %options
+      }
+      %empty_map = core.map
+      %out = core.call intrinsic.map.merge(%empty_map, %options)
+      core.call intrinsic.map.delete(%out, "stage")
+      core.call intrinsic.map.delete(%out, "stageIdentity")
+      core.call intrinsic.map.delete(%out, "stage_identity")
+      %callback_snake = core.get %out["on_turn_record"] default null
+      %callback = core.get %out["onTurnRecord"] default %callback_snake
+      %has_callback = core.call intrinsic.is_not_none(%callback)
+      core.if %has_callback {
+        core.set %out["_ax_turn_record"] = %callback
+        core.call intrinsic.map.delete(%out, "on_turn_record")
+        core.call intrinsic.map.delete(%out, "onTurnRecord")
+      }
+      core.return %out
+    }
+  }
+
   op ax.agent.semantic @agent_turn_recorder_new {
     attr core_kind = "func"
     attr emit_module = "agent"
@@ -9444,8 +9478,7 @@ module @ax.agent version "0.1" {
     body @entry(%turn_options: json, %run_options: json) {
       // A run with an onTurnRecord callback records each stage call's model
       // calls under the call's stage identity. Without one nothing is kept.
-      %callback_snake = core.get %run_options["on_turn_record"] default null
-      %callback = core.get %run_options["onTurnRecord"] default %callback_snake
+      %callback = core.get %run_options["_ax_turn_record"] default null
       %wanted = core.call intrinsic.is_not_none(%callback)
       core.if %wanted {} else {
         %none = core.call intrinsic.none()
@@ -9458,6 +9491,9 @@ module @ax.agent version "0.1" {
       core.set %recorder["identity"] = %identity
       %calls = core.list
       core.set %recorder["calls"] = %calls
+      %emit_options = core.map
+      core.set %emit_options["on_turn_record"] = %callback
+      core.set %recorder["emit_options"] = %emit_options
       core.return %recorder
     }
   }
@@ -9583,7 +9619,8 @@ module @ax.agent version "0.1" {
             }
           }
         }
-        core.call intrinsic.agent.turn_record.emit(%run_options, %record)
+        %emit_options = core.get %recorder["emit_options"] default %empty_map
+        core.call intrinsic.agent.turn_record.emit(%emit_options, %record)
         %position = core.call intrinsic.add(%position, 1)
       }
       core.return
@@ -10681,6 +10718,14 @@ module @ax.agent version "0.1" {
       // The selected actor engine is a host object, not an AI call option.
       // Keep it out of the sub-query just as agent_stage_options does.
       core.call intrinsic.map.delete(%sub_options, "runtime")
+      // A helper call carries no stage and has no turn record: the sub-query
+      // neither inherits a stage nor records its own turns.
+      core.call intrinsic.map.delete(%sub_options, "on_turn_record")
+      core.call intrinsic.map.delete(%sub_options, "onTurnRecord")
+      core.call intrinsic.map.delete(%sub_options, "_ax_turn_record")
+      core.call intrinsic.map.delete(%sub_options, "stage")
+      core.call intrinsic.map.delete(%sub_options, "stageIdentity")
+      core.call intrinsic.map.delete(%sub_options, "stage_identity")
       %parent_snake = core.get %options["execution_path"] default "root"
       %parent = core.get %options["executionPath"] default %parent_snake
       %path = core.call intrinsic.string.format("{}/llmQuery", %parent)
@@ -10972,6 +11017,7 @@ module @ax.agent version "0.1" {
     attr private = true
     type signature = "(json, json, json, json, json, json, json) -> json throws"
     body @entry(%state: json, %distiller: json, %executor: json, %responder: json, %client: json, %values: json, %options: json) {
+      %options = core.call @agent_run_options(%options)
       %none = core.call intrinsic.none()
       %active = core.get %state["forward_active"] default false
       core.if %active {
@@ -11979,6 +12025,7 @@ module @ax.agent version "0.1" {
     attr private = true
     type signature = "(json, json, json, json, json, json, json, json) -> json throws"
     body @entry(%state: json, %distiller: json, %executor: json, %responder: json, %client: json, %values: json, %options: json, %sink: json) {
+      %options = core.call @agent_run_options(%options)
       %none = core.call intrinsic.none()
       %active = core.get %state["forward_active"] default false
       core.if %active {

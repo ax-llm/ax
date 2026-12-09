@@ -1,4 +1,5 @@
 import type { AxAIService } from '../ai/types.js';
+import { programStageIdentity } from '../dsp/modelCallRecorder.js';
 import type {
   AxChatLogEntry,
   AxGenOut,
@@ -19,6 +20,30 @@ import type {
 } from './steps.js';
 import type { AxFlowState } from './types.js';
 
+/**
+ * @internal Run option under which a flow counts each node's runs, so a node
+ * that runs more than once (in a loop) reports turn 0, 1, 2, ...
+ */
+export const flowNodeTurnsKey = Symbol('ax.flowNodeTurns');
+
+/**
+ * @internal Flows whose nodes do not report a stage: an agent runs its own
+ * distiller, executor and responder through a flow, and sets each stage
+ * call's identity itself.
+ */
+const flowsWithoutNodeStages = new WeakSet<object>();
+
+/** @internal Stops `flow` labelling its node calls with the node name. */
+export function withoutNodeStages<F extends object>(flow: F): F {
+  flowsWithoutNodeStages.add(flow);
+  return flow;
+}
+
+/** @internal Whether `flow` labels its node calls. */
+export function labelsNodeStages(flow: object): boolean {
+  return !flowsWithoutNodeStages.has(flow);
+}
+
 export interface AxFlowNodeExecutionRecorder {
   recordUsage(nodeName: string, usage: AxProgramUsage[]): void;
   recordTraces(nodeName: string, traces: AxProgramTrace<any, any>[]): void;
@@ -32,6 +57,8 @@ export interface AxFlowNodeExecutionArgs {
   inputs: AxFlowState;
   options?: AxProgramForwardOptions<string>;
   recorder?: AxFlowNodeExecutionRecorder;
+  /** Whether the node's calls report the node as their stage. Default true. */
+  labelStage?: boolean;
 }
 
 function flattenUsage(usage: unknown): AxProgramUsage[] {
@@ -55,6 +82,7 @@ export async function executeNodeProgram({
   inputs,
   options,
   recorder,
+  labelStage = true,
 }: AxFlowNodeExecutionArgs): Promise<AxGenOut> {
   if (
     !('forward' in nodeProgram) ||
@@ -69,8 +97,34 @@ export async function executeNodeProgram({
     ? `Node:${nodeName} (${options.traceLabel})`
     : `Node:${nodeName}`;
 
+  // Each node's model calls report the node as their stage, so a trainer can
+  // train chosen nodes and leave the rest to another model. The flow's own
+  // stage settings are not the node's.
+  const {
+    stage: _flowStage,
+    stageIdentity: _flowStageIdentity,
+    [flowNodeTurnsKey]: turns,
+    ...nodeOptions
+  } = (options ?? {}) as AxProgramForwardOptions<string> & {
+    [flowNodeTurnsKey]?: Map<string, number>;
+  };
+  let stageOptions: Pick<AxProgramForwardOptions<string>, 'stageIdentity'> = {};
+  if (labelStage) {
+    const turn = turns?.get(nodeName) ?? 0;
+    turns?.set(nodeName, turn + 1);
+    stageOptions = {
+      stageIdentity: programStageIdentity(
+        { stage: nodeName, usageContext: options?.usageContext },
+        nodeName,
+        'flow.node',
+        turn
+      ),
+    };
+  }
+
   const result = await nodeProgram.forward(ai, inputs, {
-    ...options,
+    ...(labelStage ? nodeOptions : (options ?? {})),
+    ...stageOptions,
     executionPath: `${options?.executionPath ?? 'root'}/${nodeName}`,
     abortSignal: mergeAbortSignals(
       options?.abortSignal,

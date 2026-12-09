@@ -1,9 +1,11 @@
-"""Train a model for an Ax agent with the examples and metric you already have.
+"""Train a model for an Ax program with the examples and metric you already have.
 
-An agent run is several model calls: a distiller, executor turns and a
-responder. This module runs an agent on your examples with the model being
-trained answering the stages you train and, optionally, a fixed ``support``
-model answering the rest. It keeps every call as a turn (the exact prompt,
+A program run is one or more model calls, each from a stage: an agent's
+distiller, executor turns and responder, an AxGen's single stage (``"gen"``
+unless its ``stage`` option names another), or each node of an AxFlow, named
+after the node. This module runs a program on your examples with the model
+being trained answering the stages you train and, optionally, a fixed
+``support`` model answering the rest. It keeps every call as a turn (the exact prompt,
 the reply, whether Ax accepted it, the correction it sent back, and what the
 executed code returned, from ``on_turn_record``), scores each run with your
 metric, and turns the runs into training data:
@@ -54,6 +56,7 @@ __all__ = [
     "Turn",
     "chat_messages",
     "check_reply",
+    "default_stages",
     "group_advantages",
     "load",
     "make",
@@ -64,12 +67,33 @@ __all__ = [
     "training_sequence",
 ]
 
+# The stages an agent trains by default; see default_stages for the others.
 DEFAULT_STAGES = ("executor",)
 # The routing key for model calls without a stage identity (``llmQuery`` and
 # other helper calls). The agent's summarizer calls carry the stage
 # ``summarizer`` and are routed like any stage that is not trained.
 HELPER = "helper"
 ROUTES = ("policy", "support")
+
+
+def default_stages(program: Any) -> tuple[str, ...]:
+    """The stages trained when none are given.
+
+    An AxFlow trains every node, an AxGen its own stage (its ``stage`` option,
+    or ``"gen"``), and an agent its executor.
+    """
+    from ..flow import AxFlow
+    from ..gen import AxGen
+
+    if isinstance(program, AxFlow):
+        names = tuple(program.get_node_names())
+        if not names:
+            raise ValueError("the flow has no program nodes to train")
+        return names
+    if isinstance(program, AxGen):
+        stage = (getattr(program, "options", None) or {}).get("stage")
+        return (str(stage),) if stage else ("gen",)
+    return DEFAULT_STAGES
 
 
 @dataclass
@@ -302,6 +326,8 @@ class PolicyAI(AxBaseAI):
 
     ``features`` are the client features Ax renders prompts for. Keep them the
     same between collecting data and training on it, or the prompts differ.
+    With ``require_support``, a call that would go to the policy untrained
+    fails instead.
     """
 
     def __init__(
@@ -314,6 +340,7 @@ class PolicyAI(AxBaseAI):
         routes: Mapping[str, str] | None = None,
         name: str = "axllm-train-policy",
         model: str = "policy",
+        require_support: bool = False,
     ):
         if features is None:
             features = {"functions": False, "streaming": False}
@@ -322,6 +349,11 @@ class PolicyAI(AxBaseAI):
         self.support = support
         self.stages = frozenset(stages)
         self.routes = _check_routes(routes, self.stages, support)
+        # With require_support, a call from a stage not trained and not routed
+        # anywhere, with no support model, fails the rollout instead of going
+        # to the policy.
+        self.require_support = require_support
+        self.failure: BaseException | None = None
         # Every call answered, in order: (identity, trained, completion or None).
         self.calls: list[tuple[dict[str, Any], bool, Completion | None]] = []
         self._lock = threading.Lock()
@@ -342,6 +374,11 @@ class PolicyAI(AxBaseAI):
         trained = stage in self.stages
         route = self.routes.get(stage or HELPER)
         if route is None:
+            if not trained and self.support is None and self.require_support:
+                self.failure = ValueError(
+                    f"the {stage or 'helper'} call is not from a trained stage ({sorted(self.stages)}) and there "
+                    "is no support model to answer it; pass support, or add the stage to stages")
+                raise self.failure
             route = "policy" if trained or self.support is None else "support"
         if route == "support":
             response = self.support.chat(request, {k: v for k, v in options.items() if k != "runtime_hooks"})
@@ -435,21 +472,24 @@ def rollout(
     run: RunFn | None = None,
     retries: int = 0,
     retry_backoff: float = 1.0,
+    require_support: bool = False,
 ) -> Run:
     """Run ``program`` once on ``example`` and score it.
 
-    ``program`` is an agent, or a function that returns a fresh agent. An
-    error the policy or the metric raises ends the rollout with that error; an
-    error in the agent's own run is kept on the run, which scores
-    ``error_score``. ``stages`` defaults to ``("executor",)``; ``routes`` is
-    :class:`PolicyAI`'s routing table.
+    ``program`` is an agent, AxGen or AxFlow, or a function that returns a
+    fresh one. ``stages`` defaults to :func:`default_stages` of the program;
+    ``routes`` is :class:`PolicyAI`'s routing table. An error the policy or
+    the metric raises ends the rollout with that error; an error in the
+    program's own run is kept on the run, which scores ``error_score``. A run
+    that ends without a turn record is refused: the program made no model
+    call through the client it was given, so there is nothing to train on.
 
     ``run`` replaces the agent's forward and the metric, for a run that does
     more than one forward: it is called as ``run(client, example, options)``
     with the policy client, the whole example and the forward options (pass
     them to every agent forward: they carry ``on_turn_record``), and returns
     ``{"prediction": ..., "score": ..., "info": {...}}``. ``program`` is then
-    not called.
+    not called, and ``stages`` defaults to an agent's.
 
     ``program`` can also be an :class:`axllm.train.remote.RemoteAgent`: the
     run then happens on its step server, which has the metric and support
@@ -464,8 +504,9 @@ def rollout(
         return _remote_rollout(program, example, policy, retries=retries, retry_backoff=retry_backoff)
     if metric is None and run is None:
         raise TypeError("rollout needs a metric")
-    stages = DEFAULT_STAGES if stages is None else stages
     agent = _agent_of(program) if run is None else None
+    if stages is None:
+        stages = default_stages(agent) if agent is not None else DEFAULT_STAGES
     failures: list[BaseException] = []
 
     def guarded(observation: Observation) -> Completion | str:
@@ -475,7 +516,8 @@ def rollout(
             failures.append(error)
             raise
 
-    client = PolicyAI(guarded, support=support, stages=stages, features=features, routes=routes)
+    client = PolicyAI(guarded, support=support, stages=stages, features=features, routes=routes,
+                      require_support=require_support)
     records: list[dict[str, Any]] = []
     options = dict(forward_options or {})
     options["on_turn_record"] = records.append
@@ -493,9 +535,18 @@ def rollout(
     except BaseException as exc:
         if failures:
             raise failures[0]
+        if client.failure is not None:
+            raise client.failure
         if isinstance(exc, (KeyboardInterrupt, SystemExit)):
             raise
         error = f"{type(exc).__name__}: {exc}"
+    # A run function may decide a run without a model call (a task graded at
+    # reset); a program that makes none has nothing to train on.
+    if not records and error is None and run is None:
+        raise RuntimeError(
+            f"{type(agent).__name__} finished without a turn record: it made no model call through the "
+            "client it was given (a cached output, or a program that does not record turns), so there is "
+            "nothing to train on. Use an AxAgent, AxGen or AxFlow that calls the model.")
     turns = _join_turns(records, client)
     if error is not None:
         return Run(example=dict(example), prediction=None, score=float(error_score), turns=turns, error=error)
@@ -729,7 +780,7 @@ def sft_records(
     runs: Iterable[Run | Group],
     *,
     min_score: float | None = None,
-    stages: Iterable[str] = DEFAULT_STAGES,
+    stages: Iterable[str] | None = None,
     allow_runtime_errors: bool = False,
     prompt_completion: bool = False,
 ) -> list[dict[str, Any]]:
@@ -745,9 +796,9 @@ def sft_records(
     it writes replies the runtime takes. Kept turns are from runs without an
     error, scoring at least ``min_score`` when given, in one of ``stages``,
     accepted by Ax, and (unless ``allow_runtime_errors``) whose code ran
-    without an error.
+    without an error. Without ``stages``, the turns the policy answered.
     """
-    wanted = frozenset(stages)
+    wanted = None if stages is None else frozenset(stages)
     rows = []
     for item in runs:
         for run in (item.runs if isinstance(item, Group) else [item]):
@@ -756,7 +807,8 @@ def sft_records(
             if min_score is not None and run.score < min_score:
                 continue
             for turn in run.turns:
-                if turn.stage not in wanted or not turn.accepted:
+                in_stage = turn.trained if wanted is None else turn.stage in wanted
+                if not in_stage or not turn.accepted:
                     continue
                 execution = turn.execution or {}
                 if execution.get("isError") and not allow_runtime_errors:
@@ -894,6 +946,7 @@ class Episode:
         timeout: float | None = 600.0,
         routes: Mapping[str, str] | None = None,
         run: RunFn | None = None,
+        require_support: bool = False,
     ):
         # A remote agent's run happens on its step server; this episode only
         # relays observations and completions.
@@ -912,13 +965,14 @@ class Episode:
         self._example = dict(example)
         self._metric = metric
         self._support = support
-        self._stages = DEFAULT_STAGES if stages is None else tuple(stages)
+        self._stages = None if stages is None else tuple(stages)
         self._routes = routes
         self._run = run
         self._features = features
         self._forward_options = forward_options
         self._error_score = error_score
         self._timeout = timeout
+        self._require_support = require_support
         self._asks: queue.Queue = queue.Queue()
         self._answers: queue.Queue = queue.Queue()
         self._thread: threading.Thread | None = None
@@ -947,7 +1001,7 @@ class Episode:
                 self._program, self._example, policy=self._policy, metric=self._metric,
                 support=self._support, stages=self._stages, features=self._features,
                 forward_options=self._forward_options, error_score=self._error_score, routes=self._routes,
-                run=self._run)
+                run=self._run, require_support=self._require_support)
         except BaseException as error:
             self.error = error
         finally:

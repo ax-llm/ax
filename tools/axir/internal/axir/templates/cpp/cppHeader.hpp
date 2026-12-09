@@ -1321,6 +1321,11 @@ class AxGen : public AxProgram {
  public:
   std::function<std::shared_ptr<AxProgram>()> owned_worker_factory() const override;
   explicit AxGen(Value signature, Value options = Value::object(), AxRuntimeHooks hooks = {});
+  // What a reply must carry for this AxGen to accept it: its output fields
+  // (each name, title, isOptional), as TypeScript's getReplyContract. Under a
+  // JSON or function output contract the reply is an object keyed by name;
+  // under the text contract each field is written as "<title>: <value>".
+  Value get_reply_contract() const;
   Value forward(AIClient& client, Value values, Value options = Value::object());
   Value forward(AIClient& client, Value values, Value options, const AxCancellationToken* cancellation);
   Value forward(AIClient& client, Value values, Value options, const AxRuntimeHooks& hooks);

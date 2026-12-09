@@ -7792,6 +7792,19 @@ func (g *AxGen) SetFunctionResultFormatter(formatter AxFunctionResultFormatter) 
 	g.Options["functionResultFormatter"] = formatter
 	return g
 }
+// GetReplyContract says what a reply must carry for this AxGen to accept
+// it: its output fields (each name, title, isOptional), as TypeScript's
+// getReplyContract. Under a JSON or function output contract the reply is an
+// object keyed by name; under the text contract each field is written as
+// "<title>: <value>".
+func (g *AxGen) GetReplyContract() (map[string]Value, error) {
+	contract, err := _gen_reply_contract(g)
+	if err != nil {
+		return nil, err
+	}
+	return asMap(contract), nil
+}
+
 func (g *AxGen) Forward(ctx context.Context, client AIClient, values map[string]Value, options map[string]Value) (Value, error) {
 	return g.ForwardWithHooks(ctx, client, values, options, runtimeHooksFromOptions(options))
 }
@@ -14971,6 +14984,50 @@ func conformanceCancellation(raw Value) context.Context {
 	return ctx
 }
 
+// conformanceTurnRecorder asks for turn records when the fixture pins them
+// or the callback's error.
+func conformanceTurnRecorder(fixture map[string]Value, options map[string]Value) (map[string]Value, *[]Value) {
+	records := &[]Value{}
+	if coreGet(fixture, "expected_turn_records", nil) == nil && coreGet(fixture, "turn_record_error", nil) == nil {
+		return options, records
+	}
+	options = cloneMap(options)
+	options["onTurnRecord"] = AxTurnRecordFn(func(record map[string]Value) error {
+		if message := coreGet(fixture, "turn_record_error", nil); message != nil {
+			return errors.New(display(message))
+		}
+		*records = append(*records, record)
+		return nil
+	})
+	return options, records
+}
+
+// conformanceAssertTurns checks the stage identity on each chat call, the
+// turn records and, for an AxGen, the reply contract.
+func conformanceAssertTurns(fixture map[string]Value, client *conformanceScriptedAI, records []Value, gen *AxGen) {
+	if expected := coreGet(fixture, "expected_chat_stage_identities", nil); expected != nil {
+		identities := []Value{}
+		for _, options := range client.ChatOptions {
+			identity := coreGet(options, "stageIdentity", nil)
+			if identity == nil {
+				identity = coreGet(options, "stage_identity", nil)
+			}
+			identities = append(identities, identity)
+		}
+		assertEqual(identities, expected, "chat stage identities")
+	}
+	if expected := coreGet(fixture, "expected_turn_records", nil); expected != nil {
+		assertEqual(records, expected, "turn records")
+	}
+	if expected := coreGet(fixture, "expected_reply_contract", nil); expected != nil {
+		contract, err := gen.GetReplyContract()
+		if err != nil {
+			panic(err)
+		}
+		assertEqual(contract, expected, "reply contract")
+	}
+}
+
 func runConformanceForward(fixture map[string]Value) {
 	tools, calls := conformanceBuildTools(coreGet(fixture, "tools", Array()))
 	options := cloneMap(asMap(coreGet(fixture, "options", Object())))
@@ -15051,6 +15108,7 @@ func runConformanceForward(fixture map[string]Value) {
 		forwardOptions = cloneMap(forwardOptions)
 		forwardOptions["cancellation"] = token
 	}
+	forwardOptions, turnRecords := conformanceTurnRecorder(fixture, forwardOptions)
 	var forwardErr error
 	output := expectMaybeFixtureError(func() Value {
 		out, err := gen.Forward(context.Background(), client, asMap(coreGet(fixture, "input", Object())), forwardOptions)
@@ -15074,6 +15132,7 @@ func runConformanceForward(fixture map[string]Value) {
 		if expected := coreGet(fixture, "expected_output", nil); expected != nil {
 			assertEqual(output, expected, "forward output")
 		}
+		conformanceAssertTurns(fixture, client, *turnRecords, gen)
 		if expected := coreGet(fixture, "expected_control_events", nil); expected != nil {
 			assertEqual(controlEvents(), expected, "run control events")
 		}
@@ -15399,6 +15458,7 @@ func runConformanceStreamingForward(fixture map[string]Value) {
 	if token := conformanceCancellation(coreGet(fixture, "call_cancellation", nil)); token != nil {
 		runOptions["cancellation"] = token
 	}
+	runOptions, turnRecords := conformanceTurnRecorder(fixture, runOptions)
 	deltas := Array()
 	var output Value
 	var err error
@@ -15443,6 +15503,7 @@ func runConformanceStreamingForward(fixture map[string]Value) {
 		if coreGet(fixture, "stop_after_deltas", nil) == nil {
 			assertEqual(output, coreGet(fixture, "expected_output", nil), "streaming output")
 		}
+		conformanceAssertTurns(fixture, client, *turnRecords, gen)
 	}
 	if expectedCount := coreGet(fixture, "expected_request_count", nil); expectedCount != nil && int(num(expectedCount)) != len(client.Requests) {
 		panic(FixtureError{Message: fmt.Sprintf("expected %d requests, got %d", int(num(expectedCount)), len(client.Requests))})
@@ -16643,6 +16704,7 @@ func runConformanceFlow(fixture map[string]Value) {
 	if coreTruthy(coreGet(fixture, "control", false)) {
 		flowEvents = conformanceAttachControl(fixture, client, forwardOptions)
 	}
+	forwardOptions, turnRecords := conformanceTurnRecorder(fixture, forwardOptions)
 	var output Value
 	if display(coreGet(fixture, "operation", "")) == "streaming" {
 		streamed := expectMaybeFixtureError(func() Value {
@@ -16680,6 +16742,7 @@ func runConformanceFlow(fixture map[string]Value) {
 	if expected := coreGet(fixture, "expected_output", nil); expected != nil {
 		assertEqual(output, expected, "flow output")
 	}
+	conformanceAssertTurns(fixture, client, *turnRecords, nil)
 	if expected := coreGet(fixture, "expected_streaming_output", nil); expected != nil {
 		assertEqual(output, expected, "flow streaming output")
 	}

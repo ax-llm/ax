@@ -1110,6 +1110,38 @@ static std::optional<AxCancellationToken> fixture_cancellation(const Value& spec
   return token;
 }
 
+// Ask for turn records when the fixture pins them or the callback's error.
+static std::shared_ptr<Value> fixture_turn_recorder(const Value& fixture, Value& options) {
+  auto records = std::make_shared<Value>(Value::array());
+  if (Core::get(fixture, "expected_turn_records").is_null() && Core::get(fixture, "turn_record_error").is_null()) return records;
+  options = Core::map_merge(Value::object(), options);
+  Value failure = Core::get(fixture, "turn_record_error");
+  Core::set(options, "onTurnRecord", register_agent_observer([records, failure](Value record) {
+    if (!failure.is_null()) throw AxError("runtime", display(failure));
+    Core::append(*records, record);
+  }));
+  return records;
+}
+
+// The stage identity on each chat call, the turn records and, for an AxGen,
+// the reply contract.
+static void assert_turn_fixture(const Value& fixture, const ConformanceScriptedAI& client, const Value& records, const AxGen* gen) {
+  Value expected_stage_identities = Core::get(fixture, "expected_chat_stage_identities");
+  if (!expected_stage_identities.is_null()) {
+    Value identities = Value::array();
+    for (const auto& options : client.chat_options) {
+      Value identity = Core::get(options, "stageIdentity");
+      if (identity.is_null()) identity = Core::get(options, "stage_identity");
+      Core::append(identities, identity);
+    }
+    assert_equal(identities, expected_stage_identities, "chat stage identities");
+  }
+  Value expected_turn_records = Core::get(fixture, "expected_turn_records");
+  if (!expected_turn_records.is_null()) assert_equal(records, expected_turn_records, "turn records");
+  Value expected_contract = Core::get(fixture, "expected_reply_contract");
+  if (!expected_contract.is_null() && gen) assert_equal(gen->get_reply_contract(), expected_contract, "reply contract");
+}
+
 static void run_forward(Value fixture) {
   Value sig = build_signature(fixture);
   ToolBuild tool_build = build_tools(Core::get(fixture, "tools", Value::array()));
@@ -1192,6 +1224,7 @@ static void run_forward(Value fixture) {
     set_function_result_formatter(fixture_formatter(global_formatter_spec));
     global_formatter_reset.active = true;
   }
+  auto turn_records = fixture_turn_recorder(fixture, forward_options);
   Value input = Core::get(fixture, "input", Core::get(fixture, "values", Value::object()));
   Value output = expect_maybe_error([&] { return call_token ? gen.forward(client, input, forward_options, &*call_token) : gen.forward(client, input, forward_options); }, fixture, true);
   bool expected_error = !Core::get(fixture, "expected_error_contains").is_null();
@@ -1203,6 +1236,7 @@ static void run_forward(Value fixture) {
   if (!expected_error && !Core::get(fixture, "expected_output").is_null()) {
     assert_equal(output, Core::get(fixture, "expected_output"), "forward output");
   }
+  if (!expected_error) assert_turn_fixture(fixture, client, *turn_records, &gen);
   assert_control_events(fixture, control_events);
   assert_request_roles(fixture, client);
   assert_last_request_tail(fixture, client);
@@ -1334,6 +1368,7 @@ static void run_streaming_forward(Value fixture) {
   Value run_options = Core::map_merge(Value::object(), Core::get(fixture, "forward_options", Value::object()));
   std::optional<AxRunControl> control;
   if (Core::truthy(Core::get(fixture, "control", false))) control = attach_fixture_control(fixture, client, run_options, control_events);
+  auto turn_records = fixture_turn_recorder(fixture, run_options);
   // stop_after_deltas: the handler stops the run after that many deltas.
   Value stop_after = Core::get(fixture, "stop_after_deltas");
   Value deltas = Value::array();
@@ -1357,6 +1392,7 @@ static void run_streaming_forward(Value fixture) {
     if (!expected_error.is_null()) throw AxError("fixture", "expected streaming forward to fail");
     assert_equal(deltas, Core::get(fixture, "expected_deltas", Value::array()), "streaming deltas");
     if (stop_after.is_null()) assert_equal(output, Core::get(fixture, "expected_output"), "streaming output");
+    assert_turn_fixture(fixture, client, *turn_records, &gen);
   }
   assert_control_events(fixture, control_events);
   assert_session_log(fixture, client);
@@ -4451,10 +4487,12 @@ static void run_flow(Value fixture) {
     Value forward_options = Core::map_merge(Value::object(), Core::get(fixture, "forward_options", Value::object()));
     std::optional<AxRunControl> flow_control;
     if (Core::truthy(Core::get(fixture, "control", false))) flow_control = attach_fixture_control(fixture, client, forward_options, flow_events);
+    auto turn_records = fixture_turn_recorder(fixture, forward_options);
     Value output = display(Core::get(fixture, "operation", Value(""))) == "streaming"
       ? fl.streaming_forward(client, Core::get(fixture, "input", Value::object()), forward_options)
       : fl.forward(client, Core::get(fixture, "input", Value::object()), forward_options);
     if (!Core::get(fixture, "expected_output").is_null()) assert_equal(output, Core::get(fixture, "expected_output"), "flow output");
+    assert_turn_fixture(fixture, client, *turn_records, nullptr);
     if (!Core::get(fixture, "expected_control_events").is_null()) {
       std::lock_guard<std::mutex> lock(flow_events->mutex);
       assert_equal(flow_events->events, Core::get(fixture, "expected_control_events"), "flow run control events");
