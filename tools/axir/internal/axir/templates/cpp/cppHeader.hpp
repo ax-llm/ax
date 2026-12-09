@@ -573,6 +573,7 @@ struct Core {
   static Value agent_memory_search(Value state, Value searches, Value already_loaded);
   static Value agent_skill_search(Value state, Value searches);
   static Value agent_observer_notify(Value state, Value forward_options, Value kind, Value payload);
+  static Value agent_turn_record_emit(Value forward_options, Value record);
   static Value agent_transcribe(Value client, Value request, Value options);
   static Value axgen_speak(Value client, Value request, Value options);
   static Value agent_callable_invoke(Value state, Value request, Value options);
@@ -1798,6 +1799,10 @@ class AxAgent : public AxProgram {
   AxAgent& add_tool_module(std::string name, const std::vector<Tool>& tools);
   AxAgent& add_child_agent(std::string namespace_name, std::string name, std::shared_ptr<AxAgent> child);
   Value export_runtime_state() const;
+  // What a distiller or executor reply must carry, as data: language,
+  // codeFieldName, codeFieldTitle and the stage's outputFields (each name,
+  // title, isOptional), as TypeScript's getReplyContract.
+  Value get_reply_contract(const std::string& stage = "executor") const;
   Value restore_runtime_state(Value snapshot);
   Value get_optimizer_metadata() const;
   Value get_optimizable_components() const;

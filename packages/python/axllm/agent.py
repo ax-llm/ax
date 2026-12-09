@@ -77,6 +77,7 @@ from .ai import (
     merge_attributed_options,
 )
 from .gen import (
+    _model_call_take_impl,
     chat_session_mode_enabled,
     chat_session_validate_required_arguments,
 )
@@ -2204,6 +2205,16 @@ class AxAgent:
     def export_runtime_state(self):
         return _agent_export_runtime_state(self.state)
 
+    def get_reply_contract(self, stage: str = "executor") -> dict[str, Any]:
+        """What a distiller or executor reply must carry, as data.
+
+        Returns ``language``, ``codeFieldName``, ``codeFieldTitle`` and the
+        stage's ``outputFields`` (each ``name``, ``title``, ``isOptional``), as
+        TypeScript's ``getReplyContract``. A trainer uses it to turn a model's
+        text into a reply the stage accepts.
+        """
+        return _agent_reply_contract(self.state, stage)
+
     def restore_runtime_state(self, snapshot):
         return _agent_restore_runtime_state(self.state, snapshot or {})
 
@@ -2886,6 +2897,19 @@ def _core_agent_observer_notify(state, forward_options, kind, payload):
             callback(copy.deepcopy(payload or []))
         except Exception:
             pass
+    return None
+
+
+def _core_agent_turn_record_emit(forward_options, record):
+    """Hand one turn record to the run's ``on_turn_record`` callback.
+
+    Unlike the observers above, an error the callback raises is not caught:
+    it ends the run, as it does in TypeScript.
+    """
+    forward_options = forward_options or {}
+    callback = forward_options.get("on_turn_record") or forward_options.get("onTurnRecord")
+    if callable(callback):
+        callback(copy.deepcopy(record))
     return None
 
 
@@ -5765,8 +5789,13 @@ def _agent_render_full_action_entry(state: Any, entry: Any) -> str:
         output = "(no output)"
     else:
         pass
-    if full_is_error:
-        full_error = _core_get(entry, "error", "")
+    full_error = _core_get(entry, "error", "")
+    has_full_error = _core_ne(full_error, "")
+    show_full_error = _core_and(full_is_error, has_full_error)
+    full_output_empty = _core_eq(output, "")
+    empty_error_output = _core_and(full_is_error, full_output_empty)
+    show_full_error = _core_or(show_full_error, empty_error_output)
+    if show_full_error:
         full_err_text = _core_string_format("[runtime error] {}", full_error)
         full_output_has = _core_ne(output, "")
         if full_output_has:
@@ -11815,6 +11844,157 @@ def _agent_controlled_stage_forward(stage: Any, client: Any, values: Any, option
     return output
 
 
+def _agent_turn_recorder_new(turn_options: Any, run_options: Any) -> Any:
+    _core_coverage_mark("_agent_turn_recorder_new")
+    callback_snake = _core_get(run_options, "on_turn_record", None)
+    callback = _core_get(run_options, "onTurnRecord", callback_snake)
+    wanted = _core_is_not_none(callback)
+    if wanted:
+        pass
+    else:
+        none = _core_none()
+        return none
+    empty_map = {}
+    identity_snake = _core_get(turn_options, "stage_identity", empty_map)
+    identity = _core_get(turn_options, "stageIdentity", identity_snake)
+    recorder = {}
+    recorder["identity"] = identity
+    calls = []
+    recorder["calls"] = calls
+    return recorder
+
+
+def _agent_reply_contract(state: Any, stage: str) -> Any:
+    _core_coverage_mark("_agent_reply_contract")
+    empty_map = {}
+    empty_list = []
+    contract = _core_get(state, "runtime_contract", empty_map)
+    language = _core_get(contract, "language", "JavaScript")
+    code_field_name = _core_get(contract, "code_field_name", "javascriptCode")
+    code_field_title = _core_get(contract, "code_field_title", "Javascript Code")
+    signature_text = _core_get(state, "executor_signature", "")
+    is_distiller = _core_eq(stage, "distiller")
+    if is_distiller:
+        signature_text = _core_get(state, "distiller_signature", "")
+    else:
+        pass
+    fields = []
+    has_signature = _core_ne(signature_text, "")
+    if has_signature:
+        parsed = parse_signature(signature_text)
+        outputs = _core_get(parsed, "output_fields", empty_list)
+        for field in outputs:
+            name = _core_get(field, "name", "")
+            derived_title = _core_string_title_from_camel(name)
+            title = _core_get(field, "title", derived_title)
+            title_missing = _core_is_none(title)
+            if title_missing:
+                title = derived_title
+            else:
+                pass
+            optional = _core_get(field, "isOptional", False)
+            entry = {}
+            entry["name"] = name
+            entry["title"] = title
+            entry["isOptional"] = optional
+            fields.append(entry)
+    else:
+        pass
+    out = {}
+    out["language"] = language
+    out["codeFieldName"] = code_field_name
+    out["codeFieldTitle"] = code_field_title
+    out["outputFields"] = fields
+    return out
+
+
+def _agent_turn_recorder_attach(turn_options: Any, recorder: Any) -> Any:
+    _core_coverage_mark("_agent_turn_recorder_attach")
+    recording = _core_type_is(recorder, "object")
+    if recording:
+        pass
+    else:
+        return turn_options
+    empty_map = {}
+    out = _core_map_merge(turn_options, empty_map)
+    out["_ax_model_calls"] = recorder
+    return out
+
+
+def _agent_turn_records_flush(recorder: Any, run_options: Any, outcome: Any) -> None:
+    _core_coverage_mark("_agent_turn_records_flush")
+    recording = _core_type_is(recorder, "object")
+    if recording:
+        pass
+    else:
+        return None
+    calls = _model_call_take_impl(recorder)
+    empty_map = {}
+    identity = _core_get(recorder, "identity", empty_map)
+    used = -1
+    index = 0
+    for call in calls:
+        call_accepted = _core_get(call, "accepted", False)
+        if call_accepted:
+            used = index
+        else:
+            pass
+        index = _core_add(index, 1)
+    refusal = _core_get(outcome, "refusal", None)
+    has_refusal = _core_type_is(refusal, "string")
+    execution = _core_get(outcome, "execution", None)
+    has_execution = _core_type_is(execution, "object")
+    position = 0
+    for call in calls:
+        record = {}
+        record_identity = _core_map_merge(identity, empty_map)
+        record["identity"] = record_identity
+        record = _core_map_merge(record, call)
+        is_used = _core_eq(position, used)
+        if is_used:
+            if has_refusal:
+                record["accepted"] = False
+                record["correction"] = refusal
+            else:
+                if has_execution:
+                    record_execution = _core_map_merge(execution, empty_map)
+                    record["execution"] = record_execution
+                else:
+                    pass
+        else:
+            pass
+        _core_agent_turn_record_emit(run_options, record)
+        position = _core_add(position, 1)
+    return None
+
+
+def _agent_turn_execution(code: str, runtime_step: Any) -> Any:
+    _core_coverage_mark("_agent_turn_execution")
+    is_error = _core_get(runtime_step, "is_error", False)
+    output = _core_get(runtime_step, "output", "")
+    output_is_text = _core_type_is(output, "string")
+    if output_is_text:
+        pass
+    else:
+        output = ""
+    empty_output = _core_eq(output, "")
+    if empty_output:
+        if is_error:
+            error_text = _core_get(runtime_step, "error", "")
+            output = error_text
+        else:
+            output = "(no output)"
+    else:
+        pass
+    execution = {}
+    execution["code"] = code
+    execution["output"] = output
+    execution["isError"] = is_error
+    outcome = {}
+    outcome["execution"] = execution
+    return outcome
+
+
 def _agent_stage_identity_options(stage_options: Any, stage: str, turn: int, run_options: Any) -> Any:
     _core_coverage_mark("_agent_stage_identity_options")
     path_snake = _core_get(run_options, "execution_path", "root")
@@ -12701,13 +12881,18 @@ def _agent_forward_impl(state: Any, distiller: Any, executor: Any, responder: An
     responder_request_event["component_id"] = "agent.stage.responder"
     _agent_record_trace_event(state, "stage_request", responder_request_event)
     _agent_begin_citation_checks(state, executor_payload)
+    responder_recorder = _agent_turn_recorder_new(responder_options, options)
+    responder_recorded_options = _agent_turn_recorder_attach(responder_options, responder_recorder)
+    responder_outcome = {}
     responder_output = {}
     try:
-        responder_output = _agent_responder_stage_forward(responder, client, responder_values, responder_options)
+        responder_output = _agent_responder_stage_forward(responder, client, responder_values, responder_recorded_options)
     except Exception as responder_error:
         _agent_end_citation_checks(state)
+        _agent_turn_records_flush(responder_recorder, options, responder_outcome)
         raise responder_error
     _agent_end_citation_checks(state)
+    _agent_turn_records_flush(responder_recorder, options, responder_outcome)
     responder_output = _agent_finalize_citations(state, responder_output)
     responder_response_event = {}
     responder_response_event["stage"] = "responder"
@@ -13357,7 +13542,16 @@ def _agent_run_actor_stages(state: Any, distiller: Any, executor: Any, client: A
             distiller_request_event["component_id"] = "agent.stage.distiller"
             _agent_record_trace_event(state, "stage_request", distiller_request_event)
             distiller_turn_options = _agent_stage_identity_options(distiller_options, "distiller", distiller_step, options)
-            distiller_output = _agent_actor_stage_forward(state, "distiller", distiller, client, distiller_values, distiller_turn_options)
+            distiller_recorder = _agent_turn_recorder_new(distiller_turn_options, options)
+            distiller_turn_options = _agent_turn_recorder_attach(distiller_turn_options, distiller_recorder)
+            distiller_output = {}
+            try:
+                distiller_forwarded = _agent_actor_stage_forward(state, "distiller", distiller, client, distiller_values, distiller_turn_options)
+                distiller_output = distiller_forwarded
+            except Exception as distiller_forward_error:
+                distiller_failed_outcome = {}
+                _agent_turn_records_flush(distiller_recorder, options, distiller_failed_outcome)
+                raise distiller_forward_error
             state["restore_notice"] = ""
             distiller_response_event = {}
             distiller_response_event["stage"] = "distiller"
@@ -13368,13 +13562,26 @@ def _agent_run_actor_stages(state: Any, distiller: Any, executor: Any, client: A
             distiller_code_raw = _extract_agent_runtime_code(state, distiller_output)
             distiller_fence_violation = _agent_runtime_code_fence_violation(distiller_code_raw)
             if distiller_fence_violation:
-                _agent_record_runtime_code_fence_violation(state, distiller_code_raw)
+                distiller_fence_action = _agent_record_runtime_code_fence_violation(state, distiller_code_raw)
+                distiller_fence_refusal = _core_get(distiller_fence_action, "output", "")
+                distiller_fence_outcome = {}
+                distiller_fence_outcome["refusal"] = distiller_fence_refusal
+                _agent_turn_records_flush(distiller_recorder, options, distiller_fence_outcome)
                 distiller_step = _core_add(distiller_step, 1)
                 continue
             else:
                 pass
             distiller_code = _normalize_agent_runtime_code(distiller_code_raw)
-            distiller_runtime_step = _agent_runtime_execute_step(state, runtime_from_options, distiller_session, distiller_code, options)
+            distiller_runtime_step = {}
+            try:
+                distiller_executed = _agent_runtime_execute_step(state, runtime_from_options, distiller_session, distiller_code, options)
+                distiller_runtime_step = distiller_executed
+            except Exception as distiller_execute_error:
+                distiller_execute_outcome = {}
+                _agent_turn_records_flush(distiller_recorder, options, distiller_execute_outcome)
+                raise distiller_execute_error
+            distiller_turn_outcome = _agent_turn_execution(distiller_code, distiller_runtime_step)
+            _agent_turn_records_flush(distiller_recorder, options, distiller_turn_outcome)
             distiller_session = _core_get(state, "runtime_session", distiller_session)
             distiller_step_error = _core_get(distiller_runtime_step, "is_error", False)
             distiller_step_ok = _core_not(distiller_step_error)
@@ -13423,7 +13630,17 @@ def _agent_run_actor_stages(state: Any, distiller: Any, executor: Any, client: A
         distiller_request_event["component_id"] = "agent.stage.distiller"
         _agent_record_trace_event(state, "stage_request", distiller_request_event)
         distiller_turn_options = _agent_stage_identity_options(distiller_options, "distiller", 0, options)
-        distiller_output = _agent_controlled_stage_forward(distiller, client, distiller_values, distiller_turn_options)
+        distiller_recorder = _agent_turn_recorder_new(distiller_turn_options, options)
+        distiller_turn_options = _agent_turn_recorder_attach(distiller_turn_options, distiller_recorder)
+        distiller_output = {}
+        distiller_outcome = {}
+        try:
+            distiller_forwarded = _agent_controlled_stage_forward(distiller, client, distiller_values, distiller_turn_options)
+            distiller_output = distiller_forwarded
+        except Exception as distiller_forward_error:
+            _agent_turn_records_flush(distiller_recorder, options, distiller_outcome)
+            raise distiller_forward_error
+        _agent_turn_records_flush(distiller_recorder, options, distiller_outcome)
         distiller_response_event = {}
         distiller_response_event["stage"] = "distiller"
         distiller_response_event["output"] = distiller_output
@@ -13531,7 +13748,16 @@ def _agent_run_actor_stages(state: Any, distiller: Any, executor: Any, client: A
             executor_request_event["component_id"] = "agent.stage.executor"
             _agent_record_trace_event(state, "stage_request", executor_request_event)
             executor_turn_options = _agent_stage_identity_options(executor_options, "executor", step, options)
-            executor_output = _agent_actor_stage_forward(state, "executor", executor, client, executor_values, executor_turn_options)
+            executor_recorder = _agent_turn_recorder_new(executor_turn_options, options)
+            executor_turn_options = _agent_turn_recorder_attach(executor_turn_options, executor_recorder)
+            executor_output = {}
+            try:
+                executor_forwarded = _agent_actor_stage_forward(state, "executor", executor, client, executor_values, executor_turn_options)
+                executor_output = executor_forwarded
+            except Exception as executor_forward_error:
+                executor_failed_outcome = {}
+                _agent_turn_records_flush(executor_recorder, options, executor_failed_outcome)
+                raise executor_forward_error
             state["restore_notice"] = ""
             shared_notice_set = False
             executor_response_event = {}
@@ -13543,13 +13769,26 @@ def _agent_run_actor_stages(state: Any, distiller: Any, executor: Any, client: A
             raw_code = _extract_agent_runtime_code(state, executor_output)
             fence_violation = _agent_runtime_code_fence_violation(raw_code)
             if fence_violation:
-                _agent_record_runtime_code_fence_violation(state, raw_code)
+                fence_action = _agent_record_runtime_code_fence_violation(state, raw_code)
+                fence_refusal = _core_get(fence_action, "output", "")
+                fence_outcome = {}
+                fence_outcome["refusal"] = fence_refusal
+                _agent_turn_records_flush(executor_recorder, options, fence_outcome)
                 step = _core_add(step, 1)
                 continue
             else:
                 pass
             code = _normalize_agent_runtime_code(raw_code)
-            runtime_step = _agent_runtime_execute_step(state, runtime_from_options, session, code, options)
+            runtime_step = {}
+            try:
+                executed = _agent_runtime_execute_step(state, runtime_from_options, session, code, options)
+                runtime_step = executed
+            except Exception as execute_error:
+                execute_outcome = {}
+                _agent_turn_records_flush(executor_recorder, options, execute_outcome)
+                raise execute_error
+            turn_outcome = _agent_turn_execution(code, runtime_step)
+            _agent_turn_records_flush(executor_recorder, options, turn_outcome)
             session = _core_get(state, "runtime_session", session)
             exec_step_error = _core_get(runtime_step, "is_error", False)
             exec_step_ok = _core_not(exec_step_error)
@@ -13585,7 +13824,17 @@ def _agent_run_actor_stages(state: Any, distiller: Any, executor: Any, client: A
         executor_request_event["component_id"] = "agent.stage.executor"
         _agent_record_trace_event(state, "stage_request", executor_request_event)
         executor_turn_options = _agent_stage_identity_options(executor_options, "executor", 0, options)
-        executor_output = _agent_executor_stage_forward(state, executor, client, executor_values, executor_turn_options)
+        executor_recorder = _agent_turn_recorder_new(executor_turn_options, options)
+        executor_turn_options = _agent_turn_recorder_attach(executor_turn_options, executor_recorder)
+        executor_output = {}
+        executor_outcome = {}
+        try:
+            executor_forwarded = _agent_executor_stage_forward(state, executor, client, executor_values, executor_turn_options)
+            executor_output = executor_forwarded
+        except Exception as executor_forward_error:
+            _agent_turn_records_flush(executor_recorder, options, executor_outcome)
+            raise executor_forward_error
+        _agent_turn_records_flush(executor_recorder, options, executor_outcome)
         executor_response_event = {}
         executor_response_event["stage"] = "executor"
         executor_response_event["output"] = executor_output
@@ -13749,13 +13998,18 @@ def _agent_streaming_forward_impl(state: Any, distiller: Any, executor: Any, res
     no_citation_version = _core_none()
     state["stream_citations"] = no_citations
     state["stream_citation_version"] = no_citation_version
+    responder_recorder = _agent_turn_recorder_new(responder_options, options)
+    responder_recorded_options = _agent_turn_recorder_attach(responder_options, responder_recorder)
+    responder_outcome = {}
     responder_output = {}
     try:
-        responder_output = _agent_responder_stage_streaming_forward(responder, state, client, responder_values, responder_options, sink)
+        responder_output = _agent_responder_stage_streaming_forward(responder, state, client, responder_values, responder_recorded_options, sink)
     except Exception as responder_error:
         _agent_end_citation_checks(state)
+        _agent_turn_records_flush(responder_recorder, options, responder_outcome)
         raise responder_error
     _agent_end_citation_checks(state)
+    _agent_turn_records_flush(responder_recorder, options, responder_outcome)
     responder_output = _agent_finalize_stream_citations(state, responder_output)
     responder_response_event = {}
     responder_response_event["stage"] = "responder"

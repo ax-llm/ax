@@ -1,6 +1,6 @@
 ---
 name: ax-agent-observability
-description: This skill helps an LLM generate correct AxAgent observability code using @ax-llm/ax. Use when the user asks about axGlobals.onUsage, usageContext, stageIdentity, per-stage model routing, centralized or multi-tenant usage accounting, actorTurnCallback, onContextEvent, agentStatusCallback, onFunctionCall, reportSuccess, reportFailure, getChatLog(), getUsage(), resetUsage(), debug traces, progress updates, or telemetry for AxAgent runs.
+description: This skill helps an LLM generate correct AxAgent observability code using @ax-llm/ax. Use when the user asks about axGlobals.onUsage, usageContext, stageIdentity, onTurnRecord, turn records for training, getReplyContract, per-stage model routing, centralized or multi-tenant usage accounting, actorTurnCallback, onContextEvent, agentStatusCallback, onFunctionCall, reportSuccess, reportFailure, getChatLog(), getUsage(), resetUsage(), debug traces, progress updates, or telemetry for AxAgent runs.
 version: "__VERSION__"
 ---
 
@@ -18,6 +18,7 @@ Use this skill when an agent needs runtime visibility, progress reporting, traci
 - Need model prompts/responses after a run -> use `getChatLog()`.
 - Need centralized chat/embed usage across APIs, users, agents, and services -> use `axGlobals.onUsage` plus `usageContext`.
 - Need to route, meter or record model calls by agent stage inside an `AxAIService` -> read `options.stageIdentity`.
+- Need each model call's exact prompt, reply, verdict and executed code as training data -> pass `onTurnRecord` in forward options.
 - Need token usage by actor/responder -> use `getUsage()` and `resetUsage()`.
 - Need usage split by context and task stages -> use `getStagedUsage()`.
 - Need Ax program traces -> use `getTraces()`.
@@ -108,6 +109,35 @@ const routed = new Proxy(cheap, {
 - The same keys and values reach the AI client in the Python, Go, Rust, Java and C++ packages (as `stageIdentity` and `stage_identity` in the options map).
 - Ax sets it per call and never inherits it: child agents carry their own, and tool calls and internal helper calls (checkpoint summaries, `llmQuery`, context-map upkeep, playbook learning) carry none. Treat a call without one as not belonging to a pipeline stage.
 - Runnable example: `src/examples/typescript/short-agents/stage-routing.ts`.
+
+## Turn Records For Training
+
+Pass `onTurnRecord` in the forward (or streaming forward) options to get one `AxTurnRecord` for every model call the agent's distiller, executor and responder make, in call order. Use it to build fine-tuning or reinforcement-learning data from real runs without parsing chat logs.
+
+```typescript
+import type { AxTurnRecord } from '@ax-llm/ax';
+
+const records: AxTurnRecord[] = [];
+await analyst.forward(llm, input, {
+  onTurnRecord: (record) => {
+    records.push(record);
+  },
+});
+
+// Accepted executor turns whose code ran cleanly, as chat-format SFT rows.
+const rows = records
+  .filter((r) => r.identity.stage === 'executor' && r.accepted && !r.execution?.isError)
+  .map((r) => ({ messages: [...r.messages, { role: 'assistant', content: r.reply }] }));
+```
+
+- Fields: `identity` (the call's `AxStageIdentity`), `messages` (the exact prompt the model was shown), `functions` and `responseFormat` when the call sent them, `outputContract` (`json_schema`, `json_object`, `function` or `text`), `reply` (the model's text), `functionCalls` when it called functions, `accepted`, `correction`, `usage` when the provider reported it, and `execution` (`{ code, output, isError }`).
+- `accepted: false` means Ax refused the reply and asked again: `correction` is the text it sent back. A field that failed validation and an executor reply with more than one fenced code block are both refused this way; a refused executor reply has no `execution`, because none of its code ran.
+- `execution` is on the accepted call of a distiller or executor turn: the code Ax ran and the output the next turn saw. A runtime error is still an accepted reply, with `isError: true`.
+- A call that got no reply (a transport error or an aborted request) has no record. Internal helper calls (checkpoint summaries, `llmQuery`, context-map upkeep, playbook learning) carry no stage identity and have no record.
+- Ax awaits the callback before the run goes on. An error it throws ends the run with that error, so a trainer that has gone away stops the rollout.
+- `agent.getReplyContract('executor' | 'distiller')` says what a code-stage reply must carry, as data: `language`, `codeFieldName`, `codeFieldTitle` and the stage's `outputFields`. Use it to turn a trained model's text into a reply the stage accepts.
+- The same records and contract are in the Python, Go, Rust, Java and C++ packages (the callback is `onTurnRecord`, or `on_turn_record` in Python).
+- Runnable example: `src/examples/typescript/short-agents/turn-records.ts`.
 
 ## Actor Turn Callback
 

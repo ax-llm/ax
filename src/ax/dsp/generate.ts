@@ -5,6 +5,11 @@ import {
   decodeDecisionValues,
   hasDecisionFields,
 } from './decision.js';
+import {
+  correctionText,
+  type ModelCallRecorder,
+  modelCallRecorderKey,
+} from './modelCallRecorder.js';
 import { processSessionPartialResult } from './response/streaming.js';
 import { createStructuredDelta } from './response/structuredDelta.js';
 import { axValidateToolArguments } from './toolArguments.js';
@@ -1389,6 +1394,19 @@ export class AxGen<IN = any, OUT extends AxGenOut = any>
           }))
         : functions;
 
+    const modelCallRecorder = (
+      options as { [modelCallRecorderKey]?: ModelCallRecorder } | undefined
+    )?.[modelCallRecorderKey];
+    modelCallRecorder?.begin(
+      {
+        chatPrompt,
+        functions: functionsWithCache,
+        functionCall,
+        responseFormat,
+      },
+      STRUCTURED_OUTPUT_FUNCTION_NAME
+    );
+
     let res = await (sessionChat ?? ai.chat.bind(ai))(
       {
         chatPrompt,
@@ -1482,6 +1500,12 @@ export class AxGen<IN = any, OUT extends AxGenOut = any>
     const modelStr = String(model ?? ai.getLastUsedChatModel?.() ?? '');
 
     if (!(res instanceof ReadableStream)) {
+      modelCallRecorder?.respond(
+        res.results.find((result) => result.index === 0) ??
+          res.results[0] ??
+          null,
+        res.modelUsage?.tokens
+      );
       // Non-streaming: capture full response immediately
       for (const result of res.results) {
         logMessages.push(this.buildAssistantLogMessage(result));
@@ -1859,52 +1883,71 @@ export class AxGen<IN = any, OUT extends AxGenOut = any>
     };
 
     if (res instanceof ReadableStream) {
-      yield* versioned(
-        processStreamingResponse<OUT>({
-          ai,
-          model,
-          res,
-          mem,
-          sessionId,
-          traceId: span ? (span as any).spanContext?.().traceId : undefined,
-          traceContext,
-          tracer: activeTracer,
-          functions,
-          strictMode,
-          span,
-          states,
-          usage,
-          streamingAsserts: this.streamingAsserts,
-          asserts: this.asserts,
-          fieldProcessors: this.fieldProcessors,
-          streamingFieldProcessors: this.streamingFieldProcessors,
-          thoughtFieldName: this.thoughtFieldName,
-          excludeContentFromTrace:
-            options.excludeContentFromTrace ?? this.excludeContentFromTrace,
-          signature: this.signature,
-          parseJsonStringFields:
-            this.signature.hasComplexFields() &&
-            !this.structuredOutputFunctionFallback,
-          strictStructuredJson:
-            this.structuredOutputRung === 'json_object' ||
-            (this.structuredOutputRung === 'native' &&
-              !this.signature.hasComplexFields()),
-          logger,
-          debugPromptMetrics,
-          onFunctionCall: options.onFunctionCall,
-          mcpExecutionContext: options._mcpExecutionContext,
-          eventContext: options.eventContext,
-          control: options.control,
-          executionPath: options.executionPath,
-          debug,
-          functionResultFormatter,
-          signatureToolCallingManager,
-          stopFunctionNames,
-          disableMemoryCleanup: options.disableMemoryCleanup,
-          stepContext,
-          abortSignal: options.abortSignal,
-        })
-      );
+      const streamRecorder = (
+        options as { [modelCallRecorderKey]?: ModelCallRecorder } | undefined
+      )?.[modelCallRecorderKey];
+      try {
+        yield* versioned(
+          processStreamingResponse<OUT>({
+            ai,
+            model,
+            res,
+            mem,
+            sessionId,
+            traceId: span ? (span as any).spanContext?.().traceId : undefined,
+            traceContext,
+            tracer: activeTracer,
+            functions,
+            strictMode,
+            span,
+            states,
+            usage,
+            streamingAsserts: this.streamingAsserts,
+            asserts: this.asserts,
+            fieldProcessors: this.fieldProcessors,
+            streamingFieldProcessors: this.streamingFieldProcessors,
+            thoughtFieldName: this.thoughtFieldName,
+            excludeContentFromTrace:
+              options.excludeContentFromTrace ?? this.excludeContentFromTrace,
+            signature: this.signature,
+            parseJsonStringFields:
+              this.signature.hasComplexFields() &&
+              !this.structuredOutputFunctionFallback,
+            strictStructuredJson:
+              this.structuredOutputRung === 'json_object' ||
+              (this.structuredOutputRung === 'native' &&
+                !this.signature.hasComplexFields()),
+            logger,
+            debugPromptMetrics,
+            onFunctionCall: options.onFunctionCall,
+            mcpExecutionContext: options._mcpExecutionContext,
+            eventContext: options.eventContext,
+            control: options.control,
+            executionPath: options.executionPath,
+            debug,
+            functionResultFormatter,
+            signatureToolCallingManager,
+            stopFunctionNames,
+            disableMemoryCleanup: options.disableMemoryCleanup,
+            stepContext,
+            abortSignal: options.abortSignal,
+          })
+        );
+      } finally {
+        const first = states.find((state) => state.index === 0) ?? states[0];
+        streamRecorder?.respond(
+          first
+            ? {
+                content: first.content,
+                functionCalls:
+                  first.functionCalls.length > 0
+                    ? first.functionCalls
+                    : undefined,
+              }
+            : null,
+          usage[usage.length - 1]?.tokens
+        );
+      }
 
       // Update the streaming chat log entry with accumulated response.
       // For streaming, state.content is the raw LLM output. We don't extract
@@ -2381,6 +2424,9 @@ export class AxGen<IN = any, OUT extends AxGenOut = any>
       }
     };
 
+    const stepRecorder = (
+      options as { [modelCallRecorderKey]?: ModelCallRecorder } | undefined
+    )?.[modelCallRecorderKey];
     multiStepLoop: for (let n = 0; n < maxSteps; n++) {
       // A step that follows emitted output fields replaces them: it starts a
       // new version (consumers discard older versions) and carries the
@@ -2798,6 +2844,9 @@ export class AxGen<IN = any, OUT extends AxGenOut = any>
                 }
               }
 
+              // The reply parsed and validated, or its function calls ran.
+              stepRecorder?.settle(true);
+
               // Accumulate usage on step context from this step's usage data
               if (this.usage.length > 0) {
                 const lastUsage = this.usage[this.usage.length - 1];
@@ -2969,6 +3018,7 @@ export class AxGen<IN = any, OUT extends AxGenOut = any>
                 );
                 err = e;
               } else if (e instanceof AxAIRefusalError) {
+                stepRecorder?.settle(false);
                 handleRefusalErrorForGenerate(
                   args as HandleErrorForGenerateArgs<AxAIRefusalError>
                 );
@@ -3005,13 +3055,15 @@ export class AxGen<IN = any, OUT extends AxGenOut = any>
               }
 
               if (errorFields) {
+                const correction =
+                  this.promptTemplate.renderExtraFields(errorFields);
+                stepRecorder?.settle(false, correctionText(correction));
                 mem.addTag('error', options.sessionId);
                 mem.addRequest(
                   [
                     {
                       role: 'user' as const,
-                      content:
-                        this.promptTemplate.renderExtraFields(errorFields),
+                      content: correction,
                     },
                   ],
                   options.sessionId

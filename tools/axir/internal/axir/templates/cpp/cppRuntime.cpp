@@ -2692,6 +2692,19 @@ Value Core::agent_observer_notify(Value state, Value forward_options, Value kind
   }
   return Value();
 }
+// Hands one turn record to the run's onTurnRecord callback (a value from
+// register_agent_observer). Unlike the observers, an exception it throws is
+// not caught: it ends the run.
+Value Core::agent_turn_record_emit(Value forward_options, Value record) {
+  Value callback = get_key(forward_options, "on_turn_record", get_key(forward_options, "onTurnRecord", Value()));
+  if (!callback.is_object()) return Value();
+  std::string id = str(get_key(callback, "__agent_observer_id", Value("")));
+  if (id.empty()) return Value();
+  auto it = agent_observer_registry().find(id);
+  if (it == agent_observer_registry().end() || !it->second) return Value();
+  it->second(record);
+  return Value();
+}
 static bool agent_tool_deadline_exceeded(const Value& options) {
   const auto deadline = Core::get(options, "runtime_turn_deadline_ms");
   return deadline.is_number() && Core::number(deadline) <= std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -9394,6 +9407,7 @@ Value AxAgent::invoke_callable(Value qualified_name, Value args, Value options) 
   return Core::_agent_execute_callable(state_, request, std::move(options));
 }
 Value AxAgent::export_runtime_state() const { return Core::_agent_export_runtime_state(state_); }
+Value AxAgent::get_reply_contract(const std::string& stage) const { return Core::_agent_reply_contract(state_, Value(stage)); }
 Value AxAgent::restore_runtime_state(Value snapshot) { return Core::_agent_restore_runtime_state(state_, std::move(snapshot)); }
 Value AxAgent::get_optimizer_metadata() const { return Core::_agent_optimizer_metadata(state_); }
 Value AxAgent::get_optimizable_components() const {

@@ -2840,6 +2840,8 @@ public final class Conformance {
     Map<String, Object> agentOptions = new LinkedHashMap<>(Core.asMap(fixture.getOrDefault("options", Map.of())));
     List<Object> semanticObserverTranscript = new ArrayList<>();
     boolean semanticObserversEnabled = fixture.containsKey("expected_observer_transcript");
+    // The turn records the run hands onTurnRecord, in call order.
+    List<Object> turnRecords = new ArrayList<>();
     java.util.function.BiFunction<String, Boolean, java.util.function.Consumer<Object>> semanticObserver =
         (label, throwsError) -> payload -> {
           semanticObserverTranscript.add(Map.of("callback", label, "payload", payload == null ? List.of() : payload));
@@ -3002,6 +3004,13 @@ public final class Conformance {
         }
         forwardOptions.putAll(controlOptions);
         if (forwardRuntime != null) forwardOptions.put("runtime", forwardRuntime);
+        if (fixture.containsKey("expected_turn_records") || fixture.containsKey("turn_record_error")) {
+          java.util.function.Consumer<Map<String, Object>> recordTurn = record -> {
+            if (fixture.containsKey("turn_record_error")) throw new RuntimeException(String.valueOf(fixture.get("turn_record_error")));
+            turnRecords.add(record);
+          };
+          forwardOptions.put("onTurnRecord", recordTurn);
+        }
         if (streaming) {
           Object stopAfter = fixture.get("stop_after_deltas");
           try (AxGenDeltaStream stream = agent.streamingForward(client, Core.asMap(fixture.getOrDefault("input", Map.of())), forwardOptions)) {
@@ -3054,6 +3063,10 @@ public final class Conformance {
         identities.add(optionMap.containsKey("stageIdentity") ? optionMap.get("stageIdentity") : optionMap.get("stage_identity"));
       }
       assertEqual(identities, fixture.get("expected_chat_stage_identities"), "chat stage identities");
+    }
+    if (fixture.containsKey("expected_turn_records")) assertEqual(turnRecords, fixture.get("expected_turn_records"), "turn records");
+    for (Map.Entry<String, Object> contract : Core.asMap(fixture.getOrDefault("expected_reply_contracts", Map.of())).entrySet()) {
+      assertEqual(agent.getReplyContract(contract.getKey()), contract.getValue(), contract.getKey() + " reply contract");
     }
     Map<String, Object> exactProjection = Core.asMap(fixture.getOrDefault("exact_observable_projection", Map.of()));
     if (exactProjection.containsKey("stateRoundtrip")) assertEqual(stateRoundtripProjection, exactProjection.get("stateRoundtrip"), "exact agent state roundtrip projection");

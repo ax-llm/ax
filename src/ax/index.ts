@@ -142,6 +142,12 @@ import type {
   AxAgentStageVariant,
 } from './agent/agentInternal/stagePolicy.js';
 import type {
+  AxAgentReplyContract,
+  AxAgentTurnRecordCallback,
+  AxTurnRecord,
+  AxTurnRecordExecution,
+} from './agent/agentInternal/turnRecords.js';
+import type {
   AxAgentContextEvent,
   AxAgentContextPressure,
   AxAgentContextStage,
@@ -858,6 +864,11 @@ import {
   axGetMetricsConfig,
   axUpdateMetricsConfig,
 } from './dsp/metrics.js';
+import type {
+  AxModelCall,
+  AxModelCallFunctionCall,
+  AxModelCallOutputContract,
+} from './dsp/modelCallRecorder.js';
 import {
   type AxOptimizableComponent,
   type AxOptimizableValidator,
@@ -1573,6 +1584,7 @@ export type {
   AxAgentRecursiveTraceNode,
   AxAgentRecursiveTurn,
   AxAgentRecursiveUsage,
+  AxAgentReplyContract,
   AxAgentRuntimeCompletionState,
   AxAgentRuntimeExecutionContext,
   AxAgentRuntimeInputState,
@@ -1590,6 +1602,7 @@ export type {
   AxAgentStructuredClarification,
   AxAgentTestCompletionPayload,
   AxAgentTestResult,
+  AxAgentTurnRecordCallback,
   AxAgentUsage,
   AxAgentUsedMemoriesCallback,
   AxAgentUsedMemory,
@@ -2217,6 +2230,9 @@ export type {
   AxMetricFnArgs,
   AxMetricsConfig,
   AxMockAIServiceConfig,
+  AxModelCall,
+  AxModelCallFunctionCall,
+  AxModelCallOutputContract,
   AxModelConfig,
   AxModelInfo,
   AxModelInfoWithProvider,
@@ -2337,6 +2353,8 @@ export type {
   AxTranscriptionResponse,
   AxTranscriptionSegment,
   AxTunable,
+  AxTurnRecord,
+  AxTurnRecordExecution,
   AxTypedExample,
   AxUCPAttribution,
   AxUCPBuyerContext,

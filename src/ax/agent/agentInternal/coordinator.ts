@@ -644,6 +644,18 @@ export class AxAgent<IN extends AxGenIn, OUT extends AxGenOut>
     return this.fullSignature as AxSignature;
   }
 
+  /**
+   * What a reply to a code-writing stage has to carry for Ax to run it: the
+   * code field's name and title, and the stage's output fields.
+   */
+  public getReplyContract(
+    stage: 'executor' | 'distiller' = 'executor'
+  ): import('./turnRecords.js').AxAgentReplyContract {
+    return (
+      stage === 'distiller' ? this.distiller : this.executor
+    ).getReplyContract();
+  }
+
   public stop(): void {
     this.pipelineFlow.stop();
     this.distiller.stop();

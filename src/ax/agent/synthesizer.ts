@@ -20,6 +20,10 @@ import {
 } from './agentInternal/cutOffReply.js';
 import { buildAgentStageIdentity } from './agentInternal/stageIdentity.js';
 import { buildResponderContextData } from './agentInternal/synthesizerContextData.js';
+import {
+  StageTurnRecorder,
+  turnRecordCallback,
+} from './agentInternal/turnRecords.js';
 import type { AxResolvedCitations } from './config.js';
 import { axBuildResponderDefinition } from './rlm.js';
 import {
@@ -376,12 +380,24 @@ export class Synthesizer<OUT extends AxGenOut = AxGenOut> {
       ...args.nonContextValues,
       contextData: buildResponderContextData(args.executorResult),
     };
+    const onTurnRecord = turnRecordCallback(callOptions);
+    const turnRecorder = onTurnRecord
+      ? new StageTurnRecorder(onTurnRecord, merged.stageIdentity!)
+      : undefined;
+    const recordedOptions = turnRecorder
+      ? turnRecorder.options(merged)
+      : merged;
     try {
       // A reply cut off at the output limit would otherwise end the run after
       // all the actor work. Nothing has run in this stage, so ask again.
-      const result = await retryCutOffReply(() =>
-        this.program.forward(ai, values, merged)
-      );
+      let result: OUT;
+      try {
+        result = await retryCutOffReply(() =>
+          this.program.forward(ai, values, recordedOptions)
+        );
+      } finally {
+        await turnRecorder?.flush();
+      }
       return citations?.enabled
         ? this._finalizeCitations(result, citations)
         : result;
@@ -420,12 +436,25 @@ export class Synthesizer<OUT extends AxGenOut = AxGenOut> {
       ...args.nonContextValues,
       contextData: buildResponderContextData(args.executorResult),
     };
+    const onTurnRecord = turnRecordCallback(callOptions);
+    const turnRecorder = onTurnRecord
+      ? new StageTurnRecorder(onTurnRecord, merged.stageIdentity!)
+      : undefined;
+    const recordedOptions = turnRecorder
+      ? turnRecorder.options(merged)
+      : merged;
     // A reply cut off at the output limit is asked for again. Its retry
     // streams under a newer version, so consumers drop the partial answer.
-    const stream = () =>
-      streamWithCutOffRetry(() =>
-        this.program.streamingForward(ai, values, merged)
-      );
+    const program = this.program;
+    const stream = async function* () {
+      try {
+        yield* streamWithCutOffRetry(() =>
+          program.streamingForward(ai, values, recordedOptions)
+        );
+      } finally {
+        await turnRecorder?.flush();
+      }
+    };
     const citations = this.init.citations;
     if (!citations?.enabled) {
       yield* stream();

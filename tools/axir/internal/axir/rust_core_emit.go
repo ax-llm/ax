@@ -138,6 +138,7 @@ var coreIntrinsicRust = map[CoreIntrinsic]string{
 	"intrinsic.agent.memory_search":                   "core_agent_memory_search",
 	"intrinsic.agent.skill_search":                    "core_agent_skill_search",
 	"intrinsic.agent.observer.notify":                 "core_agent_observer_notify",
+	"intrinsic.agent.turn_record.emit":                "core_agent_turn_record_emit",
 	"intrinsic.agent.transcribe":                      "core_agent_transcribe",
 	"intrinsic.agent.runtime.create_session":          "core_agent_runtime_create_session",
 	"intrinsic.agent.runtime.feedback":                "core_agent_runtime_observation_boundaries",

@@ -1,0 +1,186 @@
+import type {
+  AxChatRequest,
+  AxChatResponseResult,
+  AxTokenUsage,
+} from '../ai/types.js';
+
+/** Which structured-output contract a model request was rendered under. */
+export type AxModelCallOutputContract =
+  | 'json_schema'
+  | 'json_object'
+  | 'function'
+  | 'text';
+
+/** A function call as the model wrote it. */
+export type AxModelCallFunctionCall = {
+  id?: string;
+  name: string;
+  arguments: unknown;
+};
+
+/**
+ * One model call an AxGen made: exactly what the model was given, what it
+ * wrote, and whether Ax took the reply.
+ */
+export type AxModelCall = {
+  /** The chat prompt exactly as sent. */
+  messages: AxChatRequest['chatPrompt'];
+  functions?: AxChatRequest['functions'];
+  responseFormat?: AxChatRequest['responseFormat'];
+  outputContract: AxModelCallOutputContract;
+  /** The reply text as the model wrote it (index 0). */
+  reply: string;
+  functionCalls?: AxModelCallFunctionCall[];
+  /**
+   * Whether Ax used the reply: it parsed and validated, or its function calls
+   * ran. False when it was refused (a parse, validation or assertion failure,
+   * a refusal, or a reply cut off at the output limit).
+   */
+  accepted: boolean;
+  /** The text Ax sent back after refusing the reply, when it sent one. */
+  correction?: string;
+  usage?: AxTokenUsage;
+};
+
+/**
+ * The prompt as the model sees it. An assistant message Ax kept in memory
+ * carries its finishReason, which is Ax's bookkeeping: no provider sends it
+ * to the model, and the other Ax languages do not keep it.
+ */
+const promptAsSent = (
+  prompt: AxChatRequest['chatPrompt']
+): AxChatRequest['chatPrompt'] =>
+  clone(prompt).map((message) => {
+    if (message.role !== 'assistant' || !('finishReason' in message)) {
+      return message;
+    }
+    const { finishReason: _finishReason, ...rest } =
+      message as typeof message & {
+        finishReason?: unknown;
+      };
+    return rest as typeof message;
+  });
+
+/** @internal Forward option key under which an AxGen records its model calls. */
+export const modelCallRecorderKey = Symbol.for('ax.modelCallRecorder');
+
+const clone = <T>(value: T): T =>
+  value === undefined ? value : (JSON.parse(JSON.stringify(value)) as T);
+
+/**
+ * Collects the model calls of one or more AxGen forwards, in call order.
+ *
+ * AxGen begins a call when it sends a request, adds the reply when it has it,
+ * and settles it once it knows whether the reply was used. A call that is
+ * still unsettled when the next one begins, or when the calls are taken, was
+ * not used: its forward failed before settling it. A request that ended
+ * without a reply (a transport error, or a refusal the provider raised as an
+ * error) is not a model call and is dropped.
+ */
+export class ModelCallRecorder {
+  private readonly settled: AxModelCall[] = [];
+  private pending?: AxModelCall;
+  private responded = false;
+
+  begin(
+    request: Readonly<
+      Pick<
+        AxChatRequest,
+        'chatPrompt' | 'functions' | 'functionCall' | 'responseFormat'
+      >
+    >,
+    structuredOutputFunctionName: string
+  ): void {
+    this.settlePending(false);
+    const functionCall = request.functionCall;
+    const outputContract: AxModelCallOutputContract =
+      typeof functionCall === 'object' &&
+      functionCall.function.name === structuredOutputFunctionName
+        ? 'function'
+        : request.responseFormat?.type === 'json_schema'
+          ? 'json_schema'
+          : request.responseFormat?.type === 'json_object'
+            ? 'json_object'
+            : 'text';
+    this.pending = {
+      messages: promptAsSent(request.chatPrompt),
+      ...(request.functions && request.functions.length > 0
+        ? {
+            functions: clone(
+              request.functions.map(({ name, description, parameters }) => ({
+                name,
+                description,
+                ...(parameters !== undefined ? { parameters } : {}),
+              }))
+            ),
+          }
+        : {}),
+      ...(request.responseFormat
+        ? { responseFormat: clone(request.responseFormat) }
+        : {}),
+      outputContract,
+      reply: '',
+      accepted: false,
+    };
+    this.responded = false;
+  }
+
+  respond(
+    result: Readonly<
+      Pick<AxChatResponseResult, 'content' | 'functionCalls'>
+    > | null,
+    usage?: Readonly<AxTokenUsage>
+  ): void {
+    const call = this.pending;
+    if (!call) return;
+    this.responded = true;
+    call.reply = result?.content ?? '';
+    const functionCalls = (result?.functionCalls ?? [])
+      .filter((fc) => fc?.function?.name)
+      .map((fc) => ({
+        ...(fc.id ? { id: fc.id } : {}),
+        name: fc.function.name,
+        arguments: clone(fc.function.params ?? {}),
+      }));
+    if (functionCalls.length > 0) call.functionCalls = functionCalls;
+    else delete call.functionCalls;
+    if (usage) call.usage = clone(usage) as AxTokenUsage;
+  }
+
+  settle(accepted: boolean, correction?: string): void {
+    const call = this.pending;
+    if (!call) return;
+    this.pending = undefined;
+    if (!this.responded) return;
+    call.accepted = accepted;
+    if (correction !== undefined && correction !== '') {
+      call.correction = correction;
+    }
+    this.settled.push(call);
+  }
+
+  /** The calls so far, in order; an unsettled call counts as not used. */
+  take(): AxModelCall[] {
+    this.settlePending(false);
+    return this.settled.splice(0, this.settled.length);
+  }
+
+  private settlePending(accepted: boolean): void {
+    if (this.pending) this.settle(accepted);
+  }
+}
+
+/** The text of a correction message Ax sends after refusing a reply. */
+export function correctionText(content: unknown): string {
+  if (typeof content === 'string') return content;
+  if (Array.isArray(content)) {
+    return content
+      .map((part) =>
+        part && typeof part === 'object' && 'text' in part
+          ? String((part as { text: unknown }).text ?? '')
+          : ''
+      )
+      .join('');
+  }
+  return '';
+}

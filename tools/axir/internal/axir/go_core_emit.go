@@ -26,6 +26,7 @@ var coreIntrinsicGoRaising = map[CoreIntrinsic]bool{
 	IntrinsicAgentStageStreamForward: true,
 	IntrinsicAgentRuntimeCreate:      true,
 	IntrinsicAgentRuntimeExecute:     true,
+	IntrinsicAgentTurnRecordEmit:     true,
 	IntrinsicAgentRuntimeInspect:     true,
 	IntrinsicAgentRuntimeExport:      true,
 	IntrinsicAgentRuntimeRestore:     true,

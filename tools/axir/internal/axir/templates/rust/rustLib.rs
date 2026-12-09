@@ -6319,6 +6319,23 @@ where
     json!({"__agent_observer_id": id})
 }
 
+/// Wrap a turn-record callback as a JSON value for the `onTurnRecord` forward
+/// option. It receives each model call of the run in order; an error it
+/// returns ends the run.
+pub fn agent_turn_record_observer<F>(observer: F) -> Value
+where
+    F: Fn(Value) -> AxResult<()> + 'static,
+{
+    let id = format!(
+        "__agent_turn_record_{}",
+        AX_AGENT_OBSERVER_COUNTER.fetch_add(1, Ordering::Relaxed) + 1
+    );
+    AGENT_TURN_RECORD_REGISTRY.with(|registry| {
+        registry.borrow_mut().insert(id.clone(), Rc::new(observer));
+    });
+    json!({"__agent_turn_record_id": id})
+}
+
 fn agent_context_modules(context:&AxExecutionContext)->AxResult<CoreValue>{
     context.initialize()?;
     let modules = CoreValue::new_list();
@@ -7229,6 +7246,17 @@ impl AxAgent {
     pub fn export_runtime_state(&mut self) -> AxResult<Value> {
         Ok(core_value_to_json(&_agent_export_runtime_state(&[
             self.state.clone(),
+        ])?))
+    }
+
+    /// What a distiller or executor reply must carry, as data: `language`,
+    /// `codeFieldName`, `codeFieldTitle` and the stage's `outputFields` (each
+    /// `name`, `title`, `isOptional`), as TypeScript's `getReplyContract`.
+    /// `stage` is `"executor"` or `"distiller"`.
+    pub fn reply_contract(&self, stage: &str) -> AxResult<Value> {
+        Ok(core_value_to_json(&_agent_reply_contract(&[
+            self.state.clone(),
+            CoreValue::from(stage),
         ])?))
     }
 
@@ -14356,6 +14384,8 @@ fn run_agent_forward_contract_fixture(fixture: &Value) -> AxResult<()> {
         .unwrap_or_default()
         .into();
     let semantic_observer_transcript = Rc::new(RefCell::new(Vec::<Value>::new()));
+    // The turn records the run hands onTurnRecord, in call order.
+    let turn_records = Rc::new(RefCell::new(Vec::<Value>::new()));
     let semantic_observers_enabled = fixture.get("expected_observer_transcript").is_some();
     let install_semantic_observer = |target: &mut serde_json::Map<String, Value>, key: &str, label: &'static str, throws_error: bool| {
         if !semantic_observers_enabled || !target.contains_key(key) {
@@ -14621,6 +14651,20 @@ fn run_agent_forward_contract_fixture(fixture: &Value) -> AxResult<()> {
         if let Some(options) = forward_options.as_object_mut() {
             install_semantic_observer(options, "onUsedSkills", "forward.used_skills", false);
             install_semantic_observer(options, "onUsedMemories", "forward.used_memories", false);
+            if fixture.get("expected_turn_records").is_some() || fixture.get("turn_record_error").is_some() {
+                let records = turn_records.clone();
+                let failure = fixture.get("turn_record_error").and_then(Value::as_str).map(str::to_string);
+                options.insert(
+                    "onTurnRecord".into(),
+                    agent_turn_record_observer(move |record| {
+                        if let Some(message) = &failure {
+                            return Err(AxError::runtime(message.clone()));
+                        }
+                        records.borrow_mut().push(record);
+                        Ok(())
+                    }),
+                );
+            }
         }
         let mut run_options = AxForwardOptions::from(forward_options);
         if let Some(control) = &fixture_control {
@@ -14770,6 +14814,14 @@ fn run_agent_forward_contract_fixture(fixture: &Value) -> AxResult<()> {
             })
             .collect();
         expect_json_equal("chat stage identities", &Value::Array(identities), expected)?;
+    }
+    if let Some(expected) = fixture.get("expected_turn_records") {
+        expect_json_equal("turn records", &Value::Array(turn_records.borrow().clone()), expected)?;
+    }
+    if let Some(contracts) = fixture.get("expected_reply_contracts").and_then(Value::as_object) {
+        for (stage, expected) in contracts {
+            expect_json_equal(&format!("{stage} reply contract"), &agent.reply_contract(stage)?, expected)?;
+        }
     }
     let exact_projection = fixture.get("exact_observable_projection");
     if let Some(expected) = exact_projection.and_then(|projection| projection.get("stateRoundtrip")) {
@@ -26195,8 +26247,61 @@ fn entry_method(host: &CoreValue, name: &str) -> CoreValue {
 // The forward options as a Core map. A call's caching function goes in them
 // under caching_function, where intrinsic.axgen.caching_function looks
 // first; the program's own is in the state's options.
+// An agent stage records its AxGen's model calls into a map it shares with
+// the gen (the `_ax_model_calls` option). Options reach a gen as JSON, a copy,
+// so the stage host leaves the shared map here and the JSON names its slot.
+thread_local! {
+    static MODEL_CALL_RECORDERS: RefCell<BTreeMap<String, CoreValue>> = RefCell::new(BTreeMap::new());
+}
+
+const MODEL_CALL_RECORDER_KEY: &str = "_ax_model_calls";
+const MODEL_CALL_RECORDER_SLOT: &str = "__ax_model_calls_slot";
+
+/// Holds a stage's model-call recorder while its gen runs; the slot is freed
+/// when this is dropped.
+struct ModelCallRecorderSlot(Option<String>);
+
+impl Drop for ModelCallRecorderSlot {
+    fn drop(&mut self) {
+        if let Some(slot) = self.0.take() {
+            MODEL_CALL_RECORDERS.with(|recorders| {
+                recorders.borrow_mut().remove(&slot);
+            });
+        }
+    }
+}
+
+/// The stage options as JSON for a gen, their recorder kept by reference.
+fn core_stage_options_json(options: &CoreValue) -> (Value, ModelCallRecorderSlot) {
+    let mut json = core_value_to_json(options);
+    let recorder = core_get(options, &CoreValue::from(MODEL_CALL_RECORDER_KEY), CoreValue::Null);
+    if !matches!(recorder, CoreValue::Map(_)) {
+        return (json, ModelCallRecorderSlot(None));
+    }
+    let slot = format!(
+        "model_calls_{}",
+        AX_AGENT_OBSERVER_COUNTER.fetch_add(1, Ordering::Relaxed) + 1
+    );
+    MODEL_CALL_RECORDERS.with(|recorders| {
+        recorders.borrow_mut().insert(slot.clone(), recorder);
+    });
+    if let Some(object) = json.as_object_mut() {
+        object.insert(MODEL_CALL_RECORDER_KEY.into(), json!({ MODEL_CALL_RECORDER_SLOT: slot }));
+    }
+    (json, ModelCallRecorderSlot(Some(slot)))
+}
+
 fn core_forward_options(options: &Value, caching_function: Option<&AxCachingFunction>) -> AxResult<CoreValue> {
     let value = if options.is_object() { core_value_from_json(options) } else { CoreValue::new_map() };
+    if let Some(slot) = options
+        .get(MODEL_CALL_RECORDER_KEY)
+        .and_then(|recorder| recorder.get(MODEL_CALL_RECORDER_SLOT))
+        .and_then(Value::as_str)
+    {
+        if let Some(recorder) = MODEL_CALL_RECORDERS.with(|recorders| recorders.borrow().get(slot).cloned()) {
+            core_set(&value, CoreValue::from(MODEL_CALL_RECORDER_KEY), recorder)?;
+        }
+    }
     if let Some(caching_function) = caching_function {
         core_set(&value, CoreValue::from("caching_function"), core_caching_function_value(caching_function.clone()))?;
     }
@@ -26562,7 +26667,7 @@ impl CoreHost for GenHost {
         match name {
             "forward" => {
                 let values = core_value_to_json(&core_arg(args, 1));
-                let options = core_value_to_json(&core_arg(args, 2));
+                let (options, _recorder) = core_stage_options_json(&core_arg(args, 2));
                 let mut client = core_scoped_client()?;
                 let output = self
                     .gen
@@ -26575,7 +26680,7 @@ impl CoreHost for GenHost {
             // agent's sink.
             "streaming_forward" => {
                 let values = core_value_to_json(&core_arg(args, 1));
-                let options = core_value_to_json(&core_arg(args, 2));
+                let (options, _recorder) = core_stage_options_json(&core_arg(args, 2));
                 let state = core_arg(args, 3);
                 let sink = core_arg(args, 4);
                 let mut client = core_scoped_client()?;
@@ -27375,6 +27480,34 @@ fn core_agent_runtime_close(args: &[CoreValue]) -> Result<CoreValue, AxError> {
 thread_local! {
     static AGENT_OBSERVER_REGISTRY: RefCell<BTreeMap<String, Rc<dyn Fn(Value)>>> =
         RefCell::new(BTreeMap::new());
+    static AGENT_TURN_RECORD_REGISTRY: RefCell<BTreeMap<String, Rc<dyn Fn(Value) -> AxResult<()>>>> =
+        RefCell::new(BTreeMap::new());
+}
+
+// python: _core_agent_turn_record_emit(forward_options, record). Unlike the
+// observers, an error from the callback ends the run.
+fn core_agent_turn_record_emit(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    let options = core_arg(args, 0);
+    let record = core_arg(args, 1);
+    let callback = core_agent_option(&options, "on_turn_record", "onTurnRecord");
+    if let Some(result) = core_host_try(&callback, "call", &[record.clone()]) {
+        result?;
+        return Ok(CoreValue::Null);
+    }
+    let marker = core_get(
+        &callback,
+        &CoreValue::from("__agent_turn_record_id"),
+        CoreValue::Null,
+    )
+    .text();
+    if marker.is_empty() {
+        return Ok(CoreValue::Null);
+    }
+    let observer = AGENT_TURN_RECORD_REGISTRY.with(|registry| registry.borrow().get(&marker).cloned());
+    if let Some(observer) = observer {
+        observer(core_value_to_json(&record))?;
+    }
+    Ok(CoreValue::Null)
 }
 
 // python: _core_agent_memory_search(state, searches, already_loaded).

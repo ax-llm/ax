@@ -2755,6 +2755,8 @@ def _semantic_available_skills_index(system):
 
 
 def _run_agent_forward(fixture):
+    # The turn records the run hands on_turn_record, in call order.
+    turn_records = []
     client = ConformanceScriptedAI(fixture.get("responses") or [], fixture.get("stream_events") or [], fixture.get("transcribe_responses") or [], fixture.get("features"), speak_responses=fixture.get("speak_responses"))
     runtime = None
     agent_options = copy.deepcopy(fixture.get("options") or {})
@@ -2919,6 +2921,12 @@ def _run_agent_forward(fixture):
             forward_options.update(control_options)
             if forward_runtime is not None:
                 forward_options["runtime"] = forward_runtime
+            if "expected_turn_records" in fixture or "turn_record_error" in fixture:
+                def _record_turn(record):
+                    if "turn_record_error" in fixture:
+                        raise RuntimeError(fixture["turn_record_error"])
+                    turn_records.append(record)
+                forward_options["on_turn_record"] = _record_turn
             if streaming:
                 stop_after = fixture.get("stop_after_deltas")
                 stream = ag.streaming_forward(client, fixture.get("input") or {}, forward_options)
@@ -2999,6 +3007,10 @@ def _run_agent_forward(fixture):
             options = options or {}
             identities.append(options.get("stageIdentity", options.get("stage_identity")))
         _assert_equal(identities, fixture["expected_chat_stage_identities"], "chat stage identities")
+    if "expected_turn_records" in fixture:
+        _assert_equal(turn_records, fixture["expected_turn_records"], "turn records")
+    for stage, expected_contract in (fixture.get("expected_reply_contracts") or {}).items():
+        _assert_equal(ag.get_reply_contract(stage), expected_contract, f"{stage} reply contract")
     projection = fixture.get("exact_observable_projection") or {}
     if "stateRoundtrip" in projection:
         _assert_equal(state_roundtrip_projection, projection["stateRoundtrip"], "exact agent state roundtrip projection")

@@ -2460,6 +2460,8 @@ static void run_agent_forward(Value fixture) {
   client.transcribe_responses = as_array(Core::get(fixture, "transcribe_responses", Value::array()));
   Value agent_options = Core::get(fixture, "options", Value::object());
   Value semantic_observer_transcript = Value::array();
+  // The turn records the run hands onTurnRecord, in call order.
+  Value turn_records = Value::array();
   bool semantic_observers_enabled = !Core::get(fixture, "expected_observer_transcript").is_null();
   auto install_semantic_observer = [&](Value& target, const std::string& key, const std::string& label, bool throws_error) {
     if (!semantic_observers_enabled || Core::get(target, key).is_null()) return;
@@ -2636,6 +2638,13 @@ static void run_agent_forward(Value fixture) {
       install_semantic_observer(forward_options, "onUsedMemories", "forward.used_memories", false);
       if (run_control_handle) Core::set(forward_options, "control", run_control_handle->value());
       if (!forward_runtime.is_null()) Core::set(forward_options, "runtime", forward_runtime);
+      if (!Core::get(fixture, "expected_turn_records").is_null() || !Core::get(fixture, "turn_record_error").is_null()) {
+        Value failure = Core::get(fixture, "turn_record_error");
+        Core::set(forward_options, "onTurnRecord", register_agent_observer([&turn_records, failure](Value record) {
+          if (!failure.is_null()) throw AxError("runtime", display(failure));
+          Core::append(turn_records, record);
+        }));
+      }
       if (streaming) {
         Value stop_after = Core::get(fixture, "stop_after_deltas");
         output = ag->streaming_forward(client, Core::get(fixture, "input", Value::object()), forward_options, [&](const AxGenDelta& delta) {
@@ -2695,6 +2704,13 @@ static void run_agent_forward(Value fixture) {
       Core::append(identities, identity);
     }
     assert_equal(identities, expected_stage_identities, "chat stage identities");
+  }
+  Value expected_turn_records = Core::get(fixture, "expected_turn_records");
+  if (!expected_turn_records.is_null()) assert_equal(turn_records, expected_turn_records, "turn records");
+  Value expected_reply_contracts = Core::get(fixture, "expected_reply_contracts", Value::object());
+  for (const auto& stage : std::vector<std::string>{"executor", "distiller"}) {
+    Value expected_contract = Core::get(expected_reply_contracts, stage);
+    if (!expected_contract.is_null()) assert_equal(ag->get_reply_contract(stage), expected_contract, stage + " reply contract");
   }
   Value exact_projection = Core::get(fixture, "exact_observable_projection", Value::object());
   if (!Core::get(exact_projection, "stateRoundtrip").is_null()) assert_equal(state_roundtrip_projection, Core::get(exact_projection, "stateRoundtrip"), "exact agent state roundtrip projection");

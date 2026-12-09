@@ -305,6 +305,13 @@ type Case = {
   // Pin the stage identity (agent, stage, component, turn and run) that TS
   // attaches to every ai.chat call, in call order.
   stage_identity?: boolean;
+  // Pin the turn records TS hands onTurnRecord, in call order: each model
+  // call's stage identity, exact messages, reply, whether Ax took it, the
+  // correction it sent back, and what the executed code returned.
+  turn_records?: boolean;
+  // TS's onTurnRecord throws this message on the first record: the run ends
+  // with it.
+  turn_record_error?: string;
   // Pin the first request of each stage (distiller, executor, responder)
   // in full: every message's role and content, as each port must send them.
   first_requests?: boolean;
@@ -430,6 +437,15 @@ async function record(name: string, spec: Case): Promise<JsonMap | undefined> {
   if (spec.call_timeout_ms !== undefined) {
     forwardOptions.timeout = spec.call_timeout_ms;
   }
+  const turnRecords: JsonMap[] = [];
+  if (spec.turn_records || spec.turn_record_error !== undefined) {
+    forwardOptions.onTurnRecord = (record: unknown) => {
+      if (spec.turn_record_error !== undefined) {
+        throw new Error(spec.turn_record_error);
+      }
+      turnRecords.push(clone(record) as JsonMap);
+    };
+  }
   // The run lifecycle events, in order, with their paths; with a steer,
   // every event.
   const controlEvents: JsonMap[] = [];
@@ -544,6 +560,30 @@ async function record(name: string, spec: Case): Promise<JsonMap | undefined> {
       );
     }
     fixture.expected_chat_stage_identities = identities;
+  }
+  if (spec.turn_records) {
+    if (turnRecords.length !== calls()) {
+      throw new Error(
+        `${name}: TS recorded ${turnRecords.length} turns for ${calls()} model calls`
+      );
+    }
+    fixture.expected_turn_records = turnRecords;
+    // What each code stage's reply must carry, as getReplyContract says.
+    const contracts = ag as unknown as {
+      getReplyContract: (stage?: 'executor' | 'distiller') => Json;
+    };
+    fixture.expected_reply_contracts = {
+      executor: clone(contracts.getReplyContract('executor')),
+      distiller: clone(contracts.getReplyContract('distiller')),
+    };
+  }
+  if (spec.turn_record_error !== undefined) {
+    if (error !== spec.turn_record_error) {
+      throw new Error(
+        `${name}: TS ended with ${error ?? 'no error'}, not the onTurnRecord error`
+      );
+    }
+    fixture.turn_record_error = spec.turn_record_error;
   }
   if (spec.keeps_date_text) {
     if (kind !== 'agent_forward') {
@@ -1807,6 +1847,37 @@ const cases: Record<string, Case> = {
     runtime_script: playbookRuntime(),
     stage_identity: true,
   },
+  // One turn record per model call, in order: the distiller's turn, an
+  // executor reply with two fenced blocks (parsed, but not run), the final
+  // turn, then a responder reply Ax refuses and the retry it takes.
+  'agent-forward-turn-records': legacyCompletionFixture({
+    kind: 'agent_forward',
+    options: { directResponse: 'off' },
+    forward_options: { usageContext: { runId: 'run-7' } },
+    responses: [
+      actor(DISTILL),
+      actor('```js\nconsole.log(1)\n```\n```js\nconsole.log(2)\n```'),
+      actor(EXECUTE),
+      { content: 'Answer:' },
+      { content: 'Answer: Refunds take 30 days.' },
+    ],
+    runtime_script: baseRuntime(),
+    turn_records: true,
+  }),
+  'agent-streaming-forward-turn-records': {
+    options: { directResponse: 'off' },
+    responses: [...baseActors(), answerStream()],
+    runtime_script: baseRuntime(),
+    turn_records: true,
+  },
+  // An error from onTurnRecord ends the run.
+  'agent-forward-turn-record-error': legacyCompletionFixture({
+    kind: 'agent_forward',
+    options: { directResponse: 'off' },
+    responses: [...baseActors(), { content: 'Answer: Refunds take 30 days.' }],
+    runtime_script: baseRuntime(),
+    turn_record_error: 'trainer is gone',
+  }),
   'agent-forward-keeps-date-text-call-false': legacyCompletionFixture({
     kind: 'agent_forward',
     signature: DATED,
