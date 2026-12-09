@@ -1,0 +1,70 @@
+// The scripted step server in C++ (axllm::train::StepServer from
+// packages/cpp). run.sh compiles and starts it.
+//
+// Every server in servers.json serves the same scripted agent; see
+// step-server-check.mjs for what that agent is. No model is called: a
+// scripted support model answers the distiller and the responder, and the
+// agent's QuickJS runtime runs the executor's JavaScript.
+#include "axllm/axllm.hpp"
+#include "axllm/runtime/quickjs/quickjs_runtime.hpp"
+#include "axllm/train.hpp"
+
+#include <chrono>
+#include <iostream>
+#include <regex>
+#include <string>
+#include <thread>
+
+using namespace axllm;
+
+namespace {
+
+class Support : public AxBaseAI {
+ public:
+  Support() : AxBaseAI("support", "support", "support") {}
+  Value get_features(Value) override { return object({{"functions", false}, {"streaming", false}}); }
+  Value embed(Value) override { throw AxError("runtime", "no embed"); }
+  Value transcribe(Value) override { throw AxError("runtime", "no transcribe"); }
+  Value speak(Value) override { throw AxError("runtime", "no speak"); }
+
+ protected:
+  Value do_chat(Value request, Value options) override {
+    Value stage = Core::get(Core::get(options, "stageIdentity"), "stage");
+    std::string name = stage.is_string() ? std::get<std::string>(stage.data) : std::string();
+    std::string content;
+    if (name == "distiller") {
+      content = "Javascript Code: await final(\"Answer the question\", {})";
+    } else if (name == "responder") {
+      std::string prompt = stringify(Core::get(request, "chat_prompt"));
+      std::regex answer(R"(answer\\*":\s*\\*"?([0-9]+))");
+      std::string found;
+      for (std::sregex_iterator it(prompt.begin(), prompt.end(), answer), end; it != end; ++it) found = (*it)[1];
+      content = "Answer: " + (found.empty() ? std::string("unknown") : found);
+    } else {
+      throw AxError("runtime", "support asked for the " + name + " stage");
+    }
+    return object({{"results", array({object({{"index", 0}, {"content", content}, {"finish_reason", "stop"}})})}});
+  }
+  Value do_embed(Value, Value) override { throw AxError("runtime", "no embed"); }
+};
+
+}  // namespace
+
+int main() {
+  static runtime::quickjs::QuickJsCodeRuntime quickjs;
+  train::StepOptions options;
+  options.program = [] {
+    return agent("question:string -> answer:string", object({{"directResponse", "off"}, {"functionDiscovery", false}}));
+  };
+  options.metric = [](const Value& prediction, const Value& example) {
+    return equal(Core::get(prediction, "answer"), Core::get(example, "answer")) ? 1.0 : 0.0;
+  };
+  options.support = std::make_shared<Support>();
+  options.forward_options = object({{"runtime", Core::code_runtime_ref(quickjs)}});
+  options.capacity = 2;
+  options.timeout = std::chrono::minutes(1);
+  train::StepServer server(std::move(options));
+  std::cout << "AX_STEP_URL=" << server.start("127.0.0.1", 0) << std::endl;
+  // The process ends on SIGTERM; nothing needs closing first.
+  while (true) std::this_thread::sleep_for(std::chrono::hours(1));
+}

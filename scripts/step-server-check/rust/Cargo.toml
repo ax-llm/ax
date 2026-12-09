@@ -1,0 +1,13 @@
+[package]
+name = "step-server-check-rust"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+axllm = { path = "../../../packages/rust", features = ["runtime-quickjs"] }
+regex = "1"
+serde_json = "1"
+
+# Not part of a workspace: packages/rust is a crate of its own.
+[workspace]
