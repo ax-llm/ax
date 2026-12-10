@@ -138,6 +138,10 @@ import type {
   AxAgentUsedSkill,
   AxAgentUsedSkillsCallback,
 } from './agent/agentInternal/skillsTypes.js';
+import {
+  type AxAgentSummarizerTurns,
+  axAgentSummarizerTurns,
+} from './agent/agentInternal/stageIdentity.js';
 import type {
   AxAgentStagePolicy,
   AxAgentStageVariant,
@@ -1611,6 +1615,7 @@ export type {
   AxAgentStateRuntimeEntry,
   AxAgentStreamingForwardOptions,
   AxAgentStructuredClarification,
+  AxAgentSummarizerTurns,
   AxAgentTestCompletionPayload,
   AxAgentTestResult,
   AxAgentTurnRecordCallback,
@@ -2556,6 +2561,7 @@ export {
   agent,
   ai,
   ax,
+  axAgentSummarizerTurns,
   axAIAnthropicDefaultConfig,
   axAIAnthropicVertexDefaultConfig,
   axAIChromeAICreativeConfig,
