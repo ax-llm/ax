@@ -833,6 +833,27 @@ var goTrainStep string
 //go:embed templates/go/goTrainStepTest.go.txt
 var goTrainStepTest string
 
+//go:embed templates/cpp/cppTrainStep.hpp
+var cppTrainStepHeader string
+
+//go:embed templates/cpp/cppTrainStep.cpp
+var cppTrainStepSource string
+
+//go:embed templates/cpp/cppTrainStepTest.cpp
+var cppTrainStepTest string
+
+//go:embed templates/java/javaAxStepServer.java
+var javaAxStepServer string
+
+//go:embed templates/java/javaAxStepServerTest.java
+var javaAxStepServerTest string
+
+//go:embed templates/rust/rustTrainStep.rs
+var rustTrainStep string
+
+//go:embed templates/rust/rustTrainStepTest.rs
+var rustTrainStepTest string
+
 //go:embed templates/go/goTypesafeMCPTest.go.txt
 var goTypesafeMCPTest string
 

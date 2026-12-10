@@ -340,7 +340,7 @@ takes them by name, with functions and classes as import paths, plus
 
 ## 4. Agents in another process or language
 
-Training engines are Python, but many agents run in TypeScript or Go. The
+Training engines are Python, but many agents run in another language. The
 agent's process can run a step server instead, and the trainer drives it over
 HTTP with the `ax-step/1` protocol (see
 [AGENT_TRAINING_STEP_PROTOCOL.md](AGENT_TRAINING_STEP_PROTOCOL.md)):
@@ -350,7 +350,14 @@ HTTP with the `ax-step/1` protocol (see
   `src/examples/typescript/short-agents/step-server.ts`.
 - Go: `train.NewStepServer` in `github.com/ax-llm/ax/packages/go/train`, an
   `http.Handler`.
+- Java: `dev.axllm.ax.AxStepServer`, a JDK `HttpHandler` that `start()` serves
+  on the JDK's HTTP server.
+- Rust: `axllm::train::StepServer`.
+- C++: `axllm::train::StepServer` in `axllm/train.hpp`.
 - Python: `axllm.train.remote.StepServer`.
+
+`scripts/step-server-check/` has a small working server in each of these
+languages, all serving the same scripted agent with no model calls.
 
 The server keeps the agent, the support model, the runtime and the metric. On
 the trainer's side, `axllm.train.remote.RemoteAgent(url)` goes wherever

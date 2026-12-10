@@ -911,7 +911,7 @@ func verifyJavaTarget(report VerifyTargetReport, conformanceRoot string) (Verify
 		return report, err
 	}
 	files = append(files, examples...)
-	files = append(files, filepath.Join(report.OutDir, "tests", "AstraSessionTest.java"), filepath.Join(report.OutDir, "tests", "TypesafeMCPTest.java"))
+	files = append(files, filepath.Join(report.OutDir, "tests", "AstraSessionTest.java"), filepath.Join(report.OutDir, "tests", "TypesafeMCPTest.java"), filepath.Join(report.OutDir, "tests", "AxStepServerTest.java"))
 	sort.Strings(files)
 	args := append([]string{"-cp", report.OutDir, "-d", report.OutDir}, files...)
 	env := runtimeProtocolEnv(conformanceRoot, scrubbedEnviron())
@@ -922,6 +922,9 @@ func verifyJavaTarget(report VerifyTargetReport, conformanceRoot string) (Verify
 		return report, err
 	}
 	if err := runVerifyCommand(&report, "Astra session tests", "", env, java, "-cp", report.OutDir, "AstraSessionTest"); err != nil {
+		return report, err
+	}
+	if err := runVerifyCommand(&report, "Step server tests", "", env, java, "-cp", report.OutDir, "AxStepServerTest"); err != nil {
 		return report, err
 	}
 	for _, className := range []string{
@@ -1312,6 +1315,20 @@ func verifyCppTarget(report VerifyTargetReport, conformanceRoot string) (VerifyT
 	}
 	if err := runVerifyCommand(&report, "Astra session tests", "", nil, sessionTest); err != nil {
 		return report, err
+	}
+	// The step server's HTTP loop and its test use POSIX sockets.
+	if runtime.GOOS != "windows" {
+		trainObj := filepath.Join(buildDir, "train.o")
+		if err := runVerifyCommand(&report, "compile train.cpp", "", nil, cpp, "-std=c++17", "-I", report.OutDir, "-c", filepath.Join(report.OutDir, "axllm", "train.cpp"), "-o", trainObj); err != nil {
+			return report, err
+		}
+		stepTest := filepath.Join(buildDir, "train_step_test")
+		if err := runVerifyCommand(&report, "compile step server tests", "", nil, cpp, "-std=c++17", "-I", report.OutDir, filepath.Join(report.OutDir, "tests", "train_step_test.cpp"), trainObj, axObj, mcpObj, "-pthread", "-o", stepTest); err != nil {
+			return report, err
+		}
+		if err := runVerifyCommand(&report, "Step server tests", "", nil, stepTest); err != nil {
+			return report, err
+		}
 	}
 	examples := []string{
 		"signature_schema",

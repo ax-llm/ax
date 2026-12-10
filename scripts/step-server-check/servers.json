@@ -17,6 +17,24 @@
       "name": "go",
       "command": ["go", "run", "."],
       "cwd": "scripts/step-server-check/go"
+    },
+    {
+      "name": "java",
+      "command": ["sh", "scripts/step-server-check/java/run.sh"]
+    },
+    {
+      "name": "rust",
+      "command": [
+        "cargo",
+        "run",
+        "--quiet",
+        "--manifest-path",
+        "scripts/step-server-check/rust/Cargo.toml"
+      ]
+    },
+    {
+      "name": "cpp",
+      "command": ["sh", "scripts/step-server-check/cpp/run.sh"]
     }
   ],
   "negative_controls": [
@@ -31,6 +49,42 @@
         "scripts/step-server-check/python_server.py"
       ],
       "env": { "PYTHONPATH": "packages/python" }
+    },
+    {
+      "name": "java, from_trainer always true",
+      "command": [
+        "python3",
+        "scripts/step-server-check/broken_proxy.py",
+        "from_trainer",
+        "--",
+        "sh",
+        "scripts/step-server-check/java/run.sh"
+      ]
+    },
+    {
+      "name": "rust, from_trainer always true",
+      "command": [
+        "python3",
+        "scripts/step-server-check/broken_proxy.py",
+        "from_trainer",
+        "--",
+        "cargo",
+        "run",
+        "--quiet",
+        "--manifest-path",
+        "scripts/step-server-check/rust/Cargo.toml"
+      ]
+    },
+    {
+      "name": "cpp, from_trainer always true",
+      "command": [
+        "python3",
+        "scripts/step-server-check/broken_proxy.py",
+        "from_trainer",
+        "--",
+        "sh",
+        "scripts/step-server-check/cpp/run.sh"
+      ]
     }
   ]
 }

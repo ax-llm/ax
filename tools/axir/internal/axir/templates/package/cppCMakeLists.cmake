@@ -11,7 +11,7 @@ option(AXLLM_ENABLE_MCP_OPENSSL "Use OpenSSL for MCP PKCE helpers when available
 option(AXLLM_ENABLE_MCP_STDIO_BOOST "Use Boost.Process for MCP stdio process transport when available" OFF)
 option(AXLLM_ENABLE_REALTIME "Build the built-in IXWebSocket realtime audio transport" OFF)
 
-add_library(axllm axllm/axllm.cpp axllm/mcp.cpp)
+add_library(axllm axllm/axllm.cpp axllm/mcp.cpp axllm/train.cpp)
 add_library(axllm::axllm ALIAS axllm)
 find_package(Threads REQUIRED)
 target_link_libraries(axllm PUBLIC Threads::Threads)

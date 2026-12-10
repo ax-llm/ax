@@ -1,5 +1,6 @@
 pub mod mcp;
 mod session;
+pub mod train;
 pub use mcp::{
     event_route, event_target, AxEventCancellationToken, AxEventClock, AxEventCommand,
     AxEventContinuation, AxEventCorrelationKey, AxEventDeadLetter, AxEventEnvelope,

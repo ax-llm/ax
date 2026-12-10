@@ -17,6 +17,9 @@ metric and returns the score along with the run's turn records.
 | Python | `axllm.train.remote.StepServer` | `axllm.train.remote.RemoteAgent` |
 | TypeScript | `AxStepServer` (`handle()` works behind any HTTP server) | |
 | Go | `train.StepServer` in `github.com/ax-llm/ax/packages/go/train` (an `http.Handler`) | |
+| Java | `dev.axllm.ax.AxStepServer` (a JDK `HttpHandler`; `start()` serves it on the JDK's HTTP server) | |
+| Rust | `axllm::train::StepServer` (`handle()` works behind any HTTP server; `start()` serves it on a small built-in one) | |
+| C++ | `axllm::train::StepServer` in `axllm/train.hpp` (`handle()` works behind any HTTP server; `start()` serves it on a small built-in one, POSIX only) | |
 
 In Python, pass a `RemoteAgent` anywhere `axllm.train` takes a program:
 `rollout`, `rollout_groups`, `Episode`, `lockstep_rollouts`, and the TRL, verl
@@ -203,7 +206,10 @@ free.
 ## Server options
 
 Each Ax server takes the same options (Python `StepServer(...)` keywords,
-TypeScript `AxStepServer` options, Go `StepOptions` fields):
+TypeScript `AxStepServer` options, Go and C++ `StepOptions` fields, Rust
+`StepOptions` fields and builders, Java `AxStepServer.Options` methods). Java
+takes `run` as the second constructor argument in place of the metric, and
+Rust as `StepOptions::with_run_fn`:
 
 | Option | Meaning |
 | :--- | :--- |
