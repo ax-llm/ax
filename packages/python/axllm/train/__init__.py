@@ -17,8 +17,9 @@ metric, and turns the runs into training data:
   step an environment (verl's agent loop, Tinker).
 
 Nothing here imports a training engine; the adapters for TRL, verl and Tinker
-are in ``axllm.train.trl``, ``axllm.train.verl`` and ``axllm.train.tinker``
-and need ``pip install axllm[trl]`` (or ``[verl]``, ``[tinker]``).
+are in ``axllm.train.trl``, ``axllm.train.verl``, ``axllm.train.tinker`` (the
+Tinker cookbook) and ``axllm.train.tinker_sdk`` (the Tinker SDK directly), and
+need ``pip install axllm[trl]`` (or ``[verl]``, ``[tinker]``).
 
 The metric has the signature the optimizers use: it gets
 ``{"prediction": ..., "example": ...}`` and returns a number.

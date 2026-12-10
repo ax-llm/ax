@@ -19,7 +19,7 @@ Training an agent's model on its own runs (`axllm.train`) needs no extra; each t
 ```bash
 pip install axllm[trl]     # Hugging Face TRL: SFT and GRPO
 pip install axllm[verl]    # verl agent loop (Linux, GPUs)
-pip install axllm[tinker]  # Tinker cookbook
+pip install axllm[tinker]  # Tinker: SDK training loops and the cookbook adapter
 ```
 
 ```python
@@ -76,6 +76,7 @@ Shared Ax behavior is Core-owned. The generated target code stays focused on idi
 - `python examples/gepa_local_optimizer.py`: local GEPA optimizer artifact generation
 - `python examples/ace_playbook.py`: grow an evolving context playbook with `playbook()` (offline, scripted client)
 - `python examples/agent_training_no_key.py`: collect scored agent runs for training (a GRPO group with advantages, SFT rows, and a step-by-step episode) with a scripted policy and support model
+- `python examples/tinker_sdk_no_key.py`: SFT, a GRPO step and a checkpoint served as an Ax client with `axllm.train.tinker_sdk`, against stand-in Tinker clients (needs `axllm[tinker]` and a tiny cached tokenizer; skips without them)
 - `python examples/agent_playbook.py`: attach a seeded agent playbook, exercise stage instructions and citations, learn from run-end failures, and verify accept/rollback evolution (offline, scripted client)
 - `python examples/mcp_scripted_tools.py`: MCP tool discovery and invocation through a scripted transport
 - `python examples/mcp_modern_roundtrip.py`: modern MCP discovery, cache, task, and roots MRTR over an in-process HTTP loopback
@@ -86,6 +87,7 @@ Shared Ax behavior is Core-owned. The generated target code stays focused on idi
 - `OPENAI_API_KEY=... python examples/axgen_openai_api.py`: GPT-5.6 prompt-cached AxGen with the OpenAI Chat API
 - `GOOGLE_VERTEX_ACCESS_TOKEN=... GOOGLE_PROJECT_ID=... GOOGLE_REGION=... python examples/vertex_gemini_api.py`: Gemini through Vertex routing
 - `OPENAI_API_KEY=... python examples/flow_openai_api.py`: AxFlow with a real OpenAI-compatible provider API
+- `TINKER_API_KEY=... python examples/tinker_sdk_real_run.py --prefill-price ... --sample-price ... --train-price ...`: GRPO for an agent on Tinker (paid: prints a cost estimate and asks before creating any client)
 
 ## Runtime Profiles And RLM Agents
 

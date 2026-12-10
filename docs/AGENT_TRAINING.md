@@ -114,9 +114,10 @@ run fits one sequence. `training_sequence` takes the first trained turn plus
 any retries after a refused reply (a retry extends the prompt it corrects).
 The later turns are still played by the policy and still count towards the
 score. The share of turns that was trained is reported as coverage
-(`axllm/turn_coverage` in TRL logs, `axllm_coverage` in verl). The Tinker
-cookbook does not have this limit: it splits a run into one training example
-for each place the prompt stops extending.
+(`axllm/turn_coverage` in TRL logs, `axllm_coverage` in verl). Tinker does
+not have this limit: the cookbook adapter and `axllm.train.tinker_sdk` both
+split a run into one training example for each place the prompt stops
+extending, so every trained turn is trained.
 
 ## 3. Training engine adapters (Python extras)
 
@@ -184,6 +185,110 @@ after `retry_backoff` seconds, doubling each time; the output's
 `extra_fields["axllm_attempts"]` says how many tries it took.
 
 ### Tinker: `pip install axllm[tinker]`
+
+There are two ways to train on Tinker. `axllm.train.tinker_sdk` drives the
+Tinker SDK's `TrainingClient` and `SamplingClient` itself and needs no
+cookbook driver; `axllm.train.tinker` plugs agent runs into the cookbook's own
+RL loop.
+
+#### The SDK directly: `axllm.train.tinker_sdk`
+
+```python
+import tinker
+from tinker_cookbook import model_info, renderers
+from tinker_cookbook.tokenizer_utils import get_tokenizer
+from axllm.train import rollout_groups, sft_records
+from axllm.train.tinker_sdk import ai_from_checkpoint, grpo_train, sft_train
+
+base = "Qwen/Qwen3-4B-Instruct-2507"
+renderer = renderers.get_renderer(model_info.get_recommended_renderer_name(base), get_tokenizer(base))
+service = tinker.ServiceClient()  # reads TINKER_API_KEY
+training_client = service.create_lora_training_client(base_model=base, rank=32).result()
+
+# SFT on good runs: the loss is on the accepted reply only.
+rows = sft_records(rollout_groups(make_agent, examples, policy=teacher, metric=metric, n=1,
+                                  support=support), min_score=1.0, prompt_completion=True)
+sft_train(training_client, rows, renderer, epochs=2, batch_size=8, learning_rate=1e-4)
+
+# GRPO with the current weights playing the agent.
+result = grpo_train(training_client, make_agent, examples, metric=metric, renderer=renderer,
+                    group_size=8, groups_per_step=8, steps=20, learning_rate=4e-5,
+                    save_as="ax-grpo-final")
+for step in result.steps:
+    print(step["step"], step["mean_score"], step["datums"], step["coverage"])
+
+# The trained weights as an Ax client for any program.
+ai = ai_from_checkpoint(result.checkpoint, renderer=renderer, service_client=service)
+prediction = make_agent().forward(ai, {"question": "What is 2 + 3?"})
+```
+
+| Name | What it does |
+| :--- | :--- |
+| `TinkerPolicy(sampling_client, renderer, max_tokens=, temperature=, reply_of=)` | An `axllm.train` policy: renders the prompt with the model's chat template, samples one sequence, and returns a `Completion` with the reply text (no thinking, no special tokens), the prompt and sampled token ids and their log-probabilities |
+| `TinkerAI(sampling_client, renderer, max_tokens=, temperature=0, reply_of=)` | An Ax AI client on a `SamplingClient`, for `ax`, agents and flows; reports token usage; a request's `max_tokens` and `temperature` override the defaults |
+| `reply_of(message)` | The default reading of a parsed reply, the same function as `axllm.train.tinker.reply_of`: its text without thinking, or the arguments of a native call to Ax's output function |
+| `sft_train(training_client, rows, renderer, epochs=, batch_size=, learning_rate=)` | Supervised fine-tuning on `sft_records` rows: one `forward_backward` (`cross_entropy`) and one `optim_step` per batch, weight on the last message only (`sft_datums` builds the datums) |
+| `grpo_train(training_client, program, examples, metric=, renderer=, group_size=, stages=, ...)` | GRPO: each step saves the weights for sampling, plays `group_size` runs of each example with a `TinkerPolicy`, and trains with `importance_sampling`; without `stages`, the program's default stages |
+| `save_checkpoint(training_client, name)` | Saves the weights for sampling and returns their `tinker://` path; the loops do this at the end when given `save_as` |
+| `ai_from_checkpoint(path_or_sampling_client, renderer=, renderer_name=, base_model=, service_client=)` | A `TinkerAI` for saved weights; without a renderer it builds the base model's recommended one |
+
+`grpo_train` gives each run its score minus its group's mean as the advantage
+and skips a group whose runs all scored the same, since it carries no signal.
+It trains every trained turn of a run on the tokens that were sampled, with
+the sampler's log-probabilities (`run_datums`, which uses the cookbook's
+`trajectory_to_data`): a retry after a refused reply extends the prompt it
+corrects and joins its datum, and an executor turn rendered afresh starts a
+new one. Runs play `concurrency` at a time (8 by default), so `program` is a
+function returning a fresh agent. `stages` names the stages trained; the
+policy answers the others too, untrained, unless a `support` model answers
+them. Without `stages` the program's default stages are trained: an agent's
+executor; every stage any other program records (an AxGen's own stage, each
+node of an AxFlow, but never an agent's `summarizer` calls), in which case a
+`support` model needs `stages`; and for a `RemoteAgent`, the stages its step
+server trains. A run decided without a model call (a step server grading the
+episode at reset) has no turns: it counts towards the group's scores and
+trains nothing. Each step reports
+`mean_score`, `runs`, `run_errors`, `groups_skipped`, `datums`, `tokens`,
+`trained_turns`, `coverage` (the share of trained turns that carried a
+gradient), `sampled_tokens`, `prompt_tokens` and Tinker's own metrics.
+
+The loops wait on each Tinker call (`.result()`), so call them from ordinary
+code rather than inside a running event loop. Every wait gives up after
+`timeout` seconds (600 by default; `None` waits forever) with
+`TinkerTimeoutError`. That matters most when an account's billing is blocked:
+Tinker answers HTTP 402, and the SDK pauses and retries every request for up to
+an hour instead of failing. `check_access()` makes the SDK's single,
+unretried access check and raises `tinker.BillingError` at once, so call it
+before a job. A timeout or a billing, key or permission error ends a loop with
+that error. A `TinkerPolicy` that hits one raises it at once on every later
+call, so runs playing at the same time stop together.
+
+Both read a reply the way the renderer parses it, without its thinking. A
+model trained on tool use may answer with a native tool call, which the
+renderer moves out of the text: a call to Ax's output function (`__axOutput`)
+is the reply, so its arguments are sent as the reply, and any other call is
+sent after the text as `{"name": ..., "arguments": ...}`, so Ax refuses what
+the model did rather than an empty reply. Pass `reply_of=` (to `TinkerPolicy`,
+`TinkerAI`, `ai_from_checkpoint` or `grpo_train`) to read replies your own
+way. A reply the renderer cannot parse (it stopped on a request's own stop
+sequence, or ran out of tokens mid-structure) is read token by token, without the
+renderer's special tokens and without any thinking, finished or not. A reply
+cut off at `max_tokens` comes back with no text and finish reason `length`:
+an `ax` program then fails with "Max tokens reached before completion" and an
+agent asks the stage again, instead of retrying a half-written answer as a
+validation error. What the reply had written outside its thinking is kept in
+the `Completion`'s `extra["partial_text"]`, and its tokens are still trained.
+
+`examples/tinker_sdk_no_key.py` runs SFT, a GRPO step and the checkpoint
+hand-off against stand-in Tinker clients, with no key.
+`examples/tinker_sdk_real_run.py` trains for real: it prints a cost estimate
+from the token counts and per-million-token prices you give it (or
+`--fetch-prices`, the pricing file the cookbook reads), refuses without
+`TINKER_API_KEY`, and asks before creating any client. It then runs
+`check_access()` and stops with exit code 3 if Tinker refuses the account, and
+gives every call `--call-timeout` seconds.
+
+#### The cookbook's RL loop: `axllm.train.tinker`
 
 `axllm.train.tinker` turns runs into Tinker cookbook environments:
 `AxMessageEnv` (a `MessageEnv`), `AxEnv` (which stops the run when the
@@ -278,3 +383,12 @@ stages.
   config instantiation and output conversion, and the Tinker cookbook's own
   renderer, group rollout, advantages and data assembly, with a scripted
   policy that writes real tokens. Neither adapter has trained a model yet.
+- `axllm.train.tinker_sdk`: tested only with stand-in Tinker clients, against
+  tinker 0.43 and tinker-cookbook 0.8. The stand-ins return the SDK's own
+  response types in the SDK's own futures, and every `forward_backward`
+  request they receive is encoded with the SDK's own wire conversion. The SFT
+  datums are checked against the cookbook's `build_supervised_example` and
+  `datum_from_model_input_weights`, the GRPO datums token by token against the
+  sampled prompt, reply and log-probabilities, and `TinkerAI` serves a real
+  `ax` program and a real agent. Nothing has run on Tinker yet;
+  `examples/tinker_sdk_real_run.py` is ready for the first paid run.
