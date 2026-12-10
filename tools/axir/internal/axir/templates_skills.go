@@ -574,6 +574,8 @@ func renderSkill(spec packageSkillSpec, model AxRuntimeModel, target string) str
 			"- A call that got no reply has no record, and internal helper calls (no stage identity) have none.",
 			"- The callback runs before the agent goes on. An error it returns or throws ends the run with that error.",
 			"- "+skillReplyContractMethod(target)+" says what a distiller or executor reply must carry, as data: `language`, `codeFieldName`, `codeFieldTitle` and the stage's `outputFields` (each `name`, `title`, `isOptional`). Use it to turn a trained model's text into a reply the stage accepts.",
+			"- "+skillReplyContractForMethod(target)+" returns the same contract from the agent's signature and options, without an agent or a run, for an agent built per run.",
+			"- An AxGen takes the same option: its calls carry its `stage` option as their stage (`gen` by default, `componentId` `gen.<stage>`), and its reply contract lists its `outputFields`. An AxFlow labels each node's calls with the node name (`componentId` `flow.node.<name>`, `turn` counting that node's runs in the forward), so a trainer can train chosen nodes.",
 			"- Records and contracts are the same in every Ax language, including TypeScript's `onTurnRecord` and `getReplyContract`.",
 			"",
 		) + "\n"
@@ -940,6 +942,23 @@ func skillTurnRecordOption(target string) string {
 		return "`\"onTurnRecord\"` (the value `register_agent_observer([](Value record) { ... })` returns)"
 	default:
 		return "`onTurnRecord`"
+	}
+}
+
+func skillReplyContractForMethod(target string) string {
+	switch target {
+	case "python":
+		return "`AxAgent.reply_contract_for(signature, options, \"executor\")`"
+	case "go":
+		return "`axllm.AgentReplyContractFor(signature, options, \"executor\")`"
+	case "rust":
+		return "`AxAgent::reply_contract_for(signature, options, \"executor\")`"
+	case "java":
+		return "`AxAgent.replyContractFor(signature, options, \"executor\")`"
+	case "cpp":
+		return "`AxAgent::reply_contract_for(signature, options, \"executor\")`"
+	default:
+		return "`AxAgent.replyContractFor(signature, config, 'executor')`"
 	}
 }
 

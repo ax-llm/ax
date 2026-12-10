@@ -17,6 +17,7 @@ import type {
   AxProgramTrace,
   AxProgramUsage,
 } from '../../dsp/types.js';
+import { withoutNodeStages } from '../../flow/executor.js';
 import { flow } from '../../flow/flow.js';
 import { axResolveMCPExecutionContext } from '../../mcp/execution.js';
 import {
@@ -854,42 +855,45 @@ export function buildPipelineFlow<IN extends AxGenIn, OUT extends AxGenOut>(
   pipeline: AxAgent<IN, OUT>
 ) {
   const p = pipeline as any;
-  return flow<PipelineForwardState<IN>, OUT>({
-    autoParallel: false,
-  })
-    .node('distiller', new ActorStageProgram(p.distiller, 'ctx') as any)
-    .node('executor', new ActorStageProgram(p.executor, 'task') as any)
-    .node(
-      'responder',
-      new FinalResponderStageProgram(p.responder, 'task') as any
-    )
-    .execute(
-      'distiller',
-      (state) =>
-        ({
-          ...state.agentValues,
+  // The agent sets each stage call's identity itself.
+  return withoutNodeStages(
+    flow<PipelineForwardState<IN>, OUT>({
+      autoParallel: false,
+    })
+      .node('distiller', new ActorStageProgram(p.distiller, 'ctx') as any)
+      .node('executor', new ActorStageProgram(p.executor, 'task') as any)
+      .node(
+        'responder',
+        new FinalResponderStageProgram(p.responder, 'task') as any
+      )
+      .execute(
+        'distiller',
+        (state) =>
+          ({
+            ...state.agentValues,
+            [actorMCPContext]: state.forwardOptions?._mcpExecutionContext,
+          }) as any,
+        p.distillerAi ? { ai: p.distillerAi } : undefined
+      )
+      .map((state) => buildExecutorInputsFromDistiller(p, state))
+      .execute(
+        'executor',
+        (state) => ({
+          ...(state as any).executorInputs,
           [actorMCPContext]: state.forwardOptions?._mcpExecutionContext,
-        }) as any,
-      p.distillerAi ? { ai: p.distillerAi } : undefined
-    )
-    .map((state) => buildExecutorInputsFromDistiller(p, state))
-    .execute(
-      'executor',
-      (state) => ({
-        ...(state as any).executorInputs,
-        [actorMCPContext]: state.forwardOptions?._mcpExecutionContext,
-      }),
-      p.executorAi ? { ai: p.executorAi } : undefined
-    )
-    .map((state) => buildResponderInputFromExecutor(p, state))
-    .execute(
-      'responder',
-      (state) => (state as any).responderInput,
-      p.responderAi ? { ai: p.responderAi } : undefined
-    )
-    .map((state) => updateContextMapFromState(p, state))
-    .map((state) => learnFailuresFromState(p, state))
-    .returns(mergePipelineReturn);
+        }),
+        p.executorAi ? { ai: p.executorAi } : undefined
+      )
+      .map((state) => buildResponderInputFromExecutor(p, state))
+      .execute(
+        'responder',
+        (state) => (state as any).responderInput,
+        p.responderAi ? { ai: p.responderAi } : undefined
+      )
+      .map((state) => updateContextMapFromState(p, state))
+      .map((state) => learnFailuresFromState(p, state))
+      .returns(mergePipelineReturn)
+  );
 }
 
 /**

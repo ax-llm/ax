@@ -41,7 +41,9 @@ func TestCoreFuncRegistryFromAxCore(t *testing.T) {
 	for sym, want := range map[string]string{
 		"parse_signature":                      "parse_signature",
 		"agent_factory":                        "_agent_factory",
-		"forward":                              "_forward_impl",
+		"forward":                              "_forward_run_impl",
+		"forward_recorded":                     "_forward_impl",
+		"streaming_forward_recorded":           "_streaming_forward_impl",
 		"strip_internal_fields":                "strip_internal",
 		"normalize_token_usage":                "normalize_token_usage",
 		"anthropic_build_chat_request":         "_anthropic_build_chat_request",

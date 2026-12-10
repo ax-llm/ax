@@ -144,8 +144,6 @@ import type {
 import type {
   AxAgentReplyContract,
   AxAgentTurnRecordCallback,
-  AxTurnRecord,
-  AxTurnRecordExecution,
 } from './agent/agentInternal/turnRecords.js';
 import type {
   AxAgentContextEvent,
@@ -872,9 +870,13 @@ import {
   axUpdateMetricsConfig,
 } from './dsp/metrics.js';
 import type {
+  AxGenReplyContract,
   AxModelCall,
   AxModelCallFunctionCall,
   AxModelCallOutputContract,
+  AxTurnRecord,
+  AxTurnRecordCallback,
+  AxTurnRecordExecution,
 } from './dsp/modelCallRecorder.js';
 import {
   type AxOptimizableComponent,
@@ -2078,6 +2080,7 @@ export type {
   AxGenMetricsInstruments,
   AxGenOut,
   AxGenOutput,
+  AxGenReplyContract,
   AxGenStreamingOut,
   AxIField,
   AxInMemoryEventStoreOptions,
@@ -2365,6 +2368,7 @@ export type {
   AxTranscriptionSegment,
   AxTunable,
   AxTurnRecord,
+  AxTurnRecordCallback,
   AxTurnRecordExecution,
   AxTypedExample,
   AxUCPAttribution,

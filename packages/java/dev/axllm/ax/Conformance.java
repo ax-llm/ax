@@ -1362,6 +1362,34 @@ public final class Conformance {
     throw new FixtureError("expected template operation to fail");
   }
 
+  // Ask for turn records when the fixture pins them or the callback's error.
+  static List<Object> fixtureTurnRecorder(Map<String, Object> fixture, Map<String, Object> options) {
+    List<Object> records = new ArrayList<>();
+    if (fixture.containsKey("expected_turn_records") || fixture.containsKey("turn_record_error")) {
+      java.util.function.Consumer<Map<String, Object>> recordTurn = record -> {
+        if (fixture.containsKey("turn_record_error")) throw new RuntimeException(String.valueOf(fixture.get("turn_record_error")));
+        records.add(record);
+      };
+      options.put("onTurnRecord", recordTurn);
+    }
+    return records;
+  }
+
+  // The stage identity on each chat call, the turn records and, for an
+  // AxGen, the reply contract.
+  static void assertTurnFixture(Map<String, Object> fixture, ConformanceScriptedAI client, List<Object> records, AxGen gen) {
+    if (fixture.containsKey("expected_chat_stage_identities")) {
+      List<Object> identities = new ArrayList<>();
+      for (Object options : client.chatOptions) {
+        Map<String, Object> optionMap = Core.asMap(options);
+        identities.add(optionMap.containsKey("stageIdentity") ? optionMap.get("stageIdentity") : optionMap.get("stage_identity"));
+      }
+      assertEqual(identities, fixture.get("expected_chat_stage_identities"), "chat stage identities");
+    }
+    if (fixture.containsKey("expected_turn_records")) assertEqual(records, fixture.get("expected_turn_records"), "turn records");
+    if (fixture.containsKey("expected_reply_contract")) assertEqual(gen.getReplyContract(), fixture.get("expected_reply_contract"), "reply contract");
+  }
+
   static void runForward(Map<String, Object> fixture) {
     AxSignature sig = buildSignature(fixture);
     ToolBuild toolBuild = buildTools(Core.asList(fixture.getOrDefault("tools", List.of())));
@@ -1402,6 +1430,7 @@ public final class Conformance {
     }
     List<Object> callEvents = attachFixtureControl(fixture, client, forwardOptions);
     addCallCancellation(fixture, forwardOptions);
+    List<Object> turnRecords = fixtureTurnRecorder(fixture, forwardOptions);
     List<Object> controlEvents = Core.truthy(fixture.get("control")) ? callEvents : constructorEvents;
     // The process-wide formatter, restored after the forward.
     AxGen.FunctionResultFormatter previousGlobalFormatter = AxGlobals.functionResultFormatter();
@@ -1418,6 +1447,7 @@ public final class Conformance {
     assertSessionLog(fixture, client);
     if (fixture.containsKey("expected_processor_calls")) assertEqual(processorCalls, fixture.get("expected_processor_calls"), "field processor calls");
     if (!fixture.containsKey("expected_error_contains") && fixture.containsKey("expected_output")) assertEqual(output, fixture.get("expected_output"), "forward output");
+    if (!fixture.containsKey("expected_error_contains")) assertTurnFixture(fixture, client, turnRecords, gen);
     if (fixture.containsKey("expected_control_events")) assertEqual(new ArrayList<>(controlEvents), fixture.get("expected_control_events"), "run control events");
     assertRequestRoles(fixture, client);
     assertLastRequestTail(fixture, client);
@@ -1644,6 +1674,7 @@ public final class Conformance {
     Map<String, Object> runOptions = new LinkedHashMap<>(Core.asMap(fixture.getOrDefault("forward_options", Map.of())));
     List<Object> callEvents = attachFixtureControl(fixture, client, runOptions);
     addCallCancellation(fixture, runOptions);
+    List<Object> turnRecords = fixtureTurnRecorder(fixture, runOptions);
     List<Object> controlEvents = Core.truthy(fixture.get("control")) ? callEvents : constructorEvents;
     Map<String, Object> input = new LinkedHashMap<>(Core.asMap(fixture.getOrDefault("input", Map.of())));
     Object stopAfter = fixture.get("stop_after_deltas");
@@ -1672,6 +1703,7 @@ public final class Conformance {
       if (fixture.containsKey("expected_error_contains")) throw new FixtureError("expected streaming forward to fail");
       assertEqual(deltas, fixture.getOrDefault("expected_deltas", List.of()), "streaming deltas");
       if (stopAfter == null) assertEqual(output, fixture.get("expected_output"), "streaming output");
+      assertTurnFixture(fixture, client, turnRecords, gen);
     }
     if (fixture.containsKey("expected_control_events")) assertEqual(new ArrayList<>(controlEvents), fixture.get("expected_control_events"), "run control events");
     assertSessionLog(fixture, client);
@@ -2083,10 +2115,12 @@ public final class Conformance {
       ConformanceScriptedAI client = new ConformanceScriptedAI(Core.asList(fixture.getOrDefault("responses", List.of())), Core.asList(fixture.getOrDefault("stream_events", List.of()))).scriptSpeak(fixture);
       Map<String, Object> forwardOptions = new LinkedHashMap<>(Core.asMap(fixture.getOrDefault("forward_options", Map.of())));
       flowEvents = attachFixtureControl(fixture, client, forwardOptions);
+      List<Object> turnRecords = fixtureTurnRecorder(fixture, forwardOptions);
       Object output = "streaming".equals(fixture.get("operation"))
         ? fl.streamingForward(client, Core.asMap(fixture.getOrDefault("input", Map.of())), forwardOptions)
         : fl.forward(client, Core.asMap(fixture.getOrDefault("input", Map.of())), forwardOptions);
       if (fixture.containsKey("expected_output")) assertEqual(output, fixture.get("expected_output"), "flow output");
+      assertTurnFixture(fixture, client, turnRecords, null);
       if (fixture.containsKey("expected_control_events")) assertEqual(new ArrayList<>(flowEvents), fixture.get("expected_control_events"), "flow run control events");
       if (fixture.containsKey("expected_node_control_events")) assertEqual(new ArrayList<>(nodeEvents), fixture.get("expected_node_control_events"), "node run control events");
       if (fixture.containsKey("expected_streaming_output")) assertEqual(output, fixture.get("expected_streaming_output"), "flow streaming output");
@@ -3343,6 +3377,12 @@ public final class Conformance {
     }
     if (fixture.containsKey("expected_error_contains")) throw new FixtureError("expected agent runtime policy fixture to fail");
     if (fixture.containsKey("expected_runtime_contract_subset")) assertSubset(agent.getRuntimeContract(), fixture.get("expected_runtime_contract_subset"), "runtime contract");
+    // Each stage's reply contract, from the agent and from its signature and
+    // options alone (AxAgent.replyContractFor); both are TS's.
+    for (Map.Entry<String, Object> contract : Core.asMap(fixture.getOrDefault("expected_reply_contracts", Map.of())).entrySet()) {
+      assertEqual(agent.getReplyContract(contract.getKey()), contract.getValue(), contract.getKey() + " reply contract");
+      assertEqual(AxAgent.replyContractFor(fixture.getOrDefault("signature", "question:string -> answer:string"), Core.asMap(fixture.getOrDefault("options", Map.of())), contract.getKey()), contract.getValue(), contract.getKey() + " reply contract without an agent");
+    }
     if (fixture.containsKey("expected_policy_subset")) assertSubset(agent.getPolicy(), fixture.get("expected_policy_subset"), "agent policy");
     if (fixture.containsKey("expected_policy_registry_subset")) assertSubset(agent.getPolicyRegistry(), fixture.get("expected_policy_registry_subset"), "policy registry");
     if (fixture.containsKey("expected_state_subset")) assertSubset(agent.getState(), fixture.get("expected_state_subset"), "agent state");

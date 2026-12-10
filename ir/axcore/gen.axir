@@ -733,6 +733,158 @@ module @ax.gen version "0.1" {
     }
   }
 
+  op ax.gen.semantic @program_turn_recording_begin {
+    attr core_kind = "func"
+    attr emit_module = "gen"
+    attr private = true
+    tag "src/ax/dsp/modelCallRecorder.ts#startProgramTurnRecording"
+    type signature = "(json, json, string, string) -> json"
+    body @entry(%base_options: json, %options: json, %fallback_stage: string, %component_prefix: string) {
+      // A program forward reports its own stage identity and, given
+      // onTurnRecord, records its own turns. Nothing to do when an enclosing
+      // agent records this forward's calls, or when there is neither a
+      // callback nor a stage to report.
+      %empty_map = core.map
+      %none = core.call intrinsic.none()
+      %opts = core.let %empty_map
+      %has_options = core.type_is %options type "object"
+      core.if %has_options {
+        %opts = core.call intrinsic.map.merge(%empty_map, %options)
+      }
+      %enclosed = core.get %opts["_ax_model_calls"] default null
+      %is_enclosed = core.call intrinsic.is_not_none(%enclosed)
+      core.if %is_enclosed {
+        core.return %none
+      }
+      %callback_snake = core.get %opts["on_turn_record"] default null
+      %callback = core.get %opts["onTurnRecord"] default %callback_snake
+      %has_callback = core.call intrinsic.is_not_none(%callback)
+      %base = core.let %empty_map
+      %has_base = core.type_is %base_options type "object"
+      core.if %has_base {
+        %base = core.let %base_options
+      }
+      %base_stage = core.get %base["stage"] default ""
+      %stage = core.get %opts["stage"] default %base_stage
+      %stage_is_text = core.type_is %stage type "string"
+      core.if %stage_is_text {} else {
+        %stage = core.let ""
+      }
+      %has_stage = core.call intrinsic.truthy(%stage)
+      %given_snake = core.get %opts["stage_identity"] default null
+      %given = core.get %opts["stageIdentity"] default %given_snake
+      %has_given = core.type_is %given type "object"
+      %wanted = core.call intrinsic.or(%has_callback, %has_stage)
+      %wanted = core.call intrinsic.or(%wanted, %has_given)
+      core.if %wanted {} else {
+        core.return %none
+      }
+      %identity = core.let %given
+      core.if %has_given {} else {
+        %stage_name = core.let %fallback_stage
+        core.if %has_stage {
+          %stage_name = core.let %stage
+        }
+        %identity = core.map
+        core.set %identity["agentId"] = "root"
+        core.set %identity["stage"] = %stage_name
+        %component_id = core.call intrinsic.string.format("{}.{}", %component_prefix, %stage_name)
+        core.set %identity["componentId"] = %component_id
+        core.set %identity["turn"] = 0
+        %context_snake = core.get %opts["usage_context"] default null
+        %context = core.get %opts["usageContext"] default %context_snake
+        %has_context = core.type_is %context type "object"
+        core.if %has_context {
+          %run_id = core.get %context["runId"] default null
+          %has_run_id = core.call intrinsic.is_not_none(%run_id)
+          core.if %has_run_id {
+            core.set %identity["runId"] = %run_id
+          }
+        }
+      }
+      core.set %opts["stageIdentity"] = %identity
+      core.set %opts["stage_identity"] = %identity
+      %recording = core.map
+      core.set %recording["options"] = %opts
+      core.if %has_callback {
+        %recorder = core.map
+        core.set %recorder["identity"] = %identity
+        %calls = core.list
+        core.set %recorder["calls"] = %calls
+        core.set %opts["_ax_model_calls"] = %recorder
+        core.set %recording["recorder"] = %recorder
+        %emit_options = core.map
+        core.set %emit_options["on_turn_record"] = %callback
+        core.set %recording["emit_options"] = %emit_options
+      }
+      core.return %recording
+    }
+  }
+
+  op ax.gen.semantic @program_turn_recording_flush {
+    attr core_kind = "func"
+    attr emit_module = "gen"
+    attr private = true
+    tag "src/ax/dsp/modelCallRecorder.ts#startProgramTurnRecording"
+    type signature = "(json) -> void throws"
+    body @entry(%recording: json) {
+      // Hands each recorded call to onTurnRecord, in call order, once the run
+      // has ended. An error from the callback ends the run.
+      %recorder = core.get %recording["recorder"] default null
+      %recording_calls = core.type_is %recorder type "object"
+      core.if %recording_calls {} else {
+        core.return
+      }
+      %calls = core.call @model_call_take_impl(%recorder)
+      %empty_map = core.map
+      %identity = core.get %recorder["identity"] default %empty_map
+      %emit_options = core.get %recording["emit_options"] default %empty_map
+      core.for %call in %calls {
+        %record = core.map
+        %record_identity = core.call intrinsic.map.merge(%identity, %empty_map)
+        core.set %record["identity"] = %record_identity
+        %record = core.call intrinsic.map.merge(%record, %call)
+        core.call intrinsic.agent.turn_record.emit(%emit_options, %record)
+      }
+      core.return
+    }
+  }
+
+  op ax.gen.semantic @reply_contract {
+    attr core_kind = "func"
+    attr emit_module = "gen"
+    attr emit_name = "_gen_reply_contract"
+    attr private = true
+    tag "src/ax/dsp/generate.ts#AxGen.getReplyContract"
+    type signature = "(AxGen) -> json"
+    body @entry(%gen: AxGen) {
+      // What a reply has to carry for an AxGen to accept it: its output
+      // fields, each with the title that labels it in a text reply.
+      %signature = core.get %gen["signature"]
+      %output_fields = core.get %signature["output_fields"]
+      %fields = core.list
+      core.for %field in %output_fields {
+        %name = core.get %field["name"] default ""
+        %derived_title = core.call intrinsic.string.title_from_camel(%name)
+        %title = core.get %field["title"] default %derived_title
+        %title_missing = core.call intrinsic.is_none(%title)
+        core.if %title_missing {
+          %title = core.let %derived_title
+        }
+        %optional_snake = core.get %field["is_optional"] default false
+        %optional = core.get %field["isOptional"] default %optional_snake
+        %entry = core.map
+        core.set %entry["name"] = %name
+        core.set %entry["title"] = %title
+        core.set %entry["isOptional"] = %optional
+        core.append %fields, %entry
+      }
+      %out = core.map
+      core.set %out["outputFields"] = %fields
+      core.return %out
+    }
+  }
+
   op ax.gen.semantic @parse_sample_outputs {
     attr core_kind = "func"
     attr emit_module = "gen"
@@ -918,11 +1070,42 @@ module @ax.gen version "0.1" {
     }
   }
 
-  op ax.gen.semantic @forward {
+  op ax.gen.semantic @forward_recorded {
     attr core_kind = "method"
     attr effect = "throws"
     attr emit_module = "gen"
     attr emit_name = "_forward_impl"
+    tag "src/ax/dsp/generate.ts#AxGen.forward"
+    type signature = "(AxGen, AIClient, json, options?:json) -> json throws"
+    body @entry(%gen: AxGen, %client: AIClient, %values: json, %options: json) {
+      // A forward given onTurnRecord records its own model calls, unless an
+      // enclosing agent records them; the records go out once the run ends,
+      // whether it succeeded or failed.
+      %base_options = core.get %gen["options"]
+      %recording = core.call @program_turn_recording_begin(%base_options, %options, "gen", "gen")
+      %own = core.type_is %recording type "object"
+      core.if %own {} else {
+        %plain = core.call @forward(%gen, %client, %values, %options)
+        core.return %plain
+      }
+      %run_options = core.get %recording["options"]
+      %output = core.map
+      core.try {
+        %output = core.call @forward(%gen, %client, %values, %run_options)
+      } catch %forward_error {
+        core.call @program_turn_recording_flush(%recording)
+        core.raise %forward_error
+      }
+      core.call @program_turn_recording_flush(%recording)
+      core.return %output
+    }
+  }
+
+  op ax.gen.semantic @forward {
+    attr core_kind = "method"
+    attr effect = "throws"
+    attr emit_module = "gen"
+    attr emit_name = "_forward_run_impl"
     ref execute_tool = @execute_tool_call
     ref strip = @strip_internal_fields
     ref validate = @validate_output
@@ -2255,11 +2438,40 @@ module @ax.gen version "0.1" {
     }
   }
 
-  op ax.gen.semantic @streaming_forward {
+  op ax.gen.semantic @streaming_forward_recorded {
     attr core_kind = "method"
     attr effect = "throws"
     attr emit_module = "gen"
     attr emit_name = "_streaming_forward_impl"
+    tag "src/ax/dsp/generate.ts#AxGen.streamingForward"
+    type signature = "(AxGen, AIClient, json, json, json) -> json throws"
+    body @entry(%gen: AxGen, %client: AIClient, %values: json, %options: json, %sink: json) {
+      // As forward: the records go out once the stream has ended.
+      %base_options = core.get %gen["options"]
+      %recording = core.call @program_turn_recording_begin(%base_options, %options, "gen", "gen")
+      %own = core.type_is %recording type "object"
+      core.if %own {} else {
+        %plain = core.call @streaming_forward(%gen, %client, %values, %options, %sink)
+        core.return %plain
+      }
+      %run_options = core.get %recording["options"]
+      %output = core.map
+      core.try {
+        %output = core.call @streaming_forward(%gen, %client, %values, %run_options, %sink)
+      } catch %forward_error {
+        core.call @program_turn_recording_flush(%recording)
+        core.raise %forward_error
+      }
+      core.call @program_turn_recording_flush(%recording)
+      core.return %output
+    }
+  }
+
+  op ax.gen.semantic @streaming_forward {
+    attr core_kind = "method"
+    attr effect = "throws"
+    attr emit_module = "gen"
+    attr emit_name = "_streaming_forward_run_impl"
     tag "src/ax/dsp/generate.ts"
     type signature = "(AxGen, AIClient, json, json, json) -> json throws"
     body @entry(%gen: AxGen, %client: AIClient, %values: json, %options: json, %sink: json) {

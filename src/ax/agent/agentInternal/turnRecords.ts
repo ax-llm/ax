@@ -1,42 +1,34 @@
 import type { AxStageIdentity } from '../../ai/types.js';
 import {
-  type AxModelCall,
+  type AxTurnRecord,
+  type AxTurnRecordCallback,
+  type AxTurnRecordExecution,
   ModelCallRecorder,
   modelCallRecorderKey,
 } from '../../dsp/modelCallRecorder.js';
-
-/** What happened when the executor ran the code from an accepted reply. */
-export type AxTurnRecordExecution = {
-  /** The code as the runtime ran it. */
-  code: string;
-  /** The output the agent logged for it, as the next turn's prompt shows it. */
-  output: string;
-  isError: boolean;
-};
-
-/**
- * One model call an agent made, in the order the calls happened: which stage
- * made it, exactly what the model was given and wrote, and whether Ax took
- * the reply.
- */
-export type AxTurnRecord = { identity: AxStageIdentity } & AxModelCall & {
-    /** Executor and distiller calls whose code ran. */
-    execution?: AxTurnRecordExecution;
-  };
 
 /**
  * Receives each turn record of an agent run as soon as Ax knows how the call
  * ended. Ax waits for it; an error it throws ends the run.
  */
-export type AxAgentTurnRecordCallback = (
-  record: Readonly<AxTurnRecord>
-) => void | Promise<void>;
+export type AxAgentTurnRecordCallback = AxTurnRecordCallback;
+
+/**
+ * @internal Run option under which an agent keeps its run's onTurnRecord.
+ * The agent moves the callback here when a run starts, so the programs it
+ * calls for help (llmQuery, summaries) never see an onTurnRecord: an AxGen
+ * given one records its own calls. The agent records its summarizer calls
+ * itself, under the `summarizer` stage; llmQuery calls have no record.
+ */
+export const agentTurnRecordKey = Symbol.for('ax.agentTurnRecord');
 
 export function turnRecordCallback(
   options: unknown
 ): AxAgentTurnRecordCallback | undefined {
-  const callback = (options as { onTurnRecord?: unknown } | undefined)
-    ?.onTurnRecord;
+  const values = options as
+    | { onTurnRecord?: unknown; [agentTurnRecordKey]?: unknown }
+    | undefined;
+  const callback = values?.[agentTurnRecordKey] ?? values?.onTurnRecord;
   return typeof callback === 'function'
     ? (callback as AxAgentTurnRecordCallback)
     : undefined;

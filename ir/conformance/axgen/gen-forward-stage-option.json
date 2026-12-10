@@ -1,0 +1,41 @@
+{
+  "expected_chat_stage_identities": [
+    {
+      "agentId": "root",
+      "componentId": "gen.classify",
+      "stage": "classify",
+      "turn": 0
+    }
+  ],
+  "expected_output": {
+    "answer": 2
+  },
+  "expected_request_count": 1,
+  "features": {
+    "functions": false,
+    "streaming": false
+  },
+  "input": {
+    "question": "What is 1 + 1?"
+  },
+  "kind": "forward",
+  "name": "gen-forward-stage-option",
+  "options": {
+    "stage": "classify"
+  },
+  "responses": [
+    {
+      "content": "Answer: 2"
+    }
+  ],
+  "signature": "question:string -> answer:number",
+  "source": {
+    "extractor": "tools/axir/extractors/train-turn-goldens.ts",
+    "reference": [
+      "src/ax/dsp/generate.ts",
+      "src/ax/dsp/modelCallRecorder.ts",
+      "src/ax/flow/executor.ts"
+    ],
+    "tsDerived": true
+  }
+}

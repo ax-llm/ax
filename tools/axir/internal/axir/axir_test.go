@@ -3007,6 +3007,7 @@ func TestAxAgentConformanceFixturesLoad(t *testing.T) {
 				"expected_context_result",
 				"expected_context_result_subset",
 				"expected_context_events_subset",
+				"expected_reply_contracts",
 				"expected_error_contains",
 			} {
 				if _, ok := fixture[key]; ok {

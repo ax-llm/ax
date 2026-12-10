@@ -21,6 +21,7 @@ from train_test import EXAMPLE, REFUSED, Support, exact, make_agent, make_helper
 
 from axllm.train import (  # noqa: E402
     Episode,
+    default_stages,
     lockstep_rollouts,
     rollout,
     rollout_groups,
@@ -199,6 +200,33 @@ class RemoteTest(unittest.TestCase):
         remote = self.serve()
         self.assertEqual(remote.stages, ("executor",))
         self.assertEqual(remote.get_reply_contract("executor"), self.program.get_reply_contract("executor"))
+
+    def test_without_stages_a_remote_program_trains_the_servers_stages(self):
+        # The server trains the distiller and the executor; no trainer call
+        # repeats them.
+        remote = self.serve(stages=("distiller", "executor"))
+        self.assertEqual(default_stages(remote), ("distiller", "executor"))
+        distill = json.dumps({"pythonCode": "final('Answer the question', {})"})
+
+        def policy(observation):
+            return distill if observation.stage == "distiller" else reply(self.program, PASSING)
+
+        run = rollout(remote, EXAMPLE, policy=policy)
+        self.assertEqual(run.score, 1.0)
+        self.assertEqual([(t.stage, t.trained) for t in run.turns],
+                         [("distiller", True), ("executor", True), ("responder", False)])
+        self.assertEqual(len(sft_records([run])), 2)
+        same = rollout(remote, EXAMPLE, policy=policy, stages=["executor", "distiller"])
+        self.assertEqual(same.score, 1.0)
+        episode = Episode(remote, EXAMPLE)
+        stages = []
+        observation = episode.reset()
+        while observation is not None:
+            stages.append(observation.stage)
+            observation = episode.step(policy(observation))
+        self.assertEqual(stages, ["distiller", "executor"])
+        runs = lockstep_rollouts(remote, [EXAMPLE] * 2, policy=lambda batch: [policy(o) for o in batch])
+        self.assertEqual([run.score for run in runs], [1.0, 1.0])
 
     def test_settings_that_belong_to_the_server_are_refused(self):
         remote = self.serve()

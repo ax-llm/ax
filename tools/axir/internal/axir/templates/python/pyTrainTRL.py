@@ -45,7 +45,6 @@ import torch
 from datasets import Dataset
 
 from . import (
-    DEFAULT_STAGES,
     Completion,
     Metric,
     Observation,
@@ -72,12 +71,10 @@ __all__ = [
 # slot (503), or the server ended it for taking too long (504).
 _LOST = getattr(_remote, "RETRYABLE", (_remote.EpisodeGone, _remote.NoCapacity, _remote.EpisodeTimeout))
 
-# What this axllm.train does itself: read stages=None as the step server's
-# stages, retry a lost remote run (retries=), and size a lockstep wave to the
-# server's capacity (wave=None).
+# What this axllm.train does itself: retry a lost remote run (retries=), and
+# size a lockstep wave to the server's capacity (wave=None).
 _ROLLOUT = inspect.signature(rollout).parameters
 _LOCKSTEP = inspect.signature(lockstep_rollouts).parameters
-_STAGES_FROM_SERVER = _ROLLOUT["stages"].default is None
 _ROLLOUT_RETRIES = "retries" in _ROLLOUT
 _LOCKSTEP_RETRIES = "retries" in _LOCKSTEP
 _LOCKSTEP_SIZES_WAVE = _LOCKSTEP["wave"].default is None
@@ -251,7 +248,8 @@ def grpo_rollout_func(
     ``lockstep``, which runs a batch's prompts at once and samples their
     observations together). ``policy(trainer)`` returns the policy for the
     current weights; by default the trainer's own model samples
-    (:class:`HFPolicy`). ``support`` answers the stages you are not training.
+    (:class:`HFPolicy`). ``support`` answers the stages you are not training;
+    ``stages`` defaults to :func:`axllm.train.default_stages` of the program.
 
     TRL hands the function each prompt ``num_generations`` times, so each
     prompt is one run, and the runs of one example form its group.
@@ -265,12 +263,8 @@ def grpo_rollout_func(
     """
     make_policy = policy or HFPolicy.from_trainer
     retries = max(0, int(retries))
-    if stages is not None:
-        wanted: tuple[str, ...] | None = tuple(stages)
-    elif _STAGES_FROM_SERVER:
-        wanted = None
-    else:
-        wanted = tuple(program.stages) if _is_remote(program) else DEFAULT_STAGES
+    # None: default_stages(program), a step server's stages for a remote one.
+    wanted = None if stages is None else tuple(stages)
 
     def lockstep_options() -> dict[str, Any]:
         options: dict[str, Any] = {}

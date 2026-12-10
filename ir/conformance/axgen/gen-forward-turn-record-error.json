@@ -1,0 +1,29 @@
+{
+  "expected_error_contains": "trainer is gone",
+  "expected_request_count": 1,
+  "features": {
+    "functions": false,
+    "streaming": false
+  },
+  "input": {
+    "question": "What is 1 + 1?"
+  },
+  "kind": "forward",
+  "name": "gen-forward-turn-record-error",
+  "responses": [
+    {
+      "content": "Answer: 2"
+    }
+  ],
+  "signature": "question:string -> answer:number",
+  "source": {
+    "extractor": "tools/axir/extractors/train-turn-goldens.ts",
+    "reference": [
+      "src/ax/dsp/generate.ts",
+      "src/ax/dsp/modelCallRecorder.ts",
+      "src/ax/flow/executor.ts"
+    ],
+    "tsDerived": true
+  },
+  "turn_record_error": "trainer is gone"
+}

@@ -287,6 +287,19 @@ export type AxProgramForwardOptions<MODEL> = AxAIServiceOptions & {
   stepHooks?: AxStepHooks;
   selfTuning?: boolean | AxSelfTuningConfig;
 
+  // Training
+  /**
+   * The stage name this program's model calls report in their
+   * `stageIdentity`, and that its turn records carry. AxGen uses `gen` when
+   * it is not set; AxFlow sets each node's to the node name.
+   */
+  stage?: string;
+  /**
+   * Called once per model call, in call order, with exactly what the model
+   * was given and wrote and whether Ax took the reply.
+   */
+  onTurnRecord?: import('./modelCallRecorder.js').AxTurnRecordCallback;
+
   // AxGen-specific options (previously in AxGenOptions)
   description?: string;
   thoughtFieldName?: string;

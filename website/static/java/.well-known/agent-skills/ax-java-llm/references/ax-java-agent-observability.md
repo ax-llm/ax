@@ -63,6 +63,8 @@ Set `"onTurnRecord"` (a `Consumer<Map<String, Object>>`) in the agent's forward 
 - A call that got no reply has no record, and internal helper calls (no stage identity) have none.
 - The callback runs before the agent goes on. An error it returns or throws ends the run with that error.
 - `agent.getReplyContract("executor")` (or `"distiller"`) says what a distiller or executor reply must carry, as data: `language`, `codeFieldName`, `codeFieldTitle` and the stage's `outputFields` (each `name`, `title`, `isOptional`). Use it to turn a trained model's text into a reply the stage accepts.
+- `AxAgent.replyContractFor(signature, options, "executor")` returns the same contract from the agent's signature and options, without an agent or a run, for an agent built per run.
+- An AxGen takes the same option: its calls carry its `stage` option as their stage (`gen` by default, `componentId` `gen.<stage>`), and its reply contract lists its `outputFields`. An AxFlow labels each node's calls with the node name (`componentId` `flow.node.<name>`, `turn` counting that node's runs in the forward), so a trainer can train chosen nodes.
 - Records and contracts are the same in every Ax language, including TypeScript's `onTurnRecord` and `getReplyContract`.
 
 ## Relevant API Surface

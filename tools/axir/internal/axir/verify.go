@@ -774,6 +774,7 @@ func verifyPythonTarget(report VerifyTargetReport, conformanceRoot string) (Veri
 		"signature_schema.py",
 		"agent_training_no_key.py",
 		"tinker_sdk_no_key.py",
+		"program_training_no_key.py",
 		"model_catalog.py",
 		"axgen_scripted_client_tool.py",
 		"provider_mapping_no_key.py",

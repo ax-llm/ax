@@ -35,6 +35,7 @@ from .session import _core_run_control_aborted
 from .gen import (
     AxGen,
     _StreamingConsumerStopped,
+    _core_agent_turn_record_emit,
     _core_ai_complete_once,
     _core_ai_client_features,
     _core_axgen_deprecation,
@@ -2199,6 +2200,17 @@ class AxAgent:
         """
         return _agent_reply_contract(self.state, stage)
 
+    @staticmethod
+    def reply_contract_for(signature, options: dict[str, Any] | None = None, stage: str = "executor") -> dict[str, Any]:
+        """A stage's reply contract from a signature and options, without an agent.
+
+        Returns what ``get_reply_contract(stage)`` returns on
+        ``AxAgent(signature, options)``, without building the agent or running
+        it, as TypeScript's ``AxAgent.replyContractFor``. For a trainer whose
+        agent is built per run.
+        """
+        return _agent_reply_contract_for(signature, _strip_runtime_hooks(options), stage)
+
     def restore_runtime_state(self, snapshot):
         return _agent_restore_runtime_state(self.state, snapshot or {})
 
@@ -2881,19 +2893,6 @@ def _core_agent_observer_notify(state, forward_options, kind, payload):
             callback(copy.deepcopy(payload or []))
         except Exception:
             pass
-    return None
-
-
-def _core_agent_turn_record_emit(forward_options, record):
-    """Hand one turn record to the run's ``on_turn_record`` callback.
-
-    Unlike the observers above, an error the callback raises is not caught:
-    it ends the run, as it does in TypeScript.
-    """
-    forward_options = forward_options or {}
-    callback = forward_options.get("on_turn_record") or forward_options.get("onTurnRecord")
-    if callable(callback):
-        callback(copy.deepcopy(record))
     return None
 
 

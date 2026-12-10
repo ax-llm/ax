@@ -35,6 +35,7 @@ export const generatedExamples = [
   ['python', 'mcp_scripted_tools.py'],
   ['python', 'agent_training_no_key.py'],
   ['python', 'tinker_sdk_no_key.py'],
+  ['python', 'program_training_no_key.py'],
   ['java', 'SignatureSchemaExample.java'],
   ['java', 'ModelCatalogExample.java'],
   ['java', 'ProviderMappingNoKeyExample.java'],

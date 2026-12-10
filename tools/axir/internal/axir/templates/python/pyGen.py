@@ -562,6 +562,16 @@ class AxGen:
     def get_traces(self):
         return list(self.traces)
 
+    def get_reply_contract(self, stage: str | None = None) -> dict[str, Any]:
+        """What a reply has to carry for this AxGen to accept it: its output fields.
+
+        Under a JSON or function output contract the reply is an object keyed
+        by field ``name``; under the text contract each field is written as
+        ``<title>: <value>``. ``stage`` is accepted for the agent's signature
+        and ignored.
+        """
+        return _gen_reply_contract(self)
+
     def get_chat_log(self):
         return list(self.chat_log)
 
@@ -1394,6 +1404,27 @@ def _core_tool_context(context):
         import threading
         out["signal"] = threading.Event()
     return out
+
+
+def _core_string_title_from_camel(value):
+    # As the agent's helper: a field name as TypeScript titles it.
+    text = re.sub(r"Code$", " Code", str(value))
+    text = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", text).strip()
+    return text[:1].upper() + text[1:]
+
+
+def _core_agent_turn_record_emit(forward_options, record):
+    """Hand one turn record to the run's ``on_turn_record`` callback.
+
+    Agents and a forward of an AxGen given ``on_turn_record`` emit through
+    it. An error the callback raises is not caught: it ends the run, as it
+    does in TypeScript.
+    """
+    forward_options = forward_options or {}
+    callback = forward_options.get("on_turn_record") or forward_options.get("onTurnRecord")
+    if callable(callback):
+        callback(copy.deepcopy(record))
+    return None
 
 
 def _core_tool_invoke(fn, params, context=None):

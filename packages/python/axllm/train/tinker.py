@@ -22,8 +22,10 @@ The cookbook trains every turn: it starts a new training datum wherever an
 observation does not extend the last one, which is how executor turns are
 rendered by default.
 
+``stages`` defaults to :func:`axllm.train.default_stages` of the program.
 The stages you do not train need a ``support`` model, since Tinker samples
-only the policy; without one the environment refuses to start.
+only the policy; without one, a call from such a stage fails the run (an
+AxGen, which has one stage, needs none).
 
 The renderer parses a native tool call out of the reply text. The agent is
 sent :func:`reply_of`: a call to Ax's output function is the reply itself,
@@ -38,7 +40,6 @@ played again (``retries``).
 from __future__ import annotations
 
 import asyncio
-import inspect
 import json
 import math
 import threading
@@ -58,7 +59,7 @@ from tinker_cookbook.supervised.data import FromConversationFileBuilder
 from tinker_cookbook.supervised.types import ChatDatasetBuilderCommonConfig
 from tinker_cookbook.tokenizer_utils import get_tokenizer
 
-from . import DEFAULT_STAGES, Completion, Episode, Metric, Observation, Run, _is_remote, chat_messages, load, make
+from . import Completion, Episode, Metric, Observation, Run, _is_remote, chat_messages, load, make
 from . import remote as _remote
 
 __all__ = [
@@ -75,19 +76,6 @@ __all__ = [
 # A remote run lost its episode: it is gone (410), the server had no free
 # slot (503), or the server ended it for taking too long (504).
 _LOST = getattr(_remote, "RETRYABLE", (_remote.EpisodeGone, _remote.NoCapacity, _remote.EpisodeTimeout))
-
-# Whether Episode reads stages=None as "the step server's stages".
-_STAGES_FROM_SERVER = inspect.signature(Episode).parameters["stages"].default is None
-
-
-def _stages(program: Any, stages: Sequence[str] | None) -> tuple[str, ...] | None:
-    """``stages`` as given; left out, the server's for a remote agent, else the default."""
-    if stages is not None:
-        return tuple(stages)
-    if _STAGES_FROM_SERVER:
-        return None
-    return tuple(program.stages) if _is_remote(program) else DEFAULT_STAGES
-
 
 class EndedAtReset(Exception):
     """The run ended before the policy was asked anything: nothing to sample.
@@ -212,16 +200,18 @@ class AxMessageEnv(MessageEnv):
                  timeout: float = 600.0, max_turns: int | None = None, retries: int = 0,
                  retry_backoff: float = 1.0, concurrency: int | None = None,
                  reply_of: Callable[[renderers.Message], str] | None = None):
-        if support is None and not _is_remote(program):
-            raise ValueError(
-                "Tinker samples only the policy, so the stages you do not train need a support model")
         if max_turns is not None and max_turns < 1:
             raise ValueError(f"max_turns must be at least 1, got {max_turns}")
         self.program = program
         self.example = dict(example)
         self._settings: dict[str, Any] = dict(
-            metric=metric, support=support, stages=_stages(program, stages), features=features, forward_options=forward_options,
-            error_score=error_score, timeout=timeout)
+            metric=metric, support=support, stages=None if stages is None else tuple(stages), features=features,
+            forward_options=forward_options, error_score=error_score, timeout=timeout)
+        # Tinker samples only the policy, so a call from a stage you do not
+        # train needs a support model; without one, that call fails the run.
+        # (A step server has its own support model.)
+        if not _is_remote(program):
+            self._settings["require_support"] = True
         self.episode = self._new_episode()
         self.error_score = float(error_score)
         self.max_turns = max_turns

@@ -5034,6 +5034,16 @@ pub fn ax_with_runtime_hooks(spec: &str, hooks: AxRuntimeHooks) -> AxResult<AxGe
 }
 
 impl AxGen {
+    /// What a reply must carry for this AxGen to accept it: its output fields
+    /// (each `name`, `title`, `isOptional`), as TypeScript's
+    /// `getReplyContract`. Under a JSON or function output contract the reply
+    /// is an object keyed by name; under the text contract each field is
+    /// written as `<title>: <value>`.
+    pub fn reply_contract(&self) -> AxResult<Value> {
+        let state = core_gen_state(self)?;
+        Ok(core_value_to_json(&_gen_reply_contract(&[state])?))
+    }
+
     pub fn owned_worker_factory(&self) -> Option<Box<dyn FnOnce() -> AxGen + Send>> {
         if self.execution_context.is_some() {return None;}
         let signature=self.signature.clone();
@@ -7257,6 +7267,19 @@ impl AxAgent {
     pub fn reply_contract(&self, stage: &str) -> AxResult<Value> {
         Ok(core_value_to_json(&_agent_reply_contract(&[
             self.state.clone(),
+            CoreValue::from(stage),
+        ])?))
+    }
+
+    /// A stage's reply contract from an agent's signature and options,
+    /// without building the agent or running it: what `reply_contract(stage)`
+    /// returns on `agent_with_options(spec, options)`, as TypeScript's
+    /// `AxAgent.replyContractFor`. For a trainer whose agent is built per run.
+    pub fn reply_contract_for(spec: &str, options: Value, stage: &str) -> AxResult<Value> {
+        let signature = s(spec)?;
+        Ok(core_value_to_json(&_agent_reply_contract_for(&[
+            core_signature_value(&signature)?,
+            core_value_from_json(&options),
             CoreValue::from(stage),
         ])?))
     }
@@ -12769,6 +12792,9 @@ fn run_flow_fixture(fixture: &Value) -> AxResult<()> {
     if let Some(expected) = fixture.get("expected_output") {
         expect_json_equal("flow output", actual.get("output").unwrap_or(&Value::Null), expected)?;
     }
+    let chat_options = actual.get("chat_options").and_then(Value::as_array).cloned().unwrap_or_default();
+    let flow_turns = actual.get("turn_records").and_then(Value::as_array).cloned().unwrap_or_default();
+    expect_fixture_turns(fixture, &chat_options, &flow_turns, None)?;
     if let Some(expected) = fixture.get("expected_streaming_output") {
         expect_json_equal("flow streaming output", actual.get("streaming_output").unwrap_or(&Value::Null), expected)?;
     }
@@ -16116,6 +16142,20 @@ fn run_agent_runtime_policy_fixture(fixture: &Value) -> AxResult<()> {
     if let Some(expected) = fixture.get("expected_runtime_contract_subset") {
         expect_json_subset("runtime contract", &agent.get_runtime_contract(), expected)?;
     }
+    // Each stage's reply contract, from the agent and from its signature and
+    // options alone (AxAgent::reply_contract_for); both are TS's.
+    if let Some(contracts) = fixture.get("expected_reply_contracts").and_then(Value::as_object) {
+        let spec = fixture["signature"].as_str().unwrap_or("question:string -> answer:string");
+        let options = fixture.get("options").cloned().unwrap_or_else(|| json!({}));
+        for (stage, expected) in contracts {
+            expect_json_equal(&format!("{stage} reply contract"), &agent.reply_contract(stage)?, expected)?;
+            expect_json_equal(
+                &format!("{stage} reply contract without an agent"),
+                &AxAgent::reply_contract_for(spec, options.clone(), stage)?,
+                expected,
+            )?;
+        }
+    }
     if let Some(expected) = fixture.get("expected_policy_subset") {
         expect_json_subset("agent policy", &agent.get_policy(), expected)?;
     }
@@ -16319,10 +16359,11 @@ fn conformance_flow_result(fixture: &Value) -> AxResult<Value> {
     )
     .with_speak_responses(fixture);
     let input = fixture.get("input").cloned().unwrap_or_else(|| json!({}));
-    let forward_options = fixture
+    let mut forward_options = fixture
         .get("forward_options")
         .cloned()
         .unwrap_or_else(|| json!({}));
+    let turn_records = fixture_turn_recorder(fixture, &mut forward_options);
     // control gives the flow's call a recorded run control.
     let flow_control = if fixture_flag(fixture, "control") {
         Some(attach_fixture_control(fixture, &mut client))
@@ -16388,6 +16429,8 @@ fn conformance_flow_result(fixture: &Value) -> AxResult<Value> {
         "plan": plan,
         "output": output,
         "streaming_output": streaming_output,
+        "chat_options": client.chat_options,
+        "turn_records": Value::Array(turn_records.borrow().clone()),
         "control_events": flow_control
             .map(|(_, events)| Value::Array(events.lock().unwrap().clone()))
             .unwrap_or_else(|| json!([])),
@@ -18822,7 +18865,9 @@ fn run_streaming_forward_fixture(fixture: &Value) -> AxResult<()> {
     .with_speak_responses(fixture)
     .with_native_session(fixture);
     let input = fixture.get("input").cloned().unwrap_or_else(|| json!({}));
-    let mut options = AxForwardOptions::from(fixture.get("forward_options").cloned().unwrap_or_else(|| json!({})));
+    let mut forward_options = fixture.get("forward_options").cloned().unwrap_or_else(|| json!({}));
+    let turn_records = fixture_turn_recorder(fixture, &mut forward_options);
+    let mut options = AxForwardOptions::from(forward_options);
     let mut control_events = Arc::new(Mutex::new(Vec::new()));
     // constructor_control gives the program the run control, as the AxGen
     // constructor's control option does; control gives it to the call.
@@ -18878,6 +18923,7 @@ fn run_streaming_forward_fixture(fixture: &Value) -> AxResult<()> {
             if stop_after.is_none() {
                 expect_json_equal("streaming output", &output, fixture.get("expected_output").unwrap_or(&Value::Null))?;
             }
+            expect_fixture_turns(fixture, &client.chat_options, &turn_records.borrow(), Some(program.reply_contract()?))?;
         }
     }
     if let Some(expected) = fixture.get("expected_control_events") {
@@ -19148,6 +19194,55 @@ fn run_flow_cache_sequence_fixture(fixture: &Value) -> AxResult<()> {
     expect_cache_sequence(fixture, "flow cache sequence", calls, client.requests.len(), reads, writes)
 }
 
+// Ask for turn records when the fixture pins them or the callback's error.
+fn fixture_turn_recorder(fixture: &Value, options: &mut Value) -> Rc<RefCell<Vec<Value>>> {
+    let records = Rc::new(RefCell::new(Vec::<Value>::new()));
+    if fixture.get("expected_turn_records").is_none() && fixture.get("turn_record_error").is_none() {
+        return records;
+    }
+    if !options.is_object() {
+        *options = json!({});
+    }
+    let recorded = records.clone();
+    let failure = fixture.get("turn_record_error").and_then(Value::as_str).map(str::to_string);
+    options.as_object_mut().unwrap().insert(
+        "onTurnRecord".into(),
+        agent_turn_record_observer(move |record| {
+            if let Some(message) = &failure {
+                return Err(AxError::runtime(message.clone()));
+            }
+            recorded.borrow_mut().push(record);
+            Ok(())
+        }),
+    );
+    records
+}
+
+// The stage identity on each chat call, the turn records and, for an AxGen,
+// the reply contract.
+fn expect_fixture_turns(fixture: &Value, chat_options: &[Value], records: &[Value], contract: Option<Value>) -> AxResult<()> {
+    if let Some(expected) = fixture.get("expected_chat_stage_identities") {
+        let identities: Vec<Value> = chat_options
+            .iter()
+            .map(|options| {
+                options
+                    .get("stageIdentity")
+                    .or_else(|| options.get("stage_identity"))
+                    .cloned()
+                    .unwrap_or(Value::Null)
+            })
+            .collect();
+        expect_json_equal("chat stage identities", &Value::Array(identities), expected)?;
+    }
+    if let Some(expected) = fixture.get("expected_turn_records") {
+        expect_json_equal("turn records", &Value::Array(records.to_vec()), expected)?;
+    }
+    if let Some(expected) = fixture.get("expected_reply_contract") {
+        expect_json_equal("reply contract", &contract.unwrap_or(Value::Null), expected)?;
+    }
+    Ok(())
+}
+
 fn run_simple_forward_fixture(fixture: &Value) -> AxResult<()> {
     let signature = build_fixture_signature(fixture)?;
     let responses = fixture
@@ -19231,7 +19326,9 @@ fn run_simple_forward_fixture(fixture: &Value) -> AxResult<()> {
     .with_client_spec(fixture.get("client"))
     .with_speak_responses(fixture)
     .with_native_session(fixture);
-    let mut options = AxForwardOptions::from(fixture.get("forward_options").cloned().unwrap_or(Value::Null));
+    let mut forward_options = fixture.get("forward_options").cloned().unwrap_or(Value::Null);
+    let turn_records = fixture_turn_recorder(fixture, &mut forward_options);
+    let mut options = AxForwardOptions::from(forward_options);
     // constructor_control gives the program the run control, as the AxGen
     // constructor's control option does; control gives it to the call.
     let control_events = if fixture_flag(fixture, "control") || fixture_flag(fixture, "constructor_control") {
@@ -19311,6 +19408,7 @@ fn run_simple_forward_fixture(fixture: &Value) -> AxResult<()> {
     if let Some(expected) = fixture.get("expected_output") {
         expect_json_equal("forward output", &output, expected)?;
     }
+    expect_fixture_turns(fixture, &client.chat_options, &turn_records.borrow(), Some(program.reply_contract()?))?;
     if let Some(expected) = fixture.get("expected_control_events") {
         let actual = control_events.map(|events| Value::Array(events.lock().unwrap().clone())).unwrap_or_else(|| json!([]));
         expect_json_equal("run control events", &actual, expected)?;

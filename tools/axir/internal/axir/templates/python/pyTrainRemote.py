@@ -26,7 +26,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Iterable, Mapping
 
-from . import DEFAULT_STAGES, Completion, Episode, Metric, Observation, Run, RunFn, Turn
+from . import Completion, Episode, Metric, Observation, Run, RunFn, Turn, default_stages
 
 __all__ = [
     "PROTOCOL",
@@ -230,11 +230,13 @@ class StepServer:
     agent's forward and ``metric`` (see :func:`axllm.train.rollout`); its
     ``info`` becomes extra fields of the result. ``program`` then only
     supplies the reply contracts. ``examples`` (a list, or a function
-    returning one) is what ``GET /step/examples`` serves.
+    returning one) is what ``GET /step/examples`` serves. ``stages`` defaults
+    to :func:`axllm.train.default_stages` of the program, and a trainer's
+    :class:`RemoteAgent` then trains the same stages by default.
     """
 
     def __init__(self, program: Any, *, metric: Metric | None = None, support: Any = None,
-                 stages: Iterable[str] = DEFAULT_STAGES, features: Mapping[str, Any] | None = None,
+                 stages: Iterable[str] | None = None, features: Mapping[str, Any] | None = None,
                  forward_options: Mapping[str, Any] | None = None, error_score: float = 0.0,
                  timeout: float = 300.0, capacity: int = 0, routes: Mapping[str, str] | None = None,
                  run: RunFn | None = None, examples: Any = None):
@@ -243,7 +245,7 @@ class StepServer:
         if metric is None and run is None:
             raise TypeError("StepServer needs a metric or a run function")
         self.program, self.metric, self.support = program, metric, support
-        self.stages = tuple(stages)
+        self.stages = default_stages(program) if stages is None else tuple(stages)
         self.features, self.forward_options, self.error_score = features, forward_options, error_score
         self.timeout, self.capacity = float(timeout), int(capacity)
         self.routes, self.run, self.examples = routes, run, examples

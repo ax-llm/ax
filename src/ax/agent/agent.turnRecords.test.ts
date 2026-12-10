@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { AxMockAIService } from '../ai/mock/api.js';
 import type { AxChatResponse } from '../ai/types.js';
-import type { AxTurnRecord } from './agentInternal/turnRecords.js';
-import { agent } from './index.js';
+import type { AxTurnRecord } from '../dsp/modelCallRecorder.js';
+import { AxAgent, agent } from './index.js';
 
 const usage = { promptTokens: 10, completionTokens: 5, totalTokens: 15 };
 
@@ -207,6 +207,28 @@ describe('turn records', () => {
     // never was.
     expect(responder[0]!.correction).toBeTruthy();
     expect(responder[1]!.correction).toBeUndefined();
+  });
+
+  it('gives a reply contract without an agent', () => {
+    const config = {
+      runtime: {
+        language: 'Python',
+        getUsageInstructions: () => 'Write Python.',
+        createSession: () => {
+          throw new Error('no code runs here');
+        },
+      },
+      directResponse: 'off' as const,
+    };
+    const signature = 'task:string -> answer:number';
+    for (const stage of ['executor', 'distiller'] as const) {
+      const contract = AxAgent.replyContractFor(signature, config, stage);
+      expect(contract).toEqual(
+        agent(signature, config).getReplyContract(stage)
+      );
+      expect(contract.codeFieldName).toBe('pythonCode');
+    }
+    expect(AxAgent.replyContractFor(signature).language).toBe('JavaScript');
   });
 
   it('ends the run when onTurnRecord throws', async () => {

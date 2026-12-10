@@ -620,6 +620,38 @@ module @ax.flow version "0.1" {
         %trace_label = core.call intrinsic.string.format("Node:{} ({})", %name, %trace_label_in)
       }
       core.set %runtime_options["traceLabel"] = %trace_label
+      // As TS's executeNodeProgram, each node's model calls report the node
+      // as their stage, with the node's run count in this forward as the
+      // turn, so a trainer can train chosen nodes. The flow's own stage
+      // settings are not the node's.
+      %node_turns = core.get %flow["node_turns"] default null
+      %counting = core.type_is %node_turns type "object"
+      core.if %counting {} else {
+        %node_turns = core.map
+        core.set %flow["node_turns"] = %node_turns
+      }
+      %turn = core.get %node_turns[%name] default 0
+      %next_turn = core.call intrinsic.add(%turn, 1)
+      core.set %node_turns[%name] = %next_turn
+      %identity = core.map
+      core.set %identity["agentId"] = "root"
+      core.set %identity["stage"] = %name
+      %component_id = core.call intrinsic.string.format("flow.node.{}", %name)
+      core.set %identity["componentId"] = %component_id
+      core.set %identity["turn"] = %turn
+      %context_snake = core.get %runtime_base["usage_context"] default null
+      %context = core.get %runtime_base["usageContext"] default %context_snake
+      %has_context = core.type_is %context type "object"
+      core.if %has_context {
+        %run_id = core.get %context["runId"] default null
+        %has_run_id = core.call intrinsic.is_not_none(%run_id)
+        core.if %has_run_id {
+          core.set %identity["runId"] = %run_id
+        }
+      }
+      core.call intrinsic.map.delete(%runtime_options, "stage")
+      core.set %runtime_options["stageIdentity"] = %identity
+      core.set %runtime_options["stage_identity"] = %identity
       %abort_during_snake = core.get %options["abort_during_step"] default false
       %abort_during = core.get %options["abortDuringStep"] default %abort_during_snake
       %abort_node_snake = core.get %options["abort_during_node"] default ""
@@ -904,18 +936,23 @@ module @ax.flow version "0.1" {
       %traces = core.get %flow["traces"]
       %chat_log = core.get %flow["chat_log"]
       %usage = core.get %flow["usage"]
+      // Each node's run count carries through a loop or branch body.
+      %node_turns = core.get %flow["node_turns"] default %empty_map
       core.set %nested["steps"] = %steps
       core.set %nested["returns"] = %empty_map
       core.set %nested["traces"] = %traces
       core.set %nested["chat_log"] = %chat_log
       core.set %nested["usage"] = %usage
+      core.set %nested["node_turns"] = %node_turns
       %out = core.call @flow_execute_steps(%nested, %client, %state, %options)
       %nested_traces = core.get %nested["traces"]
       %nested_chat_log = core.get %nested["chat_log"]
       %nested_usage = core.get %nested["usage"]
+      %nested_node_turns = core.get %nested["node_turns"] default %empty_map
       core.set %flow["traces"] = %nested_traces
       core.set %flow["chat_log"] = %nested_chat_log
       core.set %flow["usage"] = %nested_usage
+      core.set %flow["node_turns"] = %nested_node_turns
       core.return %out
     }
   }
@@ -1125,6 +1162,8 @@ module @ax.flow version "0.1" {
       %fresh_traces = core.list
       %fresh_chat_log = core.list
       %fresh_usage = core.map
+      %fresh_node_turns = core.map
+      core.set %flow["node_turns"] = %fresh_node_turns
       core.set %flow["traces"] = %fresh_traces
       core.set %flow["chat_log"] = %fresh_chat_log
       core.set %flow["usage"] = %fresh_usage

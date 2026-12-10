@@ -6,9 +6,11 @@ import {
   hasDecisionFields,
 } from './decision.js';
 import {
+  type AxGenReplyContract,
   correctionText,
   type ModelCallRecorder,
   modelCallRecorderKey,
+  startProgramTurnRecording,
 } from './modelCallRecorder.js';
 import { processSessionPartialResult } from './response/streaming.js';
 import { createStructuredDelta } from './response/structuredDelta.js';
@@ -154,6 +156,7 @@ const axSessionOutputVersion = Symbol('ax.sessionOutputVersion');
 // Forward options the AxGen constructor sets as defaults for every call: a
 // value the call gives wins. modelConfig and customLabels merge key by key.
 const constructorDefaultOptionKeys = [
+  'stage',
   'model',
   'sampleCount',
   'showThoughts',
@@ -3714,7 +3717,41 @@ export class AxGen<IN = any, OUT extends AxGenOut = any>
    * });
    * ```
    */
+  /**
+   * What a reply has to carry for this AxGen to accept it, as data: its
+   * output fields. A trainer turns a model's text into a reply with it.
+   */
+  public getReplyContract(): AxGenReplyContract {
+    return {
+      outputFields: this.signature.getOutputFields().map((field) => ({
+        name: field.name,
+        title: field.title,
+        isOptional: field.isOptional === true,
+      })),
+    };
+  }
+
   public async forward<T extends Readonly<AxAIService>>(
+    ai: T,
+    values: IN,
+    callOptions?: Readonly<AxProgramForwardOptionsWithModels<T>>
+  ): Promise<OUT> {
+    // A forward given onTurnRecord records its own model calls, unless an
+    // enclosing agent records them; the records go out once the run ends.
+    const recording = startProgramTurnRecording(
+      this.withConstructorDefaults(callOptions),
+      'gen',
+      'gen'
+    );
+    if (!recording) return this.forwardOnce(ai, values, callOptions);
+    try {
+      return await this.forwardOnce(ai, values, recording.options);
+    } finally {
+      await recording.flush();
+    }
+  }
+
+  private async forwardOnce<T extends Readonly<AxAIService>>(
     ai: T,
     values: IN,
     callOptions?: Readonly<AxProgramForwardOptionsWithModels<T>>
@@ -3899,6 +3936,26 @@ export class AxGen<IN = any, OUT extends AxGenOut = any>
   }
 
   async *streamingForward<T extends Readonly<AxAIService>>(
+    ai: T,
+    values: IN,
+    callOptions?: Readonly<AxProgramStreamingForwardOptionsWithModels<T>>
+  ): AxGenStreamingOut<OUT> {
+    const recording = startProgramTurnRecording(
+      this.withConstructorDefaults(callOptions),
+      'gen',
+      'gen'
+    );
+    if (!recording) {
+      return yield* this.streamingForwardOnce(ai, values, callOptions);
+    }
+    try {
+      return yield* this.streamingForwardOnce(ai, values, recording.options);
+    } finally {
+      await recording.flush();
+    }
+  }
+
+  private async *streamingForwardOnce<T extends Readonly<AxAIService>>(
     ai: T,
     values: IN,
     callOptions?: Readonly<AxProgramStreamingForwardOptionsWithModels<T>>

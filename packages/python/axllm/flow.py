@@ -260,6 +260,47 @@ class AxFlow(AxProgram):
         self.runtime_hooks = AxRuntimeHooks(self.runtime_hooks.rate_limiter, self.runtime_hooks.tracer, meter)
         return self
 
+    def _program_steps(self):
+        """Every step that runs a program, in order, nested loop and branch steps too."""
+        found = []
+
+        def walk(steps):
+            for step in steps or []:
+                if not isinstance(step, dict):
+                    continue
+                if step.get("kind") == "execute" and step.get("program") is not None:
+                    found.append(step)
+                options = step.get("options") or {}
+                walk(options.get("steps"))
+                for branch in options.get("branches") or []:
+                    walk((branch or {}).get("steps"))
+
+        walk(self.state.get("steps"))
+        return found
+
+    def get_node_names(self) -> list[str]:
+        """The flow's node names, each once, in the order the flow first runs them.
+
+        Each node's model calls carry its name as their stage, so a trainer
+        can pass some of these as ``stages`` and leave the rest to support.
+        """
+        names: list[str] = []
+        for step in self._program_steps():
+            name = step.get("nodeName") or step.get("name")
+            if name not in names:
+                names.append(name)
+        return names
+
+    def get_reply_contract(self, node: str) -> dict[str, Any]:
+        """What a reply from ``node`` has to carry: that node program's reply contract."""
+        for step in self._program_steps():
+            if (step.get("nodeName") or step.get("name")) == node:
+                program = step["program"]
+                if not hasattr(program, "get_reply_contract"):
+                    raise ValueError(f"flow node {node!r} has no reply contract")
+                return program.get_reply_contract()
+        raise ValueError(f"flow has no node {node!r}; its nodes are {self.get_node_names()}")
+
     def execute(self, name: str, program, options: dict[str, Any] | None = None):
         opts = dict(options or {})
         if isinstance(program, AxGen):
@@ -1234,6 +1275,37 @@ def _flow_prepare_program_node(flow: Any, step: Any, client: Any, state: Any, op
     else:
         pass
     runtime_options["traceLabel"] = trace_label
+    node_turns = _core_get(flow, "node_turns", None)
+    counting = _core_type_is(node_turns, "object")
+    if counting:
+        pass
+    else:
+        node_turns = {}
+        flow["node_turns"] = node_turns
+    turn = _core_get(node_turns, name, 0)
+    next_turn = _core_add(turn, 1)
+    node_turns[name] = next_turn
+    identity = {}
+    identity["agentId"] = "root"
+    identity["stage"] = name
+    component_id = _core_string_format("flow.node.{}", name)
+    identity["componentId"] = component_id
+    identity["turn"] = turn
+    context_snake = _core_get(runtime_base, "usage_context", None)
+    context = _core_get(runtime_base, "usageContext", context_snake)
+    has_context = _core_type_is(context, "object")
+    if has_context:
+        run_id = _core_get(context, "runId", None)
+        has_run_id = _core_is_not_none(run_id)
+        if has_run_id:
+            identity["runId"] = run_id
+        else:
+            pass
+    else:
+        pass
+    _core_map_delete(runtime_options, "stage")
+    runtime_options["stageIdentity"] = identity
+    runtime_options["stage_identity"] = identity
     abort_during_snake = _core_get(options, "abort_during_step", False)
     abort_during = _core_get(options, "abortDuringStep", abort_during_snake)
     abort_node_snake = _core_get(options, "abort_during_node", "")
@@ -1509,18 +1581,22 @@ def _flow_execute_nested_steps(flow: Any, client: Any, steps: Any, state: Any, o
     traces = _core_get(flow, "traces", None)
     chat_log = _core_get(flow, "chat_log", None)
     usage = _core_get(flow, "usage", None)
+    node_turns = _core_get(flow, "node_turns", empty_map)
     nested["steps"] = steps
     nested["returns"] = empty_map
     nested["traces"] = traces
     nested["chat_log"] = chat_log
     nested["usage"] = usage
+    nested["node_turns"] = node_turns
     out = _flow_execute_steps(nested, client, state, options)
     nested_traces = _core_get(nested, "traces", None)
     nested_chat_log = _core_get(nested, "chat_log", None)
     nested_usage = _core_get(nested, "usage", None)
+    nested_node_turns = _core_get(nested, "node_turns", empty_map)
     flow["traces"] = nested_traces
     flow["chat_log"] = nested_chat_log
     flow["usage"] = nested_usage
+    flow["node_turns"] = nested_node_turns
     return out
 
 
@@ -1707,6 +1783,8 @@ def _flow_forward(flow: Any, client: Any, values: Any, options: Any) -> Any:
     fresh_traces = []
     fresh_chat_log = []
     fresh_usage = {}
+    fresh_node_turns = {}
+    flow["node_turns"] = fresh_node_turns
     flow["traces"] = fresh_traces
     flow["chat_log"] = fresh_chat_log
     flow["usage"] = fresh_usage

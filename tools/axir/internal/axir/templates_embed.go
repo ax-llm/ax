@@ -821,6 +821,9 @@ var pyTinkerSdkRealRunExample string
 //go:embed templates/python/pyTrainingNoKeyExample.py
 var pyTrainingNoKeyExample string
 
+//go:embed templates/python/pyProgramTrainingNoKeyExample.py
+var pyProgramTrainingNoKeyExample string
+
 //go:embed templates/python/pyTrainRemote.py
 var pyTrainRemote string
 

@@ -7,11 +7,8 @@ import type {
   AxStageIdentity,
 } from '../ai/types.js';
 import type { AxMetricFn } from '../dsp/common_types.js';
-import { promptAsSent } from '../dsp/modelCallRecorder.js';
-import type {
-  AxAgentReplyContract,
-  AxTurnRecord,
-} from './agentInternal/turnRecords.js';
+import { type AxTurnRecord, promptAsSent } from '../dsp/modelCallRecorder.js';
+import type { AxAgentReplyContract } from './agentInternal/turnRecords.js';
 
 /** The protocol this server speaks; see docs/AGENT_TRAINING_STEP_PROTOCOL.md. */
 export const AX_STEP_PROTOCOL = 'ax-step/1';
