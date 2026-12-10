@@ -11,6 +11,8 @@ import {
   type ModelCallRecorder,
   modelCallRecorderKey,
   startProgramTurnRecording,
+  promptOverrideKey,
+  withPromptOverrideCache,
 } from './modelCallRecorder.js';
 import { processSessionPartialResult } from './response/streaming.js';
 import { createStructuredDelta } from './response/structuredDelta.js';
@@ -2242,13 +2244,23 @@ export class AxGen<IN = any, OUT extends AxGenOut = any>
     );
     const contextInsertionIndex =
       firstNonSystem === -1 ? basePrompt.length : firstNonSystem;
-    const prompt = options._mcpContextPrompt?.length
-      ? [
-          ...basePrompt.slice(0, contextInsertionIndex),
-          ...options._mcpContextPrompt,
-          ...basePrompt.slice(contextInsertionIndex),
-        ]
-      : basePrompt;
+    // An agent's append layout sends the previous turn's prompt, its reply and
+    // what is new in place of a rendered prompt; it already holds anything
+    // the first render inserted.
+    const promptOverride = (
+      options as {
+        [promptOverrideKey]?: AxChatRequest['chatPrompt'];
+      }
+    )[promptOverrideKey];
+    const prompt = promptOverride
+      ? withPromptOverrideCache(promptOverride, Boolean(contextCache))
+      : options._mcpContextPrompt?.length
+        ? [
+            ...basePrompt.slice(0, contextInsertionIndex),
+            ...options._mcpContextPrompt,
+            ...basePrompt.slice(contextInsertionIndex),
+          ]
+        : basePrompt;
     const promptMetrics =
       'promptMetrics' in renderedInitialPrompt
         ? renderedInitialPrompt.promptMetrics

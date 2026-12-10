@@ -113,7 +113,7 @@
         "method.setState",
         "state.skillsPromptState"
       ],
-      "inventory_sha256": "57dd5146727c8b9e76ef8983ed2e371fffac3a176a1fa952467abb9f947205a4",
+      "inventory_sha256": "eadd1119c04fef6e06e4ccb1754327c6903298e196cff5c48d7e2179c0a53d7a",
       "classification": "target-specific",
       "rationale": "This public TypeScript surface is either a DSP-layer pass-through, an optimizer/coordinator-only surface, streaming-only behavior, or an observable whose generated-language API has a target-native shape. It is inventoried but is not claimed semantically identical by this AxAgent lifecycle enrollment.",
       "contract_id_prefix": "axagent.target",
@@ -123,6 +123,7 @@
       "observable_projection": [],
       "option_effect": "No portable output, state, or callback effect is claimed for {member}; its exclusion remains reviewable through the inventory digest and backlog reference.",
       "option_effects": {
+        "constructor.promptLayout": "Selects how the executor's prompt grows from turn to turn: rendered afresh (the default) or extended with the previous reply and what is new; pinned in all five targets by axagent/agent-forward-prompt-layout-{append,fresh,append-cut-off}.json and agent-streaming-forward-prompt-layout-append.json, and in the real-engine lanes by axagent-real/agent-runtime-real-prompt-layout-{append,fresh}.json; TypeScript coverage: src/ax/agent/agent.promptLayout.test.ts.",
         "constructor.asyncMode": "Selects automatic model sessions or the existing chat loop; session capability, opt-out, and chat-only fallback behavior is covered by the shared session fixtures and all-five native session suites. Tracked by ir/axir-backlog.json#axir-2026-09-05-port-shared-chat-sessions-and-run-controls; TypeScript coverage: src/ax/agent/agent.sessions.test.ts.",
         "constructor.control": "Propagates scoped steering, reasoning updates and cancellation; owned child paths are covered by owned-child-delegation-through-parent-runtime.json and agent-runtime-real-owned-child-delegation.json in all five targets; Actual child MCP inheritance is covered by owned-child-mcp-inheritance-{all,none,allowlist,empty,child-config}.json and src/ax/mcp/execution.test.ts; native owned-child tests additionally abort during a pending imported MCP request and assert settlement, retained failure usage, parent runtime closure, and rejection of late callbacks. Full release, race, and live acceptance evidence is recorded in ir/axcore/session-verification.md. Tracked by ir/axir-backlog.json#axir-2026-09-05-port-shared-chat-sessions-and-run-controls; TypeScript coverage: src/ax/agent/agent.sessions.test.ts.",
         "constructor.executionPath": "Scopes control delivery to an agent or descendant; all-five native agent and owned-child tests assert root, stage, and descendant update scope, retained histories, and cancellation. Tracked by ir/axir-backlog.json#axir-2026-09-05-port-shared-chat-sessions-and-run-controls; TypeScript coverage: src/ax/agent/agent.sessions.test.ts.",

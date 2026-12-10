@@ -171,7 +171,9 @@ type ScriptStep = {
   expected_bindings?: JsonMap;
   result:
     | { type: 'final' | 'respond' | 'askClarification'; args: Json[] }
-    | { is_error: true; kind: 'error'; error_category: string; error: string };
+    | { is_error: true; kind: 'error'; error_category: string; error: string }
+    // The step ran and printed this: the turn's output, and the stage goes on.
+    | { output: string };
 };
 
 function scriptedRuntime(script: ScriptStep[]): AxCodeRuntime {
@@ -200,6 +202,7 @@ function scriptedRuntime(script: ScriptStep[]): AxCodeRuntime {
           Object.assign(bindings, step.bindings_patch);
           Object.assign(globals ?? {}, step.bindings_patch);
           const result = step.result;
+          if ('output' in result) return result.output;
           if ('is_error' in result) throw new Error(result.error);
           const complete = globals?.[result.type] as
             | ((...args: unknown[]) => unknown)
@@ -230,6 +233,74 @@ function scriptedRuntime(script: ScriptStep[]): AxCodeRuntime {
       };
     },
   };
+}
+
+// The executor's turns, each as the call whose reply it used (its last).
+function checkPromptLayout(
+  name: string,
+  layout: 'fresh' | 'append',
+  records: JsonMap[]
+): void {
+  type Message = { role: string; content?: unknown; cache?: unknown };
+  const turns = new Map<number, JsonMap>();
+  const retried: [number, JsonMap][] = [];
+  for (const record of records) {
+    const identity = record.identity as JsonMap;
+    if (identity.stage === 'executor') {
+      const turn = identity.turn as number;
+      const earlier = turns.get(turn);
+      if (earlier) retried.push([turn, earlier]);
+      turns.set(turn, record);
+    }
+  }
+  const shape = (messages: Message[]) =>
+    messages.map(({ role, content }) => JSON.stringify({ role, content }));
+  // A turn asked again (a cut-off reply) sends the same prompt, at most with
+  // a note added to its last message; the next turn continues from the last.
+  for (const [turn, record] of retried) {
+    const used = shape(turns.get(turn)!.messages as Message[]);
+    const sent = shape(record.messages as Message[]);
+    if (
+      record.accepted !== false ||
+      sent.length !== used.length ||
+      sent.slice(0, -1).some((message, at) => used[at] !== message)
+    ) {
+      throw new Error(
+        `${name}: executor turn ${turn} was asked again with another prompt`
+      );
+    }
+  }
+  const ordered = [...turns.entries()].sort(([a], [b]) => a - b);
+  if (ordered.length < 3) {
+    throw new Error(`${name}: the layout check needs three executor turns`);
+  }
+  ordered.forEach(([turn, record], index) => {
+    const messages = record.messages as Message[];
+    const roles = messages.map((message) => message.role).join(',');
+    if (layout === 'fresh' || index === 0) {
+      if (roles !== 'system,user') {
+        throw new Error(
+          `${name}: executor turn ${turn} is not rendered afresh`
+        );
+      }
+      return;
+    }
+    const previous = ordered[index - 1]![1];
+    const prefix = [
+      ...shape(previous.messages as Message[]),
+      JSON.stringify({ role: 'assistant', content: previous.reply }),
+    ];
+    const sent = shape(messages);
+    if (
+      sent.length !== prefix.length + 1 ||
+      prefix.some((message, at) => sent[at] !== message) ||
+      messages.at(-1)!.role !== 'user'
+    ) {
+      throw new Error(
+        `${name}: executor turn ${turn} does not extend turn ${ordered[index - 1]![0]}`
+      );
+    }
+  });
 }
 
 // ----- cases -----
@@ -316,6 +387,11 @@ type Case = {
   // still encode as JSON, and each logged create_session entry must carry
   // these options and no turn-record callback. TS logs no run options.
   logged_session_options?: JsonMap;
+  // Check the executor's turn records against its prompt layout before the
+  // fixture is written: 'fresh' renders each turn as a system and a user
+  // message; 'append' sends the previous turn's prompt, its used reply and
+  // one new user message.
+  prompt_layout?: 'fresh' | 'append';
   // Pin the first request of each stage (distiller, executor, responder)
   // in full: every message's role and content, as each port must send them.
   first_requests?: boolean;
@@ -571,6 +647,9 @@ async function record(name: string, spec: Case): Promise<JsonMap | undefined> {
         `${name}: TS recorded ${turnRecords.length} turns for ${calls()} model calls`
       );
     }
+    if (spec.prompt_layout) {
+      checkPromptLayout(name, spec.prompt_layout, turnRecords);
+    }
     fixture.expected_turn_records = turnRecords;
     // What each code stage's reply must carry, as getReplyContract says.
     const contracts = ag as unknown as {
@@ -743,7 +822,7 @@ const streamed = (...chunks: ChunkSpec[]): ResponseSpec => ({
 });
 const step = (
   code: string,
-  type: ScriptStep['result']['type'],
+  type: Extract<ScriptStep['result'], { type: unknown }>['type'],
   ...args: Json[]
 ): ScriptStep => ({ expected_code: code, result: { type, args } });
 
@@ -758,6 +837,51 @@ const baseRuntime = (): ScriptStep[] => [
 const baseActors = (): ResponseSpec[] => [actor(DISTILL), actor(EXECUTE)];
 // Replies with no code field label (agent-forward-plain-text-executor-reply).
 const TWO_FENCES = '```js\nconsole.log(1)\n```\n```js\nconsole.log(2)\n```';
+// An executor run of four turns for the prompt layout fixtures: one that
+// prints, one refused, one that prints, then final(). With cutOff, the third
+// turn is cut off twice first.
+const layoutActors = (cutOffTwice = false): ResponseSpec[] => [
+  actor(DISTILL),
+  actor('console.log(15 + 15)'),
+  actor(TWO_FENCES),
+  ...(cutOffTwice ? [cutOff(), cutOff()] : []),
+  actor('console.log("days")'),
+  actor(EXECUTE),
+  { content: 'Answer: Refunds take 30 days.' },
+];
+const CRM_LOOKUP: JsonMap = {
+  namespace: 'crm',
+  description: 'Customer records',
+  functions: [
+    {
+      name: 'lookup',
+      description: 'Look up a customer by id',
+      parameters: {
+        type: 'object',
+        properties: { id: { type: 'string' } },
+        required: ['id'],
+      },
+    },
+  ],
+};
+// Executor turns whose results carry more than their code's output: a tool
+// call (its result, the console line and the new runtime binding), then a
+// console line, then the final.
+const layoutRealActors = (): ResponseSpec[] => [
+  actor('final("Answer the question", {})'),
+  actor(
+    "const found = await crm.lookup({ id: 'c-1' }); console.log('found', JSON.stringify(found))"
+  ),
+  actor("console.log('days', 30)"),
+  actor('final("Answer the question", { answer: "30 days" })'),
+  { content: 'Answer: Refunds take 30 days.' },
+];
+const layoutRuntime = (): ScriptStep[] => [
+  step(DISTILL, 'final', 'Answer the question', {}),
+  { expected_code: 'console.log(15 + 15)', result: { output: '30' } },
+  { expected_code: 'console.log("days")', result: { output: 'days' } },
+  step(EXECUTE, 'final', 'Answer the question', EVIDENCE),
+];
 // A reply the output limit cut off, with the text that arrived before it.
 const cutOff = (content = ''): ResponseSpec => ({
   results: [{ index: 0, content, finish_reason: 'length' }],
@@ -1341,6 +1465,41 @@ const cases: Record<string, Case> = {
     runtime_script: [],
     real_runtime: true,
     turn_records: true,
+  }),
+  // The append layout in the real JavaScript runtime: each later executor
+  // turn extends the one before with everything the turn added to the action
+  // log (a tool result, console lines, new runtime bindings). The fresh twin
+  // pins the same run's default layout.
+  'agent-runtime-real-prompt-layout-append': legacyCompletionFixture({
+    kind: 'agent_forward',
+    options: {
+      directResponse: 'off',
+      promptLayout: 'append',
+      functionDiscovery: false,
+      functions: [CRM_LOOKUP],
+    },
+    port_options: { callable_results: { 'crm.lookup': { value: {} } } },
+    features: { functions: false, streaming: false, structured_outputs: false },
+    responses: layoutRealActors(),
+    runtime_script: [],
+    real_runtime: true,
+    turn_records: true,
+    prompt_layout: 'append',
+  }),
+  'agent-runtime-real-prompt-layout-fresh': legacyCompletionFixture({
+    kind: 'agent_forward',
+    options: {
+      directResponse: 'off',
+      functionDiscovery: false,
+      functions: [CRM_LOOKUP],
+    },
+    port_options: { callable_results: { 'crm.lookup': { value: {} } } },
+    features: { functions: false, streaming: false, structured_outputs: false },
+    responses: layoutRealActors(),
+    runtime_script: [],
+    real_runtime: true,
+    turn_records: true,
+    prompt_layout: 'fresh',
   }),
   // Two forwards on one agent: each stage of the second run restores its own
   // earlier actions and says so.
@@ -2016,6 +2175,52 @@ const cases: Record<string, Case> = {
     runtime_script: baseRuntime(),
     turn_records: true,
   }),
+  // The executor's append prompt layout: each turn after the first sends the
+  // previous turn's prompt, its used reply and one user message with the
+  // turn's result and the inputs that changed. The second turn's reply is
+  // refused (two fenced blocks) and its policy note follows it.
+  'agent-forward-prompt-layout-append': legacyCompletionFixture({
+    kind: 'agent_forward',
+    options: { directResponse: 'off', promptLayout: 'append' },
+    features: { functions: false, streaming: false, structured_outputs: false },
+    responses: layoutActors(),
+    runtime_script: layoutRuntime(),
+    turn_records: true,
+    prompt_layout: 'append',
+  }),
+  // The same run with promptLayout: 'fresh', the default: every executor
+  // turn is rendered afresh.
+  'agent-forward-prompt-layout-fresh': legacyCompletionFixture({
+    kind: 'agent_forward',
+    options: { directResponse: 'off', promptLayout: 'fresh' },
+    features: { functions: false, streaming: false, structured_outputs: false },
+    responses: layoutActors(),
+    runtime_script: layoutRuntime(),
+    turn_records: true,
+    prompt_layout: 'fresh',
+  }),
+  // With the append layout, a turn cut off twice asks again with the cut-off
+  // note at the end of its last message, and the next turn continues from
+  // that prompt. Each cut-off call has its turn record; every executor
+  // request is pinned too.
+  'agent-forward-prompt-layout-append-cut-off': legacyCompletionFixture({
+    kind: 'agent_forward',
+    options: { directResponse: 'off', promptLayout: 'append' },
+    features: { functions: false, streaming: false, structured_outputs: false },
+    responses: layoutActors(true),
+    runtime_script: layoutRuntime(),
+    first_requests: true,
+    pin_stage_requests: ['executor'],
+    turn_records: true,
+    prompt_layout: 'append',
+  }),
+  'agent-streaming-forward-prompt-layout-append': {
+    options: { directResponse: 'off', promptLayout: 'append' },
+    responses: [...layoutActors().slice(0, -1), answerStream()],
+    runtime_script: layoutRuntime(),
+    turn_records: true,
+    prompt_layout: 'append',
+  },
   // An error from onTurnRecord ends the run.
   'agent-forward-turn-record-error': legacyCompletionFixture({
     kind: 'agent_forward',

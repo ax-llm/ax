@@ -110,6 +110,41 @@ const clone = <T>(value: T): T =>
   value === undefined ? value : (JSON.parse(JSON.stringify(value)) as T);
 
 /**
+ * @internal Forward option key: the chat prompt an AxGen sends in place of the
+ * one it would render. An agent's append prompt layout passes the previous
+ * turn's prompt, the reply to it and what is new.
+ */
+export const promptOverrideKey = Symbol.for('ax.promptOverride');
+
+/**
+ * The override prompt with its cache breakpoint at the end of the earlier
+ * turns: the last assistant message carries it when context caching is on, so
+ * a provider can reuse everything before the new message. Earlier assistant
+ * messages lose theirs, so breakpoints do not pile up turn after turn.
+ */
+export const withPromptOverrideCache = (
+  prompt: AxChatRequest['chatPrompt'],
+  contextCache: boolean
+): AxChatRequest['chatPrompt'] => {
+  let last = -1;
+  for (let index = prompt.length - 1; index >= 0; index--) {
+    if (prompt[index]?.role === 'assistant') {
+      last = index;
+      break;
+    }
+  }
+  return clone(prompt).map((message, index) => {
+    if (message.role !== 'assistant') return message;
+    const { cache: _cache, ...rest } = message as typeof message & {
+      cache?: boolean;
+    };
+    return (
+      contextCache && index === last ? { ...rest, cache: true } : rest
+    ) as typeof message;
+  });
+};
+
+/**
  * Collects the model calls of one or more AxGen forwards, in call order.
  *
  * AxGen begins a call when it sends a request, adds the reply when it has it,

@@ -60,6 +60,7 @@ import type {
   AxAnyAgentic,
   AxContextFieldInput,
 } from './agentPublicTypes.js';
+import { resolvePromptLayout } from './appendPrompt.js';
 import { transcribedAgentInputFields } from './audioInputs.js';
 import {
   type AxAgentFailureReport,
@@ -333,6 +334,7 @@ export class AxAgent<IN extends AxGenIn, OUT extends AxGenOut>
   ) {
     this.init = init;
     this.options = options;
+    resolvePromptLayout(options.promptLayout);
     this.autoUpgradeResolved = resolveAutoUpgrade(options.autoUpgrade);
     this.contextMapConfig = options.contextMap;
     this.contextMap = normalizeAgentContextMap(options.contextMap);

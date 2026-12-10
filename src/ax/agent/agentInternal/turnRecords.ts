@@ -1,5 +1,6 @@
 import type { AxStageIdentity } from '../../ai/types.js';
 import {
+  type AxModelCall,
   type AxTurnRecord,
   type AxTurnRecordCallback,
   type AxTurnRecordExecution,
@@ -36,13 +37,17 @@ export function turnRecordCallback(
 
 /**
  * Collects the model calls of one stage call (an executor turn, or the
- * responder) and hands them to `onTurnRecord`.
+ * responder) and hands them to `onTurnRecord`. Without a callback it only
+ * keeps the call the stage used, which the append prompt layout continues
+ * from.
  */
 export class StageTurnRecorder {
   private readonly calls = new ModelCallRecorder();
+  /** The call whose reply the stage used, as of the last flush. */
+  used: AxModelCall | undefined;
 
   constructor(
-    private readonly onTurnRecord: AxAgentTurnRecordCallback,
+    private readonly onTurnRecord: AxAgentTurnRecordCallback | undefined,
     private readonly identity: AxStageIdentity
   ) {}
 
@@ -70,6 +75,9 @@ export class StageTurnRecorder {
         break;
       }
     }
+    this.used = used >= 0 ? calls[used] : undefined;
+    const onTurnRecord = this.onTurnRecord;
+    if (!onTurnRecord) return;
     for (let index = 0; index < calls.length; index++) {
       const call = calls[index]!;
       let record: AxTurnRecord = { identity: { ...this.identity }, ...call };
@@ -78,7 +86,7 @@ export class StageTurnRecorder {
       } else if (index === used && outcome.execution) {
         record = { ...record, execution: { ...outcome.execution } };
       }
-      await this.onTurnRecord(record);
+      await onTurnRecord(record);
     }
   }
 }

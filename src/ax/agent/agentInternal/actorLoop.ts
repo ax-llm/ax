@@ -26,6 +26,7 @@ import type {
 } from './actorLoopContext.js';
 import { buildActorLoopSetup } from './actorLoopSetup.js';
 import { runActorTurn } from './actorLoopTurn.js';
+import { newAppendPromptState, resolvePromptLayout } from './appendPrompt.js';
 import type { AxAgentFailureReport } from './failureReport.js';
 import { buildFailureReport } from './failureReport.js';
 import { renderGuidanceLog } from './guidanceHelpers.js';
@@ -102,6 +103,10 @@ export async function runActorLoop<IN extends AxGenIn>(
   inputState.recomputeTurnInputs(false);
 
   const contextStage = normalizeContextStage(s.options?.stageVariant);
+  // The append prompt layout applies to the executor's turns only.
+  const appendLayout =
+    contextStage === 'executor' &&
+    resolvePromptLayout(s.options?.promptLayout) === 'append';
   for (const promotion of inputState.drainAutoPromotionEvents()) {
     await emitContextEvent(s.onContextEvent, {
       kind: 'field_auto_promoted',
@@ -234,6 +239,7 @@ export async function runActorLoop<IN extends AxGenIn>(
     actorFieldValues: {},
     usedMemories: [],
     usedSkills: [],
+    ...(appendLayout ? { appendPrompt: newAppendPromptState() } : {}),
   };
   const internalFunctionCallRecords: AxAgentEvalFunctionCall[] = [];
   const runtimeContext = s._createRuntimeExecutionContext({
