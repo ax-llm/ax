@@ -581,8 +581,8 @@ def _rollout(program: Any, example: Mapping[str, Any], *, policy: TinkerPolicy, 
         raise ValueError(f"{type(agent).__name__} trains every stage it records by default, which leaves a "
                          "support model nothing to answer; name the trained stages (stages=...)")
     # No stage is marked trained while playing, so the policy answers every call; each turn
-    # the program recorded is then trained, whatever its stage. A run decided before any
-    # call (a step server grading at reset) has no turns and trains nothing.
+    # the program recorded is then trained, whatever its stage. A program that makes no
+    # model call is refused by rollout: it has nothing to train on.
     run = rollout(agent, example, policy=policy, stages=(), **run_options)
     return dataclasses.replace(run, turns=[
         dataclasses.replace(turn, trained=turn.completion is not None and turn.stage not in _NEVER_DEFAULT)

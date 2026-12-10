@@ -556,14 +556,15 @@ class TinkerSdkTest(unittest.TestCase):
                 Decided.calls += 1
                 return {"answer": "5" if Decided.calls % 2 else "6"}
 
+        # A local program that answers without calling the model has nothing to
+        # train on, and rollout says so rather than scoring it. (A run a step
+        # server decides at reset comes back through the remote path, with
+        # its score and no turns.)
         sampler = self.sampler(lambda prompt: ("unused", "stop"))
         trainer = ScriptedTrainer(sampler)
-        result = grpo_train(trainer, lambda: Decided(), [EXAMPLE], metric=exact, renderer=self.renderer, group_size=2,
-                            steps=1, concurrency=1)
-        [step] = result.steps
-        # The runs scored apart but have no turns: nothing is sampled or sent.
-        self.assertEqual((step["runs"], step["mean_score"], step["groups_skipped"]), (2, 0.5, 0))
-        self.assertEqual((step["trained_turns"], step["datums"], step["sampled_tokens"]), (0, 0, 0))
+        with self.assertRaisesRegex(RuntimeError, "without a turn record"):
+            grpo_train(trainer, lambda: Decided(), [EXAMPLE], metric=exact, renderer=self.renderer, group_size=2,
+                       steps=1, concurrency=1)
         self.assertEqual((sampler.requests, trainer.called("forward_backward")), ([], []))
 
     def test_grpo_with_no_signal_sends_nothing(self):
