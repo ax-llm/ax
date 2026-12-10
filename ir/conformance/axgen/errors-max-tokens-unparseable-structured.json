@@ -1,0 +1,34 @@
+{
+  "expected_error_cause_contains": "Max tokens reached before completion",
+  "expected_error_contains": "Generate failed: Max tokens reached before completion",
+  "expected_request_count": 1,
+  "features": {
+    "functions": true,
+    "structured_outputs": true
+  },
+  "input": {
+    "question": "Status?"
+  },
+  "kind": "forward",
+  "name": "errors-max-tokens-unparseable-structured",
+  "responses": [
+    {
+      "results": [
+        {
+          "content": "{\"answer\":\"hi\",\"detail\":{\"no",
+          "finish_reason": "length",
+          "index": 0
+        }
+      ]
+    },
+    {
+      "results": [
+        {
+          "content": "{\"answer\":\"hi\",\"detail\":{\"note\":\"n\"}}",
+          "index": 0
+        }
+      ]
+    }
+  ],
+  "signature": "question:string -> answer:string, detail:object{ note:string }"
+}

@@ -756,61 +756,81 @@ module @ax.gen version "0.1" {
         %content = core.get %completion["content"] default ""
         %output = core.map
         %extracted = core.let false
-        core.if %text_contract {
-          // TS extractValues for the text contract.
-          %text_parsed = core.call @parse_text_contract_output_impl(%content, %output_fields, %strict_mode)
-          %output = core.get %text_parsed["values"]
-          %extracted = core.get %text_parsed["extracted"] default false
-        } else {
-          core.if %validate_exact_json {
-            // As in TS, a json_object answer that isn't one JSON object fails
-            // validation with this message, not the parser's.
-            %strict_parsed = core.let false
-            core.try {
-              %output = core.call @parse_output_impl(%content)
-              %strict_parsed = core.let true
-            } catch %strict_parse_error {
-            }
-            %strict_failed = core.call intrinsic.not(%strict_parsed)
-            core.if %strict_failed {
-              %strict_error = core.call intrinsic.error.validation("Structured output must be one JSON object with no prose or Markdown fences.")
-              core.raise %strict_error
-            }
+        %finish_snake = core.get %completion["finish_reason"]
+        %finish = core.get %completion["finishReason"] default %finish_snake
+        %cut = core.call intrinsic.eq(%finish, "length")
+        %validated = core.let %output
+        core.try {
+          core.if %text_contract {
+            // TS extractValues for the text contract.
+            %text_parsed = core.call @parse_text_contract_output_impl(%content, %output_fields, %strict_mode)
+            %output = core.get %text_parsed["values"]
+            %extracted = core.get %text_parsed["extracted"] default false
           } else {
-            // TS parseStructuredFinal, and extractValues when the answer is
-            // not JSON (response/nonStreaming.ts). Text answers always
-            // follow extractValues, so a lone output field takes unlabelled
-            // text, as it does in a stream.
-            %json_parsed = core.let false
-            %json_value = core.call intrinsic.none()
-            core.try {
-              %json_value = core.call @parse_output_impl(%content)
-              %json_parsed = core.let true
-            } catch %json_error {
-            }
-            core.if %json_parsed {
-              %json_is_map = core.type_is %json_value type "object"
-              %json_not_map = core.call intrinsic.not(%json_is_map)
-              core.if %json_not_map {
-                %shape_error = core.call intrinsic.error.validation("Structured output must be a JSON object matching the output fields.")
-                core.raise %shape_error
+            core.if %validate_exact_json {
+              // As in TS, a json_object answer that isn't one JSON object fails
+              // validation with this message, not the parser's.
+              %strict_parsed = core.let false
+              core.try {
+                %output = core.call @parse_output_impl(%content)
+                %strict_parsed = core.let true
+              } catch %strict_parse_error {
               }
-              %output = core.let %json_value
+              %strict_failed = core.call intrinsic.not(%strict_parsed)
+              core.if %strict_failed {
+                %strict_error = core.call intrinsic.error.validation("Structured output must be one JSON object with no prose or Markdown fences.")
+                core.raise %strict_error
+              }
             } else {
-              %structured_text = core.call @parse_text_contract_output_impl(%content, %output_fields, %strict_mode)
-              %output = core.get %structured_text["values"]
-              %extracted = core.get %structured_text["extracted"] default false
+              // TS parseStructuredFinal, and extractValues when the answer is
+              // not JSON (response/nonStreaming.ts). Text answers always
+              // follow extractValues, so a lone output field takes unlabelled
+              // text, as it does in a stream.
+              %json_parsed = core.let false
+              %json_value = core.call intrinsic.none()
+              core.try {
+                %json_value = core.call @parse_output_impl(%content)
+                %json_parsed = core.let true
+              } catch %json_error {
+              }
+              core.if %json_parsed {
+                %json_is_map = core.type_is %json_value type "object"
+                %json_not_map = core.call intrinsic.not(%json_is_map)
+                core.if %json_not_map {
+                  %shape_error = core.call intrinsic.error.validation("Structured output must be a JSON object matching the output fields.")
+                  core.raise %shape_error
+                }
+                %output = core.let %json_value
+              } else {
+                %structured_text = core.call @parse_text_contract_output_impl(%content, %output_fields, %strict_mode)
+                %output = core.get %structured_text["values"]
+                %extracted = core.get %structured_text["extracted"] default false
+              }
             }
           }
-        }
-        core.if %validate_exact_json {
-          core.call @validate_exact_output_keys(%output_fields, %output, "output")
-        }
-        %validated = core.let %output
-        %not_extracted = core.call intrinsic.not(%extracted)
-        core.if %not_extracted {
-          %recovered = core.call @parse_json_string_fields(%output_fields, %output)
-          %validated = core.call @stream_json_validate_output_impl(%output_fields, %recovered)
+          core.if %validate_exact_json {
+            core.call @validate_exact_output_keys(%output_fields, %output, "output")
+          }
+          %validated = core.let %output
+          %not_extracted = core.call intrinsic.not(%extracted)
+          core.if %not_extracted {
+            %recovered = core.call @parse_json_string_fields(%output_fields, %output)
+            %validated = core.call @stream_json_validate_output_impl(%output_fields, %recovered)
+          }
+        } catch %parse_error {
+          // As in TS, a sample the token limit cut off whose content does not
+          // parse fails as cut off, outside the validation retries, the same
+          // as one with no content; it is not corrected as a missing field.
+          // One that parses fails as cut off after its processors and
+          // assertions run.
+          core.if %cut {
+            %cut_message = core.call intrinsic.add("Max tokens reached before completion\nContent: ", %content)
+            %cut_error = core.call intrinsic.error.runtime(%cut_message)
+            %cut_bundle = core.map
+            core.set %cut_bundle["assertion_failure"] = %cut_error
+            core.return %cut_bundle
+          }
+          core.raise %parse_error
         }
         %decision_context = core.call @evidence_context_impl(%completion, %gen)
         %validated = core.call @evidence_decode_values_impl(%output_fields, %validated, %decision_context, "")
@@ -3751,8 +3771,9 @@ module @ax.gen version "0.1" {
       // @parse_sample_outputs for an answer without tool calls. As in TS, a
       // sample with no content is not parsed, so one the token limit cut off
       // fails as cut off, outside the validation retries, not as a missing
-      // field. TS takes the samples in order, so the ones before it are
-      // parsed first and their failures come first.
+      // field; @parse_sample_outputs does the same for a cut-off sample whose
+      // content does not parse. TS takes the samples in order, so the ones
+      // before it are parsed first and their failures come first.
       %empty_results = core.list
       %completions = core.get %response["results"] default %empty_results
       %completion_count = core.call intrinsic.len(%completions)
