@@ -1,5 +1,19 @@
 # Changelog
 
+## [25.5.0](https://github.com/ax-llm/ax/compare/25.4.21...25.5.0) (2026-12-10)
+
+### Features
+
+* **agent:** opt-in append prompt layout for training ([#973](https://github.com/ax-llm/ax/issues/973)) ([#980](https://github.com/ax-llm/ax/issues/980)) ([36cd28d](https://github.com/ax-llm/ax/commit/36cd28d18a6d31881a456ca1e761332231cef372)), closes [#975](https://github.com/ax-llm/ax/issues/975)
+* train the model behind an agent on its own runs ([#973](https://github.com/ax-llm/ax/issues/973)) ([#974](https://github.com/ax-llm/ax/issues/974)) ([b17c4c1](https://github.com/ax-llm/ax/commit/b17c4c11a0cfbfe2f1b76d5a4db3d6155d79ef8e))
+* **train:** ax-step/1 step servers for Java, C++ and Rust ([#973](https://github.com/ax-llm/ax/issues/973)) ([#979](https://github.com/ax-llm/ax/issues/979)) ([acf4cff](https://github.com/ax-llm/ax/commit/acf4cffc816e0cdbfb531f131b0319e7584b1dc5)), closes [#974](https://github.com/ax-llm/ax/issues/974)
+* **train:** train and serve a program's model with the Tinker SDK directly ([#973](https://github.com/ax-llm/ax/issues/973)) ([#976](https://github.com/ax-llm/ax/issues/976)) ([50b8cb0](https://github.com/ax-llm/ax/commit/50b8cb0c54784bc5d90b0b8b7b497f5ecf739be9))
+* **train:** turn records and stage training for AxGen and AxFlow ([#973](https://github.com/ax-llm/ax/issues/973)) ([#975](https://github.com/ax-llm/ax/issues/975)) ([930aa9f](https://github.com/ax-llm/ax/commit/930aa9f338abdd5e7dc7da62207b0ecbf1fb2300)), closes [#974](https://github.com/ax-llm/ax/issues/974) [#976](https://github.com/ax-llm/ax/issues/976)
+
+### Bug Fixes
+
+* **gen:** report a cut-off reply that does not parse as cut off ([#978](https://github.com/ax-llm/ax/issues/978)) ([74c3e00](https://github.com/ax-llm/ax/commit/74c3e00e35994d581cc280aa019ec6ea5133bb36))
+
 ## [25.4.21](https://github.com/ax-llm/ax/compare/25.4.20...25.4.21) (2026-12-08)
 
 ### Bug Fixes
