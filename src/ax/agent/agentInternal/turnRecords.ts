@@ -1,5 +1,6 @@
 import type { AxStageIdentity } from '../../ai/types.js';
 import {
+  type AxModelCall,
   type AxTurnRecord,
   type AxTurnRecordCallback,
   type AxTurnRecordExecution,
