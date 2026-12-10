@@ -6,98 +6,98 @@
       "type": "archive",
       "description": "Build or debug TypeScript LLM applications with @ax-llm/ax. Use for Ax providers, structured generation, signatures, agents and tools, memory, MCP, workflows, audio, and optimization.",
       "url": "ax-llm/skill.tar.gz",
-      "digest": "sha256:a19be6fec7772f7446f3b3b4418e44debcba4880ee4f7b2806979ea3fd02a073"
+      "digest": "sha256:9cfedae20a6215c0bbb2caed55045462b65aa4cb853bbbe327c23014999f34b3"
     },
     {
       "name": "ax-ai",
       "type": "archive",
       "description": "This skill helps an LLM generate correct AI provider setup and configuration code using @ax-llm/ax. Use when the user asks about ai(), providers, models, routing, adaptive balancing, presets, embeddings, batch audio with ai.transcribe() or ai.speak(), extended thinking, context caching, or mentions OpenAI/Anthropic/Google/Azure/DeepSeek/Meta/Mistral/Cohere/Reka/Grok/Typesafe/Jev with @ax-llm/ax.",
       "url": "ax-ai/skill.tar.gz",
-      "digest": "sha256:b1d61244d5276cc5b6a69b99366cb16bddf7ffd26ca1e846667e52de4778b814"
+      "digest": "sha256:be8d9f147f49c15ddc7adf3b07925545aef24bfb106c55c5314351adc0305eac"
     },
     {
       "name": "ax-typesafe",
       "type": "skill-md",
       "description": "Use Typesafe Jev models with @ax-llm/ax in TypeScript. Covers images, box outputs, and boolean/class/rubric score signatures with decision evidence, value descriptions, provider trueThreshold, native Noul/Choice/Score questions, structured criteria, probability-based decisions, and explicit hybrid generation.",
       "url": "ax-typesafe/SKILL.md",
-      "digest": "sha256:ab505ce8f910a28a3eb71ac25f4c803b494fd2f8c4c26991883ab5aaa38e651a"
+      "digest": "sha256:c7a8cece4586d0101dcfe5225f2180d409517f5a1fc942a2dae52de9e7d5606e"
     },
     {
       "name": "ax-audio",
       "type": "skill-md",
       "description": "This skill helps an LLM generate correct audio code with @ax-llm/ax. Use when the user asks about ai.transcribe(), ai.speak(), signature audio inputs or outputs, agent audio behavior, .chat() conversational audio, OpenAI audio or realtime models, Gemini Live native audio, Grok Voice Agent models, voices, formats, transcripts, or how audio fits with structured outputs.",
       "url": "ax-audio/SKILL.md",
-      "digest": "sha256:463c3232c9a98310eed8e02bf555a697aedbe0ed3b855c2c61cb0b5f6407710d"
+      "digest": "sha256:9e46278ed08f8ecdcf73092522c67a582b58656226c83a0062a7fdbaa07bac99"
     },
     {
       "name": "ax-signature",
       "type": "archive",
       "description": "This skill helps an LLM generate correct DSPy signature code using @ax-llm/ax. Use when the user asks about signatures, s(), f(), field types, string syntax, fluent builder API, validation constraints, or type-safe inputs/outputs.",
       "url": "ax-signature/skill.tar.gz",
-      "digest": "sha256:45e166c0ef2a89e0711b52ed0d86c461def5d305d600c5bd134caa9317a10fb8"
+      "digest": "sha256:87317e1e71c04088ed9c56d135790dea43fbbaaedbbcf4bed0b7f64211b46ab4"
     },
     {
       "name": "ax-gen",
       "type": "archive",
       "description": "This skill helps an LLM generate correct AxGen code using @ax-llm/ax. Use when the user asks about ax(), AxGen, generators, forward(), streamingForward(), validation, assertions, streaming assertions, field processors, step hooks, self-tuning, or structured outputs. For MCP clients, transports, prompts, resources, tasks, subscriptions, or authentication use ax-mcp alongside this skill.",
       "url": "ax-gen/skill.tar.gz",
-      "digest": "sha256:27f73627e6a615449416698df6a562a1490e1917231d271cd958a0cfbafed45a"
+      "digest": "sha256:665a6460143b705a66185ac376c76027fa6902290216da67588f64e93605ed44"
     },
     {
       "name": "ax-mcp",
       "type": "skill-md",
       "description": "This skill helps an LLM build correct native Model Context Protocol integrations with @ax-llm/ax. Use when the user asks about AxMCPClient, MCP transports, tools, prompts, resources, subscriptions, tasks, sampling, elicitation, roots, authentication, OAuth, MCP Apps, recording/replay, or MCP integration with AxGen, AxAgent, AxFlow, chat, optimization, and AxEventRuntime.",
       "url": "ax-mcp/SKILL.md",
-      "digest": "sha256:c3740f03bb88d559678e9b2d027dad1666c7bc6b476f61bdacabc33b6878851c"
+      "digest": "sha256:39b9365ed96161ac3186c705c7b4cf9b69d8a2d996d0d397bfd798f0a8908de8"
     },
     {
       "name": "ax-flow",
       "type": "skill-md",
       "description": "This skill helps an LLM generate correct AxFlow workflow code using @ax-llm/ax. Use when the user asks about flow(), AxFlow, workflow orchestration, parallel execution, DAG workflows, conditional routing, map/reduce patterns, or multi-node AI pipelines.",
       "url": "ax-flow/SKILL.md",
-      "digest": "sha256:576491e511ee146263fceb23c018a762457ea9174949abe9414fcc0eec58022f"
+      "digest": "sha256:49d230c8e1db782c2bcf1c0e80940b1524b6763814ddf6f595b44e00eeae1b3e"
     },
     {
       "name": "ax-agent",
       "type": "skill-md",
       "description": "This skill helps an LLM generate correct core AxAgent code using @ax-llm/ax. Use when the user asks about agent(), child agents, namespaced functions, discovery mode, clarification, bubbleErrors, host-side final/clarification protocol, or ordinary agent runtime behavior. For MCP clients, native runtime modules, subscriptions, tasks, or authentication use ax-mcp alongside this skill. For RLM/code-runtime work use ax-agent-rlm; for callbacks and telemetry use ax-agent-observability; for recall/memory/skill loading use ax-agent-memory-skills; for agent.optimize(...) use ax-agent-optimize.",
       "url": "ax-agent/SKILL.md",
-      "digest": "sha256:c68f9cf6c7e68e33cc49e7571d1658e0c8ed5a9ac98d19590a2d27345e0cbd06"
+      "digest": "sha256:7f7de38e468a013ce6c4215f5b48e428bd0762275d354a37adbfd839b96fa85a"
     },
     {
       "name": "ax-agent-rlm",
       "type": "skill-md",
       "description": "This skill helps an LLM generate correct AxAgent RLM/runtime code using @ax-llm/ax. Use when the user asks about RLM code execution, AxJSRuntime, contextFields, contextPolicy, liveRuntimeState, promptLevel, stage prompt controls, executorModelPolicy, maxRuntimeChars, agent.test(...), llmQuery(...), recursionOptions, or long-running agent runtime behavior.",
       "url": "ax-agent-rlm/SKILL.md",
-      "digest": "sha256:3b5d8eeeb8a30fa1f7d9b9b2d99c4426ce0202f334ad31fceb67136f48f38a5a"
+      "digest": "sha256:50ab278f64e77eeef842d593137a634249f5d4d34cee9464c195917fec0afece"
     },
     {
       "name": "ax-agent-memory-skills",
       "type": "skill-md",
       "description": "This skill helps an LLM generate correct AxAgent memory retrieval, context-map, and dynamic skill-loading code using @ax-llm/ax. Use when the user asks about contextMap, AxAgentContextMap, onMemoriesSearch, memoriesCatalog, recall(...), inputs.memories, onLoadedMemories, onUsedMemories, onSkillsSearch, skillsCatalog, AxAgentCatalogSkill, discover({ skills }), onLoadedSkills, onUsedSkills, preloaded skills, preloading memories at forward time, relevanceRanking hints, loaded memory/skill IDs, or carrying memories across forward() calls.",
       "url": "ax-agent-memory-skills/SKILL.md",
-      "digest": "sha256:ddf0389f929b81ad938308465e2bf0fcda1ed18616f0464019502e374d063936"
+      "digest": "sha256:b0e8e794a99b32b86cd2fda55731c9c954d4ead284558a5ccb5ec395ec6f3602"
     },
     {
       "name": "ax-agent-observability",
       "type": "skill-md",
       "description": "This skill helps an LLM generate correct AxAgent observability code using @ax-llm/ax. Use when the user asks about axGlobals.onUsage, usageContext, stageIdentity, onTurnRecord, turn records for training, promptLayout append, getReplyContract, per-stage model routing, centralized or multi-tenant usage accounting, actorTurnCallback, onContextEvent, agentStatusCallback, onFunctionCall, reportSuccess, reportFailure, getChatLog(), getUsage(), resetUsage(), debug traces, progress updates, or telemetry for AxAgent runs.",
       "url": "ax-agent-observability/SKILL.md",
-      "digest": "sha256:66dd18313aca8f0f7577b5a12bb25612d7cad3474bd0f56adc28d55eda34b972"
+      "digest": "sha256:902c486b2568a542f2329d0692be9996bca007a3b0fa35bf2ab9bf441150f0c6"
     },
     {
       "name": "ax-agent-optimize",
       "type": "skill-md",
       "description": "This skill helps an LLM generate correct AxAgent tuning and evaluation code using @ax-llm/ax. Use when the user asks about agent.optimize(...), judgeOptions, eval datasets, optimization targets, saved optimizedProgram artifacts, or agent optimization guidance.",
       "url": "ax-agent-optimize/SKILL.md",
-      "digest": "sha256:b916ae2b3b7c368ba8643e0fbf5174cb64e55387b45b229b477c3b587239f314"
+      "digest": "sha256:28b5bfe06208d784598e5204b5aac2b9086d170bec11cd20e331e5c0d6e94a4a"
     },
     {
       "name": "ax-agent-context",
       "type": "skill-md",
       "description": "This skill helps an LLM pick the right AxAgent context tool for a job - contextMap for recurring corpora, contextPolicy presets for within-run trajectory compaction, agent.optimize for offline GEPA instruction/demo tuning, agent.playbook for an evolving context playbook (offline evolve + online update), and recall/memories + skills for per-turn retrieval. Use when the user asks \"which context feature should I use\", confuses contextMap with contextPolicy or memory, or wants a decision guide for long-context agents. For contextPolicy/contextMap codegen use ax-agent-rlm; for recall/skills use ax-agent-memory-skills; for agent.optimize or agent.playbook use ax-agent-optimize.",
       "url": "ax-agent-context/SKILL.md",
-      "digest": "sha256:7b44d05cee23fbbbae5f1ab0f8eae0bdb6ac636dfbc66f29d62a767c7d17baf6"
+      "digest": "sha256:8920a99d14960d5732acae219ef35f96b7e718c36bdca346b38a67563ec118c6"
     },
     {
       "name": "ax-event-runtime",
@@ -111,21 +111,21 @@
       "type": "skill-md",
       "description": "This skill helps an LLM generate correct AxGEPA optimization code using @ax-llm/ax. Use when the user asks about AxGEPA, GEPA, Pareto optimization, multi-objective prompt tuning, reflective prompt evolution, validationExamples, maxMetricCalls, or optimizing a generator, flow, or agent tree.",
       "url": "ax-gepa/SKILL.md",
-      "digest": "sha256:b7460ae79ac9558a58a66b43925da5838a7b0d688759a1508a3d40c4c077cfad"
+      "digest": "sha256:5b1c142c364e5982b9d625f8ac3cc560bbf0f877d4189dbcd36fa7c9508de685"
     },
     {
       "name": "ax-refine",
       "type": "skill-md",
       "description": "Use this skill when writing or reviewing Ax bestOfN/refine code, reward functions, thresholds, native sample selection, serial attempts, generated advice, and attempt diagnostics.",
       "url": "ax-refine/SKILL.md",
-      "digest": "sha256:26a631f7016f85e70a314d38e6cf4644c3aae9ef4bc403240330aa347d5bcf65"
+      "digest": "sha256:1472d349e04ac3b08ce10c69f874dbfd946e147e8ffe8c1ea1b485a3e2f5c1ff"
     },
     {
       "name": "ax-playbook",
       "type": "skill-md",
       "description": "This skill helps an LLM generate correct playbook code using @ax-llm/ax. Use when the user asks about playbook(), AxPlaybook, context playbooks, evolving context, ACE / Agentic Context Engineering, agent.playbook(), or growing/applying task knowledge offline and online with evolve() and update().",
       "url": "ax-playbook/SKILL.md",
-      "digest": "sha256:e40419da368c17c4d645e64e13a438325406a9f9f5e713a835aa3b8aacb4f32d"
+      "digest": "sha256:74bd49f60f10fbebe1d6d3082cdd9db6ac6302c1fa7a92e1a5349fad1eb9c6de"
     }
   ]
 }
