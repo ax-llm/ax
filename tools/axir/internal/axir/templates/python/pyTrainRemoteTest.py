@@ -42,13 +42,33 @@ from axllm.train.remote import (  # noqa: E402
 PASSING = "final('answer', {'answer': '5'})"
 
 
+def episode_threads():
+    return {thread for thread in threading.enumerate() if thread.name == "axllm-episode"}
+
+
 class RemoteTest(unittest.TestCase):
+    def own_server(self, server):
+        # Stopping the server abandons its open episodes without waiting, and
+        # an episode the server already let go of (a 504, a DELETE) may still
+        # be busy in code. Wait for every episode thread this test started, so
+        # none is still running when the next test looks at the threads.
+        before = episode_threads()
+
+        def join_episodes():
+            deadline = time.monotonic() + 10
+            for thread in episode_threads() - before:
+                thread.join(max(0.0, deadline - time.monotonic()))
+            self.assertEqual([thread for thread in episode_threads() - before if thread.is_alive()], [])
+
+        self.addCleanup(join_episodes)
+        self.addCleanup(server.stop)
+        self.server = server
+        return server.start()
+
     def serve(self, **options):
         options.setdefault("metric", exact)
         options.setdefault("support", Support())
-        self.server = StepServer(make_agent, **options)
-        url = self.server.start()
-        self.addCleanup(self.server.stop)
+        url = self.own_server(StepServer(make_agent, **options))
         self.program = make_agent()
         return RemoteAgent(url)
 
@@ -244,21 +264,18 @@ class RemoteTest(unittest.TestCase):
         remote = self.serve(timeout=0.2)
         episode = RemoteEpisode(remote, EXAMPLE)
         episode.reset()
+        parked = self.server._open[episode.episode_id].episode
         time.sleep(0.3)
         self.assertEqual(self.server.reap(), 1)
         with self.assertRaises(EpisodeGone):
             episode.step(reply(self.program, PASSING))
         # Reaping does not wait for the run; the parked agent stops at once.
-        deadline = time.monotonic() + 2
-        while any(t.name == "axllm-episode" for t in threading.enumerate()) and time.monotonic() < deadline:
-            time.sleep(0.02)
-        self.assertEqual([t for t in threading.enumerate() if t.name == "axllm-episode"], [])
+        parked._thread.join(2)
+        self.assertFalse(parked._thread.is_alive())
 
     def helper_server(self, **options):
         options.setdefault("metric", exact)
-        self.server = StepServer(make_helper_agent, **options)
-        url = self.server.start()
-        self.addCleanup(self.server.stop)
+        url = self.own_server(StepServer(make_helper_agent, **options))
         self.program = make_helper_agent()
         return RemoteAgent(url, timeout=30)
 
@@ -306,7 +323,7 @@ class RemoteTest(unittest.TestCase):
         episode.reset()
         started = time.monotonic()
         with self.assertRaises(EpisodeTimeout):
-            episode.step(reply(self.program, "slow(3)"))
+            episode.step(reply(self.program, "slow(1.5)"))
         self.assertLess(time.monotonic() - started, 0.9)
         self.assertEqual(self.server._open, {})
 
