@@ -107,7 +107,7 @@ public final class Conformance {
       if (!responses.isEmpty() && Core.asMap(responses.get(0)).containsKey("stream")) {
         chatCalls++;
         requests.add(sentRequest(request));
-        chatOptions.add(new LinkedHashMap<>());
+        chatOptions.add(new LinkedHashMap<>(openingStreamOptions()));
         noteRequest();
         List<Object> chunks = Core.asList(Core.asMap(responses.remove(0)).get("stream"));
         return () -> new java.util.Iterator<Map<String, Object>>() {
@@ -127,7 +127,7 @@ public final class Conformance {
         for (Object event : streamEvents) out.add(Core.asMap(event));
         return out;
       }
-      return List.of(doChat(request, Map.of()));
+      return List.of(doChat(request, new LinkedHashMap<>(openingStreamOptions())));
     }
 
     public Map<String, Object> transcribe(Map<String, Object> request) {
@@ -563,6 +563,20 @@ public final class Conformance {
     }
   }
 
+  // Every scripted-runtime step whose expected_code differs from the code the
+  // agent ran, for the fixture now running. The agent may absorb the failed
+  // step and recover on a later reply, so the fixture fails afterwards unless
+  // it declares the mismatches (expected_code_mismatches).
+  static final List<String> CODE_MISMATCHES = java.util.Collections.synchronizedList(new ArrayList<>());
+
+  static List<String> takeCodeMismatches() {
+    synchronized (CODE_MISMATCHES) {
+      List<String> out = new ArrayList<>(CODE_MISMATCHES);
+      CODE_MISMATCHES.clear();
+      return out;
+    }
+  }
+
   static final class ScriptedCodeSession implements AxCodeSession {
     final ScriptedCodeRuntime runtime;
     Map<String, Object> globals;
@@ -580,7 +594,10 @@ public final class Conformance {
       if (runtime.script.isEmpty()) throw new RuntimeException("scripted runtime exhausted");
       Map<String, Object> step = Core.asMap(runtime.script.remove(0));
       Object expected = step.get("expected_code");
-      if (expected != null && !String.valueOf(expected).equals(code)) throw new RuntimeException("expected code " + expected + ", got " + code);
+      if (expected != null && !String.valueOf(expected).equals(code)) {
+        CODE_MISMATCHES.add("expected code " + Json.stringify(expected) + ", got " + Json.stringify(code));
+        throw new RuntimeException("expected code " + expected + ", got " + code);
+      }
       if (step.containsKey("expected_options_subset")) assertSubset(options == null ? Map.of() : options, step.get("expected_options_subset"), "runtime execute options");
       if (step.containsKey("expected_bindings")) assertSubset(globals, step.get("expected_bindings"), "runtime execute bindings");
       runtime.executed.add(code);
@@ -820,12 +837,18 @@ public final class Conformance {
     Object now = fixture.get("retry_now_ms");
     OpenAICompatibleClient.requestRetryRandomHook = random == null ? null : () -> Core.asDouble(random);
     OpenAICompatibleClient.requestRetryNowHook = now == null ? null : () -> Core.asDouble(now);
+    takeCodeMismatches();
     try {
       runWithDeprecations(fixture);
     } finally {
       OpenAICompatibleClient.requestRetrySleepHook = null;
       OpenAICompatibleClient.requestRetryRandomHook = null;
       OpenAICompatibleClient.requestRetryNowHook = null;
+    }
+    List<String> mismatches = takeCodeMismatches();
+    int expectedMismatches = fixture.containsKey("expected_code_mismatches") ? (int) Core.asDouble(fixture.get("expected_code_mismatches")) : 0;
+    if (mismatches.size() != expectedMismatches) {
+      throw new FixtureError("scripted runtime code mismatches: expected " + expectedMismatches + ", got " + mismatches.size() + ": " + String.join("; ", mismatches));
     }
     if (fixture.containsKey("expected_retry_delays_ms")) {
       List<Object> expected = Core.asList(fixture.get("expected_retry_delays_ms"));
@@ -2583,6 +2606,60 @@ public final class Conformance {
     return out;
   }
 
+  static void assertAgentTurnRecords(AxAgent agent, Map<String, Object> fixture, List<Object> turnRecords) {
+    if (fixture.containsKey("expected_turn_records")) assertEqual(turnRecords, fixture.get("expected_turn_records"), "turn records");
+    // The stage identity of each turn record, in order.
+    if (fixture.containsKey("expected_turn_record_identities")) {
+      List<Object> identities = new ArrayList<>();
+      for (Object record : turnRecords) identities.add(((Map<?, ?>) record).get("identity"));
+      assertEqual(identities, fixture.get("expected_turn_record_identities"), "turn record identities");
+    }
+    if (!fixture.containsKey("expected_logged_session_options")) return;
+    Object expected = fixture.get("expected_logged_session_options");
+    // With onTurnRecord set, the action log and the trace still hold JSON
+    // data only, and each logged create_session entry keeps the run's JSON
+    // options without the callback.
+    List<Object> actionLog = agent.getActionLog();
+    Map<String, Object> trace = agent.exportTrace();
+    assertJsonData(actionLog, "agent action log");
+    assertJsonData(trace, "agent trace");
+    List<Object> payloads = new ArrayList<>();
+    for (Object event : Core.asList(trace.getOrDefault("events", List.of()))) {
+      Object payload = Core.asMap(event).get("payload");
+      if (payload instanceof Map<?, ?>) payloads.add(payload);
+    }
+    for (Map.Entry<String, List<Object>> source : List.of(Map.entry("action log", actionLog), Map.entry("trace", payloads))) {
+      int logged = 0;
+      for (Object entry : source.getValue()) {
+        Map<String, Object> entryMap = Core.asMap(entry);
+        if (!"create_session".equals(entryMap.get("action"))) continue;
+        logged++;
+        Map<String, Object> options = Core.asMap(entryMap.get("options"));
+        assertSubset(options, expected, source.getKey() + " create_session options");
+        for (String key : List.of("onTurnRecord", "on_turn_record")) {
+          if (options.containsKey(key)) throw new FixtureError(source.getKey() + " create_session options log " + key);
+        }
+      }
+      if (logged == 0) throw new FixtureError(source.getKey() + " has no create_session entry");
+    }
+  }
+
+  static void assertJsonData(Object value, String label) {
+    if (value == null || value instanceof String || value instanceof Number || value instanceof Boolean) return;
+    if (value instanceof Map<?, ?> map) {
+      for (Map.Entry<?, ?> entry : map.entrySet()) {
+        if (!(entry.getKey() instanceof String)) throw new FixtureError(label + " has a key that is not a string");
+        assertJsonData(entry.getValue(), label + "." + entry.getKey());
+      }
+      return;
+    }
+    if (value instanceof List<?> list) {
+      for (int index = 0; index < list.size(); index++) assertJsonData(list.get(index), label + "[" + index + "]");
+      return;
+    }
+    throw new FixtureError(label + " is not JSON data: " + value.getClass().getName());
+  }
+
   static void assertAgentTrace(AxAgent agent, Map<String, Object> fixture) {
     if (fixture.containsKey("expected_usage_subset")) assertSubset(agent.getUsage(), fixture.get("expected_usage_subset"), "agent usage");
     if (fixture.containsKey("expected_chat_log_length")) assertEqual(agent.getChatLog().size(), fixture.get("expected_chat_log_length"), "agent chat log length");
@@ -2840,6 +2917,8 @@ public final class Conformance {
     Map<String, Object> agentOptions = new LinkedHashMap<>(Core.asMap(fixture.getOrDefault("options", Map.of())));
     List<Object> semanticObserverTranscript = new ArrayList<>();
     boolean semanticObserversEnabled = fixture.containsKey("expected_observer_transcript");
+    // The turn records the run hands onTurnRecord, in call order.
+    List<Object> turnRecords = new ArrayList<>();
     java.util.function.BiFunction<String, Boolean, java.util.function.Consumer<Object>> semanticObserver =
         (label, throwsError) -> payload -> {
           semanticObserverTranscript.add(Map.of("callback", label, "payload", payload == null ? List.of() : payload));
@@ -3002,6 +3081,13 @@ public final class Conformance {
         }
         forwardOptions.putAll(controlOptions);
         if (forwardRuntime != null) forwardOptions.put("runtime", forwardRuntime);
+        if (fixture.containsKey("expected_turn_records") || fixture.containsKey("turn_record_error") || fixture.containsKey("expected_turn_record_identities")) {
+          java.util.function.Consumer<Map<String, Object>> recordTurn = record -> {
+            if (fixture.containsKey("turn_record_error")) throw new RuntimeException(String.valueOf(fixture.get("turn_record_error")));
+            turnRecords.add(record);
+          };
+          forwardOptions.put("onTurnRecord", recordTurn);
+        }
         if (streaming) {
           Object stopAfter = fixture.get("stop_after_deltas");
           try (AxGenDeltaStream stream = agent.streamingForward(client, Core.asMap(fixture.getOrDefault("input", Map.of())), forwardOptions)) {
@@ -3033,7 +3119,11 @@ public final class Conformance {
     } catch (RuntimeException e) {
       String expected = (String) fixture.get("expected_error_contains");
       if (expected != null && String.valueOf(e.getMessage()).contains(expected)) {
-        if (agent != null) assertAgentTrace(agent, fixture);
+        if (agent != null) {
+          assertAgentTrace(agent, fixture);
+          // A run that fails still hands over a record for every call.
+          assertAgentTurnRecords(agent, fixture, turnRecords);
+        }
         assertAgentRunProjections(fixture, agent, client, streamDeltas, controlEvents, observerCalls, observerMarks);
         return;
       }
@@ -3045,6 +3135,19 @@ public final class Conformance {
     if (fixture.containsKey("expected_chat_options_all_subset")) {
       if (client.chatOptions.isEmpty()) throw new FixtureError("fixture expected chat options but none were recorded");
       for (int index = 0; index < client.chatOptions.size(); index++) assertSubset(client.chatOptions.get(index), fixture.get("expected_chat_options_all_subset"), "chat options " + index);
+    }
+    // The stage identity each chat call carried, in call order.
+    if (fixture.containsKey("expected_chat_stage_identities")) {
+      List<Object> identities = new ArrayList<>();
+      for (Object options : client.chatOptions) {
+        Map<String, Object> optionMap = Core.asMap(options);
+        identities.add(optionMap.containsKey("stageIdentity") ? optionMap.get("stageIdentity") : optionMap.get("stage_identity"));
+      }
+      assertEqual(identities, fixture.get("expected_chat_stage_identities"), "chat stage identities");
+    }
+    assertAgentTurnRecords(agent, fixture, turnRecords);
+    for (Map.Entry<String, Object> contract : Core.asMap(fixture.getOrDefault("expected_reply_contracts", Map.of())).entrySet()) {
+      assertEqual(agent.getReplyContract(contract.getKey()), contract.getValue(), contract.getKey() + " reply contract");
     }
     Map<String, Object> exactProjection = Core.asMap(fixture.getOrDefault("exact_observable_projection", Map.of()));
     if (exactProjection.containsKey("stateRoundtrip")) assertEqual(stateRoundtripProjection, exactProjection.get("stateRoundtrip"), "exact agent state roundtrip projection");

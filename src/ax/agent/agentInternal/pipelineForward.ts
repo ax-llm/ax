@@ -62,6 +62,7 @@ import type {
   AxAgentUsedSkill,
   AxAgentUsedSkillsCallback,
 } from './skillsTypes.js';
+import { axAgentSummarizerTurns } from './stageIdentity.js';
 
 type PipelineForwardState<IN extends AxGenIn> = {
   agentValues: IN;
@@ -134,6 +135,7 @@ async function beginAgentRuntimeScope<T extends Readonly<AxAIService>>(
       ...(agentMeter ? { meter: agentMeter } : {}),
       traceContext: childContext,
       [axRuntimeHookFrame]: { globals },
+      [axAgentSummarizerTurns]: { next: 0 },
     },
     finish(error?: unknown) {
       if (finished) return;

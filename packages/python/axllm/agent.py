@@ -77,6 +77,10 @@ from .ai import (
     merge_attributed_options,
 )
 from .gen import (
+    _model_call_begin_impl,
+    _model_call_respond_impl,
+    _model_call_settle_impl,
+    _model_call_take_impl,
     chat_session_mode_enabled,
     chat_session_validate_required_arguments,
 )
@@ -2204,6 +2208,16 @@ class AxAgent:
     def export_runtime_state(self):
         return _agent_export_runtime_state(self.state)
 
+    def get_reply_contract(self, stage: str = "executor") -> dict[str, Any]:
+        """What a distiller or executor reply must carry, as data.
+
+        Returns ``language``, ``codeFieldName``, ``codeFieldTitle`` and the
+        stage's ``outputFields`` (each ``name``, ``title``, ``isOptional``), as
+        TypeScript's ``getReplyContract``. A trainer uses it to turn a model's
+        text into a reply the stage accepts.
+        """
+        return _agent_reply_contract(self.state, stage)
+
     def restore_runtime_state(self, snapshot):
         return _agent_restore_runtime_state(self.state, snapshot or {})
 
@@ -2886,6 +2900,19 @@ def _core_agent_observer_notify(state, forward_options, kind, payload):
             callback(copy.deepcopy(payload or []))
         except Exception:
             pass
+    return None
+
+
+def _core_agent_turn_record_emit(forward_options, record):
+    """Hand one turn record to the run's ``on_turn_record`` callback.
+
+    Unlike the observers above, an error the callback raises is not caught:
+    it ends the run, as it does in TypeScript.
+    """
+    forward_options = forward_options or {}
+    callback = forward_options.get("on_turn_record") or forward_options.get("onTurnRecord")
+    if callable(callback):
+        callback(copy.deepcopy(record))
     return None
 
 
@@ -5765,8 +5792,13 @@ def _agent_render_full_action_entry(state: Any, entry: Any) -> str:
         output = "(no output)"
     else:
         pass
-    if full_is_error:
-        full_error = _core_get(entry, "error", "")
+    full_error = _core_get(entry, "error", "")
+    has_full_error = _core_ne(full_error, "")
+    show_full_error = _core_and(full_is_error, has_full_error)
+    full_output_empty = _core_eq(output, "")
+    empty_error_output = _core_and(full_is_error, full_output_empty)
+    show_full_error = _core_or(show_full_error, empty_error_output)
+    if show_full_error:
         full_err_text = _core_string_format("[runtime error] {}", full_error)
         full_output_has = _core_ne(output, "")
         if full_output_has:
@@ -5973,7 +6005,21 @@ def _agent_apply_llm_tombstone_summary(state: Any, client: Any, options: Any) ->
         if pending:
             llm_input = _core_get(entry, "tombstone_llm_input", "")
             instruction = "You are an internal AxAgent tombstone summarizer.\n\nWrite the output as exactly one concise line.\n- Start with [TOMBSTONE]:\n- Summarize the resolved error and the successful fix.\n- Mention one failed approach to avoid when possible.\n- Do not include code fences, bullet points, or extra prose.\n- Keep it roughly 20-40 tokens."
-            tombstone = _context_map_complete(client, instruction, llm_input, options)
+            messages = []
+            sys = {}
+            sys["role"] = "system"
+            sys["content"] = instruction
+            messages.append(sys)
+            usr = {}
+            usr["role"] = "user"
+            usr["content"] = llm_input
+            messages.append(usr)
+            request = {}
+            request["chat_prompt"] = messages
+            summarizer_options = _agent_summarizer_options(state, options)
+            response = _core_ai_complete_once(client, request, summarizer_options)
+            _agent_summarizer_record(summarizer_options, options, request, response)
+            tombstone = _core_get(response, "content", "")
             has_text = _core_ne(tombstone, "")
             if has_text:
                 entry["tombstone"] = tombstone
@@ -9393,10 +9439,73 @@ def _agent_runtime_create_session(state: Any, runtime: Any, globals: Any, option
     state["runtime_session"] = session
     state["runtime_globals"] = globals
     entry = {}
-    entry["globals"] = globals
-    entry["options"] = runtime_options
+    logged_globals = _agent_logged_value(globals)
+    entry["globals"] = logged_globals
+    logged_options = _agent_logged_options(runtime_options)
+    entry["options"] = logged_options
     _agent_runtime_lifecycle_event(state, "create_session", entry)
     return session
+
+
+def _agent_logged_options(options: Any) -> Any:
+    _core_coverage_mark("_agent_logged_options")
+    logged = _agent_logged_value(options)
+    is_map = _core_type_is(logged, "object")
+    if is_map:
+        _core_map_delete(logged, "onTurnRecord")
+        _core_map_delete(logged, "on_turn_record")
+    else:
+        pass
+    return logged
+
+
+def _agent_logged_value(value: Any) -> Any:
+    _core_coverage_mark("_agent_logged_value")
+    is_list = _core_type_is(value, "list")
+    if is_list:
+        out_list = []
+        for item in value:
+            keep_item = _agent_logged_value_is_data(item)
+            if keep_item:
+                logged_item = _agent_logged_value(item)
+                out_list.append(logged_item)
+            else:
+                pass
+        return out_list
+    else:
+        pass
+    is_map = _core_type_is(value, "object")
+    if is_map:
+        out = {}
+        keys = _core_map_keys(value)
+        for key in keys:
+            entry_value = _core_get(value, key, None)
+            keep_entry = _agent_logged_value_is_data(entry_value)
+            if keep_entry:
+                logged_entry = _agent_logged_value(entry_value)
+                out[key] = logged_entry
+            else:
+                pass
+        return out
+    else:
+        pass
+    return value
+
+
+def _agent_logged_value_is_data(value: Any) -> bool:
+    _core_coverage_mark("_agent_logged_value_is_data")
+    is_map = _core_type_is(value, "object")
+    is_list = _core_type_is(value, "list")
+    is_string = _core_type_is(value, "string")
+    is_number = _core_type_is(value, "number")
+    is_boolean = _core_type_is(value, "boolean")
+    is_null = _core_type_is(value, "null")
+    container = _core_or(is_map, is_list)
+    text = _core_or(is_string, is_number)
+    flag = _core_or(is_boolean, is_null)
+    scalar = _core_or(text, flag)
+    is_data = _core_or(container, scalar)
+    return is_data
 
 
 def _agent_runtime_execute_step(state: Any, runtime: Any, session: Any, code: str, options: Any) -> Any:
@@ -11815,6 +11924,213 @@ def _agent_controlled_stage_forward(stage: Any, client: Any, values: Any, option
     return output
 
 
+def _agent_turn_recorder_new(turn_options: Any, run_options: Any) -> Any:
+    _core_coverage_mark("_agent_turn_recorder_new")
+    callback_snake = _core_get(run_options, "on_turn_record", None)
+    callback = _core_get(run_options, "onTurnRecord", callback_snake)
+    wanted = _core_is_not_none(callback)
+    if wanted:
+        pass
+    else:
+        none = _core_none()
+        return none
+    empty_map = {}
+    identity_snake = _core_get(turn_options, "stage_identity", empty_map)
+    identity = _core_get(turn_options, "stageIdentity", identity_snake)
+    recorder = {}
+    recorder["identity"] = identity
+    calls = []
+    recorder["calls"] = calls
+    return recorder
+
+
+def _agent_reply_contract(state: Any, stage: str) -> Any:
+    _core_coverage_mark("_agent_reply_contract")
+    empty_map = {}
+    empty_list = []
+    contract = _core_get(state, "runtime_contract", empty_map)
+    language = _core_get(contract, "language", "JavaScript")
+    code_field_name = _core_get(contract, "code_field_name", "javascriptCode")
+    code_field_title = _core_get(contract, "code_field_title", "Javascript Code")
+    signature_text = _core_get(state, "executor_signature", "")
+    is_distiller = _core_eq(stage, "distiller")
+    if is_distiller:
+        signature_text = _core_get(state, "distiller_signature", "")
+    else:
+        pass
+    fields = []
+    has_signature = _core_ne(signature_text, "")
+    if has_signature:
+        parsed = parse_signature(signature_text)
+        outputs = _core_get(parsed, "output_fields", empty_list)
+        for field in outputs:
+            name = _core_get(field, "name", "")
+            derived_title = _core_string_title_from_camel(name)
+            title = _core_get(field, "title", derived_title)
+            title_missing = _core_is_none(title)
+            if title_missing:
+                title = derived_title
+            else:
+                pass
+            optional = _core_get(field, "isOptional", False)
+            entry = {}
+            entry["name"] = name
+            entry["title"] = title
+            entry["isOptional"] = optional
+            fields.append(entry)
+    else:
+        pass
+    out = {}
+    out["language"] = language
+    out["codeFieldName"] = code_field_name
+    out["codeFieldTitle"] = code_field_title
+    out["outputFields"] = fields
+    return out
+
+
+def _agent_turn_recorder_attach(turn_options: Any, recorder: Any) -> Any:
+    _core_coverage_mark("_agent_turn_recorder_attach")
+    recording = _core_type_is(recorder, "object")
+    if recording:
+        pass
+    else:
+        return turn_options
+    empty_map = {}
+    out = _core_map_merge(turn_options, empty_map)
+    out["_ax_model_calls"] = recorder
+    return out
+
+
+def _agent_turn_records_flush(recorder: Any, run_options: Any, outcome: Any) -> None:
+    _core_coverage_mark("_agent_turn_records_flush")
+    recording = _core_type_is(recorder, "object")
+    if recording:
+        pass
+    else:
+        return None
+    calls = _model_call_take_impl(recorder)
+    empty_map = {}
+    identity = _core_get(recorder, "identity", empty_map)
+    used = -1
+    index = 0
+    for call in calls:
+        call_accepted = _core_get(call, "accepted", False)
+        if call_accepted:
+            used = index
+        else:
+            pass
+        index = _core_add(index, 1)
+    refusal = _core_get(outcome, "refusal", None)
+    has_refusal = _core_type_is(refusal, "string")
+    execution = _core_get(outcome, "execution", None)
+    has_execution = _core_type_is(execution, "object")
+    position = 0
+    for call in calls:
+        record = {}
+        record_identity = _core_map_merge(identity, empty_map)
+        record["identity"] = record_identity
+        record = _core_map_merge(record, call)
+        is_used = _core_eq(position, used)
+        if is_used:
+            if has_refusal:
+                record["accepted"] = False
+                record["correction"] = refusal
+            else:
+                if has_execution:
+                    record_execution = _core_map_merge(execution, empty_map)
+                    record["execution"] = record_execution
+                else:
+                    pass
+        else:
+            pass
+        _core_agent_turn_record_emit(run_options, record)
+        position = _core_add(position, 1)
+    return None
+
+
+def _agent_turn_execution(code: str, runtime_step: Any) -> Any:
+    _core_coverage_mark("_agent_turn_execution")
+    is_error = _core_get(runtime_step, "is_error", False)
+    output = _core_get(runtime_step, "output", "")
+    output_is_text = _core_type_is(output, "string")
+    if output_is_text:
+        pass
+    else:
+        output = ""
+    empty_output = _core_eq(output, "")
+    if empty_output:
+        if is_error:
+            error_text = _core_get(runtime_step, "error", "")
+            output = error_text
+        else:
+            output = "(no output)"
+    else:
+        pass
+    execution = {}
+    execution["code"] = code
+    execution["output"] = output
+    execution["isError"] = is_error
+    outcome = {}
+    outcome["execution"] = execution
+    return outcome
+
+
+def _agent_summarizer_options(state: Any, run_options: Any) -> Any:
+    _core_coverage_mark("_agent_summarizer_options")
+    turn = _core_get(state, "summarizer_turns", 0)
+    next_turn = _core_add(turn, 1)
+    state["summarizer_turns"] = next_turn
+    out = _agent_stage_identity_options(run_options, "summarizer", turn, run_options)
+    return out
+
+
+def _agent_summarizer_record(summarizer_options: Any, run_options: Any, request: Any, response: Any) -> None:
+    _core_coverage_mark("_agent_summarizer_record")
+    recorder = _agent_turn_recorder_new(summarizer_options, run_options)
+    recording = _core_type_is(recorder, "object")
+    if recording:
+        pass
+    else:
+        return None
+    _model_call_begin_impl(recorder, request)
+    _model_call_respond_impl(recorder, response)
+    content = _core_get(response, "content", "")
+    accepted = _core_ne(content, "")
+    _model_call_settle_impl(recorder, accepted, "")
+    outcome = {}
+    _agent_turn_records_flush(recorder, run_options, outcome)
+    return None
+
+
+def _agent_stage_identity_options(stage_options: Any, stage: str, turn: int, run_options: Any) -> Any:
+    _core_coverage_mark("_agent_stage_identity_options")
+    path_snake = _core_get(run_options, "execution_path", "root")
+    agent_id = _core_get(run_options, "executionPath", path_snake)
+    identity = {}
+    identity["agentId"] = agent_id
+    identity["stage"] = stage
+    component_id = _core_string_format("agent.stage.{}", stage)
+    identity["componentId"] = component_id
+    identity["turn"] = turn
+    context_snake = _core_get(run_options, "usage_context", None)
+    context = _core_get(run_options, "usageContext", context_snake)
+    has_context = _core_type_is(context, "object")
+    if has_context:
+        run_id = _core_get(context, "runId", None)
+        has_run_id = _core_is_not_none(run_id)
+        if has_run_id:
+            identity["runId"] = run_id
+        else:
+            pass
+    else:
+        pass
+    empty_map = {}
+    out = _core_map_merge(stage_options, empty_map)
+    out["stageIdentity"] = identity
+    out["stage_identity"] = identity
+    return out
+
+
 def _agent_stage_options(state: Any, stage: str, forward_options: Any) -> Any:
     _core_coverage_mark("_agent_stage_options")
     empty_map = {}
@@ -12011,7 +12327,30 @@ def _agent_record_runtime_code_fence_violation(state: Any, code: str) -> Any:
     guidance_entry["turn"] = turn
     guidance_entry["guidance"] = guidance
     guidance_entry["triggeredBy"] = "runtime policy"
-    guidance_log.append(guidance_entry)
+    guidance_count = _core_len(guidance_log)
+    last_guidance_index = _core_add(guidance_count, -1)
+    empty_entry = {}
+    last_guidance = _core_list_get(guidance_log, last_guidance_index, empty_entry)
+    has_last_guidance = _core_gt(guidance_count, 0)
+    last_trigger = _core_get(last_guidance, "triggeredBy", "")
+    last_text = _core_get(last_guidance, "guidance", "")
+    same_trigger = _core_eq(last_trigger, "runtime policy")
+    same_text = _core_eq(last_text, guidance)
+    same_guidance = _core_and(same_trigger, same_text)
+    repeated = _core_and(has_last_guidance, same_guidance)
+    if repeated:
+        collapsed_log = []
+        guidance_position = 0
+        for existing_entry in guidance_log:
+            is_last_entry = _core_eq(guidance_position, last_guidance_index)
+            if is_last_entry:
+                collapsed_log.append(guidance_entry)
+            else:
+                collapsed_log.append(existing_entry)
+            guidance_position = _core_add(guidance_position, 1)
+        guidance_log = collapsed_log
+    else:
+        guidance_log.append(guidance_entry)
     state["guidance_log"] = guidance_log
     _agent_record_trace_event(state, "error", action)
     return action
@@ -12035,6 +12374,62 @@ def _extract_agent_runtime_code(state: Any, executor_output: Any) -> str:
     return code
 
 
+def _agent_raw_reply_code(state: Any, stage: Any, parsed_code: str) -> str:
+    _core_coverage_mark("_agent_raw_reply_code")
+    fallback = str(parsed_code).strip("\t\n\x0b\x0c\r \xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff")
+    logs = _core_agent_stage_chat_log(stage)
+    count = _core_len(logs)
+    no_logs = _core_eq(count, 0)
+    if no_logs:
+        return fallback
+    else:
+        pass
+    last_index = _core_add(count, -1)
+    empty_map = {}
+    last = _core_list_get(logs, last_index, empty_map)
+    response = _core_get(last, "response", empty_map)
+    content = _core_get(response, "content", None)
+    has_content = _core_type_is(content, "string")
+    if has_content:
+        pass
+    else:
+        return fallback
+    content = _core_regex_replace("<think>[\\s\\S]*?</think>", "", content)
+    content = _core_regex_replace("[^\\n]*</think>", "", content)
+    content = str(content).strip("\t\n\x0b\x0c\r \xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff")
+    runtime_contract = _core_get(state, "runtime_contract", empty_map)
+    code_field_name = _core_get(runtime_contract, "code_field_name", "javascriptCode")
+    code_field_title = _core_get(runtime_contract, "code_field_title", "Javascript Code")
+    parsed = _core_none()
+    try:
+        parsed = _core_json_parse(content)
+    except Exception as json_error:
+        pass
+    is_object = _core_type_is(parsed, "object")
+    if is_object:
+        field_value = _core_get(parsed, code_field_name, None)
+        field_is_text = _core_type_is(field_value, "string")
+        if field_is_text:
+            field_code = str(field_value).strip("\t\n\x0b\x0c\r \xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff")
+            return field_code
+        else:
+            pass
+    else:
+        pass
+    prefix = _core_string_format("{}:", code_field_title)
+    prefix_index = _core_string_index_of(content, prefix, 0)
+    has_prefix = _core_gte(prefix_index, 0)
+    if has_prefix:
+        prefix_length = _core_len(prefix)
+        value_start = _core_add(prefix_index, prefix_length)
+        labelled = _core_string_slice(content, value_start)
+        labelled_code = str(labelled).strip("\t\n\x0b\x0c\r \xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff")
+        return labelled_code
+    else:
+        pass
+    return content
+
+
 def _agent_apply_llm_checkpoint_summary(state: Any, client: Any, options: Any) -> Any:
     _core_coverage_mark("_agent_apply_llm_checkpoint_summary")
     empty_map = {}
@@ -12056,7 +12451,9 @@ def _agent_apply_llm_checkpoint_summary(state: Any, client: Any, options: Any) -
             messages.append(usr)
             request = {}
             request["chat_prompt"] = messages
-            response = _core_ai_complete_once(client, request, options)
+            summarizer_options = _agent_summarizer_options(state, options)
+            response = _core_ai_complete_once(client, request, summarizer_options)
+            _agent_summarizer_record(summarizer_options, options, request, response)
             text = _core_get(response, "content", "")
             has_text = _core_ne(text, "")
             if has_text:
@@ -12432,24 +12829,6 @@ def _context_map_evict_to_budget(text: Any, scores: Any, max_chars: Any) -> Any:
     return last
 
 
-def _context_map_complete(client: Any, system: Any, user: Any, options: Any) -> Any:
-    _core_coverage_mark("_context_map_complete")
-    messages = []
-    sys = {}
-    sys["role"] = "system"
-    sys["content"] = system
-    messages.append(sys)
-    usr = {}
-    usr["role"] = "user"
-    usr["content"] = user
-    messages.append(usr)
-    request = {}
-    request["chat_prompt"] = messages
-    response = _core_ai_complete_once(client, request, options)
-    content = _core_get(response, "content", "")
-    return content
-
-
 def _format_context_map_trajectory(state: Any) -> Any:
     _core_coverage_mark("_format_context_map_trajectory")
     empty_map = {}
@@ -12672,13 +13051,18 @@ def _agent_forward_impl(state: Any, distiller: Any, executor: Any, responder: An
     responder_request_event["component_id"] = "agent.stage.responder"
     _agent_record_trace_event(state, "stage_request", responder_request_event)
     _agent_begin_citation_checks(state, executor_payload)
+    responder_recorder = _agent_turn_recorder_new(responder_options, options)
+    responder_recorded_options = _agent_turn_recorder_attach(responder_options, responder_recorder)
+    responder_outcome = {}
     responder_output = {}
     try:
-        responder_output = _agent_responder_stage_forward(responder, client, responder_values, responder_options)
+        responder_output = _agent_responder_stage_forward(responder, client, responder_values, responder_recorded_options)
     except Exception as responder_error:
         _agent_end_citation_checks(state)
+        _agent_turn_records_flush(responder_recorder, options, responder_outcome)
         raise responder_error
     _agent_end_citation_checks(state)
+    _agent_turn_records_flush(responder_recorder, options, responder_outcome)
     responder_output = _agent_finalize_citations(state, responder_output)
     responder_response_event = {}
     responder_response_event["stage"] = "responder"
@@ -13212,6 +13596,7 @@ def _agent_dispatch_runtime_group(state: Any, requests: Any, options: Any, resul
 
 def _agent_run_actor_stages(state: Any, distiller: Any, executor: Any, client: Any, values: Any, options: Any) -> Any:
     _core_coverage_mark("_agent_run_actor_stages")
+    state["summarizer_turns"] = 0
     empty_list = []
     empty_map = {}
     state["native_tool_names"] = empty_list
@@ -13327,7 +13712,17 @@ def _agent_run_actor_stages(state: Any, distiller: Any, executor: Any, client: A
             distiller_request_event["values"] = distiller_values
             distiller_request_event["component_id"] = "agent.stage.distiller"
             _agent_record_trace_event(state, "stage_request", distiller_request_event)
-            distiller_output = _agent_actor_stage_forward(state, "distiller", distiller, client, distiller_values, distiller_options)
+            distiller_turn_options = _agent_stage_identity_options(distiller_options, "distiller", distiller_step, options)
+            distiller_recorder = _agent_turn_recorder_new(distiller_turn_options, options)
+            distiller_turn_options = _agent_turn_recorder_attach(distiller_turn_options, distiller_recorder)
+            distiller_output = {}
+            try:
+                distiller_forwarded = _agent_actor_stage_forward(state, "distiller", distiller, client, distiller_values, distiller_turn_options)
+                distiller_output = distiller_forwarded
+            except Exception as distiller_forward_error:
+                distiller_failed_outcome = {}
+                _agent_turn_records_flush(distiller_recorder, options, distiller_failed_outcome)
+                raise distiller_forward_error
             state["restore_notice"] = ""
             distiller_response_event = {}
             distiller_response_event["stage"] = "distiller"
@@ -13336,15 +13731,29 @@ def _agent_run_actor_stages(state: Any, distiller: Any, executor: Any, client: A
             distiller_response_event["component_id"] = "agent.stage.distiller"
             _agent_record_trace_event(state, "stage_response", distiller_response_event)
             distiller_code_raw = _extract_agent_runtime_code(state, distiller_output)
-            distiller_fence_violation = _agent_runtime_code_fence_violation(distiller_code_raw)
+            distiller_reply_code = _agent_raw_reply_code(state, distiller, distiller_code_raw)
+            distiller_fence_violation = _agent_runtime_code_fence_violation(distiller_reply_code)
             if distiller_fence_violation:
-                _agent_record_runtime_code_fence_violation(state, distiller_code_raw)
+                distiller_fence_action = _agent_record_runtime_code_fence_violation(state, distiller_reply_code)
+                distiller_fence_refusal = _core_get(distiller_fence_action, "output", "")
+                distiller_fence_outcome = {}
+                distiller_fence_outcome["refusal"] = distiller_fence_refusal
+                _agent_turn_records_flush(distiller_recorder, options, distiller_fence_outcome)
                 distiller_step = _core_add(distiller_step, 1)
                 continue
             else:
                 pass
             distiller_code = _normalize_agent_runtime_code(distiller_code_raw)
-            distiller_runtime_step = _agent_runtime_execute_step(state, runtime_from_options, distiller_session, distiller_code, options)
+            distiller_runtime_step = {}
+            try:
+                distiller_executed = _agent_runtime_execute_step(state, runtime_from_options, distiller_session, distiller_code, options)
+                distiller_runtime_step = distiller_executed
+            except Exception as distiller_execute_error:
+                distiller_execute_outcome = {}
+                _agent_turn_records_flush(distiller_recorder, options, distiller_execute_outcome)
+                raise distiller_execute_error
+            distiller_turn_outcome = _agent_turn_execution(distiller_code, distiller_runtime_step)
+            _agent_turn_records_flush(distiller_recorder, options, distiller_turn_outcome)
             distiller_session = _core_get(state, "runtime_session", distiller_session)
             distiller_step_error = _core_get(distiller_runtime_step, "is_error", False)
             distiller_step_ok = _core_not(distiller_step_error)
@@ -13392,7 +13801,18 @@ def _agent_run_actor_stages(state: Any, distiller: Any, executor: Any, client: A
         distiller_request_event["values"] = distiller_values
         distiller_request_event["component_id"] = "agent.stage.distiller"
         _agent_record_trace_event(state, "stage_request", distiller_request_event)
-        distiller_output = _agent_controlled_stage_forward(distiller, client, distiller_values, distiller_options)
+        distiller_turn_options = _agent_stage_identity_options(distiller_options, "distiller", 0, options)
+        distiller_recorder = _agent_turn_recorder_new(distiller_turn_options, options)
+        distiller_turn_options = _agent_turn_recorder_attach(distiller_turn_options, distiller_recorder)
+        distiller_output = {}
+        distiller_outcome = {}
+        try:
+            distiller_forwarded = _agent_controlled_stage_forward(distiller, client, distiller_values, distiller_turn_options)
+            distiller_output = distiller_forwarded
+        except Exception as distiller_forward_error:
+            _agent_turn_records_flush(distiller_recorder, options, distiller_outcome)
+            raise distiller_forward_error
+        _agent_turn_records_flush(distiller_recorder, options, distiller_outcome)
         distiller_response_event = {}
         distiller_response_event["stage"] = "distiller"
         distiller_response_event["output"] = distiller_output
@@ -13499,7 +13919,17 @@ def _agent_run_actor_stages(state: Any, distiller: Any, executor: Any, client: A
             executor_request_event["values"] = executor_values
             executor_request_event["component_id"] = "agent.stage.executor"
             _agent_record_trace_event(state, "stage_request", executor_request_event)
-            executor_output = _agent_actor_stage_forward(state, "executor", executor, client, executor_values, executor_options)
+            executor_turn_options = _agent_stage_identity_options(executor_options, "executor", step, options)
+            executor_recorder = _agent_turn_recorder_new(executor_turn_options, options)
+            executor_turn_options = _agent_turn_recorder_attach(executor_turn_options, executor_recorder)
+            executor_output = {}
+            try:
+                executor_forwarded = _agent_actor_stage_forward(state, "executor", executor, client, executor_values, executor_turn_options)
+                executor_output = executor_forwarded
+            except Exception as executor_forward_error:
+                executor_failed_outcome = {}
+                _agent_turn_records_flush(executor_recorder, options, executor_failed_outcome)
+                raise executor_forward_error
             state["restore_notice"] = ""
             shared_notice_set = False
             executor_response_event = {}
@@ -13509,15 +13939,29 @@ def _agent_run_actor_stages(state: Any, distiller: Any, executor: Any, client: A
             executor_response_event["component_id"] = "agent.stage.executor"
             _agent_record_trace_event(state, "stage_response", executor_response_event)
             raw_code = _extract_agent_runtime_code(state, executor_output)
-            fence_violation = _agent_runtime_code_fence_violation(raw_code)
+            reply_code = _agent_raw_reply_code(state, executor, raw_code)
+            fence_violation = _agent_runtime_code_fence_violation(reply_code)
             if fence_violation:
-                _agent_record_runtime_code_fence_violation(state, raw_code)
+                fence_action = _agent_record_runtime_code_fence_violation(state, reply_code)
+                fence_refusal = _core_get(fence_action, "output", "")
+                fence_outcome = {}
+                fence_outcome["refusal"] = fence_refusal
+                _agent_turn_records_flush(executor_recorder, options, fence_outcome)
                 step = _core_add(step, 1)
                 continue
             else:
                 pass
             code = _normalize_agent_runtime_code(raw_code)
-            runtime_step = _agent_runtime_execute_step(state, runtime_from_options, session, code, options)
+            runtime_step = {}
+            try:
+                executed = _agent_runtime_execute_step(state, runtime_from_options, session, code, options)
+                runtime_step = executed
+            except Exception as execute_error:
+                execute_outcome = {}
+                _agent_turn_records_flush(executor_recorder, options, execute_outcome)
+                raise execute_error
+            turn_outcome = _agent_turn_execution(code, runtime_step)
+            _agent_turn_records_flush(executor_recorder, options, turn_outcome)
             session = _core_get(state, "runtime_session", session)
             exec_step_error = _core_get(runtime_step, "is_error", False)
             exec_step_ok = _core_not(exec_step_error)
@@ -13552,7 +13996,18 @@ def _agent_run_actor_stages(state: Any, distiller: Any, executor: Any, client: A
         executor_request_event["values"] = executor_values
         executor_request_event["component_id"] = "agent.stage.executor"
         _agent_record_trace_event(state, "stage_request", executor_request_event)
-        executor_output = _agent_executor_stage_forward(state, executor, client, executor_values, executor_options)
+        executor_turn_options = _agent_stage_identity_options(executor_options, "executor", 0, options)
+        executor_recorder = _agent_turn_recorder_new(executor_turn_options, options)
+        executor_turn_options = _agent_turn_recorder_attach(executor_turn_options, executor_recorder)
+        executor_output = {}
+        executor_outcome = {}
+        try:
+            executor_forwarded = _agent_executor_stage_forward(state, executor, client, executor_values, executor_turn_options)
+            executor_output = executor_forwarded
+        except Exception as executor_forward_error:
+            _agent_turn_records_flush(executor_recorder, options, executor_outcome)
+            raise executor_forward_error
+        _agent_turn_records_flush(executor_recorder, options, executor_outcome)
         executor_response_event = {}
         executor_response_event["stage"] = "executor"
         executor_response_event["output"] = executor_output
@@ -13578,7 +14033,8 @@ def _agent_run_actor_stages(state: Any, distiller: Any, executor: Any, client: A
     prepared = {}
     prepared["values"] = values
     prepared["executor_payload"] = executor_payload
-    prepared["responder_options"] = responder_options
+    responder_identity_options = _agent_stage_identity_options(responder_options, "responder", 0, options)
+    prepared["responder_options"] = responder_identity_options
     return prepared
 
 
@@ -13715,13 +14171,18 @@ def _agent_streaming_forward_impl(state: Any, distiller: Any, executor: Any, res
     no_citation_version = _core_none()
     state["stream_citations"] = no_citations
     state["stream_citation_version"] = no_citation_version
+    responder_recorder = _agent_turn_recorder_new(responder_options, options)
+    responder_recorded_options = _agent_turn_recorder_attach(responder_options, responder_recorder)
+    responder_outcome = {}
     responder_output = {}
     try:
-        responder_output = _agent_responder_stage_streaming_forward(responder, state, client, responder_values, responder_options, sink)
+        responder_output = _agent_responder_stage_streaming_forward(responder, state, client, responder_values, responder_recorded_options, sink)
     except Exception as responder_error:
         _agent_end_citation_checks(state)
+        _agent_turn_records_flush(responder_recorder, options, responder_outcome)
         raise responder_error
     _agent_end_citation_checks(state)
+    _agent_turn_records_flush(responder_recorder, options, responder_outcome)
     responder_output = _agent_finalize_stream_citations(state, responder_output)
     responder_response_event = {}
     responder_response_event["stage"] = "responder"

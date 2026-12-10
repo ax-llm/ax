@@ -1,0 +1,115 @@
+{
+  "description": "Port-only: the ports' tombstone summarizer call carries the summarizer stage identity TS gives its own summarizer calls.",
+  "expected_chat_stage_identities": [
+    {
+      "agentId": "root",
+      "componentId": "agent.stage.distiller",
+      "runId": "run-7",
+      "stage": "distiller",
+      "turn": 0
+    },
+    {
+      "agentId": "root",
+      "componentId": "agent.stage.executor",
+      "runId": "run-7",
+      "stage": "executor",
+      "turn": 0
+    },
+    {
+      "agentId": "root",
+      "componentId": "agent.stage.summarizer",
+      "runId": "run-7",
+      "stage": "summarizer",
+      "turn": 0
+    },
+    {
+      "agentId": "root",
+      "componentId": "agent.stage.responder",
+      "runId": "run-7",
+      "stage": "responder",
+      "turn": 0
+    }
+  ],
+  "expected_output": {
+    "answer": "Paris"
+  },
+  "expected_request_count": 4,
+  "expected_turn_record_identities": [
+    {
+      "agentId": "root",
+      "componentId": "agent.stage.distiller",
+      "runId": "run-7",
+      "stage": "distiller",
+      "turn": 0
+    },
+    {
+      "agentId": "root",
+      "componentId": "agent.stage.executor",
+      "runId": "run-7",
+      "stage": "executor",
+      "turn": 0
+    },
+    {
+      "agentId": "root",
+      "componentId": "agent.stage.summarizer",
+      "runId": "run-7",
+      "stage": "summarizer",
+      "turn": 0
+    },
+    {
+      "agentId": "root",
+      "componentId": "agent.stage.responder",
+      "runId": "run-7",
+      "stage": "responder",
+      "turn": 0
+    }
+  ],
+  "forward_options": {
+    "usageContext": {
+      "runId": "run-7"
+    }
+  },
+  "input": {
+    "question": "Capital of France?"
+  },
+  "kind": "agent_forward",
+  "name": "agent-tombstone-llm-stage-identity",
+  "options": {
+    "actorMode": "completion",
+    "contextFields": [],
+    "tombstoning": true
+  },
+  "responses": [
+    {
+      "content": "{\"completion\":{\"type\":\"final\",\"args\":[\"Answer the question\",{}]}}"
+    },
+    {
+      "content": "{\"completion\":{\"type\":\"final\",\"args\":[\"Answer the question\",{\"answer\":\"Paris\"}]}}"
+    },
+    {
+      "content": "[TOMBSTONE]: Resolved the callThing TypeError by defining it before use."
+    },
+    {
+      "content": "Answer: Paris"
+    }
+  ],
+  "restore_runtime_state": {
+    "action_log": [
+      {
+        "code": "callThing()",
+        "output": "TypeError: callThing is not a function",
+        "tags": ["error"],
+        "turn": 1,
+        "type": "code"
+      },
+      {
+        "code": "defineThing(); callThing()",
+        "output": "ok",
+        "tags": [],
+        "turn": 2,
+        "type": "code"
+      }
+    ]
+  },
+  "signature": "question:string -> answer:string"
+}

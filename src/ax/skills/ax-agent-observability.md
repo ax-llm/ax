@@ -1,6 +1,6 @@
 ---
 name: ax-agent-observability
-description: This skill helps an LLM generate correct AxAgent observability code using @ax-llm/ax. Use when the user asks about axGlobals.onUsage, usageContext, centralized or multi-tenant usage accounting, actorTurnCallback, onContextEvent, agentStatusCallback, onFunctionCall, reportSuccess, reportFailure, getChatLog(), getUsage(), resetUsage(), debug traces, progress updates, or telemetry for AxAgent runs.
+description: This skill helps an LLM generate correct AxAgent observability code using @ax-llm/ax. Use when the user asks about axGlobals.onUsage, usageContext, stageIdentity, onTurnRecord, turn records for training, getReplyContract, per-stage model routing, centralized or multi-tenant usage accounting, actorTurnCallback, onContextEvent, agentStatusCallback, onFunctionCall, reportSuccess, reportFailure, getChatLog(), getUsage(), resetUsage(), debug traces, progress updates, or telemetry for AxAgent runs.
 version: "__VERSION__"
 ---
 
@@ -17,6 +17,8 @@ Use this skill when an agent needs runtime visibility, progress reporting, traci
 - Need every runtime function call before execution -> use `onFunctionCall`.
 - Need model prompts/responses after a run -> use `getChatLog()`.
 - Need centralized chat/embed usage across APIs, users, agents, and services -> use `axGlobals.onUsage` plus `usageContext`.
+- Need to route, meter or record model calls by agent stage inside an `AxAIService` -> read `options.stageIdentity`.
+- Need each model call's exact prompt, reply, verdict and executed code as training data -> pass `onTurnRecord` in forward options.
 - Need token usage by actor/responder -> use `getUsage()` and `resetUsage()`.
 - Need usage split by context and task stages -> use `getStagedUsage()`.
 - Need Ax program traces -> use `getTraces()`.
@@ -82,6 +84,61 @@ Rules:
 - Token events do not estimate currency cost. Apply a versioned provider/model pricing table downstream.
 
 For direct AI calls and the complete event shape, also read `ax-ai`.
+
+## Stage Identity On Model Requests
+
+Every model call made by an agent's distiller, executor or responder carries `options.stageIdentity` (`AxStageIdentity`) into `AxAIService.chat(req, options)`. Read it in a wrapper service to route stages to different models, meter usage per stage, or hand trained stages to a trainer, without parsing prompts.
+
+```typescript
+import { ai, type AxAIService } from '@ax-llm/ax';
+
+const strong = ai({ name: 'openai', apiKey: process.env.OPENAI_APIKEY! });
+const cheap = ai({ name: 'openai', apiKey: process.env.OPENAI_APIKEY!, config: { model: 'gpt-5.4-mini' } });
+
+// Executor turns go to the strong model; the distiller and responder go to the cheap one.
+const routed = new Proxy(cheap, {
+  get(target, prop, receiver) {
+    if (prop !== 'chat') return Reflect.get(target, prop, receiver);
+    return (req: Parameters<AxAIService['chat']>[0], options?: Parameters<AxAIService['chat']>[1]) =>
+      (options?.stageIdentity?.stage === 'executor' ? strong : cheap).chat(req, options);
+  },
+}) as AxAIService;
+```
+
+- Fields: `agentId` (the agent's execution path: `root`, or `root/<child>` for a child agent), `stage` (`distiller`, `executor`, `responder`, or `summarizer` for the agent's own trajectory and tombstone summaries), `componentId` (`agent.stage.<stage>`), `turn` (the stage's turn in this run, from 0; retries of one turn share it; for `summarizer`, the count of the run's summarizer calls before it), and `runId` (copied from `usageContext.runId` when set).
+- The same keys and values reach the AI client in the Python, Go, Rust, Java and C++ packages (as `stageIdentity` and `stage_identity` in the options map).
+- Ax sets it per call and never inherits it: child agents carry their own, and tool calls and the other internal helper calls (`llmQuery`, context-map upkeep, playbook learning) carry none. Treat a call without one as not belonging to a pipeline stage.
+- Runnable example: `src/examples/typescript/short-agents/stage-routing.ts`.
+
+## Turn Records For Training
+
+Pass `onTurnRecord` in the forward (or streaming forward) options to get one `AxTurnRecord` for every model call the agent's distiller, executor and responder make, and for its own `summarizer` calls, in call order. Use it to build fine-tuning or reinforcement-learning data from real runs without parsing chat logs.
+
+```typescript
+import type { AxTurnRecord } from '@ax-llm/ax';
+
+const records: AxTurnRecord[] = [];
+await analyst.forward(llm, input, {
+  onTurnRecord: (record) => {
+    records.push(record);
+  },
+});
+
+// Accepted executor turns whose code ran cleanly, as chat-format SFT rows.
+const rows = records
+  .filter((r) => r.identity.stage === 'executor' && r.accepted && !r.execution?.isError)
+  .map((r) => ({ messages: [...r.messages, { role: 'assistant', content: r.reply }] }));
+```
+
+- Fields: `identity` (the call's `AxStageIdentity`), `messages` (the exact prompt the model was shown), `functions` and `responseFormat` when the call sent them, `outputContract` (`json_schema`, `json_object`, `function` or `text`), `reply` (the model's text), `functionCalls` when it called functions, `accepted`, `correction`, `usage` when the provider reported it, and `execution` (`{ code, output, isError }`).
+- `accepted: false` means Ax refused the reply: `correction` is the text it sent back when it asked again. A run that fails still hands over a record for every call; its last refused reply has no `correction`, because no retry followed. A field that failed validation and an executor reply with more than one fenced code block are both refused this way; a refused executor reply has no `execution`, because none of its code ran. Unless the stage asks for strict JSON (a provider without native structured outputs), a reply that is neither JSON nor labelled with the code field is the code itself: plain prose runs and comes back as a runtime error, not a refusal.
+- `execution` is on the accepted call of a distiller or executor turn: the code Ax ran and the output the next turn saw. A runtime error is still an accepted reply, with `isError: true`.
+- A call that got no reply (a transport error or an aborted request) has no record. Internal helper calls (checkpoint summaries, `llmQuery`, context-map upkeep, playbook learning) carry no stage identity and have no record.
+- Ax awaits the callback before the run goes on. An error it throws ends the run with that error, so a trainer that has gone away stops the rollout.
+- `agent.getReplyContract('executor' | 'distiller')` says what a code-stage reply must carry, as data: `language`, `codeFieldName`, `codeFieldTitle` and the stage's `outputFields`. Use it to turn a trained model's text into a reply the stage accepts.
+- The same records and contract are in the Python, Go, Rust, Java and C++ packages (the callback is `onTurnRecord`, or `on_turn_record` in Python).
+- Runnable example: `src/examples/typescript/short-agents/turn-records.ts`.
+- To train the model behind a TypeScript agent from a Python trainer (TRL, verl, Tinker), serve the agent with `AxStepServer` (the `ax-step/1` protocol): trained-stage calls are handed to the trainer, a `support` model answers the other stages, and the server scores each run with your metric. `handle({ method, path, body })` works behind any HTTP server; call `reap()` now and then. Options: `run` (your own run and grading instead of one forward and `metric`; its `info` becomes extra result fields), `routes` (send a stage nobody trains, or `helper` calls, to the trainer or `support`), `features` (what prompts are rendered for) and `examples` (served at `GET /step/examples`). The Python side is `axllm.train.remote.RemoteAgent(url)`. Example: `src/examples/typescript/short-agents/step-server.ts`; protocol: `docs/AGENT_TRAINING_STEP_PROTOCOL.md`.
 
 ## Actor Turn Callback
 

@@ -5295,6 +5295,12 @@ def _openai_is_gpt6_astra_impl(model: str) -> bool:
     return is_astra
 
 
+def _openai_requires_reasoning_impl(model: str) -> bool:
+    _core_coverage_mark("_openai_requires_reasoning_impl")
+    requires = _core_regex_match("^(?:(?:[a-z]+(?:-[a-z]+)*\\.)?openai\\.)?gpt-6(?:-astra|\\.1-sol)($|-)", model)
+    return requires
+
+
 def _apply_model_key_option_impl(options: Any, entry: Any, camel: str, snake: str) -> None:
     _core_coverage_mark("_apply_model_key_option_impl")
     call_camel = _core_get(options, camel, None)
@@ -5316,16 +5322,21 @@ def _apply_model_key_option_impl(options: Any, entry: Any, camel: str, snake: st
     return None
 
 
-def _openai_requires_reasoning_impl(model: str) -> bool:
-    _core_coverage_mark("_openai_requires_reasoning_impl")
-    requires = _core_regex_match("^(?:(?:[a-z]+(?:-[a-z]+)*\\.)?openai\\.)?gpt-6(?:-astra|\\.1-sol)($|-)", model)
-    return requires
-
-
 def _openai_is_bedrock_model_impl(model: str) -> bool:
     _core_coverage_mark("_openai_is_bedrock_model_impl")
     is_bedrock = _core_regex_match("^(?:[a-z]+(?:-[a-z]+)*\\.)?openai\\.", model)
     return is_bedrock
+
+
+def _openai_supports_breakpoint_caching_impl(model: str) -> bool:
+    _core_coverage_mark("_openai_supports_breakpoint_caching_impl")
+    is_gpt56 = _openai_is_gpt56_family_impl(model)
+    is_gpt6 = _openai_is_gpt6_family_impl(model)
+    family = _core_or(is_gpt56, is_gpt6)
+    is_bedrock = _openai_is_bedrock_model_impl(model)
+    on_openai = _core_not(is_bedrock)
+    supported = _core_and(family, on_openai)
+    return supported
 
 
 def merge_model_config(base: Any, override: Any = None, options: Any = None) -> AxModelConfig:
@@ -5371,17 +5382,6 @@ def merge_model_config(base: Any, override: Any = None, options: Any = None) -> 
         else:
             pass
     return out
-
-
-def _openai_supports_breakpoint_caching_impl(model: str) -> bool:
-    _core_coverage_mark("_openai_supports_breakpoint_caching_impl")
-    is_gpt56 = _openai_is_gpt56_family_impl(model)
-    is_gpt6 = _openai_is_gpt6_family_impl(model)
-    family = _core_or(is_gpt56, is_gpt6)
-    is_bedrock = _openai_is_bedrock_model_impl(model)
-    on_openai = _core_not(is_bedrock)
-    supported = _core_and(family, on_openai)
-    return supported
 
 
 def _openai_supports_chat_sessions_impl(model: str) -> bool:
@@ -5474,132 +5474,6 @@ def google_decisions_truthy(value: Any) -> bool:
     truthy = _core_truthy(value)
     truthy = _core_or(truthy, collection)
     return truthy
-
-
-def validate_chat_request(request: AxChatRequest) -> None:
-    _core_coverage_mark("validate_chat_request")
-    realtime = _core_get(request, "realtime", None)
-    has_realtime = _core_truthy(realtime)
-    if has_realtime:
-        error = _core_ai_error_unsupported("OpenAI-compatible beta does not support realtime requests")
-        raise error
-    else:
-        pass
-    prompt = _core_get(request, "chat_prompt", None)
-    prompt_is_list = _core_type_is(prompt, "list")
-    prompt_len = _core_len(prompt)
-    prompt_empty = _core_eq(prompt_len, 0)
-    prompt_not_list = _core_not(prompt_is_list)
-    bad_prompt = _core_or(prompt_not_list, prompt_empty)
-    if bad_prompt:
-        error = _core_ai_error_response("Chat prompt is empty")
-        raise error
-    else:
-        pass
-    for message in prompt:
-        role = _core_get(message, "role", None)
-        role_is_text = _core_type_is(role, "string")
-        role_given = False
-        if role_is_text:
-            role_given = _core_ne(role, "")
-        else:
-            pass
-        role_missing = _core_not(role_given)
-        if role_missing:
-            received_role = "undefined"
-            if role_is_text:
-                received_role = _core_json_pretty(role)
-            else:
-                pass
-            missing_role_text = _core_string_format("Chat request message must have a role, received: {}", received_role)
-            missing_role_error = _core_ai_error_response(missing_role_text)
-            raise missing_role_error
-        else:
-            pass
-        is_system = _core_eq(role, "system")
-        is_user = _core_eq(role, "user")
-        is_assistant = _core_eq(role, "assistant")
-        is_function = _core_eq(role, "function")
-        valid_left = _core_or(is_system, is_user)
-        valid_right = _core_or(is_assistant, is_function)
-        valid_role = _core_or(valid_left, valid_right)
-        invalid_role = _core_not(valid_role)
-        if invalid_role:
-            role_json = _core_json_pretty(role)
-            message_text = _core_string_format("Unsupported message role: {}", role_json)
-            error = _core_ai_error_response(message_text)
-            raise error
-        else:
-            pass
-        content = _core_get(message, "content", None)
-        content_is_list = _core_type_is(content, "list")
-        user_items = _core_and(is_user, content_is_list)
-        if user_items:
-            item_index = 0
-            for item in content:
-                item_is_map = _core_type_is(item, "object")
-                item_is_list = _core_type_is(item, "list")
-                item_is_object = _core_or(item_is_map, item_is_list)
-                item_not_map = _core_not(item_is_object)
-                if item_not_map:
-                    item_json = _core_json_pretty(item)
-                    item_text = _core_string_format("User message content item at index {} must be an object, received: {}", item_index, item_json)
-                    item_error = _core_ai_error_response(item_text)
-                    raise item_error
-                else:
-                    pass
-                item_type = _core_get(item, "type", None)
-                item_type_is_text = _core_type_is(item_type, "string")
-                item_type_given = False
-                if item_type_is_text:
-                    item_type_given = _core_ne(item_type, "")
-                else:
-                    pass
-                item_type_missing = _core_not(item_type_given)
-                if item_type_missing:
-                    received_type = "undefined"
-                    if item_type_is_text:
-                        received_type = _core_json_pretty(item_type)
-                    else:
-                        pass
-                    type_text = _core_string_format("User message content item at index {} must have a type, received: {}", item_index, received_type)
-                    type_error = _core_ai_error_response(type_text)
-                    raise type_error
-                else:
-                    pass
-                is_document = _core_eq(item_type, "document")
-                if is_document:
-                    _validate_document_input(item)
-                else:
-                    pass
-                next_item_index = _core_add(item_index, 1)
-                item_index = next_item_index
-        else:
-            pass
-        empty_function_calls = []
-        function_calls_snake = _core_get(message, "function_calls", empty_function_calls)
-        function_calls = _core_get(message, "functionCalls", function_calls_snake)
-        thought = _core_get(message, "thought", None)
-        has_content = _core_truthy(content)
-        has_calls = _core_truthy(function_calls)
-        has_thought = _core_truthy(thought)
-        has_assistant_payload = _core_or(has_content, has_calls)
-        has_assistant_payload = _core_or(has_assistant_payload, has_thought)
-        images = _core_get(message, "images", None)
-        has_images = _core_truthy(images)
-        thought_blocks_snake = _core_get(message, "thought_blocks", empty_function_calls)
-        thought_blocks = _core_get(message, "thoughtBlocks", thought_blocks_snake)
-        has_thought_blocks = _core_truthy(thought_blocks)
-        has_assistant_payload = _core_or(has_assistant_payload, has_images)
-        has_assistant_payload = _core_or(has_assistant_payload, has_thought_blocks)
-        missing_assistant_payload = _core_not(has_assistant_payload)
-        bad_assistant = _core_and(is_assistant, missing_assistant_payload)
-        if bad_assistant:
-            error = _core_ai_error_response("Assistant content is required when no tool calls are provided")
-            raise error
-        else:
-            pass
-    return None
 
 
 def decisions_build_chat_request(request: Any, options: Any) -> Any:
@@ -5931,6 +5805,132 @@ def decisions_build_chat_request(request: Any, options: Any) -> Any:
         pass
     decisions_validate_request(payload)
     return payload
+
+
+def validate_chat_request(request: AxChatRequest) -> None:
+    _core_coverage_mark("validate_chat_request")
+    realtime = _core_get(request, "realtime", None)
+    has_realtime = _core_truthy(realtime)
+    if has_realtime:
+        error = _core_ai_error_unsupported("OpenAI-compatible beta does not support realtime requests")
+        raise error
+    else:
+        pass
+    prompt = _core_get(request, "chat_prompt", None)
+    prompt_is_list = _core_type_is(prompt, "list")
+    prompt_len = _core_len(prompt)
+    prompt_empty = _core_eq(prompt_len, 0)
+    prompt_not_list = _core_not(prompt_is_list)
+    bad_prompt = _core_or(prompt_not_list, prompt_empty)
+    if bad_prompt:
+        error = _core_ai_error_response("Chat prompt is empty")
+        raise error
+    else:
+        pass
+    for message in prompt:
+        role = _core_get(message, "role", None)
+        role_is_text = _core_type_is(role, "string")
+        role_given = False
+        if role_is_text:
+            role_given = _core_ne(role, "")
+        else:
+            pass
+        role_missing = _core_not(role_given)
+        if role_missing:
+            received_role = "undefined"
+            if role_is_text:
+                received_role = _core_json_pretty(role)
+            else:
+                pass
+            missing_role_text = _core_string_format("Chat request message must have a role, received: {}", received_role)
+            missing_role_error = _core_ai_error_response(missing_role_text)
+            raise missing_role_error
+        else:
+            pass
+        is_system = _core_eq(role, "system")
+        is_user = _core_eq(role, "user")
+        is_assistant = _core_eq(role, "assistant")
+        is_function = _core_eq(role, "function")
+        valid_left = _core_or(is_system, is_user)
+        valid_right = _core_or(is_assistant, is_function)
+        valid_role = _core_or(valid_left, valid_right)
+        invalid_role = _core_not(valid_role)
+        if invalid_role:
+            role_json = _core_json_pretty(role)
+            message_text = _core_string_format("Unsupported message role: {}", role_json)
+            error = _core_ai_error_response(message_text)
+            raise error
+        else:
+            pass
+        content = _core_get(message, "content", None)
+        content_is_list = _core_type_is(content, "list")
+        user_items = _core_and(is_user, content_is_list)
+        if user_items:
+            item_index = 0
+            for item in content:
+                item_is_map = _core_type_is(item, "object")
+                item_is_list = _core_type_is(item, "list")
+                item_is_object = _core_or(item_is_map, item_is_list)
+                item_not_map = _core_not(item_is_object)
+                if item_not_map:
+                    item_json = _core_json_pretty(item)
+                    item_text = _core_string_format("User message content item at index {} must be an object, received: {}", item_index, item_json)
+                    item_error = _core_ai_error_response(item_text)
+                    raise item_error
+                else:
+                    pass
+                item_type = _core_get(item, "type", None)
+                item_type_is_text = _core_type_is(item_type, "string")
+                item_type_given = False
+                if item_type_is_text:
+                    item_type_given = _core_ne(item_type, "")
+                else:
+                    pass
+                item_type_missing = _core_not(item_type_given)
+                if item_type_missing:
+                    received_type = "undefined"
+                    if item_type_is_text:
+                        received_type = _core_json_pretty(item_type)
+                    else:
+                        pass
+                    type_text = _core_string_format("User message content item at index {} must have a type, received: {}", item_index, received_type)
+                    type_error = _core_ai_error_response(type_text)
+                    raise type_error
+                else:
+                    pass
+                is_document = _core_eq(item_type, "document")
+                if is_document:
+                    _validate_document_input(item)
+                else:
+                    pass
+                next_item_index = _core_add(item_index, 1)
+                item_index = next_item_index
+        else:
+            pass
+        empty_function_calls = []
+        function_calls_snake = _core_get(message, "function_calls", empty_function_calls)
+        function_calls = _core_get(message, "functionCalls", function_calls_snake)
+        thought = _core_get(message, "thought", None)
+        has_content = _core_truthy(content)
+        has_calls = _core_truthy(function_calls)
+        has_thought = _core_truthy(thought)
+        has_assistant_payload = _core_or(has_content, has_calls)
+        has_assistant_payload = _core_or(has_assistant_payload, has_thought)
+        images = _core_get(message, "images", None)
+        has_images = _core_truthy(images)
+        thought_blocks_snake = _core_get(message, "thought_blocks", empty_function_calls)
+        thought_blocks = _core_get(message, "thoughtBlocks", thought_blocks_snake)
+        has_thought_blocks = _core_truthy(thought_blocks)
+        has_assistant_payload = _core_or(has_assistant_payload, has_images)
+        has_assistant_payload = _core_or(has_assistant_payload, has_thought_blocks)
+        missing_assistant_payload = _core_not(has_assistant_payload)
+        bad_assistant = _core_and(is_assistant, missing_assistant_payload)
+        if bad_assistant:
+            error = _core_ai_error_response("Assistant content is required when no tool calls are provided")
+            raise error
+        else:
+            pass
+    return None
 
 
 def google_decisions_build_chat_request(request: Any, options: Any) -> Any:
@@ -6481,12 +6481,6 @@ def normalize_stream_delta(raw: Any, state: Any) -> AxChatResponse:
     return response
 
 
-def build_embed_request(service: AxAIService, request: AxEmbedRequest, options: Any = None) -> Any:
-    _core_coverage_mark("build_embed_request")
-    payload = openai_build_embed_request(request)
-    return payload
-
-
 def typesafe_build_chat_request(request: Any, options: Any) -> Any:
     _core_coverage_mark("typesafe_build_chat_request")
     empty_map = {}
@@ -6816,6 +6810,12 @@ def typesafe_build_chat_request(request: Any, options: Any) -> Any:
     else:
         pass
     typesafe_validate_request(payload)
+    return payload
+
+
+def build_embed_request(service: AxAIService, request: AxEmbedRequest, options: Any = None) -> Any:
+    _core_coverage_mark("build_embed_request")
+    payload = openai_build_embed_request(request)
     return payload
 
 
@@ -8215,6 +8215,38 @@ def _openai_normalize_choice_impl(choice: Any, raw: Any, reasoning_content_mode:
     return out
 
 
+def google_decisions_space(unit: Any) -> bool:
+    _core_coverage_mark("google_decisions_space")
+    spaces = []
+    spaces.append(9)
+    spaces.append(10)
+    spaces.append(11)
+    spaces.append(12)
+    spaces.append(13)
+    spaces.append(32)
+    spaces.append(160)
+    spaces.append(5760)
+    spaces.append(8192)
+    spaces.append(8193)
+    spaces.append(8194)
+    spaces.append(8195)
+    spaces.append(8196)
+    spaces.append(8197)
+    spaces.append(8198)
+    spaces.append(8199)
+    spaces.append(8200)
+    spaces.append(8201)
+    spaces.append(8202)
+    spaces.append(8232)
+    spaces.append(8233)
+    spaces.append(8239)
+    spaces.append(8287)
+    spaces.append(12288)
+    spaces.append(65279)
+    space = _core_contains(spaces, unit)
+    return space
+
+
 def _chat_result_to_completion(result: Any, fallback_index: number) -> Any:
     _core_coverage_mark("_chat_result_to_completion")
     content = _core_get(result, "content", "")
@@ -8294,38 +8326,6 @@ def _chat_result_to_completion(result: Any, fallback_index: number) -> Any:
         pass
     _ai_merge_citation_metadata(completion, result)
     return completion
-
-
-def google_decisions_space(unit: Any) -> bool:
-    _core_coverage_mark("google_decisions_space")
-    spaces = []
-    spaces.append(9)
-    spaces.append(10)
-    spaces.append(11)
-    spaces.append(12)
-    spaces.append(13)
-    spaces.append(32)
-    spaces.append(160)
-    spaces.append(5760)
-    spaces.append(8192)
-    spaces.append(8193)
-    spaces.append(8194)
-    spaces.append(8195)
-    spaces.append(8196)
-    spaces.append(8197)
-    spaces.append(8198)
-    spaces.append(8199)
-    spaces.append(8200)
-    spaces.append(8201)
-    spaces.append(8202)
-    spaces.append(8232)
-    spaces.append(8233)
-    spaces.append(8239)
-    spaces.append(8287)
-    spaces.append(12288)
-    spaces.append(65279)
-    space = _core_contains(spaces, unit)
-    return space
 
 
 def typesafe_response_context(payload: Any, options: Any, request: Any) -> Any:
@@ -8966,6 +8966,56 @@ def ai_context_cache_recovery(current_entry: Any, cache_name: str, external_regi
     return out
 
 
+def openai_normalize_error(status: int, body: Any, request: Any = None, options: Any = None) -> AxAIServiceError:
+    _core_coverage_mark("openai_normalize_error")
+    error_request = _ai_error_request(request, options)
+    message = body
+    code = _core_none()
+    body_is_object = _core_type_is(body, "object")
+    if body_is_object:
+        error_body = _core_get(body, "error", body)
+        error_is_object = _core_type_is(error_body, "object")
+        if error_is_object:
+            body_text = _core_string_str(body)
+            message_value = _core_get(error_body, "message", body_text)
+            code_value = _core_get(error_body, "code", None)
+            message = message_value
+            code = code_value
+        else:
+            message_value = _core_string_str(error_body)
+            message = message_value
+    else:
+        pass
+    is_401 = _core_eq(status, 401)
+    is_403 = _core_eq(status, 403)
+    is_auth = _core_or(is_401, is_403)
+    if is_auth:
+        error = _core_ai_error_auth(message, status, code, body, error_request)
+        return error
+    else:
+        pass
+    is_408 = _core_eq(status, 408)
+    is_504 = _core_eq(status, 504)
+    is_timeout = _core_or(is_408, is_504)
+    if is_timeout:
+        error = _core_ai_error_timeout(message, status, code, body, error_request, True)
+        return error
+    else:
+        pass
+    is_429 = _core_eq(status, 429)
+    is_500 = _core_eq(status, 500)
+    is_502 = _core_eq(status, 502)
+    is_503 = _core_eq(status, 503)
+    is_529 = _core_eq(status, 529)
+    retry_left = _core_or(is_429, is_500)
+    retry_right = _core_or(is_502, is_503)
+    retry_some = _core_or(retry_left, retry_right)
+    retry_more = _core_or(retry_some, is_504)
+    retryable = _core_or(retry_more, is_529)
+    error = _core_ai_error_status(message, status, code, body, error_request, retryable)
+    return error
+
+
 def ai_gemini_cache_ops(cache_name: str, ttl_seconds: number, api_key: str, model: str, create_body: Any, options: Any) -> Any:
     _core_coverage_mark("ai_gemini_cache_ops")
     ttl = _core_string_format("{}s", ttl_seconds)
@@ -9031,56 +9081,6 @@ def ai_gemini_cache_ops(cache_name: str, ttl_seconds: number, api_key: str, mode
     out["update"] = update
     out["delete"] = delete_op
     return out
-
-
-def openai_normalize_error(status: int, body: Any, request: Any = None, options: Any = None) -> AxAIServiceError:
-    _core_coverage_mark("openai_normalize_error")
-    error_request = _ai_error_request(request, options)
-    message = body
-    code = _core_none()
-    body_is_object = _core_type_is(body, "object")
-    if body_is_object:
-        error_body = _core_get(body, "error", body)
-        error_is_object = _core_type_is(error_body, "object")
-        if error_is_object:
-            body_text = _core_string_str(body)
-            message_value = _core_get(error_body, "message", body_text)
-            code_value = _core_get(error_body, "code", None)
-            message = message_value
-            code = code_value
-        else:
-            message_value = _core_string_str(error_body)
-            message = message_value
-    else:
-        pass
-    is_401 = _core_eq(status, 401)
-    is_403 = _core_eq(status, 403)
-    is_auth = _core_or(is_401, is_403)
-    if is_auth:
-        error = _core_ai_error_auth(message, status, code, body, error_request)
-        return error
-    else:
-        pass
-    is_408 = _core_eq(status, 408)
-    is_504 = _core_eq(status, 504)
-    is_timeout = _core_or(is_408, is_504)
-    if is_timeout:
-        error = _core_ai_error_timeout(message, status, code, body, error_request, True)
-        return error
-    else:
-        pass
-    is_429 = _core_eq(status, 429)
-    is_500 = _core_eq(status, 500)
-    is_502 = _core_eq(status, 502)
-    is_503 = _core_eq(status, 503)
-    is_529 = _core_eq(status, 529)
-    retry_left = _core_or(is_429, is_500)
-    retry_right = _core_or(is_502, is_503)
-    retry_some = _core_or(retry_left, retry_right)
-    retry_more = _core_or(retry_some, is_504)
-    retryable = _core_or(retry_more, is_529)
-    error = _core_ai_error_status(message, status, code, body, error_request, retryable)
-    return error
 
 
 def provider_normalize_profile(profile: str) -> str:
@@ -9812,6 +9812,67 @@ def ai_verbose_stream_log(status: int) -> str:
     return text
 
 
+def _provider_features_support(features: Any, path: str) -> bool:
+    _core_coverage_mark("_provider_features_support")
+    media = _core_get(features, "media", None)
+    caching = _core_get(features, "caching", None)
+    is_functions = _core_eq(path, "functions")
+    if is_functions:
+        value = _core_get(features, "functions", False)
+        return value
+    else:
+        pass
+    is_streaming = _core_eq(path, "streaming")
+    if is_streaming:
+        value_streaming = _core_get(features, "streaming", False)
+        return value_streaming
+    else:
+        pass
+    is_images = _core_eq(path, "images")
+    if is_images:
+        images = _core_get(media, "images", None)
+        value_images = _core_get(images, "supported", False)
+        return value_images
+    else:
+        pass
+    is_audio = _core_eq(path, "audio")
+    if is_audio:
+        audio = _core_get(media, "audio", None)
+        value_audio = _core_get(audio, "supported", False)
+        return value_audio
+    else:
+        pass
+    is_audio_output = _core_eq(path, "audio_output")
+    if is_audio_output:
+        audio = _core_get(media, "audio", None)
+        output = _core_get(audio, "output", None)
+        supported = _core_get(output, "supported", False)
+        return supported
+    else:
+        pass
+    is_files = _core_eq(path, "files")
+    if is_files:
+        files = _core_get(media, "files", None)
+        value_files = _core_get(files, "supported", False)
+        return value_files
+    else:
+        pass
+    is_urls = _core_eq(path, "urls")
+    if is_urls:
+        urls = _core_get(media, "urls", None)
+        value_urls = _core_get(urls, "supported", False)
+        return value_urls
+    else:
+        pass
+    is_caching = _core_eq(path, "caching")
+    if is_caching:
+        value_caching = _core_get(caching, "supported", False)
+        return value_caching
+    else:
+        pass
+    return False
+
+
 def _chat_result_function_call_problems(result: Any, result_index: number) -> Any:
     _core_coverage_mark("_chat_result_function_call_problems")
     empty = []
@@ -9996,67 +10057,6 @@ def _chat_result_function_call_problems(result: Any, result_index: number) -> An
     out["unnamed"] = unnamed
     out["call"] = call_problem
     return out
-
-
-def _provider_features_support(features: Any, path: str) -> bool:
-    _core_coverage_mark("_provider_features_support")
-    media = _core_get(features, "media", None)
-    caching = _core_get(features, "caching", None)
-    is_functions = _core_eq(path, "functions")
-    if is_functions:
-        value = _core_get(features, "functions", False)
-        return value
-    else:
-        pass
-    is_streaming = _core_eq(path, "streaming")
-    if is_streaming:
-        value_streaming = _core_get(features, "streaming", False)
-        return value_streaming
-    else:
-        pass
-    is_images = _core_eq(path, "images")
-    if is_images:
-        images = _core_get(media, "images", None)
-        value_images = _core_get(images, "supported", False)
-        return value_images
-    else:
-        pass
-    is_audio = _core_eq(path, "audio")
-    if is_audio:
-        audio = _core_get(media, "audio", None)
-        value_audio = _core_get(audio, "supported", False)
-        return value_audio
-    else:
-        pass
-    is_audio_output = _core_eq(path, "audio_output")
-    if is_audio_output:
-        audio = _core_get(media, "audio", None)
-        output = _core_get(audio, "output", None)
-        supported = _core_get(output, "supported", False)
-        return supported
-    else:
-        pass
-    is_files = _core_eq(path, "files")
-    if is_files:
-        files = _core_get(media, "files", None)
-        value_files = _core_get(files, "supported", False)
-        return value_files
-    else:
-        pass
-    is_urls = _core_eq(path, "urls")
-    if is_urls:
-        urls = _core_get(media, "urls", None)
-        value_urls = _core_get(urls, "supported", False)
-        return value_urls
-    else:
-        pass
-    is_caching = _core_eq(path, "caching")
-    if is_caching:
-        value_caching = _core_get(caching, "supported", False)
-        return value_caching
-    else:
-        pass
-    return False
 
 
 def provider_route_preprocess_request(features: Any, request: Any, processing: Any) -> Any:

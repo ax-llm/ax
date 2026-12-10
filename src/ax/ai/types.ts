@@ -219,6 +219,34 @@ export type AxUsageContext = {
   attributes?: Record<string, string | number | boolean>;
 };
 
+/**
+ * Which part of an agent run a model request belongs to.
+ *
+ * `AxAgent` attaches one to every stage model call it makes, through
+ * `AxAIServiceOptions.stageIdentity`, so an `AxAIService` can route,
+ * meter or record calls by stage without reading the prompt. Ax sets it per
+ * call; it is never inherited by child agents or tool calls, which carry their
+ * own.
+ */
+export type AxStageIdentity = Readonly<{
+  /** The agent's execution path: `root`, or `root/<child>` for a child agent. */
+  agentId: string;
+  /**
+   * The pipeline stage, or `summarizer` for the agent's own trajectory and
+   * tombstone summaries. Applications may add their own stage names.
+   */
+  stage: 'distiller' | 'executor' | 'responder' | 'summarizer' | (string & {});
+  /** The same component id the agent's trace events use: `agent.stage.<stage>`. */
+  componentId: string;
+  /**
+   * The stage's turn within this run, from 0. Retries of one turn share it.
+   * For `summarizer`, the number of summarizer calls the run made before it.
+   */
+  turn: number;
+  /** The run id from `usageContext.runId`, when the caller set one. */
+  runId?: string;
+}>;
+
 /** A normalized usage event emitted once for a completed AI operation. */
 export type AxUsageEvent = {
   operation: 'chat' | 'embed';
@@ -1278,6 +1306,15 @@ export type AxAIServiceOptions = {
    * shallow-merged with per-call keys taking precedence.
    */
   usageContext?: AxUsageContext;
+
+  /**
+   * Which agent stage, turn and run this request belongs to.
+   *
+   * Set by `AxAgent` on each stage model call; read it in a custom
+   * `AxAIService` to route or record calls per stage. Not inherited by nested
+   * programs.
+   */
+  stageIdentity?: AxStageIdentity;
 
   /** Hide system prompt in debug output (for cleaner logs). */
   debugHideSystemPrompt?: boolean;

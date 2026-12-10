@@ -445,6 +445,7 @@ var coreIntrinsicJava = map[CoreIntrinsic]string{
 	IntrinsicAgentMemorySearch:         "Core.agentMemorySearch",
 	IntrinsicAgentSkillSearch:          "Core.agentSkillSearch",
 	IntrinsicAgentObserverNotify:       "Core.agentObserverNotify",
+	IntrinsicAgentTurnRecordEmit:       "Core.agentTurnRecordEmit",
 	IntrinsicAgentTranscribe:           "Core.agentTranscribe",
 	IntrinsicAgentCallableInvoke:       "Core.agentCallableInvoke",
 	IntrinsicAgentCallableGroup:        "Core.agentCallableInvokeGroup",

@@ -636,6 +636,20 @@ Value ScriptedCodeSession::patch_globals(Value snapshot, Value options) {
   return snapshot_globals(options);
 }
 
+// Every scripted-runtime step whose expected_code differs from the code the
+// agent ran, for the fixture now running. The agent may absorb the failed step
+// and recover on a later reply, so the fixture fails afterwards unless it
+// declares the mismatches (expected_code_mismatches).
+static std::mutex code_mismatches_mutex;
+static std::vector<std::string> code_mismatches;
+
+static std::vector<std::string> take_code_mismatches() {
+  std::lock_guard<std::mutex> lock(code_mismatches_mutex);
+  std::vector<std::string> out;
+  out.swap(code_mismatches);
+  return out;
+}
+
 Value ScriptedCodeSession::execute(Value code, Value options) {
   if (closed) return object({{"is_error", true}, {"error_category", "session_closed"}, {"error", "session closed"}});
   if (runtime->script.empty()) throw AxError("fixture", "scripted runtime exhausted");
@@ -643,6 +657,10 @@ Value ScriptedCodeSession::execute(Value code, Value options) {
   runtime->script.erase(runtime->script.begin());
   Value expected = Core::get(step, "expected_code", Value());
   if (!expected.is_null() && display(expected) != display(code)) {
+    {
+      std::lock_guard<std::mutex> lock(code_mismatches_mutex);
+      code_mismatches.push_back("expected code " + stringify(expected) + ", got " + stringify(code));
+    }
     throw AxError("fixture", "expected code " + display(expected) + ", got " + display(code));
   }
   Value expected_options = Core::get(step, "expected_options_subset", Value());
@@ -2170,6 +2188,7 @@ static Value verification_instruments_summary() {
 }
 
 static void assert_agent_trace(AxAgent& ag, Value fixture);
+static void assert_agent_turn_records(AxAgent& ag, Value fixture, Value turn_records);
 
 // Prompt-parity gate (G3): build a real agent and assert the RLM stage instructions
 // were rendered into agent state. A hollow agent has empty description keys, so this
@@ -2460,6 +2479,8 @@ static void run_agent_forward(Value fixture) {
   client.transcribe_responses = as_array(Core::get(fixture, "transcribe_responses", Value::array()));
   Value agent_options = Core::get(fixture, "options", Value::object());
   Value semantic_observer_transcript = Value::array();
+  // The turn records the run hands onTurnRecord, in call order.
+  Value turn_records = Value::array();
   bool semantic_observers_enabled = !Core::get(fixture, "expected_observer_transcript").is_null();
   auto install_semantic_observer = [&](Value& target, const std::string& key, const std::string& label, bool throws_error) {
     if (!semantic_observers_enabled || Core::get(target, key).is_null()) return;
@@ -2636,6 +2657,13 @@ static void run_agent_forward(Value fixture) {
       install_semantic_observer(forward_options, "onUsedMemories", "forward.used_memories", false);
       if (run_control_handle) Core::set(forward_options, "control", run_control_handle->value());
       if (!forward_runtime.is_null()) Core::set(forward_options, "runtime", forward_runtime);
+      if (!Core::get(fixture, "expected_turn_records").is_null() || !Core::get(fixture, "turn_record_error").is_null() || !Core::get(fixture, "expected_turn_record_identities").is_null()) {
+        Value failure = Core::get(fixture, "turn_record_error");
+        Core::set(forward_options, "onTurnRecord", register_agent_observer([&turn_records, failure](Value record) {
+          if (!failure.is_null()) throw AxError("runtime", display(failure));
+          Core::append(turn_records, record);
+        }));
+      }
       if (streaming) {
         Value stop_after = Core::get(fixture, "stop_after_deltas");
         output = ag->streaming_forward(client, Core::get(fixture, "input", Value::object()), forward_options, [&](const AxGenDelta& delta) {
@@ -2668,7 +2696,11 @@ static void run_agent_forward(Value fixture) {
       if (!clarification) throw AxError("fixture", std::string("expected a clarification error, got ") + error.what());
       assert_subset(clarification->state, Core::get(fixture, "expected_clarification_state"), "clarification state");
     }
-    if (ag) assert_agent_trace(*ag, fixture);
+    if (ag) {
+      assert_agent_trace(*ag, fixture);
+      // A run that fails still hands over a record for every call.
+      assert_agent_turn_records(*ag, fixture, turn_records);
+    }
     assert_agent_run_projections(fixture, ag.get(), client.requests, stream_deltas, control_events(), observer_calls, observer_marks);
     assert_request_roles(fixture, client);
     return;
@@ -2684,6 +2716,23 @@ static void run_agent_forward(Value fixture) {
   if (!expected_all_chat_options.is_null()) {
     if (client.chat_options.empty()) throw AxError("fixture", "fixture expected chat options but none were recorded");
     for (size_t index = 0; index < client.chat_options.size(); ++index) assert_subset(client.chat_options[index], expected_all_chat_options, "chat options " + std::to_string(index));
+  }
+  // The stage identity each chat call carried, in call order.
+  Value expected_stage_identities = Core::get(fixture, "expected_chat_stage_identities");
+  if (!expected_stage_identities.is_null()) {
+    Value identities = Value::array();
+    for (const auto& options : client.chat_options) {
+      Value identity = Core::get(options, "stageIdentity");
+      if (identity.is_null()) identity = Core::get(options, "stage_identity");
+      Core::append(identities, identity);
+    }
+    assert_equal(identities, expected_stage_identities, "chat stage identities");
+  }
+  assert_agent_turn_records(*ag, fixture, turn_records);
+  Value expected_reply_contracts = Core::get(fixture, "expected_reply_contracts", Value::object());
+  for (const auto& stage : std::vector<std::string>{"executor", "distiller"}) {
+    Value expected_contract = Core::get(expected_reply_contracts, stage);
+    if (!expected_contract.is_null()) assert_equal(ag->get_reply_contract(stage), expected_contract, stage + " reply contract");
   }
   Value exact_projection = Core::get(fixture, "exact_observable_projection", Value::object());
   if (!Core::get(exact_projection, "stateRoundtrip").is_null()) assert_equal(state_roundtrip_projection, Core::get(exact_projection, "stateRoundtrip"), "exact agent state roundtrip projection");
@@ -2828,6 +2877,42 @@ static void run_agent_forward(Value fixture) {
   if (!Core::get(fixture, "expected_action_log_subset").is_null()) assert_list_subset(Core::get(exported, "action_log", Value::array()), Core::get(fixture, "expected_action_log_subset"), "action log");
   if (runtime && !Core::get(fixture, "expected_executed").is_null()) assert_equal(Value(runtime->executed), Core::get(fixture, "expected_executed"), "executed code");
   assert_agent_trace(*ag, fixture);
+}
+
+static void assert_agent_turn_records(AxAgent& ag, Value fixture, Value turn_records) {
+  Value expected_turn_records = Core::get(fixture, "expected_turn_records");
+  if (!expected_turn_records.is_null()) assert_equal(turn_records, expected_turn_records, "turn records");
+  // The stage identity of each turn record, in order.
+  Value expected_identities = Core::get(fixture, "expected_turn_record_identities");
+  if (!expected_identities.is_null()) {
+    Value identities = Value::array();
+    for (const auto& record : Core::iter(turn_records)) Core::append(identities, Core::get(record, "identity"));
+    assert_equal(identities, expected_identities, "turn record identities");
+  }
+  Value expected = Core::get(fixture, "expected_logged_session_options");
+  if (expected.is_null()) return;
+  // With onTurnRecord set, each logged create_session entry, in the action
+  // log and in the trace, keeps the run's JSON options without the
+  // callback's handle.
+  Value trace = ag.export_trace();
+  Value payloads = Value::array();
+  for (const auto& event : Core::iter(Core::get(trace, "events", Value::array()))) {
+    Value payload = Core::get(event, "payload");
+    if (payload.is_object()) Core::append(payloads, payload);
+  }
+  for (const auto& [label, entries] : std::vector<std::pair<std::string, Value>>{{"action log", ag.get_action_log()}, {"trace", payloads}}) {
+    size_t logged = 0;
+    for (const auto& entry : Core::iter(entries)) {
+      if (display(Core::get(entry, "action", "")) != "create_session") continue;
+      ++logged;
+      Value options = Core::get(entry, "options", Value::object());
+      assert_subset(options, expected, label + " create_session options");
+      for (const std::string key : {"onTurnRecord", "on_turn_record"}) {
+        if (Core::truthy(Core::map_contains(options, key))) throw AxError("fixture", label + " create_session options log " + key);
+      }
+    }
+    if (logged == 0) throw AxError("fixture", label + " has no create_session entry");
+  }
 }
 
 static void assert_agent_trace(AxAgent& ag, Value fixture) {
@@ -4621,6 +4706,7 @@ static void run(Value fixture) {
       real_wait ? std::function<void(double)>() : std::function<void(double)>([delays](double delay) { delays->push_back(delay); }),
       random.is_null() ? std::function<double()>() : std::function<double()>([random] { return Core::number(random); }),
       now.is_null() ? std::function<double()>() : std::function<double()>([now] { return Core::number(now); }));
+  take_code_mismatches();
   try {
     run_with_deprecations(fixture);
   } catch (...) {
@@ -4628,6 +4714,14 @@ static void run(Value fixture) {
     throw;
   }
   set_request_retry_hooks({}, {}, {});
+  std::vector<std::string> mismatches = take_code_mismatches();
+  Value declared = Core::get(fixture, "expected_code_mismatches");
+  std::size_t expected_mismatches = declared.is_null() ? 0 : static_cast<std::size_t>(Core::number(declared));
+  if (mismatches.size() != expected_mismatches) {
+    std::string got;
+    for (std::size_t index = 0; index < mismatches.size(); ++index) got += (index ? "; " : "") + mismatches[index];
+    throw std::runtime_error("scripted runtime code mismatches: expected " + std::to_string(expected_mismatches) + ", got " + std::to_string(mismatches.size()) + ": " + got);
+  }
   Value expected = Core::get(fixture, "expected_retry_delays_ms");
   if (expected.is_null()) return;
   const Array& want = as_array(expected);

@@ -142,6 +142,12 @@ import type {
   AxAgentStageVariant,
 } from './agent/agentInternal/stagePolicy.js';
 import type {
+  AxAgentReplyContract,
+  AxAgentTurnRecordCallback,
+  AxTurnRecord,
+  AxTurnRecordExecution,
+} from './agent/agentInternal/turnRecords.js';
+import type {
   AxAgentContextEvent,
   AxAgentContextPressure,
   AxAgentContextStage,
@@ -210,6 +216,13 @@ import {
   type AxRuntimePrimitiveStage,
   axRuntimePrimitives,
 } from './agent/runtimePrimitives.js';
+import {
+  type AxStepRequest,
+  type AxStepResponse,
+  AxStepServer,
+  type AxStepServerAgent,
+  type AxStepServerOptions,
+} from './agent/stepServer.js';
 import type {
   AxSynthesizerInit,
   AxSynthesizerOptions,
@@ -711,6 +724,7 @@ import type {
   AxRuntimeHooks,
   AxServiceTier,
   AxServiceTierPricing,
+  AxStageIdentity,
   AxStructuredOutputMode,
   AxStructuredOutputRung,
   AxThoughtBlockItem,
@@ -857,6 +871,11 @@ import {
   axGetMetricsConfig,
   axUpdateMetricsConfig,
 } from './dsp/metrics.js';
+import type {
+  AxModelCall,
+  AxModelCallFunctionCall,
+  AxModelCallOutputContract,
+} from './dsp/modelCallRecorder.js';
 import {
   type AxOptimizableComponent,
   type AxOptimizableValidator,
@@ -1572,6 +1591,7 @@ export type {
   AxAgentRecursiveTraceNode,
   AxAgentRecursiveTurn,
   AxAgentRecursiveUsage,
+  AxAgentReplyContract,
   AxAgentRuntimeCompletionState,
   AxAgentRuntimeExecutionContext,
   AxAgentRuntimeInputState,
@@ -1589,6 +1609,7 @@ export type {
   AxAgentStructuredClarification,
   AxAgentTestCompletionPayload,
   AxAgentTestResult,
+  AxAgentTurnRecordCallback,
   AxAgentUsage,
   AxAgentUsedMemoriesCallback,
   AxAgentUsedMemory,
@@ -2216,6 +2237,9 @@ export type {
   AxMetricFnArgs,
   AxMetricsConfig,
   AxMockAIServiceConfig,
+  AxModelCall,
+  AxModelCallFunctionCall,
+  AxModelCallOutputContract,
   AxModelConfig,
   AxModelInfo,
   AxModelInfoWithProvider,
@@ -2313,9 +2337,14 @@ export type {
   AxSpeechRequest,
   AxSpeechResponse,
   AxStageDefinitionBuildOptions,
+  AxStageIdentity,
   AxStageOptions,
   AxStepContext,
   AxStepHooks,
+  AxStepRequest,
+  AxStepResponse,
+  AxStepServerAgent,
+  AxStepServerOptions,
   AxStepUsage,
   AxStreamingAssertion,
   AxStreamingEvent,
@@ -2335,6 +2364,8 @@ export type {
   AxTranscriptionResponse,
   AxTranscriptionSegment,
   AxTunable,
+  AxTurnRecord,
+  AxTurnRecordExecution,
   AxTypedExample,
   AxUCPAttribution,
   AxUCPBuyerContext,
@@ -2501,6 +2532,7 @@ export {
   AxRunControl,
   AxSignature,
   AxSignatureBuilder,
+  AxStepServer,
   AxStopFunctionCallException,
   AxStreamingAssertionError,
   AxStringUtil,

@@ -1,0 +1,114 @@
+{
+  "expected_chat_stage_identities": [
+    {
+      "agentId": "root",
+      "componentId": "agent.stage.distiller",
+      "runId": "run-7",
+      "stage": "distiller",
+      "turn": 0
+    },
+    {
+      "agentId": "root",
+      "componentId": "agent.stage.executor",
+      "runId": "run-7",
+      "stage": "executor",
+      "turn": 0
+    },
+    {
+      "agentId": "root",
+      "componentId": "agent.stage.executor",
+      "runId": "run-7",
+      "stage": "executor",
+      "turn": 1
+    },
+    {
+      "agentId": "root",
+      "componentId": "agent.stage.responder",
+      "runId": "run-7",
+      "stage": "responder",
+      "turn": 0
+    }
+  ],
+  "expected_output": {
+    "answer": "Refunds take 30 days."
+  },
+  "expected_request_count": 4,
+  "expected_request_roles": [
+    ["system", "user"],
+    ["system", "user"],
+    ["system", "user"],
+    ["system", "user"]
+  ],
+  "expected_transcript": [
+    "request:distiller",
+    "request:executor",
+    "request:executor",
+    "request:responder"
+  ],
+  "features": {
+    "functions": false,
+    "streaming": true,
+    "structured_outputs": false
+  },
+  "forward_options": {
+    "usageContext": {
+      "runId": "run-7"
+    }
+  },
+  "input": {
+    "question": "How long do refunds take?"
+  },
+  "kind": "agent_forward",
+  "name": "agent-forward-stage-identity",
+  "options": {
+    "directResponse": "off",
+    "runtime": {
+      "language": "JavaScript"
+    }
+  },
+  "responses": [
+    {
+      "content": "{\"javascriptCode\":\"final(\\\"Answer the question\\\", {})\"}"
+    },
+    {
+      "content": "{\"javascriptCode\":\"lookupPolicy()\"}"
+    },
+    {
+      "content": "{\"javascriptCode\":\"final(\\\"Answer the question\\\", {policy: \\\"Refunds take 30 days.\\\"})\"}"
+    },
+    {
+      "content": "Answer: Refunds take 30 days."
+    }
+  ],
+  "runtime_script": [
+    {
+      "expected_code": "final(\"Answer the question\", {})",
+      "result": {
+        "args": ["Answer the question", {}],
+        "type": "final"
+      }
+    },
+    {
+      "expected_code": "lookupPolicy()",
+      "result": {
+        "error": "lookupPolicy is not defined",
+        "error_category": "runtime_error",
+        "is_error": true,
+        "kind": "error"
+      }
+    },
+    {
+      "expected_code": "final(\"Answer the question\", {policy: \"Refunds take 30 days.\"})",
+      "result": {
+        "args": [
+          "Answer the question",
+          {
+            "policy": "Refunds take 30 days."
+          }
+        ],
+        "type": "final"
+      }
+    }
+  ],
+  "signature": "question:string -> answer:string"
+}

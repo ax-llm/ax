@@ -782,6 +782,45 @@ var javaAxMCPWebSocketTransport string
 //go:embed templates/python/pyTypesafeMCPTest.py
 var pyTypesafeMCPTest string
 
+//go:embed templates/python/pyTrain.py
+var pyTrain string
+
+//go:embed templates/python/pyTrainTRL.py
+var pyTrainTRL string
+
+//go:embed templates/python/pyTrainVerl.py
+var pyTrainVerl string
+
+//go:embed templates/python/pyTrainTinker.py
+var pyTrainTinker string
+
+//go:embed templates/python/pyTrainTest.py
+var pyTrainTest string
+
+//go:embed templates/python/pyTrainTRLTest.py
+var pyTrainTRLTest string
+
+//go:embed templates/python/pyTrainVerlTest.py
+var pyTrainVerlTest string
+
+//go:embed templates/python/pyTrainTinkerTest.py
+var pyTrainTinkerTest string
+
+//go:embed templates/python/pyTrainingNoKeyExample.py
+var pyTrainingNoKeyExample string
+
+//go:embed templates/python/pyTrainRemote.py
+var pyTrainRemote string
+
+//go:embed templates/python/pyTrainRemoteTest.py
+var pyTrainRemoteTest string
+
+//go:embed templates/go/goTrainStep.go.txt
+var goTrainStep string
+
+//go:embed templates/go/goTrainStepTest.go.txt
+var goTrainStepTest string
+
 //go:embed templates/go/goTypesafeMCPTest.go.txt
 var goTypesafeMCPTest string
 

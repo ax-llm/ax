@@ -1785,6 +1785,18 @@ final class Core {
     }
     return null;
   }
+  /** Hands one turn record to the run's onTurnRecord callback (a Consumer of the record map). Unlike the observers, its exceptions end the run. */
+  static Object agentTurnRecordEmit(Object forwardOptionsValue, Object record) {
+    Map<String, Object> forwardOptions = asMap(forwardOptionsValue);
+    Object callback = forwardOptions.get("on_turn_record");
+    if (callback == null) callback = forwardOptions.get("onTurnRecord");
+    if (callback instanceof java.util.function.Consumer<?> consumer) {
+      @SuppressWarnings("unchecked")
+      java.util.function.Consumer<Object> observer = (java.util.function.Consumer<Object>) consumer;
+      observer.accept(ownedCopy(record));
+    }
+    return null;
+  }
   static Object agentCallableInvoke(Object state, Object request, Object optionsArg) {
     Map<String, Object> options = asMap(get(state, "options", Map.of()));
     String qualified = String.valueOf(get(request, "qualified_name", get(request, "name", "")));

@@ -53,6 +53,25 @@ set_usage_observer(Some(Arc::new(move |event| {
 - Calculate currency cost downstream against a versioned provider/model pricing table.
 - Runnable provider example: `src/examples/rust/generation/usage_observer.rs`.
 
+## Stage Identity On Model Requests
+
+Every model call an agent's distiller, executor or responder makes carries its stage identity in the options passed to the AI client's chat call, under `stageIdentity` (also `stage_identity`). A custom AI client can read it to send each stage to a different model, meter usage per stage, or hand trained stages to a trainer, without reading the prompt.
+
+- The identity is a map with `agentId` (the agent's execution path: `root`, or `root/<child>` for a child agent), `stage` (`distiller`, `executor`, `responder`, or `summarizer` for the agent's own trajectory and tombstone summaries), `componentId` (`agent.stage.<stage>`, the id the agent's trace events use), `turn` (the stage's turn in this run, from 0; retries of one turn share it; for `summarizer`, the count of the run's summarizer calls before it) and `runId` (from `usageContext.runId`, only when the caller set one).
+- The keys and values are the same in every Ax language, including TypeScript's `AxAIServiceOptions.stageIdentity`.
+- Ax sets it per call. Child agents get their own; tool calls and the other internal helper calls (`llmQuery`, context-map upkeep, playbook learning) carry none, so treat a call without one as not belonging to a pipeline stage.
+
+## Turn Records For Training
+
+Set `"onTurnRecord"` (the value `agent_turn_record_observer(|record| { ...; Ok(()) })` returns) in the agent's forward options to get one turn record for every model call the agent's distiller, executor and responder make, and for its own `summarizer` calls, in call order. Use it to build fine-tuning or reinforcement-learning data from real runs without parsing chat logs.
+
+- A record is a map with `identity` (the call's stage identity), `messages` (the exact prompt the model was shown), `functions` and `responseFormat` when the call sent them, `outputContract` (`json_schema`, `json_object`, `function` or `text`), `reply` (the model's text), `functionCalls` when it called functions, `accepted`, `correction`, `usage` when the provider reported it, and `execution` (`code`, `output`, `isError`).
+- `accepted` false means Ax refused the reply; `correction` is the text it sent back when it asked again. A run that fails still hands over a record for every call; its last refused reply has no `correction`, because no retry followed. A refused executor reply has no `execution`, because none of its code ran. A runtime error is still an accepted reply, with `isError` true. Unless the stage asks for strict JSON (a provider without native structured outputs), a reply that is neither JSON nor labelled with the code field is the code itself: plain prose runs and comes back as a runtime error, not a refusal.
+- A call that got no reply has no record, and internal helper calls (no stage identity) have none.
+- The callback runs before the agent goes on. An error it returns or throws ends the run with that error.
+- `agent.reply_contract("executor")` (or `"distiller"`) says what a distiller or executor reply must carry, as data: `language`, `codeFieldName`, `codeFieldTitle` and the stage's `outputFields` (each `name`, `title`, `isOptional`). Use it to turn a trained model's text into a reply the stage accepts.
+- Records and contracts are the same in every Ax language, including TypeScript's `onTurnRecord` and `getReplyContract`.
+
 ## Relevant API Surface
 
 - AxAI: `ai`, `google_gemini_decisions`, `AxAIGoogleGeminiDecisionsClient`, `openai_decisions`, `AxAIOpenAIDecisionsClient`, `typesafe`, `AxAITypesafeClient`, `AxCancellationToken`, `AxAIServiceAbortedError`, `get_supported_ai_models`, `AxCredentialRequest`, `AxCredentialProvider`, `AxAIClient::owned_worker_factory`, `AxChatSession`, `AxChatStream`, `OpenAICompatibleClient`, `OpenAIResponsesClient`, `GoogleGeminiClient`, `AnthropicClient`, `AxUsageContext`, `AxUsageEvent`, `AxUsageObserver`, `set_usage_observer`, `AxBeforeExecutionEvent`, `AxBeforeExecution`, `AxExecutionDeniedError`, `set_before_execution`, `AxRuntimeHooks`, `AxRateLimitInfo`, `AxRateLimiter`, `AxTracer`, `AxMeter`, `AxGlobals`, `set_rate_limiter`, `set_tracer`, `set_meter`, `AxBalancer`, `AxBalancerAdaptiveStrategy`, `AxBalancerStatsStore`, `AxInMemoryBalancerStatsStore`, `create_balancer_route_stats`, `update_balancer_route_stats`, `sample_balancer_route_health`, `MultiServiceRouter`, `ProviderRouter::get_compatibility_report`, `ProviderRouter`

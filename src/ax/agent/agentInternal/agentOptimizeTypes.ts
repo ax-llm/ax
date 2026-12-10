@@ -551,6 +551,11 @@ export type AxAgentForwardOptions<T extends Readonly<AxAIService>> =
     skills?: readonly import('./skillsTypes.js').AxAgentSkillResult[];
     onUsedMemories?: import('./memoriesTypes.js').AxAgentUsedMemoriesCallback;
     onUsedSkills?: import('./skillsTypes.js').AxAgentUsedSkillsCallback;
+    /**
+     * Called once per model call the agent makes, in call order, with exactly
+     * what the model was given and wrote and whether Ax took the reply.
+     */
+    onTurnRecord?: import('./turnRecords.js').AxAgentTurnRecordCallback;
   };
 
 export type AxAgentStreamingForwardOptions<T extends Readonly<AxAIService>> =
@@ -558,6 +563,11 @@ export type AxAgentStreamingForwardOptions<T extends Readonly<AxAIService>> =
     skills?: readonly import('./skillsTypes.js').AxAgentSkillResult[];
     onUsedMemories?: import('./memoriesTypes.js').AxAgentUsedMemoriesCallback;
     onUsedSkills?: import('./skillsTypes.js').AxAgentUsedSkillsCallback;
+    /**
+     * Called once per model call the agent makes, in call order, with exactly
+     * what the model was given and wrote and whether Ax took the reply.
+     */
+    onTurnRecord?: import('./turnRecords.js').AxAgentTurnRecordCallback;
   };
 
 export type AxStageOptions = Partial<

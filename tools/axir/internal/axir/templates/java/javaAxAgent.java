@@ -498,6 +498,17 @@ public final class AxAgent implements AxProgram {
     return Core.asMap(Core._agent_export_runtime_state(state));
   }
 
+  /**
+   * What a distiller or executor reply must carry, as data: language,
+   * codeFieldName, codeFieldTitle and the stage's outputFields (each name,
+   * title, isOptional), as TypeScript's getReplyContract.
+   *
+   * @param stage "executor" or "distiller"
+   */
+  public Map<String, Object> getReplyContract(String stage) {
+    return Core.asMap(Core._agent_reply_contract(state, stage));
+  }
+
   public Map<String, Object> restoreRuntimeState(Map<String, Object> snapshot) {
     return Core.asMap(Core._agent_restore_runtime_state(state, snapshot == null ? Map.of() : snapshot));
   }

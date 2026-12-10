@@ -2749,8 +2749,15 @@ module @ax.agent version "0.1" {
       core.if %show_no_output {
         %output = core.let "(no output)"
       }
-      core.if %full_is_error {
-        %full_error = core.get %entry["error"] default ""
+      // An error entry whose message is its output (a refused reply's
+      // policy note) has no separate error to add, as in TS.
+      %full_error = core.get %entry["error"] default ""
+      %has_full_error = core.call intrinsic.ne(%full_error, "")
+      %show_full_error = core.call intrinsic.and(%full_is_error, %has_full_error)
+      %full_output_empty = core.call intrinsic.eq(%output, "")
+      %empty_error_output = core.call intrinsic.and(%full_is_error, %full_output_empty)
+      %show_full_error = core.call intrinsic.or(%show_full_error, %empty_error_output)
+      core.if %show_full_error {
         %full_err_text = core.call intrinsic.string.format("[runtime error] {}", %full_error)
         %full_output_has = core.call intrinsic.ne(%output, "")
         core.if %full_output_has {
@@ -2970,7 +2977,21 @@ module @ax.agent version "0.1" {
         core.if %pending {
           %llm_input = core.get %entry["tombstone_llm_input"] default ""
           %instruction = core.let "You are an internal AxAgent tombstone summarizer.\n\nWrite the output as exactly one concise line.\n- Start with [TOMBSTONE]:\n- Summarize the resolved error and the successful fix.\n- Mention one failed approach to avoid when possible.\n- Do not include code fences, bullet points, or extra prose.\n- Keep it roughly 20-40 tokens."
-          %tombstone = core.call @context_map_complete(%client, %instruction, %llm_input, %options)
+          %messages = core.list
+          %sys = core.map
+          core.set %sys["role"] = "system"
+          core.set %sys["content"] = %instruction
+          core.append %messages, %sys
+          %usr = core.map
+          core.set %usr["role"] = "user"
+          core.set %usr["content"] = %llm_input
+          core.append %messages, %usr
+          %request = core.map
+          core.set %request["chat_prompt"] = %messages
+          %summarizer_options = core.call @agent_summarizer_options(%state, %options)
+          %response = core.call intrinsic.ai.complete_once(%client, %request, %summarizer_options)
+          core.call @agent_summarizer_record(%summarizer_options, %options, %request, %response)
+          %tombstone = core.get %response["content"] default ""
           %has_text = core.call intrinsic.ne(%tombstone, "")
           core.if %has_text {
             core.set %entry["tombstone"] = %tombstone
@@ -6654,11 +6675,94 @@ module @ax.agent version "0.1" {
       %session = core.call intrinsic.agent.runtime.create_session(%runtime, %globals, %runtime_options)
       core.set %state["runtime_session"] = %session
       core.set %state["runtime_globals"] = %globals
+      // The log keeps data only: the run keeps its callables (onTurnRecord,
+      // a run control, a memory), and the log still encodes as JSON.
       %entry = core.map
-      core.set %entry["globals"] = %globals
-      core.set %entry["options"] = %runtime_options
+      %logged_globals = core.call @agent_logged_value(%globals)
+      core.set %entry["globals"] = %logged_globals
+      %logged_options = core.call @agent_logged_options(%runtime_options)
+      core.set %entry["options"] = %logged_options
       core.call @agent_runtime_lifecycle_event(%state, "create_session", %entry)
       core.return %session
+    }
+  }
+
+  op ax.agent.runtime @agent_logged_options {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    type signature = "(json) -> json"
+    body @entry(%options: json) {
+      // Run options as the action log and the trace show them. Besides the
+      // values that are not data, the turn-record callback goes by name: a
+      // port that hands it over as a JSON handle would still log it.
+      %logged = core.call @agent_logged_value(%options)
+      %is_map = core.type_is %logged type "object"
+      core.if %is_map {
+        core.call intrinsic.map.delete(%logged, "onTurnRecord")
+        core.call intrinsic.map.delete(%logged, "on_turn_record")
+      }
+      core.return %logged
+    }
+  }
+
+  op ax.agent.runtime @agent_logged_value {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    type signature = "(json) -> json"
+    body @entry(%value: json) {
+      // A copy of a value with only its JSON data: maps, lists, strings,
+      // numbers, booleans and nulls. Anything else (a function, a host
+      // object) is left out of its map or list.
+      %is_list = core.type_is %value type "list"
+      core.if %is_list {
+        %out_list = core.list
+        core.for %item in %value {
+          %keep_item = core.call @agent_logged_value_is_data(%item)
+          core.if %keep_item {
+            %logged_item = core.call @agent_logged_value(%item)
+            core.append %out_list, %logged_item
+          }
+        }
+        core.return %out_list
+      }
+      %is_map = core.type_is %value type "object"
+      core.if %is_map {
+        %out = core.map
+        %keys = core.call intrinsic.map.keys(%value)
+        core.for %key in %keys {
+          %entry_value = core.get %value[%key]
+          %keep_entry = core.call @agent_logged_value_is_data(%entry_value)
+          core.if %keep_entry {
+            %logged_entry = core.call @agent_logged_value(%entry_value)
+            core.set %out[%key] = %logged_entry
+          }
+        }
+        core.return %out
+      }
+      core.return %value
+    }
+  }
+
+  op ax.agent.runtime @agent_logged_value_is_data {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    type signature = "(json) -> bool"
+    body @entry(%value: json) {
+      %is_map = core.type_is %value type "object"
+      %is_list = core.type_is %value type "list"
+      %is_string = core.type_is %value type "string"
+      %is_number = core.type_is %value type "number"
+      %is_boolean = core.type_is %value type "boolean"
+      %is_null = core.type_is %value type "null"
+      %container = core.call intrinsic.or(%is_map, %is_list)
+      %text = core.call intrinsic.or(%is_string, %is_number)
+      %flag = core.call intrinsic.or(%is_boolean, %is_null)
+      %scalar = core.call intrinsic.or(%text, %flag)
+      %is_data = core.call intrinsic.or(%container, %scalar)
+      core.return %is_data
     }
   }
 
@@ -9331,6 +9435,278 @@ module @ax.agent version "0.1" {
     }
   }
 
+  op ax.agent.semantic @agent_turn_recorder_new {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    tag "source:src/ax/agent/agentInternal/turnRecords.ts#StageTurnRecorder"
+    type signature = "(json, json) -> json"
+    body @entry(%turn_options: json, %run_options: json) {
+      // A run with an onTurnRecord callback records each stage call's model
+      // calls under the call's stage identity. Without one nothing is kept.
+      %callback_snake = core.get %run_options["on_turn_record"] default null
+      %callback = core.get %run_options["onTurnRecord"] default %callback_snake
+      %wanted = core.call intrinsic.is_not_none(%callback)
+      core.if %wanted {} else {
+        %none = core.call intrinsic.none()
+        core.return %none
+      }
+      %empty_map = core.map
+      %identity_snake = core.get %turn_options["stage_identity"] default %empty_map
+      %identity = core.get %turn_options["stageIdentity"] default %identity_snake
+      %recorder = core.map
+      core.set %recorder["identity"] = %identity
+      %calls = core.list
+      core.set %recorder["calls"] = %calls
+      core.return %recorder
+    }
+  }
+
+  op ax.agent.semantic @agent_reply_contract {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    ref parse = @parse_signature
+    tag "source:src/ax/agent/AxAgent.ts#getReplyContract"
+    type signature = "(json, string) -> json throws"
+    body @entry(%state: json, %stage: string) {
+      // What a distiller or executor reply must carry, as data: the runtime
+      // language, the code field's name and title, and the stage's output
+      // fields. A trainer turns a model's text into a reply with it.
+      %empty_map = core.map
+      %empty_list = core.list
+      %contract = core.get %state["runtime_contract"] default %empty_map
+      %language = core.get %contract["language"] default "JavaScript"
+      %code_field_name = core.get %contract["code_field_name"] default "javascriptCode"
+      %code_field_title = core.get %contract["code_field_title"] default "Javascript Code"
+      %signature_text = core.get %state["executor_signature"] default ""
+      %is_distiller = core.call intrinsic.eq(%stage, "distiller")
+      core.if %is_distiller {
+        %signature_text = core.get %state["distiller_signature"] default ""
+      }
+      %fields = core.list
+      %has_signature = core.call intrinsic.ne(%signature_text, "")
+      core.if %has_signature {
+        %parsed = core.call @parse_signature(%signature_text)
+        %outputs = core.get %parsed["output_fields"] default %empty_list
+        core.for %field in %outputs {
+          %name = core.get %field["name"] default ""
+          %derived_title = core.call intrinsic.string.title_from_camel(%name)
+          %title = core.get %field["title"] default %derived_title
+          %title_missing = core.call intrinsic.is_none(%title)
+          core.if %title_missing {
+            %title = core.let %derived_title
+          }
+          %optional = core.get %field["isOptional"] default false
+          %entry = core.map
+          core.set %entry["name"] = %name
+          core.set %entry["title"] = %title
+          core.set %entry["isOptional"] = %optional
+          core.append %fields, %entry
+        }
+      }
+      %out = core.map
+      core.set %out["language"] = %language
+      core.set %out["codeFieldName"] = %code_field_name
+      core.set %out["codeFieldTitle"] = %code_field_title
+      core.set %out["outputFields"] = %fields
+      core.return %out
+    }
+  }
+
+  op ax.agent.semantic @agent_turn_recorder_attach {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    tag "source:src/ax/agent/agentInternal/turnRecords.ts#StageTurnRecorder.options"
+    type signature = "(json, json) -> json"
+    body @entry(%turn_options: json, %recorder: json) {
+      // The stage's AxGen records into the recorder it finds under this
+      // private key, and takes the key off before calling the model.
+      %recording = core.type_is %recorder type "object"
+      core.if %recording {} else {
+        core.return %turn_options
+      }
+      %empty_map = core.map
+      %out = core.call intrinsic.map.merge(%turn_options, %empty_map)
+      core.set %out["_ax_model_calls"] = %recorder
+      core.return %out
+    }
+  }
+
+  op ax.agent.semantic @agent_turn_records_flush {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    tag "source:src/ax/agent/agentInternal/turnRecords.ts#StageTurnRecorder.flush"
+    type signature = "(json, json, json) -> void throws"
+    body @entry(%recorder: json, %run_options: json, %outcome: json) {
+      // Hands each recorded call to onTurnRecord, in call order. The last
+      // accepted call is the reply the stage used: the execution goes on it,
+      // or a refusal marks it refused after all (the agent would not run it).
+      // An error from the callback ends the run.
+      %recording = core.type_is %recorder type "object"
+      core.if %recording {} else {
+        core.return
+      }
+      %calls = core.call @model_call_take_impl(%recorder)
+      %empty_map = core.map
+      %identity = core.get %recorder["identity"] default %empty_map
+      %used = core.let -1
+      %index = core.let 0
+      core.for %call in %calls {
+        %call_accepted = core.get %call["accepted"] default false
+        core.if %call_accepted {
+          %used = core.let %index
+        }
+        %index = core.call intrinsic.add(%index, 1)
+      }
+      %refusal = core.get %outcome["refusal"] default null
+      %has_refusal = core.type_is %refusal type "string"
+      %execution = core.get %outcome["execution"] default null
+      %has_execution = core.type_is %execution type "object"
+      %position = core.let 0
+      core.for %call in %calls {
+        %record = core.map
+        %record_identity = core.call intrinsic.map.merge(%identity, %empty_map)
+        core.set %record["identity"] = %record_identity
+        %record = core.call intrinsic.map.merge(%record, %call)
+        %is_used = core.call intrinsic.eq(%position, %used)
+        core.if %is_used {
+          core.if %has_refusal {
+            core.set %record["accepted"] = false
+            core.set %record["correction"] = %refusal
+          } else {
+            core.if %has_execution {
+              %record_execution = core.call intrinsic.map.merge(%execution, %empty_map)
+              core.set %record["execution"] = %record_execution
+            }
+          }
+        }
+        core.call intrinsic.agent.turn_record.emit(%run_options, %record)
+        %position = core.call intrinsic.add(%position, 1)
+      }
+      core.return
+    }
+  }
+
+  op ax.agent.semantic @agent_turn_execution {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    tag "source:src/ax/agent/agentInternal/actorLoopTurn.ts"
+    type signature = "(string, json) -> json"
+    body @entry(%code: string, %runtime_step: json) {
+      // What the runtime made of an executed reply, as the next turn's
+      // prompt shows it: its output, "(no output)" when it printed nothing.
+      %is_error = core.get %runtime_step["is_error"] default false
+      %output = core.get %runtime_step["output"] default ""
+      %output_is_text = core.type_is %output type "string"
+      core.if %output_is_text {} else {
+        %output = core.let ""
+      }
+      %empty_output = core.call intrinsic.eq(%output, "")
+      core.if %empty_output {
+        core.if %is_error {
+          %error_text = core.get %runtime_step["error"] default ""
+          %output = core.let %error_text
+        } else {
+          %output = core.let "(no output)"
+        }
+      }
+      %execution = core.map
+      core.set %execution["code"] = %code
+      core.set %execution["output"] = %output
+      core.set %execution["isError"] = %is_error
+      %outcome = core.map
+      core.set %outcome["execution"] = %execution
+      core.return %outcome
+    }
+  }
+
+  op ax.agent.semantic @agent_summarizer_options {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    tag "source:src/ax/agent/agentInternal/stageIdentity.ts#buildAgentSummarizerIdentity"
+    type signature = "(json, json) -> json"
+    body @entry(%state: json, %run_options: json) {
+      // The agent's own helper calls (the trajectory and tombstone
+      // summarizers) carry a stage too, `summarizer`, so an AI service can
+      // place them without reading the prompt. Its turn counts the run's
+      // summarizer calls, from 0.
+      %turn = core.get %state["summarizer_turns"] default 0
+      %next_turn = core.call intrinsic.add(%turn, 1)
+      core.set %state["summarizer_turns"] = %next_turn
+      %out = core.call @agent_stage_identity_options(%run_options, "summarizer", %turn, %run_options)
+      core.return %out
+    }
+  }
+
+  op ax.agent.semantic @agent_summarizer_record {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    tag "source:src/ax/agent/contextManager.ts#forwardSummarizer"
+    type signature = "(json, json, json, json) -> void throws"
+    body @entry(%summarizer_options: json, %run_options: json, %request: json, %response: json) {
+      // A summarizer call gets a turn record like any stage call, so a
+      // trainer that pairs each staged call with its record finds one. Its
+      // reply is used when it has text.
+      %recorder = core.call @agent_turn_recorder_new(%summarizer_options, %run_options)
+      %recording = core.type_is %recorder type "object"
+      core.if %recording {} else {
+        core.return
+      }
+      core.call @model_call_begin_impl(%recorder, %request)
+      core.call @model_call_respond_impl(%recorder, %response)
+      %content = core.get %response["content"] default ""
+      %accepted = core.call intrinsic.ne(%content, "")
+      core.call @model_call_settle_impl(%recorder, %accepted, "")
+      %outcome = core.map
+      core.call @agent_turn_records_flush(%recorder, %run_options, %outcome)
+      core.return
+    }
+  }
+
+  op ax.agent.semantic @agent_stage_identity_options {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    tag "source:src/ax/agent/agentInternal/stageIdentity.ts#buildAgentStageIdentity"
+    type signature = "(json, string, i64, json) -> json"
+    body @entry(%stage_options: json, %stage: string, %turn: i64, %run_options: json) {
+      // Every stage model call says which agent, stage, turn and run it
+      // belongs to, so an AI service can route or record it without reading
+      // the prompt. The agent id is the run's execution path (root, or
+      // root/<child> for a child agent), as TS derives it from the stage path.
+      // It is set per call and never inherited: child options do not copy it.
+      %path_snake = core.get %run_options["execution_path"] default "root"
+      %agent_id = core.get %run_options["executionPath"] default %path_snake
+      %identity = core.map
+      core.set %identity["agentId"] = %agent_id
+      core.set %identity["stage"] = %stage
+      %component_id = core.call intrinsic.string.format("agent.stage.{}", %stage)
+      core.set %identity["componentId"] = %component_id
+      core.set %identity["turn"] = %turn
+      %context_snake = core.get %run_options["usage_context"] default null
+      %context = core.get %run_options["usageContext"] default %context_snake
+      %has_context = core.type_is %context type "object"
+      core.if %has_context {
+        %run_id = core.get %context["runId"] default null
+        %has_run_id = core.call intrinsic.is_not_none(%run_id)
+        core.if %has_run_id {
+          core.set %identity["runId"] = %run_id
+        }
+      }
+      %empty_map = core.map
+      %out = core.call intrinsic.map.merge(%stage_options, %empty_map)
+      core.set %out["stageIdentity"] = %identity
+      core.set %out["stage_identity"] = %identity
+      core.return %out
+    }
+  }
+
   op ax.agent.semantic @agent_stage_options {
     attr core_kind = "func"
     attr emit_module = "agent"
@@ -9542,7 +9918,35 @@ module @ax.agent version "0.1" {
       core.set %guidance_entry["turn"] = %turn
       core.set %guidance_entry["guidance"] = %guidance
       core.set %guidance_entry["triggeredBy"] = "runtime policy"
-      core.append %guidance_log, %guidance_entry
+      // TS appendGuidanceEntry: the same guidance again only moves the last
+      // entry to this turn, so repeated violations do not pile up.
+      %guidance_count = core.call intrinsic.len(%guidance_log)
+      %last_guidance_index = core.call intrinsic.add(%guidance_count, -1)
+      %empty_entry = core.map
+      %last_guidance = core.call intrinsic.list.get(%guidance_log, %last_guidance_index, %empty_entry)
+      %has_last_guidance = core.call intrinsic.gt(%guidance_count, 0)
+      %last_trigger = core.get %last_guidance["triggeredBy"] default ""
+      %last_text = core.get %last_guidance["guidance"] default ""
+      %same_trigger = core.call intrinsic.eq(%last_trigger, "runtime policy")
+      %same_text = core.call intrinsic.eq(%last_text, %guidance)
+      %same_guidance = core.call intrinsic.and(%same_trigger, %same_text)
+      %repeated = core.call intrinsic.and(%has_last_guidance, %same_guidance)
+      core.if %repeated {
+        %collapsed_log = core.list
+        %guidance_position = core.let 0
+        core.for %existing_entry in %guidance_log {
+          %is_last_entry = core.call intrinsic.eq(%guidance_position, %last_guidance_index)
+          core.if %is_last_entry {
+            core.append %collapsed_log, %guidance_entry
+          } else {
+            core.append %collapsed_log, %existing_entry
+          }
+          %guidance_position = core.call intrinsic.add(%guidance_position, 1)
+        }
+        %guidance_log = core.let %collapsed_log
+      } else {
+        core.append %guidance_log, %guidance_entry
+      }
       core.set %state["guidance_log"] = %guidance_log
       core.call @agent_record_trace_event(%state, "error", %action)
       core.return %action
@@ -9571,6 +9975,68 @@ module @ax.agent version "0.1" {
     }
   }
 
+  op ax.agent.semantic @agent_raw_reply_code {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    tag "source:src/ax/agent/agentInternal/actorLoopTurn.ts#extractRawActorCode"
+    type signature = "(json, json, string) -> string"
+    body @entry(%state: json, %stage: json, %parsed_code: string) {
+      // Parsing a code field keeps only its first Markdown fence, so the
+      // fence check reads the code as the model wrote it in the stage's last
+      // reply: the code field of a JSON reply, the text after the code
+      // field's label, or else the whole reply. Without a reply it reads
+      // the parsed code.
+      %fallback = core.string_trim %parsed_code
+      %logs = core.call intrinsic.agent.stage_chat_log(%stage)
+      %count = core.call intrinsic.len(%logs)
+      %no_logs = core.call intrinsic.eq(%count, 0)
+      core.if %no_logs {
+        core.return %fallback
+      }
+      %last_index = core.call intrinsic.add(%count, -1)
+      %empty_map = core.map
+      %last = core.call intrinsic.list.get(%logs, %last_index, %empty_map)
+      %response = core.get %last["response"] default %empty_map
+      %content = core.get %response["content"] default null
+      %has_content = core.type_is %content type "string"
+      core.if %has_content {} else {
+        core.return %fallback
+      }
+      %content = core.call intrinsic.regex.replace("<think>[\\s\\S]*?</think>", "", %content)
+      %content = core.call intrinsic.regex.replace("[^\\n]*</think>", "", %content)
+      %content = core.string_trim %content
+      %runtime_contract = core.get %state["runtime_contract"] default %empty_map
+      %code_field_name = core.get %runtime_contract["code_field_name"] default "javascriptCode"
+      %code_field_title = core.get %runtime_contract["code_field_title"] default "Javascript Code"
+      %parsed = core.call intrinsic.none()
+      core.try {
+        %parsed = core.call intrinsic.json.parse(%content)
+      } catch %json_error {
+      }
+      %is_object = core.type_is %parsed type "object"
+      core.if %is_object {
+        %field_value = core.get %parsed[%code_field_name] default null
+        %field_is_text = core.type_is %field_value type "string"
+        core.if %field_is_text {
+          %field_code = core.string_trim %field_value
+          core.return %field_code
+        }
+      }
+      %prefix = core.call intrinsic.string.format("{}:", %code_field_title)
+      %prefix_index = core.call intrinsic.string.index_of(%content, %prefix, 0)
+      %has_prefix = core.call intrinsic.gte(%prefix_index, 0)
+      core.if %has_prefix {
+        %prefix_length = core.call intrinsic.len(%prefix)
+        %value_start = core.call intrinsic.add(%prefix_index, %prefix_length)
+        %labelled = core.call intrinsic.string.slice(%content, %value_start)
+        %labelled_code = core.string_trim %labelled
+        core.return %labelled_code
+      }
+      core.return %content
+    }
+  }
+
   op ax.agent.semantic @agent_apply_llm_checkpoint_summary {
     attr core_kind = "func"
     attr emit_module = "agent"
@@ -9596,7 +10062,9 @@ module @ax.agent version "0.1" {
           core.append %messages, %usr
           %request = core.map
           core.set %request["chat_prompt"] = %messages
-          %response = core.call intrinsic.ai.complete_once(%client, %request, %options)
+          %summarizer_options = core.call @agent_summarizer_options(%state, %options)
+          %response = core.call intrinsic.ai.complete_once(%client, %request, %summarizer_options)
+          core.call @agent_summarizer_record(%summarizer_options, %options, %request, %response)
           %text = core.get %response["content"] default ""
           %has_text = core.call intrinsic.ne(%text, "")
           core.if %has_text {
@@ -9997,29 +10465,6 @@ module @ax.agent version "0.1" {
     }
   }
 
-  op ax.agent.semantic @context_map_complete {
-    attr core_kind = "func"
-    attr emit_module = "agent"
-    attr private = true
-    type signature = "(json, json, json, json) -> json throws"
-    body @entry(%client: json, %system: json, %user: json, %options: json) {
-      %messages = core.list
-      %sys = core.map
-      core.set %sys["role"] = "system"
-      core.set %sys["content"] = %system
-      core.append %messages, %sys
-      %usr = core.map
-      core.set %usr["role"] = "user"
-      core.set %usr["content"] = %user
-      core.append %messages, %usr
-      %request = core.map
-      core.set %request["chat_prompt"] = %messages
-      %response = core.call intrinsic.ai.complete_once(%client, %request, %options)
-      %content = core.get %response["content"] default ""
-      core.return %content
-    }
-  }
-
   op ax.agent.semantic @format_context_map_trajectory {
     attr core_kind = "func"
     attr emit_module = "agent"
@@ -10288,14 +10733,19 @@ module @ax.agent version "0.1" {
       // ids against this run's evidence inside the responder's own
       // validation retries.
       core.call @agent_begin_citation_checks(%state, %executor_payload)
+      %responder_recorder = core.call @agent_turn_recorder_new(%responder_options, %options)
+      %responder_recorded_options = core.call @agent_turn_recorder_attach(%responder_options, %responder_recorder)
+      %responder_outcome = core.map
       %responder_output = core.map
       core.try {
-        %responder_output = core.call @agent_responder_stage_forward(%responder, %client, %responder_values, %responder_options)
+        %responder_output = core.call @agent_responder_stage_forward(%responder, %client, %responder_values, %responder_recorded_options)
       } catch %responder_error {
         core.call @agent_end_citation_checks(%state)
+        core.call @agent_turn_records_flush(%responder_recorder, %options, %responder_outcome)
         core.raise %responder_error
       }
       core.call @agent_end_citation_checks(%state)
+      core.call @agent_turn_records_flush(%responder_recorder, %options, %responder_outcome)
       %responder_output = core.call @agent_finalize_citations(%state, %responder_output)
       %responder_response_event = core.map
       core.set %responder_response_event["stage"] = "responder"
@@ -10886,6 +11336,9 @@ module @ax.agent version "0.1" {
       // the distiller, then the executor or the direct-respond skip, with
       // the clarification checks. As TypeScript does, the used memories and
       // skills are reported before the responder runs.
+
+      // The summarizer's turns count from 0 in each run.
+      core.set %state["summarizer_turns"] = 0
       %empty_list = core.list
       %empty_map = core.map
       core.set %state["native_tool_names"] = %empty_list
@@ -10997,7 +11450,19 @@ module @ax.agent version "0.1" {
           core.set %distiller_request_event["values"] = %distiller_values
           core.set %distiller_request_event["component_id"] = "agent.stage.distiller"
           core.call @agent_record_trace_event(%state, "stage_request", %distiller_request_event)
-          %distiller_output = core.call @agent_actor_stage_forward(%state, "distiller", %distiller, %client, %distiller_values, %distiller_options)
+          %distiller_turn_options = core.call @agent_stage_identity_options(%distiller_options, "distiller", %distiller_step, %options)
+          %distiller_recorder = core.call @agent_turn_recorder_new(%distiller_turn_options, %options)
+          %distiller_turn_options = core.call @agent_turn_recorder_attach(%distiller_turn_options, %distiller_recorder)
+          %distiller_output = core.map
+          core.try {
+            %distiller_forwarded = core.call @agent_actor_stage_forward(%state, "distiller", %distiller, %client, %distiller_values, %distiller_turn_options)
+            %distiller_output = core.let %distiller_forwarded
+          } catch %distiller_forward_error {
+            // The calls that ended in this failure were all refused.
+            %distiller_failed_outcome = core.map
+            core.call @agent_turn_records_flush(%distiller_recorder, %options, %distiller_failed_outcome)
+            core.raise %distiller_forward_error
+          }
           // TS shows a restore notice on the stage's first turn only.
           core.set %state["restore_notice"] = ""
           %distiller_response_event = core.map
@@ -11007,14 +11472,30 @@ module @ax.agent version "0.1" {
           core.set %distiller_response_event["component_id"] = "agent.stage.distiller"
           core.call @agent_record_trace_event(%state, "stage_response", %distiller_response_event)
           %distiller_code_raw = core.call @extract_agent_runtime_code(%state, %distiller_output)
-          %distiller_fence_violation = core.call @agent_runtime_code_fence_violation(%distiller_code_raw)
+          %distiller_reply_code = core.call @agent_raw_reply_code(%state, %distiller, %distiller_code_raw)
+          %distiller_fence_violation = core.call @agent_runtime_code_fence_violation(%distiller_reply_code)
           core.if %distiller_fence_violation {
-            core.call @agent_record_runtime_code_fence_violation(%state, %distiller_code_raw)
+            %distiller_fence_action = core.call @agent_record_runtime_code_fence_violation(%state, %distiller_reply_code)
+            // The reply parsed, but the agent would not run it.
+            %distiller_fence_refusal = core.get %distiller_fence_action["output"] default ""
+            %distiller_fence_outcome = core.map
+            core.set %distiller_fence_outcome["refusal"] = %distiller_fence_refusal
+            core.call @agent_turn_records_flush(%distiller_recorder, %options, %distiller_fence_outcome)
             %distiller_step = core.call intrinsic.add(%distiller_step, 1)
             core.continue
           }
           %distiller_code = core.call @normalize_agent_runtime_code(%distiller_code_raw)
-          %distiller_runtime_step = core.call @agent_runtime_execute_step(%state, %runtime_from_options, %distiller_session, %distiller_code, %options)
+          %distiller_runtime_step = core.map
+          core.try {
+            %distiller_executed = core.call @agent_runtime_execute_step(%state, %runtime_from_options, %distiller_session, %distiller_code, %options)
+            %distiller_runtime_step = core.let %distiller_executed
+          } catch %distiller_execute_error {
+            %distiller_execute_outcome = core.map
+            core.call @agent_turn_records_flush(%distiller_recorder, %options, %distiller_execute_outcome)
+            core.raise %distiller_execute_error
+          }
+          %distiller_turn_outcome = core.call @agent_turn_execution(%distiller_code, %distiller_runtime_step)
+          core.call @agent_turn_records_flush(%distiller_recorder, %options, %distiller_turn_outcome)
           %distiller_session = core.get %state["runtime_session"] default %distiller_session
           %distiller_step_error = core.get %distiller_runtime_step["is_error"] default false
           %distiller_step_ok = core.call intrinsic.not(%distiller_step_error)
@@ -11064,7 +11545,19 @@ module @ax.agent version "0.1" {
         core.set %distiller_request_event["values"] = %distiller_values
         core.set %distiller_request_event["component_id"] = "agent.stage.distiller"
         core.call @agent_record_trace_event(%state, "stage_request", %distiller_request_event)
-        %distiller_output = core.call @agent_controlled_stage_forward(%distiller, %client, %distiller_values, %distiller_options)
+        %distiller_turn_options = core.call @agent_stage_identity_options(%distiller_options, "distiller", 0, %options)
+        %distiller_recorder = core.call @agent_turn_recorder_new(%distiller_turn_options, %options)
+        %distiller_turn_options = core.call @agent_turn_recorder_attach(%distiller_turn_options, %distiller_recorder)
+        %distiller_output = core.map
+        %distiller_outcome = core.map
+        core.try {
+          %distiller_forwarded = core.call @agent_controlled_stage_forward(%distiller, %client, %distiller_values, %distiller_turn_options)
+          %distiller_output = core.let %distiller_forwarded
+        } catch %distiller_forward_error {
+          core.call @agent_turn_records_flush(%distiller_recorder, %options, %distiller_outcome)
+          core.raise %distiller_forward_error
+        }
+        core.call @agent_turn_records_flush(%distiller_recorder, %options, %distiller_outcome)
         %distiller_response_event = core.map
         core.set %distiller_response_event["stage"] = "distiller"
         core.set %distiller_response_event["output"] = %distiller_output
@@ -11173,7 +11666,19 @@ module @ax.agent version "0.1" {
           core.set %executor_request_event["values"] = %executor_values
           core.set %executor_request_event["component_id"] = "agent.stage.executor"
           core.call @agent_record_trace_event(%state, "stage_request", %executor_request_event)
-          %executor_output = core.call @agent_actor_stage_forward(%state, "executor", %executor, %client, %executor_values, %executor_options)
+          %executor_turn_options = core.call @agent_stage_identity_options(%executor_options, "executor", %step, %options)
+          %executor_recorder = core.call @agent_turn_recorder_new(%executor_turn_options, %options)
+          %executor_turn_options = core.call @agent_turn_recorder_attach(%executor_turn_options, %executor_recorder)
+          %executor_output = core.map
+          core.try {
+            %executor_forwarded = core.call @agent_actor_stage_forward(%state, "executor", %executor, %client, %executor_values, %executor_turn_options)
+            %executor_output = core.let %executor_forwarded
+          } catch %executor_forward_error {
+            // The calls that ended in this failure were all refused.
+            %executor_failed_outcome = core.map
+            core.call @agent_turn_records_flush(%executor_recorder, %options, %executor_failed_outcome)
+            core.raise %executor_forward_error
+          }
           // TS shows the restore notice on the first turn only.
           core.set %state["restore_notice"] = ""
           %shared_notice_set = core.let false
@@ -11184,14 +11689,30 @@ module @ax.agent version "0.1" {
           core.set %executor_response_event["component_id"] = "agent.stage.executor"
           core.call @agent_record_trace_event(%state, "stage_response", %executor_response_event)
           %raw_code = core.call @extract_agent_runtime_code(%state, %executor_output)
-          %fence_violation = core.call @agent_runtime_code_fence_violation(%raw_code)
+          %reply_code = core.call @agent_raw_reply_code(%state, %executor, %raw_code)
+          %fence_violation = core.call @agent_runtime_code_fence_violation(%reply_code)
           core.if %fence_violation {
-            core.call @agent_record_runtime_code_fence_violation(%state, %raw_code)
+            %fence_action = core.call @agent_record_runtime_code_fence_violation(%state, %reply_code)
+            // The reply parsed, but the agent would not run it.
+            %fence_refusal = core.get %fence_action["output"] default ""
+            %fence_outcome = core.map
+            core.set %fence_outcome["refusal"] = %fence_refusal
+            core.call @agent_turn_records_flush(%executor_recorder, %options, %fence_outcome)
             %step = core.call intrinsic.add(%step, 1)
             core.continue
           }
           %code = core.call @normalize_agent_runtime_code(%raw_code)
-          %runtime_step = core.call @agent_runtime_execute_step(%state, %runtime_from_options, %session, %code, %options)
+          %runtime_step = core.map
+          core.try {
+            %executed = core.call @agent_runtime_execute_step(%state, %runtime_from_options, %session, %code, %options)
+            %runtime_step = core.let %executed
+          } catch %execute_error {
+            %execute_outcome = core.map
+            core.call @agent_turn_records_flush(%executor_recorder, %options, %execute_outcome)
+            core.raise %execute_error
+          }
+          %turn_outcome = core.call @agent_turn_execution(%code, %runtime_step)
+          core.call @agent_turn_records_flush(%executor_recorder, %options, %turn_outcome)
           %session = core.get %state["runtime_session"] default %session
           %exec_step_error = core.get %runtime_step["is_error"] default false
           %exec_step_ok = core.call intrinsic.not(%exec_step_error)
@@ -11223,7 +11744,19 @@ module @ax.agent version "0.1" {
         core.set %executor_request_event["values"] = %executor_values
         core.set %executor_request_event["component_id"] = "agent.stage.executor"
         core.call @agent_record_trace_event(%state, "stage_request", %executor_request_event)
-        %executor_output = core.call @agent_executor_stage_forward(%state, %executor, %client, %executor_values, %executor_options)
+        %executor_turn_options = core.call @agent_stage_identity_options(%executor_options, "executor", 0, %options)
+        %executor_recorder = core.call @agent_turn_recorder_new(%executor_turn_options, %options)
+        %executor_turn_options = core.call @agent_turn_recorder_attach(%executor_turn_options, %executor_recorder)
+        %executor_output = core.map
+        %executor_outcome = core.map
+        core.try {
+          %executor_forwarded = core.call @agent_executor_stage_forward(%state, %executor, %client, %executor_values, %executor_turn_options)
+          %executor_output = core.let %executor_forwarded
+        } catch %executor_forward_error {
+          core.call @agent_turn_records_flush(%executor_recorder, %options, %executor_outcome)
+          core.raise %executor_forward_error
+        }
+        core.call @agent_turn_records_flush(%executor_recorder, %options, %executor_outcome)
         %executor_response_event = core.map
         core.set %executor_response_event["stage"] = "executor"
         core.set %executor_response_event["output"] = %executor_output
@@ -11247,7 +11780,8 @@ module @ax.agent version "0.1" {
       %prepared = core.map
       core.set %prepared["values"] = %values
       core.set %prepared["executor_payload"] = %executor_payload
-      core.set %prepared["responder_options"] = %responder_options
+      %responder_identity_options = core.call @agent_stage_identity_options(%responder_options, "responder", 0, %options)
+      core.set %prepared["responder_options"] = %responder_identity_options
       core.return %prepared
     }
   }
@@ -11415,14 +11949,19 @@ module @ax.agent version "0.1" {
       %no_citation_version = core.call intrinsic.none()
       core.set %state["stream_citations"] = %no_citations
       core.set %state["stream_citation_version"] = %no_citation_version
+      %responder_recorder = core.call @agent_turn_recorder_new(%responder_options, %options)
+      %responder_recorded_options = core.call @agent_turn_recorder_attach(%responder_options, %responder_recorder)
+      %responder_outcome = core.map
       %responder_output = core.map
       core.try {
-        %responder_output = core.call @agent_responder_stage_streaming_forward(%responder, %state, %client, %responder_values, %responder_options, %sink)
+        %responder_output = core.call @agent_responder_stage_streaming_forward(%responder, %state, %client, %responder_values, %responder_recorded_options, %sink)
       } catch %responder_error {
         core.call @agent_end_citation_checks(%state)
+        core.call @agent_turn_records_flush(%responder_recorder, %options, %responder_outcome)
         core.raise %responder_error
       }
       core.call @agent_end_citation_checks(%state)
+      core.call @agent_turn_records_flush(%responder_recorder, %options, %responder_outcome)
       %responder_output = core.call @agent_finalize_stream_citations(%state, %responder_output)
       %responder_response_event = core.map
       core.set %responder_response_event["stage"] = "responder"

@@ -1,0 +1,36 @@
+{
+  "servers": [
+    {
+      "name": "python",
+      "command": ["python3", "scripts/step-server-check/python_server.py"],
+      "env": { "PYTHONPATH": "packages/python" }
+    },
+    {
+      "name": "typescript",
+      "command": [
+        "node",
+        "--import=tsx",
+        "scripts/step-server-check/typescript_server.ts"
+      ]
+    },
+    {
+      "name": "go",
+      "command": ["go", "run", "."],
+      "cwd": "scripts/step-server-check/go"
+    }
+  ],
+  "negative_controls": [
+    {
+      "name": "python, from_trainer always true",
+      "command": [
+        "python3",
+        "scripts/step-server-check/broken_proxy.py",
+        "from_trainer",
+        "--",
+        "python3",
+        "scripts/step-server-check/python_server.py"
+      ],
+      "env": { "PYTHONPATH": "packages/python" }
+    }
+  ]
+}

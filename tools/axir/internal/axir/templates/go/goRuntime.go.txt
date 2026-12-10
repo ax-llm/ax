@@ -8405,6 +8405,10 @@ type AxMemoriesSearchFn func(searches []Value, alreadyLoaded []Value) []Value
 type AxSkillsSearchFn func(searches []Value) []Value
 type AxAgentObserverFn func(items []Value)
 
+// AxTurnRecordFn receives each turn record of an agent run: pass it as the
+// "onTurnRecord" forward option. A non-nil error ends the run.
+type AxTurnRecordFn func(record map[string]Value) error
+
 // runtimeCallableRegistrar is satisfied by any code runtime that can host a
 // callable (e.g. the goja *Runtime). Declared structurally so the agent wrapper
 // stays free of a direct runtime import (the goja package imports axllm).
@@ -8830,6 +8834,18 @@ func (a *AxAgent) InvokeCallable(name string, args map[string]Value, options map
 	return mustCore(_agent_execute_callable(a.State, Object("qualified_name", name, "args", args), options))
 }
 func (a *AxAgent) ExportRuntimeState() Value { return mustCore(_agent_export_runtime_state(a.State)) }
+
+// GetReplyContract says what a distiller or executor reply must carry, as
+// data: language, codeFieldName, codeFieldTitle and the stage's outputFields
+// (each name, title, isOptional), as TypeScript's getReplyContract. Pass
+// "executor" or "distiller".
+func (a *AxAgent) GetReplyContract(stage string) (map[string]Value, error) {
+	contract, err := _agent_reply_contract(a.State, stage)
+	if err != nil {
+		return nil, err
+	}
+	return asMap(contract), nil
+}
 func (a *AxAgent) RestoreRuntimeState(snapshot Value) Value {
 	return mustCore(_agent_restore_runtime_state(a.State, snapshot))
 }
@@ -11636,6 +11652,24 @@ func (s *ProcessCodeSession) Close() Value {
 	return coreGet(response, "result", Object("closed", true))
 }
 
+// conformanceCodeMismatches holds every scripted-runtime step whose
+// expected_code differs from the code the agent ran, for the fixture now
+// running. The agent may absorb the failed step and recover on a later reply,
+// so the fixture fails afterwards unless it declares the mismatches
+// (expected_code_mismatches).
+var (
+	conformanceCodeMismatchesMu sync.Mutex
+	conformanceCodeMismatches   []string
+)
+
+func conformanceTakeCodeMismatches() []string {
+	conformanceCodeMismatchesMu.Lock()
+	defer conformanceCodeMismatchesMu.Unlock()
+	out := conformanceCodeMismatches
+	conformanceCodeMismatches = nil
+	return out
+}
+
 type conformanceScriptedCodeRuntime struct {
 	Script         []Value
 	Sessions       []*conformanceScriptedCodeSession
@@ -11681,6 +11715,9 @@ func (s *conformanceScriptedCodeSession) Execute(code string, options map[string
 	step := asMap(r.Script[0])
 	r.Script = r.Script[1:]
 	if expected := display(coreGet(step, "expected_code", "")); expected != "" && expected != code {
+		conformanceCodeMismatchesMu.Lock()
+		conformanceCodeMismatches = append(conformanceCodeMismatches, fmt.Sprintf("expected code %q, got %q", expected, code))
+		conformanceCodeMismatchesMu.Unlock()
 		return Object("kind", "error", "error", Object("category", "runtime", "message", "expected code "+expected+", got "+code))
 	}
 	if expected := coreGet(step, "expected_bindings", nil); expected != nil {
@@ -12921,6 +12958,30 @@ func _core_agent_observer_notify(values ...Value) Value {
 	}
 	return nil
 }
+// _core_agent_turn_record_emit hands one turn record to the run's
+// onTurnRecord callback. Unlike the observers, its error is returned and ends
+// the run.
+func _core_agent_turn_record_emit(values ...Value) (Value, error) {
+	if len(values) < 2 {
+		return nil, nil
+	}
+	options := asMap(values[0])
+	callback := coreGet(options, "on_turn_record", coreGet(options, "onTurnRecord", nil))
+	record := asMap(cloneValue(values[1]))
+	switch cb := callback.(type) {
+	case AxTurnRecordFn:
+		return nil, cb(record)
+	case func(map[string]Value) error:
+		return nil, cb(record)
+	case func(Value) error:
+		return nil, cb(record)
+	case func(map[string]Value):
+		cb(record)
+	case func(Value):
+		cb(record)
+	}
+	return nil, nil
+}
 func agentSearchResultOrEmpty(result []Value) Value {
 	if result == nil {
 		return MutableArray()
@@ -13540,12 +13601,17 @@ func RunConformanceFixture(fixture Value) error {
 	defer func() {
 		requestRetrySleepHook, requestRetryRandomHook, requestRetryNowHook = nil, nil, nil
 	}()
+	conformanceTakeCodeMismatches()
 	_, err := safeValue(func() Value {
 		runConformanceFixture(asMap(fixture))
 		return nil
 	})
+	mismatches := conformanceTakeCodeMismatches()
 	if err != nil {
 		return FixtureError{Message: display(coreGet(fixture, "name", "fixture")) + ": " + err.Error()}
+	}
+	if want := int(num(coreGet(fixture, "expected_code_mismatches", 0))); len(mismatches) != want {
+		return FixtureError{Message: fmt.Sprintf("%s: scripted runtime code mismatches: expected %d, got %d: %s", display(coreGet(fixture, "name", "fixture")), want, len(mismatches), strings.Join(mismatches, "; "))}
 	}
 	if expected := coreGet(fixture, "expected_retry_delays_ms", nil); expected != nil {
 		want := asSlice(expected)
@@ -17959,10 +18025,24 @@ func runConformanceAgentRuntimeReal(fixture map[string]Value) {
         }
         ag.AddChildAgent(display(child["namespace"]), display(child["name"]), NewAgent(display(child["signature"]), childOptions))
 	}
-	output, forwardErr := ag.Forward(context.Background(), client, asMap(coreGet(fixture, "input", Object())), asMap(coreGet(fixture, "forward_options", Object())))
+	forwardOptions := cloneMap(asMap(coreGet(fixture, "forward_options", Object())))
+	// The turn records the run hands onTurnRecord, in call order, checked as
+	// the scripted runner checks them.
+	turnRecords := []Value{}
+	if coreGet(fixture, "expected_turn_records", nil) != nil || coreGet(fixture, "turn_record_error", nil) != nil || coreGet(fixture, "expected_turn_record_identities", nil) != nil {
+		forwardOptions["onTurnRecord"] = AxTurnRecordFn(func(record map[string]Value) error {
+			if message := coreGet(fixture, "turn_record_error", nil); message != nil {
+				return errors.New(display(message))
+			}
+			turnRecords = append(turnRecords, record)
+			return nil
+		})
+	}
+	output, forwardErr := ag.Forward(context.Background(), client, asMap(coreGet(fixture, "input", Object())), forwardOptions)
 	if forwardErr != nil {
 		panic(forwardErr)
 	}
+	assertAgentTurnRecords(ag, fixture, turnRecords)
 	if expected := coreGet(fixture, "expected_output", nil); expected != nil {
 		assertEqual(output, expected, "agent_runtime_real output")
 	}
@@ -18169,6 +18249,8 @@ func runConformanceAgentForward(fixture map[string]Value) {
 	options := cloneMap(asMap(coreGet(fixture, "options", Object())))
 	observerTranscript := MutableArray()
 	semanticObserversEnabled := coreGet(fixture, "expected_observer_transcript", nil) != nil
+	// The turn records the run hands onTurnRecord, in call order.
+	turnRecords := []Value{}
 	installSemanticObserver := func(target map[string]Value, key, label string, throws bool) {
 		if !semanticObserversEnabled || coreGet(target, key, nil) == nil {
 			return
@@ -18357,6 +18439,15 @@ func runConformanceAgentForward(fixture map[string]Value) {
 		if forwardRuntime != nil {
 			forwardOptions["runtime"] = forwardRuntime
 		}
+		if coreGet(fixture, "expected_turn_records", nil) != nil || coreGet(fixture, "turn_record_error", nil) != nil || coreGet(fixture, "expected_turn_record_identities", nil) != nil {
+			forwardOptions["onTurnRecord"] = AxTurnRecordFn(func(record map[string]Value) error {
+				if message := coreGet(fixture, "turn_record_error", nil); message != nil {
+					return errors.New(display(message))
+				}
+				turnRecords = append(turnRecords, record)
+				return nil
+			})
+		}
 		if streaming {
 			stopAfter := coreGet(fixture, "stop_after_deltas", nil)
 			for delta, deltaErr := range ag.StreamingForward(context.Background(), client, asMap(coreGet(fixture, "input", Object())), forwardOptions) {
@@ -18435,6 +18526,8 @@ func runConformanceAgentForward(fixture map[string]Value) {
 		}
 		if ag != nil {
 			assertAgentTrace(ag, fixture)
+			// A run that fails still hands over a record for every call.
+			assertAgentTurnRecords(ag, fixture, turnRecords)
 		}
 		assertRunProjections()
 		return
@@ -18470,6 +18563,30 @@ func runConformanceAgentForward(fixture map[string]Value) {
 		for index, options := range client.ChatOptions {
 			assertSubset(options, expected, fmt.Sprintf("chat options %d", index))
 		}
+	}
+	// The stage identity each chat call carried, in call order.
+	if expected := coreGet(fixture, "expected_chat_stage_identities", nil); expected != nil {
+		identities := []Value{}
+		for _, options := range client.ChatOptions {
+			identity := coreGet(options, "stageIdentity", nil)
+			if identity == nil {
+				identity = coreGet(options, "stage_identity", nil)
+			}
+			identities = append(identities, identity)
+		}
+		assertEqual(identities, expected, "chat stage identities")
+	}
+	assertAgentTurnRecords(ag, fixture, turnRecords)
+	for _, stage := range []string{"executor", "distiller"} {
+		expected := coreGet(asMap(coreGet(fixture, "expected_reply_contracts", Object())), stage, nil)
+		if expected == nil {
+			continue
+		}
+		contract, err := ag.GetReplyContract(stage)
+		if err != nil {
+			panic(err)
+		}
+		assertEqual(contract, expected, stage+" reply contract")
 	}
 	exactProjection := asMap(coreGet(fixture, "exact_observable_projection", Object()))
 	if expected := coreGet(exactProjection, "stateRoundtrip", nil); expected != nil {
@@ -18666,6 +18783,62 @@ func runConformanceAgentForward(fixture map[string]Value) {
 		}
 	}
 	assertAgentTrace(ag, fixture)
+}
+
+func assertAgentTurnRecords(ag *AxAgent, fixture map[string]Value, turnRecords []Value) {
+	if expected := coreGet(fixture, "expected_turn_records", nil); expected != nil {
+		assertEqual(turnRecords, expected, "turn records")
+	}
+	// The stage identity of each turn record, in order.
+	if expected := coreGet(fixture, "expected_turn_record_identities", nil); expected != nil {
+		identities := []Value{}
+		for _, record := range turnRecords {
+			identities = append(identities, coreGet(asMap(record), "identity", nil))
+		}
+		assertEqual(identities, expected, "turn record identities")
+	}
+	expected := coreGet(fixture, "expected_logged_session_options", nil)
+	if expected == nil {
+		return
+	}
+	// With onTurnRecord set, the action log and the trace still encode as
+	// JSON, and each logged create_session entry keeps the run's JSON options
+	// without the callback.
+	actionLog := ag.GetActionLog()
+	trace := ag.ExportTrace()
+	for label, value := range map[string]Value{"action log": actionLog, "trace": trace} {
+		if _, err := json.Marshal(value); err != nil {
+			panic(AxError{Category: "fixture", Message: "agent " + label + " does not encode as JSON: " + err.Error()})
+		}
+	}
+	payloads := []Value{}
+	for _, event := range asSlice(coreGet(trace, "events", Array())) {
+		if payload, ok := coreGet(event, "payload", nil).(map[string]Value); ok {
+			payloads = append(payloads, payload)
+		}
+	}
+	for _, source := range []struct {
+		label   string
+		entries []Value
+	}{{"action log", asSlice(actionLog)}, {"trace", payloads}} {
+		logged := 0
+		for _, entry := range source.entries {
+			if display(coreGet(entry, "action", nil)) != "create_session" {
+				continue
+			}
+			logged++
+			options := coreGet(entry, "options", nil)
+			assertSubset(options, expected, source.label+" create_session options")
+			for _, key := range []string{"onTurnRecord", "on_turn_record"} {
+				if _, ok := asMap(options)[key]; ok {
+					panic(AxError{Category: "fixture", Message: source.label + " create_session options log " + key})
+				}
+			}
+		}
+		if logged == 0 {
+			panic(AxError{Category: "fixture", Message: source.label + " has no create_session entry"})
+		}
+	}
 }
 
 func assertAgentTrace(ag *AxAgent, fixture map[string]Value) {

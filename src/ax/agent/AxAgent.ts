@@ -563,6 +563,23 @@ export class ActorAgentRLM<
     return this.program.getSignature();
   }
 
+  /** What this stage's replies have to carry for Ax to run them. */
+  public getReplyContract(): import('./agentInternal/turnRecords.js').AxAgentReplyContract {
+    return {
+      language: this.runtimeLanguageName,
+      codeFieldName: this.runtimeCodeFieldName,
+      codeFieldTitle: this.runtimeCodeFieldTitle,
+      outputFields: this.actorProgram
+        .getSignature()
+        .getOutputFields()
+        .map((field) => ({
+          name: field.name,
+          title: field.title,
+          isOptional: field.isOptional === true,
+        })),
+    };
+  }
+
   public async test(
     code: string,
     values?: Partial<IN>,

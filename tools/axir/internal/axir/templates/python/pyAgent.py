@@ -2189,6 +2189,16 @@ class AxAgent:
     def export_runtime_state(self):
         return _agent_export_runtime_state(self.state)
 
+    def get_reply_contract(self, stage: str = "executor") -> dict[str, Any]:
+        """What a distiller or executor reply must carry, as data.
+
+        Returns ``language``, ``codeFieldName``, ``codeFieldTitle`` and the
+        stage's ``outputFields`` (each ``name``, ``title``, ``isOptional``), as
+        TypeScript's ``getReplyContract``. A trainer uses it to turn a model's
+        text into a reply the stage accepts.
+        """
+        return _agent_reply_contract(self.state, stage)
+
     def restore_runtime_state(self, snapshot):
         return _agent_restore_runtime_state(self.state, snapshot or {})
 
@@ -2871,6 +2881,19 @@ def _core_agent_observer_notify(state, forward_options, kind, payload):
             callback(copy.deepcopy(payload or []))
         except Exception:
             pass
+    return None
+
+
+def _core_agent_turn_record_emit(forward_options, record):
+    """Hand one turn record to the run's ``on_turn_record`` callback.
+
+    Unlike the observers above, an error the callback raises is not caught:
+    it ends the run, as it does in TypeScript.
+    """
+    forward_options = forward_options or {}
+    callback = forward_options.get("on_turn_record") or forward_options.get("onTurnRecord")
+    if callable(callback):
+        callback(copy.deepcopy(record))
     return None
 
 
