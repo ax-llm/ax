@@ -476,6 +476,13 @@ class ScriptedTransport:
         return self(request)
 
 
+# Every scripted-runtime step whose expected_code differs from the code the
+# agent ran, for the fixture now running. The agent may absorb the failed
+# step and recover on a later reply, so the fixture fails afterwards unless
+# it declares the mismatches (expected_code_mismatches).
+_CODE_MISMATCHES: list[str] = []
+
+
 class ScriptedCodeSession(AxCodeSession):
     def __init__(self, runtime, globals_, options=None):
         self.runtime = runtime
@@ -491,6 +498,7 @@ class ScriptedCodeSession(AxCodeSession):
         step = copy.deepcopy(self.runtime.script.pop(0))
         expected = step.get("expected_code")
         if expected is not None and expected != code:
+            _CODE_MISMATCHES.append(f"expected code {expected!r}, got {code!r}")
             raise RuntimeError(f"expected code {expected!r}, got {code!r}")
         if "expected_options_subset" in step:
             _assert_subset(options or {}, step["expected_options_subset"], "runtime execute options")
@@ -726,10 +734,15 @@ def run_fixture(fixture: dict[str, Any], *, source: str | None = None):
     _REQUEST_RETRY_HOOKS["sleep"] = None if fixture.get("kind") == "ai_cancellation" else delays.append
     _REQUEST_RETRY_HOOKS["random"] = (lambda: float(fixture["retry_random"])) if "retry_random" in fixture else None
     _REQUEST_RETRY_HOOKS["now_ms"] = (lambda: float(fixture["retry_now_ms"])) if "retry_now_ms" in fixture else None
+    _CODE_MISMATCHES.clear()
     try:
         result = _run_fixture_with_deprecations(fixture, source=source)
     finally:
         _REQUEST_RETRY_HOOKS.update({"sleep": None, "random": None, "now_ms": None})
+    mismatches = list(_CODE_MISMATCHES)
+    _CODE_MISMATCHES.clear()
+    if len(mismatches) != int(fixture.get("expected_code_mismatches", 0)):
+        raise FixtureError(f"scripted runtime code mismatches: expected {int(fixture.get('expected_code_mismatches', 0))}, got {len(mismatches)}: {mismatches!r}")
     if "expected_retry_delays_ms" in fixture and (not isinstance(result, dict) or result.get("ok", True)):
         expected = fixture["expected_retry_delays_ms"]
         if len(delays) != len(expected) or any(abs(float(got) - float(want)) > 1e-6 for got, want in zip(delays, expected)):

@@ -636,6 +636,20 @@ Value ScriptedCodeSession::patch_globals(Value snapshot, Value options) {
   return snapshot_globals(options);
 }
 
+// Every scripted-runtime step whose expected_code differs from the code the
+// agent ran, for the fixture now running. The agent may absorb the failed step
+// and recover on a later reply, so the fixture fails afterwards unless it
+// declares the mismatches (expected_code_mismatches).
+static std::mutex code_mismatches_mutex;
+static std::vector<std::string> code_mismatches;
+
+static std::vector<std::string> take_code_mismatches() {
+  std::lock_guard<std::mutex> lock(code_mismatches_mutex);
+  std::vector<std::string> out;
+  out.swap(code_mismatches);
+  return out;
+}
+
 Value ScriptedCodeSession::execute(Value code, Value options) {
   if (closed) return object({{"is_error", true}, {"error_category", "session_closed"}, {"error", "session closed"}});
   if (runtime->script.empty()) throw AxError("fixture", "scripted runtime exhausted");
@@ -643,6 +657,10 @@ Value ScriptedCodeSession::execute(Value code, Value options) {
   runtime->script.erase(runtime->script.begin());
   Value expected = Core::get(step, "expected_code", Value());
   if (!expected.is_null() && display(expected) != display(code)) {
+    {
+      std::lock_guard<std::mutex> lock(code_mismatches_mutex);
+      code_mismatches.push_back("expected code " + stringify(expected) + ", got " + stringify(code));
+    }
     throw AxError("fixture", "expected code " + display(expected) + ", got " + display(code));
   }
   Value expected_options = Core::get(step, "expected_options_subset", Value());
@@ -4688,6 +4706,7 @@ static void run(Value fixture) {
       real_wait ? std::function<void(double)>() : std::function<void(double)>([delays](double delay) { delays->push_back(delay); }),
       random.is_null() ? std::function<double()>() : std::function<double()>([random] { return Core::number(random); }),
       now.is_null() ? std::function<double()>() : std::function<double()>([now] { return Core::number(now); }));
+  take_code_mismatches();
   try {
     run_with_deprecations(fixture);
   } catch (...) {
@@ -4695,6 +4714,14 @@ static void run(Value fixture) {
     throw;
   }
   set_request_retry_hooks({}, {}, {});
+  std::vector<std::string> mismatches = take_code_mismatches();
+  Value declared = Core::get(fixture, "expected_code_mismatches");
+  std::size_t expected_mismatches = declared.is_null() ? 0 : static_cast<std::size_t>(Core::number(declared));
+  if (mismatches.size() != expected_mismatches) {
+    std::string got;
+    for (std::size_t index = 0; index < mismatches.size(); ++index) got += (index ? "; " : "") + mismatches[index];
+    throw std::runtime_error("scripted runtime code mismatches: expected " + std::to_string(expected_mismatches) + ", got " + std::to_string(mismatches.size()) + ": " + got);
+  }
   Value expected = Core::get(fixture, "expected_retry_delays_ms");
   if (expected.is_null()) return;
   const Array& want = as_array(expected);

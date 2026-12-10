@@ -11790,9 +11790,22 @@ pub fn run_conformance_fixture(fixture: Value) -> AxResult<()> {
             now_ms: fixture.get("retry_now_ms").and_then(Value::as_f64),
         };
     });
+    let expected_mismatches = fixture.get("expected_code_mismatches").and_then(Value::as_f64).unwrap_or(0.0) as usize;
+    take_code_mismatches();
     let result = run_conformance_fixture_with_deprecations(fixture);
     let delays = REQUEST_RETRY_HOOKS.with(|hooks| std::mem::take(&mut *hooks.borrow_mut()).delays.unwrap_or_default());
+    let mismatches = take_code_mismatches();
     result?;
+    if mismatches.len() != expected_mismatches {
+        return Err(AxError::new(
+            "fixture",
+            format!(
+                "scripted runtime code mismatches: expected {expected_mismatches}, got {}: {}",
+                mismatches.len(),
+                mismatches.join("; ")
+            ),
+        ));
+    }
     if let Some(expected) = expected_delays {
         let want = expected.as_array().cloned().unwrap_or_default();
         let matches = want.len() == delays.len()
@@ -28224,6 +28237,16 @@ impl ScriptedCodeSession {
     }
 }
 
+// Every scripted-runtime step whose expected_code differs from the code the
+// agent ran, for the fixture now running. The agent may absorb the failed step
+// and recover on a later reply, so the fixture fails afterwards unless it
+// declares the mismatches (expected_code_mismatches).
+static CODE_MISMATCHES: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+fn take_code_mismatches() -> Vec<String> {
+    std::mem::take(&mut *CODE_MISMATCHES.lock().unwrap_or_else(|poisoned| poisoned.into_inner()))
+}
+
 impl AxCodeSession for ScriptedCodeSession {
     fn execute(&mut self, code: &str, options: Value) -> AxResult<RuntimeEnvelope> {
         if self.closed {
@@ -28240,6 +28263,10 @@ impl AxCodeSession for ScriptedCodeSession {
         };
         if let Some(expected) = step.get("expected_code").and_then(Value::as_str) {
             if expected != code {
+                CODE_MISMATCHES
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .push(format!("expected code {expected:?}, got {code:?}"));
                 return Err(AxError::runtime(format!(
                     "expected code {expected:?}, got {code:?}"
                 )));

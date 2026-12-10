@@ -563,6 +563,20 @@ public final class Conformance {
     }
   }
 
+  // Every scripted-runtime step whose expected_code differs from the code the
+  // agent ran, for the fixture now running. The agent may absorb the failed
+  // step and recover on a later reply, so the fixture fails afterwards unless
+  // it declares the mismatches (expected_code_mismatches).
+  static final List<String> CODE_MISMATCHES = java.util.Collections.synchronizedList(new ArrayList<>());
+
+  static List<String> takeCodeMismatches() {
+    synchronized (CODE_MISMATCHES) {
+      List<String> out = new ArrayList<>(CODE_MISMATCHES);
+      CODE_MISMATCHES.clear();
+      return out;
+    }
+  }
+
   static final class ScriptedCodeSession implements AxCodeSession {
     final ScriptedCodeRuntime runtime;
     Map<String, Object> globals;
@@ -580,7 +594,10 @@ public final class Conformance {
       if (runtime.script.isEmpty()) throw new RuntimeException("scripted runtime exhausted");
       Map<String, Object> step = Core.asMap(runtime.script.remove(0));
       Object expected = step.get("expected_code");
-      if (expected != null && !String.valueOf(expected).equals(code)) throw new RuntimeException("expected code " + expected + ", got " + code);
+      if (expected != null && !String.valueOf(expected).equals(code)) {
+        CODE_MISMATCHES.add("expected code " + Json.stringify(expected) + ", got " + Json.stringify(code));
+        throw new RuntimeException("expected code " + expected + ", got " + code);
+      }
       if (step.containsKey("expected_options_subset")) assertSubset(options == null ? Map.of() : options, step.get("expected_options_subset"), "runtime execute options");
       if (step.containsKey("expected_bindings")) assertSubset(globals, step.get("expected_bindings"), "runtime execute bindings");
       runtime.executed.add(code);
@@ -820,12 +837,18 @@ public final class Conformance {
     Object now = fixture.get("retry_now_ms");
     OpenAICompatibleClient.requestRetryRandomHook = random == null ? null : () -> Core.asDouble(random);
     OpenAICompatibleClient.requestRetryNowHook = now == null ? null : () -> Core.asDouble(now);
+    takeCodeMismatches();
     try {
       runWithDeprecations(fixture);
     } finally {
       OpenAICompatibleClient.requestRetrySleepHook = null;
       OpenAICompatibleClient.requestRetryRandomHook = null;
       OpenAICompatibleClient.requestRetryNowHook = null;
+    }
+    List<String> mismatches = takeCodeMismatches();
+    int expectedMismatches = fixture.containsKey("expected_code_mismatches") ? (int) Core.asDouble(fixture.get("expected_code_mismatches")) : 0;
+    if (mismatches.size() != expectedMismatches) {
+      throw new FixtureError("scripted runtime code mismatches: expected " + expectedMismatches + ", got " + mismatches.size() + ": " + String.join("; ", mismatches));
     }
     if (fixture.containsKey("expected_retry_delays_ms")) {
       List<Object> expected = Core.asList(fixture.get("expected_retry_delays_ms"));

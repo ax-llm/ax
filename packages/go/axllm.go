@@ -127214,6 +127214,24 @@ func (s *ProcessCodeSession) Close() Value {
 	return coreGet(response, "result", Object("closed", true))
 }
 
+// conformanceCodeMismatches holds every scripted-runtime step whose
+// expected_code differs from the code the agent ran, for the fixture now
+// running. The agent may absorb the failed step and recover on a later reply,
+// so the fixture fails afterwards unless it declares the mismatches
+// (expected_code_mismatches).
+var (
+	conformanceCodeMismatchesMu sync.Mutex
+	conformanceCodeMismatches   []string
+)
+
+func conformanceTakeCodeMismatches() []string {
+	conformanceCodeMismatchesMu.Lock()
+	defer conformanceCodeMismatchesMu.Unlock()
+	out := conformanceCodeMismatches
+	conformanceCodeMismatches = nil
+	return out
+}
+
 type conformanceScriptedCodeRuntime struct {
 	Script         []Value
 	Sessions       []*conformanceScriptedCodeSession
@@ -127259,6 +127277,9 @@ func (s *conformanceScriptedCodeSession) Execute(code string, options map[string
 	step := asMap(r.Script[0])
 	r.Script = r.Script[1:]
 	if expected := display(coreGet(step, "expected_code", "")); expected != "" && expected != code {
+		conformanceCodeMismatchesMu.Lock()
+		conformanceCodeMismatches = append(conformanceCodeMismatches, fmt.Sprintf("expected code %q, got %q", expected, code))
+		conformanceCodeMismatchesMu.Unlock()
 		return Object("kind", "error", "error", Object("category", "runtime", "message", "expected code "+expected+", got "+code))
 	}
 	if expected := coreGet(step, "expected_bindings", nil); expected != nil {
@@ -129142,12 +129163,17 @@ func RunConformanceFixture(fixture Value) error {
 	defer func() {
 		requestRetrySleepHook, requestRetryRandomHook, requestRetryNowHook = nil, nil, nil
 	}()
+	conformanceTakeCodeMismatches()
 	_, err := safeValue(func() Value {
 		runConformanceFixture(asMap(fixture))
 		return nil
 	})
+	mismatches := conformanceTakeCodeMismatches()
 	if err != nil {
 		return FixtureError{Message: display(coreGet(fixture, "name", "fixture")) + ": " + err.Error()}
+	}
+	if want := int(num(coreGet(fixture, "expected_code_mismatches", 0))); len(mismatches) != want {
+		return FixtureError{Message: fmt.Sprintf("%s: scripted runtime code mismatches: expected %d, got %d: %s", display(coreGet(fixture, "name", "fixture")), want, len(mismatches), strings.Join(mismatches, "; "))}
 	}
 	if expected := coreGet(fixture, "expected_retry_delays_ms", nil); expected != nil {
 		want := asSlice(expected)
