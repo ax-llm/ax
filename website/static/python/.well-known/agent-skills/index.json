@@ -6,112 +6,112 @@
       "type": "archive",
       "description": "Use when writing Python code with `axllm` for using the generated Ax package, factory functions, package docs, examples, and API reference.",
       "url": "ax-python-llm/skill.tar.gz",
-      "digest": "sha256:4d16837d8a317857dccf3a5ea8293d7e59256b202b20cde4b035bce6e82a1879"
+      "digest": "sha256:61f6f0e280def313f7a6d4e47cf4116acc02a9e605e9649ba5789378983807e9"
     },
     {
       "name": "ax-python-ai",
       "type": "skill-md",
       "description": "Use when writing Python code with `axllm` for named deployment profiles, generic provider clients, model selection, OpenAI-compatible calls, Responses, Gemini, Anthropic, routers, and balancers.",
       "url": "ax-python-ai/SKILL.md",
-      "digest": "sha256:12ec0ba351ee5998c1c1b51b2538df1fae363f57b4baf49640e0c03315079c75"
+      "digest": "sha256:944dea396a6e84aabac82388b2ca899090abf8e5d5e283fd8c47ab37322ace95"
     },
     {
       "name": "ax-python-typesafe",
       "type": "skill-md",
       "description": "Use when writing Python code with `axllm` for Typesafe Jev image inputs, boolean/class/rubric score/box signatures, decision evidence and provenance, native Noul/Choice/Score/Box, structured criteria and hybrid generation.",
       "url": "ax-python-typesafe/SKILL.md",
-      "digest": "sha256:281fdc397c2f4fd05ac8a520b257c0e395c5d2dcdb3d136d784bbc3009b29dd2"
+      "digest": "sha256:15f324b360a4bcd4ceb952fd8344659939eda63b6dacdbfbf3d620ef3342d2a5"
     },
     {
       "name": "ax-python-audio",
       "type": "skill-md",
       "description": "Use when writing Python code with `axllm` for audio input/output, OpenAI Responses audio mapping, realtime event folding, and generated package audio examples.",
       "url": "ax-python-audio/SKILL.md",
-      "digest": "sha256:705996c188fbd7ab85cc35e97457aec4cd116feddb5e53d3c896fa454f203ecc"
+      "digest": "sha256:148495eb08727e431c8009f431338a8801297d6abb8ec546a8d34efeb2fd1eeb"
     },
     {
       "name": "ax-python-signature",
       "type": "skill-md",
       "description": "Use when writing Python code with `axllm` for string signatures, field descriptors, JSON schema output, validation, and typed tool argument shapes.",
       "url": "ax-python-signature/SKILL.md",
-      "digest": "sha256:dc805323379b9d4c18c6f4ab2388625fdd58e8df6249e68cc22adb75915ccf24"
+      "digest": "sha256:66fb8ca4cc296bc34bbdec4bdf8a48208c484f61f02fcc69ef7356992e1c05ef"
     },
     {
       "name": "ax-python-gen",
       "type": "skill-md",
       "description": "Use when writing Python code with `axllm` for AxGen programs, forward calls, indexed multi-sampling, result pickers, streaming, tools, assertions, traces, usage, and output parsing.",
       "url": "ax-python-gen/SKILL.md",
-      "digest": "sha256:98c06b3233b954be53880be44cc3a1eeb1b03bc022a6362750a26808710607db"
+      "digest": "sha256:05a07e4e328c20259b4abef1dc75e36b839d21fa2dd4b1451732abffa9786340"
     },
     {
       "name": "ax-python-flow",
       "type": "skill-md",
       "description": "Use when writing Python code with `axllm` for flows, nodes, program graphs, nested programs, dynamic options, caching, and optimizer components.",
       "url": "ax-python-flow/SKILL.md",
-      "digest": "sha256:f04a014046d5c880e7b98903511cf6974adb9feae14e8a8f1fe1ba86bcab2ede"
+      "digest": "sha256:2eca134a712ecb8136f69f00c47ae4b2f721cc94f38bcc99ab6fbcd7cd63ed9c"
     },
     {
       "name": "ax-python-agent",
       "type": "skill-md",
       "description": "Use when writing Python code with `axllm` for agents, child delegation, tools, MCP, citations, persistent playbook learning, stage instructions, runtime state, final typed responses, and direct-respond executor skipping.",
       "url": "ax-python-agent/SKILL.md",
-      "digest": "sha256:c91747cee11b26351b996ff9495e8de7090fa676cddadd33fcb584127f5d1584"
+      "digest": "sha256:57c355256cbb34800af2c319b671c4b3ed7fe9d5b9828e9e535411e8b2455d91"
     },
     {
       "name": "ax-python-agent-rlm",
       "type": "skill-md",
       "description": "Use when writing Python code with `axllm` for RLM executor loops, AxCodeRuntime sessions, runtime envelopes, process runtimes, and optional runtime profiles.",
       "url": "ax-python-agent-rlm/SKILL.md",
-      "digest": "sha256:c7fef08cb47055ade7e5225c5098f5c70a866a74de8ec6149ecb48b9bee58603"
+      "digest": "sha256:25dc7c9f65472e869b32a2054a478a37939f7a756208675c47fcd912fdf1cf73"
     },
     {
       "name": "ax-python-agent-memory-skills",
       "type": "skill-md",
       "description": "Use when writing Python code with `axllm` for agent memory, recall callbacks, dynamic skill discovery, loaded-skill state, and used-skill tracking.",
       "url": "ax-python-agent-memory-skills/SKILL.md",
-      "digest": "sha256:5f999ad7ceac7312ad52bda370d4f366cd6331afad7c961ca56e8767b9d637fb"
+      "digest": "sha256:775878334de404379b4764f52e0ebd0b02fad6add1f187e733f70a21ead55b6c"
     },
     {
       "name": "ax-python-agent-observability",
       "type": "skill-md",
       "description": "Use when writing Python code with `axllm` for agent tracing, centralized and multi-tenant usage accounting, action logs, runtime diagnostics, replay, and production debugging.",
       "url": "ax-python-agent-observability/SKILL.md",
-      "digest": "sha256:00a885aa50d4eafde1d6b3d377f3f35dd59c5722fb8baf8109f0c44c5e39b143"
+      "digest": "sha256:1b354b690390bea558c3a7e4baac8b4bbee25f41e76fcde0554c26ebd5308f0a"
     },
     {
       "name": "ax-python-agent-optimize",
       "type": "skill-md",
       "description": "Use when writing Python code with `axllm` for agent optimization, verified agent-playbook evolution, evaluators, judges, optimizer artifacts, BootstrapFewShot, and GEPA.",
       "url": "ax-python-agent-optimize/SKILL.md",
-      "digest": "sha256:442226c4ec5355520198dd545e7646fcfd750a0fe5cbf1db0fd8ddb836aeac39"
+      "digest": "sha256:37fc7ad881227294e148c461bdc17c492be2d25e74266b65718d205d74a532ec"
     },
     {
       "name": "ax-python-agent-context",
       "type": "skill-md",
       "description": "Use when writing Python code with `axllm` for deciding between context maps, trajectory context policy, offline optimization (ACE/GEPA), and memory recall for long-context agents.",
       "url": "ax-python-agent-context/SKILL.md",
-      "digest": "sha256:51231dd647b8a4cd6e009c606a9dc6e8f979491838c4ebd7a83c1ccf94610c99"
+      "digest": "sha256:1f7fb49a4d891b190be8794d2956b51edc8d53f62b5d906b943f0df7dcbf56be"
     },
     {
       "name": "ax-python-gepa",
       "type": "skill-md",
       "description": "Use when writing Python code with `axllm` for GEPA, Pareto tradeoffs, reflection clients, metric budgets, optimizer state, and artifacts.",
       "url": "ax-python-gepa/SKILL.md",
-      "digest": "sha256:cadf888fac025ba9305cd2f91ad24d2bb3ea138ac1fe474b23e173307e15e8b2"
+      "digest": "sha256:bc38823c565d084da0c994def0ab152445443ddd057b910928e6634a024f076a"
     },
     {
       "name": "ax-python-refine",
       "type": "skill-md",
       "description": "Use when writing Python code with `axllm` for reward-scored generation, iterative candidate improvement, evaluator feedback, and optimizer-backed refinement patterns.",
       "url": "ax-python-refine/SKILL.md",
-      "digest": "sha256:4c4e355040219e59ff55903e0bdbcbaf52006339bfd1785ddc5c81cfb347e99b"
+      "digest": "sha256:7b0055119fe4b747a7075e5d0870717b56e9d9e5a370a27e1ccaa7f6a7e9c76e"
     },
     {
       "name": "ax-python-playbook",
       "type": "skill-md",
       "description": "Use when writing Python code with `axllm` for the playbook() context-engineering surface, agent-bound verified evolution, run-end learning, online updates, and rendering a playbook into a program.",
       "url": "ax-python-playbook/SKILL.md",
-      "digest": "sha256:101bde02960895a7e772d7433d1433bdc188443461c22c1d21e6934b3bc4e7cb"
+      "digest": "sha256:1712551cb04089df583ea73e7765fb7b2fc850aab91bcc49dc945aa7a08d8812"
     }
   ]
 }
