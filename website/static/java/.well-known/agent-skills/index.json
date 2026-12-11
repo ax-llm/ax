@@ -6,7 +6,7 @@
       "type": "archive",
       "description": "Use when writing Java code with `dev.axllm:ax` for using the generated Ax package, factory functions, package docs, examples, and API reference.",
       "url": "ax-java-llm/skill.tar.gz",
-      "digest": "sha256:bed73e3ea2a845f3746916532ce1f32a7b13c94b6b45a382ea17cc7f11118041"
+      "digest": "sha256:5f278fa503dcfdb3ae468d9c06b08c85131f2307be3165f3745d9d12aee2b883"
     },
     {
       "name": "ax-java-ai",
@@ -112,6 +112,13 @@
       "description": "Use when writing Java code with `dev.axllm:ax` for the playbook() context-engineering surface, agent-bound verified evolution, run-end learning, online updates, and rendering a playbook into a program.",
       "url": "ax-java-playbook/SKILL.md",
       "digest": "sha256:1653c8695c6ac4caa367399d8cc6295b58a475e069924bb64e48bde21857ee9f"
+    },
+    {
+      "name": "ax-java-train",
+      "type": "skill-md",
+      "description": "Use when writing Java code with `dev.axllm:ax` for training or fine-tuning the model behind an agent, AxGen or AxFlow: turn records, reply contracts, step servers, the Python axllm.train package, GRPO and SFT, Tinker (including its free tier), TRL and verl.",
+      "url": "ax-java-train/SKILL.md",
+      "digest": "sha256:aac7196fa30bad8702fe35d2c63b1ed59e5a1fe026d71fd8d7690ebc5a39c0c5"
     }
   ]
 }

@@ -27,6 +27,7 @@ Use this entry point when working with `axllm`. Read the guides relevant to the 
 | Pareto optimization and prompt evolution | [Ax GEPA](references/ax-cpp-gepa.md) |
 | evolving context playbooks | [Ax Playbook](references/ax-cpp-playbook.md) |
 | candidate improvement and evaluation feedback | [Ax Refinement Patterns](references/ax-cpp-refine.md) |
+| training the model behind a program | [Ax Training](references/ax-cpp-train.md) |
 
 For an agent with persistent recall, read the agent and memory guides. For a provider-backed workflow, read the AI, generation, and flow guides.
 

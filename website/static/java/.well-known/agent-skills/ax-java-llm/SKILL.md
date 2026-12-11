@@ -27,6 +27,7 @@ Use this entry point when working with `dev.axllm:ax`. Read the guides relevant 
 | Pareto optimization and prompt evolution | [Ax GEPA](references/ax-java-gepa.md) |
 | evolving context playbooks | [Ax Playbook](references/ax-java-playbook.md) |
 | candidate improvement and evaluation feedback | [Ax Refinement Patterns](references/ax-java-refine.md) |
+| training the model behind a program | [Ax Training](references/ax-java-train.md) |
 
 For an agent with persistent recall, read the agent and memory guides. For a provider-backed workflow, read the AI, generation, and flow guides.
 
