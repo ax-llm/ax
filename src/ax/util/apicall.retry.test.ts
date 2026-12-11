@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
-  type AxAPIConfig,
   AxAIServiceAbortedError,
+  type AxAPIConfig,
   apiCall,
 } from './apicall.js';
 
@@ -181,6 +181,44 @@ describe('apiCall Retry-After header', () => {
     await vi.advanceTimersByTimeAsync(1);
 
     // The 5s Retry-After wait is cut short; no second request is sent.
+    expect(await Promise.race([outcome, 'still waiting'])).toBeInstanceOf(
+      AxAIServiceAbortedError
+    );
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops waiting for a network-error retry when the caller aborts', async () => {
+    const mockFetch = vi.fn().mockRejectedValue(new TypeError('fetch failed'));
+    const abortController = new AbortController();
+
+    const config: AxAPIConfig = {
+      url: 'https://api.example.com/test',
+      fetch: mockFetch,
+      abortSignal: abortController.signal,
+      timeout: 50,
+      retry: {
+        maxRetries: 3,
+        initialDelayMs: 1000,
+        maxDelayMs: 10000,
+      },
+    };
+
+    const promise = apiCall(config, { test: 'data' });
+    const outcome = promise.then(
+      () => 'resolved',
+      (error: unknown) => error
+    );
+
+    // The request timeout does not end the backoff (at least 750ms).
+    await vi.advanceTimersByTimeAsync(100);
+    expect(await Promise.race([outcome, 'still waiting'])).toBe(
+      'still waiting'
+    );
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+
+    abortController.abort('caller gave up');
+    await vi.advanceTimersByTimeAsync(1);
+
     expect(await Promise.race([outcome, 'still waiting'])).toBeInstanceOf(
       AxAIServiceAbortedError
     );
