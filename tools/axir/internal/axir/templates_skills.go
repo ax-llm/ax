@@ -220,6 +220,19 @@ var packageSkillSpecs = []packageSkillSpec{
 		},
 		Sections: []string{"axgen", "optimizers"},
 	},
+	{
+		ID:          "train",
+		Title:       "Ax Training",
+		Area:        "training the model behind a program",
+		Description: "training or fine-tuning the model behind an agent, AxGen or AxFlow: turn records, reply contracts, step servers, the Python axllm.train package, GRPO and SFT, Tinker (including its free tier), TRL and verl",
+		UseWhen: []string{
+			"Record every model call of a run as a turn record to build SFT or RL data.",
+			"Serve an agent to a Python trainer over the ax-step/1 step-server protocol.",
+			"Train with GRPO or SFT from Python: axllm.train, axllm.train.tinker_sdk, the TRL and verl adapters.",
+			"Check a trained model's replies against a stage's reply contract, and compare checkpoints with an interval, not a bare pass rate.",
+		},
+		Sections: []string{"agents-rlm"},
+	},
 }
 
 func addPackageSkills(files map[string]string, model AxRuntimeModel, target string) {
@@ -581,6 +594,10 @@ func renderSkill(spec packageSkillSpec, model AxRuntimeModel, target string) str
 			"",
 		) + "\n"
 	}
+	trainGuide := ""
+	if spec.ID == "train" {
+		trainGuide = skillTrainGuide(target) + "\n"
+	}
 	guardrails := []string{
 		"Start from package examples for exact native syntax before inventing a new call shape.",
 		"Use `provider-api` examples only when the user explicitly has provider credentials available.",
@@ -635,7 +652,7 @@ func renderSkill(spec packageSkillSpec, model AxRuntimeModel, target string) str
 		skillSnippet(target, spec.ID),
 		"```",
 		"",
-		expandedExamples+skillTypesafeGuide(target, spec.ID)+skillDecisionsGuide(target, spec.ID)+skillGoogleDecisionsGuide(target, spec.ID)+profileGuide+routingGuide+sessionGuide+genForwardGuide+audioGuide+agentStreamingGuide+agentMemoryGuide+usageObserverGuide+"## Relevant API Surface",
+		expandedExamples+skillTypesafeGuide(target, spec.ID)+skillDecisionsGuide(target, spec.ID)+skillGoogleDecisionsGuide(target, spec.ID)+profileGuide+routingGuide+sessionGuide+genForwardGuide+audioGuide+agentStreamingGuide+agentMemoryGuide+usageObserverGuide+trainGuide+"## Relevant API Surface",
 		"",
 		skillAPISurface(apiRef, spec.Sections),
 		"",
@@ -1174,6 +1191,8 @@ func skillSnippet(target, specID string) string {
 		return skillOptimizeSnippet(target)
 	case specID == "ai" || specID == "audio" || specID == "llm":
 		return skillAISnippet(target)
+	case specID == "train":
+		return skillTrainSnippet(target)
 	default:
 		return skillGenSnippet(target)
 	}

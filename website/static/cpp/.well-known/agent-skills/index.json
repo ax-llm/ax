@@ -6,7 +6,7 @@
       "type": "archive",
       "description": "Use when writing C++ code with `axllm` for using the generated Ax package, factory functions, package docs, examples, and API reference.",
       "url": "ax-cpp-llm/skill.tar.gz",
-      "digest": "sha256:50655159789ff224aa3181fb845871c22488ce028f3e56dd84d1e161074af786"
+      "digest": "sha256:b774b38c8fd188e1f7fa59c9de05f80d5292c22a611a23e523bf595be039b5e5"
     },
     {
       "name": "ax-cpp-ai",
@@ -112,6 +112,13 @@
       "description": "Use when writing C++ code with `axllm` for the playbook() context-engineering surface, agent-bound verified evolution, run-end learning, online updates, and rendering a playbook into a program.",
       "url": "ax-cpp-playbook/SKILL.md",
       "digest": "sha256:7ea9898cd9c7abb4f048c9781f465f2da3bc3691e9c12b4cb503eff7e8f891f6"
+    },
+    {
+      "name": "ax-cpp-train",
+      "type": "skill-md",
+      "description": "Use when writing C++ code with `axllm` for training or fine-tuning the model behind an agent, AxGen or AxFlow: turn records, reply contracts, step servers, the Python axllm.train package, GRPO and SFT, Tinker (including its free tier), TRL and verl.",
+      "url": "ax-cpp-train/SKILL.md",
+      "digest": "sha256:f3cfe2324d679681451c56a531325121dab2c8b465c1ed0d895d2a6b701b6171"
     }
   ]
 }

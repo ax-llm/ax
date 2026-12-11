@@ -33,6 +33,7 @@ const skillIds = [
   'gepa',
   'playbook',
   'refine',
+  'train',
 ];
 const typeScriptSkillNames = [
   'ax-llm',
