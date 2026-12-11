@@ -94,6 +94,9 @@ export const FAST_GO_TESTS = [
   'TestPublicGeneratedSurfaceHygiene',
   'TestDocsCoverCompilerAndArchitecture',
   'TestAxAgentMemorySkillExamplesStayAligned',
+  // The generated packages' files, build manifests (pyproject, pom, CMake,
+  // go.mod, Cargo), capability manifests and skills, for every target.
+  'TestCapabilityManifestsAndGeneratedPackageShape',
   // Generated Python: every module defines or imports the helpers it calls.
   'TestPythonModuleMissingHelpers',
   'TestBuildPythonCoreModuleRejectsMissingHelper',
