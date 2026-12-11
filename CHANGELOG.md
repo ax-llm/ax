@@ -1,5 +1,11 @@
 # Changelog
 
+## [25.6.4](https://github.com/ax-llm/ax/compare/25.6.3...25.6.4) (2026-12-11)
+
+### Bug Fixes
+
+* **openai:** move retired gpt-5 defaults to gpt-5.4 ([#995](https://github.com/ax-llm/ax/issues/995)) ([34d9911](https://github.com/ax-llm/ax/commit/34d9911e937e23abbc57548e67d3ae51b2e704ba))
+
 ## [25.6.3](https://github.com/ax-llm/ax/compare/25.6.2...25.6.3) (2026-12-11)
 
 ### Features
