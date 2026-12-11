@@ -4,7 +4,7 @@
   "expected_output": {
     "model_usage": {
       "ai": "azure-openai",
-      "model": "gpt-5-mini",
+      "model": "gpt-5.4-mini",
       "tokens": {
         "completion_tokens": 2,
         "prompt_tokens": 1,
@@ -34,13 +34,13 @@
           "role": "user"
         }
       ],
-      "model": "gpt-5-mini"
+      "model": "gpt-5.4-mini"
     },
     "method": "POST",
     "url": "https://example.openai.azure.com/openai/deployments/deployment/chat/completions?api-version=2024-02-15-preview"
   },
   "kind": "ai_chat",
-  "model": "gpt-5-mini",
+  "model": "gpt-5.4-mini",
   "name": "azure-openai-compatible-chat",
   "provider": "azure-openai",
   "request": {
@@ -71,7 +71,7 @@
           }
         ],
         "id": "chatcmpl_azure",
-        "model": "gpt-5-mini",
+        "model": "gpt-5.4-mini",
         "object": "chat.completion",
         "usage": {
           "completion_tokens": 2,

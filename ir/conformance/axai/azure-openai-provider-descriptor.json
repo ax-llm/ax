@@ -4,7 +4,7 @@
     "apiVersion": "2024-02-15-preview",
     "auth": "api_key_header",
     "defaultEmbedModel": "text-embedding-3-small",
-    "defaultModel": "gpt-5-mini",
+    "defaultModel": "gpt-5.4-mini",
     "features": {
       "media": {
         "images": {
