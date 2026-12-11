@@ -1,5 +1,11 @@
 # Changelog
 
+## [25.6.2](https://github.com/ax-llm/ax/compare/25.6.1...25.6.2) (2026-12-11)
+
+### Bug Fixes
+
+* **apicall:** stop waiting for a retry when the caller aborts ([#987](https://github.com/ax-llm/ax/issues/987)) ([37f76d5](https://github.com/ax-llm/ax/commit/37f76d5b5aea608f3e1d786307b0947866f85a3a))
+
 ## [25.6.1](https://github.com/ax-llm/ax/compare/25.6.0...25.6.1) (2026-12-11)
 
 ### Bug Fixes

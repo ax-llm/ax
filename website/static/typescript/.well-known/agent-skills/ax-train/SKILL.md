@@ -1,7 +1,7 @@
 ---
 name: ax-train
 description: This skill helps an LLM generate correct model-training code around @ax-llm/ax programs. Use when the user asks about training or fine-tuning the model behind an agent, AxGen or AxFlow, reinforcement learning (RL, GRPO), SFT datasets, onTurnRecord / AxTurnRecord, getReplyContract, AxStepServer / ax-step/1 step servers, promptLayout 'append', the Python axllm.train package, Tinker, Tinker Serving, Inkling, TRL, or verl.
-version: "25.6.1"
+version: "25.6.2"
 ---
 
 # Training Codegen Rules (@ax-llm/ax)

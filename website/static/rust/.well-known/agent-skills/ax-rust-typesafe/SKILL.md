@@ -1,7 +1,7 @@
 ---
 name: "ax-rust-typesafe"
 description: "Use when writing Rust code with `axllm` for Typesafe Jev image inputs, boolean/class/rubric score/box signatures, decision evidence and provenance, native Noul/Choice/Score/Box, structured criteria and hybrid generation."
-version: "25.6.1"
+version: "25.6.2"
 ---
 # Typesafe / Jev For Rust
 
