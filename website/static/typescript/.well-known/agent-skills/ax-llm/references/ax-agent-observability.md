@@ -124,7 +124,7 @@ const rows = records
   .map((r) => ({ messages: [...r.messages, { role: 'assistant', content: r.reply }] }));
 ```
 
-- Fields: `identity` (the call's `AxStageIdentity`), `messages` (the exact prompt the model was shown), `functions` and `responseFormat` when the call sent them, `outputContract` (`json_schema`, `json_object`, `function` or `text`), `reply` (the model's text), `functionCalls` when it called functions, `accepted`, `correction`, `usage` when the provider reported it, and `execution` (`{ code, output, isError }`).
+- Fields: `identity` (the call's `AxStageIdentity`), `messages` (the exact prompt the model was shown), `functions` and `responseFormat` when the call sent them, `outputContract` (`json_schema`, `json_object`, `function` or `text`; `function` when the call forced or offered Ax's output function), `reply` (the model's text), `functionCalls` when it called functions, `accepted`, `correction`, `usage` when the provider reported it, and `execution` (`{ code, output, isError }`).
 - `accepted: false` means Ax refused the reply: `correction` is the text it sent back when it asked again. A run that fails still hands over a record for every call; its last refused reply has no `correction`, because no retry followed. A field that failed validation and an executor reply with more than one fenced code block are both refused this way; a refused executor reply has no `execution`, because none of its code ran. Unless the stage asks for strict JSON (a provider without native structured outputs), a reply that is neither JSON nor labelled with the code field is the code itself: plain prose runs and comes back as a runtime error, not a refusal.
 - `execution` is on the accepted call of a distiller or executor turn: the code Ax ran and the output the next turn saw. A runtime error is still an accepted reply, with `isError: true`.
 - A call that got no reply (a transport error or an aborted request) has no record. Internal helper calls (checkpoint summaries, `llmQuery`, context-map upkeep, playbook learning) carry no stage identity and have no record.
@@ -392,10 +392,17 @@ type AxChatLogEntry = {
   name?: string; // e.g. "distiller", "executor", "responder"
   model: string;
   messages: AxChatLogMessage[];
+  // How the prompt asked for the reply, as on turn records.
+  outputContract?: 'json_schema' | 'json_object' | 'function' | 'text';
   modelUsage?: AxProgramUsage;
   stage?: 'ctx' | 'task';
 };
 ```
+
+`outputContract` is `function` when the request forced or offered Ax's output
+function (`__axOutput`), else the response format's type, else `text`. A
+training corpus built from the log should keep the entries rendered under the
+contract the trained model will be served with.
 
 ### getUsage()
 

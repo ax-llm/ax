@@ -346,6 +346,7 @@ describe('Structured Output Function-Call Fallback (__axOutput)', () => {
     expect(
       gen.getChatLog()[0]?.providerMetadata?.ax?.structured_output_rung
     ).toBe('native');
+    expect(gen.getChatLog()[0]?.outputContract).toBe('json_schema');
   });
 
   it('treats an omitted mock structured-output capability as unknown/native', async () => {
@@ -420,6 +421,7 @@ describe('Structured Output Function-Call Fallback (__axOutput)', () => {
     expect(
       gen.getChatLog()[0]?.providerMetadata?.ax?.structured_output_rung
     ).toBe('json_object');
+    expect(gen.getChatLog()[0]?.outputContract).toBe('json_object');
   });
 
   it.each([
@@ -772,6 +774,7 @@ describe('Structured output beside user functions', () => {
     expect(
       gen.getChatLog()[0]?.providerMetadata?.ax?.structured_output_rung
     ).toBe('function');
+    expect(gen.getChatLog()[0]?.outputContract).toBe('function');
   });
 
   it('renders internal prompts for the selected rung', async () => {

@@ -56,10 +56,12 @@ __all__ = [
     "Turn",
     "chat_messages",
     "check_reply",
+    "code_reply",
     "default_stages",
     "group_advantages",
     "load",
     "make",
+    "pass_rate_interval",
     "lockstep_rollouts",
     "rollout",
     "rollout_groups",
@@ -766,6 +768,35 @@ def check_reply(contract: Mapping[str, Any], text: str, *, strict_json: bool = F
         raise ValueError("the reply has more than one fenced code block; it must contain at most one")
     return code
 
+
+
+def code_reply(contract: Mapping[str, Any], code: str) -> str:
+    """The reply a distiller or executor stage takes for ``code``: the inverse of :func:`check_reply`.
+
+    ``contract`` is the stage's reply contract. The reply is the JSON object
+    the stage's prompt asks for, with the code under the contract's code
+    field, so a training target rebuilt from a recorded program has the shape
+    the stage asks for instead of relying on it also taking bare code.
+    """
+    return json.dumps({str(contract.get("codeFieldName") or "javascriptCode"): code})
+
+
+def pass_rate_interval(passed: int, total: int, *, z: float = 1.96) -> tuple[float, float]:
+    """A Wilson score interval on a pass rate: 95% by default.
+
+    The textbook interval on a proportion shrinks to zero width at 0% and
+    100%, which is where an untrained model and a saturated one sit, exactly
+    when an honest interval matters most. Two checkpoints whose intervals
+    overlap have not been shown to differ; measure again before reading a gap
+    as progress.
+    """
+    if total <= 0:
+        return 0.0, 0.0
+    rate = passed / total
+    denominator = 1 + z * z / total
+    centre = (rate + z * z / (2 * total)) / denominator
+    margin = z * ((rate * (1 - rate) / total + z * z / (4 * total * total)) ** 0.5) / denominator
+    return max(0.0, centre - margin), min(1.0, centre + margin)
 
 def chat_messages(messages: Sequence[Mapping[str, Any]]) -> list[dict[str, str]]:
     """An Ax prompt as plain ``{"role", "content"}`` messages for a chat template.

@@ -3689,11 +3689,35 @@ Value Core::axgen_memory_cleanup_corrections(Value gen) {
   set(gen, "memory", memory);
   return Value();
 }
+// The structured-output contract a request was rendered under, as
+// AxChatLogEntry.outputContract.
+static std::string chat_log_output_contract(const Value& request) {
+  Value call = get_key(request, "function_call");
+  if (call.is_object()) {
+    Value name = get_key(call, "name");
+    if (!name.is_string() || display(name).empty()) name = get_key(get_key(call, "function"), "name");
+    if (name.is_string() && display(name) == "__axOutput") return "function";
+  }
+  Value functions = get_key(request, "functions");
+  if (functions.is_array()) {
+    for (const Value& function : array_ref(functions)) {
+      Value name = get_key(function, "name");
+      if (name.is_string() && display(name) == "__axOutput") return "function";
+    }
+  }
+  Value format = get_key(request, "response_format");
+  if (format.is_object()) {
+    Value kind = get_key(format, "type");
+    if (kind.is_string() && (display(kind) == "json_schema" || display(kind) == "json_object")) return display(kind);
+  }
+  return "text";
+}
 Value Core::axgen_record_chat_log(Value gen, Value request, Value response) {
   Value chat_log = get(gen, "chat_log", Value::array());
   Value entry(Object{
       {"model", get_key(request, "model")},
       {"messages", get_key(request, "chat_prompt", Value::array())},
+      {"outputContract", Value(chat_log_output_contract(request))},
       {"response", response},
       {"remote_id", get_key(response, "remote_id", get_key(response, "id"))},
       {"session_id", get_key(response, "session_id")},

@@ -1756,11 +1756,26 @@ def _core_axgen_memory_cleanup_corrections(gen):
     return None
 
 
+def _core_chat_log_output_contract(request):
+    """The structured-output contract a request was rendered under, as AxChatLogEntry.outputContract."""
+    call = _core_get(request, "function_call")
+    if isinstance(call, dict):
+        name = call.get("name") or _core_get(call.get("function"), "name", "")
+        if name == "__axOutput":
+            return "function"
+    if any(_core_get(function, "name") == "__axOutput" for function in _core_get(request, "functions") or []):
+        return "function"
+    response_format = _core_get(request, "response_format")
+    kind = _core_get(response_format, "type", "") if isinstance(response_format, dict) else ""
+    return kind if kind in ("json_schema", "json_object") else "text"
+
+
 def _core_axgen_record_chat_log(gen, request, response):
     chat_log = _core_get(gen, "chat_log", [])
     entry = {
         "model": _core_get(request, "model"),
         "messages": _core_get(request, "chat_prompt", []),
+        "outputContract": _core_chat_log_output_contract(request),
         "response": response,
         "remote_id": _core_get(response, "remote_id", _core_get(response, "id")),
         "session_id": _core_get(response, "session_id"),
@@ -5713,11 +5728,17 @@ def _model_call_begin_impl(recorder: Any, request: Any) -> None:
     functions = _core_get(request, "functions", empty_list)
     function_count = _core_len(functions)
     has_functions = _core_gt(function_count, 0)
+    offers_output = False
     if has_functions:
         specs = []
         for function in functions:
             spec = {}
             function_name = _core_get(function, "name", "")
+            is_output_function = _core_eq(function_name, "__axOutput")
+            if is_output_function:
+                offers_output = True
+            else:
+                pass
             spec["name"] = function_name
             function_description = _core_get(function, "description", "")
             spec["description"] = function_description
@@ -5765,6 +5786,10 @@ def _model_call_begin_impl(recorder: Any, request: Any) -> None:
             contract = "function"
         else:
             pass
+    else:
+        pass
+    if offers_output:
+        contract = "function"
     else:
         pass
     call["outputContract"] = contract
@@ -6501,6 +6526,22 @@ def chat_session_observe_output(gen: Any, state: Any, event: Any) -> Any:
     return output
 
 
+def _build_optimization_eval_row(task: Any, prediction: Any, scores: Any, scalar: Any, trace: Any, error: Any) -> Any:
+    _core_coverage_mark("_build_optimization_eval_row")
+    out = {}
+    out["input"] = task
+    out["prediction"] = prediction
+    out["scores"] = scores
+    out["scalar"] = scalar
+    out["trace"] = trace
+    has_error = _core_is_not_none(error)
+    if has_error:
+        out["error"] = error
+    else:
+        pass
+    return out
+
+
 def _model_call_settle_impl(recorder: Any, accepted: bool, correction: str) -> None:
     _core_coverage_mark("_model_call_settle_impl")
     recording = _core_type_is(recorder, "object")
@@ -6532,22 +6573,6 @@ def _model_call_settle_impl(recorder: Any, accepted: bool, correction: str) -> N
     calls.append(call)
     recorder["calls"] = calls
     return None
-
-
-def _build_optimization_eval_row(task: Any, prediction: Any, scores: Any, scalar: Any, trace: Any, error: Any) -> Any:
-    _core_coverage_mark("_build_optimization_eval_row")
-    out = {}
-    out["input"] = task
-    out["prediction"] = prediction
-    out["scores"] = scores
-    out["scalar"] = scalar
-    out["trace"] = trace
-    has_error = _core_is_not_none(error)
-    if has_error:
-        out["error"] = error
-    else:
-        pass
-    return out
 
 
 def chat_session_apply_boundary_updates(request: Any, updates: list[Any], level: Any) -> Any:
@@ -6651,6 +6676,23 @@ def _evidence_context_impl(response: Any, client: Any) -> Any:
     return context
 
 
+def _date_parts_in_zone_impl(zone: Any, millis: Any) -> Any:
+    _core_coverage_mark("_date_parts_in_zone_impl")
+    seconds = _date_zone_offset_seconds_impl(zone, millis)
+    shift = _core_mul(seconds, 1000)
+    local = _core_add(millis, shift)
+    parts = _date_parts_of_ms_impl(local)
+    year = _core_get(parts, "year", None)
+    before_era = _core_lte(year, 0)
+    if before_era:
+        negated = _core_mul(year, -1)
+        era_year = _core_add(negated, 1)
+        parts["year"] = era_year
+    else:
+        pass
+    return parts
+
+
 def _model_call_settle_retry_impl(recorder: Any, retry_messages: list[Any]) -> None:
     _core_coverage_mark("_model_call_settle_retry_impl")
     recording = _core_type_is(recorder, "object")
@@ -6682,23 +6724,6 @@ def _model_call_settle_retry_impl(recorder: Any, retry_messages: list[Any]) -> N
             pass
     _model_call_settle_impl(recorder, False, text)
     return None
-
-
-def _date_parts_in_zone_impl(zone: Any, millis: Any) -> Any:
-    _core_coverage_mark("_date_parts_in_zone_impl")
-    seconds = _date_zone_offset_seconds_impl(zone, millis)
-    shift = _core_mul(seconds, 1000)
-    local = _core_add(millis, shift)
-    parts = _date_parts_of_ms_impl(local)
-    year = _core_get(parts, "year", None)
-    before_era = _core_lte(year, 0)
-    if before_era:
-        negated = _core_mul(year, -1)
-        era_year = _core_add(negated, 1)
-        parts["year"] = era_year
-    else:
-        pass
-    return parts
 
 
 def _filter_optimization_components(components: Any, target: Any) -> list[Any]:
@@ -7038,6 +7063,23 @@ def _stream_field_flag_impl(target: Any, snake: str, camel: str) -> bool:
     return flag
 
 
+def chat_session_unresolved(state: Any) -> list[Any]:
+    _core_coverage_mark("chat_session_unresolved")
+    out = []
+    pending = _core_get(state, "pending", None)
+    ids = _core_map_keys(pending)
+    for id in ids:
+        call = _core_get(pending, id, None)
+        status = _core_get(call, "status", None)
+        sent = _core_eq(status, "sent")
+        unresolved = _core_not(sent)
+        if unresolved:
+            out.append(id)
+        else:
+            pass
+    return out
+
+
 def _program_turn_recording_begin(base_options: Any, options: Any, fallback_stage: str, component_prefix: str) -> Any:
     _core_coverage_mark("_program_turn_recording_begin")
     empty_map = {}
@@ -7124,23 +7166,6 @@ def _program_turn_recording_begin(base_options: Any, options: Any, fallback_stag
     else:
         pass
     return recording
-
-
-def chat_session_unresolved(state: Any) -> list[Any]:
-    _core_coverage_mark("chat_session_unresolved")
-    out = []
-    pending = _core_get(state, "pending", None)
-    ids = _core_map_keys(pending)
-    for id in ids:
-        call = _core_get(pending, id, None)
-        status = _core_get(call, "status", None)
-        sent = _core_eq(status, "sent")
-        unresolved = _core_not(sent)
-        if unresolved:
-            out.append(id)
-        else:
-            pass
-    return out
 
 
 def _stream_field_type_label_impl(field: Any) -> str:
@@ -7432,27 +7457,6 @@ def _date_range_endpoints_impl(value: Any) -> Any:
     raise error
 
 
-def _program_turn_recording_flush(recording: Any) -> None:
-    _core_coverage_mark("_program_turn_recording_flush")
-    recorder = _core_get(recording, "recorder", None)
-    recording_calls = _core_type_is(recorder, "object")
-    if recording_calls:
-        pass
-    else:
-        return None
-    calls = _model_call_take_impl(recorder)
-    empty_map = {}
-    identity = _core_get(recorder, "identity", empty_map)
-    emit_options = _core_get(recording, "emit_options", empty_map)
-    for call in calls:
-        record = {}
-        record_identity = _core_map_merge(identity, empty_map)
-        record["identity"] = record_identity
-        record = _core_map_merge(record, call)
-        _core_agent_turn_record_emit(emit_options, record)
-    return None
-
-
 def _stream_required_missing_error_impl(field: Any) -> error:
     _core_coverage_mark("_stream_required_missing_error_impl")
     title = _stream_field_title_impl(field)
@@ -7541,6 +7545,27 @@ def _normalize_optimizer_engine_response(response: Any, engine_name: str, engine
     changed = _optimization_changed_components(components, map)
     validated["changedComponents"] = changed
     return validated
+
+
+def _program_turn_recording_flush(recording: Any) -> None:
+    _core_coverage_mark("_program_turn_recording_flush")
+    recorder = _core_get(recording, "recorder", None)
+    recording_calls = _core_type_is(recorder, "object")
+    if recording_calls:
+        pass
+    else:
+        return None
+    calls = _model_call_take_impl(recorder)
+    empty_map = {}
+    identity = _core_get(recorder, "identity", empty_map)
+    emit_options = _core_get(recording, "emit_options", empty_map)
+    for call in calls:
+        record = {}
+        record_identity = _core_map_merge(identity, empty_map)
+        record["identity"] = record_identity
+        record = _core_map_merge(record, call)
+        _core_agent_turn_record_emit(emit_options, record)
+    return None
 
 
 def _stream_url_error_impl(field: Any, value: Any) -> Any:
@@ -7963,6 +7988,13 @@ def chat_session_final_result(state: Any, response: Any) -> Any:
     return result
 
 
+def chat_session_completion(response: Any, id: str) -> Any:
+    _core_coverage_mark("chat_session_completion")
+    completion = chat_response_to_completion(response)
+    completion["remote_id"] = id
+    return completion
+
+
 def _parse_sample_outputs(gen: AxGen, output_fields: list[Any], response: Any, validate_exact_json: bool, thought_field: str, thought_prefix: str, text_contract: bool, strict_mode: bool, parse_state: Any) -> Any:
     _core_coverage_mark("_parse_sample_outputs")
     empty_results = []
@@ -8088,13 +8120,6 @@ def _parse_sample_outputs(gen: AxGen, output_fields: list[Any], response: Any, v
     bundle["samples"] = samples
     bundle["feedback"] = feedback
     return bundle
-
-
-def chat_session_completion(response: Any, id: str) -> Any:
-    _core_coverage_mark("chat_session_completion")
-    completion = chat_response_to_completion(response)
-    completion["remote_id"] = id
-    return completion
 
 
 def chat_session_has_continuation_work(state: Any) -> bool:
@@ -8587,38 +8612,6 @@ def _ace_recompute_playbook_stats(playbook: Any) -> Any:
     return playbook
 
 
-def _select_sample_index(samples: list[Any], options: Any) -> number:
-    _core_coverage_mark("_select_sample_index")
-    picker_snake = _core_get(options, "result_picker", None)
-    picker = _core_get(options, "resultPicker", picker_snake)
-    missing_picker = _core_is_none(picker)
-    sample_count = _core_len(samples)
-    single_or_empty = _core_lte(sample_count, 1)
-    use_default = _core_or(missing_picker, single_or_empty)
-    if use_default:
-        return 0
-    else:
-        pass
-    payload = {}
-    payload["type"] = "fields"
-    payload["results"] = samples
-    selected = _core_object_call_method(picker, "call", payload)
-    is_number = _core_type_is(selected, "number")
-    not_number = _core_not(is_number)
-    negative = _core_lt(selected, 0)
-    too_large = _core_gte(selected, sample_count)
-    out_of_bounds = _core_or(negative, too_large)
-    invalid = _core_or(not_number, out_of_bounds)
-    if invalid:
-        max_index = _core_add(sample_count, -1)
-        message = _core_string_format("Result picker returned invalid index: {}. Must be between 0 and {}", selected, max_index)
-        error = _core_runtime_error(message)
-        raise error
-    else:
-        pass
-    return selected
-
-
 def _regex_alternative(s: Any) -> Any:
     _core_coverage_mark("_regex_alternative")
     choices = _core_none()
@@ -8664,6 +8657,38 @@ def _regex_alternative(s: Any) -> Any:
     t17["k"] = "alt"
     t17["terms"] = choices
     return t17
+
+
+def _select_sample_index(samples: list[Any], options: Any) -> number:
+    _core_coverage_mark("_select_sample_index")
+    picker_snake = _core_get(options, "result_picker", None)
+    picker = _core_get(options, "resultPicker", picker_snake)
+    missing_picker = _core_is_none(picker)
+    sample_count = _core_len(samples)
+    single_or_empty = _core_lte(sample_count, 1)
+    use_default = _core_or(missing_picker, single_or_empty)
+    if use_default:
+        return 0
+    else:
+        pass
+    payload = {}
+    payload["type"] = "fields"
+    payload["results"] = samples
+    selected = _core_object_call_method(picker, "call", payload)
+    is_number = _core_type_is(selected, "number")
+    not_number = _core_not(is_number)
+    negative = _core_lt(selected, 0)
+    too_large = _core_gte(selected, sample_count)
+    out_of_bounds = _core_or(negative, too_large)
+    invalid = _core_or(not_number, out_of_bounds)
+    if invalid:
+        max_index = _core_add(sample_count, -1)
+        message = _core_string_format("Result picker returned invalid index: {}. Must be between 0 and {}", selected, max_index)
+        error = _core_runtime_error(message)
+        raise error
+    else:
+        pass
+    return selected
 
 
 def chat_session_has_queued_updates(state: Any) -> bool:
@@ -12004,12 +12029,6 @@ def chat_session_tool_argument_error(name: str, schema: Any, arguments: Any) -> 
     return text
 
 
-def _set_examples(gen: AxGen, examples: list[Any]) -> AxGen:
-    _core_coverage_mark("_set_examples")
-    gen["examples"] = examples
-    return gen
-
-
 def _date_offset_zone_matches_impl(units: Any, start: Any, end: Any) -> bool:
     _core_coverage_mark("_date_offset_zone_matches_impl")
     z_units = _core_string_utf16_units("z")
@@ -12069,6 +12088,12 @@ def _date_offset_zone_matches_impl(units: Any, start: Any, end: Any) -> bool:
     return matches
 
 
+def _set_examples(gen: AxGen, examples: list[Any]) -> AxGen:
+    _core_coverage_mark("_set_examples")
+    gen["examples"] = examples
+    return gen
+
+
 def _set_demos(gen: AxGen, demos: list[Any]) -> AxGen:
     _core_coverage_mark("_set_demos")
     gen["demos"] = demos
@@ -12091,33 +12116,6 @@ def _apply_field_processors(gen: AxGen, output: Any) -> Any:
     _core_coverage_mark("_apply_field_processors")
     processed = _core_axgen_apply_field_processors(gen, output)
     return processed
-
-
-def _run_assertions(gen: AxGen, output: Any) -> Any:
-    _core_coverage_mark("_run_assertions")
-    result = _core_axgen_run_assertions(gen, output)
-    status = _core_get(result, "status", "pass")
-    threw = _core_eq(status, "error")
-    if threw:
-        thrown = _core_get(result, "error", None)
-        return thrown
-    else:
-        pass
-    failed = _core_eq(status, "fail")
-    if failed:
-        message = _core_get(result, "message", None)
-        has_message = _core_is_not_none(message)
-        if has_message:
-            assertion_error = _core_runtime_error(message)
-            raise assertion_error
-        else:
-            pass
-        message_less = _core_runtime_error("Assertion failed without message")
-        return message_less
-    else:
-        pass
-    passed = _core_none()
-    return passed
 
 
 def _ace_normalize_curator_operations(operations: Any) -> list[Any]:
@@ -12369,6 +12367,33 @@ def _date_offset_minutes_impl(units: Any, start: Any, end: Any) -> Any:
     return total
 
 
+def _run_assertions(gen: AxGen, output: Any) -> Any:
+    _core_coverage_mark("_run_assertions")
+    result = _core_axgen_run_assertions(gen, output)
+    status = _core_get(result, "status", "pass")
+    threw = _core_eq(status, "error")
+    if threw:
+        thrown = _core_get(result, "error", None)
+        return thrown
+    else:
+        pass
+    failed = _core_eq(status, "fail")
+    if failed:
+        message = _core_get(result, "message", None)
+        has_message = _core_is_not_none(message)
+        if has_message:
+            assertion_error = _core_runtime_error(message)
+            raise assertion_error
+        else:
+            pass
+        message_less = _core_runtime_error("Assertion failed without message")
+        return message_less
+    else:
+        pass
+    passed = _core_none()
+    return passed
+
+
 def _stream_text_final_impl(xstate: Any, values: Any, content: str, fields: list[Any], options: Any) -> None:
     _core_coverage_mark("_stream_text_final_impl")
     strict_mode = _core_get(options, "strict_mode", False)
@@ -12561,23 +12586,6 @@ def _is_flexible_json_field(typ: FieldType) -> bool:
     return flexible
 
 
-def _parse_json_string_value(value: Any) -> Any:
-    _core_coverage_mark("_parse_json_string_value")
-    is_string = _core_type_is(value, "string")
-    not_string = _core_not(is_string)
-    if not_string:
-        return value
-    else:
-        pass
-    result = value
-    try:
-        parsed = _core_json_parse(value)
-        result = parsed
-    except Exception as parse_error:
-        result = value
-    return result
-
-
 def _stream_text_yield_delta_impl(content: str, field: Any, start: int, end: int, xstate: Any, held: list[Any], complete: bool) -> Any:
     _core_coverage_mark("_stream_text_yield_delta_impl")
     none = _core_none()
@@ -12666,64 +12674,21 @@ def _stream_text_yield_delta_impl(content: str, field: Any, start: int, end: int
     return none
 
 
-def _parse_json_string_for_field(field: Field, value: Any) -> Any:
-    _core_coverage_mark("_parse_json_string_for_field")
-    typ = _core_get(field, "type", None)
-    value_is_none = _core_is_none(value)
-    if value_is_none:
+def _parse_json_string_value(value: Any) -> Any:
+    _core_coverage_mark("_parse_json_string_value")
+    is_string = _core_type_is(value, "string")
+    not_string = _core_not(is_string)
+    if not_string:
         return value
     else:
         pass
-    flexible = _is_flexible_json_field(typ)
-    is_array = _core_get(typ, "is_array", False)
-    typ_fields = _core_get(typ, "fields", None)
-    has_typ_fields = _core_truthy(typ_fields)
-    if is_array:
-        value_is_list = _core_type_is(value, "list")
-        not_list = _core_not(value_is_list)
-        if not_list:
-            return value
-        else:
-            pass
-        if flexible:
-            out = []
-            for item in value:
-                parsed_item = _parse_json_string_value(item)
-                out.append(parsed_item)
-            return out
-        else:
-            pass
-        if has_typ_fields:
-            rebuilt = []
-            for item in value:
-                item_is_map = _core_type_is(item, "object")
-                if item_is_map:
-                    parsed_obj = _parse_json_string_for_fields(typ_fields, item)
-                    rebuilt.append(parsed_obj)
-                else:
-                    rebuilt.append(item)
-            return rebuilt
-        else:
-            pass
-        return value
-    else:
-        pass
-    if flexible:
-        parsed_scalar = _parse_json_string_value(value)
-        return parsed_scalar
-    else:
-        pass
-    type_name = _core_get(typ, "name", None)
-    is_object = _core_eq(type_name, "object")
-    if is_object:
-        if has_typ_fields:
-            parsed_obj2 = _parse_json_string_for_fields(typ_fields, value)
-            return parsed_obj2
-        else:
-            pass
-    else:
-        pass
-    return value
+    result = value
+    try:
+        parsed = _core_json_parse(value)
+        result = parsed
+    except Exception as parse_error:
+        result = value
+    return result
 
 
 def _ace_locate_bullet_section(playbook: Any, bullet_id: str) -> Any:
@@ -12891,6 +12856,66 @@ def _date_js_json_string_impl(text: Any) -> Any:
     return out
 
 
+def _parse_json_string_for_field(field: Field, value: Any) -> Any:
+    _core_coverage_mark("_parse_json_string_for_field")
+    typ = _core_get(field, "type", None)
+    value_is_none = _core_is_none(value)
+    if value_is_none:
+        return value
+    else:
+        pass
+    flexible = _is_flexible_json_field(typ)
+    is_array = _core_get(typ, "is_array", False)
+    typ_fields = _core_get(typ, "fields", None)
+    has_typ_fields = _core_truthy(typ_fields)
+    if is_array:
+        value_is_list = _core_type_is(value, "list")
+        not_list = _core_not(value_is_list)
+        if not_list:
+            return value
+        else:
+            pass
+        if flexible:
+            out = []
+            for item in value:
+                parsed_item = _parse_json_string_value(item)
+                out.append(parsed_item)
+            return out
+        else:
+            pass
+        if has_typ_fields:
+            rebuilt = []
+            for item in value:
+                item_is_map = _core_type_is(item, "object")
+                if item_is_map:
+                    parsed_obj = _parse_json_string_for_fields(typ_fields, item)
+                    rebuilt.append(parsed_obj)
+                else:
+                    rebuilt.append(item)
+            return rebuilt
+        else:
+            pass
+        return value
+    else:
+        pass
+    if flexible:
+        parsed_scalar = _parse_json_string_value(value)
+        return parsed_scalar
+    else:
+        pass
+    type_name = _core_get(typ, "name", None)
+    is_object = _core_eq(type_name, "object")
+    if is_object:
+        if has_typ_fields:
+            parsed_obj2 = _parse_json_string_for_fields(typ_fields, value)
+            return parsed_obj2
+        else:
+            pass
+    else:
+        pass
+    return value
+
+
 def _ace_resolve_curator_operation_targets(operations: Any, playbook: Any, reflection: Any, generator_output: Any) -> list[Any]:
     _core_coverage_mark("_ace_resolve_curator_operation_targets")
     op_count = _core_len(operations)
@@ -13034,26 +13059,6 @@ def _ace_resolve_curator_operation_targets(operations: Any, playbook: Any, refle
         else:
             pass
     return resolved
-
-
-def _parse_json_string_fields(output_fields: list[Any], values: Any) -> Any:
-    _core_coverage_mark("_parse_json_string_fields")
-    values_is_map = _core_type_is(values, "object")
-    not_map = _core_not(values_is_map)
-    if not_map:
-        return values
-    else:
-        pass
-    for field in output_fields:
-        name = _core_get(field, "name", None)
-        has_key = _core_map_contains(values, name)
-        if has_key:
-            value = _core_get(values, name, None)
-            parsed = _parse_json_string_for_field(field, value)
-            values[name] = parsed
-        else:
-            pass
-    return values
 
 
 def _stream_text_values_impl(fields: list[Any], content: str, values: Any, xstate: Any, held: list[Any], complete: bool) -> list[Any]:
@@ -13201,6 +13206,26 @@ def _stream_text_values_impl(fields: list[Any], content: str, values: Any, xstat
     return deltas
 
 
+def _parse_json_string_fields(output_fields: list[Any], values: Any) -> Any:
+    _core_coverage_mark("_parse_json_string_fields")
+    values_is_map = _core_type_is(values, "object")
+    not_map = _core_not(values_is_map)
+    if not_map:
+        return values
+    else:
+        pass
+    for field in output_fields:
+        name = _core_get(field, "name", None)
+        has_key = _core_map_contains(values, name)
+        if has_key:
+            value = _core_get(values, name, None)
+            parsed = _parse_json_string_for_field(field, value)
+            values[name] = parsed
+        else:
+            pass
+    return values
+
+
 def _parse_json_string_for_fields(fields_map: Any, values: Any) -> Any:
     _core_coverage_mark("_parse_json_string_for_fields")
     values_is_map = _core_type_is(values, "object")
@@ -13302,24 +13327,6 @@ def _date_js_hex4_impl(unit: Any) -> Any:
     return text
 
 
-def _tool_spec_impl(fn: Tool) -> Any:
-    _core_coverage_mark("_tool_spec_impl")
-    spec = {}
-    name = _core_get(fn, "name", None)
-    description = _core_get(fn, "description", None)
-    parameters = _core_get(fn, "parameters", None)
-    spec["name"] = name
-    spec["description"] = description
-    spec["parameters"] = parameters
-    execution = _core_get(fn, "execution", "blocking")
-    background = _core_eq(execution, "background")
-    if background:
-        spec["execution"] = execution
-    else:
-        pass
-    return spec
-
-
 def _date_floor_div_impl(dividend: Any, divisor: Any) -> Any:
     _core_coverage_mark("_date_floor_div_impl")
     ratio = _core_div(dividend, divisor)
@@ -13370,6 +13377,24 @@ def _ace_normalize_reflection_bullet_tags(reflection: Any) -> list[Any]:
         else:
             pass
     return normalized
+
+
+def _tool_spec_impl(fn: Tool) -> Any:
+    _core_coverage_mark("_tool_spec_impl")
+    spec = {}
+    name = _core_get(fn, "name", None)
+    description = _core_get(fn, "description", None)
+    parameters = _core_get(fn, "parameters", None)
+    spec["name"] = name
+    spec["description"] = description
+    spec["parameters"] = parameters
+    execution = _core_get(fn, "execution", "blocking")
+    background = _core_eq(execution, "background")
+    if background:
+        spec["execution"] = execution
+    else:
+        pass
+    return spec
 
 
 def _regex_test(pattern: Any, value: Any) -> Any:
@@ -13434,28 +13459,6 @@ def _regex_test(pattern: Any, value: Any) -> Any:
     return False
 
 
-def _function_call_mode_impl(mode: Any) -> str:
-    _core_coverage_mark("_function_call_mode_impl")
-    missing = _core_is_none(mode)
-    if missing:
-        return "auto"
-    else:
-        pass
-    is_native = _core_eq(mode, "native")
-    is_auto = _core_eq(mode, "auto")
-    native_or_auto = _core_or(is_native, is_auto)
-    if native_or_auto:
-        return "auto"
-    else:
-        pass
-    is_prompt = _core_eq(mode, "prompt")
-    if is_prompt:
-        return "none"
-    else:
-        pass
-    return "auto"
-
-
 def _date_days_from_civil_impl(year: Any, month: Any, day: Any) -> Any:
     _core_coverage_mark("_date_days_from_civil_impl")
     year_of_era = year
@@ -13487,6 +13490,28 @@ def _date_days_from_civil_impl(year: Any, month: Any, day: Any) -> Any:
     days = _core_add(days, doe)
     days = _core_add(days, -719468)
     return days
+
+
+def _function_call_mode_impl(mode: Any) -> str:
+    _core_coverage_mark("_function_call_mode_impl")
+    missing = _core_is_none(mode)
+    if missing:
+        return "auto"
+    else:
+        pass
+    is_native = _core_eq(mode, "native")
+    is_auto = _core_eq(mode, "auto")
+    native_or_auto = _core_or(is_native, is_auto)
+    if native_or_auto:
+        return "auto"
+    else:
+        pass
+    is_prompt = _core_eq(mode, "prompt")
+    if is_prompt:
+        return "none"
+    else:
+        pass
+    return "auto"
 
 
 def _stream_json_context_impl(json_text: str) -> Any:
@@ -13657,45 +13682,6 @@ def _response_function_calls_impl(response: Any) -> list[Any]:
     return calls
 
 
-def _append_tool_call_messages_impl(messages: list[Any], response: Any, calls: list[Any]) -> list[Any]:
-    _core_coverage_mark("_append_tool_call_messages_impl")
-    chat_calls = []
-    for call in calls:
-        chat_call = _completion_call_to_chat_impl(call)
-        chat_calls.append(chat_call)
-    content = _core_get(response, "content", "")
-    message = {}
-    message["role"] = "assistant"
-    message["content"] = content
-    message["function_calls"] = chat_calls
-    thought = _core_get(response, "thought", None)
-    has_thought = _core_is_not_none(thought)
-    if has_thought:
-        message["thought"] = thought
-    else:
-        pass
-    thought_blocks = _core_get(response, "thought_blocks", None)
-    has_thought_blocks = _core_is_not_none(thought_blocks)
-    if has_thought_blocks:
-        message["thought_blocks"] = thought_blocks
-    else:
-        pass
-    images = _core_get(response, "images", None)
-    has_images = _core_is_not_none(images)
-    if has_images:
-        message["images"] = images
-    else:
-        pass
-    phase = _core_get(response, "phase", None)
-    has_phase = _core_is_not_none(phase)
-    if has_phase:
-        message["phase"] = phase
-    else:
-        pass
-    messages.append(message)
-    return messages
-
-
 def _date_civil_from_days_impl(days: Any) -> Any:
     _core_coverage_mark("_date_civil_from_days_impl")
     shifted = _core_add(days, 719468)
@@ -13746,6 +13732,45 @@ def _date_civil_from_days_impl(days: Any) -> Any:
     civil["month"] = month
     civil["day"] = day
     return civil
+
+
+def _append_tool_call_messages_impl(messages: list[Any], response: Any, calls: list[Any]) -> list[Any]:
+    _core_coverage_mark("_append_tool_call_messages_impl")
+    chat_calls = []
+    for call in calls:
+        chat_call = _completion_call_to_chat_impl(call)
+        chat_calls.append(chat_call)
+    content = _core_get(response, "content", "")
+    message = {}
+    message["role"] = "assistant"
+    message["content"] = content
+    message["function_calls"] = chat_calls
+    thought = _core_get(response, "thought", None)
+    has_thought = _core_is_not_none(thought)
+    if has_thought:
+        message["thought"] = thought
+    else:
+        pass
+    thought_blocks = _core_get(response, "thought_blocks", None)
+    has_thought_blocks = _core_is_not_none(thought_blocks)
+    if has_thought_blocks:
+        message["thought_blocks"] = thought_blocks
+    else:
+        pass
+    images = _core_get(response, "images", None)
+    has_images = _core_is_not_none(images)
+    if has_images:
+        message["images"] = images
+    else:
+        pass
+    phase = _core_get(response, "phase", None)
+    has_phase = _core_is_not_none(phase)
+    if has_phase:
+        message["phase"] = phase
+    else:
+        pass
+    messages.append(message)
+    return messages
 
 
 def _regex_identifier(c: Any, first: Any) -> Any:
@@ -13853,18 +13878,6 @@ def _date_make_day_impl(year: Any, month_index: Any, date: Any) -> Any:
     return day
 
 
-def _tool_result_message_impl(call: Any, result_text: str) -> Any:
-    _core_coverage_mark("_tool_result_message_impl")
-    id = _core_get(call, "id", None)
-    name = _core_get(call, "name", None)
-    message = {}
-    message["role"] = "function"
-    message["function_id"] = id
-    message["name"] = name
-    message["result"] = result_text
-    return message
-
-
 def _stream_json_strip_dangling_key_impl(text: str, need_colon: bool, lead: str) -> Any:
     _core_coverage_mark("_stream_json_strip_dangling_key_impl")
     cursor = _core_len(text)
@@ -13968,20 +13981,15 @@ def _stream_json_strip_dangling_key_impl(text: str, need_colon: bool, lead: str)
     return -1
 
 
-def _tool_error_message_impl(call: Any, error: error) -> Any:
-    _core_coverage_mark("_tool_error_message_impl")
+def _tool_result_message_impl(call: Any, result_text: str) -> Any:
+    _core_coverage_mark("_tool_result_message_impl")
     id = _core_get(call, "id", None)
     name = _core_get(call, "name", None)
-    error_text = _core_exception_message(error)
-    payload = {}
-    payload["error"] = error_text
-    payload_json = _core_json_stringify(payload)
     message = {}
     message["role"] = "function"
     message["function_id"] = id
     message["name"] = name
-    message["result"] = payload_json
-    message["is_error"] = True
+    message["result"] = result_text
     return message
 
 
@@ -14023,6 +14031,23 @@ def _date_utc_ms_impl(parts: Any) -> Any:
     set_ms = _core_mul(set_day, 86400000)
     result = _core_add(set_ms, within)
     return result
+
+
+def _tool_error_message_impl(call: Any, error: error) -> Any:
+    _core_coverage_mark("_tool_error_message_impl")
+    id = _core_get(call, "id", None)
+    name = _core_get(call, "name", None)
+    error_text = _core_exception_message(error)
+    payload = {}
+    payload["error"] = error_text
+    payload_json = _core_json_stringify(payload)
+    message = {}
+    message["role"] = "function"
+    message["function_id"] = id
+    message["name"] = name
+    message["result"] = payload_json
+    message["is_error"] = True
+    return message
 
 
 def _regex_read_name(s: Any) -> Any:
@@ -14313,6 +14338,49 @@ def _date_same_day_impl(left: Any, right: Any) -> bool:
     return True
 
 
+def _stream_json_complete_literal_impl(text: str, word: str) -> str:
+    _core_coverage_mark("_stream_json_complete_literal_impl")
+    whole = _core_string_ends_with(text, word)
+    quoted = _core_string_ends_with(text, "\"")
+    finished = _core_or(whole, quoted)
+    if finished:
+        return text
+    else:
+        pass
+    word_length = _core_len(word)
+    size = _core_add(word_length, -1)
+    while True:
+        exhausted = _core_lte(size, 0)
+        if exhausted:
+            break
+        else:
+            pass
+        partial = _core_string_slice(word, 0, size)
+        ends = _core_string_ends_with(text, partial)
+        if ends:
+            text_length = _core_len(text)
+            partial_length = _core_len(partial)
+            negative = _core_mul(partial_length, -1)
+            keep_length = _core_add(text_length, negative)
+            head = _core_string_slice(text, 0, keep_length)
+            head_trimmed = _stream_trim_end_impl(head)
+            after_colon = _core_string_ends_with(head_trimmed, ":")
+            after_bracket = _core_string_ends_with(head_trimmed, "[")
+            after_comma = _core_string_ends_with(head_trimmed, ",")
+            allowed = _core_or(after_colon, after_bracket)
+            allowed = _core_or(allowed, after_comma)
+            if allowed:
+                completed = _core_add(head, word)
+                return completed
+            else:
+                pass
+            return text
+        else:
+            pass
+        size = _core_add(size, -1)
+    return text
+
+
 def _parse_text_output_fields_impl(content: str, fields: Any, is_final: bool) -> Any:
     _core_coverage_mark("_parse_text_output_fields_impl")
     lines = _core_string_split(content, "\n")
@@ -14392,49 +14460,6 @@ def _parse_text_output_fields_impl(content: str, fields: Any, is_final: bool) ->
     else:
         pass
     return values
-
-
-def _stream_json_complete_literal_impl(text: str, word: str) -> str:
-    _core_coverage_mark("_stream_json_complete_literal_impl")
-    whole = _core_string_ends_with(text, word)
-    quoted = _core_string_ends_with(text, "\"")
-    finished = _core_or(whole, quoted)
-    if finished:
-        return text
-    else:
-        pass
-    word_length = _core_len(word)
-    size = _core_add(word_length, -1)
-    while True:
-        exhausted = _core_lte(size, 0)
-        if exhausted:
-            break
-        else:
-            pass
-        partial = _core_string_slice(word, 0, size)
-        ends = _core_string_ends_with(text, partial)
-        if ends:
-            text_length = _core_len(text)
-            partial_length = _core_len(partial)
-            negative = _core_mul(partial_length, -1)
-            keep_length = _core_add(text_length, negative)
-            head = _core_string_slice(text, 0, keep_length)
-            head_trimmed = _stream_trim_end_impl(head)
-            after_colon = _core_string_ends_with(head_trimmed, ":")
-            after_bracket = _core_string_ends_with(head_trimmed, "[")
-            after_comma = _core_string_ends_with(head_trimmed, ",")
-            allowed = _core_or(after_colon, after_bracket)
-            allowed = _core_or(allowed, after_comma)
-            if allowed:
-                completed = _core_add(head, word)
-                return completed
-            else:
-                pass
-            return text
-        else:
-            pass
-        size = _core_add(size, -1)
-    return text
 
 
 def _date_same_parts_impl(left: Any, right: Any) -> bool:
@@ -16522,32 +16547,6 @@ def _stream_marker_incomplete_impl(marker: Any) -> bool:
     return open
 
 
-def _max_tokens_error_impl(response: Any) -> Any:
-    _core_coverage_mark("_max_tokens_error_impl")
-    empty_results = []
-    completions = _core_get(response, "results", empty_results)
-    count = _core_len(completions)
-    single = _core_eq(count, 0)
-    if single:
-        completions = []
-        completions.append(response)
-    else:
-        pass
-    for completion in completions:
-        finish_snake = _core_get(completion, "finish_reason", None)
-        finish = _core_get(completion, "finishReason", finish_snake)
-        cut = _core_eq(finish, "length")
-        if cut:
-            content = _core_get(completion, "content", "")
-            message = _core_add("Max tokens reached before completion\nContent: ", content)
-            error = _core_runtime_error(message)
-            return error
-        else:
-            pass
-    none = _core_none()
-    return none
-
-
 def _stream_apply_structured_impl(state: Any, fields: list[Any], parsed: Any, marker: Any, held: list[Any]) -> list[Any]:
     _core_coverage_mark("_stream_apply_structured_impl")
     deltas = []
@@ -16581,6 +16580,32 @@ def _stream_apply_structured_impl(state: Any, fields: list[Any], parsed: Any, ma
     else:
         pass
     return deltas
+
+
+def _max_tokens_error_impl(response: Any) -> Any:
+    _core_coverage_mark("_max_tokens_error_impl")
+    empty_results = []
+    completions = _core_get(response, "results", empty_results)
+    count = _core_len(completions)
+    single = _core_eq(count, 0)
+    if single:
+        completions = []
+        completions.append(response)
+    else:
+        pass
+    for completion in completions:
+        finish_snake = _core_get(completion, "finish_reason", None)
+        finish = _core_get(completion, "finishReason", finish_snake)
+        cut = _core_eq(finish, "length")
+        if cut:
+            content = _core_get(completion, "content", "")
+            message = _core_add("Max tokens reached before completion\nContent: ", content)
+            error = _core_runtime_error(message)
+            return error
+        else:
+            pass
+    none = _core_none()
+    return none
 
 
 def _strict_mode_option_impl(base_options: Any, options: Any) -> bool:
@@ -17623,6 +17648,41 @@ def _stream_strip_partial_closing_fence_impl(text: str) -> str:
     return out
 
 
+def _stream_is_partial_opening_fence_impl(text: str) -> bool:
+    _core_coverage_mark("_stream_is_partial_opening_fence_impl")
+    one = _core_eq(text, "`")
+    two = _core_eq(text, "``")
+    short_run = _core_or(one, two)
+    if short_run:
+        return True
+    else:
+        pass
+    fenced = _core_string_starts_with(text, "```")
+    not_fenced = _core_not(fenced)
+    if not_fenced:
+        return False
+    else:
+        pass
+    length = _core_len(text)
+    cursor = 3
+    while True:
+        at_end = _core_gte(cursor, length)
+        if at_end:
+            break
+        else:
+            pass
+        next = _core_add(cursor, 1)
+        ch = _core_string_slice(text, cursor, next)
+        word = _core_regex_match("^[a-zA-Z0-9]$", ch)
+        not_word = _core_not(word)
+        if not_word:
+            return False
+        else:
+            pass
+        cursor = next
+    return True
+
+
 def _gen_citation_log_metadata(entry: Any, response: Any) -> None:
     _core_coverage_mark("_gen_citation_log_metadata")
     fallback = []
@@ -17661,41 +17721,6 @@ def _gen_citation_log_metadata(entry: Any, response: Any) -> None:
     else:
         pass
     return None
-
-
-def _stream_is_partial_opening_fence_impl(text: str) -> bool:
-    _core_coverage_mark("_stream_is_partial_opening_fence_impl")
-    one = _core_eq(text, "`")
-    two = _core_eq(text, "``")
-    short_run = _core_or(one, two)
-    if short_run:
-        return True
-    else:
-        pass
-    fenced = _core_string_starts_with(text, "```")
-    not_fenced = _core_not(fenced)
-    if not_fenced:
-        return False
-    else:
-        pass
-    length = _core_len(text)
-    cursor = 3
-    while True:
-        at_end = _core_gte(cursor, length)
-        if at_end:
-            break
-        else:
-            pass
-        next = _core_add(cursor, 1)
-        ch = _core_string_slice(text, cursor, next)
-        word = _core_regex_match("^[a-zA-Z0-9]$", ch)
-        not_word = _core_not(word)
-        if not_word:
-            return False
-        else:
-            pass
-        cursor = next
-    return True
 
 
 def _stream_json_type_error_impl(field: Any, value: Any, detail: str) -> error:

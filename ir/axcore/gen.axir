@@ -534,11 +534,16 @@ module @ax.gen version "0.1" {
       %functions = core.get %request["functions"] default %empty_list
       %function_count = core.call intrinsic.len(%functions)
       %has_functions = core.call intrinsic.gt(%function_count, 0)
+      %offers_output = core.let false
       core.if %has_functions {
         %specs = core.list
         core.for %function in %functions {
           %spec = core.map
           %function_name = core.get %function["name"] default ""
+          %is_output_function = core.call intrinsic.eq(%function_name, "__axOutput")
+          core.if %is_output_function {
+            %offers_output = core.let true
+          }
           core.set %spec["name"] = %function_name
           %function_description = core.get %function["description"] default ""
           core.set %spec["description"] = %function_description
@@ -581,6 +586,9 @@ module @ax.gen version "0.1" {
         core.if %forces_output {
           %contract = core.let "function"
         }
+      }
+      core.if %offers_output {
+        %contract = core.let "function"
       }
       core.set %call["outputContract"] = %contract
       core.set %call["reply"] = ""

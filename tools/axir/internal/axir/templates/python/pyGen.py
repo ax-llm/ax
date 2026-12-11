@@ -1741,11 +1741,26 @@ def _core_axgen_memory_cleanup_corrections(gen):
     return None
 
 
+def _core_chat_log_output_contract(request):
+    """The structured-output contract a request was rendered under, as AxChatLogEntry.outputContract."""
+    call = _core_get(request, "function_call")
+    if isinstance(call, dict):
+        name = call.get("name") or _core_get(call.get("function"), "name", "")
+        if name == "__axOutput":
+            return "function"
+    if any(_core_get(function, "name") == "__axOutput" for function in _core_get(request, "functions") or []):
+        return "function"
+    response_format = _core_get(request, "response_format")
+    kind = _core_get(response_format, "type", "") if isinstance(response_format, dict) else ""
+    return kind if kind in ("json_schema", "json_object") else "text"
+
+
 def _core_axgen_record_chat_log(gen, request, response):
     chat_log = _core_get(gen, "chat_log", [])
     entry = {
         "model": _core_get(request, "model"),
         "messages": _core_get(request, "chat_prompt", []),
+        "outputContract": _core_chat_log_output_contract(request),
         "response": response,
         "remote_id": _core_get(response, "remote_id", _core_get(response, "id")),
         "session_id": _core_get(response, "session_id"),

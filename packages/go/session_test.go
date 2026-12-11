@@ -1154,6 +1154,11 @@ func TestRunControlSteerJoinsLaterSteps(t *testing.T) {
 	if len(chatLog) != 2 || roles(coreGet(chatLog[0], "messages", nil)) != "system,user" {
 		t.Fatalf("chat log = %s, want each request's messages as sent", stableStringify(chatLog))
 	}
+	for _, entry := range chatLog {
+		if contract := display(coreGet(entry, "outputContract", "")); contract != "text" && contract != "json_schema" && contract != "json_object" && contract != "function" {
+			t.Fatalf("chat log entry outputContract = %q, want the request's structured-output contract", contract)
+		}
+	}
 	memory := asSlice(gen.Memory)
 	if len(memory) == 0 || roles(coreGet(memory[0], "messages", nil)) != "system,user" {
 		t.Fatalf("memory = %s, want the first request's messages as sent", stableStringify(memory))

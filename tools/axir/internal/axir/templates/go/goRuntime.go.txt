@@ -12530,6 +12530,31 @@ func _core_axgen_memory_cleanup_corrections(target Value) Value {
 	}
 	return cleaned
 }
+// _core_chat_log_output_contract is the structured-output contract a request
+// was rendered under, as AxChatLogEntry.outputContract.
+func _core_chat_log_output_contract(request Value) string {
+	call := coreGet(request, "function_call", nil)
+	if fc, ok := call.(map[string]Value); ok {
+		name := coreGet(fc, "name", nil)
+		if name == nil || display(name) == "" {
+			name = coreGet(coreGet(fc, "function", nil), "name", "")
+		}
+		if display(name) == "__axOutput" {
+			return "function"
+		}
+	}
+	for _, function := range coreIter(coreGet(request, "functions", Array())) {
+		if display(coreGet(function, "name", "")) == "__axOutput" {
+			return "function"
+		}
+	}
+	if format, ok := coreGet(request, "response_format", nil).(map[string]Value); ok {
+		if kind := display(coreGet(format, "type", "")); kind == "json_schema" || kind == "json_object" {
+			return kind
+		}
+	}
+	return "text"
+}
 func _core_axgen_record_chat_log(target Value, values ...Value) Value {
 	log := coreGet(target, "chat_log", Array())
 	request := Value(Object())
@@ -12539,6 +12564,7 @@ func _core_axgen_record_chat_log(target Value, values ...Value) Value {
 	entry := Object(
 		"model", coreGet(request, "model", nil),
 		"messages", coreGet(request, "chat_prompt", Array()),
+		"outputContract", _core_chat_log_output_contract(request),
 		"response", response,
 		"remote_id", coreGet(response, "remote_id", coreGet(response, "id", nil)),
 		"session_id", coreGet(response, "session_id", nil),
