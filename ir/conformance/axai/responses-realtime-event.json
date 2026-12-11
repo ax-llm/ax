@@ -35,7 +35,7 @@
     {
       "model_usage": {
         "ai": "openai-responses",
-        "model": "gpt-5-mini",
+        "model": "gpt-5.4-mini",
         "tokens": {
           "completion_tokens": 1,
           "prompt_tokens": 2,

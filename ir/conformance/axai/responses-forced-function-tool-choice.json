@@ -43,8 +43,8 @@
             "required": ["query"],
             "type": "object"
           },
-          "type": "function",
-          "strict": false
+          "strict": false,
+          "type": "function"
         }
       ]
     }
@@ -88,7 +88,7 @@
     {
       "json": {
         "id": "resp_forced_tool",
-        "model": "gpt-5-mini",
+        "model": "gpt-5.4-mini",
         "output": [
           {
             "arguments": "{\"query\":\"Search docs\"}",

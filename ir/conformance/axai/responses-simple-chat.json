@@ -2,7 +2,7 @@
   "expected_output": {
     "model_usage": {
       "ai": "openai-responses",
-      "model": "gpt-5-mini",
+      "model": "gpt-5.4-mini",
       "tokens": {
         "completion_tokens": 5,
         "prompt_tokens": 10,
@@ -47,7 +47,7 @@
       ],
       "instructions": "Answer briefly.",
       "max_output_tokens": 64,
-      "model": "gpt-5-mini",
+      "model": "gpt-5.4-mini",
       "reasoning": {
         "effort": "low"
       },
@@ -57,7 +57,7 @@
     "url": "https://api.openai.com/v1/responses"
   },
   "kind": "ai_chat",
-  "model": "gpt-5-mini",
+  "model": "gpt-5.4-mini",
   "name": "responses-simple-chat",
   "provider": "openai-responses",
   "request": {
@@ -87,7 +87,7 @@
     {
       "json": {
         "id": "resp_1",
-        "model": "gpt-5-mini",
+        "model": "gpt-5.4-mini",
         "output": [
           {
             "content": [

@@ -54,19 +54,19 @@ describe('axGetSupportedAIModels', () => {
     const openai = axGetSupportedAIModels().find(
       (provider) => provider.name === 'openai'
     );
-    const gpt5Mini = openai?.models.find(
-      (model) => model.name === AxAIOpenAIModel.GPT5Mini
+    const gpt54Mini = openai?.models.find(
+      (model) => model.name === AxAIOpenAIModel.GPT54Mini
     );
 
     expect(openai?.displayName).toBe('OpenAI');
-    expect(openai?.defaultModel).toBe(AxAIOpenAIModel.GPT5Mini);
-    expect(gpt5Mini).toMatchObject({
+    expect(openai?.defaultModel).toBe(AxAIOpenAIModel.GPT54Mini);
+    expect(gpt54Mini).toMatchObject({
       provider: 'openai',
       type: 'text',
       isDefault: true,
       currency: 'usd',
-      promptTokenCostPer1M: 0.25,
-      completionTokenCostPer1M: 2,
+      promptTokenCostPer1M: 0.75,
+      completionTokenCostPer1M: 4.5,
     });
   });
 

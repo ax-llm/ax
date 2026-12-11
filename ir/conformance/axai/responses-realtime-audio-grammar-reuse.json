@@ -42,7 +42,7 @@
         }
       },
       "instructions": "Speak briefly.",
-      "model": "gpt-5-mini",
+      "model": "gpt-5.4-mini",
       "output_modalities": [
         "audio"
       ],
@@ -73,6 +73,6 @@
         "role": "user"
       }
     ],
-    "model": "gpt-5-mini"
+    "model": "gpt-5.4-mini"
   }
 }

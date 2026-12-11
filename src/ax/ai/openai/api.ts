@@ -88,7 +88,7 @@ export const axAIOpenAIDefaultConfig = (): AxAIOpenAIConfig<
   AxAIOpenAIEmbedModel
 > =>
   structuredClone({
-    model: AxAIOpenAIModel.GPT5Mini,
+    model: AxAIOpenAIModel.GPT54Mini,
     embedModel: AxAIOpenAIEmbedModel.TextEmbedding3Small,
     ...axBaseAIDefaultConfig(),
   });
@@ -99,7 +99,7 @@ export const axAIOpenAIBestConfig = (): AxAIOpenAIConfig<
 > =>
   structuredClone({
     ...axAIOpenAIDefaultConfig(),
-    model: AxAIOpenAIModel.GPT5,
+    model: AxAIOpenAIModel.GPT54,
   });
 
 export const axAIOpenAICreativeConfig = (): AxAIOpenAIConfig<
@@ -107,7 +107,7 @@ export const axAIOpenAICreativeConfig = (): AxAIOpenAIConfig<
   AxAIOpenAIEmbedModel
 > =>
   structuredClone({
-    model: AxAIOpenAIModel.GPT5Mini,
+    model: AxAIOpenAIModel.GPT54Mini,
     embedModel: AxAIOpenAIEmbedModel.TextEmbedding3Small,
     ...axBaseAIDefaultCreativeConfig(),
   });
@@ -117,7 +117,7 @@ export const axAIOpenAIFastConfig = (): AxAIOpenAIConfig<
   AxAIOpenAIEmbedModel
 > => ({
   ...axAIOpenAIDefaultConfig(),
-  model: AxAIOpenAIModel.GPT5Nano,
+  model: AxAIOpenAIModel.GPT54Nano,
 });
 
 export interface AxAIOpenAIArgs<
