@@ -45,6 +45,35 @@ interface DockerContainerInfo {
   State: { Status: string };
 }
 
+// Each frame is an 8-byte header (stream 0-2, three zero bytes, then the
+// payload size as a big-endian uint32) followed by the payload. Output that
+// does not parse as frames from start to end is returned as it is.
+const readStreamFrames = (bytes: Uint8Array): string => {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const payloads: Uint8Array[] = [];
+  let offset = 0;
+  while (offset < bytes.length) {
+    const start = offset + 8;
+    if (
+      start > bytes.length ||
+      view.getUint8(offset) > 2 ||
+      view.getUint8(offset + 1) !== 0 ||
+      view.getUint16(offset + 2) !== 0 ||
+      start + view.getUint32(offset + 4) > bytes.length
+    ) {
+      return new TextDecoder().decode(bytes);
+    }
+    offset = start + view.getUint32(offset + 4);
+    payloads.push(bytes.subarray(start, offset));
+  }
+  const decoder = new TextDecoder();
+  let output = '';
+  for (const payload of payloads) {
+    output += decoder.decode(payload, { stream: true });
+  }
+  return output + decoder.decode();
+};
+
 export class AxDockerSession {
   private readonly apiUrl: string;
   private containerId: string | null = null;
@@ -272,7 +301,8 @@ export class AxDockerSession {
       `/containers/${this.containerId}/logs?stdout=true&stderr=true`,
       { method: 'GET' }
     );
-    return response.text();
+    // A container started without a TTY has its logs framed like exec output.
+    return readStreamFrames(new Uint8Array(await response.arrayBuffer()));
   }
 
   async executeCommand(command: string) {
@@ -331,8 +361,9 @@ export class AxDockerSession {
       );
     }
 
-    // Return the output
-    return await startResponse.text();
+    // Without a TTY, Docker frames stdout and stderr behind 8-byte headers,
+    // even when it labels the response as a raw stream.
+    return readStreamFrames(new Uint8Array(await startResponse.arrayBuffer()));
   }
 
   // Add these new methods to the class:
