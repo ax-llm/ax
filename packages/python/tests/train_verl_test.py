@@ -187,15 +187,6 @@ class VerlAgentLoopTest(unittest.TestCase):
         with self.assertRaises(NoCapacity):
             asyncio.run(loop.run({}, **self.sample(EXAMPLE)))
 
-    def test_rows_carry_an_ability(self):
-        from axllm.train.verl import example_rows
-
-        rows = example_rows([EXAMPLE, {**EXAMPLE, "ability": "math"}])
-        self.assertEqual([row["ability"] for row in rows], ["agent", "math"])
-        rows = example_rows([{**EXAMPLE, "category": "sums"}], ability=lambda example: example["category"])
-        self.assertEqual(rows[0]["ability"], "sums")
-        self.assertEqual(example_rows([EXAMPLE], ability="qa")[0]["ability"], "qa")
-
     def test_rows_read_by_verls_dataset_play_as_runs(self):
         import pandas
         from verl.utils.dataset.rl_dataset import RLHFDataset

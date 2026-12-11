@@ -25,6 +25,8 @@ factory, metric and (optionally) support model factory by import path::
       stages: [executor]   # optional; default_stages(program): a step server's stages, an agent's executor, an AxGen's or AxFlow's own
 
 and write rows with :func:`example_rows`, which sets ``agent_name: axllm``.
+It lives in :mod:`axllm.train.verl_data` (re-exported here), which does not
+import verl, so the dataset can be written on a machine without it.
 
 Left out, ``stages`` are the step server's for a remote agent, else the
 executor. ``concurrency`` caps the runs one loop process plays at once (each
@@ -38,17 +40,17 @@ from __future__ import annotations
 
 import asyncio
 import inspect
-import json
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any, Callable, Mapping, Sequence
+from typing import Any, Mapping, Sequence
 from uuid import uuid4
 
 from verl.experimental.agent_loop.agent_loop import AgentLoopBase, AgentLoopOutput, register
 
 from . import Completion, Observation, Run, _is_remote, chat_messages, load, make, rollout, training_sequence
 from . import remote as _remote
+from .verl_data import example_of, example_rows
 
 __all__ = ["AxAgentLoop", "example_of", "example_rows"]
 
@@ -63,45 +65,6 @@ _ROLLOUT = inspect.signature(rollout).parameters
 _ROLLOUT_RETRIES = "retries" in _ROLLOUT
 
 _DEFAULT_CONCURRENCY = 32
-
-
-def example_rows(examples: Sequence[Mapping[str, Any]], *, agent_name: str = "axllm",
-                 data_source: str = "axllm",
-                 ability: str | Callable[[Mapping[str, Any]], str] = "agent") -> list[dict[str, Any]]:
-    """Examples as verl dataset rows (write them to parquet with pandas).
-
-    ``ability`` is verl's task-category column, which its example datasets
-    carry and reward or logging code may group by: an example's own
-    ``ability`` field, else ``ability`` (a string, or a function of the
-    example such as ``lambda example: example["category"]``).
-    """
-    def ability_of(example: Mapping[str, Any]) -> str:
-        if example.get("ability") is not None:
-            return str(example["ability"])
-        return str(ability(example) if callable(ability) else ability)
-
-    return [{
-        "data_source": data_source,
-        "agent_name": agent_name,
-        "ability": ability_of(example),
-        "prompt": [{"role": "user", "content": json.dumps(dict(example), sort_keys=True)}],
-        # Unused: the agent loop returns the metric score as the reward.
-        "reward_model": {"style": "rule", "ground_truth": ""},
-        "extra_info": {"example": dict(example), "index": index},
-    } for index, example in enumerate(examples)]
-
-
-def example_of(kwargs: Mapping[str, Any]) -> dict[str, Any]:
-    """The example a sample stands for: ``extra_info.example``, else the prompt's last message as JSON."""
-    extra = kwargs.get("extra_info") or {}
-    if isinstance(extra, Mapping) and isinstance(extra.get("example"), Mapping):
-        return dict(extra["example"])
-    prompt = kwargs.get("raw_prompt")
-    if prompt is not None and len(prompt) and isinstance(prompt[-1], Mapping):
-        value = json.loads(str(prompt[-1].get("content", "")))
-        if isinstance(value, dict):
-            return value
-    raise ValueError("an axllm sample needs extra_info.example or a raw_prompt holding the example as JSON")
 
 
 _threads_lock = threading.Lock()

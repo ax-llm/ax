@@ -227,7 +227,9 @@ in the file named by `actor_rollout_ref.rollout.agent.agent_loop_config_path`:
   support: my_project.training:make_support
 ```
 
-Write the dataset with `axllm.train.verl.example_rows(examples)`. Each row
+Write the dataset with `axllm.train.verl_data.example_rows(examples)`, which
+does not import verl, so it runs on a machine without it (it is also
+re-exported as `axllm.train.verl.example_rows`). Each row
 has verl's `ability` column: the example's own `ability` field, or else the
 `ability=` argument (a string, `"agent"` by default, or a function of the
 example). Raise `actor_rollout_ref.rollout.prompt_length` and

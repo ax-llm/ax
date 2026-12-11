@@ -135,6 +135,7 @@ func EmitPython(model AxRuntimeModel, outDir string) error {
 		"axllm/train/__init__.py":                                     pyTrain,
 		"axllm/train/trl.py":                                          pyTrainTRL,
 		"axllm/train/verl.py":                                         pyTrainVerl,
+		"axllm/train/verl_data.py":                                    pyTrainVerlData,
 		"axllm/train/tinker.py":                                       pyTrainTinker,
 		"axllm/train/tinker_sdk.py":                                   pyTrainTinkerSdk,
 		"axllm/train/remote.py":                                       pyTrainRemote,
