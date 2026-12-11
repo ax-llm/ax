@@ -6,119 +6,119 @@
       "type": "archive",
       "description": "Use when writing Java code with `dev.axllm:ax` for using the generated Ax package, factory functions, package docs, examples, and API reference.",
       "url": "ax-java-llm/skill.tar.gz",
-      "digest": "sha256:5f278fa503dcfdb3ae468d9c06b08c85131f2307be3165f3745d9d12aee2b883"
+      "digest": "sha256:35b1efa99a4a9f3ff1aff76d7d7d59fb8786745c9bdcb453c54f08d58b00fa54"
     },
     {
       "name": "ax-java-ai",
       "type": "skill-md",
       "description": "Use when writing Java code with `dev.axllm:ax` for named deployment profiles, generic provider clients, model selection, OpenAI-compatible calls, Responses, Gemini, Anthropic, routers, and balancers.",
       "url": "ax-java-ai/SKILL.md",
-      "digest": "sha256:9097cb8963401f3b251d059a570b50d28e3e7be61f5a528c3ce3ca310d54daec"
+      "digest": "sha256:a525093d8463cd2fface0cc213209c3e4c7aeea54a198540ec82f4a9d5f6ce90"
     },
     {
       "name": "ax-java-typesafe",
       "type": "skill-md",
       "description": "Use when writing Java code with `dev.axllm:ax` for Typesafe Jev image inputs, boolean/class/rubric score/box signatures, decision evidence and provenance, native Noul/Choice/Score/Box, structured criteria and hybrid generation.",
       "url": "ax-java-typesafe/SKILL.md",
-      "digest": "sha256:6f49db444d6be72a401f88cbce2e9110f5e8fbab7d74ad84eb0e4affaf316e34"
+      "digest": "sha256:9252d66c212246aa591d67efc724ec1a03d9a7194892817eaf1a78bd033c7f8d"
     },
     {
       "name": "ax-java-audio",
       "type": "skill-md",
       "description": "Use when writing Java code with `dev.axllm:ax` for audio input/output, OpenAI Responses audio mapping, realtime event folding, and generated package audio examples.",
       "url": "ax-java-audio/SKILL.md",
-      "digest": "sha256:361d5f3dcd5e20e9c675ec104ff7c7c966117040aa170d802684dc7feb5ecd64"
+      "digest": "sha256:3f3b82e36fa681deab0a8438ddbd16859d216d03f03126d66e03dd18700a99f7"
     },
     {
       "name": "ax-java-signature",
       "type": "skill-md",
       "description": "Use when writing Java code with `dev.axllm:ax` for string signatures, field descriptors, JSON schema output, validation, and typed tool argument shapes.",
       "url": "ax-java-signature/SKILL.md",
-      "digest": "sha256:a578c56894e5810a6b09b3f87161163d154f41a02b3f6b66f2995bf1ca887733"
+      "digest": "sha256:b4fa1325329d717740806491550f7d26518d06787c88b518af541050e395b1f4"
     },
     {
       "name": "ax-java-gen",
       "type": "skill-md",
       "description": "Use when writing Java code with `dev.axllm:ax` for AxGen programs, forward calls, indexed multi-sampling, result pickers, streaming, tools, assertions, traces, usage, and output parsing.",
       "url": "ax-java-gen/SKILL.md",
-      "digest": "sha256:a8d81e2a6422d2f4d62c75abaec404499a75dc32561e1d24c06d68e128f9cd5b"
+      "digest": "sha256:050b6c513d2231e6dda15cf44f25601c1892c4993bb84e6f593863217e355c13"
     },
     {
       "name": "ax-java-flow",
       "type": "skill-md",
       "description": "Use when writing Java code with `dev.axllm:ax` for flows, nodes, program graphs, nested programs, dynamic options, caching, and optimizer components.",
       "url": "ax-java-flow/SKILL.md",
-      "digest": "sha256:51c639290209ad3498aedab1968650f9f9808f4e00fc2ac9e5ac4e6c6ca55c7a"
+      "digest": "sha256:4a81d0a70e224fc7d7b5d146165759889f3f4026b9156c93ceab2ebfaf58d797"
     },
     {
       "name": "ax-java-agent",
       "type": "skill-md",
       "description": "Use when writing Java code with `dev.axllm:ax` for agents, child delegation, tools, MCP, citations, persistent playbook learning, stage instructions, runtime state, final typed responses, and direct-respond executor skipping.",
       "url": "ax-java-agent/SKILL.md",
-      "digest": "sha256:2c3f0f5c7f5972358347aacca2407beeea653e097f6e6bce88bc2cadf7c3d40e"
+      "digest": "sha256:535589aef7f7011088f6f8533520bff8a83a037e93dd18bbc71e0ba18c534dee"
     },
     {
       "name": "ax-java-agent-rlm",
       "type": "skill-md",
       "description": "Use when writing Java code with `dev.axllm:ax` for RLM executor loops, AxCodeRuntime sessions, runtime envelopes, process runtimes, and optional runtime profiles.",
       "url": "ax-java-agent-rlm/SKILL.md",
-      "digest": "sha256:571af25516e92361be479cd0ae2bb1946494baae792a34eee36049a5034bddc8"
+      "digest": "sha256:7c510bdd3f60d2c3a05c28eb3bbd2d3607e9b892a8a6eb5f95fe4b7dc932841d"
     },
     {
       "name": "ax-java-agent-memory-skills",
       "type": "skill-md",
       "description": "Use when writing Java code with `dev.axllm:ax` for agent memory, recall callbacks, dynamic skill discovery, loaded-skill state, and used-skill tracking.",
       "url": "ax-java-agent-memory-skills/SKILL.md",
-      "digest": "sha256:60e7f6171563757c20d7410e5ccf1807dcada0d32d0248604161a5a5ae3bc5c3"
+      "digest": "sha256:37941c7c60efdfaeb950f007c54cd17a31da48c1a5f8402571b018d4310f3c18"
     },
     {
       "name": "ax-java-agent-observability",
       "type": "skill-md",
       "description": "Use when writing Java code with `dev.axllm:ax` for agent tracing, centralized and multi-tenant usage accounting, action logs, runtime diagnostics, replay, and production debugging.",
       "url": "ax-java-agent-observability/SKILL.md",
-      "digest": "sha256:0fbefaeaf03bc4ffff6faa4a02b93bc6a4d75bd839a5e0dcbc7d734ed7297080"
+      "digest": "sha256:8ae873b8d30316b357512aa6038cfe14191cff931deaa409f13b80edcd0c0e38"
     },
     {
       "name": "ax-java-agent-optimize",
       "type": "skill-md",
       "description": "Use when writing Java code with `dev.axllm:ax` for agent optimization, verified agent-playbook evolution, evaluators, judges, optimizer artifacts, BootstrapFewShot, and GEPA.",
       "url": "ax-java-agent-optimize/SKILL.md",
-      "digest": "sha256:77759e8fea89a8b8fe50d527fafd2e647bf59d335af6a6591dcd87e622dfca70"
+      "digest": "sha256:f74fc84b5797921232d611b5b8c788c5f734f5c2ff1efe951e4778d2cef206b1"
     },
     {
       "name": "ax-java-agent-context",
       "type": "skill-md",
       "description": "Use when writing Java code with `dev.axllm:ax` for deciding between context maps, trajectory context policy, offline optimization (ACE/GEPA), and memory recall for long-context agents.",
       "url": "ax-java-agent-context/SKILL.md",
-      "digest": "sha256:f267d7878305c6bd5e4006e666ba7bd8416267d1167bbcbe4e6da0736663036f"
+      "digest": "sha256:39f8bc056812287ad1866d6714cef5723916957f760075c8df3c8a14445922e6"
     },
     {
       "name": "ax-java-gepa",
       "type": "skill-md",
       "description": "Use when writing Java code with `dev.axllm:ax` for GEPA, Pareto tradeoffs, reflection clients, metric budgets, optimizer state, and artifacts.",
       "url": "ax-java-gepa/SKILL.md",
-      "digest": "sha256:c3550a27b097f95ba856d3ee366c9f98095f57637b945eac3cef1f0258afc23d"
+      "digest": "sha256:65ad6a40d1438ab9c87ca228c6d8ac601ec8a8a25efabeb1425b727830377a68"
     },
     {
       "name": "ax-java-refine",
       "type": "skill-md",
       "description": "Use when writing Java code with `dev.axllm:ax` for reward-scored generation, iterative candidate improvement, evaluator feedback, and optimizer-backed refinement patterns.",
       "url": "ax-java-refine/SKILL.md",
-      "digest": "sha256:e3da2cace135d4da9ecf1531188e837f651c8c277ae460081d8f2b47c90a0256"
+      "digest": "sha256:55634e13bf8d34d20880c23b77cf2ab9f7c7991a2baacf0180e9d514e9ac10e8"
     },
     {
       "name": "ax-java-playbook",
       "type": "skill-md",
       "description": "Use when writing Java code with `dev.axllm:ax` for the playbook() context-engineering surface, agent-bound verified evolution, run-end learning, online updates, and rendering a playbook into a program.",
       "url": "ax-java-playbook/SKILL.md",
-      "digest": "sha256:1653c8695c6ac4caa367399d8cc6295b58a475e069924bb64e48bde21857ee9f"
+      "digest": "sha256:b7d7c4adf8084767ddd673db8b425b1f62c2c08171e226c97f77814466176b9c"
     },
     {
       "name": "ax-java-train",
       "type": "skill-md",
       "description": "Use when writing Java code with `dev.axllm:ax` for training or fine-tuning the model behind an agent, AxGen or AxFlow: turn records, reply contracts, step servers, the Python axllm.train package, GRPO and SFT, Tinker (including its free tier), TRL and verl.",
       "url": "ax-java-train/SKILL.md",
-      "digest": "sha256:aac7196fa30bad8702fe35d2c63b1ed59e5a1fe026d71fd8d7690ebc5a39c0c5"
+      "digest": "sha256:03e2a1387521403edd06914fd80912075f74e16d490b040394e597b064ec999f"
     }
   ]
 }
