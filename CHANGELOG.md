@@ -1,5 +1,11 @@
 # Changelog
 
+## [25.6.5](https://github.com/ax-llm/ax/compare/25.6.4...25.6.5) (2026-12-11)
+
+### Bug Fixes
+
+* **azure-openai:** move the default model to gpt-5.4-mini ([#999](https://github.com/ax-llm/ax/issues/999)) ([5045dbd](https://github.com/ax-llm/ax/commit/5045dbd5f6d72697a1460f60a392c4642686692b))
+
 ## [25.6.4](https://github.com/ax-llm/ax/compare/25.6.3...25.6.4) (2026-12-11)
 
 ### Bug Fixes
