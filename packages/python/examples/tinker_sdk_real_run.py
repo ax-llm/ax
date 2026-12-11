@@ -21,6 +21,11 @@ tokens) and bills every prompt at the uncached prefill rate.
     TINKER_API_KEY=... python examples/tinker_sdk_real_run.py \\
         --prefill-price ... --sample-price ... --train-price ...
 
+The default base model is Tinker's free tier
+(``thinkingmachines/Inkling-2-Mini:peft:65536:free``, priced at $0 with a 64K
+context limit and rate limits), so ``--fetch-prices`` estimates $0.00 for it.
+Pass ``--base-model`` to train another model; ``tinker model`` lists them.
+
 Needs ``pip install axllm[tinker]``.
 """
 
@@ -97,7 +102,7 @@ def estimate(args):
 
 def parse_args(argv):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--base-model", default="Qwen/Qwen3-4B-Instruct-2507")
+    parser.add_argument("--base-model", default="thinkingmachines/Inkling-2-Mini:peft:65536:free")
     parser.add_argument("--renderer", default=None, help="default: the cookbook's recommended renderer")
     parser.add_argument("--lora-rank", type=int, default=32)
     parser.add_argument("--train-examples", type=int, default=16)

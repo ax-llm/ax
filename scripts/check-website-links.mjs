@@ -947,6 +947,7 @@ function collectQualityFailures(rel, html, failures) {
       'production-loop',
       'axir-compiler',
       'flow-mermaid',
+      'training-loop',
     ]) {
       if (!new RegExp(`data-svg=(?:"${svg}"|${svg}[\\s>])`).test(html)) {
         failures.push(`${rel}: homepage missing inline diagram ${svg}`);
@@ -1131,6 +1132,7 @@ function collectQualityFailures(rel, html, failures) {
       'home-agent-section',
       'home-audio-section',
       'home-optimization-section',
+      'home-training-section',
       'home-model-section',
       'home-production-section',
       'home-compiler-section',

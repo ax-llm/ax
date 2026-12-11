@@ -119,7 +119,7 @@ describe('hybrid skill installation', () => {
           ).toBe(true);
       }
     }
-    expect(Object.keys(files)).toHaveLength(19);
+    expect(Object.keys(files)).toHaveLength(20);
     expect(files['SKILL.md'].split('\n').length).toBeLessThan(90);
     expect(
       Object.keys(files).filter((file) => file.endsWith('SKILL.md'))
@@ -133,7 +133,7 @@ describe('hybrid skill installation', () => {
       existsSync(path.join(skillDir('ax-ai'), 'references/ax-typesafe.md'))
     ).toBe(true);
     runCLI('setup-claude', '--all');
-    expect(readdirSync(path.dirname(skillDir()))).toHaveLength(18);
+    expect(readdirSync(path.dirname(skillDir()))).toHaveLength(19);
   });
 
   it('rejects an unknown skill before writing any files', () => {
@@ -288,7 +288,7 @@ describe('hybrid skill installation', () => {
     );
     mkdirSync(skillDir('other-tool'));
     writeFileSync(path.join(skillDir('other-tool'), 'SKILL.md'), 'unrelated');
-    expect(removeSkills(pkg, project)).toBe(18);
+    expect(removeSkills(pkg, project)).toBe(19);
     expect(existsSync(path.join(skillDir(), 'SKILL.md'))).toBe(false);
     expect(
       readFileSync(path.join(skillDir(), 'references/my-notes.md'), 'utf8')

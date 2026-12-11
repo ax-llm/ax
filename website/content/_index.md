@@ -262,6 +262,25 @@ A: 9 of 12 churned accounts were on the Starter plan.
 </div>
 </section>
 
+<section class="home-section home-training-section" aria-labelledby="train-your-model">
+<div class="home-section-heading">
+  <p class="home-section-label">Train your own model · RL</p>
+  <h2 id="train-your-model">Teach a small model your exact job.</h2>
+  <p>The same examples and score can train an open model, not just its prompt. Try it free on Tinker.</p>
+</div>
+<div class="home-resource-row home-resource-row-tight">
+  <div>
+    <h3>Practice with a scorecard.</h3>
+    <p>Ax runs your program many times, scores every try with your metric, and a trainer makes the model more like its best tries. That is reinforcement learning, and nobody has to label answers.</p>
+    <p>Tinker from Thinking Machines trains and serves small open models like Inkling 2 Mini, and its free tier covers training. Your program can stay in any Ax language.</p>
+    <p><a href="/typescript/training/" data-home-lang-href="training/">Learn how training works</a> or <a href="/typescript/training/tinker/" data-home-lang-href="training/tinker/">try it free on Tinker</a>.</p>
+  </div>
+  <div>
+{{< svg "training-loop" "The Ax training loop" >}}
+  </div>
+</div>
+</section>
+
 <section class="home-section home-model-section" aria-labelledby="use-any-model">
 <div class="home-section-heading">
   <p class="home-section-label">LLM providers</p>

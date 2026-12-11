@@ -8,6 +8,10 @@ did with each reply, and scores the run with your metric. A training engine
 then uses those runs for supervised fine-tuning (SFT) or reinforcement
 learning (GRPO and similar).
 
+New to training? The website's [Training section](https://axllm.dev/python/training/)
+explains SFT, RL and GRPO in plain words and walks through a first run on
+Tinker's free tier.
+
 Training happens in three layers. The first two are in every Ax language; the
 third is a Python package, because the training engines are Python. An agent
 in another process or language is trained through a step server (section 4).
@@ -246,6 +250,13 @@ after `retry_backoff` seconds, doubling each time; the output's
 
 ### Tinker: `pip install axllm[tinker]`
 
+Tinker has a free tier: the base model
+`thinkingmachines/Inkling-2-Mini:peft:65536:free` is priced at $0 for training
+and sampling, with a 64K context limit and rate limits (see Tinker's pricing
+page for the current terms; prepaid accounts need a positive balance). Every
+example below works with it, and `examples/tinker_sdk_real_run.py` uses it by
+default.
+
 There are two ways to train on Tinker. `axllm.train.tinker_sdk` drives the
 Tinker SDK's `TrainingClient` and `SamplingClient` itself and needs no
 cookbook driver; `axllm.train.tinker` plugs agent runs into the cookbook's own
@@ -260,7 +271,7 @@ from tinker_cookbook.tokenizer_utils import get_tokenizer
 from axllm.train import rollout_groups, sft_records
 from axllm.train.tinker_sdk import ai_from_checkpoint, grpo_train, sft_train
 
-base = "Qwen/Qwen3-4B-Instruct-2507"
+base = "thinkingmachines/Inkling-2-Mini:peft:65536:free"  # Tinker's free tier
 renderer = renderers.get_renderer(model_info.get_recommended_renderer_name(base), get_tokenizer(base))
 service = tinker.ServiceClient()  # reads TINKER_API_KEY
 training_client = service.create_lora_training_client(base_model=base, rank=32).result()
@@ -341,12 +352,37 @@ the `Completion`'s `extra["partial_text"]`, and its tokens are still trained.
 
 `examples/tinker_sdk_no_key.py` runs SFT, a GRPO step and the checkpoint
 hand-off against stand-in Tinker clients, with no key.
-`examples/tinker_sdk_real_run.py` trains for real: it prints a cost estimate
+`examples/tinker_sdk_real_run.py` trains for real, on the free-tier model
+unless you pass `--base-model`: it prints a cost estimate
 from the token counts and per-million-token prices you give it (or
-`--fetch-prices`, the pricing file the cookbook reads), refuses without
+`--fetch-prices`, the pricing file the cookbook reads; $0.00 for the free
+tier), refuses without
 `TINKER_API_KEY`, and asks before creating any client. It then runs
 `check_access()` and stops with exit code 3 if Tinker refuses the account, and
 gives every call `--call-timeout` seconds.
+
+#### Serving the trained model to any language
+
+`ai_from_checkpoint` serves the weights to Python through the Tinker SDK.
+Tinker Serving (a paid beta) serves them to anything that speaks the OpenAI
+chat API, at `https://serving.thinkingmachines.dev/prod/oai/api/v1` with
+`TINKER_API_KEY` as the bearer key. The model string is a serving model ID and
+the checkpoint's `tinker://.../sampler_weights/<name>` path joined by `;`, for
+example `thinkingmachines/Inkling-2-Mini:peft:262144:serving;tinker://...`.
+Tinker serves a checkpoint only once the training session that saved it is
+finished (`service.close("success")`, or leave a `with tinker.ServiceClient()`
+block), and only as a LoRA of the same model as the serving ID. Any Ax
+language then calls it with its OpenAI-compatible client, for example in
+TypeScript:
+
+```ts
+const trained = ai({
+  name: 'openai-compatible',
+  apiKey: process.env.TINKER_API_KEY!,
+  apiURL: 'https://serving.thinkingmachines.dev/prod/oai/api/v1',
+  config: { model: 'thinkingmachines/Inkling-2-Mini:peft:262144:serving;tinker://<run>/sampler_weights/<name>' },
+});
+```
 
 #### The cookbook's RL loop: `axllm.train.tinker`
 
@@ -511,5 +547,8 @@ with a scripted policy and no key.
   datums are checked against the cookbook's `build_supervised_example` and
   `datum_from_model_input_weights`, the GRPO datums token by token against the
   sampled prompt, reply and log-probabilities, and `TinkerAI` serves a real
-  `ax` program and a real agent. Nothing has run on Tinker yet;
-  `examples/tinker_sdk_real_run.py` is ready for the first paid run.
+  `ax` program and a real agent. A GRPO loop on an `ax` program also runs
+  end to end against stand-in clients with the free-tier model's real
+  tokenizer and `tml_v0` renderer. Nothing has run on Tinker's servers yet;
+  `examples/tinker_sdk_real_run.py` is ready for the first run, on the free
+  tier by default.

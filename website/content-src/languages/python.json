@@ -710,6 +710,102 @@
           "    return Response(status=202)"
         ]
       }
+    },
+    "training": {
+      "turnRecords": {
+        "code": [
+          "import os",
+          "",
+          "from axllm import agent, ai",
+          "from axllm.runtime_quickjs import AxQuickJsCodeRuntime",
+          "",
+          "llm = ai(\"openai\", api_key=os.environ[\"OPENAI_API_KEY\"], model=\"gpt-6-luna\")",
+          "",
+          "analyst = agent(",
+          "    \"question:string, notes:string -> answer:string\",",
+          "    {\"contextFields\": [\"notes\"], \"runtime\": AxQuickJsCodeRuntime()},",
+          ")",
+          "",
+          "# One record per model call, in call order: the exact prompt, the reply,",
+          "# and whether the agent accepted it.",
+          "records = []",
+          "analyst.forward(",
+          "    llm,",
+          "    {",
+          "        \"question\": \"Which region grew fastest?\",",
+          "        \"notes\": \"Q1: north 120, south 80, west 95. Q2: north 126, south 104, west 99.\",",
+          "    },",
+          "    {\"on_turn_record\": records.append},",
+          ")",
+          "",
+          "for record in records:",
+          "    identity = record[\"identity\"]",
+          "    print(identity[\"stage\"], identity[\"turn\"], record[\"accepted\"])"
+        ],
+        "verified": true,
+        "requiresCredentials": true,
+        "notes": [
+          "Compiled and run against this package with a scripted model before publishing.",
+          "The QuickJS runtime needs pip install \"axllm[runtime-quickjs]\"."
+        ]
+      },
+      "stepServer": {
+        "code": [
+          "import os",
+          "import threading",
+          "",
+          "from axllm import agent, ai",
+          "from axllm.runtime_quickjs import AxQuickJsCodeRuntime",
+          "from axllm.train.remote import StepServer",
+          "",
+          "# Answers the stages the trainer does not train (distiller, responder).",
+          "support = ai(\"openai\", api_key=os.environ[\"OPENAI_API_KEY\"], model=\"gpt-6-luna\")",
+          "",
+          "server = StepServer(",
+          "    # Every episode runs its own agent.",
+          "    lambda: agent(\"question:string -> answer:string\", {\"runtime\": AxQuickJsCodeRuntime()}),",
+          "    # The trainer's reward: an exact match on the answer.",
+          "    metric=lambda run: float(run[\"prediction\"][\"answer\"] == run[\"example\"][\"answer\"]),",
+          "    support=support,",
+          "    stages=[\"executor\"],",
+          "    capacity=8,",
+          ")",
+          "",
+          "# Serves on a background thread and reaps idle episodes every second.",
+          "print(\"ax-step/1 on\", server.start(port=8090))",
+          "threading.Event().wait()"
+        ],
+        "verified": true,
+        "requiresCredentials": true,
+        "notes": [
+          "Compiled and run against this package with a scripted model before publishing.",
+          "The QuickJS runtime needs pip install \"axllm[runtime-quickjs]\"."
+        ]
+      },
+      "serve": {
+        "code": [
+          "import os",
+          "",
+          "from axllm import ai, ax",
+          "",
+          "# A trained Tinker checkpoint behind Tinker's OpenAI-compatible endpoint.",
+          "llm = ai(",
+          "    \"openai-compatible\",",
+          "    api_key=os.environ[\"TINKER_API_KEY\"],",
+          "    base_url=\"https://serving.thinkingmachines.dev/prod/oai/api/v1\",",
+          "    model=\"thinkingmachines/Inkling-2-Mini:peft:262144:serving;tinker://YOUR_RUN/sampler_weights/ax-letter-count\",",
+          ")",
+          "",
+          "count_letters = ax(\"word:string, letter:string -> count:number\")",
+          "result = count_letters.forward(llm, {\"word\": \"strawberry\", \"letter\": \"r\"})",
+          "print(result[\"count\"])"
+        ],
+        "verified": true,
+        "requiresCredentials": true,
+        "notes": [
+          "Compiled and run against this package with a scripted model before publishing."
+        ]
+      }
     }
   }
 }
