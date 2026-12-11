@@ -162,7 +162,8 @@
       "use serde_json::json;",
       "",
       "fn main() -> AxResult<()> {",
-      "    let mut llm = ai(\"openai\", json!({\"apiKey\": std::env::var(\"OPENAI_API_KEY\")?}))?;",
+      "    // ai(\"openai\", ...) reads OPENAI_API_KEY from the environment.",
+      "    let mut llm = ai(\"openai\", json!({}))?;",
       "    let mut classify = ax(\"review:string -> sentiment:class \\\"positive, negative, neutral\\\"\")?;",
       "    let result = classify.forward(&mut llm, json!({",
       "        \"review\": \"Useful and boring in the best way.\"",
@@ -189,9 +190,7 @@
       "println!(\"{}\", program);"
     ],
     "agent": ["let helper = agent(\"question:string -> answer:string\")?;"],
-    "llm": [
-      "let client = ai(\"openai\", json!({\"apiKey\": std::env::var(\"OPENAI_API_KEY\")?}))?;"
-    ],
+    "llm": ["let client = ai(\"openai\", json!({}))?; // reads OPENAI_API_KEY"],
     "telemetry": {
       "sourcePath": "src/examples/rust/generation/runtime_hooks.rs",
       "code": [

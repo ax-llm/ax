@@ -171,11 +171,11 @@
     },
     "quickStart": [
       "#include <axllm/axllm.hpp>",
-      "#include <cstdlib>",
       "#include <iostream>",
       "",
       "int main() {",
-      "  auto llm = axllm::ai(\"openai\", axllm::object({{\"apiKey\", std::getenv(\"OPENAI_API_KEY\")}}));",
+      "  // axllm::ai(\"openai\") reads OPENAI_API_KEY from the environment.",
+      "  auto llm = axllm::ai(\"openai\");",
       "  auto classify = axllm::ax(\"review:string -> sentiment:class \\\"positive, negative, neutral\\\"\");",
       "  auto result = classify.forward(*llm, axllm::object({",
       "    {\"review\", \"Useful and boring in the best way.\"}",
@@ -204,9 +204,7 @@
     "agent": [
       "auto helper = axllm::agent(\"question:string -> answer:string\");"
     ],
-    "llm": [
-      "auto client = axllm::ai(\"openai\", axllm::object({{\"apiKey\", std::getenv(\"OPENAI_API_KEY\")}}));"
-    ],
+    "llm": ["auto client = axllm::ai(\"openai\"); // reads OPENAI_API_KEY"],
     "telemetry": {
       "sourcePath": "src/examples/cpp/generation/runtime_hooks.cpp",
       "code": [
