@@ -16,7 +16,7 @@
           ]
         },
         "defaultEmbedModel": "text-embedding-3-small",
-        "defaultModel": "gpt-5-mini",
+        "defaultModel": "gpt-5.4-mini",
         "displayName": "OpenAI",
         "isDynamic": false,
         "models": [

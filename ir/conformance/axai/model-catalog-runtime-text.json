@@ -1515,7 +1515,7 @@
           ]
         },
         "defaultEmbedModel": "text-embedding-3-small",
-        "defaultModel": "gpt-5-mini",
+        "defaultModel": "gpt-5.4-mini",
         "displayName": "OpenAI",
         "isDynamic": false,
         "models": [
@@ -1785,7 +1785,7 @@
             },
             "completionTokenCostPer1M": 2,
             "currency": "usd",
-            "isDefault": true,
+            "isDefault": false,
             "name": "gpt-5-mini",
             "notSupported": {
               "frequencyPenalty": true,
@@ -1844,7 +1844,7 @@
             },
             "completionTokenCostPer1M": 4.5,
             "currency": "usd",
-            "isDefault": false,
+            "isDefault": true,
             "name": "gpt-5.4-mini",
             "notSupported": {
               "frequencyPenalty": true,

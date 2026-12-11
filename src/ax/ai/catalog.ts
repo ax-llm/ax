@@ -142,7 +142,7 @@ type AxAIModelCatalogProviderDefinition = Omit<
 const axKnownModelCatalogProviderDefinitions = {
   openai: {
     displayName: 'OpenAI',
-    defaultModel: AxAIOpenAIModel.GPT5Mini,
+    defaultModel: AxAIOpenAIModel.GPT54Mini,
     defaultEmbedModel: AxAIOpenAIEmbedModel.TextEmbedding3Small,
     isDynamic: false,
     modelInfo: axModelInfoOpenAI,

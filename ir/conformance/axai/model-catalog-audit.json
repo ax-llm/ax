@@ -135,7 +135,7 @@
       "type": "embeddings"
     },
     "imageFilterOnlyImage": true,
-    "openaiDefaultModel": "gpt-5-mini",
+    "openaiDefaultModel": "gpt-5.4-mini",
     "openaiFirstModel": "text-embedding-3-small",
     "providerCount": 52,
     "providerNames": [
