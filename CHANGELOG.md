@@ -1,5 +1,15 @@
 # Changelog
 
+## [25.6.3](https://github.com/ax-llm/ax/compare/25.6.2...25.6.3) (2026-12-11)
+
+### Features
+
+* **skills:** add a train skill to the generated packages ([#993](https://github.com/ax-llm/ax/issues/993)) ([bc73a79](https://github.com/ax-llm/ax/commit/bc73a7993f4754673168c30a6f4ed5247a520cb7))
+
+### Bug Fixes
+
+* **funcs:** strip Docker stream frame headers from command output and logs ([#991](https://github.com/ax-llm/ax/issues/991)) ([85adf59](https://github.com/ax-llm/ax/commit/85adf5931c3e099b067351010dc8e9999e674b32))
+
 ## [25.6.2](https://github.com/ax-llm/ax/compare/25.6.1...25.6.2) (2026-12-11)
 
 ### Bug Fixes
