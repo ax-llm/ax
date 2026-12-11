@@ -3689,11 +3689,35 @@ Value Core::axgen_memory_cleanup_corrections(Value gen) {
   set(gen, "memory", memory);
   return Value();
 }
+// The structured-output contract a request was rendered under, as
+// AxChatLogEntry.outputContract.
+static std::string chat_log_output_contract(const Value& request) {
+  Value call = get_key(request, "function_call");
+  if (call.is_object()) {
+    Value name = get_key(call, "name");
+    if (!name.is_string() || display(name).empty()) name = get_key(get_key(call, "function"), "name");
+    if (name.is_string() && display(name) == "__axOutput") return "function";
+  }
+  Value functions = get_key(request, "functions");
+  if (functions.is_array()) {
+    for (const Value& function : array_ref(functions)) {
+      Value name = get_key(function, "name");
+      if (name.is_string() && display(name) == "__axOutput") return "function";
+    }
+  }
+  Value format = get_key(request, "response_format");
+  if (format.is_object()) {
+    Value kind = get_key(format, "type");
+    if (kind.is_string() && (display(kind) == "json_schema" || display(kind) == "json_object")) return display(kind);
+  }
+  return "text";
+}
 Value Core::axgen_record_chat_log(Value gen, Value request, Value response) {
   Value chat_log = get(gen, "chat_log", Value::array());
   Value entry(Object{
       {"model", get_key(request, "model")},
       {"messages", get_key(request, "chat_prompt", Value::array())},
+      {"outputContract", Value(chat_log_output_contract(request))},
       {"response", response},
       {"remote_id", get_key(response, "remote_id", get_key(response, "id"))},
       {"session_id", get_key(response, "session_id")},
@@ -27642,11 +27666,16 @@ Value Core::_model_call_begin_impl(Value recorder, Value request) {
   Value functions = Core::get(request, Value("functions"), empty_list);
   Value function_count = Core::len(functions);
   Value has_functions = Core::gt(function_count, Value(0));
+  Value offers_output = Value(false);
   if (Core::truthy(has_functions)) {
     Value specs = Value::array();
     for (auto function : Core::iter(functions)) {
       Value spec = Value::object();
       Value function_name = Core::get(function, Value("name"), Value(""));
+      Value is_output_function = Core::eq(function_name, Value("__axOutput"));
+      if (Core::truthy(is_output_function)) {
+        offers_output = Value(true);
+      }
       Core::set(spec, Value("name"), function_name);
       Value function_description = Core::get(function, Value("description"), Value(""));
       Core::set(spec, Value("description"), function_description);
@@ -27689,6 +27718,9 @@ Value Core::_model_call_begin_impl(Value recorder, Value request) {
     if (Core::truthy(forces_output)) {
       contract = Value("function");
     }
+  }
+  if (Core::truthy(offers_output)) {
+    contract = Value("function");
   }
   Core::set(call, Value("outputContract"), contract);
   Core::set(call, Value("reply"), Value(""));
@@ -28402,6 +28434,21 @@ Value Core::chat_session_observe_output(Value gen, Value state, Value event) {
   return output;
 }
 
+Value Core::_build_optimization_eval_row(Value task, Value prediction, Value scores, Value scalar, Value trace, Value error) {
+  axir_coverage_mark("_build_optimization_eval_row");
+  Value out = Value::object();
+  Core::set(out, Value("input"), task);
+  Core::set(out, Value("prediction"), prediction);
+  Core::set(out, Value("scores"), scores);
+  Core::set(out, Value("scalar"), scalar);
+  Core::set(out, Value("trace"), trace);
+  Value has_error = Core::is_not_none(error);
+  if (Core::truthy(has_error)) {
+    Core::set(out, Value("error"), error);
+  }
+  return out;
+}
+
 Value Core::_model_call_settle_impl(Value recorder, Value accepted, Value correction) {
   axir_coverage_mark("_model_call_settle_impl");
   Value recording = Core::type_is(recorder, Value("object"));
@@ -28438,21 +28485,6 @@ Value Core::_model_call_settle_impl(Value recorder, Value accepted, Value correc
   Core::append(calls, call);
   Core::set(recorder, Value("calls"), calls);
   return Value();
-}
-
-Value Core::_build_optimization_eval_row(Value task, Value prediction, Value scores, Value scalar, Value trace, Value error) {
-  axir_coverage_mark("_build_optimization_eval_row");
-  Value out = Value::object();
-  Core::set(out, Value("input"), task);
-  Core::set(out, Value("prediction"), prediction);
-  Core::set(out, Value("scores"), scores);
-  Core::set(out, Value("scalar"), scalar);
-  Core::set(out, Value("trace"), trace);
-  Value has_error = Core::is_not_none(error);
-  if (Core::truthy(has_error)) {
-    Core::set(out, Value("error"), error);
-  }
-  return out;
 }
 
 Value Core::chat_session_apply_boundary_updates(Value request, Value updates, Value level) {
@@ -28555,6 +28587,22 @@ Value Core::_evidence_context_impl(Value response, Value client) {
   return context;
 }
 
+Value Core::_date_parts_in_zone_impl(Value zone, Value millis) {
+  axir_coverage_mark("_date_parts_in_zone_impl");
+  Value seconds = Core::_date_zone_offset_seconds_impl(zone, millis);
+  Value shift = Core::mul(seconds, Value(1000));
+  Value local = Core::add(millis, shift);
+  Value parts = Core::_date_parts_of_ms_impl(local);
+  Value year = Core::get(parts, Value("year"), Value());
+  Value before_era = Core::lte(year, Value(0));
+  if (Core::truthy(before_era)) {
+    Value negated = Core::mul(year, Value(-1));
+    Value era_year = Core::add(negated, Value(1));
+    Core::set(parts, Value("year"), era_year);
+  }
+  return parts;
+}
+
 Value Core::_model_call_settle_retry_impl(Value recorder, Value retry_messages) {
   axir_coverage_mark("_model_call_settle_retry_impl");
   Value recording = Core::type_is(recorder, Value("object"));
@@ -28589,22 +28637,6 @@ Value Core::_model_call_settle_retry_impl(Value recorder, Value retry_messages) 
   }
   Core::_model_call_settle_impl(recorder, Value(false), text);
   return Value();
-}
-
-Value Core::_date_parts_in_zone_impl(Value zone, Value millis) {
-  axir_coverage_mark("_date_parts_in_zone_impl");
-  Value seconds = Core::_date_zone_offset_seconds_impl(zone, millis);
-  Value shift = Core::mul(seconds, Value(1000));
-  Value local = Core::add(millis, shift);
-  Value parts = Core::_date_parts_of_ms_impl(local);
-  Value year = Core::get(parts, Value("year"), Value());
-  Value before_era = Core::lte(year, Value(0));
-  if (Core::truthy(before_era)) {
-    Value negated = Core::mul(year, Value(-1));
-    Value era_year = Core::add(negated, Value(1));
-    Core::set(parts, Value("year"), era_year);
-  }
-  return parts;
 }
 
 Value Core::_filter_optimization_components(Value components, Value target) {
@@ -28925,6 +28957,23 @@ Value Core::_stream_field_flag_impl(Value target, Value snake, Value camel) {
   return flag;
 }
 
+Value Core::chat_session_unresolved(Value state) {
+  axir_coverage_mark("chat_session_unresolved");
+  Value out = Value::array();
+  Value pending = Core::get(state, Value("pending"), Value());
+  Value ids = Core::map_keys(pending);
+  for (auto id : Core::iter(ids)) {
+    Value call = Core::get(pending, id, Value());
+    Value status = Core::get(call, Value("status"), Value());
+    Value sent = Core::eq(status, Value("sent"));
+    Value unresolved = Core::not_(sent);
+    if (Core::truthy(unresolved)) {
+      Core::append(out, id);
+    }
+  }
+  return out;
+}
+
 Value Core::_program_turn_recording_begin(Value base_options, Value options, Value fallback_stage, Value component_prefix) {
   axir_coverage_mark("_program_turn_recording_begin");
   Value empty_map = Value::object();
@@ -29010,23 +29059,6 @@ Value Core::_program_turn_recording_begin(Value base_options, Value options, Val
     Core::set(recording, Value("emit_options"), emit_options);
   }
   return recording;
-}
-
-Value Core::chat_session_unresolved(Value state) {
-  axir_coverage_mark("chat_session_unresolved");
-  Value out = Value::array();
-  Value pending = Core::get(state, Value("pending"), Value());
-  Value ids = Core::map_keys(pending);
-  for (auto id : Core::iter(ids)) {
-    Value call = Core::get(pending, id, Value());
-    Value status = Core::get(call, Value("status"), Value());
-    Value sent = Core::eq(status, Value("sent"));
-    Value unresolved = Core::not_(sent);
-    if (Core::truthy(unresolved)) {
-      Core::append(out, id);
-    }
-  }
-  return out;
 }
 
 Value Core::_stream_field_type_label_impl(Value field) {
@@ -29296,30 +29328,6 @@ Value Core::_date_range_endpoints_impl(Value value) {
   Core::raise_error(error);
 }
 
-Value Core::_program_turn_recording_flush(Value recording) {
-  axir_coverage_mark("_program_turn_recording_flush");
-  Value recorder = Core::get(recording, Value("recorder"), Value());
-  Value recording_calls = Core::type_is(recorder, Value("object"));
-  if (Core::truthy(recording_calls)) {
-    // empty
-  }
-  if (!Core::truthy(recording_calls)) {
-    return Value();
-  }
-  Value calls = Core::_model_call_take_impl(recorder);
-  Value empty_map = Value::object();
-  Value identity = Core::get(recorder, Value("identity"), empty_map);
-  Value emit_options = Core::get(recording, Value("emit_options"), empty_map);
-  for (auto call : Core::iter(calls)) {
-    Value record = Value::object();
-    Value record_identity = Core::map_merge(identity, empty_map);
-    Core::set(record, Value("identity"), record_identity);
-    record = Core::map_merge(record, call);
-    Core::agent_turn_record_emit(emit_options, record);
-  }
-  return Value();
-}
-
 Value Core::_stream_required_missing_error_impl(Value field) {
   axir_coverage_mark("_stream_required_missing_error_impl");
   Value title = Core::_stream_field_title_impl(field);
@@ -29398,6 +29406,30 @@ Value Core::_normalize_optimizer_engine_response(Value response, Value engine_na
   Value changed = Core::_optimization_changed_components(components, map);
   Core::set(validated, Value("changedComponents"), changed);
   return validated;
+}
+
+Value Core::_program_turn_recording_flush(Value recording) {
+  axir_coverage_mark("_program_turn_recording_flush");
+  Value recorder = Core::get(recording, Value("recorder"), Value());
+  Value recording_calls = Core::type_is(recorder, Value("object"));
+  if (Core::truthy(recording_calls)) {
+    // empty
+  }
+  if (!Core::truthy(recording_calls)) {
+    return Value();
+  }
+  Value calls = Core::_model_call_take_impl(recorder);
+  Value empty_map = Value::object();
+  Value identity = Core::get(recorder, Value("identity"), empty_map);
+  Value emit_options = Core::get(recording, Value("emit_options"), empty_map);
+  for (auto call : Core::iter(calls)) {
+    Value record = Value::object();
+    Value record_identity = Core::map_merge(identity, empty_map);
+    Core::set(record, Value("identity"), record_identity);
+    record = Core::map_merge(record, call);
+    Core::agent_turn_record_emit(emit_options, record);
+  }
+  return Value();
 }
 
 Value Core::_stream_url_error_impl(Value field, Value value) {
@@ -29793,6 +29825,13 @@ Value Core::chat_session_final_result(Value state, Value response) {
   return result;
 }
 
+Value Core::chat_session_completion(Value response, Value id) {
+  axir_coverage_mark("chat_session_completion");
+  Value completion = Core::chat_response_to_completion(response);
+  Core::set(completion, Value("remote_id"), id);
+  return completion;
+}
+
 Value Core::_parse_sample_outputs(Value gen, Value output_fields, Value response, Value validate_exact_json, Value thought_field, Value thought_prefix, Value text_contract, Value strict_mode, Value parse_state) {
   axir_coverage_mark("_parse_sample_outputs");
   Value empty_results = Value::array();
@@ -29924,13 +29963,6 @@ Value Core::_parse_sample_outputs(Value gen, Value output_fields, Value response
   Core::set(bundle, Value("samples"), samples);
   Core::set(bundle, Value("feedback"), feedback);
   return bundle;
-}
-
-Value Core::chat_session_completion(Value response, Value id) {
-  axir_coverage_mark("chat_session_completion");
-  Value completion = Core::chat_response_to_completion(response);
-  Core::set(completion, Value("remote_id"), id);
-  return completion;
 }
 
 Value Core::chat_session_has_continuation_work(Value state) {
@@ -30389,36 +30421,6 @@ Value Core::_ace_recompute_playbook_stats(Value playbook) {
   return playbook;
 }
 
-Value Core::_select_sample_index(Value samples, Value options) {
-  axir_coverage_mark("_select_sample_index");
-  Value picker_snake = Core::get(options, Value("result_picker"), Value());
-  Value picker = Core::get(options, Value("resultPicker"), picker_snake);
-  Value missing_picker = Core::is_none(picker);
-  Value sample_count = Core::len(samples);
-  Value single_or_empty = Core::lte(sample_count, Value(1));
-  Value use_default = Core::or_(missing_picker, single_or_empty);
-  if (Core::truthy(use_default)) {
-    return Value(0);
-  }
-  Value payload = Value::object();
-  Core::set(payload, Value("type"), Value("fields"));
-  Core::set(payload, Value("results"), samples);
-  Value selected = Core::object_call_method(picker, Value("call"), payload);
-  Value is_number = Core::type_is(selected, Value("number"));
-  Value not_number = Core::not_(is_number);
-  Value negative = Core::lt(selected, Value(0));
-  Value too_large = Core::gte(selected, sample_count);
-  Value out_of_bounds = Core::or_(negative, too_large);
-  Value invalid = Core::or_(not_number, out_of_bounds);
-  if (Core::truthy(invalid)) {
-    Value max_index = Core::add(sample_count, Value(-1));
-    Value message = Core::string_format(Value("Result picker returned invalid index: {}. Must be between 0 and {}"), selected, max_index);
-    Value error = Core::runtime_error(message);
-    Core::raise_error(error);
-  }
-  return selected;
-}
-
 Value Core::_regex_alternative(Value s) {
   axir_coverage_mark("_regex_alternative");
   Value choices = Core::none();
@@ -30465,6 +30467,36 @@ Value Core::_regex_alternative(Value s) {
   Core::set(t17, Value("k"), Value("alt"));
   Core::set(t17, Value("terms"), choices);
   return t17;
+}
+
+Value Core::_select_sample_index(Value samples, Value options) {
+  axir_coverage_mark("_select_sample_index");
+  Value picker_snake = Core::get(options, Value("result_picker"), Value());
+  Value picker = Core::get(options, Value("resultPicker"), picker_snake);
+  Value missing_picker = Core::is_none(picker);
+  Value sample_count = Core::len(samples);
+  Value single_or_empty = Core::lte(sample_count, Value(1));
+  Value use_default = Core::or_(missing_picker, single_or_empty);
+  if (Core::truthy(use_default)) {
+    return Value(0);
+  }
+  Value payload = Value::object();
+  Core::set(payload, Value("type"), Value("fields"));
+  Core::set(payload, Value("results"), samples);
+  Value selected = Core::object_call_method(picker, Value("call"), payload);
+  Value is_number = Core::type_is(selected, Value("number"));
+  Value not_number = Core::not_(is_number);
+  Value negative = Core::lt(selected, Value(0));
+  Value too_large = Core::gte(selected, sample_count);
+  Value out_of_bounds = Core::or_(negative, too_large);
+  Value invalid = Core::or_(not_number, out_of_bounds);
+  if (Core::truthy(invalid)) {
+    Value max_index = Core::add(sample_count, Value(-1));
+    Value message = Core::string_format(Value("Result picker returned invalid index: {}. Must be between 0 and {}"), selected, max_index);
+    Value error = Core::runtime_error(message);
+    Core::raise_error(error);
+  }
+  return selected;
 }
 
 Value Core::chat_session_has_queued_updates(Value state) {
@@ -33668,12 +33700,6 @@ Value Core::chat_session_tool_argument_error(Value name, Value schema, Value arg
   return text;
 }
 
-Value Core::_set_examples(Value gen, Value examples) {
-  axir_coverage_mark("_set_examples");
-  Core::set(gen, Value("examples"), examples);
-  return gen;
-}
-
 Value Core::_date_offset_zone_matches_impl(Value units, Value start, Value end) {
   axir_coverage_mark("_date_offset_zone_matches_impl");
   Value z_units = Core::string_utf16_units(Value("z"));
@@ -33727,6 +33753,12 @@ Value Core::_date_offset_zone_matches_impl(Value units, Value start, Value end) 
   return matches;
 }
 
+Value Core::_set_examples(Value gen, Value examples) {
+  axir_coverage_mark("_set_examples");
+  Core::set(gen, Value("examples"), examples);
+  return gen;
+}
+
 Value Core::_set_demos(Value gen, Value demos) {
   axir_coverage_mark("_set_demos");
   Core::set(gen, Value("demos"), demos);
@@ -33749,30 +33781,6 @@ Value Core::_apply_field_processors(Value gen, Value output) {
   axir_coverage_mark("_apply_field_processors");
   Value processed = Core::axgen_apply_field_processors(gen, output);
   return processed;
-}
-
-Value Core::_run_assertions(Value gen, Value output) {
-  axir_coverage_mark("_run_assertions");
-  Value result = Core::axgen_run_assertions(gen, output);
-  Value status = Core::get(result, Value("status"), Value("pass"));
-  Value threw = Core::eq(status, Value("error"));
-  if (Core::truthy(threw)) {
-    Value thrown = Core::get(result, Value("error"), Value());
-    return thrown;
-  }
-  Value failed = Core::eq(status, Value("fail"));
-  if (Core::truthy(failed)) {
-    Value message = Core::get(result, Value("message"), Value());
-    Value has_message = Core::is_not_none(message);
-    if (Core::truthy(has_message)) {
-      Value assertion_error = Core::runtime_error(message);
-      Core::raise_error(assertion_error);
-    }
-    Value message_less = Core::runtime_error(Value("Assertion failed without message"));
-    return message_less;
-  }
-  Value passed = Core::none();
-  return passed;
 }
 
 Value Core::_ace_normalize_curator_operations(Value operations) {
@@ -33992,6 +34000,30 @@ Value Core::_date_offset_minutes_impl(Value units, Value start, Value end) {
   return total;
 }
 
+Value Core::_run_assertions(Value gen, Value output) {
+  axir_coverage_mark("_run_assertions");
+  Value result = Core::axgen_run_assertions(gen, output);
+  Value status = Core::get(result, Value("status"), Value("pass"));
+  Value threw = Core::eq(status, Value("error"));
+  if (Core::truthy(threw)) {
+    Value thrown = Core::get(result, Value("error"), Value());
+    return thrown;
+  }
+  Value failed = Core::eq(status, Value("fail"));
+  if (Core::truthy(failed)) {
+    Value message = Core::get(result, Value("message"), Value());
+    Value has_message = Core::is_not_none(message);
+    if (Core::truthy(has_message)) {
+      Value assertion_error = Core::runtime_error(message);
+      Core::raise_error(assertion_error);
+    }
+    Value message_less = Core::runtime_error(Value("Assertion failed without message"));
+    return message_less;
+  }
+  Value passed = Core::none();
+  return passed;
+}
+
 Value Core::_stream_text_final_impl(Value xstate, Value values, Value content, Value fields, Value options) {
   axir_coverage_mark("_stream_text_final_impl");
   Value strict_mode = Core::get(options, Value("strict_mode"), Value(false));
@@ -34173,24 +34205,6 @@ Value Core::_is_flexible_json_field(Value typ) {
   return flexible;
 }
 
-Value Core::_parse_json_string_value(Value value) {
-  axir_coverage_mark("_parse_json_string_value");
-  Value is_string = Core::type_is(value, Value("string"));
-  Value not_string = Core::not_(is_string);
-  if (Core::truthy(not_string)) {
-    return value;
-  }
-  Value result = value;
-  try {
-    Value parsed = Core::json_parse(value);
-    result = parsed;
-  } catch (const std::exception& e) {
-    Value parse_error = Core::exception_value(e);
-    result = value;
-  }
-  return result;
-}
-
 Value Core::_stream_text_yield_delta_impl(Value content, Value field, Value start, Value end, Value xstate, Value held, Value complete) {
   axir_coverage_mark("_stream_text_yield_delta_impl");
   Value none = Core::none();
@@ -34268,60 +34282,22 @@ Value Core::_stream_text_yield_delta_impl(Value content, Value field, Value star
   return none;
 }
 
-Value Core::_parse_json_string_for_field(Value field, Value value) {
-  axir_coverage_mark("_parse_json_string_for_field");
-  Value typ = Core::get(field, Value("type"), Value());
-  Value value_is_none = Core::is_none(value);
-  if (Core::truthy(value_is_none)) {
+Value Core::_parse_json_string_value(Value value) {
+  axir_coverage_mark("_parse_json_string_value");
+  Value is_string = Core::type_is(value, Value("string"));
+  Value not_string = Core::not_(is_string);
+  if (Core::truthy(not_string)) {
     return value;
   }
-  Value flexible = Core::_is_flexible_json_field(typ);
-  Value is_array = Core::get(typ, Value("is_array"), Value(false));
-  Value typ_fields = Core::get(typ, Value("fields"), Value());
-  Value has_typ_fields = Core::truthy_value(typ_fields);
-  if (Core::truthy(is_array)) {
-    Value value_is_list = Core::type_is(value, Value("list"));
-    Value not_list = Core::not_(value_is_list);
-    if (Core::truthy(not_list)) {
-      return value;
-    }
-    if (Core::truthy(flexible)) {
-      Value out = Value::array();
-      for (auto item : Core::iter(value)) {
-        Value parsed_item = Core::_parse_json_string_value(item);
-        Core::append(out, parsed_item);
-      }
-      return out;
-    }
-    if (Core::truthy(has_typ_fields)) {
-      Value rebuilt = Value::array();
-      for (auto item : Core::iter(value)) {
-        Value item_is_map = Core::type_is(item, Value("object"));
-        if (Core::truthy(item_is_map)) {
-          Value parsed_obj = Core::_parse_json_string_for_fields(typ_fields, item);
-          Core::append(rebuilt, parsed_obj);
-        }
-        if (!Core::truthy(item_is_map)) {
-          Core::append(rebuilt, item);
-        }
-      }
-      return rebuilt;
-    }
-    return value;
+  Value result = value;
+  try {
+    Value parsed = Core::json_parse(value);
+    result = parsed;
+  } catch (const std::exception& e) {
+    Value parse_error = Core::exception_value(e);
+    result = value;
   }
-  if (Core::truthy(flexible)) {
-    Value parsed_scalar = Core::_parse_json_string_value(value);
-    return parsed_scalar;
-  }
-  Value type_name = Core::get(typ, Value("name"), Value());
-  Value is_object = Core::eq(type_name, Value("object"));
-  if (Core::truthy(is_object)) {
-    if (Core::truthy(has_typ_fields)) {
-      Value parsed_obj2 = Core::_parse_json_string_for_fields(typ_fields, value);
-      return parsed_obj2;
-    }
-  }
-  return value;
+  return result;
 }
 
 Value Core::_ace_locate_bullet_section(Value playbook, Value bullet_id) {
@@ -34477,6 +34453,62 @@ Value Core::_date_js_json_string_impl(Value text) {
   return out;
 }
 
+Value Core::_parse_json_string_for_field(Value field, Value value) {
+  axir_coverage_mark("_parse_json_string_for_field");
+  Value typ = Core::get(field, Value("type"), Value());
+  Value value_is_none = Core::is_none(value);
+  if (Core::truthy(value_is_none)) {
+    return value;
+  }
+  Value flexible = Core::_is_flexible_json_field(typ);
+  Value is_array = Core::get(typ, Value("is_array"), Value(false));
+  Value typ_fields = Core::get(typ, Value("fields"), Value());
+  Value has_typ_fields = Core::truthy_value(typ_fields);
+  if (Core::truthy(is_array)) {
+    Value value_is_list = Core::type_is(value, Value("list"));
+    Value not_list = Core::not_(value_is_list);
+    if (Core::truthy(not_list)) {
+      return value;
+    }
+    if (Core::truthy(flexible)) {
+      Value out = Value::array();
+      for (auto item : Core::iter(value)) {
+        Value parsed_item = Core::_parse_json_string_value(item);
+        Core::append(out, parsed_item);
+      }
+      return out;
+    }
+    if (Core::truthy(has_typ_fields)) {
+      Value rebuilt = Value::array();
+      for (auto item : Core::iter(value)) {
+        Value item_is_map = Core::type_is(item, Value("object"));
+        if (Core::truthy(item_is_map)) {
+          Value parsed_obj = Core::_parse_json_string_for_fields(typ_fields, item);
+          Core::append(rebuilt, parsed_obj);
+        }
+        if (!Core::truthy(item_is_map)) {
+          Core::append(rebuilt, item);
+        }
+      }
+      return rebuilt;
+    }
+    return value;
+  }
+  if (Core::truthy(flexible)) {
+    Value parsed_scalar = Core::_parse_json_string_value(value);
+    return parsed_scalar;
+  }
+  Value type_name = Core::get(typ, Value("name"), Value());
+  Value is_object = Core::eq(type_name, Value("object"));
+  if (Core::truthy(is_object)) {
+    if (Core::truthy(has_typ_fields)) {
+      Value parsed_obj2 = Core::_parse_json_string_for_fields(typ_fields, value);
+      return parsed_obj2;
+    }
+  }
+  return value;
+}
+
 Value Core::_ace_resolve_curator_operation_targets(Value operations, Value playbook, Value reflection, Value generator_output) {
   axir_coverage_mark("_ace_resolve_curator_operation_targets");
   Value op_count = Core::len(operations);
@@ -34606,25 +34638,6 @@ Value Core::_ace_resolve_curator_operation_targets(Value operations, Value playb
     }
   }
   return resolved;
-}
-
-Value Core::_parse_json_string_fields(Value output_fields, Value values) {
-  axir_coverage_mark("_parse_json_string_fields");
-  Value values_is_map = Core::type_is(values, Value("object"));
-  Value not_map = Core::not_(values_is_map);
-  if (Core::truthy(not_map)) {
-    return values;
-  }
-  for (auto field : Core::iter(output_fields)) {
-    Value name = Core::get(field, Value("name"), Value());
-    Value has_key = Core::map_contains(values, name);
-    if (Core::truthy(has_key)) {
-      Value value = Core::get(values, name, Value());
-      Value parsed = Core::_parse_json_string_for_field(field, value);
-      Core::set(values, name, parsed);
-    }
-  }
-  return values;
 }
 
 Value Core::_stream_text_values_impl(Value fields, Value content, Value values, Value xstate, Value held, Value complete) {
@@ -34759,6 +34772,25 @@ Value Core::_stream_text_values_impl(Value fields, Value content, Value values, 
   return deltas;
 }
 
+Value Core::_parse_json_string_fields(Value output_fields, Value values) {
+  axir_coverage_mark("_parse_json_string_fields");
+  Value values_is_map = Core::type_is(values, Value("object"));
+  Value not_map = Core::not_(values_is_map);
+  if (Core::truthy(not_map)) {
+    return values;
+  }
+  for (auto field : Core::iter(output_fields)) {
+    Value name = Core::get(field, Value("name"), Value());
+    Value has_key = Core::map_contains(values, name);
+    if (Core::truthy(has_key)) {
+      Value value = Core::get(values, name, Value());
+      Value parsed = Core::_parse_json_string_for_field(field, value);
+      Core::set(values, name, parsed);
+    }
+  }
+  return values;
+}
+
 Value Core::_parse_json_string_for_fields(Value fields_map, Value values) {
   axir_coverage_mark("_parse_json_string_for_fields");
   Value values_is_map = Core::type_is(values, Value("object"));
@@ -34860,23 +34892,6 @@ Value Core::_date_js_hex4_impl(Value unit) {
   return text;
 }
 
-Value Core::_tool_spec_impl(Value fn) {
-  axir_coverage_mark("_tool_spec_impl");
-  Value spec = Value::object();
-  Value name = Core::get(fn, Value("name"), Value());
-  Value description = Core::get(fn, Value("description"), Value());
-  Value parameters = Core::get(fn, Value("parameters"), Value());
-  Core::set(spec, Value("name"), name);
-  Core::set(spec, Value("description"), description);
-  Core::set(spec, Value("parameters"), parameters);
-  Value execution = Core::get(fn, Value("execution"), Value("blocking"));
-  Value background = Core::eq(execution, Value("background"));
-  if (Core::truthy(background)) {
-    Core::set(spec, Value("execution"), execution);
-  }
-  return spec;
-}
-
 Value Core::_date_floor_div_impl(Value dividend, Value divisor) {
   axir_coverage_mark("_date_floor_div_impl");
   Value ratio = Core::div(dividend, divisor);
@@ -34925,6 +34940,23 @@ Value Core::_ace_normalize_reflection_bullet_tags(Value reflection) {
     }
   }
   return normalized;
+}
+
+Value Core::_tool_spec_impl(Value fn) {
+  axir_coverage_mark("_tool_spec_impl");
+  Value spec = Value::object();
+  Value name = Core::get(fn, Value("name"), Value());
+  Value description = Core::get(fn, Value("description"), Value());
+  Value parameters = Core::get(fn, Value("parameters"), Value());
+  Core::set(spec, Value("name"), name);
+  Core::set(spec, Value("description"), description);
+  Core::set(spec, Value("parameters"), parameters);
+  Value execution = Core::get(fn, Value("execution"), Value("blocking"));
+  Value background = Core::eq(execution, Value("background"));
+  if (Core::truthy(background)) {
+    Core::set(spec, Value("execution"), execution);
+  }
+  return spec;
 }
 
 Value Core::_regex_test(Value pattern, Value value) {
@@ -34987,25 +35019,6 @@ Value Core::_regex_test(Value pattern, Value value) {
   return Value(false);
 }
 
-Value Core::_function_call_mode_impl(Value mode) {
-  axir_coverage_mark("_function_call_mode_impl");
-  Value missing = Core::is_none(mode);
-  if (Core::truthy(missing)) {
-    return Value("auto");
-  }
-  Value is_native = Core::eq(mode, Value("native"));
-  Value is_auto = Core::eq(mode, Value("auto"));
-  Value native_or_auto = Core::or_(is_native, is_auto);
-  if (Core::truthy(native_or_auto)) {
-    return Value("auto");
-  }
-  Value is_prompt = Core::eq(mode, Value("prompt"));
-  if (Core::truthy(is_prompt)) {
-    return Value("none");
-  }
-  return Value("auto");
-}
-
 Value Core::_date_days_from_civil_impl(Value year, Value month, Value day) {
   axir_coverage_mark("_date_days_from_civil_impl");
   Value year_of_era = year;
@@ -35036,6 +35049,25 @@ Value Core::_date_days_from_civil_impl(Value year, Value month, Value day) {
   days = Core::add(days, doe);
   days = Core::add(days, Value(-719468));
   return days;
+}
+
+Value Core::_function_call_mode_impl(Value mode) {
+  axir_coverage_mark("_function_call_mode_impl");
+  Value missing = Core::is_none(mode);
+  if (Core::truthy(missing)) {
+    return Value("auto");
+  }
+  Value is_native = Core::eq(mode, Value("native"));
+  Value is_auto = Core::eq(mode, Value("auto"));
+  Value native_or_auto = Core::or_(is_native, is_auto);
+  if (Core::truthy(native_or_auto)) {
+    return Value("auto");
+  }
+  Value is_prompt = Core::eq(mode, Value("prompt"));
+  if (Core::truthy(is_prompt)) {
+    return Value("none");
+  }
+  return Value("auto");
 }
 
 Value Core::_stream_json_context_impl(Value json_text) {
@@ -35191,42 +35223,6 @@ Value Core::_response_function_calls_impl(Value response) {
   return calls;
 }
 
-Value Core::_append_tool_call_messages_impl(Value messages, Value response, Value calls) {
-  axir_coverage_mark("_append_tool_call_messages_impl");
-  Value chat_calls = Value::array();
-  for (auto call : Core::iter(calls)) {
-    Value chat_call = Core::_completion_call_to_chat_impl(call);
-    Core::append(chat_calls, chat_call);
-  }
-  Value content = Core::get(response, Value("content"), Value(""));
-  Value message = Value::object();
-  Core::set(message, Value("role"), Value("assistant"));
-  Core::set(message, Value("content"), content);
-  Core::set(message, Value("function_calls"), chat_calls);
-  Value thought = Core::get(response, Value("thought"), Value());
-  Value has_thought = Core::is_not_none(thought);
-  if (Core::truthy(has_thought)) {
-    Core::set(message, Value("thought"), thought);
-  }
-  Value thought_blocks = Core::get(response, Value("thought_blocks"), Value());
-  Value has_thought_blocks = Core::is_not_none(thought_blocks);
-  if (Core::truthy(has_thought_blocks)) {
-    Core::set(message, Value("thought_blocks"), thought_blocks);
-  }
-  Value images = Core::get(response, Value("images"), Value());
-  Value has_images = Core::is_not_none(images);
-  if (Core::truthy(has_images)) {
-    Core::set(message, Value("images"), images);
-  }
-  Value phase = Core::get(response, Value("phase"), Value());
-  Value has_phase = Core::is_not_none(phase);
-  if (Core::truthy(has_phase)) {
-    Core::set(message, Value("phase"), phase);
-  }
-  Core::append(messages, message);
-  return messages;
-}
-
 Value Core::_date_civil_from_days_impl(Value days) {
   axir_coverage_mark("_date_civil_from_days_impl");
   Value shifted = Core::add(days, Value(719468));
@@ -35275,6 +35271,42 @@ Value Core::_date_civil_from_days_impl(Value days) {
   Core::set(civil, Value("month"), month);
   Core::set(civil, Value("day"), day);
   return civil;
+}
+
+Value Core::_append_tool_call_messages_impl(Value messages, Value response, Value calls) {
+  axir_coverage_mark("_append_tool_call_messages_impl");
+  Value chat_calls = Value::array();
+  for (auto call : Core::iter(calls)) {
+    Value chat_call = Core::_completion_call_to_chat_impl(call);
+    Core::append(chat_calls, chat_call);
+  }
+  Value content = Core::get(response, Value("content"), Value(""));
+  Value message = Value::object();
+  Core::set(message, Value("role"), Value("assistant"));
+  Core::set(message, Value("content"), content);
+  Core::set(message, Value("function_calls"), chat_calls);
+  Value thought = Core::get(response, Value("thought"), Value());
+  Value has_thought = Core::is_not_none(thought);
+  if (Core::truthy(has_thought)) {
+    Core::set(message, Value("thought"), thought);
+  }
+  Value thought_blocks = Core::get(response, Value("thought_blocks"), Value());
+  Value has_thought_blocks = Core::is_not_none(thought_blocks);
+  if (Core::truthy(has_thought_blocks)) {
+    Core::set(message, Value("thought_blocks"), thought_blocks);
+  }
+  Value images = Core::get(response, Value("images"), Value());
+  Value has_images = Core::is_not_none(images);
+  if (Core::truthy(has_images)) {
+    Core::set(message, Value("images"), images);
+  }
+  Value phase = Core::get(response, Value("phase"), Value());
+  Value has_phase = Core::is_not_none(phase);
+  if (Core::truthy(has_phase)) {
+    Core::set(message, Value("phase"), phase);
+  }
+  Core::append(messages, message);
+  return messages;
 }
 
 Value Core::_regex_identifier(Value c, Value first) {
@@ -35380,18 +35412,6 @@ Value Core::_date_make_day_impl(Value year, Value month_index, Value date) {
   return day;
 }
 
-Value Core::_tool_result_message_impl(Value call, Value result_text) {
-  axir_coverage_mark("_tool_result_message_impl");
-  Value id = Core::get(call, Value("id"), Value());
-  Value name = Core::get(call, Value("name"), Value());
-  Value message = Value::object();
-  Core::set(message, Value("role"), Value("function"));
-  Core::set(message, Value("function_id"), id);
-  Core::set(message, Value("name"), name);
-  Core::set(message, Value("result"), result_text);
-  return message;
-}
-
 Value Core::_stream_json_strip_dangling_key_impl(Value text, Value need_colon, Value lead) {
   axir_coverage_mark("_stream_json_strip_dangling_key_impl");
   Value cursor = Core::len(text);
@@ -35487,20 +35507,15 @@ Value Core::_stream_json_strip_dangling_key_impl(Value text, Value need_colon, V
   return Value(-1);
 }
 
-Value Core::_tool_error_message_impl(Value call, Value error) {
-  axir_coverage_mark("_tool_error_message_impl");
+Value Core::_tool_result_message_impl(Value call, Value result_text) {
+  axir_coverage_mark("_tool_result_message_impl");
   Value id = Core::get(call, Value("id"), Value());
   Value name = Core::get(call, Value("name"), Value());
-  Value error_text = Core::exception_message(error);
-  Value payload = Value::object();
-  Core::set(payload, Value("error"), error_text);
-  Value payload_json = Core::json_stringify(payload);
   Value message = Value::object();
   Core::set(message, Value("role"), Value("function"));
   Core::set(message, Value("function_id"), id);
   Core::set(message, Value("name"), name);
-  Core::set(message, Value("result"), payload_json);
-  Core::set(message, Value("is_error"), Value(true));
+  Core::set(message, Value("result"), result_text);
   return message;
 }
 
@@ -35541,6 +35556,23 @@ Value Core::_date_utc_ms_impl(Value parts) {
   Value set_ms = Core::mul(set_day, Value(86400000));
   Value result = Core::add(set_ms, within);
   return result;
+}
+
+Value Core::_tool_error_message_impl(Value call, Value error) {
+  axir_coverage_mark("_tool_error_message_impl");
+  Value id = Core::get(call, Value("id"), Value());
+  Value name = Core::get(call, Value("name"), Value());
+  Value error_text = Core::exception_message(error);
+  Value payload = Value::object();
+  Core::set(payload, Value("error"), error_text);
+  Value payload_json = Core::json_stringify(payload);
+  Value message = Value::object();
+  Core::set(message, Value("role"), Value("function"));
+  Core::set(message, Value("function_id"), id);
+  Core::set(message, Value("name"), name);
+  Core::set(message, Value("result"), payload_json);
+  Core::set(message, Value("is_error"), Value(true));
+  return message;
 }
 
 Value Core::_regex_read_name(Value s) {
@@ -35817,6 +35849,46 @@ Value Core::_date_same_day_impl(Value left, Value right) {
   return Value(true);
 }
 
+Value Core::_stream_json_complete_literal_impl(Value text, Value word) {
+  axir_coverage_mark("_stream_json_complete_literal_impl");
+  Value whole = Core::string_ends_with(text, word);
+  Value quoted = Core::string_ends_with(text, Value("\""));
+  Value finished = Core::or_(whole, quoted);
+  if (Core::truthy(finished)) {
+    return text;
+  }
+  Value word_length = Core::len(word);
+  Value size = Core::add(word_length, Value(-1));
+  while (true) {
+    Value exhausted = Core::lte(size, Value(0));
+    if (Core::truthy(exhausted)) {
+      break;
+    }
+    Value partial = Core::string_slice(word, Value(0), size);
+    Value ends = Core::string_ends_with(text, partial);
+    if (Core::truthy(ends)) {
+      Value text_length = Core::len(text);
+      Value partial_length = Core::len(partial);
+      Value negative = Core::mul(partial_length, Value(-1));
+      Value keep_length = Core::add(text_length, negative);
+      Value head = Core::string_slice(text, Value(0), keep_length);
+      Value head_trimmed = Core::_stream_trim_end_impl(head);
+      Value after_colon = Core::string_ends_with(head_trimmed, Value(":"));
+      Value after_bracket = Core::string_ends_with(head_trimmed, Value("["));
+      Value after_comma = Core::string_ends_with(head_trimmed, Value(","));
+      Value allowed = Core::or_(after_colon, after_bracket);
+      allowed = Core::or_(allowed, after_comma);
+      if (Core::truthy(allowed)) {
+        Value completed = Core::add(head, word);
+        return completed;
+      }
+      return text;
+    }
+    size = Core::add(size, Value(-1));
+  }
+  return text;
+}
+
 Value Core::_parse_text_output_fields_impl(Value content, Value fields, Value is_final) {
   axir_coverage_mark("_parse_text_output_fields_impl");
   Value lines = Core::string_split(content, Value("\n"));
@@ -35896,46 +35968,6 @@ Value Core::_parse_text_output_fields_impl(Value content, Value fields, Value is
     }
   }
   return values;
-}
-
-Value Core::_stream_json_complete_literal_impl(Value text, Value word) {
-  axir_coverage_mark("_stream_json_complete_literal_impl");
-  Value whole = Core::string_ends_with(text, word);
-  Value quoted = Core::string_ends_with(text, Value("\""));
-  Value finished = Core::or_(whole, quoted);
-  if (Core::truthy(finished)) {
-    return text;
-  }
-  Value word_length = Core::len(word);
-  Value size = Core::add(word_length, Value(-1));
-  while (true) {
-    Value exhausted = Core::lte(size, Value(0));
-    if (Core::truthy(exhausted)) {
-      break;
-    }
-    Value partial = Core::string_slice(word, Value(0), size);
-    Value ends = Core::string_ends_with(text, partial);
-    if (Core::truthy(ends)) {
-      Value text_length = Core::len(text);
-      Value partial_length = Core::len(partial);
-      Value negative = Core::mul(partial_length, Value(-1));
-      Value keep_length = Core::add(text_length, negative);
-      Value head = Core::string_slice(text, Value(0), keep_length);
-      Value head_trimmed = Core::_stream_trim_end_impl(head);
-      Value after_colon = Core::string_ends_with(head_trimmed, Value(":"));
-      Value after_bracket = Core::string_ends_with(head_trimmed, Value("["));
-      Value after_comma = Core::string_ends_with(head_trimmed, Value(","));
-      Value allowed = Core::or_(after_colon, after_bracket);
-      allowed = Core::or_(allowed, after_comma);
-      if (Core::truthy(allowed)) {
-        Value completed = Core::add(head, word);
-        return completed;
-      }
-      return text;
-    }
-    size = Core::add(size, Value(-1));
-  }
-  return text;
 }
 
 Value Core::_date_same_parts_impl(Value left, Value right) {
@@ -37955,31 +37987,6 @@ Value Core::_stream_marker_incomplete_impl(Value marker) {
   return open;
 }
 
-Value Core::_max_tokens_error_impl(Value response) {
-  axir_coverage_mark("_max_tokens_error_impl");
-  Value empty_results = Value::array();
-  Value completions = Core::get(response, Value("results"), empty_results);
-  Value count = Core::len(completions);
-  Value single = Core::eq(count, Value(0));
-  if (Core::truthy(single)) {
-    completions = Value::array();
-    Core::append(completions, response);
-  }
-  for (auto completion : Core::iter(completions)) {
-    Value finish_snake = Core::get(completion, Value("finish_reason"), Value());
-    Value finish = Core::get(completion, Value("finishReason"), finish_snake);
-    Value cut = Core::eq(finish, Value("length"));
-    if (Core::truthy(cut)) {
-      Value content = Core::get(completion, Value("content"), Value(""));
-      Value message = Core::add(Value("Max tokens reached before completion\nContent: "), content);
-      Value error = Core::runtime_error(message);
-      return error;
-    }
-  }
-  Value none = Core::none();
-  return none;
-}
-
 Value Core::_stream_apply_structured_impl(Value state, Value fields, Value parsed, Value marker, Value held) {
   axir_coverage_mark("_stream_apply_structured_impl");
   Value deltas = Value::array();
@@ -38013,6 +38020,31 @@ Value Core::_stream_apply_structured_impl(Value state, Value fields, Value parse
     Core::append(deltas, visible);
   }
   return deltas;
+}
+
+Value Core::_max_tokens_error_impl(Value response) {
+  axir_coverage_mark("_max_tokens_error_impl");
+  Value empty_results = Value::array();
+  Value completions = Core::get(response, Value("results"), empty_results);
+  Value count = Core::len(completions);
+  Value single = Core::eq(count, Value(0));
+  if (Core::truthy(single)) {
+    completions = Value::array();
+    Core::append(completions, response);
+  }
+  for (auto completion : Core::iter(completions)) {
+    Value finish_snake = Core::get(completion, Value("finish_reason"), Value());
+    Value finish = Core::get(completion, Value("finishReason"), finish_snake);
+    Value cut = Core::eq(finish, Value("length"));
+    if (Core::truthy(cut)) {
+      Value content = Core::get(completion, Value("content"), Value(""));
+      Value message = Core::add(Value("Max tokens reached before completion\nContent: "), content);
+      Value error = Core::runtime_error(message);
+      return error;
+    }
+  }
+  Value none = Core::none();
+  return none;
 }
 
 Value Core::_strict_mode_option_impl(Value base_options, Value options) {
@@ -39026,6 +39058,38 @@ Value Core::_stream_strip_partial_closing_fence_impl(Value text) {
   return out;
 }
 
+Value Core::_stream_is_partial_opening_fence_impl(Value text) {
+  axir_coverage_mark("_stream_is_partial_opening_fence_impl");
+  Value one = Core::eq(text, Value("`"));
+  Value two = Core::eq(text, Value("``"));
+  Value short_run = Core::or_(one, two);
+  if (Core::truthy(short_run)) {
+    return Value(true);
+  }
+  Value fenced = Core::string_starts_with(text, Value("```"));
+  Value not_fenced = Core::not_(fenced);
+  if (Core::truthy(not_fenced)) {
+    return Value(false);
+  }
+  Value length = Core::len(text);
+  Value cursor = Value(3);
+  while (true) {
+    Value at_end = Core::gte(cursor, length);
+    if (Core::truthy(at_end)) {
+      break;
+    }
+    Value next = Core::add(cursor, Value(1));
+    Value ch = Core::string_slice(text, cursor, next);
+    Value word = Core::regex_match(Value("^[a-zA-Z0-9]$"), ch);
+    Value not_word = Core::not_(word);
+    if (Core::truthy(not_word)) {
+      return Value(false);
+    }
+    cursor = next;
+  }
+  return Value(true);
+}
+
 Value Core::_gen_citation_log_metadata(Value entry, Value response) {
   axir_coverage_mark("_gen_citation_log_metadata");
   Value fallback = Value::array();
@@ -39064,38 +39128,6 @@ Value Core::_gen_citation_log_metadata(Value entry, Value response) {
     Core::set(entry, Value("usage"), usage);
   }
   return Value();
-}
-
-Value Core::_stream_is_partial_opening_fence_impl(Value text) {
-  axir_coverage_mark("_stream_is_partial_opening_fence_impl");
-  Value one = Core::eq(text, Value("`"));
-  Value two = Core::eq(text, Value("``"));
-  Value short_run = Core::or_(one, two);
-  if (Core::truthy(short_run)) {
-    return Value(true);
-  }
-  Value fenced = Core::string_starts_with(text, Value("```"));
-  Value not_fenced = Core::not_(fenced);
-  if (Core::truthy(not_fenced)) {
-    return Value(false);
-  }
-  Value length = Core::len(text);
-  Value cursor = Value(3);
-  while (true) {
-    Value at_end = Core::gte(cursor, length);
-    if (Core::truthy(at_end)) {
-      break;
-    }
-    Value next = Core::add(cursor, Value(1));
-    Value ch = Core::string_slice(text, cursor, next);
-    Value word = Core::regex_match(Value("^[a-zA-Z0-9]$"), ch);
-    Value not_word = Core::not_(word);
-    if (Core::truthy(not_word)) {
-      return Value(false);
-    }
-    cursor = next;
-  }
-  return Value(true);
 }
 
 Value Core::_stream_json_type_error_impl(Value field, Value value, Value detail) {

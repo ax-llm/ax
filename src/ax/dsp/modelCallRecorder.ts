@@ -12,6 +12,31 @@ export type AxModelCallOutputContract =
   | 'function'
   | 'text';
 
+/**
+ * @internal The structured-output contract a request is rendered under:
+ * `function` when it forces or offers Ax's output function (offered beside
+ * the user's tools, the prompt asks for the reply through it), else the
+ * response format's type, else text.
+ */
+export const outputContractOf = (
+  request: Readonly<
+    Pick<AxChatRequest, 'functionCall' | 'functions' | 'responseFormat'>
+  >,
+  structuredOutputFunctionName: string
+): AxModelCallOutputContract => {
+  const functionCall = request.functionCall;
+  if (
+    (typeof functionCall === 'object' &&
+      functionCall.function.name === structuredOutputFunctionName) ||
+    request.functions?.some((fn) => fn.name === structuredOutputFunctionName)
+  ) {
+    return 'function';
+  }
+  if (request.responseFormat?.type === 'json_schema') return 'json_schema';
+  if (request.responseFormat?.type === 'json_object') return 'json_object';
+  return 'text';
+};
+
 /** A function call as the model wrote it. */
 export type AxModelCallFunctionCall = {
   id?: string;
@@ -169,16 +194,10 @@ export class ModelCallRecorder {
     structuredOutputFunctionName: string
   ): void {
     this.settlePending(false);
-    const functionCall = request.functionCall;
-    const outputContract: AxModelCallOutputContract =
-      typeof functionCall === 'object' &&
-      functionCall.function.name === structuredOutputFunctionName
-        ? 'function'
-        : request.responseFormat?.type === 'json_schema'
-          ? 'json_schema'
-          : request.responseFormat?.type === 'json_object'
-            ? 'json_object'
-            : 'text';
+    const outputContract = outputContractOf(
+      request,
+      structuredOutputFunctionName
+    );
     this.pending = {
       messages: promptAsSent(request.chatPrompt),
       ...(request.functions && request.functions.length > 0

@@ -10,8 +10,9 @@ import {
   correctionText,
   type ModelCallRecorder,
   modelCallRecorderKey,
-  startProgramTurnRecording,
+  outputContractOf,
   promptOverrideKey,
+  startProgramTurnRecording,
   withPromptOverrideCache,
 } from './modelCallRecorder.js';
 import { processSessionPartialResult } from './response/streaming.js';
@@ -1503,6 +1504,10 @@ export class AxGen<IN = any, OUT extends AxGenOut = any>
     // Capture chat log entry
     const logMessages = this.normalizeChatMessages(chatPrompt, logFunctions);
     const modelStr = String(model ?? ai.getLastUsedChatModel?.() ?? '');
+    const outputContract = outputContractOf(
+      { functionCall, functions: functionsWithCache, responseFormat },
+      STRUCTURED_OUTPUT_FUNCTION_NAME
+    );
 
     if (!(res instanceof ReadableStream)) {
       modelCallRecorder?.respond(
@@ -1518,6 +1523,7 @@ export class AxGen<IN = any, OUT extends AxGenOut = any>
       this.chatLog.push({
         model: modelStr,
         messages: logMessages,
+        outputContract,
         ...responseMetadata,
         modelUsage: res.modelUsage,
       });
@@ -1526,6 +1532,7 @@ export class AxGen<IN = any, OUT extends AxGenOut = any>
       this.chatLog.push({
         model: modelStr,
         messages: logMessages,
+        outputContract,
         ...responseMetadata,
       });
     }

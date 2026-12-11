@@ -101,7 +101,14 @@ answered by it but recorded as not trained.
 `check_reply(contract, text)` applies a stage's reply contract to a reply the
 way the agent does. It returns the code the stage would run, or raises
 `ValueError` saying why the agent would refuse the reply and ask again. Use
-it to check a trained model's replies offline.
+it to check a trained model's replies offline. `code_reply(contract, code)` is
+the other direction: the JSON reply the stage's prompt asks for, carrying
+`code`, for building a training target from a recorded program.
+
+`pass_rate_interval(passed, total)` is a 95% Wilson interval on a pass rate.
+Report it beside the rate when comparing checkpoints: runs of the same model
+vary, and two checkpoints whose intervals overlap have not been shown to
+differ.
 
 The metric is the one the optimizers use: it gets
 `{"prediction": ..., "example": ...}` and returns a number. A run the agent

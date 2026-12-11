@@ -474,6 +474,13 @@ export type AxChatLogEntry = {
   name?: string;
   model: string;
   messages: AxChatLogMessage[];
+  /**
+   * The structured-output contract the prompt was rendered under: `function`
+   * (the reply fills Ax's output function), `json_schema`, `json_object`, or
+   * `text`. A training corpus built from the log should be rendered under the
+   * contract the model will be served with.
+   */
+  outputContract?: import('./modelCallRecorder.js').AxModelCallOutputContract;
   /** Response text blocks with per-block citations, scoped to this round trip. */
   textBlocks?: (import('../ai/types.js').AxChatResponseTextBlock & {
     resultIndex: number;

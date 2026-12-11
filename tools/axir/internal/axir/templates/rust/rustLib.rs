@@ -26157,6 +26157,39 @@ fn core_axgen_memory_cleanup_corrections(args: &[CoreValue]) -> Result<CoreValue
 }
 
 #[allow(dead_code)]
+/// The structured-output contract a request was rendered under, as
+/// AxChatLogEntry.outputContract.
+fn core_chat_log_output_contract(request: &CoreValue) -> &'static str {
+    let call = core_get(request, &CoreValue::from("function_call"), CoreValue::Null);
+    if matches!(call, CoreValue::Map(_)) {
+        let mut name = core_get(&call, &CoreValue::from("name"), CoreValue::Null);
+        if name.as_str().map_or(true, str::is_empty) {
+            let function = core_get(&call, &CoreValue::from("function"), CoreValue::Null);
+            name = core_get(&function, &CoreValue::from("name"), CoreValue::Null);
+        }
+        if name.as_str() == Some("__axOutput") {
+            return "function";
+        }
+    }
+    if let CoreValue::List(functions) = core_get(request, &CoreValue::from("functions"), CoreValue::Null) {
+        for function in functions.borrow().iter() {
+            if core_get(function, &CoreValue::from("name"), CoreValue::Null).as_str() == Some("__axOutput") {
+                return "function";
+            }
+        }
+    }
+    let format = core_get(request, &CoreValue::from("response_format"), CoreValue::Null);
+    if matches!(format, CoreValue::Map(_)) {
+        match core_get(&format, &CoreValue::from("type"), CoreValue::Null).as_str() {
+            Some("json_schema") => return "json_schema",
+            Some("json_object") => return "json_object",
+            _ => {}
+        }
+    }
+    "text"
+}
+
+#[allow(dead_code)]
 fn core_axgen_record_chat_log(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let gen = core_arg(args, 0);
     let request = core_arg(args, 1);
@@ -26174,6 +26207,10 @@ fn core_axgen_record_chat_log(args: &[CoreValue]) -> Result<CoreValue, AxError> 
                 &CoreValue::from("chat_prompt"),
                 CoreValue::new_list(),
             ),
+        ),
+        (
+            "outputContract",
+            CoreValue::from(core_chat_log_output_contract(&request)),
         ),
         (
             "providerMetadata",

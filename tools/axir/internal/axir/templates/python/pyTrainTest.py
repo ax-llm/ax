@@ -22,6 +22,8 @@ from axllm.train import (
     Observation,
     Turn,
     check_reply,
+    code_reply,
+    pass_rate_interval,
     default_stages,
     group_advantages,
     lockstep_rollouts,
@@ -324,6 +326,13 @@ def make_flow():
 
 
 class GenAndFlowTest(unittest.TestCase):
+    def test_the_chat_log_names_the_output_contract(self):
+        # A model without native structured outputs or functions is asked for
+        # text: the chat log says so, as the turn record does.
+        program = ax("question:string -> answer:string")
+        program.forward(ByStage({"gen": "Answer: 2", None: "Answer: 2"}), {"question": "1 + 1?"})
+        self.assertEqual([entry["outputContract"] for entry in program.get_chat_log()], ["text"])
+
     def test_default_stages_follow_the_program(self):
         self.assertEqual(default_stages(make_agent()), ("executor",))
         self.assertEqual(default_stages(ax("question:string -> answer:string")), ("gen",))
@@ -585,6 +594,26 @@ class CheckReplyTest(unittest.TestCase):
 def turn(index, prompt, completion, logprobs=None, trained=True):
     return Turn(index=index, record={"identity": {"stage": "executor", "turn": index}}, trained=trained,
                 completion=Completion("x", prompt_ids=prompt, completion_ids=completion, logprobs=logprobs))
+
+
+    def test_code_reply_is_a_reply_check_reply_takes(self) -> None:
+        for contract in ({"codeFieldName": "javascriptCode", "codeFieldTitle": "Javascript Code"},
+                         {"codeFieldName": "pythonCode", "codeFieldTitle": "Python Code"}):
+            reply = code_reply(contract, "final(1)")
+            self.assertEqual(json.loads(reply), {contract["codeFieldName"]: "final(1)"})
+            self.assertEqual(check_reply(contract, reply, strict_json=True), "final(1)")
+
+
+class PassRateIntervalTest(unittest.TestCase):
+    def test_wilson_interval(self) -> None:
+        low, high = pass_rate_interval(5, 10)
+        self.assertAlmostEqual(low, 0.2366, places=4)
+        self.assertAlmostEqual(high, 0.7634, places=4)
+        low, high = pass_rate_interval(0, 10)
+        self.assertEqual(low, 0.0)
+        self.assertAlmostEqual(high, 0.2775, places=4)
+        self.assertEqual(pass_rate_interval(10, 10)[1], 1.0)
+        self.assertEqual(pass_rate_interval(0, 0), (0.0, 0.0))
 
 
 class NoteSession(LiteralSession):

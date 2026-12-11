@@ -1528,10 +1528,32 @@ final class Core {
     if (get(gen, "memory", null) instanceof AxMemory mem) mem.removeByTag("correction");
     return null;
   }
+  /** The structured-output contract a request was rendered under, as AxChatLogEntry.outputContract. */
+  static String chatLogOutputContract(Object request) {
+    Object call = get(request, "function_call", null);
+    if (call instanceof Map<?, ?>) {
+      Object name = get(call, "name", null);
+      if (name == null || String.valueOf(name).isEmpty()) name = get(get(call, "function", null), "name", "");
+      if ("__axOutput".equals(String.valueOf(name))) return "function";
+    }
+    Object functions = get(request, "functions", null);
+    if (functions instanceof List<?> list) {
+      for (Object function : list) {
+        if ("__axOutput".equals(String.valueOf(get(function, "name", "")))) return "function";
+      }
+    }
+    Object format = get(request, "response_format", null);
+    if (format instanceof Map<?, ?>) {
+      String kind = String.valueOf(get(format, "type", ""));
+      if (kind.equals("json_schema") || kind.equals("json_object")) return kind;
+    }
+    return "text";
+  }
   static Object axgenRecordChatLog(Object gen, Object request, Object response) {
     Map<String, Object> entry = new LinkedHashMap<>();
     entry.put("model", asMap(request).get("model"));
     entry.put("messages", asMap(request).getOrDefault("chat_prompt", List.of()));
+    entry.put("outputContract", chatLogOutputContract(request));
     entry.put("response", response);
     entry.put("remote_id", asMap(response).getOrDefault("remote_id", asMap(response).get("id")));
     entry.put("session_id", asMap(response).get("session_id"));
