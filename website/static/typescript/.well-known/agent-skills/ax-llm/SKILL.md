@@ -32,6 +32,7 @@ installation. Load additional guides when the task crosses into another area.
 | Optimize prompts with BootstrapFewShot or GEPA | [Optimization](references/ax-gepa.md) |
 | Evolve reusable context or learn from run-end feedback | [Playbooks](references/ax-playbook.md) |
 | Improve candidates using reward scores and evaluator feedback | [Refinement](references/ax-refine.md) |
+| Train or fine-tune the model behind a program (RL, GRPO, SFT, Tinker, step servers) | [Training](references/ax-train.md) |
 
 ## Essential Conventions
 

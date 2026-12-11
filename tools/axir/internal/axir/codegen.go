@@ -2569,7 +2569,7 @@ func packageReadmeConfigForTarget(target string, network string) packageReadmeCo
 				"- `OPENAI_API_KEY=... python examples/axgen_openai_api.py`: GPT-5.6 prompt-cached AxGen with the OpenAI Chat API",
 				"- `GOOGLE_VERTEX_ACCESS_TOKEN=... GOOGLE_PROJECT_ID=... GOOGLE_REGION=... python examples/vertex_gemini_api.py`: Gemini through Vertex routing",
 				"- `OPENAI_API_KEY=... python examples/flow_openai_api.py`: AxFlow with a real OpenAI-compatible provider API",
-				"- `TINKER_API_KEY=... python examples/tinker_sdk_real_run.py --prefill-price ... --sample-price ... --train-price ...`: GRPO for an agent on Tinker (paid: prints a cost estimate and asks before creating any client)",
+				"- `TINKER_API_KEY=... python examples/tinker_sdk_real_run.py --fetch-prices`: GRPO for an agent on Tinker; the default model is Tinker's free tier, and it prints a cost estimate and asks before creating any client",
 			),
 			RuntimeProfiles: readmeLines(
 				"Optional profile files in this package:",

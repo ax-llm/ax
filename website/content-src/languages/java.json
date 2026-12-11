@@ -673,6 +673,100 @@
           "}"
         ]
       }
+    },
+    "training": {
+      "turnRecords": {
+        "code": [
+          "import dev.axllm.ax.*;",
+          "import dev.axllm.ax.runtime.quickjs.AxQuickJsCodeRuntime;",
+          "import java.util.*;",
+          "import java.util.function.Consumer;",
+          "",
+          "public class TurnRecords {",
+          "  public static void main(String[] args) throws Exception {",
+          "    var llm = Ax.ai(\"openai\", Map.of(\"apiKey\", System.getenv(\"OPENAI_API_KEY\"), \"model\", \"gpt-6-luna\"));",
+          "    var analyst = Ax.agent(\"question:string, notes:string -> answer:string\",",
+          "        Map.of(\"contextFields\", List.of(\"notes\"), \"runtime\", new AxQuickJsCodeRuntime()));",
+          "",
+          "    // One record per model call, in call order: the exact prompt, the reply,",
+          "    // and whether the agent accepted it.",
+          "    List<Map<String, Object>> records = new ArrayList<>();",
+          "    analyst.forward(llm,",
+          "        Map.of(",
+          "            \"question\", \"Which region grew fastest?\",",
+          "            \"notes\", \"Q1: north 120, south 80, west 95. Q2: north 126, south 104, west 99.\"),",
+          "        Map.of(\"onTurnRecord\", (Consumer<Map<String, Object>>) records::add));",
+          "",
+          "    for (var record : records) {",
+          "      var identity = (Map<?, ?>) record.get(\"identity\");",
+          "      System.out.println(identity.get(\"stage\") + \" \" + identity.get(\"turn\") + \" \" + record.get(\"accepted\"));",
+          "    }",
+          "  }",
+          "}"
+        ],
+        "verified": true,
+        "requiresCredentials": true,
+        "notes": [
+          "Compiled and run against this package with a scripted model before publishing."
+        ]
+      },
+      "stepServer": {
+        "code": [
+          "import dev.axllm.ax.*;",
+          "import dev.axllm.ax.runtime.quickjs.AxQuickJsCodeRuntime;",
+          "import java.util.*;",
+          "",
+          "public class StepServer {",
+          "  public static void main(String[] args) throws Exception {",
+          "    // Answers the stages the trainer does not train (distiller, responder).",
+          "    var support = Ax.ai(\"openai\", Map.of(\"apiKey\", System.getenv(\"OPENAI_API_KEY\"), \"model\", \"gpt-6-luna\"));",
+          "",
+          "    var server = new AxStepServer(new AxStepServer.Options(",
+          "        // Every episode runs its own agent.",
+          "        () -> Ax.agent(\"question:string -> answer:string\", Map.of(\"runtime\", new AxQuickJsCodeRuntime())),",
+          "        // The trainer's reward: an exact match on the answer.",
+          "        (prediction, example) -> Objects.equals(prediction.get(\"answer\"), example.get(\"answer\")) ? 1 : 0)",
+          "        .support(support)",
+          "        .stages(List.of(\"executor\"))",
+          "        .capacity(8));",
+          "",
+          "    // Serves on the JDK's HTTP server and reaps idle episodes every second.",
+          "    System.out.println(\"ax-step/1 on \" + server.start(\"127.0.0.1\", 8090));",
+          "    Thread.currentThread().join();",
+          "  }",
+          "}"
+        ],
+        "verified": true,
+        "requiresCredentials": true,
+        "notes": [
+          "Compiled and run against this package with a scripted model before publishing."
+        ]
+      },
+      "serve": {
+        "code": [
+          "import dev.axllm.ax.Ax;",
+          "import java.util.Map;",
+          "",
+          "public class Serve {",
+          "  public static void main(String[] args) throws Exception {",
+          "    // A trained Tinker checkpoint behind Tinker's OpenAI-compatible endpoint.",
+          "    var llm = Ax.ai(\"openai-compatible\", Map.of(",
+          "        \"apiKey\", System.getenv(\"TINKER_API_KEY\"),",
+          "        \"base_url\", \"https://serving.thinkingmachines.dev/prod/oai/api/v1\",",
+          "        \"model\", \"thinkingmachines/Inkling-2-Mini:peft:262144:serving;tinker://YOUR_RUN/sampler_weights/ax-letter-count\"));",
+          "",
+          "    var countLetters = Ax.ax(\"word:string, letter:string -> count:number\");",
+          "    var result = countLetters.forward(llm, Map.of(\"word\", \"strawberry\", \"letter\", \"r\"));",
+          "    System.out.println(result.get(\"count\"));",
+          "  }",
+          "}"
+        ],
+        "verified": true,
+        "requiresCredentials": true,
+        "notes": [
+          "Compiled and run against this package with a scripted model before publishing."
+        ]
+      }
     }
   }
 }

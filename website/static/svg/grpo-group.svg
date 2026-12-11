@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="axd" viewBox="0 0 640 276" role="img" aria-labelledby="grpo-group-title grpo-group-desc">
+  <title id="grpo-group-title">GRPO in one picture</title>
+  <desc id="grpo-group-desc">Eight tries at the same example are scored. Each try's advantage is its score minus the group mean, so the model is pushed toward the tries that scored above the mean and away from the ones below it.</desc>
+  <style>
+    .axd text{font-family:var(--font-sans,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif);fill:var(--ink,#132033)}
+    .axd .h{font-size:15px;font-weight:700;fill:var(--heading,#070a12)}
+    .axd .s{font-size:12.5px;fill:var(--muted,#536173)}
+    .axd .xs{font-size:11px;font-weight:600;fill:var(--faint,#758196)}
+    .axd .m{font-family:var(--font-mono,ui-monospace,Menlo,Consolas,monospace);font-size:12px}
+    .axd .box{fill:var(--panel,#fff);stroke:var(--line-strong,#c8d2de);stroke-width:1.2}
+    .axd .wire{fill:none;stroke:var(--faint,#758196);stroke-width:1.6}
+    .axd .dash{stroke-dasharray:4 4}
+    .axd .grid{fill:none;stroke:var(--line,#e3e8ee);stroke-width:1}
+    .axd .axis{fill:none;stroke:var(--line-strong,#c8d2de);stroke-width:1.4}
+    .axd .arrow{fill:var(--faint,#758196)}
+    .axd .ring{stroke:var(--panel,#fff);stroke-width:2}
+    .axd .t-blue{fill:var(--blue,#0878b8);fill-opacity:.09;stroke:var(--blue,#0878b8);stroke-opacity:.55;stroke-width:1.2}
+    .axd .f-blue{fill:var(--blue,#0878b8)}
+    .axd .k-blue{fill:none;stroke:var(--blue,#0878b8);stroke-width:1.6}
+    .axd .t-teal{fill:var(--teal,#0b8f7f);fill-opacity:.09;stroke:var(--teal,#0b8f7f);stroke-opacity:.55;stroke-width:1.2}
+    .axd .f-teal{fill:var(--teal,#0b8f7f)}
+    .axd .k-teal{fill:none;stroke:var(--teal,#0b8f7f);stroke-width:1.6}
+    .axd .t-violet{fill:var(--violet,#6d5cff);fill-opacity:.09;stroke:var(--violet,#6d5cff);stroke-opacity:.55;stroke-width:1.2}
+    .axd .f-violet{fill:var(--violet,#6d5cff)}
+    .axd .k-violet{fill:none;stroke:var(--violet,#6d5cff);stroke-width:1.6}
+    .axd .t-amber{fill:var(--amber,#9f6b12);fill-opacity:.09;stroke:var(--amber,#9f6b12);stroke-opacity:.55;stroke-width:1.2}
+    .axd .f-amber{fill:var(--amber,#9f6b12)}
+    .axd .k-amber{fill:none;stroke:var(--amber,#9f6b12);stroke-width:1.6}
+    .axd .t-green{fill:var(--green,#0a8852);fill-opacity:.09;stroke:var(--green,#0a8852);stroke-opacity:.55;stroke-width:1.2}
+    .axd .f-green{fill:var(--green,#0a8852)}
+    .axd .k-green{fill:none;stroke:var(--green,#0a8852);stroke-width:1.6}
+    .axd .t-rust{fill:var(--rust,#b34836);fill-opacity:.09;stroke:var(--rust,#b34836);stroke-opacity:.55;stroke-width:1.2}
+    .axd .f-rust{fill:var(--rust,#b34836)}
+    .axd .k-rust{fill:none;stroke:var(--rust,#b34836);stroke-width:1.6}
+    .axd .muted-dot{fill:var(--faint,#758196);fill-opacity:.45}
+    .axd .area{fill:var(--violet,#6d5cff);fill-opacity:.07}
+  </style>
+  <defs>
+    <marker id="grpo-group-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path class="arrow" d="M0 0L10 5L0 10z"/>
+    </marker>
+  </defs>
+  <text class="h" x="20" y="28">GRPO in one picture</text>
+  <text class="s" x="620" y="28" text-anchor="end">One example · eight tries</text>
+  <path class="axis" d="M60 150H620"/>
+  <text class="xs" x="54" y="154" text-anchor="end">mean</text>
+  <text class="xs" x="54" y="110" text-anchor="end">+½</text>
+  <text class="xs" x="54" y="198" text-anchor="end">−½</text>
+  <rect class="f-green" x="74" y="102" width="32" height="48" rx="4"/>
+  <text class="xs" x="90" y="64" text-anchor="middle">Try 1</text>
+  <text class="s" style="fill:var(--ink,#132033)" x="90" y="82" text-anchor="middle">score 1</text>
+  <rect class="f-rust" x="140" y="150" width="32" height="48" rx="4"/>
+  <text class="xs" x="156" y="64" text-anchor="middle">Try 2</text>
+  <text class="s" style="fill:var(--ink,#132033)" x="156" y="82" text-anchor="middle">score 0</text>
+  <rect class="f-green" x="206" y="102" width="32" height="48" rx="4"/>
+  <text class="xs" x="222" y="64" text-anchor="middle">Try 3</text>
+  <text class="s" style="fill:var(--ink,#132033)" x="222" y="82" text-anchor="middle">score 1</text>
+  <rect class="f-green" x="272" y="102" width="32" height="48" rx="4"/>
+  <text class="xs" x="288" y="64" text-anchor="middle">Try 4</text>
+  <text class="s" style="fill:var(--ink,#132033)" x="288" y="82" text-anchor="middle">score 1</text>
+  <rect class="f-rust" x="338" y="150" width="32" height="48" rx="4"/>
+  <text class="xs" x="354" y="64" text-anchor="middle">Try 5</text>
+  <text class="s" style="fill:var(--ink,#132033)" x="354" y="82" text-anchor="middle">score 0</text>
+  <rect class="f-rust" x="404" y="150" width="32" height="48" rx="4"/>
+  <text class="xs" x="420" y="64" text-anchor="middle">Try 6</text>
+  <text class="s" style="fill:var(--ink,#132033)" x="420" y="82" text-anchor="middle">score 0</text>
+  <rect class="f-green" x="470" y="102" width="32" height="48" rx="4"/>
+  <text class="xs" x="486" y="64" text-anchor="middle">Try 7</text>
+  <text class="s" style="fill:var(--ink,#132033)" x="486" y="82" text-anchor="middle">score 1</text>
+  <rect class="f-rust" x="536" y="150" width="32" height="48" rx="4"/>
+  <text class="xs" x="552" y="64" text-anchor="middle">Try 8</text>
+  <text class="s" style="fill:var(--ink,#132033)" x="552" y="82" text-anchor="middle">score 0</text>
+  <text class="s" style="fill:var(--green,#0a8852)" x="74" y="236">More like the green tries</text>
+  <text class="s" style="fill:var(--rust,#b34836)" x="620" y="236" text-anchor="end">Less like the red ones</text>
+  <text class="xs" x="20" y="262">Advantage is score minus mean</text>
+</svg>

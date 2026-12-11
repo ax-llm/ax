@@ -682,6 +682,114 @@
           "}"
         ]
       }
+    },
+    "training": {
+      "turnRecords": {
+        "code": [
+          "use axllm::runtime::quickjs::QuickJsCodeRuntime;",
+          "use axllm::{agent_turn_record_observer, agent_with_options, ai, AxResult};",
+          "use serde_json::json;",
+          "use std::sync::mpsc;",
+          "",
+          "fn main() -> AxResult<()> {",
+          "    // The key comes from OPENAI_API_KEY.",
+          "    let mut llm = ai(\"openai\", json!({\"model\": \"gpt-6-luna\"}))?;",
+          "    let mut analyst = agent_with_options(",
+          "        \"question:string, notes:string -> answer:string\",",
+          "        json!({\"contextFields\": [\"notes\"]}),",
+          "    )?",
+          "    .with_runtime(Box::new(QuickJsCodeRuntime::new()))?;",
+          "",
+          "    // One record per model call, in call order: the exact prompt, the reply,",
+          "    // and whether the agent accepted it.",
+          "    let (records, received) = mpsc::channel();",
+          "    analyst.forward_with_options(",
+          "        &mut llm,",
+          "        json!({",
+          "            \"question\": \"Which region grew fastest?\",",
+          "            \"notes\": \"Q1: north 120, south 80, west 95. Q2: north 126, south 104, west 99.\"",
+          "        }),",
+          "        json!({\"onTurnRecord\": agent_turn_record_observer(move |record| {",
+          "            records.send(record).ok();",
+          "            Ok(())",
+          "        })}),",
+          "    )?;",
+          "",
+          "    for record in received.try_iter() {",
+          "        let identity = &record[\"identity\"];",
+          "        let stage = identity[\"stage\"].as_str().unwrap_or_default();",
+          "        println!(\"{stage} {} {}\", identity[\"turn\"], record[\"accepted\"]);",
+          "    }",
+          "    Ok(())",
+          "}"
+        ],
+        "verified": true,
+        "requiresCredentials": true,
+        "notes": [
+          "Compiled and run against this package with a scripted model before publishing."
+        ]
+      },
+      "stepServer": {
+        "code": [
+          "use axllm::runtime::quickjs::QuickJsCodeRuntime;",
+          "use axllm::train::{StepOptions, StepServer};",
+          "use axllm::{agent, ai, AxResult};",
+          "use serde_json::json;",
+          "",
+          "fn main() -> AxResult<()> {",
+          "    let options = StepOptions::new(",
+          "        // Every episode runs its own agent.",
+          "        || agent(\"question:string -> answer:string\")?.with_runtime(Box::new(QuickJsCodeRuntime::new())),",
+          "        // The trainer's reward: an exact match on the answer.",
+          "        |prediction, example| Ok(if prediction[\"answer\"] == example[\"answer\"] { 1.0 } else { 0.0 }),",
+          "    )",
+          "    // Answers the stages the trainer does not train; each episode makes its",
+          "    // own client (the key comes from OPENAI_API_KEY).",
+          "    .with_support(|| ai(\"openai\", json!({\"model\": \"gpt-6-luna\"})).expect(\"an OpenAI client\"));",
+          "    let server = StepServer::new(StepOptions {",
+          "        stages: vec![\"executor\".into()],",
+          "        capacity: 8,",
+          "        ..options",
+          "    })?;",
+          "",
+          "    // Serves on background threads and reaps idle episodes every second.",
+          "    println!(\"ax-step/1 on {}\", server.start(\"127.0.0.1:8090\")?);",
+          "    loop {",
+          "        std::thread::park();",
+          "    }",
+          "}"
+        ],
+        "verified": true,
+        "requiresCredentials": true,
+        "notes": [
+          "Compiled and run against this package with a scripted model before publishing."
+        ]
+      },
+      "serve": {
+        "code": [
+          "use axllm::{ai, ax, AxResult};",
+          "use serde_json::json;",
+          "",
+          "fn main() -> AxResult<()> {",
+          "    // A trained Tinker checkpoint behind Tinker's OpenAI-compatible endpoint.",
+          "    let mut llm = ai(\"openai-compatible\", json!({",
+          "        \"apiKey\": std::env::var(\"TINKER_API_KEY\").expect(\"TINKER_API_KEY\"),",
+          "        \"base_url\": \"https://serving.thinkingmachines.dev/prod/oai/api/v1\",",
+          "        \"model\": \"thinkingmachines/Inkling-2-Mini:peft:262144:serving;tinker://YOUR_RUN/sampler_weights/ax-letter-count\"",
+          "    }))?;",
+          "",
+          "    let mut count_letters = ax(\"word:string, letter:string -> count:number\")?;",
+          "    let result = count_letters.forward(&mut llm, json!({\"word\": \"strawberry\", \"letter\": \"r\"}))?;",
+          "    println!(\"{}\", result[\"count\"]);",
+          "    Ok(())",
+          "}"
+        ],
+        "verified": true,
+        "requiresCredentials": true,
+        "notes": [
+          "Compiled and run against this package with a scripted model before publishing."
+        ]
+      }
     }
   }
 }

@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="axd" viewBox="0 0 640 292" role="img" aria-labelledby="training-ladder-title training-ladder-desc">
+  <title id="training-ladder-title">Three ways Ax improves a program</title>
+  <desc id="training-ladder-desc">Prompt optimization with GEPA rewrites instructions, a playbook with ACE grows learned lessons, and training changes the model weights. All three use the same examples and metric.</desc>
+  <style>
+    .axd text{font-family:var(--font-sans,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif);fill:var(--ink,#132033)}
+    .axd .h{font-size:15px;font-weight:700;fill:var(--heading,#070a12)}
+    .axd .s{font-size:12.5px;fill:var(--muted,#536173)}
+    .axd .xs{font-size:11px;font-weight:600;fill:var(--faint,#758196)}
+    .axd .m{font-family:var(--font-mono,ui-monospace,Menlo,Consolas,monospace);font-size:12px}
+    .axd .box{fill:var(--panel,#fff);stroke:var(--line-strong,#c8d2de);stroke-width:1.2}
+    .axd .wire{fill:none;stroke:var(--faint,#758196);stroke-width:1.6}
+    .axd .dash{stroke-dasharray:4 4}
+    .axd .grid{fill:none;stroke:var(--line,#e3e8ee);stroke-width:1}
+    .axd .axis{fill:none;stroke:var(--line-strong,#c8d2de);stroke-width:1.4}
+    .axd .arrow{fill:var(--faint,#758196)}
+    .axd .ring{stroke:var(--panel,#fff);stroke-width:2}
+    .axd .t-blue{fill:var(--blue,#0878b8);fill-opacity:.09;stroke:var(--blue,#0878b8);stroke-opacity:.55;stroke-width:1.2}
+    .axd .f-blue{fill:var(--blue,#0878b8)}
+    .axd .k-blue{fill:none;stroke:var(--blue,#0878b8);stroke-width:1.6}
+    .axd .t-teal{fill:var(--teal,#0b8f7f);fill-opacity:.09;stroke:var(--teal,#0b8f7f);stroke-opacity:.55;stroke-width:1.2}
+    .axd .f-teal{fill:var(--teal,#0b8f7f)}
+    .axd .k-teal{fill:none;stroke:var(--teal,#0b8f7f);stroke-width:1.6}
+    .axd .t-violet{fill:var(--violet,#6d5cff);fill-opacity:.09;stroke:var(--violet,#6d5cff);stroke-opacity:.55;stroke-width:1.2}
+    .axd .f-violet{fill:var(--violet,#6d5cff)}
+    .axd .k-violet{fill:none;stroke:var(--violet,#6d5cff);stroke-width:1.6}
+    .axd .t-amber{fill:var(--amber,#9f6b12);fill-opacity:.09;stroke:var(--amber,#9f6b12);stroke-opacity:.55;stroke-width:1.2}
+    .axd .f-amber{fill:var(--amber,#9f6b12)}
+    .axd .k-amber{fill:none;stroke:var(--amber,#9f6b12);stroke-width:1.6}
+    .axd .t-green{fill:var(--green,#0a8852);fill-opacity:.09;stroke:var(--green,#0a8852);stroke-opacity:.55;stroke-width:1.2}
+    .axd .f-green{fill:var(--green,#0a8852)}
+    .axd .k-green{fill:none;stroke:var(--green,#0a8852);stroke-width:1.6}
+    .axd .t-rust{fill:var(--rust,#b34836);fill-opacity:.09;stroke:var(--rust,#b34836);stroke-opacity:.55;stroke-width:1.2}
+    .axd .f-rust{fill:var(--rust,#b34836)}
+    .axd .k-rust{fill:none;stroke:var(--rust,#b34836);stroke-width:1.6}
+    .axd .muted-dot{fill:var(--faint,#758196);fill-opacity:.45}
+    .axd .area{fill:var(--violet,#6d5cff);fill-opacity:.07}
+  </style>
+  <defs>
+    <marker id="training-ladder-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path class="arrow" d="M0 0L10 5L0 10z"/>
+    </marker>
+  </defs>
+  <text class="h" x="20" y="28">Three ways to improve a program</text>
+  <rect class="t-blue" x="20" y="52" width="600" height="58" rx="10"/>
+  <circle class="f-blue" cx="42" cy="81" r="6"/>
+  <text class="h" x="60" y="77">Prompts</text>
+  <text class="m" x="60" y="97">optimize() with GEPA</text>
+  <text class="s" style="fill:var(--ink,#132033)" x="604" y="77" text-anchor="end">Rewrites instructions and demos</text>
+  <text class="s" x="604" y="97" text-anchor="end">Any model · minutes</text>
+  <rect class="t-teal" x="56" y="122" width="564" height="58" rx="10"/>
+  <circle class="f-teal" cx="78" cy="151" r="6"/>
+  <text class="h" x="96" y="147">Playbook</text>
+  <text class="m" x="96" y="167">playbook() with ACE</text>
+  <text class="s" style="fill:var(--ink,#132033)" x="604" y="147" text-anchor="end">Grows a list of learned lessons</text>
+  <text class="s" x="604" y="167" text-anchor="end">Any model · online</text>
+  <rect class="t-violet" x="92" y="192" width="528" height="58" rx="10"/>
+  <circle class="f-violet" cx="114" cy="221" r="6"/>
+  <text class="h" x="132" y="217">Weights</text>
+  <text class="m" x="132" y="237">axllm.train</text>
+  <text class="s" style="fill:var(--ink,#132033)" x="604" y="217" text-anchor="end">Teaches the model itself</text>
+  <text class="s" x="604" y="237" text-anchor="end">Open models · SFT and RL</text>
+  <path class="wire" d="M10 64V242" marker-end="url(#training-ladder-arrow)"/>
+  <text class="xs" x="20" y="276">Each step goes deeper</text>
+  <text class="xs" x="620" y="276" text-anchor="end">One set of examples and metric</text>
+</svg>
