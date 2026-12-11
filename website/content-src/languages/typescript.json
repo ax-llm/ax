@@ -1066,6 +1066,120 @@
           "}"
         ]
       }
+    },
+    "training": {
+      "turnRecords": {
+        "code": [
+          "import { AxAIOpenAIModel, type AxTurnRecord, agent, ai } from '@ax-llm/ax';",
+          "",
+          "const llm = ai({",
+          "  name: 'openai',",
+          "  apiKey: process.env.OPENAI_APIKEY!,",
+          "  config: { model: AxAIOpenAIModel.GPT6Luna },",
+          "});",
+          "",
+          "const analyst = agent('question:string, notes:string -> answer:string', {",
+          "  contextFields: ['notes'],",
+          "});",
+          "",
+          "// One record per model call, in call order: the exact prompt, the reply,",
+          "// and whether the agent accepted it.",
+          "const records: AxTurnRecord[] = [];",
+          "await analyst.forward(",
+          "  llm,",
+          "  {",
+          "    question: 'Which region grew fastest?',",
+          "    notes: 'Q1: north 120, south 80, west 95. Q2: north 126, south 104, west 99.',",
+          "  },",
+          "  { onTurnRecord: (record) => void records.push(record) }",
+          ");",
+          "",
+          "for (const { identity, accepted } of records) {",
+          "  console.log(identity.stage, identity.turn, accepted);",
+          "}"
+        ],
+        "verified": true,
+        "requiresCredentials": true,
+        "notes": [
+          "Compiled and run against this package with a scripted model before publishing."
+        ]
+      },
+      "stepServer": {
+        "code": [
+          "import { createServer } from 'node:http';",
+          "import {",
+          "  AxAIOpenAIModel,",
+          "  AxJSRuntime,",
+          "  AxStepServer,",
+          "  agent,",
+          "  ai,",
+          "} from '@ax-llm/ax';",
+          "",
+          "// Answers the stages the trainer does not train (distiller, responder).",
+          "const support = ai({",
+          "  name: 'openai',",
+          "  apiKey: process.env.OPENAI_APIKEY!,",
+          "  config: { model: AxAIOpenAIModel.GPT6Luna },",
+          "});",
+          "",
+          "const steps = new AxStepServer({",
+          "  // Every episode runs its own agent.",
+          "  program: () =>",
+          "    agent('question:string -> answer:string', { runtime: new AxJSRuntime() }),",
+          "  // The trainer's reward: an exact match on the answer.",
+          "  metric: ({ prediction, example }) =>",
+          "    (prediction as { answer: string }).answer === example.answer ? 1 : 0,",
+          "  support,",
+          "  stages: ['executor'],",
+          "  capacity: 8,",
+          "});",
+          "",
+          "createServer(async (req, res) => {",
+          "  let text = '';",
+          "  for await (const chunk of req) text += chunk;",
+          "  const { status, body } = await steps.handle({",
+          "    method: req.method ?? 'GET',",
+          "    path: req.url ?? '/',",
+          "    body: text ? JSON.parse(text) : undefined,",
+          "  });",
+          "  res.writeHead(status, { 'content-type': 'application/json' });",
+          "  res.end(JSON.stringify(body));",
+          "}).listen(8090);",
+          "",
+          "// Reclaim episodes a crashed trainer left behind.",
+          "setInterval(() => steps.reap(), 1000).unref();"
+        ],
+        "verified": true,
+        "requiresCredentials": true,
+        "notes": [
+          "Compiled and run against this package with a scripted model before publishing."
+        ]
+      },
+      "serve": {
+        "code": [
+          "import { ai, ax } from '@ax-llm/ax';",
+          "",
+          "// A trained Tinker checkpoint behind Tinker's OpenAI-compatible endpoint.",
+          "const llm = ai({",
+          "  name: 'openai-compatible',",
+          "  apiKey: process.env.TINKER_API_KEY!,",
+          "  apiURL: 'https://serving.thinkingmachines.dev/prod/oai/api/v1',",
+          "  config: {",
+          "    model:",
+          "      'thinkingmachines/Inkling-2-Mini:peft:262144:serving;tinker://YOUR_RUN/sampler_weights/ax-letter-count',",
+          "  },",
+          "});",
+          "",
+          "const countLetters = ax('word:string, letter:string -> count:number');",
+          "const { count } = await countLetters.forward(llm, { word: 'strawberry', letter: 'r' });",
+          "console.log(count);"
+        ],
+        "verified": true,
+        "requiresCredentials": true,
+        "notes": [
+          "Compiled and run against this package with a scripted model before publishing."
+        ]
+      }
     }
   }
 }

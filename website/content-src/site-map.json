@@ -89,6 +89,36 @@
       ]
     },
     {
+      "id": "training",
+      "title": "Training",
+      "pages": [
+        {
+          "slug": "training",
+          "title": "Overview",
+          "template": "training-overview",
+          "description": "Teach a small open model your program's job with SFT and reinforcement learning, using the examples and metric you already have."
+        },
+        {
+          "slug": "training/tinker",
+          "title": "Try It Free On Tinker",
+          "template": "training-tinker",
+          "description": "Train Inkling 2 Mini on Tinker's free tier with Ax, then serve it behind an OpenAI-compatible API."
+        },
+        {
+          "slug": "training/any-language",
+          "title": "Any Language",
+          "template": "training-any-language",
+          "description": "Turn records and ax-step/1 step servers: train the model behind an agent written in any Ax language."
+        },
+        {
+          "slug": "training/engines",
+          "title": "Engines",
+          "template": "training-engines",
+          "description": "Tinker, Hugging Face TRL and verl adapters, the axllm.train building blocks, and which turns get trained."
+        }
+      ]
+    },
+    {
       "id": "examples",
       "title": "Examples",
       "pages": [

@@ -53,6 +53,7 @@ const typeScriptSkillNames = [
   'ax-gepa',
   'ax-playbook',
   'ax-refine',
+  'ax-train',
 ].sort();
 const languageLabels = {
   python: 'Python',

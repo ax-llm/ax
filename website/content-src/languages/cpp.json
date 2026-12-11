@@ -699,6 +699,120 @@
           "}"
         ]
       }
+    },
+    "training": {
+      "turnRecords": {
+        "code": [
+          "#include \"axllm/axllm.hpp\"",
+          "#include \"axllm/runtime/quickjs/quickjs_runtime.hpp\"",
+          "#include <iostream>",
+          "#include <vector>",
+          "",
+          "using namespace axllm;",
+          "",
+          "int main() {",
+          "  // The key comes from OPENAI_API_KEY.",
+          "  auto llm = ai(\"openai\", object({{\"model\", \"gpt-6-luna\"}}));",
+          "  auto analyst = agent(\"question:string, notes:string -> answer:string\",",
+          "                       object({{\"contextFields\", array({\"notes\"})}}));",
+          "  runtime::quickjs::QuickJsCodeRuntime quickjs;",
+          "",
+          "  // One record per model call, in call order: the exact prompt, the reply,",
+          "  // and whether the agent accepted it.",
+          "  std::vector<Value> records;",
+          "  analyst.forward(*llm,",
+          "      object({",
+          "          {\"question\", \"Which region grew fastest?\"},",
+          "          {\"notes\", \"Q1: north 120, south 80, west 95. Q2: north 126, south 104, west 99.\"},",
+          "      }),",
+          "      object({",
+          "          {\"runtime\", Core::code_runtime_ref(quickjs)},",
+          "          {\"onTurnRecord\", register_agent_observer([&](Value record) { records.push_back(record); })},",
+          "      }));",
+          "",
+          "  for (const Value& record : records) {",
+          "    Value identity = Core::get(record, \"identity\");",
+          "    std::cout << std::get<std::string>(Core::get(identity, \"stage\").data) << \" \"",
+          "              << stringify(Core::get(identity, \"turn\")) << \" \"",
+          "              << stringify(Core::get(record, \"accepted\")) << \"\\n\";",
+          "  }",
+          "}"
+        ],
+        "verified": true,
+        "requiresCredentials": true,
+        "notes": [
+          "Compiled and run against this package with a scripted model before publishing.",
+          "Real HTTP calls need the libcurl transport (the CMake build enables it by default)."
+        ]
+      },
+      "stepServer": {
+        "code": [
+          "#include \"axllm/axllm.hpp\"",
+          "#include \"axllm/runtime/quickjs/quickjs_runtime.hpp\"",
+          "#include \"axllm/train.hpp\"",
+          "#include <chrono>",
+          "#include <iostream>",
+          "#include <thread>",
+          "",
+          "using namespace axllm;",
+          "",
+          "int main() {",
+          "  runtime::quickjs::QuickJsCodeRuntime quickjs;",
+          "  train::StepOptions options;",
+          "  // Every episode runs its own agent.",
+          "  options.program = [] { return agent(\"question:string -> answer:string\"); };",
+          "  // The trainer's reward: an exact match on the answer.",
+          "  options.metric = [](const Value& prediction, const Value& example) {",
+          "    return equal(Core::get(prediction, \"answer\"), Core::get(example, \"answer\")) ? 1.0 : 0.0;",
+          "  };",
+          "  // Answers the stages the trainer does not train (the key comes from OPENAI_API_KEY).",
+          "  options.support = ai(\"openai\", object({{\"model\", \"gpt-6-luna\"}}));",
+          "  options.stages = {\"executor\"};",
+          "  options.capacity = 8;",
+          "  // The code runtime every run uses.",
+          "  options.forward_options = object({{\"runtime\", Core::code_runtime_ref(quickjs)}});",
+          "",
+          "  train::StepServer server(std::move(options));",
+          "  // Serves on background threads and reaps idle episodes every second.",
+          "  std::cout << \"ax-step/1 on \" << server.start(\"127.0.0.1\", 8090) << std::endl;",
+          "  while (true) std::this_thread::sleep_for(std::chrono::hours(1));",
+          "}"
+        ],
+        "verified": true,
+        "requiresCredentials": true,
+        "notes": [
+          "Compiled and run against this package with a scripted model before publishing.",
+          "Real HTTP calls need the libcurl transport (the CMake build enables it by default)."
+        ]
+      },
+      "serve": {
+        "code": [
+          "#include \"axllm/axllm.hpp\"",
+          "#include <cstdlib>",
+          "#include <iostream>",
+          "",
+          "using namespace axllm;",
+          "",
+          "int main() {",
+          "  // A trained Tinker checkpoint behind Tinker's OpenAI-compatible endpoint.",
+          "  auto llm = ai(\"openai-compatible\", object({",
+          "      {\"apiKey\", std::getenv(\"TINKER_API_KEY\")},",
+          "      {\"base_url\", \"https://serving.thinkingmachines.dev/prod/oai/api/v1\"},",
+          "      {\"model\", \"thinkingmachines/Inkling-2-Mini:peft:262144:serving;tinker://YOUR_RUN/sampler_weights/ax-letter-count\"},",
+          "  }));",
+          "",
+          "  auto count_letters = ax(\"word:string, letter:string -> count:number\");",
+          "  auto result = count_letters.forward(*llm, object({{\"word\", \"strawberry\"}, {\"letter\", \"r\"}}));",
+          "  std::cout << stringify(Core::get(result, \"count\")) << \"\\n\";",
+          "}"
+        ],
+        "verified": true,
+        "requiresCredentials": true,
+        "notes": [
+          "Compiled and run against this package with a scripted model before publishing.",
+          "Real HTTP calls need the libcurl transport (the CMake build enables it by default)."
+        ]
+      }
     }
   }
 }
