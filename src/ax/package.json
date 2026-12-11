@@ -1,6 +1,6 @@
 {
   "name": "@ax-llm/ax",
-  "version": "25.5.0",
+  "version": "25.6.0",
   "type": "module",
   "description": "The best library to work with LLMs",
   "repository": {

@@ -1,5 +1,15 @@
 # Changelog
 
+## [25.6.0](https://github.com/ax-llm/ax/compare/25.5.0...25.6.0) (2026-12-11)
+
+### Features
+
+* **gen,train:** chat log entries name their output contract; code_reply and pass_rate_interval ([#983](https://github.com/ax-llm/ax/issues/983)) ([28ee2fc](https://github.com/ax-llm/ax/commit/28ee2fcf60297fa0de084fc8f8642843db52ab53))
+
+### Bug Fixes
+
+* **ax:** export the summarizer-turn helpers from the package index ([#982](https://github.com/ax-llm/ax/issues/982)) ([7542bc6](https://github.com/ax-llm/ax/commit/7542bc628b1683aa9c9127781485fbe4dfe9c734))
+
 ## [25.5.0](https://github.com/ax-llm/ax/compare/25.4.21...25.5.0) (2026-12-10)
 
 ### Features
