@@ -604,6 +604,40 @@ def turn(index, prompt, completion, logprobs=None, trained=True):
             self.assertEqual(check_reply(contract, reply, strict_json=True), "final(1)")
 
 
+class VerlRowsTest(unittest.TestCase):
+    """verl dataset rows are written and read back without verl installed."""
+
+    def test_writing_rows_does_not_import_verl(self):
+        import subprocess
+        import sys
+
+        code = ("import sys; from axllm.train.verl_data import example_rows, example_of; "
+                "rows = example_rows([{'question': 'q', 'answer': 'a'}]); "
+                "assert example_of(rows[0]) == {'question': 'q', 'answer': 'a'}; "
+                "assert not any(name == 'verl' or name.startswith('verl.') for name in sys.modules), "
+                "sorted(name for name in sys.modules if name.startswith('verl'))")
+        result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_rows_carry_an_ability(self):
+        from axllm.train.verl_data import example_rows
+
+        rows = example_rows([EXAMPLE, {**EXAMPLE, "ability": "math"}])
+        self.assertEqual([row["ability"] for row in rows], ["agent", "math"])
+        rows = example_rows([{**EXAMPLE, "category": "sums"}], ability=lambda example: example["category"])
+        self.assertEqual(rows[0]["ability"], "sums")
+        self.assertEqual(example_rows([EXAMPLE], ability="qa")[0]["ability"], "qa")
+
+    def test_a_sample_names_its_example(self):
+        from axllm.train.verl_data import example_of, example_rows
+
+        row = example_rows([EXAMPLE])[0]
+        self.assertEqual(example_of(row), EXAMPLE)
+        self.assertEqual(example_of({"raw_prompt": row["prompt"]}), EXAMPLE)
+        with self.assertRaises(ValueError):
+            example_of({"extra_info": {}})
+
+
 class PassRateIntervalTest(unittest.TestCase):
     def test_wilson_interval(self) -> None:
         low, high = pass_rate_interval(5, 10)

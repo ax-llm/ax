@@ -791,6 +791,9 @@ var pyTrainTRL string
 //go:embed templates/python/pyTrainVerl.py
 var pyTrainVerl string
 
+//go:embed templates/python/pyTrainVerlData.py
+var pyTrainVerlData string
+
 //go:embed templates/python/pyTrainTinker.py
 var pyTrainTinker string
 
