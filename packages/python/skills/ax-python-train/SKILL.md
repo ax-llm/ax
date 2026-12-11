@@ -1,7 +1,7 @@
 ---
 name: "ax-python-train"
 description: "Use when writing Python code with `axllm` for training or fine-tuning the model behind an agent, AxGen or AxFlow: turn records, reply contracts, step servers, the Python axllm.train package, GRPO and SFT, Tinker (including its free tier), TRL and verl."
-version: "25.6.3"
+version: "25.6.4"
 ---
 # Ax Training For Python
 
