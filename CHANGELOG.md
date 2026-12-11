@@ -1,5 +1,11 @@
 # Changelog
 
+## [25.6.1](https://github.com/ax-llm/ax/compare/25.6.0...25.6.1) (2026-12-11)
+
+### Bug Fixes
+
+* **train:** write verl dataset rows without importing verl ([#985](https://github.com/ax-llm/ax/issues/985)) ([2cb431b](https://github.com/ax-llm/ax/commit/2cb431b738854760ade438675493277d3ddd09c6))
+
 ## [25.6.0](https://github.com/ax-llm/ax/compare/25.5.0...25.6.0) (2026-12-11)
 
 ### Features
