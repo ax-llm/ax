@@ -301,7 +301,8 @@ export class AxDockerSession {
       `/containers/${this.containerId}/logs?stdout=true&stderr=true`,
       { method: 'GET' }
     );
-    return response.text();
+    // A container started without a TTY has its logs framed like exec output.
+    return readStreamFrames(new Uint8Array(await response.arrayBuffer()));
   }
 
   async executeCommand(command: string) {

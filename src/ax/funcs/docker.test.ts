@@ -152,4 +152,46 @@ describe('AxDockerSession command output', () => {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   });
+
+  it('strips frame headers from the logs of a container without a TTY', async () => {
+    const frame = (stream: number, text: string) => {
+      const payload = Buffer.from(text);
+      const header = Buffer.alloc(8);
+      header[0] = stream;
+      header.writeUInt32BE(payload.length, 4);
+      return Buffer.concat([header, payload]);
+    };
+    const logs: Record<string, Buffer> = {
+      framed: Buffer.concat([frame(1, 'log-out\n'), frame(2, 'log-err\n')]),
+      // A container started with a TTY sends its logs as plain text.
+      tty: Buffer.from('plain log\n'),
+    };
+    const server = createServer((request, response) => {
+      const path = new URL(request.url ?? '/', 'http://localhost').pathname;
+      const match = /^\/containers\/(\w+)\/(json|logs)$/.exec(path);
+      if (match?.[2] === 'json') {
+        response.setHeader('Content-Type', 'application/json');
+        response.end(JSON.stringify({ State: { Status: 'running' } }));
+      } else if (match?.[2] === 'logs' && logs[match[1]!]) {
+        response.end(logs[match[1]!]);
+      } else {
+        response.writeHead(404).end();
+      }
+    });
+    await new Promise<void>((resolve) =>
+      server.listen(0, '127.0.0.1', resolve)
+    );
+    const port = (server.address() as AddressInfo).port;
+    try {
+      const session = new AxDockerSession(`http://127.0.0.1:${port}`);
+      await session.connectToContainer('framed');
+      await expect(session.getContainerLogs()).resolves.toBe(
+        'log-out\nlog-err\n'
+      );
+      await session.connectToContainer('tty');
+      await expect(session.getContainerLogs()).resolves.toBe('plain log\n');
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
 });
