@@ -189,6 +189,7 @@ export type AxMutableDiscoveryPromptState = {
 export type AxDiscoveryTurnSummary = {
   modules: Set<string>;
   functions: Set<string>;
+  skills: Set<string>;
   texts: Set<string>;
 };
 

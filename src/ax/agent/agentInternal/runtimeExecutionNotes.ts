@@ -107,6 +107,14 @@ export function buildRunNoteBindings(
   };
   const noteLoadedSkills = (results: readonly AxAgentSkillResult[]) => {
     ingestSkillResults(s.currentSkillsPromptState, results);
+    // Name every guide this call returned, reloads included: a repeat call
+    // that read back as "(no output)" is the loop this line prevents.
+    for (const r of results) {
+      const id = (r.id ?? '').trim() || (r.name ?? '').trim();
+      if (id && s.currentSkillsPromptState.loaded.has(id)) {
+        pendingDiscoveryTurnSummary.skills.add(id);
+      }
+    }
     if (typeof s.onLoadedSkills === 'function') {
       // Fire-and-forget; errors must not break the actor loop.
       Promise.resolve(s.onLoadedSkills(results)).catch(() => {});

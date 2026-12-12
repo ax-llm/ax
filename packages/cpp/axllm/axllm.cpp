@@ -44504,6 +44504,28 @@ Value Core::_agent_discover(Value state, Value request) {
     Core::set(action_event, Value("discovery_feedback"), bounded_feedback);
     Core::set(action_event, Value("output"), bounded_feedback);
   }
+  Value loaded_skill_ids = Value::array();
+  for (auto loaded_skill : Core::iter(loaded_from_search)) {
+    Value loaded_normalized = Core::_agent_normalize_skill_entry(loaded_skill);
+    Value loaded_valid = Core::type_is(loaded_normalized, Value("object"));
+    if (Core::truthy(loaded_valid)) {
+      Value loaded_id = Core::get(loaded_normalized, Value("id"), Value());
+      loaded_skill_ids = Core::_agent_append_unique_string(loaded_skill_ids, loaded_id);
+    }
+  }
+  Value has_loaded_skills = Core::truthy_value(loaded_skill_ids);
+  if (Core::truthy(has_loaded_skills)) {
+    Value sorted_skill_ids = Core::sorted_strings(loaded_skill_ids);
+    Value skill_names = Core::string_join(Value(", "), sorted_skill_ids);
+    Value skills_feedback = Core::string_format(Value("Discovery loaded skill guides: {}. Their text is under Loaded Skills."), skill_names);
+    Value prior_feedback = Core::get(action_event, Value("discovery_feedback"), Value(""));
+    Value has_prior_feedback = Core::ne(prior_feedback, Value(""));
+    if (Core::truthy(has_prior_feedback)) {
+      skills_feedback = Core::string_format(Value("{}\n{}"), prior_feedback, skills_feedback);
+    }
+    Core::set(action_event, Value("discovery_feedback"), skills_feedback);
+    Core::set(action_event, Value("output"), skills_feedback);
+  }
   Core::append(action_log, action_event);
   Core::set(state, Value("discovered_tool_docs"), docs);
   Core::set(state, Value("discovered_modules"), modules);

@@ -88785,7 +88785,9 @@ func _agent_discover(args ...Value) (Value, error) {
 	var v_has_callback Value
 	var v_has_found Value
 	var v_has_host_search Value
+	var v_has_loaded_skills Value
 	var v_has_missing Value
+	var v_has_prior_feedback Value
 	var v_has_scripted Value
 	var v_has_skills Value
 	var v_host_skills Value
@@ -88798,6 +88800,11 @@ func _agent_discover(args ...Value) (Value, error) {
 	var v_loaded_any Value
 	var v_loaded_count Value
 	var v_loaded_from_search Value
+	var v_loaded_id Value
+	var v_loaded_normalized Value
+	var v_loaded_skill Value
+	var v_loaded_skill_ids Value
+	var v_loaded_valid Value
 	var v_matched Value
 	var v_matches Value
 	var v_missing Value
@@ -88813,13 +88820,17 @@ func _agent_discover(args ...Value) (Value, error) {
 	var v_observation_boundaries Value
 	var v_observer_loaded_from_search Value
 	var v_observer_options Value
+	var v_prior_feedback Value
 	var v_qualified Value
 	var v_qualified_match Value
 	var v_scripted_camel Value
 	var v_scripted_value Value
 	var v_skill_count Value
 	var v_skill_docs Value
+	var v_skill_names Value
 	var v_skills Value
+	var v_skills_feedback Value
+	var v_sorted_skill_ids Value
 	var v_state_options Value
 	var v_tools Value
 	var v_trace Value
@@ -88852,7 +88863,9 @@ func _agent_discover(args ...Value) (Value, error) {
 	_ = v_has_callback
 	_ = v_has_found
 	_ = v_has_host_search
+	_ = v_has_loaded_skills
 	_ = v_has_missing
+	_ = v_has_prior_feedback
 	_ = v_has_scripted
 	_ = v_has_skills
 	_ = v_host_skills
@@ -88865,6 +88878,11 @@ func _agent_discover(args ...Value) (Value, error) {
 	_ = v_loaded_any
 	_ = v_loaded_count
 	_ = v_loaded_from_search
+	_ = v_loaded_id
+	_ = v_loaded_normalized
+	_ = v_loaded_skill
+	_ = v_loaded_skill_ids
+	_ = v_loaded_valid
 	_ = v_matched
 	_ = v_matches
 	_ = v_missing
@@ -88880,13 +88898,17 @@ func _agent_discover(args ...Value) (Value, error) {
 	_ = v_observation_boundaries
 	_ = v_observer_loaded_from_search
 	_ = v_observer_options
+	_ = v_prior_feedback
 	_ = v_qualified
 	_ = v_qualified_match
 	_ = v_scripted_camel
 	_ = v_scripted_value
 	_ = v_skill_count
 	_ = v_skill_docs
+	_ = v_skill_names
 	_ = v_skills
+	_ = v_skills_feedback
+	_ = v_sorted_skill_ids
 	_ = v_state_options
 	_ = v_tools
 	_ = v_trace
@@ -89027,6 +89049,34 @@ func _agent_discover(args ...Value) (Value, error) {
 		{ v, err := _agent_truncate_to_char_budget(v_feedback, v_limit); if err != nil { return nil, err }; v_bounded_feedback = v }
 		if err := coreSet(v_action_event, "discovery_feedback", v_bounded_feedback); err != nil { return nil, err }
 		if err := coreSet(v_action_event, "output", v_bounded_feedback); err != nil { return nil, err }
+	} else {
+	// empty
+	}
+	v_loaded_skill_ids = MutableArray()
+	for _, v_loaded_skill = range coreIter(v_loaded_from_search) {
+		{ v, err := _agent_normalize_skill_entry(v_loaded_skill); if err != nil { return nil, err }; v_loaded_normalized = v }
+		v_loaded_valid = coreTypeIs(v_loaded_normalized, "object")
+		if coreTruthy(v_loaded_valid) {
+			v_loaded_id = coreGet(v_loaded_normalized, "id", nil)
+			{ v, err := _agent_append_unique_string(v_loaded_skill_ids, v_loaded_id); if err != nil { return nil, err }; v_loaded_skill_ids = v }
+		} else {
+		// empty
+		}
+	}
+	v_has_loaded_skills = _core_truthy(v_loaded_skill_ids)
+	if coreTruthy(v_has_loaded_skills) {
+		v_sorted_skill_ids = _core_sorted_strings(v_loaded_skill_ids)
+		v_skill_names = _core_string_join(", ", v_sorted_skill_ids)
+		v_skills_feedback = _core_string_format("Discovery loaded skill guides: {}. Their text is under Loaded Skills.", v_skill_names)
+		v_prior_feedback = coreGet(v_action_event, "discovery_feedback", "")
+		v_has_prior_feedback = _core_ne(v_prior_feedback, "")
+		if coreTruthy(v_has_prior_feedback) {
+			v_skills_feedback = _core_string_format("{}\n{}", v_prior_feedback, v_skills_feedback)
+		} else {
+		// empty
+		}
+		if err := coreSet(v_action_event, "discovery_feedback", v_skills_feedback); err != nil { return nil, err }
+		if err := coreSet(v_action_event, "output", v_skills_feedback); err != nil { return nil, err }
 	} else {
 	// empty
 	}
