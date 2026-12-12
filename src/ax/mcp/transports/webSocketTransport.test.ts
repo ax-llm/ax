@@ -27,6 +27,12 @@ class FakeWebSocket implements AxMCPWebSocketLike {
     this.readyState = 1;
     this.emit('open', {});
   }
+  // A socket that cannot connect fires error and then close.
+  fail(): void {
+    this.readyState = 3;
+    this.emit('error', {});
+    this.emit('close', {});
+  }
   receive(value: unknown): void {
     this.emit('message', { data: JSON.stringify(value) });
   }
@@ -174,6 +180,47 @@ describe('AxMCPWebSocketTransport', () => {
     const listening = await listeningPromise;
     socket.close();
     await expect(listening.done).rejects.toThrow('MCP WebSocket closed');
+  });
+
+  it('leaves no unhandled rejection when the server closes a socket nobody listens on', async () => {
+    const unhandledRejection = vi.fn();
+    process.on('unhandledRejection', unhandledRejection);
+
+    try {
+      const socket = new FakeWebSocket();
+      const transport = new AxMCPWebSocketTransport('wss://mcp.example', {
+        webSocketFactory: () => socket,
+      });
+      const connected = transport.connect();
+      socket.open();
+      await connected;
+      socket.close();
+      await new Promise<void>((resolve) => setImmediate(resolve));
+
+      expect(unhandledRejection).not.toHaveBeenCalled();
+    } finally {
+      process.off('unhandledRejection', unhandledRejection);
+    }
+  });
+
+  it('leaves no unhandled rejection when the socket fails to connect', async () => {
+    const unhandledRejection = vi.fn();
+    process.on('unhandledRejection', unhandledRejection);
+
+    try {
+      const socket = new FakeWebSocket();
+      const transport = new AxMCPWebSocketTransport('wss://mcp.example', {
+        webSocketFactory: () => socket,
+      });
+      const connected = transport.connect();
+      socket.fail();
+      await expect(connected).rejects.toBeDefined();
+      await new Promise<void>((resolve) => setImmediate(resolve));
+
+      expect(unhandledRejection).not.toHaveBeenCalled();
+    } finally {
+      process.off('unhandledRejection', unhandledRejection);
+    }
   });
 
   it('removes a pending request abort listener on disconnect', async () => {
