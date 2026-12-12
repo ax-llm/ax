@@ -80,6 +80,9 @@ export class AxMCPWebSocketTransport implements AxMCPTransport {
         this.resolveListening = resolveDone;
         this.rejectListening = rejectDone;
       });
+      // Only startListening() hands this promise out. Without a listener, a
+      // close would reject it unhandled, which ends a Node process.
+      this.listeningDone.catch(() => {});
       socket.addEventListener('open', () => resolve(), { once: true });
       socket.addEventListener('error', (event) => reject(event), {
         once: true,
