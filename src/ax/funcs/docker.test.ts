@@ -195,3 +195,37 @@ describe('AxDockerSession command output', () => {
     }
   });
 });
+
+describe('AxDockerSession Docker API errors', () => {
+  it('rejects a failed container list or logs request', async () => {
+    const server = createServer((request, response) => {
+      const path = new URL(request.url ?? '/', 'http://localhost').pathname;
+      response.setHeader('Content-Type', 'application/json');
+      if (path === '/containers/json') {
+        response.writeHead(500);
+        response.end(JSON.stringify({ message: 'daemon error' }));
+      } else if (path === '/containers/gone/json') {
+        response.end(JSON.stringify({ State: { Status: 'exited' } }));
+      } else {
+        response.writeHead(404);
+        response.end(JSON.stringify({ message: 'No such container: gone' }));
+      }
+    });
+    await new Promise<void>((resolve) =>
+      server.listen(0, '127.0.0.1', resolve)
+    );
+    const port = (server.address() as AddressInfo).port;
+    try {
+      const session = new AxDockerSession(`http://127.0.0.1:${port}`);
+      await expect(session.listContainers(true)).rejects.toThrow(
+        'Failed to list containers: Internal Server Error'
+      );
+      await session.connectToContainer('gone');
+      await expect(session.getContainerLogs()).rejects.toThrow(
+        'Failed to get container logs: Not Found'
+      );
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+});
