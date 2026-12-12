@@ -25,6 +25,7 @@ This ledger tracks portable TypeScript behavior that should be migrated into AxI
 
 - `axir-2026-12-11-reject-legacy-mcp-sse-connect-when-the-stream-ends-early` [axmcp] Reject legacy MCP SSE connect when the stream ends early
   - Status: open
+  - Source PR: #1001
   - Source commit: `f500ad495b11ffeaa03823eef025f7b038f7ccec`
   - TS paths: `src/ax/mcp/transports/sseTransport.ts`, `src/ax/mcp/transports/sseTransport.test.ts`
   - Impact: The TypeScript AxMCPHTTPSSETransport.connect() now rejects when the legacy HTTP+SSE stream ends or fails before the endpoint event, instead of never settling. The generated Python, Java, C++, Go, and Rust packages have no legacy HTTP+SSE transport, only Streamable HTTP, so no port change is expected.

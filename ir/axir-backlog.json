@@ -4471,7 +4471,7 @@
       "status": "open",
       "title": "Reject legacy MCP SSE connect when the stream ends early",
       "createdAt": "2026-12-11",
-      "sourcePR": null,
+      "sourcePR": 1001,
       "sourceCommit": "f500ad495b11ffeaa03823eef025f7b038f7ccec",
       "tsPaths": [
         "src/ax/mcp/transports/sseTransport.ts",
