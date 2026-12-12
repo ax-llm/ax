@@ -125678,7 +125678,9 @@ fn _agent_discover(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_has_callback = CoreValue::Null;
     let mut v_has_found = CoreValue::Null;
     let mut v_has_host_search = CoreValue::Null;
+    let mut v_has_loaded_skills = CoreValue::Null;
     let mut v_has_missing = CoreValue::Null;
+    let mut v_has_prior_feedback = CoreValue::Null;
     let mut v_has_scripted = CoreValue::Null;
     let mut v_has_skills = CoreValue::Null;
     let mut v_host_skills = CoreValue::Null;
@@ -125691,6 +125693,11 @@ fn _agent_discover(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_loaded_any = CoreValue::Null;
     let mut v_loaded_count = CoreValue::Null;
     let mut v_loaded_from_search = CoreValue::Null;
+    let mut v_loaded_id = CoreValue::Null;
+    let mut v_loaded_normalized = CoreValue::Null;
+    let mut v_loaded_skill = CoreValue::Null;
+    let mut v_loaded_skill_ids = CoreValue::Null;
+    let mut v_loaded_valid = CoreValue::Null;
     let mut v_matched = CoreValue::Null;
     let mut v_matches = CoreValue::Null;
     let mut v_missing = CoreValue::Null;
@@ -125706,13 +125713,17 @@ fn _agent_discover(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_observation_boundaries = CoreValue::Null;
     let mut v_observer_loaded_from_search = CoreValue::Null;
     let mut v_observer_options = CoreValue::Null;
+    let mut v_prior_feedback = CoreValue::Null;
     let mut v_qualified = CoreValue::Null;
     let mut v_qualified_match = CoreValue::Null;
     let mut v_scripted_camel = CoreValue::Null;
     let mut v_scripted_value = CoreValue::Null;
     let mut v_skill_count = CoreValue::Null;
     let mut v_skill_docs = CoreValue::Null;
+    let mut v_skill_names = CoreValue::Null;
     let mut v_skills = CoreValue::Null;
+    let mut v_skills_feedback = CoreValue::Null;
+    let mut v_sorted_skill_ids = CoreValue::Null;
     let mut v_state_options = CoreValue::Null;
     let mut v_tools = CoreValue::Null;
     let mut v_trace = CoreValue::Null;
@@ -125975,6 +125986,56 @@ fn _agent_discover(args: &[CoreValue]) -> Result<CoreValue, AxError> {
             &v_action_event,
             CoreValue::from("output"),
             v_bounded_feedback.clone(),
+        )?;
+    }
+    v_loaded_skill_ids = CoreValue::new_list();
+    for v_loaded_skill in core_iter(&v_loaded_from_search)? {
+        let mut v_loaded_skill = v_loaded_skill;
+        v_loaded_normalized = _agent_normalize_skill_entry(&[v_loaded_skill.clone()])?;
+        v_loaded_valid = core_type_is(&v_loaded_normalized, CoreValue::from("object"));
+        if core_truthy(&v_loaded_valid) {
+            v_loaded_id = core_get(
+                &v_loaded_normalized,
+                &CoreValue::from("id"),
+                CoreValue::Null,
+            );
+            v_loaded_skill_ids =
+                _agent_append_unique_string(&[v_loaded_skill_ids.clone(), v_loaded_id.clone()])?;
+        }
+    }
+    v_has_loaded_skills = core_truthy_value(&[v_loaded_skill_ids.clone()])?;
+    if core_truthy(&v_has_loaded_skills) {
+        v_sorted_skill_ids = core_sorted_strings(&[v_loaded_skill_ids.clone()])?;
+        v_skill_names =
+            core_string_join_intrinsic(&[CoreValue::from(", "), v_sorted_skill_ids.clone()])?;
+        v_skills_feedback = core_string_format(&[
+            CoreValue::from(
+                "Discovery loaded skill guides: {}. Their text is under Loaded Skills.",
+            ),
+            v_skill_names.clone(),
+        ])?;
+        v_prior_feedback = core_get(
+            &v_action_event,
+            &CoreValue::from("discovery_feedback"),
+            CoreValue::from(""),
+        );
+        v_has_prior_feedback = core_ne(&[v_prior_feedback.clone(), CoreValue::from("")])?;
+        if core_truthy(&v_has_prior_feedback) {
+            v_skills_feedback = core_string_format(&[
+                CoreValue::from("{}\n{}"),
+                v_prior_feedback.clone(),
+                v_skills_feedback.clone(),
+            ])?;
+        }
+        core_set(
+            &v_action_event,
+            CoreValue::from("discovery_feedback"),
+            v_skills_feedback.clone(),
+        )?;
+        core_set(
+            &v_action_event,
+            CoreValue::from("output"),
+            v_skills_feedback.clone(),
         )?;
     }
     core_append(&v_action_log, v_action_event.clone())?;

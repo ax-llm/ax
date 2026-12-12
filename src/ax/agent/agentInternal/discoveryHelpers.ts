@@ -106,6 +106,7 @@ export function createDiscoveryTurnSummary(): AxDiscoveryTurnSummary {
   return {
     modules: new Set<string>(),
     functions: new Set<string>(),
+    skills: new Set<string>(),
     texts: new Set<string>(),
   };
 }
@@ -127,6 +128,15 @@ export function formatDiscoveryTurnSummary(
   if (functions.length > 0) {
     parts.push(
       `Discovery docs now available for functions: ${functions.join(', ')}`
+    );
+  }
+  // A skill load changes only the Loaded Skills section, so without this line
+  // a turn that only called discover({ skills }) reads back as "(no output)"
+  // and a model can take it for a call that did nothing and repeat it.
+  const skills = [...summary.skills].sort(compareCanonicalDiscoveryStrings);
+  if (skills.length > 0) {
+    parts.push(
+      `Discovery loaded skill guides: ${skills.join(', ')}. Their text is under Loaded Skills.`
     );
   }
 

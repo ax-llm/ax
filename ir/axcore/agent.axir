@@ -5046,6 +5046,31 @@ module @ax.agent version "0.1" {
         core.set %action_event["discovery_feedback"] = %bounded_feedback
         core.set %action_event["output"] = %bounded_feedback
       }
+      // A skill load changes only the Loaded Skills section. Name every guide
+      // this call returned, reloads included, so a turn that only loaded
+      // skills does not read back as "(no output)" and get repeated.
+      %loaded_skill_ids = core.list
+      core.for %loaded_skill in %loaded_from_search {
+        %loaded_normalized = core.call @agent_normalize_skill_entry(%loaded_skill)
+        %loaded_valid = core.type_is %loaded_normalized type "object"
+        core.if %loaded_valid {
+          %loaded_id = core.get %loaded_normalized["id"]
+          %loaded_skill_ids = core.call @agent_append_unique_string(%loaded_skill_ids, %loaded_id)
+        }
+      }
+      %has_loaded_skills = core.call intrinsic.truthy(%loaded_skill_ids)
+      core.if %has_loaded_skills {
+        %sorted_skill_ids = core.call intrinsic.list.sorted_strings(%loaded_skill_ids)
+        %skill_names = core.call intrinsic.string.join(", ", %sorted_skill_ids)
+        %skills_feedback = core.call intrinsic.string.format("Discovery loaded skill guides: {}. Their text is under Loaded Skills.", %skill_names)
+        %prior_feedback = core.get %action_event["discovery_feedback"] default ""
+        %has_prior_feedback = core.call intrinsic.ne(%prior_feedback, "")
+        core.if %has_prior_feedback {
+          %skills_feedback = core.call intrinsic.string.format("{}\n{}", %prior_feedback, %skills_feedback)
+        }
+        core.set %action_event["discovery_feedback"] = %skills_feedback
+        core.set %action_event["output"] = %skills_feedback
+      }
       core.append %action_log, %action_event
       core.set %state["discovered_tool_docs"] = %docs
       core.set %state["discovered_modules"] = %modules

@@ -42706,6 +42706,28 @@ final class Core {
       Core.set(action_event, "discovery_feedback", bounded_feedback);
       Core.set(action_event, "output", bounded_feedback);
     }
+    Object loaded_skill_ids = new java.util.ArrayList<Object>();
+    for (Object loaded_skill : Core.iter(loaded_from_search)) {
+      Object loaded_normalized = Core._agent_normalize_skill_entry(loaded_skill);
+      Object loaded_valid = Core.typeIs(loaded_normalized, "object");
+      if (Core.truthy(loaded_valid)) {
+        Object loaded_id = Core.get(loaded_normalized, "id", null);
+        loaded_skill_ids = Core._agent_append_unique_string(loaded_skill_ids, loaded_id);
+      }
+    }
+    Object has_loaded_skills = Core.truthyValue(loaded_skill_ids);
+    if (Core.truthy(has_loaded_skills)) {
+      Object sorted_skill_ids = Core.sortedStrings(loaded_skill_ids);
+      Object skill_names = Core.stringJoin(", ", sorted_skill_ids);
+      Object skills_feedback = Core.stringFormat("Discovery loaded skill guides: {}. Their text is under Loaded Skills.", skill_names);
+      Object prior_feedback = Core.get(action_event, "discovery_feedback", "");
+      Object has_prior_feedback = Core.ne(prior_feedback, "");
+      if (Core.truthy(has_prior_feedback)) {
+        skills_feedback = Core.stringFormat("{}\n{}", prior_feedback, skills_feedback);
+      }
+      Core.set(action_event, "discovery_feedback", skills_feedback);
+      Core.set(action_event, "output", skills_feedback);
+    }
     Core.append(action_log, action_event);
     Core.set(state, "discovered_tool_docs", docs);
     Core.set(state, "discovered_modules", modules);

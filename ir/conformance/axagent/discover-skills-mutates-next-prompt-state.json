@@ -2,6 +2,15 @@
   "discover": {
     "skills": ["sql"]
   },
+  "expected_action_log_subset": [
+    {
+      "discovery_feedback": "Discovery loaded skill guides: sql. Their text is under Loaded Skills.",
+      "output": "Discovery loaded skill guides: sql. Their text is under Loaded Skills.",
+      "skills": ["sql"],
+      "tools": [],
+      "type": "discover"
+    }
+  ],
   "expected_discover_result": null,
   "expected_loaded_skill_docs_subset": [
     {

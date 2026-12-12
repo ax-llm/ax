@@ -3474,6 +3474,19 @@ writeFixture('discover-skills-mutates-next-prompt-state', {
   expected_policy_trace_subset: [
     { type: 'discover', tools: [], skills: ['sql'] },
   ],
+  // The turn names the guides it loaded instead of reading back as
+  // "(no output)" (TS: formatDiscoveryTurnSummary).
+  expected_action_log_subset: [
+    {
+      type: 'discover',
+      tools: [],
+      skills: ['sql'],
+      discovery_feedback:
+        'Discovery loaded skill guides: sql. Their text is under Loaded Skills.',
+      output:
+        'Discovery loaded skill guides: sql. Their text is under Loaded Skills.',
+    },
+  ],
 });
 
 writeFixture('constructor-preloaded-skills', {

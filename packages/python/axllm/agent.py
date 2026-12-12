@@ -7976,6 +7976,30 @@ def _agent_discover(state: Any, request: Any) -> None:
         action_event["output"] = bounded_feedback
     else:
         pass
+    loaded_skill_ids = []
+    for loaded_skill in loaded_from_search:
+        loaded_normalized = _agent_normalize_skill_entry(loaded_skill)
+        loaded_valid = _core_type_is(loaded_normalized, "object")
+        if loaded_valid:
+            loaded_id = _core_get(loaded_normalized, "id", None)
+            loaded_skill_ids = _agent_append_unique_string(loaded_skill_ids, loaded_id)
+        else:
+            pass
+    has_loaded_skills = _core_truthy(loaded_skill_ids)
+    if has_loaded_skills:
+        sorted_skill_ids = _core_sorted_strings(loaded_skill_ids)
+        skill_names = _core_string_join(", ", sorted_skill_ids)
+        skills_feedback = _core_string_format("Discovery loaded skill guides: {}. Their text is under Loaded Skills.", skill_names)
+        prior_feedback = _core_get(action_event, "discovery_feedback", "")
+        has_prior_feedback = _core_ne(prior_feedback, "")
+        if has_prior_feedback:
+            skills_feedback = _core_string_format("{}\n{}", prior_feedback, skills_feedback)
+        else:
+            pass
+        action_event["discovery_feedback"] = skills_feedback
+        action_event["output"] = skills_feedback
+    else:
+        pass
     action_log.append(action_event)
     state["discovered_tool_docs"] = docs
     state["discovered_modules"] = modules

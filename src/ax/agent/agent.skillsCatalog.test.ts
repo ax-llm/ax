@@ -46,7 +46,10 @@ const makeModelUsage = () => ({
 /**
  * Runtime whose first turn calls discover({skills}) and second turn finishes.
  */
-function makeSkillsDiscoverRuntime(searchQuery: string): AxCodeRuntime {
+function makeSkillsDiscoverRuntime(
+  searchQuery: string,
+  discoverOutput = 'discover ok'
+): AxCodeRuntime {
   const turn = 0;
   return {
     getUsageInstructions: () => '',
@@ -64,7 +67,7 @@ function makeSkillsDiscoverRuntime(searchQuery: string): AxCodeRuntime {
             await (globals.discover as (v: unknown) => Promise<void>)({
               skills: [searchQuery],
             });
-            return 'discover ok';
+            return discoverOutput;
           }
           return 'ok';
         },
@@ -90,8 +93,8 @@ interface ExecutorCapture {
   users: string[];
 }
 
-/** Mock AI: executor turn 1 discovers, turn 2 finals; distiller forwards. */
-function makeSkillsMockAI(capture: ExecutorCapture) {
+/** Mock AI: executor turns up to `discoverTurns` discover, then finals; distiller forwards. */
+function makeSkillsMockAI(capture: ExecutorCapture, discoverTurns = 1) {
   let executorTurn = 0;
   return new AxMockAIService({
     features: { functions: false, streaming: false },
@@ -107,7 +110,7 @@ function makeSkillsMockAI(capture: ExecutorCapture) {
             {
               index: 0,
               content:
-                executorTurn === 1
+                executorTurn <= discoverTurns
                   ? "Javascript Code: await discover({ skills: ['release'] })"
                   : 'Javascript Code: await final("done", { data: "done" })',
               finishReason: 'stop' as const,
@@ -260,6 +263,28 @@ describe('skills catalog — end to end', () => {
     expect(capture.systems[0]).toContain('`release-checklist`');
     // …and the loaded guide reaches the next turn's prompt values.
     expect(capture.users[1] ?? '').toContain('Bump version');
+  });
+
+  it('a turn that only loads skills says which guides it loaded', async () => {
+    const capture: ExecutorCapture = { systems: [], users: [] };
+    // Two discover turns: a repeat request for a guide already loaded must
+    // still read back as loaded, not as "(no output)".
+    const mockAI = makeSkillsMockAI(capture, 2);
+    const a = agent('query:string -> answer:string', {
+      ai: mockAI,
+      runtime: makeSkillsDiscoverRuntime('release', ''),
+      skillsCatalog: CATALOG,
+      maxTurns: 5,
+    });
+
+    await a.forward(mockAI, { query: 'help me ship the release' });
+
+    const line =
+      'Discovery loaded skill guides: release-checklist. Their text is under Loaded Skills.';
+    const actionLog = (user: string) => user.slice(user.indexOf('Action Log:'));
+    expect(actionLog(capture.users[1] ?? '')).toContain(line);
+    expect(actionLog(capture.users[1] ?? '')).not.toContain('(no output)');
+    expect(actionLog(capture.users[2] ?? '').split(line).length - 1).toBe(2);
   });
 
   it('host onSkillsSearch takes precedence over the catalog', async () => {
