@@ -23,7 +23,12 @@ This ledger tracks portable TypeScript behavior that should be migrated into AxI
 
 ## Open
 
-No entries.
+- `axir-2026-12-12-keep-an-mcp-websocket-close-with-no-listener-from-rejecting-unha` [axmcp] Keep an MCP WebSocket close with no listener from rejecting unhandled
+  - Status: open
+  - Source commit: `dedfa35bf33654467956bbd30d793e9ff535621a`
+  - TS paths: `src/ax/mcp/transports/webSocketTransport.ts`, `src/ax/mcp/transports/webSocketTransport.test.ts`
+  - Impact: The TypeScript AxMCPWebSocketTransport creates the promise that startListening() returns when it connects, and a socket close rejects it. With no listener (a client that only sends requests, or a connect that fails), that rejection was unhandled, which ends a Node process; it is now marked handled, and startListening() callers still see the rejection. Whether the generated Python, Java, C++, Go, and Rust MCP WebSocket transports report an unobserved close the same way has not been checked.
+  - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
 
 ## Done
 
