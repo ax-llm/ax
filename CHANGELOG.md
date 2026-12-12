@@ -1,5 +1,11 @@
 # Changelog
 
+## [25.6.6](https://github.com/ax-llm/ax/compare/25.6.5...25.6.6) (2026-12-12)
+
+### Bug Fixes
+
+* **agent:** a discover that loads skill guides says which ones ([#1003](https://github.com/ax-llm/ax/issues/1003)) ([7dc1a9a](https://github.com/ax-llm/ax/commit/7dc1a9aecb304a4a17e28b4d9da9088a06da9a51))
+
 ## [25.6.5](https://github.com/ax-llm/ax/compare/25.6.4...25.6.5) (2026-12-11)
 
 ### Bug Fixes
