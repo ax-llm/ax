@@ -290,6 +290,9 @@ export class AxDockerSession {
     const response = await this.fetchDockerAPI(`/containers/json?all=${all}`, {
       method: 'GET',
     });
+    if (!response.ok) {
+      throw new Error(`Failed to list containers: ${response.statusText}`);
+    }
     return response.json() as Promise<AxDockerContainer[]>;
   }
 
@@ -301,6 +304,9 @@ export class AxDockerSession {
       `/containers/${this.containerId}/logs?stdout=true&stderr=true`,
       { method: 'GET' }
     );
+    if (!response.ok) {
+      throw new Error(`Failed to get container logs: ${response.statusText}`);
+    }
     // A container started without a TTY has its logs framed like exec output.
     return readStreamFrames(new Uint8Array(await response.arrayBuffer()));
   }
