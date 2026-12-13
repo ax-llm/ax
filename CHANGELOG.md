@@ -1,5 +1,13 @@
 # Changelog
 
+## [25.6.7](https://github.com/ax-llm/ax/compare/25.6.6...25.6.7) (2026-12-13)
+
+### Bug Fixes
+
+* **funcs:** reject failed Docker container list and logs requests ([#1006](https://github.com/ax-llm/ax/issues/1006)) ([7642dc5](https://github.com/ax-llm/ax/commit/7642dc52d92094b920efe09128ebf0281026739f))
+* **mcp:** handle the WebSocket listening rejection when nobody listens ([#1008](https://github.com/ax-llm/ax/issues/1008)) ([339fda3](https://github.com/ax-llm/ax/commit/339fda3bcee596621cfc8bad9932f67dcafff7f8)), closes [#1005](https://github.com/ax-llm/ax/issues/1005)
+* **mcp:** reject legacy SSE connect when the stream ends before the endpoint event ([#1007](https://github.com/ax-llm/ax/issues/1007)) ([e40d5b6](https://github.com/ax-llm/ax/commit/e40d5b6dd332f60e446b53cbbf7a45f9edf73e79)), closes [#1001](https://github.com/ax-llm/ax/issues/1001)
+
 ## [25.6.6](https://github.com/ax-llm/ax/compare/25.6.5...25.6.6) (2026-12-12)
 
 ### Bug Fixes
