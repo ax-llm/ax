@@ -827,8 +827,10 @@ export class AxMCPStreamableHTTPTransport implements AxMCPTransport {
             data += data ? `\n${valueText}` : valueText;
           } else if (field === 'id') id = valueText;
           else if (field === 'retry') {
-            const parsed = Number.parseInt(valueText, 10);
-            if (!Number.isNaN(parsed)) retry = parsed;
+            // Only an all-digit value counts (HTML SSE "retry" field); cap it
+            // at the largest delay setTimeout can hold, or it fires at once.
+            if (/^[0-9]+$/.test(valueText))
+              retry = Math.min(Number(valueText), 2_147_483_647);
           }
         }
         if (done) return await dispatch();

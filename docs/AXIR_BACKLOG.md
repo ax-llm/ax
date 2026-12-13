@@ -23,7 +23,13 @@ This ledger tracks portable TypeScript behavior that should be migrated into AxI
 
 ## Open
 
-No entries.
+- `axir-2026-12-13-ignore-a-malformed-mcp-sse-retry-field-and-cap-it-for-settimeout` [axmcp] Ignore a malformed MCP SSE retry field and cap it for setTimeout
+  - Status: open
+  - Source PR: #1014
+  - Source commit: `4a759c84454da1467d309cac85080ee5bac3b437`
+  - TS paths: `src/ax/mcp/transports/httpStreamTransport.ts`, `src/ax/mcp/transports/httpStreamTransport.test.ts`
+  - Impact: The TypeScript AxMCPStreamableHTTPTransport read the SSE retry field with parseInt, so a value such as 1.5, 10abc or -5 was used as its reconnect delay, and a value above 2147483647 ms made setTimeout fire after about 1 ms. It now takes the field only when it is all ASCII digits, as the HTML SSE rules and src/ax/util/sse.ts do, and caps it at 2147483647. Whether the generated Python, Java, C++, Go, and Rust MCP Streamable HTTP transports read the retry field the same way has not been checked.
+  - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
 
 ## Done
 

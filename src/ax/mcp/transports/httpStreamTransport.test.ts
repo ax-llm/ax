@@ -298,6 +298,57 @@ describe('AxMCPStreamableHTTPTransport', () => {
     expect(secondHeaders['Last-Event-ID']).toBe('event-0');
   });
 
+  it.each([
+    ['1.5', 1000],
+    ['-5', 1000],
+    ['99999999999', 2_147_483_647],
+  ])('uses only a valid SSE retry delay: %s', async (value, expected) => {
+    let callCount = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        callCount += 1;
+        if (callCount === 1) {
+          return sseResponse(
+            ['id: event-0', `retry: ${value}`, 'data:', ''].join('\n')
+          );
+        }
+        return sseResponse(
+          [
+            'id: event-1',
+            'data: {"jsonrpc":"2.0","id":"req-1","result":{"ok":true}}',
+            '',
+          ].join('\n')
+        );
+      })
+    );
+    const delays: number[] = [];
+    const setTimeoutSpy = vi
+      .spyOn(globalThis, 'setTimeout')
+      .mockImplementation(((handler: () => void, ms?: number) => {
+        delays.push(ms ?? 0);
+        queueMicrotask(handler);
+        return 0;
+      }) as unknown as typeof setTimeout);
+
+    try {
+      const transport = new AxMCPStreamableHTTPTransport(
+        'https://mcp.example/mcp'
+      );
+      await expect(
+        transport.send({ jsonrpc: '2.0', id: 'req-1', method: 'tools/list' })
+      ).resolves.toEqual({
+        jsonrpc: '2.0',
+        id: 'req-1',
+        result: { ok: true },
+      });
+    } finally {
+      setTimeoutSpy.mockRestore();
+    }
+
+    expect(delays).toEqual([expected]);
+  });
+
   it('opens modern subscriptions as one POST stream without resume headers', async () => {
     const fetchMock = vi.fn(async () =>
       sseResponse(
