@@ -1,7 +1,7 @@
 ---
 name: "ax-go-typesafe"
 description: "Use when writing Go code with `github.com/ax-llm/ax/packages/go` for Typesafe Jev image inputs, boolean/class/rubric score/box signatures, decision evidence and provenance, native Noul/Choice/Score/Box, structured criteria and hybrid generation."
-version: "25.6.7"
+version: "25.6.8"
 ---
 # Typesafe / Jev For Go
 
