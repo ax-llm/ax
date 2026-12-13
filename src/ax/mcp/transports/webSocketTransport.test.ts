@@ -52,6 +52,17 @@ class FakeWebSocket implements AxMCPWebSocketLike {
   }
 }
 
+// Like a real socket: close() starts the closing handshake, and the close
+// event arrives later.
+class LateCloseWebSocket extends FakeWebSocket {
+  override close(): void {
+    this.readyState = 2;
+  }
+  finishClose(): void {
+    super.close();
+  }
+}
+
 describe('AxMCPWebSocketTransport', () => {
   it('multiplexes JSON-RPC responses over a custom WebSocket', async () => {
     const socket = new FakeWebSocket();
@@ -136,12 +147,120 @@ describe('AxMCPWebSocketTransport', () => {
     const connected = transport.connect();
     socket.open();
     await connected;
+    const pending = transport.send({
+      jsonrpc: '2.0',
+      id: 'one',
+      method: 'tools/list',
+    });
     // A wrapper socket that does not pass binaryType on to the real one.
     socket.binaryType = 'blob';
 
-    expect(() =>
-      socket.receiveBinary({ jsonrpc: '2.0', method: 'notifications/ping' })
-    ).toThrow('Cannot read an MCP WebSocket message delivered as Blob');
+    socket.receiveBinary({ jsonrpc: '2.0', method: 'notifications/ping' });
+
+    await expect(pending).rejects.toThrow(
+      'Cannot read an MCP WebSocket message delivered as Blob'
+    );
+    expect(socket.readyState).toBe(3);
+  });
+
+  it('ends the connection on a frame that is not JSON, with no unhandled rejection', async () => {
+    const unhandledRejection = vi.fn();
+    process.on('unhandledRejection', unhandledRejection);
+
+    try {
+      const socket = new FakeWebSocket();
+      const transport = new AxMCPWebSocketTransport('wss://mcp.example', {
+        webSocketFactory: () => socket,
+      });
+      const listening = transport.startListening();
+      socket.open();
+      const { done } = await listening;
+      const pending = transport.send({
+        jsonrpc: '2.0',
+        id: 'one',
+        method: 'tools/list',
+      });
+
+      socket.receiveData('not json');
+
+      await expect(pending).rejects.toThrow(SyntaxError);
+      await expect(done).rejects.toThrow(SyntaxError);
+      expect(socket.readyState).toBe(3);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(unhandledRejection).not.toHaveBeenCalled();
+    } finally {
+      process.off('unhandledRejection', unhandledRejection);
+    }
+  });
+
+  it('ends the connection on a batch the negotiated version does not allow', async () => {
+    const socket = new FakeWebSocket();
+    const transport = new AxMCPWebSocketTransport('wss://mcp.example', {
+      webSocketFactory: () => socket,
+    });
+    transport.setProtocolVersion('2025-06-18');
+    const connected = transport.connect();
+    socket.open();
+    await connected;
+    const pending = transport.send({
+      jsonrpc: '2.0',
+      id: 'one',
+      method: 'tools/list',
+    });
+
+    socket.receive([{ jsonrpc: '2.0', id: 'one', result: {} }]);
+
+    await expect(pending).rejects.toThrow(
+      'JSON-RPC batching is not allowed for MCP 2025-06-18'
+    );
+  });
+
+  it('ends the connection on a frame that is not a JSON-RPC object', async () => {
+    const socket = new FakeWebSocket();
+    const transport = new AxMCPWebSocketTransport('wss://mcp.example', {
+      webSocketFactory: () => socket,
+    });
+    const connected = transport.connect();
+    socket.open();
+    await connected;
+    const pending = transport.send({
+      jsonrpc: '2.0',
+      id: 'one',
+      method: 'tools/list',
+    });
+
+    socket.receive(5);
+
+    await expect(pending).rejects.toThrow('Invalid MCP WebSocket message');
+  });
+
+  it('keeps a new connection when the old socket reports its close late', async () => {
+    const sockets: LateCloseWebSocket[] = [];
+    const transport = new AxMCPWebSocketTransport('wss://mcp.example', {
+      webSocketFactory: () => {
+        const socket = new LateCloseWebSocket();
+        sockets.push(socket);
+        return socket;
+      },
+    });
+    const connected = transport.connect();
+    sockets[0]!.open();
+    await connected;
+    sockets[0]!.receiveData('not json');
+
+    const pending = transport.send({
+      jsonrpc: '2.0',
+      id: 'two',
+      method: 'tools/list',
+    });
+    sockets[1]!.open();
+    // Let send() register the request on the new socket.
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(sockets[1]!.sent).toHaveLength(1);
+    sockets[0]!.finishClose();
+    sockets[1]!.receive({ jsonrpc: '2.0', id: 'two', result: { tools: [] } });
+
+    await expect(pending).resolves.toMatchObject({ id: 'two' });
   });
 
   it('sends a single legacy batch and correlates concurrent responses', async () => {
