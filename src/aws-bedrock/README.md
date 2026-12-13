@@ -143,6 +143,12 @@ structured output on the standard tier. Like GPT OSS 120B and 20B, they are
 sent to `gptRegion` (default `us-west-2`) and then `gptFallbackRegions`
 (default `us-east-1`). Titan Embed V2 remains available.
 
+Use `AxAIBedrockModel.Gpt63Astra` for GPT-6.3 Astra on the US inference
+profile. It supports a 1,050,000-token context window and up to 130,000
+output tokens. For native JSON Schema output on Converse, use a non-streaming
+request with an object schema that requires every property and sets
+`additionalProperties: false`.
+
 ## Verification
 
 From the repository root:

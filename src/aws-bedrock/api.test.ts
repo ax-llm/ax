@@ -279,7 +279,7 @@ describe('AxAIBedrock Converse capabilities', () => {
     });
   });
 
-  it('advertises GPT-6, GPT-6.1 Sol, and GPT-6.2 tools, images, and reasoning', () => {
+  it('advertises GPT-6, GPT-6.1 Sol, GPT-6.2, and GPT-6.3 Astra tools, images, and reasoning', () => {
     for (const model of [
       AxAIBedrockModel.Gpt6Sol,
       AxAIBedrockModel.Gpt6Luna,
@@ -287,6 +287,7 @@ describe('AxAIBedrock Converse capabilities', () => {
       AxAIBedrockModel.Gpt61Sol,
       AxAIBedrockModel.Gpt62Sol,
       AxAIBedrockModel.Gpt62Astra,
+      AxAIBedrockModel.Gpt63Astra,
     ]) {
       expect(createAI(model).getFeatures(model)).toMatchObject({
         functions: true,
@@ -472,6 +473,34 @@ describe('AxAIBedrock Converse request mapping', () => {
     });
   });
 
+  it('sends strict native JSON schema output with GPT-6.3 Astra reasoning', async () => {
+    const model = AxAIBedrockModel.Gpt63Astra;
+    const schema = {
+      type: 'object',
+      properties: { count: { type: 'number' } },
+      required: ['count'],
+      additionalProperties: false,
+    };
+    const [, request] = await getImpl(createAI(model)).createChatReq(
+      {
+        model,
+        chatPrompt: [{ role: 'user', content: 'Return a count.' }],
+        responseFormat: { type: 'json_schema', schema },
+      },
+      { thinkingTokenBudget: 'high' }
+    );
+
+    expect(request.modelId).toBe('us.openai.gpt-6.3-astra');
+    expect(request.outputConfig?.textFormat?.structure.jsonSchema).toEqual({
+      name: 'ax_response',
+      schema: JSON.stringify(schema),
+    });
+    expect(request.additionalModelRequestFields).toEqual({
+      reasoning: { effort: 'high' },
+      text: { format: { strict: true } },
+    });
+  });
+
   it('omits GPT-6 and Haiku 5.5 temperature/topP and maps thinking budgets', async () => {
     const sent: ConverseRequest[] = [];
     const chatWith = async (
@@ -530,6 +559,11 @@ describe('AxAIBedrock Converse request mapping', () => {
       { thinkingTokenBudget: 'highest' },
       { temperature: 0.3 }
     );
+    await chatWith(
+      AxAIBedrockModel.Gpt63Astra,
+      { thinkingTokenBudget: 'high' },
+      { temperature: 0.3, topP: 0.9 }
+    );
     // Haiku 5.5 rejects temperature and top_p even with thinking disabled.
     await chatWith(
       AxAIBedrockModel.ClaudeHaiku55,
@@ -539,6 +573,7 @@ describe('AxAIBedrock Converse request mapping', () => {
     await chatWith(AxAIBedrockModel.GptOss120B);
 
     expect(sent.map((r) => r.inferenceConfig)).toEqual([
+      { maxTokens: 4096 },
       { maxTokens: 4096 },
       { maxTokens: 4096 },
       { maxTokens: 4096 },
@@ -559,17 +594,19 @@ describe('AxAIBedrock Converse request mapping', () => {
       { reasoning: { effort: 'high' } },
       { reasoning: { effort: 'medium' } },
       { reasoning: { effort: 'max' } },
+      { reasoning: { effort: 'high' } },
       { thinking: { type: 'disabled' } },
       undefined,
     ]);
   });
 
-  it('rejects disabling GPT-6 Astra, GPT-6.1 Sol, and GPT-6.2 reasoning', async () => {
+  it('rejects disabling GPT-6 Astra, GPT-6.1 Sol, GPT-6.2, and GPT-6.3 Astra reasoning', async () => {
     for (const model of [
       AxAIBedrockModel.Gpt6Astra,
       AxAIBedrockModel.Gpt61Sol,
       AxAIBedrockModel.Gpt62Sol,
       AxAIBedrockModel.Gpt62Astra,
+      AxAIBedrockModel.Gpt63Astra,
     ]) {
       await expect(
         getImpl(createAI(model)).createChatReq(

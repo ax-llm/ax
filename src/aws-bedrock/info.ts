@@ -28,6 +28,7 @@ export type AxAIBedrockModelCapabilities = {
   thinkingAlwaysOn: boolean;
   showThoughts: boolean;
   structuredOutputModes: readonly AxStructuredOutputRung[];
+  nativeJsonSchemaStrict?: boolean;
   serviceTiers: readonly AxServiceTier[];
 };
 
@@ -159,6 +160,11 @@ export const axBedrockModelCapabilities: Readonly<
   // GPT-6.2 Sol and Astra reject reasoning effort 'none' too.
   [AxAIBedrockModel.Gpt62Sol]: gpt6({ thinkingAlwaysOn: true }),
   [AxAIBedrockModel.Gpt62Astra]: gpt6({ thinkingAlwaysOn: true }),
+  // GPT-6.3 Astra's Converse schema lists the same efforts, low to max.
+  [AxAIBedrockModel.Gpt63Astra]: gpt6({
+    thinkingAlwaysOn: true,
+    nativeJsonSchemaStrict: true,
+  }),
 };
 
 export function axGetBedrockModelCapabilities(
@@ -432,6 +438,18 @@ export const axModelInfoBedrock: AxModelInfo[] = [
     name: AxAIBedrockModel.Gpt62Astra,
     currency: 'usd',
     maxTokens: 128000,
+    contextWindow: 1050000,
+    notSupported: { temperature: true, topP: true },
+    supported: {
+      structuredOutputs: true,
+      structuredOutputModes: ['native', 'function'],
+      serviceTiers: ['standard'],
+    },
+  },
+  {
+    name: AxAIBedrockModel.Gpt63Astra,
+    currency: 'usd',
+    maxTokens: 130000,
     contextWindow: 1050000,
     notSupported: { temperature: true, topP: true },
     supported: {
