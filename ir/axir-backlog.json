@@ -4487,6 +4487,28 @@
       "completedAt": "2026-12-13",
       "completedByCommit": "working-tree",
       "verification": "No port change needed: the Python, Java, C++, Go and Rust packages have no legacy HTTP+SSE transport (only Streamable HTTP, which already rejects a stream that ends before the endpoint event). TypeScript checked with sseTransport.test.ts and a real local HTTP server: connect() now rejects instead of hanging, and a later startListening() opens a new stream."
+    },
+    {
+      "id": "axir-2026-12-12-keep-an-mcp-websocket-close-with-no-listener-from-rejecting-unha",
+      "status": "done",
+      "title": "Keep an MCP WebSocket close with no listener from rejecting unhandled",
+      "createdAt": "2026-12-12",
+      "sourcePR": 1005,
+      "sourceCommit": "dedfa35bf33654467956bbd30d793e9ff535621a",
+      "tsPaths": [
+        "src/ax/mcp/transports/webSocketTransport.ts",
+        "src/ax/mcp/transports/webSocketTransport.test.ts"
+      ],
+      "portableSurface": "axmcp",
+      "impact": "The TypeScript AxMCPWebSocketTransport no longer ends a Node process with an unhandled rejection when a socket closes and nothing listens (a client that only sends requests, or a failed connect); startListening() callers still see the rejection. A frame that is not MCP JSON-RPC (unreadable binary data, invalid JSON, a non-object message, or a batch the negotiated version does not allow) now ends the connection and rejects pending requests and the listening handle with that error, instead of throwing where nothing catches it. The generated Python, Java, C++, Go and Rust WebSocket transports already end the connection on unreadable frames and disallowed batches, and report a close without a listener only through their lifecycle handler, so no port change is expected.",
+      "suggestedAxirWork": [
+        "Add or update the TS-derived conformance fixture.",
+        "Update AxIR/Core or descriptor data to match the portable TS behavior.",
+        "Run npm run axir:conformance:check and npm run test:axir."
+      ],
+      "completedAt": "2026-12-13",
+      "completedByCommit": "working-tree",
+      "verification": "No port change needed: the Python, Java, C++, Go and Rust MCP WebSocket transports end the connection on unreadable frames and disallowed batches, and a close with no listener only reaches their lifecycle handler. TypeScript checked with webSocketTransport.test.ts and a real ws server on Node 26: main crashed the process on a server close with no listener; the fix survives it, and a non-JSON frame rejects the request and reconnects on the next send."
     }
   ],
   "nonPortableExemptions": [

@@ -80,21 +80,35 @@ export class AxMCPWebSocketTransport implements AxMCPTransport {
         this.resolveListening = resolveDone;
         this.rejectListening = rejectDone;
       });
+      // Only startListening() hands this promise out. Without a listener, a
+      // close would reject it unhandled, which ends a Node process.
+      this.listeningDone.catch(() => {});
       socket.addEventListener('open', () => resolve(), { once: true });
       socket.addEventListener('error', (event) => reject(event), {
         once: true,
       });
       socket.addEventListener('message', (event) => {
-        void this.handlePayload(webSocketMessageText(event.data));
+        let messages: AxMCPJSONRPCMessage[];
+        try {
+          messages = this.parsePayload(webSocketMessageText(event.data));
+        } catch (error) {
+          // A frame that is not MCP JSON-RPC ends the connection, as in the
+          // other Ax languages, instead of throwing where nothing catches it.
+          this.fail(socket, error);
+          return;
+        }
+        void this.dispatch(messages);
       });
       socket.addEventListener('close', () => {
+        // A socket replaced by a newer connection must not touch its state.
+        if (this.socket !== undefined && this.socket !== socket) return;
         for (const pending of this.pending.values()) {
           pending.reject(new Error('MCP WebSocket closed'));
         }
         this.pending.clear();
         if (this.closing) this.resolveListening?.();
         else this.rejectListening?.(new Error('MCP WebSocket closed'));
-        this.socket = undefined;
+        if (this.socket === socket) this.socket = undefined;
       });
     });
     try {
@@ -229,16 +243,41 @@ export class AxMCPWebSocketTransport implements AxMCPTransport {
     if (!this.socket) this.resolveListening?.();
   }
 
-  private async handlePayload(payload: string): Promise<void> {
+  private parsePayload(payload: string): AxMCPJSONRPCMessage[] {
     const parsed = JSON.parse(payload) as
       | AxMCPJSONRPCMessage
       | AxMCPJSONRPCMessage[];
-    const messages = Array.isArray(parsed) ? parsed : [parsed];
     if (Array.isArray(parsed) && this.protocolVersion !== '2025-03-26') {
       throw new Error(
         `JSON-RPC batching is not allowed for MCP ${this.protocolVersion ?? 'before negotiation'}`
       );
     }
+    const messages = Array.isArray(parsed) ? parsed : [parsed];
+    for (const message of messages) {
+      if (!message || typeof message !== 'object' || Array.isArray(message)) {
+        throw new Error('Invalid MCP WebSocket message');
+      }
+    }
+    return messages;
+  }
+
+  // Rejects every pending request and the listening handle with `error`, then
+  // closes the socket.
+  private fail(socket: AxMCPWebSocketLike, error: unknown): void {
+    if (this.socket !== socket) return;
+    this.socket = undefined;
+    for (const pending of this.pending.values()) pending.reject(error);
+    this.pending.clear();
+    this.rejectListening?.(error);
+    // Browsers and Node's WebSocket accept only 1000 or 3000-4999 here.
+    try {
+      socket.close(1000, 'Invalid MCP message');
+    } catch {
+      // The socket is already closing.
+    }
+  }
+
+  private async dispatch(messages: AxMCPJSONRPCMessage[]): Promise<void> {
     for (const message of messages) {
       if ('id' in message && !('method' in message) && message.id !== null) {
         const pending = this.pending.get(message.id);
