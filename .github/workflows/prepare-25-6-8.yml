@@ -1,0 +1,54 @@
+name: Prepare Ax 25.6.8 release branch
+
+on:
+  push:
+    branches: ['codex/prepare-release-25-6-8']
+
+permissions:
+  contents: write
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: e5ebcc28ba1f2ccf3d0e6d7349e901bd66954747
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: tools/axir/go.mod
+      - name: Prepare and verify release
+        env:
+          CI: 'true'
+        run: |
+          set -euo pipefail
+          [ "$(git rev-parse origin/main)" = "$(git rev-parse HEAD)" ]
+          [ -z "$(git status --porcelain)" ]
+          [ -z "$(git ls-remote origin refs/heads/codex/release-25-6-8 refs/tags/25.6.8)" ]
+          git switch -c codex/release-25-6-8
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          npm ci
+          npm run release --workspaces --if-present -- 25.6.8 --ci
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          npm ci --dry-run --ignore-scripts --no-audit --no-fund
+          npm run axir:generate-packages
+          npm run website:prepare
+          npm exec -- release-it 25.6.8 --ci --no-npm
+          npm run axir:check-packages
+          npm run skills:check
+          npm run build
+          git diff --check origin/main...HEAD
+          [ -z "$(git status --porcelain)" ]
+      - name: Push prepared release branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh auth setup-git
+          git push origin HEAD:refs/heads/codex/release-25-6-8
