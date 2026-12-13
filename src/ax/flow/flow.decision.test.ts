@@ -166,7 +166,7 @@ describe('AxFlow decision routing', () => {
     expect(decisions.fetch).toHaveBeenCalledTimes(1);
   });
 
-  it('preflights boxes with the actual provider and input', async () => {
+  it('checks box support for the actual provider and input', async () => {
     const target = { top: 0.2, bottom: 0.8, left: 0.1, right: 0.7 };
     const main = writer(JSON.stringify({ target }));
     const decisions = jev({
