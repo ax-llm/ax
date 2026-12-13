@@ -106,6 +106,21 @@ fn main() -> AxResult<()> {
     assert_eq!(client.calls, 2, "a flow cache hit ran its nodes");
     let after_hit = telemetry.lock().unwrap()[recorded..].to_vec();
     assert!(after_hit.is_empty(), "a flow cache hit recorded {after_hit:?}");
+    // Native steps share their input, and merge receives results in branch order.
+    let branch = |name: &'static str| {
+        flow(name)
+            .map("label", move |s| json!({"label": [name, s["number"]]}))
+            .returns(json!({"label": "label"}))
+    };
+    let mut labels = flow("labels")
+        .derive("number", "count", |v| json!(v.as_i64().unwrap() + 1))
+        .parallel(vec![branch("first"), branch("second")])
+        .merge("labels", |items| json!([items[0]["label"], items[1]["label"]]))
+        .returns(json!({"labels": "labels"}));
+    assert_eq!(
+        labels.forward(&mut client, json!({"count": 2}))?,
+        json!({"labels": [["first", 3], ["second", 3]]})
+    );
     println!("rust-axflow-ok");
     Ok(())
 }

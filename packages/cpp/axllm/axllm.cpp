@@ -2322,6 +2322,12 @@ Value Core::program_apply_components(Value program, Value component_map) {
   if (stage_ptr) stage_ptr->apply_optimized_components(std::move(component_map));
   return Value::object();
 }
+Value Core::flow_generator_options(Value program) {
+  auto* gen = dynamic_cast<AxGen*>(registered_stage(str(get_key(program, "__agent_stage_id"))));
+  if (!gen || truthy(get(gen->value(), "functions"))) return Value();
+  return get(gen->value(), "options", Value::object());
+}
+
 // An AxGen's or AxAgent's signature text. Any other program (a nested flow, a
 // custom program) has none, and its undeclared step is a barrier.
 Value Core::program_signature(Value program) {
@@ -3807,6 +3813,63 @@ Value Core::_box_schema_impl() {
   return schema;
 }
 
+Value Core::decision_field_compatible(Value field) {
+  axir_coverage_mark("decision_field_compatible");
+  Value opt = Core::get(field, Value("is_optional"), Value(false));
+  Value internal = Core::get(field, Value("is_internal"), Value(false));
+  Value typ = Core::get(field, Value("type"), Value());
+  Value array = Core::get(typ, Value("is_array"), Value(false));
+  Value invalid = Core::or_(opt, internal);
+  invalid = Core::or_(invalid, array);
+  if (Core::truthy(invalid)) {
+    return Value(false);
+  }
+  Value kind = Core::get(typ, Value("name"), Value());
+  Value is_boolean = Core::eq(kind, Value("boolean"));
+  Value box = Core::eq(kind, Value("box"));
+  Value simple = Core::or_(is_boolean, box);
+  if (Core::truthy(simple)) {
+    return Value(true);
+  }
+  Value score = Core::eq(kind, Value("score"));
+  Value choice = Core::eq(kind, Value("class"));
+  Value labelled = Core::or_(score, choice);
+  Value other = Core::not_(labelled);
+  if (Core::truthy(other)) {
+    return Value(false);
+  }
+  Value labels = Core::get(typ, Value("options"), Value());
+  Value missing = Core::is_none(labels);
+  if (Core::truthy(missing)) {
+    return Value(false);
+  }
+  Value count = Core::len(labels);
+  Value minimum = Value(1);
+  Value maximum = Value(255);
+  if (Core::truthy(score)) {
+    minimum = Value(2);
+    maximum = Value(10);
+  }
+  Value small = Core::lt(count, minimum);
+  Value large = Core::gt(count, maximum);
+  invalid = Core::or_(small, large);
+  if (Core::truthy(invalid)) {
+    return Value(false);
+  }
+  Value seen = Value::array();
+  for (auto label : Core::iter(labels)) {
+    Value trimmed = Core::string_trim(label);
+    Value blank = Core::eq(trimmed, Value(""));
+    Value duplicate = Core::contains(seen, label);
+    invalid = Core::or_(blank, duplicate);
+    if (Core::truthy(invalid)) {
+      return Value(false);
+    }
+    Core::append(seen, label);
+  }
+  return Value(true);
+}
+
 Value Core::_signature_value_keys_impl(Value typ) {
   axir_coverage_mark("_signature_value_keys_impl");
   Value empty_keys = Value::array();
@@ -3820,12 +3883,6 @@ Value Core::_signature_value_keys_impl(Value typ) {
     Core::append(keys, Value("false"));
   }
   return keys;
-}
-
-Value Core::parse_signature(Value signature) {
-  axir_coverage_mark("parse_signature");
-  Value parsed = Core::_signature_parse_impl(signature);
-  return parsed;
 }
 
 Value Core::_signature_validate_value_descriptions_impl(Value typ, Value field_name) {
@@ -3915,56 +3972,37 @@ Value Core::_box_validate_impl(Value value, Value path) {
   return value;
 }
 
-Value Core::validate_signature(Value signature) {
-  axir_coverage_mark("validate_signature");
-  Core::_signature_validate_impl(signature);
-  return Value();
+Value Core::decision_signature_compatible(Value signature) {
+  axir_coverage_mark("decision_signature_compatible");
+  Value outputs = Core::get(signature, Value("output_fields"), Value());
+  for (auto output : Core::iter(outputs)) {
+    Value ok = Core::decision_field_compatible(output);
+    Value reject = Core::not_(ok);
+    if (Core::truthy(reject)) {
+      return Value(false);
+    }
+  }
+  Value count = Core::len(outputs);
+  Value nonempty = Core::gt(count, Value(0));
+  return nonempty;
 }
 
-Value Core::_signature_input_fields(Value signature) {
-  axir_coverage_mark("_signature_input_fields");
-  Value fields = Core::get(signature, Value("input_fields"), Value());
-  Value out = Value::array();
-  for (auto field : Core::iter(fields)) {
-    Value type = Core::get(field, Value("type"), Value());
-    Value type_out = Value::object();
-    Value type_name = Core::get(type, Value("name"), Value(""));
-    Core::set(type_out, Value("name"), type_name);
-    Value empty_options = Value::array();
-    Value type_options = Core::get(type, Value("options"), empty_options);
-    Core::set(type_out, Value("options"), type_options);
-    Value item = Value::object();
-    Value field_name = Core::get(field, Value("name"), Value(""));
-    Value field_optional = Core::get(field, Value("is_optional"), Value(false));
-    Core::set(item, Value("name"), field_name);
-    Core::set(item, Value("isOptional"), field_optional);
-    Core::set(item, Value("type"), type_out);
-    Core::append(out, item);
+Value Core::_flow_extension_fields(Value fields, Value output) {
+  axir_coverage_mark("_flow_extension_fields");
+  Value result = Value::array();
+  for (auto item : Core::iter(fields)) {
+    Value text = item;
+    Value object = Core::type_is(item, Value("object"));
+    if (Core::truthy(object)) {
+      Value name = Core::get(item, Value("name"), Value());
+      Value type = Core::get(item, Value("type"), Value("string"));
+      Value kind = Core::get(type, Value("name"), type);
+      text = Core::string_format(Value("{}:{}"), name, kind);
+    }
+    Value field = Core::_signature_parse_field_impl(text, output);
+    Core::append(result, field);
   }
-  return out;
-}
-
-Value Core::_signature_output_fields(Value signature) {
-  axir_coverage_mark("_signature_output_fields");
-  Value fields = Core::get(signature, Value("output_fields"), Value());
-  Value out = Value::array();
-  for (auto field : Core::iter(fields)) {
-    Value type = Core::get(field, Value("type"), Value());
-    Value type_out = Value::object();
-    Value type_name = Core::get(type, Value("name"), Value(""));
-    Core::set(type_out, Value("name"), type_name);
-    Value empty_options = Value::array();
-    Value type_options = Core::get(type, Value("options"), empty_options);
-    Core::set(type_out, Value("options"), type_options);
-    Value item = Value::object();
-    Value field_name = Core::get(field, Value("name"), Value(""));
-    Value field_optional = Core::get(field, Value("is_optional"), Value(false));
-    Core::set(item, Value("name"), field_name);
-    Core::set(item, Value("isOptional"), field_optional);
-    Core::set(item, Value("type"), type_out);
-    Core::append(out, item);
-  }
-  return out;
+  return result;
 }
 
 Value Core::_signature_parse_value_description_impl(Value raw, Value field_name, Value key) {
@@ -4000,6 +4038,49 @@ Value Core::_evidence_is_type_impl(Value typ) {
   return result;
 }
 
+Value Core::flow_extended_signature(Value base, Value extensions) {
+  axir_coverage_mark("flow_extended_signature");
+  Value legacy = Core::get(extensions, Value("extended_signature"), base);
+  Value text = Core::get(extensions, Value("extendedSignature"), legacy);
+  Value signature = Core::parse_signature(text);
+  Value empty = Value::array();
+  Value attrs = Value::object();
+  Value description = Core::get(signature, Value("description"), Value());
+  Core::set(attrs, Value("description"), description);
+  Value prepend_inputs_snake = Core::get(extensions, Value("prepend_inputs"), empty);
+  Value prepend_inputs = Core::get(extensions, Value("prependInputs"), prepend_inputs_snake);
+  Value prepend_inputs_list = Core::_flow_extension_fields(prepend_inputs, Value(false));
+  Value append_inputs_snake = Core::get(extensions, Value("append_inputs"), empty);
+  Value append_inputs = Core::get(extensions, Value("appendInputs"), append_inputs_snake);
+  Value append_inputs_list = Core::_flow_extension_fields(append_inputs, Value(false));
+  Value inputs = Core::get(signature, Value("input_fields"), Value());
+  for (auto field : Core::iter(inputs)) {
+    Core::append(prepend_inputs_list, field);
+  }
+  for (auto field : Core::iter(append_inputs_list)) {
+    Core::append(prepend_inputs_list, field);
+  }
+  Core::set(attrs, Value("inputs"), prepend_inputs_list);
+  Value prepend_outputs_snake = Core::get(extensions, Value("prepend_outputs"), empty);
+  Value prepend_outputs = Core::get(extensions, Value("prependOutputs"), prepend_outputs_snake);
+  Value prepend_outputs_list = Core::_flow_extension_fields(prepend_outputs, Value(true));
+  Value append_outputs_snake = Core::get(extensions, Value("append_outputs"), empty);
+  Value append_outputs = Core::get(extensions, Value("appendOutputs"), append_outputs_snake);
+  Value append_outputs_list = Core::_flow_extension_fields(append_outputs, Value(true));
+  Value outputs = Core::get(signature, Value("output_fields"), Value());
+  for (auto field : Core::iter(outputs)) {
+    Core::append(prepend_outputs_list, field);
+  }
+  for (auto field : Core::iter(append_outputs_list)) {
+    Core::append(prepend_outputs_list, field);
+  }
+  Core::set(attrs, Value("outputs"), prepend_outputs_list);
+  Value extended = Core::record_new(Value("AxSignature"), attrs);
+  Core::validate_signature(extended);
+  Value rendered = Core::signature_to_string(extended);
+  return rendered;
+}
+
 Value Core::_evidence_has_fields_impl(Value fields) {
   axir_coverage_mark("_evidence_has_fields_impl");
   for (auto field : Core::iter(fields)) {
@@ -4019,59 +4100,6 @@ Value Core::_evidence_has_fields_impl(Value fields) {
     }
   }
   return Value(false);
-}
-
-Value Core::_signature_parse_impl(Value signature) {
-  axir_coverage_mark("_signature_parse_impl");
-  Value text = Core::string_trim(signature);
-  Value text_len = Core::len(text);
-  Value is_empty = Core::eq(text_len, Value(0));
-  if (Core::truthy(is_empty)) {
-    Value error = Core::signature_error(Value("Empty signature provided"));
-    Core::raise_error(error);
-  }
-  Value prefix = Core::string_consume_optional_quoted_prefix(text);
-  Value description = Core::get(prefix, Value("value"), Value());
-  Value rest = Core::get(prefix, Value("rest"), Value());
-  Value body = Core::string_trim(rest);
-  Value arrow = Core::string_find_outside_quotes(body, Value("->"));
-  Value missing_arrow = Core::lt(arrow, Value(0));
-  if (Core::truthy(missing_arrow)) {
-    Value open_brace = Core::string_find_outside_quotes(body, Value("{"));
-    Value brace_missing = Core::lt(open_brace, Value(0));
-    Value has_open_brace = Core::not_(brace_missing);
-    if (Core::truthy(has_open_brace)) {
-      Value error = Core::signature_error(Value("unbalanced \"{\" in object type"));
-      Core::raise_error(error);
-    }
-    Value error = Core::signature_error(Value("Expected \"->\""));
-    Core::raise_error(error);
-  }
-  Value left_raw = Core::string_slice(body, Value(0), arrow);
-  Value left = Core::string_trim(left_raw);
-  Value right_start = Core::add(arrow, Value(2));
-  Value right_raw = Core::string_slice(body, right_start);
-  Value right = Core::string_trim(right_raw);
-  Value left_len = Core::len(left);
-  Value left_empty = Core::eq(left_len, Value(0));
-  if (Core::truthy(left_empty)) {
-    Value error = Core::signature_error(Value("No input fields specified"));
-    Core::raise_error(error);
-  }
-  Value right_len = Core::len(right);
-  Value right_empty = Core::eq(right_len, Value(0));
-  if (Core::truthy(right_empty)) {
-    Value error = Core::signature_error(Value("No output fields specified"));
-    Core::raise_error(error);
-  }
-  Value inputs = Core::_signature_parse_fields_impl(left, Value(false));
-  Value outputs = Core::_signature_parse_fields_impl(right, Value(true));
-  Value attrs = Value::object();
-  Core::set(attrs, Value("inputs"), inputs);
-  Core::set(attrs, Value("outputs"), outputs);
-  Core::set(attrs, Value("description"), description);
-  Value parsed = Core::record_new(Value("AxSignature"), attrs);
-  return parsed;
 }
 
 Value Core::_signature_parse_class_descriptions_impl(Value raw, Value field_name) {
@@ -4225,21 +4253,10 @@ Value Core::_evidence_validate_type_impl(Value typ) {
   return Value();
 }
 
-Value Core::_signature_parse_fields_impl(Value text, Value output) {
-  axir_coverage_mark("_signature_parse_fields_impl");
-  Value parts = Core::string_split_top_level(text, Value(","));
-  Value fields = Value::array();
-  for (auto part : Core::iter(parts)) {
-    Value trimmed = Core::string_trim(part);
-    Value empty = Core::eq(trimmed, Value(""));
-    if (Core::truthy(empty)) {
-      Value error = Core::signature_error(Value("Unexpected content after signature"));
-      Core::raise_error(error);
-    }
-    Value field = Core::_signature_parse_field_impl(part, output);
-    Core::append(fields, field);
-  }
-  return fields;
+Value Core::parse_signature(Value signature) {
+  axir_coverage_mark("parse_signature");
+  Value parsed = Core::_signature_parse_impl(signature);
+  return parsed;
 }
 
 Value Core::_signature_render_value_descriptions_impl(Value typ) {
@@ -4267,10 +4284,33 @@ Value Core::_signature_render_value_descriptions_impl(Value typ) {
   return entries;
 }
 
-Value Core::_signature_parse_field_impl(Value raw, Value output) {
-  axir_coverage_mark("_signature_parse_field_impl");
-  Value field = Core::_signature_parse_field_common_impl(raw, output, Value(false), Value(""));
-  return field;
+Value Core::validate_signature(Value signature) {
+  axir_coverage_mark("validate_signature");
+  Core::_signature_validate_impl(signature);
+  return Value();
+}
+
+Value Core::_signature_input_fields(Value signature) {
+  axir_coverage_mark("_signature_input_fields");
+  Value fields = Core::get(signature, Value("input_fields"), Value());
+  Value out = Value::array();
+  for (auto field : Core::iter(fields)) {
+    Value type = Core::get(field, Value("type"), Value());
+    Value type_out = Value::object();
+    Value type_name = Core::get(type, Value("name"), Value(""));
+    Core::set(type_out, Value("name"), type_name);
+    Value empty_options = Value::array();
+    Value type_options = Core::get(type, Value("options"), empty_options);
+    Core::set(type_out, Value("options"), type_options);
+    Value item = Value::object();
+    Value field_name = Core::get(field, Value("name"), Value(""));
+    Value field_optional = Core::get(field, Value("is_optional"), Value(false));
+    Core::set(item, Value("name"), field_name);
+    Core::set(item, Value("isOptional"), field_optional);
+    Core::set(item, Value("type"), type_out);
+    Core::append(out, item);
+  }
+  return out;
 }
 
 Value Core::_signature_describe_field_values_impl(Value field) {
@@ -4301,6 +4341,244 @@ Value Core::_signature_describe_field_values_impl(Value field) {
   }
   Value out = Core::string_join(Value("\n"), parts);
   return out;
+}
+
+Value Core::_signature_output_fields(Value signature) {
+  axir_coverage_mark("_signature_output_fields");
+  Value fields = Core::get(signature, Value("output_fields"), Value());
+  Value out = Value::array();
+  for (auto field : Core::iter(fields)) {
+    Value type = Core::get(field, Value("type"), Value());
+    Value type_out = Value::object();
+    Value type_name = Core::get(type, Value("name"), Value(""));
+    Core::set(type_out, Value("name"), type_name);
+    Value empty_options = Value::array();
+    Value type_options = Core::get(type, Value("options"), empty_options);
+    Core::set(type_out, Value("options"), type_options);
+    Value item = Value::object();
+    Value field_name = Core::get(field, Value("name"), Value(""));
+    Value field_optional = Core::get(field, Value("is_optional"), Value(false));
+    Core::set(item, Value("name"), field_name);
+    Core::set(item, Value("isOptional"), field_optional);
+    Core::set(item, Value("type"), type_out);
+    Core::append(out, item);
+  }
+  return out;
+}
+
+Value Core::_evidence_parse_options_impl(Value raw) {
+  axir_coverage_mark("_evidence_parse_options_impl");
+  Value parts = Core::string_split_top_level(raw, Value(","));
+  Value evidence = Value::object();
+  Value seen = Value::array();
+  Value remaining = Value::array();
+  for (auto part : Core::iter(parts)) {
+    part = Core::string_trim(part);
+    Value words = Core::string_words(part);
+    Value token = Core::list_get(words, Value(0), Value(""));
+    Value e = Core::eq(token, Value("evidence"));
+    Value t = Core::eq(token, Value("threshold"));
+    Value r = Core::eq(token, Value("refusal"));
+    Value modifier = Core::or_(e, t);
+    modifier = Core::or_(modifier, r);
+    if (Core::truthy(modifier)) {
+      Value duplicate = Core::contains(seen, token);
+      if (Core::truthy(duplicate)) {
+        throw AxError("runtime", "Duplicate evidence modifier");
+      }
+      Core::append(seen, token);
+      Value count = Core::len(words);
+      Value arg = Core::list_get(words, Value(1), Value(""));
+      if (Core::truthy(e)) {
+        Value bad = Core::ne(count, Value(1));
+        if (Core::truthy(bad)) {
+          throw AxError("runtime", "evidence does not take an argument");
+        }
+      }
+      if (!Core::truthy(e)) {
+        Value bad = Core::ne(count, Value(2));
+        if (Core::truthy(bad)) {
+          throw AxError("runtime", "Evidence modifier requires one argument");
+        }
+        if (Core::truthy(t)) {
+          Value number = Core::json_parse(arg);
+          Core::set(evidence, Value("threshold"), number);
+        }
+        if (!Core::truthy(t)) {
+          Core::set(evidence, Value("onRefusal"), arg);
+        }
+      }
+    }
+    if (!Core::truthy(modifier)) {
+      Core::append(remaining, part);
+    }
+  }
+  Value has_evidence = Core::contains(seen, Value("evidence"));
+  Value has_policy = Core::truthy_value(seen);
+  Value missing_evidence = Core::not_(has_evidence);
+  Value invalid = Core::and_(has_policy, missing_evidence);
+  if (Core::truthy(invalid)) {
+    throw AxError("runtime", "threshold and refusal require the evidence modifier");
+  }
+  Value out = Value::object();
+  if (Core::truthy(has_evidence)) {
+    Core::set(out, Value("evidence"), evidence);
+  }
+  Value rest = Core::string_join(Value(", "), remaining);
+  Core::set(out, Value("rest"), rest);
+  return out;
+}
+
+Value Core::_signature_nested_value_descriptions_impl(Value fields, Value prefix) {
+  axir_coverage_mark("_signature_nested_value_descriptions_impl");
+  Value out = Value::array();
+  Value nested_fields = Core::fields_from_map(fields);
+  for (auto field : Core::iter(nested_fields)) {
+    Value name = Core::get(field, Value("name"), Value());
+    Value path = Core::string_format(Value("{}.{}"), prefix, name);
+    Value typ = Core::get(field, Value("type"), Value());
+    Value keys = Core::_signature_value_keys_impl(typ);
+    Value empty = Value::object();
+    Value descriptions = Core::get(typ, Value("value_descriptions"), empty);
+    for (auto key : Core::iter(keys)) {
+      Value present = Core::map_contains(descriptions, key);
+      if (Core::truthy(present)) {
+        Value description = Core::get(descriptions, key, Value());
+        Value line = Core::string_format(Value("{} = {}: {}"), path, key, description);
+        Core::append(out, line);
+      }
+    }
+    Value children = Core::get(typ, Value("fields"), Value());
+    Value lines = Core::_signature_nested_value_descriptions_impl(children, path);
+    for (auto line : Core::iter(lines)) {
+      Core::append(out, line);
+    }
+  }
+  return out;
+}
+
+Value Core::_signature_parse_impl(Value signature) {
+  axir_coverage_mark("_signature_parse_impl");
+  Value text = Core::string_trim(signature);
+  Value text_len = Core::len(text);
+  Value is_empty = Core::eq(text_len, Value(0));
+  if (Core::truthy(is_empty)) {
+    Value error = Core::signature_error(Value("Empty signature provided"));
+    Core::raise_error(error);
+  }
+  Value prefix = Core::string_consume_optional_quoted_prefix(text);
+  Value description = Core::get(prefix, Value("value"), Value());
+  Value rest = Core::get(prefix, Value("rest"), Value());
+  Value body = Core::string_trim(rest);
+  Value arrow = Core::string_find_outside_quotes(body, Value("->"));
+  Value missing_arrow = Core::lt(arrow, Value(0));
+  if (Core::truthy(missing_arrow)) {
+    Value open_brace = Core::string_find_outside_quotes(body, Value("{"));
+    Value brace_missing = Core::lt(open_brace, Value(0));
+    Value has_open_brace = Core::not_(brace_missing);
+    if (Core::truthy(has_open_brace)) {
+      Value error = Core::signature_error(Value("unbalanced \"{\" in object type"));
+      Core::raise_error(error);
+    }
+    Value error = Core::signature_error(Value("Expected \"->\""));
+    Core::raise_error(error);
+  }
+  Value left_raw = Core::string_slice(body, Value(0), arrow);
+  Value left = Core::string_trim(left_raw);
+  Value right_start = Core::add(arrow, Value(2));
+  Value right_raw = Core::string_slice(body, right_start);
+  Value right = Core::string_trim(right_raw);
+  Value left_len = Core::len(left);
+  Value left_empty = Core::eq(left_len, Value(0));
+  if (Core::truthy(left_empty)) {
+    Value error = Core::signature_error(Value("No input fields specified"));
+    Core::raise_error(error);
+  }
+  Value right_len = Core::len(right);
+  Value right_empty = Core::eq(right_len, Value(0));
+  if (Core::truthy(right_empty)) {
+    Value error = Core::signature_error(Value("No output fields specified"));
+    Core::raise_error(error);
+  }
+  Value inputs = Core::_signature_parse_fields_impl(left, Value(false));
+  Value outputs = Core::_signature_parse_fields_impl(right, Value(true));
+  Value attrs = Value::object();
+  Core::set(attrs, Value("inputs"), inputs);
+  Core::set(attrs, Value("outputs"), outputs);
+  Core::set(attrs, Value("description"), description);
+  Value parsed = Core::record_new(Value("AxSignature"), attrs);
+  return parsed;
+}
+
+Value Core::_signature_output_value_descriptions_impl(Value fields) {
+  axir_coverage_mark("_signature_output_value_descriptions_impl");
+  Value out = Value::object();
+  for (auto field : Core::iter(fields)) {
+    Value internal = Core::get(field, Value("is_internal"), Value(false));
+    Value visible = Core::not_(internal);
+    Value typ = Core::get(field, Value("type"), Value());
+    Value descriptions = Core::get(typ, Value("value_descriptions"), Value());
+    Value has_descriptions = Core::truthy_value(descriptions);
+    Value include = Core::and_(visible, has_descriptions);
+    if (Core::truthy(include)) {
+      Value name = Core::get(field, Value("name"), Value());
+      Value entry = Value::object();
+      Value description = Core::get(field, Value("description"), Value());
+      Value has_description = Core::is_not_none(description);
+      if (Core::truthy(has_description)) {
+        Core::set(entry, Value("description"), description);
+      }
+      Core::set(entry, Value("valueDescriptions"), descriptions);
+      Core::set(out, name, entry);
+    }
+  }
+  return out;
+}
+
+Value Core::_evidence_render_entries_impl(Value typ) {
+  axir_coverage_mark("_evidence_render_entries_impl");
+  Value entries = Value::array();
+  Value evidence = Core::get(typ, Value("evidence"), Value());
+  Value present = Core::is_not_none(evidence);
+  if (Core::truthy(present)) {
+    Core::append(entries, Value("evidence"));
+    Value threshold = Core::get(evidence, Value("threshold"), Value());
+    present = Core::is_not_none(threshold);
+    if (Core::truthy(present)) {
+      Value entry = Core::string_format(Value("threshold {}"), threshold);
+      Core::append(entries, entry);
+    }
+    Value policy = Core::get(evidence, Value("onRefusal"), Value());
+    present = Core::is_not_none(policy);
+    if (Core::truthy(present)) {
+      Value entry = Core::string_format(Value("refusal {}"), policy);
+      Core::append(entries, entry);
+    }
+  }
+  return entries;
+}
+
+Value Core::_signature_parse_fields_impl(Value text, Value output) {
+  axir_coverage_mark("_signature_parse_fields_impl");
+  Value parts = Core::string_split_top_level(text, Value(","));
+  Value fields = Value::array();
+  for (auto part : Core::iter(parts)) {
+    Value trimmed = Core::string_trim(part);
+    Value empty = Core::eq(trimmed, Value(""));
+    if (Core::truthy(empty)) {
+      Value error = Core::signature_error(Value("Unexpected content after signature"));
+      Core::raise_error(error);
+    }
+    Value field = Core::_signature_parse_field_impl(part, output);
+    Core::append(fields, field);
+  }
+  return fields;
+}
+
+Value Core::_signature_parse_field_impl(Value raw, Value output) {
+  axir_coverage_mark("_signature_parse_field_impl");
+  Value field = Core::_signature_parse_field_common_impl(raw, output, Value(false), Value(""));
+  return field;
 }
 
 Value Core::_signature_parse_field_common_impl(Value raw, Value output, Value nested, Value parent) {
@@ -4420,145 +4698,6 @@ Value Core::_signature_parse_field_common_impl(Value raw, Value output, Value ne
   Value field = Core::record_new(Value("Field"), field_attrs);
   Core::_signature_validate_field_shape_impl(field, output, nested);
   return field;
-}
-
-Value Core::_evidence_parse_options_impl(Value raw) {
-  axir_coverage_mark("_evidence_parse_options_impl");
-  Value parts = Core::string_split_top_level(raw, Value(","));
-  Value evidence = Value::object();
-  Value seen = Value::array();
-  Value remaining = Value::array();
-  for (auto part : Core::iter(parts)) {
-    part = Core::string_trim(part);
-    Value words = Core::string_words(part);
-    Value token = Core::list_get(words, Value(0), Value(""));
-    Value e = Core::eq(token, Value("evidence"));
-    Value t = Core::eq(token, Value("threshold"));
-    Value r = Core::eq(token, Value("refusal"));
-    Value modifier = Core::or_(e, t);
-    modifier = Core::or_(modifier, r);
-    if (Core::truthy(modifier)) {
-      Value duplicate = Core::contains(seen, token);
-      if (Core::truthy(duplicate)) {
-        throw AxError("runtime", "Duplicate evidence modifier");
-      }
-      Core::append(seen, token);
-      Value count = Core::len(words);
-      Value arg = Core::list_get(words, Value(1), Value(""));
-      if (Core::truthy(e)) {
-        Value bad = Core::ne(count, Value(1));
-        if (Core::truthy(bad)) {
-          throw AxError("runtime", "evidence does not take an argument");
-        }
-      }
-      if (!Core::truthy(e)) {
-        Value bad = Core::ne(count, Value(2));
-        if (Core::truthy(bad)) {
-          throw AxError("runtime", "Evidence modifier requires one argument");
-        }
-        if (Core::truthy(t)) {
-          Value number = Core::json_parse(arg);
-          Core::set(evidence, Value("threshold"), number);
-        }
-        if (!Core::truthy(t)) {
-          Core::set(evidence, Value("onRefusal"), arg);
-        }
-      }
-    }
-    if (!Core::truthy(modifier)) {
-      Core::append(remaining, part);
-    }
-  }
-  Value has_evidence = Core::contains(seen, Value("evidence"));
-  Value has_policy = Core::truthy_value(seen);
-  Value missing_evidence = Core::not_(has_evidence);
-  Value invalid = Core::and_(has_policy, missing_evidence);
-  if (Core::truthy(invalid)) {
-    throw AxError("runtime", "threshold and refusal require the evidence modifier");
-  }
-  Value out = Value::object();
-  if (Core::truthy(has_evidence)) {
-    Core::set(out, Value("evidence"), evidence);
-  }
-  Value rest = Core::string_join(Value(", "), remaining);
-  Core::set(out, Value("rest"), rest);
-  return out;
-}
-
-Value Core::_signature_nested_value_descriptions_impl(Value fields, Value prefix) {
-  axir_coverage_mark("_signature_nested_value_descriptions_impl");
-  Value out = Value::array();
-  Value nested_fields = Core::fields_from_map(fields);
-  for (auto field : Core::iter(nested_fields)) {
-    Value name = Core::get(field, Value("name"), Value());
-    Value path = Core::string_format(Value("{}.{}"), prefix, name);
-    Value typ = Core::get(field, Value("type"), Value());
-    Value keys = Core::_signature_value_keys_impl(typ);
-    Value empty = Value::object();
-    Value descriptions = Core::get(typ, Value("value_descriptions"), empty);
-    for (auto key : Core::iter(keys)) {
-      Value present = Core::map_contains(descriptions, key);
-      if (Core::truthy(present)) {
-        Value description = Core::get(descriptions, key, Value());
-        Value line = Core::string_format(Value("{} = {}: {}"), path, key, description);
-        Core::append(out, line);
-      }
-    }
-    Value children = Core::get(typ, Value("fields"), Value());
-    Value lines = Core::_signature_nested_value_descriptions_impl(children, path);
-    for (auto line : Core::iter(lines)) {
-      Core::append(out, line);
-    }
-  }
-  return out;
-}
-
-Value Core::_signature_output_value_descriptions_impl(Value fields) {
-  axir_coverage_mark("_signature_output_value_descriptions_impl");
-  Value out = Value::object();
-  for (auto field : Core::iter(fields)) {
-    Value internal = Core::get(field, Value("is_internal"), Value(false));
-    Value visible = Core::not_(internal);
-    Value typ = Core::get(field, Value("type"), Value());
-    Value descriptions = Core::get(typ, Value("value_descriptions"), Value());
-    Value has_descriptions = Core::truthy_value(descriptions);
-    Value include = Core::and_(visible, has_descriptions);
-    if (Core::truthy(include)) {
-      Value name = Core::get(field, Value("name"), Value());
-      Value entry = Value::object();
-      Value description = Core::get(field, Value("description"), Value());
-      Value has_description = Core::is_not_none(description);
-      if (Core::truthy(has_description)) {
-        Core::set(entry, Value("description"), description);
-      }
-      Core::set(entry, Value("valueDescriptions"), descriptions);
-      Core::set(out, name, entry);
-    }
-  }
-  return out;
-}
-
-Value Core::_evidence_render_entries_impl(Value typ) {
-  axir_coverage_mark("_evidence_render_entries_impl");
-  Value entries = Value::array();
-  Value evidence = Core::get(typ, Value("evidence"), Value());
-  Value present = Core::is_not_none(evidence);
-  if (Core::truthy(present)) {
-    Core::append(entries, Value("evidence"));
-    Value threshold = Core::get(evidence, Value("threshold"), Value());
-    present = Core::is_not_none(threshold);
-    if (Core::truthy(present)) {
-      Value entry = Core::string_format(Value("threshold {}"), threshold);
-      Core::append(entries, entry);
-    }
-    Value policy = Core::get(evidence, Value("onRefusal"), Value());
-    present = Core::is_not_none(policy);
-    if (Core::truthy(present)) {
-      Value entry = Core::string_format(Value("refusal {}"), policy);
-      Core::append(entries, entry);
-    }
-  }
-  return entries;
 }
 
 Value Core::_signature_parse_description_impl(Value raw, Value fallback) {
@@ -4845,6 +4984,88 @@ Value Core::_signature_parse_type_expr_impl(Value raw, Value section, Value fiel
   Value is_cached = Core::get(modifier_state, Value("is_cached"), Value(false));
   Core::set(out, Value("is_cached"), is_cached);
   Core::set(out, Value("rest"), rest);
+  return out;
+}
+
+Value Core::_evidence_request_fields_impl(Value fields) {
+  axir_coverage_mark("_evidence_request_fields_impl");
+  Value out = Value::object();
+  for (auto field : Core::iter(fields)) {
+    Value typ = Core::get(field, Value("type"), Value());
+    Value decision = Core::_evidence_is_type_impl(typ);
+    if (Core::truthy(decision)) {
+      Value entry = Value::object();
+      Value name = Core::get(typ, Value("name"), Value());
+      Value labels = Core::get(typ, Value("options"), Value());
+      Value evidence = Core::get(typ, Value("evidence"), Value());
+      Value array = Core::get(typ, Value("is_array"), Value(false));
+      Value optional = Core::get(field, Value("is_optional"), Value(false));
+      Core::set(entry, Value("type"), name);
+      Core::set(entry, Value("options"), labels);
+      Core::set(entry, Value("evidence"), evidence);
+      Core::set(entry, Value("isArray"), array);
+      Core::set(entry, Value("isOptional"), optional);
+      Value key = Core::get(field, Value("name"), Value());
+      Core::set(out, key, entry);
+    }
+  }
+  return out;
+}
+
+Value Core::_evidence_placeholder_impl(Value typ) {
+  axir_coverage_mark("_evidence_placeholder_impl");
+  Value name = Core::get(typ, Value("name"), Value());
+  Value is_boolean = Core::eq(name, Value("boolean"));
+  Value score = Core::eq(name, Value("score"));
+  Value out = Value::object();
+  if (Core::truthy(is_boolean)) {
+    Core::set(out, Value("probability"), Value("<probability of true, 0 to 1>"));
+  }
+  if (!Core::truthy(is_boolean)) {
+    Value empty = Value::array();
+    Value labels_raw = Core::get(typ, Value("options"), Value());
+    Value labels = Core::coalesce(labels_raw, empty);
+    Value ps = Value::object();
+    if (Core::truthy(score)) {
+      ps = Value::array();
+    }
+    for (auto label : Core::iter(labels)) {
+      if (Core::truthy(score)) {
+        Core::append(ps, Value("<probability, 0 to 1>"));
+      }
+      if (!Core::truthy(score)) {
+        Core::set(ps, label, Value("<probability, 0 to 1>"));
+      }
+    }
+    Core::set(out, Value("probabilities"), ps);
+  }
+  Value box = Core::eq(name, Value("box"));
+  if (Core::truthy(box)) {
+    Value coordinates = Value::object();
+    Core::set(coordinates, Value("top"), Value("<top edge, 0 to 1>"));
+    Core::set(coordinates, Value("bottom"), Value("<bottom edge, greater than top, up to 1>"));
+    Core::set(coordinates, Value("left"), Value("<left edge, 0 to 1>"));
+    Core::set(coordinates, Value("right"), Value("<right edge, greater than left, up to 1>"));
+    out = Value::object();
+    Core::set(out, Value("box"), coordinates);
+    Value evidence = Core::get(typ, Value("evidence"), Value());
+    Value plain = Core::is_none(evidence);
+    if (Core::truthy(plain)) {
+      out = coordinates;
+    }
+  }
+  Value evidence = Core::get(typ, Value("evidence"), Value());
+  Value policy = Core::get(evidence, Value("onRefusal"), Value("throw"));
+  Value return_policy = Core::eq(policy, Value("return"));
+  if (Core::truthy(return_policy)) {
+    Core::set(out, Value("status"), Value("answered"));
+  }
+  Value array = Core::get(typ, Value("is_array"), Value(false));
+  if (Core::truthy(array)) {
+    Value wrapped = Value::array();
+    Core::append(wrapped, out);
+    return wrapped;
+  }
   return out;
 }
 
@@ -5142,121 +5363,6 @@ Value Core::_signature_parse_modifier_bag_impl(Value type_name, Value section, V
   return out;
 }
 
-Value Core::_evidence_request_fields_impl(Value fields) {
-  axir_coverage_mark("_evidence_request_fields_impl");
-  Value out = Value::object();
-  for (auto field : Core::iter(fields)) {
-    Value typ = Core::get(field, Value("type"), Value());
-    Value decision = Core::_evidence_is_type_impl(typ);
-    if (Core::truthy(decision)) {
-      Value entry = Value::object();
-      Value name = Core::get(typ, Value("name"), Value());
-      Value labels = Core::get(typ, Value("options"), Value());
-      Value evidence = Core::get(typ, Value("evidence"), Value());
-      Value array = Core::get(typ, Value("is_array"), Value(false));
-      Value optional = Core::get(field, Value("is_optional"), Value(false));
-      Core::set(entry, Value("type"), name);
-      Core::set(entry, Value("options"), labels);
-      Core::set(entry, Value("evidence"), evidence);
-      Core::set(entry, Value("isArray"), array);
-      Core::set(entry, Value("isOptional"), optional);
-      Value key = Core::get(field, Value("name"), Value());
-      Core::set(out, key, entry);
-    }
-  }
-  return out;
-}
-
-Value Core::_evidence_placeholder_impl(Value typ) {
-  axir_coverage_mark("_evidence_placeholder_impl");
-  Value name = Core::get(typ, Value("name"), Value());
-  Value is_boolean = Core::eq(name, Value("boolean"));
-  Value score = Core::eq(name, Value("score"));
-  Value out = Value::object();
-  if (Core::truthy(is_boolean)) {
-    Core::set(out, Value("probability"), Value("<probability of true, 0 to 1>"));
-  }
-  if (!Core::truthy(is_boolean)) {
-    Value empty = Value::array();
-    Value labels_raw = Core::get(typ, Value("options"), Value());
-    Value labels = Core::coalesce(labels_raw, empty);
-    Value ps = Value::object();
-    if (Core::truthy(score)) {
-      ps = Value::array();
-    }
-    for (auto label : Core::iter(labels)) {
-      if (Core::truthy(score)) {
-        Core::append(ps, Value("<probability, 0 to 1>"));
-      }
-      if (!Core::truthy(score)) {
-        Core::set(ps, label, Value("<probability, 0 to 1>"));
-      }
-    }
-    Core::set(out, Value("probabilities"), ps);
-  }
-  Value box = Core::eq(name, Value("box"));
-  if (Core::truthy(box)) {
-    Value coordinates = Value::object();
-    Core::set(coordinates, Value("top"), Value("<top edge, 0 to 1>"));
-    Core::set(coordinates, Value("bottom"), Value("<bottom edge, greater than top, up to 1>"));
-    Core::set(coordinates, Value("left"), Value("<left edge, 0 to 1>"));
-    Core::set(coordinates, Value("right"), Value("<right edge, greater than left, up to 1>"));
-    out = Value::object();
-    Core::set(out, Value("box"), coordinates);
-    Value evidence = Core::get(typ, Value("evidence"), Value());
-    Value plain = Core::is_none(evidence);
-    if (Core::truthy(plain)) {
-      out = coordinates;
-    }
-  }
-  Value evidence = Core::get(typ, Value("evidence"), Value());
-  Value policy = Core::get(evidence, Value("onRefusal"), Value("throw"));
-  Value return_policy = Core::eq(policy, Value("return"));
-  if (Core::truthy(return_policy)) {
-    Core::set(out, Value("status"), Value("answered"));
-  }
-  Value array = Core::get(typ, Value("is_array"), Value(false));
-  if (Core::truthy(array)) {
-    Value wrapped = Value::array();
-    Core::append(wrapped, out);
-    return wrapped;
-  }
-  return out;
-}
-
-Value Core::_signature_parse_object_fields_impl(Value raw, Value section, Value parent) {
-  axir_coverage_mark("_signature_parse_object_fields_impl");
-  Value text = Core::string_trim(raw);
-  Value empty = Core::eq(text, Value(""));
-  if (Core::truthy(empty)) {
-    Value message = Core::string_format(Value("Field \"{}\": object type requires at least one field"), parent);
-    Value error = Core::signature_error(message);
-    Core::raise_error(error);
-  }
-  Value parts = Core::string_split_top_level(raw, Value(","));
-  Value fields = Value::object();
-  Value output = Core::eq(section, Value("output"));
-  for (auto part : Core::iter(parts)) {
-    Value entry = Core::string_trim(part);
-    Value entry_empty = Core::eq(entry, Value(""));
-    if (Core::truthy(entry_empty)) {
-      Value message = Core::string_format(Value("Field \"{}\": trailing comma in object type"), parent);
-      Value error = Core::signature_error(message);
-      Core::raise_error(error);
-    }
-    Value field = Core::_signature_parse_field_common_impl(entry, output, Value(true), parent);
-    Value name = Core::get(field, Value("name"), Value());
-    Value duplicate = Core::map_contains(fields, name);
-    if (Core::truthy(duplicate)) {
-      Value message = Core::string_format(Value("Field \"{}\": duplicate object field name \"{}\""), parent, name);
-      Value error = Core::signature_error(message);
-      Core::raise_error(error);
-    }
-    Core::set(fields, name, field);
-  }
-  return fields;
-}
-
 Value Core::_evidence_example_values_impl(Value fields, Value values) {
   axir_coverage_mark("_evidence_example_values_impl");
   Value empty = Value::object();
@@ -5340,6 +5446,39 @@ Value Core::_evidence_example_values_impl(Value fields, Value values) {
     }
   }
   return out;
+}
+
+Value Core::_signature_parse_object_fields_impl(Value raw, Value section, Value parent) {
+  axir_coverage_mark("_signature_parse_object_fields_impl");
+  Value text = Core::string_trim(raw);
+  Value empty = Core::eq(text, Value(""));
+  if (Core::truthy(empty)) {
+    Value message = Core::string_format(Value("Field \"{}\": object type requires at least one field"), parent);
+    Value error = Core::signature_error(message);
+    Core::raise_error(error);
+  }
+  Value parts = Core::string_split_top_level(raw, Value(","));
+  Value fields = Value::object();
+  Value output = Core::eq(section, Value("output"));
+  for (auto part : Core::iter(parts)) {
+    Value entry = Core::string_trim(part);
+    Value entry_empty = Core::eq(entry, Value(""));
+    if (Core::truthy(entry_empty)) {
+      Value message = Core::string_format(Value("Field \"{}\": trailing comma in object type"), parent);
+      Value error = Core::signature_error(message);
+      Core::raise_error(error);
+    }
+    Value field = Core::_signature_parse_field_common_impl(entry, output, Value(true), parent);
+    Value name = Core::get(field, Value("name"), Value());
+    Value duplicate = Core::map_contains(fields, name);
+    if (Core::truthy(duplicate)) {
+      Value message = Core::string_format(Value("Field \"{}\": duplicate object field name \"{}\""), parent, name);
+      Value error = Core::signature_error(message);
+      Core::raise_error(error);
+    }
+    Core::set(fields, name, field);
+  }
+  return fields;
 }
 
 Value Core::signature_to_string(Value signature) {
@@ -38198,6 +38337,11 @@ Value Core::_cache_key_impl(Value gen, Value values, Value options) {
   Value signature = Core::get(gen, Value("signature"), Value());
   Value description = Core::get(signature, Value("description"), Value(""));
   Value lines = Value::array();
+  Value scope = Core::get(options, Value("_ax_flow_scope"), Value(""));
+  Value scoped = Core::truthy_value(scope);
+  if (Core::truthy(scoped)) {
+    Core::append(lines, scope);
+  }
   Value description_line = Core::string_format(Value("description {}"), description);
   Core::append(lines, description_line);
   Value inputs = Value::array();
@@ -38412,33 +38556,6 @@ Value Core::_cache_lookup_option_impl(Value options) {
   return lookup;
 }
 
-Value Core::_apply_control_updates_impl(Value gen, Value messages, Value runtime_options, Value updates) {
-  axir_coverage_mark("_apply_control_updates_impl");
-  Value steers = Value::array();
-  for (auto update : Core::iter(updates)) {
-    Value kind = Core::get(update, Value("type"), Value(""));
-    Value is_steer = Core::eq(kind, Value("steer"));
-    if (Core::truthy(is_steer)) {
-      Value text = Core::get(update, Value("text"), Value(""));
-      Value message = Value::object();
-      Core::set(message, Value("role"), Value("user"));
-      Core::set(message, Value("content"), text);
-      Core::append(messages, message);
-      Core::append(steers, message);
-    }
-    if (!Core::truthy(is_steer)) {
-      Value level = Core::get(update, Value("level"), Value());
-      Core::set(runtime_options, Value("thinkingTokenBudget"), level);
-    }
-  }
-  Value steer_count = Core::len(steers);
-  Value has_steers = Core::gt(steer_count, Value(0));
-  if (Core::truthy(has_steers)) {
-    Core::axgen_memory_add_request(gen, steers);
-  }
-  return messages;
-}
-
 Value Core::_stream_held_fields_impl(Value gen, Value fields) {
   axir_coverage_mark("_stream_held_fields_impl");
   Value held = Value::array();
@@ -38468,6 +38585,33 @@ Value Core::_stream_held_fields_impl(Value gen, Value fields) {
     }
   }
   return held;
+}
+
+Value Core::_apply_control_updates_impl(Value gen, Value messages, Value runtime_options, Value updates) {
+  axir_coverage_mark("_apply_control_updates_impl");
+  Value steers = Value::array();
+  for (auto update : Core::iter(updates)) {
+    Value kind = Core::get(update, Value("type"), Value(""));
+    Value is_steer = Core::eq(kind, Value("steer"));
+    if (Core::truthy(is_steer)) {
+      Value text = Core::get(update, Value("text"), Value(""));
+      Value message = Value::object();
+      Core::set(message, Value("role"), Value("user"));
+      Core::set(message, Value("content"), text);
+      Core::append(messages, message);
+      Core::append(steers, message);
+    }
+    if (!Core::truthy(is_steer)) {
+      Value level = Core::get(update, Value("level"), Value());
+      Core::set(runtime_options, Value("thinkingTokenBudget"), level);
+    }
+  }
+  Value steer_count = Core::len(steers);
+  Value has_steers = Core::gt(steer_count, Value(0));
+  if (Core::truthy(has_steers)) {
+    Core::axgen_memory_add_request(gen, steers);
+  }
+  return messages;
 }
 
 Value Core::_structured_output_render_options_impl(Value selection) {
@@ -54324,6 +54468,233 @@ Value Core::_agent_context_field_prompt_mode(Value state, Value name, Value valu
   return first_mode;
 }
 
+Value Core::_flow_decision_policy(Value flow, Value options) {
+  axir_coverage_mark("_flow_decision_policy");
+  Value base = Core::get(flow, Value("options"), Value());
+  Value global_policy = Core::get(options, Value("_ax_global_decision"), Value(false));
+  Value fallback = Core::get(options, Value("_ax_parent_decision"), global_policy);
+  Value configured = Core::get(base, Value("decision_model"), fallback);
+  configured = Core::get(base, Value("decisionModel"), configured);
+  Value selected = Core::get(options, Value("decision_model"), configured);
+  selected = Core::get(options, Value("decisionModel"), selected);
+  return selected;
+}
+
+Value Core::_program_descriptor(Value kind, Value id, Value metadata) {
+  axir_coverage_mark("_program_descriptor");
+  Value empty_map = Value::object();
+  Value meta_missing = Core::is_none(metadata);
+  Value meta = metadata;
+  if (Core::truthy(meta_missing)) {
+    meta = empty_map;
+  }
+  Value out = Value::object();
+  Core::set(out, Value("kind"), kind);
+  Core::set(out, Value("id"), id);
+  Core::set(out, Value("metadata"), meta);
+  return out;
+}
+
+Value Core::_flow_decision_options(Value program, Value state, Value node, Value runtime, Value policy) {
+  axir_coverage_mark("_flow_decision_options");
+  Value enabled = Core::truthy_value(policy);
+  Value disabled = Core::not_(enabled);
+  if (Core::truthy(disabled)) {
+    return runtime;
+  }
+  Value empty = Value::object();
+  Value empty_list = Value::array();
+  Value base = Core::flow_generator_options(program);
+  Value not_gen = Core::is_none(base);
+  if (Core::truthy(not_gen)) {
+    return runtime;
+  }
+  Value text = Core::program_signature(program);
+  Value absent = Core::is_none(text);
+  if (Core::truthy(absent)) {
+    return runtime;
+  }
+  Value blank = Core::eq(text, Value(""));
+  if (Core::truthy(blank)) {
+    return runtime;
+  }
+  Value signature = Core::parse_signature(text);
+  Value eligible = Core::decision_signature_compatible(signature);
+  Value reject = Core::not_(eligible);
+  if (Core::truthy(reject)) {
+    return runtime;
+  }
+  Value pinned = Core::map_merge(base, node);
+  Value pins = Value::array();
+  Core::append(pins, Value("ai"));
+  Core::append(pins, Value("model"));
+  Core::append(pins, Value("functions"));
+  Core::append(pins, Value("tools"));
+  Core::append(pins, Value("mcp"));
+  Core::append(pins, Value("ucp"));
+  Core::append(pins, Value("thinkingTokenBudget"));
+  Core::append(pins, Value("thinking_token_budget"));
+  Core::append(pins, Value("serviceTier"));
+  Core::append(pins, Value("service_tier"));
+  Core::append(pins, Value("showThoughts"));
+  Core::append(pins, Value("show_thoughts"));
+  Core::append(pins, Value("selfTuning"));
+  Core::append(pins, Value("self_tuning"));
+  for (auto key : Core::iter(pins)) {
+    Value value = Core::get(pinned, key, Value());
+    Value set = Core::truthy_value(value);
+    if (Core::truthy(set)) {
+      return runtime;
+    }
+  }
+  Value blocked = Value::array();
+  Core::append(blocked, Value("functions"));
+  Core::append(blocked, Value("tools"));
+  Core::append(blocked, Value("mcp"));
+  Core::append(blocked, Value("ucp"));
+  Core::append(blocked, Value("selfTuning"));
+  Core::append(blocked, Value("self_tuning"));
+  Core::append(blocked, Value("executionContext"));
+  for (auto key : Core::iter(blocked)) {
+    Value value = Core::get(runtime, key, Value());
+    Value set = Core::truthy_value(value);
+    if (Core::truthy(set)) {
+      return runtime;
+    }
+  }
+  Value all = Core::map_merge(base, runtime);
+  Value samples = Core::get(all, Value("sample_count"), Value(1));
+  samples = Core::get(all, Value("sampleCount"), samples);
+  Value multiple = Core::ne(samples, Value(1));
+  if (Core::truthy(multiple)) {
+    return runtime;
+  }
+  Value mode = Core::get(all, Value("structured_output_mode"), Value("auto"));
+  mode = Core::get(all, Value("structuredOutputMode"), mode);
+  Value is_native = Core::eq(mode, Value("native"));
+  Value is_auto = Core::eq(mode, Value("auto"));
+  Value allowed = Core::or_(is_auto, is_native);
+  Value bad = Core::not_(allowed);
+  if (Core::truthy(bad)) {
+    return runtime;
+  }
+  Value choice = Core::get(all, Value("function_call"), Value("none"));
+  choice = Core::get(all, Value("functionCall"), choice);
+  Value forced = Core::ne(choice, Value("none"));
+  if (Core::truthy(forced)) {
+    return runtime;
+  }
+  Value route = Core::get(policy, Value("model"), policy);
+  Value is_key = Core::type_is(route, Value("string"));
+  Value invalid = Core::not_(is_key);
+  if (Core::truthy(invalid)) {
+    throw AxError("runtime", "decisionModel requires a model key or a router key with a provider");
+  }
+  Value provider = Core::get(policy, Value("provider"), route);
+  Value routed = Core::map_merge(empty, runtime);
+  Value controls = Value::array();
+  Core::append(controls, Value("modelConfig"));
+  Core::append(controls, Value("model_config"));
+  Core::append(controls, Value("thinkingTokenBudget"));
+  Core::append(controls, Value("thinking_token_budget"));
+  Core::append(controls, Value("showThoughts"));
+  Core::append(controls, Value("show_thoughts"));
+  Core::append(controls, Value("serviceTier"));
+  Core::append(controls, Value("service_tier"));
+  Core::append(controls, Value("useExpensiveModel"));
+  Core::append(controls, Value("use_expensive_model"));
+  Core::append(controls, Value("temperature"));
+  Core::append(controls, Value("top_p"));
+  Core::append(controls, Value("max_tokens"));
+  Core::append(controls, Value("reasoning_effort"));
+  Core::append(controls, Value("reasoningEffort"));
+  for (auto key : Core::iter(controls)) {
+    Value explicit_ = Core::map_contains(node, key);
+    Value drop = Core::not_(explicit_);
+    if (Core::truthy(drop)) {
+      Core::map_delete(routed, key);
+    }
+  }
+  Core::set(routed, Value("model"), route);
+  Value valid = Value(true);
+  try {
+    Value messages = Core::render_prompt(signature, state, empty_list, empty);
+    Value fields = Core::get(signature, Value("output_fields"), Value());
+    Value schema = Core::_schema_to_json_schema_impl(fields, Value("output"), empty);
+    Value wrap = Value::object();
+    Core::set(wrap, Value("schema"), schema);
+    Core::set(wrap, Value("name"), Value("output"));
+    Value format = Value::object();
+    Core::set(format, Value("type"), Value("json_schema"));
+    Core::set(format, Value("schema"), wrap);
+    Value metadata = Core::_evidence_request_fields_impl(fields);
+    Core::set(format, Value("decisionFields"), metadata);
+    Value request = Value::object();
+    Core::set(request, Value("chat_prompt"), messages);
+    Core::set(request, Value("response_format"), format);
+    Value config = Core::get(routed, Value("model_config"), empty);
+    config = Core::get(routed, Value("modelConfig"), config);
+    Core::set(request, Value("model_config"), config);
+    Core::provider_validate_chat_request(provider, request, empty);
+  } catch (const std::exception& e) {
+    Value validation_error = Core::exception_value(e);
+    valid = Value(false);
+  }
+  if (Core::truthy(valid)) {
+    return routed;
+  }
+  return runtime;
+}
+
+Value Core::_program_trace_event(Value program_id, Value kind, Value payload) {
+  axir_coverage_mark("_program_trace_event");
+  Value empty_map = Value::object();
+  Value payload_missing = Core::is_none(payload);
+  Value data = payload;
+  if (Core::truthy(payload_missing)) {
+    data = empty_map;
+  }
+  Value event = Value::object();
+  Core::set(event, Value("programId"), program_id);
+  Core::set(event, Value("kind"), kind);
+  Core::set(event, Value("payload"), data);
+  return event;
+}
+
+Value Core::_program_child_component_prefix(Value owner, Value node) {
+  axir_coverage_mark("_program_child_component_prefix");
+  Value path = Core::string_format(Value("{}.{}::"), owner, node);
+  return path;
+}
+
+Value Core::_program_prefix_component(Value component, Value owner, Value node) {
+  axir_coverage_mark("_program_prefix_component");
+  Value empty_map = Value::object();
+  Value child = Core::map_merge(empty_map, component);
+  Value child_owner = Core::string_format(Value("{}.{}"), owner, node);
+  Value child_id = Core::get(component, Value("id"), Value(""));
+  Value prefixed_id = Core::string_format(Value("{}::{}"), child_owner, child_id);
+  Core::set(child, Value("owner"), child_owner);
+  Core::set(child, Value("id"), prefixed_id);
+  return child;
+}
+
+Value Core::_program_slice_component_map(Value component_map, Value prefix) {
+  axir_coverage_mark("_program_slice_component_map");
+  Value out = Value::object();
+  Value keys = Core::map_keys(component_map);
+  for (auto key : Core::iter(keys)) {
+    Value matches = Core::string_starts_with(key, prefix);
+    if (Core::truthy(matches)) {
+      Value prefix_len = Core::len(prefix);
+      Value short_key = Core::string_slice(key, prefix_len);
+      Value value = Core::get(component_map, key, Value());
+      Core::set(out, short_key, value);
+    }
+  }
+  return out;
+}
+
 Value Core::_flow_factory(Value options) {
   axir_coverage_mark("_flow_factory");
   Value empty_map = Value::object();
@@ -54350,36 +54721,6 @@ Value Core::_flow_factory(Value options) {
   Core::set(state, Value("chat_log"), chat_log);
   Core::set(state, Value("usage"), usage);
   return state;
-}
-
-Value Core::_program_descriptor(Value kind, Value id, Value metadata) {
-  axir_coverage_mark("_program_descriptor");
-  Value empty_map = Value::object();
-  Value meta_missing = Core::is_none(metadata);
-  Value meta = metadata;
-  if (Core::truthy(meta_missing)) {
-    meta = empty_map;
-  }
-  Value out = Value::object();
-  Core::set(out, Value("kind"), kind);
-  Core::set(out, Value("id"), id);
-  Core::set(out, Value("metadata"), meta);
-  return out;
-}
-
-Value Core::_program_trace_event(Value program_id, Value kind, Value payload) {
-  axir_coverage_mark("_program_trace_event");
-  Value empty_map = Value::object();
-  Value payload_missing = Core::is_none(payload);
-  Value data = payload;
-  if (Core::truthy(payload_missing)) {
-    data = empty_map;
-  }
-  Value event = Value::object();
-  Core::set(event, Value("programId"), program_id);
-  Core::set(event, Value("kind"), kind);
-  Core::set(event, Value("payload"), data);
-  return event;
 }
 
 Value Core::_flow_step(Value kind, Value name, Value program, Value options) {
@@ -54449,40 +54790,6 @@ Value Core::_flow_step(Value kind, Value name, Value program, Value options) {
   Core::set(step, Value("writes"), writes);
   Core::set(step, Value("isBarrier"), barrier);
   return step;
-}
-
-Value Core::_program_child_component_prefix(Value owner, Value node) {
-  axir_coverage_mark("_program_child_component_prefix");
-  Value path = Core::string_format(Value("{}.{}::"), owner, node);
-  return path;
-}
-
-Value Core::_program_prefix_component(Value component, Value owner, Value node) {
-  axir_coverage_mark("_program_prefix_component");
-  Value empty_map = Value::object();
-  Value child = Core::map_merge(empty_map, component);
-  Value child_owner = Core::string_format(Value("{}.{}"), owner, node);
-  Value child_id = Core::get(component, Value("id"), Value(""));
-  Value prefixed_id = Core::string_format(Value("{}::{}"), child_owner, child_id);
-  Core::set(child, Value("owner"), child_owner);
-  Core::set(child, Value("id"), prefixed_id);
-  return child;
-}
-
-Value Core::_program_slice_component_map(Value component_map, Value prefix) {
-  axir_coverage_mark("_program_slice_component_map");
-  Value out = Value::object();
-  Value keys = Core::map_keys(component_map);
-  for (auto key : Core::iter(keys)) {
-    Value matches = Core::string_starts_with(key, prefix);
-    if (Core::truthy(matches)) {
-      Value prefix_len = Core::len(prefix);
-      Value short_key = Core::string_slice(key, prefix_len);
-      Value value = Core::get(component_map, key, Value());
-      Core::set(out, short_key, value);
-    }
-  }
-  return out;
 }
 
 Value Core::_flow_add_step(Value flow, Value step) {
@@ -54730,7 +55037,12 @@ Value Core::_flow_cache_lookup_impl(Value flow, Value values, Value options) {
   if (Core::truthy(no_cache)) {
     return lookup;
   }
-  Value key = Core::_flow_cache_key(flow, values);
+  Value digest = Core::_flow_cache_key(flow, values);
+  Value namespace_ = Core::get(flow, Value("cache_namespace"), Value(""));
+  Value policy = Core::_flow_decision_policy(flow, opts);
+  Value policy_text = Core::json_stable_stringify(policy);
+  Value scoped = Core::string_format(Value("{}:{}:{}"), namespace_, policy_text, digest);
+  Value key = Core::crypto_sha256_hex(scoped);
   Core::set(lookup, Value("fn"), cache_fn);
   Core::set(lookup, Value("key"), key);
   Value cached = Core::none();
@@ -54896,6 +55208,15 @@ Value Core::_flow_prepare_program_node(Value flow, Value step, Value client, Val
   Value base_options = Core::get(flow, Value("options"), empty_map);
   Value runtime_base = Core::merge_attributed_options(base_options, options);
   Value runtime_options = Core::merge_attributed_options(runtime_base, step_options);
+  Value policy = Core::_flow_decision_policy(flow, options);
+  runtime_options = Core::_flow_decision_options(program, state, step_options, runtime_options, policy);
+  Core::map_delete(runtime_options, Value("decisionModel"));
+  Core::map_delete(runtime_options, Value("decision_model"));
+  Core::set(runtime_options, Value("_ax_parent_decision"), policy);
+  Value namespace_ = Core::get(flow, Value("cache_namespace"), Value(""));
+  Value policy_text = Core::json_stable_stringify(policy);
+  Value child_scope = Core::string_format(Value("{}:{}:{}"), namespace_, name, policy_text);
+  Core::set(runtime_options, Value("_ax_flow_scope"), child_scope);
   Value parent_path_snake = Core::get(runtime_base, Value("execution_path"), Value("root"));
   Value parent_path = Core::get(runtime_base, Value("executionPath"), parent_path_snake);
   Value node_path = Core::string_format(Value("{}/{}"), parent_path, name);
@@ -55131,9 +55452,56 @@ Value Core::_flow_execute_step(Value flow, Value step, Value plan_step, Value cl
   Value is_parallel = Core::eq(kind, Value("parallel"));
   if (Core::truthy(is_parallel)) {
     Value step_options = Core::get(step, Value("options"), empty_map);
-    Value default_results = Value::array();
-    Value parallel_results_snake = Core::get(step_options, Value("parallel_results"), default_results);
-    Value parallel_results = Core::get(step_options, Value("parallelResults"), parallel_results_snake);
+    Value parallel_results = Value::array();
+    Value empty_steps = Value::array();
+    Value branches = Core::get(step_options, Value("steps"), empty_steps);
+    Value branch_flow = Core::map_merge(flow, empty_map);
+    Core::set(branch_flow, Value("steps"), branches);
+    Value plans = Value::array();
+    Value index = Value(0);
+    for (auto child : Core::iter(branches)) {
+      Value entry = Core::_flow_plan_entry(child, index);
+      Core::append(plans, entry);
+      index = Core::add(index, Value(1));
+    }
+    Value reports = Core::flow_dispatch_group(branch_flow, client, plans, state, options);
+    Value serial = Core::is_none(reports);
+    index = Value(0);
+    for (auto child : Core::iter(branches)) {
+      Value entry = Core::list_get(plans, index, Value());
+      Value branch_state = Core::map_merge(state, empty_map);
+      if (Core::truthy(serial)) {
+        branch_state = Core::_flow_execute_step(flow, child, entry, client, branch_state, options);
+      }
+      if (!Core::truthy(serial)) {
+        Value report = Core::list_get(reports, index, Value());
+        Value error_message = Core::get(report, Value("error"), Value());
+        Value failed = Core::is_not_none(error_message);
+        if (Core::truthy(failed)) {
+          Value err = Core::runtime_error(error_message);
+          Core::raise_error(err);
+        }
+        branch_state = Core::get(report, Value("state"), Value());
+        Value worker_traces = Core::get(report, Value("traces"), empty_steps);
+        for (auto trace : Core::iter(worker_traces)) {
+          Core::append(traces, trace);
+        }
+        Value log = Core::get(flow, Value("chat_log"), Value());
+        Value worker_log = Core::get(report, Value("chat_log"), empty_steps);
+        for (auto item : Core::iter(worker_log)) {
+          Core::append(log, item);
+        }
+        Value usage = Core::get(flow, Value("usage"), Value());
+        Value worker_usage = Core::get(report, Value("usage"), empty_map);
+        usage = Core::map_merge(usage, worker_usage);
+        Core::set(flow, Value("usage"), usage);
+      }
+      Value branch_name = Core::get(child, Value("name"), Value());
+      Value key = Core::string_format(Value("{}Result"), branch_name);
+      Value result = Core::get(branch_state, key, branch_state);
+      Core::append(parallel_results, result);
+      index = Core::add(index, Value(1));
+    }
     Value out = Core::map_merge(state, empty_map);
     Core::set(out, Value("_parallelResults"), parallel_results);
     return out;
@@ -55148,11 +55516,14 @@ Value Core::_flow_execute_step(Value flow, Value step, Value plan_step, Value cl
       Value err = Core::runtime_error(Value("No parallel results found for merge"));
       Core::raise_error(err);
     }
-    Value merge_output_snake = Core::get(step_options, Value("merge_output"), results);
-    Value merge_output = Core::get(step_options, Value("mergeOutput"), merge_output_snake);
+    Value merge_output = results;
+    Value mapper = Core::get(step, Value("program"), Value());
+    Value custom = Core::is_not_none(mapper);
+    if (Core::truthy(custom)) {
+      merge_output = Core::object_call_method(mapper, Value("call"), state);
+    }
     Value out = Core::map_merge(state, empty_map);
-    Value none = Core::none();
-    Core::set(out, Value("_parallelResults"), none);
+    Core::map_delete(out, Value("_parallelResults"));
     Core::set(out, name, merge_output);
     return out;
   }
@@ -55164,14 +55535,25 @@ Value Core::_flow_execute_step(Value flow, Value step, Value plan_step, Value cl
     Value writes = Core::get(step, Value("writes"), empty_list);
     Value input_field = Core::list_get(reads, Value(0), Value(""));
     Value output_field = Core::list_get(writes, Value(0), name);
+    Value present = Core::map_contains(state, input_field);
+    Value absent = Core::not_(present);
+    if (Core::truthy(absent)) {
+      Value message = Core::string_format(Value("Input field '{}' not found in state"), input_field);
+      Value err = Core::runtime_error(message);
+      Core::raise_error(err);
+    }
     Value input_value = Core::get(state, input_field, Value());
     Value out = Core::map_merge(state, empty_map);
     Value input_is_list = Core::type_is(input_value, Value("list"));
     if (Core::truthy(input_is_list)) {
       Value results = Value::array();
+      Value item_index = Value(0);
       for (auto item : Core::iter(input_value)) {
+        Core::_flow_check_abort(options, Value("flow-derive"));
         Value item_state = Core::map_merge(state, empty_map);
         Core::set(item_state, Value("__item"), item);
+        Core::set(item_state, Value("__index"), item_index);
+        item_index = Core::add(item_index, Value(1));
         Value res_state = Core::object_call_method(program, Value("call"), item_state);
         Value derived = Core::get(res_state, Value("__derived"), Value());
         Core::append(results, derived);
@@ -64558,10 +64940,21 @@ std::function<std::shared_ptr<AxProgram>()> AxFlow::owned_worker_factory() const
 }
 Value AxGen::value() const { return state_; }
 
+static std::mutex flow_decision_mutex;
+static std::string flow_decision_key;
+static std::atomic<unsigned long long> flow_cache_sequence{0};
+void set_decision_model(std::string key) {
+  std::lock_guard<std::mutex> lock(flow_decision_mutex);
+  flow_decision_key = std::move(key);
+}
+bool is_decision_model_compatible(const Value& signature) { return Core::truthy(Core::decision_signature_compatible(signature)); }
+bool is_decision_model_field(const Value& field) { return Core::truthy(Core::decision_field_compatible(field)); }
+
 AxFlow::AxFlow(Value options, AxRuntimeHooks hooks)
     : runtime_hooks_(std::make_shared<const AxRuntimeHooks>(std::move(hooks))) {
   state_ = Core::_flow_factory(std::move(options));
   register_owned_flow(state_,owned_programs_);
+  Core::set(state_, "cache_namespace", std::to_string(std::chrono::system_clock::now().time_since_epoch().count()) + "-" + std::to_string(++flow_cache_sequence));
   Core::set(state_, "mermaidPercent", "%");
   Core::set(state_, "mermaidOpenBrace", "{");
   Core::set(state_, "mermaidCloseBrace", "}");
@@ -64571,6 +64964,7 @@ AxFlow::AxFlow(std::string mermaid, Value bindings, AxRuntimeHooks hooks)
     : runtime_hooks_(std::make_shared<const AxRuntimeHooks>(std::move(hooks))) {
   state_ = Core::_flow_from_mermaid(Value(std::move(mermaid)), bindings);
   register_owned_flow(state_,owned_programs_);
+  Core::set(state_, "cache_namespace", std::to_string(std::chrono::system_clock::now().time_since_epoch().count()) + "-" + std::to_string(++flow_cache_sequence));
   Core::set(state_, "mermaidPercent", "%");
   Core::set(state_, "mermaidOpenBrace", "{");
   Core::set(state_, "mermaidCloseBrace", "}");
@@ -64649,8 +65043,9 @@ AxFlow& AxFlow::feedback(std::string name, std::function<Value(Value)> condition
 }
 
 AxFlow& AxFlow::node_extended(std::string name, Value base_signature, Value extensions, Value options) {
-  Value signature = Core::get(extensions, "extended_signature", Core::get(extensions, "extendedSignature", base_signature));
-  auto* gen = new AxGen(Core::parse_signature(signature), options);
+  Value signature = Core::flow_extended_signature(base_signature, extensions);
+  auto gen = std::make_shared<AxGen>(Core::parse_signature(signature), options);
+  mermaid_programs_.push_back(gen);
   return execute(std::move(name), *gen, std::move(options));
 }
 
@@ -64659,16 +65054,22 @@ AxFlow& AxFlow::nx(std::string name, Value base_signature, Value extensions, Val
 }
 
 AxFlow& AxFlow::parallel(Value steps) {
-  for (const auto& raw_step : array_ref(steps)) {
-    Value step = raw_step;
-    add_step(
-      Core::get(step, "kind", Value("execute")),
-      Core::get(step, "name", Value("parallel")),
-      Core::get(step, "program", Value()),
-      Core::get(step, "options", Value::object())
-    );
+  Value children = Value::array();
+  for (auto step : array_ref(steps)) {
+    Core::append(children, Core::_flow_step(Core::get(step,"kind","execute"), Core::get(step,"name"), Core::get(step,"program"), Core::get(step,"options",Value::object())));
   }
-  return *this;
+  auto name = "_parallel" + std::to_string(array_ref(Core::get(state_, "steps")).size());
+  return add_step("parallel", name, Value(), object({{"steps", children}}));
+}
+
+AxFlow& AxFlow::merge(std::string name, std::function<Value(Value)> combine) {
+  auto mapper = register_flow_mapper(pointer_id(this), [combine](Value state) { return combine(Core::get(state, "_parallelResults")); });
+  return add_step("parallelMerge", name, mapper, Value::object());
+}
+
+AxFlow& AxFlow::derive(std::string name, std::string input, std::function<Value(Value)> transform) {
+  auto mapper = register_flow_mapper(pointer_id(this), [transform](Value state) { return object({{"__derived", transform(Core::get(state, "__item"))}}); });
+  return add_step("derive", name, mapper, object({{"reads", array({input})}}));
 }
 
 AxFlow& AxFlow::returns(Value spec) {
@@ -64725,6 +65126,11 @@ Value AxFlow::forward(AIClient& client, Value values, Value options, const AxRun
   // As in TS, the flow reads its cache before its span and metrics, so a hit
   // records neither (and streaming_forward sends it as its one delta). A miss
   // hands the lookup to the run, which then only stores.
+  options = Core::map_merge(Value::object(), options);
+  {
+    std::lock_guard<std::mutex> lock(flow_decision_mutex);
+    Core::set(options, "_ax_global_decision", flow_decision_key.empty() ? Value(false) : Value(flow_decision_key));
+  }
   Value lookup = Core::_flow_cache_lookup_impl(state_, values, options);
   if (Core::truthy(Core::get(lookup, "hit", false))) return Core::get(lookup, "value");
   options = Core::map_merge(Value::object(), options);

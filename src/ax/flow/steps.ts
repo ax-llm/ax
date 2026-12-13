@@ -15,6 +15,7 @@ export type AxFlowStepKind =
 
 export interface AxFlowExecutionContext {
   mainAi: AxAIService;
+  decisionModel?: Readonly<AxAIService> | false;
   mainOptions?: AxProgramForwardOptions<string>;
   autoParallel: boolean;
   batchSize?: number;

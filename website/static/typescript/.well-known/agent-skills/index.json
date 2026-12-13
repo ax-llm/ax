@@ -6,7 +6,7 @@
       "type": "archive",
       "description": "Build or debug TypeScript LLM applications with @ax-llm/ax. Use for Ax providers, structured generation, signatures, agents and tools, memory, MCP, workflows, audio, and optimization.",
       "url": "ax-llm/skill.tar.gz",
-      "digest": "sha256:0fc3442fc013e294f80537eb381485875b617593e1f49bb63e500cdd1b3835bc"
+      "digest": "sha256:98394238874a76dbb977ffde144a77f335e61e1e965ff9e1d031f6745b7d2b14"
     },
     {
       "name": "ax-ai",
@@ -52,10 +52,10 @@
     },
     {
       "name": "ax-flow",
-      "type": "skill-md",
+      "type": "archive",
       "description": "This skill helps an LLM generate correct AxFlow workflow code using @ax-llm/ax. Use when the user asks about flow(), AxFlow, workflow orchestration, parallel execution, DAG workflows, conditional routing, map/reduce patterns, or multi-node AI pipelines.",
-      "url": "ax-flow/SKILL.md",
-      "digest": "sha256:5657cadbb2b0485cbbe7c41ccde56328f57b5470759bc869397311e5b9b2d86a"
+      "url": "ax-flow/skill.tar.gz",
+      "digest": "sha256:48f3818c5d615c36e3c58fdeeab72053a9fc689084552dda5b9d394adf9fa79b"
     },
     {
       "name": "ax-agent",

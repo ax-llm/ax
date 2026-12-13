@@ -388,6 +388,7 @@ var coreIntrinsicCpp = map[CoreIntrinsic]string{
 	IntrinsicObjectCallMethod:          "Core::object_call_method",
 	IntrinsicProgramComponents:         "Core::program_components",
 	IntrinsicProgramApplyComponents:    "Core::program_apply_components",
+	IntrinsicFlowGeneratorOptions:      "Core::flow_generator_options",
 	IntrinsicProgramSignature:          "Core::program_signature",
 	IntrinsicAICompleteOnce:            "Core::ai_complete_once",
 	IntrinsicAIControlTakePending:      "Core::ai_control_take_pending",

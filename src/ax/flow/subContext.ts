@@ -56,7 +56,7 @@ export class AxFlowSubContextImpl<
   }
 
   map<TNewState extends AxFlowState>(
-    transform: (state: TState) => TNewState
+    transform: (state: TState) => TNewState | Promise<TNewState>
   ): AxFlowTypedSubContext<TNodes, TNewState> {
     this.steps.push(
       createFlowStep({

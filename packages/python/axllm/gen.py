@@ -16767,6 +16767,12 @@ def _cache_key_impl(gen: AxGen, values: Any, options: Any) -> str:
     signature = _core_get(gen, "signature", None)
     description = _core_get(signature, "description", "")
     lines = []
+    scope = _core_get(options, "_ax_flow_scope", "")
+    scoped = _core_truthy(scope)
+    if scoped:
+        lines.append(scope)
+    else:
+        pass
     description_line = _core_string_format("description {}", description)
     lines.append(description_line)
     inputs = []
@@ -16981,31 +16987,6 @@ def _cache_lookup_option_impl(options: Any) -> Any:
     return lookup
 
 
-def _apply_control_updates_impl(gen: AxGen, messages: list[Any], runtime_options: Any, updates: Any) -> list[Any]:
-    _core_coverage_mark("_apply_control_updates_impl")
-    steers = []
-    for update in updates:
-        kind = _core_get(update, "type", "")
-        is_steer = _core_eq(kind, "steer")
-        if is_steer:
-            text = _core_get(update, "text", "")
-            message = {}
-            message["role"] = "user"
-            message["content"] = text
-            messages.append(message)
-            steers.append(message)
-        else:
-            level = _core_get(update, "level", None)
-            runtime_options["thinkingTokenBudget"] = level
-    steer_count = _core_len(steers)
-    has_steers = _core_gt(steer_count, 0)
-    if has_steers:
-        _core_axgen_memory_add_request(gen, steers)
-    else:
-        pass
-    return messages
-
-
 def _stream_held_fields_impl(gen: AxGen, fields: list[Any]) -> list[Any]:
     _core_coverage_mark("_stream_held_fields_impl")
     held = []
@@ -17036,6 +17017,31 @@ def _stream_held_fields_impl(gen: AxGen, fields: list[Any]) -> list[Any]:
             else:
                 pass
     return held
+
+
+def _apply_control_updates_impl(gen: AxGen, messages: list[Any], runtime_options: Any, updates: Any) -> list[Any]:
+    _core_coverage_mark("_apply_control_updates_impl")
+    steers = []
+    for update in updates:
+        kind = _core_get(update, "type", "")
+        is_steer = _core_eq(kind, "steer")
+        if is_steer:
+            text = _core_get(update, "text", "")
+            message = {}
+            message["role"] = "user"
+            message["content"] = text
+            messages.append(message)
+            steers.append(message)
+        else:
+            level = _core_get(update, "level", None)
+            runtime_options["thinkingTokenBudget"] = level
+    steer_count = _core_len(steers)
+    has_steers = _core_gt(steer_count, 0)
+    if has_steers:
+        _core_axgen_memory_add_request(gen, steers)
+    else:
+        pass
+    return messages
 
 
 def _structured_output_render_options_impl(selection: Any) -> Any:

@@ -224,6 +224,9 @@ void set_function_result_formatter(AxFunctionResultFormatter fn);
 
 // An empty function clears the process-wide execution guard.
 void set_before_execution(AxBeforeExecution guard);
+void set_decision_model(std::string key);
+bool is_decision_model_compatible(const Value& signature);
+bool is_decision_model_field(const Value& field);
 void set_usage_observer(AxUsageObserver observer);
 void set_rate_limiter(AxRateLimiter limiter);
 void set_tracer(std::shared_ptr<AxTracer> tracer);
@@ -506,6 +509,7 @@ struct Core {
   static Value object_call_method(Value target, Value method_name, Value arg = Value(), Value options = Value());
   static Value program_components(Value program);
   static Value program_apply_components(Value program, Value component_map);
+  static Value flow_generator_options(Value program);
   static Value program_signature(Value program);
   static Value ai_complete_once(Value client, Value request, Value options);
   // The run control updates a run's request boundary holds for its path:
@@ -1445,6 +1449,8 @@ class AxFlow : public AxProgram {
   AxFlow& node_extended(std::string name, Value base_signature, Value extensions = Value::object(), Value options = Value::object());
   AxFlow& nx(std::string name, Value base_signature, Value extensions = Value::object(), Value options = Value::object());
   AxFlow& parallel(Value steps);
+  AxFlow& merge(std::string name, std::function<Value(Value)> combine);
+  AxFlow& derive(std::string name, std::string input, std::function<Value(Value)> transform);
   AxFlow& returns(Value spec);
   AxFlow& set_demos(Value demos);
   Value forward(AIClient& client, Value values, Value options = Value::object());

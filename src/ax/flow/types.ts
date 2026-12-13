@@ -22,6 +22,8 @@ export interface AxFlowOptions
     | 'eventInheritance'
     | 'usageContext'
   > {
+  /** Automatically route compatible generator nodes. Set false to disable the global default. */
+  decisionModel?: Readonly<AxAIService> | false;
   autoParallel?: boolean;
   batchSize?: number;
   logger?: import('./logger.js').AxFlowLoggerFunction;
@@ -33,6 +35,8 @@ export interface AxFlowOptions
 
 export type AxFlowForwardOptions<T extends Readonly<AxAIService>> =
   AxProgramForwardOptionsWithModels<T> & {
+    /** Override routing for this run, or disable it with false. */
+    decisionModel?: AxFlowOptions['decisionModel'];
     autoParallel?: boolean;
     abortController?: AbortController;
   };
@@ -104,7 +108,7 @@ export interface AxFlowTypedSubContext<
   >;
 
   map<TNewState extends AxFlowState>(
-    transform: (state: TState) => TNewState
+    transform: (state: TState) => TNewState | Promise<TNewState>
   ): AxFlowTypedSubContext<TNodes, TNewState>;
 
   executeSteps(

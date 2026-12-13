@@ -1,6 +1,7 @@
 import type { Meter, Tracer } from '@opentelemetry/api';
 
 import type {
+  AxAIService,
   AxBeforeExecution,
   AxLoggerFunction,
   AxRateLimiterFunction,
@@ -12,6 +13,8 @@ import type { AxGenOut } from './types.js';
 export type AxFunctionResultFormatter = (result: unknown) => string;
 
 export const axGlobals = {
+  /** Default decision service for compatible AxFlow nodes, resolved once per run. */
+  decisionModel: undefined as Readonly<AxAIService> | undefined,
   signatureStrict: true, // Controls reservedNames enforcement in signature parsing/validation
   tracer: undefined as Tracer | undefined, // Global OpenTelemetry tracer for all AI operations
   meter: undefined as Meter | undefined, // Global OpenTelemetry meter for metrics collection

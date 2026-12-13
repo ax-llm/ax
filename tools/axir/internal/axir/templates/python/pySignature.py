@@ -265,6 +265,9 @@ class FieldType:
 
 @dataclass
 class Field:
+    def is_decision_model_compatible(self) -> bool:
+        return decision_field_compatible(self)
+
     name: str
     type: FieldType = dataclass_field(default_factory=FieldType)
     description: str | None = None
@@ -485,6 +488,9 @@ class AxSignature:
     def get_input_fields(self): return list(self.input_fields)
     def get_output_fields(self): return list(self.output_fields)
     def get_description(self): return self.description
+
+    def is_decision_model_compatible(self) -> bool:
+        return decision_signature_compatible(self)
 
     def has_complex_fields(self) -> bool:
         return self.force_structured or _evidence_has_fields_impl(self.output_fields) or any(field.type.name == "object" or field.type.fields for field in self.output_fields)

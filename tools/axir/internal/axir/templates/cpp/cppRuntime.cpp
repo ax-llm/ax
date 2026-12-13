@@ -2322,6 +2322,12 @@ Value Core::program_apply_components(Value program, Value component_map) {
   if (stage_ptr) stage_ptr->apply_optimized_components(std::move(component_map));
   return Value::object();
 }
+Value Core::flow_generator_options(Value program) {
+  auto* gen = dynamic_cast<AxGen*>(registered_stage(str(get_key(program, "__agent_stage_id"))));
+  if (!gen || truthy(get(gen->value(), "functions"))) return Value();
+  return get(gen->value(), "options", Value::object());
+}
+
 // An AxGen's or AxAgent's signature text. Any other program (a nested flow, a
 // custom program) has none, and its undeclared step is a barrier.
 Value Core::program_signature(Value program) {
@@ -8810,10 +8816,21 @@ std::function<std::shared_ptr<AxProgram>()> AxFlow::owned_worker_factory() const
 }
 Value AxGen::value() const { return state_; }
 
+static std::mutex flow_decision_mutex;
+static std::string flow_decision_key;
+static std::atomic<unsigned long long> flow_cache_sequence{0};
+void set_decision_model(std::string key) {
+  std::lock_guard<std::mutex> lock(flow_decision_mutex);
+  flow_decision_key = std::move(key);
+}
+bool is_decision_model_compatible(const Value& signature) { return Core::truthy(Core::decision_signature_compatible(signature)); }
+bool is_decision_model_field(const Value& field) { return Core::truthy(Core::decision_field_compatible(field)); }
+
 AxFlow::AxFlow(Value options, AxRuntimeHooks hooks)
     : runtime_hooks_(std::make_shared<const AxRuntimeHooks>(std::move(hooks))) {
   state_ = Core::_flow_factory(std::move(options));
   register_owned_flow(state_,owned_programs_);
+  Core::set(state_, "cache_namespace", std::to_string(std::chrono::system_clock::now().time_since_epoch().count()) + "-" + std::to_string(++flow_cache_sequence));
   Core::set(state_, "mermaidPercent", "%");
   Core::set(state_, "mermaidOpenBrace", "{");
   Core::set(state_, "mermaidCloseBrace", "}");
@@ -8823,6 +8840,7 @@ AxFlow::AxFlow(std::string mermaid, Value bindings, AxRuntimeHooks hooks)
     : runtime_hooks_(std::make_shared<const AxRuntimeHooks>(std::move(hooks))) {
   state_ = Core::_flow_from_mermaid(Value(std::move(mermaid)), bindings);
   register_owned_flow(state_,owned_programs_);
+  Core::set(state_, "cache_namespace", std::to_string(std::chrono::system_clock::now().time_since_epoch().count()) + "-" + std::to_string(++flow_cache_sequence));
   Core::set(state_, "mermaidPercent", "%");
   Core::set(state_, "mermaidOpenBrace", "{");
   Core::set(state_, "mermaidCloseBrace", "}");
@@ -8901,8 +8919,9 @@ AxFlow& AxFlow::feedback(std::string name, std::function<Value(Value)> condition
 }
 
 AxFlow& AxFlow::node_extended(std::string name, Value base_signature, Value extensions, Value options) {
-  Value signature = Core::get(extensions, "extended_signature", Core::get(extensions, "extendedSignature", base_signature));
-  auto* gen = new AxGen(Core::parse_signature(signature), options);
+  Value signature = Core::flow_extended_signature(base_signature, extensions);
+  auto gen = std::make_shared<AxGen>(Core::parse_signature(signature), options);
+  mermaid_programs_.push_back(gen);
   return execute(std::move(name), *gen, std::move(options));
 }
 
@@ -8911,16 +8930,22 @@ AxFlow& AxFlow::nx(std::string name, Value base_signature, Value extensions, Val
 }
 
 AxFlow& AxFlow::parallel(Value steps) {
-  for (const auto& raw_step : array_ref(steps)) {
-    Value step = raw_step;
-    add_step(
-      Core::get(step, "kind", Value("execute")),
-      Core::get(step, "name", Value("parallel")),
-      Core::get(step, "program", Value()),
-      Core::get(step, "options", Value::object())
-    );
+  Value children = Value::array();
+  for (auto step : array_ref(steps)) {
+    Core::append(children, Core::_flow_step(Core::get(step,"kind","execute"), Core::get(step,"name"), Core::get(step,"program"), Core::get(step,"options",Value::object())));
   }
-  return *this;
+  auto name = "_parallel" + std::to_string(array_ref(Core::get(state_, "steps")).size());
+  return add_step("parallel", name, Value(), object({{"steps", children}}));
+}
+
+AxFlow& AxFlow::merge(std::string name, std::function<Value(Value)> combine) {
+  auto mapper = register_flow_mapper(pointer_id(this), [combine](Value state) { return combine(Core::get(state, "_parallelResults")); });
+  return add_step("parallelMerge", name, mapper, Value::object());
+}
+
+AxFlow& AxFlow::derive(std::string name, std::string input, std::function<Value(Value)> transform) {
+  auto mapper = register_flow_mapper(pointer_id(this), [transform](Value state) { return object({{"__derived", transform(Core::get(state, "__item"))}}); });
+  return add_step("derive", name, mapper, object({{"reads", array({input})}}));
 }
 
 AxFlow& AxFlow::returns(Value spec) {
@@ -8977,6 +9002,11 @@ Value AxFlow::forward(AIClient& client, Value values, Value options, const AxRun
   // As in TS, the flow reads its cache before its span and metrics, so a hit
   // records neither (and streaming_forward sends it as its one delta). A miss
   // hands the lookup to the run, which then only stores.
+  options = Core::map_merge(Value::object(), options);
+  {
+    std::lock_guard<std::mutex> lock(flow_decision_mutex);
+    Core::set(options, "_ax_global_decision", flow_decision_key.empty() ? Value(false) : Value(flow_decision_key));
+  }
   Value lookup = Core::_flow_cache_lookup_impl(state_, values, options);
   if (Core::truthy(Core::get(lookup, "hit", false))) return Core::get(lookup, "value");
   options = Core::map_merge(Value::object(), options);

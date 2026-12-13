@@ -232,6 +232,25 @@ const assertNoReservedStructuredOutputFunctions = (
   }
 };
 
+function nativeResponseFormat(
+  outputFields: readonly AxIField[]
+): AxChatRequest['responseFormat'] {
+  const fieldDescriptions = outputValueDescriptions(outputFields);
+  return {
+    type: 'json_schema',
+    decisionFields: decisionFields(outputFields),
+    ...(fieldDescriptions ? { fieldDescriptions } : {}),
+    schema: {
+      name: 'output',
+      strict: true,
+      schema: toJsonSchema(outputFields, 'Schema', {
+        flexibleJsonFieldsAsString: true,
+        strictStructuredOutputs: true,
+      }),
+    },
+  };
+}
+
 const selectStructuredOutputRung = (
   signature: Readonly<AxSignature>,
   features:
@@ -792,6 +811,59 @@ export class AxGen<IN = any, OUT extends AxGenOut = any>
     return (
       await this.renderPromptWithMetricsForInternalUse(ai, values, options)
     ).prompt;
+  }
+
+  /** @internal Preflight an automatic flow route without sending a request. */
+  public async _canUseDecisionModel(
+    ai: Readonly<AxAIService>,
+    values: IN,
+    callOptions: Readonly<AxProgramForwardOptions<string>>
+  ): Promise<boolean> {
+    if (!this.signature.isDecisionModelCompatible()) return false;
+    const options = this.withConstructorDefaults(callOptions);
+    const mode =
+      options.structuredOutputMode ?? this.options?.structuredOutputMode;
+    const functionCall = options.functionCall ?? this.options?.functionCall;
+    if (
+      options.model !== undefined ||
+      this.functions.length ||
+      options.functions?.length ||
+      (functionCall && functionCall !== 'none') ||
+      options.selfTuning ||
+      options.mcp ||
+      options.ucp ||
+      this.options?.mcp ||
+      this.options?.ucp ||
+      options._mcpExecutionContext?.getToolBindings().length ||
+      (options.sampleCount ?? 1) !== 1 ||
+      (mode && mode !== 'auto' && mode !== 'native') ||
+      options.thinkingTokenBudget !== undefined ||
+      options.showThoughts ||
+      options.serviceTier
+    )
+      return false;
+
+    // Let the adapter enforce its own limits (e.g. image assets for Box,
+    // choice counts and media formats). Never retry a failed call on a second AI.
+    if (ai.validateChatRequest) {
+      const chatPrompt = await this.renderPromptForInternalUse(
+        ai,
+        values,
+        callOptions
+      );
+      const responseFormat = nativeResponseFormat(
+        this.signature.getOutputFields()
+      );
+      try {
+        ai.validateChatRequest(
+          { chatPrompt, responseFormat, modelConfig: options.modelConfig },
+          options
+        );
+      } catch {
+        return false;
+      }
+    }
+    return true;
   }
 
   /** @internal */
@@ -1355,23 +1427,7 @@ export class AxGen<IN = any, OUT extends AxGenOut = any>
 
     const outputFields = this.signature.getOutputFields();
     if (this.structuredOutputRung === 'native') {
-      // Use the signature-to-schema converter we implemented
-      const schema = toJsonSchema(outputFields, 'Schema', {
-        flexibleJsonFieldsAsString: true,
-        strictStructuredOutputs: true,
-      });
-      const fieldDescriptions = outputValueDescriptions(outputFields);
-
-      responseFormat = {
-        type: 'json_schema',
-        decisionFields: decisionFields(outputFields),
-        ...(fieldDescriptions ? { fieldDescriptions } : {}),
-        schema: {
-          name: 'output',
-          strict: true,
-          schema,
-        },
-      };
+      responseFormat = nativeResponseFormat(outputFields);
     } else if (this.structuredOutputRung === 'json_object') {
       responseFormat = { type: 'json_object' };
     }
@@ -2289,27 +2345,9 @@ export class AxGen<IN = any, OUT extends AxGenOut = any>
           functions: mutableFunctions,
           ...(this.structuredOutputRung === 'native'
             ? {
-                responseFormat: {
-                  type: 'json_schema' as const,
-                  decisionFields: decisionFields(
-                    this.signature.getOutputFields()
-                  ),
-                  fieldDescriptions: outputValueDescriptions(
-                    this.signature.getOutputFields()
-                  ),
-                  schema: {
-                    name: 'output',
-                    strict: true,
-                    schema: toJsonSchema(
-                      this.signature.getOutputFields(),
-                      'Schema',
-                      {
-                        flexibleJsonFieldsAsString: true,
-                        strictStructuredOutputs: true,
-                      }
-                    ),
-                  },
-                },
+                responseFormat: nativeResponseFormat(
+                  this.signature.getOutputFields()
+                ),
               }
             : {}),
         },

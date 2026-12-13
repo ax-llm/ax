@@ -15,7 +15,16 @@
     ],
     "name": "explicit-parallel-merge-execution",
     "observed": {
-      "rule": "Explicit parallel and merge are barriers but still shape state deterministically."
+      "output": {
+        "combined": [
+          {
+            "left": "yes"
+          },
+          {
+            "right": "no"
+          }
+        ]
+      }
     }
   },
   "input": {
@@ -24,28 +33,31 @@
   "steps": [
     {
       "kind": "parallel",
-      "name": "_parallelResults",
-      "options": {
-        "writes": ["_parallelResults"],
-        "isBarrier": true,
-        "parallel_results": [
-          {
-            "left": "l"
-          },
-          {
-            "right": "r"
-          }
-        ]
-      }
+      "name": "branches",
+      "steps": [
+        {
+          "kind": "execute",
+          "name": "left",
+          "signature": "question:string -> left:string"
+        },
+        {
+          "kind": "execute",
+          "name": "right",
+          "signature": "question:string -> right:string"
+        }
+      ]
     },
     {
       "kind": "parallelMerge",
-      "name": "combined",
-      "options": {
-        "reads": ["_parallelResults"],
-        "writes": ["combined"],
-        "isBarrier": true
-      }
+      "name": "combined"
+    }
+  ],
+  "responses": [
+    {
+      "content": "Left: yes"
+    },
+    {
+      "content": "Right: no"
     }
   ],
   "returns": {
@@ -54,12 +66,12 @@
   "expected_output": {
     "combined": [
       {
-        "left": "l"
+        "left": "yes"
       },
       {
-        "right": "r"
+        "right": "no"
       }
     ]
   },
-  "expected_request_count": 0
+  "expected_request_count": 2
 }

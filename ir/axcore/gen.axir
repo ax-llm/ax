@@ -3418,6 +3418,9 @@ module @ax.gen version "0.1" {
       %signature = core.get %gen["signature"]
       %description = core.get %signature["description"] default ""
       %lines = core.list
+      %scope = core.get %options["_ax_flow_scope"] default ""
+      %scoped = core.call intrinsic.truthy(%scope)
+      core.if %scoped { core.append %lines, %scope }
       %description_line = core.call intrinsic.string.format("description {}", %description)
       core.append %lines, %description_line
       %inputs = core.list

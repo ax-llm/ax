@@ -1,7 +1,7 @@
 // ax-example:start
 // title: C++ Branching Flow
 // group: flows
-// description: Routes a classification through follow-up flow logic backed by OpenAI.
+// description: Routes a class decision to Luna and drafts the response with Sol.
 // provider: openai
 // env: OPENAI_API_KEY, OPENAI_APIKEY
 // level: intermediate
@@ -24,13 +24,13 @@ int main() {
   const char* model = std::getenv("AX_OPENAI_MODEL");
   auto client = axllm::ai("openai", axllm::object({
       {"api_key", key},
-      {"model", model == nullptr || std::string(model).empty() ? "gpt-5.4-mini" : model},
+      {"model", model == nullptr || std::string(model).empty() ? "gpt-6-sol" : model},
       {"model_config", axllm::object({{"temperature", 0}})},
   }));
   axllm::AxGen classifier =
       axllm::ax("request:string -> route:class \"support, sales, engineering\"");
   axllm::AxGen responder = axllm::ax("request:string, route:string -> response:string");
-  axllm::AxFlow program = axllm::flow(axllm::object({{"id", "examples.branchFlow"}}))
+  axllm::AxFlow program = axllm::flow(axllm::object({{"id", "examples.branchFlow"}, {"decisionModel", "gpt-6-luna"}}))
       .execute("classifier", classifier,
                axllm::object({{"reads", axllm::array({"request"})},
                               {"writes", axllm::array({"classifierResult", "route"})}}))

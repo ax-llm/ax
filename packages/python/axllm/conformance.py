@@ -2038,6 +2038,8 @@ def _flow_build_step_from_fixture(step, fixture):
         options["condition"] = _flow_condition_from_spec(condition_spec)
         options["steps"] = [_flow_build_step_from_fixture(child, fixture) for child in step.get("steps", options.get("steps") or [])]
         return _flow_step(kind, name, None, options)
+    if kind == "parallel":
+        options["steps"] = [_flow_build_step_from_fixture(child, fixture) for child in step.get("steps", [])]
     if kind == "parallel" or kind == "parallelMerge":
         return _flow_step(kind, name, None, options)
     step_options = {**(step.get("forward_options") or {}), **options}
@@ -2053,6 +2055,9 @@ def _flow_build_step_from_fixture(step, fixture):
         program = agent(step.get("signature", fixture.get("signature", "question:string -> answer:string")), step.get("options") or {})
     else:
         signature = step.get("extended_signature") or step.get("extendedSignature") or step.get("signature", fixture.get("signature", "question:string -> answer:string"))
+        if "extensions" in step:
+            from .signature import flow_extended_signature
+            signature = flow_extended_signature(signature, step["extensions"])
         program_options = dict(step.get("options") or {})
         if step.get("constructor_control"):
             # The node's own run control, a constructor default.

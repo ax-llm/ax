@@ -6,7 +6,7 @@
       "type": "archive",
       "description": "Use when writing Python code with `axllm` for using the generated Ax package, factory functions, package docs, examples, and API reference.",
       "url": "ax-python-llm/skill.tar.gz",
-      "digest": "sha256:64c57530ae632bcfe102503a98a8eebc02dcf7a80f85a3e5b153d89031900fce"
+      "digest": "sha256:6590c3ecb6ad6daf7bee7b35110245710527f35a7ed8f700a761dbbead72fd28"
     },
     {
       "name": "ax-python-ai",
@@ -48,7 +48,7 @@
       "type": "skill-md",
       "description": "Use when writing Python code with `axllm` for flows, nodes, program graphs, nested programs, dynamic options, caching, and optimizer components.",
       "url": "ax-python-flow/SKILL.md",
-      "digest": "sha256:2a1835b9bd793ea31a2f2922ac083a685d84f15bcbc0ba79c351beca0a883cae"
+      "digest": "sha256:eed33b060fcfdf6bba0bab4b8ec02d816a4f234a21e5a900eeb16204d98451ea"
     },
     {
       "name": "ax-python-agent",

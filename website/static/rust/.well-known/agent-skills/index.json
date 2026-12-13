@@ -6,7 +6,7 @@
       "type": "archive",
       "description": "Use when writing Rust code with `axllm` for using the generated Ax package, factory functions, package docs, examples, and API reference.",
       "url": "ax-rust-llm/skill.tar.gz",
-      "digest": "sha256:c16ec6b5d21fc8ef18e451342b753080467d5d382521244387064fa54f8a0a8b"
+      "digest": "sha256:760a3b0ea8421b7b5a82e85d26525d626c4103603185058e522644dc669f807f"
     },
     {
       "name": "ax-rust-ai",
@@ -48,7 +48,7 @@
       "type": "skill-md",
       "description": "Use when writing Rust code with `axllm` for flows, nodes, program graphs, nested programs, dynamic options, caching, and optimizer components.",
       "url": "ax-rust-flow/SKILL.md",
-      "digest": "sha256:e98ea0f009e151d62555059e5eeb5c209128f80139ce6ce6d82c5eec6ab638ec"
+      "digest": "sha256:2f8d358ef1a743c703441db547b70b951175940ecf25a661d498a343a16527b4"
     },
     {
       "name": "ax-rust-agent",

@@ -931,6 +931,11 @@ final class Core {
     if (program instanceof AxProgram axProgram) axProgram.applyOptimizedComponents(asMap(componentMap));
     return Map.of();
   }
+  static Object flowGeneratorOptions(Object program) {
+    if (!(program instanceof AxGen gen) || !gen.functions.isEmpty() || gen.executionContext != null) return null;
+    return gen.options;
+  }
+
   // An AxGen's or AxAgent's signature text. Any other program (a nested flow,
   // a custom program) has none, and its undeclared step is a barrier.
   static Object programSignature(Object program) {

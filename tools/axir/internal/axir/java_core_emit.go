@@ -336,6 +336,7 @@ var coreIntrinsicJava = map[CoreIntrinsic]string{
 	IntrinsicObjectCallMethod:          "Core.objectCallMethod",
 	IntrinsicProgramComponents:         "Core.programComponents",
 	IntrinsicProgramApplyComponents:    "Core.programApplyComponents",
+	IntrinsicFlowGeneratorOptions:      "Core.flowGeneratorOptions",
 	IntrinsicProgramSignature:          "Core.programSignature",
 	IntrinsicAICompleteOnce:            "Core.aiCompleteOnce",
 	IntrinsicAIControlTakePending:      "Core.aiControlTakePending",

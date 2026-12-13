@@ -2110,6 +2110,17 @@ func _core_program_apply_components(program Value, componentMap Value) Value {
 	return Object()
 }
 
+func _core_flow_generator_options(program Value) Value {
+	gen, ok := program.(*AxGen)
+	if !ok || gen == nil || len(gen.Functions) != 0 || gen.ExecutionContext != nil {
+		return nil
+	}
+	if gen.Options == nil {
+		return Object()
+	}
+	return gen.Options
+}
+
 // _core_program_signature is an AxGen's or AxAgent's signature text. Any other
 // program (a nested flow, a custom program) has none, and its undeclared step
 // is a barrier.
@@ -3292,6 +3303,13 @@ type AxSignature struct {
 	Description string
 	Inputs      []Field
 	Outputs     []Field
+}
+
+func (s AxSignature) IsDecisionModelCompatible() bool {
+	return coreTruthy(mustCore(decision_signature_compatible(s)))
+}
+func (f Field) IsDecisionModelCompatible() bool {
+	return coreTruthy(mustCore(decision_field_compatible(f)))
 }
 
 func S(signature string) AxSignature { return NewSignature(signature) }
@@ -9318,6 +9336,18 @@ func (g *AxGen) EvaluateOptimization(client AIClient, dataset Value, candidateMa
 	return mustCore(_build_optimization_eval_result(rows, candidate, phase))
 }
 
+var flowDecision struct {
+	sync.RWMutex
+	key string
+}
+
+// SetDecisionModel selects a default decision service key. An empty key resets it.
+func SetDecisionModel(key string) {
+	flowDecision.Lock()
+	defer flowDecision.Unlock()
+	flowDecision.key = key
+}
+
 type AxFlow struct {
 	State                 map[string]Value
 	Steps                 Value
@@ -9338,7 +9368,8 @@ func NewFlow(source Value, bindings ...map[string]Value) *AxFlow {
 		options = stripRuntimeHooks(options)
 		resolved["options"] = options
 		state := asMap(mustCore(_flow_from_mermaid(text, resolved)))
-		state["mermaidPercent"] = "%"
+		state["cache_namespace"] = fmt.Sprintf("%016x%016x",rand.Uint64(),rand.Uint64())
+    state["mermaidPercent"] = "%"
 		state["mermaidOpenBrace"] = "{"
 		state["mermaidCloseBrace"] = "}"
 		state["steps"] = hydrateMermaidSteps(coreGet(state, "steps", Array()), resolved)
@@ -9352,7 +9383,8 @@ func NewFlow(source Value, bindings ...map[string]Value) *AxFlow {
 	hooks := runtimeHooksFromOptions(options)
 	options = stripRuntimeHooks(options)
 	state := asMap(mustCore(_flow_factory(options)))
-	state["mermaidPercent"] = "%"
+	state["cache_namespace"] = fmt.Sprintf("%016x%016x",rand.Uint64(),rand.Uint64())
+    state["mermaidPercent"] = "%"
 	state["mermaidOpenBrace"] = "{"
 	state["mermaidCloseBrace"] = "}"
 	executionContext, contextErr := ResolveAxExecutionContext(options, nil)
@@ -9369,6 +9401,65 @@ func (f *AxFlow) SetRateLimiter(limiter AxRateLimiter) *AxFlow {
 }
 func (f *AxFlow) SetTracer(tracer AxTracer) *AxFlow { f.RuntimeHooks.Tracer = tracer; return f }
 func (f *AxFlow) SetMeter(meter AxMeter) *AxFlow    { f.RuntimeHooks.Meter = meter; return f }
+func (f *AxFlow) addFlowStep(kind, name string, program Value, options map[string]Value) *AxFlow {
+	step := mustCore(_flow_step(kind, name, program, options))
+	mustCore(_flow_add_step(f.State, step))
+	f.Steps = coreGet(f.State, "steps", Array())
+	return f
+}
+
+func (f *AxFlow) Map(name string, mapper func(map[string]Value) Value) *AxFlow {
+	return f.addFlowStep("map", name, mapper, Object())
+}
+
+func (f *AxFlow) Derive(name, input string, transform func(Value) Value) *AxFlow {
+	mapper := func(state map[string]Value) Value { return Object("__derived", transform(state["__item"])) }
+	return f.addFlowStep("derive", name, mapper, Object("reads", Array(input)))
+}
+
+func (f *AxFlow) Branch(name string, predicate func(map[string]Value) Value, cases ...FlowCase) *AxFlow {
+	branches := MutableArray()
+	for _, c := range cases {
+		branches = coreAppend(branches, Object("when", c.When, "steps", c.Body.Steps)).(*AxArray)
+	}
+	return f.addFlowStep("branch", name, nil, Object("predicate", predicate, "branches", branches))
+}
+
+type FlowCase struct {
+	When Value
+	Body *AxFlow
+}
+
+func (f *AxFlow) While(name string, condition func(map[string]Value) bool, body *AxFlow, limit int) *AxFlow {
+	return f.addFlowStep("while", name, nil, Object("condition", condition, "steps", body.Steps, "maxIterations", limit))
+}
+
+func (f *AxFlow) Feedback(name string, condition func(map[string]Value) bool, body *AxFlow, limit int) *AxFlow {
+	return f.addFlowStep("feedback", name, nil, Object("condition", condition, "steps", body.Steps, "maxIterations", limit))
+}
+
+func (f *AxFlow) Parallel(branches ...*AxFlow) *AxFlow {
+	steps := MutableArray()
+	for i, branch := range branches {
+		step := mustCore(_flow_step("execute", fmt.Sprintf("branch%d", i), branch, Object()))
+		steps = coreAppend(steps, step).(*AxArray)
+	}
+	return f.addFlowStep("parallel", fmt.Sprintf("_parallel%d", len(asSlice(f.Steps))), nil, Object("steps", steps))
+}
+
+func (f *AxFlow) Merge(name string, combine func([]Value) Value) *AxFlow {
+	mapper := func(state map[string]Value) Value { return combine(asSlice(state["_parallelResults"])) }
+	return f.addFlowStep("parallelMerge", name, mapper, Object())
+}
+
+func (f *AxFlow) NodeExtended(name, base string, extensions, options map[string]Value) *AxFlow {
+	signature := display(mustCore(flow_extended_signature(base, extensions)))
+	return f.Execute(name, NewAx(signature, options), options)
+}
+func (f *AxFlow) Nx(name, base string, extensions, options map[string]Value) *AxFlow {
+	return f.NodeExtended(name, base, extensions, options)
+}
+
 func (f *AxFlow) Execute(name string, program AxProgram, options map[string]Value) *AxFlow {
 	if options == nil {
 		options = Object()
@@ -9459,6 +9550,11 @@ func (f *AxFlow) forward(ctx context.Context, client AIClient, values map[string
 }
 func (f *AxFlow) forwardWithHooks(ctx context.Context, client AIClient, values map[string]Value, options map[string]Value, hooks AxRuntimeHooks) (out Value, err error) {
 	options = stripRuntimeHooks(options)
+	flowDecision.RLock()
+	if flowDecision.key != "" {
+		options["_ax_global_decision"] = flowDecision.key
+	}
+	flowDecision.RUnlock()
     if err := checkProgramExecution(ctx, "flow", client, f.Options, options, display(coreGet(f.State,"program_id","root.flow")), false); err != nil { return nil, err }
 	// As in TypeScript, the flow reads its cache before its span and metrics,
 	// so a hit runs no node and records neither (@flow_cache_lookup_impl). On
@@ -11844,7 +11940,10 @@ func objectCallMethod(target Value, method string, arg Value, rest ...Value) (Va
 		}
 	}
 	if method == "call" {
-		if fn, ok := target.(func(map[string]Value) Value); ok {
+		if condition, ok := target.(func(map[string]Value) bool); ok {
+            return condition(asMap(arg)), nil
+        }
+        if fn, ok := target.(func(map[string]Value) Value); ok {
 			return fn(asMap(arg)), nil
 		}
 		if picker, ok := target.(AxResultPicker); ok {
@@ -17797,7 +17896,7 @@ func conformanceBuildFlowStep(spec map[string]Value, fixture map[string]Value) V
 	if condition := coreGet(spec, "condition", nil); condition != nil {
 		coreSet(options, "condition", conformanceFlowConditionFromSpec(condition))
 	}
-	if kind == "branch" || kind == "while" || kind == "feedback" {
+	if kind == "branch" || kind == "while" || kind == "feedback" || kind == "parallel" {
 		if branches := coreGet(spec, "branches", nil); branches != nil {
 			outBranches := MutableArray()
 			for _, rawBranch := range asSlice(branches) {
@@ -17828,7 +17927,7 @@ func conformanceBuildFlowStep(spec map[string]Value, fixture map[string]Value) V
 		}
 		return mustCore(_flow_step(kind, name, mapper, options))
 	}
-	if kind == "parallel" || kind == "parallelMerge" {
+	if kind == "parallelMerge" {
 		return mustCore(_flow_step(kind, name, nil, options))
 	}
 	stepOptions := cloneMap(asMap(coreGet(spec, "forward_options", Object())))
@@ -17857,6 +17956,7 @@ func conformanceBuildFlowStep(spec map[string]Value, fixture map[string]Value) V
 			// The node's own run control, a constructor default.
 			coreSet(options, "control", conformanceNodeControl)
 		}
+		if ext:=spec["extensions"];ext!=nil {signature=display(mustCore(flow_extended_signature(signature,ext)))}
 		child = NewAx(signature, options)
 	}
 	return mustCore(_flow_step(kind, name, child, stepOptions))

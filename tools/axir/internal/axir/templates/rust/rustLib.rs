@@ -1125,6 +1125,9 @@ pub struct Field {
 }
 
 impl Field {
+    pub fn is_decision_model_compatible(&self) -> bool {
+        core_field_value(self).and_then(|field| decision_field_compatible(&[field])).is_ok_and(|v| core_truthy(&v))
+    }
     pub fn new(name: impl Into<String>, field_type: FieldType) -> Self {
         let name = name.into();
         Self {
@@ -1147,6 +1150,9 @@ pub struct AxSignature {
 }
 
 impl AxSignature {
+    pub fn is_decision_model_compatible(&self) -> bool {
+        core_signature_value(self).and_then(|sig| decision_signature_compatible(&[sig])).is_ok_and(|v| core_truthy(&v))
+    }
     pub fn parse(spec: &str) -> AxResult<Self> {
         let parsed = parse_signature(&[CoreValue::from(spec)])?;
         validate_signature(&[parsed.clone()])?;
@@ -7772,6 +7778,36 @@ pub struct AxFlow {
     runtime_hooks: AxRuntimeHooks,
 }
 
+static FLOW_DECISION: Mutex<Option<String>> = Mutex::new(None);
+static FLOW_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+
+pub fn set_decision_model(key: Option<String>) {
+    *FLOW_DECISION.lock().unwrap() = key;
+}
+
+fn init_flow_namespace(state:&CoreValue) {
+    let id = format!("{:?}-{}",std::time::SystemTime::now(), FLOW_SEQUENCE.fetch_add(1,Ordering::Relaxed));
+    core_set(state,CoreValue::from("cache_namespace"),CoreValue::from(id.as_str())).unwrap();
+}
+
+struct FlowCallback(Box<dyn Fn(Value) -> Value>);
+impl CoreHost for FlowCallback {
+    fn host_type(&self) -> &'static str {
+        "FlowCallback"
+    }
+    fn call_method(&self, name: &str, args: &[CoreValue]) -> AxResult<CoreValue> {
+        if name != "call" {
+            return Err(AxError::runtime("invalid flow callback method"));
+        }
+        Ok(core_value_from_json(&(self.0)(core_value_to_json(
+            &core_arg(args, 0),
+        ))))
+    }
+}
+fn flow_callback(f: impl Fn(Value) -> Value + 'static) -> CoreValue {
+    CoreValue::Host(Rc::new(FlowCallback(Box::new(f))))
+}
+
 pub fn flow(source: &str) -> AxFlow {
     if source.trim_start().starts_with("flowchart ") || source.trim_start().starts_with("graph ") {
         return flow_with_bindings(source, Value::Object(serde_json::Map::new()));
@@ -7779,6 +7815,7 @@ pub fn flow(source: &str) -> AxFlow {
     let options = CoreValue::new_map();
     let _ = core_set(&options, CoreValue::from("id"), CoreValue::from(source));
     let state = _flow_factory(&[options]).unwrap_or_else(|_| CoreValue::new_map());
+    init_flow_namespace(&state);
     let _ = core_set(&state, CoreValue::from("mermaidPercent"), CoreValue::from("%"));
     let _ = core_set(&state, CoreValue::from("mermaidOpenBrace"), CoreValue::from("{"));
     let _ = core_set(&state, CoreValue::from("mermaidCloseBrace"), CoreValue::from("}"));
@@ -7793,6 +7830,7 @@ pub fn flow_with_bindings(source: &str, bindings: Value) -> AxFlow {
     let binding_core = core_value_from_json(&bindings);
     let state = _flow_from_mermaid(&[CoreValue::from(source), binding_core.clone()])
         .unwrap_or_else(|error| panic!("{}", error.message));
+    init_flow_namespace(&state);
     let _ = core_set(&state, CoreValue::from("mermaidPercent"), CoreValue::from("%"));
     let _ = core_set(&state, CoreValue::from("mermaidOpenBrace"), CoreValue::from("{"));
     let _ = core_set(&state, CoreValue::from("mermaidCloseBrace"), CoreValue::from("}"));
@@ -7847,6 +7885,147 @@ pub fn flow_with_execution_context(id: &str, context: AxExecutionContext) -> AxF
 }
 
 impl AxFlow {
+    pub fn with_decision_model(self, model: impl Into<Value>) -> Self {
+        let options = core_get(
+            &self.state,
+            &CoreValue::from("options"),
+            CoreValue::new_map(),
+        );
+        core_set(
+            &options,
+            CoreValue::from("decisionModel"),
+            core_value_from_json(&model.into()),
+        )
+        .unwrap();
+        self
+    }
+    fn steps(&self) -> CoreValue {
+        core_get(
+            &self.state,
+            &CoreValue::from("steps"),
+            CoreValue::new_list(),
+        )
+    }
+    fn add_step(self, kind: &str, name: &str, program: CoreValue, options: CoreValue) -> Self {
+        let step = _flow_step(&[
+            CoreValue::from(kind),
+            CoreValue::from(name),
+            program,
+            options,
+        ])
+        .expect("invalid flow step");
+        _flow_add_step(&[self.state.clone(), step]).expect("invalid flow graph");
+        self
+    }
+    pub fn map(self, name: &str, mapper: impl Fn(Value) -> Value + 'static) -> Self {
+        self.add_step("map", name, flow_callback(mapper), CoreValue::new_map())
+    }
+    pub fn derive(
+        self,
+        name: &str,
+        input: &str,
+        transform: impl Fn(Value) -> Value + 'static,
+    ) -> Self {
+        self.add_step(
+            "derive",
+            name,
+            flow_callback(move |s| json!({"__derived":transform(s["__item"].clone())})),
+            core_value_from_json(&json!({"reads":[input]})),
+        )
+    }
+    pub fn branch(
+        self,
+        name: &str,
+        predicate: impl Fn(Value) -> Value + 'static,
+        cases: Vec<(Value, AxFlow)>,
+    ) -> Self {
+        let branches = CoreValue::new_list();
+        for (value, body) in cases {
+            let case = core_value_from_json(&json!({"when":value}));
+            core_set(&case, CoreValue::from("steps"), body.steps()).unwrap();
+            core_append(&branches, case).unwrap();
+        }
+        let options = CoreValue::new_map();
+        core_set(&options, CoreValue::from("branches"), branches).unwrap();
+        core_set(
+            &options,
+            CoreValue::from("predicate"),
+            flow_callback(predicate),
+        )
+        .unwrap();
+        self.add_step("branch", name, CoreValue::Null, options)
+    }
+    fn loop_step(
+        self,
+        kind: &str,
+        name: &str,
+        condition: impl Fn(Value) -> bool + 'static,
+        body: AxFlow,
+        limit: usize,
+    ) -> Self {
+        let options = core_value_from_json(&json!({"maxIterations":limit}));
+        core_set(
+            &options,
+            CoreValue::from("condition"),
+            flow_callback(move |s| json!(condition(s))),
+        )
+        .unwrap();
+        core_set(&options, CoreValue::from("steps"), body.steps()).unwrap();
+        self.add_step(kind, name, CoreValue::Null, options)
+    }
+    pub fn while_loop(
+        self,
+        name: &str,
+        condition: impl Fn(Value) -> bool + 'static,
+        body: AxFlow,
+        limit: usize,
+    ) -> Self {
+        self.loop_step("while", name, condition, body, limit)
+    }
+    pub fn feedback(
+        self,
+        name: &str,
+        condition: impl Fn(Value) -> bool + 'static,
+        body: AxFlow,
+        limit: usize,
+    ) -> Self {
+        self.loop_step("feedback", name, condition, body, limit)
+    }
+    pub fn parallel(self, branches: Vec<AxFlow>) -> Self {
+        let steps = CoreValue::new_list();
+        for (i, branch) in branches.into_iter().enumerate() {
+            let step = _flow_step(&[
+                CoreValue::from("execute"),
+                CoreValue::from(format!("branch{i}").as_str()),
+                FlowHost::new(branch),
+                CoreValue::new_map(),
+            ])
+            .unwrap();
+            core_append(&steps, step).unwrap();
+        }
+        let options = CoreValue::new_map();
+        core_set(&options, CoreValue::from("steps"), steps).unwrap();
+        let name = format!("_parallel{}", core_iter(&self.steps()).unwrap().len());
+        self.add_step("parallel", &name, CoreValue::Null, options)
+    }
+    pub fn merge(self, name: &str, combine: impl Fn(Value) -> Value + 'static) -> Self {
+        self.add_step(
+            "parallelMerge",
+            name,
+            flow_callback(move |s| combine(s["_parallelResults"].clone())),
+            CoreValue::new_map(),
+        )
+    }
+    pub fn node_extended(self, name: &str, base: &str, extensions: Value) -> AxResult<Self> {
+        let sig =
+            flow_extended_signature(&[CoreValue::from(base), core_value_from_json(&extensions)])?
+                .text();
+        Ok(self.execute(name, ax(&sig)?))
+    }
+    pub fn nx(self, name: &str, base: &str, extensions: Value) -> AxResult<Self> {
+        self.node_extended(name, base, extensions)
+    }
+
     pub fn owned_worker_factory(&self)->Option<Box<dyn FnOnce()->AxFlow+Send>> {
         if self.execution_context.is_some(){return None;}
         let state=owned_core_factory(&self.state)?;let hooks=self.runtime_hooks.clone();
@@ -7926,6 +8105,11 @@ impl AxFlow {
         options: impl Into<AxForwardOptions>,
     ) -> AxResult<Value> {
         session::with_control(options.into(), |options| {
+        let mut options=options;
+        if let Some(key) = FLOW_DECISION.lock().unwrap().clone() {
+            if options.is_null() {options=json!({});}
+            options["_ax_global_decision"]=json!(key);
+        }
         let configured = core_value_to_json(&core_get(&self.state, &CoreValue::from("options"), CoreValue::Null));
         let id = core_get(&self.state, &CoreValue::from("program_id"), CoreValue::from("root.flow")).text();
         check_program_execution("flow", client, &configured, &options, &id, false)?;
@@ -16480,7 +16664,7 @@ fn conformance_build_flow_step(step: &Value, fixture: &Value) -> AxResult<CoreVa
         options = json!({});
     }
     match kind {
-        "branch" | "while" | "feedback" => {
+        "branch" | "while" | "feedback" | "parallel" => {
             let options_core = core_value_from_json(&options);
             if let Some(predicate) = step.get("predicate") {
                 core_set(
@@ -16537,7 +16721,7 @@ fn conformance_build_flow_step(step: &Value, fixture: &Value) -> AxResult<CoreVa
                 core_value_from_json(&options),
             ])
         }
-        "parallel" | "parallelMerge" => _flow_step(&[
+        "parallelMerge" => _flow_step(&[
             CoreValue::from(kind),
             CoreValue::from(name),
             CoreValue::Null,
@@ -16551,6 +16735,11 @@ fn conformance_build_flow_step(step: &Value, fixture: &Value) -> AxResult<CoreVa
                 .or_else(|| fixture.get("signature"))
                 .and_then(Value::as_str)
                 .unwrap_or("question:string -> answer:string");
+            let extended;
+            let signature = if let Some(ext) = step.get("extensions") {
+                extended = flow_extended_signature(&[CoreValue::from(signature), core_value_from_json(ext)])?.text();
+                extended.as_str()
+            } else { signature };
             let mut step_options = step
                 .get("forward_options")
                 .cloned()
@@ -27187,6 +27376,22 @@ fn core_program_components(args: &[CoreValue]) -> Result<CoreValue, AxError> {
         Some(result) => result,
         None => Ok(CoreValue::new_list()),
     }
+}
+
+fn core_flow_generator_options(args: &[CoreValue]) -> AxResult<CoreValue> {
+    if let CoreValue::Host(host) = core_arg(args, 0) {
+        if let Some(gen) = host.stage_gen_rc() {
+            let gen = gen.borrow();
+            if gen.tools.is_empty() && gen.execution_context.is_none() {
+                return Ok(if gen.options.is_object() {
+                    core_value_from_json(&gen.options)
+                } else {
+                    CoreValue::new_map()
+                });
+            }
+        }
+    }
+    Ok(CoreValue::Null)
 }
 
 // An AxGen's or AxAgent's signature text. Any other program (a nested flow, a

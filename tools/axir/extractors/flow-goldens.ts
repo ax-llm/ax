@@ -2,6 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { AxMockAIService } from '../../../src/ax/ai/mock/api.js';
 import type { AxAIService } from '../../../src/ax/ai/types.js';
+import { ai } from '../../../src/ax/ai/wrap.js';
 import { AxGen } from '../../../src/ax/dsp/generate.js';
 import { runControl } from '../../../src/ax/dsp/runControl.js';
 import { AxSignature, f } from '../../../src/ax/dsp/sig.js';
@@ -266,35 +267,197 @@ const writeExecutionRuntimeFixtures = async () => {
     expected_request_contains: ['gpt-flow-fixture'],
   });
 
+  const parallelInput = { question: 'parallel?' };
+  const observed = await flow<typeof parallelInput>()
+    .node(
+      'left',
+      new ScriptedProgram('question:string -> left:string', { left: 'yes' })
+    )
+    .node(
+      'right',
+      new ScriptedProgram('question:string -> right:string', { right: 'no' })
+    )
+    .parallel([
+      (branch) => branch.execute('left', (s) => s),
+      (branch) => branch.execute('right', (s) => s),
+    ])
+    .merge('combined', (a: any, b: any) => [a.leftResult, b.rightResult])
+    .returns((s) => ({ combined: s.combined }))
+    .forward(new AxMockAIService(), parallelInput);
   writeFixture(flowDir, 'explicit-parallel-merge-execution.json', {
     kind: 'flow',
     name: 'explicit-parallel-merge-execution',
-    source: source('explicit-parallel-merge-execution', {
-      rule: 'Explicit parallel and merge are barriers but still shape state deterministically.',
-    }),
-    input: { question: 'parallel?' },
+    source: source('explicit-parallel-merge-execution', { output: observed }),
+    input: parallelInput,
     steps: [
       {
         kind: 'parallel',
-        name: '_parallelResults',
-        options: {
-          writes: ['_parallelResults'],
-          isBarrier: true,
-          parallel_results: [{ left: 'l' }, { right: 'r' }],
+        name: 'branches',
+        steps: [
+          {
+            kind: 'execute',
+            name: 'left',
+            signature: 'question:string -> left:string',
+          },
+          {
+            kind: 'execute',
+            name: 'right',
+            signature: 'question:string -> right:string',
+          },
+        ],
+      },
+      { kind: 'parallelMerge', name: 'combined' },
+    ],
+    responses: [{ content: 'Left: yes' }, { content: 'Right: no' }],
+    returns: { combined: 'combined' },
+    expected_output: observed,
+    expected_request_count: 2,
+  });
+
+  const input = { ticket: 'Checkout failed' };
+  for (const test of [
+    { id: 'default' },
+    { id: 'override', override: 'alternate-service' },
+    { id: 'disabled', override: false },
+    { id: 'pinned', pin: 'pinned-service' },
+    { id: 'mixed', mixed: true },
+    { id: 'typesafe', provider: 'typesafe' },
+    { id: 'array', array: true },
+  ] as const) {
+    const name = `decision-route-${test.id}`;
+    const called: string[] = [];
+    const mixed = 'mixed' in test;
+    const array = 'array' in test;
+    const content = mixed
+      ? 'Urgent: true\nReply: Checking'
+      : array
+        ? 'Urgent: [true]'
+        : 'Urgent: true';
+    const service = (key: string) =>
+      new AxMockAIService({
+        features: { functions: false, streaming: false },
+        chatResponse: async () => {
+          called.push(key);
+          return { results: [{ index: 0, content }] } as never;
+        },
+      });
+    const decision =
+      'provider' in test
+        ? { model: 'decision-service', provider: test.provider }
+        : 'decision-service';
+    const override = 'override' in test ? test.override : undefined;
+    const signature = mixed
+      ? 'ticket:string -> urgent:boolean, reply:string'
+      : array
+        ? 'ticket:string -> urgent:boolean[]'
+        : 'ticket:string -> urgent:boolean';
+    const nodeOptions = 'pin' in test ? { model: test.pin } : {};
+    const output = await flow<typeof input>({
+      decisionModel: service('decision-service'),
+    })
+      .node('triage', signature)
+      .execute('triage', (s) => s, { options: nodeOptions })
+      .returns((s) => s.triageResult)
+      .forward(service('pin' in test ? test.pin : 'primary-service'), input, {
+        model: 'primary-service',
+        decisionModel: override && service(override),
+      });
+    if (called.length !== 1) throw new Error('Expected a single routed call');
+    writeFixture(flowDir, `${name}.json`, {
+      kind: 'flow',
+      name,
+      source: source(name, { called, output }),
+      input,
+      flow_options: { decisionModel: decision },
+      forward_options: { model: 'primary-service', decisionModel: override },
+      steps: [
+        {
+          kind: 'execute',
+          name: 'triage',
+          signature,
+          forward_options: nodeOptions,
+        },
+      ],
+      responses: [{ content }],
+      returns: { urgent: 'urgent', ...(mixed ? { reply: 'reply' } : {}) },
+      expected_output: output,
+      expected_request_count: 1,
+      expected_request_contains: called,
+    });
+  }
+
+  // A box is eligible by signature, but these providers cannot answer it.
+  for (const provider of [
+    'openai-decisions',
+    'google-gemini-decisions',
+  ] as const) {
+    const name = `decision-route-box-fallback-${provider}`;
+    const photo = { mimeType: 'image/png', data: 'aGVsbG8=' };
+    const content = JSON.stringify({
+      target: { top: 0.2, bottom: 0.8, left: 0.1, right: 0.7 },
+    });
+    const signature = 'photo:image -> target:box';
+    const called: string[] = [];
+    const main = new AxMockAIService({
+      features: { streaming: false, structuredOutputs: true, functions: true },
+      chatResponse: async () => {
+        called.push('primary-service');
+        return { results: [{ index: 0, content }] } as never;
+      },
+    });
+    const decisionModel = ai({
+      name: provider,
+      apiKey: 'test',
+      options: {
+        fetch: async () => {
+          throw new Error('Unexpected dispatch after failed preflight');
         },
       },
+    });
+    const output = await flow<{ photo: typeof photo }>({ decisionModel })
+      .node('locate', signature)
+      .execute('locate', (state) => ({ photo: state.photo }))
+      .returns((state) => state.locateResult)
+      .forward(main, { photo });
+    writeFixture(flowDir, `${name}.json`, {
+      kind: 'flow',
+      name,
+      source: source(name, { called, output }),
+      input: { photo },
+      flow_options: { decisionModel: { model: 'decision-service', provider } },
+      forward_options: { model: 'primary-service' },
+      steps: [{ kind: 'execute', name: 'locate', signature }],
+      responses: [{ content }],
+      returns: { target: 'target' },
+      expected_output: output,
+      expected_request_count: 1,
+      expected_request_contains: called,
+    });
+  }
+
+  const missing = 'derive-missing-input';
+  const error = await flow()
+    .derive('upper', 'absent', String)
+    .forward(new AxMockAIService(), {})
+    .then(
+      () => '',
+      (e) => e.message
+    );
+  if (!error) throw new Error('missing derive input should fail');
+  writeFixture(flowDir, `${missing}.json`, {
+    kind: 'flow',
+    name: missing,
+    source: source(missing, { error }),
+    input: {},
+    steps: [
       {
-        kind: 'parallelMerge',
-        name: 'combined',
-        options: {
-          reads: ['_parallelResults'],
-          writes: ['combined'],
-          isBarrier: true,
-        },
+        kind: 'derive',
+        name: 'upper',
+        mapper: { op: 'upper' },
+        options: { reads: ['absent'] },
       },
     ],
-    returns: { combined: 'combined' },
-    expected_output: { combined: [{ left: 'l' }, { right: 'r' }] },
+    expected_error_contains: error,
     expected_request_count: 0,
   });
 
@@ -995,8 +1158,8 @@ const writeControlFlowRuntimeFixtures = async () => {
       {
         kind: 'execute',
         name: 'reasoner',
-        extended_signature:
-          'userInput:string -> reasoning!:string, answer:string',
+        signature: 'userInput:string -> answer:string',
+        extensions: { prependOutputs: ['reasoning!:string'] },
       },
     ],
     returns: { answer: 'reasonerResult.answer' },

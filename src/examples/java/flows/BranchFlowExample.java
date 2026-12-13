@@ -1,7 +1,7 @@
 // ax-example:start
 // title: Java Branching Flow
 // group: flows
-// description: Routes a classification through follow-up flow logic backed by OpenAI.
+// description: Routes a class decision to Luna and drafts the response with Sol.
 // provider: openai
 // env: OPENAI_API_KEY, OPENAI_APIKEY
 // level: intermediate
@@ -23,14 +23,14 @@ public final class BranchFlowExample {
 
   static AxAIService client() {
     return Ax.ai("openai",
-        Map.of("api_key", apiKey(), "model", System.getenv().getOrDefault("AX_OPENAI_MODEL", "gpt-5.4-mini"), "model_config", Map.of("temperature", 0.0)));
+        Map.of("api_key", apiKey(), "model", System.getenv().getOrDefault("AX_OPENAI_MODEL", "gpt-6-sol"), "model_config", Map.of("temperature", 0.0)));
   }
 
   public static void main(String[] args) throws Exception {
     AxGen classifier = Ax.ax("request:string -> route:class \"support, sales, engineering\"");
     AxGen responder = Ax.ax("request:string, route:string -> response:string");
     AxFlow program =
-        Ax.flow(Map.of("id", "examples.branchFlow"))
+        Ax.flow(Map.of("id", "examples.branchFlow", "decisionModel", "gpt-6-luna"))
             .execute(
                 "classifier",
                 classifier,
