@@ -1164,3 +1164,59 @@ func TestRunControlSteerJoinsLaterSteps(t *testing.T) {
 		t.Fatalf("memory = %s, want the first request's messages as sent", stableStringify(memory))
 	}
 }
+
+type flowOverlapClient struct {
+	AIClient
+	arrivals chan string
+	release  chan struct{}
+}
+
+func (c *flowOverlapClient) OwnedWorkerFactory() func() AIClient {
+	return func() AIClient { return &flowOverlapClient{arrivals: c.arrivals, release: c.release} }
+}
+
+func (c *flowOverlapClient) Chat(ctx context.Context, req, opts map[string]Value) (Value, error) {
+	model := display(req["model"])
+	c.arrivals <- model
+	select {
+	case <-c.release:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-time.After(3 * time.Second):
+		return nil, fmt.Errorf("explicit branches did not overlap")
+	}
+	content := "Reply: investigating"
+	if model == "triage" {
+		content = "Urgent: true"
+	}
+	return Object("results", Array(Object("content", content, "function_calls", Array()))), nil
+}
+
+func TestExplicitFlowParallelRouting(t *testing.T) {
+	c := &flowOverlapClient{arrivals: make(chan string, 2), release: make(chan struct{})}
+	decision := NewFlow(nil).Execute("classify", NewAx("ticket:string -> urgent:boolean", nil), nil).Returns(Object("urgent", "urgent"))
+	writer := NewFlow(nil).Execute("draft", NewAx("ticket:string -> reply:string", nil), nil).Returns(Object("reply", "reply"))
+	program := NewFlow(Object("decisionModel", "triage")).Parallel(decision, writer).Merge("combined", func(branches []Value) Value {
+		return Object("urgent", coreGet(branches[0], "urgent", nil), "reply", coreGet(branches[1], "reply", nil))
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	go func() {
+		for i := 0; i < 2; i++ {
+			select {
+			case <-c.arrivals:
+			case <-ctx.Done():
+				return
+			}
+		}
+		close(c.release)
+	}()
+	out, err := program.Forward(ctx, c, Object("ticket", "Checkout"), Object("model", "writer", "stream", false, "maxSteps", 1, "validationRetries", 0, "infraRetries", 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	combined := coreGet(out, "combined", nil)
+	if coreGet(combined, "urgent", nil) != true || coreGet(combined, "reply", nil) != "investigating" {
+		t.Fatalf("wrong route or merge order: %v", out)
+	}
+}

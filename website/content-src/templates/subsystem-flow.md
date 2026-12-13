@@ -26,6 +26,72 @@ flowchart LR
   G --> H["Typed result"]
 ```
 
+## Judgments as programming primitives
+
+Start with the line of code you want to write. If it needs to know whether a
+customer is blocked, give that question a name and a return type.
+
+> “there will be more types, and they will map into programming primitives.”
+>
+> — Diogo Almeida, TypeSafe AI co-founder, [Latent Space, 58:21](https://latent.space/p/jev/)
+
+Almeida describes three ways to use a model's answer in ordinary code.
+
+| What the program needs | Ax output | How code uses it |
+| --- | --- | --- |
+| Does the customer report being blocked? | `blocked:boolean` | Test a condition with `if`. |
+| What is the ticket about? | `topic:class "checkout, delivery, returns"` | Select a handler with `switch`. |
+| How relevant is a search result? | `relevance:score "Unrelated, Partial, Direct"` | Sort results or apply a cutoff on the rubric. |
+
+> “Jev makes judgments, code makes decisions.”
+>
+> — Allie Laabs, TypeSafe, [Don’t Call It a Decision Model](https://typesafe.ai/blog/dont-call-it-a-decision-model)
+
+Suppose a customer writes “I click Pay and nothing happens.” The model can
+interpret that report. Your checkout system already knows how many payments
+failed in the last five minutes. Keep that count in code.
+
+## Automatic decision routing (TypeScript)
+
+In the [ticket example](https://github.com/ax-llm/ax/blob/main/src/examples/typescript/flows/decision-routing.ts),
+the triage node asks for `blocked:boolean(evidence, threshold 0.9)` and a
+topic. Ax keeps the probability and sets `blocked.value` when it reaches
+0.9. The application computes `escalate = blocked.value && failuresIn5m >= 5`.
+With the same model response of 0.94, four failures stay in the normal queue
+and five trigger escalation. Both cutoffs are illustrative. Test them on your
+own tickets.
+
+Configure `flow({ decisionModel })` with a TypeSafe/Jev, OpenAI Decisions or
+Gemini Decisions service and pass the writer to `forward()`. Ax routes triage
+by its output types. A separate `reply:string` node goes to the writer.
+
+Use `sig.isDecisionModelCompatible()` to check all outputs or
+`sig.getOutputFields().map(axIsDecisionModelField)` to inspect each one.
+Required scalar booleans, classes and rubric scores qualify with or without
+evidence. Jev can also locate boxes in images. Ax checks provider limits
+before dispatch. An optional, array, nested or freeform output keeps the
+whole node on the writer. Tool calls and explicit node selections retain
+their configured service.
+
+Set `axGlobals.decisionModel` for all flows, override it on a flow or a
+single run, or pass `decisionModel: false` to opt out. Run the example with
+`npm run example -- ts flows/decision-routing`.
+
+## Decision routing in Python, Go, Java, C++ and Rust
+
+Use a model name or a configured router key for `decisionModel`. For a router
+alias, pass a descriptor such as `{"model":"triage","provider":"typesafe"}` to
+check the provider's request constraints before dispatch. The alias must exist
+on the client passed to the flow. Choose the main model separately with
+`model`. A run overrides the flow default, and `false` disables routing.
+Rust uses `with_decision_model` on the builder. The other packages accept
+the setting in flow options. The branching flow example in each language
+shows the classifier and writer using separate model selections.
+
+A flow owns its cache entries. Reuse the same flow instance across calls for
+cache hits. An explicit parallel group collects results in declaration order.
+If a branch fails, the merge does not run.
+
 ## Async flow examples (TypeScript)
 
 These runnable examples use the same `flow()` and `ax()` APIs with GPT-6 Astra:

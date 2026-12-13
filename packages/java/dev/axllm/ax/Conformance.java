@@ -2047,14 +2047,14 @@ public final class Conformance {
       options.put("branches", branches);
       return Core.asMap(Core._flow_step("branch", name, null, options));
     }
-    if ("while".equals(kind) || "feedback".equals(kind)) {
-      options.put("condition", flowConditionFromSpec(step.getOrDefault("condition", options.get("condition"))));
+    if ("while".equals(kind) || "feedback".equals(kind) || "parallel".equals(kind)) {
+      if (!"parallel".equals(kind)) options.put("condition", flowConditionFromSpec(step.getOrDefault("condition", options.get("condition"))));
       List<Object> bodySteps = new ArrayList<>();
       for (Object rawChild : Core.asList(step.getOrDefault("steps", options.getOrDefault("steps", List.of())))) bodySteps.add(buildFlowStep(Core.asMap(rawChild), fixture));
       options.put("steps", bodySteps);
       return Core.asMap(Core._flow_step(kind, name, null, options));
     }
-    if ("parallel".equals(kind) || "parallelMerge".equals(kind)) return Core.asMap(Core._flow_step(kind, name, null, options));
+    if ("parallelMerge".equals(kind)) return Core.asMap(Core._flow_step(kind, name, null, options));
     Object program;
     if ("flow".equals(step.get("program"))) {
       Map<String, Object> nestedFixture = new LinkedHashMap<>();
@@ -2068,6 +2068,7 @@ public final class Conformance {
       program = Ax.agent(String.valueOf(step.getOrDefault("signature", fixture.getOrDefault("signature", "question:string -> answer:string"))), Core.asMap(step.getOrDefault("options", Map.of())));
     } else {
       String signature = String.valueOf(step.getOrDefault("extended_signature", step.getOrDefault("extendedSignature", step.getOrDefault("signature", fixture.getOrDefault("signature", "question:string -> answer:string")))));
+      if (step.containsKey("extensions")) signature = String.valueOf(Core.flow_extended_signature(signature,step.get("extensions")));
       Map<String, Object> programOptions = new LinkedHashMap<>(Core.asMap(step.getOrDefault("options", Map.of())));
       // The node's own run control, a constructor default.
       if (Core.truthy(step.get("constructor_control")) && fixture.get("_node_control") != null) programOptions.put("control", fixture.get("_node_control"));

@@ -1801,3 +1801,12 @@ No entries.
   - Completed at: 2026-12-13
   - Completed by: `working-tree`
   - Verification: `No port change needed: the Python, Java, C++, Go and Rust MCP WebSocket transports end the connection on unreadable frames and disallowed batches, and a close with no listener only reaches their lifecycle handler. TypeScript checked with webSocketTransport.test.ts and a real ws server on Node 26: main crashed the process on a server close with no listener; the fix survives it, and a non-JSON frame rejects the request and reconnects on the next send.`
+- `axir-2026-12-13-route-compatible-flow-generators-to-a-decision-service` [axflow] Route compatible flow generators to a decision service
+  - Status: done
+  - Source commit: `c468a0a02effa319b73529670ca7f3a6739fbe69`
+  - TS paths: `src/ax/dsp/decision.ts`, `src/ax/dsp/sig.ts`, `src/ax/dsp/generate.ts`, `src/ax/dsp/globals.ts`, `src/ax/flow/flow.ts`, `src/ax/flow/steps.ts`, `src/ax/flow/types.ts`
+  - Impact: Expose field and whole-signature compatibility. Resolve per-run, flow and global decisionModel with opt-out, preserve pinned nodes and tool use, preflight adapter constraints and isolate caches.
+  - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
+  - Completed at: 2026-12-13
+  - Completed by: `working-tree`
+  - Verification: `227 TypeScript flow and decision tests passed. All 75 AxFlow cases passed in Python, Java, C++, Go and Rust, including pinned and mixed nodes, overrides, opt-out and provider preflight. Direct checks covered service routing, cache isolation and concurrent branches. Fixture sync, generated package comparison, type checks and build passed. Localhost HTTP overlap tests require a sandbox that permits listening on a port.`

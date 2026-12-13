@@ -4399,8 +4399,8 @@ static Value build_flow_step(Value step, Value fixture, std::vector<std::unique_
     Core::set(options, "branches", branches);
     return Core::_flow_step(Value("branch"), Value(name), Value(), options);
   }
-  if (kind == "while" || kind == "feedback") {
-    Core::set(options, "condition", flow_condition_from_spec(Core::get(step, "condition", Core::get(options, "condition", Value::object()))));
+  if (kind == "while" || kind == "feedback" || kind == "parallel") {
+    if (kind != "parallel") Core::set(options, "condition", flow_condition_from_spec(Core::get(step, "condition", Core::get(options, "condition", Value::object()))));
     Value body_steps = Value::array();
     for (const auto& raw_child : Core::iter(Core::get(step, "steps", Core::get(options, "steps", Value::array())))) {
       Core::append(body_steps, build_flow_step(raw_child, fixture, programs, flows, agents));
@@ -4408,7 +4408,7 @@ static Value build_flow_step(Value step, Value fixture, std::vector<std::unique_
     Core::set(options, "steps", body_steps);
     return Core::_flow_step(Value(kind), Value(name), Value(), options);
   }
-  if (kind == "parallel" || kind == "parallelMerge") return Core::_flow_step(Value(kind), Value(name), Value(), options);
+  if (kind == "parallelMerge") return Core::_flow_step(Value(kind), Value(name), Value(), options);
   Value step_options = Core::map_merge(Core::get(step, "forward_options", Value::object()), options);
   if (display(Core::get(step, "program", Value(""))) == "flow") {
     Value nested = object({
@@ -4428,6 +4428,7 @@ static Value build_flow_step(Value step, Value fixture, std::vector<std::unique_
     return Core::_flow_step(Value(kind), Value(name), Core::agent_stage_ref(*agents.back()), step_options);
   }
   Value signature = Core::get(step, "extended_signature", Core::get(step, "extendedSignature", Core::get(step, "signature", Core::get(fixture, "signature", Value("question:string -> answer:string")))));
+  if (!Core::get(step,"extensions").is_null()) signature=Core::flow_extended_signature(signature,Core::get(step,"extensions"));
   Value program_options = Core::map_merge(Value::object(), Core::get(step, "options", Value::object()));
   // The node's own run control, a constructor default.
   if (Core::truthy(Core::get(step, "constructor_control", false)) && !Core::get(fixture, "_node_control").is_null()) {

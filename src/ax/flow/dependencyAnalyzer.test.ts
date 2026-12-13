@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   analyzeStateDependencies,
   analyzeStateDependencyMetadata,
+  deriveReadsState,
 } from './dependencyAnalyzer.js';
 
 describe('analyzeStateDependencies', () => {
@@ -52,6 +53,40 @@ describe('analyzeStateDependencies', () => {
 
     expect(analysis.dependencies).toEqual([]);
     expect(analysis.isSafe).toBe(false);
+  });
+
+  it('keeps mixed direct and computed reads behind a barrier', () => {
+    const key = 'dynamic';
+    expect(
+      analyzeStateDependencyMetadata(($s: any) => [$s.$price, $s[key]])
+    ).toEqual({
+      dependencies: ['$price'],
+      isSafe: false,
+    });
+    expect(
+      analyzeStateDependencyMetadata(
+        ({ price, ...rest }: any) => price + rest[key]
+      ).isSafe
+    ).toBe(false);
+    expect(
+      analyzeStateDependencyMetadata(function read(s: any) {
+        const dynamic = s[key];
+        return [s.price].map((value) => value + dynamic);
+      }).isSafe
+    ).toBe(false);
+  });
+
+  it('only schedules simple derive callbacks by their input field alone', () => {
+    expect(deriveReadsState(async (value, index) => value + index)).toBe(false);
+    expect(
+      deriveReadsState(
+        (value, index = Number(0), state = { price: 0 }) =>
+          value + index + state.price
+      )
+    ).toBe(true);
+    expect(deriveReadsState((value, ...args) => value + args[1].price)).toBe(
+      true
+    );
   });
 
   it('keeps constant mappers safe for planning', () => {

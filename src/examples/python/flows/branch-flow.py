@@ -1,7 +1,7 @@
 # ax-example:start
 # title: Python Branching Flow
 # group: flows
-# description: Routes a classification through follow-up flow logic backed by OpenAI.
+# description: Routes a class decision to Luna and drafts the response with Sol.
 # provider: openai
 # env: OPENAI_API_KEY, OPENAI_APIKEY
 # level: intermediate
@@ -20,13 +20,13 @@ if not api_key:
 client = ai(
     "openai",
     api_key=api_key,
-    model=os.getenv("AX_OPENAI_MODEL", "gpt-5.4-mini"),
+    model=os.getenv("AX_OPENAI_MODEL", "gpt-6-sol"),
     model_config={"temperature": 0},
 )
 classifier = ax('request:string -> route:class "support, sales, engineering"')
 responder = ax("request:string, route:string -> response:string")
 program = (
-    flow({"id": "examples.branchFlow"})
+    flow({"id": "examples.branchFlow", "decisionModel": "gpt-6-luna"})
     .execute(
         "classifier",
         classifier,

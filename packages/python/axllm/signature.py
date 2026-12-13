@@ -264,6 +264,9 @@ class FieldType:
 
 @dataclass
 class Field:
+    def is_decision_model_compatible(self) -> bool:
+        return decision_field_compatible(self)
+
     name: str
     type: FieldType = dataclass_field(default_factory=FieldType)
     description: str | None = None
@@ -484,6 +487,9 @@ class AxSignature:
     def get_input_fields(self): return list(self.input_fields)
     def get_output_fields(self): return list(self.output_fields)
     def get_description(self): return self.description
+
+    def is_decision_model_compatible(self) -> bool:
+        return decision_signature_compatible(self)
 
     def has_complex_fields(self) -> bool:
         return self.force_structured or _evidence_has_fields_impl(self.output_fields) or any(field.type.name == "object" or field.type.fields for field in self.output_fields)
@@ -970,6 +976,69 @@ def _box_schema_impl() -> Any:
     return schema
 
 
+def decision_field_compatible(field: Field) -> bool:
+    _core_coverage_mark("decision_field_compatible")
+    opt = _core_get(field, "is_optional", False)
+    internal = _core_get(field, "is_internal", False)
+    typ = _core_get(field, "type", None)
+    array = _core_get(typ, "is_array", False)
+    invalid = _core_or(opt, internal)
+    invalid = _core_or(invalid, array)
+    if invalid:
+        return False
+    else:
+        pass
+    kind = _core_get(typ, "name", None)
+    is_boolean = _core_eq(kind, "boolean")
+    box = _core_eq(kind, "box")
+    simple = _core_or(is_boolean, box)
+    if simple:
+        return True
+    else:
+        pass
+    score = _core_eq(kind, "score")
+    choice = _core_eq(kind, "class")
+    labelled = _core_or(score, choice)
+    other = _core_not(labelled)
+    if other:
+        return False
+    else:
+        pass
+    labels = _core_get(typ, "options", None)
+    missing = _core_is_none(labels)
+    if missing:
+        return False
+    else:
+        pass
+    count = _core_len(labels)
+    minimum = 1
+    maximum = 255
+    if score:
+        minimum = 2
+        maximum = 10
+    else:
+        pass
+    small = _core_lt(count, minimum)
+    large = _core_gt(count, maximum)
+    invalid = _core_or(small, large)
+    if invalid:
+        return False
+    else:
+        pass
+    seen = []
+    for label in labels:
+        trimmed = str(label).strip("\t\n\x0b\x0c\r \xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff")
+        blank = _core_eq(trimmed, "")
+        duplicate = _core_contains(seen, label)
+        invalid = _core_or(blank, duplicate)
+        if invalid:
+            return False
+        else:
+            pass
+        seen.append(label)
+    return True
+
+
 def _signature_value_keys_impl(typ: FieldType) -> list[Any]:
     _core_coverage_mark("_signature_value_keys_impl")
     empty_keys = []
@@ -984,12 +1053,6 @@ def _signature_value_keys_impl(typ: FieldType) -> list[Any]:
     else:
         pass
     return keys
-
-
-def parse_signature(signature: str) -> AxSignature:
-    _core_coverage_mark("parse_signature")
-    parsed = _signature_parse_impl(signature)
-    return parsed
 
 
 def _signature_validate_value_descriptions_impl(typ: FieldType, field_name: str) -> None:
@@ -1086,54 +1149,37 @@ def _box_validate_impl(value: Any, path: str) -> Any:
     return value
 
 
-def validate_signature(signature: AxSignature) -> None:
-    _core_coverage_mark("validate_signature")
-    _signature_validate_impl(signature)
-    return None
+def decision_signature_compatible(signature: AxSignature) -> bool:
+    _core_coverage_mark("decision_signature_compatible")
+    outputs = _core_get(signature, "output_fields", None)
+    for output in outputs:
+        ok = decision_field_compatible(output)
+        reject = _core_not(ok)
+        if reject:
+            return False
+        else:
+            pass
+    count = _core_len(outputs)
+    nonempty = _core_gt(count, 0)
+    return nonempty
 
 
-def _signature_input_fields(signature: AxSignature) -> list[Any]:
-    _core_coverage_mark("_signature_input_fields")
-    fields = _core_get(signature, "input_fields", None)
-    out = []
-    for field in fields:
-        type = _core_get(field, "type", None)
-        type_out = {}
-        type_name = _core_get(type, "name", "")
-        type_out["name"] = type_name
-        empty_options = []
-        type_options = _core_get(type, "options", empty_options)
-        type_out["options"] = type_options
-        item = {}
-        field_name = _core_get(field, "name", "")
-        field_optional = _core_get(field, "is_optional", False)
-        item["name"] = field_name
-        item["isOptional"] = field_optional
-        item["type"] = type_out
-        out.append(item)
-    return out
-
-
-def _signature_output_fields(signature: AxSignature) -> list[Any]:
-    _core_coverage_mark("_signature_output_fields")
-    fields = _core_get(signature, "output_fields", None)
-    out = []
-    for field in fields:
-        type = _core_get(field, "type", None)
-        type_out = {}
-        type_name = _core_get(type, "name", "")
-        type_out["name"] = type_name
-        empty_options = []
-        type_options = _core_get(type, "options", empty_options)
-        type_out["options"] = type_options
-        item = {}
-        field_name = _core_get(field, "name", "")
-        field_optional = _core_get(field, "is_optional", False)
-        item["name"] = field_name
-        item["isOptional"] = field_optional
-        item["type"] = type_out
-        out.append(item)
-    return out
+def _flow_extension_fields(fields: Any, output: bool) -> list[Any]:
+    _core_coverage_mark("_flow_extension_fields")
+    result = []
+    for item in fields:
+        text = item
+        object = _core_type_is(item, "object")
+        if object:
+            name = _core_get(item, "name", None)
+            type = _core_get(item, "type", "string")
+            kind = _core_get(type, "name", type)
+            text = _core_string_format("{}:{}", name, kind)
+        else:
+            pass
+        field = _signature_parse_field_impl(text, output)
+        result.append(field)
+    return result
 
 
 def _signature_parse_value_description_impl(raw: str, field_name: str, key: str) -> str:
@@ -1170,6 +1216,45 @@ def _evidence_is_type_impl(typ: FieldType) -> bool:
     return result
 
 
+def flow_extended_signature(base: str, extensions: Any) -> str:
+    _core_coverage_mark("flow_extended_signature")
+    legacy = _core_get(extensions, "extended_signature", base)
+    text = _core_get(extensions, "extendedSignature", legacy)
+    signature = parse_signature(text)
+    empty = []
+    attrs = {}
+    description = _core_get(signature, "description", None)
+    attrs["description"] = description
+    prepend_inputs_snake = _core_get(extensions, "prepend_inputs", empty)
+    prepend_inputs = _core_get(extensions, "prependInputs", prepend_inputs_snake)
+    prepend_inputs_list = _flow_extension_fields(prepend_inputs, False)
+    append_inputs_snake = _core_get(extensions, "append_inputs", empty)
+    append_inputs = _core_get(extensions, "appendInputs", append_inputs_snake)
+    append_inputs_list = _flow_extension_fields(append_inputs, False)
+    inputs = _core_get(signature, "input_fields", None)
+    for field in inputs:
+        prepend_inputs_list.append(field)
+    for field in append_inputs_list:
+        prepend_inputs_list.append(field)
+    attrs["inputs"] = prepend_inputs_list
+    prepend_outputs_snake = _core_get(extensions, "prepend_outputs", empty)
+    prepend_outputs = _core_get(extensions, "prependOutputs", prepend_outputs_snake)
+    prepend_outputs_list = _flow_extension_fields(prepend_outputs, True)
+    append_outputs_snake = _core_get(extensions, "append_outputs", empty)
+    append_outputs = _core_get(extensions, "appendOutputs", append_outputs_snake)
+    append_outputs_list = _flow_extension_fields(append_outputs, True)
+    outputs = _core_get(signature, "output_fields", None)
+    for field in outputs:
+        prepend_outputs_list.append(field)
+    for field in append_outputs_list:
+        prepend_outputs_list.append(field)
+    attrs["outputs"] = prepend_outputs_list
+    extended = _core_record_new("AxSignature", attrs)
+    validate_signature(extended)
+    rendered = signature_to_string(extended)
+    return rendered
+
+
 def _evidence_has_fields_impl(fields: list[Any]) -> bool:
     _core_coverage_mark("_evidence_has_fields_impl")
     for field in fields:
@@ -1191,64 +1276,6 @@ def _evidence_has_fields_impl(fields: list[Any]) -> bool:
         else:
             pass
     return False
-
-
-def _signature_parse_impl(signature: str) -> AxSignature:
-    _core_coverage_mark("_signature_parse_impl")
-    text = str(signature).strip("\t\n\x0b\x0c\r \xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff")
-    text_len = _core_len(text)
-    is_empty = _core_eq(text_len, 0)
-    if is_empty:
-        error = _core_signature_error("Empty signature provided")
-        raise error
-    else:
-        pass
-    prefix = _core_string_consume_optional_quoted_prefix(text)
-    description = _core_get(prefix, "value", None)
-    rest = _core_get(prefix, "rest", None)
-    body = str(rest).strip("\t\n\x0b\x0c\r \xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff")
-    arrow = _core_string_find_outside_quotes(body, "->")
-    missing_arrow = _core_lt(arrow, 0)
-    if missing_arrow:
-        open_brace = _core_string_find_outside_quotes(body, "{")
-        brace_missing = _core_lt(open_brace, 0)
-        has_open_brace = _core_not(brace_missing)
-        if has_open_brace:
-            error = _core_signature_error("unbalanced \"{\" in object type")
-            raise error
-        else:
-            pass
-        error = _core_signature_error("Expected \"->\"")
-        raise error
-    else:
-        pass
-    left_raw = _core_string_slice(body, 0, arrow)
-    left = str(left_raw).strip("\t\n\x0b\x0c\r \xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff")
-    right_start = _core_add(arrow, 2)
-    right_raw = _core_string_slice(body, right_start)
-    right = str(right_raw).strip("\t\n\x0b\x0c\r \xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff")
-    left_len = _core_len(left)
-    left_empty = _core_eq(left_len, 0)
-    if left_empty:
-        error = _core_signature_error("No input fields specified")
-        raise error
-    else:
-        pass
-    right_len = _core_len(right)
-    right_empty = _core_eq(right_len, 0)
-    if right_empty:
-        error = _core_signature_error("No output fields specified")
-        raise error
-    else:
-        pass
-    inputs = _signature_parse_fields_impl(left, False)
-    outputs = _signature_parse_fields_impl(right, True)
-    attrs = {}
-    attrs["inputs"] = inputs
-    attrs["outputs"] = outputs
-    attrs["description"] = description
-    parsed = _core_record_new("AxSignature", attrs)
-    return parsed
 
 
 def _signature_parse_class_descriptions_impl(raw: str, field_name: str) -> Any:
@@ -1413,21 +1440,10 @@ def _evidence_validate_type_impl(typ: FieldType) -> None:
     return None
 
 
-def _signature_parse_fields_impl(text: str, output: bool) -> list[Any]:
-    _core_coverage_mark("_signature_parse_fields_impl")
-    parts = _core_string_split_top_level(text, ",")
-    fields = []
-    for part in parts:
-        trimmed = str(part).strip("\t\n\x0b\x0c\r \xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff")
-        empty = _core_eq(trimmed, "")
-        if empty:
-            error = _core_signature_error("Unexpected content after signature")
-            raise error
-        else:
-            pass
-        field = _signature_parse_field_impl(part, output)
-        fields.append(field)
-    return fields
+def parse_signature(signature: str) -> AxSignature:
+    _core_coverage_mark("parse_signature")
+    parsed = _signature_parse_impl(signature)
+    return parsed
 
 
 def _signature_render_value_descriptions_impl(typ: FieldType) -> list[Any]:
@@ -1456,10 +1472,32 @@ def _signature_render_value_descriptions_impl(typ: FieldType) -> list[Any]:
     return entries
 
 
-def _signature_parse_field_impl(raw: str, output: bool) -> Field:
-    _core_coverage_mark("_signature_parse_field_impl")
-    field = _signature_parse_field_common_impl(raw, output, False, "")
-    return field
+def validate_signature(signature: AxSignature) -> None:
+    _core_coverage_mark("validate_signature")
+    _signature_validate_impl(signature)
+    return None
+
+
+def _signature_input_fields(signature: AxSignature) -> list[Any]:
+    _core_coverage_mark("_signature_input_fields")
+    fields = _core_get(signature, "input_fields", None)
+    out = []
+    for field in fields:
+        type = _core_get(field, "type", None)
+        type_out = {}
+        type_name = _core_get(type, "name", "")
+        type_out["name"] = type_name
+        empty_options = []
+        type_options = _core_get(type, "options", empty_options)
+        type_out["options"] = type_options
+        item = {}
+        field_name = _core_get(field, "name", "")
+        field_optional = _core_get(field, "is_optional", False)
+        item["name"] = field_name
+        item["isOptional"] = field_optional
+        item["type"] = type_out
+        out.append(item)
+    return out
 
 
 def _signature_describe_field_values_impl(field: Field) -> Any:
@@ -1492,6 +1530,248 @@ def _signature_describe_field_values_impl(field: Field) -> Any:
         pass
     out = _core_string_join("\n", parts)
     return out
+
+
+def _signature_output_fields(signature: AxSignature) -> list[Any]:
+    _core_coverage_mark("_signature_output_fields")
+    fields = _core_get(signature, "output_fields", None)
+    out = []
+    for field in fields:
+        type = _core_get(field, "type", None)
+        type_out = {}
+        type_name = _core_get(type, "name", "")
+        type_out["name"] = type_name
+        empty_options = []
+        type_options = _core_get(type, "options", empty_options)
+        type_out["options"] = type_options
+        item = {}
+        field_name = _core_get(field, "name", "")
+        field_optional = _core_get(field, "is_optional", False)
+        item["name"] = field_name
+        item["isOptional"] = field_optional
+        item["type"] = type_out
+        out.append(item)
+    return out
+
+
+def _evidence_parse_options_impl(raw: str) -> Any:
+    _core_coverage_mark("_evidence_parse_options_impl")
+    parts = _core_string_split_top_level(raw, ",")
+    evidence = {}
+    seen = []
+    remaining = []
+    for part in parts:
+        part = str(part).strip("\t\n\x0b\x0c\r \xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff")
+        words = _core_string_words(part)
+        token = _core_list_get(words, 0, "")
+        e = _core_eq(token, "evidence")
+        t = _core_eq(token, "threshold")
+        r = _core_eq(token, "refusal")
+        modifier = _core_or(e, t)
+        modifier = _core_or(modifier, r)
+        if modifier:
+            duplicate = _core_contains(seen, token)
+            if duplicate:
+                raise RuntimeError("Duplicate evidence modifier")
+            else:
+                pass
+            seen.append(token)
+            count = _core_len(words)
+            arg = _core_list_get(words, 1, "")
+            if e:
+                bad = _core_ne(count, 1)
+                if bad:
+                    raise RuntimeError("evidence does not take an argument")
+                else:
+                    pass
+            else:
+                bad = _core_ne(count, 2)
+                if bad:
+                    raise RuntimeError("Evidence modifier requires one argument")
+                else:
+                    pass
+                if t:
+                    number = _core_json_parse(arg)
+                    evidence["threshold"] = number
+                else:
+                    evidence["onRefusal"] = arg
+        else:
+            remaining.append(part)
+    has_evidence = _core_contains(seen, "evidence")
+    has_policy = _core_truthy(seen)
+    missing_evidence = _core_not(has_evidence)
+    invalid = _core_and(has_policy, missing_evidence)
+    if invalid:
+        raise RuntimeError("threshold and refusal require the evidence modifier")
+    else:
+        pass
+    out = {}
+    if has_evidence:
+        out["evidence"] = evidence
+    else:
+        pass
+    rest = _core_string_join(", ", remaining)
+    out["rest"] = rest
+    return out
+
+
+def _signature_nested_value_descriptions_impl(fields: Any, prefix: str) -> list[Any]:
+    _core_coverage_mark("_signature_nested_value_descriptions_impl")
+    out = []
+    nested_fields = _core_fields_from_map(fields)
+    for field in nested_fields:
+        name = _core_get(field, "name", None)
+        path = _core_string_format("{}.{}", prefix, name)
+        typ = _core_get(field, "type", None)
+        keys = _signature_value_keys_impl(typ)
+        empty = {}
+        descriptions = _core_get(typ, "value_descriptions", empty)
+        for key in keys:
+            present = _core_map_contains(descriptions, key)
+            if present:
+                description = _core_get(descriptions, key, None)
+                line = _core_string_format("{} = {}: {}", path, key, description)
+                out.append(line)
+            else:
+                pass
+        children = _core_get(typ, "fields", None)
+        lines = _signature_nested_value_descriptions_impl(children, path)
+        for line in lines:
+            out.append(line)
+    return out
+
+
+def _signature_parse_impl(signature: str) -> AxSignature:
+    _core_coverage_mark("_signature_parse_impl")
+    text = str(signature).strip("\t\n\x0b\x0c\r \xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff")
+    text_len = _core_len(text)
+    is_empty = _core_eq(text_len, 0)
+    if is_empty:
+        error = _core_signature_error("Empty signature provided")
+        raise error
+    else:
+        pass
+    prefix = _core_string_consume_optional_quoted_prefix(text)
+    description = _core_get(prefix, "value", None)
+    rest = _core_get(prefix, "rest", None)
+    body = str(rest).strip("\t\n\x0b\x0c\r \xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff")
+    arrow = _core_string_find_outside_quotes(body, "->")
+    missing_arrow = _core_lt(arrow, 0)
+    if missing_arrow:
+        open_brace = _core_string_find_outside_quotes(body, "{")
+        brace_missing = _core_lt(open_brace, 0)
+        has_open_brace = _core_not(brace_missing)
+        if has_open_brace:
+            error = _core_signature_error("unbalanced \"{\" in object type")
+            raise error
+        else:
+            pass
+        error = _core_signature_error("Expected \"->\"")
+        raise error
+    else:
+        pass
+    left_raw = _core_string_slice(body, 0, arrow)
+    left = str(left_raw).strip("\t\n\x0b\x0c\r \xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff")
+    right_start = _core_add(arrow, 2)
+    right_raw = _core_string_slice(body, right_start)
+    right = str(right_raw).strip("\t\n\x0b\x0c\r \xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff")
+    left_len = _core_len(left)
+    left_empty = _core_eq(left_len, 0)
+    if left_empty:
+        error = _core_signature_error("No input fields specified")
+        raise error
+    else:
+        pass
+    right_len = _core_len(right)
+    right_empty = _core_eq(right_len, 0)
+    if right_empty:
+        error = _core_signature_error("No output fields specified")
+        raise error
+    else:
+        pass
+    inputs = _signature_parse_fields_impl(left, False)
+    outputs = _signature_parse_fields_impl(right, True)
+    attrs = {}
+    attrs["inputs"] = inputs
+    attrs["outputs"] = outputs
+    attrs["description"] = description
+    parsed = _core_record_new("AxSignature", attrs)
+    return parsed
+
+
+def _signature_output_value_descriptions_impl(fields: list[Any]) -> Any:
+    _core_coverage_mark("_signature_output_value_descriptions_impl")
+    out = {}
+    for field in fields:
+        internal = _core_get(field, "is_internal", False)
+        visible = _core_not(internal)
+        typ = _core_get(field, "type", None)
+        descriptions = _core_get(typ, "value_descriptions", None)
+        has_descriptions = _core_truthy(descriptions)
+        include = _core_and(visible, has_descriptions)
+        if include:
+            name = _core_get(field, "name", None)
+            entry = {}
+            description = _core_get(field, "description", None)
+            has_description = _core_is_not_none(description)
+            if has_description:
+                entry["description"] = description
+            else:
+                pass
+            entry["valueDescriptions"] = descriptions
+            out[name] = entry
+        else:
+            pass
+    return out
+
+
+def _evidence_render_entries_impl(typ: FieldType) -> list[Any]:
+    _core_coverage_mark("_evidence_render_entries_impl")
+    entries = []
+    evidence = _core_get(typ, "evidence", None)
+    present = _core_is_not_none(evidence)
+    if present:
+        entries.append("evidence")
+        threshold = _core_get(evidence, "threshold", None)
+        present = _core_is_not_none(threshold)
+        if present:
+            entry = _core_string_format("threshold {}", threshold)
+            entries.append(entry)
+        else:
+            pass
+        policy = _core_get(evidence, "onRefusal", None)
+        present = _core_is_not_none(policy)
+        if present:
+            entry = _core_string_format("refusal {}", policy)
+            entries.append(entry)
+        else:
+            pass
+    else:
+        pass
+    return entries
+
+
+def _signature_parse_fields_impl(text: str, output: bool) -> list[Any]:
+    _core_coverage_mark("_signature_parse_fields_impl")
+    parts = _core_string_split_top_level(text, ",")
+    fields = []
+    for part in parts:
+        trimmed = str(part).strip("\t\n\x0b\x0c\r \xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff")
+        empty = _core_eq(trimmed, "")
+        if empty:
+            error = _core_signature_error("Unexpected content after signature")
+            raise error
+        else:
+            pass
+        field = _signature_parse_field_impl(part, output)
+        fields.append(field)
+    return fields
+
+
+def _signature_parse_field_impl(raw: str, output: bool) -> Field:
+    _core_coverage_mark("_signature_parse_field_impl")
+    field = _signature_parse_field_common_impl(raw, output, False, "")
+    return field
 
 
 def _signature_parse_field_common_impl(raw: str, output: bool, nested: bool, parent: str) -> Field:
@@ -1615,145 +1895,6 @@ def _signature_parse_field_common_impl(raw: str, output: bool, nested: bool, par
     field = _core_record_new("Field", field_attrs)
     _signature_validate_field_shape_impl(field, output, nested)
     return field
-
-
-def _evidence_parse_options_impl(raw: str) -> Any:
-    _core_coverage_mark("_evidence_parse_options_impl")
-    parts = _core_string_split_top_level(raw, ",")
-    evidence = {}
-    seen = []
-    remaining = []
-    for part in parts:
-        part = str(part).strip("\t\n\x0b\x0c\r \xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff")
-        words = _core_string_words(part)
-        token = _core_list_get(words, 0, "")
-        e = _core_eq(token, "evidence")
-        t = _core_eq(token, "threshold")
-        r = _core_eq(token, "refusal")
-        modifier = _core_or(e, t)
-        modifier = _core_or(modifier, r)
-        if modifier:
-            duplicate = _core_contains(seen, token)
-            if duplicate:
-                raise RuntimeError("Duplicate evidence modifier")
-            else:
-                pass
-            seen.append(token)
-            count = _core_len(words)
-            arg = _core_list_get(words, 1, "")
-            if e:
-                bad = _core_ne(count, 1)
-                if bad:
-                    raise RuntimeError("evidence does not take an argument")
-                else:
-                    pass
-            else:
-                bad = _core_ne(count, 2)
-                if bad:
-                    raise RuntimeError("Evidence modifier requires one argument")
-                else:
-                    pass
-                if t:
-                    number = _core_json_parse(arg)
-                    evidence["threshold"] = number
-                else:
-                    evidence["onRefusal"] = arg
-        else:
-            remaining.append(part)
-    has_evidence = _core_contains(seen, "evidence")
-    has_policy = _core_truthy(seen)
-    missing_evidence = _core_not(has_evidence)
-    invalid = _core_and(has_policy, missing_evidence)
-    if invalid:
-        raise RuntimeError("threshold and refusal require the evidence modifier")
-    else:
-        pass
-    out = {}
-    if has_evidence:
-        out["evidence"] = evidence
-    else:
-        pass
-    rest = _core_string_join(", ", remaining)
-    out["rest"] = rest
-    return out
-
-
-def _signature_nested_value_descriptions_impl(fields: Any, prefix: str) -> list[Any]:
-    _core_coverage_mark("_signature_nested_value_descriptions_impl")
-    out = []
-    nested_fields = _core_fields_from_map(fields)
-    for field in nested_fields:
-        name = _core_get(field, "name", None)
-        path = _core_string_format("{}.{}", prefix, name)
-        typ = _core_get(field, "type", None)
-        keys = _signature_value_keys_impl(typ)
-        empty = {}
-        descriptions = _core_get(typ, "value_descriptions", empty)
-        for key in keys:
-            present = _core_map_contains(descriptions, key)
-            if present:
-                description = _core_get(descriptions, key, None)
-                line = _core_string_format("{} = {}: {}", path, key, description)
-                out.append(line)
-            else:
-                pass
-        children = _core_get(typ, "fields", None)
-        lines = _signature_nested_value_descriptions_impl(children, path)
-        for line in lines:
-            out.append(line)
-    return out
-
-
-def _signature_output_value_descriptions_impl(fields: list[Any]) -> Any:
-    _core_coverage_mark("_signature_output_value_descriptions_impl")
-    out = {}
-    for field in fields:
-        internal = _core_get(field, "is_internal", False)
-        visible = _core_not(internal)
-        typ = _core_get(field, "type", None)
-        descriptions = _core_get(typ, "value_descriptions", None)
-        has_descriptions = _core_truthy(descriptions)
-        include = _core_and(visible, has_descriptions)
-        if include:
-            name = _core_get(field, "name", None)
-            entry = {}
-            description = _core_get(field, "description", None)
-            has_description = _core_is_not_none(description)
-            if has_description:
-                entry["description"] = description
-            else:
-                pass
-            entry["valueDescriptions"] = descriptions
-            out[name] = entry
-        else:
-            pass
-    return out
-
-
-def _evidence_render_entries_impl(typ: FieldType) -> list[Any]:
-    _core_coverage_mark("_evidence_render_entries_impl")
-    entries = []
-    evidence = _core_get(typ, "evidence", None)
-    present = _core_is_not_none(evidence)
-    if present:
-        entries.append("evidence")
-        threshold = _core_get(evidence, "threshold", None)
-        present = _core_is_not_none(threshold)
-        if present:
-            entry = _core_string_format("threshold {}", threshold)
-            entries.append(entry)
-        else:
-            pass
-        policy = _core_get(evidence, "onRefusal", None)
-        present = _core_is_not_none(policy)
-        if present:
-            entry = _core_string_format("refusal {}", policy)
-            entries.append(entry)
-        else:
-            pass
-    else:
-        pass
-    return entries
 
 
 def _signature_parse_description_impl(raw: str, fallback: Any) -> Any:
@@ -2065,6 +2206,88 @@ def _signature_parse_type_expr_impl(raw: str, section: str, field_name: str) -> 
     is_cached = _core_get(modifier_state, "is_cached", False)
     out["is_cached"] = is_cached
     out["rest"] = rest
+    return out
+
+
+def _evidence_request_fields_impl(fields: list[Any]) -> Any:
+    _core_coverage_mark("_evidence_request_fields_impl")
+    out = {}
+    for field in fields:
+        typ = _core_get(field, "type", None)
+        decision = _evidence_is_type_impl(typ)
+        if decision:
+            entry = {}
+            name = _core_get(typ, "name", None)
+            labels = _core_get(typ, "options", None)
+            evidence = _core_get(typ, "evidence", None)
+            array = _core_get(typ, "is_array", False)
+            optional = _core_get(field, "is_optional", False)
+            entry["type"] = name
+            entry["options"] = labels
+            entry["evidence"] = evidence
+            entry["isArray"] = array
+            entry["isOptional"] = optional
+            key = _core_get(field, "name", None)
+            out[key] = entry
+        else:
+            pass
+    return out
+
+
+def _evidence_placeholder_impl(typ: FieldType) -> Any:
+    _core_coverage_mark("_evidence_placeholder_impl")
+    name = _core_get(typ, "name", None)
+    is_boolean = _core_eq(name, "boolean")
+    score = _core_eq(name, "score")
+    out = {}
+    if is_boolean:
+        out["probability"] = "<probability of true, 0 to 1>"
+    else:
+        empty = []
+        labels_raw = _core_get(typ, "options", None)
+        labels = _core_coalesce(labels_raw, empty)
+        ps = {}
+        if score:
+            ps = []
+        else:
+            pass
+        for label in labels:
+            if score:
+                ps.append("<probability, 0 to 1>")
+            else:
+                ps[label] = "<probability, 0 to 1>"
+        out["probabilities"] = ps
+    box = _core_eq(name, "box")
+    if box:
+        coordinates = {}
+        coordinates["top"] = "<top edge, 0 to 1>"
+        coordinates["bottom"] = "<bottom edge, greater than top, up to 1>"
+        coordinates["left"] = "<left edge, 0 to 1>"
+        coordinates["right"] = "<right edge, greater than left, up to 1>"
+        out = {}
+        out["box"] = coordinates
+        evidence = _core_get(typ, "evidence", None)
+        plain = _core_is_none(evidence)
+        if plain:
+            out = coordinates
+        else:
+            pass
+    else:
+        pass
+    evidence = _core_get(typ, "evidence", None)
+    policy = _core_get(evidence, "onRefusal", "throw")
+    return_policy = _core_eq(policy, "return")
+    if return_policy:
+        out["status"] = "answered"
+    else:
+        pass
+    array = _core_get(typ, "is_array", False)
+    if array:
+        wrapped = []
+        wrapped.append(out)
+        return wrapped
+    else:
+        pass
     return out
 
 
@@ -2386,123 +2609,6 @@ def _signature_parse_modifier_bag_impl(type_name: str, section: str, field_name:
     return out
 
 
-def _evidence_request_fields_impl(fields: list[Any]) -> Any:
-    _core_coverage_mark("_evidence_request_fields_impl")
-    out = {}
-    for field in fields:
-        typ = _core_get(field, "type", None)
-        decision = _evidence_is_type_impl(typ)
-        if decision:
-            entry = {}
-            name = _core_get(typ, "name", None)
-            labels = _core_get(typ, "options", None)
-            evidence = _core_get(typ, "evidence", None)
-            array = _core_get(typ, "is_array", False)
-            optional = _core_get(field, "is_optional", False)
-            entry["type"] = name
-            entry["options"] = labels
-            entry["evidence"] = evidence
-            entry["isArray"] = array
-            entry["isOptional"] = optional
-            key = _core_get(field, "name", None)
-            out[key] = entry
-        else:
-            pass
-    return out
-
-
-def _evidence_placeholder_impl(typ: FieldType) -> Any:
-    _core_coverage_mark("_evidence_placeholder_impl")
-    name = _core_get(typ, "name", None)
-    is_boolean = _core_eq(name, "boolean")
-    score = _core_eq(name, "score")
-    out = {}
-    if is_boolean:
-        out["probability"] = "<probability of true, 0 to 1>"
-    else:
-        empty = []
-        labels_raw = _core_get(typ, "options", None)
-        labels = _core_coalesce(labels_raw, empty)
-        ps = {}
-        if score:
-            ps = []
-        else:
-            pass
-        for label in labels:
-            if score:
-                ps.append("<probability, 0 to 1>")
-            else:
-                ps[label] = "<probability, 0 to 1>"
-        out["probabilities"] = ps
-    box = _core_eq(name, "box")
-    if box:
-        coordinates = {}
-        coordinates["top"] = "<top edge, 0 to 1>"
-        coordinates["bottom"] = "<bottom edge, greater than top, up to 1>"
-        coordinates["left"] = "<left edge, 0 to 1>"
-        coordinates["right"] = "<right edge, greater than left, up to 1>"
-        out = {}
-        out["box"] = coordinates
-        evidence = _core_get(typ, "evidence", None)
-        plain = _core_is_none(evidence)
-        if plain:
-            out = coordinates
-        else:
-            pass
-    else:
-        pass
-    evidence = _core_get(typ, "evidence", None)
-    policy = _core_get(evidence, "onRefusal", "throw")
-    return_policy = _core_eq(policy, "return")
-    if return_policy:
-        out["status"] = "answered"
-    else:
-        pass
-    array = _core_get(typ, "is_array", False)
-    if array:
-        wrapped = []
-        wrapped.append(out)
-        return wrapped
-    else:
-        pass
-    return out
-
-
-def _signature_parse_object_fields_impl(raw: str, section: str, parent: str) -> Any:
-    _core_coverage_mark("_signature_parse_object_fields_impl")
-    text = str(raw).strip("\t\n\x0b\x0c\r \xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff")
-    empty = _core_eq(text, "")
-    if empty:
-        message = _core_string_format("Field \"{}\": object type requires at least one field", parent)
-        error = _core_signature_error(message)
-        raise error
-    else:
-        pass
-    parts = _core_string_split_top_level(raw, ",")
-    fields = {}
-    output = _core_eq(section, "output")
-    for part in parts:
-        entry = str(part).strip("\t\n\x0b\x0c\r \xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff")
-        entry_empty = _core_eq(entry, "")
-        if entry_empty:
-            message = _core_string_format("Field \"{}\": trailing comma in object type", parent)
-            error = _core_signature_error(message)
-            raise error
-        else:
-            pass
-        field = _signature_parse_field_common_impl(entry, output, True, parent)
-        name = _core_get(field, "name", None)
-        duplicate = _core_map_contains(fields, name)
-        if duplicate:
-            message = _core_string_format("Field \"{}\": duplicate object field name \"{}\"", parent, name)
-            error = _core_signature_error(message)
-            raise error
-        else:
-            pass
-        fields[name] = field
-    return fields
-
-
 def _evidence_example_values_impl(fields: list[Any], values: Any) -> Any:
     _core_coverage_mark("_evidence_example_values_impl")
     empty = {}
@@ -2583,6 +2689,41 @@ def _evidence_example_values_impl(fields: list[Any], values: Any) -> Any:
         else:
             pass
     return out
+
+
+def _signature_parse_object_fields_impl(raw: str, section: str, parent: str) -> Any:
+    _core_coverage_mark("_signature_parse_object_fields_impl")
+    text = str(raw).strip("\t\n\x0b\x0c\r \xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff")
+    empty = _core_eq(text, "")
+    if empty:
+        message = _core_string_format("Field \"{}\": object type requires at least one field", parent)
+        error = _core_signature_error(message)
+        raise error
+    else:
+        pass
+    parts = _core_string_split_top_level(raw, ",")
+    fields = {}
+    output = _core_eq(section, "output")
+    for part in parts:
+        entry = str(part).strip("\t\n\x0b\x0c\r \xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff")
+        entry_empty = _core_eq(entry, "")
+        if entry_empty:
+            message = _core_string_format("Field \"{}\": trailing comma in object type", parent)
+            error = _core_signature_error(message)
+            raise error
+        else:
+            pass
+        field = _signature_parse_field_common_impl(entry, output, True, parent)
+        name = _core_get(field, "name", None)
+        duplicate = _core_map_contains(fields, name)
+        if duplicate:
+            message = _core_string_format("Field \"{}\": duplicate object field name \"{}\"", parent, name)
+            error = _core_signature_error(message)
+            raise error
+        else:
+            pass
+        fields[name] = field
+    return fields
 
 
 def signature_to_string(signature: AxSignature) -> str:

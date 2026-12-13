@@ -834,6 +834,7 @@ import {
   type AxDecisionResult,
   type AxEvidenceOptions,
   type AxScoreEvidence,
+  axIsDecisionModelField,
 } from './dsp/decision.js';
 import { AxEvalUtil } from './dsp/eval.js';
 import { type AxEvaluateArgs, AxTestPrompt } from './dsp/evaluate.js';
@@ -2641,6 +2642,7 @@ export {
   axGlobals,
   axGoogleGeminiLiveAudioDefaults,
   axIsAudioOutputEnabled,
+  axIsDecisionModelField,
   axIsGeminiLiveAudioModel,
   axIsGrokVoiceModel,
   axIsOpenAIChatAudioModel,

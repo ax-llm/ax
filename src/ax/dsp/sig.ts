@@ -15,6 +15,7 @@ import {
   type AxDecisionResult,
   type AxEvidenceOptions,
   type AxScoreEvidence,
+  axIsDecisionModelField,
   hasDecisionFields,
   validateDecisionField,
 } from './decision.js';
@@ -2948,6 +2949,14 @@ export class AxSignature<
 
   private _forceComplexFields = false;
   private _hasComplexFields?: boolean;
+
+  /** All outputs are native decision questions. Individual providers may impose further limits. */
+  public isDecisionModelCompatible(): boolean {
+    return (
+      this.outputFields.length > 0 &&
+      this.outputFields.every(axIsDecisionModelField)
+    );
+  }
 
   public hasComplexFields = (): boolean => {
     // Return cached value if available

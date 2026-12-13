@@ -73,6 +73,22 @@ export type AxDecisionField = {
   readonly isArray?: boolean;
   readonly isOptional?: boolean;
 };
+function validDecisionLabels(
+  labels: readonly string[] | undefined,
+  min: number,
+  max: number
+): boolean {
+  return (
+    !!labels &&
+    labels.length >= min &&
+    labels.length <= max &&
+    labels.every(
+      (label) => typeof label === 'string' && label.trim().length > 0
+    ) &&
+    new Set(labels).size === labels.length
+  );
+}
+
 export function validateDecisionField(type: {
   name?: string;
   type?: string;
@@ -107,18 +123,31 @@ export function validateDecisionField(type: {
     )
       throw new Error('onRefusal must be throw or return');
   }
-  if (
-    name === 'score' &&
-    (!type.options ||
-      type.options.length < 2 ||
-      type.options.length > 10 ||
-      type.options.some((s) => typeof s !== 'string' || !s.trim()) ||
-      new Set(type.options).size !== type.options.length)
-  )
+  if (name === 'score' && !validDecisionLabels(type.options, 2, 10))
     throw new Error(
       'Score requires 2–10 distinct, nonempty ordered rubric labels'
     );
 }
+
+/** Whether a single output can be a native decision question, with or without evidence. */
+export function axIsDecisionModelField(field: Readonly<AxField>): boolean {
+  const type = field.type;
+  if (!type || field.isOptional || field.isInternal || type.isArray)
+    return false;
+  switch (type.name) {
+    case 'boolean':
+    case 'box':
+      return true;
+    case 'class':
+      return validDecisionLabels(type.options, 1, 255);
+    case 'score':
+      return validDecisionLabels(type.options, 2, 10);
+    default:
+      return false;
+  }
+}
+
+/** @internal Fields requiring specialized decoding, including on generative providers. */
 export function isDecisionField(field: Readonly<AxField>): boolean {
   return (
     field.type?.evidence !== undefined ||

@@ -931,6 +931,11 @@ final class Core {
     if (program instanceof AxProgram axProgram) axProgram.applyOptimizedComponents(asMap(componentMap));
     return Map.of();
   }
+  static Object flowGeneratorOptions(Object program) {
+    if (!(program instanceof AxGen gen) || !gen.functions.isEmpty() || gen.executionContext != null) return null;
+    return gen.options;
+  }
+
   // An AxGen's or AxAgent's signature text. Any other program (a nested flow,
   // a custom program) has none, and its undeclared step is a barrier.
   static Object programSignature(Object program) {
@@ -1953,6 +1958,63 @@ final class Core {
     return schema;
   }
 
+  static Object decision_field_compatible(Object field) {
+    axirCoverageMark("decision_field_compatible");
+    Object opt = Core.get(field, "is_optional", Boolean.FALSE);
+    Object internal = Core.get(field, "is_internal", Boolean.FALSE);
+    Object typ = Core.get(field, "type", null);
+    Object array = Core.get(typ, "is_array", Boolean.FALSE);
+    Object invalid = Core.or(opt, internal);
+    invalid = Core.or(invalid, array);
+    if (Core.truthy(invalid)) {
+      return Boolean.FALSE;
+    }
+    Object kind = Core.get(typ, "name", null);
+    Object is_boolean = Core.eq(kind, "boolean");
+    Object box = Core.eq(kind, "box");
+    Object simple = Core.or(is_boolean, box);
+    if (Core.truthy(simple)) {
+      return Boolean.TRUE;
+    }
+    Object score = Core.eq(kind, "score");
+    Object choice = Core.eq(kind, "class");
+    Object labelled = Core.or(score, choice);
+    Object other = Core.not(labelled);
+    if (Core.truthy(other)) {
+      return Boolean.FALSE;
+    }
+    Object labels = Core.get(typ, "options", null);
+    Object missing = Core.isNone(labels);
+    if (Core.truthy(missing)) {
+      return Boolean.FALSE;
+    }
+    Object count = Core.len(labels);
+    Object minimum = 1;
+    Object maximum = 255;
+    if (Core.truthy(score)) {
+      minimum = 2;
+      maximum = 10;
+    }
+    Object small = Core.lt(count, minimum);
+    Object large = Core.gt(count, maximum);
+    invalid = Core.or(small, large);
+    if (Core.truthy(invalid)) {
+      return Boolean.FALSE;
+    }
+    Object seen = new java.util.ArrayList<Object>();
+    for (Object label : Core.iter(labels)) {
+      Object trimmed = Core.stringTrim(label);
+      Object blank = Core.eq(trimmed, "");
+      Object duplicate = Core.contains(seen, label);
+      invalid = Core.or(blank, duplicate);
+      if (Core.truthy(invalid)) {
+        return Boolean.FALSE;
+      }
+      Core.append(seen, label);
+    }
+    return Boolean.TRUE;
+  }
+
   static Object _signature_value_keys_impl(Object typ) {
     axirCoverageMark("_signature_value_keys_impl");
     Object empty_keys = new java.util.ArrayList<Object>();
@@ -1966,12 +2028,6 @@ final class Core {
       Core.append(keys, "false");
     }
     return keys;
-  }
-
-  static Object parse_signature(Object signature) {
-    axirCoverageMark("parse_signature");
-    Object parsed = Core._signature_parse_impl(signature);
-    return parsed;
   }
 
   static Object _signature_validate_value_descriptions_impl(Object typ, Object field_name) {
@@ -2061,56 +2117,37 @@ final class Core {
     return value;
   }
 
-  static Object validate_signature(Object signature) {
-    axirCoverageMark("validate_signature");
-    Core._signature_validate_impl(signature);
-    return null;
+  static Object decision_signature_compatible(Object signature) {
+    axirCoverageMark("decision_signature_compatible");
+    Object outputs = Core.get(signature, "output_fields", null);
+    for (Object output : Core.iter(outputs)) {
+      Object ok = Core.decision_field_compatible(output);
+      Object reject = Core.not(ok);
+      if (Core.truthy(reject)) {
+        return Boolean.FALSE;
+      }
+    }
+    Object count = Core.len(outputs);
+    Object nonempty = Core.gt(count, 0);
+    return nonempty;
   }
 
-  static Object _signature_input_fields(Object signature) {
-    axirCoverageMark("_signature_input_fields");
-    Object fields = Core.get(signature, "input_fields", null);
-    Object out = new java.util.ArrayList<Object>();
-    for (Object field : Core.iter(fields)) {
-      Object type = Core.get(field, "type", null);
-      Object type_out = new java.util.LinkedHashMap<String, Object>();
-      Object type_name = Core.get(type, "name", "");
-      Core.set(type_out, "name", type_name);
-      Object empty_options = new java.util.ArrayList<Object>();
-      Object type_options = Core.get(type, "options", empty_options);
-      Core.set(type_out, "options", type_options);
-      Object item = new java.util.LinkedHashMap<String, Object>();
-      Object field_name = Core.get(field, "name", "");
-      Object field_optional = Core.get(field, "is_optional", Boolean.FALSE);
-      Core.set(item, "name", field_name);
-      Core.set(item, "isOptional", field_optional);
-      Core.set(item, "type", type_out);
-      Core.append(out, item);
+  static Object _flow_extension_fields(Object fields, Object output) {
+    axirCoverageMark("_flow_extension_fields");
+    Object result = new java.util.ArrayList<Object>();
+    for (Object item : Core.iter(fields)) {
+      Object text = item;
+      Object object = Core.typeIs(item, "object");
+      if (Core.truthy(object)) {
+        Object name = Core.get(item, "name", null);
+        Object type = Core.get(item, "type", "string");
+        Object kind = Core.get(type, "name", type);
+        text = Core.stringFormat("{}:{}", name, kind);
+      }
+      Object field = Core._signature_parse_field_impl(text, output);
+      Core.append(result, field);
     }
-    return out;
-  }
-
-  static Object _signature_output_fields(Object signature) {
-    axirCoverageMark("_signature_output_fields");
-    Object fields = Core.get(signature, "output_fields", null);
-    Object out = new java.util.ArrayList<Object>();
-    for (Object field : Core.iter(fields)) {
-      Object type = Core.get(field, "type", null);
-      Object type_out = new java.util.LinkedHashMap<String, Object>();
-      Object type_name = Core.get(type, "name", "");
-      Core.set(type_out, "name", type_name);
-      Object empty_options = new java.util.ArrayList<Object>();
-      Object type_options = Core.get(type, "options", empty_options);
-      Core.set(type_out, "options", type_options);
-      Object item = new java.util.LinkedHashMap<String, Object>();
-      Object field_name = Core.get(field, "name", "");
-      Object field_optional = Core.get(field, "is_optional", Boolean.FALSE);
-      Core.set(item, "name", field_name);
-      Core.set(item, "isOptional", field_optional);
-      Core.set(item, "type", type_out);
-      Core.append(out, item);
-    }
-    return out;
+    return result;
   }
 
   static Object _signature_parse_value_description_impl(Object raw, Object field_name, Object key) {
@@ -2146,6 +2183,49 @@ final class Core {
     return result;
   }
 
+  static Object flow_extended_signature(Object base, Object extensions) {
+    axirCoverageMark("flow_extended_signature");
+    Object legacy = Core.get(extensions, "extended_signature", base);
+    Object text = Core.get(extensions, "extendedSignature", legacy);
+    Object signature = Core.parse_signature(text);
+    Object empty = new java.util.ArrayList<Object>();
+    Object attrs = new java.util.LinkedHashMap<String, Object>();
+    Object description = Core.get(signature, "description", null);
+    Core.set(attrs, "description", description);
+    Object prepend_inputs_snake = Core.get(extensions, "prepend_inputs", empty);
+    Object prepend_inputs = Core.get(extensions, "prependInputs", prepend_inputs_snake);
+    Object prepend_inputs_list = Core._flow_extension_fields(prepend_inputs, Boolean.FALSE);
+    Object append_inputs_snake = Core.get(extensions, "append_inputs", empty);
+    Object append_inputs = Core.get(extensions, "appendInputs", append_inputs_snake);
+    Object append_inputs_list = Core._flow_extension_fields(append_inputs, Boolean.FALSE);
+    Object inputs = Core.get(signature, "input_fields", null);
+    for (Object field : Core.iter(inputs)) {
+      Core.append(prepend_inputs_list, field);
+    }
+    for (Object field : Core.iter(append_inputs_list)) {
+      Core.append(prepend_inputs_list, field);
+    }
+    Core.set(attrs, "inputs", prepend_inputs_list);
+    Object prepend_outputs_snake = Core.get(extensions, "prepend_outputs", empty);
+    Object prepend_outputs = Core.get(extensions, "prependOutputs", prepend_outputs_snake);
+    Object prepend_outputs_list = Core._flow_extension_fields(prepend_outputs, Boolean.TRUE);
+    Object append_outputs_snake = Core.get(extensions, "append_outputs", empty);
+    Object append_outputs = Core.get(extensions, "appendOutputs", append_outputs_snake);
+    Object append_outputs_list = Core._flow_extension_fields(append_outputs, Boolean.TRUE);
+    Object outputs = Core.get(signature, "output_fields", null);
+    for (Object field : Core.iter(outputs)) {
+      Core.append(prepend_outputs_list, field);
+    }
+    for (Object field : Core.iter(append_outputs_list)) {
+      Core.append(prepend_outputs_list, field);
+    }
+    Core.set(attrs, "outputs", prepend_outputs_list);
+    Object extended = Core.recordNew("AxSignature", attrs);
+    Core.validate_signature(extended);
+    Object rendered = Core.signature_to_string(extended);
+    return rendered;
+  }
+
   static Object _evidence_has_fields_impl(Object fields) {
     axirCoverageMark("_evidence_has_fields_impl");
     for (Object field : Core.iter(fields)) {
@@ -2165,59 +2245,6 @@ final class Core {
       }
     }
     return Boolean.FALSE;
-  }
-
-  static Object _signature_parse_impl(Object signature) {
-    axirCoverageMark("_signature_parse_impl");
-    Object text = Core.stringTrim(signature);
-    Object text_len = Core.len(text);
-    Object is_empty = Core.eq(text_len, 0);
-    if (Core.truthy(is_empty)) {
-      Object error = Core.signatureError("Empty signature provided");
-      throw Core.asRuntime(error);
-    }
-    Object prefix = Core.stringConsumeOptionalQuotedPrefix(text);
-    Object description = Core.get(prefix, "value", null);
-    Object rest = Core.get(prefix, "rest", null);
-    Object body = Core.stringTrim(rest);
-    Object arrow = Core.stringFindOutsideQuotes(body, "->");
-    Object missing_arrow = Core.lt(arrow, 0);
-    if (Core.truthy(missing_arrow)) {
-      Object open_brace = Core.stringFindOutsideQuotes(body, "{");
-      Object brace_missing = Core.lt(open_brace, 0);
-      Object has_open_brace = Core.not(brace_missing);
-      if (Core.truthy(has_open_brace)) {
-        Object error = Core.signatureError("unbalanced \"{\" in object type");
-        throw Core.asRuntime(error);
-      }
-      Object error = Core.signatureError("Expected \"->\"");
-      throw Core.asRuntime(error);
-    }
-    Object left_raw = Core.stringSlice(body, 0, arrow);
-    Object left = Core.stringTrim(left_raw);
-    Object right_start = Core.add(arrow, 2);
-    Object right_raw = Core.stringSlice(body, right_start);
-    Object right = Core.stringTrim(right_raw);
-    Object left_len = Core.len(left);
-    Object left_empty = Core.eq(left_len, 0);
-    if (Core.truthy(left_empty)) {
-      Object error = Core.signatureError("No input fields specified");
-      throw Core.asRuntime(error);
-    }
-    Object right_len = Core.len(right);
-    Object right_empty = Core.eq(right_len, 0);
-    if (Core.truthy(right_empty)) {
-      Object error = Core.signatureError("No output fields specified");
-      throw Core.asRuntime(error);
-    }
-    Object inputs = Core._signature_parse_fields_impl(left, Boolean.FALSE);
-    Object outputs = Core._signature_parse_fields_impl(right, Boolean.TRUE);
-    Object attrs = new java.util.LinkedHashMap<String, Object>();
-    Core.set(attrs, "inputs", inputs);
-    Core.set(attrs, "outputs", outputs);
-    Core.set(attrs, "description", description);
-    Object parsed = Core.recordNew("AxSignature", attrs);
-    return parsed;
   }
 
   static Object _signature_parse_class_descriptions_impl(Object raw, Object field_name) {
@@ -2371,21 +2398,10 @@ final class Core {
     return null;
   }
 
-  static Object _signature_parse_fields_impl(Object text, Object output) {
-    axirCoverageMark("_signature_parse_fields_impl");
-    Object parts = Core.stringSplitTopLevel(text, ",");
-    Object fields = new java.util.ArrayList<Object>();
-    for (Object part : Core.iter(parts)) {
-      Object trimmed = Core.stringTrim(part);
-      Object empty = Core.eq(trimmed, "");
-      if (Core.truthy(empty)) {
-        Object error = Core.signatureError("Unexpected content after signature");
-        throw Core.asRuntime(error);
-      }
-      Object field = Core._signature_parse_field_impl(part, output);
-      Core.append(fields, field);
-    }
-    return fields;
+  static Object parse_signature(Object signature) {
+    axirCoverageMark("parse_signature");
+    Object parsed = Core._signature_parse_impl(signature);
+    return parsed;
   }
 
   static Object _signature_render_value_descriptions_impl(Object typ) {
@@ -2413,10 +2429,33 @@ final class Core {
     return entries;
   }
 
-  static Object _signature_parse_field_impl(Object raw, Object output) {
-    axirCoverageMark("_signature_parse_field_impl");
-    Object field = Core._signature_parse_field_common_impl(raw, output, Boolean.FALSE, "");
-    return field;
+  static Object validate_signature(Object signature) {
+    axirCoverageMark("validate_signature");
+    Core._signature_validate_impl(signature);
+    return null;
+  }
+
+  static Object _signature_input_fields(Object signature) {
+    axirCoverageMark("_signature_input_fields");
+    Object fields = Core.get(signature, "input_fields", null);
+    Object out = new java.util.ArrayList<Object>();
+    for (Object field : Core.iter(fields)) {
+      Object type = Core.get(field, "type", null);
+      Object type_out = new java.util.LinkedHashMap<String, Object>();
+      Object type_name = Core.get(type, "name", "");
+      Core.set(type_out, "name", type_name);
+      Object empty_options = new java.util.ArrayList<Object>();
+      Object type_options = Core.get(type, "options", empty_options);
+      Core.set(type_out, "options", type_options);
+      Object item = new java.util.LinkedHashMap<String, Object>();
+      Object field_name = Core.get(field, "name", "");
+      Object field_optional = Core.get(field, "is_optional", Boolean.FALSE);
+      Core.set(item, "name", field_name);
+      Core.set(item, "isOptional", field_optional);
+      Core.set(item, "type", type_out);
+      Core.append(out, item);
+    }
+    return out;
   }
 
   static Object _signature_describe_field_values_impl(Object field) {
@@ -2447,6 +2486,244 @@ final class Core {
     }
     Object out = Core.stringJoin("\n", parts);
     return out;
+  }
+
+  static Object _signature_output_fields(Object signature) {
+    axirCoverageMark("_signature_output_fields");
+    Object fields = Core.get(signature, "output_fields", null);
+    Object out = new java.util.ArrayList<Object>();
+    for (Object field : Core.iter(fields)) {
+      Object type = Core.get(field, "type", null);
+      Object type_out = new java.util.LinkedHashMap<String, Object>();
+      Object type_name = Core.get(type, "name", "");
+      Core.set(type_out, "name", type_name);
+      Object empty_options = new java.util.ArrayList<Object>();
+      Object type_options = Core.get(type, "options", empty_options);
+      Core.set(type_out, "options", type_options);
+      Object item = new java.util.LinkedHashMap<String, Object>();
+      Object field_name = Core.get(field, "name", "");
+      Object field_optional = Core.get(field, "is_optional", Boolean.FALSE);
+      Core.set(item, "name", field_name);
+      Core.set(item, "isOptional", field_optional);
+      Core.set(item, "type", type_out);
+      Core.append(out, item);
+    }
+    return out;
+  }
+
+  static Object _evidence_parse_options_impl(Object raw) {
+    axirCoverageMark("_evidence_parse_options_impl");
+    Object parts = Core.stringSplitTopLevel(raw, ",");
+    Object evidence = new java.util.LinkedHashMap<String, Object>();
+    Object seen = new java.util.ArrayList<Object>();
+    Object remaining = new java.util.ArrayList<Object>();
+    for (Object part : Core.iter(parts)) {
+      part = Core.stringTrim(part);
+      Object words = Core.stringWords(part);
+      Object token = Core.listGet(words, 0, "");
+      Object e = Core.eq(token, "evidence");
+      Object t = Core.eq(token, "threshold");
+      Object r = Core.eq(token, "refusal");
+      Object modifier = Core.or(e, t);
+      modifier = Core.or(modifier, r);
+      if (Core.truthy(modifier)) {
+        Object duplicate = Core.contains(seen, token);
+        if (Core.truthy(duplicate)) {
+          throw new RuntimeException("Duplicate evidence modifier");
+        }
+        Core.append(seen, token);
+        Object count = Core.len(words);
+        Object arg = Core.listGet(words, 1, "");
+        if (Core.truthy(e)) {
+          Object bad = Core.ne(count, 1);
+          if (Core.truthy(bad)) {
+            throw new RuntimeException("evidence does not take an argument");
+          }
+        }
+        if (!Core.truthy(e)) {
+          Object bad = Core.ne(count, 2);
+          if (Core.truthy(bad)) {
+            throw new RuntimeException("Evidence modifier requires one argument");
+          }
+          if (Core.truthy(t)) {
+            Object number = Core.jsonParse(arg);
+            Core.set(evidence, "threshold", number);
+          }
+          if (!Core.truthy(t)) {
+            Core.set(evidence, "onRefusal", arg);
+          }
+        }
+      }
+      if (!Core.truthy(modifier)) {
+        Core.append(remaining, part);
+      }
+    }
+    Object has_evidence = Core.contains(seen, "evidence");
+    Object has_policy = Core.truthyValue(seen);
+    Object missing_evidence = Core.not(has_evidence);
+    Object invalid = Core.and(has_policy, missing_evidence);
+    if (Core.truthy(invalid)) {
+      throw new RuntimeException("threshold and refusal require the evidence modifier");
+    }
+    Object out = new java.util.LinkedHashMap<String, Object>();
+    if (Core.truthy(has_evidence)) {
+      Core.set(out, "evidence", evidence);
+    }
+    Object rest = Core.stringJoin(", ", remaining);
+    Core.set(out, "rest", rest);
+    return out;
+  }
+
+  static Object _signature_nested_value_descriptions_impl(Object fields, Object prefix) {
+    axirCoverageMark("_signature_nested_value_descriptions_impl");
+    Object out = new java.util.ArrayList<Object>();
+    Object nested_fields = Core.fieldsFromMap(fields);
+    for (Object field : Core.iter(nested_fields)) {
+      Object name = Core.get(field, "name", null);
+      Object path = Core.stringFormat("{}.{}", prefix, name);
+      Object typ = Core.get(field, "type", null);
+      Object keys = Core._signature_value_keys_impl(typ);
+      Object empty = new java.util.LinkedHashMap<String, Object>();
+      Object descriptions = Core.get(typ, "value_descriptions", empty);
+      for (Object key : Core.iter(keys)) {
+        Object present = Core.mapContains(descriptions, key);
+        if (Core.truthy(present)) {
+          Object description = Core.get(descriptions, key, null);
+          Object line = Core.stringFormat("{} = {}: {}", path, key, description);
+          Core.append(out, line);
+        }
+      }
+      Object children = Core.get(typ, "fields", null);
+      Object lines = Core._signature_nested_value_descriptions_impl(children, path);
+      for (Object line : Core.iter(lines)) {
+        Core.append(out, line);
+      }
+    }
+    return out;
+  }
+
+  static Object _signature_parse_impl(Object signature) {
+    axirCoverageMark("_signature_parse_impl");
+    Object text = Core.stringTrim(signature);
+    Object text_len = Core.len(text);
+    Object is_empty = Core.eq(text_len, 0);
+    if (Core.truthy(is_empty)) {
+      Object error = Core.signatureError("Empty signature provided");
+      throw Core.asRuntime(error);
+    }
+    Object prefix = Core.stringConsumeOptionalQuotedPrefix(text);
+    Object description = Core.get(prefix, "value", null);
+    Object rest = Core.get(prefix, "rest", null);
+    Object body = Core.stringTrim(rest);
+    Object arrow = Core.stringFindOutsideQuotes(body, "->");
+    Object missing_arrow = Core.lt(arrow, 0);
+    if (Core.truthy(missing_arrow)) {
+      Object open_brace = Core.stringFindOutsideQuotes(body, "{");
+      Object brace_missing = Core.lt(open_brace, 0);
+      Object has_open_brace = Core.not(brace_missing);
+      if (Core.truthy(has_open_brace)) {
+        Object error = Core.signatureError("unbalanced \"{\" in object type");
+        throw Core.asRuntime(error);
+      }
+      Object error = Core.signatureError("Expected \"->\"");
+      throw Core.asRuntime(error);
+    }
+    Object left_raw = Core.stringSlice(body, 0, arrow);
+    Object left = Core.stringTrim(left_raw);
+    Object right_start = Core.add(arrow, 2);
+    Object right_raw = Core.stringSlice(body, right_start);
+    Object right = Core.stringTrim(right_raw);
+    Object left_len = Core.len(left);
+    Object left_empty = Core.eq(left_len, 0);
+    if (Core.truthy(left_empty)) {
+      Object error = Core.signatureError("No input fields specified");
+      throw Core.asRuntime(error);
+    }
+    Object right_len = Core.len(right);
+    Object right_empty = Core.eq(right_len, 0);
+    if (Core.truthy(right_empty)) {
+      Object error = Core.signatureError("No output fields specified");
+      throw Core.asRuntime(error);
+    }
+    Object inputs = Core._signature_parse_fields_impl(left, Boolean.FALSE);
+    Object outputs = Core._signature_parse_fields_impl(right, Boolean.TRUE);
+    Object attrs = new java.util.LinkedHashMap<String, Object>();
+    Core.set(attrs, "inputs", inputs);
+    Core.set(attrs, "outputs", outputs);
+    Core.set(attrs, "description", description);
+    Object parsed = Core.recordNew("AxSignature", attrs);
+    return parsed;
+  }
+
+  static Object _signature_output_value_descriptions_impl(Object fields) {
+    axirCoverageMark("_signature_output_value_descriptions_impl");
+    Object out = new java.util.LinkedHashMap<String, Object>();
+    for (Object field : Core.iter(fields)) {
+      Object internal = Core.get(field, "is_internal", Boolean.FALSE);
+      Object visible = Core.not(internal);
+      Object typ = Core.get(field, "type", null);
+      Object descriptions = Core.get(typ, "value_descriptions", null);
+      Object has_descriptions = Core.truthyValue(descriptions);
+      Object include = Core.and(visible, has_descriptions);
+      if (Core.truthy(include)) {
+        Object name = Core.get(field, "name", null);
+        Object entry = new java.util.LinkedHashMap<String, Object>();
+        Object description = Core.get(field, "description", null);
+        Object has_description = Core.isNotNone(description);
+        if (Core.truthy(has_description)) {
+          Core.set(entry, "description", description);
+        }
+        Core.set(entry, "valueDescriptions", descriptions);
+        Core.set(out, name, entry);
+      }
+    }
+    return out;
+  }
+
+  static Object _evidence_render_entries_impl(Object typ) {
+    axirCoverageMark("_evidence_render_entries_impl");
+    Object entries = new java.util.ArrayList<Object>();
+    Object evidence = Core.get(typ, "evidence", null);
+    Object present = Core.isNotNone(evidence);
+    if (Core.truthy(present)) {
+      Core.append(entries, "evidence");
+      Object threshold = Core.get(evidence, "threshold", null);
+      present = Core.isNotNone(threshold);
+      if (Core.truthy(present)) {
+        Object entry = Core.stringFormat("threshold {}", threshold);
+        Core.append(entries, entry);
+      }
+      Object policy = Core.get(evidence, "onRefusal", null);
+      present = Core.isNotNone(policy);
+      if (Core.truthy(present)) {
+        Object entry = Core.stringFormat("refusal {}", policy);
+        Core.append(entries, entry);
+      }
+    }
+    return entries;
+  }
+
+  static Object _signature_parse_fields_impl(Object text, Object output) {
+    axirCoverageMark("_signature_parse_fields_impl");
+    Object parts = Core.stringSplitTopLevel(text, ",");
+    Object fields = new java.util.ArrayList<Object>();
+    for (Object part : Core.iter(parts)) {
+      Object trimmed = Core.stringTrim(part);
+      Object empty = Core.eq(trimmed, "");
+      if (Core.truthy(empty)) {
+        Object error = Core.signatureError("Unexpected content after signature");
+        throw Core.asRuntime(error);
+      }
+      Object field = Core._signature_parse_field_impl(part, output);
+      Core.append(fields, field);
+    }
+    return fields;
+  }
+
+  static Object _signature_parse_field_impl(Object raw, Object output) {
+    axirCoverageMark("_signature_parse_field_impl");
+    Object field = Core._signature_parse_field_common_impl(raw, output, Boolean.FALSE, "");
+    return field;
   }
 
   static Object _signature_parse_field_common_impl(Object raw, Object output, Object nested, Object parent) {
@@ -2566,145 +2843,6 @@ final class Core {
     Object field = Core.recordNew("Field", field_attrs);
     Core._signature_validate_field_shape_impl(field, output, nested);
     return field;
-  }
-
-  static Object _evidence_parse_options_impl(Object raw) {
-    axirCoverageMark("_evidence_parse_options_impl");
-    Object parts = Core.stringSplitTopLevel(raw, ",");
-    Object evidence = new java.util.LinkedHashMap<String, Object>();
-    Object seen = new java.util.ArrayList<Object>();
-    Object remaining = new java.util.ArrayList<Object>();
-    for (Object part : Core.iter(parts)) {
-      part = Core.stringTrim(part);
-      Object words = Core.stringWords(part);
-      Object token = Core.listGet(words, 0, "");
-      Object e = Core.eq(token, "evidence");
-      Object t = Core.eq(token, "threshold");
-      Object r = Core.eq(token, "refusal");
-      Object modifier = Core.or(e, t);
-      modifier = Core.or(modifier, r);
-      if (Core.truthy(modifier)) {
-        Object duplicate = Core.contains(seen, token);
-        if (Core.truthy(duplicate)) {
-          throw new RuntimeException("Duplicate evidence modifier");
-        }
-        Core.append(seen, token);
-        Object count = Core.len(words);
-        Object arg = Core.listGet(words, 1, "");
-        if (Core.truthy(e)) {
-          Object bad = Core.ne(count, 1);
-          if (Core.truthy(bad)) {
-            throw new RuntimeException("evidence does not take an argument");
-          }
-        }
-        if (!Core.truthy(e)) {
-          Object bad = Core.ne(count, 2);
-          if (Core.truthy(bad)) {
-            throw new RuntimeException("Evidence modifier requires one argument");
-          }
-          if (Core.truthy(t)) {
-            Object number = Core.jsonParse(arg);
-            Core.set(evidence, "threshold", number);
-          }
-          if (!Core.truthy(t)) {
-            Core.set(evidence, "onRefusal", arg);
-          }
-        }
-      }
-      if (!Core.truthy(modifier)) {
-        Core.append(remaining, part);
-      }
-    }
-    Object has_evidence = Core.contains(seen, "evidence");
-    Object has_policy = Core.truthyValue(seen);
-    Object missing_evidence = Core.not(has_evidence);
-    Object invalid = Core.and(has_policy, missing_evidence);
-    if (Core.truthy(invalid)) {
-      throw new RuntimeException("threshold and refusal require the evidence modifier");
-    }
-    Object out = new java.util.LinkedHashMap<String, Object>();
-    if (Core.truthy(has_evidence)) {
-      Core.set(out, "evidence", evidence);
-    }
-    Object rest = Core.stringJoin(", ", remaining);
-    Core.set(out, "rest", rest);
-    return out;
-  }
-
-  static Object _signature_nested_value_descriptions_impl(Object fields, Object prefix) {
-    axirCoverageMark("_signature_nested_value_descriptions_impl");
-    Object out = new java.util.ArrayList<Object>();
-    Object nested_fields = Core.fieldsFromMap(fields);
-    for (Object field : Core.iter(nested_fields)) {
-      Object name = Core.get(field, "name", null);
-      Object path = Core.stringFormat("{}.{}", prefix, name);
-      Object typ = Core.get(field, "type", null);
-      Object keys = Core._signature_value_keys_impl(typ);
-      Object empty = new java.util.LinkedHashMap<String, Object>();
-      Object descriptions = Core.get(typ, "value_descriptions", empty);
-      for (Object key : Core.iter(keys)) {
-        Object present = Core.mapContains(descriptions, key);
-        if (Core.truthy(present)) {
-          Object description = Core.get(descriptions, key, null);
-          Object line = Core.stringFormat("{} = {}: {}", path, key, description);
-          Core.append(out, line);
-        }
-      }
-      Object children = Core.get(typ, "fields", null);
-      Object lines = Core._signature_nested_value_descriptions_impl(children, path);
-      for (Object line : Core.iter(lines)) {
-        Core.append(out, line);
-      }
-    }
-    return out;
-  }
-
-  static Object _signature_output_value_descriptions_impl(Object fields) {
-    axirCoverageMark("_signature_output_value_descriptions_impl");
-    Object out = new java.util.LinkedHashMap<String, Object>();
-    for (Object field : Core.iter(fields)) {
-      Object internal = Core.get(field, "is_internal", Boolean.FALSE);
-      Object visible = Core.not(internal);
-      Object typ = Core.get(field, "type", null);
-      Object descriptions = Core.get(typ, "value_descriptions", null);
-      Object has_descriptions = Core.truthyValue(descriptions);
-      Object include = Core.and(visible, has_descriptions);
-      if (Core.truthy(include)) {
-        Object name = Core.get(field, "name", null);
-        Object entry = new java.util.LinkedHashMap<String, Object>();
-        Object description = Core.get(field, "description", null);
-        Object has_description = Core.isNotNone(description);
-        if (Core.truthy(has_description)) {
-          Core.set(entry, "description", description);
-        }
-        Core.set(entry, "valueDescriptions", descriptions);
-        Core.set(out, name, entry);
-      }
-    }
-    return out;
-  }
-
-  static Object _evidence_render_entries_impl(Object typ) {
-    axirCoverageMark("_evidence_render_entries_impl");
-    Object entries = new java.util.ArrayList<Object>();
-    Object evidence = Core.get(typ, "evidence", null);
-    Object present = Core.isNotNone(evidence);
-    if (Core.truthy(present)) {
-      Core.append(entries, "evidence");
-      Object threshold = Core.get(evidence, "threshold", null);
-      present = Core.isNotNone(threshold);
-      if (Core.truthy(present)) {
-        Object entry = Core.stringFormat("threshold {}", threshold);
-        Core.append(entries, entry);
-      }
-      Object policy = Core.get(evidence, "onRefusal", null);
-      present = Core.isNotNone(policy);
-      if (Core.truthy(present)) {
-        Object entry = Core.stringFormat("refusal {}", policy);
-        Core.append(entries, entry);
-      }
-    }
-    return entries;
   }
 
   static Object _signature_parse_description_impl(Object raw, Object fallback) {
@@ -2991,6 +3129,88 @@ final class Core {
     Object is_cached = Core.get(modifier_state, "is_cached", Boolean.FALSE);
     Core.set(out, "is_cached", is_cached);
     Core.set(out, "rest", rest);
+    return out;
+  }
+
+  static Object _evidence_request_fields_impl(Object fields) {
+    axirCoverageMark("_evidence_request_fields_impl");
+    Object out = new java.util.LinkedHashMap<String, Object>();
+    for (Object field : Core.iter(fields)) {
+      Object typ = Core.get(field, "type", null);
+      Object decision = Core._evidence_is_type_impl(typ);
+      if (Core.truthy(decision)) {
+        Object entry = new java.util.LinkedHashMap<String, Object>();
+        Object name = Core.get(typ, "name", null);
+        Object labels = Core.get(typ, "options", null);
+        Object evidence = Core.get(typ, "evidence", null);
+        Object array = Core.get(typ, "is_array", Boolean.FALSE);
+        Object optional = Core.get(field, "is_optional", Boolean.FALSE);
+        Core.set(entry, "type", name);
+        Core.set(entry, "options", labels);
+        Core.set(entry, "evidence", evidence);
+        Core.set(entry, "isArray", array);
+        Core.set(entry, "isOptional", optional);
+        Object key = Core.get(field, "name", null);
+        Core.set(out, key, entry);
+      }
+    }
+    return out;
+  }
+
+  static Object _evidence_placeholder_impl(Object typ) {
+    axirCoverageMark("_evidence_placeholder_impl");
+    Object name = Core.get(typ, "name", null);
+    Object is_boolean = Core.eq(name, "boolean");
+    Object score = Core.eq(name, "score");
+    Object out = new java.util.LinkedHashMap<String, Object>();
+    if (Core.truthy(is_boolean)) {
+      Core.set(out, "probability", "<probability of true, 0 to 1>");
+    }
+    if (!Core.truthy(is_boolean)) {
+      Object empty = new java.util.ArrayList<Object>();
+      Object labels_raw = Core.get(typ, "options", null);
+      Object labels = Core.coalesce(labels_raw, empty);
+      Object ps = new java.util.LinkedHashMap<String, Object>();
+      if (Core.truthy(score)) {
+        ps = new java.util.ArrayList<Object>();
+      }
+      for (Object label : Core.iter(labels)) {
+        if (Core.truthy(score)) {
+          Core.append(ps, "<probability, 0 to 1>");
+        }
+        if (!Core.truthy(score)) {
+          Core.set(ps, label, "<probability, 0 to 1>");
+        }
+      }
+      Core.set(out, "probabilities", ps);
+    }
+    Object box = Core.eq(name, "box");
+    if (Core.truthy(box)) {
+      Object coordinates = new java.util.LinkedHashMap<String, Object>();
+      Core.set(coordinates, "top", "<top edge, 0 to 1>");
+      Core.set(coordinates, "bottom", "<bottom edge, greater than top, up to 1>");
+      Core.set(coordinates, "left", "<left edge, 0 to 1>");
+      Core.set(coordinates, "right", "<right edge, greater than left, up to 1>");
+      out = new java.util.LinkedHashMap<String, Object>();
+      Core.set(out, "box", coordinates);
+      Object evidence = Core.get(typ, "evidence", null);
+      Object plain = Core.isNone(evidence);
+      if (Core.truthy(plain)) {
+        out = coordinates;
+      }
+    }
+    Object evidence = Core.get(typ, "evidence", null);
+    Object policy = Core.get(evidence, "onRefusal", "throw");
+    Object return_policy = Core.eq(policy, "return");
+    if (Core.truthy(return_policy)) {
+      Core.set(out, "status", "answered");
+    }
+    Object array = Core.get(typ, "is_array", Boolean.FALSE);
+    if (Core.truthy(array)) {
+      Object wrapped = new java.util.ArrayList<Object>();
+      Core.append(wrapped, out);
+      return wrapped;
+    }
     return out;
   }
 
@@ -3288,121 +3508,6 @@ final class Core {
     return out;
   }
 
-  static Object _evidence_request_fields_impl(Object fields) {
-    axirCoverageMark("_evidence_request_fields_impl");
-    Object out = new java.util.LinkedHashMap<String, Object>();
-    for (Object field : Core.iter(fields)) {
-      Object typ = Core.get(field, "type", null);
-      Object decision = Core._evidence_is_type_impl(typ);
-      if (Core.truthy(decision)) {
-        Object entry = new java.util.LinkedHashMap<String, Object>();
-        Object name = Core.get(typ, "name", null);
-        Object labels = Core.get(typ, "options", null);
-        Object evidence = Core.get(typ, "evidence", null);
-        Object array = Core.get(typ, "is_array", Boolean.FALSE);
-        Object optional = Core.get(field, "is_optional", Boolean.FALSE);
-        Core.set(entry, "type", name);
-        Core.set(entry, "options", labels);
-        Core.set(entry, "evidence", evidence);
-        Core.set(entry, "isArray", array);
-        Core.set(entry, "isOptional", optional);
-        Object key = Core.get(field, "name", null);
-        Core.set(out, key, entry);
-      }
-    }
-    return out;
-  }
-
-  static Object _evidence_placeholder_impl(Object typ) {
-    axirCoverageMark("_evidence_placeholder_impl");
-    Object name = Core.get(typ, "name", null);
-    Object is_boolean = Core.eq(name, "boolean");
-    Object score = Core.eq(name, "score");
-    Object out = new java.util.LinkedHashMap<String, Object>();
-    if (Core.truthy(is_boolean)) {
-      Core.set(out, "probability", "<probability of true, 0 to 1>");
-    }
-    if (!Core.truthy(is_boolean)) {
-      Object empty = new java.util.ArrayList<Object>();
-      Object labels_raw = Core.get(typ, "options", null);
-      Object labels = Core.coalesce(labels_raw, empty);
-      Object ps = new java.util.LinkedHashMap<String, Object>();
-      if (Core.truthy(score)) {
-        ps = new java.util.ArrayList<Object>();
-      }
-      for (Object label : Core.iter(labels)) {
-        if (Core.truthy(score)) {
-          Core.append(ps, "<probability, 0 to 1>");
-        }
-        if (!Core.truthy(score)) {
-          Core.set(ps, label, "<probability, 0 to 1>");
-        }
-      }
-      Core.set(out, "probabilities", ps);
-    }
-    Object box = Core.eq(name, "box");
-    if (Core.truthy(box)) {
-      Object coordinates = new java.util.LinkedHashMap<String, Object>();
-      Core.set(coordinates, "top", "<top edge, 0 to 1>");
-      Core.set(coordinates, "bottom", "<bottom edge, greater than top, up to 1>");
-      Core.set(coordinates, "left", "<left edge, 0 to 1>");
-      Core.set(coordinates, "right", "<right edge, greater than left, up to 1>");
-      out = new java.util.LinkedHashMap<String, Object>();
-      Core.set(out, "box", coordinates);
-      Object evidence = Core.get(typ, "evidence", null);
-      Object plain = Core.isNone(evidence);
-      if (Core.truthy(plain)) {
-        out = coordinates;
-      }
-    }
-    Object evidence = Core.get(typ, "evidence", null);
-    Object policy = Core.get(evidence, "onRefusal", "throw");
-    Object return_policy = Core.eq(policy, "return");
-    if (Core.truthy(return_policy)) {
-      Core.set(out, "status", "answered");
-    }
-    Object array = Core.get(typ, "is_array", Boolean.FALSE);
-    if (Core.truthy(array)) {
-      Object wrapped = new java.util.ArrayList<Object>();
-      Core.append(wrapped, out);
-      return wrapped;
-    }
-    return out;
-  }
-
-  static Object _signature_parse_object_fields_impl(Object raw, Object section, Object parent) {
-    axirCoverageMark("_signature_parse_object_fields_impl");
-    Object text = Core.stringTrim(raw);
-    Object empty = Core.eq(text, "");
-    if (Core.truthy(empty)) {
-      Object message = Core.stringFormat("Field \"{}\": object type requires at least one field", parent);
-      Object error = Core.signatureError(message);
-      throw Core.asRuntime(error);
-    }
-    Object parts = Core.stringSplitTopLevel(raw, ",");
-    Object fields = new java.util.LinkedHashMap<String, Object>();
-    Object output = Core.eq(section, "output");
-    for (Object part : Core.iter(parts)) {
-      Object entry = Core.stringTrim(part);
-      Object entry_empty = Core.eq(entry, "");
-      if (Core.truthy(entry_empty)) {
-        Object message = Core.stringFormat("Field \"{}\": trailing comma in object type", parent);
-        Object error = Core.signatureError(message);
-        throw Core.asRuntime(error);
-      }
-      Object field = Core._signature_parse_field_common_impl(entry, output, Boolean.TRUE, parent);
-      Object name = Core.get(field, "name", null);
-      Object duplicate = Core.mapContains(fields, name);
-      if (Core.truthy(duplicate)) {
-        Object message = Core.stringFormat("Field \"{}\": duplicate object field name \"{}\"", parent, name);
-        Object error = Core.signatureError(message);
-        throw Core.asRuntime(error);
-      }
-      Core.set(fields, name, field);
-    }
-    return fields;
-  }
-
   static Object _evidence_example_values_impl(Object fields, Object values) {
     axirCoverageMark("_evidence_example_values_impl");
     Object empty = new java.util.LinkedHashMap<String, Object>();
@@ -3486,6 +3591,39 @@ final class Core {
       }
     }
     return out;
+  }
+
+  static Object _signature_parse_object_fields_impl(Object raw, Object section, Object parent) {
+    axirCoverageMark("_signature_parse_object_fields_impl");
+    Object text = Core.stringTrim(raw);
+    Object empty = Core.eq(text, "");
+    if (Core.truthy(empty)) {
+      Object message = Core.stringFormat("Field \"{}\": object type requires at least one field", parent);
+      Object error = Core.signatureError(message);
+      throw Core.asRuntime(error);
+    }
+    Object parts = Core.stringSplitTopLevel(raw, ",");
+    Object fields = new java.util.LinkedHashMap<String, Object>();
+    Object output = Core.eq(section, "output");
+    for (Object part : Core.iter(parts)) {
+      Object entry = Core.stringTrim(part);
+      Object entry_empty = Core.eq(entry, "");
+      if (Core.truthy(entry_empty)) {
+        Object message = Core.stringFormat("Field \"{}\": trailing comma in object type", parent);
+        Object error = Core.signatureError(message);
+        throw Core.asRuntime(error);
+      }
+      Object field = Core._signature_parse_field_common_impl(entry, output, Boolean.TRUE, parent);
+      Object name = Core.get(field, "name", null);
+      Object duplicate = Core.mapContains(fields, name);
+      if (Core.truthy(duplicate)) {
+        Object message = Core.stringFormat("Field \"{}\": duplicate object field name \"{}\"", parent, name);
+        Object error = Core.signatureError(message);
+        throw Core.asRuntime(error);
+      }
+      Core.set(fields, name, field);
+    }
+    return fields;
   }
 
   static Object signature_to_string(Object signature) {
@@ -36389,6 +36527,11 @@ final class Core {
     Object signature = Core.get(gen, "signature", null);
     Object description = Core.get(signature, "description", "");
     Object lines = new java.util.ArrayList<Object>();
+    Object scope = Core.get(options, "_ax_flow_scope", "");
+    Object scoped = Core.truthyValue(scope);
+    if (Core.truthy(scoped)) {
+      Core.append(lines, scope);
+    }
     Object description_line = Core.stringFormat("description {}", description);
     Core.append(lines, description_line);
     Object inputs = new java.util.ArrayList<Object>();
@@ -36600,33 +36743,6 @@ final class Core {
     return lookup;
   }
 
-  static Object _apply_control_updates_impl(Object gen, Object messages, Object runtime_options, Object updates) {
-    axirCoverageMark("_apply_control_updates_impl");
-    Object steers = new java.util.ArrayList<Object>();
-    for (Object update : Core.iter(updates)) {
-      Object kind = Core.get(update, "type", "");
-      Object is_steer = Core.eq(kind, "steer");
-      if (Core.truthy(is_steer)) {
-        Object text = Core.get(update, "text", "");
-        Object message = new java.util.LinkedHashMap<String, Object>();
-        Core.set(message, "role", "user");
-        Core.set(message, "content", text);
-        Core.append(messages, message);
-        Core.append(steers, message);
-      }
-      if (!Core.truthy(is_steer)) {
-        Object level = Core.get(update, "level", null);
-        Core.set(runtime_options, "thinkingTokenBudget", level);
-      }
-    }
-    Object steer_count = Core.len(steers);
-    Object has_steers = Core.gt(steer_count, 0);
-    if (Core.truthy(has_steers)) {
-      Core.axgenMemoryAddRequest(gen, steers);
-    }
-    return messages;
-  }
-
   static Object _stream_held_fields_impl(Object gen, Object fields) {
     axirCoverageMark("_stream_held_fields_impl");
     Object held = new java.util.ArrayList<Object>();
@@ -36656,6 +36772,33 @@ final class Core {
       }
     }
     return held;
+  }
+
+  static Object _apply_control_updates_impl(Object gen, Object messages, Object runtime_options, Object updates) {
+    axirCoverageMark("_apply_control_updates_impl");
+    Object steers = new java.util.ArrayList<Object>();
+    for (Object update : Core.iter(updates)) {
+      Object kind = Core.get(update, "type", "");
+      Object is_steer = Core.eq(kind, "steer");
+      if (Core.truthy(is_steer)) {
+        Object text = Core.get(update, "text", "");
+        Object message = new java.util.LinkedHashMap<String, Object>();
+        Core.set(message, "role", "user");
+        Core.set(message, "content", text);
+        Core.append(messages, message);
+        Core.append(steers, message);
+      }
+      if (!Core.truthy(is_steer)) {
+        Object level = Core.get(update, "level", null);
+        Core.set(runtime_options, "thinkingTokenBudget", level);
+      }
+    }
+    Object steer_count = Core.len(steers);
+    Object has_steers = Core.gt(steer_count, 0);
+    if (Core.truthy(has_steers)) {
+      Core.axgenMemoryAddRequest(gen, steers);
+    }
+    return messages;
   }
 
   static Object _structured_output_render_options_impl(Object selection) {
@@ -52504,6 +52647,232 @@ final class Core {
     return first_mode;
   }
 
+  static Object _flow_decision_policy(Object flow, Object options) {
+    axirCoverageMark("_flow_decision_policy");
+    Object base = Core.get(flow, "options", null);
+    Object global_policy = Core.get(options, "_ax_global_decision", Boolean.FALSE);
+    Object fallback = Core.get(options, "_ax_parent_decision", global_policy);
+    Object configured = Core.get(base, "decision_model", fallback);
+    configured = Core.get(base, "decisionModel", configured);
+    Object selected = Core.get(options, "decision_model", configured);
+    selected = Core.get(options, "decisionModel", selected);
+    return selected;
+  }
+
+  static Object _program_descriptor(Object kind, Object id, Object metadata) {
+    axirCoverageMark("_program_descriptor");
+    Object empty_map = new java.util.LinkedHashMap<String, Object>();
+    Object meta_missing = Core.isNone(metadata);
+    Object meta = metadata;
+    if (Core.truthy(meta_missing)) {
+      meta = empty_map;
+    }
+    Object out = new java.util.LinkedHashMap<String, Object>();
+    Core.set(out, "kind", kind);
+    Core.set(out, "id", id);
+    Core.set(out, "metadata", meta);
+    return out;
+  }
+
+  static Object _flow_decision_options(Object program, Object state, Object node, Object runtime, Object policy) {
+    axirCoverageMark("_flow_decision_options");
+    Object enabled = Core.truthyValue(policy);
+    Object disabled = Core.not(enabled);
+    if (Core.truthy(disabled)) {
+      return runtime;
+    }
+    Object empty = new java.util.LinkedHashMap<String, Object>();
+    Object empty_list = new java.util.ArrayList<Object>();
+    Object base = Core.flowGeneratorOptions(program);
+    Object not_gen = Core.isNone(base);
+    if (Core.truthy(not_gen)) {
+      return runtime;
+    }
+    Object text = Core.programSignature(program);
+    Object absent = Core.isNone(text);
+    if (Core.truthy(absent)) {
+      return runtime;
+    }
+    Object blank = Core.eq(text, "");
+    if (Core.truthy(blank)) {
+      return runtime;
+    }
+    Object signature = Core.parse_signature(text);
+    Object eligible = Core.decision_signature_compatible(signature);
+    Object reject = Core.not(eligible);
+    if (Core.truthy(reject)) {
+      return runtime;
+    }
+    Object pinned = Core.mapMerge(base, node);
+    Object pins = new java.util.ArrayList<Object>();
+    Core.append(pins, "ai");
+    Core.append(pins, "model");
+    Core.append(pins, "functions");
+    Core.append(pins, "tools");
+    Core.append(pins, "mcp");
+    Core.append(pins, "ucp");
+    Core.append(pins, "thinkingTokenBudget");
+    Core.append(pins, "thinking_token_budget");
+    Core.append(pins, "serviceTier");
+    Core.append(pins, "service_tier");
+    Core.append(pins, "showThoughts");
+    Core.append(pins, "show_thoughts");
+    Core.append(pins, "selfTuning");
+    Core.append(pins, "self_tuning");
+    for (Object key : Core.iter(pins)) {
+      Object value = Core.get(pinned, key, null);
+      Object set = Core.truthyValue(value);
+      if (Core.truthy(set)) {
+        return runtime;
+      }
+    }
+    Object blocked = new java.util.ArrayList<Object>();
+    Core.append(blocked, "functions");
+    Core.append(blocked, "tools");
+    Core.append(blocked, "mcp");
+    Core.append(blocked, "ucp");
+    Core.append(blocked, "selfTuning");
+    Core.append(blocked, "self_tuning");
+    Core.append(blocked, "executionContext");
+    for (Object key : Core.iter(blocked)) {
+      Object value = Core.get(runtime, key, null);
+      Object set = Core.truthyValue(value);
+      if (Core.truthy(set)) {
+        return runtime;
+      }
+    }
+    Object all = Core.mapMerge(base, runtime);
+    Object samples = Core.get(all, "sample_count", 1);
+    samples = Core.get(all, "sampleCount", samples);
+    Object multiple = Core.ne(samples, 1);
+    if (Core.truthy(multiple)) {
+      return runtime;
+    }
+    Object mode = Core.get(all, "structured_output_mode", "auto");
+    mode = Core.get(all, "structuredOutputMode", mode);
+    Object is_native = Core.eq(mode, "native");
+    Object is_auto = Core.eq(mode, "auto");
+    Object allowed = Core.or(is_auto, is_native);
+    Object bad = Core.not(allowed);
+    if (Core.truthy(bad)) {
+      return runtime;
+    }
+    Object choice = Core.get(all, "function_call", "none");
+    choice = Core.get(all, "functionCall", choice);
+    Object forced = Core.ne(choice, "none");
+    if (Core.truthy(forced)) {
+      return runtime;
+    }
+    Object route = Core.get(policy, "model", policy);
+    Object is_key = Core.typeIs(route, "string");
+    Object invalid = Core.not(is_key);
+    if (Core.truthy(invalid)) {
+      throw new RuntimeException("decisionModel requires a model key or a router key with a provider");
+    }
+    Object provider = Core.get(policy, "provider", route);
+    Object routed = Core.mapMerge(empty, runtime);
+    Object controls = new java.util.ArrayList<Object>();
+    Core.append(controls, "modelConfig");
+    Core.append(controls, "model_config");
+    Core.append(controls, "thinkingTokenBudget");
+    Core.append(controls, "thinking_token_budget");
+    Core.append(controls, "showThoughts");
+    Core.append(controls, "show_thoughts");
+    Core.append(controls, "serviceTier");
+    Core.append(controls, "service_tier");
+    Core.append(controls, "useExpensiveModel");
+    Core.append(controls, "use_expensive_model");
+    Core.append(controls, "temperature");
+    Core.append(controls, "top_p");
+    Core.append(controls, "max_tokens");
+    Core.append(controls, "reasoning_effort");
+    Core.append(controls, "reasoningEffort");
+    for (Object key : Core.iter(controls)) {
+      Object explicit = Core.mapContains(node, key);
+      Object drop = Core.not(explicit);
+      if (Core.truthy(drop)) {
+        Core.mapDelete(routed, key);
+      }
+    }
+    Core.set(routed, "model", route);
+    Object valid = Boolean.TRUE;
+    try {
+      Object messages = Core.render_prompt(signature, state, empty_list, empty);
+      Object fields = Core.get(signature, "output_fields", null);
+      Object schema = Core._schema_to_json_schema_impl(fields, "output", empty);
+      Object wrap = new java.util.LinkedHashMap<String, Object>();
+      Core.set(wrap, "schema", schema);
+      Core.set(wrap, "name", "output");
+      Object format = new java.util.LinkedHashMap<String, Object>();
+      Core.set(format, "type", "json_schema");
+      Core.set(format, "schema", wrap);
+      Object metadata = Core._evidence_request_fields_impl(fields);
+      Core.set(format, "decisionFields", metadata);
+      Object request = new java.util.LinkedHashMap<String, Object>();
+      Core.set(request, "chat_prompt", messages);
+      Core.set(request, "response_format", format);
+      Object config = Core.get(routed, "model_config", empty);
+      config = Core.get(routed, "modelConfig", config);
+      Core.set(request, "model_config", config);
+      Core.provider_validate_chat_request(provider, request, empty);
+    } catch (RuntimeException validation_error) {
+      valid = Boolean.FALSE;
+    }
+    if (Core.truthy(valid)) {
+      return routed;
+    }
+    return runtime;
+  }
+
+  static Object _program_trace_event(Object program_id, Object kind, Object payload) {
+    axirCoverageMark("_program_trace_event");
+    Object empty_map = new java.util.LinkedHashMap<String, Object>();
+    Object payload_missing = Core.isNone(payload);
+    Object data = payload;
+    if (Core.truthy(payload_missing)) {
+      data = empty_map;
+    }
+    Object event = new java.util.LinkedHashMap<String, Object>();
+    Core.set(event, "programId", program_id);
+    Core.set(event, "kind", kind);
+    Core.set(event, "payload", data);
+    return event;
+  }
+
+  static Object _program_child_component_prefix(Object owner, Object node) {
+    axirCoverageMark("_program_child_component_prefix");
+    Object path = Core.stringFormat("{}.{}::", owner, node);
+    return path;
+  }
+
+  static Object _program_prefix_component(Object component, Object owner, Object node) {
+    axirCoverageMark("_program_prefix_component");
+    Object empty_map = new java.util.LinkedHashMap<String, Object>();
+    Object child = Core.mapMerge(empty_map, component);
+    Object child_owner = Core.stringFormat("{}.{}", owner, node);
+    Object child_id = Core.get(component, "id", "");
+    Object prefixed_id = Core.stringFormat("{}::{}", child_owner, child_id);
+    Core.set(child, "owner", child_owner);
+    Core.set(child, "id", prefixed_id);
+    return child;
+  }
+
+  static Object _program_slice_component_map(Object component_map, Object prefix) {
+    axirCoverageMark("_program_slice_component_map");
+    Object out = new java.util.LinkedHashMap<String, Object>();
+    Object keys = Core.mapKeys(component_map);
+    for (Object key : Core.iter(keys)) {
+      Object matches = Core.stringStartsWith(key, prefix);
+      if (Core.truthy(matches)) {
+        Object prefix_len = Core.len(prefix);
+        Object short_key = Core.stringSlice(key, prefix_len);
+        Object value = Core.get(component_map, key, null);
+        Core.set(out, short_key, value);
+      }
+    }
+    return out;
+  }
+
   static Object _flow_factory(Object options) {
     axirCoverageMark("_flow_factory");
     Object empty_map = new java.util.LinkedHashMap<String, Object>();
@@ -52530,36 +52899,6 @@ final class Core {
     Core.set(state, "chat_log", chat_log);
     Core.set(state, "usage", usage);
     return state;
-  }
-
-  static Object _program_descriptor(Object kind, Object id, Object metadata) {
-    axirCoverageMark("_program_descriptor");
-    Object empty_map = new java.util.LinkedHashMap<String, Object>();
-    Object meta_missing = Core.isNone(metadata);
-    Object meta = metadata;
-    if (Core.truthy(meta_missing)) {
-      meta = empty_map;
-    }
-    Object out = new java.util.LinkedHashMap<String, Object>();
-    Core.set(out, "kind", kind);
-    Core.set(out, "id", id);
-    Core.set(out, "metadata", meta);
-    return out;
-  }
-
-  static Object _program_trace_event(Object program_id, Object kind, Object payload) {
-    axirCoverageMark("_program_trace_event");
-    Object empty_map = new java.util.LinkedHashMap<String, Object>();
-    Object payload_missing = Core.isNone(payload);
-    Object data = payload;
-    if (Core.truthy(payload_missing)) {
-      data = empty_map;
-    }
-    Object event = new java.util.LinkedHashMap<String, Object>();
-    Core.set(event, "programId", program_id);
-    Core.set(event, "kind", kind);
-    Core.set(event, "payload", data);
-    return event;
   }
 
   static Object _flow_step(Object kind, Object name, Object program, Object options) {
@@ -52629,40 +52968,6 @@ final class Core {
     Core.set(step, "writes", writes);
     Core.set(step, "isBarrier", barrier);
     return step;
-  }
-
-  static Object _program_child_component_prefix(Object owner, Object node) {
-    axirCoverageMark("_program_child_component_prefix");
-    Object path = Core.stringFormat("{}.{}::", owner, node);
-    return path;
-  }
-
-  static Object _program_prefix_component(Object component, Object owner, Object node) {
-    axirCoverageMark("_program_prefix_component");
-    Object empty_map = new java.util.LinkedHashMap<String, Object>();
-    Object child = Core.mapMerge(empty_map, component);
-    Object child_owner = Core.stringFormat("{}.{}", owner, node);
-    Object child_id = Core.get(component, "id", "");
-    Object prefixed_id = Core.stringFormat("{}::{}", child_owner, child_id);
-    Core.set(child, "owner", child_owner);
-    Core.set(child, "id", prefixed_id);
-    return child;
-  }
-
-  static Object _program_slice_component_map(Object component_map, Object prefix) {
-    axirCoverageMark("_program_slice_component_map");
-    Object out = new java.util.LinkedHashMap<String, Object>();
-    Object keys = Core.mapKeys(component_map);
-    for (Object key : Core.iter(keys)) {
-      Object matches = Core.stringStartsWith(key, prefix);
-      if (Core.truthy(matches)) {
-        Object prefix_len = Core.len(prefix);
-        Object short_key = Core.stringSlice(key, prefix_len);
-        Object value = Core.get(component_map, key, null);
-        Core.set(out, short_key, value);
-      }
-    }
-    return out;
   }
 
   static Object _flow_add_step(Object flow, Object step) {
@@ -52910,7 +53215,12 @@ final class Core {
     if (Core.truthy(no_cache)) {
       return lookup;
     }
-    Object key = Core._flow_cache_key(flow, values);
+    Object digest = Core._flow_cache_key(flow, values);
+    Object namespace = Core.get(flow, "cache_namespace", "");
+    Object policy = Core._flow_decision_policy(flow, opts);
+    Object policy_text = Core.jsonStableStringify(policy);
+    Object scoped = Core.stringFormat("{}:{}:{}", namespace, policy_text, digest);
+    Object key = Core.cryptoSha256Hex(scoped);
     Core.set(lookup, "fn", cache_fn);
     Core.set(lookup, "key", key);
     Object cached = Core.none();
@@ -53074,6 +53384,15 @@ final class Core {
     Object base_options = Core.get(flow, "options", empty_map);
     Object runtime_base = Core.merge_attributed_options(base_options, options);
     Object runtime_options = Core.merge_attributed_options(runtime_base, step_options);
+    Object policy = Core._flow_decision_policy(flow, options);
+    runtime_options = Core._flow_decision_options(program, state, step_options, runtime_options, policy);
+    Core.mapDelete(runtime_options, "decisionModel");
+    Core.mapDelete(runtime_options, "decision_model");
+    Core.set(runtime_options, "_ax_parent_decision", policy);
+    Object namespace = Core.get(flow, "cache_namespace", "");
+    Object policy_text = Core.jsonStableStringify(policy);
+    Object child_scope = Core.stringFormat("{}:{}:{}", namespace, name, policy_text);
+    Core.set(runtime_options, "_ax_flow_scope", child_scope);
     Object parent_path_snake = Core.get(runtime_base, "execution_path", "root");
     Object parent_path = Core.get(runtime_base, "executionPath", parent_path_snake);
     Object node_path = Core.stringFormat("{}/{}", parent_path, name);
@@ -53309,9 +53628,56 @@ final class Core {
     Object is_parallel = Core.eq(kind, "parallel");
     if (Core.truthy(is_parallel)) {
       Object step_options = Core.get(step, "options", empty_map);
-      Object default_results = new java.util.ArrayList<Object>();
-      Object parallel_results_snake = Core.get(step_options, "parallel_results", default_results);
-      Object parallel_results = Core.get(step_options, "parallelResults", parallel_results_snake);
+      Object parallel_results = new java.util.ArrayList<Object>();
+      Object empty_steps = new java.util.ArrayList<Object>();
+      Object branches = Core.get(step_options, "steps", empty_steps);
+      Object branch_flow = Core.mapMerge(flow, empty_map);
+      Core.set(branch_flow, "steps", branches);
+      Object plans = new java.util.ArrayList<Object>();
+      Object index = 0;
+      for (Object child : Core.iter(branches)) {
+        Object entry = Core._flow_plan_entry(child, index);
+        Core.append(plans, entry);
+        index = Core.add(index, 1);
+      }
+      Object reports = Core.flowDispatchGroup(branch_flow, client, plans, state, options);
+      Object serial = Core.isNone(reports);
+      index = 0;
+      for (Object child : Core.iter(branches)) {
+        Object entry = Core.listGet(plans, index, null);
+        Object branch_state = Core.mapMerge(state, empty_map);
+        if (Core.truthy(serial)) {
+          branch_state = Core._flow_execute_step(flow, child, entry, client, branch_state, options);
+        }
+        if (!Core.truthy(serial)) {
+          Object report = Core.listGet(reports, index, null);
+          Object error_message = Core.get(report, "error", null);
+          Object failed = Core.isNotNone(error_message);
+          if (Core.truthy(failed)) {
+            Object err = Core.runtimeError(error_message);
+            throw Core.asRuntime(err);
+          }
+          branch_state = Core.get(report, "state", null);
+          Object worker_traces = Core.get(report, "traces", empty_steps);
+          for (Object trace : Core.iter(worker_traces)) {
+            Core.append(traces, trace);
+          }
+          Object log = Core.get(flow, "chat_log", null);
+          Object worker_log = Core.get(report, "chat_log", empty_steps);
+          for (Object item : Core.iter(worker_log)) {
+            Core.append(log, item);
+          }
+          Object usage = Core.get(flow, "usage", null);
+          Object worker_usage = Core.get(report, "usage", empty_map);
+          usage = Core.mapMerge(usage, worker_usage);
+          Core.set(flow, "usage", usage);
+        }
+        Object branch_name = Core.get(child, "name", null);
+        Object key = Core.stringFormat("{}Result", branch_name);
+        Object result = Core.get(branch_state, key, branch_state);
+        Core.append(parallel_results, result);
+        index = Core.add(index, 1);
+      }
       Object out = Core.mapMerge(state, empty_map);
       Core.set(out, "_parallelResults", parallel_results);
       return out;
@@ -53326,11 +53692,14 @@ final class Core {
         Object err = Core.runtimeError("No parallel results found for merge");
         throw Core.asRuntime(err);
       }
-      Object merge_output_snake = Core.get(step_options, "merge_output", results);
-      Object merge_output = Core.get(step_options, "mergeOutput", merge_output_snake);
+      Object merge_output = results;
+      Object mapper = Core.get(step, "program", null);
+      Object custom = Core.isNotNone(mapper);
+      if (Core.truthy(custom)) {
+        merge_output = Core.objectCallMethod(mapper, "call", state);
+      }
       Object out = Core.mapMerge(state, empty_map);
-      Object none = Core.none();
-      Core.set(out, "_parallelResults", none);
+      Core.mapDelete(out, "_parallelResults");
       Core.set(out, name, merge_output);
       return out;
     }
@@ -53342,14 +53711,25 @@ final class Core {
       Object writes = Core.get(step, "writes", empty_list);
       Object input_field = Core.listGet(reads, 0, "");
       Object output_field = Core.listGet(writes, 0, name);
+      Object present = Core.mapContains(state, input_field);
+      Object absent = Core.not(present);
+      if (Core.truthy(absent)) {
+        Object message = Core.stringFormat("Input field '{}' not found in state", input_field);
+        Object err = Core.runtimeError(message);
+        throw Core.asRuntime(err);
+      }
       Object input_value = Core.get(state, input_field, null);
       Object out = Core.mapMerge(state, empty_map);
       Object input_is_list = Core.typeIs(input_value, "list");
       if (Core.truthy(input_is_list)) {
         Object results = new java.util.ArrayList<Object>();
+        Object item_index = 0;
         for (Object item : Core.iter(input_value)) {
+          Core._flow_check_abort(options, "flow-derive");
           Object item_state = Core.mapMerge(state, empty_map);
           Core.set(item_state, "__item", item);
+          Core.set(item_state, "__index", item_index);
+          item_index = Core.add(item_index, 1);
           Object res_state = Core.objectCallMethod(program, "call", item_state);
           Object derived = Core.get(res_state, "__derived", null);
           Core.append(results, derived);

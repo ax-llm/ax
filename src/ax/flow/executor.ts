@@ -227,7 +227,10 @@ function logStepComplete(
 // step changed. Merging whole states let a later step undo an earlier one's
 // update; merging each step's changes (a new key, or a value that is no longer
 // the same one) in step order ends as running the steps one after another.
-function changedEntries(start: AxFlowState, result: AxFlowState): AxFlowState {
+export function changedEntries(
+  start: AxFlowState,
+  result: AxFlowState
+): AxFlowState {
   const changes: AxFlowState = {};
   for (const [key, value] of Object.entries(result)) {
     if (!(key in start) || !Object.is(start[key], value)) {

@@ -21,6 +21,9 @@ public final class AxGlobals {
 
   private AxGlobals() {}
 
+  static volatile Object decisionModel = false;
+  public static void setDecisionModel(String key) { decisionModel = key == null ? false : key; }
+
   static Runnable inherit(Runnable action) {
     Frame captured=FRAME.get();
     return ()->{Frame previous=FRAME.get();FRAME.set(captured);try{action.run();}finally{if(previous==null)FRAME.remove();else FRAME.set(previous);}};

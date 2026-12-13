@@ -1,7 +1,7 @@
 // ax-example:start
 // title: Rust Branching Flow
 // group: flows
-// description: Routes a classification through follow-up flow logic backed by OpenAI.
+// description: Routes a class decision to Luna and drafts the response with Sol.
 // provider: openai
 // env: OPENAI_API_KEY, OPENAI_APIKEY
 // level: intermediate
@@ -17,7 +17,7 @@ fn openai_client() -> AxResult<OpenAICompatibleClient> {
         .map_err(|_| {
             axllm::AxError::runtime("Set OPENAI_API_KEY or OPENAI_APIKEY to run this example.")
         })?;
-    let model = env::var("AX_OPENAI_MODEL").unwrap_or_else(|_| "gpt-5.4-mini".to_string());
+    let model = env::var("AX_OPENAI_MODEL").unwrap_or_else(|_| "gpt-6-sol".to_string());
     axllm::ai("openai", json!({"api_key": api_key, "model": model, "model_config": {"temperature": 0}}))
 }
 
@@ -26,6 +26,7 @@ fn main() -> AxResult<()> {
     let classifier = ax("request:string -> route:class \"support, sales, engineering\"")?;
     let responder = ax("request:string, route:string -> response:string")?;
     let mut program = flow("examples.branchFlow")
+        .with_decision_model("gpt-6-luna")
         .execute_with_options(
             "classifier",
             classifier,

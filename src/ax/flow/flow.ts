@@ -14,7 +14,7 @@ import type {
   AxFunctionHandler,
 } from '../ai/types.js';
 import { axMergeUsageContexts } from '../ai/usage.js';
-import type { AxGen } from '../dsp/generate.js';
+import { AxGen } from '../dsp/generate.js';
 import { axGlobals } from '../dsp/globals.js';
 import type { AxOptimizableComponent } from '../dsp/optimizable.js';
 import type { AxOptimizedProgram } from '../dsp/optimizer.js';
@@ -31,7 +31,6 @@ import type {
   AxProgramDemos,
   AxProgramForwardOptions,
   AxProgrammable,
-  AxProgramStreamingForwardOptionsWithModels,
   AxProgramTrace,
   AxProgramUsage,
 } from '../dsp/types.js';
@@ -41,17 +40,21 @@ import {
   axResolveMCPExecutionContext,
 } from '../mcp/execution.js';
 import { mergeAbortSignals } from '../util/abort.js';
-import { createHash } from '../util/crypto.js';
+import { createHash, randomUUID } from '../util/crypto.js';
 import {
   axGetRuntimeHookFrame,
   axRuntimeHookFrame,
   axStartSpanFailOpen,
 } from '../util/telemetry.js';
 import { processBatches } from './batchUtil.js';
-import { analyzeStateDependencyMetadata } from './dependencyAnalyzer.js';
+import {
+  analyzeStateDependencyMetadata,
+  deriveReadsState,
+} from './dependencyAnalyzer.js';
 import { AxFlowExecutionPlanner } from './executionPlanner.js';
 import {
   type AxFlowNodeExecutionRecorder,
+  changedEntries,
   checkAbortSignal,
   executeFlowSteps,
   executeNodeProgram,
@@ -162,6 +165,7 @@ export class AxFlow<
   private program?: AxProgram<IN, OUT>;
   private flowName?: string;
   private readonly autoParallelConfig: { enabled: boolean; batchSize: number };
+  private readonly decisionModel?: AxFlowOptions['decisionModel'];
   private readonly flowLogger?: AxFlowLoggerFunction;
   private readonly timingLogger?: ReturnType<typeof createTimingLogger>;
   private readonly defaultAIOptions?: Readonly<
@@ -187,6 +191,7 @@ export class AxFlow<
   private _stopRequested = false;
 
   private constructor(options?: AxFlowOptions) {
+    this.decisionModel = options?.decisionModel;
     this.autoParallelConfig = {
       enabled: options?.autoParallel !== false,
       batchSize: options?.batchSize || 10,
@@ -259,12 +264,28 @@ export class AxFlow<
     }
   }
 
+  // A signature cannot distinguish user closures or their captured values.
+  private cacheNamespace?: string;
+  private readonly cacheServices = new WeakMap<Readonly<AxAIService>, string>();
+
+  // Custom services can share an ID while returning different decisions.
+  private serviceCacheKey(service: Readonly<AxAIService>): string {
+    let key = this.cacheServices.get(service);
+    if (!key) {
+      key = randomUUID();
+      this.cacheServices.set(service, key);
+    }
+    return key;
+  }
+
   private getCacheKey(
     values: IN,
     cachingFunction?: ((key: string, value?: AxGenOut) => unknown) | undefined
   ): string | undefined {
     if (!cachingFunction) return undefined;
     const hasher = createHash('sha256');
+    this.cacheNamespace ??= randomUUID();
+    hasher.update(this.cacheNamespace);
     hasher.update(this.program?.getSignature().hash() ?? 'axflow');
 
     const updateWithValue = (value: unknown): void => {
@@ -692,9 +713,9 @@ export class AxFlow<
   public async *streamingForward<T extends Readonly<AxAIService>>(
     ai: T,
     values: IN,
-    options?: Readonly<AxProgramStreamingForwardOptionsWithModels<T>>
+    options?: Readonly<Omit<AxFlowForwardOptions<T>, 'stream'>>
   ): AxGenStreamingOut<OUT> {
-    const result = await this.forward(ai, values, options as any);
+    const result = await this.forward(ai, values, options);
     yield { version: 1, index: 0, delta: result };
   }
 
@@ -703,6 +724,11 @@ export class AxFlow<
     values: IN,
     options?: Readonly<AxFlowForwardOptions<T>>
   ): Promise<OUT> {
+    const decisionModel =
+      options?.decisionModel ??
+      this.decisionModel ??
+      axGlobals.decisionModel ??
+      false;
     const usageContext = axMergeUsageContexts(
       this.defaultAIOptions?.usageContext,
       options?.usageContext
@@ -718,15 +744,23 @@ export class AxFlow<
         executionPath: options?.executionPath,
       });
     }
+    const cache = options?.cachingFunction ?? axGlobals.cachingFunction;
+    // Keep both whole-flow and child cache entries isolated across routing policies.
+    const serviceScope = cache
+      ? `${this.serviceCacheKey(ai)}:${decisionModel ? this.serviceCacheKey(decisionModel) : 'off'}:${JSON.stringify(options?.model)}`
+      : undefined;
     const cachingFunction =
-      (options as any)?.cachingFunction ?? axGlobals.cachingFunction;
+      cache && serviceScope
+        ? (key: string, ...args: [AxGenOut?]) =>
+            cache(`flow-service:${serviceScope}:${key}`, ...args)
+        : cache;
     // The key hashes the flow's signature. A flow without nodes creates its
     // program on its first run, so build it first: otherwise the first
     // call's key differs from every later call's and its entry is never read.
     if (cachingFunction && !options?.control) this.ensureProgram();
     const cacheKey = options?.control
       ? undefined
-      : this.getCacheKey(values, cachingFunction as any);
+      : this.getCacheKey(values, cachingFunction);
     if (cachingFunction && cacheKey) {
       try {
         const cached = await cachingFunction(cacheKey);
@@ -859,7 +893,7 @@ export class AxFlow<
       );
       const childMCPExecutionContext: AxMCPExecutionContext | undefined =
         mcpExecutionContext?.forChild();
-      const mainOptions: AxProgramForwardOptions<string> = {
+      const mainOptions: AxFlowForwardOptions<AxAIService> = {
         ...(this.defaultAIOptions ?? {}),
         ...(options as any),
         usageContext,
@@ -869,6 +903,11 @@ export class AxFlow<
           ? { _mcpExecutionContext: childMCPExecutionContext }
           : {}),
       };
+      if (cacheKey && cachingFunction) {
+        mainOptions.cachingFunction = (key: string, ...args: [AxGenOut?]) =>
+          cachingFunction(`flow:${this.cacheNamespace}:${key}`, ...args);
+      }
+      delete mainOptions.decisionModel;
       delete mainOptions.mcp;
       delete mainOptions.ucp;
       if (mainOptions.eventInheritance === 'none') {
@@ -887,6 +926,7 @@ export class AxFlow<
 
       const execContext: AxFlowExecutionContext = {
         mainAi: ai,
+        decisionModel,
         mainOptions:
           Object.keys(mainOptions).length > 0 ? mainOptions : undefined,
         autoParallel: useAutoParallel,
@@ -1106,7 +1146,7 @@ export class AxFlow<
             this.autoParallelConfig.batchSize
           );
           return results.reduce<AxFlowState>(
-            (acc, result) => ({ ...acc, ...result }),
+            (acc, result) => ({ ...acc, ...changedEntries(state, result) }),
             state
           );
         }
@@ -1203,16 +1243,55 @@ export class AxFlow<
       isBarrier: !dependencyMetadata.isSafe,
       run: async (state, context) => {
         context.checkAbort(`flow-node-${nodeName}`);
-        const ai = dynamicContext?.ai ?? context.mainAi;
-        const options = {
+        let ai = dynamicContext?.ai ?? context.mainAi;
+        let options = {
           ...(context.mainOptions ?? {}),
           ...(dynamicContext?.options ?? {}),
           usageContext: axMergeUsageContexts(
             context.mainOptions?.usageContext,
             dynamicContext?.options?.usageContext
           ),
-        } as AxProgramForwardOptions<string>;
+        } as AxFlowForwardOptions<AxAIService>;
+        const nodeCache = options.cachingFunction;
+        if (nodeCache) {
+          options.cachingFunction = (key: string, ...args: [AxGenOut?]) =>
+            nodeCache(`${nodeName.length}:${nodeName}:${key}`, ...args);
+        }
         const nodeInputs = mapping(state as TState);
+        if (nodeProgram instanceof AxFlow) {
+          // Nested flows route their own generators, never their aggregate signature.
+          options.decisionModel =
+            nodeProgram.decisionModel ?? context.decisionModel;
+        } else if (
+          context.decisionModel &&
+          !dynamicContext?.ai &&
+          nodeProgram instanceof AxGen
+        ) {
+          // Primary model settings are scoped to the primary service. Preserve
+          // node-level overrides, along with run control, telemetry and usage.
+          const decisionOptions = { ...options };
+          for (const key of [
+            'model',
+            'modelConfig',
+            'thinkingTokenBudget',
+            'showThoughts',
+            'serviceTier',
+            'useExpensiveModel',
+          ] as const) {
+            if (dynamicContext?.options?.[key] === undefined)
+              delete decisionOptions[key];
+          }
+          if (
+            await nodeProgram._canUseDecisionModel(
+              context.decisionModel,
+              nodeInputs,
+              decisionOptions
+            )
+          ) {
+            ai = context.decisionModel;
+            options = decisionOptions;
+          }
+        }
         const result = await executeNodeProgram({
           nodeName,
           nodeProgram,
@@ -1418,6 +1497,18 @@ export class AxFlow<
           const taskSnapshot = context.captureRemoteTasks?.();
           const branchContext: AxFlowExecutionContext = {
             ...context,
+            checkAbort: (location) => {
+              context.checkAbort(location);
+              checkAbortSignal(branchAbort.signal, location);
+            },
+            executeSteps: async (steps, initialState) =>
+              (
+                await executeFlowSteps(steps, initialState, branchContext, {
+                  autoParallel: context.autoParallel,
+                  batchSize: context.batchSize,
+                  logger: this.flowLogger,
+                })
+              ).finalState,
             mainOptions: {
               ...context.mainOptions,
               abortSignal: mergeAbortSignals(
@@ -1644,6 +1735,8 @@ export class AxFlow<
         kind: 'derive',
         reads: [inputFieldName],
         writes: [outputFieldName],
+        // A transform accepting state can depend on any earlier output.
+        isBarrier: deriveReadsState(transformFn),
         run: async (state, context) => {
           const inputValue = state[inputFieldName];
           if (inputValue === undefined) {
@@ -1653,17 +1746,15 @@ export class AxFlow<
           }
           const batchSize = options?.batchSize || context.batchSize;
           const result = Array.isArray(inputValue)
-            ? context.autoParallel
-              ? await processBatches(
-                  inputValue,
-                  async (item, index) =>
-                    transformFn(item, index, state as TState),
-                  batchSize
-                )
-              : inputValue.map((item, index) =>
-                  transformFn(item, index, state as TState)
-                )
-            : transformFn(inputValue, undefined, state as TState);
+            ? await processBatches(
+                inputValue,
+                async (item, index) => {
+                  context.checkAbort('flow-derive');
+                  return transformFn(item, index, state as TState);
+                },
+                context.autoParallel ? batchSize : 1
+              )
+            : await transformFn(inputValue, undefined, state as TState);
           return {
             ...state,
             [outputFieldName]: result,

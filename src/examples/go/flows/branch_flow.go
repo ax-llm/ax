@@ -1,7 +1,7 @@
 // ax-example:start
 // title: Go Branching Flow
 // group: flows
-// description: Routes a classification through follow-up flow logic backed by OpenAI.
+// description: Routes a class decision to Luna and drafts the response with Sol.
 // provider: openai
 // env: OPENAI_API_KEY, OPENAI_APIKEY
 // level: intermediate
@@ -29,7 +29,7 @@ func openAIClient() ax.AIClient {
 	}
 	model := os.Getenv("AX_OPENAI_MODEL")
 	if model == "" {
-		model = "gpt-5.4-mini"
+		model = "gpt-6-sol"
 	}
 	return ax.NewAI("openai", map[string]ax.Value{"api_key": apiKey, "model": model, "model_config": ax.Object("temperature", 0)})
 }
@@ -48,7 +48,7 @@ func main() {
 	client := openAIClient()
 	classifier := ax.NewAx("request:string -> route:class \"support, sales, engineering\"", nil)
 	responder := ax.NewAx("request:string, route:string -> response:string", nil)
-	program := ax.NewFlow(map[string]ax.Value{"id": "examples.branchFlow"}).
+	program := ax.NewFlow(map[string]ax.Value{"id": "examples.branchFlow", "decisionModel": "gpt-6-luna"}).
 		Execute("classifier", classifier, map[string]ax.Value{
 			"reads": ax.Array("request"), "writes": ax.Array("classifierResult", "route"),
 		}).
