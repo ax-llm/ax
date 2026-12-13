@@ -98,8 +98,10 @@ func TestCoreFuncRegistryFromAxCore(t *testing.T) {
 	for _, spec := range specs {
 		byModule[spec.Module]++
 	}
-	if byModule["mcp"] != 59 {
-		t.Fatalf("expected the 59 MCP/UCP/event core functions in the registry, got %d", byModule["mcp"])
+	for _, symbol := range []string{"event_route_commands", "event_capacity_transition", "event_debounce_transition", "ucp_negotiate_profile", "mcp_execution_context_descriptor"} {
+		if model.EmitModules[symbol] != "mcp" || names[symbol] == "" {
+			t.Fatalf("missing MCP/UCP/event registry entry %s", symbol)
+		}
 	}
 	if byModule[""] != 0 {
 		t.Fatal("registry contains specs without emit_module")

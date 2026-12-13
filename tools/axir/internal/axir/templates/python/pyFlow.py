@@ -1,6 +1,7 @@
 from __future__ import annotations
 import os
 import uuid
+import weakref
 from .session import _core_run_control_aborted
 
 from abc import ABC, abstractmethod
@@ -230,6 +231,7 @@ class AxFlow(AxProgram):
         return factory
 
     def __init__(self, options: dict[str, Any] | str | None = None, bindings: dict[str, Any] | None = None, hooks: AxRuntimeHooks | None = None):
+        self._cache_clients = {}
         if isinstance(options, str):
             normalized = _normalize_mermaid_bindings(bindings)
             self.runtime_hooks = _merge_runtime_hooks(_coerce_runtime_hooks(hooks), _runtime_hooks_from_options(normalized.get("options")))
@@ -468,6 +470,19 @@ class AxFlow(AxProgram):
         run_options = _strip_runtime_hooks(options) or {}
         _check_program_execution("flow", client, self.options, run_options, self.state.get("program_id", "root.flow"), False)
         run_options["_ax_global_decision"] = _decision_model
+        if _core_flow_caching_function(run_options) is not None:
+            # Object ids can be reused after collection. Validate the weak
+            # reference before reusing an opaque per-client cache token.
+            clients = self._cache_clients
+            key = id(client)
+            slot = clients.get(key)
+            if slot is None or slot[0]() is not client:
+                try:
+                    ref = weakref.ref(client, lambda _: clients.pop(key, None))
+                except TypeError:
+                    ref = lambda: client
+                slot = clients[key] = (ref, uuid.uuid4().hex)
+            run_options["_ax_flow_client"] = slot[1]
         lookup = _flow_cache_lookup_impl(self.state, values or {}, run_options)
         if lookup.get("hit"):
             return lookup.get("value")

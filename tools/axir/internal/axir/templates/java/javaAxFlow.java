@@ -28,6 +28,17 @@ public final class AxFlow implements AxProgram {
     Object apply(Map<String, Object> state);
   }
 
+  private final Map<java.lang.ref.WeakReference<AiClient>, String> cacheClients = new LinkedHashMap<>();
+  private synchronized String cacheIdentity(AiClient client) {
+    cacheClients.keySet().removeIf(ref -> ref.get() == null);
+    for (var entry : cacheClients.entrySet()) {
+      if (entry.getKey().get() == client) return entry.getValue();
+    }
+    String id = java.util.UUID.randomUUID().toString();
+    cacheClients.put(new java.lang.ref.WeakReference<>(client), id);
+    return id;
+  }
+
   final Map<String, Object> state;
   final Map<String, Object> options;
   final AxExecutionContext executionContext;
@@ -289,6 +300,7 @@ public final class AxFlow implements AxProgram {
     Map<String, Object> callOptions = AxRuntimeHooks.strip(options);
     callOptions.put("_ax_global_decision", AxGlobals.decisionModel);
     AxGlobals.checkProgramExecution("flow", client, this.options, callOptions, String.valueOf(state.getOrDefault("program_id", "root.flow")), false);
+    callOptions.put("_ax_flow_client", cacheIdentity(client));
     Map<String, Object> cached = readCacheFirst(values == null ? Map.of() : values, callOptions);
     if (cached != null) return cached;
     // As TypeScript's AxFlow.forward does, a run control hears the flow's own

@@ -24,6 +24,7 @@
         "parameters": {
           "properties": {
             "answer": {
+              "description": "The answer",
               "type": "string"
             }
           },

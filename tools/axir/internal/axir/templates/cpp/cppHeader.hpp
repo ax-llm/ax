@@ -650,6 +650,14 @@ class AxChatSession {
 };
 
 class AIClient {
+  struct CacheIdentity {
+    inline static std::atomic<std::uint64_t> sequence{0};
+    std::uint64_t value = ++sequence;
+    CacheIdentity() = default;
+    CacheIdentity(const CacheIdentity&) {}
+    CacheIdentity& operator=(const CacheIdentity&) { value = ++sequence; return *this; }
+  } cache_identity_;
+  friend class AxFlow;
  public:
   virtual ~AIClient() = default;
   virtual std::function<std::shared_ptr<AIClient>()> owned_worker_factory() { return {}; }

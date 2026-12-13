@@ -11,6 +11,7 @@
             "parameters": {
               "properties": {
                 "answer": {
+                  "description": "The answer",
                   "type": "string"
                 }
               },
@@ -60,6 +61,7 @@
         "parameters": {
           "properties": {
             "answer": {
+              "description": "The answer",
               "type": "string"
             }
           },

@@ -9349,6 +9349,7 @@ func SetDecisionModel(key string) {
 }
 
 type AxFlow struct {
+	cacheClients sync.Map
 	State                 map[string]Value
 	Steps                 Value
 	Options               map[string]Value
@@ -9560,7 +9561,17 @@ func (f *AxFlow) forwardWithHooks(ctx context.Context, client AIClient, values m
 	// so a hit runs no node and records neither (@flow_cache_lookup_impl). On
 	// a miss the lookup goes to the forward as _ax_flow_cache_lookup, which
 	// then only stores.
-	if _, looked := options["_ax_flow_cache_lookup"]; !looked {
+	if _core_flow_caching_function(options) != nil && client != nil {
+        // Keep the pointer live for the cache namespace's lifetime. A value
+        // client without stable identity must never share another's answer.
+        token := fmt.Sprintf("%016x%016x", rand.Uint64(), rand.Uint64())
+        if reflect.TypeOf(client).Kind() == reflect.Ptr {
+            options["_ax_flow_client"], _ = f.cacheClients.LoadOrStore(client, token)
+        } else {
+            options["_ax_flow_client"] = token
+        }
+    }
+    if _, looked := options["_ax_flow_cache_lookup"]; !looked {
 		lookup, lookupErr := safeValue(func() Value {
 			return mustCore(_flow_cache_lookup_impl(f.State, values, options))
 		})
@@ -14259,7 +14270,7 @@ func runConformanceEvent(fixture map[string]Value) {
 		assertEqual([]Value{retryRun.Attempt, retryRun.Status}, []Value{2, "succeeded"}, "event retry dispatch")
 		strictCalls := []string{}
 		strictClock := NewAxManualEventClock(1_000)
-		strictRuntime, _ := NewAxEventRuntime([]AxEventRoute{{ID: "strict-route", Action: "wake", Match: map[string]Value{"types": []Value{"event.strict"}}, TargetID: "strict-target", Ordering: "strict"}}, map[string]Value{"clock": strictClock, "retryBackoffMs": int64(500)})
+		strictRuntime, _ := NewAxEventRuntime([]AxEventRoute{{ID: "strict-route", Action: "wake", Match: map[string]Value{"types": []Value{"event.strict"}}, TargetID: "strict-target", Ordering: "strict"}}, map[string]Value{"clock": strictClock, "retryBackoffMs": int64(500), "coalesceLatestRoutes": []Value{"strict-route"}})
 		strictRuntime.RegisterTarget(AxEventTarget{ID: "strict-target", RetrySafety: "idempotent", Invoke: func(value Value, _ map[string]Value) (Value, error) {
 			name := display(coreGet(value, "name", ""))
 			strictCalls = append(strictCalls, name)
@@ -14272,12 +14283,13 @@ func runConformanceEvent(fixture map[string]Value) {
 		_, _ = strictRuntime.Publish(makeEvent("strict-1", "event.strict", map[string]Value{"name": "first"}, nil), "anonymous", "untrusted")
 		_, _ = strictRuntime.Publish(makeEvent("strict-2", "event.strict", map[string]Value{"name": "second"}, nil), "anonymous", "untrusted")
 		assertEqual(strictCalls, []string{"first"}, "event strict ordering while retry waits")
+		assertEqual(*strictRuntime.NextDueAt(), int64(1_500), "event strict retry deadline")
 		strictClock.Advance(500)
 		strictRuntime.RunDue()
 		assertEqual(strictCalls, []string{"first", "first", "second"}, "event strict retry release ordering")
 		debounceClock := NewAxManualEventClock(2_000)
 		debounceValues := []Value{}
-		debounceRuntime, _ := NewAxEventRuntime([]AxEventRoute{{ID: "debounce-route", Action: "wake", Match: map[string]Value{"types": []Value{"event.debounce"}}, TargetID: "debounce-target", Ordering: "strict", DebounceMs: 250}}, map[string]Value{"clock": debounceClock})
+		debounceRuntime, _ := NewAxEventRuntime([]AxEventRoute{{ID: "debounce-route", Action: "wake", Match: map[string]Value{"types": []Value{"event.debounce"}}, TargetID: "debounce-target", Ordering: "strict", DebounceMs: 250}}, map[string]Value{"clock": debounceClock, "coalesceLatestRoutes": []Value{"debounce-route"}})
 		debounceRuntime.RegisterTarget(AxEventTarget{ID: "debounce-target", Invoke: func(value Value, _ map[string]Value) (Value, error) {
 			debounceValues = append(debounceValues, value)
 			return value, nil
@@ -14285,10 +14297,38 @@ func runConformanceEvent(fixture map[string]Value) {
 		_ = debounceRuntime.Start()
 		_, _ = debounceRuntime.Publish(makeEvent("debounce-1", "event.debounce", map[string]Value{"revision": 1}, nil), "anonymous", "untrusted")
 		_, _ = debounceRuntime.Publish(makeEvent("debounce-2", "event.debounce", map[string]Value{"revision": 2}, nil), "anonymous", "untrusted")
+		_, _ = debounceRuntime.Publish(makeEvent("debounce-2", "event.debounce", map[string]Value{"revision": 3}, nil), "anonymous", "untrusted")
 		assertEqual([]Value{debounceValues, *debounceRuntime.NextDueAt()}, []Value{[]Value{}, int64(2_250)}, "event debounce scheduling")
 		debounceClock.Advance(250)
 		debounceRuntime.RunDue()
 		assertEqual(debounceValues, []Value{map[string]Value{"revision": 2}}, "event latest-value coalescing")
+		_, _ = debounceRuntime.Publish(makeEvent("due", "event.debounce", map[string]Value{"revision": 4}, nil), "anonymous", "untrusted")
+		debounceClock.Advance(250)
+		_, _ = debounceRuntime.Publish(makeEvent("new", "event.debounce", map[string]Value{"revision": 5}, nil), "anonymous", "untrusted")
+		assertEqual(len(debounceValues), 2, "event deadline closes replacement window")
+		debounceClock.Advance(250)
+		debounceRuntime.RunDue()
+		assertEqual(debounceValues, []Value{map[string]Value{"revision":2}, map[string]Value{"revision":4}, map[string]Value{"revision":5}}, "event delivery after boundary")
+		delayed, err := NewAxEventRuntime([]AxEventRoute{{ID:"delay", Action:"observe", Ordering:"strict", DebounceMs:100}}, map[string]Value{"clock":debounceClock})
+		if err != nil { panic(err) }
+		if err := delayed.Start(); err != nil { panic(err) }
+		publishDelayed := func(event AxEventEnvelope, scope string) bool {
+			receipt, err := delayed.Publish(event, scope, "untrusted")
+			if err != nil { panic(err) }
+			return receipt.Duplicate
+		}
+		original := makeEvent("same", "event.delay", Object(), nil)
+		publishDelayed(original, "anonymous")
+		debounceClock.Advance(50)
+		assertEqual(publishDelayed(original, "anonymous"), true, "event duplicate receipt")
+		publishDelayed(makeEvent("distinct", "event.delay", Object(), nil), "anonymous")
+		publishDelayed(original, "other")
+		original.Source = "test://other"
+		publishDelayed(original, "anonymous")
+		debounceClock.Advance(50)
+		assertEqual(delayed.RunDue(), 1, "event original deadline")
+		debounceClock.Advance(50)
+		assertEqual(delayed.RunDue(), 3, "event delay and identity isolation")
 		capacityRuntime, _ := NewAxEventRuntime([]AxEventRoute{{ID: "capacity-route", Action: "wake", Match: map[string]Value{"types": []Value{"event.capacity"}}, TargetID: "debounce-target", Ordering: "strict"}}, map[string]Value{"maxEnvelopeBytes": int64(16)})
 		capacityRuntime.RegisterTarget(AxEventTarget{ID: "debounce-target", Invoke: func(value Value, _ map[string]Value) (Value, error) { return value, nil }})
 		_ = capacityRuntime.Start()
@@ -15829,7 +15869,8 @@ func runConformanceFlowCacheSequence(fixture map[string]Value) {
 	cache, cachingFunction := newConformanceCache(fixture)
 	cacheIn := display(coreGet(fixture, "cache_in", "call"))
 	flow := conformanceBuildFlow(fixture)
-	client := &conformanceScriptedAI{Responses: asSlice(coreGet(fixture, "responses", Array()))}
+	alternate := &conformanceScriptedAI{Responses: asSlice(coreGet(fixture, "alternate_responses", Array()))}
+	primary := &conformanceScriptedAI{Responses: asSlice(coreGet(fixture, "responses", Array()))}
 	defer SetCachingFunction(snapshotGlobalCachingFunction())
 	if cacheIn == "global" {
 		SetCachingFunction(cachingFunction)
@@ -15837,8 +15878,11 @@ func runConformanceFlowCacheSequence(fixture map[string]Value) {
 	outputs, deltasPerCall, requests, callErrors := Array(), Array(), Array(), Array()
 	for _, raw := range asSlice(coreGet(fixture, "calls", Array())) {
 		call := asMap(raw)
+		client := primary
+		if coreTruthy(call["alternate"]) { client = alternate }
 		before := len(client.Requests)
 		callOptions := Object()
+		if model, ok := call["model"]; ok { callOptions["model"] = model }
 		if cacheIn == "call" {
 			callOptions["cachingFunction"] = cachingFunction
 		}
@@ -15873,7 +15917,7 @@ func runConformanceFlowCacheSequence(fixture map[string]Value) {
 		callErrors = append(callErrors, callError)
 		requests = append(requests, len(client.Requests)-before)
 	}
-	assertConformanceCacheSequence(fixture, "flow cache sequence", outputs, deltasPerCall, requests, callErrors, len(client.Requests), cache)
+	assertConformanceCacheSequence(fixture, "flow cache sequence", outputs, deltasPerCall, requests, callErrors, len(primary.Requests)+len(alternate.Requests), cache)
 }
 
 func runConformanceStream(fixture map[string]Value) {
@@ -16446,6 +16490,11 @@ func jsonPathExists(value Value, path string) bool {
 
 func assertTransportRequest(fixture map[string]Value, transport *ScriptedTransport) {
 	expected := coreGet(fixture, "expected_transport_request", nil)
+	for _, key := range coreIter(coreGet(fixture, "expected_transport_absent", Array())) {
+		if len(transport.Requests) == 0 || jsonPathExists(transport.Requests[0], display(key)) {
+			panic(AxError{Category: "fixture", Message: "expected transport request without " + display(key)})
+		}
+	}
 	expectedAbsent := coreIter(coreGet(fixture, "expected_transport_json_absent", Array()))
 	expectedRequests := asSlice(coreGet(fixture, "expected_transport_requests", Array()))
 	expectedCredentialRequests := coreGet(fixture, "expected_credential_requests", nil)
@@ -16464,7 +16513,7 @@ func assertTransportRequest(fixture map[string]Value, transport *ScriptedTranspo
 		if index >= len(transport.Requests) {
 			panic(AxError{Category: "fixture", Message: "missing provider transport request"})
 		}
-		assertSubset(transport.Requests[index], expectedRequest, fmt.Sprintf("transport request %d", index))
+		assertTransportSubset(transport.Requests[index], expectedRequest, fmt.Sprintf("transport request %d", index))
 	}
 	if expected == nil && len(expectedAbsent) == 0 && len(expectedWire) == 0 {
 		return
@@ -16473,7 +16522,7 @@ func assertTransportRequest(fixture map[string]Value, transport *ScriptedTranspo
 		panic(AxError{Category: "fixture", Message: "expected provider transport request but none were sent"})
 	}
 	if expected != nil {
-		assertSubset(transport.Requests[0], expected, "transport request")
+		assertTransportSubset(transport.Requests[0], expected, "transport request")
 	}
 	requestJSON := asMap(coreGet(asMap(transport.Requests[0]), "json", Object()))
 	for _, rawKey := range expectedAbsent {
@@ -17092,8 +17141,11 @@ func runConformanceFlowMermaid(fixture map[string]Value) {
 		return
 	}
 	first := NewFlow(display(coreGet(fixture, "document", "")), bindings)
+	if dir, ok := fixture["expected_direction"]; ok {
+		assertEqual(coreGet(mustCore(_flow_mermaid_parse(fixture["document"])), "direction", nil), dir, "flow mermaid direction")
+	}
 	expected := coreGet(fixture, "expected_rerendered", coreGet(fixture, "expected_rendered", ""))
-	assertEqual(first.String(), expected, "flow mermaid render")
+	assertEqual(first.String(), fixture["expected_rendered"], "flow mermaid render")
 	second := NewFlow(first.String(), bindings)
 	assertEqual(second.String(), expected, "flow mermaid canonical roundtrip")
 	if operation == "forward" {
@@ -19758,6 +19810,11 @@ func assertWallClockTimestamps(values []Value, start time.Time, end time.Time, l
 		}
 	}
 }
+func assertTransportSubset(actual Value, expected Value, label string) {
+	if !matchesSubset(actual, expected, true) {
+		panic(AxError{Category: "fixture", Message: label + " subset mismatch\nactual: " + stableStringify(actual) + "\nexpected: " + stableStringify(expected)})
+	}
+}
 func assertSubset(actual Value, expected Value, label string) {
 	if !valueContains(actual, expected) {
 		panic(AxError{Category: "fixture", Message: label + " subset mismatch\nactual: " + stableStringify(actual) + "\nexpected: " + stableStringify(expected)})
@@ -19781,25 +19838,28 @@ func assertListSubset(actual Value, expected Value, label string) {
 		}
 	}
 }
+// MCP resource fixtures select fields inside each element. Transport
+// arrays are complete wire values, including all tool parameters.
 func valueContains(actual Value, expected Value) bool {
+	return matchesSubset(actual, expected, false)
+}
+
+func matchesSubset(actual Value, expected Value, wire bool) bool {
 	switch e := expected.(type) {
 	case map[string]Value:
 		a := asMap(actual)
 		for _, key := range orderedKeys(e) {
-			if key != "__order" && !valueContains(coreGet(a, key, nil), e[key]) {
+			if value, present := a[key]; key != "__order" && (!present || !matchesSubset(value, e[key], wire)) {
 				return false
 			}
 		}
 		return true
 	case []Value:
+		if wire { return equal(actual, expected) }
 		a := asSlice(actual)
-		if len(e) > len(a) {
-			return false
-		}
+		if len(a) != len(e) { return false }
 		for i := range e {
-			if !valueContains(a[i], e[i]) {
-				return false
-			}
+			if !matchesSubset(a[i], e[i], false) { return false }
 		}
 		return true
 	default:

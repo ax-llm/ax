@@ -65,19 +65,33 @@ describe('evaluatePrCheck surface scoping', () => {
     expect(result.uncovered).toEqual(['src/ax/ai/openai/info.ts']);
   });
 
-  it('passes any surface for global AxIR work', () => {
-    for (const global of [
-      'tools/axir/internal/axir/codegen.go',
+  it('limits fixtures and catalogs to the corresponding surface', () => {
+    const flow = 'src/ax/flow/flow.ts';
+    const event = 'src/ax/event/runtime.ts';
+    for (const evidence of [
       'ir/conformance/axai/chat.json',
       'ir/axcore/data/provider-model-catalog.json',
+    ]) {
+      const result = evaluatePrCheck({
+        changedFiles: ['src/ax/ai/openai/info.ts', flow, event, evidence],
+        ledger: emptyLedger,
+      });
+      expect(result.uncovered, evidence).toEqual([flow, event]);
+    }
+  });
+
+  it('requires explicit coverage for compiler and guide changes', () => {
+    for (const file of [
+      'tools/axir/internal/axir/codegen.go',
+      'tools/axir/skills/axir-language-backend/SKILL.md',
       'ir/axcore/root.axir',
       'scripts/axir-conformance-sync.mjs',
     ]) {
       const result = evaluatePrCheck({
-        changedFiles: ['src/ax/ai/openai/info.ts', global],
+        changedFiles: ['src/ax/ai/openai/info.ts', file],
         ledger: emptyLedger,
       });
-      expect(result.ok, global).toBe(true);
+      expect(result.ok, file).toBe(false);
     }
   });
 

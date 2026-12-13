@@ -5427,23 +5427,22 @@ def _evidence_decode_one_impl(typ: FieldType, raw: Any, context: Any, path: str)
                 raise error
             else:
                 pass
-            value = choice
-            if score:
-                value = _core_div(mean, sum)
-            else:
-                pass
+            decision_value = _core_get(answer, "value", None)
             if native_state:
-                value = _core_get(answer, "value", None)
-            else:
                 pass
-            valid_value = _core_contains(labels, value)
+            else:
+                if score:
+                    decision_value = _core_div(mean, sum)
+                else:
+                    decision_value = choice
+            valid_value = _core_contains(labels, decision_value)
             if score:
-                valid_value = _core_type_is(value, "number")
+                valid_value = _core_type_is(decision_value, "number")
                 if valid_value:
-                    finite = _core_math_is_finite(value)
-                    low = _core_gte(value, 0)
+                    finite = _core_math_is_finite(decision_value)
+                    low = _core_gte(decision_value, 0)
                     maximum_score = _core_add(count, -1)
-                    high = _core_lte(value, maximum_score)
+                    high = _core_lte(decision_value, maximum_score)
                     valid_value = _core_and(low, high)
                     valid_value = _core_and(valid_value, finite)
                 else:
@@ -5460,10 +5459,10 @@ def _evidence_decode_one_impl(typ: FieldType, raw: Any, context: Any, path: str)
             plain_score = _core_not(has_evidence)
             plain_score = _core_and(score, plain_score)
             if plain_score:
-                return value
+                return decision_value
             else:
                 pass
-            out["value"] = value
+            out["value"] = decision_value
             out["probabilities"] = ps
             if score:
                 out["levels"] = labels
@@ -6453,6 +6452,28 @@ def _regex_character_class(s: Any) -> Any:
     return t43
 
 
+def chat_session_observe_output(gen: Any, state: Any, event: Any) -> Any:
+    _core_coverage_mark("chat_session_observe_output")
+    empty_map = {}
+    empty_list = []
+    texts = _core_get(state, "texts", empty_map)
+    id = _core_get(event, "response_id", None)
+    text = _core_get(texts, id, "")
+    response = _core_get(event, "response", None)
+    results = _core_get(response, "results", empty_list)
+    for result in results:
+        delta = _core_get(result, "content", "")
+        text = _core_string_format("{}{}", text, delta)
+    texts[id] = text
+    state["texts"] = texts
+    version = _core_get(state, "version", 0)
+    output = {}
+    output["response_id"] = id
+    output["text"] = text
+    output["version"] = version
+    return output
+
+
 def _evidence_decode_values_impl(fields: list[Any], values: Any, context: Any, prefix: str) -> Any:
     _core_coverage_mark("_evidence_decode_values_impl")
     for field in fields:
@@ -6502,28 +6523,6 @@ def _evidence_decode_values_impl(fields: list[Any], values: Any, context: Any, p
         else:
             pass
     return values
-
-
-def chat_session_observe_output(gen: Any, state: Any, event: Any) -> Any:
-    _core_coverage_mark("chat_session_observe_output")
-    empty_map = {}
-    empty_list = []
-    texts = _core_get(state, "texts", empty_map)
-    id = _core_get(event, "response_id", None)
-    text = _core_get(texts, id, "")
-    response = _core_get(event, "response", None)
-    results = _core_get(response, "results", empty_list)
-    for result in results:
-        delta = _core_get(result, "content", "")
-        text = _core_string_format("{}{}", text, delta)
-    texts[id] = text
-    state["texts"] = texts
-    version = _core_get(state, "version", 0)
-    output = {}
-    output["response_id"] = id
-    output["text"] = text
-    output["version"] = version
-    return output
 
 
 def _build_optimization_eval_row(task: Any, prediction: Any, scores: Any, scalar: Any, trace: Any, error: Any) -> Any:

@@ -10404,7 +10404,21 @@ module @ax.provider version "0.1" {
       %parameters = core.get %fn["parameters"] default %empty_schema
       core.set %tool["name"] = %name
       core.set %tool["description"] = %description
-      core.set %tool["input_schema"] = %parameters
+      %schema = core.call intrinsic.map.merge(%empty_schema, %parameters)
+      %schema_type = core.get %schema["type"] default ""
+      %object_schema = core.call intrinsic.eq(%schema_type, "object")
+      core.if %object_schema {
+        %properties = core.get %schema["properties"] default %empty_schema
+        %count = core.call intrinsic.len(%properties)
+        %nonempty = core.call intrinsic.gt(%count, 0)
+        %explicit = core.call intrinsic.map.contains(%schema, "additionalProperties")
+        %implicit = core.call intrinsic.not(%explicit)
+        %close_schema = core.call intrinsic.and(%nonempty, %implicit)
+        core.if %close_schema {
+          core.set %schema["additionalProperties"] = false
+        }
+      }
+      core.set %tool["input_schema"] = %schema
       %cache = core.get %fn["cache"] default false
       core.if %cache {
         %cache_control = core.call intrinsic.json.parse("{\"type\":\"ephemeral\"}")

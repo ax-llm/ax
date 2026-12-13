@@ -198,8 +198,10 @@ and a five-second publish wait. Capacity exhaustion throws
 
 Ordering is strict for one target instance. Different routes are unordered,
 especially during retry. Set `ordering: 'relaxed'` only when concurrent work is
-safe. `debounceMs` delays a route; adding `coalesce: 'latest'` explicitly
-replaces an older queued delivery for the same route and instance. Final output
+safe. `debounceMs` delays a route. In memory, `coalesce: 'latest'` replaces
+only a pending first attempt in the same identity scope, route, target and
+instance before its deadline. A worker waiting on a future deadline wakes
+when another instance has work ready. Final output
 is stored before final sink dispatch. Sink failure has its own dead letter and
 does not repeat the model call.
 
@@ -302,6 +304,14 @@ thread. `publish()` atomically enqueues and drains deliveries due at the
 injected clock's current time. Debounced work and delayed retries remain
 queued; the host schedules `runDue()` using `nextDueAt()`. `redrive()` makes the
 delivery due at the current clock and drains it immediately.
+
+Debounce delays each event by default. For latest-only delivery, pass
+`{"coalesceLatestRoutes": ["orders"]}` in the runtime options, replacing
+`orders` with the route ID. Replacement requires the same identity scope,
+route, target and instance. It stops at the first delivery deadline. A
+scheduled retry keeps its payload. A repeat of the same source and event
+ID in that scope keeps the original payload and deadline. Treat delivery
+IDs as opaque.
 
 System and manually advanced clocks provide `now()` and cancellable `sleep()`.
 Generated in-memory stores enforce the same 10,000-delivery, 64 MiB queue,

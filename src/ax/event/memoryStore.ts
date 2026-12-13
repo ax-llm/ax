@@ -15,6 +15,7 @@ import {
 } from './types.js';
 import {
   axEventId,
+  axEventIdentityScope,
   axEventScopedCorrelationKey,
   axEventScopedDedupeKey,
 } from './util.js';
@@ -43,8 +44,6 @@ export class AxInMemoryEventStore implements AxEventStore {
   private readonly maxPendingBytes: number;
   private readonly maxEventBytes: number;
   private readonly deliveries = new Map<string, AxEventDelivery>();
-  private readonly deliveryOrdering = new Map<string, 'strict' | 'relaxed'>();
-  private readonly deliveryOrder: string[] = [];
   private readonly dedupe = new Map<
     string,
     { eventId: string; deliveryIds: string[] }
@@ -71,6 +70,7 @@ export class AxInMemoryEventStore implements AxEventStore {
     signal?: AbortSignal
   ): Promise<AxEventPublishReceipt> {
     const dedupeKey = axEventScopedDedupeKey(request.ingress);
+    const identityScope = axEventIdentityScope(request.ingress.identity);
     const duplicate = this.dedupe.get(dedupeKey);
     if (duplicate) {
       return {
@@ -92,7 +92,7 @@ export class AxInMemoryEventStore implements AxEventStore {
       );
     }
     const deadline = this.clock.now() + request.publishTimeoutMs;
-    let required = this.capacityRequirement(request);
+    let required = this.capacityRequirement(request, identityScope);
     while (!this.hasCapacity(required.count, required.bytes)) {
       const remaining = deadline - this.clock.now();
       if (remaining <= 0) throw new AxEventBackpressureError();
@@ -108,23 +108,21 @@ export class AxInMemoryEventStore implements AxEventStore {
           deliveryIds: [...accepted.deliveryIds],
         };
       }
-      required = this.capacityRequirement(request);
+      required = this.capacityRequirement(request, identityScope);
     }
 
     const deliveryIds: string[] = [];
     for (const descriptor of request.deliveries) {
       const coalesced =
         descriptor.coalesce === 'latest'
-          ? this.findCoalescible(descriptor, request.acceptedAt)
+          ? this.findCoalescible(descriptor, request.acceptedAt, identityScope)
           : undefined;
       if (coalesced) {
         this.pendingBytes -= coalesced.sizeBytes;
         const replaced: AxEventDelivery = {
           ...coalesced,
           ingress: structuredClone(request.ingress),
-          identityScope: axEventScopedDedupeKey(request.ingress).split(
-            '\n'
-          )[0]!,
+          identityScope,
           availableAt: descriptor.availableAt ?? request.acceptedAt,
           acceptedAt: request.acceptedAt,
           sizeBytes: descriptor.sizeBytes,
@@ -132,10 +130,6 @@ export class AxInMemoryEventStore implements AxEventStore {
           ordering: descriptor.ordering ?? coalesced.ordering,
         };
         this.deliveries.set(coalesced.id, replaced);
-        this.deliveryOrdering.set(
-          coalesced.id,
-          descriptor.ordering ?? 'strict'
-        );
         this.pendingBytes += descriptor.sizeBytes;
         deliveryIds.push(coalesced.id);
         continue;
@@ -145,7 +139,7 @@ export class AxInMemoryEventStore implements AxEventStore {
         id,
         sequence: ++this.sequence,
         ingress: structuredClone(request.ingress),
-        identityScope: axEventScopedDedupeKey(request.ingress).split('\n')[0]!,
+        identityScope,
         routeId: descriptor.routeId,
         action: descriptor.action,
         ...(descriptor.targetId ? { targetId: descriptor.targetId } : {}),
@@ -159,8 +153,6 @@ export class AxInMemoryEventStore implements AxEventStore {
         ordering: descriptor.ordering ?? 'strict',
       };
       this.deliveries.set(id, delivery);
-      this.deliveryOrdering.set(id, descriptor.ordering ?? 'strict');
-      this.deliveryOrder.push(id);
       deliveryIds.push(id);
       this.pendingDeliveries++;
       this.pendingBytes += delivery.sizeBytes;
@@ -184,11 +176,8 @@ export class AxInMemoryEventStore implements AxEventStore {
     now: number,
     leaseMs = 30_000
   ): Promise<AxEventDelivery | undefined> {
-    for (const id of this.deliveryOrder) {
-      const delivery = this.deliveries.get(id);
-      if (!delivery || delivery.status !== 'queued') continue;
+    for (const delivery of this.eligibleDeliveries()) {
       if (delivery.availableAt > now) continue;
-      if (this.hasEarlierInstanceWork(delivery)) continue;
       const claimed: AxEventDelivery = {
         ...delivery,
         status: 'claimed',
@@ -196,7 +185,7 @@ export class AxInMemoryEventStore implements AxEventStore {
         fencingToken: (delivery.fencingToken ?? 0) + 1,
         leaseExpiresAt: now + leaseMs,
       };
-      this.deliveries.set(id, claimed);
+      this.deliveries.set(delivery.id, claimed);
       return structuredClone(claimed);
     }
     return;
@@ -237,6 +226,8 @@ export class AxInMemoryEventStore implements AxEventStore {
       this.pendingDeliveries--;
       this.pendingBytes -= previous.sizeBytes;
       this.notify(this.capacityWaiters);
+      // A strict successor may now be eligible.
+      this.notify(this.workWaiters);
     }
     if (delivery.status === 'queued') this.notify(this.workWaiters);
   }
@@ -358,9 +349,12 @@ export class AxInMemoryEventStore implements AxEventStore {
   }
 
   async nextAvailableAt(_now: number): Promise<number | undefined> {
+    return this.nextEligibleTime();
+  }
+
+  private nextEligibleTime(): number | undefined {
     let next: number | undefined;
-    for (const delivery of this.deliveries.values()) {
-      if (delivery.status !== 'queued') continue;
+    for (const delivery of this.eligibleDeliveries()) {
       if (next === undefined || delivery.availableAt < next) {
         next = delivery.availableAt;
       }
@@ -368,21 +362,23 @@ export class AxInMemoryEventStore implements AxEventStore {
     return next;
   }
 
-  async waitForWork(signal?: AbortSignal): Promise<void> {
+  async waitForWork(signal?: AbortSignal, clock?: AxEventClock): Promise<void> {
     if (signal?.aborted) throw signal.reason;
-    if (
-      [...this.deliveries.values()].some(
-        (delivery) => delivery.status === 'queued'
-      )
-    ) {
-      return;
-    }
+    // Read the deadline and register the waiter synchronously so an earlier
+    // publish cannot land between those two operations.
+    const next = this.nextEligibleTime();
+    if (next !== undefined && (!clock || next <= clock.now())) return;
+    let timer: AbortController | undefined;
     let waiter: Waiter | undefined;
     let onAbort: (() => void) | undefined;
     try {
       await new Promise<void>((resolve, reject) => {
         waiter = { resolve, reject };
         this.workWaiters.add(waiter);
+        if (clock && next !== undefined) {
+          timer = new AbortController();
+          clock.sleep(next - clock.now(), timer.signal).then(resolve, reject);
+        }
         if (signal) {
           onAbort = () => {
             if (waiter) this.workWaiters.delete(waiter);
@@ -392,6 +388,7 @@ export class AxInMemoryEventStore implements AxEventStore {
         }
       });
     } finally {
+      timer?.abort();
       // Resolving the waiter via notify() never fires the abort listener, so
       // remove it here to avoid leaking a listener on a long-lived signal that
       // a worker loop reuses across many waitForWork() calls.
@@ -442,24 +439,38 @@ export class AxInMemoryEventStore implements AxEventStore {
     }
   }
 
-  private hasEarlierInstanceWork(delivery: Readonly<AxEventDelivery>): boolean {
-    if (this.deliveryOrdering.get(delivery.id) === 'relaxed') return false;
-    return [...this.deliveries.values()].some(
-      (candidate) =>
-        candidate.sequence < delivery.sequence &&
-        candidate.targetId === delivery.targetId &&
-        candidate.instanceKey === delivery.instanceKey &&
-        !this.isTerminal(candidate.status)
-    );
+  private *eligibleDeliveries(): IterableIterator<AxEventDelivery> {
+    // Map iteration preserves enqueue order, including across retries. A
+    // relaxed delivery can pass an earlier one but still blocks strict work.
+    const pending = new Set<string>();
+    for (const delivery of this.deliveries.values()) {
+      if (this.isTerminal(delivery.status)) continue;
+      const key = JSON.stringify([
+        delivery.identityScope,
+        delivery.targetId,
+        delivery.instanceKey,
+      ]);
+      const blocked = pending.has(key);
+      pending.add(key);
+      if (
+        delivery.status === 'queued' &&
+        (!blocked || delivery.ordering === 'relaxed')
+      ) {
+        yield delivery;
+      }
+    }
   }
 
   private findCoalescible(
     descriptor: Readonly<AxEventEnqueueRequest['deliveries'][number]>,
-    now: number
+    now: number,
+    identityScope: string
   ): AxEventDelivery | undefined {
     return [...this.deliveries.values()].find(
       (delivery) =>
         delivery.status === 'queued' &&
+        delivery.attempt === 0 &&
+        delivery.identityScope === identityScope &&
         delivery.availableAt > now &&
         delivery.routeId === descriptor.routeId &&
         delivery.targetId === descriptor.targetId &&
@@ -467,7 +478,10 @@ export class AxInMemoryEventStore implements AxEventStore {
     );
   }
 
-  private capacityRequirement(request: Readonly<AxEventEnqueueRequest>): {
+  private capacityRequirement(
+    request: Readonly<AxEventEnqueueRequest>,
+    identityScope: string
+  ): {
     count: number;
     bytes: number;
   } {
@@ -476,7 +490,7 @@ export class AxInMemoryEventStore implements AxEventStore {
     for (const descriptor of request.deliveries) {
       const coalesced =
         descriptor.coalesce === 'latest'
-          ? this.findCoalescible(descriptor, request.acceptedAt)
+          ? this.findCoalescible(descriptor, request.acceptedAt, identityScope)
           : undefined;
       if (coalesced) {
         bytes += descriptor.sizeBytes - coalesced.sizeBytes;

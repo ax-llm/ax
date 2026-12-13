@@ -477,6 +477,9 @@ jobs:
         uses: actions/setup-python@v7
         with:
           python-version: '3.x'
+      - name: Install Python package build dependencies
+        if: matrix.target == 'python'
+        run: python -m pip install setuptools wheel
       - name: Setup Java
         if: matrix.target == 'java'
         uses: actions/setup-java@v6
@@ -582,8 +585,8 @@ jobs:
       - name: Python in-process engine antidote (axllm[runtime-quickjs])
         if: contains(fromJSON(needs.changes.outputs.axir_targets), 'python')
         run: |
-          pip install "./packages/python[runtime-quickjs]"
-          PYTHONPATH=packages/python python -m axllm.conformance ir/conformance/axagent-real
+          python -m pip install './packages/python[runtime-quickjs]'
+          python -I -m axllm.conformance ir/conformance/axagent-real
       - name: Cache Cargo outputs
         if: contains(fromJSON(needs.changes.outputs.axir_targets), 'rust')
         uses: actions/cache@v6

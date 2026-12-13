@@ -65,6 +65,7 @@
           },
           "description": "Search docs",
           "input_schema": {
+            "additionalProperties": false,
             "properties": {
               "query": {
                 "type": "string"

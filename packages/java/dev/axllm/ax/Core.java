@@ -3170,19 +3170,20 @@ final class Core {
       Object empty = new java.util.ArrayList<Object>();
       Object labels_raw = Core.get(typ, "options", null);
       Object labels = Core.coalesce(labels_raw, empty);
-      Object ps = new java.util.LinkedHashMap<String, Object>();
       if (Core.truthy(score)) {
-        ps = new java.util.ArrayList<Object>();
-      }
-      for (Object label : Core.iter(labels)) {
-        if (Core.truthy(score)) {
-          Core.append(ps, "<probability, 0 to 1>");
+        Object levels = new java.util.ArrayList<Object>();
+        for (Object label : Core.iter(labels)) {
+          Core.append(levels, "<probability, 0 to 1>");
         }
-        if (!Core.truthy(score)) {
+        Core.set(out, "probabilities", levels);
+      }
+      if (!Core.truthy(score)) {
+        Object ps = new java.util.LinkedHashMap<String, Object>();
+        for (Object label : Core.iter(labels)) {
           Core.set(ps, label, "<probability, 0 to 1>");
         }
+        Core.set(out, "probabilities", ps);
       }
-      Core.set(out, "probabilities", ps);
     }
     Object box = Core.eq(name, "box");
     if (Core.truthy(box)) {
@@ -9017,11 +9018,10 @@ final class Core {
             Core.set(raw_evidence, "probability", p);
           }
           if (!Core.truthy(is_boolean)) {
-            Object ps = new java.util.LinkedHashMap<String, Object>();
             Object value = 0;
             Object distribution = Core.get(answer, "probabilities", null);
             Object score = Core.eq(kind, "score");
-            ps = new java.util.LinkedHashMap<String, Object>();
+            Object ps = new java.util.LinkedHashMap<String, Object>();
             for (Object entry : Core.iter(distribution)) {
               Object key = Core.get(entry, "value", null);
               Object p = Core.get(entry, "probability", null);
@@ -9040,13 +9040,13 @@ final class Core {
                 Core.append(ordered, p);
                 index = Core.add(index, 1);
               }
-              ps = ordered;
+              Core.set(raw_evidence, "probabilities", ordered);
               value = Core.get(answer, "score", null);
             }
             if (!Core.truthy(score)) {
+              Core.set(raw_evidence, "probabilities", ps);
               value = Core.get(answer, "choice", null);
             }
-            Core.set(raw_evidence, "probabilities", ps);
             Core.set(native_evidence, "value", value);
             Object confidence = Core.get(answer, "confidence", null);
             Object has_confidence = Core.isNotNone(confidence);
@@ -9301,27 +9301,26 @@ final class Core {
             Core.set(native_evidence, "confidence", confidence);
           }
           if (!Core.truthy(is_boolean)) {
-            Object ps = new java.util.LinkedHashMap<String, Object>();
             Object value = 0;
             Object distribution = Core.get(answer, "probabilities", null);
             Object score = Core.eq(kind, "score");
             if (Core.truthy(score)) {
               Object labels = Core.get(decision, "options", null);
-              ps = new java.util.ArrayList<Object>();
+              Object ordered = new java.util.ArrayList<Object>();
               Object index = 0;
               for (Object label : Core.iter(labels)) {
                 Object key = Core.stringFormat("{}", index);
                 Object p = Core.get(distribution, key, null);
-                Core.append(ps, p);
+                Core.append(ordered, p);
                 index = Core.add(index, 1);
               }
+              Core.set(raw_evidence, "probabilities", ordered);
               value = Core.get(answer, "score", null);
             }
             if (!Core.truthy(score)) {
-              ps = distribution;
+              Core.set(raw_evidence, "probabilities", distribution);
               value = Core.get(answer, "choice", null);
             }
-            Core.set(raw_evidence, "probabilities", ps);
             Core.set(native_evidence, "value", value);
             Object confidence = Core.get(answer, "confidence", null);
             Object has_confidence = Core.isNotNone(confidence);
@@ -9611,27 +9610,26 @@ final class Core {
             Core.set(raw_evidence, "probability", p);
           }
           if (!Core.truthy(is_boolean)) {
-            Object ps = new java.util.LinkedHashMap<String, Object>();
             Object value = 0;
             Object distribution = Core.get(answer, "probabilities", null);
             Object score = Core.eq(kind, "score");
             if (Core.truthy(score)) {
               Object labels = Core.get(decision, "options", null);
-              ps = new java.util.ArrayList<Object>();
+              Object ordered = new java.util.ArrayList<Object>();
               Object index = 0;
               for (Object label : Core.iter(labels)) {
                 Object key = Core.stringFormat("{}", index);
                 Object p = Core.get(distribution, key, null);
-                Core.append(ps, p);
+                Core.append(ordered, p);
                 index = Core.add(index, 1);
               }
+              Core.set(raw_evidence, "probabilities", ordered);
               value = Core.get(answer, "score", null);
             }
             if (!Core.truthy(score)) {
-              ps = distribution;
+              Core.set(raw_evidence, "probabilities", distribution);
               value = Core.get(answer, "choice", null);
             }
-            Core.set(raw_evidence, "probabilities", ps);
             Core.set(native_evidence, "value", value);
             Object confidence = Core.get(answer, "confidence", null);
             Object has_confidence = Core.isNotNone(confidence);
@@ -19644,7 +19642,21 @@ final class Core {
     Object parameters = Core.get(fn, "parameters", empty_schema);
     Core.set(tool, "name", name);
     Core.set(tool, "description", description);
-    Core.set(tool, "input_schema", parameters);
+    Object schema = Core.mapMerge(empty_schema, parameters);
+    Object schema_type = Core.get(schema, "type", "");
+    Object object_schema = Core.eq(schema_type, "object");
+    if (Core.truthy(object_schema)) {
+      Object properties = Core.get(schema, "properties", empty_schema);
+      Object count = Core.len(properties);
+      Object nonempty = Core.gt(count, 0);
+      Object explicit = Core.mapContains(schema, "additionalProperties");
+      Object implicit = Core.not(explicit);
+      Object close_schema = Core.and(nonempty, implicit);
+      if (Core.truthy(close_schema)) {
+        Core.set(schema, "additionalProperties", Boolean.FALSE);
+      }
+    }
+    Core.set(tool, "input_schema", schema);
     Object cache = Core.get(fn, "cache", Boolean.FALSE);
     if (Core.truthy(cache)) {
       Object cache_control = Core.jsonParse("{\"type\":\"ephemeral\"}");
@@ -25740,21 +25752,26 @@ final class Core {
           Object error = Core.validationError("Decision probabilities must sum to one");
           throw Core.asRuntime(error);
         }
-        Object value = choice;
-        if (Core.truthy(score)) {
-          value = Core.div(mean, sum);
-        }
+        Object decision_value = Core.get(answer, "value", null);
         if (Core.truthy(native_state)) {
-          value = Core.get(answer, "value", null);
+          // empty
         }
-        Object valid_value = Core.contains(labels, value);
+        if (!Core.truthy(native_state)) {
+          if (Core.truthy(score)) {
+            decision_value = Core.div(mean, sum);
+          }
+          if (!Core.truthy(score)) {
+            decision_value = choice;
+          }
+        }
+        Object valid_value = Core.contains(labels, decision_value);
         if (Core.truthy(score)) {
-          valid_value = Core.typeIs(value, "number");
+          valid_value = Core.typeIs(decision_value, "number");
           if (Core.truthy(valid_value)) {
-            Object finite = Core.mathIsFinite(value);
-            low = Core.gte(value, 0);
+            Object finite = Core.mathIsFinite(decision_value);
+            low = Core.gte(decision_value, 0);
             Object maximum_score = Core.add(count, -1);
-            high = Core.lte(value, maximum_score);
+            high = Core.lte(decision_value, maximum_score);
             valid_value = Core.and(low, high);
             valid_value = Core.and(valid_value, finite);
           }
@@ -25768,9 +25785,9 @@ final class Core {
         Object plain_score = Core.not(has_evidence);
         plain_score = Core.and(score, plain_score);
         if (Core.truthy(plain_score)) {
-          return value;
+          return decision_value;
         }
-        Core.set(out, "value", value);
+        Core.set(out, "value", decision_value);
         Core.set(out, "probabilities", ps);
         if (Core.truthy(score)) {
           Core.set(out, "levels", labels);
@@ -26711,6 +26728,29 @@ final class Core {
     return t43;
   }
 
+  static Object chat_session_observe_output(Object gen, Object state, Object event) {
+    axirCoverageMark("chat_session_observe_output");
+    Object empty_map = new java.util.LinkedHashMap<String, Object>();
+    Object empty_list = new java.util.ArrayList<Object>();
+    Object texts = Core.get(state, "texts", empty_map);
+    Object id = Core.get(event, "response_id", null);
+    Object text = Core.get(texts, id, "");
+    Object response = Core.get(event, "response", null);
+    Object results = Core.get(response, "results", empty_list);
+    for (Object result : Core.iter(results)) {
+      Object delta = Core.get(result, "content", "");
+      text = Core.stringFormat("{}{}", text, delta);
+    }
+    Core.set(texts, id, text);
+    Core.set(state, "texts", texts);
+    Object version = Core.get(state, "version", 0);
+    Object output = new java.util.LinkedHashMap<String, Object>();
+    Core.set(output, "response_id", id);
+    Core.set(output, "text", text);
+    Core.set(output, "version", version);
+    return output;
+  }
+
   static Object _evidence_decode_values_impl(Object fields, Object values, Object context, Object prefix) {
     axirCoverageMark("_evidence_decode_values_impl");
     for (Object field : Core.iter(fields)) {
@@ -26764,29 +26804,6 @@ final class Core {
       }
     }
     return values;
-  }
-
-  static Object chat_session_observe_output(Object gen, Object state, Object event) {
-    axirCoverageMark("chat_session_observe_output");
-    Object empty_map = new java.util.LinkedHashMap<String, Object>();
-    Object empty_list = new java.util.ArrayList<Object>();
-    Object texts = Core.get(state, "texts", empty_map);
-    Object id = Core.get(event, "response_id", null);
-    Object text = Core.get(texts, id, "");
-    Object response = Core.get(event, "response", null);
-    Object results = Core.get(response, "results", empty_list);
-    for (Object result : Core.iter(results)) {
-      Object delta = Core.get(result, "content", "");
-      text = Core.stringFormat("{}{}", text, delta);
-    }
-    Core.set(texts, id, text);
-    Core.set(state, "texts", texts);
-    Object version = Core.get(state, "version", 0);
-    Object output = new java.util.LinkedHashMap<String, Object>();
-    Core.set(output, "response_id", id);
-    Core.set(output, "text", text);
-    Core.set(output, "version", version);
-    return output;
   }
 
   static Object _build_optimization_eval_row(Object task, Object prediction, Object scores, Object scalar, Object trace, Object error) {
@@ -53192,6 +53209,24 @@ final class Core {
     return key;
   }
 
+  static Object _flow_service_scope(Object flow, Object options) {
+    axirCoverageMark("_flow_service_scope");
+    Object scope = new java.util.ArrayList<Object>();
+    Object namespace = Core.get(flow, "cache_namespace", "");
+    Object client = Core.get(options, "_ax_flow_client", "");
+    Object model = Core.get(options, "model", null);
+    Object policy = Core._flow_decision_policy(flow, options);
+    Object parent = Core.get(options, "_ax_flow_scope", "");
+    Core.append(scope, namespace);
+    Core.append(scope, client);
+    Core.append(scope, model);
+    Core.append(scope, policy);
+    Core.append(scope, parent);
+    Object encoded = Core.jsonStableStringify(scope);
+    Object digest = Core.cryptoSha256Hex(encoded);
+    return digest;
+  }
+
   static Object _flow_cache_lookup_impl(Object flow, Object values, Object options) {
     axirCoverageMark("_flow_cache_lookup_impl");
     Object empty_map = new java.util.LinkedHashMap<String, Object>();
@@ -53216,10 +53251,8 @@ final class Core {
       return lookup;
     }
     Object digest = Core._flow_cache_key(flow, values);
-    Object namespace = Core.get(flow, "cache_namespace", "");
-    Object policy = Core._flow_decision_policy(flow, opts);
-    Object policy_text = Core.jsonStableStringify(policy);
-    Object scoped = Core.stringFormat("{}:{}:{}", namespace, policy_text, digest);
+    Object scope = Core._flow_service_scope(flow, opts);
+    Object scoped = Core.stringFormat("{}:{}", scope, digest);
     Object key = Core.cryptoSha256Hex(scoped);
     Core.set(lookup, "fn", cache_fn);
     Core.set(lookup, "key", key);
@@ -53389,9 +53422,9 @@ final class Core {
     Core.mapDelete(runtime_options, "decisionModel");
     Core.mapDelete(runtime_options, "decision_model");
     Core.set(runtime_options, "_ax_parent_decision", policy);
-    Object namespace = Core.get(flow, "cache_namespace", "");
-    Object policy_text = Core.jsonStableStringify(policy);
-    Object child_scope = Core.stringFormat("{}:{}:{}", namespace, name, policy_text);
+    Object scope = Core._flow_service_scope(flow, options);
+    Object child_scope = Core.stringFormat("{}:{}", scope, name);
+    Core.mapDelete(runtime_options, "_ax_flow_client");
     Core.set(runtime_options, "_ax_flow_scope", child_scope);
     Object parent_path_snake = Core.get(runtime_base, "execution_path", "root");
     Object parent_path = Core.get(runtime_base, "executionPath", parent_path_snake);
@@ -55219,15 +55252,18 @@ final class Core {
     Object header = Core.stringFormat("flowchart {}", direction);
     Core.append(lines, header);
     Object directives = Core.get(ast, "directives", null);
-    Object directive_order = Core.get(ast, "directiveOrder", null);
+    Object directive_order = Core.get(ast, "order", null);
     Object percent = Core.get(ast, "percent", "");
     for (Object id : Core.iter(directive_order)) {
-      Object signature_text = Core.get(directives, id, null);
-      Object signature = Core.parse_signature(signature_text);
-      Object canonical = Core.signature_to_string(signature);
-      Object prefix = Core.stringFormat("{}{}ax", percent, percent);
-      Object directive = Core.stringFormat("  {} {}: {}", prefix, id, canonical);
-      Core.append(lines, directive);
+      Object declared = Core.mapContains(directives, id);
+      if (Core.truthy(declared)) {
+        Object signature_text = Core.get(directives, id, null);
+        Object signature = Core.parse_signature(signature_text);
+        Object canonical = Core.signature_to_string(signature);
+        Object prefix = Core.stringFormat("{}{}ax", percent, percent);
+        Object directive = Core.stringFormat("  {} {}: {}", prefix, id, canonical);
+        Core.append(lines, directive);
+      }
     }
     Core.append(lines, "");
     Object nodes = Core.get(ast, "nodes", null);
@@ -55731,7 +55767,13 @@ final class Core {
         Core.set(command, "targetId", target_id);
         Core.set(command, "instanceKey", subject);
         Object event_id = Core.get(event, "id", "");
-        Object key = Core.stringFormat("{}:{}", route_id, event_id);
+        Object parts = new java.util.ArrayList<Object>();
+        Core.append(parts, identity_scope);
+        Core.append(parts, event_source);
+        Core.append(parts, event_id);
+        Core.append(parts, route_id);
+        Object encoded = Core.jsonStableStringify(parts);
+        Object key = Core.cryptoSha256Hex(encoded);
         Core.set(command, "idempotencyKey", key);
         Core.append(commands, command);
       }
@@ -55953,6 +55995,46 @@ final class Core {
     return current;
   }
 
+  static Object mcp_resolve_known_era(Object configured, Object hint, Object cached, Object stored) {
+    axirCoverageMark("mcp_resolve_known_era");
+    Object out = new java.util.LinkedHashMap<String, Object>();
+    Object configured_modern = Core.eq(configured, "modern");
+    Object configured_legacy = Core.eq(configured, "legacy");
+    Object configured_known = Core.or(configured_modern, configured_legacy);
+    if (Core.truthy(configured_known)) {
+      Core.set(out, "era", configured);
+      Core.set(out, "probe", Boolean.FALSE);
+      return out;
+    }
+    Object hint_modern = Core.eq(hint, "modern");
+    Object hint_legacy = Core.eq(hint, "legacy");
+    Object hint_known = Core.or(hint_modern, hint_legacy);
+    if (Core.truthy(hint_known)) {
+      Core.set(out, "era", hint);
+      Core.set(out, "probe", Boolean.FALSE);
+      return out;
+    }
+    Object cached_modern = Core.eq(cached, "modern");
+    Object cached_legacy = Core.eq(cached, "legacy");
+    Object cached_known = Core.or(cached_modern, cached_legacy);
+    if (Core.truthy(cached_known)) {
+      Core.set(out, "era", cached);
+      Core.set(out, "probe", Boolean.FALSE);
+      return out;
+    }
+    Object stored_modern = Core.eq(stored, "modern");
+    Object stored_legacy = Core.eq(stored, "legacy");
+    Object stored_known = Core.or(stored_modern, stored_legacy);
+    if (Core.truthy(stored_known)) {
+      Core.set(out, "era", stored);
+      Core.set(out, "probe", Boolean.FALSE);
+      return out;
+    }
+    Core.set(out, "era", "modern");
+    Core.set(out, "probe", Boolean.TRUE);
+    return out;
+  }
+
   static Object event_map_input(Object ingress, Object plan, Object signature_fields, Object continuation) {
     axirCoverageMark("event_map_input");
     Object none = Core.none();
@@ -56010,46 +56092,6 @@ final class Core {
       Core.set(result, "error", error);
     }
     return result;
-  }
-
-  static Object mcp_resolve_known_era(Object configured, Object hint, Object cached, Object stored) {
-    axirCoverageMark("mcp_resolve_known_era");
-    Object out = new java.util.LinkedHashMap<String, Object>();
-    Object configured_modern = Core.eq(configured, "modern");
-    Object configured_legacy = Core.eq(configured, "legacy");
-    Object configured_known = Core.or(configured_modern, configured_legacy);
-    if (Core.truthy(configured_known)) {
-      Core.set(out, "era", configured);
-      Core.set(out, "probe", Boolean.FALSE);
-      return out;
-    }
-    Object hint_modern = Core.eq(hint, "modern");
-    Object hint_legacy = Core.eq(hint, "legacy");
-    Object hint_known = Core.or(hint_modern, hint_legacy);
-    if (Core.truthy(hint_known)) {
-      Core.set(out, "era", hint);
-      Core.set(out, "probe", Boolean.FALSE);
-      return out;
-    }
-    Object cached_modern = Core.eq(cached, "modern");
-    Object cached_legacy = Core.eq(cached, "legacy");
-    Object cached_known = Core.or(cached_modern, cached_legacy);
-    if (Core.truthy(cached_known)) {
-      Core.set(out, "era", cached);
-      Core.set(out, "probe", Boolean.FALSE);
-      return out;
-    }
-    Object stored_modern = Core.eq(stored, "modern");
-    Object stored_legacy = Core.eq(stored, "legacy");
-    Object stored_known = Core.or(stored_modern, stored_legacy);
-    if (Core.truthy(stored_known)) {
-      Core.set(out, "era", stored);
-      Core.set(out, "probe", Boolean.FALSE);
-      return out;
-    }
-    Core.set(out, "era", "modern");
-    Core.set(out, "probe", Boolean.TRUE);
-    return out;
   }
 
   static Object mcp_select_mutual_version(Object error_data, Object client_versions) {
@@ -56138,39 +56180,6 @@ final class Core {
     return out;
   }
 
-  static Object event_continuation_match(Object continuations, Object identity_scope, Object kind, Object value, Object now) {
-    axirCoverageMark("event_continuation_match");
-    Object result = Core.none();
-    for (Object continuation : Core.iter(continuations)) {
-      Object scope = Core.get(continuation, "identityScope", "");
-      Object scope_match = Core.eq(scope, identity_scope);
-      Object expires = Core.get(continuation, "expiresAt", null);
-      Object no_expiry = Core.isNone(expires);
-      Object active = no_expiry;
-      if (Core.truthy(no_expiry)) {
-        // empty
-      }
-      if (!Core.truthy(no_expiry)) {
-        active = Core.lt(now, expires);
-      }
-      Object correlations_empty = new java.util.ArrayList<Object>();
-      Object correlations = Core.get(continuation, "correlation", correlations_empty);
-      for (Object correlation : Core.iter(correlations)) {
-        Object candidate_kind = Core.get(correlation, "kind", "");
-        Object candidate_value = Core.get(correlation, "value", "");
-        Object kind_match = Core.eq(candidate_kind, kind);
-        Object value_match = Core.eq(candidate_value, value);
-        Object key_match = Core.and(kind_match, value_match);
-        Object scope_active = Core.and(scope_match, active);
-        Object match = Core.and(scope_active, key_match);
-        if (Core.truthy(match)) {
-          result = continuation;
-        }
-      }
-    }
-    return result;
-  }
-
   static Object mcp_client_capabilities(Object has_roots, Object has_sampling, Object has_elicitation, Object era, Object tasks_extension) {
     axirCoverageMark("mcp_client_capabilities");
     Object out = new java.util.LinkedHashMap<String, Object>();
@@ -56206,12 +56215,37 @@ final class Core {
     return out;
   }
 
-  static Object event_delivery_due(Object status, Object available_at, Object now) {
-    axirCoverageMark("event_delivery_due");
-    Object queued = Core.eq(status, "queued");
-    Object ready = Core.lte(available_at, now);
-    Object due = Core.and(queued, ready);
-    return due;
+  static Object event_continuation_match(Object continuations, Object identity_scope, Object kind, Object value, Object now) {
+    axirCoverageMark("event_continuation_match");
+    Object result = Core.none();
+    for (Object continuation : Core.iter(continuations)) {
+      Object scope = Core.get(continuation, "identityScope", "");
+      Object scope_match = Core.eq(scope, identity_scope);
+      Object expires = Core.get(continuation, "expiresAt", null);
+      Object no_expiry = Core.isNone(expires);
+      Object active = no_expiry;
+      if (Core.truthy(no_expiry)) {
+        // empty
+      }
+      if (!Core.truthy(no_expiry)) {
+        active = Core.lt(now, expires);
+      }
+      Object correlations_empty = new java.util.ArrayList<Object>();
+      Object correlations = Core.get(continuation, "correlation", correlations_empty);
+      for (Object correlation : Core.iter(correlations)) {
+        Object candidate_kind = Core.get(correlation, "kind", "");
+        Object candidate_value = Core.get(correlation, "value", "");
+        Object kind_match = Core.eq(candidate_kind, kind);
+        Object value_match = Core.eq(candidate_value, value);
+        Object key_match = Core.and(kind_match, value_match);
+        Object scope_active = Core.and(scope_match, active);
+        Object match = Core.and(scope_active, key_match);
+        if (Core.truthy(match)) {
+          result = continuation;
+        }
+      }
+    }
+    return result;
   }
 
   static Object mcp_negotiate_extensions(Object client_ext, Object server_ext) {
@@ -56243,12 +56277,21 @@ final class Core {
     return out;
   }
 
+  static Object event_delivery_due(Object status, Object available_at, Object now) {
+    axirCoverageMark("event_delivery_due");
+    Object queued = Core.eq(status, "queued");
+    Object ready = Core.lte(available_at, now);
+    Object due = Core.and(queued, ready);
+    return due;
+  }
+
   static Object event_strict_delivery_eligible(Object candidate, Object deliveries) {
     axirCoverageMark("event_strict_delivery_eligible");
     Object ordering = Core.get(candidate, "ordering", "strict");
     Object strict = Core.eq(ordering, "strict");
     Object eligible = Boolean.TRUE;
     if (Core.truthy(strict)) {
+      Object candidate_scope = Core.get(candidate, "scope", "");
       Object candidate_sequence = Core.get(candidate, "sequence", 0);
       Object candidate_target = Core.get(candidate, "targetId", "");
       Object candidate_instance = Core.get(candidate, "instanceKey", "");
@@ -56268,7 +56311,10 @@ final class Core {
         Object instance = Core.get(delivery, "instanceKey", "");
         Object same_target = Core.eq(target, candidate_target);
         Object same_instance = Core.eq(instance, candidate_instance);
+        Object scope = Core.get(delivery, "scope", "");
+        Object same_scope = Core.eq(scope, candidate_scope);
         Object same_queue = Core.and(same_target, same_instance);
+        same_queue = Core.and(same_queue, same_scope);
         Object status = Core.get(delivery, "status", "queued");
         Object is_terminal = Core.contains(terminal, status);
         Object nonterminal = Core.not(is_terminal);
@@ -56347,15 +56393,6 @@ final class Core {
     if (!Core.truthy(encode)) {
       Core.set(out, "mode", "plain");
     }
-    return out;
-  }
-
-  static Object event_debounce_transition(Object now, Object debounce_ms, Object has_queued_predecessor) {
-    axirCoverageMark("event_debounce_transition");
-    Object out = new java.util.LinkedHashMap<String, Object>();
-    Object available_at = Core.add(now, debounce_ms);
-    Core.set(out, "availableAt", available_at);
-    Core.set(out, "coalescePredecessor", has_queued_predecessor);
     return out;
   }
 
@@ -56494,6 +56531,98 @@ final class Core {
       }
     }
     return bindings;
+  }
+
+  static Object event_debounce_transition(Object now, Object debounce_ms, Object has_queued_predecessor) {
+    axirCoverageMark("event_debounce_transition");
+    Object out = new java.util.LinkedHashMap<String, Object>();
+    Object available_at = Core.add(now, debounce_ms);
+    Core.set(out, "availableAt", available_at);
+    Core.set(out, "coalescePredecessor", has_queued_predecessor);
+    return out;
+  }
+
+  static Object _event_publish_plan(Object requests, Object queued, Object limits, Object now) {
+    axirCoverageMark("_event_publish_plan");
+    Object plan = new java.util.LinkedHashMap<String, Object>();
+    Object replaced = new java.util.ArrayList<Object>();
+    Object schedule = new java.util.LinkedHashMap<String, Object>();
+    Core.set(plan, "accepted", Boolean.TRUE);
+    Core.set(plan, "replaced", replaced);
+    Core.set(plan, "schedule", schedule);
+    Object pending = Core.len(queued);
+    Object bytes = Core.get(limits, "queuedBytes", null);
+    Object size = Core.get(limits, "size", null);
+    Object max_pending = Core.get(limits, "maxPending", null);
+    Object max_bytes = Core.get(limits, "maxQueuedBytes", null);
+    Object max_size = Core.get(limits, "maxEnvelopeBytes", null);
+    for (Object request : Core.iter(requests)) {
+      Object duplicate = Core.get(request, "duplicate", null);
+      Object fresh = Core.not(duplicate);
+      if (Core.truthy(fresh)) {
+        Object id = Core.get(request, "id", null);
+        Object delay = Core.get(request, "delay", null);
+        Object empty = new java.util.ArrayList<Object>();
+        Object latest_routes = Core.get(limits, "coalesceLatestRoutes", empty);
+        Object requested_route = Core.get(request, "route", null);
+        Object latest = Core.contains(latest_routes, requested_route);
+        Object replace = Boolean.FALSE;
+        if (Core.truthy(latest)) {
+          Object target = Core.get(request, "target", null);
+          Object instance = Core.get(request, "instance", null);
+          Object scope = Core.get(request, "scope", null);
+          for (Object old : Core.iter(queued)) {
+            Object old_route = Core.get(old, "route", null);
+            Object old_instance = Core.get(old, "instance", null);
+            Object old_scope = Core.get(old, "scope", null);
+            Object old_target = Core.get(old, "target", null);
+            Object available_at = Core.get(old, "availableAt", null);
+            Object attempt = Core.get(old, "attempt", null);
+            Object unstarted = Core.eq(attempt, 0);
+            Object in_window = Core.gt(available_at, now);
+            Object pending_first_attempt = Core.and(unstarted, in_window);
+            Object same_target = Core.eq(old_target, target);
+            Object same_route = Core.eq(requested_route, old_route);
+            Object same_instance = Core.eq(instance, old_instance);
+            Object same_scope = Core.eq(scope, old_scope);
+            Object same = Core.and(same_route, same_instance);
+            Object same_delivery = Core.and(same, same_scope);
+            Object same_destination = Core.and(same_delivery, same_target);
+            Object matched = Core.and(same_destination, pending_first_attempt);
+            if (Core.truthy(matched)) {
+              Object old_id = Core.get(old, "id", null);
+              Object old_size = Core.get(old, "size", null);
+              Core.append(replaced, old_id);
+              pending = Core.add(pending, -1);
+              Object credit = Core.mul(old_size, -1);
+              bytes = Core.add(bytes, credit);
+              replace = Boolean.TRUE;
+            }
+          }
+        }
+        Object timing = Core.event_debounce_transition(now, delay, replace);
+        Object at = Core.get(timing, "availableAt", null);
+        Core.set(schedule, id, at);
+      }
+    }
+    for (Object request : Core.iter(requests)) {
+      Object duplicate = Core.get(request, "duplicate", null);
+      Object fresh = Core.not(duplicate);
+      if (Core.truthy(fresh)) {
+        Object capacity = Core.event_capacity_transition(pending, bytes, size, max_pending, max_bytes, max_size);
+        Object ok = Core.get(capacity, "accepted", null);
+        Object full = Core.not(ok);
+        if (Core.truthy(full)) {
+          Object reason = Core.get(capacity, "reason", null);
+          Core.set(plan, "accepted", Boolean.FALSE);
+          Core.set(plan, "reason", reason);
+          return plan;
+        }
+        pending = Core.get(capacity, "nextPending", null);
+        bytes = Core.get(capacity, "nextQueuedBytes", null);
+      }
+    }
+    return plan;
   }
 
   static Object event_normalize_mcp(Object namespace, Object method, Object params) {

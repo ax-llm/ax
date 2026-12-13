@@ -5025,19 +5025,20 @@ Value Core::_evidence_placeholder_impl(Value typ) {
     Value empty = Value::array();
     Value labels_raw = Core::get(typ, Value("options"), Value());
     Value labels = Core::coalesce(labels_raw, empty);
-    Value ps = Value::object();
     if (Core::truthy(score)) {
-      ps = Value::array();
-    }
-    for (auto label : Core::iter(labels)) {
-      if (Core::truthy(score)) {
-        Core::append(ps, Value("<probability, 0 to 1>"));
+      Value levels = Value::array();
+      for (auto label : Core::iter(labels)) {
+        Core::append(levels, Value("<probability, 0 to 1>"));
       }
-      if (!Core::truthy(score)) {
+      Core::set(out, Value("probabilities"), levels);
+    }
+    if (!Core::truthy(score)) {
+      Value ps = Value::object();
+      for (auto label : Core::iter(labels)) {
         Core::set(ps, label, Value("<probability, 0 to 1>"));
       }
+      Core::set(out, Value("probabilities"), ps);
     }
-    Core::set(out, Value("probabilities"), ps);
   }
   Value box = Core::eq(name, Value("box"));
   if (Core::truthy(box)) {
@@ -10873,11 +10874,10 @@ Value Core::decisions_normalize_chat_response(Value raw, Value context) {
           Core::set(raw_evidence, Value("probability"), p);
         }
         if (!Core::truthy(is_boolean)) {
-          Value ps = Value::object();
           Value value = Value(0);
           Value distribution = Core::get(answer, Value("probabilities"), Value());
           Value score = Core::eq(kind, Value("score"));
-          ps = Value::object();
+          Value ps = Value::object();
           for (auto entry : Core::iter(distribution)) {
             Value key = Core::get(entry, Value("value"), Value());
             Value p = Core::get(entry, Value("probability"), Value());
@@ -10896,13 +10896,13 @@ Value Core::decisions_normalize_chat_response(Value raw, Value context) {
               Core::append(ordered, p);
               index = Core::add(index, Value(1));
             }
-            ps = ordered;
+            Core::set(raw_evidence, Value("probabilities"), ordered);
             value = Core::get(answer, Value("score"), Value());
           }
           if (!Core::truthy(score)) {
+            Core::set(raw_evidence, Value("probabilities"), ps);
             value = Core::get(answer, Value("choice"), Value());
           }
-          Core::set(raw_evidence, Value("probabilities"), ps);
           Core::set(native_evidence, Value("value"), value);
           Value confidence = Core::get(answer, Value("confidence"), Value());
           Value has_confidence = Core::is_not_none(confidence);
@@ -11157,27 +11157,26 @@ Value Core::google_decisions_normalize_chat_response(Value raw, Value context) {
           Core::set(native_evidence, Value("confidence"), confidence);
         }
         if (!Core::truthy(is_boolean)) {
-          Value ps = Value::object();
           Value value = Value(0);
           Value distribution = Core::get(answer, Value("probabilities"), Value());
           Value score = Core::eq(kind, Value("score"));
           if (Core::truthy(score)) {
             Value labels = Core::get(decision, Value("options"), Value());
-            ps = Value::array();
+            Value ordered = Value::array();
             Value index = Value(0);
             for (auto label : Core::iter(labels)) {
               Value key = Core::string_format(Value("{}"), index);
               Value p = Core::get(distribution, key, Value());
-              Core::append(ps, p);
+              Core::append(ordered, p);
               index = Core::add(index, Value(1));
             }
+            Core::set(raw_evidence, Value("probabilities"), ordered);
             value = Core::get(answer, Value("score"), Value());
           }
           if (!Core::truthy(score)) {
-            ps = distribution;
+            Core::set(raw_evidence, Value("probabilities"), distribution);
             value = Core::get(answer, Value("choice"), Value());
           }
-          Core::set(raw_evidence, Value("probabilities"), ps);
           Core::set(native_evidence, Value("value"), value);
           Value confidence = Core::get(answer, Value("confidence"), Value());
           Value has_confidence = Core::is_not_none(confidence);
@@ -11467,27 +11466,26 @@ Value Core::typesafe_normalize_chat_response(Value raw, Value context) {
           Core::set(raw_evidence, Value("probability"), p);
         }
         if (!Core::truthy(is_boolean)) {
-          Value ps = Value::object();
           Value value = Value(0);
           Value distribution = Core::get(answer, Value("probabilities"), Value());
           Value score = Core::eq(kind, Value("score"));
           if (Core::truthy(score)) {
             Value labels = Core::get(decision, Value("options"), Value());
-            ps = Value::array();
+            Value ordered = Value::array();
             Value index = Value(0);
             for (auto label : Core::iter(labels)) {
               Value key = Core::string_format(Value("{}"), index);
               Value p = Core::get(distribution, key, Value());
-              Core::append(ps, p);
+              Core::append(ordered, p);
               index = Core::add(index, Value(1));
             }
+            Core::set(raw_evidence, Value("probabilities"), ordered);
             value = Core::get(answer, Value("score"), Value());
           }
           if (!Core::truthy(score)) {
-            ps = distribution;
+            Core::set(raw_evidence, Value("probabilities"), distribution);
             value = Core::get(answer, Value("choice"), Value());
           }
-          Core::set(raw_evidence, Value("probabilities"), ps);
           Core::set(native_evidence, Value("value"), value);
           Value confidence = Core::get(answer, Value("confidence"), Value());
           Value has_confidence = Core::is_not_none(confidence);
@@ -21463,7 +21461,21 @@ Value Core::_anthropic_tool_spec_impl(Value fn) {
   Value parameters = Core::get(fn, Value("parameters"), empty_schema);
   Core::set(tool, Value("name"), name);
   Core::set(tool, Value("description"), description);
-  Core::set(tool, Value("input_schema"), parameters);
+  Value schema = Core::map_merge(empty_schema, parameters);
+  Value schema_type = Core::get(schema, Value("type"), Value(""));
+  Value object_schema = Core::eq(schema_type, Value("object"));
+  if (Core::truthy(object_schema)) {
+    Value properties = Core::get(schema, Value("properties"), empty_schema);
+    Value count = Core::len(properties);
+    Value nonempty = Core::gt(count, Value(0));
+    Value explicit_ = Core::map_contains(schema, Value("additionalProperties"));
+    Value implicit = Core::not_(explicit_);
+    Value close_schema = Core::and_(nonempty, implicit);
+    if (Core::truthy(close_schema)) {
+      Core::set(schema, Value("additionalProperties"), Value(false));
+    }
+  }
+  Core::set(tool, Value("input_schema"), schema);
   Value cache = Core::get(fn, Value("cache"), Value(false));
   if (Core::truthy(cache)) {
     Value cache_control = Core::json_parse_constant(Value("{\"type\":\"ephemeral\"}"));
@@ -27526,21 +27538,26 @@ Value Core::_evidence_decode_one_impl(Value typ, Value raw, Value context, Value
         Value error = Core::validation_error(Value("Decision probabilities must sum to one"));
         Core::raise_error(error);
       }
-      Value value = choice;
-      if (Core::truthy(score)) {
-        value = Core::div(mean, sum);
-      }
+      Value decision_value = Core::get(answer, Value("value"), Value());
       if (Core::truthy(native_state)) {
-        value = Core::get(answer, Value("value"), Value());
+        // empty
       }
-      Value valid_value = Core::contains(labels, value);
+      if (!Core::truthy(native_state)) {
+        if (Core::truthy(score)) {
+          decision_value = Core::div(mean, sum);
+        }
+        if (!Core::truthy(score)) {
+          decision_value = choice;
+        }
+      }
+      Value valid_value = Core::contains(labels, decision_value);
       if (Core::truthy(score)) {
-        valid_value = Core::type_is(value, Value("number"));
+        valid_value = Core::type_is(decision_value, Value("number"));
         if (Core::truthy(valid_value)) {
-          Value finite = Core::math_is_finite(value);
-          low = Core::gte(value, Value(0));
+          Value finite = Core::math_is_finite(decision_value);
+          low = Core::gte(decision_value, Value(0));
           Value maximum_score = Core::add(count, Value(-1));
-          high = Core::lte(value, maximum_score);
+          high = Core::lte(decision_value, maximum_score);
           valid_value = Core::and_(low, high);
           valid_value = Core::and_(valid_value, finite);
         }
@@ -27554,9 +27571,9 @@ Value Core::_evidence_decode_one_impl(Value typ, Value raw, Value context, Value
       Value plain_score = Core::not_(has_evidence);
       plain_score = Core::and_(score, plain_score);
       if (Core::truthy(plain_score)) {
-        return value;
+        return decision_value;
       }
-      Core::set(out, Value("value"), value);
+      Core::set(out, Value("value"), decision_value);
       Core::set(out, Value("probabilities"), ps);
       if (Core::truthy(score)) {
         Core::set(out, Value("levels"), labels);
@@ -28495,6 +28512,29 @@ Value Core::_regex_character_class(Value s) {
   return t43;
 }
 
+Value Core::chat_session_observe_output(Value gen, Value state, Value event) {
+  axir_coverage_mark("chat_session_observe_output");
+  Value empty_map = Value::object();
+  Value empty_list = Value::array();
+  Value texts = Core::get(state, Value("texts"), empty_map);
+  Value id = Core::get(event, Value("response_id"), Value());
+  Value text = Core::get(texts, id, Value(""));
+  Value response = Core::get(event, Value("response"), Value());
+  Value results = Core::get(response, Value("results"), empty_list);
+  for (auto result : Core::iter(results)) {
+    Value delta = Core::get(result, Value("content"), Value(""));
+    text = Core::string_format(Value("{}{}"), text, delta);
+  }
+  Core::set(texts, id, text);
+  Core::set(state, Value("texts"), texts);
+  Value version = Core::get(state, Value("version"), Value(0));
+  Value output = Value::object();
+  Core::set(output, Value("response_id"), id);
+  Core::set(output, Value("text"), text);
+  Core::set(output, Value("version"), version);
+  return output;
+}
+
 Value Core::_evidence_decode_values_impl(Value fields, Value values, Value context, Value prefix) {
   axir_coverage_mark("_evidence_decode_values_impl");
   for (auto field : Core::iter(fields)) {
@@ -28548,29 +28588,6 @@ Value Core::_evidence_decode_values_impl(Value fields, Value values, Value conte
     }
   }
   return values;
-}
-
-Value Core::chat_session_observe_output(Value gen, Value state, Value event) {
-  axir_coverage_mark("chat_session_observe_output");
-  Value empty_map = Value::object();
-  Value empty_list = Value::array();
-  Value texts = Core::get(state, Value("texts"), empty_map);
-  Value id = Core::get(event, Value("response_id"), Value());
-  Value text = Core::get(texts, id, Value(""));
-  Value response = Core::get(event, Value("response"), Value());
-  Value results = Core::get(response, Value("results"), empty_list);
-  for (auto result : Core::iter(results)) {
-    Value delta = Core::get(result, Value("content"), Value(""));
-    text = Core::string_format(Value("{}{}"), text, delta);
-  }
-  Core::set(texts, id, text);
-  Core::set(state, Value("texts"), texts);
-  Value version = Core::get(state, Value("version"), Value(0));
-  Value output = Value::object();
-  Core::set(output, Value("response_id"), id);
-  Core::set(output, Value("text"), text);
-  Core::set(output, Value("version"), version);
-  return output;
 }
 
 Value Core::_build_optimization_eval_row(Value task, Value prediction, Value scores, Value scalar, Value trace, Value error) {
@@ -55014,6 +55031,24 @@ Value Core::_flow_cache_key(Value flow, Value values) {
   return key;
 }
 
+Value Core::_flow_service_scope(Value flow, Value options) {
+  axir_coverage_mark("_flow_service_scope");
+  Value scope = Value::array();
+  Value namespace_ = Core::get(flow, Value("cache_namespace"), Value(""));
+  Value client = Core::get(options, Value("_ax_flow_client"), Value(""));
+  Value model = Core::get(options, Value("model"), Value());
+  Value policy = Core::_flow_decision_policy(flow, options);
+  Value parent = Core::get(options, Value("_ax_flow_scope"), Value(""));
+  Core::append(scope, namespace_);
+  Core::append(scope, client);
+  Core::append(scope, model);
+  Core::append(scope, policy);
+  Core::append(scope, parent);
+  Value encoded = Core::json_stable_stringify(scope);
+  Value digest = Core::crypto_sha256_hex(encoded);
+  return digest;
+}
+
 Value Core::_flow_cache_lookup_impl(Value flow, Value values, Value options) {
   axir_coverage_mark("_flow_cache_lookup_impl");
   Value empty_map = Value::object();
@@ -55038,10 +55073,8 @@ Value Core::_flow_cache_lookup_impl(Value flow, Value values, Value options) {
     return lookup;
   }
   Value digest = Core::_flow_cache_key(flow, values);
-  Value namespace_ = Core::get(flow, Value("cache_namespace"), Value(""));
-  Value policy = Core::_flow_decision_policy(flow, opts);
-  Value policy_text = Core::json_stable_stringify(policy);
-  Value scoped = Core::string_format(Value("{}:{}:{}"), namespace_, policy_text, digest);
+  Value scope = Core::_flow_service_scope(flow, opts);
+  Value scoped = Core::string_format(Value("{}:{}"), scope, digest);
   Value key = Core::crypto_sha256_hex(scoped);
   Core::set(lookup, Value("fn"), cache_fn);
   Core::set(lookup, Value("key"), key);
@@ -55213,9 +55246,9 @@ Value Core::_flow_prepare_program_node(Value flow, Value step, Value client, Val
   Core::map_delete(runtime_options, Value("decisionModel"));
   Core::map_delete(runtime_options, Value("decision_model"));
   Core::set(runtime_options, Value("_ax_parent_decision"), policy);
-  Value namespace_ = Core::get(flow, Value("cache_namespace"), Value(""));
-  Value policy_text = Core::json_stable_stringify(policy);
-  Value child_scope = Core::string_format(Value("{}:{}:{}"), namespace_, name, policy_text);
+  Value scope = Core::_flow_service_scope(flow, options);
+  Value child_scope = Core::string_format(Value("{}:{}"), scope, name);
+  Core::map_delete(runtime_options, Value("_ax_flow_client"));
   Core::set(runtime_options, Value("_ax_flow_scope"), child_scope);
   Value parent_path_snake = Core::get(runtime_base, Value("execution_path"), Value("root"));
   Value parent_path = Core::get(runtime_base, Value("executionPath"), parent_path_snake);
@@ -57046,15 +57079,18 @@ Value Core::_flow_mermaid_render_ast(Value ast, Value options) {
   Value header = Core::string_format(Value("flowchart {}"), direction);
   Core::append(lines, header);
   Value directives = Core::get(ast, Value("directives"), Value());
-  Value directive_order = Core::get(ast, Value("directiveOrder"), Value());
+  Value directive_order = Core::get(ast, Value("order"), Value());
   Value percent = Core::get(ast, Value("percent"), Value(""));
   for (auto id : Core::iter(directive_order)) {
-    Value signature_text = Core::get(directives, id, Value());
-    Value signature = Core::parse_signature(signature_text);
-    Value canonical = Core::signature_to_string(signature);
-    Value prefix = Core::string_format(Value("{}{}ax"), percent, percent);
-    Value directive = Core::string_format(Value("  {} {}: {}"), prefix, id, canonical);
-    Core::append(lines, directive);
+    Value declared = Core::map_contains(directives, id);
+    if (Core::truthy(declared)) {
+      Value signature_text = Core::get(directives, id, Value());
+      Value signature = Core::parse_signature(signature_text);
+      Value canonical = Core::signature_to_string(signature);
+      Value prefix = Core::string_format(Value("{}{}ax"), percent, percent);
+      Value directive = Core::string_format(Value("  {} {}: {}"), prefix, id, canonical);
+      Core::append(lines, directive);
+    }
   }
   Core::append(lines, Value(""));
   Value nodes = Core::get(ast, Value("nodes"), Value());
@@ -57558,7 +57594,13 @@ Value Core::event_route_commands(Value event, Value routes, Value identity_scope
       Core::set(command, Value("targetId"), target_id);
       Core::set(command, Value("instanceKey"), subject);
       Value event_id = Core::get(event, Value("id"), Value(""));
-      Value key = Core::string_format(Value("{}:{}"), route_id, event_id);
+      Value parts = Value::array();
+      Core::append(parts, identity_scope);
+      Core::append(parts, event_source);
+      Core::append(parts, event_id);
+      Core::append(parts, route_id);
+      Value encoded = Core::json_stable_stringify(parts);
+      Value key = Core::crypto_sha256_hex(encoded);
       Core::set(command, Value("idempotencyKey"), key);
       Core::append(commands, command);
     }
@@ -57780,6 +57822,46 @@ Value Core::event_resolve_path(Value ingress, Value path, Value continuation) {
   return current;
 }
 
+Value Core::mcp_resolve_known_era(Value configured, Value hint, Value cached, Value stored) {
+  axir_coverage_mark("mcp_resolve_known_era");
+  Value out = Value::object();
+  Value configured_modern = Core::eq(configured, Value("modern"));
+  Value configured_legacy = Core::eq(configured, Value("legacy"));
+  Value configured_known = Core::or_(configured_modern, configured_legacy);
+  if (Core::truthy(configured_known)) {
+    Core::set(out, Value("era"), configured);
+    Core::set(out, Value("probe"), Value(false));
+    return out;
+  }
+  Value hint_modern = Core::eq(hint, Value("modern"));
+  Value hint_legacy = Core::eq(hint, Value("legacy"));
+  Value hint_known = Core::or_(hint_modern, hint_legacy);
+  if (Core::truthy(hint_known)) {
+    Core::set(out, Value("era"), hint);
+    Core::set(out, Value("probe"), Value(false));
+    return out;
+  }
+  Value cached_modern = Core::eq(cached, Value("modern"));
+  Value cached_legacy = Core::eq(cached, Value("legacy"));
+  Value cached_known = Core::or_(cached_modern, cached_legacy);
+  if (Core::truthy(cached_known)) {
+    Core::set(out, Value("era"), cached);
+    Core::set(out, Value("probe"), Value(false));
+    return out;
+  }
+  Value stored_modern = Core::eq(stored, Value("modern"));
+  Value stored_legacy = Core::eq(stored, Value("legacy"));
+  Value stored_known = Core::or_(stored_modern, stored_legacy);
+  if (Core::truthy(stored_known)) {
+    Core::set(out, Value("era"), stored);
+    Core::set(out, Value("probe"), Value(false));
+    return out;
+  }
+  Core::set(out, Value("era"), Value("modern"));
+  Core::set(out, Value("probe"), Value(true));
+  return out;
+}
+
 Value Core::event_map_input(Value ingress, Value plan, Value signature_fields, Value continuation) {
   axir_coverage_mark("event_map_input");
   Value none = Core::none();
@@ -57837,46 +57919,6 @@ Value Core::event_map_input(Value ingress, Value plan, Value signature_fields, V
     Core::set(result, Value("error"), error);
   }
   return result;
-}
-
-Value Core::mcp_resolve_known_era(Value configured, Value hint, Value cached, Value stored) {
-  axir_coverage_mark("mcp_resolve_known_era");
-  Value out = Value::object();
-  Value configured_modern = Core::eq(configured, Value("modern"));
-  Value configured_legacy = Core::eq(configured, Value("legacy"));
-  Value configured_known = Core::or_(configured_modern, configured_legacy);
-  if (Core::truthy(configured_known)) {
-    Core::set(out, Value("era"), configured);
-    Core::set(out, Value("probe"), Value(false));
-    return out;
-  }
-  Value hint_modern = Core::eq(hint, Value("modern"));
-  Value hint_legacy = Core::eq(hint, Value("legacy"));
-  Value hint_known = Core::or_(hint_modern, hint_legacy);
-  if (Core::truthy(hint_known)) {
-    Core::set(out, Value("era"), hint);
-    Core::set(out, Value("probe"), Value(false));
-    return out;
-  }
-  Value cached_modern = Core::eq(cached, Value("modern"));
-  Value cached_legacy = Core::eq(cached, Value("legacy"));
-  Value cached_known = Core::or_(cached_modern, cached_legacy);
-  if (Core::truthy(cached_known)) {
-    Core::set(out, Value("era"), cached);
-    Core::set(out, Value("probe"), Value(false));
-    return out;
-  }
-  Value stored_modern = Core::eq(stored, Value("modern"));
-  Value stored_legacy = Core::eq(stored, Value("legacy"));
-  Value stored_known = Core::or_(stored_modern, stored_legacy);
-  if (Core::truthy(stored_known)) {
-    Core::set(out, Value("era"), stored);
-    Core::set(out, Value("probe"), Value(false));
-    return out;
-  }
-  Core::set(out, Value("era"), Value("modern"));
-  Core::set(out, Value("probe"), Value(true));
-  return out;
 }
 
 Value Core::mcp_select_mutual_version(Value error_data, Value client_versions) {
@@ -57965,39 +58007,6 @@ Value Core::mcp_build_request_meta(Value existing, Value protocol_version, Value
   return out;
 }
 
-Value Core::event_continuation_match(Value continuations, Value identity_scope, Value kind, Value value, Value now) {
-  axir_coverage_mark("event_continuation_match");
-  Value result = Core::none();
-  for (auto continuation : Core::iter(continuations)) {
-    Value scope = Core::get(continuation, Value("identityScope"), Value(""));
-    Value scope_match = Core::eq(scope, identity_scope);
-    Value expires = Core::get(continuation, Value("expiresAt"), Value());
-    Value no_expiry = Core::is_none(expires);
-    Value active = no_expiry;
-    if (Core::truthy(no_expiry)) {
-      // empty
-    }
-    if (!Core::truthy(no_expiry)) {
-      active = Core::lt(now, expires);
-    }
-    Value correlations_empty = Value::array();
-    Value correlations = Core::get(continuation, Value("correlation"), correlations_empty);
-    for (auto correlation : Core::iter(correlations)) {
-      Value candidate_kind = Core::get(correlation, Value("kind"), Value(""));
-      Value candidate_value = Core::get(correlation, Value("value"), Value(""));
-      Value kind_match = Core::eq(candidate_kind, kind);
-      Value value_match = Core::eq(candidate_value, value);
-      Value key_match = Core::and_(kind_match, value_match);
-      Value scope_active = Core::and_(scope_match, active);
-      Value match = Core::and_(scope_active, key_match);
-      if (Core::truthy(match)) {
-        result = continuation;
-      }
-    }
-  }
-  return result;
-}
-
 Value Core::mcp_client_capabilities(Value has_roots, Value has_sampling, Value has_elicitation, Value era, Value tasks_extension) {
   axir_coverage_mark("mcp_client_capabilities");
   Value out = Value::object();
@@ -58033,12 +58042,37 @@ Value Core::mcp_client_capabilities(Value has_roots, Value has_sampling, Value h
   return out;
 }
 
-Value Core::event_delivery_due(Value status, Value available_at, Value now) {
-  axir_coverage_mark("event_delivery_due");
-  Value queued = Core::eq(status, Value("queued"));
-  Value ready = Core::lte(available_at, now);
-  Value due = Core::and_(queued, ready);
-  return due;
+Value Core::event_continuation_match(Value continuations, Value identity_scope, Value kind, Value value, Value now) {
+  axir_coverage_mark("event_continuation_match");
+  Value result = Core::none();
+  for (auto continuation : Core::iter(continuations)) {
+    Value scope = Core::get(continuation, Value("identityScope"), Value(""));
+    Value scope_match = Core::eq(scope, identity_scope);
+    Value expires = Core::get(continuation, Value("expiresAt"), Value());
+    Value no_expiry = Core::is_none(expires);
+    Value active = no_expiry;
+    if (Core::truthy(no_expiry)) {
+      // empty
+    }
+    if (!Core::truthy(no_expiry)) {
+      active = Core::lt(now, expires);
+    }
+    Value correlations_empty = Value::array();
+    Value correlations = Core::get(continuation, Value("correlation"), correlations_empty);
+    for (auto correlation : Core::iter(correlations)) {
+      Value candidate_kind = Core::get(correlation, Value("kind"), Value(""));
+      Value candidate_value = Core::get(correlation, Value("value"), Value(""));
+      Value kind_match = Core::eq(candidate_kind, kind);
+      Value value_match = Core::eq(candidate_value, value);
+      Value key_match = Core::and_(kind_match, value_match);
+      Value scope_active = Core::and_(scope_match, active);
+      Value match = Core::and_(scope_active, key_match);
+      if (Core::truthy(match)) {
+        result = continuation;
+      }
+    }
+  }
+  return result;
 }
 
 Value Core::mcp_negotiate_extensions(Value client_ext, Value server_ext) {
@@ -58070,12 +58104,21 @@ Value Core::mcp_negotiate_extensions(Value client_ext, Value server_ext) {
   return out;
 }
 
+Value Core::event_delivery_due(Value status, Value available_at, Value now) {
+  axir_coverage_mark("event_delivery_due");
+  Value queued = Core::eq(status, Value("queued"));
+  Value ready = Core::lte(available_at, now);
+  Value due = Core::and_(queued, ready);
+  return due;
+}
+
 Value Core::event_strict_delivery_eligible(Value candidate, Value deliveries) {
   axir_coverage_mark("event_strict_delivery_eligible");
   Value ordering = Core::get(candidate, Value("ordering"), Value("strict"));
   Value strict = Core::eq(ordering, Value("strict"));
   Value eligible = Value(true);
   if (Core::truthy(strict)) {
+    Value candidate_scope = Core::get(candidate, Value("scope"), Value(""));
     Value candidate_sequence = Core::get(candidate, Value("sequence"), Value(0));
     Value candidate_target = Core::get(candidate, Value("targetId"), Value(""));
     Value candidate_instance = Core::get(candidate, Value("instanceKey"), Value(""));
@@ -58095,7 +58138,10 @@ Value Core::event_strict_delivery_eligible(Value candidate, Value deliveries) {
       Value instance = Core::get(delivery, Value("instanceKey"), Value(""));
       Value same_target = Core::eq(target, candidate_target);
       Value same_instance = Core::eq(instance, candidate_instance);
+      Value scope = Core::get(delivery, Value("scope"), Value(""));
+      Value same_scope = Core::eq(scope, candidate_scope);
       Value same_queue = Core::and_(same_target, same_instance);
+      same_queue = Core::and_(same_queue, same_scope);
       Value status = Core::get(delivery, Value("status"), Value("queued"));
       Value is_terminal = Core::contains(terminal, status);
       Value nonterminal = Core::not_(is_terminal);
@@ -58174,15 +58220,6 @@ Value Core::mcp_header_value_plan(Value value) {
   if (!Core::truthy(encode)) {
     Core::set(out, Value("mode"), Value("plain"));
   }
-  return out;
-}
-
-Value Core::event_debounce_transition(Value now, Value debounce_ms, Value has_queued_predecessor) {
-  axir_coverage_mark("event_debounce_transition");
-  Value out = Value::object();
-  Value available_at = Core::add(now, debounce_ms);
-  Core::set(out, Value("availableAt"), available_at);
-  Core::set(out, Value("coalescePredecessor"), has_queued_predecessor);
   return out;
 }
 
@@ -58321,6 +58358,98 @@ Value Core::mcp_param_header_bindings(Value input_schema) {
     }
   }
   return bindings;
+}
+
+Value Core::event_debounce_transition(Value now, Value debounce_ms, Value has_queued_predecessor) {
+  axir_coverage_mark("event_debounce_transition");
+  Value out = Value::object();
+  Value available_at = Core::add(now, debounce_ms);
+  Core::set(out, Value("availableAt"), available_at);
+  Core::set(out, Value("coalescePredecessor"), has_queued_predecessor);
+  return out;
+}
+
+Value Core::_event_publish_plan(Value requests, Value queued, Value limits, Value now) {
+  axir_coverage_mark("_event_publish_plan");
+  Value plan = Value::object();
+  Value replaced = Value::array();
+  Value schedule = Value::object();
+  Core::set(plan, Value("accepted"), Value(true));
+  Core::set(plan, Value("replaced"), replaced);
+  Core::set(plan, Value("schedule"), schedule);
+  Value pending = Core::len(queued);
+  Value bytes = Core::get(limits, Value("queuedBytes"), Value());
+  Value size = Core::get(limits, Value("size"), Value());
+  Value max_pending = Core::get(limits, Value("maxPending"), Value());
+  Value max_bytes = Core::get(limits, Value("maxQueuedBytes"), Value());
+  Value max_size = Core::get(limits, Value("maxEnvelopeBytes"), Value());
+  for (auto request : Core::iter(requests)) {
+    Value duplicate = Core::get(request, Value("duplicate"), Value());
+    Value fresh = Core::not_(duplicate);
+    if (Core::truthy(fresh)) {
+      Value id = Core::get(request, Value("id"), Value());
+      Value delay = Core::get(request, Value("delay"), Value());
+      Value empty = Value::array();
+      Value latest_routes = Core::get(limits, Value("coalesceLatestRoutes"), empty);
+      Value requested_route = Core::get(request, Value("route"), Value());
+      Value latest = Core::contains(latest_routes, requested_route);
+      Value replace = Value(false);
+      if (Core::truthy(latest)) {
+        Value target = Core::get(request, Value("target"), Value());
+        Value instance = Core::get(request, Value("instance"), Value());
+        Value scope = Core::get(request, Value("scope"), Value());
+        for (auto old : Core::iter(queued)) {
+          Value old_route = Core::get(old, Value("route"), Value());
+          Value old_instance = Core::get(old, Value("instance"), Value());
+          Value old_scope = Core::get(old, Value("scope"), Value());
+          Value old_target = Core::get(old, Value("target"), Value());
+          Value available_at = Core::get(old, Value("availableAt"), Value());
+          Value attempt = Core::get(old, Value("attempt"), Value());
+          Value unstarted = Core::eq(attempt, Value(0));
+          Value in_window = Core::gt(available_at, now);
+          Value pending_first_attempt = Core::and_(unstarted, in_window);
+          Value same_target = Core::eq(old_target, target);
+          Value same_route = Core::eq(requested_route, old_route);
+          Value same_instance = Core::eq(instance, old_instance);
+          Value same_scope = Core::eq(scope, old_scope);
+          Value same = Core::and_(same_route, same_instance);
+          Value same_delivery = Core::and_(same, same_scope);
+          Value same_destination = Core::and_(same_delivery, same_target);
+          Value matched = Core::and_(same_destination, pending_first_attempt);
+          if (Core::truthy(matched)) {
+            Value old_id = Core::get(old, Value("id"), Value());
+            Value old_size = Core::get(old, Value("size"), Value());
+            Core::append(replaced, old_id);
+            pending = Core::add(pending, Value(-1));
+            Value credit = Core::mul(old_size, Value(-1));
+            bytes = Core::add(bytes, credit);
+            replace = Value(true);
+          }
+        }
+      }
+      Value timing = Core::event_debounce_transition(now, delay, replace);
+      Value at = Core::get(timing, Value("availableAt"), Value());
+      Core::set(schedule, id, at);
+    }
+  }
+  for (auto request : Core::iter(requests)) {
+    Value duplicate = Core::get(request, Value("duplicate"), Value());
+    Value fresh = Core::not_(duplicate);
+    if (Core::truthy(fresh)) {
+      Value capacity = Core::event_capacity_transition(pending, bytes, size, max_pending, max_bytes, max_size);
+      Value ok = Core::get(capacity, Value("accepted"), Value());
+      Value full = Core::not_(ok);
+      if (Core::truthy(full)) {
+        Value reason = Core::get(capacity, Value("reason"), Value());
+        Core::set(plan, Value("accepted"), Value(false));
+        Core::set(plan, Value("reason"), reason);
+        return plan;
+      }
+      pending = Core::get(capacity, Value("nextPending"), Value());
+      bytes = Core::get(capacity, Value("nextQueuedBytes"), Value());
+    }
+  }
+  return plan;
 }
 
 Value Core::event_normalize_mcp(Value namespace_, Value method, Value params) {
@@ -59945,10 +60074,10 @@ Value parse_json(const std::string& source) {
         out[k] = value();
         skip();
         if (match('}')) {
-          // Record key order once: rewriting it after every key copied the
-          // growing list each time, making large objects quadratic to parse.
+          // Materialize key order once. Copying every prefix makes large
+          // provider and Unicode tables quadratic to parse.
           out["__order"] = Value(std::move(order));
-          return Value(out);
+          return Value(std::move(out));
         }
         expect(',');
       }
@@ -65131,6 +65260,7 @@ Value AxFlow::forward(AIClient& client, Value values, Value options, const AxRun
     std::lock_guard<std::mutex> lock(flow_decision_mutex);
     Core::set(options, "_ax_global_decision", flow_decision_key.empty() ? Value(false) : Value(flow_decision_key));
   }
+  Core::set(options, "_ax_flow_client", std::to_string(client.cache_identity_.value));
   Value lookup = Core::_flow_cache_lookup_impl(state_, values, options);
   if (Core::truthy(Core::get(lookup, "hit", false))) return Core::get(lookup, "value");
   options = Core::map_merge(Value::object(), options);

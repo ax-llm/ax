@@ -39,14 +39,14 @@
       "action": "observe",
       "targetId": null,
       "instanceKey": "order-42",
-      "idempotencyKey": "observe-orders:event-1"
+      "idempotencyKey": "88d75087234e0eedf15efa9eaffbb91c6449997f3c72c0561c0af95f33149326"
     },
     {
       "routeId": "wake-order-agent",
       "action": "wake",
       "targetId": "order-agent",
       "instanceKey": "order-42",
-      "idempotencyKey": "wake-order-agent:event-1"
+      "idempotencyKey": "8e9510a3353d7ad992b19d28b7abaae5a751877199b34d84e9303dbfebe607b7"
     }
   ]
 }

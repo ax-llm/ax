@@ -479,8 +479,8 @@ for (const entry of log) {
 
 Pass `cachingFunction` in `forward()` options, or set
 `axGlobals.cachingFunction`; the flow's factory options take none. The flow
-uses a cache namespace per flow instance and routing policy. Reuse the same
-flow instance to benefit from cache hits. A key includes the signature and inputs, and
+scopes both flow and node entries by flow instance, primary client, selected
+model and decision policy. Reuse the flow and client for cache hits. A key includes the signature and inputs, and
 a stored output comes back without running any node. The flow ignores errors
 from its own cache reads and writes. The same function reaches AxGen nodes
 through the forward options, so each node caches its own output too, and a

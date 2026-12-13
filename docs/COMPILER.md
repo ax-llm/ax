@@ -279,7 +279,9 @@ npm run axir:verify:dev -- --targets python
 `axir:verify:dev` keeps a stable temp workdir and build caches, runs target
 verification in parallel, and skips downstream package-consumer smoke tests.
 Use `npm run axir:verify:release` before release or when package metadata and
-consumer wiring are part of the change.
+consumer wiring are part of the change. Release verification fails if a
+selected target lacks its toolchain, skips a required package step or runs
+zero fixtures. Optional runtime profiles are reported separately.
 
 See [`docs/RELEASE.md`](./RELEASE.md) for the publishable package names,
 versioning rule, and local release smoke workflow.

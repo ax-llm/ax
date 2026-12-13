@@ -177,7 +177,14 @@ module @ax.event version "0.1" {
           core.set %command["targetId"] = %target_id
           core.set %command["instanceKey"] = %subject
           %event_id = core.get %event["id"] default ""
-          %key = core.call intrinsic.string.format("{}:{}", %route_id, %event_id)
+          // Length-independent tuple encoding prevents delimiter collisions.
+          %parts = core.list
+          core.append %parts, %identity_scope
+          core.append %parts, %event_source
+          core.append %parts, %event_id
+          core.append %parts, %route_id
+          %encoded = core.call intrinsic.json.stable_stringify(%parts)
+          %key = core.call intrinsic.crypto.sha256_hex(%encoded)
           core.set %command["idempotencyKey"] = %key
           core.append %commands, %command
         }
@@ -455,6 +462,7 @@ module @ax.event version "0.1" {
       %strict = core.call intrinsic.eq(%ordering, "strict")
       %eligible = core.let true
       core.if %strict {
+        %candidate_scope = core.get %candidate["scope"] default ""
         %candidate_sequence = core.get %candidate["sequence"] default 0
         %candidate_target = core.get %candidate["targetId"] default ""
         %candidate_instance = core.get %candidate["instanceKey"] default ""
@@ -474,7 +482,10 @@ module @ax.event version "0.1" {
           %instance = core.get %delivery["instanceKey"] default ""
           %same_target = core.call intrinsic.eq(%target, %candidate_target)
           %same_instance = core.call intrinsic.eq(%instance, %candidate_instance)
+          %scope = core.get %delivery["scope"] default ""
+          %same_scope = core.call intrinsic.eq(%scope, %candidate_scope)
           %same_queue = core.call intrinsic.and(%same_target, %same_instance)
+          %same_queue = core.call intrinsic.and(%same_queue, %same_scope)
           %status = core.get %delivery["status"] default "queued"
           %is_terminal = core.call intrinsic.contains(%terminal, %status)
           %nonterminal = core.call intrinsic.not(%is_terminal)
@@ -530,6 +541,99 @@ module @ax.event version "0.1" {
       core.set %out["availableAt"] = %available_at
       core.set %out["coalescePredecessor"] = %has_queued_predecessor
       core.return %out
+    }
+  }
+
+  op ax.event.semantic @event_publish_plan {
+    attr body_source = "core"
+    attr core_kind = "func"
+    attr emit_module = "mcp"
+    attr private = true
+    tag "src/ax/event/memoryStore.ts"
+    type signature = "(requests:list<json>, queued:list<json>, limits:json, now:number) -> json"
+    body @entry(%requests: list<json>, %queued: list<json>, %limits: json, %now: f64) {
+      // Compute all replacements before mutating the store. A duplicate
+      // must not coalesce its own pending delivery or reset the deadline.
+      %plan = core.map
+      %replaced = core.list
+      %schedule = core.map
+      core.set %plan["accepted"] = true
+      core.set %plan["replaced"] = %replaced
+      core.set %plan["schedule"] = %schedule
+      %pending = core.call intrinsic.len(%queued)
+      %bytes = core.get %limits["queuedBytes"]
+      %size = core.get %limits["size"]
+      %max_pending = core.get %limits["maxPending"]
+      %max_bytes = core.get %limits["maxQueuedBytes"]
+      %max_size = core.get %limits["maxEnvelopeBytes"]
+      core.for %request in %requests {
+        %duplicate = core.get %request["duplicate"]
+        %fresh = core.call intrinsic.not(%duplicate)
+        core.if %fresh {
+          %id = core.get %request["id"]
+          %delay = core.get %request["delay"]
+          %empty = core.list
+          %latest_routes = core.get %limits["coalesceLatestRoutes"] default %empty
+          %requested_route = core.get %request["route"]
+          %latest = core.call intrinsic.contains(%latest_routes, %requested_route)
+          %replace = core.let false
+          core.if %latest {
+            %target = core.get %request["target"]
+            %instance = core.get %request["instance"]
+            %scope = core.get %request["scope"]
+            core.for %old in %queued {
+              %old_route = core.get %old["route"]
+              %old_instance = core.get %old["instance"]
+              %old_scope = core.get %old["scope"]
+              %old_target = core.get %old["target"]
+              %available_at = core.get %old["availableAt"]
+              %attempt = core.get %old["attempt"]
+              %unstarted = core.call intrinsic.eq(%attempt, 0)
+              %in_window = core.call intrinsic.gt(%available_at, %now)
+              %pending_first_attempt = core.call intrinsic.and(%unstarted, %in_window)
+              %same_target = core.call intrinsic.eq(%old_target, %target)
+              %same_route = core.call intrinsic.eq(%requested_route, %old_route)
+              %same_instance = core.call intrinsic.eq(%instance, %old_instance)
+              %same_scope = core.call intrinsic.eq(%scope, %old_scope)
+              %same = core.call intrinsic.and(%same_route, %same_instance)
+              %same_delivery = core.call intrinsic.and(%same, %same_scope)
+              %same_destination = core.call intrinsic.and(%same_delivery, %same_target)
+              %matched = core.call intrinsic.and(%same_destination, %pending_first_attempt)
+              core.if %matched {
+                %old_id = core.get %old["id"]
+                %old_size = core.get %old["size"]
+                core.append %replaced, %old_id
+                %pending = core.call intrinsic.add(%pending, -1)
+                %credit = core.call intrinsic.mul(%old_size, -1)
+                %bytes = core.call intrinsic.add(%bytes, %credit)
+                %replace = core.let true
+              }
+            }
+          }
+          %timing = core.call @event_debounce_transition(%now, %delay, %replace)
+          %at = core.get %timing["availableAt"]
+          core.set %schedule[%id] = %at
+        }
+      }
+      // Count the entire fan-out, crediting reclaimed space first.
+      core.for %request in %requests {
+        %duplicate = core.get %request["duplicate"]
+        %fresh = core.call intrinsic.not(%duplicate)
+        core.if %fresh {
+          %capacity = core.call @event_capacity_transition(%pending, %bytes, %size, %max_pending, %max_bytes, %max_size)
+          %ok = core.get %capacity["accepted"]
+          %full = core.call intrinsic.not(%ok)
+          core.if %full {
+            %reason = core.get %capacity["reason"]
+            core.set %plan["accepted"] = false
+            core.set %plan["reason"] = %reason
+            core.return %plan
+          }
+          %pending = core.get %capacity["nextPending"]
+          %bytes = core.get %capacity["nextQueuedBytes"]
+        }
+      }
+      core.return %plan
     }
   }
 

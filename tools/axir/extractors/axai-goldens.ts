@@ -5395,13 +5395,13 @@ writeFixture('meta-responses-stream-incomplete', {
   ],
 });
 
-for (const provider of ['meta', 'meta-chat', 'meta-messages']) {
+for (const provider of ['meta', 'meta-chat', 'meta-messages'] as const) {
   const outputTool = {
     name: '__axOutput',
     description: 'Emit output',
     parameters: {
       type: 'object',
-      properties: { answer: { type: 'string' } },
+      properties: { answer: { type: 'string', description: 'The answer' } },
       required: ['answer'],
     },
   };
@@ -5410,7 +5410,7 @@ for (const provider of ['meta', 'meta-chat', 'meta-messages']) {
     description: 'Look up a fact',
     parameters: { type: 'object', properties: {} },
   };
-  const response =
+  const response: Json =
     provider === 'meta'
       ? {
           id: 'r1',
@@ -5440,12 +5440,39 @@ for (const provider of ['meta', 'meta-chat', 'meta-messages']) {
             stop_reason: 'end_turn',
             usage: { input_tokens: 1, output_tokens: 1 },
           };
+  const recorded: Record<string, Json>[] = [];
+  const reference = ai({
+    name: provider,
+    apiKey: 'test',
+    options: {
+      fetch: async (_url, init) => {
+        recorded.push(JSON.parse(String(init?.body)));
+        return new Response(JSON.stringify(response), {
+          headers: { 'Content-Type': 'application/json' },
+        });
+      },
+    },
+  });
+  const prompt = 'Return the structured output';
+  await reference.chat(
+    {
+      chatPrompt: [{ role: 'user', content: prompt }],
+      functions: [otherTool, outputTool],
+      functionCall: { type: 'function', function: { name: '__axOutput' } },
+      modelConfig: { stream: false },
+    },
+    { functionCallSource: 'ax', stream: false }
+  );
+  const wire = recorded[0];
+  if (recorded.length !== 1 || !wire?.tools || !wire.tool_choice) {
+    throw new Error(`Missing ${provider} output tool request`);
+  }
   writeFixture(`${provider}-ax-output-tool-choice`, {
     kind: 'ai_chat',
     provider,
     model: 'muse-spark-1.3',
     request: {
-      chat_prompt: [{ role: 'user', content: 'Return the structured output' }],
+      chat_prompt: [{ role: 'user', content: prompt }],
       functions: [otherTool, outputTool],
       function_call: { type: 'function', function: { name: '__axOutput' } },
       model_config: { stream: false },
@@ -5453,39 +5480,7 @@ for (const provider of ['meta', 'meta-chat', 'meta-messages']) {
     options: { functionCallSource: 'ax' },
     transport_responses: [{ status: 200, json: response }],
     expected_transport_request: {
-      json: {
-        tool_choice:
-          provider === 'meta-messages' ? { type: 'any' } : 'required',
-        tools:
-          provider === 'meta-messages'
-            ? [
-                {
-                  name: '__axOutput',
-                  description: 'Emit output',
-                  input_schema: outputTool.parameters,
-                },
-              ]
-            : provider === 'meta-chat'
-              ? [
-                  {
-                    type: 'function',
-                    function: {
-                      name: '__axOutput',
-                      description: 'Emit output',
-                      parameters: outputTool.parameters,
-                    },
-                  },
-                ]
-              : [
-                  {
-                    type: 'function',
-                    strict: false,
-                    name: '__axOutput',
-                    description: 'Emit output',
-                    parameters: outputTool.parameters,
-                  },
-                ],
-      },
+      json: { tool_choice: wire.tool_choice, tools: wire.tools },
     },
     expected_request_count: 1,
   });
@@ -6156,7 +6151,7 @@ writeFixture('meta-messages-tool-none', {
   ],
 });
 
-for (const provider of ['meta', 'meta-chat', 'meta-messages']) {
+for (const provider of ['meta', 'meta-chat', 'meta-messages'] as const) {
   writeFixture(`${provider}-named-tool-rejected`, {
     kind: 'ai_chat',
     provider,
@@ -7320,6 +7315,7 @@ writeFixture('anthropic-cache-tool-request', {
           name: 'search',
           description: 'Search docs',
           input_schema: {
+            additionalProperties: false,
             type: 'object',
             properties: { query: { type: 'string' } },
             required: ['query'],

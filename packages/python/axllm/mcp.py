@@ -79,6 +79,8 @@ def _core_len(value): return len(value or [])
 def _core_contains(container, item): return False if container is None else item in container
 def _core_truthy(value): return bool(value)
 def _core_none(): return None
+def _core_crypto_sha256_hex(text): return hashlib.sha256(text.encode("utf-8")).hexdigest()
+def _core_json_stable_stringify(value): return _js_json_dumps(value, sort_keys=True)
 def _core_json_stringify(value): return _js_json_dumps(value)  # TS JSON.stringify: insertion order
 def _core_json_parse(value): return json.loads(value)
 def _core_math_abs(value): return abs(value)
@@ -277,7 +279,13 @@ def event_route_commands(event: Any, routes: list[Any], identity_scope: str, tru
             command["targetId"] = target_id
             command["instanceKey"] = subject
             event_id = _core_get(event, "id", "")
-            key = _core_string_format("{}:{}", route_id, event_id)
+            parts = []
+            parts.append(identity_scope)
+            parts.append(event_source)
+            parts.append(event_id)
+            parts.append(route_id)
+            encoded = _core_json_stable_stringify(parts)
+            key = _core_crypto_sha256_hex(encoded)
             command["idempotencyKey"] = key
             commands.append(command)
         else:
@@ -504,6 +512,50 @@ def event_resolve_path(ingress: Any, path: Any, continuation: Any) -> Any:
     return current
 
 
+def mcp_resolve_known_era(configured: str, hint: str, cached: str, stored: str) -> Any:
+    _core_coverage_mark("mcp_resolve_known_era")
+    out = {}
+    configured_modern = _core_eq(configured, "modern")
+    configured_legacy = _core_eq(configured, "legacy")
+    configured_known = _core_or(configured_modern, configured_legacy)
+    if configured_known:
+        out["era"] = configured
+        out["probe"] = False
+        return out
+    else:
+        pass
+    hint_modern = _core_eq(hint, "modern")
+    hint_legacy = _core_eq(hint, "legacy")
+    hint_known = _core_or(hint_modern, hint_legacy)
+    if hint_known:
+        out["era"] = hint
+        out["probe"] = False
+        return out
+    else:
+        pass
+    cached_modern = _core_eq(cached, "modern")
+    cached_legacy = _core_eq(cached, "legacy")
+    cached_known = _core_or(cached_modern, cached_legacy)
+    if cached_known:
+        out["era"] = cached
+        out["probe"] = False
+        return out
+    else:
+        pass
+    stored_modern = _core_eq(stored, "modern")
+    stored_legacy = _core_eq(stored, "legacy")
+    stored_known = _core_or(stored_modern, stored_legacy)
+    if stored_known:
+        out["era"] = stored
+        out["probe"] = False
+        return out
+    else:
+        pass
+    out["era"] = "modern"
+    out["probe"] = True
+    return out
+
+
 def event_map_input(ingress: Any, plan: Any, signature_fields: list[Any], continuation: Any) -> Any:
     _core_coverage_mark("event_map_input")
     none = _core_none()
@@ -557,50 +609,6 @@ def event_map_input(ingress: Any, plan: Any, signature_fields: list[Any], contin
     else:
         pass
     return result
-
-
-def mcp_resolve_known_era(configured: str, hint: str, cached: str, stored: str) -> Any:
-    _core_coverage_mark("mcp_resolve_known_era")
-    out = {}
-    configured_modern = _core_eq(configured, "modern")
-    configured_legacy = _core_eq(configured, "legacy")
-    configured_known = _core_or(configured_modern, configured_legacy)
-    if configured_known:
-        out["era"] = configured
-        out["probe"] = False
-        return out
-    else:
-        pass
-    hint_modern = _core_eq(hint, "modern")
-    hint_legacy = _core_eq(hint, "legacy")
-    hint_known = _core_or(hint_modern, hint_legacy)
-    if hint_known:
-        out["era"] = hint
-        out["probe"] = False
-        return out
-    else:
-        pass
-    cached_modern = _core_eq(cached, "modern")
-    cached_legacy = _core_eq(cached, "legacy")
-    cached_known = _core_or(cached_modern, cached_legacy)
-    if cached_known:
-        out["era"] = cached
-        out["probe"] = False
-        return out
-    else:
-        pass
-    stored_modern = _core_eq(stored, "modern")
-    stored_legacy = _core_eq(stored, "legacy")
-    stored_known = _core_or(stored_modern, stored_legacy)
-    if stored_known:
-        out["era"] = stored
-        out["probe"] = False
-        return out
-    else:
-        pass
-    out["era"] = "modern"
-    out["probe"] = True
-    return out
 
 
 def mcp_select_mutual_version(error_data: Any, client_versions: list[Any]) -> str:
@@ -689,36 +697,6 @@ def mcp_build_request_meta(existing: Any, protocol_version: str, client_capabili
     return out
 
 
-def event_continuation_match(continuations: list[Any], identity_scope: str, kind: str, value: str, now: float) -> Any:
-    _core_coverage_mark("event_continuation_match")
-    result = _core_none()
-    for continuation in continuations:
-        scope = _core_get(continuation, "identityScope", "")
-        scope_match = _core_eq(scope, identity_scope)
-        expires = _core_get(continuation, "expiresAt", None)
-        no_expiry = _core_is_none(expires)
-        active = no_expiry
-        if no_expiry:
-            pass
-        else:
-            active = _core_lt(now, expires)
-        correlations_empty = []
-        correlations = _core_get(continuation, "correlation", correlations_empty)
-        for correlation in correlations:
-            candidate_kind = _core_get(correlation, "kind", "")
-            candidate_value = _core_get(correlation, "value", "")
-            kind_match = _core_eq(candidate_kind, kind)
-            value_match = _core_eq(candidate_value, value)
-            key_match = _core_and(kind_match, value_match)
-            scope_active = _core_and(scope_match, active)
-            match = _core_and(scope_active, key_match)
-            if match:
-                result = continuation
-            else:
-                pass
-    return result
-
-
 def mcp_client_capabilities(has_roots: bool, has_sampling: bool, has_elicitation: bool, era: str, tasks_extension: bool) -> Any:
     _core_coverage_mark("mcp_client_capabilities")
     out = {}
@@ -758,12 +736,34 @@ def mcp_client_capabilities(has_roots: bool, has_sampling: bool, has_elicitation
     return out
 
 
-def event_delivery_due(status: str, available_at: float, now: float) -> bool:
-    _core_coverage_mark("event_delivery_due")
-    queued = _core_eq(status, "queued")
-    ready = _core_lte(available_at, now)
-    due = _core_and(queued, ready)
-    return due
+def event_continuation_match(continuations: list[Any], identity_scope: str, kind: str, value: str, now: float) -> Any:
+    _core_coverage_mark("event_continuation_match")
+    result = _core_none()
+    for continuation in continuations:
+        scope = _core_get(continuation, "identityScope", "")
+        scope_match = _core_eq(scope, identity_scope)
+        expires = _core_get(continuation, "expiresAt", None)
+        no_expiry = _core_is_none(expires)
+        active = no_expiry
+        if no_expiry:
+            pass
+        else:
+            active = _core_lt(now, expires)
+        correlations_empty = []
+        correlations = _core_get(continuation, "correlation", correlations_empty)
+        for correlation in correlations:
+            candidate_kind = _core_get(correlation, "kind", "")
+            candidate_value = _core_get(correlation, "value", "")
+            kind_match = _core_eq(candidate_kind, kind)
+            value_match = _core_eq(candidate_value, value)
+            key_match = _core_and(kind_match, value_match)
+            scope_active = _core_and(scope_match, active)
+            match = _core_and(scope_active, key_match)
+            if match:
+                result = continuation
+            else:
+                pass
+    return result
 
 
 def mcp_negotiate_extensions(client_ext: Any, server_ext: Any) -> Any:
@@ -794,12 +794,21 @@ def mcp_negotiate_extensions(client_ext: Any, server_ext: Any) -> Any:
     return out
 
 
+def event_delivery_due(status: str, available_at: float, now: float) -> bool:
+    _core_coverage_mark("event_delivery_due")
+    queued = _core_eq(status, "queued")
+    ready = _core_lte(available_at, now)
+    due = _core_and(queued, ready)
+    return due
+
+
 def event_strict_delivery_eligible(candidate: Any, deliveries: list[Any]) -> bool:
     _core_coverage_mark("event_strict_delivery_eligible")
     ordering = _core_get(candidate, "ordering", "strict")
     strict = _core_eq(ordering, "strict")
     eligible = True
     if strict:
+        candidate_scope = _core_get(candidate, "scope", "")
         candidate_sequence = _core_get(candidate, "sequence", 0)
         candidate_target = _core_get(candidate, "targetId", "")
         candidate_instance = _core_get(candidate, "instanceKey", "")
@@ -819,7 +828,10 @@ def event_strict_delivery_eligible(candidate: Any, deliveries: list[Any]) -> boo
             instance = _core_get(delivery, "instanceKey", "")
             same_target = _core_eq(target, candidate_target)
             same_instance = _core_eq(instance, candidate_instance)
+            scope = _core_get(delivery, "scope", "")
+            same_scope = _core_eq(scope, candidate_scope)
             same_queue = _core_and(same_target, same_instance)
+            same_queue = _core_and(same_queue, same_scope)
             status = _core_get(delivery, "status", "queued")
             is_terminal = _core_contains(terminal, status)
             nonterminal = _core_not(is_terminal)
@@ -900,15 +912,6 @@ def mcp_header_value_plan(value: str) -> Any:
         out["mode"] = "encode"
     else:
         out["mode"] = "plain"
-    return out
-
-
-def event_debounce_transition(now: float, debounce_ms: float, has_queued_predecessor: bool) -> Any:
-    _core_coverage_mark("event_debounce_transition")
-    out = {}
-    available_at = _core_add(now, debounce_ms)
-    out["availableAt"] = available_at
-    out["coalescePredecessor"] = has_queued_predecessor
     return out
 
 
@@ -1059,6 +1062,100 @@ def mcp_param_header_bindings(input_schema: Any) -> Any:
         else:
             pass
     return bindings
+
+
+def event_debounce_transition(now: float, debounce_ms: float, has_queued_predecessor: bool) -> Any:
+    _core_coverage_mark("event_debounce_transition")
+    out = {}
+    available_at = _core_add(now, debounce_ms)
+    out["availableAt"] = available_at
+    out["coalescePredecessor"] = has_queued_predecessor
+    return out
+
+
+def _event_publish_plan(requests: list[Any], queued: list[Any], limits: Any, now: float) -> Any:
+    _core_coverage_mark("_event_publish_plan")
+    plan = {}
+    replaced = []
+    schedule = {}
+    plan["accepted"] = True
+    plan["replaced"] = replaced
+    plan["schedule"] = schedule
+    pending = _core_len(queued)
+    bytes = _core_get(limits, "queuedBytes", None)
+    size = _core_get(limits, "size", None)
+    max_pending = _core_get(limits, "maxPending", None)
+    max_bytes = _core_get(limits, "maxQueuedBytes", None)
+    max_size = _core_get(limits, "maxEnvelopeBytes", None)
+    for request in requests:
+        duplicate = _core_get(request, "duplicate", None)
+        fresh = _core_not(duplicate)
+        if fresh:
+            id = _core_get(request, "id", None)
+            delay = _core_get(request, "delay", None)
+            empty = []
+            latest_routes = _core_get(limits, "coalesceLatestRoutes", empty)
+            requested_route = _core_get(request, "route", None)
+            latest = _core_contains(latest_routes, requested_route)
+            replace = False
+            if latest:
+                target = _core_get(request, "target", None)
+                instance = _core_get(request, "instance", None)
+                scope = _core_get(request, "scope", None)
+                for old in queued:
+                    old_route = _core_get(old, "route", None)
+                    old_instance = _core_get(old, "instance", None)
+                    old_scope = _core_get(old, "scope", None)
+                    old_target = _core_get(old, "target", None)
+                    available_at = _core_get(old, "availableAt", None)
+                    attempt = _core_get(old, "attempt", None)
+                    unstarted = _core_eq(attempt, 0)
+                    in_window = _core_gt(available_at, now)
+                    pending_first_attempt = _core_and(unstarted, in_window)
+                    same_target = _core_eq(old_target, target)
+                    same_route = _core_eq(requested_route, old_route)
+                    same_instance = _core_eq(instance, old_instance)
+                    same_scope = _core_eq(scope, old_scope)
+                    same = _core_and(same_route, same_instance)
+                    same_delivery = _core_and(same, same_scope)
+                    same_destination = _core_and(same_delivery, same_target)
+                    matched = _core_and(same_destination, pending_first_attempt)
+                    if matched:
+                        old_id = _core_get(old, "id", None)
+                        old_size = _core_get(old, "size", None)
+                        replaced.append(old_id)
+                        pending = _core_add(pending, -1)
+                        credit = _core_mul(old_size, -1)
+                        bytes = _core_add(bytes, credit)
+                        replace = True
+                    else:
+                        pass
+            else:
+                pass
+            timing = event_debounce_transition(now, delay, replace)
+            at = _core_get(timing, "availableAt", None)
+            schedule[id] = at
+        else:
+            pass
+    for request in requests:
+        duplicate = _core_get(request, "duplicate", None)
+        fresh = _core_not(duplicate)
+        if fresh:
+            capacity = event_capacity_transition(pending, bytes, size, max_pending, max_bytes, max_size)
+            ok = _core_get(capacity, "accepted", None)
+            full = _core_not(ok)
+            if full:
+                reason = _core_get(capacity, "reason", None)
+                plan["accepted"] = False
+                plan["reason"] = reason
+                return plan
+            else:
+                pass
+            pending = _core_get(capacity, "nextPending", None)
+            bytes = _core_get(capacity, "nextQueuedBytes", None)
+        else:
+            pass
+    return plan
 
 
 def event_normalize_mcp(namespace: str, method: str, params: Any) -> Any:
@@ -2994,7 +3091,7 @@ class AxInMemoryEventStore(AxEventStore):
         if envelope_size > self.maxEnvelopeBytes:
             raise AxEventInputError(f"Event envelope exceeds {self.maxEnvelopeBytes} bytes")
         new_commands = [command for command in commands
-                        if f"{command.routeId}:{event.id}" not in self.deliveries]
+                        if command.idempotencyKey not in self.deliveries]
         required = envelope_size * len(new_commands)
         deadline = self.clock.now() + self.publishTimeoutMs
         while new_commands:
@@ -3007,10 +3104,11 @@ class AxInMemoryEventStore(AxEventStore):
             self.clock.sleep(min(remaining, 50) / 1000)
         with self._capacity:
             for command in new_commands:
-                delivery_id = f"{command.routeId}:{event.id}"
+                delivery_id = command.idempotencyKey
                 self._sequence += 1
                 self.deliveries[delivery_id] = {"event": event, "command": command,
                     "status": "queued", "availableAt": self.clock.now() if available_at is None else available_at,
+                    "identityScope": "anonymous", "trust": "untrusted",
                     "sequence": self._sequence, "size": envelope_size, "attempt": 0}
                 self.queuedBytes += envelope_size
 
@@ -3109,36 +3207,64 @@ class AxEventRuntime:
             event.get("data"), event.get("subject"), str(event.get("specversion", "1.0")),
             dict(event.get("extensions") or {}), list(event.get("correlation") or []))
         commands = self.plan(envelope, identity_scope=identity_scope, trust=trust)
-        delivery_ids = [f"{command.routeId}:{envelope.id}" for command in commands]
-        duplicate = bool(delivery_ids) and all(delivery_id in self.store.deliveries for delivery_id in delivery_ids)
-        routes = {route.id: route for route in self.routes}
+        ids = [c.idempotencyKey for c in commands]
+        delays = {r.id: r.debounceMs for r in self.routes}
+        store = self.store
+        size = len(json.dumps(envelope.to_dict(), separators=(",", ":"), default=str).encode("utf-8"))
         now = self.clock.now()
-        for command in commands:
-            route = routes[command.routeId]
-            if route.debounceMs > 0:
-                for existing in self.store.deliveries.values():
-                    old = existing["command"]
-                    if (existing["status"] == "queued" and old.routeId == command.routeId and
-                            old.targetId == command.targetId and old.instanceKey == command.instanceKey):
-                        existing["status"] = "coalesced"; self.store.release(existing)
-        for command in commands:
-            self.store.enqueue(envelope, [command], now + routes[command.routeId].debounceMs)
-        for delivery_id in delivery_ids:
-            self.store.deliveries[delivery_id]["identityScope"] = identity_scope
-            self.store.deliveries[delivery_id]["trust"] = trust
+        deadline = now + store.publishTimeoutMs
+        while True:
+            with store._capacity:
+                requests = [{"id": c.idempotencyKey, "route": c.routeId,
+                             "instance": c.instanceKey, "scope": identity_scope, "target": c.targetId,
+                             "duplicate": c.idempotencyKey in store.deliveries,
+                             "delay": delays[c.routeId]} for c in commands]
+                queued = [{"id": key, "route": v["command"].routeId,
+                           "instance": v["command"].instanceKey, "scope": v["identityScope"],
+                           "size": v["size"], "target": v["command"].targetId,
+                           "availableAt": v["availableAt"], "attempt": v["attempt"]}
+                          for key, v in store.deliveries.items()
+                          if v["status"] == "queued"]
+                limits = {"size": size, "queuedBytes": store.queuedBytes,
+                          "maxPending": store.maxPending, "maxQueuedBytes": store.maxQueuedBytes,
+                          "maxEnvelopeBytes": store.maxEnvelopeBytes,
+                          "coalesceLatestRoutes": self.options.get("coalesceLatestRoutes", [])}
+                plan = _event_publish_plan(requests, queued, limits, now)
+                if plan["accepted"]:
+                    for key in plan["replaced"]:
+                        old = store.deliveries[key]
+                        old["status"] = "coalesced"
+                        store.release(old)
+                    for command in commands:
+                        key = command.idempotencyKey
+                        if key not in plan["schedule"]: continue
+                        store.enqueue(envelope, [command], plan["schedule"][key])
+                        store.deliveries[key].update(identityScope=identity_scope, trust=trust)
+                    break
+                if plan["reason"] == "envelope_too_large":
+                    raise AxEventInputError(f"Event envelope exceeds {store.maxEnvelopeBytes} bytes")
+            remaining = deadline - self.clock.now()
+            if remaining <= 0: raise RuntimeError("AxEventBackpressureError: event inbox capacity timed out")
+            self.clock.sleep(min(remaining, 50) / 1000)
+        duplicate = bool(ids) and not plan["schedule"]
         if not duplicate: self.run_due()
-        return AxEventPublishReceipt(envelope.id, True, duplicate, "volatile", delivery_ids)
+        return AxEventPublishReceipt(envelope.id, True, duplicate, "volatile", ids)
 
     def next_due_at(self):
-        values = [value.get("availableAt", 0) for value in self.store.deliveries.values()
-                  if value["status"] == "queued"]
-        return min(values) if values else None
+        next_due = None
+        for delivery in self.store.deliveries.values():
+            if delivery["status"] != "queued":
+                continue
+            at = delivery["availableAt"]
+            if (next_due is None or at < next_due) and self._strict_delivery_eligible(delivery):
+                next_due = at
+        return next_due
 
     def run_due(self):
         processed = 0
         while True:
             due = [(key, value) for key, value in self.store.deliveries.items()
-                   if value["status"] == "queued" and value.get("availableAt", 0) <= self.clock.now()
+                   if event_delivery_due(value["status"], value.get("availableAt", 0), self.clock.now())
                    and self._strict_delivery_eligible(value)]
             if not due: return processed
             due.sort(key=lambda item: (item[1].get("availableAt", 0), item[1].get("sequence", 0)))
@@ -3153,7 +3279,7 @@ class AxEventRuntime:
         def descriptor(delivery):
             command = delivery["command"]
             route = routes.get(command.routeId)
-            return {"sequence": delivery.get("sequence", 0),
+            return {"scope": delivery.get("identityScope", "anonymous"), "sequence": delivery.get("sequence", 0),
                     "targetId": command.targetId or "", "instanceKey": command.instanceKey,
                     "status": delivery.get("status", "queued"),
                     "ordering": route.ordering if route is not None else "strict"}
@@ -3161,7 +3287,7 @@ class AxEventRuntime:
             descriptor(candidate), [descriptor(value) for value in self.store.deliveries.values()]))
 
     def _dispatch(self, event, command, identity_scope, trust="untrusted"):
-        delivery_id = f"{command.routeId}:{event.id}"
+        delivery_id = command.idempotencyKey
         delivery = self.store.deliveries[delivery_id]
         continuation = None
         target_id = command.targetId
@@ -3178,7 +3304,7 @@ class AxEventRuntime:
         if target is None:
             self._dead_letter(delivery_id, None, f"unknown_target:{target_id}")
             return
-        run_id = delivery.get("runId") or f"run:{delivery_id}:{len(self.store.runs)+1}"
+        run_id = delivery.get("runId") or f"run:{command.routeId}:{event.id}:{len(self.store.runs)+1}"
         run = self.store.runs.get(run_id) or AxEventRun(run_id, delivery_id, command.routeId, target.id, command.instanceKey)
         self.store.runs[run_id] = run; delivery["runId"] = run_id
         token = AxEventCancellationToken()

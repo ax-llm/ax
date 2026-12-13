@@ -777,7 +777,6 @@ module @ax.decisions version "0.1" {
               %p = core.get %answer["probability"]
               core.set %raw_evidence["probability"] = %p
             } else {
-            %ps = core.map
             %value = core.let 0
             %distribution = core.get %answer["probabilities"]
             %score = core.call intrinsic.eq(%kind, "score")
@@ -798,10 +797,12 @@ module @ax.decisions version "0.1" {
                 core.append %ordered, %p
                 %index = core.call intrinsic.add(%index, 1)
               }
-              %ps = core.let %ordered
+              core.set %raw_evidence["probabilities"] = %ordered
               %value = core.get %answer["score"]
-            } else { %value = core.get %answer["choice"] }
+            } else {
               core.set %raw_evidence["probabilities"] = %ps
+              %value = core.get %answer["choice"]
+            }
               core.set %native_evidence["value"] = %value
               %confidence = core.get %answer["confidence"]
               %has_confidence = core.call intrinsic.is_not_none(%confidence)

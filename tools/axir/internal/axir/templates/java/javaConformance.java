@@ -1048,9 +1048,29 @@ public final class Conformance {
 
         int[] retryCalls={0};AxEventClock.ManualClock retryClock=new AxEventClock.ManualClock(1_000);AxEventRuntime.Target retryTarget=new AxEventRuntime.Target("retry-target",(input,context)->{if(++retryCalls[0]==1)throw new RuntimeException("retry once");return Map.of("attempt",retryCalls[0]);}).retrySafety("idempotent");AxEventRuntime retryRuntime=new AxEventRuntime(List.of(new AxEventRoute("retry-route","wake",Map.of("types",List.of("event.retry")),"retry-target",false,"strict",0)),Map.of("clock",retryClock,"retryBackoffMs",500)).registerTarget(retryTarget);retryRuntime.start();retryRuntime.publish(new AxEventEnvelope("retry-1","test://axevent","event.retry",Map.of()),"anonymous","untrusted");AxEventRuntime.Run retryRun=retryRuntime.getRun("run:retry-route:retry-1:1");assertEqual(List.of(retryRun.attempt,retryRun.status,retryRuntime.nextDueAt()),List.of(1,"queued",1_500L),"event delayed retry");retryClock.advance(500);retryRuntime.runDue();assertEqual(List.of(retryRun.attempt,retryRun.status),List.of(2,"succeeded"),"event retry dispatch");
 
-        List<String> strictCalls=new ArrayList<>();AxEventClock.ManualClock strictClock=new AxEventClock.ManualClock(1_000);AxEventRuntime.Target strictTarget=new AxEventRuntime.Target("strict-target",(input,context)->{String name=String.valueOf(((Map<String,Object>)input).get("name"));strictCalls.add(name);if(name.equals("first")&&strictCalls.size()==1)throw new RuntimeException("retry first");return input;}).retrySafety("idempotent");AxEventRuntime strictRuntime=new AxEventRuntime(List.of(new AxEventRoute("strict-route","wake",Map.of("types",List.of("event.strict")),"strict-target",false,"strict",0)),Map.of("clock",strictClock,"retryBackoffMs",500)).registerTarget(strictTarget);strictRuntime.start();strictRuntime.publish(new AxEventEnvelope("strict-1","test://axevent","event.strict",Map.of("name","first")),"anonymous","untrusted");strictRuntime.publish(new AxEventEnvelope("strict-2","test://axevent","event.strict",Map.of("name","second")),"anonymous","untrusted");assertEqual(strictCalls,List.of("first"),"event strict ordering while retry waits");strictClock.advance(500);strictRuntime.runDue();assertEqual(strictCalls,List.of("first","first","second"),"event strict retry release ordering");
+        List<String> strictCalls=new ArrayList<>();AxEventClock.ManualClock strictClock=new AxEventClock.ManualClock(1_000);AxEventRuntime.Target strictTarget=new AxEventRuntime.Target("strict-target",(input,context)->{String name=String.valueOf(((Map<String,Object>)input).get("name"));strictCalls.add(name);if(name.equals("first")&&strictCalls.size()==1)throw new RuntimeException("retry first");return input;}).retrySafety("idempotent");AxEventRuntime strictRuntime=new AxEventRuntime(List.of(new AxEventRoute("strict-route","wake",Map.of("types",List.of("event.strict")),"strict-target",false,"strict",0)),Map.of("clock",strictClock,"retryBackoffMs",500,"coalesceLatestRoutes",List.of("strict-route"))).registerTarget(strictTarget);strictRuntime.start();strictRuntime.publish(new AxEventEnvelope("strict-1","test://axevent","event.strict",Map.of("name","first")),"anonymous","untrusted");strictRuntime.publish(new AxEventEnvelope("strict-2","test://axevent","event.strict",Map.of("name","second")),"anonymous","untrusted");assertEqual(strictCalls,List.of("first"),"event strict ordering while retry waits");assertEqual(strictRuntime.nextDueAt(),1_500L,"event strict retry deadline");strictClock.advance(500);strictRuntime.runDue();assertEqual(strictCalls,List.of("first","first","second"),"event strict retry release ordering");
 
-        AxEventClock.ManualClock debounceClock=new AxEventClock.ManualClock(2_000);List<Object> debounceValues=new ArrayList<>();AxEventRuntime.Target debounceTarget=new AxEventRuntime.Target("debounce-target",(input,context)->{debounceValues.add(input);return input;});AxEventRuntime debounceRuntime=new AxEventRuntime(List.of(new AxEventRoute("debounce-route","wake",Map.of("types",List.of("event.debounce")),"debounce-target",false,"strict",250)),Map.of("clock",debounceClock)).registerTarget(debounceTarget);debounceRuntime.start();debounceRuntime.publish(new AxEventEnvelope("debounce-1","test://axevent","event.debounce",Map.of("revision",1)),"anonymous","untrusted");debounceRuntime.publish(new AxEventEnvelope("debounce-2","test://axevent","event.debounce",Map.of("revision",2)),"anonymous","untrusted");assertEqual(List.of(debounceValues,debounceRuntime.nextDueAt()),List.of(List.of(),2_250L),"event debounce scheduling");debounceClock.advance(250);debounceRuntime.runDue();assertEqual(debounceValues,List.of(Map.of("revision",2)),"event latest-value coalescing");
+        AxEventClock.ManualClock debounceClock=new AxEventClock.ManualClock(2_000);List<Object> debounceValues=new ArrayList<>();AxEventRuntime.Target debounceTarget=new AxEventRuntime.Target("debounce-target",(input,context)->{debounceValues.add(input);return input;});AxEventRuntime debounceRuntime=new AxEventRuntime(List.of(new AxEventRoute("debounce-route","wake",Map.of("types",List.of("event.debounce")),"debounce-target",false,"strict",250)),Map.of("clock",debounceClock,"coalesceLatestRoutes",List.of("debounce-route"))).registerTarget(debounceTarget);debounceRuntime.start();debounceRuntime.publish(new AxEventEnvelope("debounce-1","test://axevent","event.debounce",Map.of("revision",1)),"anonymous","untrusted");debounceRuntime.publish(new AxEventEnvelope("debounce-2","test://axevent","event.debounce",Map.of("revision",2)),"anonymous","untrusted");debounceRuntime.publish(new AxEventEnvelope("debounce-2","test://axevent","event.debounce",Map.of("revision",3)),"anonymous","untrusted");assertEqual(List.of(debounceValues,debounceRuntime.nextDueAt()),List.of(List.of(),2_250L),"event debounce scheduling");debounceClock.advance(250);debounceRuntime.runDue();assertEqual(debounceValues,List.of(Map.of("revision",2)),"event latest-value coalescing");
+        debounceRuntime.publish(new AxEventEnvelope("due","test://axevent","event.debounce",Map.of("revision",4)),"anonymous","untrusted");
+        debounceClock.advance(250);
+        debounceRuntime.publish(new AxEventEnvelope("new","test://axevent","event.debounce",Map.of("revision",5)),"anonymous","untrusted");
+        assertEqual(debounceValues.size(), 2, "event deadline closes replacement window");
+        debounceClock.advance(250);
+        debounceRuntime.runDue();
+        assertEqual(debounceValues, List.of(Map.of("revision",2),Map.of("revision",4),Map.of("revision",5)), "event delivery after boundary");
+        var delayed = new AxEventRuntime(List.of(new AxEventRoute("delay","observe",Map.of(),null,false,"strict",100)), Map.of("clock",debounceClock));
+        delayed.start();
+        var original = new AxEventEnvelope("same","test://axevent","event.delay",Map.of());
+        delayed.publish(original,"anonymous","untrusted");
+        debounceClock.advance(50);
+        assertEqual(delayed.publish(original,"anonymous","untrusted").duplicate(), true, "event duplicate receipt");
+        delayed.publish(new AxEventEnvelope("distinct","test://axevent","event.delay",Map.of()),"anonymous","untrusted");
+        delayed.publish(original,"other","untrusted");
+        delayed.publish(new AxEventEnvelope("same","test://other","event.delay",Map.of()),"anonymous","untrusted");
+        debounceClock.advance(50);
+        assertEqual(delayed.runDue(), 1, "event original deadline");
+        debounceClock.advance(50);
+        assertEqual(delayed.runDue(), 3, "event delay and identity isolation");
 
         boolean envelopeRejected=false;try{new AxEventRuntime(List.of(new AxEventRoute("capacity-route","wake",Map.of("types",List.of("event.capacity")),"debounce-target",false,"strict",0)),Map.of("maxEnvelopeBytes",16)).registerTarget(debounceTarget).start().publish(new AxEventEnvelope("capacity-1","test://axevent","event.capacity",Map.of("payload","too-large")),"anonymous","untrusted");}catch(IllegalArgumentException error){envelopeRejected=true;}assertEqual(envelopeRejected,true,"event envelope backpressure");
 
@@ -1860,7 +1880,8 @@ public final class Conformance {
     AxCachingFunction cache = fixtureCachingFunction(fixture, reads, writes);
     String cacheIn = String.valueOf(fixture.getOrDefault("cache_in", "call"));
     AxFlow fl = buildFlow(fixture);
-    ConformanceScriptedAI client = new ConformanceScriptedAI(Core.asList(fixture.getOrDefault("responses", List.of())), List.of());
+    ConformanceScriptedAI alternate = new ConformanceScriptedAI(Core.asList(fixture.getOrDefault("alternate_responses", List.of())), List.of());
+    ConformanceScriptedAI primary = new ConformanceScriptedAI(Core.asList(fixture.getOrDefault("responses", List.of())), List.of());
     List<Object> outputs = new ArrayList<>();
     List<Object> deltasPerCall = new ArrayList<>();
     List<Object> requests = new ArrayList<>();
@@ -1870,8 +1891,10 @@ public final class Conformance {
     try {
       for (Object rawCall : Core.asList(fixture.getOrDefault("calls", List.of()))) {
         Map<String, Object> call = Core.asMap(rawCall);
+        var client = Core.truthy(call.get("alternate")) ? alternate : primary;
         int before = client.requests.size();
         Map<String, Object> callOptions = new LinkedHashMap<>();
+        if (call.containsKey("model")) callOptions.put("model", call.get("model"));
         if ("call".equals(cacheIn)) callOptions.put("cachingFunction", cache);
         if (Core.truthy(call.get("control"))) callOptions.put("control", new AxRunControl());
         Map<String, Object> input = new LinkedHashMap<>(Core.asMap(call.getOrDefault("input", Map.of())));
@@ -1908,7 +1931,8 @@ public final class Conformance {
     assertEqual(outputs, fixture.get("expected_outputs"), "flow cache sequence outputs");
     assertEqual(deltasPerCall, fixture.get("expected_deltas"), "flow cache sequence deltas");
     assertEqual(requests, fixture.get("expected_requests"), "flow cache sequence requests per call");
-    if (client.requests.size() != Core.asInt(fixture.get("expected_request_count"))) throw new FixtureError("expected " + fixture.get("expected_request_count") + " requests, got " + client.requests.size());
+    int total = primary.requests.size() + alternate.requests.size();
+    if (total != Core.asInt(fixture.get("expected_request_count"))) throw new FixtureError("expected " + fixture.get("expected_request_count") + " requests, got " + total);
     if (reads.size() != Core.asInt(fixture.get("expected_cache_gets"))) throw new FixtureError("expected " + fixture.get("expected_cache_gets") + " cache reads, got " + reads.size());
     assertEqual(new ArrayList<>(writes), fixture.get("expected_cache_sets"), "flow cache writes");
   }
@@ -2185,8 +2209,11 @@ public final class Conformance {
       return;
     }
     AxFlow first = new AxFlow(String.valueOf(fixture.get("document")), bindings);
+    if (fixture.containsKey("expected_direction")) {
+      assertEqual(Core.asMap(Core._flow_mermaid_parse(fixture.get("document"))).get("direction"), fixture.get("expected_direction"), "flow mermaid direction");
+    }
     String expected = String.valueOf(fixture.getOrDefault("expected_rerendered", fixture.get("expected_rendered")));
-    assertEqual(first.toString(), expected, "flow mermaid render");
+    assertEqual(first.toString(), fixture.get("expected_rendered"), "flow mermaid render");
     AxFlow second = new AxFlow(first.toString(), bindings);
     assertEqual(second.toString(), expected, "flow mermaid canonical roundtrip");
     if ("forward".equals(operation)) {
@@ -4584,6 +4611,9 @@ public final class Conformance {
       assertSubset(transport.requests.get(index), expectedRequests.get(index), "provider request " + index);
     }
     List<Object> wireFragments = Core.asList(fixture.getOrDefault("expected_transport_wire_json_contains", List.of()));
+    for (Object key : Core.asList(fixture.getOrDefault("expected_transport_absent", List.of()))) {
+      if (transport.requests.isEmpty() || jsonPathExists(transport.requests.get(0), String.valueOf(key))) throw new FixtureError("expected transport request without " + key);
+    }
     if (!fixture.containsKey("expected_transport_request") && !fixture.containsKey("expected_transport_json_absent") && wireFragments.isEmpty()) return;
     if (transport.requests.isEmpty()) throw new FixtureError("expected provider transport request but none were sent");
     if (fixture.containsKey("expected_transport_request")) assertSubset(transport.requests.get(0), fixture.get("expected_transport_request"), "provider request");

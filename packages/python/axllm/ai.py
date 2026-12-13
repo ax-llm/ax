@@ -7358,7 +7358,6 @@ def decisions_normalize_chat_response(raw: Any, context: Any) -> Any:
                     p = _core_get(answer, "probability", None)
                     raw_evidence["probability"] = p
                 else:
-                    ps = {}
                     value = 0
                     distribution = _core_get(answer, "probabilities", None)
                     score = _core_eq(kind, "score")
@@ -7380,11 +7379,11 @@ def decisions_normalize_chat_response(raw: Any, context: Any) -> Any:
                             p = _core_get(ps, key, None)
                             ordered.append(p)
                             index = _core_add(index, 1)
-                        ps = ordered
+                        raw_evidence["probabilities"] = ordered
                         value = _core_get(answer, "score", None)
                     else:
+                        raw_evidence["probabilities"] = ps
                         value = _core_get(answer, "choice", None)
-                    raw_evidence["probabilities"] = ps
                     native_evidence["value"] = value
                     confidence = _core_get(answer, "confidence", None)
                     has_confidence = _core_is_not_none(confidence)
@@ -7650,24 +7649,23 @@ def google_decisions_normalize_chat_response(raw: Any, context: Any) -> Any:
                     confidence = _core_get(answer, "confidence", None)
                     native_evidence["confidence"] = confidence
                 else:
-                    ps = {}
                     value = 0
                     distribution = _core_get(answer, "probabilities", None)
                     score = _core_eq(kind, "score")
                     if score:
                         labels = _core_get(decision, "options", None)
-                        ps = []
+                        ordered = []
                         index = 0
                         for label in labels:
                             key = _core_string_format("{}", index)
                             p = _core_get(distribution, key, None)
-                            ps.append(p)
+                            ordered.append(p)
                             index = _core_add(index, 1)
+                        raw_evidence["probabilities"] = ordered
                         value = _core_get(answer, "score", None)
                     else:
-                        ps = distribution
+                        raw_evidence["probabilities"] = distribution
                         value = _core_get(answer, "choice", None)
-                    raw_evidence["probabilities"] = ps
                     native_evidence["value"] = value
                     confidence = _core_get(answer, "confidence", None)
                     has_confidence = _core_is_not_none(confidence)
@@ -7954,24 +7952,23 @@ def typesafe_normalize_chat_response(raw: Any, context: Any) -> Any:
                     p = _core_get(answer, "noul", None)
                     raw_evidence["probability"] = p
                 else:
-                    ps = {}
                     value = 0
                     distribution = _core_get(answer, "probabilities", None)
                     score = _core_eq(kind, "score")
                     if score:
                         labels = _core_get(decision, "options", None)
-                        ps = []
+                        ordered = []
                         index = 0
                         for label in labels:
                             key = _core_string_format("{}", index)
                             p = _core_get(distribution, key, None)
-                            ps.append(p)
+                            ordered.append(p)
                             index = _core_add(index, 1)
+                        raw_evidence["probabilities"] = ordered
                         value = _core_get(answer, "score", None)
                     else:
-                        ps = distribution
+                        raw_evidence["probabilities"] = distribution
                         value = _core_get(answer, "choice", None)
-                    raw_evidence["probabilities"] = ps
                     native_evidence["value"] = value
                     confidence = _core_get(answer, "confidence", None)
                     has_confidence = _core_is_not_none(confidence)
@@ -18302,7 +18299,23 @@ def _anthropic_tool_spec_impl(fn: Any) -> Any:
     parameters = _core_get(fn, "parameters", empty_schema)
     tool["name"] = name
     tool["description"] = description
-    tool["input_schema"] = parameters
+    schema = _core_map_merge(empty_schema, parameters)
+    schema_type = _core_get(schema, "type", "")
+    object_schema = _core_eq(schema_type, "object")
+    if object_schema:
+        properties = _core_get(schema, "properties", empty_schema)
+        count = _core_len(properties)
+        nonempty = _core_gt(count, 0)
+        explicit = _core_map_contains(schema, "additionalProperties")
+        implicit = _core_not(explicit)
+        close_schema = _core_and(nonempty, implicit)
+        if close_schema:
+            schema["additionalProperties"] = False
+        else:
+            pass
+    else:
+        pass
+    tool["input_schema"] = schema
     cache = _core_get(fn, "cache", False)
     if cache:
         cache_control = _core_json_parse("{\"type\":\"ephemeral\"}")

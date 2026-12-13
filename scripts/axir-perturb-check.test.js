@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  perturbField,
   perturbFixture,
   runnerForTarget,
   runnerForTargetAsync,
@@ -10,6 +11,16 @@ import {
 } from './axir-perturb-check.mjs';
 
 describe('perturbFixture', () => {
+  it('changes a single named field and fails on stale probes', () => {
+    const fixture = { tools: [{ strict: false }], urgent: true };
+    perturbField(fixture, 'urgent', 1);
+    expect(fixture.urgent).toBe(1);
+    perturbField(fixture, 'tools.0.strict', undefined);
+    expect(fixture.tools).toEqual([{}]);
+    expect(() => perturbField(fixture, 'tools.0.strict', false)).toThrow();
+    expect(() => perturbField(fixture, 'urgent', 1)).toThrow();
+  });
+
   it('mutates the first expected_* leaf by type', () => {
     const fixture = {
       name: 'x',

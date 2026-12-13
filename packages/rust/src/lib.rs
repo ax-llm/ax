@@ -2257,6 +2257,16 @@ pub type AxOwnedClientFactory = Box<dyn FnOnce() -> Box<dyn AxAIClient> + Send>;
 pub type AxOwnedTransportFactory = Box<dyn FnOnce() -> Box<dyn AxTransport> + Send>;
 
 pub trait AxAIClient {
+    /// Stable instance identifier for flow caches. Custom clients that can
+    /// move or reuse an address can supply their own opaque instance token.
+    fn flow_cache_identity(&self) -> String {
+        format!(
+            "{}:{}:{:p}",
+            std::any::type_name::<Self>(),
+            self.get_id(),
+            self
+        )
+    }
     fn validate_chat_request(&self, _request: &Value) -> AxResult<()> {
         Ok(())
     }
@@ -3032,6 +3042,7 @@ impl AxTransport for ScriptedTransport {
 }
 
 pub struct OpenAICompatibleClient {
+    flow_cache_id: u64,
     pub api_key: String,
     pub api_url: String,
     pub base_url_override: Option<String>,
@@ -3114,6 +3125,7 @@ impl OpenAICompatibleClient {
 
     pub fn new(api_key: impl Into<String>, model: impl Into<String>) -> Self {
         Self {
+            flow_cache_id: FLOW_SEQUENCE.fetch_add(1, Ordering::Relaxed),
             api_key: api_key.into(),
             api_url: "https://api.openai.com/v1".to_string(),
             base_url_override: None,
@@ -5813,6 +5825,9 @@ mod meta_duplex_tests {
 }
 
 impl AxAIClient for OpenAICompatibleClient {
+    fn flow_cache_identity(&self) -> String {
+        format!("provider:{}", self.flow_cache_id)
+    }
     fn validate_chat_request(&self, request: &Value) -> AxResult<()> {
         let (request, _) = self.resolve_model_key_request(request, &json!({}), false)?;
         let req = self.prepare_chat_request(&request)?;
@@ -11167,6 +11182,7 @@ impl AxFlow {
             // neither. The flow op gets the lookup as its _ax_flow_cache_lookup
             // option, so it only stores.
             let values = core_value_from_json(&input);
+            options["_ax_flow_client"] = json!(client.flow_cache_identity());
             let lookup = _flow_cache_lookup_impl(&[
                 self.state.clone(),
                 values.clone(),
@@ -15607,7 +15623,7 @@ impl AxBalancer {
             for index in candidates.iter().copied() {
                 self.current = index;
                 let id = self.services[index].get_id();
-                while self.failure_count(&id) < self.max_retries {
+                if self.failure_count(&id) < self.max_retries {
                     match self.services[index].chat_with_options(request.clone(), options.clone()) {
                         Ok(response) => {
                             self.clear_failure(&id);
@@ -15705,7 +15721,7 @@ impl AxBalancer {
             for index in candidates.iter().copied() {
                 self.current = index;
                 let id = self.services[index].get_id();
-                while self.failure_count(&id) < self.max_retries {
+                if self.failure_count(&id) < self.max_retries {
                     match self.services[index]
                         .stream_iter_with_options(request.clone(), options.clone())
                     {
@@ -17810,7 +17826,7 @@ fn run_event_fixture(fixture: &Value) -> AxResult<()> {
                     debounce_ms: 0,
                     instance_key: None,
                 }],
-                json!({}),
+                json!({"coalesceLatestRoutes":["strict-route"]}),
             )?;
             strict_runtime.set_clock(strict_clock.clone());
             strict_runtime.register_target(strict_target);
@@ -17831,6 +17847,11 @@ fn run_event_fixture(fixture: &Value) -> AxResult<()> {
                     "event strict ordering while retry waits mismatch",
                 ));
             }
+            expect_json_equal(
+                "event strict retry deadline",
+                &json!(strict_runtime.next_due_at()),
+                &json!(2000),
+            )?;
             strict_clock.advance(1_000);
             strict_runtime.run_due();
             if *strict_calls.lock().unwrap()
@@ -17864,7 +17885,7 @@ fn run_event_fixture(fixture: &Value) -> AxResult<()> {
                     debounce_ms: 250,
                     instance_key: None,
                 }],
-                json!({}),
+                json!({"coalesceLatestRoutes":["debounce-route"]}),
             )?;
             debounce_runtime.set_clock(debounce_clock.clone());
             debounce_runtime.register_target(debounce_target);
@@ -17889,6 +17910,16 @@ fn run_event_fixture(fixture: &Value) -> AxResult<()> {
                 "anonymous",
                 "untrusted",
             )?;
+            debounce_runtime.publish(
+                make_event(
+                    "debounce-2",
+                    "event.debounce",
+                    json!({"revision":3}),
+                    vec![],
+                ),
+                "anonymous",
+                "untrusted",
+            )?;
             if !debounce_values.lock().unwrap().is_empty()
                 || debounce_runtime.next_due_at() != Some(2_250)
             {
@@ -17905,6 +17936,73 @@ fn run_event_fixture(fixture: &Value) -> AxResult<()> {
                     "event latest-value coalescing mismatch",
                 ));
             }
+            debounce_runtime.publish(
+                make_event("due", "event.debounce", json!({"revision":4}), vec![]),
+                "anonymous",
+                "untrusted",
+            )?;
+            debounce_clock.advance(250);
+            debounce_runtime.publish(
+                make_event("new", "event.debounce", json!({"revision":5}), vec![]),
+                "anonymous",
+                "untrusted",
+            )?;
+            expect_json_equal(
+                "event deadline closes replacement window",
+                &json!(debounce_values.lock().unwrap().len()),
+                &json!(2),
+            )?;
+            debounce_clock.advance(250);
+            debounce_runtime.run_due();
+            expect_json_equal(
+                "event delivery after boundary",
+                &json!(*debounce_values.lock().unwrap()),
+                &json!([{"revision":2},{"revision":4},{"revision":5}]),
+            )?;
+            let mut delayed = AxEventRuntime::new(
+                vec![AxEventRoute {
+                    id: "delay".into(),
+                    action: "observe".into(),
+                    r#match: json!({}),
+                    target_id: None,
+                    require_authenticated: false,
+                    ordering: "strict".into(),
+                    debounce_ms: 100,
+                    instance_key: None,
+                }],
+                json!({}),
+            )?;
+            delayed.set_clock(debounce_clock.clone());
+            delayed.start()?;
+            let mut original = make_event("same", "event.delay", json!({}), vec![]);
+            delayed.publish(original.clone(), "anonymous", "untrusted")?;
+            debounce_clock.advance(50);
+            if !delayed
+                .publish(original.clone(), "anonymous", "untrusted")?
+                .duplicate
+            {
+                return Err(AxError::new("fixture", "missing event duplicate receipt"));
+            }
+            delayed.publish(
+                make_event("distinct", "event.delay", json!({}), vec![]),
+                "anonymous",
+                "untrusted",
+            )?;
+            delayed.publish(original.clone(), "other", "untrusted")?;
+            original.source = "test://other".into();
+            delayed.publish(original, "anonymous", "untrusted")?;
+            debounce_clock.advance(50);
+            expect_json_equal(
+                "event original deadline",
+                &json!(delayed.run_due()),
+                &json!(1),
+            )?;
+            debounce_clock.advance(50);
+            expect_json_equal(
+                "event delay and identity isolation",
+                &json!(delayed.run_due()),
+                &json!(3),
+            )?;
 
             let capacity_target = AxEventTarget::new("capacity-target", |value, _| Ok(value));
             let mut capacity_runtime = AxEventRuntime::new(
@@ -19532,6 +19630,10 @@ fn run_flow_mermaid_fixture(fixture: &Value) -> AxResult<()> {
         .and_then(Value::as_str)
         .unwrap_or("");
     let first = flow_with_bindings(document, bindings.clone());
+    if let Some(dir) = fixture.get("expected_direction") {
+        let ast = core_value_to_json(&_flow_mermaid_parse(&[CoreValue::from(document)])?);
+        expect_json_equal("flow mermaid direction", &ast["direction"], dir)?;
+    }
     let expected = fixture
         .get("expected_rerendered")
         .or_else(|| fixture.get("expected_rendered"))
@@ -19539,7 +19641,7 @@ fn run_flow_mermaid_fixture(fixture: &Value) -> AxResult<()> {
     expect_json_equal(
         "flow mermaid render",
         &Value::String(first.to_string()),
-        expected,
+        &fixture["expected_rendered"],
     )?;
     let second = flow_with_bindings(&first.to_string(), bindings);
     expect_json_equal(
@@ -27543,7 +27645,18 @@ fn run_flow_cache_sequence_fixture(fixture: &Value) -> AxResult<()> {
         execution_context: None,
         runtime_hooks: AxRuntimeHooks::default(),
     };
-    let mut client = FixtureClient::scripted(
+    let mut alternate = FixtureClient::scripted(
+        fixture
+            .get("alternate_responses")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default(),
+        fixture
+            .get("features")
+            .cloned()
+            .unwrap_or_else(router_default_features),
+    );
+    let mut primary = FixtureClient::scripted(
         fixture
             .get("responses")
             .and_then(Value::as_array)
@@ -27565,8 +27678,16 @@ fn run_flow_cache_sequence_fixture(fixture: &Value) -> AxResult<()> {
         .into_iter()
         .flatten()
     {
+        let client = if call["alternate"] == true {
+            &mut alternate
+        } else {
+            &mut primary
+        };
         let before = client.requests.len();
-        let mut options = AxForwardOptions::from(json!({}));
+        let mut options = AxForwardOptions::from(match call.get("model") {
+            Some(model) => json!({"model": model}),
+            None => json!({}),
+        });
         if call
             .get("control")
             .and_then(Value::as_bool)
@@ -27588,12 +27709,12 @@ fn run_flow_cache_sequence_fixture(fixture: &Value) -> AxResult<()> {
         if call.get("kind").and_then(Value::as_str) == Some("streaming_forward") {
             let result = match call_function {
                 Some(call_function) => program.streaming_forward_with_caching_function(
-                    &mut client,
+                    client,
                     input,
                     options,
                     call_function,
                 ),
-                None => program.streaming_forward(&mut client, input, options),
+                None => program.streaming_forward(client, input, options),
             };
             let (output, deltas) = match result {
                 Ok(deltas) => (
@@ -27605,13 +27726,10 @@ fn run_flow_cache_sequence_fixture(fixture: &Value) -> AxResult<()> {
             calls.record(output, deltas, client.requests.len() - before);
         } else {
             let result = match call_function {
-                Some(call_function) => program.forward_with_caching_function(
-                    &mut client,
-                    input,
-                    options,
-                    call_function,
-                ),
-                None => program.forward_with_options(&mut client, input, options),
+                Some(call_function) => {
+                    program.forward_with_caching_function(client, input, options, call_function)
+                }
+                None => program.forward_with_options(client, input, options),
             };
             calls.record(result, Value::Null, client.requests.len() - before);
         }
@@ -27623,7 +27741,7 @@ fn run_flow_cache_sequence_fixture(fixture: &Value) -> AxResult<()> {
         fixture,
         "flow cache sequence",
         calls,
-        client.requests.len(),
+        primary.requests.len() + alternate.requests.len(),
         reads,
         writes,
     )
@@ -29346,6 +29464,20 @@ fn expect_transport_request_subset(
         expect_json_subset(&format!("transport request {index}"), actual, expected)?;
     }
     let expected = fixture.get("expected_transport_request");
+    for key in fixture
+        .get("expected_transport_absent")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let path = key.as_str().unwrap_or_default();
+        if requests.first().map_or(true, |r| json_path_exists(r, path)) {
+            return Err(AxError::new(
+                "fixture",
+                format!("expected transport request without {path}"),
+            ));
+        }
+    }
     let expected_absent = fixture.get("expected_transport_json_absent");
     let expected_wire = fixture
         .get("expected_transport_wire_json_contains")
@@ -29876,15 +30008,7 @@ fn json_contains(actual: &Value, expected: &Value) -> bool {
                 .map(|actual| json_contains(actual, value))
                 .unwrap_or(false)
         }),
-        (Value::Array(actual), Value::Array(expected)) => {
-            actual.len() >= expected.len()
-                && expected.iter().enumerate().all(|(index, value)| {
-                    actual
-                        .get(index)
-                        .map(|actual| json_contains(actual, value))
-                        .unwrap_or(false)
-                })
-        }
+        (Value::Array(_), Value::Array(_)) => wire_json_equal(actual, expected),
         (Value::Number(actual), Value::Number(expected)) => {
             match (actual.as_f64(), expected.as_f64()) {
                 (Some(actual), Some(expected)) => (actual - expected).abs() <= 1e-9,
@@ -41905,6 +42029,7 @@ fn _evidence_placeholder_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> 
     let mut v_label = CoreValue::Null;
     let mut v_labels = CoreValue::Null;
     let mut v_labels_raw = CoreValue::Null;
+    let mut v_levels = CoreValue::Null;
     let mut v_name = CoreValue::Null;
     let mut v_out = CoreValue::Null;
     let mut v_plain = CoreValue::Null;
@@ -41927,23 +42052,25 @@ fn _evidence_placeholder_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> 
         v_empty = CoreValue::new_list();
         v_labels_raw = core_get(&v_typ, &CoreValue::from("options"), CoreValue::Null);
         v_labels = core_coalesce(&[v_labels_raw.clone(), v_empty.clone()])?;
-        v_ps = CoreValue::new_map();
         if core_truthy(&v_score) {
-            v_ps = CoreValue::new_list();
-        }
-        for v_label in core_iter(&v_labels)? {
-            let mut v_label = v_label;
-            if core_truthy(&v_score) {
-                core_append(&v_ps, CoreValue::from("<probability, 0 to 1>"))?;
-            } else {
+            v_levels = CoreValue::new_list();
+            for v_label in core_iter(&v_labels)? {
+                let mut v_label = v_label;
+                core_append(&v_levels, CoreValue::from("<probability, 0 to 1>"))?;
+            }
+            core_set(&v_out, CoreValue::from("probabilities"), v_levels.clone())?;
+        } else {
+            v_ps = CoreValue::new_map();
+            for v_label in core_iter(&v_labels)? {
+                let mut v_label = v_label;
                 core_set(
                     &v_ps,
                     v_label.clone(),
                     CoreValue::from("<probability, 0 to 1>"),
                 )?;
             }
+            core_set(&v_out, CoreValue::from("probabilities"), v_ps.clone())?;
         }
-        core_set(&v_out, CoreValue::from("probabilities"), v_ps.clone())?;
     }
     v_box = core_eq(&[v_name.clone(), CoreValue::from("box")])?;
     if core_truthy(&v_box) {
@@ -53863,7 +53990,6 @@ fn decisions_normalize_chat_response(args: &[CoreValue]) -> Result<CoreValue, Ax
                     v_p = core_get(&v_answer, &CoreValue::from("probability"), CoreValue::Null);
                     core_set(&v_raw_evidence, CoreValue::from("probability"), v_p.clone())?;
                 } else {
-                    v_ps = CoreValue::new_map();
                     v_value = CoreValue::Num(0f64);
                     v_distribution = core_get(
                         &v_answer,
@@ -53893,16 +54019,20 @@ fn decisions_normalize_chat_response(args: &[CoreValue]) -> Result<CoreValue, Ax
                             core_append(&v_ordered, v_p.clone())?;
                             v_index = core_add(&[v_index.clone(), CoreValue::Num(1f64)])?;
                         }
-                        v_ps = v_ordered.clone();
+                        core_set(
+                            &v_raw_evidence,
+                            CoreValue::from("probabilities"),
+                            v_ordered.clone(),
+                        )?;
                         v_value = core_get(&v_answer, &CoreValue::from("score"), CoreValue::Null);
                     } else {
+                        core_set(
+                            &v_raw_evidence,
+                            CoreValue::from("probabilities"),
+                            v_ps.clone(),
+                        )?;
                         v_value = core_get(&v_answer, &CoreValue::from("choice"), CoreValue::Null);
                     }
-                    core_set(
-                        &v_raw_evidence,
-                        CoreValue::from("probabilities"),
-                        v_ps.clone(),
-                    )?;
                     core_set(
                         &v_native_evidence,
                         CoreValue::from("value"),
@@ -54408,11 +54538,11 @@ fn google_decisions_normalize_chat_response(args: &[CoreValue]) -> Result<CoreVa
     let mut v_native_box = CoreValue::Null;
     let mut v_native_evidence = CoreValue::Null;
     let mut v_native_state = CoreValue::Null;
+    let mut v_ordered = CoreValue::Null;
     let mut v_output = CoreValue::Null;
     let mut v_p = CoreValue::Null;
     let mut v_probability = CoreValue::Null;
     let mut v_provenance = CoreValue::Null;
-    let mut v_ps = CoreValue::Null;
     let mut v_questions = CoreValue::Null;
     let mut v_raw_evidence = CoreValue::Null;
     let mut v_refusal = CoreValue::Null;
@@ -54509,7 +54639,6 @@ fn google_decisions_normalize_chat_response(args: &[CoreValue]) -> Result<CoreVa
                         v_confidence.clone(),
                     )?;
                 } else {
-                    v_ps = CoreValue::new_map();
                     v_value = CoreValue::Num(0f64);
                     v_distribution = core_get(
                         &v_answer,
@@ -54520,25 +54649,29 @@ fn google_decisions_normalize_chat_response(args: &[CoreValue]) -> Result<CoreVa
                     if core_truthy(&v_score) {
                         v_labels =
                             core_get(&v_decision, &CoreValue::from("options"), CoreValue::Null);
-                        v_ps = CoreValue::new_list();
+                        v_ordered = CoreValue::new_list();
                         v_index = CoreValue::Num(0f64);
                         for v_label in core_iter(&v_labels)? {
                             let mut v_label = v_label;
                             v_key = core_string_format(&[CoreValue::from("{}"), v_index.clone()])?;
                             v_p = core_get(&v_distribution, &v_key.clone(), CoreValue::Null);
-                            core_append(&v_ps, v_p.clone())?;
+                            core_append(&v_ordered, v_p.clone())?;
                             v_index = core_add(&[v_index.clone(), CoreValue::Num(1f64)])?;
                         }
+                        core_set(
+                            &v_raw_evidence,
+                            CoreValue::from("probabilities"),
+                            v_ordered.clone(),
+                        )?;
                         v_value = core_get(&v_answer, &CoreValue::from("score"), CoreValue::Null);
                     } else {
-                        v_ps = v_distribution.clone();
+                        core_set(
+                            &v_raw_evidence,
+                            CoreValue::from("probabilities"),
+                            v_distribution.clone(),
+                        )?;
                         v_value = core_get(&v_answer, &CoreValue::from("choice"), CoreValue::Null);
                     }
-                    core_set(
-                        &v_raw_evidence,
-                        CoreValue::from("probabilities"),
-                        v_ps.clone(),
-                    )?;
                     core_set(
                         &v_native_evidence,
                         CoreValue::from("value"),
@@ -55032,11 +55165,11 @@ fn typesafe_normalize_chat_response(args: &[CoreValue]) -> Result<CoreValue, AxE
     let mut v_native_box = CoreValue::Null;
     let mut v_native_evidence = CoreValue::Null;
     let mut v_native_state = CoreValue::Null;
+    let mut v_ordered = CoreValue::Null;
     let mut v_output = CoreValue::Null;
     let mut v_p = CoreValue::Null;
     let mut v_probability = CoreValue::Null;
     let mut v_provenance = CoreValue::Null;
-    let mut v_ps = CoreValue::Null;
     let mut v_questions = CoreValue::Null;
     let mut v_raw_evidence = CoreValue::Null;
     let mut v_refusal = CoreValue::Null;
@@ -55127,7 +55260,6 @@ fn typesafe_normalize_chat_response(args: &[CoreValue]) -> Result<CoreValue, AxE
                     v_p = core_get(&v_answer, &CoreValue::from("noul"), CoreValue::Null);
                     core_set(&v_raw_evidence, CoreValue::from("probability"), v_p.clone())?;
                 } else {
-                    v_ps = CoreValue::new_map();
                     v_value = CoreValue::Num(0f64);
                     v_distribution = core_get(
                         &v_answer,
@@ -55138,25 +55270,29 @@ fn typesafe_normalize_chat_response(args: &[CoreValue]) -> Result<CoreValue, AxE
                     if core_truthy(&v_score) {
                         v_labels =
                             core_get(&v_decision, &CoreValue::from("options"), CoreValue::Null);
-                        v_ps = CoreValue::new_list();
+                        v_ordered = CoreValue::new_list();
                         v_index = CoreValue::Num(0f64);
                         for v_label in core_iter(&v_labels)? {
                             let mut v_label = v_label;
                             v_key = core_string_format(&[CoreValue::from("{}"), v_index.clone()])?;
                             v_p = core_get(&v_distribution, &v_key.clone(), CoreValue::Null);
-                            core_append(&v_ps, v_p.clone())?;
+                            core_append(&v_ordered, v_p.clone())?;
                             v_index = core_add(&[v_index.clone(), CoreValue::Num(1f64)])?;
                         }
+                        core_set(
+                            &v_raw_evidence,
+                            CoreValue::from("probabilities"),
+                            v_ordered.clone(),
+                        )?;
                         v_value = core_get(&v_answer, &CoreValue::from("score"), CoreValue::Null);
                     } else {
-                        v_ps = v_distribution.clone();
+                        core_set(
+                            &v_raw_evidence,
+                            CoreValue::from("probabilities"),
+                            v_distribution.clone(),
+                        )?;
                         v_value = core_get(&v_answer, &CoreValue::from("choice"), CoreValue::Null);
                     }
-                    core_set(
-                        &v_raw_evidence,
-                        CoreValue::from("probabilities"),
-                        v_ps.clone(),
-                    )?;
                     core_set(
                         &v_native_evidence,
                         CoreValue::from("value"),
@@ -77603,10 +77739,19 @@ fn _anthropic_tool_spec_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_fn = core_arg(args, 0);
     let mut v_cache = CoreValue::Null;
     let mut v_cache_control = CoreValue::Null;
+    let mut v_close_schema = CoreValue::Null;
+    let mut v_count = CoreValue::Null;
     let mut v_description = CoreValue::Null;
     let mut v_empty_schema = CoreValue::Null;
+    let mut v_explicit = CoreValue::Null;
+    let mut v_implicit = CoreValue::Null;
     let mut v_name = CoreValue::Null;
+    let mut v_nonempty = CoreValue::Null;
+    let mut v_object_schema = CoreValue::Null;
     let mut v_parameters = CoreValue::Null;
+    let mut v_properties = CoreValue::Null;
+    let mut v_schema = CoreValue::Null;
+    let mut v_schema_type = CoreValue::Null;
     let mut v_tool = CoreValue::Null;
     v_tool = CoreValue::new_map();
     v_name = core_get(&v_fn, &CoreValue::from("name"), CoreValue::Null);
@@ -77623,11 +77768,30 @@ fn _anthropic_tool_spec_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
         CoreValue::from("description"),
         v_description.clone(),
     )?;
-    core_set(
-        &v_tool,
-        CoreValue::from("input_schema"),
-        v_parameters.clone(),
-    )?;
+    v_schema = core_map_merge(&[v_empty_schema.clone(), v_parameters.clone()])?;
+    v_schema_type = core_get(&v_schema, &CoreValue::from("type"), CoreValue::from(""));
+    v_object_schema = core_eq(&[v_schema_type.clone(), CoreValue::from("object")])?;
+    if core_truthy(&v_object_schema) {
+        v_properties = core_get(
+            &v_schema,
+            &CoreValue::from("properties"),
+            v_empty_schema.clone(),
+        );
+        v_count = core_len(&[v_properties.clone()])?;
+        v_nonempty = core_gt(&[v_count.clone(), CoreValue::Num(0f64)])?;
+        v_explicit =
+            core_map_contains(&[v_schema.clone(), CoreValue::from("additionalProperties")])?;
+        v_implicit = core_not(&[v_explicit.clone()])?;
+        v_close_schema = core_and(&[v_nonempty.clone(), v_implicit.clone()])?;
+        if core_truthy(&v_close_schema) {
+            core_set(
+                &v_schema,
+                CoreValue::from("additionalProperties"),
+                CoreValue::Bool(false),
+            )?;
+        }
+    }
+    core_set(&v_tool, CoreValue::from("input_schema"), v_schema.clone())?;
     v_cache = core_get(&v_fn, &CoreValue::from("cache"), CoreValue::Bool(false));
     if core_truthy(&v_cache) {
         v_cache_control = core_json_parse_constant("{\"type\":\"ephemeral\"}")?;
@@ -89148,6 +89312,7 @@ fn _evidence_decode_one_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_copy = CoreValue::Null;
     let mut v_copy_confidence = CoreValue::Null;
     let mut v_count = CoreValue::Null;
+    let mut v_decision_value = CoreValue::Null;
     let mut v_difference = CoreValue::Null;
     let mut v_elicited = CoreValue::Null;
     let mut v_error = CoreValue::Null;
@@ -89398,21 +89563,23 @@ fn _evidence_decode_one_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
                 )])?;
                 return Err(core_as_error(&v_error));
             }
-            v_value = v_choice.clone();
-            if core_truthy(&v_score) {
-                v_value = core_div(&[v_mean.clone(), v_sum.clone()])?;
-            }
+            v_decision_value = core_get(&v_answer, &CoreValue::from("value"), CoreValue::Null);
             if core_truthy(&v_native_state) {
-                v_value = core_get(&v_answer, &CoreValue::from("value"), CoreValue::Null);
+            } else {
+                if core_truthy(&v_score) {
+                    v_decision_value = core_div(&[v_mean.clone(), v_sum.clone()])?;
+                } else {
+                    v_decision_value = v_choice.clone();
+                }
             }
-            v_valid_value = core_contains(&[v_labels.clone(), v_value.clone()])?;
+            v_valid_value = core_contains(&[v_labels.clone(), v_decision_value.clone()])?;
             if core_truthy(&v_score) {
-                v_valid_value = core_type_is(&v_value, CoreValue::from("number"));
+                v_valid_value = core_type_is(&v_decision_value, CoreValue::from("number"));
                 if core_truthy(&v_valid_value) {
-                    v_finite = core_math_is_finite(&[v_value.clone()])?;
-                    v_low = core_gte(&[v_value.clone(), CoreValue::Num(0f64)])?;
+                    v_finite = core_math_is_finite(&[v_decision_value.clone()])?;
+                    v_low = core_gte(&[v_decision_value.clone(), CoreValue::Num(0f64)])?;
                     v_maximum_score = core_add(&[v_count.clone(), CoreValue::Num(-1f64)])?;
-                    v_high = core_lte(&[v_value.clone(), v_maximum_score.clone()])?;
+                    v_high = core_lte(&[v_decision_value.clone(), v_maximum_score.clone()])?;
                     v_valid_value = core_and(&[v_low.clone(), v_high.clone()])?;
                     v_valid_value = core_and(&[v_valid_value.clone(), v_finite.clone()])?;
                 }
@@ -89426,9 +89593,9 @@ fn _evidence_decode_one_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
             v_plain_score = core_not(&[v_has_evidence.clone()])?;
             v_plain_score = core_and(&[v_score.clone(), v_plain_score.clone()])?;
             if core_truthy(&v_plain_score) {
-                return Ok(v_value.clone());
+                return Ok(v_decision_value.clone());
             }
-            core_set(&v_out, CoreValue::from("value"), v_value.clone())?;
+            core_set(&v_out, CoreValue::from("value"), v_decision_value.clone())?;
             core_set(&v_out, CoreValue::from("probabilities"), v_ps.clone())?;
             if core_truthy(&v_score) {
                 core_set(&v_out, CoreValue::from("levels"), v_labels.clone())?;
@@ -91167,6 +91334,55 @@ fn _regex_character_class(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     unreachable_code,
     clippy::all
 )]
+fn chat_session_observe_output(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("chat_session_observe_output");
+    let mut v_gen = core_arg(args, 0);
+    let mut v_state = core_arg(args, 1);
+    let mut v_event = core_arg(args, 2);
+    let mut v_delta = CoreValue::Null;
+    let mut v_empty_list = CoreValue::Null;
+    let mut v_empty_map = CoreValue::Null;
+    let mut v_id = CoreValue::Null;
+    let mut v_output = CoreValue::Null;
+    let mut v_response = CoreValue::Null;
+    let mut v_result = CoreValue::Null;
+    let mut v_results = CoreValue::Null;
+    let mut v_text = CoreValue::Null;
+    let mut v_texts = CoreValue::Null;
+    let mut v_version = CoreValue::Null;
+    v_empty_map = CoreValue::new_map();
+    v_empty_list = CoreValue::new_list();
+    v_texts = core_get(&v_state, &CoreValue::from("texts"), v_empty_map.clone());
+    v_id = core_get(&v_event, &CoreValue::from("response_id"), CoreValue::Null);
+    v_text = core_get(&v_texts, &v_id.clone(), CoreValue::from(""));
+    v_response = core_get(&v_event, &CoreValue::from("response"), CoreValue::Null);
+    v_results = core_get(
+        &v_response,
+        &CoreValue::from("results"),
+        v_empty_list.clone(),
+    );
+    for v_result in core_iter(&v_results)? {
+        let mut v_result = v_result;
+        v_delta = core_get(&v_result, &CoreValue::from("content"), CoreValue::from(""));
+        v_text = core_string_format(&[CoreValue::from("{}{}"), v_text.clone(), v_delta.clone()])?;
+    }
+    core_set(&v_texts, v_id.clone(), v_text.clone())?;
+    core_set(&v_state, CoreValue::from("texts"), v_texts.clone())?;
+    v_version = core_get(&v_state, &CoreValue::from("version"), CoreValue::Num(0f64));
+    v_output = CoreValue::new_map();
+    core_set(&v_output, CoreValue::from("response_id"), v_id.clone())?;
+    core_set(&v_output, CoreValue::from("text"), v_text.clone())?;
+    core_set(&v_output, CoreValue::from("version"), v_version.clone())?;
+    return Ok(v_output.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
 fn _evidence_decode_values_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     axir_coverage_mark("_evidence_decode_values_impl");
     let mut v_fields = core_arg(args, 0);
@@ -91259,55 +91475,6 @@ fn _evidence_decode_values_impl(args: &[CoreValue]) -> Result<CoreValue, AxError
         }
     }
     return Ok(v_values.clone());
-}
-
-#[allow(
-    unused_variables,
-    unused_assignments,
-    unused_mut,
-    unreachable_code,
-    clippy::all
-)]
-fn chat_session_observe_output(args: &[CoreValue]) -> Result<CoreValue, AxError> {
-    axir_coverage_mark("chat_session_observe_output");
-    let mut v_gen = core_arg(args, 0);
-    let mut v_state = core_arg(args, 1);
-    let mut v_event = core_arg(args, 2);
-    let mut v_delta = CoreValue::Null;
-    let mut v_empty_list = CoreValue::Null;
-    let mut v_empty_map = CoreValue::Null;
-    let mut v_id = CoreValue::Null;
-    let mut v_output = CoreValue::Null;
-    let mut v_response = CoreValue::Null;
-    let mut v_result = CoreValue::Null;
-    let mut v_results = CoreValue::Null;
-    let mut v_text = CoreValue::Null;
-    let mut v_texts = CoreValue::Null;
-    let mut v_version = CoreValue::Null;
-    v_empty_map = CoreValue::new_map();
-    v_empty_list = CoreValue::new_list();
-    v_texts = core_get(&v_state, &CoreValue::from("texts"), v_empty_map.clone());
-    v_id = core_get(&v_event, &CoreValue::from("response_id"), CoreValue::Null);
-    v_text = core_get(&v_texts, &v_id.clone(), CoreValue::from(""));
-    v_response = core_get(&v_event, &CoreValue::from("response"), CoreValue::Null);
-    v_results = core_get(
-        &v_response,
-        &CoreValue::from("results"),
-        v_empty_list.clone(),
-    );
-    for v_result in core_iter(&v_results)? {
-        let mut v_result = v_result;
-        v_delta = core_get(&v_result, &CoreValue::from("content"), CoreValue::from(""));
-        v_text = core_string_format(&[CoreValue::from("{}{}"), v_text.clone(), v_delta.clone()])?;
-    }
-    core_set(&v_texts, v_id.clone(), v_text.clone())?;
-    core_set(&v_state, CoreValue::from("texts"), v_texts.clone())?;
-    v_version = core_get(&v_state, &CoreValue::from("version"), CoreValue::Num(0f64));
-    v_output = CoreValue::new_map();
-    core_set(&v_output, CoreValue::from("response_id"), v_id.clone())?;
-    core_set(&v_output, CoreValue::from("text"), v_text.clone())?;
-    core_set(&v_output, CoreValue::from("version"), v_version.clone())?;
-    return Ok(v_output.clone());
 }
 
 #[allow(
@@ -150274,6 +150441,53 @@ fn _flow_cache_key(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     unreachable_code,
     clippy::all
 )]
+fn _flow_service_scope(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_flow_service_scope");
+    let mut v_flow = core_arg(args, 0);
+    let mut v_options = core_arg(args, 1);
+    let mut v_client = CoreValue::Null;
+    let mut v_digest = CoreValue::Null;
+    let mut v_encoded = CoreValue::Null;
+    let mut v_model = CoreValue::Null;
+    let mut v_namespace = CoreValue::Null;
+    let mut v_parent = CoreValue::Null;
+    let mut v_policy = CoreValue::Null;
+    let mut v_scope = CoreValue::Null;
+    v_scope = CoreValue::new_list();
+    v_namespace = core_get(
+        &v_flow,
+        &CoreValue::from("cache_namespace"),
+        CoreValue::from(""),
+    );
+    v_client = core_get(
+        &v_options,
+        &CoreValue::from("_ax_flow_client"),
+        CoreValue::from(""),
+    );
+    v_model = core_get(&v_options, &CoreValue::from("model"), CoreValue::Null);
+    v_policy = _flow_decision_policy(&[v_flow.clone(), v_options.clone()])?;
+    v_parent = core_get(
+        &v_options,
+        &CoreValue::from("_ax_flow_scope"),
+        CoreValue::from(""),
+    );
+    core_append(&v_scope, v_namespace.clone())?;
+    core_append(&v_scope, v_client.clone())?;
+    core_append(&v_scope, v_model.clone())?;
+    core_append(&v_scope, v_policy.clone())?;
+    core_append(&v_scope, v_parent.clone())?;
+    v_encoded = core_json_stable_stringify(&[v_scope.clone()])?;
+    v_digest = core_crypto_sha256_hex(&[v_encoded.clone()])?;
+    return Ok(v_digest.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
 fn _flow_cache_lookup_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     axir_coverage_mark("_flow_cache_lookup_impl");
     let mut v_flow = core_arg(args, 0);
@@ -150288,14 +150502,12 @@ fn _flow_cache_lookup_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_hit = CoreValue::Null;
     let mut v_key = CoreValue::Null;
     let mut v_lookup = CoreValue::Null;
-    let mut v_namespace = CoreValue::Null;
     let mut v_no_cache = CoreValue::Null;
     let mut v_none = CoreValue::Null;
     let mut v_opts = CoreValue::Null;
     let mut v_opts_missing = CoreValue::Null;
-    let mut v_policy = CoreValue::Null;
-    let mut v_policy_text = CoreValue::Null;
     let mut v_read_error = CoreValue::Null;
+    let mut v_scope = CoreValue::Null;
     let mut v_scoped = CoreValue::Null;
     v_empty_map = CoreValue::new_map();
     v_opts_missing = core_is_none(&[v_options.clone()])?;
@@ -150319,19 +150531,8 @@ fn _flow_cache_lookup_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
         return Ok(v_lookup.clone());
     }
     v_digest = _flow_cache_key(&[v_flow.clone(), v_values.clone()])?;
-    v_namespace = core_get(
-        &v_flow,
-        &CoreValue::from("cache_namespace"),
-        CoreValue::from(""),
-    );
-    v_policy = _flow_decision_policy(&[v_flow.clone(), v_opts.clone()])?;
-    v_policy_text = core_json_stable_stringify(&[v_policy.clone()])?;
-    v_scoped = core_string_format(&[
-        CoreValue::from("{}:{}:{}"),
-        v_namespace.clone(),
-        v_policy_text.clone(),
-        v_digest.clone(),
-    ])?;
+    v_scope = _flow_service_scope(&[v_flow.clone(), v_opts.clone()])?;
+    v_scoped = core_string_format(&[CoreValue::from("{}:{}"), v_scope.clone(), v_digest.clone()])?;
     v_key = core_crypto_sha256_hex(&[v_scoped.clone()])?;
     core_set(&v_lookup, CoreValue::from("fn"), v_cache_fn.clone())?;
     core_set(&v_lookup, CoreValue::from("key"), v_key.clone())?;
@@ -150683,19 +150884,18 @@ fn _flow_prepare_program_node(args: &[CoreValue]) -> Result<CoreValue, AxError> 
     let mut v_identity = CoreValue::Null;
     let mut v_kind = CoreValue::Null;
     let mut v_name = CoreValue::Null;
-    let mut v_namespace = CoreValue::Null;
     let mut v_next_turn = CoreValue::Null;
     let mut v_node_path = CoreValue::Null;
     let mut v_node_turns = CoreValue::Null;
     let mut v_parent_path = CoreValue::Null;
     let mut v_parent_path_snake = CoreValue::Null;
     let mut v_policy = CoreValue::Null;
-    let mut v_policy_text = CoreValue::Null;
     let mut v_prepared = CoreValue::Null;
     let mut v_program = CoreValue::Null;
     let mut v_run_id = CoreValue::Null;
     let mut v_runtime_base = CoreValue::Null;
     let mut v_runtime_options = CoreValue::Null;
+    let mut v_scope = CoreValue::Null;
     let mut v_step_options = CoreValue::Null;
     let mut v_trace_label = CoreValue::Null;
     let mut v_trace_label_in = CoreValue::Null;
@@ -150728,17 +150928,12 @@ fn _flow_prepare_program_node(args: &[CoreValue]) -> Result<CoreValue, AxError> 
         CoreValue::from("_ax_parent_decision"),
         v_policy.clone(),
     )?;
-    v_namespace = core_get(
-        &v_flow,
-        &CoreValue::from("cache_namespace"),
-        CoreValue::from(""),
-    );
-    v_policy_text = core_json_stable_stringify(&[v_policy.clone()])?;
-    v_child_scope = core_string_format(&[
-        CoreValue::from("{}:{}:{}"),
-        v_namespace.clone(),
-        v_name.clone(),
-        v_policy_text.clone(),
+    v_scope = _flow_service_scope(&[v_flow.clone(), v_options.clone()])?;
+    v_child_scope =
+        core_string_format(&[CoreValue::from("{}:{}"), v_scope.clone(), v_name.clone()])?;
+    core_map_delete(&[
+        v_runtime_options.clone(),
+        CoreValue::from("_ax_flow_client"),
     ])?;
     core_set(
         &v_runtime_options,
@@ -154543,6 +154738,7 @@ fn _flow_mermaid_render_ast(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_close_brace = CoreValue::Null;
     let mut v_closes_cycle = CoreValue::Null;
     let mut v_compile_order = CoreValue::Null;
+    let mut v_declared = CoreValue::Null;
     let mut v_direction = CoreValue::Null;
     let mut v_directive = CoreValue::Null;
     let mut v_directive_order = CoreValue::Null;
@@ -154595,25 +154791,28 @@ fn _flow_mermaid_render_ast(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     v_header = core_string_format(&[CoreValue::from("flowchart {}"), v_direction.clone()])?;
     core_append(&v_lines, v_header.clone())?;
     v_directives = core_get(&v_ast, &CoreValue::from("directives"), CoreValue::Null);
-    v_directive_order = core_get(&v_ast, &CoreValue::from("directiveOrder"), CoreValue::Null);
+    v_directive_order = core_get(&v_ast, &CoreValue::from("order"), CoreValue::Null);
     v_percent = core_get(&v_ast, &CoreValue::from("percent"), CoreValue::from(""));
     for v_id in core_iter(&v_directive_order)? {
         let mut v_id = v_id;
-        v_signature_text = core_get(&v_directives, &v_id.clone(), CoreValue::Null);
-        v_signature = parse_signature(&[v_signature_text.clone()])?;
-        v_canonical = signature_to_string(&[v_signature.clone()])?;
-        v_prefix = core_string_format(&[
-            CoreValue::from("{}{}ax"),
-            v_percent.clone(),
-            v_percent.clone(),
-        ])?;
-        v_directive = core_string_format(&[
-            CoreValue::from("  {} {}: {}"),
-            v_prefix.clone(),
-            v_id.clone(),
-            v_canonical.clone(),
-        ])?;
-        core_append(&v_lines, v_directive.clone())?;
+        v_declared = core_map_contains(&[v_directives.clone(), v_id.clone()])?;
+        if core_truthy(&v_declared) {
+            v_signature_text = core_get(&v_directives, &v_id.clone(), CoreValue::Null);
+            v_signature = parse_signature(&[v_signature_text.clone()])?;
+            v_canonical = signature_to_string(&[v_signature.clone()])?;
+            v_prefix = core_string_format(&[
+                CoreValue::from("{}{}ax"),
+                v_percent.clone(),
+                v_percent.clone(),
+            ])?;
+            v_directive = core_string_format(&[
+                CoreValue::from("  {} {}: {}"),
+                v_prefix.clone(),
+                v_id.clone(),
+                v_canonical.clone(),
+            ])?;
+            core_append(&v_lines, v_directive.clone())?;
+        }
     }
     core_append(&v_lines, CoreValue::from(""))?;
     v_nodes = core_get(&v_ast, &CoreValue::from("nodes"), CoreValue::Null);
@@ -155507,6 +155706,7 @@ fn event_route_commands(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_commands = CoreValue::Null;
     let mut v_empty = CoreValue::Null;
     let mut v_empty_error = CoreValue::Null;
+    let mut v_encoded = CoreValue::Null;
     let mut v_event_id = CoreValue::Null;
     let mut v_event_source = CoreValue::Null;
     let mut v_event_type = CoreValue::Null;
@@ -155518,6 +155718,7 @@ fn event_route_commands(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_matched = CoreValue::Null;
     let mut v_message = CoreValue::Null;
     let mut v_not_string = CoreValue::Null;
+    let mut v_parts = CoreValue::Null;
     let mut v_requires_auth = CoreValue::Null;
     let mut v_route = CoreValue::Null;
     let mut v_route_id = CoreValue::Null;
@@ -155623,11 +155824,13 @@ fn event_route_commands(args: &[CoreValue]) -> Result<CoreValue, AxError> {
                 v_subject.clone(),
             )?;
             v_event_id = core_get(&v_event, &CoreValue::from("id"), CoreValue::from(""));
-            v_key = core_string_format(&[
-                CoreValue::from("{}:{}"),
-                v_route_id.clone(),
-                v_event_id.clone(),
-            ])?;
+            v_parts = CoreValue::new_list();
+            core_append(&v_parts, v_identity_scope.clone())?;
+            core_append(&v_parts, v_event_source.clone())?;
+            core_append(&v_parts, v_event_id.clone())?;
+            core_append(&v_parts, v_route_id.clone())?;
+            v_encoded = core_json_stable_stringify(&[v_parts.clone()])?;
+            v_key = core_crypto_sha256_hex(&[v_encoded.clone()])?;
             core_set(&v_command, CoreValue::from("idempotencyKey"), v_key.clone())?;
             core_append(&v_commands, v_command.clone())?;
         }
@@ -156082,6 +156285,70 @@ fn event_resolve_path(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     unreachable_code,
     clippy::all
 )]
+fn mcp_resolve_known_era(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("mcp_resolve_known_era");
+    let mut v_configured = core_arg(args, 0);
+    let mut v_hint = core_arg(args, 1);
+    let mut v_cached = core_arg(args, 2);
+    let mut v_stored = core_arg(args, 3);
+    let mut v_cached_known = CoreValue::Null;
+    let mut v_cached_legacy = CoreValue::Null;
+    let mut v_cached_modern = CoreValue::Null;
+    let mut v_configured_known = CoreValue::Null;
+    let mut v_configured_legacy = CoreValue::Null;
+    let mut v_configured_modern = CoreValue::Null;
+    let mut v_hint_known = CoreValue::Null;
+    let mut v_hint_legacy = CoreValue::Null;
+    let mut v_hint_modern = CoreValue::Null;
+    let mut v_out = CoreValue::Null;
+    let mut v_stored_known = CoreValue::Null;
+    let mut v_stored_legacy = CoreValue::Null;
+    let mut v_stored_modern = CoreValue::Null;
+    v_out = CoreValue::new_map();
+    v_configured_modern = core_eq(&[v_configured.clone(), CoreValue::from("modern")])?;
+    v_configured_legacy = core_eq(&[v_configured.clone(), CoreValue::from("legacy")])?;
+    v_configured_known = core_or(&[v_configured_modern.clone(), v_configured_legacy.clone()])?;
+    if core_truthy(&v_configured_known) {
+        core_set(&v_out, CoreValue::from("era"), v_configured.clone())?;
+        core_set(&v_out, CoreValue::from("probe"), CoreValue::Bool(false))?;
+        return Ok(v_out.clone());
+    }
+    v_hint_modern = core_eq(&[v_hint.clone(), CoreValue::from("modern")])?;
+    v_hint_legacy = core_eq(&[v_hint.clone(), CoreValue::from("legacy")])?;
+    v_hint_known = core_or(&[v_hint_modern.clone(), v_hint_legacy.clone()])?;
+    if core_truthy(&v_hint_known) {
+        core_set(&v_out, CoreValue::from("era"), v_hint.clone())?;
+        core_set(&v_out, CoreValue::from("probe"), CoreValue::Bool(false))?;
+        return Ok(v_out.clone());
+    }
+    v_cached_modern = core_eq(&[v_cached.clone(), CoreValue::from("modern")])?;
+    v_cached_legacy = core_eq(&[v_cached.clone(), CoreValue::from("legacy")])?;
+    v_cached_known = core_or(&[v_cached_modern.clone(), v_cached_legacy.clone()])?;
+    if core_truthy(&v_cached_known) {
+        core_set(&v_out, CoreValue::from("era"), v_cached.clone())?;
+        core_set(&v_out, CoreValue::from("probe"), CoreValue::Bool(false))?;
+        return Ok(v_out.clone());
+    }
+    v_stored_modern = core_eq(&[v_stored.clone(), CoreValue::from("modern")])?;
+    v_stored_legacy = core_eq(&[v_stored.clone(), CoreValue::from("legacy")])?;
+    v_stored_known = core_or(&[v_stored_modern.clone(), v_stored_legacy.clone()])?;
+    if core_truthy(&v_stored_known) {
+        core_set(&v_out, CoreValue::from("era"), v_stored.clone())?;
+        core_set(&v_out, CoreValue::from("probe"), CoreValue::Bool(false))?;
+        return Ok(v_out.clone());
+    }
+    core_set(&v_out, CoreValue::from("era"), CoreValue::from("modern"))?;
+    core_set(&v_out, CoreValue::from("probe"), CoreValue::Bool(true))?;
+    return Ok(v_out.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
 fn event_map_input(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     axir_coverage_mark("event_map_input");
     let mut v_ingress = core_arg(args, 0);
@@ -156181,70 +156448,6 @@ fn event_map_input(args: &[CoreValue]) -> Result<CoreValue, AxError> {
         core_set(&v_result, CoreValue::from("error"), v_error.clone())?;
     }
     return Ok(v_result.clone());
-}
-
-#[allow(
-    unused_variables,
-    unused_assignments,
-    unused_mut,
-    unreachable_code,
-    clippy::all
-)]
-fn mcp_resolve_known_era(args: &[CoreValue]) -> Result<CoreValue, AxError> {
-    axir_coverage_mark("mcp_resolve_known_era");
-    let mut v_configured = core_arg(args, 0);
-    let mut v_hint = core_arg(args, 1);
-    let mut v_cached = core_arg(args, 2);
-    let mut v_stored = core_arg(args, 3);
-    let mut v_cached_known = CoreValue::Null;
-    let mut v_cached_legacy = CoreValue::Null;
-    let mut v_cached_modern = CoreValue::Null;
-    let mut v_configured_known = CoreValue::Null;
-    let mut v_configured_legacy = CoreValue::Null;
-    let mut v_configured_modern = CoreValue::Null;
-    let mut v_hint_known = CoreValue::Null;
-    let mut v_hint_legacy = CoreValue::Null;
-    let mut v_hint_modern = CoreValue::Null;
-    let mut v_out = CoreValue::Null;
-    let mut v_stored_known = CoreValue::Null;
-    let mut v_stored_legacy = CoreValue::Null;
-    let mut v_stored_modern = CoreValue::Null;
-    v_out = CoreValue::new_map();
-    v_configured_modern = core_eq(&[v_configured.clone(), CoreValue::from("modern")])?;
-    v_configured_legacy = core_eq(&[v_configured.clone(), CoreValue::from("legacy")])?;
-    v_configured_known = core_or(&[v_configured_modern.clone(), v_configured_legacy.clone()])?;
-    if core_truthy(&v_configured_known) {
-        core_set(&v_out, CoreValue::from("era"), v_configured.clone())?;
-        core_set(&v_out, CoreValue::from("probe"), CoreValue::Bool(false))?;
-        return Ok(v_out.clone());
-    }
-    v_hint_modern = core_eq(&[v_hint.clone(), CoreValue::from("modern")])?;
-    v_hint_legacy = core_eq(&[v_hint.clone(), CoreValue::from("legacy")])?;
-    v_hint_known = core_or(&[v_hint_modern.clone(), v_hint_legacy.clone()])?;
-    if core_truthy(&v_hint_known) {
-        core_set(&v_out, CoreValue::from("era"), v_hint.clone())?;
-        core_set(&v_out, CoreValue::from("probe"), CoreValue::Bool(false))?;
-        return Ok(v_out.clone());
-    }
-    v_cached_modern = core_eq(&[v_cached.clone(), CoreValue::from("modern")])?;
-    v_cached_legacy = core_eq(&[v_cached.clone(), CoreValue::from("legacy")])?;
-    v_cached_known = core_or(&[v_cached_modern.clone(), v_cached_legacy.clone()])?;
-    if core_truthy(&v_cached_known) {
-        core_set(&v_out, CoreValue::from("era"), v_cached.clone())?;
-        core_set(&v_out, CoreValue::from("probe"), CoreValue::Bool(false))?;
-        return Ok(v_out.clone());
-    }
-    v_stored_modern = core_eq(&[v_stored.clone(), CoreValue::from("modern")])?;
-    v_stored_legacy = core_eq(&[v_stored.clone(), CoreValue::from("legacy")])?;
-    v_stored_known = core_or(&[v_stored_modern.clone(), v_stored_legacy.clone()])?;
-    if core_truthy(&v_stored_known) {
-        core_set(&v_out, CoreValue::from("era"), v_stored.clone())?;
-        core_set(&v_out, CoreValue::from("probe"), CoreValue::Bool(false))?;
-        return Ok(v_out.clone());
-    }
-    core_set(&v_out, CoreValue::from("era"), CoreValue::from("modern"))?;
-    core_set(&v_out, CoreValue::from("probe"), CoreValue::Bool(true))?;
-    return Ok(v_out.clone());
 }
 
 #[allow(
@@ -156426,88 +156629,6 @@ fn mcp_build_request_meta(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     unreachable_code,
     clippy::all
 )]
-fn event_continuation_match(args: &[CoreValue]) -> Result<CoreValue, AxError> {
-    axir_coverage_mark("event_continuation_match");
-    let mut v_continuations = core_arg(args, 0);
-    let mut v_identity_scope = core_arg(args, 1);
-    let mut v_kind = core_arg(args, 2);
-    let mut v_value = core_arg(args, 3);
-    let mut v_now = core_arg(args, 4);
-    let mut v_active = CoreValue::Null;
-    let mut v_candidate_kind = CoreValue::Null;
-    let mut v_candidate_value = CoreValue::Null;
-    let mut v_continuation = CoreValue::Null;
-    let mut v_correlation = CoreValue::Null;
-    let mut v_correlations = CoreValue::Null;
-    let mut v_correlations_empty = CoreValue::Null;
-    let mut v_expires = CoreValue::Null;
-    let mut v_key_match = CoreValue::Null;
-    let mut v_kind_match = CoreValue::Null;
-    let mut v_match = CoreValue::Null;
-    let mut v_no_expiry = CoreValue::Null;
-    let mut v_result = CoreValue::Null;
-    let mut v_scope = CoreValue::Null;
-    let mut v_scope_active = CoreValue::Null;
-    let mut v_scope_match = CoreValue::Null;
-    let mut v_value_match = CoreValue::Null;
-    v_result = core_none(&[])?;
-    for v_continuation in core_iter(&v_continuations)? {
-        let mut v_continuation = v_continuation;
-        v_scope = core_get(
-            &v_continuation,
-            &CoreValue::from("identityScope"),
-            CoreValue::from(""),
-        );
-        v_scope_match = core_eq(&[v_scope.clone(), v_identity_scope.clone()])?;
-        v_expires = core_get(
-            &v_continuation,
-            &CoreValue::from("expiresAt"),
-            CoreValue::Null,
-        );
-        v_no_expiry = core_is_none(&[v_expires.clone()])?;
-        v_active = v_no_expiry.clone();
-        if core_truthy(&v_no_expiry) {
-        } else {
-            v_active = core_lt(&[v_now.clone(), v_expires.clone()])?;
-        }
-        v_correlations_empty = CoreValue::new_list();
-        v_correlations = core_get(
-            &v_continuation,
-            &CoreValue::from("correlation"),
-            v_correlations_empty.clone(),
-        );
-        for v_correlation in core_iter(&v_correlations)? {
-            let mut v_correlation = v_correlation;
-            v_candidate_kind = core_get(
-                &v_correlation,
-                &CoreValue::from("kind"),
-                CoreValue::from(""),
-            );
-            v_candidate_value = core_get(
-                &v_correlation,
-                &CoreValue::from("value"),
-                CoreValue::from(""),
-            );
-            v_kind_match = core_eq(&[v_candidate_kind.clone(), v_kind.clone()])?;
-            v_value_match = core_eq(&[v_candidate_value.clone(), v_value.clone()])?;
-            v_key_match = core_and(&[v_kind_match.clone(), v_value_match.clone()])?;
-            v_scope_active = core_and(&[v_scope_match.clone(), v_active.clone()])?;
-            v_match = core_and(&[v_scope_active.clone(), v_key_match.clone()])?;
-            if core_truthy(&v_match) {
-                v_result = v_continuation.clone();
-            }
-        }
-    }
-    return Ok(v_result.clone());
-}
-
-#[allow(
-    unused_variables,
-    unused_assignments,
-    unused_mut,
-    unreachable_code,
-    clippy::all
-)]
 fn mcp_client_capabilities(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     axir_coverage_mark("mcp_client_capabilities");
     let mut v_has_roots = core_arg(args, 0);
@@ -156595,18 +156716,79 @@ fn mcp_client_capabilities(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     unreachable_code,
     clippy::all
 )]
-fn event_delivery_due(args: &[CoreValue]) -> Result<CoreValue, AxError> {
-    axir_coverage_mark("event_delivery_due");
-    let mut v_status = core_arg(args, 0);
-    let mut v_available_at = core_arg(args, 1);
-    let mut v_now = core_arg(args, 2);
-    let mut v_due = CoreValue::Null;
-    let mut v_queued = CoreValue::Null;
-    let mut v_ready = CoreValue::Null;
-    v_queued = core_eq(&[v_status.clone(), CoreValue::from("queued")])?;
-    v_ready = core_lte(&[v_available_at.clone(), v_now.clone()])?;
-    v_due = core_and(&[v_queued.clone(), v_ready.clone()])?;
-    return Ok(v_due.clone());
+fn event_continuation_match(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("event_continuation_match");
+    let mut v_continuations = core_arg(args, 0);
+    let mut v_identity_scope = core_arg(args, 1);
+    let mut v_kind = core_arg(args, 2);
+    let mut v_value = core_arg(args, 3);
+    let mut v_now = core_arg(args, 4);
+    let mut v_active = CoreValue::Null;
+    let mut v_candidate_kind = CoreValue::Null;
+    let mut v_candidate_value = CoreValue::Null;
+    let mut v_continuation = CoreValue::Null;
+    let mut v_correlation = CoreValue::Null;
+    let mut v_correlations = CoreValue::Null;
+    let mut v_correlations_empty = CoreValue::Null;
+    let mut v_expires = CoreValue::Null;
+    let mut v_key_match = CoreValue::Null;
+    let mut v_kind_match = CoreValue::Null;
+    let mut v_match = CoreValue::Null;
+    let mut v_no_expiry = CoreValue::Null;
+    let mut v_result = CoreValue::Null;
+    let mut v_scope = CoreValue::Null;
+    let mut v_scope_active = CoreValue::Null;
+    let mut v_scope_match = CoreValue::Null;
+    let mut v_value_match = CoreValue::Null;
+    v_result = core_none(&[])?;
+    for v_continuation in core_iter(&v_continuations)? {
+        let mut v_continuation = v_continuation;
+        v_scope = core_get(
+            &v_continuation,
+            &CoreValue::from("identityScope"),
+            CoreValue::from(""),
+        );
+        v_scope_match = core_eq(&[v_scope.clone(), v_identity_scope.clone()])?;
+        v_expires = core_get(
+            &v_continuation,
+            &CoreValue::from("expiresAt"),
+            CoreValue::Null,
+        );
+        v_no_expiry = core_is_none(&[v_expires.clone()])?;
+        v_active = v_no_expiry.clone();
+        if core_truthy(&v_no_expiry) {
+        } else {
+            v_active = core_lt(&[v_now.clone(), v_expires.clone()])?;
+        }
+        v_correlations_empty = CoreValue::new_list();
+        v_correlations = core_get(
+            &v_continuation,
+            &CoreValue::from("correlation"),
+            v_correlations_empty.clone(),
+        );
+        for v_correlation in core_iter(&v_correlations)? {
+            let mut v_correlation = v_correlation;
+            v_candidate_kind = core_get(
+                &v_correlation,
+                &CoreValue::from("kind"),
+                CoreValue::from(""),
+            );
+            v_candidate_value = core_get(
+                &v_correlation,
+                &CoreValue::from("value"),
+                CoreValue::from(""),
+            );
+            v_kind_match = core_eq(&[v_candidate_kind.clone(), v_kind.clone()])?;
+            v_value_match = core_eq(&[v_candidate_value.clone(), v_value.clone()])?;
+            v_key_match = core_and(&[v_kind_match.clone(), v_value_match.clone()])?;
+            v_scope_active = core_and(&[v_scope_match.clone(), v_active.clone()])?;
+            v_match = core_and(&[v_scope_active.clone(), v_key_match.clone()])?;
+            if core_truthy(&v_match) {
+                v_result = v_continuation.clone();
+            }
+        }
+    }
+    return Ok(v_result.clone());
 }
 
 #[allow(
@@ -156668,12 +156850,34 @@ fn mcp_negotiate_extensions(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     unreachable_code,
     clippy::all
 )]
+fn event_delivery_due(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("event_delivery_due");
+    let mut v_status = core_arg(args, 0);
+    let mut v_available_at = core_arg(args, 1);
+    let mut v_now = core_arg(args, 2);
+    let mut v_due = CoreValue::Null;
+    let mut v_queued = CoreValue::Null;
+    let mut v_ready = CoreValue::Null;
+    v_queued = core_eq(&[v_status.clone(), CoreValue::from("queued")])?;
+    v_ready = core_lte(&[v_available_at.clone(), v_now.clone()])?;
+    v_due = core_and(&[v_queued.clone(), v_ready.clone()])?;
+    return Ok(v_due.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
 fn event_strict_delivery_eligible(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     axir_coverage_mark("event_strict_delivery_eligible");
     let mut v_candidate = core_arg(args, 0);
     let mut v_deliveries = core_arg(args, 1);
     let mut v_blocking = CoreValue::Null;
     let mut v_candidate_instance = CoreValue::Null;
+    let mut v_candidate_scope = CoreValue::Null;
     let mut v_candidate_sequence = CoreValue::Null;
     let mut v_candidate_target = CoreValue::Null;
     let mut v_delivery = CoreValue::Null;
@@ -156686,7 +156890,9 @@ fn event_strict_delivery_eligible(args: &[CoreValue]) -> Result<CoreValue, AxErr
     let mut v_predecessor = CoreValue::Null;
     let mut v_same_instance = CoreValue::Null;
     let mut v_same_queue = CoreValue::Null;
+    let mut v_same_scope = CoreValue::Null;
     let mut v_same_target = CoreValue::Null;
+    let mut v_scope = CoreValue::Null;
     let mut v_sequence = CoreValue::Null;
     let mut v_status = CoreValue::Null;
     let mut v_strict = CoreValue::Null;
@@ -156700,6 +156906,7 @@ fn event_strict_delivery_eligible(args: &[CoreValue]) -> Result<CoreValue, AxErr
     v_strict = core_eq(&[v_ordering.clone(), CoreValue::from("strict")])?;
     v_eligible = CoreValue::Bool(true);
     if core_truthy(&v_strict) {
+        v_candidate_scope = core_get(&v_candidate, &CoreValue::from("scope"), CoreValue::from(""));
         v_candidate_sequence = core_get(
             &v_candidate,
             &CoreValue::from("sequence"),
@@ -156744,7 +156951,10 @@ fn event_strict_delivery_eligible(args: &[CoreValue]) -> Result<CoreValue, AxErr
             );
             v_same_target = core_eq(&[v_target.clone(), v_candidate_target.clone()])?;
             v_same_instance = core_eq(&[v_instance.clone(), v_candidate_instance.clone()])?;
+            v_scope = core_get(&v_delivery, &CoreValue::from("scope"), CoreValue::from(""));
+            v_same_scope = core_eq(&[v_scope.clone(), v_candidate_scope.clone()])?;
             v_same_queue = core_and(&[v_same_target.clone(), v_same_instance.clone()])?;
+            v_same_queue = core_and(&[v_same_queue.clone(), v_same_scope.clone()])?;
             v_status = core_get(
                 &v_delivery,
                 &CoreValue::from("status"),
@@ -156895,35 +157105,6 @@ fn mcp_header_value_plan(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     } else {
         core_set(&v_out, CoreValue::from("mode"), CoreValue::from("plain"))?;
     }
-    return Ok(v_out.clone());
-}
-
-#[allow(
-    unused_variables,
-    unused_assignments,
-    unused_mut,
-    unreachable_code,
-    clippy::all
-)]
-fn event_debounce_transition(args: &[CoreValue]) -> Result<CoreValue, AxError> {
-    axir_coverage_mark("event_debounce_transition");
-    let mut v_now = core_arg(args, 0);
-    let mut v_debounce_ms = core_arg(args, 1);
-    let mut v_has_queued_predecessor = core_arg(args, 2);
-    let mut v_available_at = CoreValue::Null;
-    let mut v_out = CoreValue::Null;
-    v_out = CoreValue::new_map();
-    v_available_at = core_add(&[v_now.clone(), v_debounce_ms.clone()])?;
-    core_set(
-        &v_out,
-        CoreValue::from("availableAt"),
-        v_available_at.clone(),
-    )?;
-    core_set(
-        &v_out,
-        CoreValue::from("coalescePredecessor"),
-        v_has_queued_predecessor.clone(),
-    )?;
     return Ok(v_out.clone());
 }
 
@@ -157213,6 +157394,214 @@ fn mcp_param_header_bindings(args: &[CoreValue]) -> Result<CoreValue, AxError> {
         }
     }
     return Ok(v_bindings.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn event_debounce_transition(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("event_debounce_transition");
+    let mut v_now = core_arg(args, 0);
+    let mut v_debounce_ms = core_arg(args, 1);
+    let mut v_has_queued_predecessor = core_arg(args, 2);
+    let mut v_available_at = CoreValue::Null;
+    let mut v_out = CoreValue::Null;
+    v_out = CoreValue::new_map();
+    v_available_at = core_add(&[v_now.clone(), v_debounce_ms.clone()])?;
+    core_set(
+        &v_out,
+        CoreValue::from("availableAt"),
+        v_available_at.clone(),
+    )?;
+    core_set(
+        &v_out,
+        CoreValue::from("coalescePredecessor"),
+        v_has_queued_predecessor.clone(),
+    )?;
+    return Ok(v_out.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
+fn _event_publish_plan(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_event_publish_plan");
+    let mut v_requests = core_arg(args, 0);
+    let mut v_queued = core_arg(args, 1);
+    let mut v_limits = core_arg(args, 2);
+    let mut v_now = core_arg(args, 3);
+    let mut v_at = CoreValue::Null;
+    let mut v_attempt = CoreValue::Null;
+    let mut v_available_at = CoreValue::Null;
+    let mut v_bytes = CoreValue::Null;
+    let mut v_capacity = CoreValue::Null;
+    let mut v_credit = CoreValue::Null;
+    let mut v_delay = CoreValue::Null;
+    let mut v_duplicate = CoreValue::Null;
+    let mut v_empty = CoreValue::Null;
+    let mut v_fresh = CoreValue::Null;
+    let mut v_full = CoreValue::Null;
+    let mut v_id = CoreValue::Null;
+    let mut v_in_window = CoreValue::Null;
+    let mut v_instance = CoreValue::Null;
+    let mut v_latest = CoreValue::Null;
+    let mut v_latest_routes = CoreValue::Null;
+    let mut v_matched = CoreValue::Null;
+    let mut v_max_bytes = CoreValue::Null;
+    let mut v_max_pending = CoreValue::Null;
+    let mut v_max_size = CoreValue::Null;
+    let mut v_ok = CoreValue::Null;
+    let mut v_old = CoreValue::Null;
+    let mut v_old_id = CoreValue::Null;
+    let mut v_old_instance = CoreValue::Null;
+    let mut v_old_route = CoreValue::Null;
+    let mut v_old_scope = CoreValue::Null;
+    let mut v_old_size = CoreValue::Null;
+    let mut v_old_target = CoreValue::Null;
+    let mut v_pending = CoreValue::Null;
+    let mut v_pending_first_attempt = CoreValue::Null;
+    let mut v_plan = CoreValue::Null;
+    let mut v_reason = CoreValue::Null;
+    let mut v_replace = CoreValue::Null;
+    let mut v_replaced = CoreValue::Null;
+    let mut v_request = CoreValue::Null;
+    let mut v_requested_route = CoreValue::Null;
+    let mut v_same = CoreValue::Null;
+    let mut v_same_delivery = CoreValue::Null;
+    let mut v_same_destination = CoreValue::Null;
+    let mut v_same_instance = CoreValue::Null;
+    let mut v_same_route = CoreValue::Null;
+    let mut v_same_scope = CoreValue::Null;
+    let mut v_same_target = CoreValue::Null;
+    let mut v_schedule = CoreValue::Null;
+    let mut v_scope = CoreValue::Null;
+    let mut v_size = CoreValue::Null;
+    let mut v_target = CoreValue::Null;
+    let mut v_timing = CoreValue::Null;
+    let mut v_unstarted = CoreValue::Null;
+    v_plan = CoreValue::new_map();
+    v_replaced = CoreValue::new_list();
+    v_schedule = CoreValue::new_map();
+    core_set(&v_plan, CoreValue::from("accepted"), CoreValue::Bool(true))?;
+    core_set(&v_plan, CoreValue::from("replaced"), v_replaced.clone())?;
+    core_set(&v_plan, CoreValue::from("schedule"), v_schedule.clone())?;
+    v_pending = core_len(&[v_queued.clone()])?;
+    v_bytes = core_get(&v_limits, &CoreValue::from("queuedBytes"), CoreValue::Null);
+    v_size = core_get(&v_limits, &CoreValue::from("size"), CoreValue::Null);
+    v_max_pending = core_get(&v_limits, &CoreValue::from("maxPending"), CoreValue::Null);
+    v_max_bytes = core_get(
+        &v_limits,
+        &CoreValue::from("maxQueuedBytes"),
+        CoreValue::Null,
+    );
+    v_max_size = core_get(
+        &v_limits,
+        &CoreValue::from("maxEnvelopeBytes"),
+        CoreValue::Null,
+    );
+    for v_request in core_iter(&v_requests)? {
+        let mut v_request = v_request;
+        v_duplicate = core_get(&v_request, &CoreValue::from("duplicate"), CoreValue::Null);
+        v_fresh = core_not(&[v_duplicate.clone()])?;
+        if core_truthy(&v_fresh) {
+            v_id = core_get(&v_request, &CoreValue::from("id"), CoreValue::Null);
+            v_delay = core_get(&v_request, &CoreValue::from("delay"), CoreValue::Null);
+            v_empty = CoreValue::new_list();
+            v_latest_routes = core_get(
+                &v_limits,
+                &CoreValue::from("coalesceLatestRoutes"),
+                v_empty.clone(),
+            );
+            v_requested_route = core_get(&v_request, &CoreValue::from("route"), CoreValue::Null);
+            v_latest = core_contains(&[v_latest_routes.clone(), v_requested_route.clone()])?;
+            v_replace = CoreValue::Bool(false);
+            if core_truthy(&v_latest) {
+                v_target = core_get(&v_request, &CoreValue::from("target"), CoreValue::Null);
+                v_instance = core_get(&v_request, &CoreValue::from("instance"), CoreValue::Null);
+                v_scope = core_get(&v_request, &CoreValue::from("scope"), CoreValue::Null);
+                for v_old in core_iter(&v_queued)? {
+                    let mut v_old = v_old;
+                    v_old_route = core_get(&v_old, &CoreValue::from("route"), CoreValue::Null);
+                    v_old_instance =
+                        core_get(&v_old, &CoreValue::from("instance"), CoreValue::Null);
+                    v_old_scope = core_get(&v_old, &CoreValue::from("scope"), CoreValue::Null);
+                    v_old_target = core_get(&v_old, &CoreValue::from("target"), CoreValue::Null);
+                    v_available_at =
+                        core_get(&v_old, &CoreValue::from("availableAt"), CoreValue::Null);
+                    v_attempt = core_get(&v_old, &CoreValue::from("attempt"), CoreValue::Null);
+                    v_unstarted = core_eq(&[v_attempt.clone(), CoreValue::Num(0f64)])?;
+                    v_in_window = core_gt(&[v_available_at.clone(), v_now.clone()])?;
+                    v_pending_first_attempt =
+                        core_and(&[v_unstarted.clone(), v_in_window.clone()])?;
+                    v_same_target = core_eq(&[v_old_target.clone(), v_target.clone()])?;
+                    v_same_route = core_eq(&[v_requested_route.clone(), v_old_route.clone()])?;
+                    v_same_instance = core_eq(&[v_instance.clone(), v_old_instance.clone()])?;
+                    v_same_scope = core_eq(&[v_scope.clone(), v_old_scope.clone()])?;
+                    v_same = core_and(&[v_same_route.clone(), v_same_instance.clone()])?;
+                    v_same_delivery = core_and(&[v_same.clone(), v_same_scope.clone()])?;
+                    v_same_destination =
+                        core_and(&[v_same_delivery.clone(), v_same_target.clone()])?;
+                    v_matched =
+                        core_and(&[v_same_destination.clone(), v_pending_first_attempt.clone()])?;
+                    if core_truthy(&v_matched) {
+                        v_old_id = core_get(&v_old, &CoreValue::from("id"), CoreValue::Null);
+                        v_old_size = core_get(&v_old, &CoreValue::from("size"), CoreValue::Null);
+                        core_append(&v_replaced, v_old_id.clone())?;
+                        v_pending = core_add(&[v_pending.clone(), CoreValue::Num(-1f64)])?;
+                        v_credit = core_mul(&[v_old_size.clone(), CoreValue::Num(-1f64)])?;
+                        v_bytes = core_add(&[v_bytes.clone(), v_credit.clone()])?;
+                        v_replace = CoreValue::Bool(true);
+                    }
+                }
+            }
+            v_timing =
+                event_debounce_transition(&[v_now.clone(), v_delay.clone(), v_replace.clone()])?;
+            v_at = core_get(&v_timing, &CoreValue::from("availableAt"), CoreValue::Null);
+            core_set(&v_schedule, v_id.clone(), v_at.clone())?;
+        }
+    }
+    for v_request in core_iter(&v_requests)? {
+        let mut v_request = v_request;
+        v_duplicate = core_get(&v_request, &CoreValue::from("duplicate"), CoreValue::Null);
+        v_fresh = core_not(&[v_duplicate.clone()])?;
+        if core_truthy(&v_fresh) {
+            v_capacity = event_capacity_transition(&[
+                v_pending.clone(),
+                v_bytes.clone(),
+                v_size.clone(),
+                v_max_pending.clone(),
+                v_max_bytes.clone(),
+                v_max_size.clone(),
+            ])?;
+            v_ok = core_get(&v_capacity, &CoreValue::from("accepted"), CoreValue::Null);
+            v_full = core_not(&[v_ok.clone()])?;
+            if core_truthy(&v_full) {
+                v_reason = core_get(&v_capacity, &CoreValue::from("reason"), CoreValue::Null);
+                core_set(&v_plan, CoreValue::from("accepted"), CoreValue::Bool(false))?;
+                core_set(&v_plan, CoreValue::from("reason"), v_reason.clone())?;
+                return Ok(v_plan.clone());
+            }
+            v_pending = core_get(
+                &v_capacity,
+                &CoreValue::from("nextPending"),
+                CoreValue::Null,
+            );
+            v_bytes = core_get(
+                &v_capacity,
+                &CoreValue::from("nextQueuedBytes"),
+                CoreValue::Null,
+            );
+        }
+    }
+    return Ok(v_plan.clone());
 }
 
 #[allow(
@@ -160164,7 +160553,7 @@ fn mcp_tool_call_outcome(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     return Ok(v_out.clone());
 }
 
-// END AXIR CORE EMITTED FUNCTIONS (1213 of 1213 core functions)
+// END AXIR CORE EMITTED FUNCTIONS (1215 of 1215 core functions)
 
 fn run_ai_session_events_fixture(fixture: &Value) -> AxResult<()> {
     let state = core_value_from_json(&json!({}));

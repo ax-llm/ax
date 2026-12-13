@@ -3821,10 +3821,10 @@ Value parse_json(const std::string& source) {
         out[k] = value();
         skip();
         if (match('}')) {
-          // Record key order once: rewriting it after every key copied the
-          // growing list each time, making large objects quadratic to parse.
+          // Materialize key order once. Copying every prefix makes large
+          // provider and Unicode tables quadratic to parse.
           out["__order"] = Value(std::move(order));
-          return Value(out);
+          return Value(std::move(out));
         }
         expect(',');
       }
@@ -9007,6 +9007,7 @@ Value AxFlow::forward(AIClient& client, Value values, Value options, const AxRun
     std::lock_guard<std::mutex> lock(flow_decision_mutex);
     Core::set(options, "_ax_global_decision", flow_decision_key.empty() ? Value(false) : Value(flow_decision_key));
   }
+  Core::set(options, "_ax_flow_client", std::to_string(client.cache_identity_.value));
   Value lookup = Core::_flow_cache_lookup_impl(state_, values, options);
   if (Core::truthy(Core::get(lookup, "hit", false))) return Core::get(lookup, "value");
   options = Core::map_merge(Value::object(), options);

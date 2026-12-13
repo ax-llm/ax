@@ -1127,8 +1127,8 @@ struct Core {
   static Value _date_offset_zone_minutes_impl(Value units, Value start, Value end);
   static Value _stream_js_number_impl(Value value);
   static Value _regex_character_class(Value s);
-  static Value _evidence_decode_values_impl(Value fields, Value values, Value context, Value prefix);
   static Value chat_session_observe_output(Value gen, Value state, Value event);
+  static Value _evidence_decode_values_impl(Value fields, Value values, Value context, Value prefix);
   static Value _build_optimization_eval_row(Value task, Value prediction, Value scores, Value scalar, Value trace, Value error);
   static Value _model_call_settle_impl(Value recorder, Value accepted, Value correction);
   static Value chat_session_apply_boundary_updates(Value request, Value updates, Value level);
@@ -1733,6 +1733,7 @@ struct Core {
   static Value _flow_plan_can_share_group(Value group, Value candidate);
   static Value _flow_plan(Value flow);
   static Value _flow_cache_key(Value flow, Value values);
+  static Value _flow_service_scope(Value flow, Value options);
   static Value _flow_cache_lookup_impl(Value flow, Value values, Value options);
   static Value _flow_cache_store_impl(Value cache_fn, Value key, Value output);
   static Value _flow_check_abort(Value options, Value location);
@@ -1788,21 +1789,22 @@ struct Core {
   static Value event_retry_transition(Value invocation_started, Value retry_safety, Value attempt, Value max_attempts);
   static Value mcp_classify_discovery_result(Value result);
   static Value event_resolve_path(Value ingress, Value path, Value continuation);
-  static Value event_map_input(Value ingress, Value plan, Value signature_fields, Value continuation);
   static Value mcp_resolve_known_era(Value configured, Value hint, Value cached, Value stored);
+  static Value event_map_input(Value ingress, Value plan, Value signature_fields, Value continuation);
   static Value mcp_select_mutual_version(Value error_data, Value client_versions);
   static Value event_normalize_input(Value input, Value signature_fields);
   static Value mcp_build_request_meta(Value existing, Value protocol_version, Value client_capabilities, Value client_info, Value log_level, Value traceparent, Value tracestate);
-  static Value event_continuation_match(Value continuations, Value identity_scope, Value kind, Value value, Value now);
   static Value mcp_client_capabilities(Value has_roots, Value has_sampling, Value has_elicitation, Value era, Value tasks_extension);
-  static Value event_delivery_due(Value status, Value available_at, Value now);
+  static Value event_continuation_match(Value continuations, Value identity_scope, Value kind, Value value, Value now);
   static Value mcp_negotiate_extensions(Value client_ext, Value server_ext);
+  static Value event_delivery_due(Value status, Value available_at, Value now);
   static Value event_strict_delivery_eligible(Value candidate, Value deliveries);
   static Value mcp_request_name(Value method, Value params);
   static Value event_capacity_transition(Value pending, Value queued_bytes, Value envelope_bytes, Value max_pending, Value max_queued_bytes, Value max_envelope_bytes);
   static Value mcp_header_value_plan(Value value);
-  static Value event_debounce_transition(Value now, Value debounce_ms, Value has_queued_predecessor);
   static Value mcp_param_header_bindings(Value input_schema);
+  static Value event_debounce_transition(Value now, Value debounce_ms, Value has_queued_predecessor);
+  static Value _event_publish_plan(Value requests, Value queued, Value limits, Value now);
   static Value event_normalize_mcp(Value namespace_, Value method, Value params);
   static Value mcp_param_header_values(Value bindings, Value arguments);
   static Value mcp_fold_cache_info(Value pages, Value fetched_at);
@@ -1864,6 +1866,14 @@ class AxChatSession {
 };
 
 class AIClient {
+  struct CacheIdentity {
+    inline static std::atomic<std::uint64_t> sequence{0};
+    std::uint64_t value = ++sequence;
+    CacheIdentity() = default;
+    CacheIdentity(const CacheIdentity&) {}
+    CacheIdentity& operator=(const CacheIdentity&) { value = ++sequence; return *this; }
+  } cache_identity_;
+  friend class AxFlow;
  public:
   virtual ~AIClient() = default;
   virtual std::function<std::shared_ptr<AIClient>()> owned_worker_factory() { return {}; }

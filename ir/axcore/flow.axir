@@ -520,6 +520,30 @@ module @ax.flow version "0.1" {
     }
   }
 
+  op ax.flow.semantic @flow_service_scope {
+    attr core_kind = "func"
+    attr emit_module = "flow"
+    attr private = true
+    tag "src/ax/flow/flow.ts"
+    type signature = "(flow:json, options:json) -> string"
+    body @entry(%flow: json, %options: json) {
+      %scope = core.list
+      %namespace = core.get %flow["cache_namespace"] default ""
+      %client = core.get %options["_ax_flow_client"] default ""
+      %model = core.get %options["model"] default null
+      %policy = core.call @flow_decision_policy(%flow, %options)
+      %parent = core.get %options["_ax_flow_scope"] default ""
+      core.append %scope, %namespace
+      core.append %scope, %client
+      core.append %scope, %model
+      core.append %scope, %policy
+      core.append %scope, %parent
+      %encoded = core.call intrinsic.json.stable_stringify(%scope)
+      %digest = core.call intrinsic.crypto.sha256_hex(%encoded)
+      core.return %digest
+    }
+  }
+
   op ax.flow.semantic @flow_cache_lookup_impl {
     attr core_kind = "func"
     attr emit_module = "flow"
@@ -554,10 +578,8 @@ module @ax.flow version "0.1" {
         core.return %lookup
       }
       %digest = core.call @flow_cache_key(%flow, %values)
-      %namespace = core.get %flow["cache_namespace"] default ""
-      %policy = core.call @flow_decision_policy(%flow, %opts)
-      %policy_text = core.call intrinsic.json.stable_stringify(%policy)
-      %scoped = core.call intrinsic.string.format("{}:{}:{}", %namespace, %policy_text, %digest)
+      %scope = core.call @flow_service_scope(%flow, %opts)
+      %scoped = core.call intrinsic.string.format("{}:{}", %scope, %digest)
       %key = core.call intrinsic.crypto.sha256_hex(%scoped)
       core.set %lookup["fn"] = %cache_fn
       core.set %lookup["key"] = %key
@@ -764,9 +786,9 @@ module @ax.flow version "0.1" {
       core.call intrinsic.map.delete(%runtime_options, "decisionModel")
       core.call intrinsic.map.delete(%runtime_options, "decision_model")
       core.set %runtime_options["_ax_parent_decision"] = %policy
-      %namespace = core.get %flow["cache_namespace"] default ""
-      %policy_text = core.call intrinsic.json.stable_stringify(%policy)
-      %child_scope = core.call intrinsic.string.format("{}:{}:{}", %namespace, %name, %policy_text)
+      %scope = core.call @flow_service_scope(%flow, %options)
+      %child_scope = core.call intrinsic.string.format("{}:{}", %scope, %name)
+      core.call intrinsic.map.delete(%runtime_options, "_ax_flow_client")
       core.set %runtime_options["_ax_flow_scope"] = %child_scope
       // As TS's executeNodeProgram, every node runs at <parent>/<node>, with
       // or without a flow control, so a node's own run control reports the
@@ -2694,15 +2716,20 @@ module @ax.flow version "0.1" {
       %header = core.call intrinsic.string.format("flowchart {}", %direction)
       core.append %lines, %header
       %directives = core.get %ast["directives"]
-      %directive_order = core.get %ast["directiveOrder"]
+      // TypeScript emits signatures in node encounter order, before
+      // topologically sorting the graph for the diagram body.
+      %directive_order = core.get %ast["order"]
       %percent = core.get %ast["percent"] default ""
       core.for %id in %directive_order {
-        %signature_text = core.get %directives[%id]
-        %signature = core.call @parse_signature(%signature_text)
-        %canonical = core.call @signature_to_string(%signature)
-        %prefix = core.call intrinsic.string.format("{}{}ax", %percent, %percent)
-        %directive = core.call intrinsic.string.format("  {} {}: {}", %prefix, %id, %canonical)
-        core.append %lines, %directive
+        %declared = core.call intrinsic.map.contains(%directives, %id)
+        core.if %declared {
+          %signature_text = core.get %directives[%id]
+          %signature = core.call @parse_signature(%signature_text)
+          %canonical = core.call @signature_to_string(%signature)
+          %prefix = core.call intrinsic.string.format("{}{}ax", %percent, %percent)
+          %directive = core.call intrinsic.string.format("  {} {}: {}", %prefix, %id, %canonical)
+          core.append %lines, %directive
+        }
       }
       core.append %lines, ""
       %nodes = core.get %ast["nodes"]

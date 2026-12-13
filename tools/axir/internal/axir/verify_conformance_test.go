@@ -11,6 +11,40 @@ import (
 	"time"
 )
 
+func TestReleaseRejectsMissingInterpreter(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	report, err := verifyPythonTarget(VerifyTargetReport{Target: "python", mode: VerifyModeRelease}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := report.requireReleaseChecks(); err == nil || !strings.Contains(err.Error(), "python3") {
+		t.Fatalf("expected missing python3 to block release, got %v", err)
+	}
+	if err := (&VerifyTargetReport{}).requireReleaseChecks(); err == nil {
+		t.Fatal("release accepted an empty report")
+	}
+}
+
+func TestReleaseRequiresPackageConsumer(t *testing.T) {
+	for target, consumer := range map[string]string{
+		"python": "package python example", "java": "package java example",
+		"cpp": "package cpp example", "rust": "package rust consumer", "go": "package go consumer",
+	} {
+		report := VerifyTargetReport{Target: target, Steps: []VerifyStep{
+			{Name: "provenance", Status: "ok"},
+			{Name: "conformance fixtures", Status: "ok"},
+			{Name: "runtime profile javascript-quickjs", Status: "skip"},
+		}}
+		if err := report.requireReleaseChecks(); err == nil || !strings.Contains(err.Error(), consumer) {
+			t.Fatalf("%s: missing consumer was not reported: %v", target, err)
+		}
+		report.Steps = append(report.Steps, VerifyStep{Name: consumer, Status: "ok"})
+		if err := report.requireReleaseChecks(); err != nil {
+			t.Fatalf("%s: optional profile should not block release: %v", target, err)
+		}
+	}
+}
+
 func TestConformanceShardsCoverEveryFixtureOnce(t *testing.T) {
 	root := t.TempDir()
 	var want []string

@@ -80,6 +80,8 @@ export const FAST_GO_TESTS = [
   'TestAxOptimizeConformanceFixturesLoad',
   'TestSignatureSchemaValidationConformanceFixturesLoad',
   'TestFlowGoldensExtractorUsesTSReference',
+  'TestReleaseRejectsMissingInterpreter',
+  'TestReleaseRequiresPackageConsumer',
   'TestVerifyResolvesRelativeRootAgainstWorkingDirectory',
   'TestRequireConformanceFixturesFailsWhenNoneRan',
   'TestConformanceShardsCoverEveryFixtureOnce',

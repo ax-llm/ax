@@ -604,17 +604,20 @@ module @ax.evidence version "0.1" {
           %error = core.call intrinsic.error.validation("Decision probabilities must sum to one")
           core.raise %error
         }
-        %value = core.let %choice
-        core.if %score { %value = core.call intrinsic.div(%mean, %sum) }
-        core.if %native_state { %value = core.get %answer["value"] }
-        %valid_value = core.call intrinsic.contains(%labels, %value)
+        %decision_value = core.get %answer["value"]
+        core.if %native_state {
+        } else {
+          core.if %score { %decision_value = core.call intrinsic.div(%mean, %sum) }
+          else { %decision_value = core.let %choice }
+        }
+        %valid_value = core.call intrinsic.contains(%labels, %decision_value)
         core.if %score {
-          %valid_value = core.type_is %value type "number"
+          %valid_value = core.type_is %decision_value type "number"
           core.if %valid_value {
-            %finite = core.call intrinsic.math.is_finite(%value)
-            %low = core.call intrinsic.gte(%value, 0)
+            %finite = core.call intrinsic.math.is_finite(%decision_value)
+            %low = core.call intrinsic.gte(%decision_value, 0)
             %maximum_score = core.call intrinsic.add(%count, -1)
-            %high = core.call intrinsic.lte(%value, %maximum_score)
+            %high = core.call intrinsic.lte(%decision_value, %maximum_score)
             %valid_value = core.call intrinsic.and(%low, %high)
             %valid_value = core.call intrinsic.and(%valid_value, %finite)
           }
@@ -627,8 +630,8 @@ module @ax.evidence version "0.1" {
         %has_evidence = core.call intrinsic.is_not_none(%evidence)
         %plain_score = core.call intrinsic.not(%has_evidence)
         %plain_score = core.call intrinsic.and(%score, %plain_score)
-        core.if %plain_score { core.return %value }
-        core.set %out["value"] = %value
+        core.if %plain_score { core.return %decision_value }
+        core.set %out["value"] = %decision_value
         core.set %out["probabilities"] = %ps
         core.if %score { core.set %out["levels"] = %labels }
         %confidence = core.get %answer["confidence"]
@@ -764,13 +767,15 @@ module @ax.evidence version "0.1" {
         %empty = core.list
         %labels_raw = core.get %typ["options"]
         %labels = core.call intrinsic.coalesce(%labels_raw, %empty)
-        %ps = core.map
-        core.if %score { %ps = core.list }
-        core.for %label in %labels {
-          core.if %score { core.append %ps, "<probability, 0 to 1>" }
-          else { core.set %ps[%label] = "<probability, 0 to 1>" }
+        core.if %score {
+          %levels = core.list
+          core.for %label in %labels { core.append %levels, "<probability, 0 to 1>" }
+          core.set %out["probabilities"] = %levels
+        } else {
+          %ps = core.map
+          core.for %label in %labels { core.set %ps[%label] = "<probability, 0 to 1>" }
+          core.set %out["probabilities"] = %ps
         }
-        core.set %out["probabilities"] = %ps
       }
       %box = core.call intrinsic.eq(%name, "box")
       core.if %box {

@@ -2246,17 +2246,16 @@ def _evidence_placeholder_impl(typ: FieldType) -> Any:
         empty = []
         labels_raw = _core_get(typ, "options", None)
         labels = _core_coalesce(labels_raw, empty)
-        ps = {}
         if score:
-            ps = []
+            levels = []
+            for label in labels:
+                levels.append("<probability, 0 to 1>")
+            out["probabilities"] = levels
         else:
-            pass
-        for label in labels:
-            if score:
-                ps.append("<probability, 0 to 1>")
-            else:
+            ps = {}
+            for label in labels:
                 ps[label] = "<probability, 0 to 1>"
-        out["probabilities"] = ps
+            out["probabilities"] = ps
     box = _core_eq(name, "box")
     if box:
         coordinates = {}

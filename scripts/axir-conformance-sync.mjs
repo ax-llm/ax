@@ -521,7 +521,8 @@ async function runSync({ repoRoot, write }) {
       repoRoot,
       tempRoot,
       'date-goldens.ts',
-      'AxGen dates'
+      'AxGen dates',
+      { AXIR_DATE_REFERENCE: 'intl' }
     );
     runConformanceExtractor(
       repoRoot,

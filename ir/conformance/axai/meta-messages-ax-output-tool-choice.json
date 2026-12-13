@@ -9,8 +9,10 @@
         {
           "description": "Emit output",
           "input_schema": {
+            "additionalProperties": false,
             "properties": {
               "answer": {
+                "description": "The answer",
                 "type": "string"
               }
             },
@@ -59,6 +61,7 @@
         "parameters": {
           "properties": {
             "answer": {
+              "description": "The answer",
               "type": "string"
             }
           },

@@ -1899,6 +1899,11 @@ pub type AxOwnedClientFactory = Box<dyn FnOnce() -> Box<dyn AxAIClient> + Send>;
 pub type AxOwnedTransportFactory = Box<dyn FnOnce() -> Box<dyn AxTransport> + Send>;
 
 pub trait AxAIClient {
+    /// Stable instance identifier for flow caches. Custom clients that can
+    /// move or reuse an address can supply their own opaque instance token.
+    fn flow_cache_identity(&self) -> String {
+        format!("{}:{}:{:p}", std::any::type_name::<Self>(), self.get_id(), self)
+    }
     fn validate_chat_request(&self, _request: &Value) -> AxResult<()> { Ok(()) }
     fn owned_worker_factory(&mut self) -> Option<AxOwnedClientFactory> { None }
     fn chat(&mut self, request: Value) -> AxResult<Value>;
@@ -2413,6 +2418,7 @@ impl AxTransport for ScriptedTransport {
 }
 
 pub struct OpenAICompatibleClient {
+    flow_cache_id: u64,
     pub api_key: String,
     pub api_url: String,
     pub base_url_override: Option<String>,
@@ -2455,6 +2461,7 @@ impl OpenAICompatibleClient {
 
     pub fn new(api_key: impl Into<String>, model: impl Into<String>) -> Self {
         Self {
+            flow_cache_id: FLOW_SEQUENCE.fetch_add(1, Ordering::Relaxed),
             api_key: api_key.into(),
             api_url: "https://api.openai.com/v1".to_string(),
             base_url_override: None,
@@ -4243,6 +4250,7 @@ mod meta_duplex_tests {
 }
 
 impl AxAIClient for OpenAICompatibleClient {
+    fn flow_cache_identity(&self) -> String { format!("provider:{}", self.flow_cache_id) }
     fn validate_chat_request(&self, request: &Value) -> AxResult<()> {
         let (request, _) = self.resolve_model_key_request(request, &json!({}), false)?;
         let req = self.prepare_chat_request(&request)?;
@@ -8118,6 +8126,7 @@ impl AxFlow {
         // neither. The flow op gets the lookup as its _ax_flow_cache_lookup
         // option, so it only stores.
         let values = core_value_from_json(&input);
+        options["_ax_flow_client"] = json!(client.flow_cache_identity());
         let lookup = _flow_cache_lookup_impl(&[self.state.clone(), values.clone(), core_value_from_json(&options)])?;
         if core_truthy(&core_get(&lookup, &CoreValue::from("hit"), CoreValue::Null)) {
             return Ok(core_value_to_json(&core_get(&lookup, &CoreValue::from("value"), CoreValue::Null)));
@@ -10921,7 +10930,7 @@ impl AxBalancer {
     /// [`chat`](Self::chat) with per-call options, passed to the chosen service
     /// (for example `useExpensiveModel` for a model marked expensive).
     pub fn chat_with_options(&mut self, request: Value, options: Value) -> AxResult<Value> {
-        if self.adaptive.is_none(){let candidates=self.candidate_indices(&request)?;for index in candidates.iter().copied(){self.current=index;let id=self.services[index].get_id();while self.failure_count(&id)<self.max_retries{match self.services[index].chat_with_options(request.clone(),options.clone()){Ok(response)=>{self.clear_failure(&id);return Ok(response)},Err(error)if is_retryable_ai_error(&error)=>{self.record_failure(&id)},Err(error)=>return Err(error)}}}return Err(AxError::runtime(format!("All candidate services exhausted (tried {} service(s))",candidates.len())))}let ranked=self.rank(&request)?;let mut last=None;for(attempt,candidate)in ranked.iter().enumerate(){self.current=candidate.index;let mut selected=Self::event_base("selected",&candidate.stats_key);selected.insert("routeKey".into(),json!(candidate.route_key));selected.insert("serviceName".into(),json!(self.services[candidate.index].get_name()));selected.insert("attempt".into(),json!(attempt+1));self.emit(Value::Object(selected));let started=Instant::now();match self.services[candidate.index].chat_with_options(request.clone(),options.clone()){Ok(response)=>{self.observe(candidate,AxBalancerStatsObservation{outcome:"success".into(),latency_ms:Some(started.elapsed().as_secs_f64()*1000.0)},false,None,None);return Ok(response)},Err(error)if is_retryable_ai_error(&error)=>{let reason=adaptive_failure_reason(&error);self.observe(candidate,AxBalancerStatsObservation{outcome:"failure".into(),latency_ms:None},false,Some(reason),error.status);let mut fallback=Self::event_base("fallback",&candidate.stats_key);fallback.insert("fromRouteKey".into(),json!(candidate.route_key));fallback.insert("toRouteKey".into(),ranked.get(attempt+1).map(|value|json!(value.route_key)).unwrap_or(Value::Null));fallback.insert("reason".into(),json!(reason));fallback.insert("status".into(),json!(error.status));self.emit(Value::Object(fallback));last=Some(error)},Err(error)=>return Err(error)}}Err(last.unwrap_or_else(||AxError::runtime(format!("All candidate services exhausted (tried {} service(s))",ranked.len()))))
+        if self.adaptive.is_none(){let candidates=self.candidate_indices(&request)?;for index in candidates.iter().copied(){self.current=index;let id=self.services[index].get_id();if self.failure_count(&id)<self.max_retries{match self.services[index].chat_with_options(request.clone(),options.clone()){Ok(response)=>{self.clear_failure(&id);return Ok(response)},Err(error)if is_retryable_ai_error(&error)=>{self.record_failure(&id)},Err(error)=>return Err(error)}}}return Err(AxError::runtime(format!("All candidate services exhausted (tried {} service(s))",candidates.len())))}let ranked=self.rank(&request)?;let mut last=None;for(attempt,candidate)in ranked.iter().enumerate(){self.current=candidate.index;let mut selected=Self::event_base("selected",&candidate.stats_key);selected.insert("routeKey".into(),json!(candidate.route_key));selected.insert("serviceName".into(),json!(self.services[candidate.index].get_name()));selected.insert("attempt".into(),json!(attempt+1));self.emit(Value::Object(selected));let started=Instant::now();match self.services[candidate.index].chat_with_options(request.clone(),options.clone()){Ok(response)=>{self.observe(candidate,AxBalancerStatsObservation{outcome:"success".into(),latency_ms:Some(started.elapsed().as_secs_f64()*1000.0)},false,None,None);return Ok(response)},Err(error)if is_retryable_ai_error(&error)=>{let reason=adaptive_failure_reason(&error);self.observe(candidate,AxBalancerStatsObservation{outcome:"failure".into(),latency_ms:None},false,Some(reason),error.status);let mut fallback=Self::event_base("fallback",&candidate.stats_key);fallback.insert("fromRouteKey".into(),json!(candidate.route_key));fallback.insert("toRouteKey".into(),ranked.get(attempt+1).map(|value|json!(value.route_key)).unwrap_or(Value::Null));fallback.insert("reason".into(),json!(reason));fallback.insert("status".into(),json!(error.status));self.emit(Value::Object(fallback));last=Some(error)},Err(error)=>return Err(error)}}Err(last.unwrap_or_else(||AxError::runtime(format!("All candidate services exhausted (tried {} service(s))",ranked.len()))))
     }
 
     pub fn stream_iter(&mut self, request: Value) -> AxResult<AxChatStream> {
@@ -10937,7 +10946,7 @@ impl AxBalancer {
             for index in candidates.iter().copied() {
                 self.current = index;
                 let id = self.services[index].get_id();
-                while self.failure_count(&id) < self.max_retries {
+                if self.failure_count(&id) < self.max_retries {
                     match self.services[index].stream_iter_with_options(request.clone(), options.clone()) {
                         Ok(stream) => { self.clear_failure(&id); return Ok(stream); }
                         Err(error) if is_retryable_ai_error(&error) => {
@@ -12239,9 +12248,36 @@ fn run_event_fixture(fixture:&Value)->AxResult<()>{
             let mut retry_target=AxEventTarget::new("retry-target",move|_,_|{let mut calls=retry_state.lock().unwrap();*calls+=1;if *calls==1{return Err(AxError::new("fixture","retry once"))}Ok(json!({"attempt":*calls}))});retry_target.retry_safety="idempotent".into();
             let retry_clock=std::sync::Arc::new(AxManualEventClock::new(1_000));let mut retry_runtime=AxEventRuntime::new(vec![AxEventRoute{id:"retry-route".into(),action:"wake".into(),r#match:json!({"types":["event.retry"]}),target_id:Some("retry-target".into()),require_authenticated:false,ordering:"strict".into(),debounce_ms:0,instance_key:None}],json!({}))?;retry_runtime.set_clock(retry_clock.clone());retry_runtime.register_target(retry_target);retry_runtime.start()?;retry_runtime.publish(make_event("retry-1","event.retry",json!({}),vec![]),"anonymous","untrusted")?;let retry_run=retry_runtime.get_run("run:retry-route:retry-1:1").unwrap();if retry_run.attempt!=1||retry_run.status!="queued"||retry_runtime.next_due_at()!=Some(2_000){return Err(AxError::new("fixture","event delayed retry mismatch"))}retry_clock.advance(1_000);retry_runtime.run_due();let retry_run=retry_runtime.get_run("run:retry-route:retry-1:1").unwrap();if retry_run.attempt!=2||retry_run.status!="succeeded"{return Err(AxError::new("fixture","event retry dispatch mismatch"))}
 
-            let strict_calls=std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));let strict_state=strict_calls.clone();let mut strict_target=AxEventTarget::new("strict-target",move|value,_|{let name=value["name"].as_str().unwrap_or_default().to_string();let mut calls=strict_state.lock().unwrap();calls.push(name.clone());if name=="first"&&calls.len()==1{return Err(AxError::new("fixture","retry first"))}Ok(value)});strict_target.retry_safety="idempotent".into();let strict_clock=std::sync::Arc::new(AxManualEventClock::new(1_000));let mut strict_runtime=AxEventRuntime::new(vec![AxEventRoute{id:"strict-route".into(),action:"wake".into(),r#match:json!({"types":["event.strict"]}),target_id:Some("strict-target".into()),require_authenticated:false,ordering:"strict".into(),debounce_ms:0,instance_key:None}],json!({}))?;strict_runtime.set_clock(strict_clock.clone());strict_runtime.register_target(strict_target);strict_runtime.start()?;strict_runtime.publish(make_event("strict-1","event.strict",json!({"name":"first"}),vec![]),"anonymous","untrusted")?;strict_runtime.publish(make_event("strict-2","event.strict",json!({"name":"second"}),vec![]),"anonymous","untrusted")?;if *strict_calls.lock().unwrap()!=vec!["first".to_string()]{return Err(AxError::new("fixture","event strict ordering while retry waits mismatch"))}strict_clock.advance(1_000);strict_runtime.run_due();if *strict_calls.lock().unwrap()!=vec!["first".to_string(),"first".to_string(),"second".to_string()]{return Err(AxError::new("fixture","event strict retry release ordering mismatch"))}
+            let strict_calls=std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));let strict_state=strict_calls.clone();let mut strict_target=AxEventTarget::new("strict-target",move|value,_|{let name=value["name"].as_str().unwrap_or_default().to_string();let mut calls=strict_state.lock().unwrap();calls.push(name.clone());if name=="first"&&calls.len()==1{return Err(AxError::new("fixture","retry first"))}Ok(value)});strict_target.retry_safety="idempotent".into();let strict_clock=std::sync::Arc::new(AxManualEventClock::new(1_000));let mut strict_runtime=AxEventRuntime::new(vec![AxEventRoute{id:"strict-route".into(),action:"wake".into(),r#match:json!({"types":["event.strict"]}),target_id:Some("strict-target".into()),require_authenticated:false,ordering:"strict".into(),debounce_ms:0,instance_key:None}],json!({"coalesceLatestRoutes":["strict-route"]}))?;strict_runtime.set_clock(strict_clock.clone());strict_runtime.register_target(strict_target);strict_runtime.start()?;strict_runtime.publish(make_event("strict-1","event.strict",json!({"name":"first"}),vec![]),"anonymous","untrusted")?;strict_runtime.publish(make_event("strict-2","event.strict",json!({"name":"second"}),vec![]),"anonymous","untrusted")?;if *strict_calls.lock().unwrap()!=vec!["first".to_string()]{return Err(AxError::new("fixture","event strict ordering while retry waits mismatch"))}expect_json_equal("event strict retry deadline", &json!(strict_runtime.next_due_at()), &json!(2000))?;strict_clock.advance(1_000);strict_runtime.run_due();if *strict_calls.lock().unwrap()!=vec!["first".to_string(),"first".to_string(),"second".to_string()]{return Err(AxError::new("fixture","event strict retry release ordering mismatch"))}
 
-            let debounce_clock=std::sync::Arc::new(AxManualEventClock::new(2_000));let debounce_values=std::sync::Arc::new(std::sync::Mutex::new(Vec::<Value>::new()));let debounce_state=debounce_values.clone();let debounce_target=AxEventTarget::new("debounce-target",move|value,_|{debounce_state.lock().unwrap().push(value.clone());Ok(value)});let mut debounce_runtime=AxEventRuntime::new(vec![AxEventRoute{id:"debounce-route".into(),action:"wake".into(),r#match:json!({"types":["event.debounce"]}),target_id:Some("debounce-target".into()),require_authenticated:false,ordering:"strict".into(),debounce_ms:250,instance_key:None}],json!({}))?;debounce_runtime.set_clock(debounce_clock.clone());debounce_runtime.register_target(debounce_target);debounce_runtime.start()?;debounce_runtime.publish(make_event("debounce-1","event.debounce",json!({"revision":1}),vec![]),"anonymous","untrusted")?;debounce_runtime.publish(make_event("debounce-2","event.debounce",json!({"revision":2}),vec![]),"anonymous","untrusted")?;if !debounce_values.lock().unwrap().is_empty()||debounce_runtime.next_due_at()!=Some(2_250){return Err(AxError::new("fixture","event debounce scheduling mismatch"))}debounce_clock.advance(250);debounce_runtime.run_due();if *debounce_values.lock().unwrap()!=vec![json!({"revision":2})]{return Err(AxError::new("fixture","event latest-value coalescing mismatch"))}
+            let debounce_clock=std::sync::Arc::new(AxManualEventClock::new(2_000));let debounce_values=std::sync::Arc::new(std::sync::Mutex::new(Vec::<Value>::new()));let debounce_state=debounce_values.clone();let debounce_target=AxEventTarget::new("debounce-target",move|value,_|{debounce_state.lock().unwrap().push(value.clone());Ok(value)});let mut debounce_runtime=AxEventRuntime::new(vec![AxEventRoute{id:"debounce-route".into(),action:"wake".into(),r#match:json!({"types":["event.debounce"]}),target_id:Some("debounce-target".into()),require_authenticated:false,ordering:"strict".into(),debounce_ms:250,instance_key:None}],json!({"coalesceLatestRoutes":["debounce-route"]}))?;debounce_runtime.set_clock(debounce_clock.clone());debounce_runtime.register_target(debounce_target);debounce_runtime.start()?;debounce_runtime.publish(make_event("debounce-1","event.debounce",json!({"revision":1}),vec![]),"anonymous","untrusted")?;debounce_runtime.publish(make_event("debounce-2","event.debounce",json!({"revision":2}),vec![]),"anonymous","untrusted")?;debounce_runtime.publish(make_event("debounce-2","event.debounce",json!({"revision":3}),vec![]),"anonymous","untrusted")?;if !debounce_values.lock().unwrap().is_empty()||debounce_runtime.next_due_at()!=Some(2_250){return Err(AxError::new("fixture","event debounce scheduling mismatch"))}debounce_clock.advance(250);debounce_runtime.run_due();if *debounce_values.lock().unwrap()!=vec![json!({"revision":2})]{return Err(AxError::new("fixture","event latest-value coalescing mismatch"))}
+            debounce_runtime.publish(make_event("due","event.debounce",json!({"revision":4}),vec![]),"anonymous","untrusted")?;
+            debounce_clock.advance(250);
+            debounce_runtime.publish(make_event("new","event.debounce",json!({"revision":5}),vec![]),"anonymous","untrusted")?;
+            expect_json_equal("event deadline closes replacement window", &json!(debounce_values.lock().unwrap().len()), &json!(2))?;
+            debounce_clock.advance(250);
+            debounce_runtime.run_due();
+            expect_json_equal("event delivery after boundary", &json!(*debounce_values.lock().unwrap()), &json!([{"revision":2},{"revision":4},{"revision":5}]))?;
+            let mut delayed = AxEventRuntime::new(vec![AxEventRoute {
+                id: "delay".into(), action: "observe".into(), r#match: json!({}), target_id: None,
+                require_authenticated: false, ordering: "strict".into(), debounce_ms: 100, instance_key: None
+            }], json!({}))?;
+            delayed.set_clock(debounce_clock.clone());
+            delayed.start()?;
+            let mut original = make_event("same","event.delay",json!({}),vec![]);
+            delayed.publish(original.clone(),"anonymous","untrusted")?;
+            debounce_clock.advance(50);
+            if !delayed.publish(original.clone(),"anonymous","untrusted")?.duplicate {
+                return Err(AxError::new("fixture","missing event duplicate receipt"));
+            }
+            delayed.publish(make_event("distinct","event.delay",json!({}),vec![]),"anonymous","untrusted")?;
+            delayed.publish(original.clone(),"other","untrusted")?;
+            original.source = "test://other".into();
+            delayed.publish(original,"anonymous","untrusted")?;
+            debounce_clock.advance(50);
+            expect_json_equal("event original deadline", &json!(delayed.run_due()), &json!(1))?;
+            debounce_clock.advance(50);
+            expect_json_equal("event delay and identity isolation", &json!(delayed.run_due()), &json!(3))?;
 
             let capacity_target=AxEventTarget::new("capacity-target",|value,_|Ok(value));let mut capacity_runtime=AxEventRuntime::new(vec![AxEventRoute{id:"capacity-route".into(),action:"wake".into(),r#match:json!({"types":["event.capacity"]}),target_id:Some("capacity-target".into()),require_authenticated:false,ordering:"strict".into(),debounce_ms:0,instance_key:None}],json!({"maxEnvelopeBytes":16}))?;capacity_runtime.register_target(capacity_target);capacity_runtime.start()?;if capacity_runtime.publish(make_event("capacity-1","event.capacity",json!({"payload":"too-large"}),vec![]),"anonymous","untrusted").is_ok(){return Err(AxError::new("fixture","event envelope backpressure mismatch"))}
 
@@ -13049,8 +13085,12 @@ fn run_flow_mermaid_fixture(fixture: &Value) -> AxResult<()> {
     }
     let document = fixture.get("document").and_then(Value::as_str).unwrap_or("");
     let first = flow_with_bindings(document, bindings.clone());
+    if let Some(dir) = fixture.get("expected_direction") {
+        let ast = core_value_to_json(&_flow_mermaid_parse(&[CoreValue::from(document)])?);
+        expect_json_equal("flow mermaid direction", &ast["direction"], dir)?;
+    }
     let expected = fixture.get("expected_rerendered").or_else(|| fixture.get("expected_rendered")).unwrap_or(&Value::Null);
-    expect_json_equal("flow mermaid render", &Value::String(first.to_string()), expected)?;
+    expect_json_equal("flow mermaid render", &Value::String(first.to_string()), &fixture["expected_rendered"])?;
     let second = flow_with_bindings(&first.to_string(), bindings);
     expect_json_equal("flow mermaid canonical roundtrip", &Value::String(second.to_string()), expected)?;
     if operation == "forward" {
@@ -19333,7 +19373,11 @@ fn run_flow_cache_sequence_fixture(fixture: &Value) -> AxResult<()> {
     let caching_function = fixture_caching_function(fixture, &reads, &writes);
     let cache_in = fixture.get("cache_in").and_then(Value::as_str).unwrap_or("call");
     let mut program = AxFlow { state: conformance_build_flow_state(fixture)?, execution_context: None, runtime_hooks: AxRuntimeHooks::default() };
-    let mut client = FixtureClient::scripted(
+    let mut alternate = FixtureClient::scripted(
+        fixture.get("alternate_responses").and_then(Value::as_array).cloned().unwrap_or_default(),
+        fixture.get("features").cloned().unwrap_or_else(router_default_features),
+    );
+    let mut primary = FixtureClient::scripted(
         fixture.get("responses").and_then(Value::as_array).cloned().unwrap_or_default(),
         fixture.get("features").cloned().unwrap_or_else(router_default_features),
     );
@@ -19343,8 +19387,12 @@ fn run_flow_cache_sequence_fixture(fixture: &Value) -> AxResult<()> {
         set_caching_function(Some(caching_function.clone()));
     }
     for call in fixture.get("calls").and_then(Value::as_array).into_iter().flatten() {
+        let client = if call["alternate"] == true { &mut alternate } else { &mut primary };
         let before = client.requests.len();
-        let mut options = AxForwardOptions::from(json!({}));
+        let mut options = AxForwardOptions::from(match call.get("model") {
+            Some(model) => json!({"model": model}),
+            None => json!({}),
+        });
         if call.get("control").and_then(Value::as_bool).unwrap_or(false) {
             options = options.with_control(run_control());
         }
@@ -19358,8 +19406,8 @@ fn run_flow_cache_sequence_fixture(fixture: &Value) -> AxResult<()> {
         let call_function = (cache_in == "call").then(|| caching_function.clone());
         if call.get("kind").and_then(Value::as_str) == Some("streaming_forward") {
             let result = match call_function {
-                Some(call_function) => program.streaming_forward_with_caching_function(&mut client, input, options, call_function),
-                None => program.streaming_forward(&mut client, input, options),
+                Some(call_function) => program.streaming_forward_with_caching_function(client, input, options, call_function),
+                None => program.streaming_forward(client, input, options),
             };
             let (output, deltas) = match result {
                 Ok(deltas) => (
@@ -19371,8 +19419,8 @@ fn run_flow_cache_sequence_fixture(fixture: &Value) -> AxResult<()> {
             calls.record(output, deltas, client.requests.len() - before);
         } else {
             let result = match call_function {
-                Some(call_function) => program.forward_with_caching_function(&mut client, input, options, call_function),
-                None => program.forward_with_options(&mut client, input, options),
+                Some(call_function) => program.forward_with_caching_function(client, input, options, call_function),
+                None => program.forward_with_options(client, input, options),
             };
             calls.record(result, Value::Null, client.requests.len() - before);
         }
@@ -19380,7 +19428,7 @@ fn run_flow_cache_sequence_fixture(fixture: &Value) -> AxResult<()> {
     set_caching_function(previous_global);
     let reads = reads.lock().unwrap().len();
     let writes = writes.lock().unwrap().clone();
-    expect_cache_sequence(fixture, "flow cache sequence", calls, client.requests.len(), reads, writes)
+    expect_cache_sequence(fixture, "flow cache sequence", calls, primary.requests.len() + alternate.requests.len(), reads, writes)
 }
 
 // Ask for turn records when the fixture pins them or the callback's error.
@@ -20488,6 +20536,12 @@ fn expect_transport_request_subset(
         expect_json_subset(&format!("transport request {index}"), actual, expected)?;
     }
     let expected = fixture.get("expected_transport_request");
+    for key in fixture.get("expected_transport_absent").and_then(Value::as_array).into_iter().flatten() {
+        let path = key.as_str().unwrap_or_default();
+        if requests.first().map_or(true, |r| json_path_exists(r, path)) {
+            return Err(AxError::new("fixture", format!("expected transport request without {path}")));
+        }
+    }
     let expected_absent = fixture.get("expected_transport_json_absent");
     let expected_wire = fixture
         .get("expected_transport_wire_json_contains")
@@ -20851,15 +20905,7 @@ fn json_contains(actual: &Value, expected: &Value) -> bool {
                 .map(|actual| json_contains(actual, value))
                 .unwrap_or(false)
         }),
-        (Value::Array(actual), Value::Array(expected)) => {
-            actual.len() >= expected.len()
-                && expected.iter().enumerate().all(|(index, value)| {
-                    actual
-                        .get(index)
-                        .map(|actual| json_contains(actual, value))
-                        .unwrap_or(false)
-                })
-        }
+        (Value::Array(_), Value::Array(_)) => wire_json_equal(actual, expected),
         (Value::Number(actual), Value::Number(expected)) => match (actual.as_f64(), expected.as_f64()) {
             (Some(actual), Some(expected)) => (actual - expected).abs() <= 1e-9,
             _ => actual == expected,

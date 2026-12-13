@@ -606,7 +606,7 @@ pub trait AxEventStore { fn enqueue(&mut self,event:AxEventEnvelope,commands:Vec
 #[derive(Debug,Clone)] struct AxEventDelivery { event:AxEventEnvelope,command:AxEventCommand,identity_scope:String,trust:String,status:String,run_id:Option<String>,available_at:i64,sequence:u64,size:usize,attempt:usize }
 pub struct AxInMemoryEventStore { deliveries:HashMap<String,AxEventDelivery>,pub runs:HashMap<String,AxEventRun>,pub dead_letters:HashMap<String,AxEventDeadLetter>,pub continuations:HashMap<String,AxEventContinuation>,pub program_state:HashMap<String,Value>,clock:Arc<dyn AxEventClock>,max_pending:usize,max_queued_bytes:usize,max_envelope_bytes:usize,publish_timeout_ms:i64,queued_bytes:usize,sequence:u64 }
 impl Default for AxInMemoryEventStore{fn default()->Self{Self::new(Arc::new(AxSystemEventClock),&json!({}))}}
-impl AxInMemoryEventStore{fn new(clock:Arc<dyn AxEventClock>,options:&Value)->Self{Self{deliveries:HashMap::new(),runs:HashMap::new(),dead_letters:HashMap::new(),continuations:HashMap::new(),program_state:HashMap::new(),clock,max_pending:options.get("maxPending").and_then(Value::as_u64).unwrap_or(10_000)as usize,max_queued_bytes:options.get("maxQueuedBytes").and_then(Value::as_u64).unwrap_or(64*1024*1024)as usize,max_envelope_bytes:options.get("maxEnvelopeBytes").and_then(Value::as_u64).unwrap_or(1024*1024)as usize,publish_timeout_ms:options.get("publishTimeoutMs").and_then(Value::as_i64).unwrap_or(5_000),queued_bytes:0,sequence:0}}fn enqueue_at(&mut self,event:AxEventEnvelope,commands:Vec<AxEventCommand>,available_at:i64)->AxResult<()>{let size=serde_json::to_vec(&event)?.len();if size>self.max_envelope_bytes{return Err(AxError::new("event",format!("event envelope exceeds {} bytes",self.max_envelope_bytes)))}let fresh=commands.into_iter().filter(|command|!self.deliveries.contains_key(&format!("{}:{}",command.route_id,event.id))).collect::<Vec<_>>();let deadline=self.clock.now()+self.publish_timeout_ms;while !fresh.is_empty()&&(self.deliveries.values().filter(|value|value.status=="queued").count()+fresh.len()>self.max_pending||self.queued_bytes+size*fresh.len()>self.max_queued_bytes){let remaining=deadline-self.clock.now();if remaining<=0{return Err(AxError::new("event","AxEventBackpressureError: event inbox capacity timed out"))}self.clock.sleep(remaining.min(50),None);}for command in fresh{self.sequence+=1;let id=format!("{}:{}",command.route_id,event.id);self.deliveries.insert(id,AxEventDelivery{event:event.clone(),command,identity_scope:"anonymous".into(),trust:"untrusted".into(),status:"queued".into(),run_id:None,available_at,sequence:self.sequence,size,attempt:0});self.queued_bytes+=size;}Ok(())}fn release(&mut self,id:&str){if let Some(value)=self.deliveries.get_mut(id){self.queued_bytes=self.queued_bytes.saturating_sub(value.size);value.size=0}}fn requeue(&mut self,id:&str,available_at:i64){if let Some(value)=self.deliveries.get_mut(id){value.status="queued".into();value.available_at=available_at;value.size=serde_json::to_vec(&value.event).map(|data|data.len()).unwrap_or(0);self.queued_bytes+=value.size}}}
+impl AxInMemoryEventStore{fn new(clock:Arc<dyn AxEventClock>,options:&Value)->Self{Self{deliveries:HashMap::new(),runs:HashMap::new(),dead_letters:HashMap::new(),continuations:HashMap::new(),program_state:HashMap::new(),clock,max_pending:options.get("maxPending").and_then(Value::as_u64).unwrap_or(10_000)as usize,max_queued_bytes:options.get("maxQueuedBytes").and_then(Value::as_u64).unwrap_or(64*1024*1024)as usize,max_envelope_bytes:options.get("maxEnvelopeBytes").and_then(Value::as_u64).unwrap_or(1024*1024)as usize,publish_timeout_ms:options.get("publishTimeoutMs").and_then(Value::as_i64).unwrap_or(5_000),queued_bytes:0,sequence:0}}fn enqueue_at(&mut self,event:AxEventEnvelope,commands:Vec<AxEventCommand>,available_at:i64)->AxResult<()>{let size=serde_json::to_vec(&event)?.len();if size>self.max_envelope_bytes{return Err(AxError::new("event",format!("event envelope exceeds {} bytes",self.max_envelope_bytes)))}let fresh=commands.into_iter().filter(|command|!self.deliveries.contains_key(&command.idempotency_key.clone())).collect::<Vec<_>>();let deadline=self.clock.now()+self.publish_timeout_ms;while !fresh.is_empty()&&(self.deliveries.values().filter(|value|value.status=="queued").count()+fresh.len()>self.max_pending||self.queued_bytes+size*fresh.len()>self.max_queued_bytes){let remaining=deadline-self.clock.now();if remaining<=0{return Err(AxError::new("event","AxEventBackpressureError: event inbox capacity timed out"))}self.clock.sleep(remaining.min(50),None);}for command in fresh{self.sequence+=1;let id=command.idempotency_key.clone();self.deliveries.insert(id,AxEventDelivery{event:event.clone(),command,identity_scope:"anonymous".into(),trust:"untrusted".into(),status:"queued".into(),run_id:None,available_at,sequence:self.sequence,size,attempt:0});self.queued_bytes+=size;}Ok(())}fn release(&mut self,id:&str){if let Some(value)=self.deliveries.get_mut(id){self.queued_bytes=self.queued_bytes.saturating_sub(value.size);value.size=0}}fn requeue(&mut self,id:&str,available_at:i64){if let Some(value)=self.deliveries.get_mut(id){value.status="queued".into();value.available_at=available_at;value.size=serde_json::to_vec(&value.event).map(|data|data.len()).unwrap_or(0);self.queued_bytes+=value.size}}}
 impl AxEventStore for AxInMemoryEventStore { fn enqueue(&mut self,event:AxEventEnvelope,commands:Vec<AxEventCommand>)->AxResult<()>{let now=self.clock.now();self.enqueue_at(event,commands,now)} }
 pub struct AxEventRuntime { pub routes:Vec<AxEventRoute>,pub options:Value,pub descriptor:Value,pub store:AxInMemoryEventStore,clock:Arc<dyn AxEventClock>,targets:HashMap<String,AxEventTarget>,active:HashMap<String,AxEventCancellationToken>,started:bool,max_attempts:usize,retry_backoff_ms:i64 }
 impl AxEventRuntime {
@@ -624,12 +624,67 @@ impl AxEventRuntime {
         let value=crate::event_route_commands(&[crate::core_value_from_json(&event_json),crate::core_value_from_json(&routes_json),crate::core_value_from_json(&json!(identity_scope)),crate::core_value_from_json(&json!(trust))])?;
         let mut command_json=crate::core_value_to_json(&value);if let Some(items)=command_json.as_array_mut(){for item in items{if let Some(object)=item.as_object_mut(){for field in ["instanceKey","idempotencyKey"]{if object.get(field).map_or(true,Value::is_null){object.insert(field.into(),json!(""));}}}}}let mut commands:Vec<AxEventCommand>=serde_json::from_value(command_json)?;for command in &mut commands{if let Some(path_value)=self.routes.iter().find(|route|route.id==command.route_id).and_then(|route|route.instance_key.as_ref()){let path:AxEventPath=serde_json::from_value(path_value.clone())?;let resolved=event_resolve_path_value(&path,event,identity_scope,trust,None);if resolved.is_null(){return Err(AxError::new("event",format!("route {} instance key was not present",command.route_id)))}command.instance_key=resolved.as_str().map(str::to_string).unwrap_or_else(||resolved.to_string());}}Ok(commands)
     }
-    pub fn publish(&mut self,event:AxEventEnvelope,identity_scope:&str,trust:&str)->AxResult<AxEventPublishReceipt>{if !self.started{return Err(AxError::new("event","AxEventRuntime must be started first"))}let commands=self.plan(&event,identity_scope,trust)?;let ids=commands.iter().map(|c|format!("{}:{}",c.route_id,event.id)).collect::<Vec<_>>();let duplicate=!ids.is_empty()&&ids.iter().all(|id|self.store.deliveries.contains_key(id));for command in &commands{let debounce=self.routes.iter().find(|route|route.id==command.route_id).map(|route|route.debounce_ms).unwrap_or(0);if debounce>0{let coalesced=self.store.deliveries.iter().filter(|(_,old)|old.status=="queued"&&old.command.route_id==command.route_id&&old.command.target_id==command.target_id&&old.command.instance_key==command.instance_key).map(|(id,_)|id.clone()).collect::<Vec<_>>();for id in coalesced{if let Some(old)=self.store.deliveries.get_mut(&id){old.status="coalesced".into()}self.store.release(&id);}}self.store.enqueue_at(event.clone(),vec![command.clone()],self.clock.now()+debounce)?;}for id in &ids{if let Some(delivery)=self.store.deliveries.get_mut(id){delivery.identity_scope=identity_scope.into();delivery.trust=trust.into()}}if !duplicate{self.run_due();}Ok(AxEventPublishReceipt{event_id:event.id,accepted:true,duplicate,durability:"volatile".into(),delivery_ids:ids})}
-    pub fn next_due_at(&self)->Option<i64>{self.store.deliveries.values().filter(|value|value.status=="queued").map(|value|value.available_at).min()}
-    fn strict_delivery_eligible(&self,candidate:&AxEventDelivery)->bool{let descriptor=|value:&AxEventDelivery|{let ordering=self.routes.iter().find(|route|route.id==value.command.route_id).map(|route|route.ordering.as_str()).unwrap_or("strict");json!({"sequence":value.sequence,"targetId":value.command.target_id,"instanceKey":value.command.instance_key,"status":value.status,"ordering":ordering})};let deliveries=Value::Array(self.store.deliveries.values().map(descriptor).collect());crate::event_strict_delivery_eligible(&[crate::core_value_from_json(&descriptor(candidate)),crate::core_value_from_json(&deliveries)]).map(|value|crate::core_value_to_json(&value).as_bool().unwrap_or(false)).unwrap_or(false)}
+    pub fn publish(&mut self, event: AxEventEnvelope, identity_scope: &str, trust: &str) -> AxResult<AxEventPublishReceipt> {
+        if !self.started { return Err(AxError::new("event","AxEventRuntime must be started first")); }
+        let commands = self.plan(&event, identity_scope, trust)?;
+        let ids: Vec<_> = commands.iter().map(|c| c.idempotency_key.clone()).collect();
+        let now = self.clock.now();
+        let deadline = now + self.store.publish_timeout_ms;
+        let size = serde_json::to_vec(&event)?.len();
+        loop {
+            let requests: Vec<_> = commands.iter().map(|c| {
+                let delay = self.routes.iter().find(|r|r.id==c.route_id).map_or(0,|r|r.debounce_ms);
+                json!({"id":c.idempotency_key,"route":c.route_id,"instance":c.instance_key,"scope":identity_scope,
+                       "target":c.target_id,"delay":delay,"duplicate":self.store.deliveries.contains_key(&c.idempotency_key)})
+            }).collect();
+            let queued: Vec<_> = self.store.deliveries.iter().filter(|(_,d)|d.status=="queued").map(|(id,d)|
+                json!({"id":id,"route":d.command.route_id,"scope":d.identity_scope,"instance":d.command.instance_key,
+                       "target":d.command.target_id,"size":d.size,"availableAt":d.available_at,"attempt":d.attempt})
+            ).collect();
+            let limits = json!({"size":size,"queuedBytes":self.store.queued_bytes,"maxPending":self.store.max_pending,
+                "maxQueuedBytes":self.store.max_queued_bytes,"maxEnvelopeBytes":self.store.max_envelope_bytes,
+                "coalesceLatestRoutes":self.options.get("coalesceLatestRoutes").cloned().unwrap_or_else(||json!([]))});
+            let plan = crate::core_value_to_json(&crate::_event_publish_plan(&[
+                crate::core_value_from_json(&Value::Array(requests)),crate::core_value_from_json(&Value::Array(queued)),
+                crate::core_value_from_json(&limits),crate::core_value_from_json(&json!(now))])?);
+            if plan["accepted"] == true {
+                for key in plan["replaced"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+                    if let Some(old) = self.store.deliveries.get_mut(key) { old.status = "coalesced".into(); }
+                    self.store.release(key);
+                }
+                let mut duplicate = !ids.is_empty();
+                for c in &commands {
+                    let Some(at) = plan["schedule"][&c.idempotency_key].as_f64() else { continue };
+                    duplicate = false;
+                    self.store.enqueue_at(event.clone(),vec![c.clone()],at as i64)?;
+                    if let Some(d) = self.store.deliveries.get_mut(&c.idempotency_key) {
+                        d.identity_scope = identity_scope.into();
+                        d.trust = trust.into();
+                    }
+                }
+                if !duplicate { self.run_due(); }
+                return Ok(AxEventPublishReceipt{event_id:event.id,accepted:true,duplicate,durability:"volatile".into(),delivery_ids:ids});
+            }
+            if plan["reason"]=="envelope_too_large" {return Err(AxError::new("event",format!("event envelope exceeds {} bytes",self.store.max_envelope_bytes)))}
+            let remaining = deadline-self.clock.now();
+            if remaining<=0 {return Err(AxError::new("event","AxEventBackpressureError: event inbox capacity timed out"))}
+            self.clock.sleep(remaining.min(50),None);
+        }
+    }
+    pub fn next_due_at(&self) -> Option<i64> {
+        let mut next = None;
+        for delivery in self.store.deliveries.values() {
+            if delivery.status == "queued" && next.map_or(true, |at| delivery.available_at < at)
+                && self.strict_delivery_eligible(delivery) {
+                next = Some(delivery.available_at);
+            }
+        }
+        next
+    }
+    fn strict_delivery_eligible(&self,candidate:&AxEventDelivery)->bool{let descriptor=|value:&AxEventDelivery|{let ordering=self.routes.iter().find(|route|route.id==value.command.route_id).map(|route|route.ordering.as_str()).unwrap_or("strict");json!({"scope":value.identity_scope,"sequence":value.sequence,"targetId":value.command.target_id,"instanceKey":value.command.instance_key,"status":value.status,"ordering":ordering})};let deliveries=Value::Array(self.store.deliveries.values().map(descriptor).collect());crate::event_strict_delivery_eligible(&[crate::core_value_from_json(&descriptor(candidate)),crate::core_value_from_json(&deliveries)]).map(|value|crate::core_value_to_json(&value).as_bool().unwrap_or(false)).unwrap_or(false)}
     pub fn run_due(&mut self)->usize{let mut processed=0;loop{let due=self.store.deliveries.iter().filter(|(_,value)|value.status=="queued"&&value.available_at<=self.clock.now()&&self.strict_delivery_eligible(value)).min_by_key(|(_,value)|(value.available_at,value.sequence)).map(|(id,_)|id.clone());let Some(id)=due else{return processed};let delivery=self.store.deliveries.get(&id).cloned().unwrap();if let Some(value)=self.store.deliveries.get_mut(&id){value.status="running".into()}self.store.release(&id);self.dispatch(delivery.event,delivery.command,&delivery.identity_scope,&delivery.trust);processed+=1}}
     fn dispatch(&mut self,event:AxEventEnvelope,command:AxEventCommand,identity_scope:&str,trust:&str){
-        let delivery_id=format!("{}:{}",command.route_id,event.id);
+        let delivery_id=command.idempotency_key.clone();
         let mut target_id=command.target_id.clone();
         let continuation=if command.action=="resume"{
             let found=self.find_continuation(&event.correlation,identity_scope);
@@ -639,7 +694,7 @@ impl AxEventRuntime {
         if command.action=="observe"||command.action=="invalidate"{if let Some(d)=self.store.deliveries.get_mut(&delivery_id){d.status="succeeded".into()}return}
         let Some(target_id)=target_id else{self.dead_letter(&delivery_id,None,"unknown_target",None);return};
         let Some(target)=self.targets.get(&target_id).cloned()else{self.dead_letter(&delivery_id,None,&format!("unknown_target:{target_id}"),None);return};
-        let run_id=self.store.deliveries.get(&delivery_id).and_then(|value|value.run_id.clone()).unwrap_or_else(||format!("run:{}:{}",delivery_id,self.store.runs.len()+1));
+        let run_id=self.store.deliveries.get(&delivery_id).and_then(|value|value.run_id.clone()).unwrap_or_else(||format!("run:{}:{}:{}",command.route_id,event.id,self.store.runs.len()+1));
         let mut run=self.store.runs.get(&run_id).cloned().unwrap_or_else(||AxEventRun{id:run_id.clone(),delivery_id:delivery_id.clone(),route_id:command.route_id.clone(),target_id:Some(target_id.clone()),instance_key:command.instance_key.clone(),status:"queued".into(),attempt:0,output:None,error:None,continuation_ids:vec![]});
         if let Some(delivery)=self.store.deliveries.get_mut(&delivery_id){delivery.run_id=Some(run_id.clone());delivery.attempt+=1;run.attempt=delivery.attempt}
         let token=AxEventCancellationToken::default();self.active.insert(run_id.clone(),token.clone());

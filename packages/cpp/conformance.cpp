@@ -3480,6 +3480,9 @@ static void assert_transport(Value fixture, const ScriptedTransport& transport, 
     request_index += 1;
   }
   Value expected = Core::get(fixture, "expected_transport_request");
+  for (auto key : Core::iter(Core::get(fixture, "expected_transport_absent", Value::array()))) {
+    if (transport.requests.empty() || json_path_exists(transport.requests[0], display(key))) throw AxError("fixture", "expected transport request without " + display(key));
+  }
   Value expected_absent = Core::get(fixture, "expected_transport_json_absent");
   Value expected_wire = Core::get(fixture, "expected_transport_wire_json_contains");
   if (expected.is_null() && expected_absent.is_null() && expected_wire.is_null()) return;
@@ -4561,14 +4564,17 @@ static void run_flow_cache_sequence(Value fixture) {
   std::vector<std::unique_ptr<AxFlow>> flows;
   std::vector<std::unique_ptr<AxAgent>> agents;
   AxFlow fl = build_flow(fixture, programs, flows, agents);
-  ConformanceScriptedAI client(Core::get(fixture, "responses", Value::array()));
+  ConformanceScriptedAI alternate(Core::get(fixture, "alternate_responses", Value::array()));
+  ConformanceScriptedAI primary(Core::get(fixture, "responses", Value::array()));
   AxCachingFunctionHandle call_cache = caching_function(fn);
   std::optional<FixtureGlobalCache> global;
   if (cache_in == "global") global.emplace(fn);
   CacheSequenceCalls calls;
   for (const auto& call : Core::iter(Core::get(fixture, "calls", Value::array()))) {
+    auto& client = Core::truthy(Core::get(call, "alternate")) ? alternate : primary;
     std::size_t before = client.requests.size();
     Value call_options = Value::object();
+    if (!Core::get(call, "model").is_null()) Core::set(call_options, "model", Core::get(call, "model"));
     if (cache_in == "call") Core::set(call_options, "caching_function", call_cache.value());
     std::optional<AxRunControl> control;
     if (Core::truthy(Core::get(call, "control", false))) {
@@ -4598,7 +4604,7 @@ static void run_flow_cache_sequence(Value fixture) {
     Core::append(calls.requests, Value(static_cast<double>(client.requests.size() - before)));
   }
   global.reset();
-  assert_cache_sequence(fixture, "flow cache sequence", calls, client.requests.size(), *cache);
+  assert_cache_sequence(fixture, "flow cache sequence", calls, primary.requests.size() + alternate.requests.size(), *cache);
 }
 
 // String(x) and JSON.stringify(x) for numbers parsed from text with strtod,
@@ -4721,8 +4727,11 @@ static void run_flow_mermaid(Value fixture) {
     return;
   }
   AxFlow first(display(Core::get(fixture, "document")), bindings);
+  if (!Core::get(fixture, "expected_direction").is_null()) {
+    assert_equal(Core::get(Core::_flow_mermaid_parse(Core::get(fixture, "document")), "direction"), Core::get(fixture, "expected_direction"), "flow mermaid direction");
+  }
   Value expected = Core::get(fixture, "expected_rerendered", Core::get(fixture, "expected_rendered"));
-  assert_equal(first.str(), expected, "flow mermaid render");
+  assert_equal(first.str(), Core::get(fixture, "expected_rendered"), "flow mermaid render");
   AxFlow second(first.str(), bindings);
   assert_equal(second.str(), expected, "flow mermaid canonical roundtrip");
   if (operation == "forward") {
@@ -4949,9 +4958,30 @@ static void run_kind(Value fixture) {
       auto make_event=[](std::string id,std::string type,Value data){AxEventEnvelope value;value.id=std::move(id);value.source="test://axevent";value.type=std::move(type);value.data=std::move(data);return value;};
       int retry_calls=0;auto retry_clock=std::make_shared<AxManualEventClock>(1000);AxEventTarget retry_target;retry_target.id="retry-target";retry_target.retrySafety="idempotent";retry_target.invoke=[&](Value,const AxEventInvocationContext&){if(++retry_calls==1)throw std::runtime_error("retry once");return object({{"attempt",retry_calls}});};AxEventRuntime retry_runtime({AxEventRoute{"retry-route","wake",object({{"types",array({"event.retry"})}}),"retry-target"}});retry_runtime.clock(retry_clock).register_target(std::move(retry_target)).start();retry_runtime.publish(make_event("retry-1","event.retry",Value::object()));auto retry_run=retry_runtime.get_run("run:retry-route:retry-1:1");if(!retry_run||retry_run->attempt!=1||retry_run->status!="queued"||retry_runtime.next_due_at()!=2000)throw AxError("fixture","event delayed retry mismatch");retry_clock->advance(1000);retry_runtime.run_due();retry_run=retry_runtime.get_run("run:retry-route:retry-1:1");if(!retry_run||retry_run->attempt!=2||retry_run->status!="succeeded")throw AxError("fixture","event retry dispatch mismatch");
 
-      std::vector<std::string> strict_calls;auto strict_clock=std::make_shared<AxManualEventClock>(1000);AxEventTarget strict_target;strict_target.id="strict-target";strict_target.retrySafety="idempotent";strict_target.invoke=[&](Value value,const AxEventInvocationContext&){auto name=display(Core::get(value,"name",""));strict_calls.push_back(name);if(name=="first"&&strict_calls.size()==1)throw std::runtime_error("retry first");return value;};AxEventRuntime strict_runtime({AxEventRoute{"strict-route","wake",object({{"types",array({"event.strict"})}}),"strict-target"}});strict_runtime.clock(strict_clock).register_target(std::move(strict_target)).start();strict_runtime.publish(make_event("strict-1","event.strict",object({{"name","first"}})));strict_runtime.publish(make_event("strict-2","event.strict",object({{"name","second"}})));if(strict_calls!=std::vector<std::string>{"first"})throw AxError("fixture","event strict ordering while retry waits mismatch");strict_clock->advance(1000);strict_runtime.run_due();if(strict_calls!=std::vector<std::string>({"first","first","second"}))throw AxError("fixture","event strict retry release ordering mismatch");
+      std::vector<std::string> strict_calls;auto strict_clock=std::make_shared<AxManualEventClock>(1000);AxEventTarget strict_target;strict_target.id="strict-target";strict_target.retrySafety="idempotent";strict_target.invoke=[&](Value value,const AxEventInvocationContext&){auto name=display(Core::get(value,"name",""));strict_calls.push_back(name);if(name=="first"&&strict_calls.size()==1)throw std::runtime_error("retry first");return value;};AxEventRuntime strict_runtime({AxEventRoute{"strict-route","wake",object({{"types",array({"event.strict"})}}),"strict-target"}},object({{"coalesceLatestRoutes",array({"strict-route"})}}));strict_runtime.clock(strict_clock).register_target(std::move(strict_target)).start();strict_runtime.publish(make_event("strict-1","event.strict",object({{"name","first"}})));strict_runtime.publish(make_event("strict-2","event.strict",object({{"name","second"}})));if(strict_calls!=std::vector<std::string>{"first"})throw AxError("fixture","event strict ordering while retry waits mismatch");assert_equal(strict_runtime.next_due_at(),2000,"event strict retry deadline");strict_clock->advance(1000);strict_runtime.run_due();if(strict_calls!=std::vector<std::string>({"first","first","second"}))throw AxError("fixture","event strict retry release ordering mismatch");
 
-      auto debounce_clock=std::make_shared<AxManualEventClock>(2000);Value debounce_values=Value::array();AxEventTarget debounce_target;debounce_target.id="debounce-target";debounce_target.invoke=[&](Value value,const AxEventInvocationContext&){Core::append(debounce_values,value);return value;};AxEventRuntime debounce_runtime({AxEventRoute{"debounce-route","wake",object({{"types",array({"event.debounce"})}}),"debounce-target",false,"strict",250}});debounce_runtime.clock(debounce_clock).register_target(std::move(debounce_target)).start();debounce_runtime.publish(make_event("debounce-1","event.debounce",object({{"revision",1}})));debounce_runtime.publish(make_event("debounce-2","event.debounce",object({{"revision",2}})));if(!Core::iter(debounce_values).empty()||debounce_runtime.next_due_at()!=2250)throw AxError("fixture","event debounce scheduling mismatch");debounce_clock->advance(250);debounce_runtime.run_due();assert_equal(debounce_values,array({object({{"revision",2}})}),"event latest-value coalescing");
+      auto debounce_clock=std::make_shared<AxManualEventClock>(2000);Value debounce_values=Value::array();AxEventTarget debounce_target;debounce_target.id="debounce-target";debounce_target.invoke=[&](Value value,const AxEventInvocationContext&){Core::append(debounce_values,value);return value;};AxEventRuntime debounce_runtime({AxEventRoute{"debounce-route","wake",object({{"types",array({"event.debounce"})}}),"debounce-target",false,"strict",250}},object({{"coalesceLatestRoutes",array({"debounce-route"})}}));debounce_runtime.clock(debounce_clock).register_target(std::move(debounce_target)).start();debounce_runtime.publish(make_event("debounce-1","event.debounce",object({{"revision",1}})));debounce_runtime.publish(make_event("debounce-2","event.debounce",object({{"revision",2}})));debounce_runtime.publish(make_event("debounce-2","event.debounce",object({{"revision",3}})));if(!Core::iter(debounce_values).empty()||debounce_runtime.next_due_at()!=2250)throw AxError("fixture","event debounce scheduling mismatch");debounce_clock->advance(250);debounce_runtime.run_due();assert_equal(debounce_values,array({object({{"revision",2}})}),"event latest-value coalescing");
+      debounce_runtime.publish(make_event("due","event.debounce",object({{"revision",4}})));
+      debounce_clock->advance(250);
+      debounce_runtime.publish(make_event("new","event.debounce",object({{"revision",5}})));
+      assert_equal(static_cast<int>(Core::iter(debounce_values).size()), 2, "event deadline closes replacement window");
+      debounce_clock->advance(250);
+      debounce_runtime.run_due();
+      assert_equal(debounce_values,array({object({{"revision",2}}),object({{"revision",4}}),object({{"revision",5}})}),"event delivery after boundary");
+      AxEventRuntime delayed({AxEventRoute{"delay","observe",Value::object(),"",false,"strict",100}});
+      delayed.clock(debounce_clock).start();
+      auto original = make_event("same", "event.delay", Value::object());
+      delayed.publish(original);
+      debounce_clock->advance(50);
+      assert_equal(delayed.publish(original).duplicate, true, "event duplicate receipt");
+      delayed.publish(make_event("distinct", "event.delay", Value::object()));
+      delayed.publish(original, "other");
+      original.source = "test://other";
+      delayed.publish(original);
+      debounce_clock->advance(50);
+      assert_equal(delayed.run_due(), 1, "event original deadline");
+      debounce_clock->advance(50);
+      assert_equal(delayed.run_due(), 3, "event delay and identity isolation");
 
       bool capacity_rejected=false;try{AxEventRuntime capacity_runtime({AxEventRoute{"capacity-route","wake",object({{"types",array({"event.capacity"})}}),"capacity-target"}});capacity_runtime.limits(10000,64L*1024*1024,16).register_target(AxEventTarget{"capacity-target",[](Value value,const AxEventInvocationContext&){return value;}}).start();capacity_runtime.publish(make_event("capacity-1","event.capacity",object({{"payload","too-large"}})));}catch(const std::exception&){capacity_rejected=true;}if(!capacity_rejected)throw AxError("fixture","event envelope backpressure mismatch");
 

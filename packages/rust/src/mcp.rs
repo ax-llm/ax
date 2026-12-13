@@ -2740,7 +2740,7 @@ impl AxInMemoryEventStore {
             .filter(|command| {
                 !self
                     .deliveries
-                    .contains_key(&format!("{}:{}", command.route_id, event.id))
+                    .contains_key(&command.idempotency_key.clone())
             })
             .collect::<Vec<_>>();
         let deadline = self.clock.now() + self.publish_timeout_ms;
@@ -2765,7 +2765,7 @@ impl AxInMemoryEventStore {
         }
         for command in fresh {
             self.sequence += 1;
-            let id = format!("{}:{}", command.route_id, event.id);
+            let id = command.idempotency_key.clone();
             self.deliveries.insert(
                 id,
                 AxEventDelivery {
@@ -2933,69 +2933,95 @@ impl AxEventRuntime {
             ));
         }
         let commands = self.plan(&event, identity_scope, trust)?;
-        let ids = commands
-            .iter()
-            .map(|c| format!("{}:{}", c.route_id, event.id))
-            .collect::<Vec<_>>();
-        let duplicate =
-            !ids.is_empty() && ids.iter().all(|id| self.store.deliveries.contains_key(id));
-        for command in &commands {
-            let debounce = self
-                .routes
-                .iter()
-                .find(|route| route.id == command.route_id)
-                .map(|route| route.debounce_ms)
-                .unwrap_or(0);
-            if debounce > 0 {
-                let coalesced = self
-                    .store
-                    .deliveries
-                    .iter()
-                    .filter(|(_, old)| {
-                        old.status == "queued"
-                            && old.command.route_id == command.route_id
-                            && old.command.target_id == command.target_id
-                            && old.command.instance_key == command.instance_key
-                    })
-                    .map(|(id, _)| id.clone())
-                    .collect::<Vec<_>>();
-                for id in coalesced {
-                    if let Some(old) = self.store.deliveries.get_mut(&id) {
-                        old.status = "coalesced".into()
+        let ids: Vec<_> = commands.iter().map(|c| c.idempotency_key.clone()).collect();
+        let now = self.clock.now();
+        let deadline = now + self.store.publish_timeout_ms;
+        let size = serde_json::to_vec(&event)?.len();
+        loop {
+            let requests: Vec<_> = commands.iter().map(|c| {
+                let delay = self.routes.iter().find(|r|r.id==c.route_id).map_or(0,|r|r.debounce_ms);
+                json!({"id":c.idempotency_key,"route":c.route_id,"instance":c.instance_key,"scope":identity_scope,
+                       "target":c.target_id,"delay":delay,"duplicate":self.store.deliveries.contains_key(&c.idempotency_key)})
+            }).collect();
+            let queued: Vec<_> = self.store.deliveries.iter().filter(|(_,d)|d.status=="queued").map(|(id,d)|
+                json!({"id":id,"route":d.command.route_id,"scope":d.identity_scope,"instance":d.command.instance_key,
+                       "target":d.command.target_id,"size":d.size,"availableAt":d.available_at,"attempt":d.attempt})
+            ).collect();
+            let limits = json!({"size":size,"queuedBytes":self.store.queued_bytes,"maxPending":self.store.max_pending,
+                "maxQueuedBytes":self.store.max_queued_bytes,"maxEnvelopeBytes":self.store.max_envelope_bytes,
+                "coalesceLatestRoutes":self.options.get("coalesceLatestRoutes").cloned().unwrap_or_else(||json!([]))});
+            let plan = crate::core_value_to_json(&crate::_event_publish_plan(&[
+                crate::core_value_from_json(&Value::Array(requests)),
+                crate::core_value_from_json(&Value::Array(queued)),
+                crate::core_value_from_json(&limits),
+                crate::core_value_from_json(&json!(now)),
+            ])?);
+            if plan["accepted"] == true {
+                for key in plan["replaced"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                {
+                    if let Some(old) = self.store.deliveries.get_mut(key) {
+                        old.status = "coalesced".into();
                     }
-                    self.store.release(&id);
+                    self.store.release(key);
                 }
+                let mut duplicate = !ids.is_empty();
+                for c in &commands {
+                    let Some(at) = plan["schedule"][&c.idempotency_key].as_f64() else {
+                        continue;
+                    };
+                    duplicate = false;
+                    self.store
+                        .enqueue_at(event.clone(), vec![c.clone()], at as i64)?;
+                    if let Some(d) = self.store.deliveries.get_mut(&c.idempotency_key) {
+                        d.identity_scope = identity_scope.into();
+                        d.trust = trust.into();
+                    }
+                }
+                if !duplicate {
+                    self.run_due();
+                }
+                return Ok(AxEventPublishReceipt {
+                    event_id: event.id,
+                    accepted: true,
+                    duplicate,
+                    durability: "volatile".into(),
+                    delivery_ids: ids,
+                });
             }
-            self.store.enqueue_at(
-                event.clone(),
-                vec![command.clone()],
-                self.clock.now() + debounce,
-            )?;
-        }
-        for id in &ids {
-            if let Some(delivery) = self.store.deliveries.get_mut(id) {
-                delivery.identity_scope = identity_scope.into();
-                delivery.trust = trust.into()
+            if plan["reason"] == "envelope_too_large" {
+                return Err(AxError::new(
+                    "event",
+                    format!(
+                        "event envelope exceeds {} bytes",
+                        self.store.max_envelope_bytes
+                    ),
+                ));
             }
+            let remaining = deadline - self.clock.now();
+            if remaining <= 0 {
+                return Err(AxError::new(
+                    "event",
+                    "AxEventBackpressureError: event inbox capacity timed out",
+                ));
+            }
+            self.clock.sleep(remaining.min(50), None);
         }
-        if !duplicate {
-            self.run_due();
-        }
-        Ok(AxEventPublishReceipt {
-            event_id: event.id,
-            accepted: true,
-            duplicate,
-            durability: "volatile".into(),
-            delivery_ids: ids,
-        })
     }
     pub fn next_due_at(&self) -> Option<i64> {
-        self.store
-            .deliveries
-            .values()
-            .filter(|value| value.status == "queued")
-            .map(|value| value.available_at)
-            .min()
+        let mut next = None;
+        for delivery in self.store.deliveries.values() {
+            if delivery.status == "queued"
+                && next.map_or(true, |at| delivery.available_at < at)
+                && self.strict_delivery_eligible(delivery)
+            {
+                next = Some(delivery.available_at);
+            }
+        }
+        next
     }
     fn strict_delivery_eligible(&self, candidate: &AxEventDelivery) -> bool {
         let descriptor = |value: &AxEventDelivery| {
@@ -3005,7 +3031,7 @@ impl AxEventRuntime {
                 .find(|route| route.id == value.command.route_id)
                 .map(|route| route.ordering.as_str())
                 .unwrap_or("strict");
-            json!({"sequence":value.sequence,"targetId":value.command.target_id,"instanceKey":value.command.instance_key,"status":value.status,"ordering":ordering})
+            json!({"scope":value.identity_scope,"sequence":value.sequence,"targetId":value.command.target_id,"instanceKey":value.command.instance_key,"status":value.status,"ordering":ordering})
         };
         let deliveries = Value::Array(self.store.deliveries.values().map(descriptor).collect());
         crate::event_strict_delivery_eligible(&[
@@ -3051,7 +3077,7 @@ impl AxEventRuntime {
         identity_scope: &str,
         trust: &str,
     ) {
-        let delivery_id = format!("{}:{}", command.route_id, event.id);
+        let delivery_id = command.idempotency_key.clone();
         let mut target_id = command.target_id.clone();
         let continuation = if command.action == "resume" {
             let found = self.find_continuation(&event.correlation, identity_scope);
@@ -3088,7 +3114,14 @@ impl AxEventRuntime {
             .deliveries
             .get(&delivery_id)
             .and_then(|value| value.run_id.clone())
-            .unwrap_or_else(|| format!("run:{}:{}", delivery_id, self.store.runs.len() + 1));
+            .unwrap_or_else(|| {
+                format!(
+                    "run:{}:{}:{}",
+                    command.route_id,
+                    event.id,
+                    self.store.runs.len() + 1
+                )
+            });
         let mut run = self
             .store
             .runs

@@ -1,6 +1,7 @@
 from __future__ import annotations
 import os
 import uuid
+import weakref
 from .session import _core_run_control_aborted
 
 from abc import ABC, abstractmethod
@@ -247,6 +248,7 @@ class AxFlow(AxProgram):
         return factory
 
     def __init__(self, options: dict[str, Any] | str | None = None, bindings: dict[str, Any] | None = None, hooks: AxRuntimeHooks | None = None):
+        self._cache_clients = {}
         if isinstance(options, str):
             normalized = _normalize_mermaid_bindings(bindings)
             self.runtime_hooks = _merge_runtime_hooks(_coerce_runtime_hooks(hooks), _runtime_hooks_from_options(normalized.get("options")))
@@ -485,6 +487,19 @@ class AxFlow(AxProgram):
         run_options = _strip_runtime_hooks(options) or {}
         _check_program_execution("flow", client, self.options, run_options, self.state.get("program_id", "root.flow"), False)
         run_options["_ax_global_decision"] = _decision_model
+        if _core_flow_caching_function(run_options) is not None:
+            # Object ids can be reused after collection. Validate the weak
+            # reference before reusing an opaque per-client cache token.
+            clients = self._cache_clients
+            key = id(client)
+            slot = clients.get(key)
+            if slot is None or slot[0]() is not client:
+                try:
+                    ref = weakref.ref(client, lambda _: clients.pop(key, None))
+                except TypeError:
+                    ref = lambda: client
+                slot = clients[key] = (ref, uuid.uuid4().hex)
+            run_options["_ax_flow_client"] = slot[1]
         lookup = _flow_cache_lookup_impl(self.state, values or {}, run_options)
         if lookup.get("hit"):
             return lookup.get("value")
@@ -1277,6 +1292,24 @@ def _flow_cache_key(flow: Any, values: Any) -> str:
     return key
 
 
+def _flow_service_scope(flow: Any, options: Any) -> str:
+    _core_coverage_mark("_flow_service_scope")
+    scope = []
+    namespace = _core_get(flow, "cache_namespace", "")
+    client = _core_get(options, "_ax_flow_client", "")
+    model = _core_get(options, "model", None)
+    policy = _flow_decision_policy(flow, options)
+    parent = _core_get(options, "_ax_flow_scope", "")
+    scope.append(namespace)
+    scope.append(client)
+    scope.append(model)
+    scope.append(policy)
+    scope.append(parent)
+    encoded = _core_json_stable_stringify(scope)
+    digest = _core_crypto_sha256_hex(encoded)
+    return digest
+
+
 def _flow_cache_lookup_impl(flow: Any, values: Any, options: Any) -> Any:
     _core_coverage_mark("_flow_cache_lookup_impl")
     empty_map = {}
@@ -1304,10 +1337,8 @@ def _flow_cache_lookup_impl(flow: Any, values: Any, options: Any) -> Any:
     else:
         pass
     digest = _flow_cache_key(flow, values)
-    namespace = _core_get(flow, "cache_namespace", "")
-    policy = _flow_decision_policy(flow, opts)
-    policy_text = _core_json_stable_stringify(policy)
-    scoped = _core_string_format("{}:{}:{}", namespace, policy_text, digest)
+    scope = _flow_service_scope(flow, opts)
+    scoped = _core_string_format("{}:{}", scope, digest)
     key = _core_crypto_sha256_hex(scoped)
     lookup["fn"] = cache_fn
     lookup["key"] = key
@@ -1471,9 +1502,9 @@ def _flow_prepare_program_node(flow: Any, step: Any, client: Any, state: Any, op
     _core_map_delete(runtime_options, "decisionModel")
     _core_map_delete(runtime_options, "decision_model")
     runtime_options["_ax_parent_decision"] = policy
-    namespace = _core_get(flow, "cache_namespace", "")
-    policy_text = _core_json_stable_stringify(policy)
-    child_scope = _core_string_format("{}:{}:{}", namespace, name, policy_text)
+    scope = _flow_service_scope(flow, options)
+    child_scope = _core_string_format("{}:{}", scope, name)
+    _core_map_delete(runtime_options, "_ax_flow_client")
     runtime_options["_ax_flow_scope"] = child_scope
     parent_path_snake = _core_get(runtime_base, "execution_path", "root")
     parent_path = _core_get(runtime_base, "executionPath", parent_path_snake)
@@ -3284,15 +3315,19 @@ def _flow_mermaid_render_ast(ast: Any, options: Any) -> str:
     header = _core_string_format("flowchart {}", direction)
     lines.append(header)
     directives = _core_get(ast, "directives", None)
-    directive_order = _core_get(ast, "directiveOrder", None)
+    directive_order = _core_get(ast, "order", None)
     percent = _core_get(ast, "percent", "")
     for id in directive_order:
-        signature_text = _core_get(directives, id, None)
-        signature = parse_signature(signature_text)
-        canonical = signature_to_string(signature)
-        prefix = _core_string_format("{}{}ax", percent, percent)
-        directive = _core_string_format("  {} {}: {}", prefix, id, canonical)
-        lines.append(directive)
+        declared = _core_map_contains(directives, id)
+        if declared:
+            signature_text = _core_get(directives, id, None)
+            signature = parse_signature(signature_text)
+            canonical = signature_to_string(signature)
+            prefix = _core_string_format("{}{}ax", percent, percent)
+            directive = _core_string_format("  {} {}: {}", prefix, id, canonical)
+            lines.append(directive)
+        else:
+            pass
     lines.append("")
     nodes = _core_get(ast, "nodes", None)
     order = _core_get(ast, "order", None)
