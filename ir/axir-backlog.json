@@ -4515,7 +4515,7 @@
       "status": "open",
       "title": "Ignore a malformed MCP SSE retry field and cap it for setTimeout",
       "createdAt": "2026-12-13",
-      "sourcePR": null,
+      "sourcePR": 1014,
       "sourceCommit": "4a759c84454da1467d309cac85080ee5bac3b437",
       "tsPaths": [
         "src/ax/mcp/transports/httpStreamTransport.ts",
