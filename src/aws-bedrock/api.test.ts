@@ -473,6 +473,34 @@ describe('AxAIBedrock Converse request mapping', () => {
     });
   });
 
+  it('sends strict native JSON schema output with GPT-6.3 Astra reasoning', async () => {
+    const model = AxAIBedrockModel.Gpt63Astra;
+    const schema = {
+      type: 'object',
+      properties: { count: { type: 'number' } },
+      required: ['count'],
+      additionalProperties: false,
+    };
+    const [, request] = await getImpl(createAI(model)).createChatReq(
+      {
+        model,
+        chatPrompt: [{ role: 'user', content: 'Return a count.' }],
+        responseFormat: { type: 'json_schema', schema },
+      },
+      { thinkingTokenBudget: 'high' }
+    );
+
+    expect(request.modelId).toBe('us.openai.gpt-6.3-astra');
+    expect(request.outputConfig?.textFormat?.structure.jsonSchema).toEqual({
+      name: 'ax_response',
+      schema: JSON.stringify(schema),
+    });
+    expect(request.additionalModelRequestFields).toEqual({
+      reasoning: { effort: 'high' },
+      text: { format: { strict: true } },
+    });
+  });
+
   it('omits GPT-6 and Haiku 5.5 temperature/topP and maps thinking budgets', async () => {
     const sent: ConverseRequest[] = [];
     const chatWith = async (

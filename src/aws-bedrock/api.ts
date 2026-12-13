@@ -768,6 +768,12 @@ class AxAIBedrockImpl
           },
         },
       };
+      if (capabilities.nativeJsonSchemaStrict) {
+        additionalModelRequestFields = {
+          ...additionalModelRequestFields,
+          text: { format: { strict: true } },
+        };
+      }
     }
 
     const toolConfig = capabilities.functions
