@@ -32,6 +32,7 @@ export enum AxAIBedrockModel {
   Gpt61Sol = 'us.openai.gpt-6.1-sol',
   Gpt62Sol = 'us.openai.gpt-6.2-sol',
   Gpt62Astra = 'us.openai.gpt-6.2-astra',
+  Gpt63Astra = 'us.openai.gpt-6.3-astra',
 }
 
 // Embed models

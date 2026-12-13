@@ -7,6 +7,10 @@ This skill helps an agent write Python code with the generated Ax package `axllm
 - Compose generators, agents, and nested flows into a workflow graph.
 - Reason about flow state, node inputs, returns, caching, and errors.
 - Use generated package examples for flow graphs and provider-backed flows.
+- Set `decisionModel` to a model key or router alias, or pass a descriptor with `model` and `provider` for adapter preflight. The per-run setting overrides the flow, then the global default. Use false to opt out. Rust uses `with_decision_model` on the flow.
+- Route only required scalar boolean, class, score and box outputs. Mixed outputs, tools and pinned models stay on their original service. A dispatch error does not trigger fallback.
+- Reuse the flow instance for cache hits. Each instance and routing policy has its own cache namespace. Explicit parallel branches read the same state and merge their results in declaration order.
+- Use `prependInputs`, `appendInputs`, `prependOutputs` and `appendOutputs` with arrays of field signature strings in extended nodes.
 
 ## Package Facts
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## [25.6.8](https://github.com/ax-llm/ax/compare/25.6.7...25.6.8) (2026-12-13)
+
+### Features
+
+* **bedrock:** support GPT-6.3 Astra on Converse ([#1012](https://github.com/ax-llm/ax/issues/1012)) ([e5ebcc2](https://github.com/ax-llm/ax/commit/e5ebcc28ba1f2ccf3d0e6d7349e901bd66954747)), closes [#1011](https://github.com/ax-llm/ax/issues/1011)
+
 ## [25.6.7](https://github.com/ax-llm/ax/compare/25.6.6...25.6.7) (2026-12-13)
 
 ### Bug Fixes
