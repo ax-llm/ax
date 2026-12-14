@@ -18,7 +18,7 @@ snippet: agent
 codeHeading: Apply the same pattern to a ledger
 api: agent
 examples: short-agents
-test: Replay an out-of-stock case and a failed lookup. Inspect which tools ran, whether the reply cites a real delivery option and whether any action happened without confirmation.
+test: Try one page and then fourteen. Interrupt the seventh read. Check which calls ran, whether the agent counted each item once and whether the service recorded exactly one approved order. A correct reply alone can hide a duplicate write.
 reading: Recursive Language Models
 reference: https://arxiv.org/abs/2512.24601
 next: workflows
@@ -29,12 +29,12 @@ guide:
     - title: "Define what counts as a useful answer."
       body: "Ask for a warehouse, an arrival date and the evidence behind the offer. Allow an explicit no-match outcome so the agent can stop when nothing qualifies."
     - title: "Expose small, read-only tools."
-      body: "Use `fn()` for order, stock and shipping lookups. Scope each call to the signed-in customer. Let runtime code filter the inventory and pass only the relevant options back to the model."
+      body: "Use `fn()` for order, stock and shipping lookups. Describe the arguments and return fields, including how to request more rows and how to recognize the last page. Scope each call to the signed-in customer."
     - title: "Keep the final action separate."
       body: "Ask the agent for a proposal. Validate price and availability again in your service after the customer approves. The agent can compare quotes without having permission to place an order."
-  experiment: "Watch a tool result change the plan"
-  setup: "Two warehouses carry the same item. West can deliver Wednesday and East can deliver Thursday. The customer needs it before Friday. Change stock and follow a possible sequence of calls."
-  insight: "When both warehouses are empty, asking for a delivery quote would waste a call. If the agent already has enough evidence to answer, it can stop. This example simulates one search strategy."
+  experiment: "What should the agent do next?"
+  setup: "West can deliver Wednesday and East can deliver Thursday. Change the stock or interrupt a request. Watch which parts of the job the agent can reuse."
+  insight: "This simulation distinguishes a failed lookup from a missing receipt. A lookup can be safe to repeat. A lost receipt can mean the order already went through."
   related: "workflows"
   link: "Wrap an agent in a predictable flow"
 ---

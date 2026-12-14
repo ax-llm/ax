@@ -14,12 +14,16 @@ Your job is to choose the smallest correct `AxAgent` shape for the user's needs:
 
 ## Use These Defaults
 
-For Typesafe/Jev decisions inside an agent, keep a generative model for the
-actor's tools/code/prose and call Typesafe in a separate decision step. See the
-[ax-typesafe skill](https://github.com/ax-llm/ax/blob/main/src/ax/skills/ax-typesafe.md)
-for supported signatures and native questions; Jev cannot supply a general
-tool-using actor's output contract.
+Start with one generative model for the distiller, executor and responder.
+A Boolean output alone does not opt an AxAgent into Jev. In TypeScript, set
+`responderOptions: { ai: jev }` only when the entire final signature is
+[compatible with Typesafe](https://github.com/ax-llm/ax/blob/main/src/ax/skills/ax-typesafe.md)
+and you want Jev to make that decision. Configure the primary model on its
+own service when using a different service for the responder.
 
+- Supply the original notice, including exceptions and negations, when the responder needs to interpret wording. Calculate sums and counts in code.
+- If a decision gates a write, make and enforce that decision in the application before dispatch. A final responder cannot undo an earlier action.
+- If a run ends without a confirmed receipt, check external state before resuming. An incomplete run gives no clearance to proceed.
 - Use `agent(...)`, not `new AxAgent(...)`.
 - Prefer string signatures or `f()` signatures over hand-written signature objects.
 - Put `ai`, `judgeAI`, and `agentIdentity` on the `agent(...)` config when you want instance defaults or child-agent metadata.
@@ -216,6 +220,12 @@ Rules:
 - Tool results default to `resultPolicy: 'inspect'` in the TypeScript agent: the actor must read them on the next model turn before dependent actions or completion. Independent calls can use `batch([{ name: 'namespace.function', args: { ... } }, ...])`, which returns ordered fulfilled/rejected outcomes. Use `.resultPolicy('data')` only for tools with a deterministic result contract that permits chaining in the same turn. Discovery always pauses; see `ax-agent-rlm` for the full boundary contract.
 - Tool observations are logged automatically; a literal `console.log(...)` is not required. Initialized values survive observation pauses, and code after a pause is never replayed automatically. In `AxJSRuntime`, pending calls and their continuations stay within the originating execution and its timeout.
 - `.arg()` and `.returns()` can use Ax field helpers or any Standard Schema v1 validator directly.
+
+### Tools that return a sequence
+
+Describe the first request, the next request and the end condition in the tool contract. Declare input and return fields with `.arg(...)` and `.returnsField(...)` when you own the tool. For an existing tool, read its actual schema and description. Never assume a field named `cursor`, a fixed page size, or that a short response means the sequence is complete.
+
+Test one short run and a run long enough to cross a checkpoint. Interrupt a read halfway through. Assert the exact inputs sent, the accumulated result and the number of committed writes. A correct Boolean answer can hide a skipped page or a duplicate order.
 
 ## Grouped Function Modules
 

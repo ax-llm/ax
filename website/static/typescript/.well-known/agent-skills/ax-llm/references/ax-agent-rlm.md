@@ -10,8 +10,6 @@ Use this skill for code-runtime agents and `llmQuery(...)` semantic-helper behav
 - Default to `contextPolicy: { preset: 'checkpointed', budget: 'balanced' }` for most RLM tasks.
 - Prefer `contextPolicy: { preset: 'adaptive', budget: 'balanced' }` when older successful turns should collapse sooner while live runtime state stays visible.
 - Use `contextMap` for recurring long-context corpora when the distiller should start future runs with a small persisted orientation cache.
-- Prefer `promptLevel: 'default'` for normal use.
-- Use `promptLevel: 'detailed'` when you want extra anti-pattern examples and tighter teaching scaffolding in the actor prompt.
 - Prefer `executorModelPolicy` when the actor may need to upgrade after repeated error turns or discovery in specific namespaces without also upgrading the responder.
 - Use explicit child agents in `functions: [...]` when the task needs specialist agents with their own tools/runtime.
 - Use `llmQuery(...)` only for focused semantic questions over narrowed context; it does not spawn a tool-using child AxAgent.
@@ -118,6 +116,14 @@ The next model turn can interpret both results and continue from `documents`. Do
 
 The generated language backends are tracked separately in the AxIR backlog; these result, batch, and runtime lifecycle semantics currently apply to TypeScript.
 
+### Recovering progress in AxJSRuntime
+
+- Read the actual input and output schema. Discover the qualified function if only the module is listed. A token such as `page.routing.pass` must be passed back unchanged when the contract calls for it. For an item offset add the number of rows actually returned.
+- Keep one record of progress. With `inspect`, start with `const pages = [await api.read(firstArgs)]`. On a later turn, after checking the end condition, use `pages.push(await api.read({ after: pages.at(-1).next }))` if those are the documented fields. A rejected read leaves the collection unchanged. A separate mutation made before an error can survive.
+- With explicit `data` reads, update a small accumulator and advance only after each successful read. Let an error exit the loop. Retry only a safe failed read in a later turn. Never swallow an inspection pause in a retry loop.
+- While the session is live, use the saved value even if the prompt shows only a preview. Check which statements ran. A submitted code block can include statements that never executed. A worker restart loses its variables.
+- After a disconnect during a write, look up the receipt by a stable request ID. If the result is still unknown, report the uncertainty and stop. Enforce idempotency in the host service.
+
 ## Context Policy Presets
 
 Use these meanings consistently when writing or explaining `contextPolicy.preset`:
@@ -144,31 +150,11 @@ Important:
 - Non-`full` presets may show deterministic compact action summaries before a `Checkpoint Summary` exists. Raw code/output stays in agent state; only the prompt-facing replay is distilled or compacted.
 - Checkpoint summaries preserve objective, current state/artifacts, exact callables/formats, evidence, user constraints/preferences, failures to avoid, and next step.
 
-## Choosing Presets, Prompt Level, And Model Size
+## Choosing a preset and model
 
-Treat these knobs as a bundle:
+Use the standard executor prompt. Start with `checkpointed` and a `balanced` budget. For a short debugging run, `full` keeps exact history available. Try `adaptive` when older successes should be summarized sooner. Test `lean` against a long interrupted run before relying on it.
 
-- `contextPolicy.preset` decides how much raw history the actor keeps seeing.
-- `promptLevel` decides whether the actor gets just the standard rules or those rules plus detailed anti-pattern examples.
-- `executorModelPolicy` decides when the actor switches to an override model without changing the responder.
-- Model size decides how well the actor can recover from compressed context and terse guidance.
-
-Recommended combinations:
-
-- Short task, debugging, or weaker/cheaper model: `preset: 'full'`.
-- Long multi-turn task, general default, medium-to-strong model: `preset: 'checkpointed', budget: 'balanced'`.
-- Long task where you want older successful work summarized sooner: `preset: 'adaptive', budget: 'balanced'`.
-- Very long task under high character-based prompt pressure, stronger model only: `preset: 'lean'`.
-- Discovery-heavy work with a cheaper default actor: keep the responder cheap and add `executorModelPolicy` so only the actor upgrades under pressure.
-
-Practical rule:
-
-- The leaner the replay policy, the stronger the model should usually be.
-- `full` gives the model more raw evidence, so smaller models often do better there.
-- `checkpointed + balanced` is the default middle ground for real agent work.
-- `adaptive + balanced` is the proactive-summarization variant when you want older successful work compressed sooner.
-- `lean` should be reserved for models that can reason well from runtime state plus summaries instead of exact old code/output.
-- `executorModelPolicy` is usually better than globally upgrading the whole agent when the bottleneck is actor exploration rather than responder synthesis.
+Measure correct tool arguments, completed actions and total model requests alongside tokens. Reducing prompt size can increase the number of retries. If only exploration needs a stronger model, evaluate `executorModelPolicy` independently of the responder.
 
 ## Option Layout
 
@@ -230,8 +216,7 @@ const researchAgent = agent('query:string -> answer:string', {
 
 Semantics:
 
-- Top-level `maxTurns` caps each actor stage's turn loop. Stage option bags
-  contain forward options; they do not declare a `maxTurns` override.
+- Top-level `maxTurns` caps each actor stage separately (default 8). Count discovery, inspection, recovery and finalization when choosing a budget.
 - `maxRuntimeChars` sets the truncation ceiling and is separate from `contextPolicy.budget`.
 - `summarizerOptions` tunes only the internal checkpoint summarizer. It does not change actor or responder model selection.
 - `executorModelPolicy` only switches the actor model. It does not change `responderOptions.model`.
