@@ -126981,6 +126981,11 @@ func (e *axAgentOptimizerEvaluator) Evaluate(candidateMap map[string]Value, opti
 // evaluator drives real agent rollouts; otherwise the engine runs without one.
 // The normalized artifact is applied unless options["apply"] is false.
 func (a *AxAgent) OptimizeWith(engine OptimizerEngine, dataset Value, options map[string]Value) (Value, error) {
+	if env, ok := dataset.(interface {
+		OptimizeAgent(*AxAgent, OptimizerEngine, map[string]Value) (Value, error)
+	}); ok {
+		return env.OptimizeAgent(a, engine, options)
+	}
 	return safeValue(func() Value {
 		opts := options
 		if opts == nil {
