@@ -1,4 +1,5 @@
 ---
+aliases: ["/products/workflows/"]
 title: Workflows
 weight: 5
 primitive: flow()

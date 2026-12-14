@@ -1,4 +1,5 @@
 ---
+aliases: ["/products/generation/"]
 title: Generation
 weight: 2
 primitive: ax()

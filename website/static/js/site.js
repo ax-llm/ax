@@ -1458,72 +1458,85 @@ updateSectionNavFades();
 
 const homeStatsRoot = document.querySelector('[data-home-stats]');
 
-async function fetchHomeStat(url, pick) {
-  const response = await fetch(url, { signal: AbortSignal.timeout(4000) });
-  if (!response.ok) {
-    throw new Error(`stat request failed: ${response.status}`);
-  }
-  return pick(await response.json());
-}
-
-function applyHomeStats(root, stats) {
-  const formatter = new Intl.NumberFormat('en', {
-    notation: 'compact',
-    maximumFractionDigits: 1,
-  });
-  for (const [name, value] of Object.entries(stats)) {
-    const target = root.querySelector(`[data-stat="${name}"]`);
-    if (!target || !Number.isFinite(value)) continue;
-    target.textContent = formatter.format(value);
-    target.hidden = false;
-    const link = target.closest('a');
-    if (link) link.hidden = false;
-  }
-}
-
-async function hydrateHomeStats(root) {
-  const cacheKey = 'ax-home-stats-v1';
+async function fetchHomeStat(url, field) {
+  const cacheKey = `ax-home-stat:${url}`;
   const cacheTTL = 60 * 60 * 1000;
-
   try {
     const cached = JSON.parse(sessionStorage.getItem(cacheKey) || 'null');
-    if (cached && Date.now() - cached.time < cacheTTL) {
-      applyHomeStats(root, cached.stats);
-      return;
+    if (
+      cached &&
+      Date.now() - cached.time < cacheTTL &&
+      Number.isSafeInteger(cached.value)
+    ) {
+      return cached.value;
     }
   } catch {
     // Unreadable cache falls through to a live fetch.
   }
 
-  const [stars, downloads] = await Promise.allSettled([
-    fetchHomeStat(
-      `https://api.github.com/repos/${root.dataset.repo}`,
-      (data) => data.stargazers_count
-    ),
-    fetchHomeStat(
-      `https://api.npmjs.org/downloads/point/last-week/${encodeURIComponent(root.dataset.npmPackage)}`,
-      (data) => data.downloads
-    ),
-  ]);
-
-  const stats = {};
-  if (stars.status === 'fulfilled') stats.stars = stars.value;
-  if (downloads.status === 'fulfilled') stats.downloads = downloads.value;
-  if (Object.keys(stats).length === 0) return;
-
-  applyHomeStats(root, stats);
+  const response = await fetch(url, { signal: AbortSignal.timeout(4000) });
+  if (!response.ok) throw new Error(`Stat request failed: ${response.status}`);
+  const value = (await response.json())[field];
+  if (!Number.isSafeInteger(value) || value < 0)
+    throw new Error('Invalid stat');
   try {
     sessionStorage.setItem(
       cacheKey,
-      JSON.stringify({ time: Date.now(), stats })
+      JSON.stringify({ time: Date.now(), value })
     );
   } catch {
-    // Private mode or full storage — live values are already applied.
+    // Private mode or full storage — still show the live value.
   }
+  return value;
+}
+
+async function totalNpmDownloads(npm, pkg) {
+  // Start at the first Ax repository commit, before @ax-llm/ax was published.
+  // npm accepts up to 18 months per request and includes both endpoints.
+  const day = 86_400_000;
+  const today = Math.floor(Date.now() / day) * day;
+  const date = (ms) => new Date(ms).toISOString().slice(0, 10);
+  const counts = [];
+  for (let start = Date.UTC(2023, 1, 23); start < today; ) {
+    const next = Math.min(start + 540 * day, today);
+    const range = `${date(start)}:${date(next - day)}`;
+    counts.push(fetchHomeStat(`${npm}/${range}/${pkg}`, 'downloads'));
+    start = next;
+  }
+  // Never present a partial result as the lifetime count.
+  return (await Promise.all(counts)).reduce((sum, count) => sum + count, 0);
 }
 
 if (homeStatsRoot) {
-  hydrateHomeStats(homeStatsRoot).catch(() => {});
+  const { repo, npmPackage } = homeStatsRoot.dataset;
+  const pkg = encodeURIComponent(npmPackage);
+  const npm = 'https://api.npmjs.org/downloads/point';
+  const formatter = new Intl.NumberFormat('en', {
+    notation: 'compact',
+    maximumFractionDigits: 1,
+  });
+
+  async function showStat(name, pendingValue) {
+    const value = await pendingValue;
+    const target = homeStatsRoot.querySelector(`[data-stat="${name}"]`);
+    if (!target) return;
+    target.textContent = formatter.format(value);
+    const link = target.closest('a');
+    link.title = value.toLocaleString('en');
+    link.hidden = false;
+  }
+
+  Promise.allSettled([
+    showStat('totalDownloads', totalNpmDownloads(npm, pkg)),
+    showStat(
+      'downloads',
+      fetchHomeStat(`${npm}/last-week/${pkg}`, 'downloads')
+    ),
+    showStat(
+      'stars',
+      fetchHomeStat(`https://api.github.com/repos/${repo}`, 'stargazers_count')
+    ),
+  ]);
 }
 
 // --- Docs: side-nav scroll persistence + infinite reading ---

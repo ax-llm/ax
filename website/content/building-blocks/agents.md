@@ -1,4 +1,5 @@
 ---
+aliases: ["/products/agents/"]
 title: Agents
 weight: 4
 primitive: agent()

@@ -1,11 +1,14 @@
 <section class="home-hero" aria-label="Explore Ax">
   <div class="home-hero-copy">
-    <div class="home-proof-row">Open-source LLM framework</div>
+    <div class="home-proof-row">
+      Open-source LLM framework
+      <a href="https://www.npmjs.com/package/@ax-llm/ax" hidden><strong data-stat="totalDownloads"></strong> total npm downloads</a>
+    </div>
     <h1><span class="home-h1-line">Build AI features</span> <span class="home-h1-line">and agents</span> <span class="home-h1-line">in your app.</span></h1>
     <p class="home-lede">Tell Ax what goes in and what should come back. Ax builds the prompt, calls your model, and checks the result.</p>
     <div class="world-actions">
       <a href="#quick-install">Get started <span aria-hidden="true">→</span></a>
-      <a href="#products">Explore products</a>
+      <a href="#building-blocks">Explore building blocks</a>
     </div>
     <div class="home-language-bar" data-home-language-bar>
       <p>Native in six languages</p>
@@ -34,7 +37,7 @@
           {{ else }}
             <p>{{ .result }}</p>
           {{ end }}
-          {{ with site.GetPage (printf "/products/%s" .id) }}
+          {{ with site.GetPage (printf "/building-blocks/%s" .id) }}
             <a href="{{ .RelPermalink }}"><code>{{ .Params.primitive }}</code> {{ $step.link }} →</a>
           {{ end }}
         </div>
