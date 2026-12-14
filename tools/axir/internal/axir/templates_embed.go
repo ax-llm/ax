@@ -782,6 +782,9 @@ var javaAxMCPWebSocketTransport string
 //go:embed templates/python/pyTypesafeMCPTest.py
 var pyTypesafeMCPTest string
 
+//go:embed templates/python/pyEnvironment.py
+var pyEnvironment string
+
 //go:embed templates/python/pyTrain.py
 var pyTrain string
 
@@ -877,3 +880,18 @@ var javaGoogleDecisions string
 
 //go:embed templates/java/javaDecisions.java
 var javaDecisions string
+
+//go:embed templates/go/goEnvironment.go.txt
+var goEnvironment string
+
+//go:embed templates/java/javaAxEnvironment.java
+var javaAxEnvironment string
+
+//go:embed templates/cpp/cppEnvironment.hpp
+var cppEnvironment string
+
+//go:embed templates/rust/rustEnvironment.rs
+var rustEnvironment string
+
+//go:embed templates/rust/rustEnvironmentTest.rs
+var rustEnvironmentTest string

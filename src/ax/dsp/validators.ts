@@ -70,8 +70,12 @@ export function validateStringConstraints(
 
   // Validate format
   if (type.format === 'email') {
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(value)) {
+    // Check the interior dot separately to keep long invalid domains linear.
+    const domain = value.slice(value.indexOf('@') + 1);
+    if (
+      !/^[^\s@]+@[^\s@]+$/.test(value) ||
+      !domain.slice(1, -1).includes('.')
+    ) {
       throw createStringConstraintError(
         field,
         value,

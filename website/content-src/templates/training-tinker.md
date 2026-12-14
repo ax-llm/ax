@@ -59,7 +59,13 @@ def make_program():
     return ax('word:string, letter:string -> count:number "How many times the letter appears in the word"')
 
 words = ["strawberry", "banana", "mississippi", "bookkeeper", "committee", "parallel", "assessment", "balloon"]
-examples = [{"word": w, "letter": l, "count": w.count(l)} for w in words for l in sorted(set(w))]
+def cases(words):
+    # Include an absent letter so an always-positive guess can fail.
+    return [{"word": w, "letter": l, "count": w.count(l)}
+            for w in words for l in sorted(set(w) | {"z"})]
+
+examples = cases(words)
+held_out = cases(["blueberry", "coconut", "puzzle", "zebra"])
 
 def metric(run):
     return 1.0 if run["prediction"].get("count") == run["example"]["count"] else 0.0
@@ -113,7 +119,7 @@ for step in result.steps:
 
 Each step, Ax saves the current weights for sampling, plays 8 tries of 8
 examples with them, scores the 64 runs with your metric, and sends Tinker one
-training update. Watch `mean_score` go up. `groups_skipped` counts examples
+training update when there is a learning signal. Compare `mean_score` with performance on `held_out`. `groups_skipped` counts examples
 where all 8 tries scored the same (all right or all wrong) — there is nothing
 to learn from those, so they are left out. If almost every group is skipped
 because the model already gets everything right, pick a harder task; if
@@ -122,6 +128,13 @@ everything is wrong, try SFT first (below).
 Other useful numbers in each step: `datums` (training sequences sent),
 `tokens`, `run_errors` (runs the program could not finish) and `coverage`
 (the share of trained turns that carried a gradient).
+
+For generated tasks, `env.train(client, renderer=renderer, steps=8,
+curriculum=Curriculum(max_difficulty=4))` can adjust the level after each pass
+through the training seeds. Import `Curriculum` from `axllm.train`. Implement
+the change in difficulty in your own generator. Inspect `groups_solved`,
+`groups_unsolved`, `groups_mixed`, `groups_error` and `groups_identical` to
+distinguish a mastered task from a model that repeats the same mistake.
 
 ## Step 6: Use Your Trained Model
 

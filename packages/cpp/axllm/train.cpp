@@ -3,6 +3,7 @@
 #include <atomic>
 #include <cctype>
 #include <cerrno>
+#include <cmath>
 #include <condition_variable>
 #include <cstring>
 #include <map>
@@ -86,6 +87,7 @@ struct Episode {
   Value prediction;
   bool failed = false;
   std::string run_error;
+  std::exception_ptr support_error;
 };
 
 // The run whose turn records this thread's agent emits.
@@ -254,7 +256,13 @@ class StepClient : public AxBaseAI {
     Value identity = identity_of(options);
     std::string stage = stage_of(identity);
     if (shared_->route_of(stage) == "support" && shared_->options.support) {
-      return shared_->options.support->chat(request, options);
+      try {
+        return shared_->options.support->chat(request, options);
+      } catch (...) {
+        std::lock_guard<std::mutex> lock(episode_->mutex);
+        episode_->support_error = std::current_exception();
+        throw;
+      }
     }
     Value observation = Value::object();
     Core::set(observation, "identity", identity.is_null() ? Value::object() : plain(identity));
@@ -527,6 +535,7 @@ StepResponse StepServer::Shared::completed(const std::shared_ptr<Episode>& episo
   Value prediction;
   bool failed = false;
   std::string run_error;
+  std::exception_ptr support_error;
   std::vector<Value> records;
   std::vector<std::string> finish_reasons;
   bool graded = false;
@@ -538,6 +547,7 @@ StepResponse StepServer::Shared::completed(const std::shared_ptr<Episode>& episo
     prediction = episode->prediction;
     failed = episode->failed;
     run_error = episode->run_error;
+    support_error = episode->support_error;
     records = episode->records;
     finish_reasons = episode->finish_reasons;
     graded = episode->graded;
@@ -545,6 +555,8 @@ StepResponse StepServer::Shared::completed(const std::shared_ptr<Episode>& episo
     info = episode->info;
   }
   finish(episode);
+  if (support_error) return failure(500, "episode_failed", error_text(support_error));
+  if (failed && options.run) return failure(500, "episode_failed", run_error);
   double score = options.error_score;
   if (!failed && graded) {
     score = graded_score;
@@ -555,6 +567,7 @@ StepResponse StepServer::Shared::completed(const std::shared_ptr<Episode>& episo
       return failure(500, "episode_failed", "the metric failed: " + error_text(std::current_exception()));
     }
   }
+  if (!std::isfinite(score)) return failure(500, "episode_failed", "score must be finite");
   Value turns = Value::array();
   std::size_t answered = 0;
   for (const auto& record : records) {

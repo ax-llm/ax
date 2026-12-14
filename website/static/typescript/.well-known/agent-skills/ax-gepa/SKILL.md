@@ -38,6 +38,11 @@ Use this skill to generate GEPA optimization code. Prefer the top-level `optimiz
 - Baseline fields survive even if the seed is dominated and omitted from `paretoFront`. They are result metadata; save them alongside serialized artifacts when tracking experiments. Other optimizers may omit these optional fields.
 - Direct `AxGEPA` still has its own `bootstrap` option, but top-level `optimize(...)` composes the existing `AxBootstrapFewShot` optimizer before GEPA instead.
 
+For stateful agent tasks, use `await assistant.optimize(env, options)` with an
+`environment(...)`. It supplies separate train and validation cases and a verifier.
+Do not supply an additional metric. Compare the original and optimized policies
+on held-out seeds with `env.compare`. A verifier exception should stop the search.
+
 ## Metric Selection
 
 Choose the evaluation path deliberately:

@@ -6,7 +6,7 @@
       "type": "archive",
       "description": "Use when writing Python code with `axllm` for using the generated Ax package, factory functions, package docs, examples, and API reference.",
       "url": "ax-python-llm/skill.tar.gz",
-      "digest": "sha256:6590c3ecb6ad6daf7bee7b35110245710527f35a7ed8f700a761dbbead72fd28"
+      "digest": "sha256:294c799069c720647d632f1bd4c20ddcb8433eb8fb1ab0bdde8db65e1aa3bc35"
     },
     {
       "name": "ax-python-ai",
@@ -118,7 +118,7 @@
       "type": "skill-md",
       "description": "Use when writing Python code with `axllm` for training or fine-tuning the model behind an agent, AxGen or AxFlow: turn records, reply contracts, step servers, the Python axllm.train package, GRPO and SFT, Tinker (including its free tier), TRL and verl.",
       "url": "ax-python-train/SKILL.md",
-      "digest": "sha256:6276ac05fb19b89d5e4ec6ff387d011d19a36e0cab99e21f1ffdf66039f3730c"
+      "digest": "sha256:5359711aa1f31cf0cc49b712e1458363eb4eded7554d3e4c0d9b2b5813afe9be"
     }
   ]
 }

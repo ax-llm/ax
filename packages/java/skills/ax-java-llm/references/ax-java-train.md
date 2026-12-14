@@ -60,6 +60,8 @@ A step server speaks `ax-step/1`: it runs the agent, parks every call from a tra
 
 ## The Python Trainer
 
+Use `axllm.train.environment` with `program=lambda world: RemoteAgent(url)` when Python owns the simulator and verifier. Only generated inputs reach the remote host. Keep private reference state in the trainer and bind each attempt to an isolated sandbox.
+
 `axllm.train.remote.RemoteAgent(url)` goes wherever `axllm.train` takes a program: `rollout_groups`, `axllm.train.tinker_sdk.grpo_train`, the TRL rollout function, the verl agent loop. Leave out the metric and support model, which are the server's; stages default to the server's, and stages that differ from them are refused.
 
 ```python

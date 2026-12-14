@@ -6,6 +6,14 @@ engines are Python (`axllm.train`, `pip install "axllm[tinker]"`, `[trl]` or
 `[verl]`). TypeScript provides the two pieces a trainer needs: turn records and
 the `AxStepServer`.
 
+## Seeded environments
+
+- Use `environment({ name, setup, reset, generateTask, verify, objectives, teardown })` for stateful tasks. Allocate a fresh sandbox per attempt and return `{ input, expected }` from `generateTask`.
+- Return named boolean checks from `verify`. Check final state and side effects. Rank passing runs with `minimize` or `maximize`. Reject malformed grades and propagate infrastructure failures.
+- Audit correct and mutated predictions with `env.audit(probes)` before optimization. Call `agentProgram.optimize(env, options)` without another metric. Use `env.compare({ baseline, candidate })` for the held-out test split.
+- Forward `onTurnRecord` from the policy callback for usage accounting and `env.collect`. Export training descriptors with `env.stepServer({ program, support, bind })`. The optional `bind(world)` builds an agent with tools bound to the current sandbox.
+- In Python, use `axllm.train.environment` and `env.train(client, renderer=renderer, curriculum=Curriculum())`. `sft_records` now keeps verified passes or scalar scores of at least 1 by default. Explicit `min_score=None` removes the scalar cutoff.
+
 ## Use These Defaults
 
 - Record calls with the `onTurnRecord` forward option. It works on `agent()`,

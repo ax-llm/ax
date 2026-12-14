@@ -82,14 +82,18 @@ class TRLTest(unittest.TestCase):
                                   logprobs=[-0.5] * len(ids))
             return answer
 
-        inner = grpo_rollout_func(make_agent, metric=exact, support=Support(), policy=scripted)
+        from axllm.train import environment
+        env = environment(setup=lambda case: {}, program=lambda world: make_agent(),
+                          generate_task=lambda world, case: ({"question": EXAMPLE["question"]}, EXAMPLE["answer"]),
+                          verify=lambda prediction, expected, **_: {"correct": prediction["answer"] == expected})
+        inner = grpo_rollout_func(env, support=Support(), policy=scripted)
 
         def rollout_func(prompts, trainer):
             seen.append(list(prompts))
             return inner(prompts, trainer)
 
         trainer = GRPOTrainer(
-            model=MODEL, reward_funcs=metric_reward, train_dataset=example_dataset([EXAMPLE]),
+            model=MODEL, reward_funcs=metric_reward, train_dataset=example_dataset(env.examples()[:1]),
             rollout_func=rollout_func,
             args=GRPOConfig(output_dir=self.out, num_generations=4, per_device_train_batch_size=4, max_steps=1,
                             max_completion_length=64, logging_steps=1, report_to="none", save_strategy="no",

@@ -5,6 +5,10 @@ import { AxMCPStreamableHTTPTransport } from '../../../src/ax/mcp/transports/htt
 const name = 'mcp-sse-response-framing';
 const request = { jsonrpc: '2.0' as const, id: 'req-1', method: 'tools/list' };
 const chunksByCase = {
+  'retry fields never enter the JSON payload': [
+    'retry: 1.5\nretry: 10abc\nretry: -5\nretry: 98765432101234567890\n',
+    'data: {"jsonrpc":"2.0","id":"req-1","result":{"ok":true}}\n\n',
+  ],
   'split CRLF inside event': [
     'event: message\r\ndata: {"jsonrpc":"2.0","id":"req-1",\r',
     '\ndata: "result":{"ok":true}}\r\n\r\n',

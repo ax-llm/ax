@@ -26,6 +26,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Iterable, Mapping
 
+from .environment import finite
 from . import Completion, Episode, Metric, Observation, Run, RunFn, Turn, default_stages
 
 __all__ = [
@@ -177,7 +178,7 @@ class RemoteEpisode:
                               trained=bool(entry.get("trained")), completion=next(sent, None) if asked else None))
         info = {key: value for key, value in response.items() if key not in RESULT_FIELDS}
         self.run = Run(example=self.example, prediction=response.get("prediction"),
-                       score=float(response.get("score") or 0.0), turns=turns, error=response.get("error"),
+                       score=finite(response.get("score")), turns=turns, error=response.get("error"),
                        info=info)
         return None
 

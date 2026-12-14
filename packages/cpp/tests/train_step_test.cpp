@@ -340,7 +340,7 @@ void a_run_graded_at_reset_is_a_result_with_no_turns() {
   given.capacity = 1;
   given.error_score = -1;
   given.run = [](AIClient&, const Value& example, Value) {
-    if (Core::truthy(Core::map_contains(example, Value("fail")))) throw std::runtime_error("refused before any model call");
+    if (Core::truthy(Core::map_contains(example, Value("fail")))) throw std::runtime_error("verifier unavailable at reset");
     train::StepResult result;
     result.score = 1;
     result.info = object({{"passed", true}});
@@ -362,10 +362,7 @@ void a_run_graded_at_reset_is_a_result_with_no_turns() {
   Value failing = example();
   Core::set(failing, Value("fail"), Value(true));
   Reply failed = call("POST", url, "/step/reset", object({{"example", failing}}));
-  check(failed.status == 200 && !Core::truthy(Core::map_contains(failed.body, Value("observation"))) &&
-            equal(Core::get(failed.body, "done"), true) && text(Core::get(failed.body, "status")) == "failed" &&
-            equal(Core::get(failed.body, "score"), -1) && text(Core::get(failed.body, "error")).find("refused") != std::string::npos &&
-            stringify(Core::get(failed.body, "turns")) == "[]",
+  check(failed.status == 500 && !Core::truthy(Core::map_contains(failed.body, Value("score"))),
         "failed " + stringify(failed.body));
   check(call("POST", url, "/step/reset", object({{"example", example()}})).status == 200, "the slot is free");
 }
@@ -402,16 +399,13 @@ void routes_send_a_stage_to_the_trainer_and_are_checked() {
   }
 }
 
-void an_agent_failure_is_a_failed_result() {
+void support_outage_stops_training() {
   auto support = std::make_shared<Support>();
   support->fail = "responder";
-  StepOptions given = options(support);
-  given.error_score = -1;
-  StepServer server(std::move(given));
-  std::string url = server.start("127.0.0.1", 0);
-  Value first = call("POST", url, "/step/reset", object({{"example", example()}})).body;
-  Value last = step(url, Core::get(first, "episode_id"), PASSING);
-  check(text(Core::get(last, "status")) == "failed" && equal(Core::get(last, "score"), -1) && !Core::get(last, "error").is_null(), "result " + stringify(last));
+  StepServer server(options(support));
+  auto first = server.handle("POST", "/step/reset", stringify(object({{"example", example()}})));
+  auto last = server.handle("POST", "/step", stringify(object({{"episode_id", Core::get(first.body, "episode_id")}, {"completion", PASSING}})));
+  check(last.status == 500 && text(Core::get(last.body, "error")) == "episode_failed", "result " + stringify(last.body));
 }
 
 void status_codes() {
@@ -497,10 +491,55 @@ void a_step_waiting_when_its_episode_is_abandoned_gets_410() {
   check(stepping.wait_for(std::chrono::seconds(5)) == std::future_status::ready && stepping.get() == 410, "the waiting step's status");
 }
 
+void environment_test() {
+  int opened=0, closed=0;
+  bool fail=false;
+  struct TestWorld : train::World {
+    int& closed;
+    bool& fail;
+    TestWorld(int& c, bool& f) : closed(c), fail(f) {}
+    ~TestWorld() override { ++closed; }
+    train::Task generate_task(const train::Scenario& s) override { return {object({{"question",double(s.seed)}}),42}; }
+    AxAgent program() override { return make_agent(); }
+    Value policy(AxAgent&, AIClient&, Value input, Value options) override {
+      check(Core::get(input,"expected").is_null() && !Core::get(options,"onTurnRecord").is_null(),"private label or recorder");
+      return 42;
+    }
+    train::Verdict verify(const train::Task& t, Value p, const Array&) override {
+      if (fail && equal(Core::get(t.input,"question"),21)) throw std::runtime_error("verifier unavailable");
+      return {{{"exact",equal(t.expected,p)}},{{"tokens",train::minimize(5,5)}}};
+    }
+  };
+  train::Environment env([&](const train::Scenario&){ ++opened; return std::make_unique<TestWorld>(closed,fail); },7,1);
+  auto example=env.examples().at(0);
+  Support client;
+  check(equal(Core::get(example,"seed"),21) && env.run(client,example).score==0.75,"environment grade");
+  train::StepOptions options;
+  options.program=make_agent;
+  auto server=env.step_server(options,2);
+  for (auto s : {train::Scenario{"test",23,1},train::Scenario{"train",24,1},train::Scenario{"train",21,3}}) {
+    auto response=server.handle("POST","/step/reset",stringify(object({{"example",s.example()}})));
+    check(response.status==500,"accepted invalid training case");
+  }
+  check(opened==1,"reached setup for rejected request");
+  auto opts=object({{"numTrials",0},{"apply",false},{"bootstrap",true}});
+  AxGEPA engine;
+  make_agent().optimize(engine,client,env,opts);
+  fail=true;
+  try {
+    make_agent().optimize(engine,client,env,opts);
+    throw std::runtime_error("lost error");
+  } catch (const std::exception& e) {
+    check(std::string(e.what()).find("verifier unavailable")!=std::string::npos,e.what());
+  }
+  check(opened==closed,"world leaked");
+}
+
 }  // namespace
 
 int main() {
   try {
+    environment_test();
     info_carries_the_reply_contracts();
     a_run_is_parked_answered_and_scored();
     without_support_the_trainer_answers_every_stage();
@@ -509,7 +548,7 @@ int main() {
     a_run_function_grades_the_run_and_its_info_joins_the_result();
     a_run_graded_at_reset_is_a_result_with_no_turns();
     routes_send_a_stage_to_the_trainer_and_are_checked();
-    an_agent_failure_is_a_failed_result();
+    support_outage_stops_training();
     status_codes();
     idle_episodes_are_reclaimed_and_stuck_ones_time_out();
     a_timeout_does_not_wait_for_a_stuck_agent();

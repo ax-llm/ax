@@ -2969,6 +2969,7 @@ class MCPRunScope {
 };
 }
 
+namespace train { class Environment; }
 class AxAgent : public AxProgram {
  public:
   explicit AxAgent(Value signature, Value options = Value::object(), AxRuntimeHooks hooks = {});
@@ -3042,6 +3043,7 @@ class AxAgent : public AxProgram {
   Value evaluate_optimization(AIClient& client, Value dataset, Value candidate_map = Value::object(), Value options = Value::object());
   Value optimize_with(OptimizerEngine& engine, Value dataset, Value options = Value::object());
   Value optimize_with(OptimizerEngine& engine, AIClient& client, Value dataset, Value options = Value::object());
+  Value optimize(OptimizerEngine& engine, AIClient& client, const train::Environment& environment, Value options = Value::object());
   Value optimize(Value dataset = Value::array(), Value options = Value::object());
   // The playbook's reflector/curator (and the evolve weakness miner) run on
   // `teacher` when given, else on `student`; options teacherOptions go with them.

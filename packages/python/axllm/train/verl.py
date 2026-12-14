@@ -48,7 +48,7 @@ from uuid import uuid4
 
 from verl.experimental.agent_loop.agent_loop import AgentLoopBase, AgentLoopOutput, register
 
-from . import Completion, Observation, Run, _is_remote, chat_messages, load, make, rollout, training_sequence
+from . import Environment, Completion, Observation, Run, _is_remote, chat_messages, load, make, rollout, training_sequence
 from . import remote as _remote
 from .verl_data import example_of, example_rows
 
@@ -91,7 +91,7 @@ class AxAgentLoop(AgentLoopBase):
         super().__init__(*args, **kwargs)
         self.program = load(program)
         self.metric = load(metric)
-        if self.program is None or (self.metric is None and not _is_remote(self.program)):
+        if self.program is None or (self.metric is None and not isinstance(self.program, Environment) and not _is_remote(self.program)):
             raise ValueError("the axllm agent loop needs program and metric (as 'package.module:name'), "
                              "or program as the URL of a step server")
         # A support entry names a model, or a class or function that makes one.

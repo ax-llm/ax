@@ -127,6 +127,9 @@ function hasValidPrefix(name: string): boolean {
       name === 'eventTarget' ||
       name === 'runAxEventStoreConformance' ||
       name === 'optimize' ||
+      name === 'environment' ||
+      name === 'minimize' ||
+      name === 'maximize' ||
       name === 'bestOfN' ||
       name === 'refine' ||
       name === 'playbook')

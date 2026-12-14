@@ -496,7 +496,7 @@ fn a_run_graded_at_reset_is_a_result_with_no_turns() {
     let mut options =
         StepOptions::with_run_fn(make_agent, |_client, example, _options, _cancellation| {
             if example.get("fail").is_some() {
-                return Err(AxError::runtime("refused before any model call"));
+                return Err(AxError::runtime("verifier unavailable at reset"));
             }
             let mut info = Map::new();
             info.insert("passed".into(), json!(true));
@@ -552,21 +552,8 @@ fn a_run_graded_at_reset_is_a_result_with_no_turns() {
         &format!("{url}/step/reset"),
         Some(json!({"example": failing})),
     );
-    assert_eq!(status, 200, "{failed}");
-    assert!(failed.get("observation").is_none(), "{failed}");
-    assert_eq!(
-        (
-            &failed["done"],
-            &failed["status"],
-            &failed["score"],
-            &failed["turns"]
-        ),
-        (&json!(true), &json!("failed"), &json!(-1.0), &json!([]))
-    );
-    assert!(
-        failed["error"].as_str().unwrap_or("").contains("refused"),
-        "{failed}"
-    );
+    assert_eq!(status, 500, "{failed}");
+    assert!(failed.get("score").is_none(), "{failed}");
     assert!(server.inner.open.lock().unwrap().is_empty());
     server.stop();
 }
@@ -630,28 +617,26 @@ fn routes_send_a_stage_to_the_trainer_and_are_checked() {
 }
 
 #[test]
-fn an_agent_failure_is_a_failed_result() {
-    let (server, url) = serve(|options| StepOptions {
-        error_score: -1.0,
-        ..options.with_support(|| Support {
-            fail: "responder",
-            ..Support::default()
-        })
+fn support_outage_stops_training() {
+    let options = StepOptions::new(make_agent, exact).with_support(|| Support {
+        fail: "responder",
+        ..Support::default()
     });
-    let (_, first) = call(
+    let server = StepServer::new(options).unwrap();
+    let (_, first) = server.handle(
         "POST",
-        &format!("{url}/step/reset"),
-        Some(json!({"example": example()})),
+        "/step/reset",
+        json!({"example": example()}).to_string().as_bytes(),
     );
-    let (_, last) = call(
+    let (status, last) = server.handle(
         "POST",
-        &format!("{url}/step"),
-        Some(json!({"episode_id": first["episode_id"], "completion": PASSING})),
+        "/step",
+        json!({"episode_id": first["episode_id"], "completion": PASSING})
+            .to_string()
+            .as_bytes(),
     );
-    assert_eq!(last["status"], "failed", "{last}");
-    assert_eq!(last["score"], -1.0);
-    assert!(last["error"].is_string());
-    server.stop();
+    assert_eq!(status, 500);
+    assert_eq!(last["error"], "episode_failed");
 }
 
 #[test]
@@ -828,3 +813,5 @@ fn a_step_waiting_when_its_episode_is_abandoned_gets_410() {
     assert_eq!(stepping.join().unwrap(), 410);
     server.stop();
 }
+
+include!("train_environment_test.rs");

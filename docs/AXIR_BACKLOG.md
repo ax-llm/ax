@@ -23,13 +23,7 @@ This ledger tracks portable TypeScript behavior that should be migrated into AxI
 
 ## Open
 
-- `axir-2026-12-13-ignore-a-malformed-mcp-sse-retry-field-and-cap-it-for-settimeout` [axmcp] Ignore a malformed MCP SSE retry field and cap it for setTimeout
-  - Status: open
-  - Source PR: #1014
-  - Source commit: `4a759c84454da1467d309cac85080ee5bac3b437`
-  - TS paths: `src/ax/mcp/transports/httpStreamTransport.ts`, `src/ax/mcp/transports/httpStreamTransport.test.ts`
-  - Impact: The TypeScript AxMCPStreamableHTTPTransport read the SSE retry field with parseInt, so a value such as 1.5, 10abc or -5 was used as its reconnect delay, and a value above 2147483647 ms made setTimeout fire after about 1 ms. It now takes the field only when it is all ASCII digits, as the HTML SSE rules and src/ax/util/sse.ts do, and caps it at 2147483647. Whether the generated Python, Java, C++, Go, and Rust MCP Streamable HTTP transports read the retry field the same way has not been checked.
-  - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
+No entries.
 
 ## Done
 
@@ -1807,6 +1801,16 @@ This ledger tracks portable TypeScript behavior that should be migrated into AxI
   - Completed at: 2026-12-13
   - Completed by: `working-tree`
   - Verification: `No port change needed: the Python, Java, C++, Go and Rust MCP WebSocket transports end the connection on unreadable frames and disallowed batches, and a close with no listener only reaches their lifecycle handler. TypeScript checked with webSocketTransport.test.ts and a real ws server on Node 26: main crashed the process on a server close with no listener; the fix survives it, and a non-JSON frame rejects the request and reconnects on the next send.`
+- `axir-2026-12-13-ignore-a-malformed-mcp-sse-retry-field-and-cap-it-for-settimeout` [axmcp] Ignore a malformed MCP SSE retry field and cap it for setTimeout
+  - Status: done
+  - Source PR: #1014
+  - Source commit: `4a759c84454da1467d309cac85080ee5bac3b437`
+  - TS paths: `src/ax/mcp/transports/httpStreamTransport.ts`, `src/ax/mcp/transports/httpStreamTransport.test.ts`
+  - Impact: The TypeScript AxMCPStreamableHTTPTransport read the SSE retry field with parseInt, so a value such as 1.5, 10abc or -5 was used as its reconnect delay, and a value above 2147483647 ms made setTimeout fire after about 1 ms. It now takes the field only when it is all ASCII digits, as the HTML SSE rules and src/ax/util/sse.ts do, and caps it at 2147483647. Whether the generated Python, Java, C++, Go, and Rust MCP Streamable HTTP transports read the retry field the same way has not been checked.
+  - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
+  - Completed at: 2026-12-14
+  - Completed by: `13498ca21b0ebdc144da42d76176945efec72496`
+  - Verification: `The five native MCP transports ignore SSE retry fields and do not schedule reconnects from them. All five passed the shared mcp-sse-response-framing fixture with malformed and oversized retry fields.`
 - `axir-2026-12-13-route-compatible-flow-generators-to-a-decision-service` [axflow] Route compatible flow generators to a decision service
   - Status: done
   - Source commit: `c468a0a02effa319b73529670ca7f3a6739fbe69`
@@ -1816,3 +1820,21 @@ This ledger tracks portable TypeScript behavior that should be migrated into AxI
   - Completed at: 2026-12-13
   - Completed by: `working-tree`
   - Verification: `227 TypeScript flow and decision tests passed. All 75 AxFlow cases passed in Python, Java, C++, Go and Rust, including pinned and mixed nodes, overrides, opt-out and provider preflight. Direct checks covered service routing, cache isolation and concurrent branches. Fixture sync, generated package comparison, type checks and build passed. Localhost HTTP overlap tests require a sandbox that permits listening on a port.`
+- `axir-2026-12-14-bind-native-agent-evaluation-to-isolated-environments` [axagent] Bind native agent evaluation to isolated environments
+  - Status: done
+  - Source commit: `8bacfe8daa8852d1ad2b29146178f6326ab89f9e`
+  - TS paths: `src/ax/agent/agentInternal/coordinator.ts`, `src/ax/agent/agentInternal/optimizer.ts`, `src/ax/agent/stepServer.ts`, `src/ax/train/environment.ts`, `src/ax/train/reward.ts`
+  - Impact: Add native environment and training-seed host factories for Go, C++, Java and Rust, and the agent.optimize environment overload. Their existing step servers can run with the Python environment coordinator.
+  - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
+  - Completed at: 2026-12-14
+  - Completed by: `8fb6074a28a0344f32fd2fe7c6089e05ea22f7d1`
+  - Verification: `Native step tests run real GEPA against fresh worlds in Go, Java, C++ and Rust. They check seed isolation, private targets, a 0.75 verified reward, verifier failure during bootstrap and resource cleanup. TypeScript and Python training tests cover evaluation and failure propagation.`
+- `axir-2026-12-14-propagate-environment-failures-through-gepa` [axoptimize] Propagate environment failures through GEPA
+  - Status: done
+  - Source commit: `8bacfe8daa8852d1ad2b29146178f6326ab89f9e`
+  - TS paths: `src/ax/dsp/optimizers/gepaBootstrap.ts`, `src/ax/dsp/optimizers/gepaEvaluation.ts`
+  - Impact: Keep broken simulator, support and verifier infrastructure out of policy scores during bootstrap and evaluation in generated optimizers.
+  - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
+  - Completed at: 2026-12-14
+  - Completed by: `8fb6074a28a0344f32fd2fe7c6089e05ea22f7d1`
+  - Verification: `Native step tests run real GEPA against fresh worlds in Go, Java, C++ and Rust. They check seed isolation, private targets, a 0.75 verified reward, verifier failure during bootstrap and resource cleanup. TypeScript and Python training tests cover evaluation and failure propagation.`

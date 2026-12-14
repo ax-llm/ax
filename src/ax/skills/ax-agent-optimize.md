@@ -205,42 +205,29 @@ assistant.applyOptimization(result.optimizedProgram!);
 
 ## Deterministic Metric Pattern
 
-Use this when the task has crisp correctness and cost/behavior tradeoffs:
+Grade the final state. For a sandbox email task, use the delivery receipt
+and check the recipient, subject and number of actual deliveries. A mention
+of the recipient in the reply or an attempted tool call is insufficient.
 
 ```typescript
 const result = await assistant.optimize(tasks, {
   target: 'actor',
   metric: ({ prediction, example }) => {
-    if (prediction.completionType !== 'final' || !prediction.output) {
-      return 0;
-    }
-
-    let score = 0;
-
-    if (prediction.output.answer.includes('Jim')) score += 0.4;
-
-    if (
-      prediction.functionCalls.some(
-        (call) => call.qualifiedName === 'email.sendEmail'
-      )
-    ) {
-      score += 0.4;
-    }
-
-    if (prediction.turnCount <= 3) {
-      score += 0.2;
-    }
-
-    return score;
+    if (prediction.completionType !== 'final') return 0;
+    const deliveries = sandbox.deliveriesFor(example.id);
+    if (deliveries.length !== 1) return 0;
+    const [receipt] = deliveries;
+    if (!receipt.delivered || receipt.to !== example.input.recipient ||
+        receipt.subject !== example.input.subject) return 0;
+    return prediction.turnCount <= 3 ? 1 : 0.9;
   },
 });
 ```
 
-Use this pattern when:
-
-- the task has a known correct answer or exact action pattern
-- tool count, child-agent calls, or turn count must be measured explicitly
-- you want repeatable, low-variance optimization runs
+Here `sandbox` is an application-provided isolated outbox reset for each attempt.
+Use `assistant.optimize(env, options)` to have an `environment(...)` create
+the world, generate tasks and run the verifier before teardown. Probe an
+extra delivery and a failed delivery with `env.audit` before tuning.
 
 ## Built-In Judge Pattern
 

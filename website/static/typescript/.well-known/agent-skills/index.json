@@ -6,7 +6,7 @@
       "type": "archive",
       "description": "Build or debug TypeScript LLM applications with @ax-llm/ax. Use for Ax providers, structured generation, signatures, agents and tools, memory, MCP, workflows, audio, and optimization.",
       "url": "ax-llm/skill.tar.gz",
-      "digest": "sha256:98394238874a76dbb977ffde144a77f335e61e1e965ff9e1d031f6745b7d2b14"
+      "digest": "sha256:4bde927725d2296746813266f46591568fcd04aeeed28d9d47b12e8316f0f7ee"
     },
     {
       "name": "ax-ai",
@@ -90,7 +90,7 @@
       "type": "skill-md",
       "description": "This skill helps an LLM generate correct AxAgent tuning and evaluation code using @ax-llm/ax. Use when the user asks about agent.optimize(...), judgeOptions, eval datasets, optimization targets, saved optimizedProgram artifacts, or agent optimization guidance.",
       "url": "ax-agent-optimize/SKILL.md",
-      "digest": "sha256:38d15dca32a2d2c9878940a84f62eb64319317a90def32ceb19b86101d12cf36"
+      "digest": "sha256:8e66745e457ae13f6d237055b403005378da8210bf2433cbf91f06757ed11dbb"
     },
     {
       "name": "ax-agent-context",
@@ -111,7 +111,7 @@
       "type": "skill-md",
       "description": "This skill helps an LLM generate correct AxGEPA optimization code using @ax-llm/ax. Use when the user asks about AxGEPA, GEPA, Pareto optimization, multi-objective prompt tuning, reflective prompt evolution, validationExamples, maxMetricCalls, or optimizing a generator, flow, or agent tree.",
       "url": "ax-gepa/SKILL.md",
-      "digest": "sha256:183e2fabcd0f7aba8d9bb74ef5380576865a4bb817cef3e3e39e20a2f1495437"
+      "digest": "sha256:b9ce4ffb6ba8fa6944ed8853ba9ccc744bcfadfec2e029175601f2aa2a2cd81d"
     },
     {
       "name": "ax-refine",
@@ -132,7 +132,7 @@
       "type": "skill-md",
       "description": "This skill helps an LLM generate correct model-training code around @ax-llm/ax programs. Use when the user asks about training or fine-tuning the model behind an agent, AxGen or AxFlow, reinforcement learning (RL, GRPO), SFT datasets, onTurnRecord / AxTurnRecord, getReplyContract, AxStepServer / ax-step/1 step servers, promptLayout 'append', the Python axllm.train package, Tinker, Tinker Serving, Inkling, TRL, or verl.",
       "url": "ax-train/SKILL.md",
-      "digest": "sha256:dd89d0b855111ea3c1ff08d9449cbed6349575924d75fc364178c888af4ba07c"
+      "digest": "sha256:3b1a6577bb9b289f1e5fda105181f8c420368560700dcc6c3e46c53b9d1c979e"
     }
   ]
 }

@@ -306,7 +306,7 @@ public final class AxStepServerTest {
 
   static void aRunGradedAtResetIsAResultWithNoTurns() throws Exception {
     AxStepServer.Options decided = new AxStepServer.Options(AxStepServerTest::makeAgent, (client, example, forward) -> {
-      if (example.containsKey("fail")) throw new IllegalStateException("refused before any model call");
+      if (example.containsKey("fail")) throw new IllegalStateException("verifier unavailable at reset");
       return new AxStepServer.Result(null, 1, Map.of("passed", true));
     }).support(new Support()).capacity(1).errorScore(-1);
     serve(decided, (server, url) -> {
@@ -322,9 +322,7 @@ public final class AxStepServerTest {
       Map<String, Object> failing = new LinkedHashMap<>(EXAMPLE);
       failing.put("fail", true);
       Reply failed = call("POST", url + "/step/reset", Map.of("example", failing));
-      check(failed.status() == 200 && !failed.body().containsKey("observation") && Boolean.TRUE.equals(failed.body().get("done"))
-          && "failed".equals(failed.body().get("status")) && ((Number) failed.body().get("score")).doubleValue() == -1
-          && String.valueOf(failed.body().get("error")).contains("refused") && List.of().equals(failed.body().get("turns")), "failed " + failed);
+      check(failed.status() == 500 && !failed.body().containsKey("score"), "failed " + failed);
       check(call("POST", url + "/step/reset", Map.of("example", EXAMPLE)).status() == 200, "the slot is free");
     });
   }
@@ -356,12 +354,12 @@ public final class AxStepServerTest {
     }
   }
 
-  static void anAgentFailureIsAFailedResult() throws Exception {
-    serve(options().support(new Support("responder", 0, 0, false)).errorScore(-1), (server, url) -> {
-      Map<String, Object> first = reset(url);
-      Map<String, Object> last = call("POST", url + "/step", Map.of("episode_id", first.get("episode_id"), "completion", PASSING)).body();
-      check("failed".equals(last.get("status")) && ((Number) last.get("score")).doubleValue() == -1 && last.get("error") != null, "result " + last);
-    });
+  static void supportOutageStopsTraining() throws Exception {
+    try (AxStepServer server = new AxStepServer(options().support(new Support("responder", 0, 0, false)))) {
+      var first = server.handle("POST", "/step/reset", Json.stringify(Map.of("example", EXAMPLE)));
+      var last = server.handle("POST", "/step", Json.stringify(Map.of("episode_id", first.body().get("episode_id"), "completion", PASSING)));
+      check(last.status() == 500 && "episode_failed".equals(last.body().get("error")), "result " + last);
+    }
   }
 
   static void statusCodes() throws Exception {
@@ -432,7 +430,46 @@ public final class AxStepServerTest {
     });
   }
 
+  static void environment() throws Exception {
+    int[] calls = {0,0};
+    boolean[] fail = {false};
+    class TestWorld implements AxEnvironment.World {
+      public AxEnvironment.Task generateTask(AxEnvironment.Scenario s) {
+        return new AxEnvironment.Task(Map.of("question",s.seed()),42);
+      }
+      public AxAgent program() { return makeAgent(); }
+      public Map<String,Object> policy(AxAgent a, AiClient c, Map<String,Object> input, Map<String,Object> opts) {
+        check(input.size()==1 && opts.containsKey("onTurnRecord"),"private label or missing recorder");
+        return Map.of("answer",42);
+      }
+      public AxEnvironment.Verdict verify(AxEnvironment.Task t, Map<String,Object> p, List<Map<String,Object>> turns) {
+        if (fail[0] && t.input().get("question").equals(21L)) throw new IllegalStateException("verifier unavailable");
+        return new AxEnvironment.Verdict(Map.of("exact",p.get("answer").equals(t.expected())),Map.of("tokens",AxEnvironment.minimize(5,5)));
+      }
+      public void close() { calls[1]++; }
+    }
+    var env = new AxEnvironment<>(7,1,1,s -> { calls[0]++; return new TestWorld(); });
+    var example = env.examples("train").get(0);
+    check(example.get("seed").equals(21L) && env.run(null,example,Map.of()).score()==0.75,"reward");
+    try (var server = env.stepServer(AxStepServerTest::makeAgent,2)) {
+      for (var s : List.of(new AxEnvironment.Scenario("test",23,1),new AxEnvironment.Scenario("train",24,1),new AxEnvironment.Scenario("train",21,3))) {
+        var response = server.handle("POST","/step/reset",Json.stringify(Map.of("example",s.example())));
+        check(response.status()==500,"accepted invalid training case");
+      }
+    }
+    check(calls[0]==1,"rejected case reached setup");
+    Map<String,Object> opts = Map.of("engine",new AxGEPA(),"apply",false,"numTrials",0,"bootstrap",true);
+    makeAgent().optimize(env,opts);
+    fail[0]=true;
+    try {
+      makeAgent().optimize(env,opts);
+      throw new AssertionError("lost verifier error");
+    } catch (IllegalStateException expected) { check(expected.getMessage().contains("verifier"),"wrong error"); }
+    check(calls[0]==calls[1],"world leaked");
+  }
+
   public static void main(String[] args) throws Exception {
+    environment();
     infoCarriesTheReplyContracts();
     aRunIsParkedAnsweredAndScored();
     withoutSupportTheTrainerAnswersEveryStage();
@@ -441,7 +478,7 @@ public final class AxStepServerTest {
     aRunFunctionGradesTheRunAndItsInfoJoinsTheResult();
     aRunGradedAtResetIsAResultWithNoTurns();
     routesSendAStageToTheTrainerAndAreChecked();
-    anAgentFailureIsAFailedResult();
+    supportOutageStopsTraining();
     statusCodes();
     idleEpisodesAreReclaimedAndStuckOnesTimeOut();
     aTimeoutDoesNotWaitForAStuckAgent();

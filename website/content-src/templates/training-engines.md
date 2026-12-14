@@ -18,6 +18,8 @@ All of them sit on the same building blocks in `axllm.train`:
 | --- | --- |
 | `rollout(program, example, policy=, metric=, support=)` | One scored run, with every model call as a turn |
 | `rollout_groups(program, examples, n=8, ...)` | GRPO groups: `n` runs of each example, with scores and advantages |
+| `environment(setup=..., generate_task=..., program=..., verify=...)` | Reusable seeded worlds for evaluation, GEPA and training |
+| `sft_records(runs)` | Verified environment passes or scalar scores of at least 1 by default |
 | `sft_records(runs, min_score=1.0)` | Chat SFT rows from passing runs; the target is the reply Ax accepted |
 | `training_sequence(run.turns)` | The one token sequence a run supports, for engines that train one sequence per run |
 | `Episode(program, example, ...)` | A run driven one model call at a time: `reset()`, `step(completion)` |

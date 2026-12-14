@@ -121,6 +121,8 @@ func skillTrainGuide(target string) string {
 		"",
 		"## The Python Trainer",
 		"",
+		"Use ´axllm.train.environment´ with ´program=lambda world: RemoteAgent(url)´ when Python owns the simulator and verifier. Only generated inputs reach the remote host. Keep private reference state in the trainer and bind each attempt to an isolated sandbox.",
+		"",
 		"´axllm.train.remote.RemoteAgent(url)´ goes wherever ´axllm.train´ takes a program: ´rollout_groups´, ´axllm.train.tinker_sdk.grpo_train´, the TRL rollout function, the verl agent loop. Leave out the metric and support model, which are the server's; stages default to the server's, and stages that differ from them are refused.",
 		"",
 		"´´´python",
@@ -162,6 +164,10 @@ func skillTrainStepServerText(target string) string {
 func skillTrainPythonGuide() string {
 	return skillMD(
 		"## axllm.train",
+		"",
+		"Use ´environment(setup=..., program=..., generate_task=..., verify=..., stages=...)´ for seeded, isolated tasks. Return (inputs, expected) from generate_task and named boolean checks from verify. Use ´objectives´ to rank passing attempts. Run ´env.audit(probes)´ on validation scenarios, ´env.optimize(teacher, policy=...)´ for GEPA, ´env.collect(teacher_policy)´ for verified SFT, ´env.train(client, renderer=renderer, curriculum=Curriculum())´ for GRPO, and ´env.compare(policies)´ for paired held-out evaluation.",
+		"",
+		"By default ´sft_records´ requires a verified pass or a scalar score of at least one. An explicit ´min_score=None´ removes the scalar threshold. Errors and failed environment checks remain excluded.",
 		"",
 		"´axllm.train´ needs no extra dependency. The engine adapters need ´pip install \"axllm[tinker]\"´, ´\"axllm[trl]\"´ or ´\"axllm[verl]\"´ (Linux GPUs with vLLM or SGLang).",
 		"",

@@ -227,7 +227,8 @@ class RolloutTest(unittest.TestCase):
                       metric=exact, support=Support())
         self.assertEqual(run.score, 0.0)
         self.assertEqual(sft_records([run], min_score=1.0), [])
-        self.assertEqual(len(sft_records([run])), 1)
+        self.assertEqual(sft_records([run]), [])
+        self.assertEqual(len(sft_records([run], min_score=None)), 1)
 
     def test_agent_failure_is_kept_on_the_run(self):
         # Code that never calls final() runs the executor out of turns.
@@ -740,6 +741,134 @@ class SequenceTest(unittest.TestCase):
     def test_limit_truncates(self):
         sequence = training_sequence([turn(0, [1], [2, 3, 4])], max_completion_tokens=2)
         self.assertEqual(sequence.completion_ids, [2, 3])
+
+
+
+
+class EnvironmentTest(unittest.TestCase):
+    def make(self, **options):
+        from axllm.train import environment, minimize
+        kwargs = dict(count=3, stages=("gen",), setup=lambda case: {"seed": case["seed"], "writes": 1},
+                      reset=lambda world, case: world.update(writes=0),
+                      program=lambda world: ax("question:string -> answer:number"),
+                      generate_task=lambda world, case: ({"question": "Two plus three?"}, 5),
+                      verify=lambda prediction, expected, world, **_: {
+                          "answer": prediction["answer"] == expected, "clean": world["writes"] == 0},
+                      objectives=lambda turns, **_: {"turns": minimize(len(turns))})
+        return environment(**{**kwargs, **options})
+
+    def test_parallel_worlds_and_seeded_paired_comparisons(self):
+        closed = []
+        env = self.make(teardown=closed.append)
+        self.assertEqual([e["seed"] for e in env.examples()], [0, 3, 6])
+        self.assertEqual([e["seed"] for e in env.examples("validation")], [1, 4, 7])
+        self.assertEqual([e["seed"] for e in env.examples("test")], [2, 5, 8])
+        result = env.compare({"base": lambda obs: "Answer: 4", "candidate": lambda obs: "Answer: 5"},
+                             concurrency=2)
+        self.assertEqual(result["base"]["passed"], 0)
+        self.assertEqual(result["candidate"]["wins"], 3)
+        self.assertEqual(result["candidate"]["mean_score"], 0.75)
+        self.assertEqual(len(set(map(id, closed))), 6)
+        self.assertEqual(len(env.collect(lambda obs: "Answer: 5")), 3)
+        self.assertEqual(env.collect(lambda obs: "Answer: 6"), [])
+        with self.assertRaises(ValueError):
+            rollout(env, {"split": "test", "seed": 1, "difficulty": 1}, policy=lambda obs: "")
+
+    def test_gepa_uses_the_same_grader_and_preserves_the_baseline(self):
+        env = self.make()
+        policy = lambda obs: "Answer: 5"
+        artifact = env.optimize(None, policy=policy, numTrials=0, maxMetricCalls=3)
+        self.assertEqual(artifact["baselineScore"], 0.75)
+        scores = env.compare({"base": policy, "gepa": policy}, artifacts={"gepa": artifact})
+        self.assertEqual(scores["gepa"]["ties"], 3)
+        self.assertEqual(scores["gepa"]["passed"], 3)
+
+    def test_audit_uses_new_world_for_every_probe(self):
+        closed = []
+        env = self.make(teardown=closed.append)
+
+        def write(world, inputs, expected):
+            world["writes"] += 1
+            return {"answer": expected}
+
+        report = env.audit({"side effect": (False, write),
+                            "correct": (True, lambda w, i, e: {"answer": e}),
+                            "bad grader expectation": (False, lambda w, i, e: {"answer": e})})
+        self.assertEqual(report["tested"], 9)
+        self.assertEqual([f["name"] for f in report["failures"]], ["bad grader expectation"] * 3)
+        self.assertEqual(len(closed), 12)
+
+    def test_errors_never_create_rewards(self):
+        from axllm.train import grade, minimize, maximize
+        self.assertEqual(grade({"x": False}, {"y": minimize(0)})["score"], 0)
+        self.assertEqual(grade({"x": True}, {"y": maximize(2, 2)})["score"], 0.75)
+        for invalid in [{}, {"x": 1}, {"x": "false"}, None]:
+            with self.assertRaises(ValueError):
+                grade(invalid)
+        for bad in [None, float("inf"), float("nan"), "1", False]:
+            with self.assertRaises(ValueError):
+                rollout(ax("question:string -> answer:number"), EXAMPLE, policy=lambda obs: "Answer: 5",
+                        metric=lambda payload: bad)
+            with self.assertRaises(ValueError):
+                rollout(None, {}, policy=lambda obs: "", run=lambda *args: {"score": bad})
+        closed = []
+
+        def broken(**kwargs):
+            raise RuntimeError("oracle unavailable")
+
+        with self.assertRaisesRegex(RuntimeError, "oracle unavailable"):
+            self.make(teardown=closed.append, verify=broken).evaluate(lambda obs: "Answer: 5")
+        self.assertEqual(len(closed), 1)
+
+    def test_curriculum_keeps_test_seeds_out_and_handles_flat_groups(self):
+        from axllm.train import Curriculum, Group, Run, group_report
+        env = self.make(difficulty=2)
+        groups = [Group(case, [Run(case, {}, x, []) for x in scores])
+                  for case, scores in zip(env.examples(), [[1, 1], [0, 0], [1, 0]])]
+        self.assertEqual([group_report(g)["status"] for g in groups], ["solved", "unsolved", "mixed"])
+        self.assertEqual([(e["seed"], e["difficulty"]) for e in Curriculum().next_batch(groups)],
+                         [(6, 2), (0, 3), (3, 1)])
+        with self.assertRaises(ValueError):
+            Curriculum().next_batch([Group(env.examples("test")[0], groups[0].runs)])
+
+    def test_remote_agent_receives_only_inputs_and_local_oracle_grades(self):
+        from axllm.train.remote import RemoteAgent, StepServer
+        server = StepServer(make_agent, support=Support(), metric=lambda _: 0.0)
+        examples = []
+
+        class InProcess(RemoteAgent):
+            def _call(self, method, path, body=None):
+                if path == "/step/info":
+                    status, data = server.info()
+                elif path == "/step/reset":
+                    examples.append(body["example"])
+                    status, data = server.reset(body)
+                elif path == "/step":
+                    status, data = server.step(body)
+                else:
+                    raise AssertionError(path)
+                if status != 200:
+                    raise AssertionError(data)
+                return json.loads(json.dumps(data))
+
+        env = self.make(stages=("executor",), program=lambda world: InProcess("http://local"),
+                        generate_task=lambda world, case: ({"question": "2 + 3?"}, "5"))
+        policy = lambda obs: reply(make_agent(), "final('answer', {'answer':'5'})")
+        run = rollout(env, env.examples()[0], policy=policy)
+        self.assertTrue(run.info["passed"])
+        self.assertEqual(run.score, 0.625)
+        self.assertEqual(len(run.trained_turns), 1)
+        self.assertEqual(examples, [{"question": "2 + 3?"}])
+
+    def test_group_and_step_apis_keep_trajectory(self):
+        env = self.make()
+        answers = iter(["Answer: 5", "Answer: 6"])
+        groups = rollout_groups(env, env.examples()[:1], policy=lambda obs: next(answers), n=2)
+        self.assertEqual(groups[0].advantages, [0.375, -0.375])
+        episode = Episode(env, env.examples()[0])
+        self.assertEqual(episode.reset().stage, "gen")
+        self.assertIsNone(episode.step("Answer: 5"))
+        self.assertEqual(episode.run.info["checks"], {"answer": True, "clean": True})
 
 
 if __name__ == "__main__":

@@ -98,6 +98,25 @@ The examples the server offers to train on, each one a valid `example` for
 `POST /step/reset`. A server that offers none answers 404 `not_found`, as
 does a revision-1 server. In Python, `RemoteAgent.examples()` returns them.
 
+## Seeded environment hosts
+
+[Environment hosts](ENVIRONMENTS.md) use revision 2 without changing the wire format.
+The examples endpoint lists training descriptors such as
+`{"split":"train","seed":0,"difficulty":1}`. Reset accepts only configured
+training seeds and bounded positive difficulty. A request outside this set
+fails the episode before the world is allocated. Validation and test
+descriptors stay with the evaluator. The host creates the reference privately.
+
+A completed result includes finite `score`, boolean `passed`, named boolean
+`checks` and `objectives` with direction, value and scale. Only the prediction
+and public turns should cross the boundary. A rejected policy attempt can
+return `failed`. The step servers in all six languages return `episode_failed` for non-finite
+scores, support-model outages and errors raised by a custom run callback.
+A custom callback should return a graded result for an ordinary incorrect
+answer. In Python and TypeScript it can also return an explicit `error` for
+an unsuccessful policy attempt. Never treat a missing score or a server
+error as a training reward.
+
 ## `POST /step`
 
 Request: `{"episode_id": "...", "completion": "...", "finish_reason": "stop", "prompt_tokens": 0, "completion_tokens": 0}`.

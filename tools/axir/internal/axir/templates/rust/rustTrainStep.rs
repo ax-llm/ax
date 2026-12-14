@@ -203,6 +203,7 @@ struct EpisodeState {
     graded: Option<(f64, Map<String, Value>)>,
     prediction: Value,
     run_error: Option<String>,
+    support_error: Option<String>,
     deadline: Instant,
 }
 
@@ -377,6 +378,7 @@ impl StepServer {
                     graded: None,
                     prediction: Value::Null,
                     run_error: None,
+                    support_error: None,
                     deadline: Instant::now() + self.inner.options.timeout,
                 }),
                 changed: Condvar::new(),
@@ -625,7 +627,7 @@ impl StepServer {
     }
 
     fn completed(&self, episode: &Episode) -> (u16, Value) {
-        let (prediction, run_error, records, finish_reasons, graded) = {
+        let (prediction, run_error, support_error, records, finish_reasons, graded) = {
             let state = episode.state.lock().unwrap();
             if state.closed {
                 return gone();
@@ -633,6 +635,7 @@ impl StepServer {
             (
                 state.prediction.clone(),
                 state.run_error.clone(),
+                state.support_error.clone(),
                 state.records.clone(),
                 state.finish_reasons.clone(),
                 state.graded.clone(),
@@ -640,6 +643,9 @@ impl StepServer {
         };
         self.finish(episode);
         let options = &self.inner.options;
+        if let Some(error) = support_error.as_ref().or_else(|| run_error.as_ref().filter(|_| options.run.is_some())) {
+            return failure(500, "episode_failed", error);
+        }
         let mut info = Map::new();
         let (status, score, error) = match (run_error, graded, &options.metric) {
             (Some(error), _, _) => ("failed", options.error_score, Value::String(error)),
@@ -659,6 +665,9 @@ impl StepServer {
             },
             (None, None, None) => ("completed", options.error_score, Value::Null),
         };
+        if !score.is_finite() {
+            return failure(500, "episode_failed", "score must be finite");
+        }
         let mut finish_reasons = finish_reasons.into_iter();
         let turns: Vec<Value> = records
             .into_iter()
@@ -814,7 +823,11 @@ impl StepClient {
         let stage = stage_of(identity.as_ref());
         if route_of(&self.inner, &stage) == "support" {
             if let Some(support) = self.support.as_mut() {
-                return support.chat_with_options(request, options);
+                let result = support.chat_with_options(request, options);
+                if let Err(error) = &result {
+                    self.episode.state.lock().unwrap().support_error = Some(error.to_string());
+                }
+                return result;
             }
         }
         let observation = json!({
@@ -1009,6 +1022,8 @@ fn read_request(reader: &mut impl BufRead) -> Result<(String, String, Vec<u8>), 
         .map_err(|error| error.to_string())?;
     Ok((method, path, body))
 }
+
+include!("train_environment.rs");
 
 #[cfg(test)]
 #[path = "train_test.rs"]
