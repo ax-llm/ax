@@ -1,72 +1,63 @@
-<svg xmlns="http://www.w3.org/2000/svg" class="axd" viewBox="0 0 640 340" role="img" aria-labelledby="tree-title tree-desc">
-  <title id="tree-title">What an agent can call</title>
-  <desc id="tree-desc">An agent has one list of callables: your host functions as namespaced tools, child agents that are specialists with their own tools, and tools from MCP servers. With discovery, the agent loads a group's details only when it needs them.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 244" role="img" aria-labelledby="title desc">
+  <title id="title">Agent tree</title>
+  <desc id="desc">An Ax agent discovers function groups, calls tools, delegates to child agents, uses memory, and connects to MCP.</desc>
   <style>
-    .axd text{font-family:var(--font-sans,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif);fill:var(--ink,#132033)}
-    .axd .h{font-size:15px;font-weight:700;fill:var(--heading,#070a12)}
-    .axd .s{font-size:12.5px;fill:var(--muted,#536173)}
-    .axd .xs{font-size:11px;font-weight:600;fill:var(--faint,#758196)}
-    .axd .m{font-family:var(--font-mono,ui-monospace,Menlo,Consolas,monospace);font-size:12px}
-    .axd .box{fill:var(--panel,#fff);stroke:var(--line-strong,#c8d2de);stroke-width:1.2}
-    .axd .wire{fill:none;stroke:var(--faint,#758196);stroke-width:1.6}
-    .axd .dash{stroke-dasharray:4 4}
-    .axd .grid{fill:none;stroke:var(--line,#e3e8ee);stroke-width:1}
-    .axd .axis{fill:none;stroke:var(--line-strong,#c8d2de);stroke-width:1.4}
-    .axd .arrow{fill:var(--faint,#758196)}
-    .axd .ring{stroke:var(--panel,#fff);stroke-width:2}
-    .axd .t-blue{fill:var(--blue,#0878b8);fill-opacity:.09;stroke:var(--blue,#0878b8);stroke-opacity:.55;stroke-width:1.2}
-    .axd .f-blue{fill:var(--blue,#0878b8)}
-    .axd .k-blue{fill:none;stroke:var(--blue,#0878b8);stroke-width:1.6}
-    .axd .t-teal{fill:var(--teal,#0b8f7f);fill-opacity:.09;stroke:var(--teal,#0b8f7f);stroke-opacity:.55;stroke-width:1.2}
-    .axd .f-teal{fill:var(--teal,#0b8f7f)}
-    .axd .k-teal{fill:none;stroke:var(--teal,#0b8f7f);stroke-width:1.6}
-    .axd .t-violet{fill:var(--violet,#6d5cff);fill-opacity:.09;stroke:var(--violet,#6d5cff);stroke-opacity:.55;stroke-width:1.2}
-    .axd .f-violet{fill:var(--violet,#6d5cff)}
-    .axd .k-violet{fill:none;stroke:var(--violet,#6d5cff);stroke-width:1.6}
-    .axd .t-amber{fill:var(--amber,#9f6b12);fill-opacity:.09;stroke:var(--amber,#9f6b12);stroke-opacity:.55;stroke-width:1.2}
-    .axd .f-amber{fill:var(--amber,#9f6b12)}
-    .axd .k-amber{fill:none;stroke:var(--amber,#9f6b12);stroke-width:1.6}
-    .axd .t-green{fill:var(--green,#0a8852);fill-opacity:.09;stroke:var(--green,#0a8852);stroke-opacity:.55;stroke-width:1.2}
-    .axd .f-green{fill:var(--green,#0a8852)}
-    .axd .k-green{fill:none;stroke:var(--green,#0a8852);stroke-width:1.6}
-    .axd .t-rust{fill:var(--rust,#b34836);fill-opacity:.09;stroke:var(--rust,#b34836);stroke-opacity:.55;stroke-width:1.2}
-    .axd .f-rust{fill:var(--rust,#b34836)}
-    .axd .k-rust{fill:none;stroke:var(--rust,#b34836);stroke-width:1.6}
-    .axd .muted-dot{fill:var(--faint,#758196);fill-opacity:.45}
-    .axd .area{fill:var(--violet,#6d5cff);fill-opacity:.07}
+    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-size: 17px; font-weight: 600; text-anchor: middle; fill: #203444; }
+    .note { font-size: 16px; font-weight: 500; fill: #536477; }
+    .blue { color: #276bb5; }
+    .green { color: #087861; }
+    .purple { color: #7751b1; }
+    .orange { color: #bb5716; }
+    .gray { color: #9aabba; }
+    rect { fill: currentColor; fill-opacity: .07; stroke: currentColor; stroke-opacity: .55; stroke-width: 1.5; }
+    path { stroke-width: 2; fill: none; stroke-linejoin: round; stroke-linecap: round; }
+    .icon, .plot { stroke: currentColor; stroke-width: 2.4; }
+    circle { fill: currentColor; }
+    .arrow, .axis { stroke: #8195a5; }
+    .arrow { marker-end: url(#tip); }
+    .grid { stroke: #8195a5; stroke-opacity: .26; stroke-dasharray: 4 6; }
+    @media (prefers-color-scheme: dark) {
+      text { fill: #eff6fa; }
+      .note { fill: #bccbd8; }
+      .blue { color: #87c0ff; }
+      .purple { color: #c2a6ff; }
+      .green { color: #6bdbbc; }
+      .orange { color: #ffac72; }
+    }
   </style>
   <defs>
-    <marker id="tree-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-      <path class="arrow" d="M0 0L10 5L0 10z"/>
+    <marker id="tip" viewBox="0 0 10 10" markerWidth="6" markerHeight="6" refX="8" refY="5" orient="auto">
+      <path d="M2 1L7 5L2 9" stroke="#8195a5"/>
     </marker>
   </defs>
-  <rect class="t-violet" x="170" y="16" width="300" height="64" rx="10"/>
-  <text class="h" x="320" y="44" text-anchor="middle">Your agent</text>
-  <text class="s" x="320" y="65" text-anchor="middle">one list of callables</text>
-  <path class="wire" d="M320 80C320 104 115 100 115 124" marker-end="url(#tree-arrow)"/>
-  <rect class="t-blue" x="20" y="128" width="190" height="168" rx="10"/>
-  <text class="h" x="36" y="154">Tools</text>
-  <text class="s" x="36" y="174">your host functions</text>
-  <rect class="box" x="34" y="190" width="162" height="36" rx="8"/>
-  <text class="m" x="48" y="213">kb.findPolicy()</text>
-  <rect class="box" x="34" y="236" width="162" height="36" rx="8"/>
-  <text class="m" x="48" y="259">email.send()</text>
-  <path class="wire" d="M320 80C320 104 320 100 320 124" marker-end="url(#tree-arrow)"/>
-  <rect class="t-teal" x="225" y="128" width="190" height="168" rx="10"/>
-  <text class="h" x="241" y="154">Child agents</text>
-  <text class="s" x="241" y="174">specialists with own tools</text>
-  <rect class="box" x="239" y="190" width="162" height="36" rx="8"/>
-  <text class="m" x="253" y="213">team.writer()</text>
-  <rect class="box" x="239" y="236" width="162" height="36" rx="8"/>
-  <text class="m" x="253" y="259">team.research()</text>
-  <path class="wire" d="M320 80C320 104 525 100 525 124" marker-end="url(#tree-arrow)"/>
-  <rect class="t-amber" x="430" y="128" width="190" height="168" rx="10"/>
-  <text class="h" x="446" y="154">MCP servers</text>
-  <text class="s" x="446" y="174">tools from other services</text>
-  <rect class="box" x="444" y="190" width="162" height="36" rx="8"/>
-  <text class="m" x="458" y="213">github.search()</text>
-  <rect class="box" x="444" y="236" width="162" height="36" rx="8"/>
-  <text class="m" x="458" y="259">docs.lookup()</text>
-  <text class="m" x="20" y="326">discover()</text>
-  <text class="s" x="102" y="326">loads a group only when needed</text>
+  <g transform="translate(78 122)" class="blue">
+    <rect x="-68" y="-25" width="136" height="50" rx="13"/>
+    <path class="icon" transform="translate(-56 -11) scale(.92)" d="M5 3v18l16-9z"/>
+    <text class="label" x="15" y="6">Agent</text>
+  </g>
+  <path class="arrow" d="M147 122H177"/>
+  <g transform="translate(257 122)" class="green">
+    <rect x="-74" y="-25" width="148" height="50" rx="13"/>
+    <path class="icon" transform="translate(-62 -11) scale(.92)" d="M17 10a7 7 0 1 0-14 0 7 7 0 0 0 14 0 M15 15l7 7"/>
+    <text class="label" x="15" y="6">Discover</text>
+  </g>
+  <path class="arrow" d="M332 122H381"/>
+  <path class="arrow" d="M344 122Q359 122 359 107V56Q359 43 372 43H381"/>
+  <path class="arrow" d="M344 122Q359 122 359 137V188Q359 201 372 201H381"/>
+  <circle cx="359" cy="122" r="4" class="gray"/>
+  <g transform="translate(468 43)" class="blue">
+    <rect x="-81" y="-25" width="162" height="50" rx="13"/>
+    <path class="icon" transform="translate(-69 -11) scale(.92)" d="M7 6l-6 6 6 6 M17 6l6 6-6 6 M14 3l-4 18"/>
+    <text class="label" x="15" y="6">Functions</text>
+  </g>
+  <g transform="translate(468 122)" class="purple">
+    <rect x="-81" y="-25" width="162" height="50" rx="13"/>
+    <path class="icon" transform="translate(-69 -11) scale(.92)" d="M12 1 22 7v10l-10 6-10-6V7z M2 7l10 6 10-6 M12 13v10"/>
+    <text class="label" x="15" y="6">Agents</text>
+  </g>
+  <g transform="translate(468 201)" class="orange">
+    <rect x="-81" y="-25" width="162" height="50" rx="13"/>
+    <path class="icon" transform="translate(-69 -11) scale(.92)" d="M3 5h1m4 0h13 M3 12h1m4 0h13 M3 19h1m4 0h13"/>
+    <text class="label" x="15" y="6">MCP tools</text>
+  </g>
 </svg>

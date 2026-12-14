@@ -1,3 +1,4 @@
+{{ $marketing := or .IsHome (eq .Section "products") }}
 <!doctype html>
 <html lang="en">
   <head>
@@ -21,6 +22,10 @@
     {{ $assetVersion := partialCached "asset-version.html" . }}
     <link rel="stylesheet" href="{{ "css/site.css" | relURL }}?v={{ $assetVersion }}">
     <script src="{{ "js/site.js" | relURL }}?v={{ $assetVersion }}" defer></script>
+    {{ if $marketing }}
+      <link rel="stylesheet" href="{{ "css/world.css" | relURL }}?v={{ $assetVersion }}">
+      <script src="{{ "js/world.js" | relURL }}?v={{ $assetVersion }}" defer></script>
+    {{ end }}
     {{ if .Params.academy }}
       <script src="{{ "js/academy.js" | relURL }}?v={{ $assetVersion }}" type="module"></script>
     {{ end }}
@@ -29,7 +34,7 @@
     {{ end }}
   </head>
   {{ $bodyClass := "site-body" }}
-  {{ if .IsHome }}
+  {{ if $marketing }}
     {{ $bodyClass = printf "%s is-home" $bodyClass }}
   {{ else }}
     {{ $bodyClass = printf "%s page-group-%s" $bodyClass (.Params.nav_group | default "root") }}
@@ -44,6 +49,10 @@
     {{ $currentSection := .Params.section_nav | default .Params.nav_group | default "" }}
     {{ $pageSection := $currentSection | default "home" }}
     {{ $pageSlug := $currentSlug | default "home" }}
+    {{ if eq .Section "products" }}
+      {{ $pageSection = "products" }}
+      {{ $pageSlug = strings.TrimPrefix "/" .RelPermalink }}
+    {{ end }}
     {{ $pageSource := .Params.source | default "" }}
     {{ with .File }}
       {{ if not $pageSource }}
@@ -134,8 +143,18 @@
     <header class="site-header" data-pagefind-ignore>
       <div class="header-main">
         <a class="brand" href="{{ "/" | relURL }}" aria-label="Ax home">
+          {{ if $marketing }}<svg class="world-logo" viewBox="0 0 36 36" aria-hidden="true"><path fill="currentColor" d="M18 1 34 10 18 19 2 10Z"/><path fill="currentColor" opacity=".72" d="m2 14 16 9 16-9v6l-16 9-16-9Z"/><path fill="currentColor" opacity=".4" d="m2 23 16 9 16-9v4l-16 9-16-9Z"/></svg>{{ end }}
           <span class="brand-name">ax</span>
         </a>
+        {{ if $marketing }}
+        <nav class="section-nav section-nav-home" aria-label="Documentation sections">
+          {{ partialCached "product-nav.html" (site.GetPage "/products") }}
+          <a href="/research/">Research</a>
+          <a href="/typescript/examples/" data-home-lang-href="examples/">Examples</a>
+          <a href="/typescript/academy/" data-home-lang-href="academy/">Academy</a>
+          <a href="/typescript/quick-start/" data-home-lang-href="quick-start/">Docs</a>
+        </nav>
+        {{ end }}
         <div class="site-search" data-site-search data-search-language="{{ $currentLang }}" data-search-language-label="{{ $currentLanguage.label }}">
           <label class="sr-only" for="site-search-input">Search documentation</label>
           <div class="search-field">
@@ -161,7 +180,7 @@
             </summary>
             <div class="language-menu-panel" role="menu" aria-label="Documentation languages">
               {{ range $languageLinks }}
-                <a href="{{ .href | relURL }}" role="menuitem"{{ if .active }} class="active" aria-current="page"{{ end }}>
+                <a href="{{ .href | relURL }}"{{ if $marketing }} data-pick-language="{{ .id }}"{{ end }} role="menuitem"{{ if .active }} class="active" aria-current="page"{{ end }}>
                   {{ partial "language-mark.html" . }}
                   <span>
                     <strong>{{ .label }}</strong>
@@ -181,13 +200,15 @@
           </summary>
           <div class="site-menu-panel">
             <nav class="site-menu-links" aria-label="Documentation sections">
+              <a href="/products/">Products</a>
+              <a href="/research/">Research</a>
               {{ range $sectionLinks }}
-                <a href="{{ .href | relURL }}"{{ if .active }} class="active" aria-current="page"{{ end }}>{{ .label }}</a>
+                <a href="{{ .href | relURL }}"{{ if $marketing }} data-home-lang-href="{{ strings.TrimPrefix "/typescript/" .href }}"{{ end }}{{ if .active }} class="active" aria-current="page"{{ end }}>{{ .label }}</a>
               {{ end }}
             </nav>
             <div class="site-menu-languages" aria-label="Documentation languages">
               {{ range $languageLinks }}
-                <a href="{{ .href | relURL }}"{{ if .active }} class="active" aria-current="page"{{ end }}>
+                <a href="{{ .href | relURL }}"{{ if $marketing }} data-pick-language="{{ .id }}"{{ end }}{{ if .active }} class="active" aria-current="page"{{ end }}>
                   {{ partial "language-mark.html" . }}
                   <span>{{ .label }}</span>
                 </a>
@@ -201,18 +222,21 @@
           </div>
         </details>
       </div>
-      <nav class="section-nav{{ if .IsHome }} section-nav-home{{ end }}" aria-label="Documentation sections">
-        {{ range $sectionLinks }}
-          <a href="{{ .href | relURL }}"{{ if .active }} class="active" aria-current="page"{{ end }}>{{ .label }}</a>
-        {{ end }}
-      </nav>
+      {{ if not $marketing }}
+        <nav class="section-nav" aria-label="Documentation sections">
+          <a href="/products/">Products</a>
+          {{ range $sectionLinks }}
+            <a href="{{ .href | relURL }}"{{ if .active }} class="active" aria-current="page"{{ end }}>{{ .label }}</a>
+          {{ end }}
+        </nav>
+      {{ end }}
     </header>
 
     {{ if .Params.redirect_to }}
       <main id="main-content" class="content content-redirect" data-pagefind-body>
         {{ block "main" . }}{{ end }}
       </main>
-    {{ else if .IsHome }}
+    {{ else if $marketing }}
       <main id="main-content" class="content content-home" data-pagefind-body>
         {{ block "main" . }}{{ end }}
       </main>

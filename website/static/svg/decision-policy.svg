@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 244" role="img" aria-labelledby="title desc">
+  <title id="title">Decision evidence and application policy</title>
+  <desc id="desc">The model supplies a probability. The application flags damage at or above the threshold and sends other cases for review.</desc>
+  <style>
+    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-size: 17px; font-weight: 600; text-anchor: middle; fill: #203444; }
+    .note { font-size: 16px; font-weight: 500; fill: #536477; }
+    .blue { color: #276bb5; }
+    .green { color: #087861; }
+    .purple { color: #7751b1; }
+    .orange { color: #bb5716; }
+    .gray { color: #9aabba; }
+    rect { fill: currentColor; fill-opacity: .07; stroke: currentColor; stroke-opacity: .55; stroke-width: 1.5; }
+    path { stroke-width: 2; fill: none; stroke-linejoin: round; stroke-linecap: round; }
+    .icon, .plot { stroke: currentColor; stroke-width: 2.4; }
+    circle { fill: currentColor; }
+    .arrow, .axis { stroke: #8195a5; }
+    .arrow { marker-end: url(#tip); }
+    .grid { stroke: #8195a5; stroke-opacity: .26; stroke-dasharray: 4 6; }
+    @media (prefers-color-scheme: dark) {
+      text { fill: #eff6fa; }
+      .note { fill: #bccbd8; }
+      .blue { color: #87c0ff; }
+      .purple { color: #c2a6ff; }
+      .green { color: #6bdbbc; }
+      .orange { color: #ffac72; }
+    }
+  </style>
+  <defs>
+    <marker id="tip" viewBox="0 0 10 10" markerWidth="6" markerHeight="6" refX="8" refY="5" orient="auto">
+      <path d="M2 1L7 5L2 9" stroke="#8195a5"/>
+    </marker>
+  </defs>
+  <g class="blue" transform="translate(85 122)">
+    <rect x="-78" y="-33" width="156" height="66" rx="13"/>
+    <text y="-4">Model</text>
+    <text class="note" y="18">Probability</text>
+  </g>
+  <path class="arrow" d="M164 122H201"/>
+  <g class="purple" transform="translate(277 122)">
+    <path class="icon" d="M-70 0 0-57 70 0 0 57Z"/>
+    <text y="-4">Meets</text><text y="17">cutoff</text>
+  </g>
+  <path class="arrow" d="M347 122H373Q383 122 383 112V63Q383 53 393 53H417"/>
+  <path class="arrow" d="M347 122H373Q383 122 383 132V181Q383 191 393 191H417"/>
+  <circle class="gray" cx="377" cy="122" r="4"/>
+  <text class="note" x="356" y="60">Yes</text>
+  <text class="note" x="356" y="198">No</text>
+  <g class="green" transform="translate(487 53)">
+    <rect x="-63" y="-26" width="126" height="52" rx="13"/>
+    <path class="icon" d="M-41-10V10 M-41-9H-25L-29-3-25 3H-41"/>
+    <text x="12" y="6">Flag</text>
+  </g>
+  <g class="orange" transform="translate(487 191)">
+    <rect x="-63" y="-26" width="126" height="52" rx="13"/>
+    <path class="icon" d="M-34 0a8 8 0 1 0-16 0 8 8 0 1 0 16 0 M-36 6l6 6"/>
+    <text x="14" y="6">Review</text>
+  </g>
+</svg>

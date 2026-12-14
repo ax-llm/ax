@@ -175,6 +175,41 @@
         ]
       }
     },
+    "ticket": {
+      "file": "main.go",
+      "code": [
+        "package main",
+        "",
+        "import (",
+        "    \"context\"",
+        "    \"encoding/json\"",
+        "    \"os\"",
+        "",
+        "    ax \"github.com/ax-llm/ax/packages/go\"",
+        ")",
+        "",
+        "func main() {",
+        "    llm := ax.NewAI(\"openai\", map[string]ax.Value{",
+        "        \"apiKey\": os.Getenv(\"OPENAI_API_KEY\"),",
+        "    })",
+        "    message := \"My headphones arrived cracked. Can you replace order #481 before Friday?\"",
+        "",
+        "    extract := ax.NewAx(",
+        "        \"message:string -> orderId?:number, issue:class \\\"damage, delay, other\\\"\",",
+        "        nil,",
+        "    )",
+        "    result, err := extract.Forward(context.Background(), llm,",
+        "        map[string]ax.Value{\"message\": message}, nil)",
+        "    if err != nil {",
+        "        panic(err)",
+        "    }",
+        "",
+        "    if err := json.NewEncoder(os.Stdout).Encode(result); err != nil {",
+        "        panic(err)",
+        "    }",
+        "}"
+      ]
+    },
     "quickStart": [
       "package main",
       "",

@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 244" role="img" aria-labelledby="title desc">
+  <title id="title">Context growth chart</title>
+  <desc id="desc">Naive agents grow prompt context every turn while Ax agents keep prompt context flatter by storing state in runtime sessions and context maps.</desc>
+  <style>
+    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-size: 17px; font-weight: 600; text-anchor: middle; fill: #203444; }
+    .note { font-size: 16px; font-weight: 500; fill: #536477; }
+    .blue { color: #276bb5; }
+    .green { color: #087861; }
+    .purple { color: #7751b1; }
+    .orange { color: #bb5716; }
+    .gray { color: #9aabba; }
+    rect { fill: currentColor; fill-opacity: .07; stroke: currentColor; stroke-opacity: .55; stroke-width: 1.5; }
+    path { stroke-width: 2; fill: none; stroke-linejoin: round; stroke-linecap: round; }
+    .icon, .plot { stroke: currentColor; stroke-width: 2.4; }
+    circle { fill: currentColor; }
+    .arrow, .axis { stroke: #8195a5; }
+    .arrow { marker-end: url(#tip); }
+    .grid { stroke: #8195a5; stroke-opacity: .26; stroke-dasharray: 4 6; }
+    @media (prefers-color-scheme: dark) {
+      text { fill: #eff6fa; }
+      .note { fill: #bccbd8; }
+      .blue { color: #87c0ff; }
+      .purple { color: #c2a6ff; }
+      .green { color: #6bdbbc; }
+      .orange { color: #ffac72; }
+    }
+  </style>
+  <defs>
+    <marker id="tip" viewBox="0 0 10 10" markerWidth="6" markerHeight="6" refX="8" refY="5" orient="auto">
+      <path d="M2 1L7 5L2 9" stroke="#8195a5"/>
+    </marker>
+  </defs>
+  <path class="axis" d="M48 45V202H532"/>
+  <path class="grid" d="M50 66H530"/>
+  <path class="grid" d="M50 111H530"/>
+  <path class="grid" d="M50 156H530"/>
+  <text class="label" x="106" y="26">Prompt size</text>
+  <text class="label" x="488" y="231">Turns</text>
+  <g class="orange"><path class="plot" d="M58 180C188 172 321 149 521 33"/></g>
+  <g class="green"><path class="plot" d="M58 180C230 178 302 165 521 164"/></g>
+  <circle cx="521" cy="33" r="6" class="orange"/>
+  <circle cx="521" cy="164" r="6" class="green"/>
+  <text class="note" x="265" y="65">Full history in prompt</text>
+  <text class="note" x="402" y="193">Runtime state</text>
+  <text class="note" x="155" y="231">Illustrative pattern</text>
+</svg>

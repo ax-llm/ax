@@ -1,0 +1,9 @@
+{{ $languages := hugo.Data.homepage_languages.languages }}
+<div class="home-language-pills{{ if $.hero }} home-language-pills-hero{{ end }}" data-home-language-controls role="group" aria-label="Code language">
+  {{ range $index, $language := $languages }}
+    <button type="button" data-home-language="{{ $language.id }}" aria-label="{{ $language.label }}" aria-pressed="{{ if eq $index 0 }}true{{ else }}false{{ end }}">
+      {{ partial "language-mark.html" $language }}
+      <span class="home-language-label"><span class="full-name">{{ $language.label }}</span><span class="short-name">{{ $language.shortLabel }}</span></span>
+    </button>
+  {{ end }}
+</div>

@@ -169,6 +169,28 @@
         ]
       }
     },
+    "ticket": {
+      "file": "quick_start.cpp",
+      "code": [
+        "#include <axllm/axllm.hpp>",
+        "#include <cstdlib>",
+        "#include <iostream>",
+        "",
+        "int main() {",
+        "  const char* key = std::getenv(\"OPENAI_API_KEY\");",
+        "  if (!key || !*key) return 1;",
+        "  auto llm = axllm::ai(\"openai\", axllm::object({{\"apiKey\", key}}));",
+        "  auto message = \"My headphones arrived cracked. Can you replace order #481 before Friday?\";",
+        "",
+        "  auto extract = axllm::ax(",
+        "    \"message:string -> orderId?:number, issue:class \\\"damage, delay, other\\\"\"",
+        "  );",
+        "  auto result = extract.forward(*llm, axllm::object({{\"message\", message}}));",
+        "",
+        "  std::cout << axllm::stringify(result) << \"\\n\";",
+        "}"
+      ]
+    },
     "quickStart": [
       "#include <axllm/axllm.hpp>",
       "#include <iostream>",

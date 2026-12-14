@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 244" role="img" aria-labelledby="title desc">
+  <title id="title">Parallel checks</title>
+  <desc id="desc">Check the order and policy in parallel and use both results to draft a reply.</desc>
+  <style>
+    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-size: 17px; font-weight: 600; text-anchor: middle; fill: #203444; }
+    .note { font-size: 16px; font-weight: 500; fill: #536477; }
+    .blue { color: #276bb5; }
+    .green { color: #087861; }
+    .purple { color: #7751b1; }
+    .orange { color: #bb5716; }
+    .gray { color: #9aabba; }
+    rect { fill: currentColor; fill-opacity: .07; stroke: currentColor; stroke-opacity: .55; stroke-width: 1.5; }
+    path { stroke-width: 2; fill: none; stroke-linejoin: round; stroke-linecap: round; }
+    .icon, .plot { stroke: currentColor; stroke-width: 2.4; }
+    circle { fill: currentColor; }
+    .arrow, .axis { stroke: #8195a5; }
+    .arrow { marker-end: url(#tip); }
+    .grid { stroke: #8195a5; stroke-opacity: .26; stroke-dasharray: 4 6; }
+    @media (prefers-color-scheme: dark) {
+      text { fill: #eff6fa; }
+      .note { fill: #bccbd8; }
+      .blue { color: #87c0ff; }
+      .purple { color: #c2a6ff; }
+      .green { color: #6bdbbc; }
+      .orange { color: #ffac72; }
+    }
+  </style>
+  <defs>
+    <marker id="tip" viewBox="0 0 10 10" markerWidth="6" markerHeight="6" refX="8" refY="5" orient="auto">
+      <path d="M2 1L7 5L2 9" stroke="#8195a5"/>
+    </marker>
+  </defs>
+  <path class="arrow" d="M154 122H182Q194 122 194 110V65Q194 53 206 53H222"/>
+  <path class="arrow" d="M182 122Q194 122 194 134V179Q194 191 206 191H222"/>
+  <circle cx="194" cy="122" r="4" class="gray"/>
+  <path class="arrow" d="M376 53H392Q404 53 404 65V110Q404 122 416 122H438"/>
+  <path class="axis" d="M376 191H392Q404 191 404 179V134Q404 122 416 122"/>
+  <circle cx="404" cy="122" r="4" class="gray"/>
+  <g transform="translate(81 122)" class="purple">
+    <rect x="-72" y="-25" width="144" height="50" rx="13"/>
+    <path class="icon" transform="translate(-60 -11) scale(.92)" d="M3 2h12l6 6v14H3z M15 2v6h6 M7 12h10 M7 16h7"/>
+    <text class="label" x="15" y="6">Ticket</text>
+  </g>
+  <g transform="translate(300 53)" class="blue">
+    <rect x="-72" y="-25" width="144" height="50" rx="13"/>
+    <path class="icon" transform="translate(-60 -11) scale(.92)" d="M2 4h20v5H2z M4 9v12h16V9 M10 13h4"/>
+    <text class="label" x="15" y="6">Order</text>
+  </g>
+  <g transform="translate(300 191)" class="blue">
+    <rect x="-72" y="-25" width="144" height="50" rx="13"/>
+    <path class="icon" transform="translate(-60 -11) scale(.92)" d="M3 5h1m4 0h13 M3 12h1m4 0h13 M3 19h1m4 0h13"/>
+    <text class="label" x="15" y="6">Policy</text>
+  </g>
+  <g transform="translate(497 122)" class="green">
+    <rect x="-55" y="-25" width="110" height="50" rx="13"/>
+    <path class="icon" transform="translate(-43 -11) scale(.92)" d="M2 10 22 2l-8 20-3-9z M11 13 22 2"/>
+    <text class="label" x="15" y="6">Reply</text>
+  </g>
+</svg>

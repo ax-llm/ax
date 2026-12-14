@@ -1,67 +1,60 @@
-<svg xmlns="http://www.w3.org/2000/svg" class="axd" viewBox="0 0 480 362" role="img" aria-labelledby="rlm-title rlm-desc">
-  <title id="rlm-title">How an Ax agent works through data</title>
-  <desc id="rlm-desc">The model writes code, the runtime session runs it against large data and tools, and only short results return to the model. When done, the agent answers from the evidence.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 244" role="img" aria-labelledby="title desc">
+  <title id="title">Recursive language model loop</title>
+  <desc id="desc">AxAgent cycles through distiller, executor, and responder stages around runtime state, with discovery and memory available at the edge.</desc>
   <style>
-    .axd text{font-family:var(--font-sans,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif);fill:var(--ink,#132033)}
-    .axd .h{font-size:15px;font-weight:700;fill:var(--heading,#070a12)}
-    .axd .s{font-size:12.5px;fill:var(--muted,#536173)}
-    .axd .xs{font-size:11px;font-weight:600;fill:var(--faint,#758196)}
-    .axd .m{font-family:var(--font-mono,ui-monospace,Menlo,Consolas,monospace);font-size:12px}
-    .axd .box{fill:var(--panel,#fff);stroke:var(--line-strong,#c8d2de);stroke-width:1.2}
-    .axd .wire{fill:none;stroke:var(--faint,#758196);stroke-width:1.6}
-    .axd .dash{stroke-dasharray:4 4}
-    .axd .grid{fill:none;stroke:var(--line,#e3e8ee);stroke-width:1}
-    .axd .axis{fill:none;stroke:var(--line-strong,#c8d2de);stroke-width:1.4}
-    .axd .arrow{fill:var(--faint,#758196)}
-    .axd .ring{stroke:var(--panel,#fff);stroke-width:2}
-    .axd .t-blue{fill:var(--blue,#0878b8);fill-opacity:.09;stroke:var(--blue,#0878b8);stroke-opacity:.55;stroke-width:1.2}
-    .axd .f-blue{fill:var(--blue,#0878b8)}
-    .axd .k-blue{fill:none;stroke:var(--blue,#0878b8);stroke-width:1.6}
-    .axd .t-teal{fill:var(--teal,#0b8f7f);fill-opacity:.09;stroke:var(--teal,#0b8f7f);stroke-opacity:.55;stroke-width:1.2}
-    .axd .f-teal{fill:var(--teal,#0b8f7f)}
-    .axd .k-teal{fill:none;stroke:var(--teal,#0b8f7f);stroke-width:1.6}
-    .axd .t-violet{fill:var(--violet,#6d5cff);fill-opacity:.09;stroke:var(--violet,#6d5cff);stroke-opacity:.55;stroke-width:1.2}
-    .axd .f-violet{fill:var(--violet,#6d5cff)}
-    .axd .k-violet{fill:none;stroke:var(--violet,#6d5cff);stroke-width:1.6}
-    .axd .t-amber{fill:var(--amber,#9f6b12);fill-opacity:.09;stroke:var(--amber,#9f6b12);stroke-opacity:.55;stroke-width:1.2}
-    .axd .f-amber{fill:var(--amber,#9f6b12)}
-    .axd .k-amber{fill:none;stroke:var(--amber,#9f6b12);stroke-width:1.6}
-    .axd .t-green{fill:var(--green,#0a8852);fill-opacity:.09;stroke:var(--green,#0a8852);stroke-opacity:.55;stroke-width:1.2}
-    .axd .f-green{fill:var(--green,#0a8852)}
-    .axd .k-green{fill:none;stroke:var(--green,#0a8852);stroke-width:1.6}
-    .axd .t-rust{fill:var(--rust,#b34836);fill-opacity:.09;stroke:var(--rust,#b34836);stroke-opacity:.55;stroke-width:1.2}
-    .axd .f-rust{fill:var(--rust,#b34836)}
-    .axd .k-rust{fill:none;stroke:var(--rust,#b34836);stroke-width:1.6}
-    .axd .muted-dot{fill:var(--faint,#758196);fill-opacity:.45}
-    .axd .area{fill:var(--violet,#6d5cff);fill-opacity:.07}
+    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-size: 17px; font-weight: 600; text-anchor: middle; fill: #203444; }
+    .note { font-size: 16px; font-weight: 500; fill: #536477; }
+    .blue { color: #276bb5; }
+    .green { color: #087861; }
+    .purple { color: #7751b1; }
+    .orange { color: #bb5716; }
+    .gray { color: #9aabba; }
+    rect { fill: currentColor; fill-opacity: .07; stroke: currentColor; stroke-opacity: .55; stroke-width: 1.5; }
+    path { stroke-width: 2; fill: none; stroke-linejoin: round; stroke-linecap: round; }
+    .icon, .plot { stroke: currentColor; stroke-width: 2.4; }
+    circle { fill: currentColor; }
+    .arrow, .axis { stroke: #8195a5; }
+    .arrow { marker-end: url(#tip); }
+    .grid { stroke: #8195a5; stroke-opacity: .26; stroke-dasharray: 4 6; }
+    @media (prefers-color-scheme: dark) {
+      text { fill: #eff6fa; }
+      .note { fill: #bccbd8; }
+      .blue { color: #87c0ff; }
+      .purple { color: #c2a6ff; }
+      .green { color: #6bdbbc; }
+      .orange { color: #ffac72; }
+    }
   </style>
   <defs>
-    <marker id="rlm-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-      <path class="arrow" d="M0 0L10 5L0 10z"/>
+    <marker id="tip" viewBox="0 0 10 10" markerWidth="6" markerHeight="6" refX="8" refY="5" orient="auto">
+      <path d="M2 1L7 5L2 9" stroke="#8195a5"/>
     </marker>
   </defs>
-  <rect class="t-violet" x="20" y="16" width="290" height="70" rx="10"/>
-  <text class="h" x="38" y="44">Model</text>
-  <text class="s" x="38" y="66">sees a small context</text>
-  <path class="wire" marker-end="url(#rlm-arrow)" d="M310 51H352"/>
-  <text class="xs" x="331" y="41" text-anchor="middle">done</text>
-  <rect class="t-green" x="356" y="16" width="104" height="70" rx="10"/>
-  <text class="h" x="374" y="44">Answer</text>
-  <text class="s" x="374" y="66">with evidence</text>
-  <path class="wire" marker-end="url(#rlm-arrow)" d="M130 86V146"/>
-  <text class="s" x="122" y="121" text-anchor="end">writes code</text>
-  <path class="wire" marker-end="url(#rlm-arrow)" d="M210 146V90"/>
-  <text class="s" x="218" y="121">short results</text>
-  <rect class="t-teal" x="20" y="150" width="440" height="196" rx="10"/>
-  <text class="h" x="38" y="178">Runtime session</text>
-  <text class="s" x="38" y="198">Data and tools stay here</text>
-  <rect class="box" x="38" y="212" width="404" height="36" rx="8"/>
-  <text class="m" x="54" y="235">ledger</text>
-  <text class="s" x="426" y="235" text-anchor="end">250 rows of data</text>
-  <rect class="box" x="38" y="256" width="404" height="36" rx="8"/>
-  <text class="m" x="54" y="279">lookupRate()</text>
-  <text class="s" x="426" y="279" text-anchor="end">your tools</text>
-  <rect class="box" x="38" y="300" width="404" height="36" rx="8"/>
-  <text class="m" x="54" y="323">flagged</text>
-  <text class="s" x="426" y="323" text-anchor="end">results from earlier steps</text>
+  <g transform="translate(87 72)" class="orange">
+    <rect x="-72" y="-25" width="144" height="50" rx="13"/>
+    <path class="icon" transform="translate(-60 -11) scale(.92)" d="M5 3v18l16-9z"/>
+    <text class="label" x="15" y="6">Agent</text>
+  </g>
+  <path class="arrow" d="M160 72H205"/>
+  <g transform="translate(280 72)" class="purple">
+    <rect x="-72" y="-25" width="144" height="50" rx="13"/>
+    <path class="icon" transform="translate(-60 -11) scale(.92)" d="M7 6l-6 6 6 6 M17 6l6 6-6 6 M14 3l-4 18"/>
+    <text class="label" x="15" y="6">Execute</text>
+  </g>
+  <path class="arrow" d="M353 72H398"/>
+  <g transform="translate(478 72)" class="green">
+    <rect x="-72" y="-25" width="144" height="50" rx="13"/>
+    <path class="icon" transform="translate(-60 -11) scale(.92)" d="M2 10 22 2l-8 20-3-9z M11 13 22 2"/>
+    <text class="label" x="15" y="6">Reply</text>
+  </g>
+  <path class="arrow" d="M280 98V161"/>
+  <g transform="translate(280 192)" class="blue">
+    <rect x="-72" y="-25" width="144" height="50" rx="13"/>
+    <path class="icon" transform="translate(-60 -11) scale(.92)" d="M2 4h20v5H2z M4 9v12h16V9 M10 13h4"/>
+    <text class="label" x="15" y="6">State</text>
+  </g>
+  <path class="arrow" d="M207 192H100Q87 192 87 179V103"/>
+  <text class="note" x="151" y="219">Observations</text>
+  <text class="note" x="365" y="138">Read / write</text>
+  <text class="note" x="478" y="122">Typed result</text>
 </svg>

@@ -157,6 +157,28 @@
         ]
       }
     },
+    "ticket": {
+      "file": "src/main.rs",
+      "code": [
+        "use axllm::{ai, ax, AxResult};",
+        "use serde_json::json;",
+        "",
+        "fn main() -> AxResult<()> {",
+        "    let mut llm = ai(\"openai\", json!({",
+        "        \"apiKey\": std::env::var(\"OPENAI_API_KEY\").expect(\"Set the API key\")",
+        "    }))?;",
+        "    let message = \"My headphones arrived cracked. Can you replace order #481 before Friday?\";",
+        "",
+        "    let mut extract = ax(",
+        "        \"message:string -> orderId?:number, issue:class \\\"damage, delay, other\\\"\"",
+        "    )?;",
+        "    let result = extract.forward(&mut llm, json!({\"message\": message}))?;",
+        "",
+        "    println!(\"{result:#}\");",
+        "    Ok(())",
+        "}"
+      ]
+    },
     "quickStart": [
       "use axllm::{ai, ax, AxResult};",
       "use serde_json::json;",

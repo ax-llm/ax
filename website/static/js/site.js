@@ -62,21 +62,20 @@ for (const select of document.querySelectorAll('[data-language-switcher]')) {
   });
 }
 
-for (const menu of document.querySelectorAll(
-  '[data-language-menu], [data-site-menu]'
-)) {
-  for (const link of menu.querySelectorAll('a')) {
-    link.addEventListener('click', () => {
+const headerMenus = document.querySelectorAll(
+  '[data-language-menu], [data-site-menu], [data-product-menu]'
+);
+for (const menu of headerMenus) {
+  menu.addEventListener('focusout', (event) => {
+    if (event.relatedTarget && !menu.contains(event.relatedTarget)) {
       menu.open = false;
-    });
-  }
+    }
+  });
 }
 
 document.addEventListener('click', (event) => {
-  for (const menu of document.querySelectorAll(
-    '[data-language-menu], [data-site-menu]'
-  )) {
-    if (!menu.contains(event.target)) {
+  for (const menu of headerMenus) {
+    if (!menu.contains(event.target) || event.target.closest('a')) {
       menu.open = false;
     }
   }
@@ -84,9 +83,10 @@ document.addEventListener('click', (event) => {
 
 document.addEventListener('keydown', (event) => {
   if (event.key !== 'Escape') return;
-  for (const menu of document.querySelectorAll(
-    '[data-language-menu], [data-site-menu]'
-  )) {
+  for (const menu of headerMenus) {
+    if (!menu.open) continue;
+    if (menu.contains(document.activeElement))
+      menu.querySelector('summary').focus();
     menu.open = false;
   }
 });
@@ -129,6 +129,7 @@ for (const link of mobileDocs?.querySelectorAll('a') ?? []) {
 }
 
 function writeClipboardSync(text) {
+  const previous = document.activeElement;
   const textarea = document.createElement('textarea');
   textarea.value = text;
   textarea.setAttribute('readonly', '');
@@ -138,9 +139,12 @@ function writeClipboardSync(text) {
   textarea.focus();
   textarea.select();
   textarea.setSelectionRange(0, text.length);
-  const copied = document.execCommand('copy');
-  textarea.remove();
-  return copied;
+  try {
+    return document.execCommand?.('copy');
+  } finally {
+    textarea.remove();
+    previous?.focus?.({ preventScroll: true });
+  }
 }
 
 async function writeClipboard(text) {
@@ -164,12 +168,16 @@ function selectCodeText(code) {
 
 function wireCopyCodeButtons(root = document) {
   for (const button of root.querySelectorAll('[data-copy-code]')) {
+    const originalLabel = button.textContent || 'Copy';
+    let restoreLabel;
     button.addEventListener('click', async () => {
       const block = button.closest('[data-code-block]');
-      const code = block?.querySelector('pre code, pre');
+      const code = block?.querySelector(
+        '[data-home-active="true"] .home-install-command, pre code, pre'
+      );
       if (!code) return;
 
-      const originalLabel = button.textContent || 'Copy';
+      window.clearTimeout(restoreLabel);
       try {
         await writeClipboard(code.textContent || '');
         button.textContent = 'Copied';
@@ -180,7 +188,7 @@ function wireCopyCodeButtons(root = document) {
         button.dataset.copied = 'selected';
       }
 
-      window.setTimeout(() => {
+      restoreLabel = window.setTimeout(() => {
         button.textContent = originalLabel;
         delete button.dataset.copied;
       }, 1600);
@@ -199,7 +207,6 @@ const homeLanguages = homeLanguageButtons
   .filter(Boolean);
 const HOME_LANGUAGE_FADE_OUT_MS = 260;
 const HOME_LANGUAGE_FADE_IN_MS = 520;
-const HOME_LANGUAGE_ROTATION_MS = 12000;
 const HOME_LANGUAGE_STORAGE_KEY = 'ax-home-language';
 const homeHeroExamples = [
   ...new Set(
@@ -208,7 +215,6 @@ const homeHeroExamples = [
       .filter(Boolean)
   ),
 ];
-let homeLanguageTimer;
 let homeLanguageTransitioning = false;
 let homeLanguageQueued;
 let homeActiveHeroExample = homeHeroExamples[0];
@@ -220,18 +226,6 @@ function prefersReducedMotion() {
 function normalizeHomeHeroExample(example) {
   if (homeHeroExamples.length === 0) return undefined;
   return homeHeroExamples.includes(example) ? example : homeHeroExamples[0];
-}
-
-function pickNextHomeHeroExample() {
-  if (homeHeroExamples.length < 2) return homeActiveHeroExample;
-
-  let next =
-    homeHeroExamples[Math.floor(Math.random() * homeHeroExamples.length)];
-  if (next === homeActiveHeroExample) {
-    const index = homeHeroExamples.indexOf(next);
-    next = homeHeroExamples[(index + 1) % homeHeroExamples.length];
-  }
-  return next;
 }
 
 function isHomeLanguageTargetActive(language, heroExample) {
@@ -321,14 +315,18 @@ function applyHomeLanguage(language, heroExample = homeActiveHeroExample) {
   for (const tab of document.querySelectorAll('[data-home-example-tab]')) {
     const active = tab.dataset.homeExampleTab === homeActiveHeroExample;
     tab.classList.toggle('active', active);
-    tab.setAttribute('aria-selected', String(active));
+    tab.setAttribute('aria-pressed', String(active));
+  }
+
+  for (const note of document.querySelectorAll('[data-example-note]')) {
+    note.hidden = note.dataset.exampleNote !== homeActiveHeroExample;
   }
 
   for (const link of document.querySelectorAll('[data-home-lang-href]')) {
     link.setAttribute('href', `/${language}/${link.dataset.homeLangHref}`);
   }
 
-  reserveHomeHeroPanelHeight();
+  homeLanguageRoot.dispatchEvent(new Event('ax-language-change'));
 }
 
 function homeLanguageTransitionTargets() {
@@ -382,61 +380,6 @@ function releaseHomeLanguageLayout(targets = homeLanguageTransitionTargets()) {
   }
 }
 
-const homeHeroPanel = document.querySelector('.home-hero-panel');
-let homeHeroPanelChromeHeight;
-
-function measureHomeHeroExampleTotals(language) {
-  return homeHeroExamples.map((example) => {
-    const code = homeHeroPanel.querySelector(
-      `[data-home-code-panel][data-home-lang="${language}"][data-home-example="${example}"]`
-    );
-    const output = homeHeroPanel.querySelector(
-      `[data-home-output-variant="${language}"][data-home-example="${example}"]`
-    );
-    if (!code || !output) return 0;
-    return code.offsetHeight + output.offsetHeight;
-  });
-}
-
-// Reserve the hero panel's height at the tallest example of the active
-// language, so switching examples (tab click or auto-advance) never reflows
-// the page below the hero.
-function reserveHomeHeroPanelHeight(options = {}) {
-  if (!homeHeroPanel || !homeLanguageRoot || homeHeroExamples.length < 2) {
-    return;
-  }
-  const language = options.language || homeLanguageRoot.dataset.activeLanguage;
-  if (!language) return;
-  const totals = measureHomeHeroExampleTotals(language);
-  if (totals.some((total) => total <= 0)) return;
-
-  if (options.useSettledChrome) {
-    // Mid-transition the containers hold frozen px heights, so the panel's
-    // natural height is unreadable — reuse the chrome captured at settle.
-    if (homeHeroPanelChromeHeight === undefined) return;
-  } else {
-    if (homeLanguageTransitioning) return;
-    const activeIndex = Math.max(
-      0,
-      homeHeroExamples.indexOf(homeActiveHeroExample)
-    );
-    homeHeroPanel.style.minHeight = '';
-    homeHeroPanelChromeHeight =
-      homeHeroPanel.offsetHeight - totals[activeIndex];
-  }
-
-  homeHeroPanel.style.minHeight = `${Math.ceil(
-    homeHeroPanelChromeHeight + Math.max(...totals)
-  )}px`;
-  if (!homeHeroPanel.dataset.homeReserved) {
-    // Enable the min-height transition only after the first reservation so
-    // the initial one applies without animating up from zero on page load.
-    window.requestAnimationFrame(() => {
-      homeHeroPanel.dataset.homeReserved = 'true';
-    });
-  }
-}
-
 function runHomeLanguageViewTransition(update) {
   if (typeof document.startViewTransition !== 'function') {
     update();
@@ -467,7 +410,6 @@ function finishHomeLanguageTransition(targets) {
   delete homeLanguageRoot.dataset.homeLanguageTransition;
   releaseHomeLanguageLayout(targets);
   homeLanguageTransitioning = false;
-  reserveHomeHeroPanelHeight();
 
   const queued = homeLanguageQueued;
   homeLanguageQueued = undefined;
@@ -504,7 +446,7 @@ function setHomeLanguage(language, options = {}) {
 
   window.setTimeout(() => {
     const update = () => applyHomeLanguage(language, heroExample);
-    // Example-only switches (typed call <-> agent, incl. the auto-advance)
+    // Example-only switches (snippet or full program)
     // keep the panel crossfade but skip the whole-page view transition: its
     // root snapshot freezes the page mid-scroll and reads as jank.
     let applied;
@@ -519,7 +461,6 @@ function setHomeLanguage(language, options = {}) {
       window.requestAnimationFrame(() => {
         if (!homeLanguageRoot) return;
         homeLanguageRoot.dataset.homeLanguageTransition = 'in';
-        reserveHomeHeroPanelHeight({ language, useSettledChrome: true });
         animateHomeLanguageLayout(targets);
         window.setTimeout(
           () => finishHomeLanguageTransition(targets),
@@ -528,37 +469,6 @@ function setHomeLanguage(language, options = {}) {
       });
     });
   }, HOME_LANGUAGE_FADE_OUT_MS);
-}
-
-function stopHomeLanguageRotation() {
-  window.clearTimeout(homeLanguageTimer);
-  homeLanguageTimer = undefined;
-  if (homeLanguageRoot) {
-    homeLanguageRoot.dataset.homeRotation = 'paused';
-  }
-}
-
-// The language never auto-rotates — users pick it (and the choice persists).
-// Only the hero example (typed call <-> agent) advances on a timer, within the
-// active language, until the first explicit interaction.
-function startHomeExampleRotation() {
-  if (!homeLanguageRoot || homeHeroExamples.length < 2) return;
-  if (prefersReducedMotion()) {
-    homeLanguageRoot.dataset.homeRotation = 'reduced-motion';
-    return;
-  }
-
-  const rotate = () => {
-    homeLanguageTimer = window.setTimeout(rotate, HOME_LANGUAGE_ROTATION_MS);
-    // A transition started while the tab is hidden stalls at the fade-out
-    // stage (rAF never fires) — skip ticks until the page is visible again.
-    if (document.hidden) return;
-    const current = homeLanguageRoot.dataset.activeLanguage || homeLanguages[0];
-    setHomeLanguage(current, { heroExample: pickNextHomeHeroExample() });
-  };
-
-  homeLanguageRoot.dataset.homeRotation = 'auto';
-  homeLanguageTimer = window.setTimeout(rotate, HOME_LANGUAGE_ROTATION_MS);
 }
 
 function readStoredHomeLanguage() {
@@ -584,34 +494,31 @@ if (homeLanguageRoot) {
       ? savedLanguage
       : homeLanguageRoot.dataset.activeLanguage || homeLanguages[0]
   );
+  for (const item of document.querySelectorAll('[data-pick-language]')) {
+    item.addEventListener('click', (event) => {
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
+        return;
+      event.preventDefault();
+      item.closest('details').querySelector('summary').focus();
+      setHomeLanguage(item.dataset.pickLanguage);
+      storeHomeLanguage(item.dataset.pickLanguage);
+    });
+  }
   for (const button of homeLanguageButtons) {
     button.addEventListener('click', () => {
-      stopHomeLanguageRotation();
       setHomeLanguage(button.dataset.homeLanguage);
       storeHomeLanguage(button.dataset.homeLanguage);
     });
   }
   for (const tab of document.querySelectorAll('[data-home-example-tab]')) {
     tab.addEventListener('click', () => {
-      stopHomeLanguageRotation();
       const current =
         homeLanguageRoot.dataset.activeLanguage || homeLanguages[0];
-      setHomeLanguage(current, { heroExample: tab.dataset.homeExampleTab });
+      setHomeLanguage(current, {
+        heroExample: tab.dataset.homeExampleTab,
+        animate: false,
+      });
     });
-  }
-  startHomeExampleRotation();
-
-  if (homeHeroPanel) {
-    let reserveResizeTimer;
-    window.addEventListener('resize', () => {
-      window.clearTimeout(reserveResizeTimer);
-      reserveResizeTimer = window.setTimeout(
-        () => reserveHomeHeroPanelHeight(),
-        150
-      );
-    });
-    // Web fonts change code metrics — re-measure once they are in.
-    document.fonts?.ready?.then(() => reserveHomeHeroPanelHeight());
   }
 }
 
@@ -622,9 +529,8 @@ const searchScopeToggle = searchRoot?.querySelector(
   '[data-search-scope-toggle]'
 );
 const searchScopeLabel = searchRoot?.querySelector('[data-search-scope-label]');
-const currentSearchLanguage =
-  searchRoot?.dataset.searchLanguage || 'typescript';
-const currentSearchLanguageLabel =
+let currentSearchLanguage = searchRoot?.dataset.searchLanguage || 'typescript';
+let currentSearchLanguageLabel =
   searchRoot?.dataset.searchLanguageLabel || 'TypeScript';
 const languageLabels = {
   cpp: 'C++',
@@ -877,7 +783,8 @@ async function loadPagefind() {
 
 let searchWarm;
 function warmSearch() {
-  searchWarm ??= loadPagefind()
+  if (searchWarm) return;
+  searchWarm = loadPagefind()
     .then((pagefind) => pagefind.init?.())
     .catch(() => {
       searchWarm = undefined;
@@ -1407,6 +1314,39 @@ function updateSearchScopeUI() {
       ? `Search ${currentSearchLanguageLabel} documentation`
       : 'Search all documentation'
   );
+}
+
+if (homeLanguageRoot) {
+  const syncLanguage = () => {
+    currentSearchLanguage = homeLanguageRoot.dataset.activeLanguage;
+    currentSearchLanguageLabel = languageLabels[currentSearchLanguage];
+    updateSearchScopeUI();
+    const summary = document.querySelector('[data-language-menu] summary');
+    summary?.setAttribute(
+      'aria-label',
+      `Language: ${currentSearchLanguageLabel}. Change language`
+    );
+    for (const item of document.querySelectorAll('[data-pick-language]')) {
+      const selected = item.dataset.pickLanguage === currentSearchLanguage;
+      item.classList.toggle('active', selected);
+      if (selected) {
+        item.setAttribute('aria-current', 'true');
+        if (item.closest('[data-language-menu]')) {
+          summary
+            .querySelector('.language-mark')
+            ?.replaceWith(item.querySelector('.language-mark').cloneNode(true));
+          summary.querySelector('strong').textContent =
+            currentSearchLanguageLabel;
+          summary.querySelector('small').textContent =
+            item.querySelector('small').textContent;
+        }
+      } else {
+        item.removeAttribute('aria-current');
+      }
+    }
+  };
+  syncLanguage();
+  homeLanguageRoot.addEventListener('ax-language-change', syncLanguage);
 }
 
 searchInput?.addEventListener('input', () => {
