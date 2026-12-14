@@ -1971,6 +1971,7 @@ class ProviderOperationClient(AxBaseAI):
         headers = self._headers()
         if self.profile == "typesafe":
             headers = provider_merge_headers(headers, typesafe_image_headers(payload))
+        headers = provider_merge_headers(headers, provider_prompt_cache_headers(self.profile, operation, self.options if error_options is None else error_options))
         if accept:
             headers["Accept"] = accept
         if self.credential_provider:

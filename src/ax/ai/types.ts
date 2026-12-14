@@ -1284,7 +1284,7 @@ export type AxAIServiceOptions = {
   sessionId?: string;
 
   /**
-   * Stable per-conversation key for OpenAI prompt caching.
+   * Stable per-conversation key for prompt caching.
    *
    * Routes the request to the shard its cache lives on, so it must stay the same
    * for every turn of a conversation and differ between unrelated ones. OpenAI
@@ -1292,7 +1292,11 @@ export type AxAIServiceOptions = {
    *
    * Falls back to `sessionId` when unset.
    *
-   * **Currently used by:** OpenAI GPT-5.6+ and Meta Responses/Chat Completions.
+   * **Currently used by:** OpenAI GPT-5.6+ and Meta Responses/Chat Completions,
+   * which get it in the request body, and Baseten, which gets it URL-encoded in
+   * the `x-session-affinity` header on every chat request. Baseten gets no
+   * `sessionId` fallback. It asks for an opaque value, so hash an identifier you
+   * would not want to share.
    */
   promptCacheKey?: string;
 

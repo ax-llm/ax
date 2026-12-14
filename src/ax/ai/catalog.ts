@@ -1,5 +1,6 @@
 import { axModelInfoAnthropic } from './anthropic/info.js';
 import { AxAIAnthropicModel } from './anthropic/types.js';
+import { axModelInfoBaseten } from './baseten/info.js';
 // axir-nonportable:start chrome-ai
 import { axModelInfoChromeAI } from './chrome-ai/info.js';
 import { AxAIChromeAIModel } from './chrome-ai/types.js';
@@ -176,6 +177,11 @@ const axKnownModelCatalogProviderDefinitions = {
     defaultModel: AxAIAnthropicModel.Claude5Sonnet,
     isDynamic: false,
     modelInfo: axModelInfoAnthropic,
+  },
+  baseten: {
+    displayName: 'Baseten Model APIs',
+    isDynamic: true,
+    modelInfo: axModelInfoBaseten,
   },
   'google-gemini': {
     displayName: 'Google Gemini',

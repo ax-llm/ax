@@ -24,6 +24,7 @@ import type {
   AxChatResponse,
   AxChatResponseResult,
   AxEmbedResponse,
+  AxFunctionResultContent,
   AxInternalChatRequest,
   AxInternalEmbedRequest,
   AxModelConfig,
@@ -262,6 +263,12 @@ type AxAIOpenAIBaseInternalArgs<
 > & {
   /** @internal OpenAI-compatible reasoning trace wire format. */
   reasoningContentMode?: AxOpenAIReasoningContentMode;
+  /** @internal Whether a model is sent its own past reasoning. Default: yes. */
+  replaysReasoning?: (model: TModel) => boolean;
+  /** @internal How a model takes an image in a tool result. Default: as text. */
+  toolResultImages?: (model: TModel) => 'tool-message' | undefined;
+  /** @internal Header that carries `promptCacheKey`, sent with or without caching. */
+  promptCacheKeyHeader?: string;
 };
 
 export interface AxAIOpenAIBaseArgs<
@@ -329,7 +336,12 @@ class AxAIOpenAIImpl<
     private readonly reasoningContentMode: AxOpenAIReasoningContentMode = 'none',
     private readonly supportFor?:
       | AxAIFeatures
-      | ((model: TModel) => AxAIFeatures)
+      | ((model: TModel) => AxAIFeatures),
+    private readonly replaysReasoning?: (model: TModel) => boolean,
+    private readonly toolResultImages?: (
+      model: TModel
+    ) => 'tool-message' | undefined,
+    private readonly promptCacheKeyHeader?: string
   ) {}
 
   /**
@@ -447,8 +459,21 @@ class AxAIOpenAIImpl<
       throw new Error('Chat prompt is empty');
     }
 
+    // Only an explicit key: `sessionId` may mean something to the caller, and
+    // this would send it to the provider on every request.
+    const routingKey = this.promptCacheKeyHeader
+      ? (config.promptCacheKey ?? this.options?.promptCacheKey)
+      : undefined;
     const apiConfig: AxAPI = {
       name: '/chat/completions',
+      ...(this.promptCacheKeyHeader && routingKey
+        ? {
+            // A header can't hold every string, and fetch fails on one it can't.
+            headers: {
+              [this.promptCacheKeyHeader]: encodeURIComponent(routingKey),
+            },
+          }
+        : {}),
     };
 
     const tools = req.functions?.map((v) => ({
@@ -465,7 +490,14 @@ class AxAIOpenAIImpl<
         ? 'auto'
         : req.functionCall;
 
-    let messages = createMessages(req, useRealtime, this.reasoningContentMode);
+    let messages = createMessages(
+      req,
+      useRealtime,
+      (this.replaysReasoning?.(model) ?? true)
+        ? this.reasoningContentMode
+        : 'none',
+      this.toolResultImages?.(model)
+    );
 
     // Prompt caching. `messages` is index-aligned with `req.chatPrompt` because
     // createMessages is a plain map, which is what makes the absolute-index
@@ -899,10 +931,35 @@ const mapFinishReason = (
   }
 };
 
+/** A tool result part as text, for an API that takes only text there. */
+const toolResultPartText = (part: AxFunctionResultContent[number]): string => {
+  if (part.type === 'text') return part.text;
+  if (part.type === 'image') {
+    return part.altText ?? `[MCP image result: ${part.mimeType}]`;
+  }
+  if (part.type === 'audio') {
+    return (
+      part.transcription ??
+      `[MCP audio result: ${part.mimeType ?? 'application/octet-stream'}]`
+    );
+  }
+  if (part.type === 'url') {
+    return (
+      part.cachedContent ??
+      [part.title, part.description, part.url].filter(Boolean).join('\n')
+    );
+  }
+  return (
+    part.extractedText ??
+    `[MCP file result: ${part.filename ?? 'file'} (${part.mimeType})]`
+  );
+};
+
 function createMessages<TModel>(
   req: Readonly<AxInternalChatRequest<TModel>>,
   allowRealtimeAudio = false,
-  reasoningContentMode: AxOpenAIReasoningContentMode = 'none'
+  reasoningContentMode: AxOpenAIReasoningContentMode = 'none',
+  toolResultImages?: 'tool-message'
 ): AxAIOpenAIChatRequest<TModel>['messages'] {
   type UserContent = Extract<
     AxAIOpenAIChatRequest<TModel>['messages'][number],
@@ -1062,33 +1119,23 @@ function createMessages<TModel>(
       case 'function':
         return {
           role: 'tool' as const,
+          // Only a result that has an image becomes parts, so a text result is
+          // the same string on every model.
           content:
-            msg.content
-              ?.map((part) => {
-                if (part.type === 'text') return part.text;
-                if (part.type === 'image') {
-                  return part.altText ?? `[MCP image result: ${part.mimeType}]`;
-                }
-                if (part.type === 'audio') {
-                  return (
-                    part.transcription ??
-                    `[MCP audio result: ${part.mimeType ?? 'application/octet-stream'}]`
-                  );
-                }
-                if (part.type === 'url') {
-                  return (
-                    part.cachedContent ??
-                    [part.title, part.description, part.url]
-                      .filter(Boolean)
-                      .join('\n')
-                  );
-                }
-                return (
-                  part.extractedText ??
-                  `[MCP file result: ${part.filename ?? 'file'} (${part.mimeType})]`
-                );
-              })
-              .join('\n') ?? msg.result,
+            toolResultImages === 'tool-message' &&
+            msg.content?.some((part) => part.type === 'image')
+              ? msg.content.map((part) =>
+                  part.type === 'image'
+                    ? {
+                        type: 'image_url' as const,
+                        image_url: {
+                          url: `data:${part.mimeType};base64,${part.image}`,
+                          detail: 'auto' as const,
+                        },
+                      }
+                    : { type: 'text' as const, text: toolResultPartText(part) }
+                )
+              : (msg.content?.map(toolResultPartText).join('\n') ?? msg.result),
           tool_call_id: msg.functionId,
         };
       default:
@@ -1140,6 +1187,9 @@ export class AxAIOpenAIBase<
     promptCachingAllModels,
     promptCacheBreakpoints,
     reasoningContentMode,
+    replaysReasoning,
+    toolResultImages,
+    promptCacheKeyHeader,
     supportFor,
   }: Readonly<
     AxAIOpenAIBaseInternalArgs<TModel, TEmbedModel, TModelKey, TChatReq>
@@ -1163,7 +1213,10 @@ export class AxAIOpenAIBase<
       promptCachingAllModels ?? false,
       promptCacheBreakpoints ?? true,
       reasoningContentMode ?? 'none',
-      supportFor
+      supportFor,
+      replaysReasoning,
+      toolResultImages,
+      promptCacheKeyHeader
     );
 
     const resolvedApiURL = apiURL ? apiURL : 'https://api.openai.com/v1';

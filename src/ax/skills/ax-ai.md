@@ -1,6 +1,6 @@
 ---
 name: ax-ai
-description: This skill helps an LLM generate correct AI provider setup and configuration code using @ax-llm/ax. Use when the user asks about ai(), providers, models, routing, adaptive balancing, presets, embeddings, batch audio with ai.transcribe() or ai.speak(), extended thinking, context caching, or mentions OpenAI/Anthropic/Google/Azure/DeepSeek/Meta/Mistral/Cohere/Reka/Grok/Typesafe/Jev with @ax-llm/ax.
+description: This skill helps an LLM generate correct AI provider setup and configuration code using @ax-llm/ax. Use when the user asks about ai(), providers, models, routing, adaptive balancing, presets, embeddings, batch audio with ai.transcribe() or ai.speak(), extended thinking, context caching, or mentions OpenAI/Anthropic/Google/Azure/DeepSeek/Baseten/Meta/Mistral/Cohere/Reka/Grok/Typesafe/Jev with @ax-llm/ax.
 version: "__VERSION__"
 ---
 
@@ -671,6 +671,39 @@ Hugging Face Router remains conservative: routing policies such as `:fastest`
 may choose a different inference provider without changing the base model ID,
 so Ax does not attach one provider's reasoning contract to that dynamic route.
 
+## Baseten Notes
+
+```typescript
+import { ai } from '@ax-llm/ax';
+
+const baseten = ai({
+  name: 'baseten',
+  apiKey: process.env.BASETEN_API_KEY!,
+  config: { model: 'deepseek-ai/DeepSeek-V4.1-Flash-1017' },
+  options: { promptCacheKey: hashedConversationId },
+});
+```
+
+The `baseten` profile targets Baseten Model APIs (chat only). Pass the exact
+model ID; prices and context windows for the models Ax knows are in
+`axGetSupportedAIModels()`.
+
+- Output is capped at 40,000 tokens unless the call or `config.maxTokens` sets a
+  cap, because Baseten's own default is 4,096. The cap is sent as `max_tokens`.
+- `thinkingTokenBudget` maps to the nearest effort each known model accepts, and
+  ties go up. GLM 5.2 accepts only `none`, `high`, and `max`, so `minimal` turns
+  its thinking off. With no budget set, no effort is sent. On a model Ax has no
+  rule for, a budget throws.
+- `promptCacheKey` is sent as the `x-session-affinity` header on every chat
+  request, so a conversation reaches the replica that holds its cache. It is
+  URL-encoded, not hashed, so hash an identifier you would not want to share.
+  `sessionId` is never sent. Baseten caches prefixes on its own; `contextCache`
+  is not supported here and throws.
+- Reasoning comes back as `thought`. Only DeepSeek V4.1 Flash
+  (`deepseek-ai/DeepSeek-V4.1-Flash-1017`) is sent its own past reasoning.
+- The same model is the one that sees images returned by tools. See
+  [Images in tool results](#images-in-tool-results).
+
 ## Extended Thinking
 
 ```typescript
@@ -690,6 +723,17 @@ if (!('results' in res)) throw new Error('Expected a non-streaming chat response
 console.log(res.results[0]?.thought);
 console.log(res.results[0]?.content);
 ```
+
+### Images in tool results
+
+OpenAI's Chat Completions API takes only text in a `tool` message, so on
+OpenAI-compatible providers an image returned by a tool becomes its `altText`, or
+a one-line placeholder. The model runs without seeing it and nothing errors.
+
+A profile opts in with the `toolResultImages: 'tool-message'` request rule, which
+sends the image as an `image_url` part of the `tool` message. It is on for
+DeepSeek V4.1 Flash on `baseten`. A tool result without an image is sent as the
+same string either way. Baseten limits a request to 16 MB of JSON and 256 images.
 
 ### Multimodal Gemini tool results
 
@@ -969,6 +1013,9 @@ const result = await gen.forward(llm, values, {
   contextCache: {},
 });
 ```
+
+Baseten routes on a header instead of a body field: `promptCacheKey` is sent as
+`x-session-affinity` on every chat request, and `sessionId` is not used.
 
 AxGen forwards these provider options after merging program defaults with the
 per-call options. Generated language packages preserve the same

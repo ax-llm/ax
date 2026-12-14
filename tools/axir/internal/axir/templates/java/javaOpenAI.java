@@ -1025,6 +1025,7 @@ public class OpenAICompatibleClient extends AxBaseAI implements AxChatSession.Pr
     call.put("url", requestUrl);
     Map<String, Object> resolvedHeaders = headers();
     if ("typesafe".equals(profile)) resolvedHeaders = Core.asMap(Core.provider_merge_headers(resolvedHeaders, Core.typesafe_image_headers(payload)));
+    resolvedHeaders = Core.asMap(Core.provider_merge_headers(resolvedHeaders, Core.provider_prompt_cache_headers(profile, operation, errorOptions == null ? Map.of() : errorOptions)));
     if ("meta".equals(profile) && "transcribe".equals(operation)) resolvedHeaders.put("Accept", "text/event-stream");
     if (credentialProvider != null) {
       Map<String, String> fresh = credentialProvider.credentials(
@@ -1110,7 +1111,7 @@ public class OpenAICompatibleClient extends AxBaseAI implements AxChatSession.Pr
     String method = operationMethod("stream_chat").toUpperCase(Locale.ROOT);
     String requestUrl = endpoint.startsWith("http://") || endpoint.startsWith("https://") ? endpoint : callBaseUrl(errorOptions) + endpoint;
     Object timeoutMs = Core.provider_call_timeout_ms(errorOptions == null ? Map.of() : errorOptions);
-    Map<String, Object> resolvedHeaders = headers();
+    Map<String, Object> resolvedHeaders = Core.asMap(Core.provider_merge_headers(headers(), Core.provider_prompt_cache_headers(profile, "stream_chat", errorOptions == null ? Map.of() : errorOptions)));
     if (credentialProvider != null) {
       Map<String, String> fresh = credentialProvider.credentials(new CredentialRequest(profile, "stream_chat", method, requestUrl));
       if (fresh == null) throw new AxAIServiceAuthenticationError("credential_provider returned null headers", null, null, null, null);

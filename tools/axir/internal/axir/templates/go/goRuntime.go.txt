@@ -5478,6 +5478,7 @@ func (c *OpenAICompatibleClient) requestJSON(ctx context.Context, operation stri
 	headers = asMap(mustCore(provider_merge_headers(headers,coreGet(descriptor,"headers",Object()))))
 	headers = asMap(mustCore(provider_merge_headers(headers,coreGet(opts,"headers",Object()))))
     if c.Profile=="typesafe" { headers=asMap(mustCore(provider_merge_headers(headers,mustCore(typesafe_image_headers(payload))))) }
+	headers = asMap(mustCore(provider_merge_headers(headers, mustCore(provider_prompt_cache_headers(c.Profile, operation, opts)))))
 	if c.Profile == "meta" && operation == "transcribe" && (coreGet(request, "partialMode", coreGet(request, "partial_mode", nil)) != nil || coreTruthy(coreGet(request, "emitAudioProgress", coreGet(request, "emit_audio_progress", false)))) {
 		coreSet(headers, "Accept", "text/event-stream")
 	}

@@ -6387,6 +6387,7 @@ Value OpenAICompatibleClient::build_request(const std::string& endpoint, Value p
   if (!stream && endpoint.find("embedding") != std::string::npos) operation = "embed";
   if (!stream && str(Core::get(descriptor_, "transport")) == "openai-responses") operation = "responses";
   if (profile_ == "typesafe" && endpoint == "/v1/models") operation = "models";
+  resolved_headers = Core::provider_merge_headers(resolved_headers, Core::provider_prompt_cache_headers(profile_, operation, ax_current_call_options != nullptr ? *ax_current_call_options : options_));
   if (credential_provider_) {
     Value fresh = Value::object();
     for (const auto& [key, value] : credential_provider_(AxCredentialRequest{profile_, operation, method, request_url})) Core::set(fresh, key, value);

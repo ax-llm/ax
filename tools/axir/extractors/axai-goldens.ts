@@ -2587,6 +2587,287 @@ writeFixture('cloudflare-workers-ai-tool-call-message-content', {
   },
 });
 
+// Baseten: the profile caps output (its own default is 4,096 tokens), sends
+// only efforts the model accepts, routes on a header, and sends DeepSeek V4.1
+// Flash its own reasoning and the images its tools return.
+const basetenFlash = 'deepseek-ai/DeepSeek-V4.1-Flash-1017';
+const basetenToolLoop = {
+  chat_prompt: [
+    { role: 'user', content: 'What page is this?' },
+    {
+      role: 'assistant',
+      thought: 'I need a screenshot.',
+      functionCalls: [
+        {
+          id: 'call-1',
+          type: 'function',
+          function: { name: 'screenshot', params: {} },
+        },
+        {
+          id: 'call-2',
+          type: 'function',
+          function: { name: 'pageTitle', params: {} },
+        },
+      ],
+    },
+    {
+      role: 'function',
+      functionId: 'call-1',
+      result: 'Loaded.',
+      content: [
+        { type: 'text', text: 'Loaded.' },
+        {
+          type: 'image',
+          mimeType: 'image/png',
+          image: 'iVBORw0KGgo=',
+          altText: 'a page',
+        },
+      ],
+    },
+    {
+      role: 'function',
+      functionId: 'call-2',
+      result: 'Example',
+      content: [{ type: 'text', text: 'Example' }],
+    },
+  ],
+  functions: [
+    {
+      name: 'screenshot',
+      description: 'Take a screenshot',
+      parameters: { type: 'object', properties: {} },
+    },
+    {
+      name: 'pageTitle',
+      description: 'Read the page title',
+      parameters: { type: 'object', properties: {} },
+    },
+  ],
+  model_config: { stream: false },
+};
+const basetenURL = 'https://inference.baseten.co/v1/chat/completions';
+const basetenToolCalls = [
+  {
+    id: 'call-1',
+    type: 'function',
+    function: { name: 'screenshot', arguments: '{}' },
+  },
+  {
+    id: 'call-2',
+    type: 'function',
+    function: { name: 'pageTitle', arguments: '{}' },
+  },
+];
+
+writeFixture('baseten-deepseek-tool-result-image', {
+  kind: 'ai_chat',
+  provider: 'baseten',
+  model: basetenFlash,
+  request: basetenToolLoop,
+  service_options: {
+    thinkingTokenBudget: 'minimal',
+    promptCacheKey: 'conversation-1',
+    sessionId: 'session-1',
+  },
+  transport_responses: [
+    compatibleResponse('chatcmpl_baseten_image', basetenFlash),
+  ],
+  expected_output: compatibleExpectedOutput(
+    'baseten',
+    'chatcmpl_baseten_image',
+    basetenFlash
+  ),
+  expected_transport_request: {
+    method: 'POST',
+    url: basetenURL,
+    headers: { 'x-session-affinity': 'conversation-1' },
+    json: {
+      model: basetenFlash,
+      messages: [
+        { role: 'user', content: 'What page is this?' },
+        {
+          role: 'assistant',
+          content: '',
+          reasoning_content: 'I need a screenshot.',
+          tool_calls: basetenToolCalls,
+        },
+        {
+          role: 'tool',
+          tool_call_id: 'call-1',
+          content: [
+            { type: 'text', text: 'Loaded.' },
+            {
+              type: 'image_url',
+              image_url: {
+                url: 'data:image/png;base64,iVBORw0KGgo=',
+                detail: 'auto',
+              },
+            },
+          ],
+        },
+        { role: 'tool', tool_call_id: 'call-2', content: 'Example' },
+      ],
+      tool_choice: 'auto',
+      reasoning_effort: 'low',
+      max_tokens: 40000,
+    },
+  },
+  expected_transport_json_absent: [
+    'max_completion_tokens',
+    'prompt_cache_key',
+    'chat_template_args',
+  ],
+});
+
+// A stream is its own operation in every port, and needs the same header. The
+// call's key wins over the service's, and is encoded to fit in a header.
+writeFixture('baseten-session-affinity-stream', {
+  kind: 'ai_stream',
+  provider: 'baseten',
+  model: basetenFlash,
+  request: {
+    chat_prompt: [{ role: 'user', content: 'Stream an answer.' }],
+  },
+  service_options: { promptCacheKey: 'service' },
+  options: { stream: true, promptCacheKey: 'разговор/1' },
+  transport_responses: [
+    {
+      status: 200,
+      body:
+        `data: {"id":"chatcmpl_baseten_stream","model":"${basetenFlash}","choices":[{"index":0,"delta":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}\n\n` +
+        'data: [DONE]\n\n',
+    },
+  ],
+  expected_output: [
+    {
+      results: [
+        {
+          index: 0,
+          id: '0',
+          content: 'ok',
+          function_calls: [],
+          finish_reason: 'stop',
+        },
+      ],
+      remote_id: 'chatcmpl_baseten_stream',
+      model_usage: null,
+    },
+  ],
+  expected_transport_request: {
+    method: 'POST',
+    url: basetenURL,
+    headers: {
+      'x-session-affinity':
+        '%D1%80%D0%B0%D0%B7%D0%B3%D0%BE%D0%B2%D0%BE%D1%80%2F1',
+    },
+    json: { max_tokens: 40000, stream: true },
+  },
+  expected_transport_json_absent: ['max_completion_tokens', 'prompt_cache_key'],
+});
+
+// A model that has not opted in gets the image as text and none of its own
+// reasoning, and a caller's output cap wins over the profile's.
+writeFixture('baseten-glm-tool-result-image-as-text', {
+  kind: 'ai_chat',
+  provider: 'baseten',
+  model: 'zai-org/GLM-5.2',
+  request: {
+    ...basetenToolLoop,
+    model_config: { stream: false, maxTokens: 64 },
+  },
+  service_options: { thinkingTokenBudget: 'low' },
+  transport_responses: [
+    compatibleResponse('chatcmpl_baseten_glm', 'zai-org/GLM-5.2'),
+  ],
+  expected_output: compatibleExpectedOutput(
+    'baseten',
+    'chatcmpl_baseten_glm',
+    'zai-org/GLM-5.2'
+  ),
+  expected_transport_request: {
+    method: 'POST',
+    url: basetenURL,
+    json: {
+      messages: [
+        { role: 'user', content: 'What page is this?' },
+        { role: 'assistant', tool_calls: basetenToolCalls },
+        { role: 'tool', tool_call_id: 'call-1', content: 'Loaded.\na page' },
+        { role: 'tool', tool_call_id: 'call-2', content: 'Example' },
+      ],
+      reasoning_effort: 'high',
+      chat_template_args: { enable_thinking: true },
+      max_tokens: 64,
+    },
+  },
+  expected_transport_json_absent: ['max_completion_tokens'],
+});
+
+// The catch-all rule covers a model ID of any shape.
+writeFixture('baseten-unlisted-model-reasoning', {
+  kind: 'ai_chat',
+  provider: 'baseten',
+  model: 'custom-model',
+  request: {
+    chat_prompt: [
+      { role: 'user', content: 'Hi' },
+      { role: 'assistant', content: 'Hello.', thought: 'A greeting.' },
+      { role: 'user', content: 'Again' },
+    ],
+    model_config: { stream: false },
+  },
+  transport_responses: [
+    compatibleResponse('chatcmpl_baseten_unlisted', 'custom-model'),
+  ],
+  expected_output: compatibleExpectedOutput(
+    'baseten',
+    'chatcmpl_baseten_unlisted',
+    'custom-model'
+  ),
+  expected_transport_request: {
+    method: 'POST',
+    url: basetenURL,
+    json: {
+      messages: [
+        { role: 'user', content: 'Hi' },
+        { role: 'assistant', content: 'Hello.' },
+        { role: 'user', content: 'Again' },
+      ],
+      max_tokens: 40000,
+    },
+  },
+  expected_transport_json_absent: ['reasoning_effort'],
+});
+
+// GLM 5.2 has no effort below `high`, so `minimal` turns thinking off, and the
+// opt-in flag has to go with it.
+writeFixture('baseten-glm-thinking-off', {
+  kind: 'ai_chat',
+  provider: 'baseten',
+  model: 'zai-org/GLM-5.2',
+  request: {
+    chat_prompt: [{ role: 'user', content: 'Hi' }],
+    model_config: { stream: false },
+  },
+  service_options: { thinkingTokenBudget: 'minimal' },
+  transport_responses: [
+    compatibleResponse('chatcmpl_baseten_glm_off', 'zai-org/GLM-5.2'),
+  ],
+  expected_output: compatibleExpectedOutput(
+    'baseten',
+    'chatcmpl_baseten_glm_off',
+    'zai-org/GLM-5.2'
+  ),
+  expected_transport_request: {
+    method: 'POST',
+    url: basetenURL,
+    json: { reasoning_effort: 'none', max_tokens: 40000 },
+  },
+  expected_transport_json_absent: [
+    'max_completion_tokens',
+    'chat_template_args',
+  ],
+});
+
 for (const profileCase of [
   {
     name: 'grok-default-max-thinking',
