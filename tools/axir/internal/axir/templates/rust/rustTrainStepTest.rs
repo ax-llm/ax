@@ -371,7 +371,7 @@ fn a_run_function_grades_the_run_and_its_info_joins_the_result() {
 fn a_run_graded_at_reset_is_a_result_with_no_turns() {
     let mut options = StepOptions::with_run_fn(make_agent, |_client, example, _options, _cancellation| {
         if example.get("fail").is_some() {
-            return Err(AxError::runtime("refused before any model call"));
+            return Err(AxError::runtime("verifier unavailable at reset"));
         }
         let mut info = Map::new();
         info.insert("passed".into(), json!(true));
@@ -397,13 +397,8 @@ fn a_run_graded_at_reset_is_a_result_with_no_turns() {
     let mut failing = example();
     failing["fail"] = json!(true);
     let (status, failed) = call("POST", &format!("{url}/step/reset"), Some(json!({"example": failing})));
-    assert_eq!(status, 200, "{failed}");
-    assert!(failed.get("observation").is_none(), "{failed}");
-    assert_eq!(
-        (&failed["done"], &failed["status"], &failed["score"], &failed["turns"]),
-        (&json!(true), &json!("failed"), &json!(-1.0), &json!([]))
-    );
-    assert!(failed["error"].as_str().unwrap_or("").contains("refused"), "{failed}");
+    assert_eq!(status, 500, "{failed}");
+    assert!(failed.get("score").is_none(), "{failed}");
     assert!(server.inner.open.lock().unwrap().is_empty());
     server.stop();
 }

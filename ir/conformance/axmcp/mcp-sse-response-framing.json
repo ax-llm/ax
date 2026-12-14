@@ -4,6 +4,20 @@
   "operation": "sse_response_framing",
   "cases": [
     {
+      "name": "retry fields never enter the JSON payload",
+      "chunks": [
+        "retry: 1.5\nretry: 10abc\nretry: -5\nretry: 98765432101234567890\n",
+        "data: {\"jsonrpc\":\"2.0\",\"id\":\"req-1\",\"result\":{\"ok\":true}}\n\n"
+      ],
+      "expected": {
+        "jsonrpc": "2.0",
+        "id": "req-1",
+        "result": {
+          "ok": true
+        }
+      }
+    },
+    {
       "name": "split CRLF inside event",
       "chunks": [
         "event: message\r\ndata: {\"jsonrpc\":\"2.0\",\"id\":\"req-1\",\r",

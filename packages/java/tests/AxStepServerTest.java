@@ -306,7 +306,7 @@ public final class AxStepServerTest {
 
   static void aRunGradedAtResetIsAResultWithNoTurns() throws Exception {
     AxStepServer.Options decided = new AxStepServer.Options(AxStepServerTest::makeAgent, (client, example, forward) -> {
-      if (example.containsKey("fail")) throw new IllegalStateException("refused before any model call");
+      if (example.containsKey("fail")) throw new IllegalStateException("verifier unavailable at reset");
       return new AxStepServer.Result(null, 1, Map.of("passed", true));
     }).support(new Support()).capacity(1).errorScore(-1);
     serve(decided, (server, url) -> {
@@ -322,9 +322,7 @@ public final class AxStepServerTest {
       Map<String, Object> failing = new LinkedHashMap<>(EXAMPLE);
       failing.put("fail", true);
       Reply failed = call("POST", url + "/step/reset", Map.of("example", failing));
-      check(failed.status() == 200 && !failed.body().containsKey("observation") && Boolean.TRUE.equals(failed.body().get("done"))
-          && "failed".equals(failed.body().get("status")) && ((Number) failed.body().get("score")).doubleValue() == -1
-          && String.valueOf(failed.body().get("error")).contains("refused") && List.of().equals(failed.body().get("turns")), "failed " + failed);
+      check(failed.status() == 500 && !failed.body().containsKey("score"), "failed " + failed);
       check(call("POST", url + "/step/reset", Map.of("example", EXAMPLE)).status() == 200, "the slot is free");
     });
   }

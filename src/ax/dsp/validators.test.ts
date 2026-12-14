@@ -209,6 +209,15 @@ describe('validateStringConstraints', () => {
       ).not.toThrow();
     });
 
+    it('requires an interior dot even in a long domain', () => {
+      const field = createField('email', { format: 'email' });
+      const invalid = ['.example', 'example.', `${'.'.repeat(50000)} `];
+      for (const domain of invalid) {
+        expect(() => validateStringConstraints(`a@${domain}`, field)).toThrow();
+      }
+      expect(() => validateStringConstraints('a@b.c', field)).not.toThrow();
+    });
+
     it('should reject invalid email addresses', () => {
       const field = createField('email', { format: 'email' });
 

@@ -340,7 +340,7 @@ void a_run_graded_at_reset_is_a_result_with_no_turns() {
   given.capacity = 1;
   given.error_score = -1;
   given.run = [](AIClient&, const Value& example, Value) {
-    if (Core::truthy(Core::map_contains(example, Value("fail")))) throw std::runtime_error("refused before any model call");
+    if (Core::truthy(Core::map_contains(example, Value("fail")))) throw std::runtime_error("verifier unavailable at reset");
     train::StepResult result;
     result.score = 1;
     result.info = object({{"passed", true}});
@@ -362,10 +362,7 @@ void a_run_graded_at_reset_is_a_result_with_no_turns() {
   Value failing = example();
   Core::set(failing, Value("fail"), Value(true));
   Reply failed = call("POST", url, "/step/reset", object({{"example", failing}}));
-  check(failed.status == 200 && !Core::truthy(Core::map_contains(failed.body, Value("observation"))) &&
-            equal(Core::get(failed.body, "done"), true) && text(Core::get(failed.body, "status")) == "failed" &&
-            equal(Core::get(failed.body, "score"), -1) && text(Core::get(failed.body, "error")).find("refused") != std::string::npos &&
-            stringify(Core::get(failed.body, "turns")) == "[]",
+  check(failed.status == 500 && !Core::truthy(Core::map_contains(failed.body, Value("score"))),
         "failed " + stringify(failed.body));
   check(call("POST", url, "/step/reset", object({{"example", example()}})).status == 200, "the slot is free");
 }

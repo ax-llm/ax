@@ -29,7 +29,7 @@ function fixture() {
 }
 
 describe('environment', () => {
-  it('gates costs and rejects empty, nonboolean and nonfinite grades', () => {
+  it('gates costs and rejects empty, non-boolean and non-finite grades', () => {
     expect(axGrade({ correct: false }, { tokens: minimize(0) }).score).toBe(0);
     expect(axGrade({ correct: true }, { revenue: maximize(2, 2) }).score).toBe(
       0.75
