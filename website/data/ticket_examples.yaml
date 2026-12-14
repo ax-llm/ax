@@ -76,46 +76,64 @@ workflows:
     await route.forward(llm, { eligible: false })
 training:
   - |
-    from axllm import ax
+    # reviewed contains one row per message.
+    # test_ids and validation_ids are sets of order IDs.
+    assert test_ids.isdisjoint(validation_ids)
 
-    def make_program():
-        return ax(
-            'message:string -> '
-            'issue:class "damage, delay, other"'
-        )
-
-    def metric(run):
-        label = run["example"]["issue"]
-        return float(run["prediction"].get("issue") == label)
-  - |
-    # Split by order before dropping identifiers.
     def example(row):
         return {"message": row["text"], "issue": row["label"]}
 
     train = [example(r) for r in reviewed
-             if r["orderId"] not in reserved]
+             if r["orderId"] not in (test_ids | validation_ids)]
     test = [example(r) for r in reviewed
-            if r["orderId"] in reserved]
+            if r["orderId"] in test_ids]
+  - |
+    from axllm import ax
+
+    def make_program():
+        return ax('message:string -> issue:class "damage, delay, other"')
+
+    def metric(run):
+        expected = run["example"]["issue"]
+        return float(run["prediction"].get("issue") == expected)
+
+    ticket = {"message": "My headphones arrived cracked.", "issue": "damage"}
+    assert metric({"example": ticket, "prediction": {"issue": "damage"}}) == 1
+    assert metric({"example": ticket, "prediction": {"issue": "delay"}}) == 0
+  - |
+    from axllm.train import rollout_groups, sft_records
+    from axllm.train.tinker_sdk import sft_train
+
+    groups = rollout_groups(
+        make_program, train, policy=teacher, metric=metric, n=1
+    )
+    rows = sft_records(groups, min_score=1, prompt_completion=True)
+    if rows:
+        sft_train(training_client, rows, renderer)
   - |
     from axllm.train.tinker_sdk import grpo_train
 
     result = grpo_train(
         training_client, make_program, train,
         metric=metric, renderer=renderer,
-        group_size=8, steps=10,
+        group_size=4, steps=10,
         save_as="ticket-classifier",
     )
+    for step in result.steps:
+        print(step["mean_score"], step["groups_skipped"])
   - |
-    def accuracy(model):
-        program = make_program()
-        return sum(metric({
-            "example": row,
-            "prediction": program.forward(
-                model, {"message": row["message"]}
-            )
-        }) for row in test) / len(test)
+    from collections import Counter
 
-    print(accuracy(baseline), accuracy(specialist))
+    def score(model, row):
+        inputs = {"message": row["message"]}
+        prediction = make_program().forward(model, inputs)
+        return metric({"example": row, "prediction": prediction})
+
+    outcomes = Counter()
+    for row in test:
+        delta = score(specialist, row) - score(baseline, row)
+        outcomes[{1: "win", 0: "tie", -1: "loss"}[delta]] += 1
+    print(outcomes)
 models:
   - |
     const llm = ai({ name: 'openai' })

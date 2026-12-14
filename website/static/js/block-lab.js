@@ -1,5 +1,39 @@
-// One independent exercise per guide. These calculations use only the sample data on the page.
+// These exercises use only the sample data on the page.
 (() => {
+  // The training page also compares attempts on one ticket.
+  function showTrainingRewards(group) {
+    const input = group.querySelector('#correct-attempts');
+    const count = group.querySelector('[data-count]');
+    const result = group.querySelector('[data-lab-result]');
+    const rows = [...group.querySelectorAll('[data-alternative]')];
+    function update() {
+      const correct = input.valueAsNumber;
+      const mean = correct / rows.length;
+      count.value = `${correct} of ${rows.length}`;
+      input.setAttribute('aria-valuetext', `${count.value} correct`);
+      rows.forEach((row, i) => {
+        const reward = Number(i < correct);
+        const advantage = reward - mean;
+        const [label, score, delta] = row.children;
+        label.textContent = reward ? 'damage' : row.dataset.alternative;
+        score.textContent = String(reward);
+        delta.textContent = (advantage > 0 ? '+' : '') + advantage.toFixed(2);
+        delta.classList.toggle('lab-test', advantage < 0);
+      });
+      const lesson =
+        correct === 0
+          ? 'All four missed. Ax skips this group. Check the grader, then try an easier case or teach from a verified reply.'
+          : correct === rows.length
+            ? 'All four passed. Ax skips this group. Try a harder training ticket.'
+            : 'Some attempts outperform others. This group can contribute to a training update.';
+      result.value = `Mean reward ${mean.toFixed(2)}. ${lesson}`;
+    }
+    input.addEventListener('input', update);
+    update();
+  }
+  const group = document.querySelector('[data-reward-group]');
+  if (group) showTrainingRewards(group);
+
   const lab = document.querySelector('[data-lab]');
   if (!lab) return;
   const find = (selector) => lab.querySelector(selector);

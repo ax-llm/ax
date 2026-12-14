@@ -1,0 +1,24 @@
+<section class="block-lab" data-reward-group aria-labelledby="reward-title">
+  <div class="lab-intro">
+    <p class="product-kicker">Experiment · Sample data</p>
+    <h2 id="reward-title">When does GRPO learn?</h2>
+    <p>One ticket, four attempts. A reviewer marked the cracked headphones as <code>damage</code>. Each correct reply earns 1 and every other reply earns 0.</p>
+    <p>Ax subtracts the group’s mean reward from each reward. This difference is the <strong>advantage</strong>. Positive values favor a reply. Negative values discourage it.</p>
+  </div>
+  <figure class="lab-figure">
+    <label for="correct-attempts">Correct replies <output for="correct-attempts" data-count>2 of 4</output></label>
+    <input id="correct-attempts" type="range" min="0" max="4" step="1" value="2" aria-describedby="group-hint">
+    <div class="lab-split">
+      <div><b>Reply</b><b>Reward</b><b>Advantage</b></div>
+      {{ range $i, $wrong := slice "other" "delay" "other" "delay" }}
+        <div data-alternative="{{ $wrong }}">
+          <b>{{ if lt $i 2 }}damage{{ else }}{{ $wrong }}{{ end }}</b>
+          <span>{{ if lt $i 2 }}1{{ else }}0{{ end }}</span>
+          <span{{ if ge $i 2 }} class="lab-test"{{ end }}>{{ if lt $i 2 }}+0.50{{ else }}−0.50{{ end }}</span>
+        </div>
+      {{ end }}
+    </div>
+    <output for="correct-attempts" data-lab-result>Mean reward 0.50. The two correct replies score above the mean.</output>
+    <figcaption id="group-hint">Try zero correct replies, then four. In both groups, each reply earns exactly the mean, so all four advantages are zero.</figcaption>
+  </figure>
+</section>

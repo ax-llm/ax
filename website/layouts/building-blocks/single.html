@@ -88,8 +88,14 @@
       {{ end }}
     </ol>
   </section>
+  {{ if eq $id "training" }}
+    {{ partial "lessons/training-rewards.html" . }}
+  {{ end }}
   <section class="product-code" id="code">
     <h2>{{ $p.codeheading }}</h2>
+    {{ if eq $id "training" }}
+      <p>After you serve the checkpoint, set the local client’s endpoint and credentials. Replace <code>your-model-id</code> with the served model ID. Keep the classifier’s signature fixed when you switch clients.</p>
+    {{ end }}
     <p>Code excerpts · <a href="/typescript/examples/{{ $p.examples }}/" data-home-lang-href="examples/{{ $p.examples }}/">Open runnable examples →</a></p>
     {{ partial "home-languages.html" (dict "hero" false) }}
     <div class="home-code-rotator">
@@ -131,6 +137,10 @@
     <nav aria-label="Learn more">
       {{ with site.GetPage (printf "/building-blocks/%s" $guide.related) }}
         <a href="{{ .RelPermalink }}">{{ $guide.link }} →</a>
+      {{ end }}
+      {{ if eq $id "training" }}
+        <a href="/python/training/">Training guide →</a>
+        <a href="/typescript/training/any-language/" data-home-lang-href="training/any-language/">Train an agent in your language →</a>
       {{ end }}
       <a href="/typescript/subsystems/{{ $p.api }}/" data-home-lang-href="subsystems/{{ $p.api }}/">Developer guide →</a>
       <a href="/typescript/api/{{ $p.api }}/" data-home-lang-href="api/{{ $p.api }}/">API reference →</a>

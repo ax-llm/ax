@@ -5,40 +5,43 @@ weight: 7
 primitive: Training
 responsibility: Specialize a model for one task and test it in Ax.
 headline: Train for the task you repeat.
-description: If most tickets start with the same classification, a smaller specialist may be worth training. Keep the signature fixed so you can compare it with your current model.
+description: “My headphones arrived cracked.” Can a smaller model recognize damage as reliably as your current model? Teach it with reviewed tickets, then compare both models on fresh orders.
 question: How do you train a ticket classifier?
 choices:
-  - [Collect, "“My headphones arrived cracked.”", "A reviewer confirms damage. Remove personal details and keep the message with its verified label."]
-  - [Split, "Keep related tickets together", "Put every message from order 481 in the same split. Reserve unrelated orders for the final evaluation."]
-  - [Train, "Score several attempts per ticket", "Ax runs the classifier several times and scores the labels. Tinker updates the model weights using the differences in scores. Keep the test tickets out of training."]
-  - [Compare, "Run both models in Ax", "Send the held-out messages through the same classifier. Compare missed damage reports, latency and cost before switching traffic."]
+  - [Split, "Keep each order together", "Start with reviewed, de-identified tickets. Reserve whole orders before removing their IDs. A follow-up that repeats the original complaint could otherwise give away the answer."]
+  - [Grade, "Can the grader catch a wrong answer?", "A reviewer labeled the ticket as damage. The classifier sees only the message. Check that the grader accepts damage and rejects delay before you spend money on training."]
+  - [SFT, "Teach from verified replies", "Supervised fine-tuning (SFT) teaches the model to reproduce good replies. Run a teacher on the training tickets and keep accepted replies that match the reviewed labels. Only the reply contributes to the training loss."]
+  - [GRPO, "Learn from different attempts", "Group relative policy optimization (GRPO) samples several replies to one ticket. Ax scores them against the same reviewed label. Tinker updates the weights when some attempts score better than others."]
+  - [Compare, "Which orders got better or worse?", "Run the original model and the specialist on exactly the same held-out messages. A win means only the specialist got it right. Inspect losses individually, especially missed damage reports."]
 diagram: model-training
-alt: Reviewed examples teach a specialist, then fresh orders test both the baseline and the specialist.
-lesson: Change one part of the application
+alt: A reviewer checks examples before training. Fresh orders test the original model and the specialist side by side.
+lesson: Is the task ready for training?
 snippet: provider
-codeHeading: Choose a client for evaluation
+codeHeading: Connect to the model you trained
 api: ai
-examples: generation
-test: Test rare labels as well as common ones. Divide the training and hosting cost by the expected number of tickets, then add inference cost. A smaller model only pays off if quality holds up at your volume.
-reading: Distilling the Knowledge in a Neural Network
-reference: https://arxiv.org/abs/1503.02531
+examples: optimization
+test: A classifier can get 99 of 100 tickets right and still miss the only damage report. Track misses for each label, inspect disagreements and measure latency. Add training and hosting costs to the cost of serving your expected ticket volume.
+reading: "DeepSeekMath, the paper that introduced GRPO"
+reference: https://arxiv.org/abs/2402.03300
 next: axir
 guide:
-  why: "Consider training when the same task runs at high volume and you can score attempts reliably. A specialist can learn the distinctions reviewers make every day. Keep rare cases and a fallback model in the evaluation from the start."
-  build: "Train one skill at a time"
+  why: "Training is worth exploring when a task repeats often and you can tell a good answer from a bad one. If two reviewers disagree about whether a crushed box counts as product damage, settle that question before training a model to make the call."
+  build: "Choose what the model learns from"
   steps:
-    - title: "Reserve whole orders for testing."
-      body: "Group related messages before splitting the data. Remove private details and check that a label can be inferred from the text you keep. A reply that says only “yes” rarely tells you the issue."
-    - title: "Score attempts with the same rule."
-      body: "In the Python Tinker integration, `make_program` constructs the classifier and `metric` rewards the reviewed label. `grpo_train` samples groups of attempts. Mixed rewards let the trainer distinguish better answers within a group."
-    - title: "Serve the checkpoint behind the same client."
-      body: "Use the served model ID with the endpoint’s credentials. Run the original model and the specialist on reserved orders, compare per-label errors and latency, then route a small share of traffic before expanding."
-  experiment: "Can a model recognize the test order?"
-  setup: "Six messages come from three orders. A follow-up often repeats details from the first message. Compare a split by message with one that keeps each order together."
-  insight: "An overlap can inflate the score because the model has already seen the case. Choose the split that matches deployment. For a new merchant, consider holding out entire merchants too."
+    - title: "Test the grader."
+      body: "Try a correct answer and a plausible mistake. For an agent that can change records, inspect what changed. An agent that claims it issued a refund should pass only if the right customer received the right amount exactly once."
+    - title: "Choose a starting point."
+      body: "If the model rarely gets a ticket right, start with verified SFT examples. When some attempts succeed and others fail, try GRPO. If every attempt succeeds, introduce harder cases from the training set."
+    - title: "Compare on fresh orders."
+      body: "Use a validation set to choose instructions and checkpoints. Keep the final test orders untouched until you’ve chosen a candidate. Compare against the same baseline with the same signature and grader."
+  experiment: "Has the model seen this order before?"
+  setup: "Six messages come from three orders. A follow-up can repeat details from the first message. Change the split and watch which orders appear in both sets."
+  insight: "Both splits hold out two messages. Only the order split tests an unfamiliar case. If you plan to serve a new merchant, consider holding out entire merchants too."
   related: "optimization"
   link: "Try improving instructions first"
 ---
-First try improving the instructions with [optimization](/building-blocks/optimization/). If the same mistakes persist and you have enough reviewed examples, use a training service to fine-tune a model. Distillation is another option when a larger model can supply examples for a smaller one.
+Start with [instruction optimization](/building-blocks/optimization/). GEPA can improve the instructions while keeping the model fixed. If mistakes persist, use the same grader to test a change to the model’s weights.
 
-With the [Ax Python integration for Tinker](https://github.com/ax-llm/ax/blob/main/website/content-src/templates/training-tinker.md), Ax scores attempts using your metric and Tinker updates the weights. Serve the checkpoint and compare it with the original model on the same held-out tickets. In the local example, replace `your-model-id` with the ID of the model you serve.
+A larger model can also demonstrate the task for a smaller one. This is a form of [distillation](https://arxiv.org/abs/1503.02531). Check those demonstrations against reviewed answers before teaching from them.
+
+Follow the [Python training walkthrough](/python/training/tinker/) to set up Tinker, or [compare training engines](/python/training/engines/) for local and hosted runs.
