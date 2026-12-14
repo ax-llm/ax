@@ -98,4 +98,17 @@ comparison = sales.compare({"base": policy, "combined": updated_policy},
 
 Use `env.stepServer({ program, bind, support, maxDifficulty })` in TypeScript or `env.step_server(program, support=..., max_difficulty=...)` in Python. The contract factory supplies the reply format. The TypeScript `bind(world)` callback can construct a fresh agent with world-specific tools. Mount the handler as described in the [step protocol](AGENT_TRAINING_STEP_PROTOCOL.md). A Python `RemoteAgent` can fetch training descriptors with `remote.examples()`. Match the server's maximum difficulty to the curriculum limit.
 
-For a Go, Java, C++ or Rust host, use the existing step server and a Python environment whose `program` factory returns `RemoteAgent(url)`. Python sends only the generated inputs and verifies the returned prediction and turns locally. The host still supplies its normal metric and any support model. Any private state needed for verification must be available to the owning environment. There is no automatic cross-process snapshotting.
+When the simulator runs in the host process, the native environment owns setup, reset, task generation, verification and cleanup. The policy receives the public input. Each optimization attempt binds a new agent to the current world and checks that the input and private target match the original scenario. Return a failed check for an incorrect result. Propagate exceptions or errors for unavailable infrastructure.
+
+| Host | Define the environment | Serve training scenarios | Optimize the agent locally |
+| --- | --- | --- | --- |
+| Go | `train.Environment[W]` | `env.StepServer(options, maxDifficulty)` | `agent.Optimize(env, options)` |
+| Java | `AxEnvironment<W>` with `W implements AxEnvironment.World` | `env.stepServer(program, maxDifficulty)` | `agent.optimize(env, options)` |
+| C++ | `axllm::train::Environment` with a factory returning `std::unique_ptr<World>` | `env.step_server(options, max_difficulty)` | `agent.optimize(engine, client, env, options)` |
+| Rust | `train::Environment<W>` with `W: World` | `env.step_server(options, max_difficulty)` consumes the environment | `agent.optimize_environment(&mut engine, &env, &mut client, &options)` |
+
+In Go and Java, pass a GEPA instance under `engine` and the policy client under `client` in the optimizer options. The engine's reflection client can be different. Set `apply` to false to inspect the artifact before changing the agent. The Go teardown callback, Java `close`, C++ destructor and Rust `Drop` release each successfully acquired world, including after a failed reset or verifier. Use the [Go tests](../packages/go/train/step_test.go), [Java tests](../packages/java/tests/AxStepServerTest.java), [C++ tests](../packages/cpp/tests/train_step_test.cpp) and [Rust tests](../packages/rust/src/train_environment_test.rs) as runnable examples.
+
+The environment server exposes only configured training seeds and accepts a bounded difficulty. Keep the reply-contract factory independent of the world. A Python trainer can call `RemoteAgent(url).examples()` and use those descriptors for rollout groups. Tinker, TRL and verl training stay in Python. For a host that already serves named tasks or has a custom scalar reward, use the lower-level step server with a custom run function and example list. Preserve the domain score and include an explicit `passed` boolean in the result metadata so that verified SFT and group reports can distinguish passing partial rewards from failures.
+
+When Python owns the simulator, its environment can return `RemoteAgent(url)` from the program factory and send only the generated inputs to a standard step server. The Python verifier needs access to the relevant state. Ax does not copy world snapshots across processes.

@@ -5,7 +5,7 @@
     <p>Suppose a sales agent must find the region with the highest net revenue. It could name the right region, forget a refund and still pass a label check.</p>
     <p>With <code>environment()</code>, each attempt starts with fresh invoices. The agent sees the invoice rows. The verifier keeps the expected totals private and checks the region, the amount in cents and whether the agent changed any records.</p>
     <p>Test the verifier with a known answer and a near miss. Then reuse it to compare instructions, collect verified demonstrations for SFT and score GRPO attempts. Save the test invoices for the final comparison.</p>
-    <p><a href="https://github.com/ax-llm/ax/blob/main/docs/ENVIRONMENTS.md">Environment guide →</a></p>
+    <p>Keep the simulator and verifier in Go, Java, C++ or Rust. Run GEPA there, or connect a Python trainer to the same environment through <code>ax-step/1</code>. <a href="https://github.com/ax-llm/ax/blob/main/docs/ENVIRONMENTS.md#train-across-languages">See the native APIs →</a></p>
     <p>Run the sales example in <a href="https://github.com/ax-llm/ax/blob/main/src/examples/python/optimization/environment.py">Python</a> or <a href="https://github.com/ax-llm/ax/blob/main/src/examples/typescript/optimization/environment.ts">TypeScript</a> with <code>--audit-only</code> to check the grader offline.</p>
   </div>
   {{ $example := `# Use the sales environment from the Python example.
