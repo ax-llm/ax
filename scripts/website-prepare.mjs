@@ -1067,12 +1067,12 @@ function apiCards(rows, language, subsystem) {
   if (remaining.length > 0) {
     out.push(
       '',
-      '<details class="api-advanced-section">',
-      '<summary>Advanced / internals / full reference</summary>',
+      '<section class="api-advanced-section">',
+      '## Advanced APIs and internals',
       '',
       ...remaining.map((row) => apiCard(row, language)),
       '',
-      '</details>'
+      '</section>'
     );
   }
 
