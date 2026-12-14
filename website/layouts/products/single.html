@@ -1,0 +1,119 @@
+{{ define "main" }}
+{{ $id := .File.ContentBaseName }}
+{{ $p := .Params }}
+{{ $samples := index hugo.Data.ticket_examples $id }}
+<article class="home product-page" data-product="{{ $id }}" data-home-language-root data-active-language="typescript">
+  <header class="product-hero">
+    <div>
+      <p class="product-kicker"><a href="/products/">Products</a> / {{ .Title }}{{ if ne .Title $p.primitive }} <code>{{ $p.primitive }}</code>{{ end }}</p>
+      <h1>{{ $p.headline }}</h1>
+      <p>{{ .Description }}</p>
+      <div class="world-actions">
+        <a href="#demo">Try the example ↓</a>
+        <a href="#code">Code in your language</a>
+      </div>
+    </div>
+    <img width="512" height="512" fetchpriority="high" src="/products/{{ $id }}.webp" alt="">
+  </header>
+  <section id="demo" class="product-demo" aria-labelledby="demo-title">
+    <p class="product-kicker">Try it with sample data</p>
+    <h2 id="demo-title">{{ $p.question }}</h2>
+    {{ if eq $id "optimization" }}
+      {{ partial "score-replies.html" . }}
+      <div class="ticket-pair">
+        <div><h3>What does the metric check?</h3><p>A correct reply earns one point. The strict comparison matters because Friday itself is too late.</p></div>
+        {{ partial "product-example.html" (dict "code" $samples "literal" "Offer the earliest available day") }}
+      </div>
+    {{ else if eq $id "decisions" }}
+      <div class="ticket-pair" data-evidence>
+        <div class="evidence">
+          <p>“The box is crushed. I haven’t opened it yet.”</p>
+          <label for="cutoff">Flag damage at or above </label><output for="cutoff">0.70</output>
+          <input type="range" id="cutoff" min="0" max="100" value="70">
+          <p aria-live="polite">Sample probability <strong data-score>0.72</strong> → <strong data-verdict>Flag damage</strong></p>
+          <small>Raise the threshold above 0.72 to request a review.</small>
+        </div>
+        {{ partial "product-example.html" (dict "code" $samples "literal" "0.70") }}
+      </div>
+    {{ else }}
+      <div data-story>
+        <div class="product-choices" role="group" aria-label="{{ $p.question }}">
+          {{ range $i, $choice := $p.choices }}
+            <button type="button" id="case-{{ index $choice 0 | urlize }}" data-choice="{{ $i }}" aria-pressed="{{ eq $i 0 }}">{{ index $choice 0 }}</button>
+          {{ end }}
+        </div>
+        <div class="product-outcomes" aria-live="polite">
+          {{ range $i, $choice := $p.choices }}
+            <div class="ticket-pair" data-stage="{{ $i }}"{{ if $i }} hidden{{ end }}>
+              <div>
+                <h3>{{ index $choice 1 }}</h3>
+                {{ if eq $id "generation" }}
+                  <p class="product-kicker">Sample result</p>
+                  <code>{{ index $choice 2 }}</code>
+                {{ else }}<p>{{ index $choice 2 }}</p>{{ end }}
+              </div>
+              {{ $lang := "typescript" }}
+              {{ if eq $id "training" }}{{ $lang = "python" }}{{ end }}
+              {{ if and (eq $id "axir") (gt $i 0) }}{{ $lang = "bash" }}{{ end }}
+              {{ $code := "" }}
+              {{ if eq $id "generation" }}
+                {{ $code = replace $samples "MESSAGE" (jsonify (strings.Trim (index $choice 1) "“”")) }}
+              {{ else }}
+                {{ $code = index $samples $i }}
+              {{ end }}
+              {{ partial "product-example.html" (dict "code" $code "language" $lang) }}
+            </div>
+          {{ end }}
+        </div>
+      </div>
+    {{ end }}
+  </section>
+  <section class="product-split">
+    <div>
+      <h2>{{ $p.lesson }}</h2>
+      {{ .Content }}
+      <a href="{{ $p.reference }}"{{ if hasPrefix $p.reference "/typescript/" }} data-home-lang-href="{{ strings.TrimPrefix "/typescript/" $p.reference }}"{{ end }}>Read {{ $p.reading }} →</a>
+    </div>
+    <img loading="lazy" src="/svg/{{ $p.diagram }}.svg" alt="{{ $p.alt }}">
+  </section>
+  <section class="product-code" id="code">
+    <h2>{{ $p.codeheading }}</h2>
+    <p>Code excerpts · <a href="/typescript/examples/{{ $p.examples }}/" data-home-lang-href="examples/{{ $p.examples }}/">Open runnable examples →</a></p>
+    {{ partial "home-languages.html" (dict "hero" false) }}
+    <div class="home-code-rotator">
+      {{ range $i, $lang := hugo.Data.homepage_languages.languages }}
+        {{ $snippet := index $lang $p.snippet }}
+        {{ if not $snippet }}
+          {{ $spec := transform.Unmarshal (readFile (printf "content-src/languages/%s.json" $lang.id)) }}
+          {{ $snippet = index $spec.snippets $p.snippet }}
+        {{ end }}
+        {{ if reflect.IsMap $snippet }}{{ $snippet = $snippet.code }}{{ end }}
+        {{ if reflect.IsSlice $snippet }}{{ $snippet = delimit $snippet "\n" }}{{ end }}
+        {{ if not $snippet }}{{ errorf "Missing %s example for %s" $lang.id $id }}{{ end }}
+        <figure class="code-block home-code-block" data-code-block data-home-code-panel data-home-lang="{{ $lang.id }}" data-home-active="{{ eq $i 0 }}"{{ if $i }} aria-hidden="true" inert{{ end }}>
+          <figcaption class="code-block-header">
+            <span class="code-block-lang">{{ $lang.label }}</span>
+            <button class="copy-code-button" type="button" aria-label="Copy {{ $lang.label }} code" data-copy-code data-pagefind-ignore>Copy</button>
+          </figcaption>
+          <div class="code-block-body">{{ highlight $snippet $lang.codeLang "" }}</div>
+        </figure>
+      {{ end }}
+    </div>
+  </section>
+  <section class="product-split product-check">
+    <div><h2>How to test it</h2><p>{{ $p.test }}</p></div>
+    <nav aria-label="Learn more">
+      <a href="/typescript/subsystems/{{ $p.api }}/" data-home-lang-href="subsystems/{{ $p.api }}/">Developer guide →</a>
+      <a href="/typescript/api/{{ $p.api }}/" data-home-lang-href="api/{{ $p.api }}/">API reference →</a>
+      <a href="/typescript/academy/" data-home-lang-href="academy/">Practice in Ax Academy →</a>
+      <a href="/research/">Research behind Ax →</a>
+    </nav>
+  </section>
+  {{ with site.GetPage (printf "/products/%s" $p.next) }}
+    <a class="product-next" href="{{ .RelPermalink }}">
+      <img loading="lazy" alt="" width="78" height="78" src="/products/{{ $p.next }}.webp">
+      <span><small>Next · {{ .Title }}</small>{{ .Params.headline }} →</span>
+    </a>
+  {{ end }}
+</article>
+{{ end }}

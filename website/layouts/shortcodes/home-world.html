@@ -1,0 +1,44 @@
+<section class="home-hero" aria-label="Explore Ax">
+  <div class="home-hero-copy">
+    <div class="home-proof-row">Open-source LLM framework</div>
+    <h1><span class="home-h1-line">Build AI features</span> <span class="home-h1-line">and agents</span> <span class="home-h1-line">in your app.</span></h1>
+    <p class="home-lede">Tell Ax what goes in and what should come back. Ax builds the prompt, calls your model, and checks the result.</p>
+    <div class="world-actions">
+      <a href="#quick-install">Get started <span aria-hidden="true">→</span></a>
+      <a href="#products">Explore products</a>
+    </div>
+    <div class="home-language-bar" data-home-language-bar>
+      <p>Native in six languages</p>
+      {{ partial "home-languages.html" (dict "hero" false) }}
+    </div>
+  </div>
+  <div class="ticket-story" data-story>
+    <div class="ticket-input">
+      <strong>Customer message</strong>
+      <p>“My headphones arrived cracked. Can you replace order #481 before Friday?”</p>
+    </div>
+    <div class="ticket-steps" role="group" aria-label="Explore the steps in this example">
+      {{ range $i, $step := hugo.Data.worlds.steps }}
+        <button type="button" data-choice="{{ .id }}" aria-pressed="{{ eq $i 0 }}">
+          <img src="/products/{{ .id }}.webp" alt="" width="160" height="160">
+          <span>{{ .label }}</span>
+        </button>
+      {{ end }}
+    </div>
+    <div class="ticket-output" aria-live="polite" aria-atomic="true">
+      {{ range $i, $step := hugo.Data.worlds.steps }}
+        <div data-stage="{{ .id }}"{{ if $i }} hidden{{ end }}>
+          <strong>{{ add $i 1 }} / {{ len hugo.Data.worlds.steps }} &nbsp; {{ .title }}</strong>
+          {{ if .fields }}
+            <dl>{{ range .fields }}<div><dt>{{ index . 0 }}</dt><dd>{{ index . 1 }}</dd></div>{{ end }}</dl>
+          {{ else }}
+            <p>{{ .result }}</p>
+          {{ end }}
+          {{ with site.GetPage (printf "/products/%s" .id) }}
+            <a href="{{ .RelPermalink }}"><code>{{ .Params.primitive }}</code> {{ $step.link }} →</a>
+          {{ end }}
+        </div>
+      {{ end }}
+    </div>
+  </div>
+</section>

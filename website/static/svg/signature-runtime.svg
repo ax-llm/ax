@@ -1,64 +1,59 @@
-<svg xmlns="http://www.w3.org/2000/svg" class="axd" viewBox="0 0 640 324" role="img" aria-labelledby="sig-title sig-desc">
-  <title id="sig-title">How Ax runs a signature</title>
-  <desc id="sig-desc">You write a signature. Ax builds the prompt, calls the model, checks the reply, retries with feedback if it is invalid, and returns typed fields.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 244" role="img" aria-labelledby="title desc">
+  <title id="title">Signature to runtime pipeline</title>
+  <desc id="desc">A signature feeds prompt, schema, and example lanes into provider execution, retry feedback, and typed output.</desc>
   <style>
-    .axd text{font-family:var(--font-sans,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif);fill:var(--ink,#132033)}
-    .axd .h{font-size:15px;font-weight:700;fill:var(--heading,#070a12)}
-    .axd .s{font-size:12.5px;fill:var(--muted,#536173)}
-    .axd .xs{font-size:11px;font-weight:600;fill:var(--faint,#758196)}
-    .axd .m{font-family:var(--font-mono,ui-monospace,Menlo,Consolas,monospace);font-size:12px}
-    .axd .box{fill:var(--panel,#fff);stroke:var(--line-strong,#c8d2de);stroke-width:1.2}
-    .axd .wire{fill:none;stroke:var(--faint,#758196);stroke-width:1.6}
-    .axd .dash{stroke-dasharray:4 4}
-    .axd .grid{fill:none;stroke:var(--line,#e3e8ee);stroke-width:1}
-    .axd .axis{fill:none;stroke:var(--line-strong,#c8d2de);stroke-width:1.4}
-    .axd .arrow{fill:var(--faint,#758196)}
-    .axd .ring{stroke:var(--panel,#fff);stroke-width:2}
-    .axd .t-blue{fill:var(--blue,#0878b8);fill-opacity:.09;stroke:var(--blue,#0878b8);stroke-opacity:.55;stroke-width:1.2}
-    .axd .f-blue{fill:var(--blue,#0878b8)}
-    .axd .k-blue{fill:none;stroke:var(--blue,#0878b8);stroke-width:1.6}
-    .axd .t-teal{fill:var(--teal,#0b8f7f);fill-opacity:.09;stroke:var(--teal,#0b8f7f);stroke-opacity:.55;stroke-width:1.2}
-    .axd .f-teal{fill:var(--teal,#0b8f7f)}
-    .axd .k-teal{fill:none;stroke:var(--teal,#0b8f7f);stroke-width:1.6}
-    .axd .t-violet{fill:var(--violet,#6d5cff);fill-opacity:.09;stroke:var(--violet,#6d5cff);stroke-opacity:.55;stroke-width:1.2}
-    .axd .f-violet{fill:var(--violet,#6d5cff)}
-    .axd .k-violet{fill:none;stroke:var(--violet,#6d5cff);stroke-width:1.6}
-    .axd .t-amber{fill:var(--amber,#9f6b12);fill-opacity:.09;stroke:var(--amber,#9f6b12);stroke-opacity:.55;stroke-width:1.2}
-    .axd .f-amber{fill:var(--amber,#9f6b12)}
-    .axd .k-amber{fill:none;stroke:var(--amber,#9f6b12);stroke-width:1.6}
-    .axd .t-green{fill:var(--green,#0a8852);fill-opacity:.09;stroke:var(--green,#0a8852);stroke-opacity:.55;stroke-width:1.2}
-    .axd .f-green{fill:var(--green,#0a8852)}
-    .axd .k-green{fill:none;stroke:var(--green,#0a8852);stroke-width:1.6}
-    .axd .t-rust{fill:var(--rust,#b34836);fill-opacity:.09;stroke:var(--rust,#b34836);stroke-opacity:.55;stroke-width:1.2}
-    .axd .f-rust{fill:var(--rust,#b34836)}
-    .axd .k-rust{fill:none;stroke:var(--rust,#b34836);stroke-width:1.6}
-    .axd .muted-dot{fill:var(--faint,#758196);fill-opacity:.45}
-    .axd .area{fill:var(--violet,#6d5cff);fill-opacity:.07}
+    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-size: 17px; font-weight: 600; text-anchor: middle; fill: #203444; }
+    .note { font-size: 16px; font-weight: 500; fill: #536477; }
+    .blue { color: #276bb5; }
+    .green { color: #087861; }
+    .purple { color: #7751b1; }
+    .orange { color: #bb5716; }
+    .gray { color: #9aabba; }
+    rect { fill: currentColor; fill-opacity: .07; stroke: currentColor; stroke-opacity: .55; stroke-width: 1.5; }
+    path { stroke-width: 2; fill: none; stroke-linejoin: round; stroke-linecap: round; }
+    .icon, .plot { stroke: currentColor; stroke-width: 2.4; }
+    circle { fill: currentColor; }
+    .arrow, .axis { stroke: #8195a5; }
+    .arrow { marker-end: url(#tip); }
+    .grid { stroke: #8195a5; stroke-opacity: .26; stroke-dasharray: 4 6; }
+    @media (prefers-color-scheme: dark) {
+      text { fill: #eff6fa; }
+      .note { fill: #bccbd8; }
+      .blue { color: #87c0ff; }
+      .purple { color: #c2a6ff; }
+      .green { color: #6bdbbc; }
+      .orange { color: #ffac72; }
+    }
   </style>
   <defs>
-    <marker id="sig-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-      <path class="arrow" d="M0 0L10 5L0 10z"/>
+    <marker id="tip" viewBox="0 0 10 10" markerWidth="6" markerHeight="6" refX="8" refY="5" orient="auto">
+      <path d="M2 1L7 5L2 9" stroke="#8195a5"/>
     </marker>
   </defs>
-  <rect class="t-violet" x="20" y="16" width="600" height="64" rx="10"/>
-  <text class="h" x="40" y="42">Your signature</text>
-  <text class="m" x="40" y="64">review -&gt; sentiment:class</text>
-  <path class="wire" marker-end="url(#sig-arrow)" d="M110 80V108"/>
-  <rect class="box" x="20" y="112" width="180" height="70" rx="10"/>
-  <text class="h" x="38" y="141">Builds the prompt</text>
-  <text class="s" x="38" y="162">from fields and examples</text>
-  <rect class="box" x="230" y="112" width="180" height="70" rx="10"/>
-  <text class="h" x="248" y="141">Calls the model</text>
-  <text class="s" x="248" y="162">any supported provider</text>
-  <rect class="box" x="440" y="112" width="180" height="70" rx="10"/>
-  <text class="h" x="458" y="141">Checks the reply</text>
-  <text class="s" x="458" y="162">parses and validates fields</text>
-  <path class="wire" marker-end="url(#sig-arrow)" d="M200 147H226"/>
-  <path class="wire" marker-end="url(#sig-arrow)" d="M410 147H436"/>
-  <path class="wire dash" marker-end="url(#sig-arrow)" d="M500 182C500 214 330 214 330 188"/>
-  <text class="s" x="415" y="228" text-anchor="middle">retry with feedback if invalid</text>
-  <path class="wire" marker-end="url(#sig-arrow)" d="M580 182V248"/>
-  <rect class="t-green" x="20" y="252" width="600" height="60" rx="10"/>
-  <text class="h" x="40" y="277">Your app gets typed fields</text>
-  <text class="m" x="40" y="298">{ sentiment: "positive" }</text>
+  <g transform="translate(92 73)" class="blue">
+    <rect x="-81" y="-25" width="162" height="50" rx="13"/>
+    <path class="icon" transform="translate(-69 -11) scale(.92)" d="M8 3H5v6l-3 3 3 3v6h3 M16 3h3v6l3 3-3 3v6h-3 M10 12h4"/>
+    <text class="label" x="15" y="6">Signature</text>
+  </g>
+  <path class="arrow" d="M174 73H214"/>
+  <g transform="translate(282 73)" class="green">
+    <rect x="-62" y="-25" width="124" height="50" rx="13"/>
+    <path class="icon" transform="translate(-50 -11) scale(.92)" d="M12 1 22 7v10l-10 6-10-6V7z M2 7l10 6 10-6 M12 13v10"/>
+    <text class="label" x="15" y="6">Model</text>
+  </g>
+  <path class="arrow" d="M345 73H390"/>
+  <g transform="translate(469 73)" class="purple">
+    <rect x="-73" y="-25" width="146" height="50" rx="13"/>
+    <path class="icon" transform="translate(-61 -11) scale(.92)" d="M2 12l7 7L22 5"/>
+    <text class="label" x="15" y="6">Validate</text>
+  </g>
+  <path class="arrow" d="M469 99V165"/>
+  <g transform="translate(469 196)" class="green">
+    <rect x="-73" y="-25" width="146" height="50" rx="13"/>
+    <path class="icon" transform="translate(-61 -11) scale(.92)" d="M2 4h20v5H2z M4 9v12h16V9 M10 13h4"/>
+    <text class="label" x="15" y="6">Output</text>
+  </g>
+  <path class="arrow" d="M422 99V120Q422 132 410 132H295Q282 132 282 120V104"/>
+  <text class="note" x="350" y="159">Retry on error</text>
+  <text class="note" x="92" y="123">Fields + examples</text>
 </svg>

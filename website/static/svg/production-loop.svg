@@ -1,72 +1,58 @@
-<svg xmlns="http://www.w3.org/2000/svg" class="axd" viewBox="0 0 640 276" role="img" aria-labelledby="trace-title trace-desc">
-  <title id="trace-title">Example trace of an agent run</title>
-  <desc id="trace-desc">An example OpenTelemetry trace: an agent run made of two model calls, a tool call, and an output check, each with its duration, plus the total time and estimated cost.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 244" role="img" aria-labelledby="title desc">
+  <title id="title">Production telemetry loop</title>
+  <desc id="desc">Ax programs emit traces, usage, errors, and optimizer artifacts around a typed program surface.</desc>
   <style>
-    .axd text{font-family:var(--font-sans,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif);fill:var(--ink,#132033)}
-    .axd .h{font-size:15px;font-weight:700;fill:var(--heading,#070a12)}
-    .axd .s{font-size:12.5px;fill:var(--muted,#536173)}
-    .axd .xs{font-size:11px;font-weight:600;fill:var(--faint,#758196)}
-    .axd .m{font-family:var(--font-mono,ui-monospace,Menlo,Consolas,monospace);font-size:12px}
-    .axd .box{fill:var(--panel,#fff);stroke:var(--line-strong,#c8d2de);stroke-width:1.2}
-    .axd .wire{fill:none;stroke:var(--faint,#758196);stroke-width:1.6}
-    .axd .dash{stroke-dasharray:4 4}
-    .axd .grid{fill:none;stroke:var(--line,#e3e8ee);stroke-width:1}
-    .axd .axis{fill:none;stroke:var(--line-strong,#c8d2de);stroke-width:1.4}
-    .axd .arrow{fill:var(--faint,#758196)}
-    .axd .ring{stroke:var(--panel,#fff);stroke-width:2}
-    .axd .t-blue{fill:var(--blue,#0878b8);fill-opacity:.09;stroke:var(--blue,#0878b8);stroke-opacity:.55;stroke-width:1.2}
-    .axd .f-blue{fill:var(--blue,#0878b8)}
-    .axd .k-blue{fill:none;stroke:var(--blue,#0878b8);stroke-width:1.6}
-    .axd .t-teal{fill:var(--teal,#0b8f7f);fill-opacity:.09;stroke:var(--teal,#0b8f7f);stroke-opacity:.55;stroke-width:1.2}
-    .axd .f-teal{fill:var(--teal,#0b8f7f)}
-    .axd .k-teal{fill:none;stroke:var(--teal,#0b8f7f);stroke-width:1.6}
-    .axd .t-violet{fill:var(--violet,#6d5cff);fill-opacity:.09;stroke:var(--violet,#6d5cff);stroke-opacity:.55;stroke-width:1.2}
-    .axd .f-violet{fill:var(--violet,#6d5cff)}
-    .axd .k-violet{fill:none;stroke:var(--violet,#6d5cff);stroke-width:1.6}
-    .axd .t-amber{fill:var(--amber,#9f6b12);fill-opacity:.09;stroke:var(--amber,#9f6b12);stroke-opacity:.55;stroke-width:1.2}
-    .axd .f-amber{fill:var(--amber,#9f6b12)}
-    .axd .k-amber{fill:none;stroke:var(--amber,#9f6b12);stroke-width:1.6}
-    .axd .t-green{fill:var(--green,#0a8852);fill-opacity:.09;stroke:var(--green,#0a8852);stroke-opacity:.55;stroke-width:1.2}
-    .axd .f-green{fill:var(--green,#0a8852)}
-    .axd .k-green{fill:none;stroke:var(--green,#0a8852);stroke-width:1.6}
-    .axd .t-rust{fill:var(--rust,#b34836);fill-opacity:.09;stroke:var(--rust,#b34836);stroke-opacity:.55;stroke-width:1.2}
-    .axd .f-rust{fill:var(--rust,#b34836)}
-    .axd .k-rust{fill:none;stroke:var(--rust,#b34836);stroke-width:1.6}
-    .axd .muted-dot{fill:var(--faint,#758196);fill-opacity:.45}
-    .axd .area{fill:var(--violet,#6d5cff);fill-opacity:.07}
+    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-size: 17px; font-weight: 600; text-anchor: middle; fill: #203444; }
+    .note { font-size: 16px; font-weight: 500; fill: #536477; }
+    .blue { color: #276bb5; }
+    .green { color: #087861; }
+    .purple { color: #7751b1; }
+    .orange { color: #bb5716; }
+    .gray { color: #9aabba; }
+    rect { fill: currentColor; fill-opacity: .07; stroke: currentColor; stroke-opacity: .55; stroke-width: 1.5; }
+    path { stroke-width: 2; fill: none; stroke-linejoin: round; stroke-linecap: round; }
+    .icon, .plot { stroke: currentColor; stroke-width: 2.4; }
+    circle { fill: currentColor; }
+    .arrow, .axis { stroke: #8195a5; }
+    .arrow { marker-end: url(#tip); }
+    .grid { stroke: #8195a5; stroke-opacity: .26; stroke-dasharray: 4 6; }
+    @media (prefers-color-scheme: dark) {
+      text { fill: #eff6fa; }
+      .note { fill: #bccbd8; }
+      .blue { color: #87c0ff; }
+      .purple { color: #c2a6ff; }
+      .green { color: #6bdbbc; }
+      .orange { color: #ffac72; }
+    }
   </style>
   <defs>
-    <marker id="trace-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-      <path class="arrow" d="M0 0L10 5L0 10z"/>
+    <marker id="tip" viewBox="0 0 10 10" markerWidth="6" markerHeight="6" refX="8" refY="5" orient="auto">
+      <path d="M2 1L7 5L2 9" stroke="#8195a5"/>
     </marker>
   </defs>
-  <text class="h" x="20" y="28">Example trace</text>
-  <text class="s" x="620" y="28" text-anchor="end">1380 ms · about $1 per 1000 runs</text>
-  <path class="grid" d="M250.0 54V226"/>
-  <text class="xs" x="250.0" y="48" text-anchor="middle">0</text>
-  <path class="grid" d="M362.3 54V226"/>
-  <text class="xs" x="362.3" y="48" text-anchor="middle">500 ms</text>
-  <path class="grid" d="M474.6 54V226"/>
-  <text class="xs" x="474.6" y="48" text-anchor="middle">1000 ms</text>
-  <text class="s" style="fill:var(--ink,#132033)" x="20" y="78.5">Agent run</text>
-  <rect class="f-violet" x="250.0" y="67" width="310.0" height="14" rx="3"/>
-  <text class="s" x="620" y="78.5" text-anchor="end">1380 ms</text>
-  <path class="grid" d="M20 92H620"/>
-  <text class="s" style="fill:var(--ink,#132033)" x="38" y="114.5">Model call</text>
-  <rect class="f-blue" x="250.0" y="103" width="116.8" height="14" rx="3"/>
-  <text class="s" x="620" y="114.5" text-anchor="end">520 ms</text>
-  <path class="grid" d="M20 128H620"/>
-  <text class="s" style="fill:var(--ink,#132033)" x="38" y="150.5">Tool: lookupOrder</text>
-  <rect class="f-teal" x="366.8" y="139" width="40.4" height="14" rx="3"/>
-  <text class="s" x="620" y="150.5" text-anchor="end">180 ms</text>
-  <path class="grid" d="M20 164H620"/>
-  <text class="s" style="fill:var(--ink,#132033)" x="38" y="186.5">Model call</text>
-  <rect class="f-blue" x="407.2" y="175" width="134.8" height="14" rx="3"/>
-  <text class="s" x="620" y="186.5" text-anchor="end">600 ms</text>
-  <path class="grid" d="M20 200H620"/>
-  <text class="s" style="fill:var(--ink,#132033)" x="38" y="222.5">Check output</text>
-  <rect class="f-green" x="542.0" y="211" width="18.0" height="14" rx="3"/>
-  <text class="s" x="620" y="222.5" text-anchor="end">80 ms</text>
-  <path class="grid" d="M20 238H620"/>
-  <text class="s" x="20" y="262">Exported with OpenTelemetry</text>
+  <g transform="translate(137 50)" class="blue">
+    <rect x="-98" y="-25" width="196" height="50" rx="13"/>
+    <path class="icon" transform="translate(-86 -11) scale(.92)" d="M5 3v18l16-9z"/>
+    <text class="label" x="15" y="6">Run program</text>
+  </g>
+  <path class="arrow" d="M236 50H315"/>
+  <g transform="translate(420 50)" class="purple">
+    <rect x="-98" y="-25" width="196" height="50" rx="13"/>
+    <path class="icon" transform="translate(-86 -11) scale(.92)" d="M3 5h1m4 0h13 M3 12h1m4 0h13 M3 19h1m4 0h13"/>
+    <text class="label" x="15" y="6">Trace calls</text>
+  </g>
+  <path class="arrow" d="M420 76V162"/>
+  <g transform="translate(420 194)" class="orange">
+    <rect x="-98" y="-25" width="196" height="50" rx="13"/>
+    <path class="icon" transform="translate(-86 -11) scale(.92)" d="M3 2v19h19 M8 16v-4 M13 16V8 M18 16V4"/>
+    <text class="label" x="15" y="6">Evaluate</text>
+  </g>
+  <path class="arrow" d="M321 194H240"/>
+  <g transform="translate(137 194)" class="green">
+    <rect x="-98" y="-25" width="196" height="50" rx="13"/>
+    <path class="icon" transform="translate(-86 -11) scale(.92)" d="M2 12l7 7L22 5"/>
+    <text class="label" x="15" y="6">Test revision</text>
+  </g>
+  <path class="arrow" d="M137 168V81"/>
+  <text class="note" x="280" y="128">Verified outcomes</text>
 </svg>

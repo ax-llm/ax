@@ -13,7 +13,7 @@
       {{ $active := and (eq $index 0) (eq $topicIndex 0) }}
       <div data-home-output-variant="{{ $language.id }}"{{ if $topicsParam }} data-home-example="{{ $topicName }}"{{ end }} data-home-active="{{ if $active }}true{{ else }}false{{ end }}"{{ if not $active }} aria-hidden="true" inert{{ end }}>
       <pre><code>{{ $panel.output }}</code></pre>
-      <div class="home-status"><span aria-hidden="true"></span>{{ $panel.status }}</div>
+      {{ with $panel.status }}<div class="home-status"><span aria-hidden="true"></span>{{ . }}</div>{{ end }}
       </div>
     {{ end }}
   {{ end }}

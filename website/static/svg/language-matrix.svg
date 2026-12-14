@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 244" role="img" aria-labelledby="title desc">
+  <title id="title">Language package matrix</title>
+  <desc id="desc">TypeScript reference semantics lower into AxIR Core and emit native Python, Java, C++, Go, and Rust packages.</desc>
+  <style>
+    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-size: 17px; font-weight: 600; text-anchor: middle; fill: #203444; }
+    .note { font-size: 16px; font-weight: 500; fill: #536477; }
+    .blue { color: #276bb5; }
+    .green { color: #087861; }
+    .purple { color: #7751b1; }
+    .orange { color: #bb5716; }
+    .gray { color: #9aabba; }
+    rect { fill: currentColor; fill-opacity: .07; stroke: currentColor; stroke-opacity: .55; stroke-width: 1.5; }
+    path { stroke-width: 2; fill: none; stroke-linejoin: round; stroke-linecap: round; }
+    .icon, .plot { stroke: currentColor; stroke-width: 2.4; }
+    circle { fill: currentColor; }
+    .arrow, .axis { stroke: #8195a5; }
+    .arrow { marker-end: url(#tip); }
+    .grid { stroke: #8195a5; stroke-opacity: .26; stroke-dasharray: 4 6; }
+    @media (prefers-color-scheme: dark) {
+      text { fill: #eff6fa; }
+      .note { fill: #bccbd8; }
+      .blue { color: #87c0ff; }
+      .purple { color: #c2a6ff; }
+      .green { color: #6bdbbc; }
+      .orange { color: #ffac72; }
+    }
+  </style>
+  <defs>
+    <marker id="tip" viewBox="0 0 10 10" markerWidth="6" markerHeight="6" refX="8" refY="5" orient="auto">
+      <path d="M2 1L7 5L2 9" stroke="#8195a5"/>
+    </marker>
+  </defs>
+  <g transform="translate(280 34)" class="purple">
+    <rect x="-84" y="-25" width="168" height="50" rx="13"/>
+    <path class="icon" transform="translate(-72 -11) scale(.92)" d="M8 3H5v6l-3 3 3 3v6h3 M16 3h3v6l3 3-3 3v6h-3 M10 12h4"/>
+    <text class="label" x="15" y="6">AxIR Core</text>
+  </g>
+  <path class="arrow" d="M280 60V100"/>
+  <path class="axis" d="M65 151V135Q65 126 74 126H486Q495 126 495 135V151"/>
+  <path class="arrow" d="M172 126V151"/>
+  <path class="arrow" d="M280 126V151"/>
+  <path class="arrow" d="M388 126V151"/>
+  <text class="label" x="65" y="184">Python</text>
+  <text class="label" x="172" y="184">Java</text>
+  <text class="label" x="280" y="184">C++</text>
+  <text class="label" x="388" y="184">Go</text>
+  <text class="label" x="495" y="184">Rust</text>
+  <circle cx="280" cy="126" r="6" class="green"/>
+  <text class="note" x="280" y="222">Checked against TypeScript</text>
+  <path class="axis" d="M280 100V126"/>
+</svg>

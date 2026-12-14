@@ -3,28 +3,8 @@ languages:
     label: TypeScript
     shortLabel: TS
     codeLang: typescript
-    command: npm install @ax-llm/ax
     statusLabel: on npm
     skillsCommand: npx skills add https://ax-llm.github.io/ax/typescript/ --skill '*'
-    classifier:
-      filename: classify.ts
-      runtimeLabel: ax()
-      status: Type-safe, validated, auto-retried on failure
-      output: |
-        {
-          "sentiment": "positive"
-        }
-      code: |
-        import { ai, ax } from "@ax-llm/ax";
-
-        const llm = ai({ name: "openai" });
-        const classify = ax(
-          "review:string -> sentiment:class \"positive, negative, neutral\""
-        );
-
-        const result = await classify.forward(llm, {
-          review: "This product is amazing!",
-        });
     audio:
       filename: audio.ts
       runtimeLabel: speech:audio
@@ -83,7 +63,6 @@ languages:
     agent:
       filename: audit.ts
       runtimeLabel: JS runtime session
-      status: Illustrative audit result — see the runnable example and measurements
       output: |
         {
           "total": 9161.10,
@@ -115,8 +94,10 @@ languages:
         const openai = ai({ name: "openai" });
         const claude = ai({ name: "anthropic" });
         const local = ai({
-          name: "openai",
-          config: { baseURL: "http://localhost:11434/v1" },
+          name: "openai-compatible",
+          apiURL: "http://localhost:11434/v1",
+          apiKey: "local",
+          config: { model: "your-model-id" },
         });
     patterns:
       classification: ax("text:string -> category:class \"spam, ham, promo\"")
@@ -131,28 +112,8 @@ languages:
     label: Python
     shortLabel: Python
     codeLang: python
-    command: pip install axllm
     statusLabel: on PyPI
     skillsCommand: npx skills add https://ax-llm.github.io/ax/python/ --skill '*'
-    classifier:
-      filename: classify.py
-      runtimeLabel: ax()
-      status: Validated Python dicts from the same Ax signature
-      output: |
-        {
-          "sentiment": "positive"
-        }
-      code: |
-        from axllm import ai, ax
-
-        llm = ai("openai")
-        classify = ax(
-            'review:string -> sentiment:class "positive, negative, neutral"'
-        )
-
-        result = classify.forward(llm, {
-            "review": "This product is amazing!"
-        })
     audio:
       filename: audio.py
       runtimeLabel: speech:audio
@@ -209,7 +170,6 @@ languages:
     agent:
       filename: audit.py
       runtimeLabel: Python host session
-      status: Illustrative audit result — see the runnable example and measurements
       output: |
         {
           "total": 9161.10,
@@ -240,9 +200,10 @@ languages:
       code: |
         openai = ai("openai")
         claude = ai("anthropic")
-        local = ai("openai", {
-            "baseURL": "http://localhost:11434/v1"
-        })
+        local = ai(
+            "openai-compatible", api_key="local",
+            apiURL="http://localhost:11434/v1", model="your-model-id"
+        )
     patterns:
       classification: ax('text:string -> category:class "spam, ham, promo"')
       extraction: ax("document:string -> names:string[], dates:date[]")
@@ -256,29 +217,8 @@ languages:
     label: Java
     shortLabel: Java
     codeLang: java
-    command: dev.axllm:ax
-    statusLabel: on Maven Central
+    statusLabel: Gradle
     skillsCommand: npx skills add https://ax-llm.github.io/ax/java/ --skill '*'
-    classifier:
-      filename: Classify.java
-      runtimeLabel: Ax.ax()
-      status: Java maps in, validated Ax fields out
-      output: |
-        {
-          "sentiment": "positive"
-        }
-      code: |
-        import dev.axllm.ax.*;
-        import java.util.*;
-
-        var llm = Ax.ai("openai", Map.of());
-        var classify = Ax.ax(
-          "review:string -> sentiment:class \"positive, negative, neutral\""
-        );
-
-        var result = classify.forward(llm, Map.of(
-          "review", "This product is amazing!"
-        ));
     audio:
       filename: Audio.java
       runtimeLabel: speech:audio
@@ -339,7 +279,6 @@ languages:
     agent:
       filename: Audit.java
       runtimeLabel: JVM host session
-      status: Illustrative audit result — see the runnable example and measurements
       output: |
         {
           "total": 9161.10,
@@ -371,8 +310,9 @@ languages:
       code: |
         var openai = Ax.ai("openai", Map.of());
         var claude = Ax.ai("anthropic", Map.of());
-        var local = Ax.ai("openai", Map.of(
-          "baseURL", "http://localhost:11434/v1"
+        var local = Ax.ai("openai-compatible", Map.of(
+          "apiKey", "local", "model", "your-model-id",
+          "apiURL", "http://localhost:11434/v1"
         ));
     patterns:
       classification: Ax.ax("text:string -> category:class \"spam, ham, promo\"")
@@ -387,28 +327,8 @@ languages:
     label: C++
     shortLabel: C++
     codeLang: cpp
-    command: FetchContent_Declare(axllm GIT_REPOSITORY https://github.com/ax-llm/ax SOURCE_SUBDIR packages/cpp)
-    statusLabel: CMake FetchContent
+    statusLabel: CMake
     skillsCommand: npx skills add https://ax-llm.github.io/ax/cpp/ --skill '*'
-    classifier:
-      filename: classify.cpp
-      runtimeLabel: ax()
-      status: Native values, shared validation semantics
-      output: |
-        {
-          "sentiment": "positive"
-        }
-      code: |
-        #include "axllm/axllm.hpp"
-
-        auto llm = axllm::ai("openai");
-        auto classify = axllm::ax(
-          "review:string -> sentiment:class \"positive, negative, neutral\""
-        );
-
-        auto result = classify.forward(*llm, axllm::object({
-          {"review", "This product is amazing!"}
-        }));
     audio:
       filename: audio.cpp
       runtimeLabel: speech:audio
@@ -465,7 +385,6 @@ languages:
     agent:
       filename: audit.cpp
       runtimeLabel: C++ host session
-      status: Illustrative audit result — see the runnable example and measurements
       output: |
         {
           "total": 9161.10,
@@ -496,8 +415,9 @@ languages:
       code: |
         auto openai = axllm::ai("openai");
         auto claude = axllm::ai("anthropic");
-        auto local = axllm::ai("openai", axllm::object({
-          {"baseURL", "http://localhost:11434/v1"}
+        auto local = axllm::ai("openai-compatible", axllm::object({
+          {"apiKey", "local"}, {"model", "your-model-id"},
+          {"apiURL", "http://localhost:11434/v1"}
         }));
     patterns:
       classification: axllm::ax("text:string -> category:class \"spam, ham, promo\"")
@@ -512,29 +432,8 @@ languages:
     label: Go
     shortLabel: Go
     codeLang: go
-    command: go get github.com/ax-llm/ax/packages/go
     statusLabel: go get
     skillsCommand: npx skills add https://ax-llm.github.io/ax/go/ --skill '*'
-    classifier:
-      filename: classify.go
-      runtimeLabel: NewAx()
-      status: Go values through the same provider boundary
-      output: |
-        {
-          "sentiment": "positive"
-        }
-      code: |
-        import ax "github.com/ax-llm/ax/packages/go"
-
-        llm := ax.NewAI("openai", nil)
-        classify := ax.NewAx(
-          "review:string -> sentiment:class \"positive, negative, neutral\"",
-          nil,
-        )
-
-        result, err := classify.Forward(ctx, llm, map[string]ax.Value{
-          "review": "This product is amazing!",
-        }, nil)
     audio:
       filename: audio.go
       runtimeLabel: speech:audio
@@ -594,7 +493,6 @@ languages:
     agent:
       filename: audit.go
       runtimeLabel: Go host session
-      status: Illustrative audit result — see the runnable example and measurements
       output: |
         {
           "total": 9161.10,
@@ -625,8 +523,9 @@ languages:
       code: |
         openai := ax.NewAI("openai", nil)
         claude := ax.NewAI("anthropic", nil)
-        local := ax.NewAI("openai", map[string]ax.Value{
-          "baseURL": "http://localhost:11434/v1",
+        local := ax.NewAI("openai-compatible", map[string]ax.Value{
+          "apiKey": "local", "model": "your-model-id",
+          "apiURL": "http://localhost:11434/v1",
         })
     patterns:
       classification: ax.NewAx("text:string -> category:class \"spam, ham, promo\"", nil)
@@ -641,29 +540,8 @@ languages:
     label: Rust
     shortLabel: Rust
     codeLang: rust
-    command: cargo add axllm
     statusLabel: on crates.io
     skillsCommand: npx skills add https://ax-llm.github.io/ax/rust/ --skill '*'
-    classifier:
-      filename: classify.rs
-      runtimeLabel: ax()
-      status: Result-based errors, serde_json at Ax boundaries
-      output: |
-        {
-          "sentiment": "positive"
-        }
-      code: |
-        use axllm::{ai, ax};
-        use serde_json::json;
-
-        let mut llm = ai("openai", json!({}))?;
-        let mut classify = ax(
-          "review:string -> sentiment:class \"positive, negative, neutral\""
-        )?;
-
-        let result = classify.forward(&mut llm, json!({
-          "review": "This product is amazing!"
-        }))?;
     audio:
       filename: audio.rs
       runtimeLabel: speech:audio
@@ -720,7 +598,6 @@ languages:
     agent:
       filename: audit.rs
       runtimeLabel: Rust host session
-      status: Illustrative audit result — see the runnable example and measurements
       output: |
         {
           "total": 9161.10,
@@ -749,8 +626,9 @@ languages:
       code: |
         let openai = ai("openai", json!({}))?;
         let claude = ai("anthropic", json!({}))?;
-        let local = ai("openai", json!({
-          "baseURL": "http://localhost:11434/v1"
+        let local = ai("openai-compatible", json!({
+          "apiKey": "local", "model": "your-model-id",
+          "apiURL": "http://localhost:11434/v1"
         }))?;
     patterns:
       classification: ax("text:string -> category:class \"spam, ham, promo\"")?

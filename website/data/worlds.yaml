@@ -1,0 +1,23 @@
+steps:
+  - id: generation
+    label: Extract
+    title: Turn the message into fields
+    fields:
+      - [orderId, 481]
+      - [issue, damage]
+    link: See the signature
+  - id: workflows
+    label: Check
+    title: Check the order and return policy
+    result: "Order 481 arrived yesterday. The policy covers damage for 30 days. The customer qualifies for a replacement."
+    link: See the workflow
+  - id: agents
+    label: Find stock
+    title: Find a way to deliver on time
+    result: "The agent checks two warehouses and offers express shipping. “We can deliver Thursday. Should I arrange that?”"
+    link: See the tool calls
+  - id: optimization
+    label: Improve
+    title: Catch a missed deadline
+    result: "If Thursday sells out, the app might offer Friday. Test a new instruction that rules out delivery on the deadline."
+    link: Compare the scores

@@ -1,0 +1,10 @@
+{{ define "main" }}
+<article class="home product-index" data-home-language-root data-active-language="typescript">
+  <p class="product-kicker">Ax products</p>
+  <h1>What do you want to build?</h1>
+  <p>{{ .Description }}</p>
+  {{ partial "product-table.html" . }}
+  <p>Choose your language for the examples and documentation.</p>
+  {{ partial "home-languages.html" (dict "hero" false) }}
+</article>
+{{ end }}

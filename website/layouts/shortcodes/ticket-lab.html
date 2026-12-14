@@ -1,0 +1,28 @@
+{{ $samples := (site.GetPage "/products/generation").Params.choices }}
+{{ $message := strings.Trim (index $samples 0 1) "“”" }}
+<div class="ticket-lab">
+  <div class="home-example-tabs" role="group" aria-label="Sample messages">
+    {{ range $i, $choice := $samples }}
+      <button type="button" data-ticket-message="{{ strings.Trim (index $choice 1) "“”" }}" aria-pressed="{{ eq $i 0 }}">{{ index $choice 0 }}</button>
+    {{ end }}
+  </div>
+  <label class="lab-caption" for="ticket-message">Customer message</label>
+  <textarea id="ticket-message" rows="3" maxlength="600" aria-describedby="ticket-help" data-ticket-input>{{ $message }}</textarea>
+  <div class="home-output-panel ticket-response">
+    <div class="lab-caption">Sample output</div>
+    <pre aria-live="polite" aria-atomic="true"><code data-ticket-result>{{ index $samples 0 2 }}</code></pre>
+  </div>
+  <p id="ticket-help" class="home-inline-note">Edit the message or pick a sample. This preview uses local rules. No message leaves your browser.</p>
+  <details class="world-more ticket-runtime">
+    <summary>Under the hood</summary>
+    <p>When you run the full code, Ax handles each step.</p>
+    <ol>
+      <li><strong>Build the prompt</strong> from your signature and message.</li>
+      <li><strong>Call <span data-provider-name>OpenAI</span></strong> with the model’s supported request format.</li>
+      <li><strong>Check the fields.</strong> The order number is optional. The issue must be damage, delay or other.</li>
+      <li><strong>Retry if needed.</strong> Ax can ask the model to correct invalid fields within the retry limit.</li>
+      <li><strong>Return typed data</strong> your app can use to route the ticket.</li>
+    </ol>
+    <a href="/products/generation/">Explore signatures and validation →</a>
+  </details>
+</div>

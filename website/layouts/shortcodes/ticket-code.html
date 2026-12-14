@@ -1,0 +1,61 @@
+{{ $message := strings.Trim (index (site.GetPage "/products/generation").Params.choices 0 1) "“”" }}
+<div class="home-code-rotator" data-home-code-group="hero">
+  {{ range $mode := slice "ticket" "complete" }}
+    {{ range $i, $lang := hugo.Data.homepage_languages.languages }}
+      {{ $doc := transform.Unmarshal (readFile (printf "content-src/languages/%s.json" $lang.id)) }}
+      {{ $ticket := $doc.snippets.ticket }}
+      {{ $program := delimit $ticket.code "\n" }}
+      {{ if not (and (in $program $message) (in $program "OPENAI_API_KEY") (in $program "openai")) }}
+        {{ errorf "The %s ticket program must include the editable sample message and default provider settings" $lang.id }}
+      {{ end }}
+      {{ $active := and (eq $i 0) (eq $mode "ticket") }}
+      {{ if eq $mode "ticket" }}
+        {{/* The extraction step is the paragraph just before printing the result. */}}
+        {{ $blocks := split $program "\n\n" }}
+        {{ $core := index $blocks (sub (len $blocks) 2) }}
+        {{ if not (in $core "orderId?") }}{{ errorf "Missing ticket extraction block for %s" $lang.id }}{{ end }}
+        {{ $indent := index (findRE "^[ ]*" $core 1) 0 }}
+        {{ $program = replaceRE (printf "(?m)^%s" $indent) "" $core }}
+      {{ end }}
+      <figure class="code-block home-code-block" data-code-block data-home-code-panel data-home-code-group="hero" data-home-example="{{ $mode }}" data-home-lang="{{ $lang.id }}" data-home-active="{{ $active }}"{{ if not $active }} aria-hidden="true" inert{{ end }}>
+        <figcaption class="code-block-header">
+          <span class="code-block-lang">{{ $lang.label }}</span>
+          <span class="home-code-file">{{ if eq $mode "complete" }}{{ $ticket.file }}{{ else }}<span data-provider-name>OpenAI</span>{{ end }}</span>
+          <button type="button" class="copy-code-button" aria-label="Copy {{ $lang.label }} code" data-copy-code data-pagefind-ignore>Copy</button>
+        </figcaption>
+        <div class="code-block-body">{{ highlight $program $lang.codeLang "" }}</div>
+      </figure>
+    {{ end }}
+  {{ end }}
+</div>
+<p class="home-inline-note" data-example-note="ticket">The <code>?</code> makes <code>orderId</code> optional. Choose <strong>Full runnable code</strong> to try your message with <span data-provider-name>OpenAI</span>.</p>
+<div class="ticket-run" data-example-note="complete" hidden>
+  <p>Set <code data-provider-key>OPENAI_API_KEY</code> in your environment. Running the code sends the message to <span data-provider-name>OpenAI</span> and may incur charges.</p>
+  {{ range $i, $lang := hugo.Data.homepage_languages.languages }}
+    {{ $doc := transform.Unmarshal (readFile (printf "content-src/languages/%s.json" $lang.id)) }}
+    {{ $file := $doc.snippets.ticket.file }}
+    {{ $run := replace (delimit $doc.quickStartRun.run "\n") $doc.quickStartRun.file $file }}
+    {{ if eq $lang.id "java" }}
+      {{ $run = replace $run "QuickStart" "Ticket" }}
+      {{ $run = printf "%s\n%s" (index $doc.quickStartRun.setup 1) $run }}
+    {{ end }}
+    <div data-home-lang-text="{{ $lang.id }}" data-home-active="{{ eq $i 0 }}"{{ if $i }} aria-hidden="true" inert{{ end }}>
+      {{ if eq $lang.id "cpp" }}
+        <p>Use the <a href="/cpp/quick-start/">quick start CMakeLists.txt</a> and save the code as <code>{{ $file }}</code>.</p>
+      {{ else if eq $lang.id "rust" }}
+        <p>In a Cargo project, add <code>serde_json</code> alongside Ax and save the code as <code>{{ $file }}</code>.</p>
+        {{ $run = printf "cargo add serde_json\n%s" $run }}
+      {{ else if eq $lang.id "java" }}
+        <p>Save as <code>{{ $file }}</code>. For a standalone example with Maven and a JDK, run the following.</p>
+      {{ else if eq $lang.id "go" }}
+        <p>In a Go module, save as <code>{{ $file }}</code> and run the following.</p>
+      {{ else }}
+        <p>Save as <code>{{ $file }}</code> and run the following.</p>
+      {{ end }}
+      <div class="home-install" data-code-block>
+        <code class="home-install-command">{{ $run }}</code>
+        <button type="button" class="copy-code-button" data-copy-code aria-label="Copy run command" data-pagefind-ignore>Copy</button>
+      </div>
+    </div>
+  {{ end }}
+</div>

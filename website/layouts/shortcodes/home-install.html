@@ -1,12 +1,25 @@
-{{ $languages := hugo.Data.homepage_languages.languages }}
 {{ $field := .Get "field" | default "command" }}
-{{ $ariaLabel := .Get "label" | default "Install Ax" }}
-{{ $extraClass := .Get "class" }}
-<div class="home-install{{ with $extraClass }} {{ . }}{{ end }}" aria-label="{{ $ariaLabel }}">
-  <span>$</span>
+{{ $label := .Get "label" | default "Install Ax" }}
+<div data-code-block class="home-install{{ with .Get "class" }} {{ . }}{{ end }}" aria-label="{{ $label }}">
   <code>
-    {{ range $index, $language := $languages }}
-      <span data-home-lang-text="{{ $language.id }}" data-home-active="{{ if eq $index 0 }}true{{ else }}false{{ end }}"{{ if ne $index 0 }} aria-hidden="true"{{ end }}><span class="home-install-command">{{ index $language $field }}</span>{{ if eq $field "command" }}{{ with $language.statusLabel }}<em class="home-install-status">{{ . }}</em>{{ end }}{{ end }}</span>
+    {{ range $i, $lang := hugo.Data.homepage_languages.languages }}
+      {{ $command := index $lang $field }}
+      {{ if eq $field "command" }}
+        {{ $doc := transform.Unmarshal (readFile (printf "content-src/languages/%s.json" $lang.id)) }}
+        {{ $lines := $doc.install }}
+        {{/* Use the Gradle dependency or FetchContent block from the full quick start. */}}
+        {{ if in (slice "java" "cpp") $lang.id }}
+          {{ $pattern := cond (eq $lang.id "java") "^implementation " "^(include[(]FetchContent|FetchContent_)" }}
+          {{ $lines = findRE (printf "(?m)%s.*" $pattern) (delimit $lines "\n") }}
+        {{ end }}
+        {{ if not $lines }}{{ errorf "Missing install command for %s" $lang.id }}{{ end }}
+        {{ $command = delimit $lines "\n" }}
+      {{ end }}
+      <span data-home-lang-text="{{ $lang.id }}" data-home-active="{{ eq $i 0 }}"{{ if $i }} aria-hidden="true" inert{{ end }}>
+        <span class="home-install-command">{{ $command }}</span>
+        {{ if eq $field "command" }}<em class="home-install-status">{{ $lang.statusLabel }}</em>{{ end }}
+      </span>
     {{ end }}
   </code>
+  <button type="button" class="copy-code-button" aria-label="Copy {{ $label }} command" data-copy-code data-pagefind-ignore>Copy</button>
 </div>
