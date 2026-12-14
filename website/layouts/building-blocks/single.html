@@ -5,7 +5,7 @@
 <article class="home product-page" data-product="{{ $id }}" data-home-language-root data-active-language="typescript">
   <header class="product-hero">
     <div>
-      <p class="product-kicker"><a href="/products/">Products</a> / {{ .Title }}{{ if ne .Title $p.primitive }} <code>{{ $p.primitive }}</code>{{ end }}</p>
+      <p class="product-kicker"><a href="/building-blocks/">Building blocks</a> / {{ .Title }}{{ if ne .Title $p.primitive }} <code>{{ $p.primitive }}</code>{{ end }}</p>
       <h1>{{ $p.headline }}</h1>
       <p>{{ .Description }}</p>
       <div class="world-actions">
@@ -109,7 +109,7 @@
       <a href="/research/">Research behind Ax →</a>
     </nav>
   </section>
-  {{ with site.GetPage (printf "/products/%s" $p.next) }}
+  {{ with site.GetPage (printf "/building-blocks/%s" $p.next) }}
     <a class="product-next" href="{{ .RelPermalink }}">
       <img loading="lazy" alt="" width="78" height="78" src="/products/{{ $p.next }}.webp">
       <span><small>Next · {{ .Title }}</small>{{ .Params.headline }} →</span>

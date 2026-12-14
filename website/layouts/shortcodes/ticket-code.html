@@ -1,4 +1,4 @@
-{{ $message := strings.Trim (index (site.GetPage "/products/generation").Params.choices 0 1) "“”" }}
+{{ $message := strings.Trim (index (site.GetPage "/building-blocks/generation").Params.choices 0 1) "“”" }}
 <div class="home-code-rotator" data-home-code-group="hero">
   {{ range $mode := slice "ticket" "complete" }}
     {{ range $i, $lang := hugo.Data.homepage_languages.languages }}

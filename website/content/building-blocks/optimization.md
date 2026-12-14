@@ -1,4 +1,5 @@
 ---
+aliases: ["/products/optimization/"]
 title: Optimization
 weight: 6
 primitive: optimize()

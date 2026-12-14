@@ -1,9 +1,9 @@
 <details class="product-menu" data-product-menu>
-  <summary>Products <span aria-hidden="true">⌄</span></summary>
+  <summary>Building blocks <span aria-hidden="true">⌄</span></summary>
   <div class="product-menu-items">
     {{ range .RegularPages.ByWeight }}
       <a href="{{ .RelPermalink }}"><img width="48" height="48" loading="lazy" alt="" src="/products/{{ .File.ContentBaseName }}.webp"><span>{{ .Title }}{{ if ne .Title .Params.primitive }}<small>{{ .Params.primitive }}</small>{{ end }}</span></a>
     {{ end }}
-    <a class="product-all" href="/products/">Compare all products →</a>
+    <a class="product-all" href="/building-blocks/">View all building blocks →</a>
   </div>
 </details>

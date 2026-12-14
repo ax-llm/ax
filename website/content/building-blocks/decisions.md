@@ -1,4 +1,5 @@
 ---
+aliases: ["/products/decisions/"]
 title: Decisions
 weight: 3
 primitive: Decision model

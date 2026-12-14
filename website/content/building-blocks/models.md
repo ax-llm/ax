@@ -1,4 +1,5 @@
 ---
+aliases: ["/products/models/"]
 title: Models
 supporting: true
 weight: 1

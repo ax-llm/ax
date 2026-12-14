@@ -7,11 +7,11 @@ description: "Build AI features and agents in your app with typed model calls, w
      to match call-site indentation, which corrupts pre/chroma content.
      scripts/check-website-links.mjs enforces this on the built HTML. -->
 
-<div data-home-language-root data-active-language="typescript">
+<div data-home-language-root data-active-language="typescript" data-home-stats data-repo="ax-llm/ax" data-npm-package="@ax-llm/ax">
 
 {{< home-world >}}
 
-{{< products >}}
+{{< building-blocks >}}
 
 <section class="home-section home-quick-install" aria-labelledby="quick-install" data-ticket-lab>
 <div class="home-section-heading home-section-heading-wide">
@@ -64,9 +64,9 @@ description: "Build AI features and agents in your app with typed model calls, w
   <h2 id="why-ax">What can you build from here?</h2>
 </div>
 <nav class="ticket-next" aria-label="Extend the ticket example">
-  <a href="/products/agents/"><img width="76" height="76" src="/products/agents.webp" alt="" loading="lazy"><span><strong>Add tools →</strong>Let an agent look up the order and check stock.</span></a>
-  <a href="/products/workflows/"><img width="76" height="76" src="/products/workflows.webp" alt="" loading="lazy"><span><strong>Build a workflow →</strong>Check inventory and the return policy in parallel.</span></a>
-  <a href="/products/optimization/"><img width="76" height="76" src="/products/optimization.webp" alt="" loading="lazy"><span><strong>Improve accuracy →</strong>Test delivery promises against real customer requests.</span></a>
+  <a href="/building-blocks/agents/"><img width="76" height="76" src="/products/agents.webp" alt="" loading="lazy"><span><strong>Add tools →</strong>Let an agent look up the order and check stock.</span></a>
+  <a href="/building-blocks/workflows/"><img width="76" height="76" src="/products/workflows.webp" alt="" loading="lazy"><span><strong>Build a workflow →</strong>Check inventory and the return policy in parallel.</span></a>
+  <a href="/building-blocks/optimization/"><img width="76" height="76" src="/products/optimization.webp" alt="" loading="lazy"><span><strong>Improve accuracy →</strong>Test delivery promises against real customer requests.</span></a>
 </nav>
 </section>
 
@@ -321,7 +321,7 @@ description: "Build AI features and agents in your app with typed model calls, w
   <p>The customer asked for delivery <strong>before Friday</strong>. Try both instructions and see which one keeps that promise.</p>
 </div>
 {{< score-replies >}}
-<p>Ax can run this experiment for you. Its GEPA optimizer uses failed cases to propose and test new instructions. <a href="/products/optimization/">See how optimization works →</a></p>
+<p>Ax can run this experiment for you. Its GEPA optimizer uses failed cases to propose and test new instructions. <a href="/building-blocks/optimization/">See how optimization works →</a></p>
 <details class="world-more"><summary>Compare accuracy, latency and cost</summary>
 <div class="home-resource-row home-resource-row-tight">
   <div>
@@ -458,7 +458,7 @@ A: 9 of 12 churned accounts were on the Starter plan.
 <div class="home-section-heading home-section-heading-wide">
   <p class="home-section-label">The ideas behind it</p>
   <h2 id="research">From research to production.</h2>
-  <p><a href="/products/generation/">DSPy</a> inspired the signature you used to read the ticket. <a href="/products/agents/">Recursive Language Models</a> let an agent inspect inventory in code. <a href="/products/optimization/">GEPA</a> helps improve the delivery instructions.</p>
+  <p><a href="/building-blocks/generation/">DSPy</a> inspired the signature you used to read the ticket. <a href="/building-blocks/agents/">Recursive Language Models</a> let an agent inspect inventory in code. <a href="/building-blocks/optimization/">GEPA</a> helps improve the delivery instructions.</p>
 </div>
 <details class="world-more"><summary>Explore six research papers and their uses in Ax</summary>
 <div class="home-research-list home-research-compact">
@@ -577,7 +577,7 @@ A: 9 of 12 churned accounts were on the Starter plan.
   <a class="home-button-secondary" href="/typescript/examples/" data-home-lang-href="examples/">Examples</a>
   <a class="home-button-secondary" href="https://github.com/ax-llm/ax">GitHub</a>
 </div>
-<div class="home-hero-stats" data-home-stats data-repo="ax-llm/ax" data-npm-package="@ax-llm/ax" aria-label="Project stats">
+<div class="home-hero-stats" aria-label="Project stats">
       <a href="https://github.com/ax-llm/ax" hidden><strong data-stat="stars"></strong><span>GitHub stars</span></a>
       <a href="https://www.npmjs.com/package/@ax-llm/ax" hidden><strong data-stat="downloads"></strong><span>npm downloads/week</span></a>
     </div>

@@ -369,7 +369,7 @@ try {
     const rel = path.relative(destination, file).replaceAll(path.sep, '/');
     if (isAcademyPage(rel)) academyHtmlFiles.push(rel);
     const refs = localRefs(html);
-    if (rel === 'index.html' || rel.startsWith('products/')) {
+    if (rel === 'index.html' || rel.startsWith('building-blocks/')) {
       for (const [tag] of html.matchAll(/<a\b[^>]*>/gi)) {
         const route = attrValue(tag, 'data-home-lang-href');
         if (!route) continue;
@@ -393,6 +393,19 @@ try {
           `${path.relative(destination, file)} -> ${ref} (${path.relative(destination, target)})`
         );
       }
+    }
+    if (rel.startsWith('products/')) {
+      const target = rel
+        .replace('products/', 'building-blocks/')
+        .replace('index.html', '');
+      if (
+        !/http-equiv=["']?refresh/i.test(html) ||
+        !html.includes(`url=https://axllm.dev/${target}`) ||
+        !(await exists(path.join(destination, target, 'index.html')))
+      ) {
+        failures.push(`${rel}: missing redirect to /${target}`);
+      }
+      continue;
     }
     collectQualityFailures(rel, html, qualityFailures);
   }
@@ -742,17 +755,19 @@ function collectQualityFailures(rel, html, failures) {
     failures.push(`${rel}: deprecated new AxAI pattern in reader-facing docs`);
   }
 
-  if (rel === 'index.html' || rel === 'products/index.html') {
+  if (rel === 'index.html' || rel === 'building-blocks/index.html') {
     for (const id of products) {
       if (
         !hasAttributeValue(html, 'a', 'data-product', id) ||
-        !html.includes(`/products/${id}/`)
+        !html.includes(`/building-blocks/${id}/`)
       ) {
-        failures.push(`${rel}: missing product link for ${id}`);
+        failures.push(`${rel}: missing building block link for ${id}`);
       }
     }
   }
-  const product = products.find((id) => rel === `products/${id}/index.html`);
+  const product = products.find(
+    (id) => rel === `building-blocks/${id}/index.html`
+  );
   if (product) {
     const control =
       product === 'decisions'
@@ -833,10 +848,11 @@ function collectQualityFailures(rel, html, failures) {
     }
     for (const proof of [
       'Open-source LLM framework',
+      'total npm downloads',
       'Customer message',
       'order #481',
       'data-story',
-      'Explore products',
+      'Explore building blocks',
       'Native in six languages',
     ]) {
       if (!firstFold.includes(proof)) {
@@ -926,7 +942,7 @@ function collectQualityFailures(rel, html, failures) {
     const nextSteps =
       html.match(/<nav\b[^>]*ticket-next[^>]*>[\s\S]*?<\/nav>/)?.[0] ?? '';
     for (const id of ['agents', 'workflows', 'optimization']) {
-      if (!nextSteps.includes(`/products/${id}/`)) {
+      if (!nextSteps.includes(`/building-blocks/${id}/`)) {
         failures.push(`${rel}: missing Quick Start next step ${id}`);
       }
     }
