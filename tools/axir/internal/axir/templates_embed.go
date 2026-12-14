@@ -880,3 +880,6 @@ var javaGoogleDecisions string
 
 //go:embed templates/java/javaDecisions.java
 var javaDecisions string
+
+//go:embed templates/go/goEnvironment.go.txt
+var goEnvironment string

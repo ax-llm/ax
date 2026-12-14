@@ -467,6 +467,7 @@ func EmitGo(model AxRuntimeModel, outDir string) error {
 		"ordered_values_test.go":            goOrderedValuesTest,
 		"runtime/goja/goja.go":              renderRuntimeHostNamespaces(goGojaRuntime, strconv.Quote),
 		"runtime/goja/goja_test.go":         goGojaRuntimeTest,
+		"train/environment.go":              goEnvironment,
 		"train/step.go":                     goTrainStep,
 		"train/step_test.go":                goTrainStepTest,
 		"axir-capabilities.json":            mustCapabilityManifest(model, "go"),

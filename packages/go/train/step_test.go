@@ -368,3 +368,94 @@ func TestAStepWaitingWhenItsEpisodeIsAbandonedGets410(t *testing.T) {
 		t.Fatal("the waiting step never answered")
 	}
 }
+
+func TestEnvironment(t *testing.T) {
+	opened, closed := 0, 0
+	fail := false
+	env := Environment[int]{
+		Seed: 7, Count: 1,
+		Setup: func(_ context.Context, s Scenario) (int, error) { opened++; return int(s.Seed), nil },
+		GenerateTask: func(_ context.Context, w int, _ Scenario) (Task, error) {
+			return Task{map[string]any{"question": w}, 42}, nil
+		},
+		Program: func(int) *ax.AxAgent { return makeAgent() },
+		Policy: func(_ context.Context, _ int, _ *ax.AxAgent, _ ax.AIClient, in, opts map[string]any) (any, error) {
+			if len(in) != 1 || opts["onTurnRecord"] == nil {
+				t.Fatal("private label exposed or recorder missing")
+			}
+			return 42, nil
+		},
+		Verify: func(_ context.Context, _ int, task Task, p any, _ []map[string]any) (Verdict, error) {
+			if fail && task.Input["question"] == 21 {
+				return Verdict{}, fmt.Errorf("verifier unavailable")
+			}
+			return Verdict{Checks: map[string]bool{"exact": p == task.Expected}, Objectives: map[string]Objective{"tokens": Minimize(5, 5)}}, nil
+		},
+		Teardown: func(context.Context, int) error { closed++; return nil },
+	}
+	server, err := env.StepServer(StepOptions{Program: makeAgent}, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	examples, _ := server.options.Examples()
+	if examples[0]["seed"] != uint32(21) {
+		t.Fatal(examples)
+	}
+	run := func(x map[string]any) (StepResult, error) { return server.options.Run(context.Background(), nil, x, nil) }
+	result, err := run(examples[0])
+	if err != nil || result.Score != 0.75 {
+		t.Fatal(result, err)
+	}
+	for _, s := range []Scenario{{"validation", 22, 1}, {"test", 23, 1}, {"train", 24, 1}, {"train", 21, 3}} {
+		if _, err = run(s.Example()); err == nil {
+			t.Fatal("accepted", s)
+		}
+	}
+	if opened != 1 {
+		t.Fatal("rejected case reached setup")
+	}
+	opts := map[string]any{"engine": ax.NewGEPA(nil, nil), "numTrials": 0, "apply": false}
+	if _, err = makeAgent().Optimize(env, opts); err != nil {
+		t.Fatal(err)
+	}
+	fail = true
+	opts["bootstrap"] = true
+	if _, err = makeAgent().Optimize(env, opts); err == nil {
+		t.Fatal("lost verifier error")
+	}
+	if opened != closed {
+		t.Fatal(opened, closed)
+	}
+	if r, err := Grade(nil, Verdict{Checks: map[string]bool{"ok": false}, Objectives: map[string]Objective{"speed": Maximize(1, 2)}}); err != nil || r.Score != 0 {
+		t.Fatal(r, err)
+	}
+}
+
+func TestEnvironmentStepWithRealAgent(t *testing.T) {
+	env := Environment[int]{
+		Count: 1,
+		Setup: func(context.Context, Scenario) (int, error) { return 1, nil },
+		GenerateTask: func(context.Context, int, Scenario) (Task, error) {
+			return Task{map[string]any{"question": example["question"]}, "5"}, nil
+		},
+		Program: func(int) *ax.AxAgent { return makeAgent() },
+		Verify: func(_ context.Context, _ int, task Task, p any, turns []map[string]any) (Verdict, error) {
+			return Verdict{Checks: map[string]bool{"exact": plain(p).(map[string]any)["answer"] == task.Expected, "recorded": len(turns) > 0}, Info: map[string]any{"task_id": "addition"}}, nil
+		},
+	}
+	server, err := env.StepServer(StepOptions{Program: makeAgent, Support: scriptedSupport{}}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	host := httptest.NewServer(server)
+	defer host.Close()
+	cases, _ := env.Examples("train")
+	status, first := call(t, "POST", host.URL+"/step/reset", map[string]any{"example": cases[0], "run_id": "env-run"})
+	if status != 200 || first["done"] != false {
+		t.Fatal(first)
+	}
+	status, last := call(t, "POST", host.URL+"/step", map[string]any{"episode_id": first["episode_id"], "completion": passing})
+	if status != 200 || last["passed"] != true || last["task_id"] != "addition" || last["score"] != 1.0 || len(last["turns"].([]any)) == 0 {
+		t.Fatal(last)
+	}
+}
