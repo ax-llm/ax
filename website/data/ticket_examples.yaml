@@ -9,12 +9,16 @@ generation: |
   })
 decisions: |
   const judge = ax(
-    'message:string -> damaged:boolean(evidence) "Does the customer report damage?"'
+    'message:string -> damaged:boolean(evidence, refusal return) ' +
+    '"Does the customer report damage to the box or its contents?"'
   )
   const { damaged } = await judge.forward(model, {
     message: 'The box is crushed. I haven’t opened it yet.'
   })
-  const flag = damaged.probability >= 0.70
+  const route =
+    damaged.status === 'answered' && damaged.probability >= 0.70
+      ? 'Flag damage'
+      : 'Request review'
 optimization: |
   // Monday = 1, Friday = 5
   const instruction = 'Offer the earliest available day'
