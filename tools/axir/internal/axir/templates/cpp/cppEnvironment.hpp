@@ -1,0 +1,195 @@
+#include <cmath>
+#include <cstdint>
+#include <stdexcept>
+
+namespace axllm::train {
+struct Scenario {
+  std::string split;
+  uint32_t seed, difficulty;
+  static uint32_t offset(const std::string& split) {
+    if (split == "train") return 0;
+    if (split == "validation") return 1;
+    if (split == "test") return 2;
+    throw std::invalid_argument("unknown split");
+  }
+  Value example() const {
+    return object({{"split",split},{"seed",double(seed)},{"difficulty",double(difficulty)}});
+  }
+  static Scenario parse(const Value& v) {
+    auto number = [&](const char* key) {
+      Value x = Core::get(v,key);
+      double n = x.is_number() ? std::get<double>(x.data) : -1;
+      if (!(n >= 0 && n <= UINT32_MAX && n == std::floor(n))) throw std::invalid_argument("invalid scenario");
+      return uint32_t(n);
+    };
+    auto split = Core::get(v,"split");
+    if (!v.is_object() || std::get<std::shared_ptr<Array>>(Core::map_keys(v).data)->size()!=3 || !split.is_string())
+      throw std::invalid_argument("expected split, seed and difficulty");
+    Scenario s{std::get<std::string>(split.data),number("seed"),number("difficulty")};
+    if (!s.difficulty || s.seed%3 != offset(s.split)) throw std::invalid_argument("invalid scenario");
+    return s;
+  }
+};
+
+struct Objective { bool maximize; double value, scale; };
+inline Objective minimize(double v, double scale = 1) { return {false,v,scale}; }
+inline Objective maximize(double v, double scale = 1) { return {true,v,scale}; }
+
+struct Verdict {
+  std::map<std::string,bool> checks;
+  std::map<std::string,Objective> objectives;
+  StepResult grade(Value prediction) const {
+    if (checks.empty()) throw std::invalid_argument("expected named checks");
+    bool passed = true;
+    Object flags, details;
+    for (const auto& [key,ok] : checks) {
+      if (key.find_first_not_of(" \t\r\n\f\v")==std::string::npos) throw std::invalid_argument("empty check");
+      flags[key]=ok;
+      passed &= ok;
+    }
+    double total = 0;
+    for (const auto& [key,o] : objectives) {
+      if (key.find_first_not_of(" \t\r\n\f\v")==std::string::npos || !std::isfinite(o.value) ||
+          !std::isfinite(o.scale) || o.value<0 || o.scale<=0) throw std::invalid_argument("invalid objective");
+      const double cost=1/(1+o.value/o.scale);
+      total += o.maximize ? 1-cost : cost;
+      details[key]=object({{"direction",o.maximize ? "max":"min"},{"value",o.value},{"scale",o.scale}});
+    }
+    double quality = objectives.empty() ? 1 : total/objectives.size();
+    return {prediction,passed ? 0.5+quality/2 : 0,object({{"passed",passed},{"checks",flags},{"objectives",details}})};
+  }
+};
+
+struct Task { Value input, expected; };
+
+// Own all per-attempt resources here. Destruction also runs on reset and verifier failures.
+struct World {
+  virtual ~World() = default;
+  virtual void reset(const Scenario&) {}
+  virtual Task generate_task(const Scenario&) = 0;
+  virtual AxAgent program() = 0;
+  virtual Value policy(AxAgent& agent, AIClient& client, Value input, Value options) {
+    return agent.forward(client,input,options);
+  }
+  virtual Verdict verify(const Task&, Value prediction, const Array& turns) = 0;
+};
+
+class Environment {
+  using References = std::map<uint32_t,std::string>;
+  std::function<std::unique_ptr<World>(const Scenario&)> setup_;
+  uint32_t seed_,count_,difficulty_;
+  std::unique_ptr<World> fresh(const Scenario& s) const {
+    auto world=setup_(s);
+    if (!world) throw std::runtime_error("setup returned no world");
+    world->reset(s);
+    return world;
+  }
+  static std::string fingerprint(const Task& task) {
+    return stringify(Core::json_stable_stringify(array({task.input,task.expected})));
+  }
+  // Keep one registered observer. The active recorder is scoped to this synchronous forward.
+  struct Recorder {
+    static inline thread_local Recorder* current = nullptr;
+    Recorder* previous = current;
+    Value options;
+    Array turns;
+    explicit Recorder(Value original) : options(original) { current=this; }
+    ~Recorder() { current=previous; }
+    static Value marker() {
+      static Value observer=register_agent_observer([](Value record){
+        if (!current) return;
+        current->turns.push_back(record);
+        Core::agent_turn_record_emit(current->options,record);
+      });
+      return observer;
+    }
+  };
+  StepResult play(AIClient& client, const Scenario& s, Value options, Value candidate, const References* refs) const {
+    auto world=fresh(s);
+    auto task=world->generate_task(s);
+    if (refs && refs->at(s.seed)!=fingerprint(task)) throw std::runtime_error("non-reproducible environment task");
+    auto agent=world->program();
+    if (refs) agent.apply_optimized_components(candidate);
+    Recorder recorder(options);
+    Object forward=options.is_object() ? *std::get<std::shared_ptr<Object>>(options.data) : Object{};
+    forward.erase("on_turn_record");
+    forward["onTurnRecord"]=Recorder::marker();
+    auto prediction=world->policy(agent,client,task.input,forward);
+    return world->verify(task,prediction,recorder.turns).grade(prediction);
+  }
+  struct Evaluator : OptimizerEvaluator {
+    const Environment& env;
+    AIClient& client;
+    References refs;
+    Value forward;
+    Evaluator(const Environment& e, AIClient& c, Value f) : env(e),client(c),forward(f) {}
+    Value evaluate(Value candidate,Value opts) override {
+      Value tasks=Core::get(Core::get(opts,"dataset"),"train");
+      Array rows;
+      double sum=0;
+      for (const auto& task : *std::get<std::shared_ptr<Array>>(tasks.data)) {
+        auto s=Scenario::parse(Core::get(task,"metadata"));
+        auto r=env.play(client,s,forward,candidate,&refs);
+        rows.push_back(object({{"input",task},{"prediction",object({{"completionType","final"},{"output",r.prediction}})},
+            {"scalar",r.score},{"scores",object({{"score",r.score}})},{"trace",object({{"checks",Core::get(r.info,"checks")}})}}));
+        sum+=r.score;
+      }
+      return object({{"rows",rows},{"count",double(rows.size())},{"sum",sum},{"avg",rows.empty()?0:sum/rows.size()},
+                     {"phase",Core::get(opts,"phase")},{"candidateMap",candidate}});
+    }
+  };
+ public:
+  Environment(std::function<std::unique_ptr<World>(const Scenario&)> setup, uint32_t seed=0, uint32_t count=8,
+              uint32_t difficulty=1) : setup_(std::move(setup)),seed_(seed),count_(count),difficulty_(difficulty) {
+    if (!count || !difficulty) throw std::invalid_argument("invalid scenario range");
+  }
+  Array examples(const std::string& split="train") const {
+    auto off=Scenario::offset(split);
+    if ((uint64_t(seed_)+count_-1)*3+off>UINT32_MAX) throw std::invalid_argument("scenario seed overflow");
+    Array out;
+    for (uint32_t i=0;i<count_;++i) out.push_back(Scenario{split,3*(seed_+i)+off,difficulty_}.example());
+    return out;
+  }
+  StepResult run(AIClient& client,const Value& example,Value options=Value::object()) const {
+    return play(client,Scenario::parse(example),options,Value(),nullptr);
+  }
+  StepServer step_server(StepOptions options,uint32_t max_difficulty) const {
+    if (max_difficulty<difficulty_) throw std::invalid_argument("invalid max difficulty");
+    options.examples=[env=*this]() {return Value(env.examples());};
+    options.run=[env=*this,max_difficulty](AIClient& c,const Value& example,Value opts){
+      auto s=Scenario::parse(example);
+      if (s.split!="train" || s.seed/3<env.seed_ || s.seed/3-env.seed_>=env.count_ || s.difficulty>max_difficulty)
+        throw std::invalid_argument("scenario outside training set");
+      return env.play(c,s,opts,Value(),nullptr);
+    };
+    return StepServer(std::move(options));
+  }
+  Value optimize(AxAgent& agent,OptimizerEngine& engine,AIClient& client,Value options=Value::object()) const {
+    Evaluator evaluator(*this,client,Core::get(options,"forwardOptions",Value::object()));
+    Object dataset;
+    for (auto split : {"train","validation"}) {
+      Array tasks;
+      for (auto example : examples(split)) {
+        auto s=Scenario::parse(example);
+        auto world=fresh(s);
+        auto task=world->generate_task(s);
+        evaluator.refs[s.seed]=fingerprint(task);
+        tasks.push_back(object({{"input",task.input},{"metadata",example}}));
+      }
+      dataset[split]=tasks;
+    }
+    Object opts=*std::get<std::shared_ptr<Object>>(options.data);
+    opts.erase("forwardOptions");
+    opts.try_emplace("maxMetricCalls",8.0*count_);
+    auto artifact=engine.optimize(object({{"programKind","axagent"},{"components",agent.get_optimizable_components()},
+                                          {"dataset",dataset},{"options",opts}}),&evaluator);
+    if (!equal(Core::get(options,"apply"),false)) agent.apply_optimization(artifact);
+    return artifact;
+  }
+};
+} // namespace axllm::train
+
+inline axllm::Value axllm::AxAgent::optimize(OptimizerEngine& engine, AIClient& client,
+                                             const train::Environment& env, Value options) {
+  return env.optimize(*this,engine,client,options);
+}

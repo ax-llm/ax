@@ -883,3 +883,9 @@ var javaDecisions string
 
 //go:embed templates/go/goEnvironment.go.txt
 var goEnvironment string
+
+//go:embed templates/java/javaAxEnvironment.java
+var javaAxEnvironment string
+
+//go:embed templates/cpp/cppEnvironment.hpp
+var cppEnvironment string

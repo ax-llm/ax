@@ -638,6 +638,12 @@ public final class AxAgent implements AxProgram {
     return artifact;
   }
 
+  public Map<String, Object> optimize(AxEnvironment<?> environment, Map<String, Object> options) {
+    Object engine = options.getOrDefault("engine", options.get("optimizer"));
+    if (!(engine instanceof OptimizerEngine optimizer)) throw new IllegalArgumentException("options.engine must implement OptimizerEngine for optimize()");
+    return environment.optimize(this, optimizer, options);
+  }
+
   public Map<String, Object> optimize(List<Map<String, Object>> dataset, Map<String, Object> options) {
     Object engine = options == null ? null : options.getOrDefault("engine", options.get("optimizer"));
     if (!(engine instanceof OptimizerEngine optimizer)) throw new IllegalArgumentException("options.engine must implement OptimizerEngine for optimize()");

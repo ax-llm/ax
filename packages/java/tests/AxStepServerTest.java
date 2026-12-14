@@ -430,7 +430,46 @@ public final class AxStepServerTest {
     });
   }
 
+  static void environment() throws Exception {
+    int[] calls = {0,0};
+    boolean[] fail = {false};
+    class TestWorld implements AxEnvironment.World {
+      public AxEnvironment.Task generateTask(AxEnvironment.Scenario s) {
+        return new AxEnvironment.Task(Map.of("question",s.seed()),42);
+      }
+      public AxAgent program() { return makeAgent(); }
+      public Map<String,Object> policy(AxAgent a, AiClient c, Map<String,Object> input, Map<String,Object> opts) {
+        check(input.size()==1 && opts.containsKey("onTurnRecord"),"private label or missing recorder");
+        return Map.of("answer",42);
+      }
+      public AxEnvironment.Verdict verify(AxEnvironment.Task t, Map<String,Object> p, List<Map<String,Object>> turns) {
+        if (fail[0] && t.input().get("question").equals(21L)) throw new IllegalStateException("verifier unavailable");
+        return new AxEnvironment.Verdict(Map.of("exact",p.get("answer").equals(t.expected())),Map.of("tokens",AxEnvironment.minimize(5,5)));
+      }
+      public void close() { calls[1]++; }
+    }
+    var env = new AxEnvironment<>(7,1,1,s -> { calls[0]++; return new TestWorld(); });
+    var example = env.examples("train").get(0);
+    check(example.get("seed").equals(21L) && env.run(null,example,Map.of()).score()==0.75,"reward");
+    try (var server = env.stepServer(AxStepServerTest::makeAgent,2)) {
+      for (var s : List.of(new AxEnvironment.Scenario("test",23,1),new AxEnvironment.Scenario("train",24,1),new AxEnvironment.Scenario("train",21,3))) {
+        var response = server.handle("POST","/step/reset",Json.stringify(Map.of("example",s.example())));
+        check(response.status()==500,"accepted invalid training case");
+      }
+    }
+    check(calls[0]==1,"rejected case reached setup");
+    Map<String,Object> opts = Map.of("engine",new AxGEPA(),"apply",false,"numTrials",0,"bootstrap",true);
+    makeAgent().optimize(env,opts);
+    fail[0]=true;
+    try {
+      makeAgent().optimize(env,opts);
+      throw new AssertionError("lost verifier error");
+    } catch (IllegalStateException expected) { check(expected.getMessage().contains("verifier"),"wrong error"); }
+    check(calls[0]==calls[1],"world leaked");
+  }
+
   public static void main(String[] args) throws Exception {
+    environment();
     infoCarriesTheReplyContracts();
     aRunIsParkedAnsweredAndScored();
     withoutSupportTheTrainerAnswersEveryStage();
