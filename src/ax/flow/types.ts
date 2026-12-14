@@ -22,6 +22,8 @@ export interface AxFlowOptions
     | 'eventInheritance'
     | 'usageContext'
   > {
+  /** Explicit public contract for direct, event and tool invocation. */
+  signature?: string | import('../dsp/sig.js').AxSignature;
   /** Automatically route compatible generator nodes. Set false to disable the global default. */
   decisionModel?: Readonly<AxAIService> | false;
   autoParallel?: boolean;
@@ -39,11 +41,17 @@ export type AxFlowForwardOptions<T extends Readonly<AxAIService>> =
     decisionModel?: AxFlowOptions['decisionModel'];
     autoParallel?: boolean;
     abortController?: AbortController;
+    onProgress?: (event: AxFlowProgress) => void;
+    onRun?: (report: AxFlowRunReport) => void;
+    /** Explicit per-path alternatives. Pinned nodes take precedence. */
+    nodeModels?: Readonly<Record<string, Readonly<AxAIService>>>;
   };
 
 // Type for dynamic context overrides
 export interface AxFlowDynamicContext<T extends Readonly<AxAIService>> {
   ai?: T;
+  /** Exact state reads for an opaque mapping callback. */
+  reads?: readonly string[];
   options?: AxProgramForwardOptions<
     NonNullable<ReturnType<T['getModelList']>>[number]['key']
   >;
@@ -153,4 +161,49 @@ export interface AxFlowExecutionPlan {
   maxParallelism: number;
   steps: AxFlowExecutionPlanStep[];
   groups: AxFlowExecutionPlanGroup[];
+}
+
+/** Metadata only. Prompts and replies require the separate onTurnRecord hook. */
+export type AxFlowProgress = Readonly<{
+  path: string;
+  status: 'started' | 'completed' | 'failed' | 'skipped' | 'cached' | 'branch';
+  turn?: number;
+  durationMs?: number;
+  route?: 'primary' | 'decision' | 'pinned' | 'nested' | 'candidate';
+  model?: string;
+  branchIndex?: number;
+  tokens?: number;
+}>;
+
+export type AxFlowRunReport = Readonly<{
+  runId: string;
+  durationMs: number;
+  status: 'completed' | 'failed' | 'cached';
+  events: readonly AxFlowProgress[];
+  usage: readonly import('../dsp/types.js').AxProgramUsage[];
+}>;
+
+/** Only state fields assignable to the corresponding node input are valid. */
+export type AxFlowBindings<State, Input> = {
+  [K in keyof Input]: {
+    [F in keyof State]: State[F] extends Input[K] ? F : never;
+  }[keyof State] &
+    string;
+};
+
+export interface AxFlowOperation {
+  kind: AxFlowExecutionPlanStep['type'];
+  path?: string;
+  name?: string;
+  reads: readonly string[];
+  writes: readonly string[];
+  concurrency?: number;
+  decisionEligible?: boolean;
+  signature?: string;
+  guards?: readonly { value: unknown; steps: readonly AxFlowOperation[] }[];
+  body?: readonly AxFlowOperation[];
+  maxIterations?: number;
+  decisionField?: string;
+  unhandled?: readonly unknown[];
+  effect?: 'opaque' | 'model' | 'pure';
 }

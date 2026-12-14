@@ -63,7 +63,9 @@ own tickets.
 
 Configure `flow({ decisionModel })` with a TypeSafe/Jev, OpenAI Decisions or
 Gemini Decisions service and pass the writer to `forward()`. Ax routes triage
-by its output types. A separate `reply:string` node goes to the writer.
+by its output types. Only routine tickets reach the writer. The flow returns `{ escalate: true }`
+on escalation and omits the optional `reply`. The payment count stays out of
+both model prompts.
 
 Use `sig.isDecisionModelCompatible()` to check all outputs or
 `sig.getOutputFields().map(axIsDecisionModelField)` to inspect each one.
@@ -76,6 +78,43 @@ their configured service.
 Set `axGlobals.decisionModel` for all flows, override it on a flow or a
 single run, or pass `decisionModel: false` to opt out. Run the example with
 `npm run example -- ts flows/decision-routing`.
+
+## Plan and inspect a run (TypeScript)
+
+Declare `flow({ signature: 'ticket:string, failuresIn5m:number -> escalate:boolean, reply?:string' })` to give callers one contract even as the implementation changes. Ax checks inputs, outputs and cached results. Tool schemas expose public inputs. If a failure count must come from a trusted service, bind it in your application before letting a model invoke the operation.
+
+Use `.executeFields('triage', { ticket: 'ticket' })` for a direct mapping. In a callback, `{ reads: ['ticket'] }` declares **every** field the mapper reads. After a branch merges, use `draftResult?.reply` because the draft may have been skipped.
+
+| Question | Where to look |
+| --- | --- |
+| Which steps could run together? | `getExecutionPlan({ detail: true })` shows dependencies, groups, decision eligibility, guards and limits. Look for `unhandled` outcomes. |
+| What ran on this ticket? | Pass `onProgress` to `forward()` for path, branch, skip and completion events. The actual provider depends on the request. |
+| What did it cost? | `onRun` receives the run ID, status, events, duration and usage. Apply your own provider prices to the usage. A whole-flow cache hit has no new model calls. |
+
+[Run the ticket example](/typescript/examples/flows/#typescript-decision-routing) and look for a skipped `root/draft` on escalation. For incremental output, put `.returnsNode('reply')` immediately after executing the final generator. With a single sample, `streamingForward()` can then forward its deltas. An arbitrary `.returns(...)` projection yields the completed result once. Progress events are separate from the answer.
+
+For a variable number of documents, `.executeEach()` limits concurrent calls and returns results in input order. Give each item a unique, opaque ID because it appears in progress paths. Pass an `abortSignal` to `forward()` to cancel pending work.
+
+{{flowRuntimeExample}}
+
+## Compare rules and models
+
+[Change the checkout rule](/building-blocks/workflows/#replay) on eight synthetic tickets. Raising the cutoff from 0.60 to 0.90 removes two false escalations and adds four reviews. Two of those reviews are real incidents in the sample. Count the delay and cost of that extra work before choosing a cutoff.
+
+Run the [offline TypeScript example](https://github.com/ax-llm/ax/blob/main/src/examples/ax-flow-policy-replay.ts) from a repository checkout. It uses scripted provider responses and simulated prices.
+
+```bash
+node --import=tsx src/examples/ax-flow-policy-replay.ts
+```
+
+1. **Change only a rule.** Use `axFlowPolicy(version, decide)` with a pure synchronous function. Record only the evidence it needs with `rule.record(id, input)`. Call `newRule.replay(records)` to find changed IDs without model or tool calls. Coverage counts unchanged routes. The downstream outcome of a changed route is unknown.
+2. **Change a model.** Fix the rule and use `axCompareFlowModels` with a path such as `root/triage`, named candidates and held-out examples. This runs the flow again. Replace external actions with test doubles. Pinned services take priority. Supply `score`, `price` and `accept` to reject unacceptable outcomes before ranking by cost per resolution and then p95 latency. The helper leaves the deployed flow unchanged.
+
+### How this applies to agents
+
+The [TypeScript AxAgent pipeline](https://github.com/ax-llm/ax/blob/main/src/ax/agent/agentInternal/pipelineForward.ts) uses AxFlow for non-streaming execution. The distiller selects context, the executor does the work and the responder writes the answer. Streaming currently orchestrates those stages separately.
+
+A useful experiment is to hold the tools and responder fixed, try a cheaper distiller and score the **final answer**. A shorter context saves tokens but can drop the one fact the executor needs. For your own flows, compare named models as above. For agent instructions, use `agent.optimize()`. Ax does not automatically search for or install a new agent execution plan.
 
 ## Decision routing in Python, Go, Java, C++ and Rust
 
@@ -180,19 +219,28 @@ flowchart TD
   proponent & skeptic --> judge
 ```
 
-Ticket triage, end to end — classify, draft, review with a capped revise loop, then send:
+### Guarded exits and retries
+
+A labeled edge is a condition even when it is the only exit. Remove the label to run a step unconditionally. A boolean with evidence branches on its `value`. With `boolean(evidence, refusal return)`, add a `|refused|` edge for review. A skipped terminal contributes no fields.
+
+In this example, `max 2` means **two attempts total**, including the first draft. A second request to revise takes the `exhausted` exit. Only approval reaches `finalize`. Without an exhaustion handler the rejected draft still cannot take the approval edge.
 
 ```text
 flowchart TD
-  %%ax triage: ticketText:string -> ticketClass:class "bug, billing, question", severityScore:number(min 1, max 5)
-  %%ax draft: ticketText:string, ticketClass:string, severityScore:number -> replyText:string(max 400)
+  %%ax draft: ticketText:string, prior?:string, note?:string -> replyText:string(max 400)
   %%ax review: replyText:string -> verdict:class "approve, revise", reviewNote?:string
   %%ax finalize: replyText:string, reviewNote?:string -> finalMessage:string
 
-  triage[Triage ticket] --> draft --> review{verdict}
+  %%ax handoff: replyText:string -> reviewSummary:string
+  draft --> review{verdict}
   review -->|approve| finalize
   review -->|revise, max 2| draft
+  review -->|exhausted| handoff
 ```
+
+In TypeScript, pass the diagram as `flow(diagram, { carry: { draft: { prior: 'draft.replyText', note: 'review.reviewNote' } } })`. The first draft omits those optional inputs. The next receives the previous draft and any review note. The handoff produces a summary. Your application controls delivery.
+
+### More diagrams
 
 Three-way branch and re-join — triage routes to one of three handlers before delivery:
 
@@ -252,7 +300,7 @@ flowchart TD
   parse --> plan --> price
 ```
 
-Fan-out with capped revision — two sections join, then review can send the assembly back twice:
+Fan-out with capped revision — two sections join, with at most one more assembly attempt after review:
 
 ```text
 flowchart TD
@@ -269,7 +317,7 @@ flowchart TD
   review -->|revise, max 2| assemble
 ```
 
-In TypeScript, passing the diagram to `flow()` compiles it into a runnable flow, and `String(wf)` renders any flow back to the same dialect — so `flow(String(wf))` round-trips (`wf.toString({ direction: 'LR' })` for render options). Because the signature grammar is text-complete, the diagram is the entire program — writable by hand, by an LLM, or exported from a design doc.
+In TypeScript, `flow(diagram)` compiles a diagram and `String(wf)` renders the graph. Use `wf.toString({ direction: 'LR' })` for a horizontal layout. Keep host callbacks and carry bindings alongside the diagram and supply them again when loading it.
 
 ## Production Notes
 

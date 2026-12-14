@@ -1993,6 +1993,7 @@ const writeMermaidForwardFixtures = async () => {
   ].join('\n');
   const cases = [
     {
+      document,
       name: 'mermaid-branch-shared-terminal-output-first',
       input: { ticketText: 'The export button crashes.' },
       responses: [
@@ -2001,6 +2002,7 @@ const writeMermaidForwardFixtures = async () => {
       ],
     },
     {
+      document,
       name: 'mermaid-branch-shared-terminal-output-last',
       input: { ticketText: 'I was charged twice.' },
       responses: [
@@ -2008,8 +2010,94 @@ const writeMermaidForwardFixtures = async () => {
         { content: 'Reply Text: Refund issued' },
       ],
     },
+    ...[false, true, 0.02, 0.9, 0.93].map((value) => ({
+      name: `mermaid-boolean-${String(value).replace('.', '-')}`,
+      document: [
+        'flowchart TD',
+        `  %%ax triage: ticketText:string -> blocked:boolean${typeof value === 'number' ? '(evidence, threshold 0.9)' : ''}`,
+        '  %%ax escalate: ticketText:string -> incident:string',
+        '  %%ax normal: ticketText:string -> acknowledgement:string',
+        '  triage{blocked} -->|true| escalate',
+        '  triage -->|false| normal',
+      ].join('\n'),
+      input: { ticketText: 'Checkout failed' },
+      responses: [
+        {
+          content:
+            typeof value === 'number'
+              ? JSON.stringify({ blocked: { probability: value } })
+              : `Blocked: ${value}`,
+        },
+        {
+          content: (typeof value === 'number' ? value >= 0.9 : value)
+            ? 'Incident: opened'
+            : 'Acknowledgement: received',
+        },
+      ],
+    })),
+    {
+      name: 'mermaid-refusal',
+      document: [
+        'flowchart TD',
+        '  %%ax triage: ticketText:string -> blocked:boolean(evidence, refusal return)',
+        '  %%ax escalate: ticketText:string -> incident:string',
+        '  %%ax normal: ticketText:string -> acknowledgement:string',
+        '  %%ax human: ticketText:string -> review:string',
+        '  triage{blocked} -->|true| escalate',
+        '  triage -->|false| normal',
+        '  triage -->|refused| human',
+      ].join('\n'),
+      input: { ticketText: 'Check this' },
+      responses: [
+        { content: '{"blocked":{"status":"refused"}}' },
+        { content: 'Review: required' },
+      ],
+    },
+    ...['approve', 'deny'].map((verdict) => ({
+      name: `mermaid-single-${verdict}`,
+      document: [
+        'flowchart TD',
+        '  %%ax check: ticketText:string -> verdict:class "approve, deny"',
+        '  %%ax publish: ticketText:string -> resultText:string',
+        '  check{verdict} -->|approve| publish',
+      ].join('\n'),
+      input: { ticketText: 'Check this' },
+      responses: [
+        { content: `Verdict: ${verdict}` },
+        { content: 'Result Text: approved' },
+      ],
+    })),
+    ...['approve', 'revise', 'exhausted'].map((verdict) => ({
+      name: `mermaid-retry-${verdict}`,
+      document: [
+        'flowchart TD',
+        '  %%ax draft: ticketText:string -> draftText:string',
+        '  %%ax check: draftText:string -> verdict:class "approve, revise"',
+        '  %%ax publish: draftText:string -> resultText:string',
+        ...(verdict === 'exhausted'
+          ? ['  %%ax human: draftText:string -> review:string']
+          : []),
+        '  draft --> check{verdict}',
+        '  check -->|revise, max 2| draft',
+        '  check -->|approve| publish',
+        ...(verdict === 'exhausted' ? ['  check -->|exhausted| human'] : []),
+      ].join('\n'),
+      input: { ticketText: 'Check this' },
+      responses: [
+        { content: 'Draft Text: one' },
+        { content: 'Verdict: revise' },
+        { content: 'Draft Text: two' },
+        { content: `Verdict: ${verdict === 'approve' ? 'approve' : 'revise'}` },
+        {
+          content:
+            verdict === 'exhausted'
+              ? 'Review: required'
+              : 'Result Text: approved',
+        },
+      ],
+    })),
   ];
-  for (const { name, input, responses } of cases) {
+  for (const { name, input, responses, document } of cases) {
     let requests = 0;
     const ai = new AxMockAIService({
       features: { functions: false, streaming: false },

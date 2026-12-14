@@ -651,7 +651,12 @@ module @ax.flow version "0.1" {
           } else {
             %value = core.call @flow_get_path(%state, %path)
           }
-          core.set %projected[%key] = %value
+          %has_value = core.call intrinsic.is_not_none(%value)
+          %required_path = core.call intrinsic.not(%has_fallbacks)
+          %include = core.call intrinsic.or(%required_path, %has_value)
+          core.if %include {
+            core.set %projected[%key] = %value
+          }
         }
         %output = core.let %projected
       }
@@ -1657,6 +1662,15 @@ module @ax.flow version "0.1" {
         core.if %missing_nested {
           %value = core.get %state[%field] default null
         }
+        %is_evidence = core.type_is %value type "object"
+        core.if %is_evidence {
+          %status = core.get %value["status"] default ""
+          %refused = core.call intrinsic.eq(%status, "refused")
+          %value = core.get %value["value"] default null
+          core.if %refused {
+            %value = core.const "refused"
+          }
+        }
         %has_expected = core.call intrinsic.map.contains(%predicate, "value")
         core.if %has_expected {
           %expected = core.get %predicate["value"]
@@ -1664,12 +1678,11 @@ module @ax.flow version "0.1" {
           %is_true = core.call intrinsic.eq(%expected_text, "true")
           %is_false = core.call intrinsic.eq(%expected_text, "false")
           core.if %is_true {
-            %actual = core.call intrinsic.truthy(%value)
+            %actual = core.call intrinsic.eq(%value, true)
             core.return %actual
           }
           core.if %is_false {
-            %actual = core.call intrinsic.truthy(%value)
-            %actual = core.call intrinsic.not(%actual)
+            %actual = core.call intrinsic.eq(%value, false)
             core.return %actual
           }
           %matches = core.call intrinsic.eq(%value, %expected)
@@ -2395,7 +2408,22 @@ module @ax.flow version "0.1" {
           %decision = core.call @flow_mermaid_decision(%from_node, %ast, %infos)
           %type = core.get %decision["type"] default ""
           %is_class = core.call intrinsic.eq(%type, "class")
-          core.if %is_class {
+          %refusal = core.call intrinsic.eq(%label, "refused")
+          %exhausted = core.call intrinsic.eq(%label, "exhausted")
+          core.if %exhausted {
+            core.for %retry in %back_edges {
+              %owner = core.get %retry["from"]
+              %same = core.call intrinsic.eq(%owner, %from_node)
+              core.if %same {
+                %retry_label = core.get %retry["label"] default ""
+                %parts = core.call intrinsic.string.split_trim_nonempty(%retry_label, ",")
+                %label = core.call intrinsic.list.get(%parts, 0, "")
+              }
+            }
+          }
+          %ordinary = core.call intrinsic.not(%refusal)
+          %check_options = core.call intrinsic.and(%is_class, %ordinary)
+          core.if %check_options {
             %options = core.get %decision["options"] default %empty_list
             %valid_option = core.call intrinsic.contains(%options, %label)
             %invalid_option = core.call intrinsic.not(%valid_option)
@@ -2665,7 +2693,14 @@ module @ax.flow version "0.1" {
         } else {
           %only_producer = core.call intrinsic.list.get(%field_producers, 0, "")
           %path = core.call intrinsic.string.format("{}Result.{}", %only_producer, %name)
-          core.set %returns[%name] = %path
+          %guarded = core.call intrinsic.map.contains(%guards, %only_producer)
+          core.if %guarded {
+            %alternatives = core.list
+            core.append %alternatives, %path
+            core.set %returns[%name] = %alternatives
+          } else {
+            core.set %returns[%name] = %path
+          }
         }
       }
       core.set %flow["returns"] = %returns
@@ -2751,23 +2786,25 @@ module @ax.flow version "0.1" {
             }
           }
         }
-      }
-      core.for %edge in %edges {
-        %from_node = core.get %edge["from"] default ""
-        %to = core.get %edge["to"] default ""
-        %from_index = core.get %order_index[%from_node]
-        %to_index = core.get %order_index[%to]
-        %points_backward = core.call intrinsic.gte(%from_index, %to_index)
-        %closes_cycle = core.call @flow_mermaid_reachable(%to, %from_node, %edges)
-        %back = core.call intrinsic.and(%points_backward, %closes_cycle)
-        core.if %back {
-          %label = core.get %edge["label"] default null
-          %has_label = core.call intrinsic.is_not_none(%label)
-          %edge_line = core.call intrinsic.string.format("  {} --> {}", %from_node, %to)
-          core.if %has_label {
-            %edge_line = core.call intrinsic.string.format("  {} -->|{}| {}", %from_node, %label, %to)
+        core.for %edge in %edges {
+          %from_node = core.get %edge["from"] default ""
+          %to = core.get %edge["to"] default ""
+          %from_index = core.get %order_index[%from_node]
+          %to_index = core.get %order_index[%to]
+          %points_backward = core.call intrinsic.gte(%from_index, %to_index)
+          %closes_cycle = core.call @flow_mermaid_reachable(%to, %from_node, %edges)
+          %back = core.call intrinsic.and(%points_backward, %closes_cycle)
+          %at_source = core.call intrinsic.eq(%from_node, %id)
+          %emit_back = core.call intrinsic.and(%back, %at_source)
+          core.if %emit_back {
+            %label = core.get %edge["label"] default null
+            %has_label = core.call intrinsic.is_not_none(%label)
+            %edge_line = core.call intrinsic.string.format("  {} --> {}", %from_node, %to)
+            core.if %has_label {
+              %edge_line = core.call intrinsic.string.format("  {} -->|{}| {}", %from_node, %label, %to)
+            }
+            core.append %lines, %edge_line
           }
-          core.append %lines, %edge_line
         }
       }
       core.append %lines, ""

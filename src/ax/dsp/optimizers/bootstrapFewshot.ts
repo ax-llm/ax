@@ -126,6 +126,7 @@ export class AxBootstrapFewShot extends AxBaseOptimizer {
           const forwardOptions = {
             ...this.teacherOptions,
             ...aiOpt,
+            cachingFunction: () => undefined,
             maxRetries: 1,
           };
 

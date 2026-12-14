@@ -1,0 +1,54 @@
+{
+  "kind": "flow_mermaid",
+  "name": "mermaid-retry-exhausted",
+  "operation": "forward",
+  "source": {
+    "tsDerived": true,
+    "extractor": "tools/axir/extractors/flow-goldens.ts",
+    "reference": [
+      "src/ax/flow/flow.ts",
+      "src/ax/flow/steps.ts",
+      "src/ax/flow/executor.ts",
+      "src/ax/flow/executionPlanner.ts",
+      "src/ax/flow/mermaid.ts",
+      "src/ax/flow/dependencyAnalyzer.ts",
+      "src/ax/dsp/program.ts"
+    ],
+    "name": "mermaid-retry-exhausted",
+    "observed": {
+      "rendered": "flowchart TD\n  %%ax draft: ticketText:string -> draftText:string\n  %%ax check: draftText:string -> verdict:class \"approve | revise\"\n  %%ax publish: draftText:string -> resultText:string\n  %%ax human: draftText:string -> review:string\n\n  draft[Draft]\n  check{verdict}\n  draft --> check\n  check -->|revise, max 2| draft\n  publish[Publish]\n  check -->|approve| publish\n  human[Human]\n  check -->|exhausted| human\n",
+      "rerendered": "flowchart TD\n  %%ax draft: ticketText:string -> draftText:string\n  %%ax check: draftText:string -> verdict:class \"approve | revise\"\n  %%ax publish: draftText:string -> resultText:string\n  %%ax human: draftText:string -> review:string\n\n  draft[Draft]\n  check{verdict}\n  draft --> check\n  check -->|revise, max 2| draft\n  publish[Publish]\n  check -->|approve| publish\n  human[Human]\n  check -->|exhausted| human\n",
+      "output": {
+        "review": "required"
+      }
+    }
+  },
+  "document": "flowchart TD\n  %%ax draft: ticketText:string -> draftText:string\n  %%ax check: draftText:string -> verdict:class \"approve, revise\"\n  %%ax publish: draftText:string -> resultText:string\n  %%ax human: draftText:string -> review:string\n  draft --> check{verdict}\n  check -->|revise, max 2| draft\n  check -->|approve| publish\n  check -->|exhausted| human",
+  "condition_names": [],
+  "expected_rendered": "flowchart TD\n  %%ax draft: ticketText:string -> draftText:string\n  %%ax check: draftText:string -> verdict:class \"approve | revise\"\n  %%ax publish: draftText:string -> resultText:string\n  %%ax human: draftText:string -> review:string\n\n  draft[Draft]\n  check{verdict}\n  draft --> check\n  check -->|revise, max 2| draft\n  publish[Publish]\n  check -->|approve| publish\n  human[Human]\n  check -->|exhausted| human\n",
+  "expected_rerendered": "flowchart TD\n  %%ax draft: ticketText:string -> draftText:string\n  %%ax check: draftText:string -> verdict:class \"approve | revise\"\n  %%ax publish: draftText:string -> resultText:string\n  %%ax human: draftText:string -> review:string\n\n  draft[Draft]\n  check{verdict}\n  draft --> check\n  check -->|revise, max 2| draft\n  publish[Publish]\n  check -->|approve| publish\n  human[Human]\n  check -->|exhausted| human\n",
+  "input": {
+    "ticketText": "Check this"
+  },
+  "responses": [
+    {
+      "content": "Draft Text: one"
+    },
+    {
+      "content": "Verdict: revise"
+    },
+    {
+      "content": "Draft Text: two"
+    },
+    {
+      "content": "Verdict: revise"
+    },
+    {
+      "content": "Review: required"
+    }
+  ],
+  "expected_output": {
+    "review": "required"
+  },
+  "expected_request_count": 5
+}

@@ -55123,7 +55123,12 @@ Value Core::_flow_project_returns(Value state, Value returns) {
       if (!Core::truthy(has_fallbacks)) {
         value = Core::_flow_get_path(state, path);
       }
-      Core::set(projected, key, value);
+      Value has_value = Core::is_not_none(value);
+      Value required_path = Core::not_(has_fallbacks);
+      Value include = Core::or_(required_path, has_value);
+      if (Core::truthy(include)) {
+        Core::set(projected, key, value);
+      }
     }
     output = projected;
   }
@@ -56036,6 +56041,15 @@ Value Core::_flow_evaluate_data_predicate(Value predicate, Value state, Value fa
     if (Core::truthy(missing_nested)) {
       value = Core::get(state, field, Value());
     }
+    Value is_evidence = Core::type_is(value, Value("object"));
+    if (Core::truthy(is_evidence)) {
+      Value status = Core::get(value, Value("status"), Value(""));
+      Value refused = Core::eq(status, Value("refused"));
+      value = Core::get(value, Value("value"), Value());
+      if (Core::truthy(refused)) {
+        value = Value("refused");
+      }
+    }
     Value has_expected = Core::map_contains(predicate, Value("value"));
     if (Core::truthy(has_expected)) {
       Value expected = Core::get(predicate, Value("value"), Value());
@@ -56043,12 +56057,11 @@ Value Core::_flow_evaluate_data_predicate(Value predicate, Value state, Value fa
       Value is_true = Core::eq(expected_text, Value("true"));
       Value is_false = Core::eq(expected_text, Value("false"));
       if (Core::truthy(is_true)) {
-        Value actual = Core::truthy_value(value);
+        Value actual = Core::eq(value, Value(true));
         return actual;
       }
       if (Core::truthy(is_false)) {
-        Value actual = Core::truthy_value(value);
-        actual = Core::not_(actual);
+        Value actual = Core::eq(value, Value(false));
         return actual;
       }
       Value matches = Core::eq(value, expected);
@@ -56742,7 +56755,22 @@ Value Core::_flow_mermaid_compile(Value ast, Value bindings) {
       Value decision = Core::_flow_mermaid_decision(from_node, ast, infos);
       Value type = Core::get(decision, Value("type"), Value(""));
       Value is_class = Core::eq(type, Value("class"));
-      if (Core::truthy(is_class)) {
+      Value refusal = Core::eq(label, Value("refused"));
+      Value exhausted = Core::eq(label, Value("exhausted"));
+      if (Core::truthy(exhausted)) {
+        for (auto retry : Core::iter(back_edges)) {
+          Value owner = Core::get(retry, Value("from"), Value());
+          Value same = Core::eq(owner, from_node);
+          if (Core::truthy(same)) {
+            Value retry_label = Core::get(retry, Value("label"), Value(""));
+            Value parts = Core::string_split_trim_nonempty(retry_label, Value(","));
+            label = Core::list_get(parts, Value(0), Value(""));
+          }
+        }
+      }
+      Value ordinary = Core::not_(refusal);
+      Value check_options = Core::and_(is_class, ordinary);
+      if (Core::truthy(check_options)) {
         Value options = Core::get(decision, Value("options"), empty_list);
         Value valid_option = Core::contains(options, label);
         Value invalid_option = Core::not_(valid_option);
@@ -57022,7 +57050,15 @@ Value Core::_flow_mermaid_compile(Value ast, Value bindings) {
     if (!Core::truthy(shared_output)) {
       Value only_producer = Core::list_get(field_producers, Value(0), Value(""));
       Value path = Core::string_format(Value("{}Result.{}"), only_producer, name);
-      Core::set(returns, name, path);
+      Value guarded = Core::map_contains(guards, only_producer);
+      if (Core::truthy(guarded)) {
+        Value alternatives = Value::array();
+        Core::append(alternatives, path);
+        Core::set(returns, name, alternatives);
+      }
+      if (!Core::truthy(guarded)) {
+        Core::set(returns, name, path);
+      }
     }
   }
   Core::set(flow, Value("returns"), returns);
@@ -57105,23 +57141,25 @@ Value Core::_flow_mermaid_render_ast(Value ast, Value options) {
         }
       }
     }
-  }
-  for (auto edge : Core::iter(edges)) {
-    Value from_node = Core::get(edge, Value("from"), Value(""));
-    Value to = Core::get(edge, Value("to"), Value(""));
-    Value from_index = Core::get(order_index, from_node, Value());
-    Value to_index = Core::get(order_index, to, Value());
-    Value points_backward = Core::gte(from_index, to_index);
-    Value closes_cycle = Core::_flow_mermaid_reachable(to, from_node, edges);
-    Value back = Core::and_(points_backward, closes_cycle);
-    if (Core::truthy(back)) {
-      Value label = Core::get(edge, Value("label"), Value());
-      Value has_label = Core::is_not_none(label);
-      Value edge_line = Core::string_format(Value("  {} --> {}"), from_node, to);
-      if (Core::truthy(has_label)) {
-        edge_line = Core::string_format(Value("  {} -->|{}| {}"), from_node, label, to);
+    for (auto edge : Core::iter(edges)) {
+      Value from_node = Core::get(edge, Value("from"), Value(""));
+      Value to = Core::get(edge, Value("to"), Value(""));
+      Value from_index = Core::get(order_index, from_node, Value());
+      Value to_index = Core::get(order_index, to, Value());
+      Value points_backward = Core::gte(from_index, to_index);
+      Value closes_cycle = Core::_flow_mermaid_reachable(to, from_node, edges);
+      Value back = Core::and_(points_backward, closes_cycle);
+      Value at_source = Core::eq(from_node, id);
+      Value emit_back = Core::and_(back, at_source);
+      if (Core::truthy(emit_back)) {
+        label = Core::get(edge, Value("label"), Value());
+        Value has_label = Core::is_not_none(label);
+        Value edge_line = Core::string_format(Value("  {} --> {}"), from_node, to);
+        if (Core::truthy(has_label)) {
+          edge_line = Core::string_format(Value("  {} -->|{}| {}"), from_node, label, to);
+        }
+        Core::append(lines, edge_line);
       }
-      Core::append(lines, edge_line);
     }
   }
   Core::append(lines, Value(""));

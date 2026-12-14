@@ -79,3 +79,27 @@ import { flow } from './flow.js';
   // @ts-expect-error mo() was removed
   wf.mo((state: { input: string }) => ({ input: state.input }));
 }
+
+{
+  const exported = flow({
+    signature: 'ticket:string, failuresIn5m:number -> escalate:boolean',
+  });
+  // @ts-expect-error required public input is missing
+  exported.forward({} as any, { ticket: 'Pay' });
+  // @ts-expect-error public output must be a boolean
+  exported.returns(() => ({ escalate: 'yes' }));
+  const route = flow<{ ticket: string }>()
+    .node('expert', 'ticket -> reply')
+    .node('quick', 'ticket -> reply')
+    .branch((s) => s.ticket)
+    .when('slow')
+    .execute('expert', ({ ticket }) => ({ ticket }))
+    .when('fast')
+    .execute('quick', ({ ticket }) => ({ ticket }))
+    .merge();
+  // @ts-expect-error expert may not have run
+  route.returns((s) => ({ reply: s.expertResult.reply }));
+  route.returns((s) => ({
+    reply: s.expertResult?.reply ?? s.quickResult?.reply,
+  }));
+}

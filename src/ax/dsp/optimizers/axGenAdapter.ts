@@ -63,6 +63,8 @@ export function createAxGenAdapter<IN, OUT extends AxGenOut>({
         const calls: AxFunctionCallTrace[] = [];
         try {
           const output = await program.forward(ai, datum, {
+            // A candidate may change any prompt or demo in a nested program.
+            cachingFunction: () => undefined,
             sampleCount,
             onFunctionCall: captureTraces
               ? (call: Readonly<AxFunctionCallTrace>) => {
