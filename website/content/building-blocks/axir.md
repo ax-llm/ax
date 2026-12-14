@@ -23,6 +23,21 @@ test: From the repository root, run npm run axir:conformance:check to check fixt
 reading: AxIR compiler design
 reference: https://github.com/ax-llm/ax/blob/main/docs/COMPILER.md
 next: models
+guide:
+  why: "Imagine a Go service and a Python evaluation job reading the same class field. If one accepts an unknown label while the other retries, their reports disagree. AxIR gives maintainers a way to test that behavior across native libraries."
+  build: "Follow a change from reference to release"
+  steps:
+    - title: "Specify a behavior that users can observe."
+      body: "Record the signature, input, scripted model replies and expected result in a conformance fixture. Include the number of requests. A correct value after an unnecessary retry still changes cost."
+    - title: "Change the shared definition."
+      body: "For a portable runtime change, edit the relevant definitions under `ir/axcore/` and regenerate with `npm run axir:generate-packages`. Keep host-specific integrations in their adapters."
+    - title: "Compare the native result."
+      body: "Run `npm run axir:verify:dev -- --targets python` for a focused check. Inspect mismatches in the output and call trace, then verify every affected target before release. Application developers can simply install their native package."
+  experiment: "Would this implementation pass?"
+  setup: "A real Ax fixture asks for positive or negative sentiment on “I like it.” The scripted replies are neutral, then positive. One validation retry is allowed. Inspect the expected trace against three possible implementations."
+  insight: "Matching the final label alone misses a shortcut that guesses the result after one request. The fixture checks both the output and the request count without calling a live model."
+  related: "generation"
+  link: "See how validation works in a program"
 ---
 TypeScript supplies the reference behavior. The Ax compiler reads shared runtime definitions written in AxIR and generates native libraries for the other five languages. You install the library for your language and use its own types, functions and tooling.
 

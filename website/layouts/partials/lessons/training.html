@@ -1,0 +1,14 @@
+<label for="split">How should we split the messages?</label>
+<select id="split" data-lab-input>
+  <option value="message">By message</option>
+  <option value="order">By order</option>
+</select>
+<div class="lab-split">
+  <div><b>Order</b><b>First message</b><b>Follow-up</b></div>
+  {{ range $i, $order := slice "481" "502" "513" }}
+    <div data-order="{{ $order }}">
+      <b>#{{ $order }}</b><span>Train</span><span>{{ if eq $i 0 }}Train{{ else }}Test{{ end }}</span>
+    </div>
+  {{ end }}
+</div>
+<output for="split" data-lab-result>2 orders appear in both sets. Neither test message comes from an unseen order.</output>

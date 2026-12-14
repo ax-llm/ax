@@ -1,5 +1,10 @@
 <details class="product-menu" data-product-menu>
-  <summary>Building blocks <span aria-hidden="true">⌄</span></summary>
+  <summary>
+    Building blocks
+    <svg class="block-chevron" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path d="M3.5 5.75 8 10.25l4.5-4.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+  </summary>
   <div class="product-menu-items">
     {{ range .RegularPages.ByWeight }}
       <a href="{{ .RelPermalink }}"><img width="48" height="48" loading="lazy" alt="" src="/products/{{ .File.ContentBaseName }}.webp"><span>{{ .Title }}{{ if ne .Title .Params.primitive }}<small>{{ .Params.primitive }}</small>{{ end }}</span></a>
