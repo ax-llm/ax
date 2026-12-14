@@ -1,0 +1,14 @@
+<label for="queue-cutoff">Automatic flag cutoff <output data-reading for="queue-cutoff">0.70</output></label>
+<input type="range" min="0" max="100" value="70" data-lab-input id="queue-cutoff">
+<div class="lab-scores">
+  {{ range $case := slice (slice 15 false) (slice 38 false) (slice 58 true) (slice 72 true) (slice 76 false) (slice 94 true) }}
+    {{ $score := index $case 0 }}
+    <div data-prob="{{ $score }}" data-damaged="{{ index $case 1 }}">
+      <span>{{ if index $case 1 }}Damaged{{ else }}Intact{{ end }}</span>
+      <div class="lab-track" aria-hidden="true"><i style="width:{{ $score }}%"></i></div>
+      <b>{{ printf "%.2f" (div $score 100.0) }}</b>
+      <strong>{{ if ge $score 70 }}Flag{{ else }}Review{{ end }}</strong>
+    </div>
+  {{ end }}
+</div>
+<output for="queue-cutoff" data-lab-result>3 flagged · 1 false alarm · 3 for review</output>

@@ -1,0 +1,16 @@
+<label for="penalty">Cost of a late promise <output data-reading for="penalty">3 points</output></label>
+<input id="penalty" type="range" min="1" max="6" value="3" data-lab-input>
+<p>Each unnecessary decline costs one point. Lower totals win.</p>
+<div class="lab-matrix">
+  {{ range $row := slice (slice "Original" "ok" "decline" "ok" "decline" "ok" "ok") (slice "Candidate" "ok" "ok" "ok" "ok" "late" "ok") }}
+    <div data-prompt>
+      <b>{{ index $row 0 }}</b>
+      {{ range $status := after 1 $row }}
+        <span data-outcome="{{ $status }}">{{ if eq $status "ok" }}✓{{ else if eq $status "late" }}L{{ else }}D{{ end }}</span>
+      {{ end }}
+      <strong>{{ if eq (index $row 0) "Original" }}2{{ else }}3{{ end }} pts</strong>
+    </div>
+  {{ end }}
+</div>
+<p>✓ Correct · D Unnecessary decline · L Late promise</p>
+<output for="penalty" data-lab-result>The original wins on cost, even though the candidate gets 5 of 6 correct.</output>

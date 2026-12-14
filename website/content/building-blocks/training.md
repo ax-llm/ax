@@ -23,6 +23,21 @@ test: Test rare labels as well as common ones. Divide the training and hosting c
 reading: Distilling the Knowledge in a Neural Network
 reference: https://arxiv.org/abs/1503.02531
 next: axir
+guide:
+  why: "Consider training when the same task runs at high volume and you can score attempts reliably. A specialist can learn the distinctions reviewers make every day. Keep rare cases and a fallback model in the evaluation from the start."
+  build: "Train one skill at a time"
+  steps:
+    - title: "Reserve whole orders for testing."
+      body: "Group related messages before splitting the data. Remove private details and check that a label can be inferred from the text you keep. A reply that says only “yes” rarely tells you the issue."
+    - title: "Score attempts with the same rule."
+      body: "In the Python Tinker integration, `make_program` constructs the classifier and `metric` rewards the reviewed label. `grpo_train` samples groups of attempts. Mixed rewards let the trainer distinguish better answers within a group."
+    - title: "Serve the checkpoint behind the same client."
+      body: "Use the served model ID with the endpoint’s credentials. Run the original model and the specialist on reserved orders, compare per-label errors and latency, then route a small share of traffic before expanding."
+  experiment: "Can a model recognize the test order?"
+  setup: "Six messages come from three orders. A follow-up often repeats details from the first message. Compare a split by message with one that keeps each order together."
+  insight: "An overlap can inflate the score because the model has already seen the case. Choose the split that matches deployment. For a new merchant, consider holding out entire merchants too."
+  related: "optimization"
+  link: "Try improving instructions first"
 ---
 First try improving the instructions with [optimization](/building-blocks/optimization/). If the same mistakes persist and you have enough reviewed examples, use a training service to fine-tune a model. Distillation is another option when a larger model can supply examples for a smaller one.
 

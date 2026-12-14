@@ -1,0 +1,13 @@
+<label for="fixture">Simulated runtime behavior</label>
+<select id="fixture" data-lab-input>
+  <option value="retry">Reject neutral and retry</option>
+  <option value="accept">Accept the first label</option>
+  <option value="guess">Replace neutral with positive locally</option>
+</select>
+<ol class="lab-trace">
+  <li>First response<strong>neutral</strong></li>
+  <li>Validation<strong data-action>Request correction</strong></li>
+  <li>Returned value<strong data-label>positive</strong></li>
+</ol>
+<output for="fixture" data-lab-result>Pass. The label is positive after exactly 2 requests.</output>
+<a class="lab-source" href="https://github.com/ax-llm/ax/blob/main/ir/conformance/axgen/bad-enum-retry.json">Read the original fixture →</a>

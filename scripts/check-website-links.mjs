@@ -312,7 +312,9 @@ try {
   for (const asset of [
     'css/world.css',
     'js/world.js',
+    'js/block-lab.js',
     ...products.map((id) => `products/${id}.webp`),
+    ...products.map((id) => `lessons/${id}.webp`),
   ]) {
     if (!(await exists(path.join(destination, asset)))) {
       qualityFailures.push(`homepage missing walkthrough asset ${asset}`);
@@ -770,6 +772,13 @@ function collectQualityFailures(rel, html, failures) {
     (id) => rel === `building-blocks/${id}/index.html`
   );
   if (product) {
+    if (
+      !hasAttributeValue(html, 'section', 'data-lab', product) ||
+      !hasClass(html, 'svg', 'block-chevron') ||
+      !html.includes('data-lab-input')
+    ) {
+      failures.push(`${rel}: missing interactive lesson or menu chevron`);
+    }
     const control =
       product === 'decisions'
         ? 'data-evidence'
@@ -778,6 +787,13 @@ function collectQualityFailures(rel, html, failures) {
           : 'data-choice';
     for (const item of [
       'data-product-menu',
+      'block-chevron',
+      'block-method',
+      '/js/block-lab.js',
+      'block-lab',
+      'lab-figure',
+      `/lessons/${product}.webp`,
+      'data-lab-result',
       control,
       `/products/${product}.webp`,
       '/svg/',
