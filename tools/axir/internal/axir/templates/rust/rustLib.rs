@@ -2911,6 +2911,8 @@ impl OpenAICompatibleClient {
             let extra = core_value_to_json(&typesafe_image_headers(&[core_value_from_json(payload)])?);
             headers = core_value_to_json(&provider_merge_headers(&[core_value_from_json(&Value::Object(headers)), core_value_from_json(&extra)])?).as_object().cloned().unwrap_or_default();
         }
+        let routing = provider_prompt_cache_headers(&[CoreValue::from(self.profile.as_str()), CoreValue::from(operation), core_value_from_json(&self.options)])?;
+        headers = core_value_to_json(&provider_merge_headers(&[core_value_from_json(&Value::Object(headers)), routing])?).as_object().cloned().unwrap_or_default();
         let body_key = if operation_descriptor.get("body").and_then(Value::as_str) == Some("multipart") {
             "data"
         } else {

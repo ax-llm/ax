@@ -88,6 +88,7 @@ const allowedRequestRuleKeys = new Set([
   'toolChoice',
   'functionToolsRequireEffort',
   'defaultThinkingLevel',
+  'defaultMaxTokens',
   'effortMap',
   'unsupportedThinkingLevels',
   'dropWhenThinking',
@@ -98,6 +99,7 @@ const allowedRequestRuleKeys = new Set([
   'constructObjects',
   'imageURLShape',
   'toolCallMessageContent',
+  'toolResultImages',
   'reasoningObjectFields',
   'optionDialect',
   'thinkingBoolean',
@@ -229,6 +231,15 @@ const validateRequestRules = (rules, context) => {
   ) {
     throw new Error(`${context} has invalid tool call message content`);
   }
+  if (rules.toolResultImages && rules.toolResultImages !== 'tool-message') {
+    throw new Error(`${context} has invalid tool result images`);
+  }
+  if (
+    rules.defaultMaxTokens !== undefined &&
+    !(Number.isInteger(rules.defaultMaxTokens) && rules.defaultMaxTokens > 0)
+  ) {
+    throw new Error(`${context}.defaultMaxTokens must be a positive integer`);
+  }
   if (rules.optionDialect && rules.optionDialect !== 'search-parameters') {
     throw new Error(`${context} has invalid option dialect`);
   }
@@ -242,6 +253,12 @@ const validateRequestRules = (rules, context) => {
       throw new Error(
         `${context}.thinkingBoolean.path must name a nested object and field`
       );
+    }
+    if (
+      rules.thinkingBoolean.omitWhenOff !== undefined &&
+      rules.thinkingBoolean.omitWhenOff !== true
+    ) {
+      throw new Error(`${context}.thinkingBoolean.omitWhenOff must be true`);
     }
   }
   if (
@@ -329,6 +346,11 @@ for (const [id, profile] of Object.entries(resolvedProfiles)) {
     if (!/^https:\/\//.test(sourceURL))
       throw new Error(`profile ${id} has a non-HTTPS source URL`);
   }
+  if (
+    profile.promptCacheKeyHeader !== undefined &&
+    !/^[a-z0-9-]+$/.test(profile.promptCacheKeyHeader)
+  )
+    throw new Error(`profile ${id} has an invalid promptCacheKeyHeader`);
   let previousRuleRank = -1;
   const exactModels = new Set();
   validateRequestRules(profile.request, `profile ${id}`);
@@ -345,6 +367,10 @@ for (const [id, profile] of Object.entries(resolvedProfiles)) {
       );
     previousRuleRank = rank;
     validateRequestRules(rule.request, `profile ${id} model rule`);
+    if (rule.request?.defaultMaxTokens !== undefined)
+      throw new Error(
+        `profile ${id} model rule cannot set defaultMaxTokens: the profile's applies first`
+      );
     validateStructuredOutputModes(
       { ...profile.capabilities, ...rule.capabilities },
       `profile ${id} model rule`
@@ -518,9 +544,12 @@ const modelRuleCaveat = (rule) => {
   const matchKind = ['exact', 'prefix', 'contains'].find(
     (kind) => rule.match?.[kind]?.length
   );
-  const selector = `${matchKind} ${(rule.match?.[matchKind] ?? [])
-    .map((value) => `\`${value}\``)
-    .join(', ')}`;
+  // `contains: [""]` is the catch-all.
+  const selector = rule.match?.[matchKind]?.includes('')
+    ? 'any other model'
+    : `${matchKind} ${(rule.match?.[matchKind] ?? [])
+        .map((value) => `\`${value}\``)
+        .join(', ')}`;
   const details = [];
   if (rule.capabilities?.thinking) details.push('thinking');
   if (rule.capabilities?.structuredOutputs === false) {

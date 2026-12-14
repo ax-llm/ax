@@ -7,6 +7,7 @@ import {
 } from './audio/api.js';
 import type { AxAIFeatures } from './base.js';
 import { axBaseAIDefaultConfig } from './base.js';
+import { axModelInfoBaseten } from './baseten/info.js';
 import {
   axModelInfoMeta,
   axModelInfoMetaMessages,
@@ -108,6 +109,12 @@ export type AxAIProfileRequestRules = {
     | NonNullable<AxAIServiceOptions['thinkingTokenBudget']>
     | 'xhigh'
     | 'max';
+  /**
+   * Output cap sent when neither the call nor the service config sets one, for
+   * a provider whose own default is too low to finish an answer. Profile-level
+   * only.
+   */
+  defaultMaxTokens?: number;
   effortMap?: Readonly<Record<string, string | null>>;
   unsupportedThinkingLevels?: Readonly<Record<string, string>>;
   dropWhenThinking?: readonly string[];
@@ -123,9 +130,19 @@ export type AxAIProfileRequestRules = {
    * endpoints reject the message when `content` is missing or null.
    */
   toolCallMessageContent?: 'string';
+  /**
+   * `'tool-message'`: an image in a tool result is sent as an `image_url` part
+   * of the `tool` message. Unset, the model gets a line of text in its place,
+   * because OpenAI's own Chat Completions API takes only text there.
+   */
+  toolResultImages?: 'tool-message';
   reasoningObjectFields?: readonly string[];
   optionDialect?: 'search-parameters';
-  thinkingBoolean?: { path: readonly string[] };
+  /**
+   * A nested boolean that turns thinking on or off. `omitWhenOff` leaves it out
+   * of the request unless the effort sent to the model turns thinking on.
+   */
+  thinkingBoolean?: { path: readonly string[]; omitWhenOff?: true };
   serviceTierMap?: AxServiceTierMap;
 };
 
@@ -133,6 +150,7 @@ export type AxAIProfileModelRule = {
   match: {
     exact?: readonly string[];
     prefix?: readonly string[];
+    /** `['']` matches every model. Put that rule last. */
     contains?: readonly string[];
   };
   capabilities?: Partial<AxAIProfileCapabilities>;
@@ -142,6 +160,10 @@ export type AxAIProfileModelRule = {
     reasoningDetailsFields?: readonly string[];
   };
   replay?: {
+    /**
+     * Assistant message field that carries the model's past reasoning back.
+     * `'none'` reads the model's reasoning without ever sending it back.
+     */
     assistantReasoningField?: string;
     assistantReasoningDetailsField?: string;
   };
@@ -192,6 +214,11 @@ type ProfileSpec = {
   operations: Readonly<Record<string, AxAIProfileOperation>>;
   endpoint?: AxAIProfileEndpoint;
   capabilityGates?: Readonly<Record<string, { option: string; min: string }>>;
+  /**
+   * Header that carries `promptCacheKey`, URL-encoded, for a provider that
+   * routes on one. `sessionId` is never sent in its place.
+   */
+  promptCacheKeyHeader?: string;
   request?: AxAIProfileRequestRules;
   modelRules: readonly AxAIProfileModelRule[];
   sources: readonly string[];
@@ -428,9 +455,9 @@ const reasoningAdapterFor = (
   const responseDetailsFields = profile.modelRules.flatMap(
     (rule) => rule.response?.reasoningDetailsFields ?? []
   );
-  const assistantField = profile.modelRules.find(
-    (rule) => rule.replay?.assistantReasoningField
-  )?.replay?.assistantReasoningField;
+  const assistantField = profile.modelRules
+    .map((rule) => rule.replay?.assistantReasoningField)
+    .find((field) => field && field !== 'none');
   const assistantDetailsField = profile.modelRules.find(
     (rule) => rule.replay?.assistantReasoningDetailsField
   )?.replay?.assistantReasoningDetailsField;
@@ -536,7 +563,15 @@ const applyRequestRules = (
     (mappedEffort !== null || !rules.effortMap);
   const hasSerializableReasoningEffort =
     requestedEffort !== undefined && mappedEffort !== null;
-  if (rules.thinkingBoolean) {
+  const sentEffort =
+    mappedEffort === undefined ? requestedEffort : mappedEffort;
+  const thinkingOn = rules.thinkingBoolean?.omitWhenOff
+    ? Boolean(sentEffort) && sentEffort !== 'none'
+    : requestedEffort !== 'none';
+  if (
+    rules.thinkingBoolean &&
+    (thinkingOn || !rules.thinkingBoolean.omitWhenOff)
+  ) {
     let target = payload;
     const path = rules.thinkingBoolean.path;
     for (const part of path.slice(0, -1)) {
@@ -548,7 +583,7 @@ const applyRequestRules = (
       target[part] = nested;
       target = nested;
     }
-    target[path[path.length - 1]!] = requestedEffort !== 'none';
+    target[path[path.length - 1]!] = thinkingOn;
   }
   if (rules.reasoning === 'thinking-object') {
     payload.thinking = { type: hasReasoning ? 'enabled' : 'disabled' };
@@ -639,6 +674,13 @@ const applyRequestRules = (
     for (const field of rules.dropWhenThinking ?? []) delete payload[field];
   }
   for (const field of rules.dropFields ?? []) delete payload[field];
+  if (
+    rules.defaultMaxTokens !== undefined &&
+    payload.max_completion_tokens === undefined &&
+    payload.max_tokens === undefined
+  ) {
+    payload.max_completion_tokens = rules.defaultMaxTokens;
+  }
   for (const [from, to] of Object.entries(rules.copyFields ?? {})) {
     if (payload[from] !== undefined) payload[to] = payload[from];
   }
@@ -999,7 +1041,11 @@ export class AxAIOpenAIProfile<TModelKey = string> extends AxAIOpenAIBase<
       options: args.options,
       modelInfo:
         args.modelInfo ??
-        (profile.id === 'meta-chat' ? axModelInfoMetaSpark : []),
+        (profile.id === 'meta-chat'
+          ? axModelInfoMetaSpark
+          : profile.id === 'baseten'
+            ? axModelInfoBaseten
+            : []),
       models: normalizeProfileModelPresets(args.models),
       supportFor: (model) =>
         applyExactModelInfoOverride(
@@ -1013,6 +1059,13 @@ export class AxAIOpenAIProfile<TModelKey = string> extends AxAIOpenAIBase<
             (profile.id === 'meta-chat' ? axModelInfoMetaSpark : undefined)
         ),
       reasoningContentMode: reasoningAdapterFor(profile),
+      replaysReasoning: (model) =>
+        resolveModelRule(profile, model)?.replay?.assistantReasoningField !==
+        'none',
+      toolResultImages: (model) =>
+        resolveModelRule(profile, model)?.request?.toolResultImages ??
+        profile.request?.toolResultImages,
+      promptCacheKeyHeader: profile.promptCacheKeyHeader,
       realtime,
       promptCaching: profile.id === 'meta-chat',
       promptCachingAllModels: profile.id === 'meta-chat',

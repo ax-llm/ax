@@ -3759,6 +3759,447 @@
       },
       {
         "capabilities": {
+          "serviceTiers": [],
+          "thinking": false,
+          "thinkingLevels": []
+        },
+        "displayName": "Baseten Model APIs",
+        "isDynamic": true,
+        "models": [
+          {
+            "cacheReadTokenCostPer1M": 0.028,
+            "capabilities": {
+              "audioInput": false,
+              "audioOutput": false,
+              "imageOutput": false,
+              "serviceTiers": [],
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "temperature": true,
+              "thinkingBudget": true,
+              "thinkingLevels": [
+                "none",
+                "minimal",
+                "low",
+                "medium",
+                "high",
+                "highest"
+              ],
+              "topP": true
+            },
+            "completionTokenCostPer1M": 0.26,
+            "contextWindow": 1048576,
+            "currency": "USD",
+            "isDefault": false,
+            "name": "deepseek-ai/DeepSeek-V4-Flash-0731",
+            "promptTokenCostPer1M": 0.13,
+            "provider": "baseten",
+            "supported": {
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "thinkingBudget": true
+            },
+            "type": "text"
+          },
+          {
+            "cacheReadTokenCostPer1M": 0.1,
+            "capabilities": {
+              "audioInput": false,
+              "audioOutput": false,
+              "imageOutput": false,
+              "serviceTiers": [],
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "temperature": true,
+              "thinkingBudget": true,
+              "thinkingLevels": [
+                "none",
+                "minimal",
+                "low",
+                "medium",
+                "high",
+                "highest"
+              ],
+              "topP": true
+            },
+            "completionTokenCostPer1M": 0.5,
+            "contextWindow": 128072,
+            "currency": "USD",
+            "isDefault": false,
+            "name": "openai/gpt-oss-120b",
+            "promptTokenCostPer1M": 0.1,
+            "provider": "baseten",
+            "supported": {
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "thinkingBudget": true
+            },
+            "type": "text"
+          },
+          {
+            "cacheReadTokenCostPer1M": 0.03,
+            "capabilities": {
+              "audioInput": false,
+              "audioOutput": false,
+              "imageOutput": false,
+              "serviceTiers": [],
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "temperature": true,
+              "thinkingBudget": true,
+              "thinkingLevels": [
+                "none",
+                "minimal",
+                "low",
+                "medium",
+                "high",
+                "highest"
+              ],
+              "topP": true
+            },
+            "completionTokenCostPer1M": 0.5,
+            "contextWindow": 1048576,
+            "currency": "USD",
+            "isDefault": false,
+            "name": "zai-org/GLM-5.3-Flash",
+            "promptTokenCostPer1M": 0.15,
+            "provider": "baseten",
+            "supported": {
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "thinkingBudget": true
+            },
+            "type": "text"
+          },
+          {
+            "cacheReadTokenCostPer1M": 0.04,
+            "capabilities": {
+              "audioInput": false,
+              "audioOutput": false,
+              "imageOutput": false,
+              "serviceTiers": [],
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "temperature": true,
+              "thinkingBudget": true,
+              "thinkingLevels": [
+                "none",
+                "minimal",
+                "low",
+                "medium",
+                "high",
+                "highest"
+              ],
+              "topP": true
+            },
+            "completionTokenCostPer1M": 0.5,
+            "contextWindow": 1048576,
+            "currency": "USD",
+            "isDefault": false,
+            "name": "nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B",
+            "promptTokenCostPer1M": 0.2,
+            "provider": "baseten",
+            "supported": {
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "thinkingBudget": true
+            },
+            "type": "text"
+          },
+          {
+            "cacheReadTokenCostPer1M": 0.007,
+            "capabilities": {
+              "audioInput": false,
+              "audioOutput": false,
+              "imageInput": true,
+              "imageOutput": false,
+              "pdfInput": false,
+              "serviceTiers": [],
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "temperature": true,
+              "textInput": true,
+              "textOutput": true,
+              "thinkingBudget": true,
+              "thinkingLevels": [
+                "none",
+                "minimal",
+                "low",
+                "medium",
+                "high",
+                "highest"
+              ],
+              "topP": true,
+              "videoInput": false
+            },
+            "completionTokenCostPer1M": 1.2,
+            "contextWindow": 1048576,
+            "currency": "USD",
+            "isDefault": false,
+            "modalities": {
+              "input": ["text", "image"],
+              "output": ["text"]
+            },
+            "name": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+            "promptTokenCostPer1M": 0.3,
+            "provider": "baseten",
+            "supported": {
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "thinkingBudget": true
+            },
+            "type": "text"
+          },
+          {
+            "cacheReadTokenCostPer1M": 0.014,
+            "capabilities": {
+              "audioInput": false,
+              "audioOutput": false,
+              "imageOutput": false,
+              "serviceTiers": [],
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "temperature": true,
+              "thinkingBudget": true,
+              "thinkingLevels": [
+                "none",
+                "minimal",
+                "low",
+                "medium",
+                "high",
+                "highest"
+              ],
+              "topP": true
+            },
+            "completionTokenCostPer1M": 2.4,
+            "contextWindow": 1048576,
+            "currency": "USD",
+            "isDefault": false,
+            "name": "deepseek-ai/DeepSeek-V4.1-Flash-1017-Fast",
+            "promptTokenCostPer1M": 0.6,
+            "provider": "baseten",
+            "supported": {
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "thinkingBudget": true
+            },
+            "type": "text"
+          },
+          {
+            "cacheReadTokenCostPer1M": 0.132,
+            "capabilities": {
+              "audioInput": false,
+              "audioOutput": false,
+              "imageOutput": false,
+              "serviceTiers": [],
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "temperature": true,
+              "thinkingBudget": true,
+              "thinkingLevels": [
+                "none",
+                "minimal",
+                "low",
+                "medium",
+                "high",
+                "highest"
+              ],
+              "topP": true
+            },
+            "completionTokenCostPer1M": 3.96,
+            "contextWindow": 1048576,
+            "currency": "USD",
+            "isDefault": false,
+            "name": "deepseek-ai/DeepSeek-V4-Pro-0813",
+            "promptTokenCostPer1M": 1.32,
+            "provider": "baseten",
+            "supported": {
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "thinkingBudget": true
+            },
+            "type": "text"
+          },
+          {
+            "cacheReadTokenCostPer1M": 0.15,
+            "capabilities": {
+              "audioInput": false,
+              "audioOutput": false,
+              "imageOutput": false,
+              "serviceTiers": [],
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "temperature": true,
+              "thinkingBudget": true,
+              "thinkingLevels": [
+                "none",
+                "minimal",
+                "low",
+                "medium",
+                "high",
+                "highest"
+              ],
+              "topP": true
+            },
+            "completionTokenCostPer1M": 4.25,
+            "contextWindow": 1048576,
+            "currency": "USD",
+            "isDefault": false,
+            "name": "meta-models/muse-spark-open",
+            "promptTokenCostPer1M": 1.25,
+            "provider": "baseten",
+            "supported": {
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "thinkingBudget": true
+            },
+            "type": "text"
+          },
+          {
+            "cacheReadTokenCostPer1M": 0.14,
+            "capabilities": {
+              "audioInput": false,
+              "audioOutput": false,
+              "imageOutput": false,
+              "serviceTiers": [],
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "temperature": true,
+              "thinkingBudget": true,
+              "thinkingLevels": [
+                "none",
+                "minimal",
+                "low",
+                "medium",
+                "high",
+                "highest"
+              ],
+              "topP": true
+            },
+            "completionTokenCostPer1M": 4.4,
+            "contextWindow": 1048576,
+            "currency": "USD",
+            "isDefault": false,
+            "name": "zai-org/GLM-5.2",
+            "promptTokenCostPer1M": 1.4,
+            "provider": "baseten",
+            "supported": {
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "thinkingBudget": true
+            },
+            "type": "text"
+          },
+          {
+            "cacheReadTokenCostPer1M": 0.14,
+            "capabilities": {
+              "audioInput": false,
+              "audioOutput": false,
+              "imageOutput": false,
+              "serviceTiers": [],
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "temperature": true,
+              "thinkingBudget": true,
+              "thinkingLevels": [
+                "none",
+                "minimal",
+                "low",
+                "medium",
+                "high",
+                "highest"
+              ],
+              "topP": true
+            },
+            "completionTokenCostPer1M": 4.4,
+            "contextWindow": 1048576,
+            "currency": "USD",
+            "isDefault": false,
+            "name": "zai-org/GLM-5.3",
+            "promptTokenCostPer1M": 1.4,
+            "provider": "baseten",
+            "supported": {
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "thinkingBudget": true
+            },
+            "type": "text"
+          },
+          {
+            "cacheReadTokenCostPer1M": 0.21,
+            "capabilities": {
+              "audioInput": false,
+              "audioOutput": false,
+              "imageOutput": false,
+              "serviceTiers": [],
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "temperature": true,
+              "thinkingBudget": true,
+              "thinkingLevels": [
+                "none",
+                "minimal",
+                "low",
+                "medium",
+                "high",
+                "highest"
+              ],
+              "topP": true
+            },
+            "completionTokenCostPer1M": 6.6,
+            "contextWindow": 1048576,
+            "currency": "USD",
+            "isDefault": false,
+            "name": "zai-org/GLM-5.3-Fast",
+            "promptTokenCostPer1M": 2.1,
+            "provider": "baseten",
+            "supported": {
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "thinkingBudget": true
+            },
+            "type": "text"
+          },
+          {
+            "cacheReadTokenCostPer1M": 0.3,
+            "capabilities": {
+              "audioInput": false,
+              "audioOutput": false,
+              "imageOutput": false,
+              "serviceTiers": [],
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "temperature": true,
+              "thinkingBudget": true,
+              "thinkingLevels": [
+                "none",
+                "minimal",
+                "low",
+                "medium",
+                "high",
+                "highest"
+              ],
+              "topP": true
+            },
+            "completionTokenCostPer1M": 15,
+            "contextWindow": 1048576,
+            "currency": "USD",
+            "isDefault": false,
+            "name": "moonshotai/Kimi-K3",
+            "promptTokenCostPer1M": 3,
+            "provider": "baseten",
+            "supported": {
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "thinkingBudget": true
+            },
+            "type": "text"
+          }
+        ],
+        "name": "baseten"
+      },
+      {
+        "capabilities": {
           "serviceTiers": ["standard", "flex", "priority"],
           "thinking": true,
           "thinkingLevels": [
@@ -8841,17 +9282,6 @@
       },
       {
         "capabilities": {
-          "serviceTiers": [],
-          "thinking": false,
-          "thinkingLevels": []
-        },
-        "displayName": "Baseten Model APIs",
-        "isDynamic": true,
-        "models": [],
-        "name": "baseten"
-      },
-      {
-        "capabilities": {
           "serviceTiers": ["standard", "flex", "priority"],
           "thinking": false,
           "thinkingLevels": []
@@ -9115,7 +9545,7 @@
         "name": "typesafe"
       }
     ],
-    "modelCount": 255,
+    "modelCount": 267,
     "openaiFirstModel": "text-embedding-3-small",
     "openaiModelTypes": ["audio", "code", "embeddings", "text"],
     "providerCount": 52,
@@ -9127,6 +9557,7 @@
       "openai-decisions",
       "cohere",
       "mistral",
+      "baseten",
       "openai-responses",
       "anthropic",
       "grok",
@@ -9147,7 +9578,6 @@
       "azure-foundry",
       "vertex-ai",
       "databricks",
-      "baseten",
       "groq",
       "cerebras",
       "deepinfra",

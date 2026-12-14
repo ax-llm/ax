@@ -322,6 +322,7 @@ import {
   axBaseAIDefaultConfig,
   axBaseAIDefaultCreativeConfig,
 } from './ai/base.js';
+import { axModelInfoBaseten } from './ai/baseten/info.js';
 import {
   axAnalyzeRequestRequirements,
   axGetCompatibilityReport,
@@ -2725,6 +2726,7 @@ export {
   axMergeChatAudioConfig,
   axMergeUsageContexts,
   axModelInfoAnthropic,
+  axModelInfoBaseten,
   axModelInfoChromeAI,
   axModelInfoCohere,
   axModelInfoDeepSeek,

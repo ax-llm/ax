@@ -2304,7 +2304,8 @@
         "multiTurn": true,
         "structuredOutputModes": [
           "native",
-          "function"
+          "function",
+          "json_object"
         ]
       },
       "operations": {
@@ -2313,11 +2314,285 @@
           "dialect": "openai-chat"
         }
       },
-      "modelRules": [],
-      "sources": [
-        "https://docs.baseten.co/inference/model-apis/overview"
+      "promptCacheKeyHeader": "x-session-affinity",
+      "request": {
+        "defaultMaxTokens": 40000,
+        "dropFields": [
+          "store"
+        ],
+        "renameFields": {
+          "max_completion_tokens": "max_tokens"
+        }
+      },
+      "modelRules": [
+        {
+          "match": {
+            "exact": [
+              "deepseek-ai/DeepSeek-V4.1-Flash-1017"
+            ]
+          },
+          "capabilities": {
+            "thinking": true,
+            "thinkingBudget": true,
+            "showThoughts": true,
+            "images": true
+          },
+          "request": {
+            "reasoning": "effort",
+            "effortMap": {
+              "none": "none",
+              "minimal": "low",
+              "low": "low",
+              "medium": "medium",
+              "high": "high",
+              "highest": "max",
+              "xhigh": "max",
+              "max": "max"
+            },
+            "toolResultImages": "tool-message"
+          },
+          "response": {
+            "reasoningFields": [
+              "reasoning_content"
+            ]
+          },
+          "replay": {
+            "assistantReasoningField": "reasoning_content"
+          }
+        },
+        {
+          "match": {
+            "exact": [
+              "deepseek-ai/DeepSeek-V4.1-Flash-1017-Fast",
+              "deepseek-ai/DeepSeek-V4-Flash-0731"
+            ]
+          },
+          "capabilities": {
+            "thinking": true,
+            "thinkingBudget": true,
+            "showThoughts": true
+          },
+          "request": {
+            "reasoning": "effort",
+            "effortMap": {
+              "none": "none",
+              "minimal": "low",
+              "low": "low",
+              "medium": "medium",
+              "high": "high",
+              "highest": "max",
+              "xhigh": "max",
+              "max": "max"
+            }
+          },
+          "response": {
+            "reasoningFields": [
+              "reasoning_content"
+            ]
+          },
+          "replay": {
+            "assistantReasoningField": "none"
+          }
+        },
+        {
+          "match": {
+            "exact": [
+              "deepseek-ai/DeepSeek-V4-Pro-0813",
+              "zai-org/GLM-5.3",
+              "zai-org/GLM-5.3-Fast",
+              "zai-org/GLM-5.3-Flash",
+              "moonshotai/Kimi-K3"
+            ]
+          },
+          "capabilities": {
+            "thinking": true,
+            "thinkingBudget": true,
+            "showThoughts": true
+          },
+          "request": {
+            "reasoning": "effort",
+            "effortMap": {
+              "none": "none",
+              "minimal": "low",
+              "low": "low",
+              "medium": "high",
+              "high": "high",
+              "highest": "max",
+              "xhigh": "max",
+              "max": "max"
+            }
+          },
+          "response": {
+            "reasoningFields": [
+              "reasoning_content"
+            ]
+          },
+          "replay": {
+            "assistantReasoningField": "none"
+          }
+        },
+        {
+          "match": {
+            "exact": [
+              "zai-org/GLM-5.2"
+            ]
+          },
+          "capabilities": {
+            "thinking": true,
+            "thinkingBudget": true,
+            "showThoughts": true
+          },
+          "request": {
+            "reasoning": "effort",
+            "effortMap": {
+              "none": "none",
+              "minimal": "none",
+              "low": "high",
+              "medium": "high",
+              "high": "high",
+              "highest": "max",
+              "xhigh": "max",
+              "max": "max"
+            },
+            "thinkingBoolean": {
+              "path": [
+                "chat_template_args",
+                "enable_thinking"
+              ],
+              "omitWhenOff": true
+            }
+          },
+          "response": {
+            "reasoningFields": [
+              "reasoning_content"
+            ]
+          },
+          "replay": {
+            "assistantReasoningField": "none"
+          }
+        },
+        {
+          "match": {
+            "exact": [
+              "meta-models/muse-spark-open"
+            ]
+          },
+          "capabilities": {
+            "thinking": true,
+            "thinkingBudget": true,
+            "showThoughts": true
+          },
+          "request": {
+            "reasoning": "effort",
+            "effortMap": {
+              "none": "low",
+              "minimal": "low",
+              "low": "low",
+              "medium": "medium",
+              "high": "high",
+              "highest": "xhigh",
+              "xhigh": "xhigh",
+              "max": "xhigh"
+            }
+          },
+          "response": {
+            "reasoningFields": [
+              "reasoning_content"
+            ]
+          },
+          "replay": {
+            "assistantReasoningField": "none"
+          }
+        },
+        {
+          "match": {
+            "exact": [
+              "nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B"
+            ]
+          },
+          "capabilities": {
+            "thinking": true,
+            "thinkingBudget": true,
+            "showThoughts": true
+          },
+          "request": {
+            "reasoning": "effort",
+            "effortMap": {
+              "none": "none",
+              "minimal": "none",
+              "low": "high",
+              "medium": "high",
+              "high": "high",
+              "highest": "high",
+              "xhigh": "high",
+              "max": "high"
+            }
+          },
+          "response": {
+            "reasoningFields": [
+              "reasoning_content"
+            ]
+          },
+          "replay": {
+            "assistantReasoningField": "none"
+          }
+        },
+        {
+          "match": {
+            "exact": [
+              "openai/gpt-oss-120b"
+            ]
+          },
+          "capabilities": {
+            "thinking": true,
+            "thinkingBudget": true,
+            "showThoughts": true
+          },
+          "request": {
+            "reasoning": "effort",
+            "effortMap": {
+              "none": "none",
+              "minimal": "minimal",
+              "low": "low",
+              "medium": "medium",
+              "high": "high",
+              "highest": "xhigh",
+              "xhigh": "xhigh",
+              "max": "max"
+            }
+          },
+          "response": {
+            "reasoningFields": [
+              "reasoning_content"
+            ]
+          },
+          "replay": {
+            "assistantReasoningField": "none"
+          }
+        },
+        {
+          "match": {
+            "contains": [
+              ""
+            ]
+          },
+          "response": {
+            "reasoningFields": [
+              "reasoning_content"
+            ]
+          },
+          "replay": {
+            "assistantReasoningField": "none"
+          }
+        }
       ],
-      "reviewedAt": "2026-08-17"
+      "sources": [
+        "https://docs.baseten.co/inference/model-apis/overview",
+        "https://docs.baseten.co/inference/model-apis/reasoning",
+        "https://docs.baseten.co/inference/model-apis/vision",
+        "https://docs.baseten.co/inference/model-apis/pricing-and-limits"
+      ],
+      "reviewedAt": "2026-12-14"
     },
     "groq": {
       "id": "groq",

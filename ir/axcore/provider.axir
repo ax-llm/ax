@@ -42,7 +42,7 @@ module @ax.provider version "0.1" {
     tag "src/ax/ai/openai/api.ts"
     type signature = "(AxChatRequest, options?:json, prompt_caching?:bool) -> json throws"
     body @entry(%request: AxChatRequest, %options: json, %prompt_caching: bool) {
-      %payload = core.call @openai_build_chat_request_impl(%request, %options, %prompt_caching, "none", "none")
+      %payload = core.call @openai_build_chat_request_impl(%request, %options, %prompt_caching, "none", "none", "none")
       core.return %payload
     }
   }
@@ -53,8 +53,8 @@ module @ax.provider version "0.1" {
     attr emit_module = "ai"
     attr private = true
     tag "openai-chat-request-compatibility-helper"
-    type signature = "(AxChatRequest, json, bool, string, string) -> json throws"
-    body @entry(%request: AxChatRequest, %options: json, %prompt_caching: bool, %reasoning_content_mode: string, %reasoning_details_mode: string) {
+    type signature = "(AxChatRequest, json, bool, string, string, string) -> json throws"
+    body @entry(%request: AxChatRequest, %options: json, %prompt_caching: bool, %reasoning_content_mode: string, %reasoning_details_mode: string, %tool_result_images: string) {
       %payload = core.map
       %model = core.get %request["model"]
       core.set %payload["model"] = %model
@@ -84,7 +84,7 @@ module @ax.provider version "0.1" {
       %message_index = core.const 0
       %marker_count = core.const 0
       core.for %message in %chat_prompt {
-        %provider_message = core.call @openai_message_impl(%message, %reasoning_content_mode, %reasoning_details_mode)
+        %provider_message = core.call @openai_message_impl(%message, %reasoning_content_mode, %reasoning_details_mode, %tool_result_images)
         core.if %cache_enabled {
           %is_before_last = core.call intrinsic.lt(%message_index, %last_index)
           %explicit_cache = core.get %message["cache"] default false
@@ -489,8 +489,8 @@ module @ax.provider version "0.1" {
     attr emit_module = "ai"
     attr private = true
     tag "openai-message-core-helper"
-    type signature = "(json, reasoning_content_mode:string, reasoning_details_mode:string) -> json throws"
-    body @entry(%message: json, %reasoning_content_mode: string, %reasoning_details_mode: string) {
+    type signature = "(json, reasoning_content_mode:string, reasoning_details_mode:string, tool_result_images:string) -> json throws"
+    body @entry(%message: json, %reasoning_content_mode: string, %reasoning_details_mode: string, %tool_result_images: string) {
       %role = core.get %message["role"]
       %content = core.get %message["content"] default ""
       %is_no_reasoning = core.call intrinsic.eq(%reasoning_content_mode, "none")
@@ -590,11 +590,40 @@ module @ax.provider version "0.1" {
         %has_content = core.call intrinsic.gt(%count, 0)
         core.if %has_content {
           %alternatives = core.list
+          // Only a result that has an image becomes parts, so a text result is
+          // the same string on every model.
+          %image_parts = core.list
+          %has_image = core.let false
           core.for %part in %content {
             %alternative = core.call @tool_result_part_text_impl(%part)
             core.append %alternatives, %alternative
+            %part_type = core.get %part["type"]
+            %is_image = core.call intrinsic.eq(%part_type, "image")
+            core.if %is_image {
+              %has_image = core.let true
+              %image_mime = core.get %part["mimeType"]
+              %image_data = core.get %part["image"]
+              %image_url = core.map
+              %data_url = core.call intrinsic.string.format("data:{};base64,{}", %image_mime, %image_data)
+              core.set %image_url["url"] = %data_url
+              core.set %image_url["detail"] = "auto"
+              %image_part = core.map
+              core.set %image_part["type"] = "image_url"
+              core.set %image_part["image_url"] = %image_url
+              core.append %image_parts, %image_part
+            } else {
+              %text_part = core.map
+              core.set %text_part["type"] = "text"
+              core.set %text_part["text"] = %alternative
+              core.append %image_parts, %text_part
+            }
           }
           %result = core.call intrinsic.string.join("\n", %alternatives)
+          %in_tool_message = core.call intrinsic.eq(%tool_result_images, "tool-message")
+          %send_images = core.call intrinsic.and(%in_tool_message, %has_image)
+          core.if %send_images {
+            %result = core.let %image_parts
+          }
         }
         %function_id_snake = core.get %message["function_id"]
         %function_id = core.get %message["functionId"] default %function_id_snake
@@ -4326,6 +4355,54 @@ module @ax.provider version "0.1" {
     }
   }
 
+  op ax.provider.semantic @provider_tool_result_images {
+    attr core_kind = "func"
+    attr emit_module = "ai"
+    attr private = true
+    tag "src/ax/ai/provider_profiles.ts#toolResultImages"
+    type signature = "(profile:string, model:string, descriptor:json) -> string"
+    body @entry(%profile: string, %model: string, %descriptor: json) {
+      %empty_rules = core.map
+      %profile_rules = core.get %descriptor["request"] default %empty_rules
+      %profile_mode = core.get %profile_rules["toolResultImages"] default "none"
+      %rule = core.call @provider_resolve_model_rule(%profile, %model)
+      %model_rules = core.get %rule["request"] default %empty_rules
+      %mode = core.get %model_rules["toolResultImages"] default %profile_mode
+      core.return %mode
+    }
+  }
+
+  // The header that routes a chat request to the replica holding its cache. It
+  // carries the promptCacheKey, URL-encoded because a header can't hold every
+  // string, and never the sessionId. Empty for a profile that names no header.
+  op ax.provider.semantic @provider_prompt_cache_headers {
+    attr core_kind = "func"
+    attr effect = "throws"
+    attr emit_module = "ai"
+    tag "src/ax/ai/openai/api.ts#promptCacheKeyHeader"
+    type signature = "(profile:string, operation:string, options:json) -> json throws"
+    body @entry(%profile: string, %operation: string, %options: json) {
+      %headers = core.map
+      %is_chat = core.call intrinsic.eq(%operation, "chat")
+      %is_stream_chat = core.call intrinsic.eq(%operation, "stream_chat")
+      %is_chat_operation = core.call intrinsic.or(%is_chat, %is_stream_chat)
+      core.if %is_chat_operation {
+        %descriptor = core.call @provider_resolve_descriptor(%profile, %options)
+        %header = core.get %descriptor["promptCacheKeyHeader"] default ""
+        %has_header = core.call intrinsic.truthy(%header)
+        %key_snake = core.get %options["prompt_cache_key"]
+        %key = core.get %options["promptCacheKey"] default %key_snake
+        %has_key = core.call intrinsic.truthy(%key)
+        %send_header = core.call intrinsic.and(%has_header, %has_key)
+        core.if %send_header {
+          %encoded_key = core.call intrinsic.url.encode_component(%key)
+          core.set %headers[%header] = %encoded_key
+        }
+      }
+      core.return %headers
+    }
+  }
+
   op ax.provider.semantic @provider_apply_request_rules {
     attr core_kind = "func"
     attr effect = "throws"
@@ -4373,7 +4450,11 @@ module @ax.provider version "0.1" {
       %has_serializable_reasoning_effort = core.call intrinsic.and(%has_requested_effort, %effective_is_present)
       %thinking_boolean = core.get %rules["thinkingBoolean"] default %empty_map
       %thinking_boolean_path = core.get %thinking_boolean["path"] default %empty_list
-      %has_thinking_boolean = core.call intrinsic.truthy(%thinking_boolean_path)
+      %names_thinking_boolean = core.call intrinsic.truthy(%thinking_boolean_path)
+      %omit_when_off = core.get %thinking_boolean["omitWhenOff"] default false
+      %always_sent = core.call intrinsic.not(%omit_when_off)
+      %sends_thinking_boolean = core.call intrinsic.or(%always_sent, %effective_enabled)
+      %has_thinking_boolean = core.call intrinsic.and(%names_thinking_boolean, %sends_thinking_boolean)
       core.if %has_thinking_boolean {
         %thinking_object_name = core.call intrinsic.list.get(%thinking_boolean_path, 0, "")
         %thinking_field_name = core.call intrinsic.list.get(%thinking_boolean_path, 1, "")
@@ -4507,6 +4588,16 @@ module @ax.provider version "0.1" {
       %drop_fields = core.get %rules["dropFields"] default %empty_list
       core.for %field in %drop_fields {
         core.call intrinsic.map.delete(%payload, %field)
+      }
+      %default_max_tokens = core.get %rules["defaultMaxTokens"]
+      %has_default_max_tokens = core.call intrinsic.is_not_none(%default_max_tokens)
+      %completion_cap = core.get %payload["max_completion_tokens"]
+      %legacy_cap = core.get %payload["max_tokens"]
+      %configured_cap = core.call intrinsic.coalesce(%completion_cap, %legacy_cap)
+      %uncapped = core.call intrinsic.is_none(%configured_cap)
+      %apply_default_cap = core.call intrinsic.and(%has_default_max_tokens, %uncapped)
+      core.if %apply_default_cap {
+        core.set %payload["max_completion_tokens"] = %default_max_tokens
       }
       %copy_fields = core.get %rules["copyFields"] default %empty_map
       %copy_keys = core.call intrinsic.map.keys(%copy_fields)
@@ -4745,7 +4836,8 @@ module @ax.provider version "0.1" {
             %payload = core.let %anthropic_payload
           } else {
             %is_official_openai = core.call intrinsic.eq(%provider_id, "openai")
-            %compatible_payload = core.call @openai_build_chat_request_impl(%sampled_request, %options, %is_official_openai, %reasoning_content_mode, %reasoning_details_mode)
+            %tool_result_images = core.call @provider_tool_result_images(%provider_id, %model, %descriptor)
+            %compatible_payload = core.call @openai_build_chat_request_impl(%sampled_request, %options, %is_official_openai, %reasoning_content_mode, %reasoning_details_mode, %tool_result_images)
             %is_meta_chat = core.call intrinsic.eq(%provider_id, "meta-chat")
             core.if %is_meta_chat {
               %compatible_payload = core.call @meta_apply_prompt_cache_options(%compatible_payload, %options, %sampled_request)

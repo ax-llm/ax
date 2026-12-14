@@ -1,0 +1,57 @@
+{
+  "expected_output": [
+    {
+      "model_usage": null,
+      "remote_id": "chatcmpl_baseten_stream",
+      "results": [
+        {
+          "content": "ok",
+          "finish_reason": "stop",
+          "function_calls": [],
+          "id": "0",
+          "index": 0
+        }
+      ]
+    }
+  ],
+  "expected_transport_json_absent": [
+    "max_completion_tokens",
+    "prompt_cache_key"
+  ],
+  "expected_transport_request": {
+    "headers": {
+      "x-session-affinity": "%D1%80%D0%B0%D0%B7%D0%B3%D0%BE%D0%B2%D0%BE%D1%80%2F1"
+    },
+    "json": {
+      "max_tokens": 40000,
+      "stream": true
+    },
+    "method": "POST",
+    "url": "https://inference.baseten.co/v1/chat/completions"
+  },
+  "kind": "ai_stream",
+  "model": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+  "name": "baseten-session-affinity-stream",
+  "options": {
+    "promptCacheKey": "разговор/1",
+    "stream": true
+  },
+  "provider": "baseten",
+  "request": {
+    "chat_prompt": [
+      {
+        "content": "Stream an answer.",
+        "role": "user"
+      }
+    ]
+  },
+  "service_options": {
+    "promptCacheKey": "service"
+  },
+  "transport_responses": [
+    {
+      "body": "data: {\"id\":\"chatcmpl_baseten_stream\",\"model\":\"deepseek-ai/DeepSeek-V4.1-Flash-1017\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n",
+      "status": 200
+    }
+  ]
+}

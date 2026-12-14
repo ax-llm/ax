@@ -1,0 +1,95 @@
+{
+  "expected_output": {
+    "model_usage": {
+      "ai": "baseten",
+      "model": "custom-model",
+      "tokens": {
+        "completion_tokens": 2,
+        "prompt_tokens": 1,
+        "total_tokens": 3
+      }
+    },
+    "remote_id": "chatcmpl_baseten_unlisted",
+    "results": [
+      {
+        "content": "ok",
+        "finish_reason": "stop",
+        "function_calls": [],
+        "id": "0",
+        "index": 0
+      }
+    ]
+  },
+  "expected_transport_json_absent": ["reasoning_effort"],
+  "expected_transport_request": {
+    "json": {
+      "max_tokens": 40000,
+      "messages": [
+        {
+          "content": "Hi",
+          "role": "user"
+        },
+        {
+          "content": "Hello.",
+          "role": "assistant"
+        },
+        {
+          "content": "Again",
+          "role": "user"
+        }
+      ]
+    },
+    "method": "POST",
+    "url": "https://inference.baseten.co/v1/chat/completions"
+  },
+  "kind": "ai_chat",
+  "model": "custom-model",
+  "name": "baseten-unlisted-model-reasoning",
+  "provider": "baseten",
+  "request": {
+    "chat_prompt": [
+      {
+        "content": "Hi",
+        "role": "user"
+      },
+      {
+        "content": "Hello.",
+        "role": "assistant",
+        "thought": "A greeting."
+      },
+      {
+        "content": "Again",
+        "role": "user"
+      }
+    ],
+    "model_config": {
+      "stream": false
+    }
+  },
+  "transport_responses": [
+    {
+      "json": {
+        "choices": [
+          {
+            "finish_reason": "stop",
+            "index": 0,
+            "message": {
+              "content": "ok",
+              "refusal": null,
+              "role": "assistant"
+            }
+          }
+        ],
+        "id": "chatcmpl_baseten_unlisted",
+        "model": "custom-model",
+        "object": "chat.completion",
+        "usage": {
+          "completion_tokens": 2,
+          "prompt_tokens": 1,
+          "total_tokens": 3
+        }
+      },
+      "status": 200
+    }
+  ]
+}

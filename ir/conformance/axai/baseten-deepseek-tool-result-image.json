@@ -1,0 +1,206 @@
+{
+  "expected_output": {
+    "model_usage": {
+      "ai": "baseten",
+      "model": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "tokens": {
+        "completion_tokens": 2,
+        "prompt_tokens": 1,
+        "total_tokens": 3
+      }
+    },
+    "remote_id": "chatcmpl_baseten_image",
+    "results": [
+      {
+        "content": "ok",
+        "finish_reason": "stop",
+        "function_calls": [],
+        "id": "0",
+        "index": 0
+      }
+    ]
+  },
+  "expected_transport_json_absent": [
+    "max_completion_tokens",
+    "prompt_cache_key",
+    "chat_template_args"
+  ],
+  "expected_transport_request": {
+    "headers": {
+      "x-session-affinity": "conversation-1"
+    },
+    "json": {
+      "max_tokens": 40000,
+      "messages": [
+        {
+          "content": "What page is this?",
+          "role": "user"
+        },
+        {
+          "content": "",
+          "reasoning_content": "I need a screenshot.",
+          "role": "assistant",
+          "tool_calls": [
+            {
+              "function": {
+                "arguments": "{}",
+                "name": "screenshot"
+              },
+              "id": "call-1",
+              "type": "function"
+            },
+            {
+              "function": {
+                "arguments": "{}",
+                "name": "pageTitle"
+              },
+              "id": "call-2",
+              "type": "function"
+            }
+          ]
+        },
+        {
+          "content": [
+            {
+              "text": "Loaded.",
+              "type": "text"
+            },
+            {
+              "image_url": {
+                "detail": "auto",
+                "url": "data:image/png;base64,iVBORw0KGgo="
+              },
+              "type": "image_url"
+            }
+          ],
+          "role": "tool",
+          "tool_call_id": "call-1"
+        },
+        {
+          "content": "Example",
+          "role": "tool",
+          "tool_call_id": "call-2"
+        }
+      ],
+      "model": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "reasoning_effort": "low",
+      "tool_choice": "auto"
+    },
+    "method": "POST",
+    "url": "https://inference.baseten.co/v1/chat/completions"
+  },
+  "kind": "ai_chat",
+  "model": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+  "name": "baseten-deepseek-tool-result-image",
+  "provider": "baseten",
+  "request": {
+    "chat_prompt": [
+      {
+        "content": "What page is this?",
+        "role": "user"
+      },
+      {
+        "functionCalls": [
+          {
+            "function": {
+              "name": "screenshot",
+              "params": {}
+            },
+            "id": "call-1",
+            "type": "function"
+          },
+          {
+            "function": {
+              "name": "pageTitle",
+              "params": {}
+            },
+            "id": "call-2",
+            "type": "function"
+          }
+        ],
+        "role": "assistant",
+        "thought": "I need a screenshot."
+      },
+      {
+        "content": [
+          {
+            "text": "Loaded.",
+            "type": "text"
+          },
+          {
+            "altText": "a page",
+            "image": "iVBORw0KGgo=",
+            "mimeType": "image/png",
+            "type": "image"
+          }
+        ],
+        "functionId": "call-1",
+        "result": "Loaded.",
+        "role": "function"
+      },
+      {
+        "content": [
+          {
+            "text": "Example",
+            "type": "text"
+          }
+        ],
+        "functionId": "call-2",
+        "result": "Example",
+        "role": "function"
+      }
+    ],
+    "functions": [
+      {
+        "description": "Take a screenshot",
+        "name": "screenshot",
+        "parameters": {
+          "properties": {},
+          "type": "object"
+        }
+      },
+      {
+        "description": "Read the page title",
+        "name": "pageTitle",
+        "parameters": {
+          "properties": {},
+          "type": "object"
+        }
+      }
+    ],
+    "model_config": {
+      "stream": false
+    }
+  },
+  "service_options": {
+    "promptCacheKey": "conversation-1",
+    "sessionId": "session-1",
+    "thinkingTokenBudget": "minimal"
+  },
+  "transport_responses": [
+    {
+      "json": {
+        "choices": [
+          {
+            "finish_reason": "stop",
+            "index": 0,
+            "message": {
+              "content": "ok",
+              "refusal": null,
+              "role": "assistant"
+            }
+          }
+        ],
+        "id": "chatcmpl_baseten_image",
+        "model": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+        "object": "chat.completion",
+        "usage": {
+          "completion_tokens": 2,
+          "prompt_tokens": 1,
+          "total_tokens": 3
+        }
+      },
+      "status": 200
+    }
+  ]
+}
