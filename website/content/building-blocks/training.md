@@ -1,4 +1,5 @@
 ---
+aliases: ["/products/training/"]
 title: Training
 weight: 7
 primitive: Training
@@ -23,6 +24,6 @@ reading: Distilling the Knowledge in a Neural Network
 reference: https://arxiv.org/abs/1503.02531
 next: axir
 ---
-First try improving the instructions with [optimization](/products/optimization/). If the same mistakes persist and you have enough reviewed examples, use a training service to fine-tune a model. Distillation is another option when a larger model can supply examples for a smaller one.
+First try improving the instructions with [optimization](/building-blocks/optimization/). If the same mistakes persist and you have enough reviewed examples, use a training service to fine-tune a model. Distillation is another option when a larger model can supply examples for a smaller one.
 
 With the [Ax Python integration for Tinker](https://github.com/ax-llm/ax/blob/main/website/content-src/templates/training-tinker.md), Ax scores attempts using your metric and Tinker updates the weights. Serve the checkpoint and compare it with the original model on the same held-out tickets. In the local example, replace `your-model-id` with the ID of the model you serve.

@@ -1,4 +1,4 @@
-{{ $marketing := or .IsHome (eq .Section "products") }}
+{{ $marketing := or .IsHome (eq .Section "building-blocks") }}
 <!doctype html>
 <html lang="en">
   <head>
@@ -49,8 +49,8 @@
     {{ $currentSection := .Params.section_nav | default .Params.nav_group | default "" }}
     {{ $pageSection := $currentSection | default "home" }}
     {{ $pageSlug := $currentSlug | default "home" }}
-    {{ if eq .Section "products" }}
-      {{ $pageSection = "products" }}
+    {{ if eq .Section "building-blocks" }}
+      {{ $pageSection = "building-blocks" }}
       {{ $pageSlug = strings.TrimPrefix "/" .RelPermalink }}
     {{ end }}
     {{ $pageSource := .Params.source | default "" }}
@@ -147,7 +147,7 @@
         </a>
         {{ if $marketing }}
         <nav class="section-nav section-nav-home" aria-label="Documentation sections">
-          {{ partialCached "product-nav.html" (site.GetPage "/products") }}
+          {{ partialCached "product-nav.html" (site.GetPage "/building-blocks") }}
           <a href="/research/">Research</a>
           <a href="/typescript/examples/" data-home-lang-href="examples/">Examples</a>
           <a href="/typescript/academy/" data-home-lang-href="academy/">Academy</a>
@@ -199,7 +199,7 @@
           </summary>
           <div class="site-menu-panel">
             <nav class="site-menu-links" aria-label="Documentation sections">
-              <a href="/products/">Products</a>
+              <a href="/building-blocks/">Building blocks</a>
               <a href="/research/">Research</a>
               {{ range $sectionLinks }}
                 <a href="{{ .href | relURL }}"{{ if $marketing }} data-home-lang-href="{{ strings.TrimPrefix "/typescript/" .href }}"{{ end }}{{ if .active }} class="active" aria-current="page"{{ end }}>{{ .label }}</a>
@@ -223,7 +223,7 @@
       </div>
       {{ if not $marketing }}
         <nav class="section-nav" aria-label="Documentation sections">
-          <a href="/products/">Products</a>
+          <a href="/building-blocks/">Building blocks</a>
           {{ range $sectionLinks }}
             <a href="{{ .href | relURL }}"{{ if .active }} class="active" aria-current="page"{{ end }}>{{ .label }}</a>
           {{ end }}

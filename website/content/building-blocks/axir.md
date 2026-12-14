@@ -1,4 +1,5 @@
 ---
+aliases: ["/products/axir/"]
 title: AxIR
 supporting: true
 weight: 8
