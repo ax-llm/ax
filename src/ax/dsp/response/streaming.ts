@@ -116,6 +116,7 @@ export async function* processStreamingResponse<OUT extends AxGenOut>({
     }
   } catch (error) {
     if (!completed) {
+      for (const state of states) state.streamCutOff = true;
       try {
         await reader.cancel(error);
       } catch {}

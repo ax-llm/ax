@@ -124,7 +124,11 @@ import {
 } from './processResponse.js';
 import { AxProgram } from './program.js';
 import { AxPromptTemplate, type AxRenderedPrompt } from './prompt.js';
-import { areValuesEqual } from './response/structuredDelta.js';
+import {
+  areValuesEqual,
+  coversValues,
+  sharesPrefix,
+} from './response/structuredDelta.js';
 import type { InternalAxGenState } from './response/types.js';
 import { selectFromSamples, selectFromSamplesInMemory } from './samples.js';
 import { createSelfTuningFunction } from './selfTuning.js';
@@ -2484,6 +2488,48 @@ export class AxGen<IN = any, OUT extends AxGenOut = any>
       }
     };
 
+    // Removes the assistant turn a failed attempt left in memory.
+    const dropUnfinishedReply = () => {
+      if (mem.getLast(options.sessionId)?.role !== 'assistant') return;
+      mem.addTag('invalid-assistant', options.sessionId);
+      mem.removeByTag('invalid-assistant', options.sessionId);
+    };
+
+    // An attempt whose stream died may already have yielded output. Its retry
+    // extends that output while it repeats the same text. A retry that says
+    // something else starts a new version instead, so the two never join: it
+    // re-sends what the retry has so far, after the thought of earlier steps.
+    const thoughtFieldName = this.thoughtFieldName;
+    // What the current step's attempts yielded, as opposed to earlier steps.
+    let stepValues = new Map<number, Record<string, any>>();
+    let validationVersion = 0;
+    let thoughtBeforeStep = new Map<number, string>();
+    const restartVersion = function* (
+      attemptValues: ReadonlyMap<number, Record<string, any>>
+    ): Generator<AxGenDeltaOut<OUT>, void, unknown> {
+      controlVersion = Math.max(controlVersion, currentVersion) + 1;
+      stepValues = new Map();
+      for (const [index, values] of attemptValues) {
+        committedValues.set(index, { ...values });
+        stepValues.set(index, { ...values });
+        const earlier = thoughtBeforeStep.get(index);
+        const out = {
+          version: controlVersion,
+          index,
+          delta: {
+            ...values,
+            ...(earlier
+              ? {
+                  [thoughtFieldName]: `${earlier}${values[thoughtFieldName] ?? ''}`,
+                }
+              : {}),
+          } as Partial<OUT>,
+        };
+        trackYield(out);
+        yield out;
+      }
+    };
+
     const stepRecorder = (
       options as { [modelCallRecorderKey]?: ModelCallRecorder } | undefined
     )?.[modelCallRecorderKey];
@@ -2596,9 +2642,17 @@ export class AxGen<IN = any, OUT extends AxGenOut = any>
         }
       }
 
+      stepValues = new Map();
+      validationVersion = 0;
+      // A pending new version starts without the thought yielded so far.
+      thoughtBeforeStep = new Map(
+        controlVersion > currentVersion ? [] : emittedThought
+      );
+
       // Infrastructure error retry configuration
       // Use the same maxRetries for infrastructure errors (default 3)
       const infraMaxRetries = maxRetries;
+      let turnBeforeAttempt: ReturnType<typeof mem.getLast>;
 
       // Infrastructure retry loop (outer loop for 5xx, network, timeout, stream termination errors)
       for (
@@ -2606,8 +2660,13 @@ export class AxGen<IN = any, OUT extends AxGenOut = any>
         infraRetryCount <= infraMaxRetries;
         infraRetryCount++
       ) {
-        // errCount starts over below; resume from the version consumers hold.
-        controlVersion = Math.max(controlVersion, currentVersion);
+        // errCount starts over below; resume from the version consumers hold, or
+        // from the one a validation retry started and died in before it yielded.
+        controlVersion = Math.max(
+          controlVersion,
+          currentVersion,
+          validationVersion
+        );
         try {
           // Validation error retry loop (inner loop).
           // `maxRetries` means extra attempts after the initial one.
@@ -2625,6 +2684,7 @@ export class AxGen<IN = any, OUT extends AxGenOut = any>
               s.functionsExecuted = new Set<string>();
               s.xstate = { extractedFields: [], streamedIndex: {}, s: -1 };
               s.structuredAccumulator = undefined;
+              s.streamCutOff = false;
             });
 
             // Reset committed values on retry so all values are re-emitted in new version
@@ -2632,6 +2692,9 @@ export class AxGen<IN = any, OUT extends AxGenOut = any>
               committedValues.forEach((_, index) => {
                 committedValues.set(index, {});
               });
+              validationVersion = controlVersion + errCount;
+              stepValues = new Map();
+              thoughtBeforeStep.clear();
             }
 
             // Track values for the current attempt to calculate deltas relative to committed values
@@ -2639,6 +2702,18 @@ export class AxGen<IN = any, OUT extends AxGenOut = any>
             states.forEach((s) => {
               currentAttemptValues.set(s.index, {});
             });
+
+            turnBeforeAttempt = mem.getLast(options.sessionId);
+
+            // True while this attempt repeats output a dead attempt yielded.
+            let replaying = stepValues.size > 0;
+            const finishReplay = function* () {
+              if (!replaying) return;
+              replaying = false;
+              if (!coversValues(currentAttemptValues, stepValues)) {
+                yield* restartVersion(currentAttemptValues);
+              }
+            };
 
             try {
               const generator = this.forwardCore({
@@ -2693,6 +2768,10 @@ export class AxGen<IN = any, OUT extends AxGenOut = any>
                     const committed = committedValues.get(index) ?? {};
                     const effectiveDelta: Partial<OUT> = {};
                     let hasEffectiveDelta = false;
+                    const replayed = replaying
+                      ? stepValues.get(index)
+                      : undefined;
+                    let diverged = false;
 
                     for (const key of Object.keys(delta)) {
                       const dVal = (delta as any)[key];
@@ -2734,6 +2813,7 @@ export class AxGen<IN = any, OUT extends AxGenOut = any>
                           // Replay of previously yielded value - suppress
                         } else {
                           // Divergence or new value, assume overwrite/append
+                          diverged ||= replayed?.[key] !== undefined;
                           if (val !== committedVal) {
                             (effectiveDelta as any)[key] = val;
                             hasEffectiveDelta = true;
@@ -2744,6 +2824,9 @@ export class AxGen<IN = any, OUT extends AxGenOut = any>
                         Array.isArray(val) &&
                         Array.isArray(committedVal)
                       ) {
+                        diverged ||=
+                          replayed?.[key] !== undefined &&
+                          !sharesPrefix(val, committedVal);
                         // For arrays, if val is superset of committed
                         if (val.length > committedVal.length) {
                           // Check if it's a pure extension
@@ -2766,20 +2849,30 @@ export class AxGen<IN = any, OUT extends AxGenOut = any>
                       }
                     }
 
-                    if (hasEffectiveDelta) {
+                    if (diverged) {
+                      replaying = false;
+                      yield* restartVersion(currentAttemptValues);
+                    } else if (hasEffectiveDelta) {
                       const out = {
                         version: controlVersion + errCount,
                         index: result.index,
                         delta: effectiveDelta,
                       };
+                      const yielded = stepValues.get(index) ?? {};
+                      for (const key of Object.keys(effectiveDelta)) {
+                        yielded[key] = committed[key];
+                      }
+                      stepValues.set(index, yielded);
                       trackYield(out);
                       yield out;
                     }
                   }
                 }
+                yield* finishReplay();
               } catch (e) {
                 if (e instanceof AxDecisionRefusalError) throw e;
                 if (e instanceof AxStopFunctionCallException) {
+                  yield* finishReplay();
                   stopFunctionTriggered = true;
                   let stopOutputYielded = false;
 
@@ -3086,10 +3179,7 @@ export class AxGen<IN = any, OUT extends AxGenOut = any>
                 // memory. Resending it would end the request on an assistant
                 // message, which providers such as Anthropic reject, so the
                 // retry starts without it.
-                if (mem.getLast(options.sessionId)?.role === 'assistant') {
-                  mem.addTag('invalid-assistant', options.sessionId);
-                  mem.removeByTag('invalid-assistant', options.sessionId);
-                }
+                dropUnfinishedReply();
               } else if (e instanceof AxAIServiceStreamTerminatedError) {
                 // Route stream termination to infrastructure retry logic
                 throw e;
@@ -3209,6 +3299,15 @@ export class AxGen<IN = any, OUT extends AxGenOut = any>
             infraRetryCount < infraMaxRetries;
 
           if (shouldRetryInfra) {
+            // The model would read its own cut-off reply as a finished turn. A
+            // reply that did finish stays, even if one of its tools then lost
+            // its connection: asking again could repeat the tools that ran.
+            if (
+              states.some((s) => s.streamCutOff) &&
+              mem.getLast(options.sessionId) !== turnBeforeAttempt
+            ) {
+              dropUnfinishedReply();
+            }
             const debug = this.isDebug(ai, options);
             const logger = this.getLogger(ai, options);
 

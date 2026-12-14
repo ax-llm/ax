@@ -248,11 +248,11 @@ describe('an OpenAI error frame sent inside a 200 stream', () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
-  it('is retried by AxGen after content when the retry repeats the prefix', async () => {
+  it('is retried by AxGen when it arrives after content', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {
       const fetch = streamFetch(
-        [chunk('Answer: who'), serverError],
+        [chunk('Answer: par'), serverError],
         [chunk('Answer: whole', 'stop')]
       );
       const result = ax('question:string -> answer:string').forward(

@@ -26,8 +26,14 @@ This ledger tracks portable TypeScript behavior that should be migrated into AxI
 - `axir-2026-12-14-map-openai-in-stream-error-frames-to-their-http-status-as-typesc` [axai] Map OpenAI in-stream error frames to their HTTP status as TypeScript does
   - Status: open
   - Source commit: `0e90599b60a687ecfdb95e6667a21c4bcb1e818f`
-  - TS paths: `src/ax/ai/openai/api.ts`, `src/ax/ai/openai/stream_error.ts`, `src/ax/ai/openai/chat_types.ts`, `src/ax/ai/openai/stream-error-frame.test.ts`
+  - TS paths: `src/ax/ai/openai/api.ts`, `src/ax/ai/openai/stream_error.ts`, `src/ax/ai/openai/chat_types.ts`, `src/ax/ai/openai/stream-error-frame.test.ts`, `src/ax/ai/base.ts`, `src/ax/util/apicall.ts`
   - Impact: TypeScript now maps an OpenAI Chat Completions {"error": ...} stream frame to the error class of the matching HTTP failure (AxAIServiceStatusError with the status from error.code or error.type, AxTokenLimitError, AxAIServiceAuthenticationError, or AxAIServiceResponseError when unknown, which the same client does not retry but the balancer fails over on) and retries a retryable first frame. The generated Python, Java, C++, Go and Rust packages raise AxAIServiceStreamTerminatedError marked retryable for every error frame, so a context-length or invalid-request error is retried there and its status, type and code are not classified.
+  - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
+- `axir-2026-12-14-start-a-new-version-when-an-axgen-infrastructure-retry-diverges-` [axgen] Start a new version when an AxGen infrastructure retry diverges from the output its dead attempt emitted
+  - Status: open
+  - Source commit: `51e25ccbf222aa224554ca6a08c6120cdd98fd0f`
+  - TS paths: `src/ax/dsp/generate.ts`, `src/ax/dsp/response/structuredDelta.ts`, `src/ax/dsp/generate.infraRetryDivergence.test.ts`, `src/ax/dsp/response/streaming.ts`, `src/ax/dsp/response/types.ts`
+  - Impact: When a stream dies after emitting output and the infrastructure retry says something different, TypeScript now starts a new version holding only the retry's output, carries the thought of earlier steps into it, and does not append to a rejected answer when a validation retry dies before it emits. It also removes the cut-off assistant reply from memory before the retry. A retry that repeats the same text still continues the current version. The generated Python, Java, C++, Go and Rust packages emit the diverging text in the same version, so merged output joins both attempts ('par' then 'whole' gives 'parwhole').
   - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
 
 ## Done
