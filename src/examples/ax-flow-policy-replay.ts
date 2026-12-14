@@ -69,28 +69,33 @@ for (const { id, failures } of tickets) {
   );
 }
 const before = requests;
-console.table(
-  [0.6, 0.8, 0.9].map((threshold) => {
-    const { cases, changed, covered } = policy(threshold).replay(records);
-    const count = (route: Route, incident?: boolean) =>
-      cases.filter(
-        (row, i) =>
-          row.route === route &&
-          (incident === undefined || tickets[i]?.incident === incident)
-      ).length;
-    return {
-      threshold,
-      escalate: count('escalate'),
-      review: count('review'),
-      routine: count('routine'),
-      falseEscalations: count('escalate', false),
-      missed: count('routine', true),
-      covered,
-      changed: changed.join(', '),
-    };
-  })
-);
-console.log(`${before} scripted requests, ${requests - before} during replay`);
+const policies = [0.6, 0.8, 0.9].map((threshold) => {
+  const { cases, changed, covered } = policy(threshold).replay(records);
+  const count = (route: Route, incident?: boolean) =>
+    cases.filter(
+      (row, i) =>
+        row.route === route &&
+        (incident === undefined || tickets[i]?.incident === incident)
+    ).length;
+  return {
+    threshold,
+    escalate: count('escalate'),
+    review: count('review'),
+    routine: count('routine'),
+    falseEscalations: count('escalate', false),
+    missed: count('routine', true),
+    covered,
+    changed,
+    tickets: cases.map(({ id, route, changed }, i) => ({
+      ...tickets[i],
+      id,
+      route,
+      changed,
+    })),
+  };
+});
+const replayCalls = requests - before;
+if (replayCalls !== 0) throw new Error('Replay called a provider');
 
 // A separate synthetic test split. Each candidate runs on the same cases.
 // The policy is fixed before scoring. Prices in cents are illustrative.
@@ -138,27 +143,43 @@ const results = await axCompareFlowModels(observe, {
   accept: (r) =>
     r.missedIncidents === 0 && r.falseEscalations === 0 && r.reviews <= 1,
 });
-console.log(
-  'Synthetic comparison in cents. A correct automatic route counts as resolved. Review labor is excluded.'
+// Keep the website and console on the same deterministic results.
+// Omit local stub timings, which say nothing about real provider latency.
+const comparisons = results.map(
+  ({
+    candidate,
+    eligible,
+    correct,
+    missedIncidents,
+    falseEscalations,
+    reviews,
+    failedIds,
+    costPerResolved,
+    cases,
+  }) => ({
+    candidate,
+    eligible,
+    correct,
+    missedIncidents,
+    falseEscalations,
+    reviews,
+    needsAttention: failedIds.join(', '),
+    costPerResolved,
+    cases,
+  })
 );
-console.table(
-  results.map(
-    ({
-      candidate,
-      eligible,
-      correct,
-      missedIncidents,
-      reviews,
-      failedIds,
-      costPerResolved,
-    }) => ({
-      candidate,
-      eligible,
-      correct,
-      missedIncidents,
-      reviews,
-      needsAttention: failedIds.join(', '),
-      costPerResolved,
-    })
-  )
-);
+if (process.argv.includes('--json')) {
+  console.log(JSON.stringify({ policies, replayCalls, comparisons }));
+} else {
+  console.table(
+    policies.map(({ tickets: _, changed, ...counts }) => ({
+      ...counts,
+      changed: changed.join(', '),
+    }))
+  );
+  console.log(`${before} scripted requests, ${replayCalls} during replay`);
+  console.log(
+    'Synthetic comparison in cents. A correct automatic route counts as resolved. Review labor is excluded.'
+  );
+  console.table(comparisons);
+}

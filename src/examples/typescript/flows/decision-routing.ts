@@ -52,9 +52,17 @@ const support = flow({
     reply: draftResult?.reply,
   }));
 
-console.log(
-  await support.forward(writer, {
-    ticket: 'I click Pay and nothing happens.',
-    failuresIn5m: 5,
-  })
+// The plan describes possible routes. The run shows which calls we paid for.
+const plan = support.getExecutionPlan({ detail: true });
+console.dir(plan.operations, { depth: null });
+const result = await support.forward(
+  writer,
+  { ticket: 'I click Pay and nothing happens.', failuresIn5m: 5 },
+  {
+    onRun: ({ events, usage }) => {
+      console.table(events.filter((event) => event.status !== 'started'));
+      console.log(usage);
+    },
+  }
 );
+console.log(result);

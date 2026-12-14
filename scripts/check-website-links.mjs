@@ -805,6 +805,23 @@ function collectQualityFailures(rel, html, failures) {
     ]) {
       if (!html.includes(item)) failures.push(`${rel}: missing ${item}`);
     }
+    if (product === 'workflows') {
+      for (const i of ['0', '1', '2']) {
+        if (
+          !hasAttributeValue(html, 'input', 'value', i) ||
+          !hasAttributeValue(html, 'div', 'data-policy', i)
+        ) {
+          failures.push(`${rel}: missing rule or results for replay ${i}`);
+        }
+      }
+      if (
+        countOccurrences(html, 'data-route=') !== 24 ||
+        !html.includes('Cost per resolution') ||
+        !html.includes('/typescript/subsystems/flow/#compare-rules-and-models')
+      ) {
+        failures.push(`${rel}: incomplete AxFlow replay or model comparison`);
+      }
+    }
     if (control === 'data-choice') {
       const choices = [
         ...html.matchAll(/<button\b[^>]*\bdata-choice=[^>]*>/gi),

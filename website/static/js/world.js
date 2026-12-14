@@ -32,6 +32,18 @@
     window.addEventListener('hashchange', showLinkedCase);
   }
 
+  const replay = document.querySelector('[data-replay]');
+  if (replay) {
+    const showPolicy = () => {
+      const index = replay.querySelector('input:checked').value;
+      for (const panel of replay.querySelectorAll('[data-policy]')) {
+        panel.hidden = panel.dataset.policy !== index;
+      }
+    };
+    replay.addEventListener('change', showPolicy);
+    showPolicy();
+  }
+
   const evidence = document.querySelector('[data-evidence]');
   if (evidence) {
     const cutoff = evidence.querySelector('input');
