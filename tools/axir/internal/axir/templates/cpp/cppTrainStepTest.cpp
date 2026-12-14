@@ -402,16 +402,13 @@ void routes_send_a_stage_to_the_trainer_and_are_checked() {
   }
 }
 
-void an_agent_failure_is_a_failed_result() {
+void support_outage_stops_training() {
   auto support = std::make_shared<Support>();
   support->fail = "responder";
-  StepOptions given = options(support);
-  given.error_score = -1;
-  StepServer server(std::move(given));
-  std::string url = server.start("127.0.0.1", 0);
-  Value first = call("POST", url, "/step/reset", object({{"example", example()}})).body;
-  Value last = step(url, Core::get(first, "episode_id"), PASSING);
-  check(text(Core::get(last, "status")) == "failed" && equal(Core::get(last, "score"), -1) && !Core::get(last, "error").is_null(), "result " + stringify(last));
+  StepServer server(options(support));
+  auto first = server.handle("POST", "/step/reset", stringify(object({{"example", example()}})));
+  auto last = server.handle("POST", "/step", stringify(object({{"episode_id", Core::get(first.body, "episode_id")}, {"completion", PASSING}})));
+  check(last.status == 500 && text(Core::get(last.body, "error")) == "episode_failed", "result " + stringify(last.body));
 }
 
 void status_codes() {
@@ -509,7 +506,7 @@ int main() {
     a_run_function_grades_the_run_and_its_info_joins_the_result();
     a_run_graded_at_reset_is_a_result_with_no_turns();
     routes_send_a_stage_to_the_trainer_and_are_checked();
-    an_agent_failure_is_a_failed_result();
+    support_outage_stops_training();
     status_codes();
     idle_episodes_are_reclaimed_and_stuck_ones_time_out();
     a_timeout_does_not_wait_for_a_stuck_agent();

@@ -448,21 +448,13 @@ fn routes_send_a_stage_to_the_trainer_and_are_checked() {
 }
 
 #[test]
-fn an_agent_failure_is_a_failed_result() {
-    let (server, url) = serve(|options| StepOptions {
-        error_score: -1.0,
-        ..options.with_support(|| Support { fail: "responder", ..Support::default() })
-    });
-    let (_, first) = call("POST", &format!("{url}/step/reset"), Some(json!({"example": example()})));
-    let (_, last) = call(
-        "POST",
-        &format!("{url}/step"),
-        Some(json!({"episode_id": first["episode_id"], "completion": PASSING})),
-    );
-    assert_eq!(last["status"], "failed", "{last}");
-    assert_eq!(last["score"], -1.0);
-    assert!(last["error"].is_string());
-    server.stop();
+fn support_outage_stops_training() {
+    let options = StepOptions::new(make_agent, exact).with_support(|| Support { fail: "responder", ..Support::default() });
+    let server = StepServer::new(options).unwrap();
+    let (_, first) = server.handle("POST", "/step/reset", json!({"example": example()}).to_string().as_bytes());
+    let (status, last) = server.handle("POST", "/step", json!({"episode_id": first["episode_id"], "completion": PASSING}).to_string().as_bytes());
+    assert_eq!(status, 500);
+    assert_eq!(last["error"], "episode_failed");
 }
 
 #[test]

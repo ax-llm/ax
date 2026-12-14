@@ -16,6 +16,7 @@ import type {
   AxProgramTrace,
 } from '../../dsp/types.js';
 import { axMCPChildExecutionOptions } from '../../mcp/execution.js';
+import type { AxAgentEnvironment } from '../../train/environment.js';
 import { ActorAgentRLM } from '../AxAgent.js';
 import {
   type AxResolvedAutoUpgrade,
@@ -1099,7 +1100,7 @@ export class AxAgent<IN extends AxGenIn, OUT extends AxGenOut>
   }
 
   public async optimize(
-    dataset: Readonly<AxAgentEvalDataset<IN>>,
+    dataset: Readonly<AxAgentEvalDataset<IN> | AxAgentEnvironment<IN, OUT>>,
     options?: Readonly<AxAgentOptimizeOptions<IN, OUT>>
   ): Promise<AxAgentOptimizeResult<OUT>> {
     const result = await optimizeAgent<IN, OUT>(this, dataset, {

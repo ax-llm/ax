@@ -64,6 +64,7 @@ func exact(prediction ax.Value, example map[string]ax.Value) (float64, error) {
 }
 
 const passing = `Javascript Code: await final("answer", { answer: "5" })`
+
 // Two fenced blocks: the agent refuses the reply and asks again. Plain text
 // with no code field label is not refused: it is the code, and it runs.
 const refused = "```js\nconsole.log(1)\n```\n```js\nconsole.log(2)\n```"
@@ -220,11 +221,11 @@ func TestARunGradedAtResetIsAResultWithNoTurns(t *testing.T) {
 	}
 }
 
-func TestAnAgentFailureIsAFailedResult(t *testing.T) {
+func TestSupportOutageStopsTraining(t *testing.T) {
 	url := serve(t, StepOptions{Support: scriptedSupport{fail: "responder"}, ErrorScore: -1})
 	_, first := call(t, "POST", url+"/step/reset", map[string]any{"example": example})
-	_, last := call(t, "POST", url+"/step", map[string]any{"episode_id": first["episode_id"], "completion": passing})
-	if last["status"] != "failed" || last["score"] != -1.0 || last["error"] == nil {
+	status, last := call(t, "POST", url+"/step", map[string]any{"episode_id": first["episode_id"], "completion": passing})
+	if status != 500 || last["error"] != "episode_failed" {
 		t.Fatalf("result %v", last)
 	}
 }

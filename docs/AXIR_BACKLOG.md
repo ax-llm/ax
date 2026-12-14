@@ -30,6 +30,18 @@ This ledger tracks portable TypeScript behavior that should be migrated into AxI
   - TS paths: `src/ax/mcp/transports/httpStreamTransport.ts`, `src/ax/mcp/transports/httpStreamTransport.test.ts`
   - Impact: The TypeScript AxMCPStreamableHTTPTransport read the SSE retry field with parseInt, so a value such as 1.5, 10abc or -5 was used as its reconnect delay, and a value above 2147483647 ms made setTimeout fire after about 1 ms. It now takes the field only when it is all ASCII digits, as the HTML SSE rules and src/ax/util/sse.ts do, and caps it at 2147483647. Whether the generated Python, Java, C++, Go, and Rust MCP Streamable HTTP transports read the retry field the same way has not been checked.
   - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
+- `axir-2026-12-14-bind-native-agent-evaluation-to-isolated-environments` [axagent] Bind native agent evaluation to isolated environments
+  - Status: open
+  - Source commit: `8bacfe8daa8852d1ad2b29146178f6326ab89f9e`
+  - TS paths: `src/ax/agent/agentInternal/coordinator.ts`, `src/ax/agent/agentInternal/optimizer.ts`, `src/ax/agent/stepServer.ts`, `src/ax/train/environment.ts`, `src/ax/train/reward.ts`
+  - Impact: Add native environment and training-seed host factories for Go, C++, Java and Rust, and the agent.optimize environment overload. Their existing step servers can run with the Python environment coordinator.
+  - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
+- `axir-2026-12-14-propagate-environment-failures-through-gepa` [axoptimize] Propagate environment failures through GEPA
+  - Status: open
+  - Source commit: `8bacfe8daa8852d1ad2b29146178f6326ab89f9e`
+  - TS paths: `src/ax/dsp/optimizers/gepaBootstrap.ts`, `src/ax/dsp/optimizers/gepaEvaluation.ts`
+  - Impact: Keep broken simulator, support and verifier infrastructure out of policy scores during bootstrap and evaluation in generated optimizers.
+  - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
 
 ## Done
 

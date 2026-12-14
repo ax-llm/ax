@@ -137,6 +137,23 @@ push the score up.
 - **Python 3.10+** for the trainer: `pip install "axllm[tinker]"` (or `[trl]`,
   `[verl]`). The program being trained can be in any Ax language.
 
+## When the task changes the world
+
+Suppose an analyst has to find the region with the highest net revenue.
+An answer can name the right region while ignoring refunds. Check the amount
+in cents as well, and check that the analyst left the source data unchanged.
+Only then reward a solution that used fewer calls.
+
+An Ax `environment` gives each attempt a fresh world. You supply the simulator,
+the task generator and the checks. Ax keeps the reference answer separate,
+records turns and uses disjoint seeds for training, validation and testing.
+Audit the verifier with deliberately wrong answers before spending compute
+on a training run.
+
+- [TypeScript sales example](https://github.com/ax-llm/ax/blob/main/src/examples/typescript/optimization/environment.ts) runs agent GEPA and compares instructions on held-out invoices.
+- [Python sales example](https://github.com/ax-llm/ax/blob/main/src/examples/python/optimization/environment.py) collects verified demonstrations and compares baseline, GEPA, SFT, GRPO and a combined run. Use `--audit-only` to exercise the checks offline. Hosted updates require `--train`.
+- [Environment guide](https://github.com/ax-llm/ax/blob/main/docs/ENVIRONMENTS.md) explains scoring, curriculum and how to attach agents written in other languages.
+
 ## The Whole Thing On One Screen
 
 This trains a small open model with GRPO on Tinker to count letters in words —

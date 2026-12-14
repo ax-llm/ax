@@ -14,6 +14,7 @@ import type {
   AxProgramStreamingForwardOptionsWithModels,
   AxProgramTrace,
 } from '../../dsp/types.js';
+import type { AxAgentEnvironment } from '../../train/environment.js';
 import {
   AX_AGENT_OPTIMIZE_JUDGE_EVAL_SIGNATURE,
   AX_AGENT_OPTIMIZE_PROGRAM_SIGNATURE,
@@ -69,11 +70,17 @@ export function assertSafeMCPEvaluation(
 
 export async function optimizeAgent<IN extends AxGenIn, OUT extends AxGenOut>(
   self: any,
-  dataset: Readonly<AxAgentEvalDataset<IN>>,
+  dataset: Readonly<AxAgentEvalDataset<IN> | AxAgentEnvironment<IN, OUT>>,
   options?: Readonly<AxAgentOptimizeOptions<IN, OUT>>
 ): Promise<AxAgentOptimizeResult<OUT>> {
   const s = self as any;
-  const normalizedDataset = normalizeAgentEvalDataset(dataset);
+  const env = 'optimizationTasks' in dataset ? dataset : undefined;
+  if (env && options?.metric)
+    throw new Error('An environment already supplies the metric');
+  const normalizedDataset =
+    'optimizationTasks' in dataset
+      ? await dataset.optimizationTasks()
+      : normalizeAgentEvalDataset(dataset);
   if (normalizedDataset.train.length === 0) {
     throw new Error(
       'AxAgent.optimize(): at least one training task is required.'
@@ -98,9 +105,15 @@ export async function optimizeAgent<IN extends AxGenIn, OUT extends AxGenOut>(
     optimizationTargets,
     options?.target ?? 'actor'
   );
-  const metric =
-    options?.metric ??
-    s._createAgentOptimizeMetric(resolvedJudgeAI, mergedJudgeOptions);
+  const grades = new WeakMap<object, number>();
+  const metric: AxMetricFn = env
+    ? ({ prediction }) => {
+        const score = grades.get(prediction as object);
+        if (score === undefined) throw new Error('Missing environment grade');
+        return score;
+      }
+    : (options?.metric ??
+      s._createAgentOptimizeMetric(resolvedJudgeAI, mergedJudgeOptions));
   const evaluationMode = options?.mcpEvaluation?.mode ?? 'replay';
   const evaluationMCP = options?.mcpEvaluation?.mcp ?? s.options?.mcp;
   const evaluationUCP = options?.mcpEvaluation?.ucp ?? s.options?.ucp;
@@ -117,6 +130,20 @@ export async function optimizeAgent<IN extends AxGenIn, OUT extends AxGenOut>(
       ...(evaluationUCP !== undefined ? { ucp: evaluationUCP } : {}),
     }
   );
+  if (env) {
+    const forward = optimizationProgram.forward.bind(optimizationProgram);
+    optimizationProgram.forward = async (
+      ai: AxAIService,
+      task: AxAgentEvalTask<IN>,
+      options?: AxProgramForwardOptions<string>
+    ) => {
+      const result = await env.evaluateAgentTask(task, (input, onTurnRecord) =>
+        forward(ai, { ...task, input }, { ...options, onTurnRecord })
+      );
+      grades.set(result.prediction, result.score);
+      return result.prediction;
+    };
+  }
   const maxMetricCalls = Math.max(
     1,
     Math.floor(

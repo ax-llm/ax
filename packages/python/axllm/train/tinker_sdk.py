@@ -35,7 +35,6 @@ import math
 import random
 import re
 import warnings
-from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as _FutureTimeout
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable, Mapping, Sequence
@@ -54,6 +53,7 @@ from ..agent import AxAgent
 from ..ai import AxBaseAI, AxUnsupportedCapabilityError
 from . import (
     DEFAULT_STAGES,
+    Curriculum, Environment, group_report,
     Completion,
     Group,
     Metric,
@@ -593,17 +593,8 @@ def _play(program: Any, batch: Sequence[Mapping[str, Any]], *, group_size: int, 
           concurrency: int, stages: tuple[str, ...] | None, run_options: dict[str, Any]) -> list[Group]:
     jobs = [example for example in batch for _ in range(group_size)]
     play = dict(policy=policy, stages=stages, run_options=run_options)
-    if concurrency <= 1:
-        runs = [_rollout(program, example, **play) for example in jobs]
-    else:
-        pool = ThreadPoolExecutor(max_workers=concurrency, thread_name_prefix="axllm-tinker-sdk")
-        try:
-            futures = [pool.submit(_rollout, program, example, **play) for example in jobs]
-            runs = [future.result() for future in futures]
-        except BaseException:
-            pool.shutdown(wait=True, cancel_futures=True)
-            raise
-        pool.shutdown(wait=True)
+    from .environment import _parallel
+    runs = _parallel(lambda example: _rollout(program, example, **play), jobs, concurrency)
     return [Group(example=dict(example), runs=runs[index * group_size:(index + 1) * group_size])
             for index, example in enumerate(batch)]
 
@@ -617,6 +608,7 @@ def grpo_train(training_client: Any, program: Any, examples: Sequence[Mapping[st
                loss_fn: str = "importance_sampling", loss_fn_config: Mapping[str, Any] | None = None,
                concurrency: int = 8, save_as: str | None = None,
                on_step: Callable[[dict[str, Any]], None] | None = None,
+               curriculum: Curriculum | None = None,
                timeout: float | None = DEFAULT_TIMEOUT,
                reply_of: Callable[[Mapping[str, Any]], str] | None = None) -> TrainResult:
     """GRPO on your examples and metric, on a Tinker ``TrainingClient``.
@@ -662,12 +654,22 @@ def grpo_train(training_client: Any, program: Any, examples: Sequence[Mapping[st
         raise ValueError("GRPO compares the runs of a group, so group_size must be at least 2")
     if not examples:
         raise ValueError("no examples")
+    if groups_per_step is not None and groups_per_step < 1:
+        raise ValueError("groups_per_step must be positive")
+    if curriculum is not None or isinstance(program, Environment):
+        from .environment import validate_scenario
+        for example in examples:
+            case = validate_scenario(example)
+            if case["split"] != "train":
+                raise ValueError("training requires the train split")
+            if curriculum is not None and case["difficulty"] > curriculum.max_difficulty:
+                raise ValueError("difficulty exceeds curriculum limit")
     if concurrency > 1 and hasattr(program, "forward") and not _is_remote(program):
         raise TypeError("grpo_train plays runs at once, so program must be a function returning a fresh agent")
     if temperature == 0.0:
         warnings.warn("sampling at temperature 0 makes every run in a group alike, and GRPO learns nothing "
                       "from a group that scored the same", stacklevel=2)
-    if stages is None and _is_remote(program):
+    if stages is None and (isinstance(program, Environment) or _is_remote(program)):
         stages = program.stages
     trained = None if stages is None else tuple(stages)
     client = _ready(training_client, timeout)
@@ -678,6 +680,7 @@ def grpo_train(training_client: Any, program: Any, examples: Sequence[Mapping[st
     run_options = dict(metric=metric, support=support, features=features, forward_options=forward_options,
                        error_score=error_score)
     result = TrainResult()
+    epoch_groups = []
     for step in range(total):
         start = (step % per_pass) * per_step
         batch = examples[start:start + per_step]
@@ -687,6 +690,12 @@ def grpo_train(training_client: Any, program: Any, examples: Sequence[Mapping[st
         groups = _play(program, batch, group_size=group_size, policy=policy, concurrency=concurrency,
                        stages=trained, run_options=run_options)
 
+        reports = [group_report(group) for group in groups]
+        if curriculum is not None:
+            epoch_groups.extend(groups)
+            if (step + 1) % per_pass == 0:
+                examples = curriculum.next_batch(epoch_groups)
+                epoch_groups = []
         data: list[tinker.Datum] = []
         skipped = trained_turns = signal_turns = 0
         runs = [run for group in groups for run in group.runs]
@@ -696,7 +705,8 @@ def grpo_train(training_client: Any, program: Any, examples: Sequence[Mapping[st
                 skipped += 1
                 continue
             for run, advantage in zip(group.runs, group.advantages):
-                signal_turns += len(run.trained_turns)
+                if advantage != 0:
+                    signal_turns += len(run.trained_turns)
                 data.extend(run_datums(run, advantage))
         # Every stage call the policy sampled, trained or not.
         completions = [turn.completion for run in runs for turn in run.turns if turn.completion]
@@ -707,6 +717,9 @@ def grpo_train(training_client: Any, program: Any, examples: Sequence[Mapping[st
             "mean_score": sum(run.score for run in runs) / len(runs),
             "run_errors": sum(1 for run in runs if run.error is not None),
             "groups_skipped": skipped,
+            "groups_identical": sum(r["identical"] for r in reports),
+            **{f"groups_{status}": sum(r["status"] == status for r in reports)
+               for status in ("solved", "unsolved", "mixed", "error")},
             "datums": len(data),
             "tokens": sum(datum.model_input.length for datum in data),
             "trained_turns": trained_turns,

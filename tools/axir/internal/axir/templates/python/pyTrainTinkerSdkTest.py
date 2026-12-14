@@ -425,6 +425,31 @@ class TinkerSdkTest(unittest.TestCase):
         # Provenance from the sampled sequence ids, as the cookbook records it.
         self.assertIsNotNone(merged.loss_fn_input_spans)
 
+    def test_environment_training_uses_the_next_difficulty_and_only_verified_sft(self):
+        from axllm.train import environment, Curriculum
+        from axllm import ax
+        levels = []
+
+        def setup(case):
+            levels.append(case["difficulty"])
+            return {}
+
+        env = environment(count=1, setup=setup, stages=("gen",),
+                          generate_task=lambda world, case: ({"question": "Two plus three?"}, 5),
+                          program=lambda world: ax("question:string -> answer:number"),
+                          verify=lambda prediction, expected, **kw: {"correct": prediction["answer"] == expected})
+        answers = iter(["5", "5", "5", "4"])
+        trainer = ScriptedTrainer(self.sampler(lambda prompt: ("Answer: " + next(answers), "stop")))
+        result = env.train(trainer, renderer=self.renderer, curriculum=Curriculum(),
+                           group_size=2, steps=2, concurrency=1)
+        self.assertEqual(levels, [1, 1, 2, 2])
+        self.assertEqual([s["groups_skipped"] for s in result.steps], [1, 0])
+        self.assertEqual(result.steps[1]["groups_mixed"], 1)
+        self.assertEqual(len(trainer.called("optim_step")), 1)
+        env.train(trainer, algorithm="sft", renderer=self.renderer, teacher=lambda obs: "Answer: 5",
+                  batch_size=1, epochs=1)
+        self.assertEqual(len(trainer.called("optim_step")), 2)
+
     def test_grpo_trains_only_groups_with_signal(self):
         from axllm.train.tinker_sdk import grpo_train
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { AxMockAIService } from '../ai/mock/api.js';
 import type { AxAIServiceOptions, AxChatResponse } from '../ai/types.js';
+import { environment } from '../train/environment.js';
 import { agent } from './index.js';
 import { AX_STEP_PROTOCOL, AxStepServer } from './stepServer.js';
 
@@ -62,6 +63,95 @@ const server = (
   });
 
 describe('AxStepServer', () => {
+  it('serves training seeds only and reports named checks for a real agent', async () => {
+    const env = environment({
+      name: 'Compute a sum',
+      count: 1,
+      setup: () => ({}),
+      generateTask: () => ({
+        input: { question: EXAMPLE.question },
+        expected: { answer: EXAMPLE.answer },
+      }),
+      verify: ({ prediction, expected }) => ({
+        sum: prediction.answer === expected.answer,
+      }),
+    });
+    const host = env.stepServer({
+      program: makeAgent,
+      support: support(),
+      maxDifficulty: 2,
+    });
+    const available = await host.handle({
+      method: 'GET',
+      path: '/step/examples',
+    });
+    expect(available.body).toEqual({ examples: env.scenarios() });
+    const reset = (example: unknown) =>
+      host.handle({ method: 'POST', path: '/step/reset', body: { example } });
+    for (const invalid of [
+      env.scenarios('test')[0],
+      { split: 'train', seed: 0, difficulty: 3 },
+      { split: 'train', seed: 3, difficulty: 1 },
+    ]) {
+      expect(await reset(invalid)).toMatchObject({
+        status: 500,
+        body: { error: 'episode_failed' },
+      });
+    }
+    const first = await reset(env.scenarios()[0]);
+    expect(first.body.done).toBe(false);
+    const last = await host.handle({
+      method: 'POST',
+      path: '/step',
+      body: { episode_id: first.body.episode_id, completion: PASSING },
+    });
+    expect(last.body).toMatchObject({
+      done: true,
+      passed: true,
+      checks: { sum: true },
+      score: 1,
+    });
+    expect(last.body.turns).toHaveLength(3);
+  });
+
+  it('separates invalid grades, support outages and failed policy attempts', async () => {
+    const reset = (host: AxStepServer) =>
+      host.handle({
+        method: 'POST',
+        path: '/step/reset',
+        body: { example: EXAMPLE },
+      });
+    for (const score of [Number.POSITIVE_INFINITY, Number.NaN]) {
+      expect(
+        await reset(server({ run: async () => ({ prediction: null, score }) }))
+      ).toMatchObject({ status: 500, body: { error: 'episode_failed' } });
+    }
+    const failed = await reset(
+      server({
+        run: async () => ({
+          prediction: null,
+          score: 1,
+          error: 'invalid output',
+        }),
+      })
+    );
+    expect(failed.body).toMatchObject({
+      status: 'failed',
+      score: 0,
+      error: 'invalid output',
+    });
+    const offline = new AxMockAIService<string>({
+      features: { functions: false, streaming: false },
+      chatResponse: async () => {
+        throw new Error('provider unavailable');
+      },
+    });
+    expect(await reset(server({ support: offline }))).toMatchObject({
+      status: 500,
+      body: { error: 'episode_failed' },
+    });
+  });
+
   it('returns a result at reset for a run graded before any model call', async () => {
     const steps = server({
       metric: undefined,
@@ -285,7 +375,7 @@ describe('AxStepServer', () => {
     expect(after.status).toBe(410);
   });
 
-  it('scores a wrong answer and keeps an agent failure on the result', async () => {
+  it('scores wrong answers and reports support outages separately', async () => {
     const steps = server({ errorScore: -1 });
     const start = await steps.handle({
       method: 'POST',
@@ -307,7 +397,7 @@ describe('AxStepServer', () => {
       score: 0,
     });
 
-    // The agent's own run fails: its responder model is down.
+    // A support outage must not train a negative example.
     const broken = server({
       errorScore: -1,
       support: new AxMockAIService<string>({
@@ -332,14 +422,9 @@ describe('AxStepServer', () => {
       path: '/step',
       body: { episode_id: again.body.episode_id, completion: PASSING },
     });
-    expect(response.body).toMatchObject({
-      done: true,
-      status: 'failed',
-      score: -1,
-    });
-    expect(String(response.body.error)).toContain(
-      'the responder model is down'
-    );
+    expect(response.status).toBe(500);
+    expect(response.body.error).toBe('episode_failed');
+    expect(response.body.message).toContain('the responder model is down');
   });
 
   it('answers 503, 409, 410 and 504 as the protocol says', async () => {

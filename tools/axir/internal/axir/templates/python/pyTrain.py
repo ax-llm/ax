@@ -43,8 +43,12 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable, Mapping, Sequence
 
 from ..ai import AxBaseAI, AxUnsupportedCapabilityError
+from .environment import (Curriculum, Environment, Objective, compare_checkpoints, environment,
+                          finite, grade, group_report, maximize, minimize, scenarios)
 
 __all__ = [
+    "Curriculum", "Environment", "Objective", "compare_checkpoints", "environment",
+    "grade", "group_report", "maximize", "minimize", "scenarios",
     "Completion",
     "Episode",
     "EpisodeAbandoned",
@@ -92,6 +96,8 @@ def default_stages(program: Any) -> tuple[str, ...]:
     from ..flow import AxFlow
     from ..gen import AxGen
 
+    if isinstance(program, Environment):
+        return program.stages
     if _is_remote(program):
         stages = tuple(program.stages)
         if not stages:
@@ -260,6 +266,9 @@ class Run:
     error: str | None = None
     info: dict[str, Any] = field(default_factory=dict)
 
+    def __post_init__(self):
+        self.score = finite(self.score)
+
     @property
     def trained_turns(self) -> list[Turn]:
         return [turn for turn in self.turns if turn.trained]
@@ -398,7 +407,11 @@ class PolicyAI(AxBaseAI):
                 raise self.failure
             route = "policy" if trained or self.support is None else "support"
         if route == "support":
-            response = self.support.chat(request, {k: v for k, v in options.items() if k != "runtime_hooks"})
+            try:
+                response = self.support.chat(request, {k: v for k, v in options.items() if k != "runtime_hooks"})
+            except Exception as error:
+                self.failure = error
+                raise
             with self._lock:
                 self.calls.append((copy.deepcopy(identity), False, None))
             return response
@@ -519,6 +532,13 @@ def rollout(
         _check_remote(program, metric=metric, support=support, stages=stages, features=features,
                       forward_options=forward_options, error_score=error_score, routes=routes, run=run)
         return _remote_rollout(program, example, policy, retries=retries, retry_backoff=retry_backoff)
+    finite(error_score, "error_score")
+    if isinstance(program, Environment):
+        if metric is not None or run is not None:
+            raise ValueError("an environment supplies its own run and verifier")
+        run = program.run
+        if stages is None:
+            stages = program.stages
     if metric is None and run is None:
         raise TypeError("rollout needs a metric")
     agent = _agent_of(program) if run is None else None
@@ -547,6 +567,8 @@ def rollout(
             if not isinstance(result, Mapping):
                 raise TypeError("run returns {'prediction': ..., 'score': ..., 'info': {...}}")
             prediction = result.get("prediction")
+            if result.get("error") is not None:
+                error = str(result["error"])
         else:
             prediction = agent.forward(client, _input_values(agent, example), options)
     except BaseException as exc:
@@ -554,9 +576,13 @@ def rollout(
             raise failures[0]
         if client.failure is not None:
             raise client.failure
-        if isinstance(exc, (KeyboardInterrupt, SystemExit)):
+        if run is not None or not isinstance(exc, Exception):
             raise
         error = f"{type(exc).__name__}: {exc}"
+    if failures:
+        raise failures[0]
+    if client.failure is not None:
+        raise client.failure
     # A run function may decide a run without a model call (a task graded at
     # reset); a program that makes none has nothing to train on.
     if not records and error is None and run is None:
@@ -568,9 +594,9 @@ def rollout(
     if error is not None:
         return Run(example=dict(example), prediction=None, score=float(error_score), turns=turns, error=error)
     if run is not None:
-        return Run(example=dict(example), prediction=prediction, score=float(result.get("score") or 0.0),
+        return Run(example=dict(example), prediction=prediction, score=finite(result.get("score")),
                    turns=turns, info=dict(result.get("info") or {}))
-    score = float(metric({"prediction": prediction, "example": dict(example)}))
+    score = finite(metric({"prediction": prediction, "example": dict(example)}))
     return Run(example=dict(example), prediction=prediction, score=score, turns=turns)
 
 
@@ -694,9 +720,11 @@ def group_advantages(group: Sequence[Any]) -> list[float]:
     """
     if not group:
         return []
-    values = [float(getattr(item, "score", getattr(item, "reward", 0.0))) for item in group]
-    mean = sum(values) / len(values)
-    return [value - mean for value in values]
+    values = [finite(getattr(item, "score", getattr(item, "reward", None))) for item in group]
+    if len(set(values)) == 1:
+        return [0.0] * len(values)
+    mean = sum(value / len(values) for value in values)
+    return [finite(value - mean, "advantage") for value in values]
 
 
 _THINK = re.compile(r"<think>[\s\S]*?</think>")
@@ -823,10 +851,13 @@ def chat_messages(messages: Sequence[Mapping[str, Any]]) -> list[dict[str, str]]
     return out
 
 
+_DEFAULT_THRESHOLD = object()
+
+
 def sft_records(
     runs: Iterable[Run | Group],
     *,
-    min_score: float | None = None,
+    min_score: float | None | object = _DEFAULT_THRESHOLD,
     stages: Iterable[str] | None = None,
     allow_runtime_errors: bool = False,
     prompt_completion: bool = False,
@@ -841,19 +872,27 @@ def sft_records(
 
     The target is the reply exactly as Ax accepted it, so a model trained on
     it writes replies the runtime takes. Kept turns are from runs without an
-    error, scoring at least ``min_score`` when given, in one of ``stages``,
+    error, passing structured checks or meeting the scalar threshold (default 1, None disables it), in one of ``stages``,
     accepted by Ax, and (unless ``allow_runtime_errors``) whose code ran
     without an error. Without ``stages``, the turns each run trained: the
     program's default stages (:func:`default_stages`) unless the rollout
     named others.
     """
+    if min_score is not _DEFAULT_THRESHOLD and min_score is not None:
+        finite(min_score, "min_score")
     wanted = None if stages is None else frozenset(stages)
     rows = []
     for item in runs:
         for run in (item.runs if isinstance(item, Group) else [item]):
             if run.error is not None:
                 continue
-            if min_score is not None and run.score < min_score:
+            # A structured grade gates SFT independently of its efficiency objectives.
+            finite(run.score)
+            structured = "checks" in run.info and "passed" in run.info
+            if structured and (run.info["passed"] is not True or not grade(run.info["checks"])["passed"]):
+                continue
+            threshold = (None if structured else 1.0) if min_score is _DEFAULT_THRESHOLD else min_score
+            if threshold is not None and run.score < threshold:
                 continue
             for turn in run.turns:
                 in_stage = turn.trained if wanted is None else turn.stage in wanted
@@ -1011,7 +1050,7 @@ class Episode:
                           forward_options=forward_options, error_score=error_score, routes=routes, run=run)
             self._remote = RemoteEpisode(program, example)
             self.episode_id = None
-        elif metric is None and run is None:
+        elif metric is None and run is None and not isinstance(program, Environment):
             raise TypeError("Episode needs a metric")
         self._program = program
         self._example = dict(example)

@@ -782,6 +782,9 @@ var javaAxMCPWebSocketTransport string
 //go:embed templates/python/pyTypesafeMCPTest.py
 var pyTypesafeMCPTest string
 
+//go:embed templates/python/pyEnvironment.py
+var pyEnvironment string
+
 //go:embed templates/python/pyTrain.py
 var pyTrain string
 

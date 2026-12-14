@@ -1,4 +1,5 @@
 import type { AxAIService } from '../../ai/types.js';
+import { AxEnvironmentError } from '../../train/reward.js';
 import type {
   AxExample,
   AxMetricFn,
@@ -215,6 +216,7 @@ export async function evaluateGEPABatch<IN, OUT extends AxGenOut>(args: {
         args.state.observedScoreKeys.add(key);
       if (args.captureTraces) trajectories.push({ calls, output: prediction });
     } catch (error) {
+      if (error instanceof AxEnvironmentError) throw error;
       const message = error instanceof Error ? error.message : String(error);
       prediction = { error: message };
       scores = zeroScoreVector(args.state.observedScoreKeys);

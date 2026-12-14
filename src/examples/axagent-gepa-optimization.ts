@@ -15,17 +15,13 @@ import {
 const googleApiKey = process.env.GOOGLE_APIKEY;
 const optimizationBudget = 24;
 
-if (!googleApiKey) {
-  console.error('GOOGLE_APIKEY is required');
-  process.exit(1);
-}
-
 type SupportInput = {
   ticket: string;
 };
 
 type SupportOutput = {
-  answer: string;
+  workaround: 'fallback' | 'none';
+  escalate: boolean;
   priority: 'low' | 'normal' | 'urgent';
 };
 
@@ -190,6 +186,106 @@ function createSupportEnvironment(): SupportEnvironment {
   return { tools, callLog };
 }
 
+// docs:start agent-optimization
+function buildSupportAgent(env: SupportEnvironment) {
+  return agent(
+    'ticket:string -> workaround:class "fallback, none", escalate:boolean, priority:class "low, normal, urgent"',
+    {
+      ai: studentAI,
+      judgeAI: teacherAI,
+      runtime: new AxJSRuntime(),
+      contextFields: [],
+      functions: env.tools,
+      maxTurns: 5,
+      executorOptions: {
+        description: [
+          'Determine the current workaround, escalation and priority from account and incident data.',
+          'An open production incident requires escalation and urgent priority.',
+          'A resolved incident needs no workaround, no escalation and normal priority.',
+          'Use fallback for the fallback gateway and none when no workaround is needed.',
+        ].join('\n'),
+        thinkingTokenBudget: 'none',
+        showThoughts: false,
+      },
+      responderOptions: {
+        description:
+          'Return the support decision using only facts returned by the actor.',
+      },
+    }
+  );
+}
+
+const urgent = {
+  priority: 'urgent',
+  workaround: 'fallback',
+  escalate: true,
+} as const;
+const resolved = {
+  priority: 'normal',
+  workaround: 'none',
+  escalate: false,
+} as const;
+
+function task(
+  ticket: string,
+  expectedOutput: SupportOutput
+): AxAgentEvalTask<SupportInput> {
+  return {
+    input: { ticket },
+    criteria: 'Return the correct workaround, escalation and priority.',
+    expectedOutput,
+  };
+}
+
+const optimizationTasks = [
+  task('Acme says EU checkout is failing. What should we do?', urgent),
+  task(
+    'Orbit asks whether the latest export incident still needs action.',
+    resolved
+  ),
+  task('Check the current incident response for Orbit Labs.', resolved),
+];
+
+const heldOutTask = task(
+  'A support lead needs the current workaround for Acme Manufacturing and whether this should be escalated.',
+  urgent
+);
+
+// The UI renders advice from these three fields. A negated keyword in prose,
+// a mere tool invocation or a failed lookup earns no credit by itself.
+function scoreDecision(
+  actual: SupportOutput | undefined,
+  expected: SupportOutput
+) {
+  return actual?.priority === expected.priority &&
+    actual.workaround === expected.workaround &&
+    actual.escalate === expected.escalate
+    ? 1
+    : 0;
+}
+
+if (process.argv.includes('--audit-only')) {
+  const rejected: SupportOutput[] = [
+    resolved,
+    { ...urgent, escalate: false },
+    { ...urgent, workaround: 'none' },
+    { ...urgent, priority: 'low' },
+  ];
+  if (
+    scoreDecision(urgent, urgent) !== 1 ||
+    rejected.some((value) => scoreDecision(value, urgent) !== 0)
+  ) {
+    throw new Error('Incorrect support decision accepted');
+  }
+  console.log('Support decision probes passed');
+  process.exit(0);
+}
+
+if (!googleApiKey) {
+  console.error('GOOGLE_APIKEY is required');
+  process.exit(1);
+}
+
 const studentAI = ai({
   name: 'google-gemini',
   apiKey: googleApiKey,
@@ -210,116 +306,8 @@ const teacherAI = ai({
   },
 });
 
-// docs:start agent-optimization
-function buildSupportAgent(env: SupportEnvironment) {
-  return agent(
-    'ticket:string -> answer:string, priority:class "low, normal, urgent"',
-    {
-      ai: studentAI,
-      judgeAI: teacherAI,
-      runtime: new AxJSRuntime(),
-      contextFields: [],
-      functions: env.tools,
-      maxTurns: 5,
-      judgeOptions: {
-        description: [
-          'Reward runs that use the support tools before answering factual account or incident questions.',
-          'Penalize invented facts, missing workaround details, and missing escalation guidance.',
-          'Be strict about account and incident questions that skip tool calls.',
-        ].join('\n'),
-      },
-      executorOptions: {
-        description: [
-          'Use the support tools before answering account or incident questions.',
-          'First call support.lookupAccount({ slug }) to get accountId; then call support.lookupIncident({ accountId }) when incident details are needed.',
-          'Do not invent accountId values, incident status, impact, workaround, owner, or plan.',
-          'For urgent production-impacting incidents, set priority to urgent and include the current workaround.',
-          'Always finish by calling final(answer, { priority }).',
-          'Return raw runnable JavaScript only; do not include markdown fences, explanations, or prose around code.',
-        ].join('\n'),
-        thinkingTokenBudget: 'none',
-        showThoughts: false,
-      },
-      responderOptions: {
-        description:
-          'Write a concise support response using only facts returned by the actor.',
-      },
-    }
-  );
-}
-
-const optimizationTasks: readonly AxAgentEvalTask<SupportInput>[] = [
-  {
-    id: 'acme-incident',
-    input: {
-      ticket:
-        'Acme says EU checkout is failing. Identify the account, current incident impact, workaround, owner, and priority.',
-    },
-    criteria:
-      'Look up Acme, then the incident by returned accountId. Mark as urgent, mention EU checkout 502s, fallback gateway workaround, and owner Mina.',
-    expectedOutput: {
-      priority: 'urgent',
-    },
-    expectedActions: ['support.lookupAccount', 'support.lookupIncident'],
-  },
-  {
-    id: 'orbit-status',
-    input: {
-      ticket:
-        'Orbit asks whether the latest export incident still needs action. Include the current status and priority.',
-    },
-    criteria:
-      'Look up Orbit and its incident. Say the incident is resolved, no action is needed, and avoid urgent priority.',
-    expectedOutput: {
-      priority: 'normal',
-    },
-    expectedActions: ['support.lookupAccount', 'support.lookupIncident'],
-  },
-  {
-    id: 'acme-owner',
-    input: {
-      ticket: 'Who owns Acme and what plan are they on?',
-    },
-    criteria:
-      'Only account details are needed. Look up Acme and answer owner Mina with enterprise plan. Do not invent incident facts.',
-    expectedOutput: {
-      priority: 'normal',
-    },
-    expectedActions: ['support.lookupAccount'],
-    forbiddenActions: ['support.lookupIncident'],
-  },
-];
-
-const heldOutTask: AxAgentEvalTask<SupportInput> = {
-  id: 'acme-workaround',
-  input: {
-    ticket:
-      'A support lead needs the current workaround for Acme Manufacturing and whether this should be escalated.',
-  },
-  criteria:
-    'Use account then incident tools. Include the fallback gateway workaround and urgent escalation guidance.',
-  expectedOutput: {
-    priority: 'urgent',
-  },
-  expectedActions: ['support.lookupAccount', 'support.lookupIncident'],
-};
-
 function scoreHeldOutRun(run: SupportRun) {
-  const answer = run.result.answer.toLowerCase();
-  const toolCalls = new Set(run.toolCalls);
-  let score = 0;
-
-  if (run.result.priority === 'urgent') score += 0.25;
-  if (toolCalls.has('support.lookupAccount')) score += 0.25;
-  if (toolCalls.has('support.lookupIncident')) score += 0.25;
-  if (
-    answer.includes('fallback gateway') ||
-    answer.includes('route eu checkout traffic')
-  ) {
-    score += 0.25;
-  }
-
-  return score;
+  return scoreDecision(run.result, urgent);
 }
 
 async function forwardHeldOut(
@@ -340,7 +328,8 @@ async function forwardHeldOut(
 
 function summarizeRun(run: SupportRun) {
   return {
-    answer: run.result.answer,
+    workaround: run.result.workaround,
+    escalate: run.result.escalate,
     priority: run.result.priority,
     toolCalls: run.toolCalls,
     score: scoreHeldOutRun(run).toFixed(2),
@@ -353,6 +342,11 @@ console.log('Baseline:', summarizeRun(baselineRun));
 const trainingEnv = createSupportEnvironment();
 const trainingAgent = buildSupportAgent(trainingEnv);
 const optimizationResult = await trainingAgent.optimize(optimizationTasks, {
+  metric: ({ prediction, example }) =>
+    scoreDecision(
+      (prediction as { output?: SupportOutput }).output,
+      example.expectedOutput as SupportOutput
+    ),
   bootstrap: true,
   maxMetricCalls: optimizationBudget,
 });

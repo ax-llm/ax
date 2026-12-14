@@ -159,7 +159,7 @@ class TinkerEnvTest(unittest.TestCase):
         self.assertEqual(group.get_total_rewards(), [0.0])
         self.assertEqual(episode_threads(), [])
 
-    def test_a_run_that_fails_before_the_policy_is_asked_scores_and_samples_nothing(self):
+    def test_support_outage_stops_training_without_sampling(self):
         from axllm.train.tinker import AxGroupBuilder
 
         class BrokenSupport(Support):
@@ -170,10 +170,9 @@ class TinkerEnvTest(unittest.TestCase):
                                  group_size=2, renderer=self.renderer, error_score=-1.0)
         policy = ScriptedCompleter(self.tokenizer, self.renderer,
                                    lambda call, prompt: (reply(self.program, PASSING), "stop"))
-        group = asyncio.run(do_group_rollout(builder, policy))
-        self.assertEqual(group.get_total_rewards(), [-1.0, -1.0])
+        with self.assertRaisesRegex(RuntimeError, "support model is down"):
+            asyncio.run(do_group_rollout(builder, policy))
         self.assertEqual(policy.calls, 0)
-        self.assertEqual(assemble_training_data([group], compute_advantages([group]))[0], [])
         self.assertEqual(episode_threads(), [])
 
     def test_a_run_graded_at_reset_scores_samples_nothing_and_evaluates(self):

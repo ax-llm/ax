@@ -1,4 +1,5 @@
 import type { AxAIService } from '../../ai/types.js';
+import { AxEnvironmentError } from '../../train/reward.js';
 import type {
   AxExample,
   AxGEPABootstrapOptions,
@@ -125,7 +126,8 @@ export async function bootstrapGEPADemos<IN, OUT extends AxGenOut>(args: {
         if (collected.length >= args.options.maxBootstrapDemos) break;
         collected.push(trace);
       }
-    } catch {
+    } catch (error) {
+      if (error instanceof AxEnvironmentError) throw error;
       metricCalls += 1;
     }
   }

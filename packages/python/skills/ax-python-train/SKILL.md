@@ -46,6 +46,10 @@ low, high = pass_rate_interval(sum(run.score == 1.0 for run in runs), len(runs))
 
 ## axllm.train
 
+Use `environment(setup=..., program=..., generate_task=..., verify=..., stages=...)` for seeded, isolated tasks. Return (inputs, expected) from generate_task and named boolean checks from verify. Use `objectives` to rank passing attempts. Run `env.audit(probes)` on validation scenarios, `env.optimize(teacher, policy=...)` for GEPA, `env.collect(teacher_policy)` for verified SFT, `env.train(client, renderer=renderer, curriculum=Curriculum())` for GRPO, and `env.compare(policies)` for paired held-out evaluation.
+
+By default `sft_records` requires a verified pass or a scalar score of at least one. An explicit `min_score=None` removes the scalar threshold. Errors and failed environment checks remain excluded.
+
 `axllm.train` needs no extra dependency. The engine adapters need `pip install "axllm[tinker]"`, `"axllm[trl]"` or `"axllm[verl]"` (Linux GPUs with vLLM or SGLang).
 
 - A policy is the model being trained: a function from an `Observation` (`messages`, `identity`, `stage`, `turn`, `episode_id`, `run_id`) to the reply text, or to a `Completion` carrying `prompt_ids`, `completion_ids` and `logprobs` as well. Engines that train on tokens need the `Completion` form. Give `finish_reason="length"` (with empty text) for a reply cut off at the token limit, so the agent asks again instead of correcting it.

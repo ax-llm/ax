@@ -133,6 +133,7 @@ func EmitPython(model AxRuntimeModel, outDir string) error {
 		"tests/typesafe_mcp_test.py":                                  pyTypesafeMCPTest,
 		"tests/astra_session_test.py":                                 pySessionNoKeyExample,
 		"axllm/train/__init__.py":                                     pyTrain,
+		"axllm/train/environment.py":                                  pyEnvironment,
 		"axllm/train/trl.py":                                          pyTrainTRL,
 		"axllm/train/verl.py":                                         pyTrainVerl,
 		"axllm/train/verl_data.py":                                    pyTrainVerlData,

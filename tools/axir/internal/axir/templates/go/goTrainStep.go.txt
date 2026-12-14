@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"strings"
 	"sync"
@@ -119,20 +120,21 @@ type stepEpisode struct {
 	asks    chan *stepParked
 	done    chan struct{}
 
-	mu         sync.Mutex
-	parked     *stepParked
-	busy       bool
-	closed     bool
-	deadline   time.Time
-	records    []map[string]ax.Value
+	mu       sync.Mutex
+	parked   *stepParked
+	busy     bool
+	closed   bool
+	deadline time.Time
+	records  []map[string]ax.Value
 	// Set by a Run function: its score and info.
 	scored bool
 	score  float64
 	info   map[string]any
 	// How each trainer completion for a stage call ended, in call order.
 	finishReasons []string
-	prediction ax.Value
-	runErr     error
+	prediction    ax.Value
+	runErr        error
+	supportErr    error
 }
 
 var errAbandoned = errors.New("the episode was abandoned")
@@ -429,6 +431,7 @@ func (s *StepServer) advance(episode *stepEpisode) (int, map[string]any) {
 func (s *StepServer) completed(episode *stepEpisode) (int, map[string]any) {
 	episode.mu.Lock()
 	closed := episode.closed
+	supportErr := episode.supportErr
 	prediction, runErr, records := episode.prediction, episode.runErr, episode.records
 	scored, runScore, info := episode.scored, episode.score, episode.info
 	finishReasons := append([]string(nil), episode.finishReasons...)
@@ -438,6 +441,12 @@ func (s *StepServer) completed(episode *stepEpisode) (int, map[string]any) {
 		return gone()
 	}
 	s.finish(episode)
+	if supportErr != nil {
+		return failure(http.StatusInternalServerError, "episode_failed", supportErr.Error())
+	}
+	if runErr != nil && s.options.Run != nil {
+		return failure(http.StatusInternalServerError, "episode_failed", runErr.Error())
+	}
 	status, score, errorText := "completed", s.options.ErrorScore, any(nil)
 	if runErr != nil {
 		status, errorText = "failed", runErr.Error()
@@ -449,6 +458,9 @@ func (s *StepServer) completed(episode *stepEpisode) (int, map[string]any) {
 			return failure(http.StatusInternalServerError, "episode_failed", "the metric failed: "+err.Error())
 		}
 		score = value
+	}
+	if math.IsNaN(score) || math.IsInf(score, 0) {
+		return failure(http.StatusInternalServerError, "episode_failed", "score must be finite")
 	}
 	turns := make([]map[string]any, 0, len(records))
 	for _, record := range records {
@@ -538,7 +550,13 @@ type stepClient struct {
 func (c *stepClient) Chat(ctx context.Context, values map[string]ax.Value, options map[string]ax.Value) (ax.Value, error) {
 	identity := options["stageIdentity"]
 	if c.server.routeOf(stageOf(identity)) == "support" {
-		return c.server.options.Support.Chat(ctx, values, options)
+		response, err := c.server.options.Support.Chat(ctx, values, options)
+		if err != nil {
+			c.episode.mu.Lock()
+			c.episode.supportErr = err
+			c.episode.mu.Unlock()
+		}
+		return response, err
 	}
 	parked := &stepParked{
 		observation: map[string]any{

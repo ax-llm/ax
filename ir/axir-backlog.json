@@ -4558,6 +4558,53 @@
       "completedAt": null,
       "completedByCommit": null,
       "verification": null
+    },
+    {
+      "id": "axir-2026-12-14-bind-native-agent-evaluation-to-isolated-environments",
+      "status": "open",
+      "title": "Bind native agent evaluation to isolated environments",
+      "createdAt": "2026-12-14",
+      "sourcePR": null,
+      "sourceCommit": "8bacfe8daa8852d1ad2b29146178f6326ab89f9e",
+      "tsPaths": [
+        "src/ax/agent/agentInternal/coordinator.ts",
+        "src/ax/agent/agentInternal/optimizer.ts",
+        "src/ax/agent/stepServer.ts",
+        "src/ax/train/environment.ts",
+        "src/ax/train/reward.ts"
+      ],
+      "portableSurface": "axagent",
+      "impact": "Add native environment and training-seed host factories for Go, C++, Java and Rust, and the agent.optimize environment overload. Their existing step servers can run with the Python environment coordinator.",
+      "suggestedAxirWork": [
+        "Add or update the TS-derived conformance fixture.",
+        "Update AxIR/Core or descriptor data to match the portable TS behavior.",
+        "Run npm run axir:conformance:check and npm run test:axir."
+      ],
+      "completedAt": null,
+      "completedByCommit": null,
+      "verification": null
+    },
+    {
+      "id": "axir-2026-12-14-propagate-environment-failures-through-gepa",
+      "status": "open",
+      "title": "Propagate environment failures through GEPA",
+      "createdAt": "2026-12-14",
+      "sourcePR": null,
+      "sourceCommit": "8bacfe8daa8852d1ad2b29146178f6326ab89f9e",
+      "tsPaths": [
+        "src/ax/dsp/optimizers/gepaBootstrap.ts",
+        "src/ax/dsp/optimizers/gepaEvaluation.ts"
+      ],
+      "portableSurface": "axoptimize",
+      "impact": "Keep broken simulator, support and verifier infrastructure out of policy scores during bootstrap and evaluation in generated optimizers.",
+      "suggestedAxirWork": [
+        "Add or update the TS-derived conformance fixture.",
+        "Update AxIR/Core or descriptor data to match the portable TS behavior.",
+        "Run npm run axir:conformance:check and npm run test:axir."
+      ],
+      "completedAt": null,
+      "completedByCommit": null,
+      "verification": null
     }
   ],
   "nonPortableExemptions": [

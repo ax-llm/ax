@@ -58,6 +58,8 @@ export type AxStepServerOptions = {
   ) => Promise<{
     prediction: unknown;
     score: number;
+    /** Return an error for a failed policy attempt. Throw for an infrastructure failure. */
+    error?: string;
     info?: Record<string, unknown>;
   }>;
   /** What `GET /step/examples` serves. Without it that answers 404. */
@@ -140,6 +142,7 @@ class StepEpisode {
   score?: number;
   info: Record<string, unknown> = {};
   error?: string;
+  infrastructureError?: string;
   private events: Event[] = [];
   private waiter?: (event: Event) => void;
 
@@ -451,18 +454,19 @@ export class AxStepServer {
       };
     }
     this.finish(episode);
+    if (episode.infrastructureError !== undefined) {
+      return fail(500, 'episode_failed', episode.infrastructureError);
+    }
     const failed = episode.error !== undefined;
     let score = this.options.errorScore ?? 0;
     if (!failed && episode.score !== undefined) {
       score = episode.score;
     } else if (!failed && this.options.metric) {
       try {
-        score = Number(
-          await this.options.metric({
-            prediction: episode.prediction,
-            example: episode.example as never,
-          })
-        );
+        score = await this.options.metric({
+          prediction: episode.prediction,
+          example: episode.example as never,
+        });
       } catch (error) {
         return fail(
           500,
@@ -471,6 +475,8 @@ export class AxStepServer {
         );
       }
     }
+    if (!Number.isFinite(score))
+      return fail(500, 'episode_failed', 'score must be finite');
     const info = Object.fromEntries(
       Object.entries(episode.info).filter(([key]) => !RESULT_FIELDS.has(key))
     );
@@ -525,7 +531,12 @@ export class AxStepServer {
         const identity = options?.stageIdentity as AxStageIdentity | undefined;
         const stage = String(identity?.stage ?? '');
         if (this.route(stage) === 'support' && support) {
-          return (await support.chat(req, options)) as AxChatResponse;
+          try {
+            return (await support.chat(req, options)) as AxChatResponse;
+          } catch (error) {
+            episode.infrastructureError = errorText(error);
+            throw error;
+          }
         }
         if (episode.closed) {
           throw new EpisodeAbandonedError();
@@ -581,7 +592,10 @@ export class AxStepServer {
       if (this.options.run) {
         const result = await this.options.run(ai, example, runOptions);
         episode.prediction = result.prediction;
-        episode.score = Number(result.score);
+        if (!Number.isFinite(result.score))
+          throw new Error('score must be finite');
+        episode.score = result.score;
+        episode.error = result.error;
         episode.info = result.info ?? {};
       } else {
         const agent = this.options.program();
@@ -598,7 +612,8 @@ export class AxStepServer {
       }
     } catch (error) {
       if (!episode.closed) {
-        episode.error = errorText(error);
+        if (this.options.run) episode.infrastructureError = errorText(error);
+        else episode.error = errorText(error);
       }
     } finally {
       episode.push({ kind: 'done' });

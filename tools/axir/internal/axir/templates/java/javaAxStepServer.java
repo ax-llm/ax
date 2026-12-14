@@ -429,7 +429,7 @@ public final class AxStepServer implements HttpHandler, AutoCloseable {
 
   private Response completed(Episode episode) {
     Map<String, Object> prediction;
-    String runError;
+    String runError, supportError;
     List<Map<String, Object>> records;
     List<String> finishReasons;
     Result graded;
@@ -437,11 +437,14 @@ public final class AxStepServer implements HttpHandler, AutoCloseable {
       if (episode.closed) return gone();
       prediction = episode.prediction;
       runError = episode.runError;
+      supportError = episode.supportError;
       records = new ArrayList<>(episode.records);
       finishReasons = new ArrayList<>(episode.finishReasons);
       graded = episode.graded;
     }
     finish(episode);
+    if (supportError != null) return failure(500, "episode_failed", supportError);
+    if (runError != null && options.run != null) return failure(500, "episode_failed", runError);
     String status = "completed";
     double score = options.errorScore;
     Map<String, Object> info = Map.of();
@@ -457,6 +460,7 @@ public final class AxStepServer implements HttpHandler, AutoCloseable {
         return failure(500, "episode_failed", "the metric failed: " + error.getMessage());
       }
     }
+    if (!Double.isFinite(score)) return failure(500, "episode_failed", "score must be finite");
     List<Object> turns = new ArrayList<>();
     int answered = 0;
     for (Map<String, Object> record : records) {
@@ -549,8 +553,13 @@ public final class AxStepServer implements HttpHandler, AutoCloseable {
       Map<String, Object> callMap = callOptions == null ? Map.of() : callOptions;
       AiClient support = AxStepServer.this.options.support;
       if ("support".equals(routeOf(stageOf(identity(callMap)))) && support != null) {
-        if (support instanceof AxAIService service) return service.chat(request, callMap);
-        return support.chat(request);
+        try {
+          if (support instanceof AxAIService service) return service.chat(request, callMap);
+          return support.chat(request);
+        } catch (Exception error) {
+          synchronized (episode) { episode.supportError = error.toString(); }
+          throw error;
+        }
       }
       return super.chat(request, callOptions);
     }
@@ -706,7 +715,7 @@ public final class AxStepServer implements HttpHandler, AutoCloseable {
     boolean done;
     long deadline;
     Map<String, Object> prediction;
-    String runError;
+    String runError, supportError;
 
     Episode(String id, Map<String, Object> example, long deadline) {
       this.id = id;

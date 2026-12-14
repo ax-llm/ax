@@ -8,6 +8,10 @@ did with each reply, and scores the run with your metric. A training engine
 then uses those runs for supervised fine-tuning (SFT) or reinforcement
 learning (GRPO and similar).
 
+For tasks with mutable state, see [Reproducible environments](ENVIRONMENTS.md).
+The same verifier can grade agent GEPA, SFT demonstrations and GRPO attempts.
+The examples include a sales simulator, grader probes and a paired checkpoint benchmark.
+
 New to training? The website's [Training section](https://axllm.dev/python/training/)
 explains SFT, RL and GRPO in plain words and walks through a first run on
 Tinker's free tier.
@@ -131,6 +135,10 @@ Run `examples/agent_training_no_key.py` in the Python package to see all of it
 with a scripted policy and no key.
 
 ### Which turns get trained
+
+By default `sft_records` requires a structured pass or a scalar score of at least one.
+Set `min_score` for a different scale. An explicit `None` disables the scalar cutoff.
+Failed checks and errored runs are excluded even with no cutoff.
 
 `sft_records` keeps the accepted turns of the runs you select. It leaves out
 refused replies and, unless you pass `allow_runtime_errors=True`, turns whose

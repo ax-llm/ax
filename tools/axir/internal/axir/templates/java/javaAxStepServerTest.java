@@ -356,12 +356,12 @@ public final class AxStepServerTest {
     }
   }
 
-  static void anAgentFailureIsAFailedResult() throws Exception {
-    serve(options().support(new Support("responder", 0, 0, false)).errorScore(-1), (server, url) -> {
-      Map<String, Object> first = reset(url);
-      Map<String, Object> last = call("POST", url + "/step", Map.of("episode_id", first.get("episode_id"), "completion", PASSING)).body();
-      check("failed".equals(last.get("status")) && ((Number) last.get("score")).doubleValue() == -1 && last.get("error") != null, "result " + last);
-    });
+  static void supportOutageStopsTraining() throws Exception {
+    try (AxStepServer server = new AxStepServer(options().support(new Support("responder", 0, 0, false)))) {
+      var first = server.handle("POST", "/step/reset", Json.stringify(Map.of("example", EXAMPLE)));
+      var last = server.handle("POST", "/step", Json.stringify(Map.of("episode_id", first.body().get("episode_id"), "completion", PASSING)));
+      check(last.status() == 500 && "episode_failed".equals(last.body().get("error")), "result " + last);
+    }
   }
 
   static void statusCodes() throws Exception {
@@ -441,7 +441,7 @@ public final class AxStepServerTest {
     aRunFunctionGradesTheRunAndItsInfoJoinsTheResult();
     aRunGradedAtResetIsAResultWithNoTurns();
     routesSendAStageToTheTrainerAndAreChecked();
-    anAgentFailureIsAFailedResult();
+    supportOutageStopsTraining();
     statusCodes();
     idleEpisodesAreReclaimedAndStuckOnesTimeOut();
     aTimeoutDoesNotWaitForAStuckAgent();
