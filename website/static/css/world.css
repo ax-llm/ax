@@ -279,6 +279,16 @@
   font-size: 0.9rem;
   line-height: 1.5;
 }
+.ticket-runtime {
+  margin-top: 1.4rem;
+  border-top: 1px solid var(--line);
+  padding-top: 1.4rem;
+}
+.ticket-runtime h4 {
+  color: var(--heading);
+  font-size: 1.05rem;
+  margin: 0 0 0.5rem;
+}
 .ticket-runtime ol {
   margin: 1.2rem 0 0;
   list-style: none;
@@ -435,51 +445,6 @@
 .world-route li,
 .world-decision p {
   color: var(--muted);
-}
-.world-more {
-  margin-top: 1.4rem;
-  border-block: 1px solid var(--line);
-}
-.world-more > summary {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 1rem;
-  list-style: none;
-  padding: 1.05rem 0;
-  cursor: pointer;
-  color: var(--heading);
-  font-weight: 620;
-}
-.world-more > summary::-webkit-details-marker {
-  display: none;
-}
-.world-more > summary::after {
-  content: "";
-  flex: 0 0 auto;
-  width: 0.5rem;
-  height: 0.5rem;
-  margin-right: 0.5rem;
-  border: solid var(--accent);
-  border-width: 0 2px 2px 0;
-  transform: translateY(-2px) rotate(45deg);
-}
-.world-more[open] > summary::after {
-  transform: translateY(2px) rotate(225deg);
-}
-.home-guides .world-more + .world-more {
-  margin-top: 0;
-  border-top: none;
-}
-.home-guides .home-chapter-start {
-  padding-top: 0;
-  border-top: 0;
-}
-.world-more > summary:hover {
-  color: var(--accent);
-}
-.world-more > .home-section {
-  margin: 1.3rem 0 2rem;
 }
 .world-route {
   padding: 0;

@@ -140,9 +140,6 @@ try {
   if (!css.includes('.home-research-list')) {
     qualityFailures.push('homepage research list styles missing');
   }
-  if (!css.includes('.home-research-compact')) {
-    qualityFailures.push('homepage compact research density styles missing');
-  }
   if (!css.includes('.home-paper-item')) {
     qualityFailures.push('homepage research paper item styles missing');
   }
@@ -504,6 +501,12 @@ function resolveRef(fromFile, ref) {
 }
 
 function collectQualityFailures(rel, html, failures) {
+  const main = html.match(/<main\b[\s\S]*?<\/main>/i)?.[0] ?? '';
+  if (/<details\b/i.test(main)) {
+    failures.push(
+      `${rel}: page content must be visible without expanding sections`
+    );
+  }
   if (html.includes('livereload.js')) {
     failures.push(`${rel}: production build must not include Hugo livereload`);
   }
@@ -708,10 +711,8 @@ function collectQualityFailures(rel, html, failures) {
         `${rel}: Academy dashboard must render 11 progressive units`
       );
     }
-    if (countOccurrences(html, '<details class=academy-unit') !== 11) {
-      failures.push(
-        `${rel}: Academy roadmap units must be collapsible details`
-      );
+    if (countOccurrences(html, '<section class=academy-unit') !== 11) {
+      failures.push(`${rel}: Academy roadmap must display all 11 units`);
     }
     for (const term of [
       'DSPy',
@@ -979,19 +980,16 @@ function collectQualityFailures(rel, html, failures) {
     if (!hasClass(html, 'section', 'home-research-section')) {
       failures.push(`${rel}: homepage missing research section`);
     }
-    if (!html.includes('From research to production.')) {
-      failures.push(`${rel}: homepage missing new research title`);
+    if (!html.includes('The papers behind Ax')) {
+      failures.push(`${rel}: homepage missing research title`);
     }
     if (!hasClass(html, 'div', 'home-research-list')) {
       failures.push(`${rel}: homepage research must use vertical list`);
     }
-    if (!hasClass(html, 'div', 'home-research-compact')) {
-      failures.push(`${rel}: homepage research must use compact density class`);
-    }
     if (html.includes('home-research-grid')) {
       failures.push(`${rel}: homepage research must not use grid cards`);
     }
-    if (countOccurrences(html, 'home-paper-item') < 5) {
+    if (countOccurrences(main, 'home-paper-item') < 6) {
       failures.push(`${rel}: homepage research missing vertical paper items`);
     }
     for (const logoClass of [
@@ -1010,6 +1008,7 @@ function collectQualityFailures(rel, html, failures) {
       'https://arxiv.org/abs/2310.03714',
       'https://arxiv.org/abs/2312.13382',
       'https://arxiv.org/abs/2507.19457',
+      'https://arxiv.org/abs/2510.04618',
       'https://arxiv.org/abs/2512.24601',
       'https://arxiv.org/abs/2605.19932',
     ]) {
@@ -1021,6 +1020,7 @@ function collectQualityFailures(rel, html, failures) {
       'arXiv 2310.03714',
       'arXiv 2312.13382',
       'arXiv 2507.19457',
+      'arXiv 2510.04618',
       'arXiv 2512.24601',
       'arXiv 2605.19932',
     ]) {
@@ -1255,6 +1255,8 @@ function collectQualityFailures(rel, html, failures) {
     let previousSectionIndex = -1;
     for (const sectionClass of [
       'home-hero',
+      'home-research-section',
+      'product-index',
       'home-quick-install',
       'home-foundations',
       'home-model-section',
@@ -1267,7 +1269,6 @@ function collectQualityFailures(rel, html, failures) {
       'home-production-section',
       'home-deeporg',
       'home-compiler-section',
-      'home-research-section',
       'home-use-cases',
       'home-academy-cta',
       'home-final-cta',

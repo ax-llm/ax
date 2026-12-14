@@ -74,7 +74,6 @@ function readProgress(course) {
 
 function initDashboard(course, initialProgress, save) {
   let progress = initialProgress;
-  let roadmapInitialized = false;
   const render = () => {
     const stats = courseStats(course, progress);
     const goal = progress.dailyGoal;
@@ -217,23 +216,6 @@ function initDashboard(course, initialProgress, save) {
         else reviewLink.setAttribute('tabindex', '-1');
       }
     }
-
-    if (!roadmapInitialized) {
-      const activeTopic = course.units
-        .flatMap((unit) => unit.topics)
-        .find((topic) =>
-          ['ready', 'learning'].includes(
-            topicStatus(course, progress, topic.id)
-          )
-        );
-      const activeUnit = course.units.find((unit) =>
-        unit.topics.some((topic) => topic.id === activeTopic?.id)
-      );
-      for (const unitElement of root.querySelectorAll('[data-academy-unit]')) {
-        unitElement.open = unitElement.dataset.academyUnit === activeUnit?.id;
-      }
-      roadmapInitialized = true;
-    }
   };
 
   const goalSelect = root.querySelector('[data-academy-daily-goal]');
@@ -267,7 +249,6 @@ function initDashboard(course, initialProgress, save) {
       try {
         const imported = JSON.parse(await file.text());
         progress = save(migrateProgress(course, imported));
-        roadmapInitialized = false;
         setSettingsStatus('Progress imported.');
         render();
       } catch {
@@ -280,7 +261,6 @@ function initDashboard(course, initialProgress, save) {
     if (!window.confirm('Reset all Ax Academy progress on this device?'))
       return;
     progress = save(createProgress(course));
-    roadmapInitialized = false;
     if (goalSelect) goalSelect.value = String(progress.dailyGoal);
     setSettingsStatus('Progress reset.');
     render();
