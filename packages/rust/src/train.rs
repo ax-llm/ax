@@ -1039,6 +1039,8 @@ fn read_request(reader: &mut impl BufRead) -> Result<(String, String, Vec<u8>), 
     Ok((method, path, body))
 }
 
+include!("train_environment.rs");
+
 #[cfg(test)]
 #[path = "train_test.rs"]
 mod tests;

@@ -889,3 +889,9 @@ var javaAxEnvironment string
 
 //go:embed templates/cpp/cppEnvironment.hpp
 var cppEnvironment string
+
+//go:embed templates/rust/rustEnvironment.rs
+var rustEnvironment string
+
+//go:embed templates/rust/rustEnvironmentTest.rs
+var rustEnvironmentTest string

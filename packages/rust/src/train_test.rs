@@ -813,3 +813,5 @@ fn a_step_waiting_when_its_episode_is_abandoned_gets_410() {
     assert_eq!(stepping.join().unwrap(), 410);
     server.stop();
 }
+
+include!("train_environment_test.rs");
