@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 244" role="img" aria-labelledby="title desc">
+  <title id="title">Training and evaluation</title>
+  <desc id="desc">Train on reviewed orders, then compare the specialist with the baseline on the same held-out orders.</desc>
+  <style>
+    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-size: 17px; font-weight: 600; text-anchor: middle; fill: #203444; }
+    .note { font-size: 16px; font-weight: 500; fill: #536477; }
+    .blue { color: #276bb5; }
+    .green { color: #087861; }
+    .purple { color: #7751b1; }
+    .orange { color: #bb5716; }
+    .gray { color: #9aabba; }
+    rect { fill: currentColor; fill-opacity: .07; stroke: currentColor; stroke-opacity: .55; stroke-width: 1.5; }
+    path { stroke-width: 2; fill: none; stroke-linejoin: round; stroke-linecap: round; }
+    .icon, .plot { stroke: currentColor; stroke-width: 2.4; }
+    circle { fill: currentColor; }
+    .arrow, .axis { stroke: #8195a5; }
+    .arrow { marker-end: url(#tip); }
+    .grid { stroke: #8195a5; stroke-opacity: .26; stroke-dasharray: 4 6; }
+    @media (prefers-color-scheme: dark) {
+      text { fill: #eff6fa; }
+      .note { fill: #bccbd8; }
+      .blue { color: #87c0ff; }
+      .purple { color: #c2a6ff; }
+      .green { color: #6bdbbc; }
+      .orange { color: #ffac72; }
+    }
+  </style>
+  <defs>
+    <marker id="tip" viewBox="0 0 10 10" markerWidth="6" markerHeight="6" refX="8" refY="5" orient="auto">
+      <path d="M2 1L7 5L2 9" stroke="#8195a5"/>
+    </marker>
+  </defs>
+  <g class="orange" transform="translate(90 51)">
+    <rect x="-82" y="-28" width="164" height="56" rx="13"/>
+    <path class="icon" d="M-66-10h15V7h-15z M-61 12h15V-6"/>
+    <text x="16" y="6">Train set</text>
+  </g>
+  <path class="arrow" d="M173 51H236"/>
+  <g class="purple" transform="translate(315 51)">
+    <rect x="-72" y="-28" width="144" height="56" rx="13"/>
+    <text y="6">Specialist</text>
+  </g>
+  <g class="blue" transform="translate(315 193)">
+    <rect x="-72" y="-28" width="144" height="56" rx="13"/>
+    <text y="6">Baseline</text>
+  </g>
+  <g class="green" transform="translate(90 149)">
+    <rect x="-82" y="-28" width="164" height="56" rx="13"/>
+    <path class="icon" d="M-66-10h15V7h-15z M-61 12h15V-6"/>
+    <text x="16" y="6">Test set</text>
+  </g>
+  <path class="arrow" d="M173 149H193Q205 149 205 137V127Q205 115 217 115H303Q315 115 315 103V85"/>
+  <path class="arrow" d="M173 149H193Q205 149 205 161V181Q205 193 217 193H236"/>
+  <circle class="gray" cx="196" cy="149" r="4"/>
+  <path class="arrow" d="M388 51H474Q486 51 486 63V87"/>
+  <path class="arrow" d="M388 193H474Q486 193 486 181V157"/>
+  <g class="green" transform="translate(486 122)">
+    <rect x="-65" y="-28" width="130" height="56" rx="13"/>
+    <text y="6">Compare</text>
+  </g>
+</svg>

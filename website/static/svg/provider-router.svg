@@ -1,82 +1,63 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 420" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 244" role="img" aria-labelledby="title desc">
   <title id="title">Provider router map</title>
   <desc id="desc">An Ax request routes through ai provider selection to OpenAI, Anthropic, Gemini, Responses, and OpenAI-compatible endpoints.</desc>
   <style>
-    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
-    .ink { fill: #0a2540; }
-    .muted { fill: #61758a; }
-    .flow { fill: none; stroke: #9aa8ba; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
-    .thin { fill: none; stroke: #c8d3df; stroke-width: 1.4; stroke-linecap: round; }
-    .blue { fill: #067ab8; }
-    .teal { fill: #0a8f7a; }
-    .amber { fill: #a97009; }
-    .rust { fill: #b34836; }
-    .green { fill: #0a8852; }
-    .violet { fill: #635bff; }
-    .soft-blue { fill: #e7f4ff; }
-    .soft-teal { fill: #e7fbf5; }
-    .soft-amber { fill: #fff5da; }
-    .soft-rust { fill: #fff0eb; }
-    .soft-green { fill: #e9fbf2; }
-    .soft-violet { fill: #f1efff; }
-    .big { font-size: 21px; font-weight: 760; }
-    .label { font-size: 13px; font-weight: 700; }
-    .small { font-size: 10px; font-weight: 620; }
-    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; }
+    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-size: 17px; font-weight: 600; text-anchor: middle; fill: #203444; }
+    .note { font-size: 16px; font-weight: 500; fill: #536477; }
+    .blue { color: #276bb5; }
+    .green { color: #087861; }
+    .purple { color: #7751b1; }
+    .orange { color: #bb5716; }
+    .gray { color: #9aabba; }
+    rect { fill: currentColor; fill-opacity: .07; stroke: currentColor; stroke-opacity: .55; stroke-width: 1.5; }
+    path { stroke-width: 2; fill: none; stroke-linejoin: round; stroke-linecap: round; }
+    .icon, .plot { stroke: currentColor; stroke-width: 2.4; }
+    circle { fill: currentColor; }
+    .arrow, .axis { stroke: #8195a5; }
+    .arrow { marker-end: url(#tip); }
+    .grid { stroke: #8195a5; stroke-opacity: .26; stroke-dasharray: 4 6; }
     @media (prefers-color-scheme: dark) {
-      .ink { fill: #f4f7fb; }
-      .muted { fill: #aab8cb; }
-      .flow { stroke: #78879d; }
-      .thin { stroke: #34445c; }
-      .soft-blue { fill: #10263a; }
-      .soft-teal { fill: #11342e; }
-      .soft-amber { fill: #302614; }
-      .soft-rust { fill: #351f1b; }
-      .soft-green { fill: #123323; }
-      .soft-violet { fill: #221f45; }
+      text { fill: #eff6fa; }
+      .note { fill: #bccbd8; }
+      .blue { color: #87c0ff; }
+      .purple { color: #c2a6ff; }
+      .green { color: #6bdbbc; }
+      .orange { color: #ffac72; }
     }
   </style>
   <defs>
-    <marker id="arrow-provider" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
-      <path d="M0 0 10 5 0 10Z" fill="#9aa8ba"/>
+    <marker id="tip" viewBox="0 0 10 10" markerWidth="6" markerHeight="6" refX="8" refY="5" orient="auto">
+      <path d="M2 1L7 5L2 9" stroke="#8195a5"/>
     </marker>
   </defs>
-
-  <text class="ink big" x="88" y="206">Ax request</text>
-  <text class="mono muted" x="90" y="232">chat stream embed</text>
-  <path class="flow" marker-end="url(#arrow-provider)" d="M280 214H412"/>
-
-  <circle class="soft-teal" cx="470" cy="214" r="52"/>
-  <circle class="teal" cx="470" cy="214" r="9"/>
-  <text class="label" x="452" y="286" fill="#0a8f7a">ai()</text>
-
-  <g>
-    <path class="flow" marker-end="url(#arrow-provider)" d="M522 202C610 106 704 88 814 92"/>
-    <circle class="soft-green" cx="842" cy="92" r="27"/><circle class="green" cx="842" cy="92" r="6"/><text class="label" x="882" y="97" fill="#0a8852">OpenAI</text>
+  <g transform="translate(78 122)" class="blue">
+    <rect x="-68" y="-25" width="136" height="50" rx="13"/>
+    <path class="icon" transform="translate(-56 -11) scale(.92)" d="M8 3H5v6l-3 3 3 3v6h3 M16 3h3v6l3 3-3 3v6h-3 M10 12h4"/>
+    <text class="label" x="15" y="6">Program</text>
   </g>
-  <g>
-    <path class="flow" marker-end="url(#arrow-provider)" d="M524 210C614 150 706 144 814 150"/>
-    <circle class="soft-amber" cx="842" cy="150" r="27"/><circle class="amber" cx="842" cy="150" r="6"/><text class="label" x="882" y="155" fill="#a97009">Claude</text>
+  <path class="arrow" d="M147 122H177"/>
+  <g transform="translate(257 122)" class="green">
+    <rect x="-74" y="-25" width="148" height="50" rx="13"/>
+    <path class="icon" transform="translate(-62 -11) scale(.92)" d="M2 7h19l-4-4 M22 17H3l4 4"/>
+    <text class="label" x="15" y="6">ai()</text>
   </g>
-  <g>
-    <path class="flow" marker-end="url(#arrow-provider)" d="M524 216H814"/>
-    <circle class="soft-blue" cx="842" cy="216" r="27"/><circle class="blue" cx="842" cy="216" r="6"/><text class="label" x="882" y="221" fill="#067ab8">Gemini</text>
+  <path class="arrow" d="M332 122H381"/>
+  <path class="arrow" d="M344 122Q359 122 359 107V56Q359 43 372 43H381"/>
+  <path class="arrow" d="M344 122Q359 122 359 137V188Q359 201 372 201H381"/>
+  <circle cx="359" cy="122" r="4" class="gray"/>
+  <g transform="translate(468 43)" class="blue">
+    <rect x="-81" y="-25" width="162" height="50" rx="13"/>
+    <path class="icon" transform="translate(-69 -11) scale(.92)" d="M7 6l-6 6 6 6 M17 6l6 6-6 6 M14 3l-4 18"/>
+    <text class="label" x="15" y="6">OpenAI</text>
   </g>
-  <g>
-    <path class="flow" marker-end="url(#arrow-provider)" d="M524 224C616 286 706 292 814 288"/>
-    <circle class="soft-rust" cx="842" cy="288" r="27"/><circle class="rust" cx="842" cy="288" r="6"/><text class="label" x="882" y="293" fill="#b34836">Responses</text>
+  <g transform="translate(468 122)" class="purple">
+    <rect x="-81" y="-25" width="162" height="50" rx="13"/>
+    <path class="icon" transform="translate(-69 -11) scale(.92)" d="M12 1 22 7v10l-10 6-10-6V7z M2 7l10 6 10-6 M12 13v10"/>
+    <text class="label" x="15" y="6">Anthropic</text>
   </g>
-  <g>
-    <path class="thin" d="M544 250C640 340 734 356 858 348"/>
-    <circle class="soft-violet" cx="886" cy="348" r="27"/><circle class="violet" cx="886" cy="348" r="6"/><text class="label" x="758" y="354" fill="#635bff">compatible</text>
-  </g>
-
-  <g>
-    <circle class="muted" cx="98" cy="304" r="3"/>
-    <text class="small muted" x="112" y="308">usage</text>
-    <circle class="muted" cx="176" cy="304" r="3"/>
-    <text class="small muted" x="190" y="308">retries</text>
-    <circle class="muted" cx="254" cy="304" r="3"/>
-    <text class="small muted" x="268" y="308">traces</text>
+  <g transform="translate(468 201)" class="orange">
+    <rect x="-81" y="-25" width="162" height="50" rx="13"/>
+    <path class="icon" transform="translate(-69 -11) scale(.92)" d="M3 5h1m4 0h13 M3 12h1m4 0h13 M3 19h1m4 0h13"/>
+    <text class="label" x="15" y="6">Gemini</text>
   </g>
 </svg>

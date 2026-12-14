@@ -154,6 +154,24 @@
         ]
       }
     },
+    "ticket": {
+      "file": "ticket.py",
+      "code": [
+        "import json",
+        "import os",
+        "from axllm import ai, ax",
+        "",
+        "llm = ai(\"openai\", api_key=os.environ[\"OPENAI_API_KEY\"])",
+        "message = \"My headphones arrived cracked. Can you replace order #481 before Friday?\"",
+        "",
+        "extract = ax(",
+        "    'message:string -> orderId?:number, issue:class \"damage, delay, other\"'",
+        ")",
+        "result = extract.forward(llm, {\"message\": message})",
+        "",
+        "print(json.dumps(result, indent=2))"
+      ]
+    },
     "quickStart": [
       "import os",
       "from axllm import ai, ax",

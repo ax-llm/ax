@@ -1,60 +1,63 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 420" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 244" role="img" aria-labelledby="title desc">
   <title id="title">Ax semantic network</title>
   <desc id="desc">A signature sits at the center of Ax and connects to AI models, generation, tools, agents, runtime state, schemas, and telemetry.</desc>
   <style>
-    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
-    .ink { fill: #0a2540; }
-    .link { fill: none; stroke: #bcc8d6; stroke-width: 1.8; stroke-linecap: round; }
-    .blue { fill: #067ab8; }
-    .teal { fill: #0a8f7a; }
-    .amber { fill: #a97009; }
-    .rust { fill: #b34836; }
-    .green { fill: #0a8852; }
-    .violet { fill: #635bff; }
-    .soft-blue { fill: #e7f4ff; }
-    .soft-teal { fill: #e7fbf5; }
-    .soft-amber { fill: #fff5da; }
-    .soft-rust { fill: #fff0eb; }
-    .soft-green { fill: #e9fbf2; }
-    .soft-violet { fill: #f1efff; }
-    .core { font-size: 22px; font-weight: 760; }
-    .label { font-size: 13px; font-weight: 700; }
+    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-size: 17px; font-weight: 600; text-anchor: middle; fill: #203444; }
+    .note { font-size: 16px; font-weight: 500; fill: #536477; }
+    .blue { color: #276bb5; }
+    .green { color: #087861; }
+    .purple { color: #7751b1; }
+    .orange { color: #bb5716; }
+    .gray { color: #9aabba; }
+    rect { fill: currentColor; fill-opacity: .07; stroke: currentColor; stroke-opacity: .55; stroke-width: 1.5; }
+    path { stroke-width: 2; fill: none; stroke-linejoin: round; stroke-linecap: round; }
+    .icon, .plot { stroke: currentColor; stroke-width: 2.4; }
+    circle { fill: currentColor; }
+    .arrow, .axis { stroke: #8195a5; }
+    .arrow { marker-end: url(#tip); }
+    .grid { stroke: #8195a5; stroke-opacity: .26; stroke-dasharray: 4 6; }
     @media (prefers-color-scheme: dark) {
-      .ink { fill: #f4f7fb; }
-      .link { stroke: #465873; }
-      .soft-blue { fill: #10263a; }
-      .soft-teal { fill: #11342e; }
-      .soft-amber { fill: #302614; }
-      .soft-rust { fill: #351f1b; }
-      .soft-green { fill: #123323; }
-      .soft-violet { fill: #221f45; }
+      text { fill: #eff6fa; }
+      .note { fill: #bccbd8; }
+      .blue { color: #87c0ff; }
+      .purple { color: #c2a6ff; }
+      .green { color: #6bdbbc; }
+      .orange { color: #ffac72; }
     }
   </style>
-
-  <g class="link">
-    <path d="M490 212C384 112 278 94 190 118"/>
-    <path d="M490 212C372 176 278 180 178 212"/>
-    <path d="M490 212C384 306 284 324 198 300"/>
-    <path d="M490 212C474 112 518 76 612 90"/>
-    <path d="M490 212C600 106 710 90 800 118"/>
-    <path d="M490 212C610 176 708 180 810 212"/>
-    <path d="M490 212C604 306 710 324 800 300"/>
-    <path d="M490 212C496 300 468 342 406 350"/>
+  <defs>
+    <marker id="tip" viewBox="0 0 10 10" markerWidth="6" markerHeight="6" refX="8" refY="5" orient="auto">
+      <path d="M2 1L7 5L2 9" stroke="#8195a5"/>
+    </marker>
+  </defs>
+  <g transform="translate(96 43)" class="blue">
+    <rect x="-81" y="-25" width="162" height="50" rx="13"/>
+    <path class="icon" transform="translate(-69 -11) scale(.92)" d="M8 3H5v6l-3 3 3 3v6h3 M16 3h3v6l3 3-3 3v6h-3 M10 12h4"/>
+    <text class="label" x="15" y="6">Signature</text>
   </g>
-
-  <circle class="soft-teal" cx="490" cy="212" r="60"/>
-  <circle class="teal" cx="490" cy="212" r="10"/>
-  <text class="ink core" x="442" y="207">signature</text>
-  <text class="label" x="468" y="235" fill="#0a8f7a">contract</text>
-
-  <g>
-    <circle class="soft-teal" cx="190" cy="118" r="26"/><circle class="teal" cx="190" cy="118" r="6"/><text class="label" x="230" y="123" fill="#0a8f7a">AI</text>
-    <circle class="soft-rust" cx="178" cy="212" r="26"/><circle class="rust" cx="178" cy="212" r="6"/><text class="label" x="218" y="217" fill="#b34836">Gen</text>
-    <circle class="soft-amber" cx="198" cy="300" r="26"/><circle class="amber" cx="198" cy="300" r="6"/><text class="label" x="238" y="305" fill="#a97009">examples</text>
-    <circle class="soft-blue" cx="612" cy="90" r="26"/><circle class="blue" cx="612" cy="90" r="6"/><text class="label" x="652" y="95" fill="#067ab8">tools</text>
-    <circle class="soft-green" cx="800" cy="118" r="26"/><circle class="green" cx="800" cy="118" r="6"/><text class="label" x="840" y="123" fill="#0a8852">agent</text>
-    <circle class="soft-blue" cx="810" cy="212" r="26"/><circle class="blue" cx="810" cy="212" r="6"/><text class="label" x="850" y="217" fill="#067ab8">runtime</text>
-    <circle class="soft-violet" cx="800" cy="300" r="26"/><circle class="violet" cx="800" cy="300" r="6"/><text class="label" x="840" y="305" fill="#635bff">telemetry</text>
-    <circle class="soft-teal" cx="406" cy="350" r="24"/><circle class="teal" cx="406" cy="350" r="6"/><text class="label" x="446" y="355" fill="#0a8f7a">schema</text>
+  <g transform="translate(96 122)" class="green">
+    <rect x="-81" y="-25" width="162" height="50" rx="13"/>
+    <path class="icon" transform="translate(-69 -11) scale(.92)" d="M12 1 22 7v10l-10 6-10-6V7z M2 7l10 6 10-6 M12 13v10"/>
+    <text class="label" x="15" y="6">AI model</text>
   </g>
+  <g transform="translate(96 201)" class="orange">
+    <rect x="-81" y="-25" width="162" height="50" rx="13"/>
+    <path class="icon" transform="translate(-69 -11) scale(.92)" d="M3 5h1m4 0h13 M3 12h1m4 0h13 M3 19h1m4 0h13"/>
+    <text class="label" x="15" y="6">Examples</text>
+  </g>
+  <path class="axis" d="M178 43H194Q207 43 207 56V188Q207 201 194 201H178"/>
+  <path class="arrow" d="M178 122H240"/>
+  <circle cx="207" cy="122" r="4" class="gray"/>
+  <g transform="translate(307 122)" class="purple">
+    <rect x="-62" y="-25" width="124" height="50" rx="13"/>
+    <path class="icon" transform="translate(-50 -11) scale(.92)" d="M5 3v18l16-9z"/>
+    <text class="label" x="15" y="6">AxGen</text>
+  </g>
+  <path class="arrow" d="M370 122H405"/>
+  <g transform="translate(479 122)" class="green">
+    <rect x="-68" y="-25" width="136" height="50" rx="13"/>
+    <path class="icon" transform="translate(-56 -11) scale(.92)" d="M2 12l7 7L22 5"/>
+    <text class="label" x="15" y="6">Result</text>
+  </g>
+  <text class="note" x="479" y="170">Typed fields</text>
 </svg>

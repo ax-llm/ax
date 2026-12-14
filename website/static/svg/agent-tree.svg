@@ -1,48 +1,63 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 420" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 244" role="img" aria-labelledby="title desc">
   <title id="title">Agent tree</title>
   <desc id="desc">An Ax agent discovers function groups, calls tools, delegates to child agents, uses memory, and connects to MCP.</desc>
   <style>
-    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
-    .ink { fill: #0a2540; }
-    .muted { fill: #61758a; }
-    .link { fill: none; stroke: #bcc8d6; stroke-width: 1.8; stroke-linecap: round; }
-    .blue { fill: #067ab8; }
-    .teal { fill: #0a8f7a; }
-    .amber { fill: #a97009; }
-    .green { fill: #0a8852; }
-    .violet { fill: #635bff; }
-    .soft-blue { fill: #e7f4ff; }
-    .soft-teal { fill: #e7fbf5; }
-    .soft-amber { fill: #fff5da; }
-    .soft-green { fill: #e9fbf2; }
-    .soft-violet { fill: #f1efff; }
-    .core { font-size: 21px; font-weight: 760; }
-    .label { font-size: 13px; font-weight: 700; }
-    .small { font-size: 10px; font-weight: 620; }
+    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-size: 17px; font-weight: 600; text-anchor: middle; fill: #203444; }
+    .note { font-size: 16px; font-weight: 500; fill: #536477; }
+    .blue { color: #276bb5; }
+    .green { color: #087861; }
+    .purple { color: #7751b1; }
+    .orange { color: #bb5716; }
+    .gray { color: #9aabba; }
+    rect { fill: currentColor; fill-opacity: .07; stroke: currentColor; stroke-opacity: .55; stroke-width: 1.5; }
+    path { stroke-width: 2; fill: none; stroke-linejoin: round; stroke-linecap: round; }
+    .icon, .plot { stroke: currentColor; stroke-width: 2.4; }
+    circle { fill: currentColor; }
+    .arrow, .axis { stroke: #8195a5; }
+    .arrow { marker-end: url(#tip); }
+    .grid { stroke: #8195a5; stroke-opacity: .26; stroke-dasharray: 4 6; }
     @media (prefers-color-scheme: dark) {
-      .ink { fill: #f4f7fb; }
-      .muted { fill: #aab8cb; }
-      .link { stroke: #465873; }
-      .soft-blue { fill: #10263a; }
-      .soft-teal { fill: #11342e; }
-      .soft-amber { fill: #302614; }
-      .soft-green { fill: #123323; }
-      .soft-violet { fill: #221f45; }
+      text { fill: #eff6fa; }
+      .note { fill: #bccbd8; }
+      .blue { color: #87c0ff; }
+      .purple { color: #c2a6ff; }
+      .green { color: #6bdbbc; }
+      .orange { color: #ffac72; }
     }
   </style>
-
-  <circle class="soft-teal" cx="490" cy="112" r="56"/><circle class="teal" cx="490" cy="112" r="9"/>
-  <text class="ink core" x="454" y="205">agent()</text>
-
-  <path class="link" d="M470 166C404 226 328 250 238 264M490 170V266M512 166C584 226 662 250 752 264"/>
-  <path class="link" d="M238 264C204 302 184 328 156 356M238 264C270 300 294 326 326 356M490 266C460 302 440 328 410 356M490 266C522 302 546 328 580 356M752 264C722 302 704 328 678 356M752 264C786 302 808 328 840 356"/>
-
-  <g>
-    <circle class="soft-teal" cx="238" cy="264" r="29"/><circle class="teal" cx="238" cy="264" r="6"/><text class="label" x="124" y="269" fill="#0a8f7a">groups</text>
-    <circle class="soft-amber" cx="490" cy="266" r="29"/><circle class="amber" cx="490" cy="266" r="6"/><text class="label" x="528" y="271" fill="#a97009">tools</text>
-    <circle class="soft-blue" cx="752" cy="264" r="29"/><circle class="blue" cx="752" cy="264" r="6"/><text class="label" x="792" y="269" fill="#067ab8">children</text>
-    <circle class="soft-violet" cx="156" cy="356" r="21"/><circle class="violet" cx="156" cy="356" r="5"/><text class="small muted" x="184" y="360">discover</text>
-    <circle class="soft-green" cx="410" cy="356" r="21"/><circle class="green" cx="410" cy="356" r="5"/><text class="small muted" x="438" y="360">memory</text>
-    <circle class="soft-teal" cx="678" cy="356" r="21"/><circle class="teal" cx="678" cy="356" r="5"/><text class="small muted" x="706" y="360">MCP</text>
+  <defs>
+    <marker id="tip" viewBox="0 0 10 10" markerWidth="6" markerHeight="6" refX="8" refY="5" orient="auto">
+      <path d="M2 1L7 5L2 9" stroke="#8195a5"/>
+    </marker>
+  </defs>
+  <g transform="translate(78 122)" class="blue">
+    <rect x="-68" y="-25" width="136" height="50" rx="13"/>
+    <path class="icon" transform="translate(-56 -11) scale(.92)" d="M5 3v18l16-9z"/>
+    <text class="label" x="15" y="6">Agent</text>
+  </g>
+  <path class="arrow" d="M147 122H177"/>
+  <g transform="translate(257 122)" class="green">
+    <rect x="-74" y="-25" width="148" height="50" rx="13"/>
+    <path class="icon" transform="translate(-62 -11) scale(.92)" d="M17 10a7 7 0 1 0-14 0 7 7 0 0 0 14 0 M15 15l7 7"/>
+    <text class="label" x="15" y="6">Discover</text>
+  </g>
+  <path class="arrow" d="M332 122H381"/>
+  <path class="arrow" d="M344 122Q359 122 359 107V56Q359 43 372 43H381"/>
+  <path class="arrow" d="M344 122Q359 122 359 137V188Q359 201 372 201H381"/>
+  <circle cx="359" cy="122" r="4" class="gray"/>
+  <g transform="translate(468 43)" class="blue">
+    <rect x="-81" y="-25" width="162" height="50" rx="13"/>
+    <path class="icon" transform="translate(-69 -11) scale(.92)" d="M7 6l-6 6 6 6 M17 6l6 6-6 6 M14 3l-4 18"/>
+    <text class="label" x="15" y="6">Functions</text>
+  </g>
+  <g transform="translate(468 122)" class="purple">
+    <rect x="-81" y="-25" width="162" height="50" rx="13"/>
+    <path class="icon" transform="translate(-69 -11) scale(.92)" d="M12 1 22 7v10l-10 6-10-6V7z M2 7l10 6 10-6 M12 13v10"/>
+    <text class="label" x="15" y="6">Agents</text>
+  </g>
+  <g transform="translate(468 201)" class="orange">
+    <rect x="-81" y="-25" width="162" height="50" rx="13"/>
+    <path class="icon" transform="translate(-69 -11) scale(.92)" d="M3 5h1m4 0h13 M3 12h1m4 0h13 M3 19h1m4 0h13"/>
+    <text class="label" x="15" y="6">MCP tools</text>
   </g>
 </svg>

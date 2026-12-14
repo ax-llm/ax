@@ -1,0 +1,28 @@
+---
+title: Training
+weight: 7
+primitive: Training
+responsibility: Specialize a model for one task and test it in Ax.
+headline: Train for the task you repeat.
+description: If most tickets start with the same classification, a smaller specialist may be worth training. Keep the signature fixed so you can compare it with your current model.
+question: How do you train a ticket classifier?
+choices:
+  - [Collect, "“My headphones arrived cracked.”", "A reviewer confirms damage. Remove personal details and keep the message with its verified label."]
+  - [Split, "Keep related tickets together", "Put every message from order 481 in the same split. Reserve unrelated orders for the final evaluation."]
+  - [Train, "Score several attempts per ticket", "Ax runs the classifier several times and scores the labels. Tinker updates the model weights using the differences in scores. Keep the test tickets out of training."]
+  - [Compare, "Run both models in Ax", "Send the held-out messages through the same classifier. Compare missed damage reports, latency and cost before switching traffic."]
+diagram: model-training
+alt: Reviewed examples teach a specialist, then fresh orders test both the baseline and the specialist.
+lesson: Change one part of the application
+snippet: provider
+codeHeading: Choose a client for evaluation
+api: ai
+examples: generation
+test: Test rare labels as well as common ones. Divide the training and hosting cost by the expected number of tickets, then add inference cost. A smaller model only pays off if quality holds up at your volume.
+reading: Distilling the Knowledge in a Neural Network
+reference: https://arxiv.org/abs/1503.02531
+next: axir
+---
+First try improving the instructions with [optimization](/products/optimization/). If the same mistakes persist and you have enough reviewed examples, use a training service to fine-tune a model. Distillation is another option when a larger model can supply examples for a smaller one.
+
+With the [Ax Python integration for Tinker](https://github.com/ax-llm/ax/blob/main/website/content-src/templates/training-tinker.md), Ax scores attempts using your metric and Tinker updates the weights. Serve the checkpoint and compare it with the original model on the same held-out tickets. In the local example, replace `your-model-id` with the ID of the model you serve.

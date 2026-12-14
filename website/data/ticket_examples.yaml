@@ -1,0 +1,158 @@
+# Small excerpts paired with the walkthrough. The native SDK examples below
+# each walkthrough come from homepage_languages and the language docs.
+generation: |
+  const extract = ax(
+    'message:string -> orderId?:number, issue:class "damage, delay, other"'
+  )
+  const ticket = await extract.forward(llm, {
+    message: MESSAGE
+  })
+decisions: |
+  const judge = ax(
+    'message:string -> damaged:boolean(evidence) "Does the customer report damage?"'
+  )
+  const { damaged } = await judge.forward(model, {
+    message: 'The box is crushed. I haven’t opened it yet.'
+  })
+  const flag = damaged.probability >= 0.70
+optimization: |
+  // Monday = 1, Friday = 5
+  const instruction = 'Offer the earliest available day'
+  const offer = ax(
+    'earliestDay:number, deadline:number -> ' +
+    'accept:boolean "' + instruction + '"'
+  )
+  const metric = ({ prediction, example }) =>
+    Number(prediction.accept ===
+      (example.earliestDay < example.deadline))
+agents:
+  - |
+    const investigate = agent(
+      'orderId:number, before:string -> reply:string',
+      { functions: [findOrder, stock, delivery] }
+    )
+    const result = await investigate.forward(llm, {
+      orderId: 481, before: 'Friday'
+    })
+  - |
+    // Sample tool calls from the agent’s runtime
+    const item = await utils.findOrder({ orderId: 481 })
+    const options = await utils.stock({ sku: item.sku })
+    const available = options.filter(
+      warehouse => warehouse.quantity > 0
+    )
+  - |
+    // Sample tool call and date comparison
+    const dates = await utils.delivery({
+      warehouse: available[0].id, orderId: 481
+    })
+    const offer = dates.find(
+      option => option.arrivalDay < 5 // Friday
+    )
+workflows:
+  - |
+    const checks = flow<{ orderId: number }>()
+      .map(async ({ orderId }) => {
+        const [order, policy] = await Promise.all([
+          lookup(orderId), returnsPolicy(orderId)
+        ])
+        return { order, policy }
+      })
+      .returns(({ order, policy }) => ({
+        eligible: order.ageDays <= policy.windowDays
+      }))
+  - |
+    if (ticket.orderId == null) {
+      return { reply: 'What is your order number?' }
+    }
+    const result = await checks.forward(llm, {
+      orderId: ticket.orderId
+    })
+  - |
+    const route = flow<{ eligible: boolean }>()
+      .returns(({ eligible }) => ({
+        queue: eligible ? 'replacement' : 'review'
+      }))
+    await route.forward(llm, { eligible: false })
+training:
+  - |
+    from axllm import ax
+
+    def make_program():
+        return ax(
+            'message:string -> '
+            'issue:class "damage, delay, other"'
+        )
+
+    def metric(run):
+        label = run["example"]["issue"]
+        return float(run["prediction"].get("issue") == label)
+  - |
+    # Split by order before dropping identifiers.
+    def example(row):
+        return {"message": row["text"], "issue": row["label"]}
+
+    train = [example(r) for r in reviewed
+             if r["orderId"] not in reserved]
+    test = [example(r) for r in reviewed
+            if r["orderId"] in reserved]
+  - |
+    from axllm.train.tinker_sdk import grpo_train
+
+    result = grpo_train(
+        training_client, make_program, train,
+        metric=metric, renderer=renderer,
+        group_size=8, steps=10,
+        save_as="ticket-classifier",
+    )
+  - |
+    def accuracy(model):
+        program = make_program()
+        return sum(metric({
+            "example": row,
+            "prediction": program.forward(
+                model, {"message": row["message"]}
+            )
+        }) for row in test) / len(test)
+
+    print(accuracy(baseline), accuracy(specialist))
+models:
+  - |
+    const llm = ai({ name: 'openai' })
+    const { text } = await llm.transcribe({
+      audio: { data: base64Wav, format: 'wav' }
+    })
+    const ticket = await extract.forward(llm, {
+      message: text
+    })
+  - |
+    // Import AxAIGoogleGeminiModel from @ax-llm/ax.
+    const llm = ai({
+      name: 'google-gemini',
+      config: { model: AxAIGoogleGeminiModel.Gemini38Flash }
+    })
+    await llm.chat({ chatPrompt: [
+      { role: 'system', content: policy, cache: true },
+      { role: 'user', content: message }
+    ] }, {
+      contextCache: { ttlSeconds: 3600 }
+    })
+  - |
+    const llm = ai({ name: 'anthropic' })
+    const review = ax(
+      'policy:string, message:string -> eligible:boolean'
+    )
+    await review.forward(llm, { policy, message }, {
+      thinkingTokenBudget: 'high'
+    })
+axir:
+  - |
+    const ticket = ax('message:string -> orderId:number')
+    // A reply with no orderId fails validation.
+  - |
+    # Generate native package sources from AxIR.
+    npm run axir:generate-packages
+  - |
+    # Check the reference fixtures and compiler.
+    npm run axir:conformance:check
+    npm run test:axir

@@ -9,6 +9,16 @@ import { fileURLToPath } from 'node:url';
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(scriptDir, '..');
 const siteRoot = path.join(repoRoot, 'website');
+const products = [
+  'models',
+  'generation',
+  'decisions',
+  'agents',
+  'workflows',
+  'optimization',
+  'training',
+  'axir',
+];
 const destination = await mkdtemp(path.join(tmpdir(), 'website-public-'));
 
 try {
@@ -302,11 +312,14 @@ try {
       'homepage language rotator must respect reduced motion'
     );
   }
-  if (!js.includes('HOME_LANGUAGE_ROTATION_MS = 12000')) {
-    qualityFailures.push('homepage language rotation interval must be 12000ms');
-  }
-  if (!js.includes('pickNextHomeHeroExample')) {
-    qualityFailures.push('homepage hero code must rotate example types');
+  for (const asset of [
+    'css/world.css',
+    'js/world.js',
+    ...products.map((id) => `products/${id}.webp`),
+  ]) {
+    if (!(await exists(path.join(destination, asset)))) {
+      qualityFailures.push(`homepage missing walkthrough asset ${asset}`);
+    }
   }
   if (
     !js.includes('HOME_LANGUAGE_FADE_OUT_MS = 260') ||
@@ -346,9 +359,6 @@ try {
       'homepage language rotator must not animate by toggling hidden panels'
     );
   }
-  if (!js.includes('stopHomeLanguageRotation')) {
-    qualityFailures.push('homepage manual language pause hook missing');
-  }
   await collectGradientTokenFailures(qualityFailures);
   await collectSVGCanvasFrameFailures(qualityFailures);
   await collectSVGTextClutterFailures(qualityFailures);
@@ -359,7 +369,7 @@ try {
     const rel = path.relative(destination, file).replaceAll(path.sep, '/');
     if (isAcademyPage(rel)) academyHtmlFiles.push(rel);
     const refs = localRefs(html);
-    if (rel === 'index.html') {
+    if (rel === 'index.html' || rel.startsWith('products/')) {
       for (const [tag] of html.matchAll(/<a\b[^>]*>/gi)) {
         const route = attrValue(tag, 'data-home-lang-href');
         if (!route) continue;
@@ -732,6 +742,65 @@ function collectQualityFailures(rel, html, failures) {
     failures.push(`${rel}: deprecated new AxAI pattern in reader-facing docs`);
   }
 
+  if (rel === 'index.html' || rel === 'products/index.html') {
+    for (const id of products) {
+      if (
+        !hasAttributeValue(html, 'a', 'data-product', id) ||
+        !html.includes(`/products/${id}/`)
+      ) {
+        failures.push(`${rel}: missing product link for ${id}`);
+      }
+    }
+  }
+  const product = products.find((id) => rel === `products/${id}/index.html`);
+  if (product) {
+    const control =
+      product === 'decisions'
+        ? 'data-evidence'
+        : product === 'optimization'
+          ? 'data-rule'
+          : 'data-choice';
+    for (const item of [
+      'data-product-menu',
+      control,
+      `/products/${product}.webp`,
+      '/svg/',
+      'product-next',
+      'ticket-example',
+      'How to test it',
+      'API reference',
+      'runnable examples',
+    ]) {
+      if (!html.includes(item)) failures.push(`${rel}: missing ${item}`);
+    }
+    if (control === 'data-choice') {
+      const choices = [
+        ...html.matchAll(/<button\b[^>]*\bdata-choice=[^>]*>/gi),
+      ];
+      const stages = [...html.matchAll(/<div\b[^>]*\bdata-stage=[^>]*>/gi)];
+      if (
+        choices.length < 2 ||
+        choices.length !== stages.length ||
+        choices.length !== countOccurrences(html, 'ticket-example') ||
+        choices.some(
+          ([tag], i) =>
+            attrValue(tag, 'data-choice') !==
+            attrValue(stages[i][0], 'data-stage')
+        )
+      ) {
+        failures.push(
+          `${rel}: each choice needs a matching result and code example`
+        );
+      }
+    } else if (!html.includes('data-example-literal')) {
+      failures.push(`${rel}: missing adjustable value in example code`);
+    }
+    for (const lang of ['typescript', 'python', 'cpp', 'java', 'go', 'rust']) {
+      if (!hasAttributeValue(html, 'figure', 'data-home-lang', lang)) {
+        failures.push(`${rel}: missing code for ${lang}`);
+      }
+    }
+  }
   if (rel === 'index.html' && !html.includes('site-search')) {
     failures.push(`${rel}: search UI missing from homepage`);
   }
@@ -763,27 +832,48 @@ function collectQualityFailures(rel, html, failures) {
       failures.push(`${rel}: homepage missing proof points`);
     }
     for (const proof of [
-      'DSPy-style programming',
-      'RLM-powered agents',
-      'One compiled framework',
-      'Open-source AI library',
+      'Open-source LLM framework',
+      'Customer message',
+      'order #481',
+      'data-story',
+      'Explore products',
       'Native in six languages',
     ]) {
       if (!firstFold.includes(proof)) {
         failures.push(`${rel}: homepage first fold missing ${proof}`);
       }
     }
+    for (const id of ['generation', 'workflows', 'agents', 'optimization']) {
+      if (
+        !hasAttributeValue(firstFold, 'button', 'data-choice', id) ||
+        !hasAttributeValue(firstFold, 'div', 'data-stage', id)
+      ) {
+        failures.push(`${rel}: missing interactive ticket step ${id}`);
+      }
+    }
     if (!hasClass(html, 'div', 'home-language-bar')) {
       failures.push(`${rel}: homepage missing sticky language bar`);
     }
-    if (!hasClass(html, 'div', 'home-proof-strip')) {
-      failures.push(`${rel}: homepage missing shared-framework explanation`);
+    const lab =
+      html.match(
+        /<section\b[^>]*data-ticket-lab[^>]*>[\s\S]*?<\/section>/
+      )?.[0] ?? '';
+    for (const feature of [
+      'data-ticket-input',
+      'data-ticket-result',
+      'data-example-provider',
+      'Under the hood',
+      'Full runnable code',
+      'data-provider-key',
+    ]) {
+      if (!lab.includes(feature))
+        failures.push(`${rel}: Quick Start missing ${feature}`);
     }
-    if (!hasClass(html, 'div', 'home-example-tabs')) {
-      failures.push(`${rel}: homepage missing hero example tabs`);
-    }
-    if (!/data-home-example="?agent"?[\s>]/.test(firstFold)) {
-      failures.push(`${rel}: homepage hero missing agent example rotation`);
+    if (
+      countOccurrences(lab, 'data-ticket-message=') !== 3 ||
+      lab.includes('Audit a ledger')
+    ) {
+      failures.push(`${rel}: Quick Start must focus on the three ticket cases`);
     }
     for (const forbidden of [
       '15+ LLM providers',
@@ -833,11 +923,11 @@ function collectQualityFailures(rel, html, failures) {
     if (!hasClass(html, 'div', 'home-capability-grid')) {
       failures.push(`${rel}: homepage missing capability grid`);
     }
-    for (const foundation of ['dspy', 'rlm', 'compiled']) {
-      if (
-        !hasAttributeValue(html, 'article', 'data-home-foundation', foundation)
-      ) {
-        failures.push(`${rel}: homepage missing ${foundation} explanation`);
+    const nextSteps =
+      html.match(/<nav\b[^>]*ticket-next[^>]*>[\s\S]*?<\/nav>/)?.[0] ?? '';
+    for (const id of ['agents', 'workflows', 'optimization']) {
+      if (!nextSteps.includes(`/products/${id}/`)) {
+        failures.push(`${rel}: missing Quick Start next step ${id}`);
       }
     }
     for (const capability of [
@@ -873,7 +963,7 @@ function collectQualityFailures(rel, html, failures) {
     if (!hasClass(html, 'section', 'home-research-section')) {
       failures.push(`${rel}: homepage missing research section`);
     }
-    if (!html.includes('Built on DSPy, GEPA, ACE, RLM, and PEEK')) {
+    if (!html.includes('From research to production.')) {
       failures.push(`${rel}: homepage missing new research title`);
     }
     if (!hasClass(html, 'div', 'home-research-list')) {
@@ -968,8 +1058,31 @@ function collectQualityFailures(rel, html, failures) {
     ).length;
     if (heroPanelCount < 7) {
       failures.push(
-        `${rel}: homepage hero missing per-language classifier panels`
+        `${rel}: homepage quick start missing per-language code panels`
       );
+    }
+    for (const lang of ['typescript', 'python', 'java', 'cpp', 'go', 'rust']) {
+      const panels = [...lab.matchAll(/<figure\b[^>]*>/gi)]
+        .filter(([tag]) => attrValue(tag, 'data-home-lang') === lang)
+        .map(([tag]) => attrValue(tag, 'data-home-example'));
+      if (
+        !panels.includes('ticket') ||
+        !panels.includes('complete') ||
+        !hasAttributeValue(html, 'a', 'data-pick-language', lang)
+      ) {
+        failures.push(
+          `${rel}: missing ${lang} ticket snippet, program or language picker`
+        );
+      }
+    }
+    for (const fragment of [
+      'FetchContent_MakeAvailable(axllm)',
+      'dev.axllm:ax:',
+      'data-example-note',
+      'home-install-command',
+    ]) {
+      if (!html.includes(fragment))
+        failures.push(`${rel}: missing ${fragment}`);
     }
     if (!hasClass(html, 'div', 'home-output-panel')) {
       failures.push(`${rel}: homepage hero missing typed output panel`);
@@ -1014,7 +1127,16 @@ function collectQualityFailures(rel, html, failures) {
     ) {
       failures.push(`${rel}: homepage missing clear signature title`);
     }
-    if (!hasClass(html, 'section', 'home-agent-section')) {
+    if (
+      !html.includes('data-rule') ||
+      countOccurrences(html, 'data-day=') !== 3
+    ) {
+      failures.push(`${rel}: missing evaluation exercise`);
+    }
+    if (
+      !hasClass(html, 'section', 'home-agent-section') ||
+      !hasAttributeValue(html, 'section', 'data-home-foundation', 'rlm')
+    ) {
       failures.push(`${rel}: homepage missing agent/RLM section`);
     }
     if (!hasClass(html, 'div', 'home-agent-code')) {
@@ -1100,18 +1222,20 @@ function collectQualityFailures(rel, html, failures) {
     ];
     let previousSectionIndex = -1;
     for (const sectionClass of [
-      'home-foundations',
-      'home-use-cases',
-      'home-graphjin',
+      'home-hero',
       'home-quick-install',
-      'home-code-story',
-      'home-agent-section',
-      'home-audio-section',
-      'home-optimization-section',
+      'home-foundations',
       'home-model-section',
+      'home-audio-section',
+      'home-code-story',
+      'world-flow',
+      'home-agent-section',
+      'home-optimization-section',
       'home-production-section',
+      'home-graphjin',
       'home-compiler-section',
       'home-research-section',
+      'home-use-cases',
       'home-academy-cta',
       'home-final-cta',
     ]) {

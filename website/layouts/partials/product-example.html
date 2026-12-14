@@ -1,0 +1,13 @@
+{{- $lang := .language | default "typescript" -}}
+{{- $source := highlight .code $lang "" -}}
+{{- with .literal -}}
+  {{- if not (in $source .) }}{{ errorf "Missing interactive literal %q in product example" . }}{{ end -}}
+  {{- $source = replace $source . (printf "<span data-example-literal>%s</span>" (htmlEscape .)) | safeHTML -}}
+{{- end -}}
+<figure class="code-block ticket-example" data-code-block>
+  <figcaption class="code-block-header">
+    <span class="code-block-lang">{{ $lang }} · {{ .label | default "Excerpt" }}</span>
+    <button type="button" data-copy-code class="copy-code-button" data-pagefind-ignore aria-label="Copy example code">Copy</button>
+  </figcaption>
+  <div class="code-block-body">{{ $source }}</div>
+</figure>

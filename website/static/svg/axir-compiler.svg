@@ -1,85 +1,69 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 420" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 244" role="img" aria-labelledby="title desc">
   <title id="title">AxIR compiler pipeline</title>
   <desc id="desc">TypeScript reference behavior is captured in AxIR, lowered through a core model, emitted as native packages, and verified with conformance fixtures.</desc>
   <style>
-    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
-    .ink { fill: #0a2540; }
-    .muted { fill: #61758a; }
-    .flow { fill: none; stroke: #9aa8ba; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
-    .thin { fill: none; stroke: #c8d3df; stroke-width: 1.4; stroke-linecap: round; }
-    .dash { fill: none; stroke: #bcc8d6; stroke-width: 1.4; stroke-dasharray: 5 7; }
-    .blue { fill: #067ab8; }
-    .teal { fill: #0a8f7a; }
-    .amber { fill: #a97009; }
-    .rust { fill: #b34836; }
-    .green { fill: #0a8852; }
-    .violet { fill: #635bff; }
-    .soft-blue { fill: #e7f4ff; }
-    .soft-teal { fill: #e7fbf5; }
-    .soft-amber { fill: #fff5da; }
-    .soft-rust { fill: #fff0eb; }
-    .soft-green { fill: #e9fbf2; }
-    .soft-violet { fill: #f1efff; }
-    .big { font-size: 21px; font-weight: 760; }
-    .label { font-size: 13px; font-weight: 700; }
-    .small { font-size: 10px; font-weight: 620; }
-    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; }
+    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-size: 17px; font-weight: 600; text-anchor: middle; fill: #203444; }
+    .note { font-size: 16px; font-weight: 500; fill: #536477; }
+    .blue { color: #276bb5; }
+    .green { color: #087861; }
+    .purple { color: #7751b1; }
+    .orange { color: #bb5716; }
+    .gray { color: #9aabba; }
+    rect { fill: currentColor; fill-opacity: .07; stroke: currentColor; stroke-opacity: .55; stroke-width: 1.5; }
+    path { stroke-width: 2; fill: none; stroke-linejoin: round; stroke-linecap: round; }
+    .icon, .plot { stroke: currentColor; stroke-width: 2.4; }
+    circle { fill: currentColor; }
+    .arrow, .axis { stroke: #8195a5; }
+    .arrow { marker-end: url(#tip); }
+    .grid { stroke: #8195a5; stroke-opacity: .26; stroke-dasharray: 4 6; }
     @media (prefers-color-scheme: dark) {
-      .ink { fill: #f4f7fb; }
-      .muted { fill: #aab8cb; }
-      .flow { stroke: #78879d; }
-      .thin { stroke: #34445c; }
-      .dash { stroke: #50627b; }
-      .soft-blue { fill: #10263a; }
-      .soft-teal { fill: #11342e; }
-      .soft-amber { fill: #302614; }
-      .soft-rust { fill: #351f1b; }
-      .soft-green { fill: #123323; }
-      .soft-violet { fill: #221f45; }
+      text { fill: #eff6fa; }
+      .note { fill: #bccbd8; }
+      .blue { color: #87c0ff; }
+      .purple { color: #c2a6ff; }
+      .green { color: #6bdbbc; }
+      .orange { color: #ffac72; }
     }
   </style>
   <defs>
-    <marker id="arrow-axir" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
-      <path d="M0 0 10 5 0 10Z" fill="#9aa8ba"/>
+    <marker id="tip" viewBox="0 0 10 10" markerWidth="6" markerHeight="6" refX="8" refY="5" orient="auto">
+      <path d="M2 1L7 5L2 9" stroke="#8195a5"/>
     </marker>
   </defs>
-
-  <text class="ink big" x="78" y="178">TypeScript</text>
-  <text class="mono muted" x="80" y="204">reference</text>
-  <path class="flow" marker-end="url(#arrow-axir)" d="M250 190H354"/>
-
-  <g>
-    <circle class="soft-teal" cx="398" cy="190" r="40"/>
-    <circle class="teal" cx="398" cy="190" r="8"/>
-    <text class="label" x="365" y="252" fill="#0a8f7a">AxIR</text>
+  <g transform="translate(91 54)" class="blue">
+    <rect x="-83" y="-25" width="166" height="50" rx="13"/>
+    <path class="icon" transform="translate(-71 -11) scale(.92)" d="M7 6l-6 6 6 6 M17 6l6 6-6 6 M14 3l-4 18"/>
+    <text class="label" x="15" y="6">TypeScript</text>
   </g>
-  <path class="flow" marker-end="url(#arrow-axir)" d="M440 190H546"/>
-
-  <g>
-    <circle class="soft-amber" cx="588" cy="190" r="36"/>
-    <circle class="amber" cx="588" cy="190" r="8"/>
-    <text class="label" x="564" y="252" fill="#a97009">Core</text>
+  <path class="arrow" d="M175 54H203"/>
+  <g transform="translate(280 54)" class="purple">
+    <rect x="-72" y="-25" width="144" height="50" rx="13"/>
+    <path class="icon" transform="translate(-60 -11) scale(.92)" d="M3 5h1m4 0h13 M3 12h1m4 0h13 M3 19h1m4 0h13"/>
+    <text class="label" x="15" y="6">Fixtures</text>
   </g>
-  <path class="flow" marker-end="url(#arrow-axir)" d="M626 190H728"/>
-
-  <g>
-    <circle class="soft-blue" cx="768" cy="190" r="36"/>
-    <circle class="blue" cx="768" cy="190" r="8"/>
-    <text class="label" x="746" y="252" fill="#067ab8">emit</text>
+  <path class="arrow" d="M353 54H392"/>
+  <g transform="translate(473 54)" class="green">
+    <rect x="-74" y="-25" width="148" height="50" rx="13"/>
+    <path class="icon" transform="translate(-62 -11) scale(.92)" d="M2 12l7 7L22 5"/>
+    <text class="label" x="15" y="6">Verify</text>
   </g>
-
-  <path class="dash" d="M768 230V282"/>
-  <path class="thin" d="M768 282C698 292 638 312 590 330M768 282C718 296 690 310 664 330M768 282C768 298 752 312 732 330M768 282C810 296 844 312 872 330M768 282C840 292 888 312 922 330"/>
-  <g>
-    <circle class="soft-blue" cx="590" cy="330" r="22"/><circle class="blue" cx="590" cy="330" r="5"/><text class="small" x="568" y="370" fill="#067ab8">Python</text>
-    <circle class="soft-amber" cx="664" cy="330" r="22"/><circle class="amber" cx="664" cy="330" r="5"/><text class="small" x="650" y="370" fill="#a97009">Java</text>
-    <circle class="soft-rust" cx="732" cy="330" r="22"/><circle class="rust" cx="732" cy="330" r="5"/><text class="small" x="722" y="370" fill="#b34836">C++</text>
-    <circle class="soft-green" cx="872" cy="330" r="22"/><circle class="green" cx="872" cy="330" r="5"/><text class="small" x="864" y="370" fill="#0a8852">Go</text>
-    <circle class="soft-violet" cx="922" cy="330" r="22"/><circle class="violet" cx="922" cy="330" r="5"/><text class="small" x="910" y="370" fill="#635bff">Rust</text>
+  <g transform="translate(91 185)" class="blue">
+    <rect x="-83" y="-25" width="166" height="50" rx="13"/>
+    <path class="icon" transform="translate(-71 -11) scale(.92)" d="M3 2h12l6 6v14H3z M15 2v6h6 M7 12h10 M7 16h7"/>
+    <text class="label" x="15" y="6">AxIR</text>
   </g>
-
-  <path class="flow" marker-end="url(#arrow-axir)" d="M590 330C430 354 270 328 148 282"/>
-  <circle class="soft-blue" cx="120" cy="270" r="24"/>
-  <circle class="blue" cx="120" cy="270" r="6"/>
-  <text class="label" x="74" y="322" fill="#067ab8">verify</text>
+  <path class="arrow" d="M175 185H203"/>
+  <g transform="translate(280 185)" class="purple">
+    <rect x="-72" y="-25" width="144" height="50" rx="13"/>
+    <path class="icon" transform="translate(-60 -11) scale(.92)" d="M7 6l-6 6 6 6 M17 6l6 6-6 6 M14 3l-4 18"/>
+    <text class="label" x="15" y="6">Compile</text>
+  </g>
+  <path class="arrow" d="M353 185H392"/>
+  <g transform="translate(473 185)" class="green">
+    <rect x="-74" y="-25" width="148" height="50" rx="13"/>
+    <path class="icon" transform="translate(-62 -11) scale(.92)" d="M2 4h20v5H2z M4 9v12h16V9 M10 13h4"/>
+    <text class="label" x="15" y="6">Libraries</text>
+  </g>
+  <path class="arrow" d="M473 159V85"/>
+  <text class="note" x="230" y="125">Shared behavior checks</text>
 </svg>

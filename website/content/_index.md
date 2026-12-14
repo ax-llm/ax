@@ -1,6 +1,6 @@
 ---
 title: "Ax"
-description: "Build AI features and agents with DSPy-style programming, RLM agents, and one compiled framework. Native libraries for TypeScript, Python, Java, C++, Go, and Rust."
+description: "Build AI features and agents in your app with typed model calls, workflows, agents and evaluation tools. Native libraries for TypeScript, Python, Java, C++, Go, and Rust."
 ---
 
 <!-- Shortcode calls must start at column 0: Hugo re-indents shortcode output
@@ -9,160 +9,133 @@ description: "Build AI features and agents with DSPy-style programming, RLM agen
 
 <div data-home-language-root data-active-language="typescript">
 
-<section class="home-hero">
-<div class="home-hero-copy">
-  <p class="home-kicker">DSPy-style programming. RLM-powered agents. One compiled framework.</p>
-  <h1><span class="home-h1-line">Build AI features</span> <span class="home-h1-line">and agents</span> <span class="home-h1-line">in your app.</span></h1>
-  <p class="home-lede">Define the inputs and outputs. Improve results using examples and evaluations. Build agents that work through data and tools using code. One shared framework brings it all to <strong>TypeScript, Python, Java, C++, Go, and Rust.</strong></p>
-  <div class="home-proof-row" aria-label="Ax highlights">
-    <span><i class="home-proof-dot proof-blue" aria-hidden="true"></i>Open-source AI library</span>
-    <span><i class="home-proof-dot proof-violet" aria-hidden="true"></i>Validated outputs</span>
-    <span><i class="home-proof-dot proof-teal" aria-hidden="true"></i>Cloud and local models</span>
-    <span><i class="home-proof-dot proof-green" aria-hidden="true"></i>Native in six languages</span>
-  </div>
-  <div class="home-actions">
-    <a href="/typescript/quick-start/" data-home-lang-href="quick-start/">Build your first AI feature</a>
-    <a class="home-button-secondary" href="https://github.com/ax-llm/ax">GitHub</a>
-    <div class="home-hero-stats" data-home-stats data-repo="ax-llm/ax" data-npm-package="@ax-llm/ax" aria-label="Project stats">
-      <a href="https://github.com/ax-llm/ax" hidden><strong data-stat="stars"></strong><span>GitHub stars</span></a>
-      <a href="https://www.npmjs.com/package/@ax-llm/ax" hidden><strong data-stat="downloads"></strong><span>npm downloads/week</span></a>
-    </div>
-  </div>
-  <p class="home-skills-note">Coding with AI? <a href="/typescript/skills/" data-home-lang-href="skills/">Install the Ax skills</a> — give Claude Code, Cursor, and other coding assistants the Ax API guide for your language.</p>
-</div>
-<div class="home-hero-panel" aria-label="Example AI task and result">
-  <div class="home-example-tabs" role="tablist" aria-label="Hero example">
-    <button type="button" role="tab" data-home-example-tab="classifier" aria-selected="true">Classify a review</button>
-    <button type="button" role="tab" data-home-example-tab="agent" aria-selected="false">Analyze a ledger</button>
-  </div>
-{{< home-code topics="classifier,agent" group="hero" >}}
-{{< home-output topics="classifier,agent" title="Example result" >}}
-  <p class="home-inline-note">Abridged examples. <a href="/typescript/quick-start/" data-home-lang-href="quick-start/">Run your first complete program</a> or <a href="/typescript/agents/performance/" data-home-lang-href="agents/performance/">explore the ledger audit</a>.</p>
-</div>
-</section>
+{{< home-world >}}
 
-<div class="home-language-bar" data-home-language-bar aria-label="Choose your language">
-  <span class="home-language-bar-label">Ax in your language</span>
-{{< home-language-controls variant="hero" >}}
-</div>
+{{< products >}}
 
-<div class="home-proof-strip" aria-label="Ax libraries and examples">
-  <p><strong>One framework, native in six languages.</strong> Switch the language to see the same task in its native API. Runnable examples, documentation, and package checks are maintained together.</p>
+<section class="home-section home-quick-install" aria-labelledby="quick-install" data-ticket-lab>
+<div class="home-section-heading home-section-heading-wide">
+  <p class="home-section-label">Quick start</p>
+  <h2 id="quick-install">Your first AI feature in 5 minutes.</h2>
+  <p>Turn a customer message into an order number and an issue your app can route. Try a message without an order number to see what changes.</p>
 </div>
-
-<section class="home-section home-foundations" aria-labelledby="why-ax">
-<div class="home-section-heading">
-  <p class="home-section-label">Why Ax?</p>
-  <h2 id="why-ax">Program it. Give it tools. Use it across your stack.</h2>
-  <p>Ax combines three ideas that help you grow from a first AI feature to agents working with real data.</p>
+<div class="world-start">
+<div>
+  <h3>1. Try a support ticket</h3>
+{{< ticket-lab >}}
 </div>
-<div class="home-card-grid three-up">
-  <article class="home-marketing-card" data-home-foundation="dspy">
-{{< home-icon "list-checks" "icon-violet" >}}
-    <p class="home-card-eyebrow">DSPy-style programming</p>
-    <h3>Program and improve your AI.</h3>
-    <p>Define what a task receives and returns. Ax builds the prompt, validates the response, and lets you optimize instructions and examples against your evaluations — tests that score how well the task works.</p>
-    <a class="home-card-link" href="/typescript/concepts/dspy/" data-home-lang-href="concepts/dspy/">How DSPy-style programming works</a>
-  </article>
-  <article class="home-marketing-card" data-home-foundation="rlm">
-{{< home-icon "brain" "icon-teal" >}}
-    <p class="home-card-eyebrow">RLM agents</p>
-    <h3>Give agents data they can work with.</h3>
-    <p>Following the Recursive Language Model approach, agents run small code steps to inspect data, calculate results, and use tools. Large inputs stay in the runtime; selected evidence enters the model's context.</p>
-    <a class="home-card-link" href="/typescript/agents/" data-home-lang-href="agents/">See how RLM agents work</a>
-  </article>
-  <article class="home-marketing-card" data-home-foundation="compiled">
-{{< home-icon "languages" "icon-blue" >}}
-    <p class="home-card-eyebrow">One compiled framework</p>
-    <h3>Learn once. Use it across your stack.</h3>
-    <p>One shared core brings consistent concepts and checked behavior to TypeScript, Python, Java, C++, Go, and Rust. Native libraries fit each language, so teams can use Ax in the applications they already have.</p>
-    <a class="home-card-link" href="#compiler-ir">How one framework becomes six libraries</a>
-  </article>
-</div>
-</section>
-
-<section class="home-section home-use-cases" aria-labelledby="included">
-<div class="home-section-heading">
-  <p class="home-section-label">What can you build?</p>
-  <h2 id="included">Start with something useful.</h2>
-  <p>Add one AI feature to your app, then combine it with tools and other steps as your needs grow.</p>
-</div>
-<div class="home-capability-grid">
-  <article class="home-marketing-card" data-home-use-case="extraction">{{< home-icon "file-text" "icon-teal" >}}<h3>Turn documents into usable data</h3><p>Extract names, dates, and amounts from text into fields your application can use.</p><a class="home-card-link" href="/typescript/examples/generation/" data-home-lang-href="examples/generation/">Try structured extraction</a></article>
-  <article class="home-marketing-card" data-home-use-case="classification">{{< home-icon "tags" "icon-violet" >}}<h3>Sort messages automatically</h3><p>Categorize incoming requests, customer feedback, or reviews using the labels you choose.</p><a class="home-card-link" href="/typescript/quick-start/" data-home-lang-href="quick-start/">Build a classifier</a></article>
-  <article class="home-marketing-card" data-home-use-case="answers">{{< home-icon "message-circle" "icon-green" >}}<h3>Answer questions using your content</h3><p>Give the model relevant documents and a question to build an assistant for your own content.</p><a class="home-card-link" href="/typescript/examples/generation/" data-home-lang-href="examples/generation/">Explore question answering</a></article>
-  <article class="home-marketing-card" data-home-use-case="agents">{{< home-icon "bot" "icon-blue" >}}<h3>Build assistants that use your tools</h3><p>Let an agent look up information, calculate results, and work through several steps to answer a request.</p><a class="home-card-link" href="/typescript/agents/micro/" data-home-lang-href="agents/micro/">Build your first agent</a></article>
-  <article class="home-marketing-card home-audio-card" data-home-use-case="voice">{{< home-icon "activity" "icon-amber" >}}<h3>Add voice to your app</h3><p>Turn recordings into text, generate spoken responses, or add a voice conversation.</p><a class="home-card-link" href="/typescript/examples/#llm-media" data-home-lang-href="examples/#llm-media">Explore voice examples</a></article>
-  <article class="home-marketing-card" data-home-use-case="workflows">{{< home-icon "list-checks" "icon-teal" >}}<h3>Automate a sequence of tasks</h3><p>Extract information, analyze it, and produce a report. Use workflows to connect steps, branches, and parallel work.</p><a class="home-card-link" href="/typescript/subsystems/flow/" data-home-lang-href="subsystems/flow/">Build a workflow</a></article>
-</div>
-</section>
-
-<section id="graphjin" class="home-section home-graphjin" aria-labelledby="graphjin-title">
-<div class="home-graphjin-header">
-  <div class="home-graphjin-heading">
-    <p class="home-section-label">AI for your databases</p>
-    <h2 id="graphjin-title">Connect your databases to AI with GraphJin.</h2>
-    <p>Ask questions across your databases in plain English. GraphJin connects the data and enforces configured access rules; its built-in agent uses Ax to investigate questions and assemble answers.</p>
-  </div>
-  <div class="home-actions home-graphjin-actions">
-    <a href="https://graphjin.com/start/demos/">Try GraphJin with sample data</a>
-    <a class="home-button-secondary" href="https://graphjin.com/agentic/server-agent/">How GraphJin uses Ax</a>
-  </div>
-</div>
-<p class="home-inline-note">Already using Claude Code? These commands connect it to a GraphJin demo with sample data. Connecting your own databases requires a separate GraphJin configuration.</p>
-<div class="home-graphjin-demo">
-  <div class="home-graphjin-command-row" aria-label="GraphJin setup commands">
-    <div class="home-graphjin-command" aria-label="Install GraphJin"><span>$</span><code><span class="home-install-command">npm install -g graphjin</span></code></div>
-    <div class="home-graphjin-command" aria-label="Add GraphJin as an MCP server"><span>$</span><code><span class="home-install-command">claude mcp add graphjin -- graphjin mcp --demo</span></code></div>
-  </div>
-  <div class="home-graphjin-terminal" aria-label="GraphJin demo conversation">
-    <div class="home-panel-title">Example question and answer</div>
-<pre><code>Q: which customers churned last month,
-   and what did they have in common?&#10;
-A: 9 of 12 churned accounts were on the Starter plan.
-   7 opened a support ticket in their final 30 days.
-   Median tenure: 4 months.</code></pre>
-  </div>
-</div>
-<div class="home-graphjin-status">
-  <span aria-hidden="true"></span>
-  <p>Queries checked against the schema · configured access rules enforced</p>
-  <a href="https://github.com/dosco/graphjin">GraphJin source code</a>
-</div>
-<div class="home-graphjin-proof">
-  <div class="home-graphjin-proof-heading">
-    <p class="home-section-label">Proof, in public</p>
-    <h3>DeepORG benchmark</h3>
-    <a href="https://graphjin.com/benchmark/">Read the published results</a>
-  </div>
-  <p class="home-inline-note">GraphJin publishes task results, costs, and safety checks with the models and methodology used. Read the current report to see what was tested.</p>
-</div>
-</section>
-
-<section class="home-section home-quick-install" aria-labelledby="quick-install">
-<div class="home-section-heading">
-  <p class="home-section-label">Get started</p>
-  <h2 id="quick-install">Quick install</h2>
-  <p>Pick your language and install its native library. The quick start walks you through setting a model API key and running your first program.</p>
-</div>
-<div class="home-quick-install-bar">
+<div class="world-install">
+  <h3>2. Build it in your language</h3>
+  <div class="home-quick-install-bar">
 {{< home-language-controls >}}
-</div>
+    <label class="ticket-provider"><span class="sr-only">Model provider</span>
+      <select data-example-provider>
+        <option value="openai" data-key="OPENAI_API_KEY">OpenAI</option>
+        <option value="google-gemini" data-key="GOOGLE_API_KEY">Gemini</option>
+        <option value="anthropic" data-key="ANTHROPIC_API_KEY">Anthropic</option>
+      </select>
+    </label>
+  </div>
 {{< home-install >}}
-<p class="home-inline-note"><a href="/typescript/quick-start/" data-home-lang-href="quick-start/">Set up your API key and run the first example</a>.</p>
+  <div class="home-hero-panel" aria-label="Ticket code">
+    <div class="world-example-controls">
+      <div class="home-example-tabs" role="group" aria-label="Code to display">
+        <button type="button" data-home-example-tab="ticket" aria-pressed="true">Snippet</button>
+        <button type="button" data-home-example-tab="complete" aria-pressed="false">Full runnable code</button>
+      </div>
+      <a href="/typescript/quick-start/" data-home-lang-href="quick-start/">Setup guide →</a>
+    </div>
+{{< ticket-code >}}
+  </div>
+</div>
+</div>
+<details class="world-more"><summary>Using Claude Code, Cursor, or another coding assistant?</summary>
 <div class="home-agent-strip">
-  <h3>Help your coding agent write Ax</h3>
-  <p>Ax includes <strong>skills</strong>: instruction files that give Claude Code, Cursor, and other coding assistants the API guide and examples for your chosen language. Install them alongside Ax to help your assistant use the library.</p>
+  <p>Give your coding assistant the Ax API guide and examples for your language.</p>
 {{< home-install field="skillsCommand" class="home-install-skills" label="Install Ax agent skills" >}}
   <a class="home-agent-strip-link" href="/typescript/skills/" data-home-lang-href="skills/">Browse agent skills</a>
 </div>
+</details>
 </section>
 
+<section class="home-section home-foundations" aria-labelledby="why-ax">
+<div class="home-section-heading">
+  <p class="home-section-label">Next steps</p>
+  <h2 id="why-ax">What can you build from here?</h2>
+</div>
+<nav class="ticket-next" aria-label="Extend the ticket example">
+  <a href="/products/agents/"><img width="76" height="76" src="/products/agents.webp" alt="" loading="lazy"><span><strong>Add tools →</strong>Let an agent look up the order and check stock.</span></a>
+  <a href="/products/workflows/"><img width="76" height="76" src="/products/workflows.webp" alt="" loading="lazy"><span><strong>Build a workflow →</strong>Check inventory and the return policy in parallel.</span></a>
+  <a href="/products/optimization/"><img width="76" height="76" src="/products/optimization.webp" alt="" loading="lazy"><span><strong>Improve accuracy →</strong>Test delivery promises against real customer requests.</span></a>
+</nav>
+</section>
+
+<div class="home-guides">
+<details class="world-more"><summary>Providers and model capabilities</summary>
+<section class="home-section home-model-section" aria-labelledby="use-any-model">
+<div class="home-section-heading">
+  <p class="home-section-label">LLM providers</p>
+  <h2 id="use-any-model">Use each model’s native features.</h2>
+  <p>Use <code>ai()</code> to connect to a hosted model or a local endpoint. Choose OpenAI for a realtime voice conversation, Gemini to reuse cached context, or Claude to control how much thinking a task gets. Check feature support for your chosen model and SDK.</p>
+  <p>For yes or no questions and classification, <strong>Typesafe’s Jev models</strong> can return probabilities alongside decisions. <a href="/typescript/subsystems/ai/#typesafe-jev" data-home-lang-href="subsystems/ai/#typesafe-jev">Explore Jev support and examples</a>.</p>
+</div>
+<div class="home-provider-layout home-provider-layout-simple">
+  <div>
+    <div class="home-provider-strip" aria-label="Supported provider examples">
+      <span>OpenAI</span>
+      <span>Claude</span>
+      <span>Gemini</span>
+      <span>Typesafe / Jev</span>
+      <span>OpenAI-compatible</span>
+      <span>Local</span>
+    </div>
+{{< home-code topic="provider" group="provider" compact="true" label="Provider setup" >}}
+    <p class="home-inline-note">Need routing, embeddings, audio, or context caching? <a href="/typescript/concepts/llms/" data-home-lang-href="concepts/llms/">Read the LLM guide</a>.</p>
+  </div>
+  <div class="home-provider-visual">
+{{< svg "provider-router" "Provider router map" >}}
+  </div>
+</div>
+</section>
+
+</details>
+<details class="world-more"><summary>Voice, transcription and realtime audio</summary>
+<section class="home-section home-audio-section" aria-labelledby="audio">
+<div class="home-section-heading">
+  <p class="home-section-label">Audio</p>
+  <h2 id="audio">Build text, voice, and realtime AI apps.</h2>
+  <p>Turn recordings into transcripts, generate spoken responses, or build a voice conversation. Choose a model and audio API that support the experience you need.</p>
+</div>
+<div class="home-resource-row home-resource-row-tight">
+  <div>
+    <h3>Choose what your app needs to hear or say.</h3>
+    <ul class="home-method-list">
+      <li><code>ai.transcribe(...)</code> for batch speech-to-text.</li>
+      <li><code>ai.speak(...)</code> for batch text-to-speech.</li>
+      <li><code>speech:audio</code> for a program that returns generated speech alongside other fields.</li>
+      <li><code>.chat()</code> audio config for conversational or realtime audio turns.</li>
+      <li>Agents can transcribe audio inputs and work with the resulting text.</li>
+    </ul>
+    <p><a href="/typescript/concepts/llms/" data-home-lang-href="concepts/llms/">Read the LLM guide</a> or <a href="/typescript/examples/#llm-media" data-home-lang-href="examples/#llm-media">open media examples</a>.</p>
+  </div>
+  <div>
+{{< home-code topic="audio" group="audio" >}}
+  </div>
+</div>
+<div class="home-card-grid three-up">
+  <article class="home-marketing-card">{{< home-icon "activity" "icon-blue" >}}<h3>Transcribe and speak</h3><p>Turn a recording into text or generate an audio file from a written response.</p></article>
+  <article class="home-marketing-card">{{< home-icon "message-circle" "icon-teal" >}}<h3>Conversational audio</h3><p>Build a spoken conversation using a provider’s supported audio chat or realtime API.</p></article>
+  <article class="home-marketing-card">{{< home-icon "brain" "icon-green" >}}<h3>Agent audio</h3><p>Give an agent a recording to work from and return a spoken response.</p></article>
+</div>
+</section>
+</details>
+
+<details class="world-more"><summary>Signatures and validation</summary>
 <section class="home-section home-code-story home-chapter-start" aria-labelledby="why-signatures">
 <div class="home-section-heading">
   <p class="home-section-label">Your first AI call · DSPy</p>
   <h2 id="why-signatures">Describe the input and output. Ax handles the model call.</h2>
-  <p>A signature is a short description of the inputs you provide and the outputs you want. In the review example, text goes in and a sentiment label comes back. This is the DSPy-style starting point: define the task, then test and improve how it performs.</p>
+  <p>A signature is a short description of the inputs you provide and the outputs you want. In the ticket example, text goes in and an order number and issue come back. Ax extends DSPy signatures with constraints, nested fields and multimodal inputs.</p>
 </div>
 <div class="home-resource-row home-resource-row-tight">
   <div>
@@ -206,6 +179,8 @@ A: 9 of 12 churned accounts were on the Starter plan.
 </div>
 </section>
 
+</details>
+<details class="world-more"><summary>Eight examples of typed inputs and outputs</summary>
 <section class="home-section" aria-labelledby="declare-capabilities">
 <div class="home-section-heading">
   <p class="home-section-label">Patterns</p>
@@ -239,17 +214,36 @@ A: 9 of 12 churned accounts were on the Starter plan.
   </article>
 </div>
 </section>
+</details>
 
-<section class="home-section home-agent-section home-chapter-start" aria-labelledby="agents-that-work">
+<details class="world-more"><summary>Workflows and business rules</summary>
+<section class="home-section world-flow" aria-labelledby="workflows">
+<div class="home-section-heading">
+  <p class="home-section-label">AxFlow</p>
+  <h2 id="workflows">Keep business rules in code.</h2>
+  <p>Let a model read the message. Use ordinary code to decide which orders qualify for a replacement. AxFlow connects those steps and can run independent checks in parallel.</p>
+</div>
+<ol class="world-route">
+  <li><strong>AxGen</strong>Extract the order number</li>
+  <li><strong>AxFlow</strong>Check the return policy</li>
+  <li><strong>AxAgent</strong>Find a delivery option</li>
+  <li><strong>AxGen</strong>Draft a reply for approval</li>
+</ol>
+<a href="/typescript/subsystems/flow/" data-home-lang-href="subsystems/flow/">Build a workflow →</a>
+</section>
+
+</details>
+<details class="world-more"><summary>Agents, tools and memory</summary>
+<section class="home-section home-agent-section home-chapter-start" data-home-foundation="rlm" aria-labelledby="agents-that-work">
 <div class="home-section-heading home-agent-heading">
-  <p class="home-section-label">Agents · RLM</p>
+  <p class="home-section-label">AxAgent · Recursive Language Models</p>
   <h2 id="agents-that-work">Build agents that work through data and tools.</h2>
-  <p>An agent works through a task over several steps. Ax uses the RLM approach: the agent writes and runs code against data and tools, then uses the results to decide what to do next. Large inputs can stay in its runtime session, with selected evidence passed to the model.</p>
+  <p>An agent works through a task over several steps. With the RLM approach, the agent writes and runs code against data and tools, then uses the results to decide what to do next. Large inputs can stay in its runtime session, with selected evidence passed to the model.</p>
   <p>Try the <a href="https://github.com/ax-llm/ax/blob/main/src/examples/agent-grounded-audit.ts">grounded-audit example</a>: an agent audits a 250-row ledger and checks its totals and flagged transactions against an answer calculated in ordinary code. The published results describe this specific task and the models tested. <a href="/typescript/agents/performance/" data-home-lang-href="agents/performance/">See the measurements</a>.</p>
 </div>
 <div class="home-card-grid three-up home-agent-tier-grid">
   <article class="home-marketing-card home-agent-tier-card">{{< home-icon "zap" "icon-blue" >}}<h3>Answer using a few tools <span>Micro agents</span></h3><p>Start with a small task, the functions it needs, and the fields you want in the reply.</p><p><a href="/typescript/agents/micro/" data-home-lang-href="agents/micro/">Micro agents</a></p></article>
-  <article class="home-marketing-card home-agent-tier-card">{{< home-icon "bot" "icon-teal" >}}<h3>Coordinate tools and specialists <span>Standard agents</span></h3><p>Let an agent find relevant tools, delegate work to specialist agents, and ask for clarification.</p><p><a href="/typescript/agents/standard/" data-home-lang-href="agents/standard/">Standard agents</a></p></article>
+  <article class="home-marketing-card home-agent-tier-card">{{< home-icon "tools" "icon-teal" >}}<h3>Coordinate tools and specialists <span>Standard agents</span></h3><p>Let an agent find relevant tools, delegate work to specialist agents, and ask for clarification.</p><p><a href="/typescript/agents/standard/" data-home-lang-href="agents/standard/">Standard agents</a></p></article>
   <article class="home-marketing-card home-agent-tier-card">{{< home-icon "brain" "icon-green" >}}<h3>Work through larger tasks <span>Long-horizon agents</span></h3><p>Keep useful state, memory, and instructions available as an agent works through a longer job.</p><p><a href="/typescript/agents/long-horizon/" data-home-lang-href="agents/long-horizon/">Long-horizon agents</a></p></article>
 </div>
 <div class="home-agent-code">
@@ -303,85 +297,37 @@ A: 9 of 12 churned accounts were on the Starter plan.
   <a class="home-button-secondary" href="/typescript/concepts/optimization/" data-home-lang-href="concepts/optimization/">Optimization guide</a>
 </div>
 </section>
-
-<section class="home-section home-audio-section" aria-labelledby="audio">
-<div class="home-section-heading">
-  <p class="home-section-label">Audio</p>
-  <h2 id="audio">Build text, voice, and realtime AI apps.</h2>
-  <p>Turn recordings into transcripts, generate spoken responses, or build a voice conversation. Choose a model and audio API that support the experience you need.</p>
+</details>
 </div>
-<div class="home-resource-row home-resource-row-tight">
-  <div>
-    <h3>Choose what your app needs to hear or say.</h3>
-    <ul class="home-method-list">
-      <li><code>ai.transcribe(...)</code> for batch speech-to-text.</li>
-      <li><code>ai.speak(...)</code> for batch text-to-speech.</li>
-      <li><code>speech:audio</code> for a program that returns generated speech alongside other fields.</li>
-      <li><code>.chat()</code> audio config for conversational or realtime audio turns.</li>
-      <li>Agents can transcribe audio inputs and work with the resulting text.</li>
-    </ul>
-    <p><a href="/typescript/concepts/llms/" data-home-lang-href="concepts/llms/">Read the LLM guide</a> or <a href="/typescript/examples/#llm-media" data-home-lang-href="examples/#llm-media">open media examples</a>.</p>
-  </div>
-  <div>
-{{< home-code topic="audio" group="audio" >}}
-  </div>
-</div>
-<div class="home-card-grid three-up">
-  <article class="home-marketing-card">{{< home-icon "activity" "icon-blue" >}}<h3>Transcribe and speak</h3><p>Turn a recording into text or generate an audio file from a written response.</p></article>
-  <article class="home-marketing-card">{{< home-icon "message-circle" "icon-teal" >}}<h3>Conversational audio</h3><p>Build a spoken conversation using a provider’s supported audio chat or realtime API.</p></article>
-  <article class="home-marketing-card">{{< home-icon "brain" "icon-green" >}}<h3>Agent audio</h3><p>Give an agent a recording to work from and return a spoken response.</p></article>
-</div>
-</section>
 
 <section class="home-section home-optimization-section" aria-labelledby="optimize-frontiers">
 <div class="home-section-heading">
-  <p class="home-section-label">Improve with evaluations · DSPy</p>
-  <h2 id="optimize-frontiers">Improve your AI against examples of good results.</h2>
-  <p>Give Ax example tasks and a way to score the results. Its optimizers test changes to instructions and examples so you can compare answer quality, speed, and cost. This is the next step in DSPy-style programming: improve the program against evaluations you control.</p>
+  <p class="home-section-label">Optimization · GEPA</p>
+  <h2 id="optimize-frontiers">Did the new prompt actually help?</h2>
+  <p>The customer asked for delivery <strong>before Friday</strong>. Try both instructions and see which one keeps that promise.</p>
 </div>
+{{< score-replies >}}
+<p>Ax can run this experiment for you. Its GEPA optimizer uses failed cases to propose and test new instructions. <a href="/products/optimization/">See how optimization works →</a></p>
+<details class="world-more"><summary>Compare accuracy, latency and cost</summary>
 <div class="home-resource-row home-resource-row-tight">
   <div>
     <h3>Choose the results that fit your app.</h3>
-    <p>GEPA searches for useful tradeoffs rather than one score alone. Compare the candidates, evaluate the one you choose on fresh tasks, and save its configuration for reuse. Optimization is an explicit training step; it does not happen automatically on every request.</p>
+    <p>Compare accuracy, cost and latency on held-out cases, then test the winner on fresh examples. Save the version you want to ship. Tuning happens separately from production requests.</p>
     <p><a href="/typescript/concepts/optimization/" data-home-lang-href="concepts/optimization/">Read optimization docs</a> or <a href="/typescript/api/optimize/" data-home-lang-href="api/optimize/">open the optimize API</a>.</p>
   </div>
   <div>
 {{< svg "pareto-frontier" "GEPA Pareto frontier" >}}
   </div>
 </div>
-</section>
-
-<section class="home-section home-model-section" aria-labelledby="use-any-model">
-<div class="home-section-heading">
-  <p class="home-section-label">LLM providers</p>
-  <h2 id="use-any-model">Choose the model that fits your app.</h2>
-  <p>Use OpenAI, Claude, Gemini, or a supported local model through <code>ai()</code>. Keep your task’s inputs and outputs while trying different models. Available features, such as voice, depend on the provider.</p>
-  <p>Ax also supports <strong>Typesafe’s Jev models in TypeScript</strong> for yes/no decisions and classification, with a native client for scoring and probabilities. <a href="/typescript/subsystems/ai/#typesafe-jev" data-home-lang-href="subsystems/ai/#typesafe-jev">Explore Jev support and examples</a>.</p>
-</div>
-<div class="home-provider-layout home-provider-layout-simple">
-  <div>
-    <div class="home-provider-strip" aria-label="Supported provider examples">
-      <span>OpenAI</span>
-      <span>Claude</span>
-      <span>Gemini</span>
-      <span>Typesafe / Jev · TypeScript</span>
-      <span>OpenAI-compatible</span>
-      <span>Local</span>
-    </div>
-{{< home-code topic="provider" group="provider" compact="true" label="Provider setup" >}}
-    <p class="home-inline-note">Need routing, embeddings, audio, or context caching? <a href="/typescript/concepts/llms/" data-home-lang-href="concepts/llms/">Read the LLM guide</a>.</p>
-  </div>
-  <div class="home-provider-visual">
-{{< svg "provider-router" "Provider router map" >}}
-  </div>
-</div>
+<p class="home-inline-note"><a href="https://github.com/ax-llm/ax/blob/main/src/examples/typescript/optimization/gepa-optimization.ts">Run the GEPA email classifier</a> to measure the original and tuned prompts on the same three validation messages. This small example demonstrates the measurement method.</p>
+</details>
 </section>
 
 <section class="home-section home-production-section" aria-labelledby="production-ready">
 <div class="home-section-heading">
-  <p class="home-section-label">Understand your app in production</p>
+  <p class="home-section-label">Production</p>
   <h2 id="production-ready">See what happened and what it cost.</h2>
-  <p>Follow model calls and tool use, investigate errors, and track response times and estimated costs. Ax integrates with OpenTelemetry so you can inspect AI work alongside the rest of your application.</p>
+  <p>Follow a request from the first model call to the last tool result. OpenTelemetry traces show where time went, what failed and how many tokens each step used.</p>
 </div>
 <div class="home-stats" aria-label="Ax production highlights">
   <div><strong>1000+</strong><span>tests</span></div>
@@ -389,6 +335,7 @@ A: 9 of 12 churned accounts were on the Starter plan.
   <div><strong>15+</strong><span>LLM providers</span></div>
   <div><strong>6</strong><span>languages</span></div>
 </div>
+<details class="world-more"><summary>Tracing, costs, reliability and controls</summary>
 <div class="home-card-grid production-grid">
   <article class="home-marketing-card">{{< home-icon "activity" "icon-blue" >}}<h3>Follow a request</h3><p>OpenTelemetry traces connect model calls, tool calls, and agent steps.</p></article>
   <article class="home-marketing-card">{{< home-icon "bar-chart" "icon-teal" >}}<h3>Spot slow or failing steps</h3><p>Track response times, token usage, and errors as your app runs.</p></article>
@@ -408,8 +355,54 @@ A: 9 of 12 churned accounts were on the Starter plan.
 {{< svg "production-loop" "Production telemetry loop" >}}
   </div>
 </div>
+</details>
 </section>
 
+<section id="graphjin" class="home-section home-graphjin" aria-labelledby="graphjin-title">
+<div class="home-graphjin-header">
+  <div class="home-graphjin-heading">
+    <p class="home-section-label">Built with Ax</p>
+    <h2 id="graphjin-title">Connect your databases to AI with GraphJin.</h2>
+    <p>GraphJin uses an Ax agent to answer questions across databases while enforcing your access rules.</p>
+  </div>
+  <div class="home-actions home-graphjin-actions">
+    <a href="https://graphjin.com/start/demos/">Try the demo</a>
+    <a class="home-button-secondary" href="https://graphjin.com/agentic/server-agent/">How GraphJin uses Ax</a>
+  </div>
+</div>
+<details class="world-more"><summary>Connect Claude Code and explore the benchmark</summary>
+<p class="home-inline-note">These commands connect Claude Code to sample data. Your own databases need a separate GraphJin configuration.</p>
+<div class="home-graphjin-demo">
+  <div class="home-graphjin-command-row" aria-label="GraphJin setup commands">
+    <div class="home-graphjin-command" aria-label="Install GraphJin"><span>$</span><code><span class="home-install-command">npm install -g graphjin</span></code></div>
+    <div class="home-graphjin-command" aria-label="Add GraphJin as an MCP server"><span>$</span><code><span class="home-install-command">claude mcp add graphjin -- graphjin mcp --demo</span></code></div>
+  </div>
+  <div class="home-graphjin-terminal" aria-label="GraphJin demo conversation">
+    <div class="home-panel-title">Example question and answer</div>
+<pre><code>Q: which customers churned last month,
+   and what did they have in common?&#10;
+A: 9 of 12 churned accounts were on the Starter plan.
+   7 opened a support ticket in their final 30 days.
+   Median tenure: 4 months.</code></pre>
+  </div>
+</div>
+<div class="home-graphjin-status">
+  <span aria-hidden="true"></span>
+  <p>Queries checked against the schema · configured access rules enforced</p>
+  <a href="https://github.com/dosco/graphjin">GraphJin source code</a>
+</div>
+<div class="home-graphjin-proof">
+  <div class="home-graphjin-proof-heading">
+    <p class="home-section-label">Proof, in public</p>
+    <h3>DeepORG benchmark</h3>
+    <a href="https://graphjin.com/benchmark/">Read the published results</a>
+  </div>
+  <p class="home-inline-note">GraphJin publishes task results, costs, and safety checks with the models and methodology used. Read the current report to see what was tested.</p>
+</div>
+</details>
+</section>
+
+<details class="world-more"><summary>How AxIR builds and checks native packages</summary>
 <section class="home-section home-compiler-section" aria-labelledby="compiler-ir">
 <div class="home-section-heading">
   <p class="home-section-label">AxIR compiler</p>
@@ -438,19 +431,21 @@ A: 9 of 12 churned accounts were on the Starter plan.
 </div>
 {{< backend-badges >}}
 </section>
+</details>
 
 <section class="home-section home-research-section" aria-labelledby="research">
 <div class="home-section-heading home-section-heading-wide">
   <p class="home-section-label">The ideas behind it</p>
-  <h2 id="research">Built on DSPy, GEPA, ACE, RLM, and PEEK.</h2>
-  <p>Explore the papers behind the programming model, optimization, and agents you have seen on this page. Each link connects a research idea to the part of Ax that puts it to work.</p>
+  <h2 id="research">From research to production.</h2>
+  <p><a href="/products/generation/">DSPy</a> inspired the signature you used to read the ticket. <a href="/products/agents/">Recursive Language Models</a> let an agent inspect inventory in code. <a href="/products/optimization/">GEPA</a> helps improve the delivery instructions.</p>
 </div>
+<details class="world-more"><summary>Explore six research papers and their uses in Ax</summary>
 <div class="home-research-list home-research-compact">
   <article class="home-paper-item">
     <div class="paper-item-main">
       <div class="paper-title-row"><span class="paper-logo-mark paper-logo-arxiv" aria-label="arXiv"><span>ar</span><strong>X</strong><span>iv</span></span><h3><a href="https://arxiv.org/abs/2310.03714">DSPy: Compiling Declarative Language Model Calls into Self-Improving Pipelines</a></h3></div>
       <p class="paper-authors">Omar Khattab et al.</p>
-      <p>Declarative modules, signatures, examples, and self-improving LLM pipelines shape Ax's programming model.</p>
+      <p>Give a model call named inputs and typed outputs. <a href="/typescript/concepts/dspy/" data-home-lang-href="concepts/dspy/">Program with DSPy →</a></p>
     </div>
     <div class="paper-item-meta">
       <a class="paper-arxiv-link" href="https://arxiv.org/abs/2310.03714">arXiv 2310.03714</a>
@@ -461,7 +456,7 @@ A: 9 of 12 churned accounts were on the Starter plan.
     <div class="paper-item-main">
       <div class="paper-title-row"><span class="paper-logo-mark paper-logo-arxiv" aria-label="arXiv"><span>ar</span><strong>X</strong><span>iv</span></span><h3><a href="https://arxiv.org/abs/2312.13382">DSPy Assertions: Computational Constraints for Self-Refining Language Model Pipelines</a></h3></div>
       <p class="paper-authors">Arnav Singhvi et al.</p>
-      <p>Constraints, validation, and self-refinement inform Ax signatures, schemas, retry feedback, and output reliability.</p>
+      <p>Validate the shape of an answer and send feedback when it fails. <a href="/typescript/concepts/signatures/" data-home-lang-href="concepts/signatures/">Define a signature →</a></p>
     </div>
     <div class="paper-item-meta">
       <a class="paper-arxiv-link" href="https://arxiv.org/abs/2312.13382">arXiv 2312.13382</a>
@@ -472,7 +467,7 @@ A: 9 of 12 churned accounts were on the Starter plan.
     <div class="paper-item-main">
       <div class="paper-title-row"><span class="paper-logo-mark paper-logo-arxiv" aria-label="arXiv"><span>ar</span><strong>X</strong><span>iv</span></span><h3><a href="https://arxiv.org/abs/2507.19457">GEPA: Reflective Prompt Evolution Can Outperform Reinforcement Learning</a></h3></div>
       <p class="paper-authors">Lakshya A. Agrawal et al.</p>
-      <p>Reflective prompt evolution and Pareto tradeoffs map directly to Ax optimization for generators, flows, and agents.</p>
+      <p>Use scored examples to improve instructions for a generator, flow or agent. <a href="/typescript/concepts/optimization/" data-home-lang-href="concepts/optimization/">Tune a program →</a></p>
     </div>
     <div class="paper-item-meta">
       <a class="paper-arxiv-link" href="https://arxiv.org/abs/2507.19457">arXiv 2507.19457</a>
@@ -483,7 +478,7 @@ A: 9 of 12 churned accounts were on the Starter plan.
     <div class="paper-item-main">
       <div class="paper-title-row"><span class="paper-logo-mark paper-logo-arxiv" aria-label="arXiv"><span>ar</span><strong>X</strong><span>iv</span></span><h3><a href="https://arxiv.org/abs/2510.04618">Agentic Context Engineering: Evolving Contexts for Self-Improving Language Models</a></h3></div>
       <p class="paper-authors">Qizheng Zhang et al.</p>
-      <p>Evolving context playbooks via generation, reflection, and curation map to Ax's ACE optimizer for agents and programs.</p>
+      <p>Keep useful lessons from previous attempts in a playbook. <a href="/typescript/concepts/playbook/" data-home-lang-href="concepts/playbook/">Explore playbooks →</a></p>
     </div>
     <div class="paper-item-meta">
       <a class="paper-arxiv-link" href="https://arxiv.org/abs/2510.04618">arXiv 2510.04618</a>
@@ -494,7 +489,7 @@ A: 9 of 12 churned accounts were on the Starter plan.
     <div class="paper-item-main">
       <div class="paper-title-row"><span class="paper-logo-mark paper-logo-arxiv" aria-label="arXiv"><span>ar</span><strong>X</strong><span>iv</span></span><h3><a href="https://arxiv.org/abs/2512.24601">Recursive Language Models</a></h3></div>
       <p class="paper-authors">Alex L. Zhang, Tim Kraska, Omar Khattab.</p>
-      <p>External runtime loops and recursive model calls inform AxAgent's runtime state, execution boundary, and small-context turns.</p>
+      <p>Let an agent use code to inspect a large dataset in small pieces. <a href="/typescript/agents/performance/" data-home-lang-href="agents/performance/">Try the ledger audit →</a></p>
     </div>
     <div class="paper-item-meta">
       <a class="paper-arxiv-link" href="https://arxiv.org/abs/2512.24601">arXiv 2512.24601</a>
@@ -505,7 +500,7 @@ A: 9 of 12 churned accounts were on the Starter plan.
     <div class="paper-item-main">
       <div class="paper-title-row"><span class="paper-logo-mark paper-logo-arxiv" aria-label="arXiv"><span>ar</span><strong>X</strong><span>iv</span></span><h3><a href="https://arxiv.org/abs/2605.19932">PEEK: Context Map as an Orientation Cache for Long-Context LLM Agents</a></h3></div>
       <p class="paper-authors">Zhuohan Gu et al.</p>
-      <p>Persistent context maps and orientation caches are the product instinct behind Ax memory, skills, and context management.</p>
+      <p>Improve context management by keeping a map of the information an agent may need again. <a href="/typescript/agents/long-horizon/" data-home-lang-href="agents/long-horizon/">Build a long-running agent →</a></p>
     </div>
     <div class="paper-item-meta">
       <a class="paper-arxiv-link" href="https://arxiv.org/abs/2605.19932">arXiv 2605.19932</a>
@@ -513,10 +508,31 @@ A: 9 of 12 churned accounts were on the Starter plan.
     </div>
   </article>
 </div>
+<div class="world-decision"><h3>Decision models as programming primitives</h3>
+<p>For a choice like “Is this item damaged?”, use a decision model to return a boolean or a class. Keep a generative model for the written reply. <a href="/typescript/subsystems/ai/#typesafe-jev" data-home-lang-href="subsystems/ai/#typesafe-jev">Explore Jev</a> or <a href="https://github.com/ax-llm/ax/blob/main/src/examples/typescript/flows/decision-routing.ts">see the TypeScript routing example</a>.</p></div>
+</details>
 <div class="home-actions home-section-actions">
   <a href="/research/">Read the research map</a>
 </div>
 </section>
+
+<details class="world-more"><summary>More things you can build</summary>
+<section class="home-section home-use-cases" aria-labelledby="included">
+<div class="home-section-heading">
+  <p class="home-section-label">What can you build?</p>
+  <h2 id="included">Start with something useful.</h2>
+  <p>Add one AI feature to your app, then combine it with tools and other steps as your needs grow.</p>
+</div>
+<div class="home-capability-grid">
+  <article class="home-marketing-card" data-home-use-case="extraction">{{< home-icon "file-text" "icon-teal" >}}<h3>Turn documents into usable data</h3><p>Extract names, dates, and amounts from text into fields your application can use.</p><a class="home-card-link" href="/typescript/examples/generation/" data-home-lang-href="examples/generation/">Try structured extraction</a></article>
+  <article class="home-marketing-card" data-home-use-case="classification">{{< home-icon "tags" "icon-violet" >}}<h3>Sort messages automatically</h3><p>Categorize incoming requests, customer feedback, or reviews using the labels you choose.</p><a class="home-card-link" href="/typescript/quick-start/" data-home-lang-href="quick-start/">Build a classifier</a></article>
+  <article class="home-marketing-card" data-home-use-case="answers">{{< home-icon "message-circle" "icon-green" >}}<h3>Answer questions using your content</h3><p>Give the model relevant documents and a question to build an assistant for your own content.</p><a class="home-card-link" href="/typescript/examples/generation/" data-home-lang-href="examples/generation/">Explore question answering</a></article>
+  <article class="home-marketing-card" data-home-use-case="agents">{{< home-icon "tools" "icon-blue" >}}<h3>Build assistants that use your tools</h3><p>Let an agent look up information, calculate results, and work through several steps to answer a request.</p><a class="home-card-link" href="/typescript/agents/micro/" data-home-lang-href="agents/micro/">Build your first agent</a></article>
+  <article class="home-marketing-card home-audio-card" data-home-use-case="voice">{{< home-icon "activity" "icon-amber" >}}<h3>Add voice to your app</h3><p>Turn recordings into text, generate spoken responses, or add a voice conversation.</p><a class="home-card-link" href="/typescript/examples/#llm-media" data-home-lang-href="examples/#llm-media">Explore voice examples</a></article>
+  <article class="home-marketing-card" data-home-use-case="workflows">{{< home-icon "list-checks" "icon-teal" >}}<h3>Automate a sequence of tasks</h3><p>Extract information, analyze it, and produce a report. Use workflows to connect steps, branches, and parallel work.</p><a class="home-card-link" href="/typescript/subsystems/flow/" data-home-lang-href="subsystems/flow/">Build a workflow</a></article>
+</div>
+</section>
+</details>
 
 <section class="home-section home-academy-cta" aria-labelledby="home-academy-title">
 <article class="home-editorial-callout">
@@ -524,7 +540,7 @@ A: 9 of 12 churned accounts were on the Starter plan.
   <div class="home-editorial-callout-copy">
     <p class="home-section-label">Ax Academy</p>
     <h2 id="home-academy-title">Learn Ax step by step.</h2>
-    <p>A free course in your browser, with short lessons, practice exercises, and review tailored to what you need next. Take it one lesson at a time; the full course is about six hours.</p>
+    <p>Practice with short, free lessons in your browser. The full course takes about six hours.</p>
   </div>
   <div class="home-actions home-editorial-callout-actions"><a href="/typescript/academy/" data-home-lang-href="academy/">Start Ax Academy</a></div>
 </article>
@@ -532,18 +548,19 @@ A: 9 of 12 churned accounts were on the Starter plan.
 
 <section class="home-section home-final-cta" aria-labelledby="get-started">
 <div class="home-section-heading">
-  <p class="home-section-label">Start now</p>
-  <h2 id="get-started">Build your first AI feature today.</h2>
-  <p>Choose your language, install Ax, and run a small task. Add tools, agents, and optimization when you need them.</p>
+  <h2 id="get-started">Build your first AI feature.</h2>
 </div>
 <div class="home-actions">
-  <a href="/typescript/quick-start/" data-home-lang-href="quick-start/">Build your first AI feature</a>
+  <a href="/typescript/quick-start/" data-home-lang-href="quick-start/">Get started →</a>
   <a class="home-button-secondary" href="/typescript/how-ax-fits-together/" data-home-lang-href="how-ax-fits-together/">How Ax fits together</a>
   <a class="home-button-secondary" href="/typescript/examples/" data-home-lang-href="examples/">Examples</a>
   <a class="home-button-secondary" href="https://github.com/ax-llm/ax">GitHub</a>
 </div>
-<p class="home-inline-note">Built by <a href="https://x.com/intent/follow?screen_name=dosco">@dosco</a> — follow on X for new releases and to chat about Ax.</p>
-<p class="home-inline-note">Building with an AI coding agent? <a href="/typescript/skills/" data-home-lang-href="skills/">Install the Ax skills</a> to give your assistant the API guide.</p>
+<div class="home-hero-stats" data-home-stats data-repo="ax-llm/ax" data-npm-package="@ax-llm/ax" aria-label="Project stats">
+      <a href="https://github.com/ax-llm/ax" hidden><strong data-stat="stars"></strong><span>GitHub stars</span></a>
+      <a href="https://www.npmjs.com/package/@ax-llm/ax" hidden><strong data-stat="downloads"></strong><span>npm downloads/week</span></a>
+    </div>
+<p class="home-inline-note">Built by <a href="https://x.com/intent/follow?screen_name=dosco">@dosco</a> and <a href="https://github.com/ax-llm/ax/graphs/contributors">the Ax community</a>.</p>
 </section>
 
 </div>

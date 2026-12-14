@@ -1,112 +1,59 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 420" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 244" role="img" aria-labelledby="title desc">
   <title id="title">Signature to runtime pipeline</title>
   <desc id="desc">A signature feeds prompt, schema, and example lanes into provider execution, retry feedback, and typed output.</desc>
   <style>
-    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
-    .ink { fill: #0a2540; }
-    .muted { fill: #61758a; }
-    .flow { fill: none; stroke: #93a4b8; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-    .quiet { fill: none; stroke: #c9d4e0; stroke-width: 1.2; stroke-linecap: round; }
-    .lane { fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-    .blue-stroke { stroke: #067ab8; }
-    .teal-stroke { stroke: #0a8f7a; }
-    .amber-stroke { stroke: #a97009; }
-    .rust-stroke { stroke: #b34836; }
-    .green-stroke { stroke: #0a8852; }
-    .violet-stroke { stroke: #635bff; }
-    .blue { fill: #067ab8; }
-    .teal { fill: #0a8f7a; }
-    .amber { fill: #a97009; }
-    .rust { fill: #b34836; }
-    .green { fill: #0a8852; }
-    .violet { fill: #635bff; }
-    .soft-blue { fill: #e7f4ff; }
-    .soft-teal { fill: #e7fbf5; }
-    .soft-amber { fill: #fff5da; }
-    .soft-rust { fill: #fff0eb; }
-    .soft-green { fill: #e9fbf2; }
-    .soft-violet { fill: #f1efff; }
-    .core { font-size: 21px; font-weight: 760; }
-    .label { font-size: 14px; font-weight: 720; }
-    .small { font-size: 10px; font-weight: 650; }
-    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 10px; }
+    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-size: 17px; font-weight: 600; text-anchor: middle; fill: #203444; }
+    .note { font-size: 16px; font-weight: 500; fill: #536477; }
+    .blue { color: #276bb5; }
+    .green { color: #087861; }
+    .purple { color: #7751b1; }
+    .orange { color: #bb5716; }
+    .gray { color: #9aabba; }
+    rect { fill: currentColor; fill-opacity: .07; stroke: currentColor; stroke-opacity: .55; stroke-width: 1.5; }
+    path { stroke-width: 2; fill: none; stroke-linejoin: round; stroke-linecap: round; }
+    .icon, .plot { stroke: currentColor; stroke-width: 2.4; }
+    circle { fill: currentColor; }
+    .arrow, .axis { stroke: #8195a5; }
+    .arrow { marker-end: url(#tip); }
+    .grid { stroke: #8195a5; stroke-opacity: .26; stroke-dasharray: 4 6; }
     @media (prefers-color-scheme: dark) {
-      .ink { fill: #f4f7fb; }
-      .muted { fill: #aab8cb; }
-      .flow { stroke: #7f8ea3; }
-      .quiet { stroke: #34445c; }
-      .soft-blue { fill: #10263a; }
-      .soft-teal { fill: #11342e; }
-      .soft-amber { fill: #302614; }
-      .soft-rust { fill: #351f1b; }
-      .soft-green { fill: #123323; }
-      .soft-violet { fill: #221f45; }
+      text { fill: #eff6fa; }
+      .note { fill: #bccbd8; }
+      .blue { color: #87c0ff; }
+      .purple { color: #c2a6ff; }
+      .green { color: #6bdbbc; }
+      .orange { color: #ffac72; }
     }
   </style>
   <defs>
-    <marker id="arrow-signature" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
-      <path d="M0 0 10 5 0 10Z" fill="#93a4b8"/>
-    </marker>
-    <marker id="arrow-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto">
-      <path d="M0 0 10 5 0 10Z" fill="#067ab8"/>
-    </marker>
-    <marker id="arrow-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto">
-      <path d="M0 0 10 5 0 10Z" fill="#0a8f7a"/>
-    </marker>
-    <marker id="arrow-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto">
-      <path d="M0 0 10 5 0 10Z" fill="#a97009"/>
-    </marker>
-    <marker id="arrow-violet" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
-      <path d="M0 0 10 5 0 10Z" fill="#635bff"/>
+    <marker id="tip" viewBox="0 0 10 10" markerWidth="6" markerHeight="6" refX="8" refY="5" orient="auto">
+      <path d="M2 1L7 5L2 9" stroke="#8195a5"/>
     </marker>
   </defs>
-
-  <g>
-    <circle class="soft-teal" cx="144" cy="210" r="58"/>
-    <circle class="teal" cx="144" cy="210" r="8"/>
-    <text class="ink core" x="144" y="202" text-anchor="middle">signature</text>
-    <text class="mono muted" x="144" y="229" text-anchor="middle">input -> output</text>
+  <g transform="translate(92 73)" class="blue">
+    <rect x="-81" y="-25" width="162" height="50" rx="13"/>
+    <path class="icon" transform="translate(-69 -11) scale(.92)" d="M8 3H5v6l-3 3 3 3v6h3 M16 3h3v6l3 3-3 3v6h-3 M10 12h4"/>
+    <text class="label" x="15" y="6">Signature</text>
   </g>
-
-  <path class="flow" marker-end="url(#arrow-signature)" d="M204 210H286"/>
-  <path class="quiet" d="M287 146V274"/>
-  <path class="lane blue-stroke" marker-end="url(#arrow-blue)" d="M288 146C398 92 524 104 634 158"/>
-  <path class="lane teal-stroke" marker-end="url(#arrow-teal)" d="M288 210H634"/>
-  <path class="lane amber-stroke" marker-end="url(#arrow-amber)" d="M288 274C398 326 524 312 634 246"/>
-
-  <g>
-    <circle class="soft-blue" cx="344" cy="126" r="26"/>
-    <circle class="blue" cx="344" cy="126" r="6"/>
-    <text class="label" x="382" y="111" fill="#067ab8">prompt</text>
+  <path class="arrow" d="M174 73H214"/>
+  <g transform="translate(282 73)" class="green">
+    <rect x="-62" y="-25" width="124" height="50" rx="13"/>
+    <path class="icon" transform="translate(-50 -11) scale(.92)" d="M12 1 22 7v10l-10 6-10-6V7z M2 7l10 6 10-6 M12 13v10"/>
+    <text class="label" x="15" y="6">Model</text>
   </g>
-  <g>
-    <circle class="soft-teal" cx="344" cy="210" r="26"/>
-    <circle class="teal" cx="344" cy="210" r="6"/>
-    <text class="label" x="382" y="191" fill="#0a8f7a">schema</text>
+  <path class="arrow" d="M345 73H390"/>
+  <g transform="translate(469 73)" class="purple">
+    <rect x="-73" y="-25" width="146" height="50" rx="13"/>
+    <path class="icon" transform="translate(-61 -11) scale(.92)" d="M2 12l7 7L22 5"/>
+    <text class="label" x="15" y="6">Validate</text>
   </g>
-  <g>
-    <circle class="soft-amber" cx="344" cy="294" r="26"/>
-    <circle class="amber" cx="344" cy="294" r="6"/>
-    <text class="label" x="382" y="324" fill="#a97009">examples</text>
+  <path class="arrow" d="M469 99V165"/>
+  <g transform="translate(469 196)" class="green">
+    <rect x="-73" y="-25" width="146" height="50" rx="13"/>
+    <path class="icon" transform="translate(-61 -11) scale(.92)" d="M2 4h20v5H2z M4 9v12h16V9 M10 13h4"/>
+    <text class="label" x="15" y="6">Output</text>
   </g>
-
-  <g>
-    <circle class="soft-rust" cx="668" cy="174" r="38"/>
-    <circle class="rust" cx="668" cy="174" r="7"/>
-    <text class="label" x="714" y="179" fill="#b34836">provider</text>
-  </g>
-  <g>
-    <circle class="soft-green" cx="668" cy="256" r="32"/>
-    <circle class="green" cx="668" cy="256" r="7"/>
-    <text class="label" x="714" y="261" fill="#0a8852">retry</text>
-  </g>
-  <path class="lane rust-stroke" d="M646 206C624 224 622 240 644 258"/>
-  <path class="lane green-stroke" marker-end="url(#arrow-teal)" d="M686 254C716 232 716 201 687 181"/>
-
-  <path class="lane violet-stroke" marker-end="url(#arrow-violet)" d="M742 214H830"/>
-  <g>
-    <circle class="soft-violet" cx="876" cy="214" r="38"/>
-    <circle class="violet" cx="876" cy="214" r="7"/>
-    <text class="label" x="876" y="274" fill="#635bff" text-anchor="middle">output</text>
-  </g>
+  <path class="arrow" d="M422 99V120Q422 132 410 132H295Q282 132 282 120V104"/>
+  <text class="note" x="350" y="159">Retry on error</text>
+  <text class="note" x="92" y="123">Fields + examples</text>
 </svg>

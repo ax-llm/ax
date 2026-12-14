@@ -100,6 +100,25 @@
     ]
   },
   "snippets": {
+    "ticket": {
+      "file": "ticket.mts",
+      "code": [
+        "import { ai, ax } from \"@ax-llm/ax\";",
+        "",
+        "const llm = ai({",
+        "  name: \"openai\",",
+        "  apiKey: process.env.OPENAI_API_KEY!,",
+        "});",
+        "const message = \"My headphones arrived cracked. Can you replace order #481 before Friday?\";",
+        "",
+        "const extract = ax(",
+        "  'message:string -> orderId?:number, issue:class \"damage, delay, other\"'",
+        ");",
+        "const result = await extract.forward(llm, { message });",
+        "",
+        "console.log(JSON.stringify(result, null, 2));"
+      ]
+    },
     "quickStart": [
       "import { ai, ax } from '@ax-llm/ax';",
       "",

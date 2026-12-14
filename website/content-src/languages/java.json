@@ -164,6 +164,28 @@
         ]
       }
     },
+    "ticket": {
+      "file": "Ticket.java",
+      "code": [
+        "import dev.axllm.ax.*;",
+        "import java.util.Map;",
+        "",
+        "public class Ticket {",
+        "  public static void main(String[] args) throws Exception {",
+        "    var llm = Ax.ai(\"openai\", Map.of(",
+        "        \"apiKey\", System.getenv(\"OPENAI_API_KEY\")));",
+        "    var message = \"My headphones arrived cracked. Can you replace order #481 before Friday?\";",
+        "",
+        "    var extract = Ax.ax(",
+        "        \"message:string -> orderId?:number, issue:class \\\"damage, delay, other\\\"\"",
+        "    );",
+        "    var result = extract.forward(llm, Map.of(\"message\", message));",
+        "",
+        "    System.out.println(Json.stringify(result));",
+        "  }",
+        "}"
+      ]
+    },
     "quickStart": [
       "import dev.axllm.ax.Ax;",
       "import java.util.Map;",
