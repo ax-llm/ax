@@ -53299,7 +53299,12 @@ final class Core {
         if (!Core.truthy(has_fallbacks)) {
           value = Core._flow_get_path(state, path);
         }
-        Core.set(projected, key, value);
+        Object has_value = Core.isNotNone(value);
+        Object required_path = Core.not(has_fallbacks);
+        Object include = Core.or(required_path, has_value);
+        if (Core.truthy(include)) {
+          Core.set(projected, key, value);
+        }
       }
       output = projected;
     }
@@ -54209,6 +54214,15 @@ final class Core {
       if (Core.truthy(missing_nested)) {
         value = Core.get(state, field, null);
       }
+      Object is_evidence = Core.typeIs(value, "object");
+      if (Core.truthy(is_evidence)) {
+        Object status = Core.get(value, "status", "");
+        Object refused = Core.eq(status, "refused");
+        value = Core.get(value, "value", null);
+        if (Core.truthy(refused)) {
+          value = "refused";
+        }
+      }
       Object has_expected = Core.mapContains(predicate, "value");
       if (Core.truthy(has_expected)) {
         Object expected = Core.get(predicate, "value", null);
@@ -54216,12 +54230,11 @@ final class Core {
         Object is_true = Core.eq(expected_text, "true");
         Object is_false = Core.eq(expected_text, "false");
         if (Core.truthy(is_true)) {
-          Object actual = Core.truthyValue(value);
+          Object actual = Core.eq(value, Boolean.TRUE);
           return actual;
         }
         if (Core.truthy(is_false)) {
-          Object actual = Core.truthyValue(value);
-          actual = Core.not(actual);
+          Object actual = Core.eq(value, Boolean.FALSE);
           return actual;
         }
         Object matches = Core.eq(value, expected);
@@ -54915,7 +54928,22 @@ final class Core {
         Object decision = Core._flow_mermaid_decision(from_node, ast, infos);
         Object type = Core.get(decision, "type", "");
         Object is_class = Core.eq(type, "class");
-        if (Core.truthy(is_class)) {
+        Object refusal = Core.eq(label, "refused");
+        Object exhausted = Core.eq(label, "exhausted");
+        if (Core.truthy(exhausted)) {
+          for (Object retry : Core.iter(back_edges)) {
+            Object owner = Core.get(retry, "from", null);
+            Object same = Core.eq(owner, from_node);
+            if (Core.truthy(same)) {
+              Object retry_label = Core.get(retry, "label", "");
+              Object parts = Core.stringSplitTrimNonEmpty(retry_label, ",");
+              label = Core.listGet(parts, 0, "");
+            }
+          }
+        }
+        Object ordinary = Core.not(refusal);
+        Object check_options = Core.and(is_class, ordinary);
+        if (Core.truthy(check_options)) {
           Object options = Core.get(decision, "options", empty_list);
           Object valid_option = Core.contains(options, label);
           Object invalid_option = Core.not(valid_option);
@@ -55195,7 +55223,15 @@ final class Core {
       if (!Core.truthy(shared_output)) {
         Object only_producer = Core.listGet(field_producers, 0, "");
         Object path = Core.stringFormat("{}Result.{}", only_producer, name);
-        Core.set(returns, name, path);
+        Object guarded = Core.mapContains(guards, only_producer);
+        if (Core.truthy(guarded)) {
+          Object alternatives = new java.util.ArrayList<Object>();
+          Core.append(alternatives, path);
+          Core.set(returns, name, alternatives);
+        }
+        if (!Core.truthy(guarded)) {
+          Core.set(returns, name, path);
+        }
       }
     }
     Core.set(flow, "returns", returns);
@@ -55278,23 +55314,25 @@ final class Core {
           }
         }
       }
-    }
-    for (Object edge : Core.iter(edges)) {
-      Object from_node = Core.get(edge, "from", "");
-      Object to = Core.get(edge, "to", "");
-      Object from_index = Core.get(order_index, from_node, null);
-      Object to_index = Core.get(order_index, to, null);
-      Object points_backward = Core.gte(from_index, to_index);
-      Object closes_cycle = Core._flow_mermaid_reachable(to, from_node, edges);
-      Object back = Core.and(points_backward, closes_cycle);
-      if (Core.truthy(back)) {
-        Object label = Core.get(edge, "label", null);
-        Object has_label = Core.isNotNone(label);
-        Object edge_line = Core.stringFormat("  {} --> {}", from_node, to);
-        if (Core.truthy(has_label)) {
-          edge_line = Core.stringFormat("  {} -->|{}| {}", from_node, label, to);
+      for (Object edge : Core.iter(edges)) {
+        Object from_node = Core.get(edge, "from", "");
+        Object to = Core.get(edge, "to", "");
+        Object from_index = Core.get(order_index, from_node, null);
+        Object to_index = Core.get(order_index, to, null);
+        Object points_backward = Core.gte(from_index, to_index);
+        Object closes_cycle = Core._flow_mermaid_reachable(to, from_node, edges);
+        Object back = Core.and(points_backward, closes_cycle);
+        Object at_source = Core.eq(from_node, id);
+        Object emit_back = Core.and(back, at_source);
+        if (Core.truthy(emit_back)) {
+          label = Core.get(edge, "label", null);
+          Object has_label = Core.isNotNone(label);
+          Object edge_line = Core.stringFormat("  {} --> {}", from_node, to);
+          if (Core.truthy(has_label)) {
+            edge_line = Core.stringFormat("  {} -->|{}| {}", from_node, label, to);
+          }
+          Core.append(lines, edge_line);
         }
-        Core.append(lines, edge_line);
       }
     }
     Core.append(lines, "");

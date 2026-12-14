@@ -1164,6 +1164,13 @@ import {
   axValidateEventEnvelope,
 } from './event/util.js';
 import type { AxFlowStateDependencyAnalysis } from './flow/dependencyAnalyzer.js';
+import {
+  type AxFlowAssessment,
+  type AxFlowComparison,
+  type AxFlowPolicyRecord,
+  axCompareFlowModels,
+  axFlowPolicy,
+} from './flow/evaluation.js';
 import { AxFlow, flow } from './flow/flow.js';
 import {
   type AxFlowBranchEvaluationData,
@@ -1190,12 +1197,16 @@ import {
 import type { AxFlowMetricsInstruments } from './flow/metrics.js';
 import type {
   AxFlowable,
+  AxFlowBindings,
   AxFlowDynamicContext,
   AxFlowExecutionPlan,
   AxFlowExecutionPlanGroup,
   AxFlowExecutionPlanStep,
   AxFlowForwardOptions,
+  AxFlowOperation,
   AxFlowOptions,
+  AxFlowProgress,
+  AxFlowRunReport,
   AxFlowState,
   AxFlowTypedParallelBranch,
   AxFlowTypedSubContext,
@@ -2057,8 +2068,11 @@ export type {
   AxFieldType,
   AxFieldValue,
   AxFileInput,
+  AxFlowAssessment,
   AxFlowable,
+  AxFlowBindings,
   AxFlowBranchEvaluationData,
+  AxFlowComparison,
   AxFlowCompleteData,
   AxFlowDynamicContext,
   AxFlowErrorData,
@@ -2073,9 +2087,13 @@ export type {
   AxFlowMermaidNodeBinding,
   AxFlowMermaidRenderOptions,
   AxFlowMetricsInstruments,
+  AxFlowOperation,
   AxFlowOptions,
   AxFlowParallelGroupCompleteData,
   AxFlowParallelGroupStartData,
+  AxFlowPolicyRecord,
+  AxFlowProgress,
+  AxFlowRunReport,
   AxFlowStartData,
   AxFlowState,
   AxFlowStateDependencyAnalysis,
@@ -2635,6 +2653,7 @@ export {
   axBuildExecutorDefinition,
   axBuildResponderDefinition,
   axCheckMetricsHealth,
+  axCompareFlowModels,
   axConcatBase64,
   axCreateDefaultColorLogger,
   axCreateDefaultOptimizerColorLogger,
@@ -2662,6 +2681,7 @@ export {
   axFailOpenSpan,
   axFetchJsonSpeech,
   axFetchMultipartTranscription,
+  axFlowPolicy,
   axGetAIProfile,
   axGetCompatibilityReport,
   axGetFormatCompatibility,

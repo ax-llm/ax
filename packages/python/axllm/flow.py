@@ -1387,7 +1387,13 @@ def _flow_project_returns(state: Any, returns: Any) -> Any:
                         pass
             else:
                 value = _flow_get_path(state, path)
-            projected[key] = value
+            has_value = _core_is_not_none(value)
+            required_path = _core_not(has_fallbacks)
+            include = _core_or(required_path, has_value)
+            if include:
+                projected[key] = value
+            else:
+                pass
         output = projected
     else:
         pass
@@ -2295,6 +2301,17 @@ def _flow_evaluate_data_predicate(predicate: Any, state: Any, fallback: Any) -> 
             value = _core_get(state, field, None)
         else:
             pass
+        is_evidence = _core_type_is(value, "object")
+        if is_evidence:
+            status = _core_get(value, "status", "")
+            refused = _core_eq(status, "refused")
+            value = _core_get(value, "value", None)
+            if refused:
+                value = "refused"
+            else:
+                pass
+        else:
+            pass
         has_expected = _core_map_contains(predicate, "value")
         if has_expected:
             expected = _core_get(predicate, "value", None)
@@ -2302,13 +2319,12 @@ def _flow_evaluate_data_predicate(predicate: Any, state: Any, fallback: Any) -> 
             is_true = _core_eq(expected_text, "true")
             is_false = _core_eq(expected_text, "false")
             if is_true:
-                actual = _core_truthy(value)
+                actual = _core_eq(value, True)
                 return actual
             else:
                 pass
             if is_false:
-                actual = _core_truthy(value)
-                actual = _core_not(actual)
+                actual = _core_eq(value, False)
                 return actual
             else:
                 pass
@@ -2995,7 +3011,23 @@ def _flow_mermaid_compile(ast: Any, bindings: Any) -> Any:
             decision = _flow_mermaid_decision(from_node, ast, infos)
             type = _core_get(decision, "type", "")
             is_class = _core_eq(type, "class")
-            if is_class:
+            refusal = _core_eq(label, "refused")
+            exhausted = _core_eq(label, "exhausted")
+            if exhausted:
+                for retry in back_edges:
+                    owner = _core_get(retry, "from", None)
+                    same = _core_eq(owner, from_node)
+                    if same:
+                        retry_label = _core_get(retry, "label", "")
+                        parts = _core_string_split_trim_nonempty(retry_label, ",")
+                        label = _core_list_get(parts, 0, "")
+                    else:
+                        pass
+            else:
+                pass
+            ordinary = _core_not(refusal)
+            check_options = _core_and(is_class, ordinary)
+            if check_options:
                 options = _core_get(decision, "options", empty_list)
                 valid_option = _core_contains(options, label)
                 invalid_option = _core_not(valid_option)
@@ -3261,7 +3293,13 @@ def _flow_mermaid_compile(ast: Any, bindings: Any) -> Any:
         else:
             only_producer = _core_list_get(field_producers, 0, "")
             path = _core_string_format("{}Result.{}", only_producer, name)
-            returns[name] = path
+            guarded = _core_map_contains(guards, only_producer)
+            if guarded:
+                alternatives = []
+                alternatives.append(path)
+                returns[name] = alternatives
+            else:
+                returns[name] = path
     flow["returns"] = returns
     flow["mermaidAst"] = ast
     flow["mermaidBindings"] = bindings
@@ -3343,25 +3381,27 @@ def _flow_mermaid_render_ast(ast: Any, options: Any) -> str:
                     pass
             else:
                 pass
-    for edge in edges:
-        from_node = _core_get(edge, "from", "")
-        to = _core_get(edge, "to", "")
-        from_index = _core_get(order_index, from_node, None)
-        to_index = _core_get(order_index, to, None)
-        points_backward = _core_gte(from_index, to_index)
-        closes_cycle = _flow_mermaid_reachable(to, from_node, edges)
-        back = _core_and(points_backward, closes_cycle)
-        if back:
-            label = _core_get(edge, "label", None)
-            has_label = _core_is_not_none(label)
-            edge_line = _core_string_format("  {} --> {}", from_node, to)
-            if has_label:
-                edge_line = _core_string_format("  {} -->|{}| {}", from_node, label, to)
+        for edge in edges:
+            from_node = _core_get(edge, "from", "")
+            to = _core_get(edge, "to", "")
+            from_index = _core_get(order_index, from_node, None)
+            to_index = _core_get(order_index, to, None)
+            points_backward = _core_gte(from_index, to_index)
+            closes_cycle = _flow_mermaid_reachable(to, from_node, edges)
+            back = _core_and(points_backward, closes_cycle)
+            at_source = _core_eq(from_node, id)
+            emit_back = _core_and(back, at_source)
+            if emit_back:
+                label = _core_get(edge, "label", None)
+                has_label = _core_is_not_none(label)
+                edge_line = _core_string_format("  {} --> {}", from_node, to)
+                if has_label:
+                    edge_line = _core_string_format("  {} -->|{}| {}", from_node, label, to)
+                else:
+                    pass
+                lines.append(edge_line)
             else:
                 pass
-            lines.append(edge_line)
-        else:
-            pass
     lines.append("")
     rendered = _core_string_join("\n", lines)
     return rendered

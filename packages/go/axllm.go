@@ -111251,12 +111251,15 @@ func _flow_project_returns(args ...Value) (Value, error) {
 	var v_found Value
 	var v_has_fallbacks Value
 	var v_has_returns Value
+	var v_has_value Value
+	var v_include Value
 	var v_key Value
 	var v_keys Value
 	var v_missing Value
 	var v_output Value
 	var v_path Value
 	var v_projected Value
+	var v_required_path Value
 	var v_spec Value
 	var v_value Value
 	if len(args) > 0 { v_state = args[0] }
@@ -111269,12 +111272,15 @@ func _flow_project_returns(args ...Value) (Value, error) {
 	_ = v_found
 	_ = v_has_fallbacks
 	_ = v_has_returns
+	_ = v_has_value
+	_ = v_include
 	_ = v_key
 	_ = v_keys
 	_ = v_missing
 	_ = v_output
 	_ = v_path
 	_ = v_projected
+	_ = v_required_path
 	_ = v_spec
 	_ = v_value
 	v_empty_map = Object()
@@ -111308,7 +111314,14 @@ func _flow_project_returns(args ...Value) (Value, error) {
 			} else {
 				{ v, err := _flow_get_path(v_state, v_path); if err != nil { return nil, err }; v_value = v }
 			}
-			if err := coreSet(v_projected, v_key, v_value); err != nil { return nil, err }
+			v_has_value = _core_is_not_none(v_value)
+			v_required_path = _core_not(v_has_fallbacks)
+			v_include = _core_or(v_required_path, v_has_value)
+			if coreTruthy(v_include) {
+				if err := coreSet(v_projected, v_key, v_value); err != nil { return nil, err }
+			} else {
+			// empty
+			}
 		}
 		v_output = v_projected
 	} else {
@@ -113247,14 +113260,17 @@ func _flow_evaluate_data_predicate(args ...Value) (Value, error) {
 	var v_has_field Value
 	var v_has_node Value
 	var v_is_data Value
+	var v_is_evidence Value
 	var v_is_false Value
 	var v_is_true Value
 	var v_matches Value
 	var v_missing Value
 	var v_missing_nested Value
 	var v_node Value
+	var v_refused Value
 	var v_result Value
 	var v_result_key Value
+	var v_status Value
 	var v_truthy Value
 	var v_value Value
 	if len(args) > 0 { v_predicate = args[0] }
@@ -113273,14 +113289,17 @@ func _flow_evaluate_data_predicate(args ...Value) (Value, error) {
 	_ = v_has_field
 	_ = v_has_node
 	_ = v_is_data
+	_ = v_is_evidence
 	_ = v_is_false
 	_ = v_is_true
 	_ = v_matches
 	_ = v_missing
 	_ = v_missing_nested
 	_ = v_node
+	_ = v_refused
 	_ = v_result
 	_ = v_result_key
+	_ = v_status
 	_ = v_truthy
 	_ = v_value
 	v_missing = _core_is_none(v_predicate)
@@ -113305,6 +113324,19 @@ func _flow_evaluate_data_predicate(args ...Value) (Value, error) {
 		} else {
 		// empty
 		}
+		v_is_evidence = coreTypeIs(v_value, "object")
+		if coreTruthy(v_is_evidence) {
+			v_status = coreGet(v_value, "status", "")
+			v_refused = _core_eq(v_status, "refused")
+			v_value = coreGet(v_value, "value", nil)
+			if coreTruthy(v_refused) {
+				v_value = "refused"
+			} else {
+			// empty
+			}
+		} else {
+		// empty
+		}
 		v_has_expected = _core_map_contains(v_predicate, "value")
 		if coreTruthy(v_has_expected) {
 			v_expected = coreGet(v_predicate, "value", nil)
@@ -113312,14 +113344,13 @@ func _flow_evaluate_data_predicate(args ...Value) (Value, error) {
 			v_is_true = _core_eq(v_expected_text, "true")
 			v_is_false = _core_eq(v_expected_text, "false")
 			if coreTruthy(v_is_true) {
-				v_actual = _core_truthy(v_value)
+				v_actual = _core_eq(v_value, true)
 				return v_actual, nil
 			} else {
 			// empty
 			}
 			if coreTruthy(v_is_false) {
-				v_actual = _core_truthy(v_value)
-				v_actual = _core_not(v_actual)
+				v_actual = _core_eq(v_value, false)
 				return v_actual, nil
 			} else {
 			// empty
@@ -114493,6 +114524,7 @@ func _flow_mermaid_compile(args ...Value) (Value, error) {
 	var v_after_start Value
 	var v_all_producers Value
 	var v_already_guarded Value
+	var v_alternatives Value
 	var v_ambiguous Value
 	var v_b Value
 	var v_back_edges Value
@@ -114507,6 +114539,7 @@ func _flow_mermaid_compile(args ...Value) (Value, error) {
 	var v_body_info Value
 	var v_body_step Value
 	var v_branch_path Value
+	var v_check_options Value
 	var v_closes_cycle Value
 	var v_compatible Value
 	var v_compile_id Value
@@ -114523,6 +114556,7 @@ func _flow_mermaid_compile(args ...Value) (Value, error) {
 	var v_edges Value
 	var v_empty_list Value
 	var v_empty_map Value
+	var v_exhausted Value
 	var v_fallback_max Value
 	var v_field Value
 	var v_field_name Value
@@ -114532,6 +114566,7 @@ func _flow_mermaid_compile(args ...Value) (Value, error) {
 	var v_from_index Value
 	var v_from_node Value
 	var v_guard Value
+	var v_guarded Value
 	var v_guards Value
 	var v_has_binding Value
 	var v_has_directive Value
@@ -114587,7 +114622,9 @@ func _flow_mermaid_compile(args ...Value) (Value, error) {
 	var v_opts Value
 	var v_order Value
 	var v_order_index Value
+	var v_ordinary Value
 	var v_outputs Value
+	var v_owner Value
 	var v_pair Value
 	var v_parent Value
 	var v_parent_guard Value
@@ -114603,9 +114640,13 @@ func _flow_mermaid_compile(args ...Value) (Value, error) {
 	var v_reachable Value
 	var v_read Value
 	var v_reads Value
+	var v_refusal Value
 	var v_reserved Value
 	var v_resolved Value
+	var v_retry Value
+	var v_retry_label Value
 	var v_returns Value
+	var v_same Value
 	var v_same_only Value
 	var v_seen_field Value
 	var v_self Value
@@ -114636,6 +114677,7 @@ func _flow_mermaid_compile(args ...Value) (Value, error) {
 	_ = v_after_start
 	_ = v_all_producers
 	_ = v_already_guarded
+	_ = v_alternatives
 	_ = v_ambiguous
 	_ = v_b
 	_ = v_back_edges
@@ -114650,6 +114692,7 @@ func _flow_mermaid_compile(args ...Value) (Value, error) {
 	_ = v_body_info
 	_ = v_body_step
 	_ = v_branch_path
+	_ = v_check_options
 	_ = v_closes_cycle
 	_ = v_compatible
 	_ = v_compile_id
@@ -114666,6 +114709,7 @@ func _flow_mermaid_compile(args ...Value) (Value, error) {
 	_ = v_edges
 	_ = v_empty_list
 	_ = v_empty_map
+	_ = v_exhausted
 	_ = v_fallback_max
 	_ = v_field
 	_ = v_field_name
@@ -114675,6 +114719,7 @@ func _flow_mermaid_compile(args ...Value) (Value, error) {
 	_ = v_from_index
 	_ = v_from_node
 	_ = v_guard
+	_ = v_guarded
 	_ = v_guards
 	_ = v_has_binding
 	_ = v_has_directive
@@ -114730,7 +114775,9 @@ func _flow_mermaid_compile(args ...Value) (Value, error) {
 	_ = v_opts
 	_ = v_order
 	_ = v_order_index
+	_ = v_ordinary
 	_ = v_outputs
+	_ = v_owner
 	_ = v_pair
 	_ = v_parent
 	_ = v_parent_guard
@@ -114746,9 +114793,13 @@ func _flow_mermaid_compile(args ...Value) (Value, error) {
 	_ = v_reachable
 	_ = v_read
 	_ = v_reads
+	_ = v_refusal
 	_ = v_reserved
 	_ = v_resolved
+	_ = v_retry
+	_ = v_retry_label
 	_ = v_returns
+	_ = v_same
 	_ = v_same_only
 	_ = v_seen_field
 	_ = v_self
@@ -114893,7 +114944,26 @@ func _flow_mermaid_compile(args ...Value) (Value, error) {
 			{ v, err := _flow_mermaid_decision(v_from_node, v_ast, v_infos); if err != nil { return nil, err }; v_decision = v }
 			v_type = coreGet(v_decision, "type", "")
 			v_is_class = _core_eq(v_type, "class")
-			if coreTruthy(v_is_class) {
+			v_refusal = _core_eq(v_label, "refused")
+			v_exhausted = _core_eq(v_label, "exhausted")
+			if coreTruthy(v_exhausted) {
+				for _, v_retry = range coreIter(v_back_edges) {
+					v_owner = coreGet(v_retry, "from", nil)
+					v_same = _core_eq(v_owner, v_from_node)
+					if coreTruthy(v_same) {
+						v_retry_label = coreGet(v_retry, "label", "")
+						v_parts = _core_string_split_trim_nonempty(v_retry_label, ",")
+						v_label = _core_list_get(v_parts, 0, "")
+					} else {
+					// empty
+					}
+				}
+			} else {
+			// empty
+			}
+			v_ordinary = _core_not(v_refusal)
+			v_check_options = _core_and(v_is_class, v_ordinary)
+			if coreTruthy(v_check_options) {
 				v_options = coreGet(v_decision, "options", v_empty_list)
 				v_valid_option = _core_contains(v_options, v_label)
 				v_invalid_option = _core_not(v_valid_option)
@@ -115203,7 +115273,14 @@ func _flow_mermaid_compile(args ...Value) (Value, error) {
 		} else {
 			v_only_producer = _core_list_get(v_field_producers, 0, "")
 			v_path = _core_string_format("{}Result.{}", v_only_producer, v_name)
-			if err := coreSet(v_returns, v_name, v_path); err != nil { return nil, err }
+			v_guarded = _core_map_contains(v_guards, v_only_producer)
+			if coreTruthy(v_guarded) {
+				v_alternatives = MutableArray()
+				v_alternatives = coreAppend(v_alternatives, v_path)
+				if err := coreSet(v_returns, v_name, v_alternatives); err != nil { return nil, err }
+			} else {
+				if err := coreSet(v_returns, v_name, v_path); err != nil { return nil, err }
+			}
 		}
 	}
 	if err := coreSet(v_flow, "returns", v_returns); err != nil { return nil, err }
@@ -115219,6 +115296,7 @@ func _flow_mermaid_render_ast(args ...Value) (Value, error) {
 	var v_ast Value
 	var v_options Value
 	var v_arrives Value
+	var v_at_source Value
 	var v_back Value
 	var v_canonical Value
 	var v_close_brace Value
@@ -115231,6 +115309,7 @@ func _flow_mermaid_render_ast(args ...Value) (Value, error) {
 	var v_edge Value
 	var v_edge_line Value
 	var v_edges Value
+	var v_emit_back Value
 	var v_empty_map Value
 	var v_forward Value
 	var v_from_index Value
@@ -115266,6 +115345,7 @@ func _flow_mermaid_render_ast(args ...Value) (Value, error) {
 	if len(args) > 1 { v_options = args[1] }
 	_ = v_options
 	_ = v_arrives
+	_ = v_at_source
 	_ = v_back
 	_ = v_canonical
 	_ = v_close_brace
@@ -115278,6 +115358,7 @@ func _flow_mermaid_render_ast(args ...Value) (Value, error) {
 	_ = v_edge
 	_ = v_edge_line
 	_ = v_edges
+	_ = v_emit_back
 	_ = v_empty_map
 	_ = v_forward
 	_ = v_from_index
@@ -115387,27 +115468,29 @@ func _flow_mermaid_render_ast(args ...Value) (Value, error) {
 			// empty
 			}
 		}
-	}
-	for _, v_edge = range coreIter(v_edges) {
-		v_from_node = coreGet(v_edge, "from", "")
-		v_to = coreGet(v_edge, "to", "")
-		v_from_index = coreGet(v_order_index, v_from_node, nil)
-		v_to_index = coreGet(v_order_index, v_to, nil)
-		v_points_backward = _core_gte(v_from_index, v_to_index)
-		{ v, err := _flow_mermaid_reachable(v_to, v_from_node, v_edges); if err != nil { return nil, err }; v_closes_cycle = v }
-		v_back = _core_and(v_points_backward, v_closes_cycle)
-		if coreTruthy(v_back) {
-			v_label = coreGet(v_edge, "label", nil)
-			v_has_label = _core_is_not_none(v_label)
-			v_edge_line = _core_string_format("  {} --> {}", v_from_node, v_to)
-			if coreTruthy(v_has_label) {
-				v_edge_line = _core_string_format("  {} -->|{}| {}", v_from_node, v_label, v_to)
+		for _, v_edge = range coreIter(v_edges) {
+			v_from_node = coreGet(v_edge, "from", "")
+			v_to = coreGet(v_edge, "to", "")
+			v_from_index = coreGet(v_order_index, v_from_node, nil)
+			v_to_index = coreGet(v_order_index, v_to, nil)
+			v_points_backward = _core_gte(v_from_index, v_to_index)
+			{ v, err := _flow_mermaid_reachable(v_to, v_from_node, v_edges); if err != nil { return nil, err }; v_closes_cycle = v }
+			v_back = _core_and(v_points_backward, v_closes_cycle)
+			v_at_source = _core_eq(v_from_node, v_id)
+			v_emit_back = _core_and(v_back, v_at_source)
+			if coreTruthy(v_emit_back) {
+				v_label = coreGet(v_edge, "label", nil)
+				v_has_label = _core_is_not_none(v_label)
+				v_edge_line = _core_string_format("  {} --> {}", v_from_node, v_to)
+				if coreTruthy(v_has_label) {
+					v_edge_line = _core_string_format("  {} -->|{}| {}", v_from_node, v_label, v_to)
+				} else {
+				// empty
+				}
+				v_lines = coreAppend(v_lines, v_edge_line)
 			} else {
 			// empty
 			}
-			v_lines = coreAppend(v_lines, v_edge_line)
-		} else {
-		// empty
 		}
 	}
 	v_lines = coreAppend(v_lines, "")

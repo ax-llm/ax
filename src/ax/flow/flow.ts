@@ -24,6 +24,7 @@ import { type AxField, AxSignature, f } from '../dsp/sig.js';
 import { ax } from '../dsp/template.js';
 import type {
   AxChatLogEntry,
+  AxGenDeltaOut,
   AxGenIn,
   AxGenOut,
   AxGenStreamingOut,
@@ -33,6 +34,7 @@ import type {
   AxProgrammable,
   AxProgramTrace,
   AxProgramUsage,
+  ParseSignature,
 } from '../dsp/types.js';
 import { mergeProgramUsage } from '../dsp/util.js';
 import {
@@ -47,13 +49,13 @@ import {
   axStartSpanFailOpen,
 } from '../util/telemetry.js';
 import { processBatches } from './batchUtil.js';
+import { projectFields } from './contract.js';
 import {
   analyzeStateDependencyMetadata,
   deriveReadsState,
 } from './dependencyAnalyzer.js';
 import { AxFlowExecutionPlanner } from './executionPlanner.js';
 import {
-  type AxFlowNodeExecutionRecorder,
   changedEntries,
   checkAbortSignal,
   executeFlowSteps,
@@ -77,6 +79,7 @@ import {
   getOrCreateFlowMetricsInstruments,
   recordFlowMetric,
 } from './metrics.js';
+import { FlowRun } from './run.js';
 import {
   type AxFlowBlockLabel,
   type AxFlowExecutionContext,
@@ -88,10 +91,12 @@ import { AxFlowSubContextImpl } from './subContext.js';
 import type {
   AddNodeResult,
   AxFlowable,
+  AxFlowBindings,
   AxFlowDynamicContext,
   AxFlowExecutionPlanGroup,
   AxFlowExecutionPlanStep,
   AxFlowForwardOptions,
+  AxFlowOperation,
   AxFlowOptions,
   AxFlowState,
   AxFlowTypedParallelBranch,
@@ -100,6 +105,12 @@ import type {
   GetGenOut,
   InferAxGen,
 } from './types.js';
+
+const terminalStream = Symbol('ax.flow.terminalStream');
+type TerminalStream = {
+  step: AxFlowStep;
+  send: (delta: AxGenDeltaOut<any>) => Promise<void>;
+};
 
 type BranchBuildContext = {
   predicate: (state: AxFlowState) => unknown;
@@ -143,6 +154,21 @@ function collectSubStepIO(bodies: ReadonlyArray<readonly AxFlowStep[]>): {
   return { reads: [...reads], writes: [...writes] };
 }
 
+// A branch may match no arm. Keep the pre-branch fields and make each
+// arm's additions optional at the join. Each arm starts from the same base.
+declare const branchState: unique symbol;
+type Arm<Base, Previous> = {
+  [branchState]: { base: Base; previous: Previous };
+};
+type NextArm<S extends AxFlowState> =
+  S extends Arm<infer B extends AxFlowState, infer P>
+    ? B & Arm<B, P & Omit<S, keyof B | typeof branchState>>
+    : S & Arm<S, {}>;
+type Joined<S extends AxFlowState> =
+  S extends Arm<infer B extends AxFlowState, infer P>
+    ? B & Partial<P & Omit<S, keyof B | typeof branchState>>
+    : S;
+
 export class AxFlow<
   IN extends Record<string, any>,
   OUT,
@@ -151,9 +177,10 @@ export class AxFlow<
     never
   >,
   TState extends AxFlowState = IN,
-> implements AxFlowable<IN, OUT>, AxFlowNodeExecutionRecorder
+> implements AxFlowable<IN, OUT>
 {
   private readonly steps: AxFlowStep[] = [];
+  private terminal?: { execute: AxFlowStep; projection: AxFlowStep };
   private currentSteps: AxFlowStep[] = this.steps;
   private readonly nodeGenerators: Map<
     string,
@@ -164,6 +191,8 @@ export class AxFlow<
   private branchContext: BranchBuildContext | null = null;
   private program?: AxProgram<IN, OUT>;
   private flowName?: string;
+  private readonly contract?: AxSignature;
+  private descriptionText?: string;
   private readonly autoParallelConfig: { enabled: boolean; batchSize: number };
   private readonly decisionModel?: AxFlowOptions['decisionModel'];
   private readonly flowLogger?: AxFlowLoggerFunction;
@@ -191,6 +220,10 @@ export class AxFlow<
   private _stopRequested = false;
 
   private constructor(options?: AxFlowOptions) {
+    if (options?.signature !== undefined) {
+      this.contract = AxSignature.from(options.signature);
+      this.contract.validate();
+    }
     this.decisionModel = options?.decisionModel;
     this.autoParallelConfig = {
       enabled: options?.autoParallel !== false,
@@ -258,6 +291,7 @@ export class AxFlow<
   }
 
   private addStep(step: AxFlowStep): void {
+    this.cacheNamespace = undefined;
     this.currentSteps.push(step);
     if (this.nodeGenerators.size > 0) {
       this.ensureProgram();
@@ -278,14 +312,29 @@ export class AxFlow<
     return key;
   }
 
+  private instanceKey(): string {
+    this.cacheNamespace ??= randomUUID();
+    return this.cacheNamespace;
+  }
+
+  private revision(): unknown[] {
+    return [...this.nodeGenerators].map(([name, program]) => [
+      name,
+      program instanceof AxGen
+        ? program._flowRevision()
+        : program instanceof AxFlow
+          ? [program.instanceKey(), program.revision()]
+          : program.getSignature().hash(),
+    ]);
+  }
+
   private getCacheKey(
     values: IN,
     cachingFunction?: ((key: string, value?: AxGenOut) => unknown) | undefined
   ): string | undefined {
     if (!cachingFunction) return undefined;
     const hasher = createHash('sha256');
-    this.cacheNamespace ??= randomUUID();
-    hasher.update(this.cacheNamespace);
+    hasher.update(this.instanceKey());
     hasher.update(this.program?.getSignature().hash() ?? 'axflow');
 
     const updateWithValue = (value: unknown): void => {
@@ -330,6 +379,7 @@ export class AxFlow<
       hasher.update(String(value));
     };
 
+    updateWithValue(this.revision());
     updateWithValue(values);
     return hasher.digest('hex');
   }
@@ -388,11 +438,25 @@ export class AxFlow<
 
     if (inputNames.length > 0) {
       inferredSignature.setInputFields(
-        inputNames.map((name) => ({
-          name,
-          type: { name: 'string' },
-          description: `Input field: ${name}`,
-        }))
+        inputNames.map((name): AxField => {
+          const fields = [...this.nodeGenerators.values()].flatMap((node) =>
+            node
+              .getSignature()
+              .getInputFields()
+              .filter((field) => field.name === name)
+          );
+          const first = fields[0];
+          if (first)
+            return {
+              ...first,
+              isOptional: fields.every((field) => field.isOptional),
+            };
+          return {
+            name,
+            type: { name: 'string' },
+            description: `Input field: ${name}`,
+          };
+        })
       );
     } else if (
       this.nodeGenerators.size > 0 &&
@@ -505,7 +569,9 @@ export class AxFlow<
   }
 
   private ensureProgram(): void {
-    const signature = this.inferSignatureFromFlow();
+    const signature = this.contract ?? this.inferSignatureFromFlow();
+    if (this.descriptionText !== undefined)
+      signature.setDescription(this.descriptionText);
     if (!this.program) {
       this.program = new AxProgram<IN, OUT>(signature);
       for (const [nodeName, nodeProgram] of this.nodeGenerators) {
@@ -553,12 +619,14 @@ export class AxFlow<
     options?: { modelConfig?: Record<string, unknown> }
   ): void {
     this.ensureProgram();
+    this.cacheNamespace = undefined;
     this.program!.setDemos(demos, options);
   }
 
   public description(name: string, description: string): this {
     this.ensureProgram();
     this.flowName = name;
+    this.descriptionText = description;
     this.program!.setDescription(description);
     return this;
   }
@@ -592,7 +660,7 @@ export class AxFlow<
     return {
       name,
       description: sig.getDescription() ?? 'Execute this AxFlow',
-      parameters: sig.toJSONSchema(),
+      parameters: sig.toInputJSONSchema(),
       func: handler,
     };
   }
@@ -676,6 +744,7 @@ export class AxFlow<
     if (typeof setInstruction !== 'function') return false;
     try {
       setInstruction.call(prog, instruction);
+      this.cacheNamespace = undefined;
       return true;
     } catch {
       return false;
@@ -696,27 +765,59 @@ export class AxFlow<
     return report;
   }
 
-  recordUsage(nodeName: string, usage: AxProgramUsage[]): void {
-    const existingUsage = this.nodeUsage.get(nodeName) || [];
-    this.nodeUsage.set(nodeName, [...existingUsage, ...usage]);
-  }
-
-  recordTraces(nodeName: string, traces: AxProgramTrace<any, any>[]): void {
-    const existingTraces = this.nodeTraces.get(nodeName) || [];
-    this.nodeTraces.set(nodeName, [...existingTraces, ...traces]);
-  }
-
-  recordChatLog(_nodeName: string, entries: AxChatLogEntry[]): void {
-    this.nodeChatLog.push(...entries);
-  }
-
   public async *streamingForward<T extends Readonly<AxAIService>>(
     ai: T,
     values: IN,
     options?: Readonly<Omit<AxFlowForwardOptions<T>, 'stream'>>
   ): AxGenStreamingOut<OUT> {
-    const result = await this.forward(ai, values, options);
-    yield { version: 1, index: 0, delta: result };
+    if (
+      !this.terminal ||
+      this.steps.at(-1) !== this.terminal.projection ||
+      (options?.sampleCount ?? 1) !== 1
+    ) {
+      const result = await this.forward(ai, values, options);
+      yield { version: 1, index: 0, delta: result };
+      return;
+    }
+    // Backpressure keeps the producer tied to the consumer. Cancellation
+    // wakes a blocked writer and aborts the underlying provider request.
+    const channel = new TransformStream<
+      AxGenDeltaOut<OUT>,
+      AxGenDeltaOut<OUT>
+    >();
+    const reader = channel.readable.getReader();
+    const writer = channel.writable.getWriter();
+    const controller = new AbortController();
+    let emitted = false;
+    const streaming = {
+      ...options,
+      abortSignal: mergeAbortSignals(options?.abortSignal, controller.signal),
+      [terminalStream]: {
+        step: this.terminal.execute,
+        send: async (delta: AxGenDeltaOut<OUT>) => {
+          emitted = true;
+          await writer.write(delta);
+        },
+      },
+    };
+    const producer = this.forward(ai, values, streaming)
+      .then(async (result) => {
+        if (!emitted)
+          await writer.write({ version: 1, index: 0, delta: result });
+        await writer.close();
+      })
+      .catch((error) => writer.abort(error));
+    try {
+      while (true) {
+        const item = await reader.read();
+        if (item.done) break;
+        yield item.value;
+      }
+    } finally {
+      controller.abort();
+      await reader.cancel().catch(() => {});
+      await producer;
+    }
   }
 
   public async forward<T extends Readonly<AxAIService>>(
@@ -724,15 +825,45 @@ export class AxFlow<
     values: IN,
     options?: Readonly<AxFlowForwardOptions<T>>
   ): Promise<OUT> {
+    const usageContext = axMergeUsageContexts(
+      this.defaultAIOptions?.usageContext,
+      options?.usageContext
+    );
+    const run = new FlowRun(
+      usageContext?.runId ?? randomUUID(),
+      options?.onProgress
+    );
+    let status: 'failed' | 'completed' | 'cached' = 'failed';
+    try {
+      const value = await this.runFlow(ai, values, options, run);
+      status = value.cached ? 'cached' : 'completed';
+      return value.output;
+    } finally {
+      this.nodeUsage = run.usage;
+      this.nodeTraces = run.traces;
+      this.nodeChatLog = run.chat;
+      options?.onRun?.(run.report(status));
+    }
+  }
+
+  private async runFlow<T extends Readonly<AxAIService>>(
+    ai: T,
+    supplied: IN,
+    options: Readonly<AxFlowForwardOptions<T>> | undefined,
+    run: FlowRun
+  ): Promise<{ output: OUT; cached: boolean }> {
+    const usageContext = axMergeUsageContexts(
+      this.defaultAIOptions?.usageContext,
+      options?.usageContext
+    );
+    const values = this.contract
+      ? (projectFields(this.contract.getInputFields(), supplied, 'input') as IN)
+      : supplied;
     const decisionModel =
       options?.decisionModel ??
       this.decisionModel ??
       axGlobals.decisionModel ??
       false;
-    const usageContext = axMergeUsageContexts(
-      this.defaultAIOptions?.usageContext,
-      options?.usageContext
-    );
     if (axGlobals.beforeExecution) {
       await axCheckExecution({
         operation: 'flow',
@@ -744,7 +875,9 @@ export class AxFlow<
         executionPath: options?.executionPath,
       });
     }
-    const cache = options?.cachingFunction ?? axGlobals.cachingFunction;
+    const cache = options?.nodeModels
+      ? undefined
+      : (options?.cachingFunction ?? axGlobals.cachingFunction);
     // Keep both whole-flow and child cache entries isolated across routing policies.
     const serviceScope = cache
       ? `${this.serviceCacheKey(ai)}:${decisionModel ? this.serviceCacheKey(decisionModel) : 'off'}:${JSON.stringify(options?.model)}`
@@ -762,10 +895,21 @@ export class AxFlow<
       ? undefined
       : this.getCacheKey(values, cachingFunction);
     if (cachingFunction && cacheKey) {
+      let cached: unknown;
       try {
-        const cached = await cachingFunction(cacheKey);
-        if (cached !== undefined) return cached as OUT;
+        cached = await cachingFunction(cacheKey);
       } catch {}
+      if (cached !== undefined) {
+        const result = this.contract
+          ? projectFields(this.contract.getOutputFields(), cached, 'output')
+          : cached;
+        run.emit({
+          path: options?.executionPath ?? 'root',
+          status: 'cached',
+          tokens: 0,
+        });
+        return { output: result as OUT, cached: true };
+      }
     }
 
     const flowStartTime = Date.now();
@@ -781,9 +925,6 @@ export class AxFlow<
       path: options.executionPath ?? 'root',
     });
     try {
-      this.resetUsage();
-      this.resetTraces();
-      this.resetChatLog();
       this.ensureProgram();
 
       state = { ...values };
@@ -907,6 +1048,9 @@ export class AxFlow<
         mainOptions.cachingFunction = (key: string, ...args: [AxGenOut?]) =>
           cachingFunction(`flow:${this.cacheNamespace}:${key}`, ...args);
       }
+      delete mainOptions.onRun;
+      mainOptions.onProgress = (event) => run.emit(event);
+      if (options?.nodeModels) mainOptions.cachingFunction = () => undefined;
       delete mainOptions.decisionModel;
       delete mainOptions.mcp;
       delete mainOptions.ucp;
@@ -926,6 +1070,8 @@ export class AxFlow<
 
       const execContext: AxFlowExecutionContext = {
         mainAi: ai,
+        run,
+        nodeModels: options?.nodeModels,
         decisionModel,
         mainOptions:
           Object.keys(mainOptions).length > 0 ? mainOptions : undefined,
@@ -949,7 +1095,13 @@ export class AxFlow<
         batchSize: this.autoParallelConfig.batchSize,
         logger: this.flowLogger,
       });
-      state = result.finalState;
+      state = this.contract
+        ? projectFields(
+            this.contract.getOutputFields(),
+            result.finalState,
+            'output'
+          )
+        : result.finalState;
 
       this.flowLogger?.({
         name: 'FlowComplete',
@@ -972,7 +1124,7 @@ export class AxFlow<
         type: 'completed',
         path: options.executionPath ?? 'root',
       });
-      return state as OUT;
+      return { output: state as OUT, cached: false };
     } catch (error) {
       options?.control?.emit({
         type: 'failed',
@@ -1183,7 +1335,64 @@ export class AxFlow<
     return this.map(transformOrTransforms as any, options);
   }
 
-  public returns<TNewOut extends Record<string, unknown>>(
+  /** An identity projection permits incremental output from a terminal generator. */
+  public returnsNode<Name extends keyof TNodes & string>(
+    name: Name
+  ): AxFlow<IN, GetGenOut<TNodes[Name]>, TNodes, TState> {
+    const execute = this.steps.at(-1);
+    const program = this.nodeGenerators.get(name);
+    if (
+      this.currentSteps !== this.steps ||
+      execute?.kind !== 'execute' ||
+      execute.nodeName !== name ||
+      !(program instanceof AxGen) ||
+      execute.meta?.kind === 'each'
+    ) {
+      throw new Error(
+        'returnsNode requires an immediately preceding generator execution'
+      );
+    }
+    const outputs = program
+      .getSignature()
+      .getOutputFields()
+      .filter((field) => !field.isInternal);
+    const fields = outputs.map((field) => field.name);
+    if (
+      this.contract &&
+      (fields.length !== this.contract.getOutputFields().length ||
+        outputs.some(
+          (field) =>
+            !this.contract
+              ?.getOutputFields()
+              .some(
+                (other) =>
+                  other.name === field.name &&
+                  JSON.stringify(other.type) === JSON.stringify(field.type)
+              )
+        ))
+    ) {
+      throw new Error('Terminal node outputs must match the public signature');
+    }
+    const key = `${name}Result`;
+    const projection = createFlowStep({
+      kind: 'returns',
+      isBarrier: true,
+      reads: [key],
+      writes: fields,
+      meta: { kind: 'returns', synthetic: true },
+      run: (state) => state[key] as AxFlowState,
+    });
+    this.addStep(projection);
+    this.terminal = { execute, projection };
+    return this as unknown as AxFlow<
+      IN,
+      GetGenOut<TNodes[Name]>,
+      TNodes,
+      TState
+    >;
+  }
+
+  public returns<TNewOut extends Record<string, unknown> & OUT>(
     transform: (_state: TState) => TNewOut
   ): AxFlow<IN, TNewOut, TNodes, TState> {
     this.addStep(
@@ -1197,7 +1406,7 @@ export class AxFlow<
     return this as unknown as AxFlow<IN, TNewOut, TNodes, TState>;
   }
 
-  public r<TNewOut extends Record<string, unknown>>(
+  public r<TNewOut extends Record<string, unknown> & OUT>(
     transform: (_state: TState) => TNewOut
   ): AxFlow<IN, TNewOut, TNodes, TState> {
     return this.returns(transform);
@@ -1233,9 +1442,11 @@ export class AxFlow<
       );
     }
 
-    const dependencyMetadata = analyzeStateDependencyMetadata(mapping as any);
+    const dependencyMetadata = dynamicContext?.reads
+      ? { dependencies: [...dynamicContext.reads], isSafe: true }
+      : analyzeStateDependencyMetadata(mapping);
 
-    return createFlowStep({
+    const step: AxFlowStep = createFlowStep({
       kind: 'execute',
       nodeName,
       reads: dependencyMetadata.dependencies,
@@ -1243,7 +1454,9 @@ export class AxFlow<
       isBarrier: !dependencyMetadata.isSafe,
       run: async (state, context) => {
         context.checkAbort(`flow-node-${nodeName}`);
-        let ai = dynamicContext?.ai ?? context.mainAi;
+        const path = `${context.mainOptions?.executionPath ?? 'root'}/${nodeName}`;
+        const candidate = context.nodeModels?.[path];
+        let ai = dynamicContext?.ai ?? candidate ?? context.mainAi;
         let options = {
           ...(context.mainOptions ?? {}),
           ...(dynamicContext?.options ?? {}),
@@ -1252,6 +1465,7 @@ export class AxFlow<
             dynamicContext?.options?.usageContext
           ),
         } as AxFlowForwardOptions<AxAIService>;
+        if (context.nodeModels) options.cachingFunction = () => undefined;
         const nodeCache = options.cachingFunction;
         if (nodeCache) {
           options.cachingFunction = (key: string, ...args: [AxGenOut?]) =>
@@ -1263,7 +1477,7 @@ export class AxFlow<
           options.decisionModel =
             nodeProgram.decisionModel ?? context.decisionModel;
         } else if (
-          context.decisionModel &&
+          (context.decisionModel || candidate) &&
           !dynamicContext?.ai &&
           nodeProgram instanceof AxGen
         ) {
@@ -1282,23 +1496,39 @@ export class AxFlow<
               delete decisionOptions[key];
           }
           if (
-            await nodeProgram._canUseDecisionModel(
-              context.decisionModel,
-              nodeInputs,
-              decisionOptions
-            )
+            candidate ||
+            (context.decisionModel &&
+              (await nodeProgram._canUseDecisionModel(
+                context.decisionModel,
+                nodeInputs,
+                decisionOptions
+              )))
           ) {
-            ai = context.decisionModel;
+            ai = candidate || context.decisionModel || context.mainAi;
             options = decisionOptions;
           }
         }
+        const stream = (options as { [terminalStream]?: TerminalStream })[
+          terminalStream
+        ];
         const result = await executeNodeProgram({
+          streamDelta: stream?.step === step ? stream.send : undefined,
           nodeName,
           nodeProgram,
           ai,
           inputs: nodeInputs as AxFlowState,
           options,
-          recorder: this,
+          recorder: context.run,
+          route:
+            nodeProgram instanceof AxFlow
+              ? 'nested'
+              : dynamicContext?.ai
+                ? 'pinned'
+                : candidate
+                  ? 'candidate'
+                  : ai === context.decisionModel
+                    ? 'decision'
+                    : 'primary',
           labelStage: labelsNodeStages(this),
         });
         return {
@@ -1307,6 +1537,116 @@ export class AxFlow<
         };
       },
     });
+    return step;
+  }
+
+  /** Declare simple wiring without inspecting a callback's source. */
+  public executeFields<Name extends keyof TNodes & string>(
+    name: Name,
+    fields: AxFlowBindings<TState, GetGenIn<TNodes[Name]>>
+  ) {
+    const entries = Object.entries(fields) as [string, string][];
+    return this.execute(
+      name,
+      (state) =>
+        Object.fromEntries(
+          entries.map(([input, key]) => [input, state[key]])
+        ) as GetGenIn<TNodes[Name]>,
+      { reads: entries.map(([, key]) => key) }
+    );
+  }
+
+  /** Run one typed node per item, preserving order and a stable path per item. */
+  public executeEach<Name extends keyof TNodes & string, Item>(
+    name: Name,
+    items: (state: TState) => readonly Item[],
+    options: {
+      id: (item: Item) => string;
+      input: (item: Item, state: TState) => GetGenIn<TNodes[Name]>;
+      concurrency?: number;
+    }
+  ): AxFlow<
+    IN,
+    OUT,
+    TNodes,
+    AddNodeResult<
+      TState,
+      Name,
+      Array<{ id: string; output: GetGenOut<TNodes[Name]> }>
+    >
+  > {
+    if (!this.nodeGenerators.has(name))
+      throw new Error(`Unknown flow node ${name}`);
+    const limit = options.concurrency ?? this.autoParallelConfig.batchSize;
+    if (!Number.isSafeInteger(limit) || limit < 1)
+      throw new Error('Expected positive integer concurrency');
+    const resultKey = `${name}Result`;
+    this.addStep(
+      createFlowStep({
+        kind: 'execute',
+        nodeName: name,
+        isBarrier: true,
+        writes: [resultKey],
+        meta: { kind: 'each', limit },
+        run: async (state, context) => {
+          const list = items(state as TState).map((item) => ({
+            item,
+            id: options.id(item),
+          }));
+          if (
+            list.some(({ id }) => !id) ||
+            new Set(list.map(({ id }) => id)).size !== list.length
+          )
+            throw new Error('Flow item IDs must be nonempty and unique');
+          const abort = new AbortController();
+          const signal = mergeAbortSignals(
+            context.mainOptions?.abortSignal,
+            abort.signal
+          );
+          const base = context.mainOptions?.executionPath ?? 'root';
+          const snapshot = context.captureRemoteTasks?.();
+          try {
+            const results = await processBatches(
+              list,
+              async ({ item, id }) => {
+                context.checkAbort('flow-item');
+                checkAbortSignal(signal, 'flow-item');
+                const step = this.createExecuteStep(name, (s) =>
+                  options.input(item, s)
+                );
+                const output = await step.run(state, {
+                  ...context,
+                  mainOptions: {
+                    ...context.mainOptions,
+                    abortSignal: signal,
+                    executionPath: `${base}/items/${encodeURIComponent(id)}`,
+                  },
+                });
+                context.checkAbort('flow-item');
+                return { id, output: output[resultKey] };
+              },
+              context.autoParallel ? limit : 1
+            );
+            return { ...state, [resultKey]: results };
+          } catch (error) {
+            abort.abort(error);
+            if (snapshot !== undefined)
+              await context.cancelRemoteTasksSince?.(snapshot);
+            throw error;
+          }
+        },
+      })
+    );
+    return this as unknown as AxFlow<
+      IN,
+      OUT,
+      TNodes,
+      AddNodeResult<
+        TState,
+        Name,
+        Array<{ id: string; output: GetGenOut<TNodes[Name]> }>
+      >
+    >;
   }
 
   public execute<
@@ -1348,46 +1688,24 @@ export class AxFlow<
   }
 
   public applyOptimization(optimizedProgram: AxOptimizedProgram<any>): void {
-    if (this.program && 'applyOptimization' in this.program) {
-      (this.program as any).applyOptimization(optimizedProgram);
-    }
+    this.ensureProgram();
+    this.cacheNamespace = undefined;
     for (const node of this.nodeGenerators.values()) {
-      if (typeof (node as any).applyOptimization === 'function') {
-        (node as any).applyOptimization(optimizedProgram);
-      }
+      node.applyOptimization?.(optimizedProgram);
     }
   }
 
   public getOptimizableComponents(): readonly AxOptimizableComponent[] {
-    const out: AxOptimizableComponent[] = [];
-    if (
-      this.program &&
-      typeof (this.program as any).getOptimizableComponents === 'function'
-    ) {
-      out.push(...(this.program as any).getOptimizableComponents());
-    }
-    for (const node of this.nodeGenerators.values()) {
-      if (typeof (node as any).getOptimizableComponents === 'function') {
-        out.push(...(node as any).getOptimizableComponents());
-      }
-    }
-    return out;
+    this.ensureProgram();
+    return this.program!.getOptimizableComponents();
   }
 
   public applyOptimizedComponents(
     updates: Readonly<Record<string, string>>
   ): void {
-    if (
-      this.program &&
-      typeof (this.program as any).applyOptimizedComponents === 'function'
-    ) {
-      (this.program as any).applyOptimizedComponents(updates);
-    }
-    for (const node of this.nodeGenerators.values()) {
-      if (typeof (node as any).applyOptimizedComponents === 'function') {
-        (node as any).applyOptimizedComponents(updates);
-      }
-    }
+    this.ensureProgram();
+    this.cacheNamespace = undefined;
+    this.program!.applyOptimizedComponents(updates);
   }
 
   public branch(predicate: (_state: TState) => unknown): this {
@@ -1407,7 +1725,7 @@ export class AxFlow<
     return this.branch(predicate);
   }
 
-  public when(value: unknown): this {
+  public when(value: unknown): AxFlow<IN, OUT, TNodes, NextArm<TState>> {
     if (!this.branchContext) {
       throw new Error('when() called without matching branch()');
     }
@@ -1415,14 +1733,14 @@ export class AxFlow<
     this.branchContext.currentBranchValue = value;
     this.branchContext.branches.set(value, branchSteps);
     this.currentSteps = branchSteps;
-    return this;
+    return this as unknown as AxFlow<IN, OUT, TNodes, NextArm<TState>>;
   }
 
-  public w(value: unknown): this {
+  public w(value: unknown): AxFlow<IN, OUT, TNodes, NextArm<TState>> {
     return this.when(value);
   }
 
-  public merge<TMergedState extends AxFlowState = TState>(): AxFlow<
+  public merge<TMergedState extends AxFlowState = Joined<TState>>(): AxFlow<
     IN,
     OUT,
     TNodes,
@@ -1458,6 +1776,23 @@ export class AxFlow<
             hasMatchingBranch: !!branchSteps,
             branchStepsCount: branchSteps?.length ?? 0,
           } as any);
+          const base = context.mainOptions?.executionPath ?? 'root';
+          const arms = [...branchContext.branches.values()];
+          context.run?.emit({
+            path: base,
+            status: 'branch',
+            branchIndex: branchSteps ? arms.indexOf(branchSteps) : -1,
+          });
+          for (const arm of arms) {
+            if (arm === branchSteps) continue;
+            for (const step of arm)
+              if (step.nodeName)
+                context.run?.emit({
+                  path: `${base}/${step.nodeName}`,
+                  status: 'skipped',
+                  tokens: 0,
+                });
+          }
           if (!branchSteps) return state;
           return await context.executeSteps(branchSteps, state);
         },
@@ -1466,7 +1801,7 @@ export class AxFlow<
     return this as unknown as AxFlow<IN, OUT, TNodes, TMergedState>;
   }
 
-  public mg<TMergedState extends AxFlowState = TState>(): AxFlow<
+  public mg<TMergedState extends AxFlowState = Joined<TState>>(): AxFlow<
     IN,
     OUT,
     TNodes,
@@ -1765,7 +2100,78 @@ export class AxFlow<
     return this;
   }
 
-  public getExecutionPlan(): {
+  private describeOperations(
+    steps: readonly AxFlowStep[],
+    base: string
+  ): AxFlowOperation[] {
+    return steps.map((step) => {
+      const meta = step.meta;
+      const node = step.nodeName
+        ? this.nodeGenerators.get(step.nodeName)
+        : undefined;
+      const path = `${base}/${step.nodeName}`;
+      const operation: AxFlowOperation = {
+        kind: step.kind,
+        reads: step.reads,
+        writes: step.writes,
+      };
+      if (node) {
+        const signature = node.getSignature();
+        operation.path =
+          meta?.kind === 'each' ? `${base}/items/{id}/${step.nodeName}` : path;
+        if (meta?.kind === 'each') operation.concurrency = meta.limit;
+        operation.signature = signature.toString();
+        operation.decisionEligible =
+          node instanceof AxGen && signature.isDecisionModelCompatible();
+        operation.effect = 'model';
+        if (node instanceof AxFlow)
+          operation.body = node.describeOperations(node.steps, path);
+      } else if (meta?.kind === 'branch') {
+        operation.guards = meta.branches.map(([value, arm]) => ({
+          value,
+          steps: this.describeOperations(arm, base),
+        }));
+        if (meta.decision) {
+          const { nodeName, field } = meta.decision;
+          operation.decisionField = `${nodeName}.${field}`;
+          const type = this.nodeGenerators
+            .get(nodeName)
+            ?.getSignature()
+            .getOutputFields()
+            .find((f) => f.name === field)?.type;
+          const possible: unknown[] =
+            type?.name === 'boolean'
+              ? [false, true]
+              : [...(type?.options ?? [])];
+          if (type?.evidence?.onRefusal === 'return') possible.push('refused');
+          const retry = steps.find(
+            (s) =>
+              s.meta?.kind === 'feedback' &&
+              s.meta.decision?.nodeName === nodeName
+          )?.meta;
+          if (retry?.kind === 'feedback' && retry.decision) {
+            const index = possible.indexOf(retry.decision.value);
+            if (index >= 0) possible[index] = 'exhausted';
+          }
+          operation.unhandled = possible.filter(
+            (value) => !meta.branches.some(([label]) => label === value)
+          );
+        }
+      } else if (meta?.kind === 'feedback' || meta?.kind === 'while') {
+        operation.maxIterations = meta.maxIterations;
+        operation.body = this.describeOperations(meta.bodySteps, base);
+      } else {
+        operation.effect =
+          meta?.kind === 'map' && meta.pure ? 'pure' : 'opaque';
+        if (meta?.kind === 'map') operation.name = meta.name;
+      }
+      return operation;
+    });
+  }
+
+  public getExecutionPlan(options?: { detail?: boolean }): {
+    signature?: string;
+    operations?: readonly AxFlowOperation[];
     totalSteps: number;
     parallelGroups: number;
     maxParallelism: number;
@@ -1776,6 +2182,12 @@ export class AxFlow<
     const plan = new AxFlowExecutionPlanner(this.steps).getExecutionPlan();
     return {
       ...plan,
+      ...(options?.detail
+        ? {
+            signature: this.getSignature().toString(),
+            operations: this.describeOperations(this.steps, 'root'),
+          }
+        : {}),
       autoParallelEnabled: this.autoParallelConfig.enabled,
     };
   }
@@ -1902,6 +2314,12 @@ export class AxFlow<
   }
 }
 
+function flowFn<const Sig extends string>(
+  options: AxFlowOptions & { signature: Sig }
+): AxFlow<ParseSignature<Sig>['inputs'], ParseSignature<Sig>['outputs'], {}>;
+function flowFn<I extends AxFlowState, O extends AxFlowState>(
+  options: AxFlowOptions & { signature: AxSignature<I, O> }
+): AxFlow<I, O, {}>;
 function flowFn<
   TInput extends Record<string, any> = Record<string, unknown>,
   TOutput = {},

@@ -133,6 +133,7 @@
       <figcaption>{{ $guide.insight | markdownify }}</figcaption>
     </figure>
   </section>
+  {{ if eq $id "workflows" }}{{ partial "flow-replay.html" . }}{{ end }}
   <section class="product-split product-check">
     <div><h2>How to test it</h2><p>{{ $p.test }}</p></div>
     <nav aria-label="Learn more">

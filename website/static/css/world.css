@@ -1181,6 +1181,125 @@ section.product-index {
   white-space: inherit;
 }
 
+/* Workflows only. Keep ticket positions stable across policy changes. */
+.flow-replay {
+  border-top: 1px solid var(--line);
+  line-height: 1.55;
+}
+.flow-replay p {
+  max-width: 72ch;
+}
+.flow-replay h3 {
+  margin: 2.5rem 0 0;
+  font-size: clamp(1.35rem, 2.4vw, 1.85rem);
+}
+.flow-experiment {
+  background: color-mix(in srgb, var(--accent) 6%, var(--bg));
+  border-radius: 1.5rem;
+  padding: clamp(1rem, 3vw, 2rem);
+  margin-top: 1.6rem;
+}
+.flow-experiment fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.flow-experiment legend {
+  padding: 0 0 0.6rem;
+  font-weight: 650;
+}
+.flow-experiment label {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.55rem 0.8rem;
+  background: var(--panel);
+  border: 1px solid var(--line-strong);
+  border-radius: 2rem;
+  cursor: pointer;
+}
+.flow-experiment input {
+  margin: 0;
+  accent-color: var(--accent);
+}
+.flow-experiment label:has(:checked) {
+  color: var(--accent);
+  border-color: currentColor;
+  font-weight: 650;
+}
+.flow-tickets {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  padding: 0;
+  margin: 1.5rem 0;
+  gap: 0.6rem;
+  list-style: none;
+}
+.flow-tickets li {
+  display: grid;
+  border-radius: 0.6rem;
+  background: var(--panel);
+  padding: clamp(0.55rem, 1vw, 1rem);
+  font-variant-numeric: tabular-nums;
+}
+.flow-tickets li span,
+.flow-tickets small,
+.flow-note,
+.flow-comparison caption {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+.flow-tickets b {
+  margin-top: 0.5rem;
+  color: var(--accent);
+}
+.flow-tickets [data-route="review"] b {
+  color: light-dark(#925000, #ffbb76);
+}
+.flow-tickets [data-route="routine"] b {
+  color: light-dark(var(--world), var(--world-light));
+}
+.flow-experiment p:last-child {
+  margin: 0;
+}
+.flow-comparison {
+  overflow-x: auto;
+  margin-block: 1.4rem;
+}
+.flow-comparison table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.flow-comparison caption,
+.flow-comparison th:first-child {
+  text-align: left;
+}
+.flow-comparison :is(th, td) {
+  padding: 0.85rem 0.65rem;
+  border-bottom: 1px solid var(--line);
+}
+.flow-comparison thead {
+  vertical-align: bottom;
+  font-size: 0.9rem;
+}
+@media (max-width: 42rem) {
+  .flow-tickets {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .flow-experiment label {
+    padding-inline: 0.6rem;
+  }
+  .flow-tickets li span {
+    font-size: 0.8rem;
+  }
+}
+
 /* Building block guides */
 .block-method,
 .block-lab {

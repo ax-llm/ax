@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { execFileSync } from 'node:child_process';
 import {
   copyFile,
   cp,
@@ -167,7 +168,14 @@ const coreApiSymbols = {
     'AxMCPStreamableHTTPTransport',
     'NewAgent',
   ]),
-  flow: new Set(['flow', 'AxFlow', 'NewFlow']),
+  flow: new Set([
+    'flow',
+    'AxFlow',
+    'NewFlow',
+    'axFlowPolicy',
+    'axCompareFlowModels',
+    'AxFlowRunReport',
+  ]),
   optimize: new Set([
     'optimize',
     'AxGEPA',
@@ -221,6 +229,17 @@ const skillNavOrder = [
 await rm(generatedContentRoot, { recursive: true, force: true });
 await mkdir(generatedContentRoot, { recursive: true });
 await copyMermaidVendor();
+
+// Render actual offline AxFlow results. The browser only switches views.
+const replay = execFileSync(
+  process.execPath,
+  ['--import=tsx', 'src/examples/ax-flow-policy-replay.ts', '--json'],
+  { cwd: repoRoot, encoding: 'utf8' }
+);
+await writeFile(
+  path.join(siteRoot, '.generated', 'flow-replay.json'),
+  JSON.stringify(JSON.parse(replay))
+);
 
 const siteMap = await readJson(path.join(contentSrcRoot, 'site-map.json'));
 const languages = await readLanguages(siteMap.languages);
@@ -468,6 +487,10 @@ async function renderContext(language, page) {
     axDatesExample: snippetBlock(language, 'ax.dates'),
     axMCPExample: snippetBlock(language, 'mcp.axTools'),
     flowCode: lines(snippets.flow),
+    flowRuntimeExample:
+      language.id === 'typescript'
+        ? snippetBlock(language, 'flow.runtime')
+        : '',
     flowBranchExample: snippetBlock(language, 'flow.branch', 'flow'),
     flowParallelExample: snippetBlock(language, 'flow.parallel', 'flow'),
     flowRefineExample: snippetBlock(language, 'flow.refine', 'flow'),

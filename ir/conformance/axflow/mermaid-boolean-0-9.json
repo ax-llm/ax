@@ -1,0 +1,45 @@
+{
+  "kind": "flow_mermaid",
+  "name": "mermaid-boolean-0-9",
+  "operation": "forward",
+  "source": {
+    "tsDerived": true,
+    "extractor": "tools/axir/extractors/flow-goldens.ts",
+    "reference": [
+      "src/ax/flow/flow.ts",
+      "src/ax/flow/steps.ts",
+      "src/ax/flow/executor.ts",
+      "src/ax/flow/executionPlanner.ts",
+      "src/ax/flow/mermaid.ts",
+      "src/ax/flow/dependencyAnalyzer.ts",
+      "src/ax/dsp/program.ts"
+    ],
+    "name": "mermaid-boolean-0-9",
+    "observed": {
+      "rendered": "flowchart TD\n  %%ax triage: ticketText:string -> blocked:boolean(evidence, threshold 0.9)\n  %%ax escalate: ticketText:string -> incident:string\n  %%ax normal: ticketText:string -> acknowledgement:string\n\n  triage{blocked}\n  escalate[Escalate]\n  triage -->|true| escalate\n  normal[Normal]\n  triage -->|false| normal\n",
+      "rerendered": "flowchart TD\n  %%ax triage: ticketText:string -> blocked:boolean(evidence, threshold 0.9)\n  %%ax escalate: ticketText:string -> incident:string\n  %%ax normal: ticketText:string -> acknowledgement:string\n\n  triage{blocked}\n  escalate[Escalate]\n  triage -->|true| escalate\n  normal[Normal]\n  triage -->|false| normal\n",
+      "output": {
+        "incident": "opened"
+      }
+    }
+  },
+  "document": "flowchart TD\n  %%ax triage: ticketText:string -> blocked:boolean(evidence, threshold 0.9)\n  %%ax escalate: ticketText:string -> incident:string\n  %%ax normal: ticketText:string -> acknowledgement:string\n  triage{blocked} -->|true| escalate\n  triage -->|false| normal",
+  "condition_names": [],
+  "expected_rendered": "flowchart TD\n  %%ax triage: ticketText:string -> blocked:boolean(evidence, threshold 0.9)\n  %%ax escalate: ticketText:string -> incident:string\n  %%ax normal: ticketText:string -> acknowledgement:string\n\n  triage{blocked}\n  escalate[Escalate]\n  triage -->|true| escalate\n  normal[Normal]\n  triage -->|false| normal\n",
+  "expected_rerendered": "flowchart TD\n  %%ax triage: ticketText:string -> blocked:boolean(evidence, threshold 0.9)\n  %%ax escalate: ticketText:string -> incident:string\n  %%ax normal: ticketText:string -> acknowledgement:string\n\n  triage{blocked}\n  escalate[Escalate]\n  triage -->|true| escalate\n  normal[Normal]\n  triage -->|false| normal\n",
+  "input": {
+    "ticketText": "Checkout failed"
+  },
+  "responses": [
+    {
+      "content": "{\"blocked\":{\"probability\":0.9}}"
+    },
+    {
+      "content": "Incident: opened"
+    }
+  ],
+  "expected_output": {
+    "incident": "opened"
+  },
+  "expected_request_count": 2
+}

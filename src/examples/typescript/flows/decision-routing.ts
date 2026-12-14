@@ -1,7 +1,7 @@
 // ax-example:start
 // title: TypeScript Decision Routing
 // group: flows
-// description: Combines Jev’s reading of a ticket with a payment failure count in code and drafts a reply with OpenAI.
+// description: Combines Jev’s reading of a ticket with a payment failure count in code and drafts a reply with OpenAI only for routine cases.
 // provider: typesafe, openai
 // env: TYPESAFE_API_KEY, TYPESAFE_APIKEY, OPENAI_API_KEY, OPENAI_APIKEY
 // level: intermediate
@@ -24,7 +24,9 @@ const triage = ax(
 );
 
 // Keep the metric out of both prompts. The application owns this policy.
-const support = flow<{ ticket: string; failuresIn5m: number }>({
+const support = flow({
+  signature:
+    'ticket:string, failuresIn5m:number -> escalate:boolean, reply?:string',
   decisionModel,
 })
   .node('triage', triage)
@@ -32,22 +34,35 @@ const support = flow<{ ticket: string; failuresIn5m: number }>({
     'draft',
     'ticket:string, topic:string, blocked:boolean -> reply:string "Acknowledge the issue in one sentence without promising a fix."'
   )
-  .execute('triage', ({ ticket }) => ({ ticket }))
+  .executeFields('triage', { ticket: 'ticket' })
+  .map((state) => ({
+    ...state,
+    escalate: state.triageResult.blocked.value && state.failuresIn5m >= 5,
+  }))
+  .branch((state) => state.escalate)
+  .when(false)
   .execute('draft', ({ ticket, triageResult }) => ({
     ticket,
     topic: triageResult.topic,
     blocked: triageResult.blocked.value,
   }))
-  .returns(({ failuresIn5m, triageResult, draftResult }) => ({
-    ...triageResult,
-    // Both cutoffs are illustrative. Test them on labeled tickets.
-    escalate: triageResult.blocked.value && failuresIn5m >= 5,
-    reply: draftResult.reply,
+  .merge()
+  .returns(({ escalate, draftResult }) => ({
+    escalate,
+    reply: draftResult?.reply,
   }));
 
-console.log(
-  await support.forward(writer, {
-    ticket: 'I click Pay and nothing happens.',
-    failuresIn5m: 5,
-  })
+// The plan describes possible routes. The run shows which calls we paid for.
+const plan = support.getExecutionPlan({ detail: true });
+console.dir(plan.operations, { depth: null });
+const result = await support.forward(
+  writer,
+  { ticket: 'I click Pay and nothing happens.', failuresIn5m: 5 },
+  {
+    onRun: ({ events, usage }) => {
+      console.table(events.filter((event) => event.status !== 'started'));
+      console.log(usage);
+    },
+  }
 );
+console.log(result);

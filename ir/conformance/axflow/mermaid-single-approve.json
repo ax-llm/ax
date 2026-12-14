@@ -1,0 +1,45 @@
+{
+  "kind": "flow_mermaid",
+  "name": "mermaid-single-approve",
+  "operation": "forward",
+  "source": {
+    "tsDerived": true,
+    "extractor": "tools/axir/extractors/flow-goldens.ts",
+    "reference": [
+      "src/ax/flow/flow.ts",
+      "src/ax/flow/steps.ts",
+      "src/ax/flow/executor.ts",
+      "src/ax/flow/executionPlanner.ts",
+      "src/ax/flow/mermaid.ts",
+      "src/ax/flow/dependencyAnalyzer.ts",
+      "src/ax/dsp/program.ts"
+    ],
+    "name": "mermaid-single-approve",
+    "observed": {
+      "rendered": "flowchart TD\n  %%ax check: ticketText:string -> verdict:class \"approve | deny\"\n  %%ax publish: ticketText:string -> resultText:string\n\n  check{verdict}\n  publish[Publish]\n  check -->|approve| publish\n",
+      "rerendered": "flowchart TD\n  %%ax check: ticketText:string -> verdict:class \"approve | deny\"\n  %%ax publish: ticketText:string -> resultText:string\n\n  check{verdict}\n  publish[Publish]\n  check -->|approve| publish\n",
+      "output": {
+        "resultText": "approved"
+      }
+    }
+  },
+  "document": "flowchart TD\n  %%ax check: ticketText:string -> verdict:class \"approve, deny\"\n  %%ax publish: ticketText:string -> resultText:string\n  check{verdict} -->|approve| publish",
+  "condition_names": [],
+  "expected_rendered": "flowchart TD\n  %%ax check: ticketText:string -> verdict:class \"approve | deny\"\n  %%ax publish: ticketText:string -> resultText:string\n\n  check{verdict}\n  publish[Publish]\n  check -->|approve| publish\n",
+  "expected_rerendered": "flowchart TD\n  %%ax check: ticketText:string -> verdict:class \"approve | deny\"\n  %%ax publish: ticketText:string -> resultText:string\n\n  check{verdict}\n  publish[Publish]\n  check -->|approve| publish\n",
+  "input": {
+    "ticketText": "Check this"
+  },
+  "responses": [
+    {
+      "content": "Verdict: approve"
+    },
+    {
+      "content": "Result Text: approved"
+    }
+  ],
+  "expected_output": {
+    "resultText": "approved"
+  },
+  "expected_request_count": 2
+}

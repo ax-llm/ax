@@ -542,6 +542,8 @@ export interface AxFlowMermaidBindings {
    * function becomes a map step (full state in, full state out).
    */
   nodes?: Record<string, AxFlowMermaidNodeBinding>;
+  /** Optional loop inputs, keyed by target node then input. Source is node.output. */
+  carry?: Record<string, Record<string, string>>;
   /** Predicates referenced by `if <name>` / `while <name>` edge labels. */
   conditions?: Record<string, (state: AxFlowState) => boolean>;
   options?: AxFlowOptions;
@@ -1022,6 +1024,14 @@ export function compileFlowFromMermaid(
     );
   };
 
+  const decisionValue = (state: AxFlowState, id: string, field: string) => {
+    const result = state[`${id}Result`] as AxFlowState | undefined;
+    const evidence = result?.[field];
+    if (!evidence || typeof evidence !== 'object') return evidence;
+    if ('status' in evidence && evidence.status === 'refused') return 'refused';
+    return 'value' in evidence ? evidence.value : undefined;
+  };
+
   const coerceDecisionValue = (
     id: string,
     field: string,
@@ -1029,6 +1039,8 @@ export function compileFlowFromMermaid(
     edge: EdgeInfo
   ): unknown => {
     const meta = genNodes.get(id)?.outputs.get(field);
+    if (value === 'refused') return value;
+    if (value === 'exhausted' && feedbackBySource.has(id)) return value;
     if (meta?.typeName === 'boolean') {
       if (value === 'true') return true;
       if (value === 'false') return false;
@@ -1171,9 +1183,7 @@ export function compileFlowFromMermaid(
       );
       const source = edge.from;
       predicate = (state: AxFlowState) =>
-        (state[`${source}Result`] as Record<string, unknown> | undefined)?.[
-          field
-        ] === value;
+        decisionValue(state, source, field) === value;
       decision = { nodeName: source, field, value };
     }
     const list = feedbackBySource.get(edge.from) ?? [];
@@ -1213,9 +1223,6 @@ export function compileFlowFromMermaid(
   const branchOf = new Map<string, { decision: string; value: unknown }>();
 
   for (const [decisionId, edges] of labeledForward) {
-    if (edges.length < 2) {
-      continue; // single labeled forward edge is plain continuation
-    }
     const field = decisionFieldOf(
       decisionId,
       (edges[0] as { edge: EdgeInfo }).edge
@@ -1224,13 +1231,19 @@ export function compileFlowFromMermaid(
     const common = [...(reach[0] as Set<string>)].filter((id) =>
       reach.every((set) => set.has(id))
     );
-    const join = common.sort(
-      (a, b) => (topoIndex.get(a) ?? 0) - (topoIndex.get(b) ?? 0)
-    )[0];
+    const join =
+      edges.length < 2
+        ? undefined
+        : common.sort(
+            (a, b) => (topoIndex.get(a) ?? 0) - (topoIndex.get(b) ?? 0)
+          )[0];
     const branches: BranchPlan['branches'] = [];
     const seenBodies = new Map<string, unknown>();
     for (const { value, to, edge } of edges) {
       const coerced = coerceDecisionValue(decisionId, field, value, edge);
+      if (branches.some((branch) => branch.value === coerced)) {
+        compileError(`Duplicate decision label "${value}"`, edge, decisionId);
+      }
       const body = [...(reachableFrom(to) as Set<string>)]
         .filter((id) => id !== join)
         .filter((id) => join === undefined || !reachableFrom(join).has(id))
@@ -1259,7 +1272,7 @@ export function compileFlowFromMermaid(
   }
 
   // -- wiring ----------------------------------------------------------------
-  type Wire = { to: string; from?: string[]; raw?: boolean };
+  type Wire = { to: string; field?: string; from?: string[]; raw?: boolean };
   const wiringByNode = new Map<string, Wire[]>();
   const allProducers = new Map<string, string[]>();
   for (const info of genNodes.values()) {
@@ -1272,7 +1285,35 @@ export function compileFlowFromMermaid(
 
   for (const info of genNodes.values()) {
     const wires: Wire[] = [];
+    const carry = bindings?.carry?.[info.id];
     for (const input of info.inputs) {
+      const prior = carry?.[input.name];
+      if (prior !== undefined) {
+        const [source, field, extra] = prior.split('.');
+        const loop = backEdges.some(
+          (edge) =>
+            edge.to === info.id &&
+            source &&
+            reachableFrom(info.id).has(source) &&
+            reachableFrom(source).has(edge.from)
+        );
+        if (
+          !input.isOptional ||
+          !source ||
+          !field ||
+          extra !== undefined ||
+          !loop ||
+          !genNodes.get(source)?.outputs.has(field)
+        ) {
+          compileError(
+            `Invalid loop binding "${prior}" for ${info.id}.${input.name}`,
+            ast.nodes.get(info.id)?.line ?? 1,
+            info.id
+          );
+        }
+        wires.push({ to: input.name, from: [source!], field });
+        continue;
+      }
       // Reverse BFS by levels over forward edges; fn nodes pass through.
       let level = (predecessors.get(info.id) ?? []).map((edge) => edge.from);
       const visited = new Set<string>([info.id]);
@@ -1349,7 +1390,7 @@ export function compileFlowFromMermaid(
         for (const producer of wire.from ?? []) {
           const value = (
             state[`${producer}Result`] as Record<string, unknown> | undefined
-          )?.[wire.to];
+          )?.[wire.field ?? wire.to];
           if (value !== undefined) {
             out[wire.to] = value;
             break;
@@ -1461,10 +1502,18 @@ export function compileFlowFromMermaid(
     if (plan) {
       const decisionId = plan.decision;
       const field = plan.field;
-      const predicate = (state: AxFlowState) =>
-        (state[`${decisionId}Result`] as Record<string, unknown> | undefined)?.[
-          field
-        ];
+      const predicate = (state: AxFlowState) => {
+        const value = decisionValue(state, decisionId, field);
+        const exhausted = feedbackBySource
+          .get(decisionId)
+          ?.some(
+            (action) =>
+              action.kind === 'feedback' &&
+              action.decision?.field === field &&
+              action.decision.value === value
+          );
+        return exhausted ? 'exhausted' : value;
+      };
       flowInstance.branch(predicate);
       for (const branch of plan.branches) {
         flowInstance.when(branch.value);

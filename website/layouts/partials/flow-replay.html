@@ -1,0 +1,51 @@
+{{ $demo := transform.Unmarshal (readFile ".generated/flow-replay.json") }}
+<section class="flow-replay" id="replay" aria-labelledby="replay-title">
+  <p class="product-kicker">TypeScript · Synthetic checkout tickets</p>
+  <h2 id="replay-title">Which tickets still need a person?</h2>
+  <p>Eight customers report checkout problems. Your app knows how many payments failed in the last five minutes. A model has already scored each report. Try changing the escalation rule while keeping those scores fixed.</p>
+  <div class="flow-experiment" data-replay>
+    <fieldset>
+      <legend>Escalate at or above</legend>
+      {{ range $i, $policy := $demo.policies }}
+        <label><input type="radio" name="threshold" value="{{ $i }}"{{ if eq $i 0 }} checked{{ end }}> {{ printf "%.2f" $policy.threshold }}</label>
+      {{ end }}
+    </fieldset>
+    <p>Fewer than five failures or a score below 0.60 keeps a ticket in the routine queue. Send the remaining tickets below your cutoff to a reviewer. Each card shows the model score and the number of failed payments.</p>
+    <div aria-live="polite" aria-atomic="true">
+      {{ range $i, $policy := $demo.policies }}
+        <div data-policy="{{ $i }}"{{ if $i }} hidden{{ end }}>
+          <ul class="flow-tickets">
+            {{ range $policy.tickets }}
+              <li data-route="{{ .route }}">
+                <strong>Ticket {{ .id }}</strong>
+                <span>{{ printf "%.2f" .probability }} · {{ .failures }} {{ if eq (int .failures) 1 }}failure{{ else }}failures{{ end }}</span>
+                <b>{{ .route | humanize }}</b>
+                <small>{{ if .incident }}Incident{{ else }}No incident{{ end }}</small>
+              </li>
+            {{ end }}
+          </ul>
+          <p><strong>{{ $policy.escalate }} escalated · {{ $policy.review }} for review · {{ $policy.routine }} routine</strong></p>
+          <p>{{ $policy.falseEscalations }} false {{ if eq (int $policy.falseEscalations) 1 }}escalation{{ else }}escalations{{ end }}. {{ if $policy.changed }}{{ if eq (len $policy.changed) 1 }}Ticket{{ else }}Tickets{{ end }} {{ delimit $policy.changed ", " }} moved from escalation to review compared with 0.60.{{ else }}This is the original rule.{{ end }}</p>
+        </div>
+      {{ end }}
+    </div>
+    <p class="flow-note">{{ $demo.replayCalls }} new model calls during replay. The labels tell us which reports were incidents. We still need to find out how a reviewer would have responded.</p>
+  </div>
+
+  <h3>Would a cheaper model work?</h3>
+  <p>Now freeze the cutoff at 0.90 and run three simulated models on the same five fresh tickets. Reject any model that misses an incident, escalates a false alarm or needs more than one review.</p>
+  <div class="flow-comparison" tabindex="0" role="region" aria-label="Synthetic model comparison">
+    <table>
+      <caption>Five held-out tickets · Illustrative prices</caption>
+      <thead><tr><th scope="col">Model</th><th scope="col">Correct automatic routes</th><th scope="col">Reviews</th><th scope="col">Missed incidents</th><th scope="col">Cost per resolution</th><th scope="col">Quality check</th></tr></thead>
+      <tbody>
+        {{ range $demo.comparisons }}
+          <tr><th scope="row">{{ .candidate | humanize }}</th><td>{{ .correct }} / {{ .cases }}</td><td>{{ .reviews }}</td><td>{{ .missedIncidents }}</td><td>{{ .costPerResolved }}¢</td><td>{{ if .eligible }}Pass{{ else }}Fail{{ end }}</td></tr>
+        {{ end }}
+      </tbody>
+    </table>
+  </div>
+  <p>The smaller model costs half as much per correct automatic route but sends ticket L to review. The smallest misses that incident. A review adds work, so include its cost before choosing a model.</p>
+  <p class="flow-note">This example counts a correct automatic route as a resolution. Prices exclude review time. All scores and costs are synthetic.</p>
+  <a href="/typescript/subsystems/flow/#compare-rules-and-models">Run the comparison in TypeScript →</a>
+</section>

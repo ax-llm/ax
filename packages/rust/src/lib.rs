@@ -150457,12 +150457,15 @@ fn _flow_project_returns(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_found = CoreValue::Null;
     let mut v_has_fallbacks = CoreValue::Null;
     let mut v_has_returns = CoreValue::Null;
+    let mut v_has_value = CoreValue::Null;
+    let mut v_include = CoreValue::Null;
     let mut v_key = CoreValue::Null;
     let mut v_keys = CoreValue::Null;
     let mut v_missing = CoreValue::Null;
     let mut v_output = CoreValue::Null;
     let mut v_path = CoreValue::Null;
     let mut v_projected = CoreValue::Null;
+    let mut v_required_path = CoreValue::Null;
     let mut v_spec = CoreValue::Null;
     let mut v_value = CoreValue::Null;
     v_empty_map = CoreValue::new_map();
@@ -150494,7 +150497,12 @@ fn _flow_project_returns(args: &[CoreValue]) -> Result<CoreValue, AxError> {
             } else {
                 v_value = _flow_get_path(&[v_state.clone(), v_path.clone()])?;
             }
-            core_set(&v_projected, v_key.clone(), v_value.clone())?;
+            v_has_value = core_is_not_none(&[v_value.clone()])?;
+            v_required_path = core_not(&[v_has_fallbacks.clone()])?;
+            v_include = core_or(&[v_required_path.clone(), v_has_value.clone()])?;
+            if core_truthy(&v_include) {
+                core_set(&v_projected, v_key.clone(), v_value.clone())?;
+            }
         }
         v_output = v_projected.clone();
     }
@@ -152653,14 +152661,17 @@ fn _flow_evaluate_data_predicate(args: &[CoreValue]) -> Result<CoreValue, AxErro
     let mut v_has_field = CoreValue::Null;
     let mut v_has_node = CoreValue::Null;
     let mut v_is_data = CoreValue::Null;
+    let mut v_is_evidence = CoreValue::Null;
     let mut v_is_false = CoreValue::Null;
     let mut v_is_true = CoreValue::Null;
     let mut v_matches = CoreValue::Null;
     let mut v_missing = CoreValue::Null;
     let mut v_missing_nested = CoreValue::Null;
     let mut v_node = CoreValue::Null;
+    let mut v_refused = CoreValue::Null;
     let mut v_result = CoreValue::Null;
     let mut v_result_key = CoreValue::Null;
+    let mut v_status = CoreValue::Null;
     let mut v_truthy = CoreValue::Null;
     let mut v_value = CoreValue::Null;
     v_missing = core_is_none(&[v_predicate.clone()])?;
@@ -152685,6 +152696,15 @@ fn _flow_evaluate_data_predicate(args: &[CoreValue]) -> Result<CoreValue, AxErro
         if core_truthy(&v_missing_nested) {
             v_value = core_get(&v_state, &v_field.clone(), CoreValue::Null);
         }
+        v_is_evidence = core_type_is(&v_value, CoreValue::from("object"));
+        if core_truthy(&v_is_evidence) {
+            v_status = core_get(&v_value, &CoreValue::from("status"), CoreValue::from(""));
+            v_refused = core_eq(&[v_status.clone(), CoreValue::from("refused")])?;
+            v_value = core_get(&v_value, &CoreValue::from("value"), CoreValue::Null);
+            if core_truthy(&v_refused) {
+                v_value = CoreValue::from("refused");
+            }
+        }
         v_has_expected = core_map_contains(&[v_predicate.clone(), CoreValue::from("value")])?;
         if core_truthy(&v_has_expected) {
             v_expected = core_get(&v_predicate, &CoreValue::from("value"), CoreValue::Null);
@@ -152692,12 +152712,11 @@ fn _flow_evaluate_data_predicate(args: &[CoreValue]) -> Result<CoreValue, AxErro
             v_is_true = core_eq(&[v_expected_text.clone(), CoreValue::from("true")])?;
             v_is_false = core_eq(&[v_expected_text.clone(), CoreValue::from("false")])?;
             if core_truthy(&v_is_true) {
-                v_actual = core_truthy_value(&[v_value.clone()])?;
+                v_actual = core_eq(&[v_value.clone(), CoreValue::Bool(true)])?;
                 return Ok(v_actual.clone());
             }
             if core_truthy(&v_is_false) {
-                v_actual = core_truthy_value(&[v_value.clone()])?;
-                v_actual = core_not(&[v_actual.clone()])?;
+                v_actual = core_eq(&[v_value.clone(), CoreValue::Bool(false)])?;
                 return Ok(v_actual.clone());
             }
             v_matches = core_eq(&[v_value.clone(), v_expected.clone()])?;
@@ -153795,6 +153814,7 @@ fn _flow_mermaid_compile(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_after_start = CoreValue::Null;
     let mut v_all_producers = CoreValue::Null;
     let mut v_already_guarded = CoreValue::Null;
+    let mut v_alternatives = CoreValue::Null;
     let mut v_ambiguous = CoreValue::Null;
     let mut v_b = CoreValue::Null;
     let mut v_back_edges = CoreValue::Null;
@@ -153809,6 +153829,7 @@ fn _flow_mermaid_compile(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_body_info = CoreValue::Null;
     let mut v_body_step = CoreValue::Null;
     let mut v_branch_path = CoreValue::Null;
+    let mut v_check_options = CoreValue::Null;
     let mut v_closes_cycle = CoreValue::Null;
     let mut v_compatible = CoreValue::Null;
     let mut v_compile_id = CoreValue::Null;
@@ -153825,6 +153846,7 @@ fn _flow_mermaid_compile(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_edges = CoreValue::Null;
     let mut v_empty_list = CoreValue::Null;
     let mut v_empty_map = CoreValue::Null;
+    let mut v_exhausted = CoreValue::Null;
     let mut v_fallback_max = CoreValue::Null;
     let mut v_field = CoreValue::Null;
     let mut v_field_name = CoreValue::Null;
@@ -153834,6 +153856,7 @@ fn _flow_mermaid_compile(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_from_index = CoreValue::Null;
     let mut v_from_node = CoreValue::Null;
     let mut v_guard = CoreValue::Null;
+    let mut v_guarded = CoreValue::Null;
     let mut v_guards = CoreValue::Null;
     let mut v_has_binding = CoreValue::Null;
     let mut v_has_directive = CoreValue::Null;
@@ -153889,7 +153912,9 @@ fn _flow_mermaid_compile(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_opts = CoreValue::Null;
     let mut v_order = CoreValue::Null;
     let mut v_order_index = CoreValue::Null;
+    let mut v_ordinary = CoreValue::Null;
     let mut v_outputs = CoreValue::Null;
+    let mut v_owner = CoreValue::Null;
     let mut v_pair = CoreValue::Null;
     let mut v_parent = CoreValue::Null;
     let mut v_parent_guard = CoreValue::Null;
@@ -153905,9 +153930,13 @@ fn _flow_mermaid_compile(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_reachable = CoreValue::Null;
     let mut v_read = CoreValue::Null;
     let mut v_reads = CoreValue::Null;
+    let mut v_refusal = CoreValue::Null;
     let mut v_reserved = CoreValue::Null;
     let mut v_resolved = CoreValue::Null;
+    let mut v_retry = CoreValue::Null;
+    let mut v_retry_label = CoreValue::Null;
     let mut v_returns = CoreValue::Null;
+    let mut v_same = CoreValue::Null;
     let mut v_same_only = CoreValue::Null;
     let mut v_seen_field = CoreValue::Null;
     let mut v_self = CoreValue::Null;
@@ -154083,7 +154112,31 @@ fn _flow_mermaid_compile(args: &[CoreValue]) -> Result<CoreValue, AxError> {
                 _flow_mermaid_decision(&[v_from_node.clone(), v_ast.clone(), v_infos.clone()])?;
             v_type = core_get(&v_decision, &CoreValue::from("type"), CoreValue::from(""));
             v_is_class = core_eq(&[v_type.clone(), CoreValue::from("class")])?;
-            if core_truthy(&v_is_class) {
+            v_refusal = core_eq(&[v_label.clone(), CoreValue::from("refused")])?;
+            v_exhausted = core_eq(&[v_label.clone(), CoreValue::from("exhausted")])?;
+            if core_truthy(&v_exhausted) {
+                for v_retry in core_iter(&v_back_edges)? {
+                    let mut v_retry = v_retry;
+                    v_owner = core_get(&v_retry, &CoreValue::from("from"), CoreValue::Null);
+                    v_same = core_eq(&[v_owner.clone(), v_from_node.clone()])?;
+                    if core_truthy(&v_same) {
+                        v_retry_label =
+                            core_get(&v_retry, &CoreValue::from("label"), CoreValue::from(""));
+                        v_parts = core_string_split_trim_nonempty(&[
+                            v_retry_label.clone(),
+                            CoreValue::from(","),
+                        ])?;
+                        v_label = core_list_get(&[
+                            v_parts.clone(),
+                            CoreValue::Num(0f64),
+                            CoreValue::from(""),
+                        ])?;
+                    }
+                }
+            }
+            v_ordinary = core_not(&[v_refusal.clone()])?;
+            v_check_options = core_and(&[v_is_class.clone(), v_ordinary.clone()])?;
+            if core_truthy(&v_check_options) {
                 v_options = core_get(
                     &v_decision,
                     &CoreValue::from("options"),
@@ -154503,7 +154556,14 @@ fn _flow_mermaid_compile(args: &[CoreValue]) -> Result<CoreValue, AxError> {
                 v_only_producer.clone(),
                 v_name.clone(),
             ])?;
-            core_set(&v_returns, v_name.clone(), v_path.clone())?;
+            v_guarded = core_map_contains(&[v_guards.clone(), v_only_producer.clone()])?;
+            if core_truthy(&v_guarded) {
+                v_alternatives = CoreValue::new_list();
+                core_append(&v_alternatives, v_path.clone())?;
+                core_set(&v_returns, v_name.clone(), v_alternatives.clone())?;
+            } else {
+                core_set(&v_returns, v_name.clone(), v_path.clone())?;
+            }
         }
     }
     core_set(&v_flow, CoreValue::from("returns"), v_returns.clone())?;
@@ -154538,6 +154598,7 @@ fn _flow_mermaid_render_ast(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_ast = core_arg(args, 0);
     let mut v_options = core_arg(args, 1);
     let mut v_arrives = CoreValue::Null;
+    let mut v_at_source = CoreValue::Null;
     let mut v_back = CoreValue::Null;
     let mut v_canonical = CoreValue::Null;
     let mut v_close_brace = CoreValue::Null;
@@ -154550,6 +154611,7 @@ fn _flow_mermaid_render_ast(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_edge = CoreValue::Null;
     let mut v_edge_line = CoreValue::Null;
     let mut v_edges = CoreValue::Null;
+    let mut v_emit_back = CoreValue::Null;
     let mut v_empty_map = CoreValue::Null;
     let mut v_forward = CoreValue::Null;
     let mut v_from_index = CoreValue::Null;
@@ -154681,34 +154743,36 @@ fn _flow_mermaid_render_ast(args: &[CoreValue]) -> Result<CoreValue, AxError> {
                 }
             }
         }
-    }
-    for v_edge in core_iter(&v_edges)? {
-        let mut v_edge = v_edge;
-        v_from_node = core_get(&v_edge, &CoreValue::from("from"), CoreValue::from(""));
-        v_to = core_get(&v_edge, &CoreValue::from("to"), CoreValue::from(""));
-        v_from_index = core_get(&v_order_index, &v_from_node.clone(), CoreValue::Null);
-        v_to_index = core_get(&v_order_index, &v_to.clone(), CoreValue::Null);
-        v_points_backward = core_gte(&[v_from_index.clone(), v_to_index.clone()])?;
-        v_closes_cycle =
-            _flow_mermaid_reachable(&[v_to.clone(), v_from_node.clone(), v_edges.clone()])?;
-        v_back = core_and(&[v_points_backward.clone(), v_closes_cycle.clone()])?;
-        if core_truthy(&v_back) {
-            v_label = core_get(&v_edge, &CoreValue::from("label"), CoreValue::Null);
-            v_has_label = core_is_not_none(&[v_label.clone()])?;
-            v_edge_line = core_string_format(&[
-                CoreValue::from("  {} --> {}"),
-                v_from_node.clone(),
-                v_to.clone(),
-            ])?;
-            if core_truthy(&v_has_label) {
+        for v_edge in core_iter(&v_edges)? {
+            let mut v_edge = v_edge;
+            v_from_node = core_get(&v_edge, &CoreValue::from("from"), CoreValue::from(""));
+            v_to = core_get(&v_edge, &CoreValue::from("to"), CoreValue::from(""));
+            v_from_index = core_get(&v_order_index, &v_from_node.clone(), CoreValue::Null);
+            v_to_index = core_get(&v_order_index, &v_to.clone(), CoreValue::Null);
+            v_points_backward = core_gte(&[v_from_index.clone(), v_to_index.clone()])?;
+            v_closes_cycle =
+                _flow_mermaid_reachable(&[v_to.clone(), v_from_node.clone(), v_edges.clone()])?;
+            v_back = core_and(&[v_points_backward.clone(), v_closes_cycle.clone()])?;
+            v_at_source = core_eq(&[v_from_node.clone(), v_id.clone()])?;
+            v_emit_back = core_and(&[v_back.clone(), v_at_source.clone()])?;
+            if core_truthy(&v_emit_back) {
+                v_label = core_get(&v_edge, &CoreValue::from("label"), CoreValue::Null);
+                v_has_label = core_is_not_none(&[v_label.clone()])?;
                 v_edge_line = core_string_format(&[
-                    CoreValue::from("  {} -->|{}| {}"),
+                    CoreValue::from("  {} --> {}"),
                     v_from_node.clone(),
-                    v_label.clone(),
                     v_to.clone(),
                 ])?;
+                if core_truthy(&v_has_label) {
+                    v_edge_line = core_string_format(&[
+                        CoreValue::from("  {} -->|{}| {}"),
+                        v_from_node.clone(),
+                        v_label.clone(),
+                        v_to.clone(),
+                    ])?;
+                }
+                core_append(&v_lines, v_edge_line.clone())?;
             }
-            core_append(&v_lines, v_edge_line.clone())?;
         }
     }
     core_append(&v_lines, CoreValue::from(""))?;

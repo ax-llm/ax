@@ -1,13 +1,16 @@
 import type { AxAIService } from '../ai/types.js';
+import { AxGen } from '../dsp/generate.js';
 import { programStageIdentity } from '../dsp/modelCallRecorder.js';
 import type {
   AxChatLogEntry,
+  AxGenDeltaOut,
   AxGenOut,
   AxProgramForwardOptions,
   AxProgrammable,
   AxProgramTrace,
   AxProgramUsage,
 } from '../dsp/types.js';
+import { mergeDeltas } from '../dsp/util.js';
 import { mergeAbortSignals } from '../util/abort.js';
 import { AxAIServiceAbortedError } from '../util/apicall.js';
 import { processBatches } from './batchUtil.js';
@@ -18,7 +21,11 @@ import type {
   AxFlowStep,
   AxFlowStepKind,
 } from './steps.js';
-import type { AxFlowState } from './types.js';
+import type {
+  AxFlowForwardOptions,
+  AxFlowProgress,
+  AxFlowState,
+} from './types.js';
 
 /**
  * @internal Run option under which a flow counts each node's runs, so a node
@@ -45,6 +52,7 @@ export function labelsNodeStages(flow: object): boolean {
 }
 
 export interface AxFlowNodeExecutionRecorder {
+  emit?(event: AxFlowProgress): void;
   recordUsage(nodeName: string, usage: AxProgramUsage[]): void;
   recordTraces(nodeName: string, traces: AxProgramTrace<any, any>[]): void;
   recordChatLog(nodeName: string, entries: AxChatLogEntry[]): void;
@@ -59,6 +67,8 @@ export interface AxFlowNodeExecutionArgs {
   recorder?: AxFlowNodeExecutionRecorder;
   /** Whether the node's calls report the node as their stage. Default true. */
   labelStage?: boolean;
+  route?: AxFlowProgress['route'];
+  streamDelta?: (delta: AxGenDeltaOut<any>) => Promise<void>;
 }
 
 function flattenUsage(usage: unknown): AxProgramUsage[] {
@@ -82,6 +92,8 @@ export async function executeNodeProgram({
   inputs,
   options,
   recorder,
+  route,
+  streamDelta,
   labelStage = true,
 }: AxFlowNodeExecutionArgs): Promise<AxGenOut> {
   if (
@@ -109,66 +121,129 @@ export async function executeNodeProgram({
     [flowNodeTurnsKey]?: Map<string, number>;
   };
   let stageOptions: Pick<AxProgramForwardOptions<string>, 'stageIdentity'> = {};
+  const parent = options?.executionPath ?? 'root';
+  const path = `${parent}/${nodeName}`;
+  const turn = turns?.get(nodeName) ?? 0;
   if (labelStage) {
-    const turn = turns?.get(nodeName) ?? 0;
     turns?.set(nodeName, turn + 1);
     stageOptions = {
-      stageIdentity: programStageIdentity(
-        { stage: nodeName, usageContext: options?.usageContext },
-        nodeName,
-        'flow.node',
-        turn
-      ),
+      stageIdentity: {
+        ...programStageIdentity(
+          { stage: nodeName, usageContext: options?.usageContext },
+          nodeName,
+          'flow.node',
+          turn
+        ),
+        agentId: parent,
+      },
     };
   }
 
-  const result = await nodeProgram.forward(ai, inputs, {
+  // Preserve custom programs and the agent pipeline's own stage lifecycle.
+  if (
+    labelStage &&
+    nodeProgram instanceof AxGen &&
+    nodeProgram.forward === AxGen.prototype.forward
+  ) {
+    nodeProgram = nodeProgram._forkForFlow();
+  }
+  const start = Date.now();
+  let cached = false;
+  let nestedUsage: readonly AxProgramUsage[] | undefined;
+  const forwardOptions: AxFlowForwardOptions<AxAIService> = {
     ...(labelStage ? nodeOptions : (options ?? {})),
     ...stageOptions,
-    executionPath: `${options?.executionPath ?? 'root'}/${nodeName}`,
+    executionPath: path,
     abortSignal: mergeAbortSignals(
       options?.abortSignal,
       options?.control?.signal
     ),
     traceLabel,
-  });
-
-  if (recorder && 'getUsage' in nodeProgram) {
-    const getUsage = nodeProgram.getUsage;
-    if (typeof getUsage === 'function') {
-      const flatUsage = flattenUsage(getUsage.call(nodeProgram));
-      if (flatUsage.length > 0) {
-        recorder.recordUsage(nodeName, flatUsage);
+  };
+  const cache = forwardOptions.cachingFunction;
+  if (cache)
+    forwardOptions.cachingFunction = async (key, ...args: [AxGenOut?]) => {
+      const value = await cache(key, ...args);
+      if (!args.length && value !== undefined) cached = true;
+      return value;
+    };
+  if (route === 'nested') {
+    forwardOptions.onRun = (report) => {
+      nestedUsage = report.usage;
+      cached = report.status === 'cached';
+    };
+  }
+  const info = { path, turn, route };
+  recorder?.emit?.({ ...info, status: 'started' });
+  let succeeded = false;
+  let result: unknown;
+  try {
+    if (streamDelta && nodeProgram instanceof AxGen) {
+      let buffer: AxGenDeltaOut<AxGenOut>[] = [];
+      for await (const chunk of nodeProgram.streamingForward(
+        ai,
+        inputs,
+        forwardOptions
+      )) {
+        if (buffer[0]?.version !== chunk.version) buffer = [];
+        mergeDeltas(buffer, { ...chunk, delta: { ...chunk.delta } });
+        await streamDelta(chunk);
+      }
+      result = buffer[0]?.delta ?? {};
+    } else {
+      result = await nodeProgram.forward(ai, inputs, forwardOptions);
+    }
+    succeeded = true;
+  } finally {
+    let usage: AxProgramUsage[] = [];
+    if (recorder && 'getUsage' in nodeProgram) {
+      const getUsage = nodeProgram.getUsage;
+      if (typeof getUsage === 'function') {
+        const flatUsage = nestedUsage
+          ? [...nestedUsage]
+          : flattenUsage(getUsage.call(nodeProgram));
+        usage = flatUsage;
+        if (flatUsage.length > 0) {
+          recorder.recordUsage(nodeName, flatUsage);
+        }
       }
     }
-  }
 
-  if (recorder && 'getTraces' in nodeProgram) {
-    const getTraces = nodeProgram.getTraces;
-    if (typeof getTraces === 'function') {
-      const traces = getTraces.call(nodeProgram);
-      if (Array.isArray(traces) && traces.length > 0) {
-        recorder.recordTraces(nodeName, traces);
+    if (recorder && 'getTraces' in nodeProgram) {
+      const getTraces = nodeProgram.getTraces;
+      if (typeof getTraces === 'function') {
+        const traces = getTraces.call(nodeProgram);
+        if (Array.isArray(traces) && traces.length > 0) {
+          recorder.recordTraces(nodeName, traces);
+        }
       }
     }
-  }
 
-  if (recorder && 'getChatLog' in nodeProgram) {
-    const getChatLog = nodeProgram.getChatLog;
-    if (typeof getChatLog === 'function') {
-      const entries = getChatLog.call(nodeProgram);
-      if (Array.isArray(entries) && entries.length > 0) {
-        recorder.recordChatLog(
-          nodeName,
-          entries.map((entry: AxChatLogEntry) => ({
-            ...entry,
-            name: entry.name ? `${nodeName}.${entry.name}` : nodeName,
-          }))
-        );
+    if (recorder && 'getChatLog' in nodeProgram) {
+      const getChatLog = nodeProgram.getChatLog;
+      if (typeof getChatLog === 'function') {
+        const entries = getChatLog.call(nodeProgram);
+        if (Array.isArray(entries) && entries.length > 0) {
+          recorder.recordChatLog(
+            nodeName,
+            entries.map((entry: AxChatLogEntry) => ({
+              ...entry,
+              name: entry.name ? `${nodeName}.${entry.name}` : nodeName,
+            }))
+          );
+        }
       }
     }
-  }
 
+    const model = usage[0]?.model ?? forwardOptions.model;
+    recorder?.emit?.({
+      ...info,
+      status: !succeeded ? 'failed' : cached ? 'cached' : 'completed',
+      durationMs: Date.now() - start,
+      tokens: usage.reduce((n, u) => n + (u.tokens?.totalTokens ?? 0), 0),
+      ...(model ? { model: String(model) } : {}),
+    });
+  }
   return result as AxGenOut;
 }
 

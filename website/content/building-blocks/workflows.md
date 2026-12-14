@@ -18,7 +18,7 @@ snippet: flow
 codeHeading: Connect the steps of a flow
 api: flow
 examples: flows
-test: Record start and end times for each step. Compare sequential and parallel runs with the same inputs. Check that the reply always waits for both lookups and a failed lookup blocks the offer.
+test: Check that a missing order number skips the lookup and a failed policy check blocks the offer. Then try two models on the same labeled tickets. Count incorrect offers and manual reviews before comparing cost per resolution.
 reading: DSPy
 reference: https://arxiv.org/abs/2310.03714
 next: optimization
@@ -40,4 +40,4 @@ guide:
 ---
 A flow describes how one computation feeds another. A signature can classify a ticket, ordinary code can enforce a return window, and an agent can investigate exceptions. Each step has a result the next step can use.
 
-Independent work can overlap. When a reply needs two results, join those paths before drafting it. This makes the order of operations something you can test.
+Independent work can overlap. When a reply needs two results, join those paths before drafting it. Keep the same inputs and outputs as you change the steps inside. A run report shows which steps ran, which were skipped and where you spent tokens.

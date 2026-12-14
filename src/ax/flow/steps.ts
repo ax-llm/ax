@@ -15,6 +15,8 @@ export type AxFlowStepKind =
 
 export interface AxFlowExecutionContext {
   mainAi: AxAIService;
+  run?: import('./run.js').FlowRun;
+  nodeModels?: Readonly<Record<string, Readonly<AxAIService>>>;
   decisionModel?: Readonly<AxAIService> | false;
   mainOptions?: AxProgramForwardOptions<string>;
   autoParallel: boolean;
@@ -47,6 +49,7 @@ export type AxFlowStepDecision = {
 // ignores this entirely — it exists so introspection (toString, debugging)
 // can see inside steps whose bodies are otherwise closure-captured.
 export type AxFlowStepMeta =
+  | { readonly kind: 'each'; readonly limit: number }
   | {
       readonly kind: 'branch';
       readonly predicate: (state: AxFlowState) => unknown;
@@ -78,7 +81,7 @@ export type AxFlowStepMeta =
       readonly branchFns: ReadonlyArray<(subContext: unknown) => unknown>;
     }
   | { readonly kind: 'parallelMerge'; readonly resultKey: string }
-  | { readonly kind: 'map'; readonly name?: string }
+  | { readonly kind: 'map'; readonly name?: string; readonly pure?: boolean }
   | {
       readonly kind: 'returns';
       // Synthetic returns are added by the mermaid compiler to project

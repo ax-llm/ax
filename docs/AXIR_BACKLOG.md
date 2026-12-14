@@ -23,6 +23,18 @@ This ledger tracks portable TypeScript behavior that should be migrated into AxI
 
 ## Open
 
+- `axir-2026-12-14-isolate-axflow-generator-state-and-bypass-result-caches-for-gepa` [axgen] Isolate AxFlow generator state and bypass result caches for GEPA evaluations
+  - Status: open
+  - Source commit: `working-tree`
+  - TS paths: `src/ax/dsp/generate.ts`, `src/ax/dsp/optimizers/`
+  - Impact: Preserve effective instructions and demonstrations in generator revisions, isolate each generator invocation and exclude stale responses from optimizer and bootstrap evaluation.
+  - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
+- `axir-2026-12-14-port-axflow-public-contracts-run-reporting-list-execution-and-po` [axflow] Port AxFlow public contracts, run reporting, list execution and policy evaluation
+  - Status: open
+  - Source commit: `working-tree`
+  - TS paths: `src/ax/flow/`
+  - Impact: Align explicit public signatures and validation, typed wiring, branch narrowing, loop carry bindings, scoped usage and progress, node model overrides, terminal streaming, ordered per-item execution and policy replay. Guarded Mermaid routing is implemented in flow.axir with cross-language fixtures.
+  - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
 - `axir-2026-12-14-map-openai-in-stream-error-frames-to-their-http-status-as-typesc` [axai] Map OpenAI in-stream error frames to their HTTP status as TypeScript does
   - Status: open
   - Source PR: #1026

@@ -403,6 +403,30 @@ export class AxGen<IN = any, OUT extends AxGenOut = any>
     cloned.streamingFieldProcessors = [...this.streamingFieldProcessors];
     return cloned;
   };
+  /** @internal Include changes made through a retained generator reference. */
+  public _flowRevision() {
+    return [
+      this.signature.hash(),
+      this.getInstruction(),
+      this.examples,
+      this.demos,
+      this.functions.map((fn) => [fn.name, fn.description]),
+    ];
+  }
+
+  /** @internal Isolate the mutable execution state of a flow invocation. */
+  public _forkForFlow(): AxGen<IN, OUT> {
+    const child = this.clone();
+    child.setId(this.getId());
+    child.demos = this.demos;
+    child.examples = this.examples;
+    child.examplesOptions = this.examplesOptions;
+    child.functions = this.functions;
+    const instruction = this.getInstruction();
+    if (instruction !== undefined) child.setInstruction(instruction);
+    return child;
+  }
+
   private promptTemplate: AxPromptTemplate;
   private asserts: AxAssertion<OUT>[];
   private streamingAsserts: AxStreamingAssertion[];
@@ -4337,6 +4361,7 @@ export class AxGen<IN = any, OUT extends AxGenOut = any>
       hasher.update(String(v));
     };
 
+    updateWithValue(this._flowRevision());
     if (hasDecisionFields(this.signature.getOutputFields())) {
       hasher.update('decision-evidence-v1');
       updateWithValue({
