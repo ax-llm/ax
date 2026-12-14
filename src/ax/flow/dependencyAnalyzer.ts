@@ -37,7 +37,7 @@ export function analyzeStateDependencyMetadata(
   const destructuredFields = getDestructuredParameterFields(source);
   if (destructuredFields.length > 0) {
     // A partial match on a nested pattern silently drops later siblings.
-    // Only a complete, flat list of identifiers and aliases is schedulable.
+    // Only schedule a complete, flat list of identifiers and aliases.
     const flat =
       /^(?:async\s*)?(?:function\s*\w*\s*)?\(\s*\{\s*[\w$]+(?:\s*:\s*[\w$]+)?(?:\s*,\s*[\w$]+(?:\s*:\s*[\w$]+)?)*\s*,?\s*\}\s*\)/.test(
         source

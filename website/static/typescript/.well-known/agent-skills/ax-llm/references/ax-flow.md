@@ -42,6 +42,47 @@ const result = await wf.forward(llm, { userInput: 'Hello world' });
 console.log(result.responseText);
 ```
 
+## Exporting a flow
+
+Declare the public contract when a flow crosses a tool or event boundary. The
+options form infers inputs and checks the result of `.returns()`. Direct calls
+and cache hits project declared fields and validate them. An input used only in
+code still belongs in the contract. Tool schemas contain only public inputs.
+Bind trusted service data in application code before invoking a flow. A tool
+that faces a model should only accept fields the model is allowed to supply.
+
+```ts
+const support = flow({
+  signature: 'ticket:string, failuresIn5m:number -> escalate:boolean',
+  decisionModel,
+})
+  .node('triage', 'ticket:string -> blocked:boolean(evidence, threshold 0.9)')
+  .executeFields('triage', { ticket: 'ticket' })
+  .returns(({ failuresIn5m, triageResult }) => ({
+    escalate: failuresIn5m >= 5 && triageResult.blocked.value,
+  }));
+```
+
+- `.executeFields(name, bindings)` maps node inputs to compatible top-level state fields. For a callback with known dependencies use `.execute(name, mapper, { reads: ['ticket'] })`. Declare every read. Ambiguous destructuring creates a scheduling barrier.
+- After `.merge()`, narrow branch-only results before reading them. With no matching arm the original state continues.
+- Use `.returnsNode('draft')` immediately after executing a terminal generator for incremental `streamingForward()` deltas. An arbitrary projection yields its final result once.
+- `getExecutionPlan({ detail: true })` includes the signature, guarded operations, loop limits and decision eligibility. Check `unhandled` for missing diagram outcomes. The actual service still depends on the input and provider preflight.
+- Pass `onProgress` for paths, branch indices, skipped nodes, turns, timing, tokens and cache hits. Pass `onRun` for one metadata report per invocation. The ordinary getters refer to the latest completed invocation. Use opaque item IDs because progress paths include them.
+- `.executeEach('filter', s => s.docs, { id: d => d.id, input: d => ({ documentText: d.text }), concurrency: 4 })` writes ordered `{ id, output }` pairs to `filterResult`. IDs must be unique within the batch. The run's abort signal cancels pending work.
+- Use `axFlowPolicy(version, decide)` for a synchronous pure rule. Record only the required evidence with `rule.record(id, input)`. A new rule's `replay(records)` reports changed IDs and counts unchanged paths. A changed route has an unknown downstream outcome. Re-evaluate changed prompts, models, demos or context with a fresh run. Never put side effects in `decide`. See `src/examples/ax-flow-policy-replay.ts`.
+- Use `optimize(...)` for prompt tuning. For held-out model comparisons use `axCompareFlowModels(flow, { ai, path, candidates, examples, score, price, accept })`. It runs the evaluation flow with each named service at a path such as `root/triage`. Use simulated sinks and read-only tools. Pinned services take precedence. Supply actual prices and explicit quality limits. Eligible candidates sort by cost per resolution, then p95 latency. The helper leaves deployment unchanged.
+
+### Migrating labeled edges
+
+Every labeled Mermaid edge now checks its value, even when it is the only
+forward edge. Remove the label for unconditional continuation. Decisions read
+the evidence value. A final failed review stops at the cap unless a separate
+`|exhausted|` edge handles it. Use `(evidence, refusal return)` and a
+`|refused|` edge to route refusals. A skipped terminal contributes no output.
+For revision, declare optional inputs on the target and pass bindings such as
+`{ carry: { draft: { prior: 'draft.draftText', note: 'check.note' } } }`.
+The first pass omits them. Later passes receive the previous draft and note.
+
 ## Factory Options
 
 ```typescript
@@ -538,7 +579,7 @@ empty builder). `String(wf)` / `wf.toString()` renders any flow back, so
 ```typescript
 import { flow } from '@ax-llm/ax';
 
-const wf = flow<{ documentText: string }, { finalReport: string }>(`
+const wf = flow<{ documentText: string }, { finalReport?: string }>(`
 flowchart TD
   %%ax summarize: documentText:string -> summaryText:string(max 500)
   %%ax check: summaryText:string -> verdict:class "pass, fail", note?:string
