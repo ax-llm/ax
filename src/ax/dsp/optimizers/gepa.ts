@@ -1104,6 +1104,7 @@ export class AxGEPA extends AxBaseOptimizer {
         this.studentAI,
         example as IN,
         {
+          cachingFunction: () => undefined,
           sampleCount: this.sampleCount,
           // Use the base default majority-picker from MiPRO if available via AxBaseOptimizer
           // leave undefined to use program/model defaults when sampleCount===1
@@ -1169,6 +1170,7 @@ export class AxGEPA extends AxBaseOptimizer {
             this.studentAI,
             ex as IN,
             {
+              cachingFunction: () => undefined,
               sampleCount: this.sampleCount,
             } as any
           );
