@@ -4426,7 +4426,7 @@
       "status": "open",
       "title": "Map OpenAI in-stream error frames to their HTTP status as TypeScript does",
       "createdAt": "2026-12-14",
-      "sourcePR": null,
+      "sourcePR": 1026,
       "sourceCommit": "0e90599b60a687ecfdb95e6667a21c4bcb1e818f",
       "tsPaths": [
         "src/ax/ai/openai/api.ts",
@@ -4474,7 +4474,7 @@
       "status": "open",
       "title": "Start a new version when an AxGen infrastructure retry diverges from the output its dead attempt emitted",
       "createdAt": "2026-12-14",
-      "sourcePR": null,
+      "sourcePR": 1026,
       "sourceCommit": "51e25ccbf222aa224554ca6a08c6120cdd98fd0f",
       "tsPaths": [
         "src/ax/dsp/generate.ts",
