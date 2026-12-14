@@ -242,6 +242,41 @@ function valueDelta(newVal: unknown, oldVal: unknown): unknown {
   return areValuesEqual(newVal, oldVal) ? undefined : newVal;
 }
 
+/** True when the shorter array is a prefix of the longer one. */
+export function sharesPrefix(
+  a: readonly unknown[],
+  b: readonly unknown[]
+): boolean {
+  const length = Math.min(a.length, b.length);
+  return a
+    .slice(0, length)
+    .every((value, index) => areValuesEqual(value, b[index]));
+}
+
+/**
+ * True when `values` holds every field of `earlier`, at least as long. Callers
+ * have already checked that fields present in both agree.
+ */
+export function coversValues(
+  values: ReadonlyMap<number, Record<string, unknown>>,
+  earlier: ReadonlyMap<number, Record<string, unknown>>
+): boolean {
+  for (const [index, fields] of earlier) {
+    for (const [key, held] of Object.entries(fields)) {
+      const value = values.get(index)?.[key];
+      if (value === undefined) return false;
+      if (
+        (typeof held === 'string' || Array.isArray(held)) &&
+        (typeof value === 'string' || Array.isArray(value)) &&
+        value.length < held.length
+      ) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
 export function areValuesEqual(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true;
   if (typeof a !== typeof b) return false;

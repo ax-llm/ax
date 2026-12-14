@@ -51,6 +51,8 @@ export type InternalAxGenState = {
   // Feedback streaming field processors returned mid-stream; it is added to
   // memory when the step ends.
   pendingFeedback?: unknown[];
+  // True when the model's stream failed before it ended.
+  streamCutOff?: boolean;
 };
 
 export type ProcessResponseBaseArgs = Readonly<

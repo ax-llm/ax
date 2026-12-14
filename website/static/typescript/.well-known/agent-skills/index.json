@@ -6,14 +6,14 @@
       "type": "archive",
       "description": "Build or debug TypeScript LLM applications with @ax-llm/ax. Use for Ax providers, structured generation, signatures, agents and tools, memory, MCP, workflows, audio, and optimization.",
       "url": "ax-llm/skill.tar.gz",
-      "digest": "sha256:3b023e10ce3e088f24f4ff005b572db7afd970fa0683288e832e7e2f4378c4b5"
+      "digest": "sha256:43a38abe9d8a5cd7a34705a1e68e31e7e566c4f0856cf41841c63d6d9bbacdbd"
     },
     {
       "name": "ax-ai",
       "type": "archive",
       "description": "This skill helps an LLM generate correct AI provider setup and configuration code using @ax-llm/ax. Use when the user asks about ai(), providers, models, routing, adaptive balancing, presets, embeddings, batch audio with ai.transcribe() or ai.speak(), extended thinking, context caching, or mentions OpenAI/Anthropic/Google/Azure/DeepSeek/Meta/Mistral/Cohere/Reka/Grok/Typesafe/Jev with @ax-llm/ax.",
       "url": "ax-ai/skill.tar.gz",
-      "digest": "sha256:5f63c8b11a13716279ce029399ee53fb033be168084f407a27b000d8ba70d657"
+      "digest": "sha256:4abb78221102133bdb39bd840d27fa7a6429e6a13992d4c862916f5b72eaf342"
     },
     {
       "name": "ax-typesafe",
@@ -41,7 +41,7 @@
       "type": "archive",
       "description": "This skill helps an LLM generate correct AxGen code using @ax-llm/ax. Use when the user asks about ax(), AxGen, generators, forward(), streamingForward(), validation, assertions, streaming assertions, field processors, step hooks, self-tuning, or structured outputs. For MCP clients, transports, prompts, resources, tasks, subscriptions, or authentication use ax-mcp alongside this skill.",
       "url": "ax-gen/skill.tar.gz",
-      "digest": "sha256:3bc371abc71ed75cdf4ddb9084579345dab93bc477a7e52d027624ee20c11fbd"
+      "digest": "sha256:327283a60be5c9b0a3a2774c2f28c3a92002f0d167bc2facc0efe7cb591fa819"
     },
     {
       "name": "ax-mcp",

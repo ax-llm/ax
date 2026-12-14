@@ -15,6 +15,7 @@ import {
   AxMediaNotSupportedError,
   apiCall,
   defaultRetryConfig,
+  waitForRetry,
 } from '../util/apicall.js';
 import { createHash, randomUUID } from '../util/crypto.js';
 import { mergeHeaders } from '../util/headers.js';
@@ -2158,7 +2159,7 @@ export class AxBaseAI<
    * transient error (e.g. an Anthropic `overloaded_error` SSE event), re-issues the request
    * with exponential backoff — the same policy {@link apiCall} applies to an HTTP 529 status,
    * so streaming and non-streaming overloads behave identically. The first delta is classified
-   * on the raw chunk (no stateful transform runs), so peeking has no side effects. After the
+   * on the raw chunk (no stateful transform runs), so peeking does not change the response. After the
    * retry budget is exhausted the original error delta is replayed so it surfaces normally
    * (and the balancer can still fail over). A non-error first delta is replayed unchanged.
    *
@@ -2169,7 +2170,8 @@ export class AxBaseAI<
   private async retryTransientStreamStart(
     stream: ReadableStream<TChatResponseDelta>,
     reissue: () => Promise<unknown>,
-    retryOverride?: Partial<RetryConfig>
+    retryOverride?: Partial<RetryConfig>,
+    abortSignal?: AbortSignal
   ): Promise<ReadableStream<TChatResponseDelta>> {
     const cfg: RetryConfig = { ...defaultRetryConfig, ...retryOverride };
     const classify = this.aiImpl.classifyStreamErrorStatus;
@@ -2193,7 +2195,8 @@ export class AxBaseAI<
             cfg.initialDelayMs * cfg.backoffFactor ** (attempt - 1),
             cfg.maxDelayMs
           );
-          await new Promise((resolve) => setTimeout(resolve, delay));
+          // An abort ends the wait; the reissued call then throws it.
+          await waitForRetry(delay, abortSignal);
           const next = await reissue();
           if (!(next instanceof ReadableStream)) {
             return next as ReadableStream<TChatResponseDelta>;
@@ -2475,7 +2478,8 @@ export class AxBaseAI<
         rv = (await this.retryTransientStreamStart(
           rv as ReadableStream<TChatResponseDelta>,
           issueRequest,
-          options?.retry ?? this.retry
+          options?.retry ?? this.retry,
+          abortSignal
         )) as typeof rv;
       }
     } catch (error) {

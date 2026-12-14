@@ -196,6 +196,15 @@ export type AxAIOpenAIChatContentPart = (
   prompt_cache_breakpoint?: AxAIOpenAIPromptCacheBreakpoint;
 };
 
+/** The error object a provider can send as a frame of an HTTP-200 stream. */
+export interface AxAIOpenAIStreamError {
+  message?: string;
+  type?: string | null;
+  /** OpenAI sends a string; compatible gateways may send an HTTP status. */
+  code?: string | number | null;
+  param?: string | null;
+}
+
 export interface AxAIOpenAIResponseDelta<T> {
   id: string;
   object: string;
@@ -206,6 +215,7 @@ export interface AxAIOpenAIResponseDelta<T> {
     delta: T;
     finish_reason?: 'stop' | 'length' | 'content_filter' | 'tool_calls' | null;
   }[];
+  error?: AxAIOpenAIStreamError | string | null;
   usage?: AxAIOpenAIUsage;
   service_tier?: string;
   service_tier_used?: string;

@@ -502,6 +502,7 @@ import {
   AxAIOpenAIModel,
   type AxAIOpenAIPromptCacheBreakpoint,
   type AxAIOpenAIResponseDelta,
+  type AxAIOpenAIStreamError,
   type AxAIOpenAIUrlCitation,
   type AxAIOpenAIUsage,
 } from './ai/openai/chat_types.js';
@@ -1872,6 +1873,7 @@ export type {
   AxAIOpenAIResponsesWebSearchCallInProgressEvent,
   AxAIOpenAIResponsesWebSearchCallSearchingEvent,
   AxAIOpenAIResponsesWebSearchToolCall,
+  AxAIOpenAIStreamError,
   AxAIOpenAIUrlCitation,
   AxAIOpenAIUsage,
   AxAIProfileArgs,
