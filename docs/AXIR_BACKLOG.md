@@ -23,7 +23,12 @@ This ledger tracks portable TypeScript behavior that should be migrated into AxI
 
 ## Open
 
-No entries.
+- `axir-2026-12-14-map-openai-in-stream-error-frames-to-their-http-status-as-typesc` [axai] Map OpenAI in-stream error frames to their HTTP status as TypeScript does
+  - Status: open
+  - Source commit: `0e90599b60a687ecfdb95e6667a21c4bcb1e818f`
+  - TS paths: `src/ax/ai/openai/api.ts`, `src/ax/ai/openai/stream_error.ts`, `src/ax/ai/openai/chat_types.ts`, `src/ax/ai/openai/stream-error-frame.test.ts`
+  - Impact: TypeScript now maps an OpenAI Chat Completions {"error": ...} stream frame to the error class of the matching HTTP failure (AxAIServiceStatusError with the status from error.code or error.type, AxTokenLimitError, AxAIServiceAuthenticationError, or AxAIServiceResponseError when unknown, which the same client does not retry but the balancer fails over on) and retries a retryable first frame. The generated Python, Java, C++, Go and Rust packages raise AxAIServiceStreamTerminatedError marked retryable for every error frame, so a context-length or invalid-request error is retried there and its status, type and code are not classified.
+  - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
 
 ## Done
 

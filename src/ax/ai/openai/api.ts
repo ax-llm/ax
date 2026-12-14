@@ -75,6 +75,11 @@ import {
   axShouldUseOpenAIRealtime,
   type OpenAIRealtimeRequest,
 } from './realtime.js';
+import {
+  mapOpenAIStreamError,
+  openAIStreamErrorStatus,
+  warnOpenAIStreamError,
+} from './stream_error.js';
 import { axNormalizeOpenAIUsage } from './usage.js';
 
 export {
@@ -758,11 +763,28 @@ class AxAIOpenAIImpl<
     return this.chatRespProcessor ? this.chatRespProcessor(chatResp) : chatResp;
   }
 
+  // Classifies an error frame so the base layer retries a transient one that
+  // arrives before any content, as it does for an HTTP error status.
+  classifyStreamErrorStatus = (
+    resp: Readonly<AxAIOpenAIChatResponseDelta>
+  ): number | undefined => {
+    if (!resp.error) return undefined;
+    warnOpenAIStreamError(resp);
+    return openAIStreamErrorStatus(resp.error);
+  };
+
   createChatStreamResp = (
     resp: Readonly<AxAIOpenAIChatResponseDelta>,
     state: object
   ): AxChatResponse => {
-    const { id, usage, choices } = resp;
+    const { id, usage, error } = resp;
+
+    if (error) {
+      warnOpenAIStreamError(resp);
+      throw mapOpenAIStreamError(error);
+    }
+    // Some frames, such as a provider's usage-only one, omit `choices`.
+    const choices = resp.choices ?? [];
 
     const sstate = state as {
       indexIdMap: Record<number, string>;
@@ -777,7 +799,9 @@ class AxAIOpenAIImpl<
     }
 
     const results = choices.map(
-      ({ index, delta, finish_reason: oaiFinishReason }) => {
+      ({ index, delta: rawDelta, finish_reason: oaiFinishReason }) => {
+        // A provider's last choice can carry only a finish reason.
+        const delta = rawDelta ?? ({} as typeof rawDelta);
         const {
           content,
           role,

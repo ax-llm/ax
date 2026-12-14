@@ -450,6 +450,17 @@ Providers without the requested audio endpoint throw `AxMediaNotSupportedError`.
 - `timeout`, `fetch` and `corsProxy` given to one `chat()` or `embed()` call override the service's own
 - `timeout` is in milliseconds and bounds the wait for the response headers: a request whose response has not started in time fails with `AxAIServiceTimeoutError`, and a stream that has started runs on
 
+An OpenAI-compatible provider can send an `{"error": ...}` frame inside a stream
+that started with HTTP 200. In TypeScript, Chat Completions streams throw the
+same error class as the matching HTTP failure: `AxAIServiceStatusError` with its
+`status` (for example `server_error` → 500, `server_is_overloaded` → 503,
+`slow_down` → 429), `AxTokenLimitError`, or `AxAIServiceAuthenticationError`.
+`error.responseBody.responseBody.error` holds the provider's `type`, `code`, and
+`message` on a status error. An error Ax does not recognize throws
+`AxAIServiceResponseError` with the provider's message. A retryable status that
+arrives as the first frame is retried under `retry`; to allow that, a streaming
+`chat()` resolves once the first frame arrives, not at the response headers.
+
 ## Sampling Parameters
 
 Each provider starts from its own defaults: `temperature: 0` for OpenAI Chat,

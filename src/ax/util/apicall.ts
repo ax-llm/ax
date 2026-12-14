@@ -580,7 +580,10 @@ function calculateRetryDelay(
 
 // Wait before a retry, but stop as soon as the attempt's signal aborts, which
 // the caller's abort does; the next attempt then throws AxAIServiceAbortedError.
-function waitForRetry(delayMs: number, signal?: AbortSignal): Promise<void> {
+export function waitForRetry(
+  delayMs: number,
+  signal?: AbortSignal
+): Promise<void> {
   return new Promise((resolve) => {
     if (signal?.aborted) {
       resolve();
@@ -596,6 +599,39 @@ function waitForRetry(delayMs: number, signal?: AbortSignal): Promise<void> {
     }, delayMs);
     signal?.addEventListener('abort', onAbort, { once: true });
   });
+}
+
+/** True when the body of a provider's 400 says the request has too many tokens. */
+export function isTokenLimitResponseBody(body: unknown): boolean {
+  const error = body as any;
+
+  // OpenAI / Azure OpenAI and compatible endpoints
+  if (error?.error?.code === 'context_length_exceeded') return true;
+  // Anthropic
+  if (
+    error?.type === 'invalid_request_error' &&
+    (error?.error?.message?.includes('prompt is too long') ||
+      error?.error?.message?.includes('max_tokens') ||
+      error?.error?.message?.includes('token limit'))
+  ) {
+    return true;
+  }
+  // Google Gemini (typically 400 with INVALID_ARGUMENT)
+  if (
+    error?.error?.code === 400 &&
+    error?.error?.status === 'INVALID_ARGUMENT' &&
+    (error?.error?.message?.includes('token') ||
+      error?.error?.message?.includes('limit'))
+  ) {
+    return true;
+  }
+  // Generic check for "token" and "limit" or "context length" in message/body
+  const bodyString = (JSON.stringify(body) ?? '').toLowerCase();
+  return (
+    (bodyString.includes('token') && bodyString.includes('limit')) ||
+    bodyString.includes('context length') ||
+    bodyString.includes('prompt is too long')
+  );
 }
 
 function parseRetryAfter(header: string | null): number | undefined {
@@ -845,46 +881,7 @@ export const apiCall = async <TRequest = unknown, TResponse = unknown>(
       if (res.status === 400) {
         errorResponseBody = await safeReadResponseBody(res);
         errorResponseBodyRead = true;
-        const error = errorResponseBody as any;
-        let isTokenLimit = false;
-
-        // OpenAI / Azure OpenAI and compatible endpoints
-        if (error?.error?.code === 'context_length_exceeded') {
-          isTokenLimit = true;
-        }
-        // Anthropic
-        else if (
-          error?.type === 'invalid_request_error' &&
-          (error?.error?.message?.includes('prompt is too long') ||
-            error?.error?.message?.includes('max_tokens') ||
-            error?.error?.message?.includes('token limit'))
-        ) {
-          isTokenLimit = true;
-        }
-        // Google Gemini (typically 400 with INVALID_ARGUMENT)
-        else if (
-          error?.error?.code === 400 &&
-          error?.error?.status === 'INVALID_ARGUMENT' &&
-          (error?.error?.message?.includes('token') ||
-            error?.error?.message?.includes('limit'))
-        ) {
-          isTokenLimit = true;
-        }
-        // Generic check for "token" and "limit" or "context length" in message/body
-        else {
-          const bodyString = (
-            JSON.stringify(errorResponseBody) ?? ''
-          ).toLowerCase();
-          if (
-            (bodyString.includes('token') && bodyString.includes('limit')) ||
-            bodyString.includes('context length') ||
-            bodyString.includes('prompt is too long')
-          ) {
-            isTokenLimit = true;
-          }
-        }
-
-        if (isTokenLimit) {
+        if (isTokenLimitResponseBody(errorResponseBody)) {
           throw new AxTokenLimitError(
             res.status,
             res.statusText,
