@@ -143,7 +143,7 @@ description: "Build AI features and agents in your app with typed model calls, w
 </div>
 <nav class="ticket-next" aria-label="Extend the ticket example">
   <a href="/building-blocks/agents/"><img width="76" height="76" src="/products/agents.webp" alt="" loading="lazy"><span><strong>Add tools →</strong>Let an agent look up the order and check stock.</span></a>
-  <a href="/building-blocks/workflows/"><img width="76" height="76" src="/products/workflows.webp" alt="" loading="lazy"><span><strong>Build a workflow →</strong>Compare ways to run the same steps.</span></a>
+  <a href="/building-blocks/workflows/"><img width="76" height="76" src="/products/workflows.webp" alt="" loading="lazy"><span><strong>Build a workflow →</strong>Check whether a damaged order qualifies for a replacement.</span></a>
   <a href="/building-blocks/optimization/"><img width="76" height="76" src="/products/optimization.webp" alt="" loading="lazy"><span><strong>Improve accuracy →</strong>Test delivery promises against real customer requests.</span></a>
 </nav>
 </section>
@@ -289,25 +289,12 @@ description: "Build AI features and agents in your app with typed model calls, w
 
 <section class="home-section world-flow" aria-labelledby="workflows">
 <div class="home-section-heading">
-  <p class="home-section-label">AxFlow</p>
-  <h2 id="workflows">How much work does each request need?</h2>
-  <p>Write the steps once. Keep business rules in code and let AxFlow test different models for each step. A cheaper plan has to earn its place on examples the search has never seen.</p>
+  <p class="home-section-label">Workflows · AxFlow</p>
+  <h2 id="workflows">Can we replace these headphones?</h2>
+  <p>A workflow connects an AI task to the rest of your app. AI finds the order number in a message. Your store checks the delivery date. Your code checks what the return policy allows.</p>
 </div>
 {{< flow-result >}}
-<div class="home-resource-row home-resource-row-tight home-flow-mermaid" id="flows-as-diagrams">
-  <div>
-    <p class="home-section-label">Flows as diagrams</p>
-    <h3>Write a whole workflow as a Mermaid diagram.</h3>
-    <p>Put each step's signature on a <code>%%ax</code> line. Ax wires the steps by field name and turns labelled arrows into branches.</p>
-    <p><a href="/typescript/subsystems/flow/#mermaid-source" data-home-lang-href="subsystems/flow/#mermaid-source">See the flow diagram format</a>.</p>
-  </div>
-  <div>
-{{< svg "flow-mermaid" "The support flow as a diagram" >}}
-  </div>
-  <div class="home-flow-code">
-{{< home-code topic="flowMermaid" group="flow-mermaid" compact="true" label="Flow from a diagram" >}}
-  </div>
-</div>
+<p id="flows-as-diagrams" class="return-more">Prefer to draw the steps? <a href="/building-blocks/workflows/examples/#diagrams">See how Ax runs a Mermaid diagram →</a></p>
 </section>
 
 <section class="home-section home-agent-section home-chapter-start" data-home-foundation="rlm" aria-labelledby="agents-that-work">
