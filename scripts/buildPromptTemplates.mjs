@@ -190,7 +190,9 @@ async function resolveIncludes({
 function generateTypeScript({ templates, sources }) {
   const quote = (value) => {
     const json = JSON.stringify(value);
-    const inner = json.slice(1, -1).replace(/'/g, "\\'");
+    // JSON escapes double quotes, but our single-quoted literals don't
+    // need them escaped. Keep the generated file stable under Biome.
+    const inner = json.slice(1, -1).replaceAll('\\"', '"').replace(/'/g, "\\'");
     return `'${inner}'`;
   };
 

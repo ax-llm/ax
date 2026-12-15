@@ -82,6 +82,19 @@ describe('buildPromptTemplates script', () => {
     expect(generated).not.toContain('{{ include');
   });
 
+  it('escapes only the delimiters of generated string literals', () => {
+    const root = createTempDir();
+    const templateDir = join(root, 'templates');
+    mkdirSync(templateDir);
+    const text = String.raw`Use "x", user's input and a literal \"quote`;
+    writeFileSync(join(templateDir, 'main.md'), text, 'utf8');
+    const output = join(root, 'templates.generated.ts');
+    runCompiler(['--template-dir', templateDir, '--output', output]);
+    expect(readFileSync(output, 'utf8')).toContain(
+      String.raw`'main.md': 'Use "x", user\'s input and a literal \\"quote'`
+    );
+  });
+
   it('detects include cycles with readable chain', () => {
     const root = createTempDir();
     const templateDir = join(root, 'templates');
