@@ -24,12 +24,14 @@ Start with one generative model for the distiller, executor and responder.
 A Boolean output alone does not opt an AxAgent into Jev. In TypeScript, set
 `responderOptions: { ai: jev }` only when the entire final signature is
 [compatible with Typesafe](https://github.com/ax-llm/ax/blob/main/src/ax/skills/ax-typesafe.md)
-and you want Jev to make that decision. Configure the primary model on its
-own service when using a different service for the responder.
+and you want Jev to make that decision. Forward-time model settings stay with
+the primary service. Configure a different service on its own stage.
 
 - Supply the original notice, including exceptions and negations, when the responder needs to interpret wording. Calculate sums and counts in code.
 - If a decision gates a write, make and enforce that decision in the application before dispatch. A final responder cannot undo an earlier action.
-- If a run ends without a confirmed receipt, check external state before resuming. An incomplete run gives no clearance to proceed.
+- When the TypeScript executor reaches `maxTurns` without finishing, handle `AxAgentTurnLimitError`. Inspect `getState()` and check any external effects before resuming. An incomplete run gives no clearance to proceed.
+- When using a context map, consume the response stream to completion for the answer to reach the map. Early cancellation skips that update.
+
 - Use `agent(...)`, not `new AxAgent(...)`.
 - Prefer string signatures or `f()` signatures over hand-written signature objects.
 - Put `ai`, `judgeAI`, and `agentIdentity` on the `agent(...)` config when you want instance defaults or child-agent metadata.

@@ -453,24 +453,10 @@ export function buildSessionLifecycle(
     }
   };
 
-  const applyBootstrapRuntimeContext = async (): Promise<
-    string | undefined
-  > => {
-    if (Object.keys(bootstrapGlobals).length === 0) {
-      return undefined;
-    }
-
-    if (!effectiveContextConfig.stateSummary.enabled) {
-      return undefined;
-    }
-
-    const snapshot = await inspectRuntimeState();
-    const formatted = renderRuntimeState(
-      snapshot,
-      getRuntimeStateSummaryOptions()
-    );
-    return formatted || '(no user variables)';
-  };
+  const applyBootstrapRuntimeContext = async () =>
+    Object.keys(bootstrapGlobals).length
+      ? captureRuntimeStateSummary()
+      : undefined;
 
   return {
     sessionRef,

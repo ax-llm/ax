@@ -223,6 +223,7 @@ export function wrapFunction(
           'Runtime execution ended before tool dispatch'
         );
       }
+      observations?.markDispatched(normalizedQualifiedName);
       const result = await fn.func(callArgs, {
         abortSignal,
         ai,
@@ -485,6 +486,7 @@ export function buildRuntimeGlobals(
             const generation = observations?.captureGeneration();
             const finishCall = observations?.beginCall(qualifiedName);
             try {
+              observations?.markDispatched(qualifiedName);
               const result = await fn(...args);
               observations?.recordResult(label, result, generation);
               return result;

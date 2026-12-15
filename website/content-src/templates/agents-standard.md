@@ -62,7 +62,9 @@ In the JavaScript runtime, a saved variable such as `page` can hold the full res
 
 **A missing receipt needs a different check.** An order can succeed even if the caller times out. Look it up by request ID before considering another attempt. Enforce approval and duplicate prevention in the service that owns the order. A saved code block shows what was attempted. Only a receipt or a check against the service can confirm the effect.
 
-Budget for discovery, reads, retries and completion. Test both a one-page job and a job long enough to cross a checkpoint. Record the arguments sent to each tool, count committed writes and verify the answer independently. A correct total can hide a repeated request.
+In TypeScript, budget for discovery, reads, retries and completion. If the executor runs out of turns, catch `AxAgentTurnLimitError` and inspect `getState()` for available progress. Check the service for any writes. A turn limit is separate from a clarification request.
+
+ Test both a one-page job and a job long enough to cross a checkpoint. Record the arguments sent to each tool, count committed writes and verify the answer independently. A correct total can hide a repeated request.
 
 ## Choose who makes the decision
 

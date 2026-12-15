@@ -222,7 +222,7 @@ const researchAgent = agent('query:string -> answer:string', {
 
 Semantics:
 
-- Top-level `maxTurns` caps each actor stage separately (default 8). Count discovery, inspection, recovery and finalization when choosing a budget.
+- Top-level `maxTurns` caps each actor stage separately (default 8). An unfinished TypeScript executor throws `AxAgentTurnLimitError` after attempting to save partial state. Count discovery, inspection, recovery and finalization when choosing a budget.
 - `maxRuntimeChars` sets the truncation ceiling and is separate from `contextPolicy.budget`.
 - `summarizerOptions` tunes only the internal checkpoint summarizer. It does not change actor or responder model selection.
 - `executorModelPolicy` only switches the actor model. It does not change `responderOptions.model`.

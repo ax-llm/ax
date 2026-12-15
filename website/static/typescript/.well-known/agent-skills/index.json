@@ -6,7 +6,7 @@
       "type": "archive",
       "description": "Build or debug TypeScript LLM applications with @ax-llm/ax. Use for Ax providers, structured generation, signatures, agents and tools, memory, MCP, workflows, audio, and optimization.",
       "url": "ax-llm/skill.tar.gz",
-      "digest": "sha256:c2f93fb685385743ad3e8fde20088eaf9cb37eb98c0155bb2b6322061a6fa944"
+      "digest": "sha256:4811376c171cea68dd21481a339f901309e49e197e504ec185eae5d794e31c50"
     },
     {
       "name": "ax-ai",
@@ -62,14 +62,14 @@
       "type": "skill-md",
       "description": "This skill helps an LLM generate correct core AxAgent code using @ax-llm/ax. Use when the user asks about agent(), child agents, namespaced functions, discovery mode, clarification, bubbleErrors, host-side final/clarification protocol, or ordinary agent runtime behavior. For MCP clients, native runtime modules, subscriptions, tasks, or authentication use ax-mcp alongside this skill. For RLM/code-runtime work use ax-agent-rlm; for callbacks and telemetry use ax-agent-observability; for recall/memory/skill loading use ax-agent-memory-skills; for agent.optimize(...) use ax-agent-optimize.",
       "url": "ax-agent/SKILL.md",
-      "digest": "sha256:25a694cabb431d0fd47268b9649ec2b1a9f4d6d96912ed91c6a5f62bfd1caabc"
+      "digest": "sha256:04e5677542b9eca2254721b0f1b9d0bc9c6a512f6fe3c6d95704d966039c364c"
     },
     {
       "name": "ax-agent-rlm",
       "type": "skill-md",
       "description": "This skill helps an LLM generate correct AxAgent RLM/runtime code using @ax-llm/ax. Use when the user asks about RLM code execution, AxJSRuntime, contextFields, contextPolicy, liveRuntimeState, stage prompt controls, executorModelPolicy, maxRuntimeChars, agent.test(...), llmQuery(...), recursionOptions, or long-running agent runtime behavior.",
       "url": "ax-agent-rlm/SKILL.md",
-      "digest": "sha256:4cb0f2960611073aa910bb5689ddaea444995b4a0e5662c626c893ae08faff75"
+      "digest": "sha256:1b74bb5cc0aa7cef91744d86da887dbfaf6a47e78bb92abe6c644ca8a305712d"
     },
     {
       "name": "ax-agent-memory-skills",

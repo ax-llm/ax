@@ -495,7 +495,7 @@ export function createRuntimeExecutionContext(
   });
 
   const { executeActorCode, executeTestCode, dispose } = buildExecutionHelpers({
-    s,
+    shouldBubbleUserError: (error) => s.shouldBubbleUserError(error),
     sessionRef: lifecycle.sessionRef,
     effectiveAbortSignal,
     protectedRuntimeNames,

@@ -108,7 +108,6 @@ const SHARED_KNOB_KEYS = [
   'maxEvidenceChars',
   'contextPolicy',
   'summarizerOptions',
-  'promptLevel',
   'maxTurns',
   'maxSubAgentCalls',
   'maxBatchedLlmQueryConcurrency',

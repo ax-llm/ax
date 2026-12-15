@@ -1413,6 +1413,25 @@ const cases: Record<string, Case> = {
     runtime_script: baseRuntime(),
     first_requests: true,
   },
+  'agent-runtime-real-ts-guarded-var': legacyCompletionFixture({
+    kind: 'agent_forward',
+    options: { directResponse: 'off' },
+    features: { functions: false, streaming: false, structured_outputs: false },
+    responses: [
+      actor('final("Read the entries", {})'),
+      actor(
+        'if (typeof entries === "undefined") { var entries = [], offset = 0; } while (offset < 2) { const value = await Promise.resolve(offset); entries.push(value); offset++; } console.log(entries.length)'
+      ),
+      actor(
+        'final("Report the entries", { entries, local: typeof value, offset })'
+      ),
+      { content: 'Answer: 0 and 1' },
+    ],
+    runtime_script: [],
+    real_runtime: true,
+    first_requests: true,
+    pin_stage_requests: ['responder'],
+  }),
   'agent-runtime-real-ts-live-state': legacyCompletionFixture({
     kind: 'agent_forward',
     options: { directResponse: 'off' },

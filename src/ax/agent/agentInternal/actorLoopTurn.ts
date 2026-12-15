@@ -42,7 +42,6 @@ import {
 import {
   appendGuidanceEntry,
   buildGuidanceActionLogCode,
-  buildGuidanceActionLogOutput,
   renderGuidanceLog,
   snapshotChatLogMessages,
 } from './guidanceHelpers.js';
@@ -548,18 +547,13 @@ export async function runActorTurn<_IN extends AxGenIn>(
   let result: unknown;
   let output: string;
   let isError: boolean;
-  let isCodeError: boolean;
-  let hasObservationFeedback = false;
-  let executionPaused = false;
+  let execution: Awaited<ReturnType<typeof runtimeContext.executeActorCode>>;
 
   try {
-    const executionResult = await runtimeContext.executeActorCode(code);
-    result = executionResult.result;
-    output = executionResult.output;
-    isError = executionResult.isError;
-    isCodeError = executionResult.isCodeError === true;
-    hasObservationFeedback = executionResult.hasObservationFeedback === true;
-    executionPaused = executionResult.executionPaused === true;
+    execution = await runtimeContext.executeActorCode(code);
+    result = execution.result;
+    output = execution.output;
+    isError = execution.kind !== 'success';
   } catch (err) {
     if (
       err instanceof AxAgentClarificationError ||
@@ -627,15 +621,11 @@ export async function runActorTurn<_IN extends AxGenIn>(
         : {}),
     });
     result = undefined;
-    if (!hasObservationFeedback)
-      output = buildGuidanceActionLogOutput(guidancePayload);
     isError = false;
-    isCodeError = false;
   }
 
-  // A code error is still the live session's own output, so it keeps the
-  // output shaping and state refresh that only a failed execution skips.
-  const executionFailed = isError && !isCodeError;
+  const executionFailed =
+    execution.kind === 'interrupted' || execution.kind === 'rejected';
   const discoveryTurnArtifacts = runtimeContext.consumeDiscoveryTurnArtifacts();
   if (!executionFailed) {
     output = stripDiscoveryTurnOutput(output, discoveryTurnArtifacts.texts);
@@ -656,7 +646,7 @@ export async function runActorTurn<_IN extends AxGenIn>(
     output,
     tags: [
       ...(isError ? ['error' as const] : []),
-      ...(executionPaused ? ['paused' as const] : []),
+      ...(execution.paused ? ['paused' as const] : []),
     ],
     ...(() => {
       const calls = functionCallRecords?.slice(functionCallStartIndex) ?? [];
@@ -699,7 +689,9 @@ export async function runActorTurn<_IN extends AxGenIn>(
     summaryForwardOptions,
     { stage: contextStage, onContextEvent: s.onContextEvent }
   );
-  if (!executionFailed) {
+  if (execution.inventory === 'clear')
+    mutableState.runtimeStateSummary = undefined;
+  if (execution.inventory === 'refresh') {
     mutableState.runtimeStateSummary =
       await runtimeContext.captureRuntimeStateSummary();
   }

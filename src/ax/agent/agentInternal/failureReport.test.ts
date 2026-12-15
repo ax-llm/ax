@@ -56,20 +56,19 @@ describe('buildFailureReport', () => {
     expect(signal?.occurrences).toBe(1);
   });
 
-  it('upgrades an error followed by success (signature never recurs) to resolved_error', () => {
+  it('only reports resolution on the matching retry, skipping unrelated success', () => {
     const report = buildFailureReport(
       [
         makeEntry(1, { error: true, output: BOOM, code: 'callBoom()' }),
-        makeEntry(2, { summary: 'used the exported helper instead' }),
+        makeEntry(2, { code: 'console.log(2 + 2)' }),
+        makeEntry(3, { code: 'callBoom()', summary: 'retried the helper' }),
       ],
       'executor'
     );
     const signal = report?.signals[0];
     expect(signal?.kind).toBe('resolved_error');
-    expect(signal?.resolvedByTurn).toBe(2);
-    expect(signal?.detail).toContain(
-      'resolved by: used the exported helper instead'
-    );
+    expect(signal?.resolvedByTurn).toBe(3);
+    expect(signal?.detail).toContain('resolved by: retried the helper');
   });
 
   it('does not report resolved_error when the signature recurs later', () => {
@@ -82,7 +81,8 @@ describe('buildFailureReport', () => {
       'executor'
     );
     const kinds = report?.signals.map((s) => s.kind).sort();
-    expect(kinds).toEqual(['dead_end', 'error_turn']);
+    expect(kinds).toEqual(['error_turn']);
+    expect(report?.signals[0]?.occurrences).toBe(2);
     expect(report?.signals.every((s) => s.signature === BOOM)).toBe(true);
   });
 
@@ -91,7 +91,7 @@ describe('buildFailureReport', () => {
       [
         makeEntry(1, { error: true, output: BOOM }),
         makeEntry(2, { error: true, output: BOOM }),
-        makeEntry(3, { summary: 'switched approach' }),
+        makeEntry(3, { code: 'step2()' }),
       ],
       'executor'
     );

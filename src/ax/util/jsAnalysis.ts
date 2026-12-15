@@ -284,12 +284,21 @@ export function stripJsStringsAndComments(code: string): string {
   return out;
 }
 
-export function extractTopLevelDeclaredNames(code: string): string[] {
+/**
+ * Also serialized into the JS worker. Keep this scanner self-contained.
+ * The optional map records where each hoisted var first finishes initializing.
+ */
+export function extractTopLevelDeclaredNames(
+  code: string,
+  varEnds?: Map<string, number>
+): string[] {
+  function isIdentifierChar(ch: string | undefined): boolean {
+    return !!ch && /[A-Za-z0-9_$]/.test(ch);
+  }
   const names: string[] = [];
   const len = code.length;
   let i = 0;
   let braceDepth = 0;
-  let parenDepth = 0;
 
   const skipString = (quote: string): void => {
     i++;
@@ -477,7 +486,9 @@ export function extractTopLevelDeclaredNames(code: string): string[] {
     }
   };
 
-  const skipToCommaOrEnd = (): boolean => {
+  // Skip a declaration initializer or one balanced expression/body. Only
+  // an outer comma continues a declaration list.
+  const skipExpression = (group = false): boolean => {
     let depth = 0;
     while (i < len) {
       const ch = code[i]!;
@@ -504,6 +515,7 @@ export function extractTopLevelDeclaredNames(code: string): string[] {
         if (depth > 0) {
           depth--;
           i++;
+          if (group && depth === 0) return false;
           continue;
         }
         return false;
@@ -532,31 +544,27 @@ export function extractTopLevelDeclaredNames(code: string): string[] {
     return false;
   };
 
-  const extractBindings = (): void => {
+  const extractBindings = (hoisted: boolean): void => {
     while (i < len) {
       skipWhitespace();
-      if (i >= len) return;
-      const ch = code[i]!;
-
-      if (ch === '{') {
+      const ch = code[i];
+      const start = names.length;
+      if (ch === '{' || ch === '[') {
         i++;
-        extractDestructuredNames('}');
-        if (!skipToCommaOrEnd()) return;
-        continue;
+        extractDestructuredNames(ch === '{' ? '}' : ']');
+      } else if (isIdentifierChar(ch)) {
+        names.push(readWord());
+      } else {
+        return;
       }
-      if (ch === '[') {
-        i++;
-        extractDestructuredNames(']');
-        if (!skipToCommaOrEnd()) return;
-        continue;
+      const more = skipExpression();
+      if (hoisted && varEnds) {
+        for (let index = start; index < names.length; index++) {
+          const name = names[index]!;
+          if (!varEnds.has(name)) varEnds.set(name, i);
+        }
       }
-      if (isIdentifierChar(ch)) {
-        const name = readWord();
-        if (name) names.push(name);
-        if (!skipToCommaOrEnd()) return;
-        continue;
-      }
-      return;
+      if (!more) return;
     }
   };
 
@@ -593,9 +601,11 @@ export function extractTopLevelDeclaredNames(code: string): string[] {
       }
     }
 
-    if (ch === '{') {
-      braceDepth++;
-      i++;
+    // A var in a statement block belongs to the surrounding turn. Skip
+    // other bodies (functions, methods, classes) and parenthesized expressions
+    // as a unit so their private bindings never become session variables.
+    if (ch === '(' || ch === '[' || ch === '{') {
+      skipExpression(true);
       continue;
     }
     if (ch === '}') {
@@ -603,27 +613,27 @@ export function extractTopLevelDeclaredNames(code: string): string[] {
       i++;
       continue;
     }
-    if (ch === '(') {
-      parenDepth++;
-      i++;
-      continue;
-    }
-    if (ch === ')') {
-      parenDepth--;
-      i++;
-      continue;
-    }
-
-    if (braceDepth === 0 && parenDepth === 0 && isIdentifierChar(ch)) {
+    if (isIdentifierChar(ch)) {
       const wordStart = i;
       const word = readWord();
-      if (
-        (word === 'var' || word === 'let' || word === 'const') &&
+      if (/^(if|else|while|for|do|switch|try|catch|finally)$/.test(word)) {
+        skipWhitespace();
+        if (code[i] === '(') {
+          skipExpression(true);
+          skipWhitespace();
+        }
+        if (code[i] === '{') {
+          braceDepth++;
+          i++;
+        }
+      } else if (
+        (word === 'var' ||
+          (braceDepth === 0 && (word === 'let' || word === 'const'))) &&
         i < len &&
         (code[i] === ' ' || code[i] === '\t' || code[i] === '\n') &&
         isStatementBoundary(wordStart)
       ) {
-        extractBindings();
+        extractBindings(word === 'var');
       }
       continue;
     }
@@ -631,15 +641,7 @@ export function extractTopLevelDeclaredNames(code: string): string[] {
     i++;
   }
 
-  const seen = new Set<string>();
-  const unique: string[] = [];
-  for (const name of names) {
-    if (!seen.has(name)) {
-      seen.add(name);
-      unique.push(name);
-    }
-  }
-  return unique;
+  return [...new Set(names)];
 }
 
 export function extractTopLevelDurableWriteTargets(code: string): string[] {

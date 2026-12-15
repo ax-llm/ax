@@ -310,7 +310,9 @@ describe('shared runtime session pipeline', () => {
           'await final("Look up order o-42 with db.findOrder and report its status", { orderId: "o-42" })',
         ],
         executor: [
-          'order = await db.findOrder({ orderId: inputs.distilledContext.orderId }); await final("Report the order status", { order })',
+          "await discover('db.findOrder')",
+          'const order = await db.findOrder({ orderId: inputs.distilledContext.orderId });',
+          'await final("Report the order status", { order })',
         ],
         responder: 'Answer: shipped',
       },

@@ -499,15 +499,13 @@ export interface AxContextPolicyConfig {
 export interface AxRLMConfig {
   /** Input fields holding long context (will be removed from the LLM prompt). */
   contextFields: string[];
-  /** Actor prompt verbosity and scaffolding level (default: 'default'). */
-  promptLevel?: 'default' | 'detailed';
   /** Code runtime for the REPL loop (default: AxJSRuntime). */
   runtime?: AxCodeRuntime;
   /** Global cap on recursive sub-agent calls across all descendants (default: 100). */
   maxSubAgentCalls?: number;
   /** Maximum parallel llmQuery calls in batched mode (default: 8). */
   maxBatchedLlmQueryConcurrency?: number;
-  /** Maximum Actor turns before forcing Responder (default: 10). */
+  /** Turn cap per stage (default 8). An unfinished executor throws AxAgentTurnLimitError. */
   maxTurns?: number;
   /** Maximum characters to keep from runtime output and console/log replay (default: 12000). */
   maxRuntimeChars?: number;
@@ -561,7 +559,6 @@ export function axBuildDistillerDefinition(
     runtimeCodeFenceLanguage?: string;
     isJavaScriptRuntime?: boolean;
     formatCallable?: AxCodeRuntime['formatCallable'];
-    promptLevel?: 'default' | 'detailed';
     hasInspectRuntime?: boolean;
     hasLiveRuntimeState?: boolean;
     hasCompressedActionReplay?: boolean;
@@ -669,7 +666,6 @@ export function axBuildDistillerDefinition(
     {
       observationBoundaries,
       contextVarList,
-      promptLevel: options.promptLevel ?? 'default',
       hasInspectRuntime: Boolean(options.hasInspectRuntime),
       hasLiveRuntimeState: Boolean(options.hasLiveRuntimeState),
       hasCompressedActionReplay: Boolean(options.hasCompressedActionReplay),
@@ -777,7 +773,6 @@ export function axBuildExecutorDefinition(
     runtimeCodeFenceLanguage?: string;
     isJavaScriptRuntime?: boolean;
     formatCallable?: AxCodeRuntime['formatCallable'];
-    promptLevel?: 'default' | 'detailed';
     hasInspectRuntime?: boolean;
     hasLiveRuntimeState?: boolean;
     hasCompressedActionReplay?: boolean;
@@ -892,7 +887,6 @@ export function axBuildExecutorDefinition(
       observationBoundaries,
       contextVarList,
       responderOutputFieldTitles,
-      promptLevel: options.promptLevel ?? 'default',
       llmQueryPromptMode: options.llmQueryPromptMode ?? 'simple',
       discoveryMode,
       hasInspectRuntime: Boolean(options.hasInspectRuntime),

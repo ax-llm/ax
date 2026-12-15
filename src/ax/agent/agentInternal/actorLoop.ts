@@ -26,6 +26,7 @@ import type {
 } from './actorLoopContext.js';
 import { buildActorLoopSetup } from './actorLoopSetup.js';
 import { runActorTurn } from './actorLoopTurn.js';
+import { AxAgentTurnLimitError } from './agentStateTypes.js';
 import { newAppendPromptState, resolvePromptLayout } from './appendPrompt.js';
 import type { AxAgentFailureReport } from './failureReport.js';
 import { buildFailureReport } from './failureReport.js';
@@ -568,6 +569,11 @@ export async function runActorLoop<IN extends AxGenIn>(
         err instanceof Error
           ? err.message
           : `Failed to export AxAgent state: ${String(err)}`;
+    }
+    // Export partial progress first. A responder cannot verify completion
+    // from an unfinished action log, especially when a write was requested.
+    if (contextStage === 'executor' && !completionState.payload) {
+      throw new AxAgentTurnLimitError(contextStage, maxTurns);
     }
   } finally {
     try {

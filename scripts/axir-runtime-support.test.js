@@ -60,6 +60,28 @@ describe('axir runtime support JavaScript', () => {
     }
   });
 
+  it('retains guarded var initializers across a failed turn', async () => {
+    const context = loadSupport();
+    const init =
+      'if (typeof rows === "undefined") { var rows = [], cursor = 0; }';
+    await expect(
+      context.__ax_run_turn(
+        `${init}
+      while (cursor < 2) {
+        const item = await Promise.resolve(cursor);
+        rows.push(item);
+        cursor++;
+      }
+      await Promise.reject(new Error("offline"));
+    `
+      )
+    ).rejects.toThrow('offline');
+    await context.__ax_run_turn(`${init}rows.push(cursor);`);
+    expect(context.rows).toEqual([0, 1, 2]);
+    expect(context.cursor).toBe(2);
+    expect(context.item).toBeUndefined();
+  });
+
   it("describes globals as TypeScript's AxJSRuntime snapshot does", () => {
     const context = loadSupport();
     const baseline = vm.runInContext(

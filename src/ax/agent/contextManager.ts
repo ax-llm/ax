@@ -8,6 +8,7 @@
 
 import type { AxAIService } from '../ai/types.js';
 import { AxGen, withoutRunScopedOptions } from '../dsp/generate.js';
+import { areValuesEqual } from '../dsp/response/structuredDelta.js';
 import { f } from '../dsp/sig.js';
 import type { AxProgramForwardOptions } from '../dsp/types.js';
 import {
@@ -345,7 +346,7 @@ function buildStateDelta(entry: Readonly<ActionLogEntry>): string {
   if (entry.tags.includes('error')) {
     const failure = getFailureHazards(entry)[0];
     return [
-      'Runtime error; no durable runtime state update',
+      'Execution failed. Earlier statements may have saved progress.',
       callables.length > 0 ? `callables: ${callables.join(', ')}` : undefined,
       failure ? `failure: ${failure}` : undefined,
     ]
@@ -506,7 +507,10 @@ export function buildRuntimeStateProvenance(
   for (const entry of entries) {
     const mutableEntry = entry as ActionLogEntry;
     ensureEntryMetadata(mutableEntry);
-    const source = getPrimaryActionSource(mutableEntry);
+    // The last attempted call on a failed turn may not have produced any value.
+    const source = !mutableEntry.tags.includes('error')
+      ? getPrimaryActionSource(mutableEntry)
+      : undefined;
 
     for (const name of mutableEntry.producedVars ?? []) {
       provenance.set(name, {
@@ -910,7 +914,7 @@ export function evaluateHindsight(
   const currIsError = curr.tags.includes('error');
 
   if (prevIsError && !currIsError) {
-    // Dead-end: previous errored, current succeeded
+    if (!isSuccessfulRetry(prev, curr)) return;
     prev.rank = 0;
     addTag(prev, 'dead-end');
     return;
@@ -966,6 +970,39 @@ function addTag(entry: ActionLogEntry, tag: ActionLogTag): void {
   }
 }
 
+export function isSuccessfulRetry(
+  error: Readonly<ActionLogEntry>,
+  next: Readonly<ActionLogEntry>
+): boolean {
+  if (next.tags.includes('error')) return false;
+  if (error._functionCalls?.length) {
+    const failures = error._functionCalls.filter(
+      (call) => call.error !== undefined
+    );
+    return (
+      failures.length > 0 &&
+      failures.every((failed) =>
+        next._functionCalls?.some(
+          (call) =>
+            call.error === undefined &&
+            'result' in call &&
+            call.qualifiedName === failed.qualifiedName &&
+            failed.arguments !== undefined &&
+            areValuesEqual(call.arguments, failed.arguments)
+        )
+      )
+    );
+  }
+  // For local code we can verify an exact rerun, not an inferred repair.
+  return (
+    !next._functionCalls?.length &&
+    !error.tags.includes('paused') &&
+    !next.tags.includes('paused') &&
+    error.code.trim().length > 0 &&
+    error.code.trim() === next.code.trim()
+  );
+}
+
 function buildDeterministicResolvedErrorTombstone(
   errorEntry: Readonly<ActionLogEntry>,
   resolutionEntry: Readonly<ActionLogEntry>
@@ -987,10 +1024,6 @@ function buildDeterministicResolvedErrorTombstone(
     extractErrorSignature(errorEntry.output);
   const signature = truncateInline(informativeLine, 96);
   return `[TOMBSTONE]: Resolved ${signature} in turn ${resolutionEntry.turn}.`;
-}
-
-function isDeterministicResolvedErrorTombstone(text: string): boolean {
-  return text.startsWith('[TOMBSTONE]: Resolved ');
 }
 
 // ---------------------------------------------------------------------------
@@ -1032,7 +1065,7 @@ Rules:
 - Preserve current state, artifacts, and durable values needed to resume the task.
 - Preserve exact qualified function names, module names, ids, field names, enum literals, date/time strings, literals, and query formats when they matter.
 - Put those exact details under \`Exact callables and formats:\` when possible.
-- Put user-provided constraints, preferences, requested output shape, deadlines, paths, ids, and success criteria under \`User constraints and preferences:\`.
+- These turns contain actor code and observations only. Set \`User constraints and preferences:\` to \`none\`. Keep tool requirements and IDs under Evidence.
 - Keep enough evidence to avoid repeating invalid callable names, invalid query formats, rejected literals, or wrong assumptions.
 - Use \`Failures to avoid:\` for exact retry hazards. Use \`none\` if there are no important failure patterns in the provided turns.
 - Do not restate raw code or quote large outputs.
@@ -1344,7 +1377,6 @@ function buildFallbackTrajectorySummary(
   const exactCallablesAndFormats: string[] = [];
   const evidence: string[] = [];
   const currentStateAndArtifacts: string[] = [];
-  const userConstraintsAndPreferences: string[] = [];
   const failuresToAvoid: string[] = [];
   let nextStep = 'Continue from the latest live runtime state.';
 
@@ -1364,14 +1396,6 @@ function buildFallbackTrajectorySummary(
     if (entry.stateDelta && entry.stateDelta !== 'none') {
       currentStateAndArtifacts.push(`Turn ${entry.turn}: ${entry.stateDelta}`);
     }
-    const constraintMatches = [
-      ...`${observedCode(entry)}\n${entry.output}`.matchAll(
-        /\b(?:must|should|prefer|only|never|exact|format|deadline|path|id)\b[^.\n]{0,120}/gi
-      ),
-    ].map((match) => truncateInline(match[0], 140));
-    for (const match of constraintMatches.slice(0, 2)) {
-      userConstraintsAndPreferences.push(`Turn ${entry.turn}: ${match}`);
-    }
     const observation = truncateInline(entry.output || '(no output)', 200);
     evidence.push(`Turn ${entry.turn}: ${observation}`);
     for (const hazard of getFailureHazards(entry)) {
@@ -1390,7 +1414,7 @@ function buildFallbackTrajectorySummary(
     `Current state and artifacts: ${currentStateAndArtifacts.join(' | ') || 'Continue from liveRuntimeState and recent full action replay.'}`,
     `Exact callables and formats: ${exactCallablesAndFormats.join(' | ') || 'none'}`,
     `Evidence: ${evidence.join(' | ') || 'none'}`,
-    `User constraints and preferences: ${userConstraintsAndPreferences.join(' | ') || 'none'}`,
+    'User constraints and preferences: none',
     `Failures to avoid: ${failuresToAvoid.join(' | ') || 'none'}`,
     `Next step: ${nextStep}`,
   ].join('\n');
@@ -1520,7 +1544,11 @@ export function mergeCheckpointSummaryWithDeterministicFacts(
   const merged = Object.fromEntries(
     CHECKPOINT_SECTION_LABELS.map((label) => [
       label,
-      mergeSectionValue(modelSections[label], deterministicSections[label]),
+      // Only actor code and observations enter this summary. The user task
+      // is supplied separately, so tool text cannot establish user intent.
+      label === 'User constraints and preferences'
+        ? 'none'
+        : mergeSectionValue(modelSections[label], deterministicSections[label]),
     ])
   ) as Record<CheckpointSectionLabel, string>;
 
@@ -1676,20 +1704,46 @@ export async function manageContext(
   }
 
   // --- Phase 2: Tombstone generation for resolved errors ---
-  if (config.errorPruning || config.tombstoning) {
+  const checkpointRetry =
+    config.actionReplay === 'checkpointed' &&
+    newEntry._functionCalls?.some(
+      (call) => call.error === undefined && 'result' in call
+    );
+  if (
+    !newEntryIsError &&
+    (config.errorPruning || config.tombstoning || checkpointRetry)
+  ) {
+    const next = newEntry;
     for (const entry of entries) {
-      if (!entry.tags.includes('error')) {
+      if (entry === next) break;
+      if (
+        !entry.tags.includes('error') ||
+        entry.tombstone ||
+        entry._tombstonePromise
+      )
         continue;
-      }
 
-      const idx = entries.indexOf(entry);
-      const next = entries[idx + 1];
-      if (!next || next.tags.includes('error')) {
+      // The default replay keeps errors verbatim. Retire a stale retry
+      // instruction only with recorded arguments and a matching success.
+      // Never discard a sibling's result or infer a retry from local code.
+      const onlyCall =
+        entry._functionCalls?.length === 1
+          ? entry._functionCalls[0]
+          : undefined;
+      const resolvedCall =
+        checkpointRetry &&
+        onlyCall?.error !== undefined &&
+        onlyCall.arguments !== undefined
+          ? onlyCall
+          : undefined;
+      if (!config.errorPruning && !config.tombstoning && !resolvedCall)
         continue;
-      }
+      if (!isSuccessfulRetry(entry, next)) continue;
 
-      if (config.errorPruning && !entry.tombstone) {
-        entry.tombstone = buildDeterministicResolvedErrorTombstone(entry, next);
+      if (config.errorPruning || resolvedCall) {
+        entry.tombstone = resolvedCall
+          ? `[TOMBSTONE]: ${resolvedCall.qualifiedName} succeeded on turn ${next.turn} with the same arguments that failed on turn ${entry.turn}.`
+          : buildDeterministicResolvedErrorTombstone(entry, next);
         await emitContextEvent(contextEvents?.onContextEvent, {
           kind: 'tombstone_created',
           stage: contextEvents?.stage ?? 'executor',
@@ -1700,15 +1754,7 @@ export async function manageContext(
         });
       }
 
-      const shouldGenerateModelTombstone =
-        Boolean(config.tombstoning) &&
-        Boolean(ai) &&
-        !entry._tombstonePromise &&
-        (!entry.tombstone ||
-          isDeterministicResolvedErrorTombstone(entry.tombstone));
-      if (!shouldGenerateModelTombstone || !ai) {
-        continue;
-      }
+      if (!config.tombstoning || !ai) continue;
 
       const forwardOptions =
         typeof config.tombstoning === 'object' ? config.tombstoning : undefined;
@@ -1740,27 +1786,15 @@ export async function manageContext(
     }
   }
 
-  // --- Phase 3: Error pruning (respects tombstones) ---
-  if (config.errorPruning && !newEntryIsError) {
-    const pruned = entries.filter(
-      (e) =>
-        !e.tags.includes('error') || // not an error → keep
-        e.tombstone != null || // has tombstone → keep (compact)
-        e._tombstonePromise != null // pending tombstone → keep (will be compact)
-    );
-    entries.length = 0;
-    entries.push(...pruned);
-  }
-
-  // --- Phase 4: Rank-based pruning ---
+  // --- Phase 3: Rank-based pruning. Keep unresolved failures visible. ---
   if (config.hindsightEvaluation) {
     const latestTurn = entries[entries.length - 1]?.turn ?? newEntry.turn;
     const pruned = entries.filter(
       (e, i) =>
         i === entries.length - 1 || // always keep last entry
         e.rank === undefined || // unscored → keep
-        (!e.tags.includes('error') &&
-          latestTurn - e.turn < config.rankPruneGraceTurns) || // keep successful entries for a short grace window
+        e.tags.includes('error') ||
+        latestTurn - e.turn < config.rankPruneGraceTurns || // keep successful entries for a short grace window
         e.rank >= config.pruneRank || // above threshold → keep
         e.tombstone != null || // tombstoned → keep (already compact)
         e._tombstonePromise != null // pending tombstone → keep

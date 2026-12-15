@@ -4,6 +4,7 @@ import type {
   AxGenOut,
   AxProgramForwardOptionsWithModels,
 } from '../../dsp/types.js';
+import { withoutPrimaryModelOptions } from '../../flow/modelOptions.js';
 import { axResolveMCPExecutionContext } from '../../mcp/execution.js';
 import { mergeAbortSignals } from '../../util/abort.js';
 import { normalizeClarificationForError } from '../completion.js';
@@ -22,6 +23,7 @@ import {
   endPipelineSharedSession,
   finalizeResponderNonContextValues,
   isDirectRespondPayload,
+  nonContextInputs,
 } from './pipelineForward.js';
 import type {
   AxAgentClarification,
@@ -90,19 +92,12 @@ export async function forwardPipelineForEvaluation<
     // For evaluation we run the full pipeline manually so we can wire the
     // function-call recorder into each actor stage and surface per-stage
     // intermediate state in the prediction.
-    const contextFieldNames: Set<string> = p.contextFieldNames;
-
-    const splitValues = (values: any) => {
-      const raw: Record<string, unknown> =
-        (values as Record<string, unknown>) ?? {};
-      const ctxValues: Record<string, unknown> = {};
-      const nonCtxValues: Record<string, unknown> = {};
-      for (const [k, v] of Object.entries(raw)) {
-        if (contextFieldNames.has(k)) ctxValues[k] = v;
-        else nonCtxValues[k] = v;
-      }
-      return { ctxValues, nonCtxValues };
-    };
+    const stageOptions = (service?: Readonly<AxAIService>) => ({
+      ...(service && service !== ai
+        ? withoutPrimaryModelOptions(evaluationOptions ?? {})
+        : evaluationOptions),
+      abortSignal: effectiveAbortSignal,
+    });
 
     let actionLog = '';
     let guidanceLog: string | undefined;
@@ -111,11 +106,11 @@ export async function forwardPipelineForEvaluation<
     let nonContextValues: Record<string, unknown>;
     let executorFailureReport: unknown;
 
-    const { nonCtxValues } = splitValues(task.input);
+    const nonCtxValues = nonContextInputs(task.input, p.contextFieldNames);
     const distillerRun = await p.distiller._runActorLoop(
-      ai,
+      p.distillerAi ?? ai,
       task.input,
-      { ...evaluationOptions, abortSignal: effectiveAbortSignal },
+      stageOptions(p.distillerAi),
       effectiveAbortSignal,
       functionCalls
     );
@@ -144,9 +139,9 @@ export async function forwardPipelineForEvaluation<
         distillerRun
       );
       const executorRun = await p.executor._runActorLoop(
-        ai,
+        p.executorAi ?? ai,
         executorInputs,
-        { ...evaluationOptions, abortSignal: effectiveAbortSignal },
+        stageOptions(p.executorAi),
         effectiveAbortSignal,
         functionCalls
       );
@@ -183,27 +178,15 @@ export async function forwardPipelineForEvaluation<
       };
     }
 
-    // The executor stage's actor inputs include `executorRequest`,
-    // `distilledContextSummary`, and (when memories mode is on) `memories`.
-    // The responder's signature does not, so drop them (memories come back
-    // rendered when `responderMemories` is on).
-    const {
-      executorRequest: _ignoreT,
-      distilledContextSummary: _ignoreC,
-      contextMetadata: _ignoreCM,
-      memories: loadedMemories,
-      ...nonCtxFromExecutor
-    } = nonContextValues as Record<string, unknown>;
     const nonCtxForResponder = finalizeResponderNonContextValues(
       p,
-      nonCtxFromExecutor,
-      nonCtxValues as Record<string, unknown>,
-      loadedMemories
+      nonContextValues,
+      nonCtxValues
     );
-    const responderResult = await p.responder.forward(ai, {
+    const responderResult = await p.responder.forward(p.responderAi ?? ai, {
       nonContextValues: nonCtxForResponder,
       executorResult,
-      options: { ...evaluationOptions, abortSignal: effectiveAbortSignal },
+      options: stageOptions(p.responderAi),
     });
     return {
       completionType: 'final',

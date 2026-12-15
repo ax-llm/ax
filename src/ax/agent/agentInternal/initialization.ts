@@ -244,7 +244,6 @@ export function initializeAgentInternal(
 
   s.rlmConfig = {
     contextFields: normalizedContext.contextFieldNames,
-    promptLevel: options.promptLevel,
     runtime: s.runtime,
     maxSubAgentCalls,
     maxBatchedLlmQueryConcurrency,

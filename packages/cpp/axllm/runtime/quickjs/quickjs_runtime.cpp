@@ -353,12 +353,14 @@ function stripJsStringsAndComments(code) {
   }
   return out;
 }
-function extractTopLevelDeclaredNames(code) {
+function extractTopLevelDeclaredNames(code, varEnds) {
+  function isIdentifierChar2(ch) {
+    return !!ch && /[A-Za-z0-9_$]/.test(ch);
+  }
   const names = [];
   const len = code.length;
   let i = 0;
   let braceDepth = 0;
-  let parenDepth = 0;
   const skipString = (quote) => {
     i++;
     if (quote === "`") {
@@ -422,7 +424,7 @@ function extractTopLevelDeclaredNames(code) {
   };
   const readWord = () => {
     const start = i;
-    while (i < len && isIdentifierChar(code[i])) {
+    while (i < len && isIdentifierChar2(code[i])) {
       i++;
     }
     return code.slice(start, i);
@@ -469,7 +471,7 @@ function extractTopLevelDeclaredNames(code) {
       if (ch === "." && i + 2 < len && code[i + 1] === "." && code[i + 2] === ".") {
         i += 3;
         skipWhitespace();
-        if (i < len && isIdentifierChar(code[i])) {
+        if (i < len && isIdentifierChar2(code[i])) {
           const name = readWord();
           if (name) names.push(name);
         }
@@ -508,7 +510,7 @@ function extractTopLevelDeclaredNames(code) {
         }
         continue;
       }
-      if (isIdentifierChar(ch)) {
+      if (isIdentifierChar2(ch)) {
         const word = readWord();
         skipWhitespace();
         if (i < len && code[i] === ":") {
@@ -520,7 +522,7 @@ function extractTopLevelDeclaredNames(code) {
               const nestedClose = current === "{" ? "}" : "]";
               i++;
               extractDestructuredNames(nestedClose);
-            } else if (isIdentifierChar(current)) {
+            } else if (isIdentifierChar2(current)) {
               const renamed = readWord();
               if (renamed) names.push(renamed);
             }
@@ -533,7 +535,7 @@ function extractTopLevelDeclaredNames(code) {
       i++;
     }
   };
-  const skipToCommaOrEnd = () => {
+  const skipExpression = (group = false) => {
     let depth = 0;
     while (i < len) {
       const ch = code[i];
@@ -560,6 +562,7 @@ function extractTopLevelDeclaredNames(code) {
         if (depth > 0) {
           depth--;
           i++;
+          if (group && depth === 0) return false;
           continue;
         }
         return false;
@@ -587,30 +590,27 @@ function extractTopLevelDeclaredNames(code) {
     }
     return false;
   };
-  const extractBindings = () => {
+  const extractBindings = (hoisted) => {
     while (i < len) {
       skipWhitespace();
-      if (i >= len) return;
       const ch = code[i];
-      if (ch === "{") {
+      const start = names.length;
+      if (ch === "{" || ch === "[") {
         i++;
-        extractDestructuredNames("}");
-        if (!skipToCommaOrEnd()) return;
-        continue;
+        extractDestructuredNames(ch === "{" ? "}" : "]");
+      } else if (isIdentifierChar2(ch)) {
+        names.push(readWord());
+      } else {
+        return;
       }
-      if (ch === "[") {
-        i++;
-        extractDestructuredNames("]");
-        if (!skipToCommaOrEnd()) return;
-        continue;
+      const more = skipExpression();
+      if (hoisted && varEnds) {
+        for (let index = start; index < names.length; index++) {
+          const name = names[index];
+          if (!varEnds.has(name)) varEnds.set(name, i);
+        }
       }
-      if (isIdentifierChar(ch)) {
-        const name = readWord();
-        if (name) names.push(name);
-        if (!skipToCommaOrEnd()) return;
-        continue;
-      }
-      return;
+      if (!more) return;
     }
   };
   const isStatementBoundary = (pos) => {
@@ -642,9 +642,8 @@ function extractTopLevelDeclaredNames(code) {
         continue;
       }
     }
-    if (ch === "{") {
-      braceDepth++;
-      i++;
+    if (ch === "(" || ch === "[" || ch === "{") {
+      skipExpression(true);
       continue;
     }
     if (ch === "}") {
@@ -652,35 +651,27 @@ function extractTopLevelDeclaredNames(code) {
       i++;
       continue;
     }
-    if (ch === "(") {
-      parenDepth++;
-      i++;
-      continue;
-    }
-    if (ch === ")") {
-      parenDepth--;
-      i++;
-      continue;
-    }
-    if (braceDepth === 0 && parenDepth === 0 && isIdentifierChar(ch)) {
+    if (isIdentifierChar2(ch)) {
       const wordStart = i;
       const word = readWord();
-      if ((word === "var" || word === "let" || word === "const") && i < len && (code[i] === " " || code[i] === "	" || code[i] === "\n") && isStatementBoundary(wordStart)) {
-        extractBindings();
+      if (/^(if|else|while|for|do|switch|try|catch|finally)$/.test(word)) {
+        skipWhitespace();
+        if (code[i] === "(") {
+          skipExpression(true);
+          skipWhitespace();
+        }
+        if (code[i] === "{") {
+          braceDepth++;
+          i++;
+        }
+      } else if ((word === "var" || braceDepth === 0 && (word === "let" || word === "const")) && i < len && (code[i] === " " || code[i] === "	" || code[i] === "\n") && isStatementBoundary(wordStart)) {
+        extractBindings(word === "var");
       }
       continue;
     }
     i++;
   }
-  const seen = /* @__PURE__ */ new Set();
-  const unique = [];
-  for (const name of names) {
-    if (!seen.has(name)) {
-      seen.add(name);
-      unique.push(name);
-    }
-  }
-  return unique;
+  return [...new Set(names)];
 }
 function extractTopLevelDurableWriteTargets(code) {
   const names = new Set(extractTopLevelDeclaredNames(code));
@@ -1387,6 +1378,17 @@ var AxObservationSupport = (() => {
       __publicField(this, "blocked", false);
       __publicField(this, "blockedAction");
       __publicField(this, "pending", /* @__PURE__ */ new Map());
+      __publicField(this, "blockedAttempts", 0);
+      __publicField(this, "onRepeatedBlock");
+      __publicField(this, "lastDispatch");
+    }
+    // Track dispatch separately from results. Data calls don't create an
+    // observation, and the session can die before any result comes back.
+    markDispatched(name) {
+      this.lastDispatch = name;
+    }
+    getLastDispatch() {
+      return this.lastDispatch;
     }
     captureGeneration() {
       return this.generation;
@@ -1402,6 +1404,8 @@ var AxObservationSupport = (() => {
       for (const { finish } of pending) finish();
     }
     reset() {
+      this.blockedAttempts = 0;
+      this.lastDispatch = void 0;
       this.results = [];
       this.discovery = false;
       this.blocked = false;
@@ -1411,10 +1415,12 @@ var AxObservationSupport = (() => {
       return this.blocked;
     }
     assertCanAct(currentHandler, attemptedAction) {
-      var _a;
+      var _a, _b;
       if (this.discovery || this.results.length > 0 || [...this.pending.values()].some(({ name }) => name !== currentHandler)) {
         this.blocked = true;
         (_a = this.blockedAction) != null ? _a : this.blockedAction = attemptedAction;
+        if (this.pending.size === 0 && ++this.blockedAttempts === 32)
+          (_b = this.onRepeatedBlock) == null ? void 0 : _b.call(this);
         throw new ObservationRequired();
       }
     }
@@ -1464,7 +1470,7 @@ var AxObservationSupport = (() => {
     isPause(error) {
       return this.blocked && (error instanceof ObservationRequired || error instanceof Error && error.name === "AxAgentObservationRequired" || /^AxAgentObservationRequired(?::|\n|$)/.test(String(error)));
     }
-    render(maxChars, output = "", isError = false) {
+    render(maxChars, output = "", isError = false, interrupted = false) {
       const limit = Math.max(0, Math.floor(maxChars));
       const fit = fitObservationText;
       if (!this.discovery && this.results.length === 0)
@@ -1487,7 +1493,7 @@ var AxObservationSupport = (() => {
       );
       const header = this.blocked && !this.discovery ? `[OBSERVATION] Execution paused${this.blockedAction ? ` before ${this.blockedAction}` : ""}. The blocked call and later statements did not execute. Read the results above, then continue from saved variables. Do not rerun the original block.` : "[OBSERVATION] Review completed results. Reuse assigned values; blocked calls did not run.";
       const discoveryNote = this.discovery ? "Discovery completed. Dependent tool calls did not execute. Read the new docs, skills, or memories and issue needed calls next turn." : "";
-      const metadata = [discoveryNote, header].filter(Boolean).join("\n");
+      const metadata = interrupted ? "" : [discoveryNote, header].filter(Boolean).join("\n");
       const entryBudget = Math.max(
         0,
         observationBudget - metadata.length - (this.results.length > 0 ? 1 : 0)
