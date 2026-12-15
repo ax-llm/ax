@@ -1,0 +1,24 @@
+{{ define "main" }}
+<article class="home product-page flow-study" data-product="workflows" data-home-language-root data-active-language="typescript">
+  <header>
+    <p class="product-kicker"><a href="/building-blocks/workflows/">← Workflows</a></p>
+    <h1>{{ .Title }}</h1>
+    <p>{{ .Description }}</p>
+    {{ if eq .File.ContentBaseName "flow-examples" }}
+      <nav class="return-links" aria-label="Choose an example">
+        <a href="#replay">Change a rule ↓</a>
+        <a href="#execution">Compare models ↓</a>
+        <a href="#diagrams">Draw a workflow ↓</a>
+      </nav>
+    {{ end }}
+  </header>
+  {{ if eq .File.ContentBaseName "flow-benchmark" }}
+    {{ partial "flow-plans.html" . }}
+  {{ else }}
+    {{ partial "flow-replay.html" . }}
+    {{ .Content }}
+  {{ end }}
+  <a class="product-next" href="/building-blocks/workflows/">← Back to Workflows</a>
+</article>
+<script defer src="/js/block-lab.js?v={{ substr (md5 (readFile "static/js/block-lab.js")) 0 10 }}"></script>
+{{ end }}

@@ -3,41 +3,49 @@ aliases: ["/products/workflows/"]
 title: Workflows
 weight: 5
 primitive: flow()
-responsibility: Connect steps and test how to run them more efficiently.
-headline: One workflow, many ways to run it.
-description: Describe what each step needs and which rules must hold. AxFlow can try different models, measure the result on fresh examples and recommend a plan that meets your quality floor.
-question: Which steps does this return need?
-choices:
-  - [Complete, "Order 481 · Damage", "Look up the order and check the returns policy in parallel. Combine both results before drafting an offer."]
-  - [Missing ID, "Damage · Order unknown", "Ask for the order number. Skip the warehouse lookup until you have a valid ID."]
-  - [Exception, "Outside the return window", "Pass the order and policy to a reviewer. Hold the replacement request until the reviewer approves it."]
+responsibility: Connect AI to your own code and decide what happens next.
+headline: Handle a return, step by step.
+description: A workflow is a series of steps your app follows to get a job done. With AxFlow, one step can ask AI to read a customer’s message and the next can check your store’s return policy.
+question: What would you tell this customer?
+requests:
+  - label: Recent order
+    anchor: complete
+    message: "My headphones arrived cracked. Can you replace order #481?"
+    order: 481
+    days: 7
+  - label: No order number
+    anchor: missing-id
+    message: "My headphones arrived cracked. Can I get a new pair?"
+  - label: Older order
+    anchor: exception
+    message: "The left ear cup broke on order #502. Can I get a replacement?"
+    order: 502
+    days: 45
 diagram: flow-branches
-alt: Triage splits into independent order and policy checks that join before a reply.
-lesson: Draw the parts that must stay fixed
-snippet: flow
-codeHeading: Connect the steps of a flow
+alt: With an order number, the app can look up the delivery date and the return policy at the same time. The reply needs both results.
+lesson: Which steps can run together?
+snippet: returnFlow
+codeHeading: Connect AI to your code
 api: flow
 examples: flows
-test: Check that a missing ID skips the lookup and a failed policy check blocks the offer. Keep a separate set of tickets for validation. Grade the complete outcome, including tool calls, false offers and unnecessary reviews. Compare cost and latency only for plans that pass.
-reading: DSPy
+test: Try an order delivered exactly 30 days ago, then one delivered 31 days ago. With a 30-day policy, only the first qualifies. Leave out the order number and check that the store never gets a lookup request.
+reading: the DSPy paper
 reference: https://arxiv.org/abs/2310.03714
 next: optimization
 guide:
-  why: "Use a flow when you can draw the dependencies before a request arrives. An order lookup and a policy lookup can start together. A refund decision must wait for both. That distinction can save time without relaxing a single business rule."
-  build: "Write a workflow you can measure"
+  why: "Once you have the order number, you can ask the store for the delivery date and the return policy at the same time. Wait for both answers before offering a replacement."
+  build: "What goes into the workflow?"
   steps:
-    - title: "Name the results downstream code needs."
-      body: "Use `.node()` to register a model task and `.execute()` to supply its inputs. A node named `triage` writes `triageResult` into the flow state. Check for a missing ID before doing any lookup."
-    - title: "Separate independent work from decisions."
-      body: "In the example, the two reads share only an order ID, so `Promise.all()` can start them together inside `.map()`. If the policy depends on the order’s region, fetch the order first."
-    - title: "Return a small, stable answer."
-      body: "Compute eligibility in code and use `.returns()` to expose the route. Keep refund submission outside the lookup steps. A failed policy request should block an offer until the rule is known."
-  experiment: "What actually gets faster in parallel?"
-  setup: "An order lookup takes 300 ms. The final decision takes 100 ms and needs both results. Change the policy lookup time and compare the two schedules."
-  insight: "The shorter lookup disappears from the wait when the reads overlap. Both calls still run and both may incur costs. This timing model assumes independent reads with no scheduling overhead."
+    - title: "Ask AI to find one thing."
+      body: "Customers use different words. Give AI the message and ask for an order number. The question mark in `orderId?` means the number can be missing."
+    - title: "Check the order in your app."
+      body: "If there’s no number, ask for it. Otherwise, look up the order in the customer’s account. Use the store’s delivery date to count the days."
+    - title: "Choose a reply."
+      body: "Compare that number of days with your policy. Offer a replacement if the order qualifies. Otherwise, offer to have a teammate review it. Your app can show the draft before anyone sends it."
+  experiment: "How long does the customer wait?"
+  setup: "The order lookup takes 300 milliseconds. Choosing a reply takes another 100. Move the slider to make the policy lookup faster or slower."
+  insight: "When both checks start together, you only wait for the slower one. You still make both calls."
   related: "agents"
-  link: "Hand an exception to an agent"
+  link: "Let an agent investigate an exception"
 ---
-A flow describes how one computation feeds another. A signature can classify a ticket, ordinary code can enforce a return window, and an agent can investigate exceptions. Each step has a result the next step can use.
-
-Independent work can overlap. When a reply needs two results, join those paths before drafting it. Keep the same inputs and outputs as you change the steps inside. A run report shows which steps ran, which were skipped and where you spent tokens.
+If the policy depends on the country you find in the order, the second check has to wait. Draw that connection in your workflow so each step has the information it needs.

@@ -32,6 +32,22 @@
     window.addEventListener('hashchange', showLinkedCase);
   }
 
+  for (const policy of document.querySelectorAll('[data-return-window]')) {
+    const story = policy.closest('[data-return-story]');
+    const updatePolicy = () => {
+      const limit = Number(policy.value);
+      for (const result of story.querySelectorAll('[data-return-days]')) {
+        const eligible = Number(result.dataset.returnDays) <= limit;
+        const stage = result.closest('[data-stage]');
+        result.textContent = `${eligible ? 'Within' : 'Past'} the ${limit}-day limit`;
+        stage.querySelector('[data-return-offer]').hidden = !eligible;
+        stage.querySelector('[data-return-review]').hidden = eligible;
+      }
+    };
+    policy.addEventListener('change', updatePolicy);
+    updatePolicy();
+  }
+
   const replay = document.querySelector('[data-replay]');
   if (replay) {
     const showPolicy = () => {

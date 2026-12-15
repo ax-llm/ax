@@ -1,0 +1,59 @@
+{{ $requests := .page.Params.requests }}
+{{ $home := .home }}
+<div class="return-story" data-story data-return-story>
+  <div class="return-controls">
+    <div class="product-choices" role="group" aria-label="Choose a sample customer message">
+      {{ range $i, $request := $requests }}
+        <button type="button" id="case-{{ $request.anchor }}" data-choice="{{ $i }}" aria-pressed="{{ eq $i 0 }}">{{ $request.label }}</button>
+      {{ end }}
+    </div>
+    {{ if $home }}<span>Sample store · 30-day returns</span>{{ else }}
+      <label for="return-window">Return policy
+        <select id="return-window" data-return-window>
+          <option value="30" selected>30 days</option>
+          <option value="60">60 days</option>
+        </select>
+      </label>
+    {{ end }}
+  </div>
+  <div aria-live="polite" aria-atomic="true">
+    {{ range $i, $request := $requests }}
+      <div data-stage="{{ $i }}"{{ if $i }} hidden{{ end }}>
+        <p class="return-quote">“{{ $request.message }}”</p>
+        <ol class="return-steps" data-return-steps>
+          <li>
+            <svg viewBox="0 0 36 36" aria-hidden="true"><path d="M6 5h24a3 3 0 0 1 3 3v15a3 3 0 0 1-3 3H16l-8 6v-6H6a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3Z"/><path d="M10 12h16M10 19h10"/></svg>
+            <span>AI reads the message</span>
+            <strong>{{ if $request.order }}Order #{{ $request.order }}{{ else }}No order number{{ end }}</strong>
+          </li>
+          <li{{ if not $request.order }} class="return-skip"{{ end }}>
+            <svg viewBox="0 0 36 36" aria-hidden="true"><path d="m18 2 14 8v16l-14 8-14-8V10L18 2Zm0 32V18l14-8M4 10l14 8M11 6l14 8v6"/></svg>
+            <span>{{ if $request.order }}Your store checks the order{{ else }}Store lookup skipped{{ end }}</span>
+            <strong>{{ if $request.order }}Delivered {{ $request.days }} days ago{{ else }}Need an order number{{ end }}</strong>
+          </li>
+          <li>
+            <svg viewBox="0 0 36 36" aria-hidden="true"><rect x="6" y="6" width="24" height="27" rx="3"/><rect x="12" y="3" width="12" height="6" rx="2"/><path d="m12 21 4 4 8-9"/></svg>
+            <span>Your app applies the rule</span>
+            <strong>{{ if $request.order }}<span data-return-days="{{ $request.days }}">{{ if le $request.days 30 }}Within{{ else }}Past{{ end }} the 30-day limit</span>{{ else }}Ask for the number{{ end }}</strong>
+          </li>
+        </ol>
+        <div class="return-reply">
+          <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M9 5 3 11l6 6M3 11h10q8 0 8 8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <div><span>Suggested reply</span>
+            {{ if $request.order }}
+              <p data-return-offer{{ if gt $request.days 30 }} hidden{{ end }}>“I’m sorry your headphones broke. We can replace them. Would you like a new pair?”</p>
+              <p data-return-review{{ if le $request.days 30 }} hidden{{ end }}>“I’m sorry your headphones broke. The return window has closed, but I can ask our team to take a look.”</p>
+            {{ else }}
+              <p>“I’m sorry your headphones broke. Could you send me your order number so I can check?”</p>
+            {{ end }}
+          </div>
+        </div>
+        {{ if $home }}
+          <a class="return-link" href="/building-blocks/workflows/#case-{{ $request.anchor }}">See how to build this workflow →</a>
+        {{ else }}
+          <p class="return-note">{{ if $request.order }}Changing the policy reuses the delivery date. The AI only needs to read the message once.{{ else }}The policy can wait. The next step is to get the missing order number.{{ end }}</p>
+        {{ end }}
+      </div>
+    {{ end }}
+  </div>
+</div>

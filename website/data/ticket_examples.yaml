@@ -53,31 +53,6 @@ agents:
     const offer = dates.find(
       option => option.arrivalDay < 5 // Friday
     )
-workflows:
-  - |
-    const checks = flow<{ orderId: number }>()
-      .map(async ({ orderId }) => {
-        const [order, policy] = await Promise.all([
-          lookup(orderId), returnsPolicy(orderId)
-        ])
-        return { order, policy }
-      })
-      .returns(({ order, policy }) => ({
-        eligible: order.ageDays <= policy.windowDays
-      }))
-  - |
-    if (ticket.orderId == null) {
-      return { reply: 'What is your order number?' }
-    }
-    const result = await checks.forward(llm, {
-      orderId: ticket.orderId
-    })
-  - |
-    const route = flow<{ eligible: boolean }>()
-      .returns(({ eligible }) => ({
-        queue: eligible ? 'replacement' : 'review'
-      }))
-    await route.forward(llm, { eligible: false })
 training:
   - |
     # reviewed contains one row per message.

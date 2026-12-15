@@ -1620,46 +1620,182 @@ section.product-index {
   }
 }
 
+/* Follow one return from a customer's message to a proposed reply. */
+.world-flow {
+  --accent: light-dark(#734496, #d5adff);
+}
+.world-flow .return-story {
+  background: color-mix(in srgb, var(--accent) 5%, var(--bg));
+  border-radius: 1.5rem;
+  padding: clamp(1.2rem, 3.5vw, 2.75rem);
+  margin-block: 1.8rem;
+}
+.return-controls,
+.return-links {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+.return-controls {
+  font-size: .96rem;
+  color: var(--muted);
+}
+.return-controls .product-choices {
+  margin: 0;
+}
+.return-controls select {
+  margin-inline-start: .35rem;
+  padding: .45rem;
+  border-radius: .5rem;
+  background: var(--panel);
+  color: var(--heading);
+  border: 1px solid var(--line-strong);
+  font: inherit;
+}
+.return-controls button,
+.return-controls select {
+  scroll-margin-block-start: 9rem;
+  min-height: 2.7rem;
+}
+.return-quote {
+  color: var(--heading);
+  font-size: clamp(1.18rem, 2vw, 1.55rem);
+  line-height: 1.4;
+  font-weight: 550;
+  letter-spacing: -.02em;
+  margin: 1.65rem 0;
+}
+.return-story .return-steps {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 2.5rem;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.return-steps li {
+  position: relative;
+  display: grid;
+  align-content: start;
+  gap: .3rem;
+  line-height: 1.35;
+  margin: 0;
+  padding: clamp(1rem, 1.8vw, 1.5rem);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+}
+.return-steps li:not(:last-child)::after {
+  content: "→";
+  position: absolute;
+  left: 100%;
+  width: 2.5rem;
+  text-align: center;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 1.5rem;
+  color: var(--accent);
+}
+.return-steps svg {
+  width: 2.25rem;
+  height: 2.25rem;
+  margin-bottom: .65rem;
+  color: var(--accent);
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
+  fill: color-mix(in srgb, currentColor 7%, var(--panel));
+}
+.return-steps li:first-child svg { color: light-dark(#2161bc, #93c8ff); }
+.return-steps li:nth-child(2) svg { color: light-dark(#aa5011, #ffc181); }
+.return-steps .return-skip { background: transparent; border: 1px dashed var(--muted); }
+.return-steps .return-skip svg { color: var(--muted); }
+.return-steps li > span,
+.return-reply span {
+  color: var(--muted);
+  font-size: .95rem;
+}
+.return-steps strong {
+  font-size: clamp(1.05rem, 1.6vw, 1.3rem);
+  color: var(--heading);
+  letter-spacing: -.02em;
+}
+.return-reply {
+  display: flex;
+  align-items: flex-start;
+  gap: .75rem;
+  margin-top: 1.65rem;
+}
+.return-reply svg { flex: none; color: light-dark(var(--world), var(--world-light)); }
+.return-reply p { margin: .3rem 0 0; line-height: 1.55; font-size: 1.13rem; max-width: 63ch; }
+.return-note { margin: 1.25rem 0 0; line-height: 1.55; color: var(--muted); }
+.return-link { display: inline-block; margin-top: 1.35rem; font-weight: 600; }
+.return-links { justify-content: flex-start; gap: .8rem 1.8rem; }
+.return-links a { font-weight: 600; }
+.product-demo:has(.return-story) > p:not(.product-kicker) { max-width: 66ch; line-height: 1.6; margin-bottom: 1.5rem; }
+.return-more, .return-next p, .flow-study p,
+[data-product="workflows"] .product-code > p { max-width: 67ch; line-height: 1.65; }
+[data-product="workflows"] .product-code .code-block-body { max-height: none; }
+.return-next, .return-parallel { border-top: 1px solid var(--line); }
+.flow-study header { padding-block: var(--hero-padding); }
+.flow-study h1 { font-size: clamp(2.2rem, 4.5vw, 4rem); letter-spacing: -.04em; }
+.flow-study header > p:not(.product-kicker) { font-size: 1.2rem; }
+.return-diagram { max-width: 48rem; }
+.flow-study .product-code .home-code-rotator { margin-block: 1.5rem; }
+@media (max-width: 850px) {
+  .return-story .return-steps { grid-template-columns: 1fr; gap: 1.65rem; }
+  .return-steps li { grid-template-columns: 2.25rem 1fr; gap: .15rem .85rem; align-items: center; }
+  .return-steps svg { grid-row: span 2; margin-bottom: 0; width: 2rem; }
+  .return-steps li:not(:last-child)::after {
+    content: "↓";
+    left: .95rem;
+    top: 100%;
+    transform: none;
+    line-height: 1.65rem;
+    font-size: 1.2rem;
+  }
+}
+@media (max-width: 580px) {
+  .return-controls .product-choices { display: grid; width: 100%; grid-template-columns: repeat(3, 1fr); gap: .36rem; }
+  .return-controls button { padding: .5rem .3rem; font-size: .89rem; line-height: 1.2; border-radius: .85rem; }
+  .return-quote { margin-block: 1.25rem; }
+  .return-steps li { padding: .85rem; }
+  .return-reply p { font-size: 1.05rem; }
+}
+
 .plan-lab, .plan-search {
   border-block-start: 1px solid var(--line);
   line-height: 1.6;
 }
-.plan-home, .plan-map {
+.plan-map {
   background: color-mix(in srgb, var(--accent) 6%, var(--bg));
   border-radius: 1.5rem;
   padding: clamp(1.15rem, 3.5vw, 2.6rem);
   margin: 2rem 0;
 }
-.plan-home {
-  --accent: light-dark(#734496, #d5adff);
-  display: grid;
-  gap: clamp(1.4rem,4vw,4rem);
-  grid-template-columns: repeat(auto-fit,minmax(min(100%,19rem),1fr));
-  align-items: center;
-}
-.plan-home figure, .plan-map ol {
+.plan-map ol {
   margin: 0;
 }
-.plan-home h3, .plan-heading h3 {
+.plan-heading h3 {
   font-size: clamp(1.35rem,2.2vw,1.8rem);
   line-height: 1.2;
   margin: 0;
   letter-spacing: -0.035em;
 }
-.plan-home figcaption, .plan-heading > strong {
+.plan-heading > strong {
   font-weight: 650;
 }
-.plan-home p, .plan-home figure, .plan-lab > p, .plan-search p {
+.plan-lab > p, .plan-search p {
   max-width: 72ch;
   line-height: 1.6;
 }
-.plan-home small, .plan-heading > span, .plan-map small {
+.plan-heading > span, .plan-map small {
   color: var(--muted);
 }
-.plan-home .plan-bar {
-  margin: 1rem 0;
-  font-size: 1rem;
-}
+
 .plan-bar {
   display: grid;
   grid-template-columns: auto auto;
@@ -1685,9 +1821,6 @@ section.product-index {
   width: var(--fraction);
   background: var(--accent);
   border-radius: inherit;
-}
-.plan-home .plan-bar + .plan-bar i::after {
-  background: light-dark(#13766d, #64d6ba);
 }
 .plan-heading, .plan-heading [role="group"] {
   display: flex;

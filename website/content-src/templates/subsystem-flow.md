@@ -99,7 +99,7 @@ For a variable number of documents, `.executeEach()` limits concurrent calls and
 
 ## Compare rules and models
 
-[Change the checkout rule](/building-blocks/workflows/#replay) on eight synthetic tickets. Raising the cutoff from 0.60 to 0.90 removes two false escalations and adds four reviews. Two of those reviews are real incidents in the sample. Count the delay and cost of that extra work before choosing a cutoff.
+[Change the checkout rule](/building-blocks/workflows/examples/#replay) on eight synthetic tickets. Raising the cutoff from 0.60 to 0.90 removes two false escalations and adds four reviews. Two of those reviews are real incidents in the sample. Count the delay and cost of that extra work before choosing a cutoff.
 
 Run the [offline TypeScript example](https://github.com/ax-llm/ax/blob/main/src/examples/ax-flow-policy-replay.ts) from a repository checkout. It uses scripted provider responses and simulated prices.
 
@@ -114,7 +114,7 @@ node --import=tsx src/examples/ax-flow-policy-replay.ts
 
 In TypeScript, keep the typed workflow and let Ax test different ways to run it. Run `npm run tsx src/examples/ax-flow-execution.ts` for an offline demonstration, or try the [two-model search](/typescript/examples/flows/#search-for-an-execution-plan) with OpenAI. The second example makes real provider calls.
 
-The [ticket routing demonstration](/building-blocks/workflows/#execution) starts with a model that handles every request. A smaller model gets both long investigations wrong. Ax tests whether a rule based on ticket length can save tokens while still routing every ticket correctly. It checks that rule once on separate examples. An input outside the observed range uses the original model.
+The [ticket routing demonstration](/building-blocks/workflows/examples/#execution) starts with a model that handles every request. A smaller model gets both long investigations wrong. Ax tests whether a rule based on ticket length can save tokens while still routing every ticket correctly. It checks that rule once on separate examples. An input outside the observed range uses the original model.
 
 ```typescript
 const bindings = {
@@ -165,7 +165,7 @@ For context-heavy tasks, supply one `decisionModel` in the search bindings and `
 
 An agent with no declared context fields or distiller configuration can opt into `rewrites: { skipDistiller: { stateless: true } }`. Only use this for independent requests. Required stages and pinned models still apply. Restored sessions keep their distiller.
 
-[Inspect the live ledger measurements](/building-blocks/workflows/#plans) for an example of selecting stage models and comparing the result with decision-assisted preloading.
+[Inspect the live ledger measurements](/building-blocks/workflows/benchmark/#plans) for an example of selecting stage models and comparing the result with decision-assisted preloading.
 
 ### Compare measured assignments in six languages
 
