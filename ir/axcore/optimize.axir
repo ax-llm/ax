@@ -2083,27 +2083,19 @@ module @ax.optimize version "0.1" {
     attr emit_module = "agent"
     attr private = true
     tag "source:src/ax/agent/agentInternal/pipelineForwardForEvaluation.ts#forwardPipelineForEvaluation"
-    type signature = "(json) -> json"
+    type signature = "(json) -> json throws"
     body @entry(%state: json) {
-      // Where the agent's logs stand before an evaluated run. TS evaluates
-      // each task from a fresh state, so the prediction takes only the
-      // entries the run adds after these marks.
-      %empty_list = core.list
-      %log = core.get %state["action_log"] default %empty_list
-      %traces = core.get %state["function_call_traces"] default %empty_list
-      %log_count = core.call intrinsic.len(%log)
-      %trace_count = core.call intrinsic.len(%traces)
       %marks = core.map
-      core.set %marks["action_log"] = %log_count
-      core.set %marks["function_call_traces"] = %trace_count
-      // As TS (forwardPipelineForEvaluation saves, clears and restores
-      // primary.state): the evaluated run starts without the stages' earlier
-      // actions, which come back after it (@agent_eval_run).
-      %empty_map = core.map
-      %stage_logs = core.get %state["stage_action_logs"] default %empty_map
-      core.set %marks["stage_action_logs"] = %stage_logs
-      %fresh_stage_logs = core.map
-      core.set %state["stage_action_logs"] = %fresh_stage_logs
+      %active = core.get %state["forward_active"] default false
+      core.if %active {
+        %busy = core.call intrinsic.error.runtime("Cannot evaluate a running agent")
+        core.raise %busy
+      }
+      %fresh = core.map
+      %children = core.map
+      core.set %fresh["evaluation_children"] = %children
+      %prior = core.call @agent_swap_conversation(%state, %fresh)
+      core.set %marks["conversation"] = %prior
       core.return %marks
     }
   }
@@ -2177,32 +2169,11 @@ module @ax.optimize version "0.1" {
       // the executor's, or the distiller's when the executor did not run.
       %empty_list = core.list
       %empty_map = core.map
-      %saved_stage_logs = core.get %marks["stage_action_logs"] default %empty_map
-      core.set %state["stage_action_logs"] = %saved_stage_logs
-      %log = core.get %state["action_log"] default %empty_list
-      %traces = core.get %state["function_call_traces"] default %empty_list
-      %log_start = core.get %marks["action_log"] default 0
-      %trace_start = core.get %marks["function_call_traces"] default 0
-      %run_log = core.list
-      %log_index = core.let 0
-      core.for %entry in %log {
-        %entry_in_run = core.call intrinsic.gte(%log_index, %log_start)
-        core.if %entry_in_run {
-          core.append %run_log, %entry
-        }
-        %next_log_index = core.call intrinsic.add(%log_index, 1)
-        %log_index = core.let %next_log_index
-      }
-      %run_traces = core.list
-      %trace_index = core.let 0
-      core.for %trace in %traces {
-        %trace_in_run = core.call intrinsic.gte(%trace_index, %trace_start)
-        core.if %trace_in_run {
-          core.append %run_traces, %trace
-        }
-        %next_trace_index = core.call intrinsic.add(%trace_index, 1)
-        %trace_index = core.let %next_trace_index
-      }
+      %run_log = core.get %state["action_log"] default %empty_list
+      %run_traces = core.get %state["function_call_traces"] default %empty_list
+      %attempts = core.get %state["stage_attempts"] default 0
+      %prior = core.get %marks["conversation"] default %empty_map
+      core.call @agent_swap_conversation(%state, %prior)
       %calls = core.call @agent_eval_function_calls(%run_traces)
       %tool_errors = core.list
       core.for %call in %calls {
@@ -2249,6 +2220,8 @@ module @ax.optimize version "0.1" {
       core.set %run["actionLog"] = %run_log
       core.set %run["functionCalls"] = %calls
       core.set %run["toolErrors"] = %tool_errors
+      %count_attempts = core.call intrinsic.gt(%attempts, %turn_count)
+      core.if %count_attempts { %turn_count = core.let %attempts }
       core.set %run["turnCount"] = %turn_count
       core.set %run["failureSignals"] = %signals
       core.return %run

@@ -1,0 +1,39 @@
+{
+  "exact_observable_projection": {
+    "firstError": "AxAIServiceAbortedError",
+    "output": {
+      "answer": "Paris"
+    },
+    "requestsBeforeReuse": 0
+  },
+  "expected_output": {
+    "answer": "Paris"
+  },
+  "input": {
+    "question": "Capital of France?"
+  },
+  "kind": "agent_forward",
+  "name": "agent-idle-stop-once",
+  "option_effect": "Aborts before the first model request and permits reuse.",
+  "option_effects": {
+    "axagent.method.stop": "firstError"
+  },
+  "options": {
+    "actorMode": "completion",
+    "directResponse": "off"
+  },
+  "parity_contract_id": "axagent.method.stop",
+  "responses": [
+    {
+      "content": "{\"completion\":{\"type\":\"final\",\"args\":[\"execute-paris\",{}]}}"
+    },
+    {
+      "content": "{\"completion\":{\"type\":\"final\",\"args\":[\"answer-paris\",{\"answer\":\"paris\"}]}}"
+    },
+    {
+      "content": "Answer: Paris"
+    }
+  ],
+  "signature": "question:string -> answer:string",
+  "stop_before_run": true
+}

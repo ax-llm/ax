@@ -1759,6 +1759,8 @@ namespace train { class Environment; }
 class AxAgent : public AxProgram {
  public:
   explicit AxAgent(Value signature, Value options = Value::object(), AxRuntimeHooks hooks = {});
+  // Cancel the current run, or just the next run when idle.
+  void stop();
   AxAgent& set_signature(Value signature);
   Value get_instruction() const;
   AxAgent& set_instruction(Value instruction);
@@ -1838,6 +1840,12 @@ class AxAgent : public AxProgram {
 
  private:
   friend class AxExecutionContext;
+  struct RunState {
+    std::mutex mutex;
+    std::shared_ptr<AxCancellationToken> active;
+    bool pending = false;
+  };
+  std::shared_ptr<RunState> run_state_ = std::make_shared<RunState>();
   // Core::program_signature reads the agent's signature from its state.
   friend struct Core;
   std::shared_ptr<detail::AgentExecutionContext> execution_context_;

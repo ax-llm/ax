@@ -51,10 +51,13 @@ export type AxEvidenceDescriptor = {
   }[];
 };
 
-export function isEvidenceDescriptor(
+/** In fallback mode even an object with these fields is ordinary evidence. */
+export function isSharedEvidenceDescriptor(
+  session: AxAgentSharedRuntimeSession | undefined,
   value: unknown
 ): value is AxEvidenceDescriptor {
   return (
+    session?.isShared === true &&
     !!value &&
     typeof value === 'object' &&
     (value as { kind?: unknown }).kind === 'axEvidenceDescriptor' &&

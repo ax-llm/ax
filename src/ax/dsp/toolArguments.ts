@@ -1,7 +1,36 @@
 import type { AxFunctionJSONSchema } from '../ai/types.js';
-import { AxFunctionError } from './functions.js';
 
-/** Validate native completed arguments before invoking a host tool. */
+export class AxFunctionError extends Error {
+  constructor(
+    private fields: {
+      field: string;
+      message: string;
+    }[]
+  ) {
+    super();
+    this.name = 'AxFunctionError';
+  }
+
+  getFields = () => this.fields;
+
+  override toString(): string {
+    return [
+      `${this.name}: Function validation error`,
+      ...this.fields.map((field) => `  - ${field.field}: ${field.message}`),
+    ].join('\n');
+  }
+
+  [Symbol.for('nodejs.util.inspect.custom')](
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    _depth: number,
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    _options: Record<string, unknown>
+  ) {
+    return this.toString();
+  }
+}
+
+/** Validate completed arguments before invoking a host tool. */
 export function axValidateToolArguments(
   schema: AxFunctionJSONSchema | undefined,
   value: unknown
@@ -101,19 +130,28 @@ export function axValidateToolArguments(
       if (spec.maxItems !== undefined && input.length > spec.maxItems)
         fail('Too many items');
       if (spec.items)
-        input.forEach((item, index) => {
-          visit(spec.items, item, `${path}[${index}]`, depth + 1);
-        });
+        for (let index = 0; index < input.length; index++) {
+          if (!Object.hasOwn(input, index)) {
+            fail(`Missing array item at index ${index}`);
+            break;
+          }
+          visit(spec.items, input[index], `${path}[${index}]`, depth + 1);
+        }
     } else if (input && typeof input === 'object') {
       const object = input as Record<string, unknown>;
       for (const required of spec.required ?? [])
-        if (!Object.hasOwn(object, required))
+        if (!Object.hasOwn(object, required) || object[required] === undefined)
           errors.push({
             field: path ? `${path}.${required}` : required,
             message: 'Required argument is missing',
           });
       for (const [key, item] of Object.entries(object)) {
-        const child = spec.properties?.[key];
+        const child =
+          spec.properties && Object.hasOwn(spec.properties, key)
+            ? spec.properties[key]
+            : undefined;
+        // JavaScript callers may explicitly omit an optional value.
+        if (item === undefined && child) continue;
         if (child) visit(child, item, path ? `${path}.${key}` : key, depth + 1);
         else if (spec.additionalProperties === false)
           fail(`Unexpected property: ${key}`);

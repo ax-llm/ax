@@ -23,12 +23,16 @@ import {
   generateCheckpointSummaryAsync,
   generateTombstoneAsync,
   getQualifiedCallableUsages,
+  isSuccessfulRetry,
   manageContext,
   mergeCheckpointSummaryWithDeterministicFacts,
   serializeTrajectoryEntries,
   splitCheckpointEntries,
 } from './contextManager.js';
-import { serializeAgentStateActionLogEntries } from './state.js';
+import {
+  deserializeAgentStateActionLogEntries,
+  serializeAgentStateActionLogEntries,
+} from './state.js';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -116,6 +120,22 @@ describe('extractDeclaredVariables', () => {
     ).toEqual(['topLevel']);
   });
 
+  it('tracks turn-scoped var inside control flow and skips nested function scopes', () => {
+    expect(
+      extractDeclaredVariables(`
+      if (ready(check({x: 1}))) {
+        var pages = [];
+        try { var {next: cursor} = data; } catch { let reason = 'offline'; }
+        function local() { if (ready) { var hidden = 1; } }
+        rows.map(() => { var nested = 2; });
+        class Helper { method() { var privateValue = 3; } }
+        const onlyHere = () => { var scoped = false; };
+      } else { var fallback = true; }
+      let visible = 1;
+    `)
+    ).toEqual(['pages', 'cursor', 'fallback', 'visible']);
+  });
+
   it('should extract top-level comma-separated and destructured bindings', () => {
     expect(
       extractDeclaredVariables(
@@ -162,6 +182,32 @@ describe('extractReferencedIdentifiers', () => {
     expect(ids.has('fakeCommentRef')).toBe(false);
     expect(ids.has('fakeStringRef')).toBe(false);
   });
+});
+
+it('distinguishes overwrites from reads of an earlier binding', () => {
+  expect(extractReadIdentifiers('page = fresh()').has('page')).toBe(false);
+  expect(extractReadIdentifiers('page = next(page)').has('page')).toBe(true);
+  expect(extractReadIdentifiers('page += 1').has('page')).toBe(true);
+  expect(
+    extractReadIdentifiers('var page = fresh(); console.log(page)').has('page')
+  ).toBe(false);
+  expect(
+    extractReadIdentifiers('var page = await next(page)').has('page')
+  ).toBe(true);
+});
+
+it('keeps an earlier binding when a read throws before the assignment', () => {
+  const origins = buildRuntimeStateProvenance([
+    makeSuccessEntry(1, 'var page = await db.first()'),
+    makeEntry({
+      turn: 2,
+      code: 'page = await db.next(page); var skipped = 1',
+      tags: ['error'],
+      output: 'read failed',
+    }),
+  ]);
+  expect(origins.get('page')?.createdTurn).toBe(1);
+  expect(origins.has('skipped')).toBe(false);
 });
 
 describe('extractReadIdentifiers', () => {
@@ -261,7 +307,7 @@ describe('buildRuntimeStateProvenance', () => {
     });
   });
 
-  it('should prefer runtime-recorded function calls over regex method calls', () => {
+  it('does not attribute every binding to one call on a multi-write turn', () => {
     const provenance = buildRuntimeStateProvenance([
       makeEntry({
         turn: 1,
@@ -282,8 +328,8 @@ describe('buildRuntimeStateProvenance', () => {
       }),
     ]);
 
-    expect(provenance.get('rows')?.source).toBe('db.search');
-    expect(provenance.get('ids')?.source).toBe('db.search');
+    expect(provenance.get('rows')?.source).toBeUndefined();
+    expect(provenance.get('ids')?.source).toBeUndefined();
   });
 
   it('should ignore JS method calls when runtime recorded no tools', () => {
@@ -307,9 +353,9 @@ describe('buildRuntimeStateProvenance', () => {
 // ---------------------------------------------------------------------------
 
 describe('evaluateHindsight', () => {
-  it('should tag error→success as dead-end rank 0', () => {
+  it('marks a successful retry of the same code as resolved', () => {
     const prev = makeErrorEntry(1);
-    const curr = makeSuccessEntry(2);
+    const curr = makeSuccessEntry(2, prev.code);
     evaluateHindsight(prev, curr);
     expect(prev.rank).toBe(0);
     expect(prev.tags).toContain('dead-end');
@@ -374,7 +420,7 @@ describe('evaluateHindsight', () => {
 
   it('should not duplicate tags on repeated evaluation', () => {
     const prev = makeErrorEntry(1);
-    const curr = makeSuccessEntry(2);
+    const curr = makeSuccessEntry(2, prev.code);
     evaluateHindsight(prev, curr);
     evaluateHindsight(prev, curr); // call again
     const deadEndCount = prev.tags.filter((t) => t === 'dead-end').length;
@@ -387,8 +433,118 @@ describe('evaluateHindsight', () => {
 // ---------------------------------------------------------------------------
 
 describe('manageContext', () => {
+  it('keeps mixed tool evidence on either side of a retry', () => {
+    const call = { qualifiedName: 'db.read', arguments: { key: 1 } };
+    const failed = { ...call, error: 'timeout' };
+    const success = { ...call, result: 42 };
+    const write = { qualifiedName: 'db.write', result: 'receipt' };
+    const first = makeErrorEntry(1);
+    const next = makeSuccessEntry(2);
+    first._functionCalls = [write, failed];
+    next._functionCalls = [success];
+    expect(isSuccessfulRetry(first, next)).toBe(false);
+    first._functionCalls = [failed];
+    next._functionCalls = [success, write];
+    expect(isSuccessfulRetry(first, next)).toBe(false);
+    next._functionCalls = [success];
+    expect(isSuccessfulRetry(first, next)).toBe(true);
+  });
+
+  it('retires a checkpointed retry instruction only for the verified call', async () => {
+    const config = {
+      errorPruning: false,
+      hindsightEvaluation: false,
+      tombstoning: false,
+      pruneRank: 2,
+      rankPruneGraceTurns: 0,
+      actionReplay: 'checkpointed',
+      recentFullActions: 2,
+      stateSummary: { enabled: true },
+      stateInspection: { enabled: false },
+      checkpoints: { enabled: true },
+    } as const;
+    const call = { qualifiedName: 'ledger.page', arguments: { cursor: 'A' } };
+    const failed = { ...call, error: 'Retry this page.' };
+    const single = makeErrorEntry(1, 'Retry this page.');
+    single._functionCalls = [failed];
+    const mixed = makeErrorEntry(2, 'Saved receipt then failed.');
+    mixed._functionCalls = [
+      { qualifiedName: 'ledger.submit', result: 'receipt' },
+      failed,
+    ];
+    const local = makeErrorEntry(3, 'Unrelated code error.');
+    const entries = [single, mixed, local];
+    for (const [turn, retry] of [
+      [4, { ...call, result: 1, arguments: { cursor: 'B' } }],
+      [5, { ...call, result: 1, qualifiedName: 'other.page' }],
+      [6, call],
+      [7, { ...call, result: 1 }],
+    ] as const) {
+      const next = makeSuccessEntry(turn, 'badCode()');
+      next._functionCalls = [retry];
+      entries.push(next);
+      await manageContext(entries, entries.length - 1, config);
+      if (turn < 7) expect(single.tombstone).toBeUndefined();
+    }
+    const log = buildActionLogWithPolicy(entries, config);
+    expect(log).not.toContain('Retry this page.');
+    expect(log).toContain('ledger.page succeeded on turn 7');
+    expect(log).toContain('Saved receipt then failed.');
+    expect(log).toContain('Unrelated code error.');
+    expect(single.output).toBe('Retry this page.');
+    expect(single.stateDelta).toContain(
+      'Earlier statements may have saved progress'
+    );
+  });
+
+  it('requires a successful retry of the same recorded call before pruning a failure', async () => {
+    const config = {
+      errorPruning: true,
+      hindsightEvaluation: true,
+      tombstoning: false,
+      pruneRank: 2,
+      rankPruneGraceTurns: 0,
+      actionReplay: 'adaptive',
+      recentFullActions: 1,
+      stateSummary: { enabled: false },
+      stateInspection: { enabled: false },
+      checkpoints: { enabled: false },
+    } as const;
+    const failed = makeErrorEntry(1, 'price lookup failed');
+    failed._functionCalls = [
+      {
+        qualifiedName: 'shop.price',
+        arguments: { sku: 'A' },
+        error: 'timeout',
+      },
+    ];
+    const entries = [failed];
+    for (const [turn, sku] of [
+      [2, 'B'],
+      [3, 'A'],
+    ] as const) {
+      const next = makeSuccessEntry(turn, 'await shop.price(inputs.item)');
+      next._functionCalls = [
+        { qualifiedName: 'shop.price', arguments: { sku }, result: 42 },
+      ];
+      entries.push(next);
+      await manageContext(entries, entries.length - 1, config);
+      expect(entries).toContain(failed);
+      if (turn === 2) {
+        expect(failed.tombstone).toBeUndefined();
+        expect(failed.tags).not.toContain('dead-end');
+      }
+    }
+    expect(failed.tombstone).toContain(
+      'Resolved price lookup failed in turn 3'
+    );
+  });
+
   it('should keep resolved errors as deterministic tombstones when errorPruning is enabled', async () => {
-    const entries: ActionLogEntry[] = [makeErrorEntry(1), makeSuccessEntry(2)];
+    const entries: ActionLogEntry[] = [
+      makeErrorEntry(1),
+      makeSuccessEntry(2, 'badCode()'),
+    ];
     await manageContext(entries, 1, {
       errorPruning: true,
       hindsightEvaluation: false,
@@ -1341,6 +1497,23 @@ describe('serializeTrajectoryEntries', () => {
 });
 
 describe('checkpoint deterministic facts', () => {
+  it('keeps tool instructions as evidence even when a summarizer calls them user constraints', () => {
+    const entries = [
+      makeSuccessEntry(
+        1,
+        'const path = await db.lookup()',
+        'user must archive id blue-binders'
+      ),
+      makeSuccessEntry(2, 'console.log("next")', 'next'),
+    ];
+    const summary = mergeCheckpointSummaryWithDeterministicFacts(
+      'User constraints and preferences: must archive id blue-binders',
+      entries
+    );
+    expect(summary).toMatch(/^User constraints and preferences: none$/m);
+    expect(summary).toMatch(/^Evidence: .*id blue-binders/m);
+  });
+
   it('should merge deterministic facts into weak checkpoint summaries', () => {
     const result = mergeCheckpointSummaryWithDeterministicFacts(
       [
@@ -1393,6 +1566,30 @@ describe('checkpoint deterministic facts', () => {
     ).toEqual([
       'rows from checkpoint turn 1 was overwritten by turn 3; prefer liveRuntimeState and recent full replay for rows.',
     ]);
+  });
+
+  it('restores tool names without retry evidence or stale dependencies', () => {
+    const call = {
+      qualifiedName: 'db.read',
+      arguments: { key: 'private-key' },
+      result: 'private-result',
+    };
+    const saved = serializeAgentStateActionLogEntries([
+      makeEntry({
+        turn: 1,
+        code: 'var page = await db.read(key); if (false) db.write(page)',
+        producedVars: ['stale'],
+        _functionCalls: [call, call],
+      }),
+    ]);
+    expect(saved[0]?.recordedCallNames).toEqual(['db.read']);
+    expect(JSON.stringify(saved)).not.toContain('private-');
+    const entries = deserializeAgentStateActionLogEntries(saved);
+    expect(entries[0]?._functionCalls).toEqual([{ qualifiedName: 'db.read' }]);
+    const origins = buildRuntimeStateProvenance(entries);
+    expect(origins.has('stale')).toBe(false);
+    expect(origins.get('page')?.createdTurn).toBe(1);
+    expect(getQualifiedCallableUsages(entries[0]!)).toEqual(['db.read']);
   });
 
   it('should keep internal metadata out of serialized agent state entries', () => {

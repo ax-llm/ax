@@ -456,13 +456,11 @@ export type AxAgentOptions<IN extends AxGenIn = AxGenIn> = Omit<
 
   /** Code runtime for the REPL loop (default: AxJSRuntime). */
   runtime?: import('../rlm.js').AxCodeRuntime;
-  /** Actor prompt verbosity and scaffolding level (default: 'default'). */
-  promptLevel?: 'default' | 'detailed';
   /** Global cap on recursive sub-agent calls across all descendants (default: 100). */
   maxSubAgentCalls?: number;
   /** Maximum parallel llmQuery calls in batched mode (default: 8). */
   maxBatchedLlmQueryConcurrency?: number;
-  /** Maximum Actor turns before forcing Responder (default: 10). */
+  /** Turn cap per stage (default 8). An unfinished executor throws AxAgentTurnLimitError. */
   maxTurns?: number;
   /** Maximum characters to keep from runtime output and console/log replay. */
   maxRuntimeChars?: number;

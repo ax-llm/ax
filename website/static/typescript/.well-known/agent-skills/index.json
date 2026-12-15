@@ -6,7 +6,7 @@
       "type": "archive",
       "description": "Build or debug TypeScript LLM applications with @ax-llm/ax. Use for Ax providers, structured generation, signatures, agents and tools, memory, MCP, workflows, audio, and optimization.",
       "url": "ax-llm/skill.tar.gz",
-      "digest": "sha256:186910bfc6e4f3ac84a2828c3aacd15440fac90c4a1cbe0b6f92738fd8515cb5"
+      "digest": "sha256:12e0f61ffbb1ac96904ac3f47bc0319fd06c381a80efab33d15239fcd4e192a2"
     },
     {
       "name": "ax-ai",
@@ -62,14 +62,14 @@
       "type": "skill-md",
       "description": "This skill helps an LLM generate correct core AxAgent code using @ax-llm/ax. Use when the user asks about agent(), child agents, namespaced functions, discovery mode, clarification, bubbleErrors, host-side final/clarification protocol, or ordinary agent runtime behavior. For MCP clients, native runtime modules, subscriptions, tasks, or authentication use ax-mcp alongside this skill. For RLM/code-runtime work use ax-agent-rlm; for callbacks and telemetry use ax-agent-observability; for recall/memory/skill loading use ax-agent-memory-skills; for agent.optimize(...) use ax-agent-optimize.",
       "url": "ax-agent/SKILL.md",
-      "digest": "sha256:44882c28e14caba55fd82ef601f3e5818aa69e2057618d0a067a53b362794eeb"
+      "digest": "sha256:08e1c5d13ccd2a23ed68fa85e52b1e4a6383d53469cbb4c2f2e09cc894d5eec0"
     },
     {
       "name": "ax-agent-rlm",
       "type": "skill-md",
-      "description": "This skill helps an LLM generate correct AxAgent RLM/runtime code using @ax-llm/ax. Use when the user asks about RLM code execution, AxJSRuntime, contextFields, contextPolicy, liveRuntimeState, promptLevel, stage prompt controls, executorModelPolicy, maxRuntimeChars, agent.test(...), llmQuery(...), recursionOptions, or long-running agent runtime behavior.",
+      "description": "This skill helps an LLM generate correct AxAgent RLM/runtime code using @ax-llm/ax. Use when the user asks about RLM code execution, AxJSRuntime, contextFields, contextPolicy, liveRuntimeState, stage prompt controls, executorModelPolicy, maxRuntimeChars, agent.test(...), llmQuery(...), recursionOptions, or long-running agent runtime behavior.",
       "url": "ax-agent-rlm/SKILL.md",
-      "digest": "sha256:0b202e4095f127f22b1ce91c848fdf66b04c2272313da8d3a7175b0d69317585"
+      "digest": "sha256:1b74bb5cc0aa7cef91744d86da887dbfaf6a47e78bb92abe6c644ca8a305712d"
     },
     {
       "name": "ax-agent-memory-skills",

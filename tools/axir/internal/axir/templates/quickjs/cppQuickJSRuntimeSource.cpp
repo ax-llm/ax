@@ -110,7 +110,7 @@ function __ax_make_host_callable(name, spec) {
   return function(params) {
     __ax_before_action(name);
     if (spec && spec.native === true) {
-      const args = __ax_host_arguments(name, params === undefined ? null : params);
+      const args = __ax_host_arguments(name, params === undefined ? null : params, arguments);
       const response = JSON.parse(globalThis.__ax_host_call(name, JSON.stringify(args)));
       if (response.ok) return __ax_host_result(name, response.result);
       throw __ax_host_callable_error(response.error || ("host callable failed: " + name), response.category);

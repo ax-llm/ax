@@ -307,7 +307,7 @@ describe('runtimes without observation boundaries', () => {
     expect(executor).toContain(
       'Discovery calls (`discover`) can appear alongside other code'
     );
-    expect(executor).not.toContain('write one awaited call');
+    expect(executor).not.toContain('save one awaited result');
     expect(executor).toContain(
       'Never combine `console.log` with `final()` or `askClarification()` in the same turn.'
     );
@@ -315,7 +315,7 @@ describe('runtimes without observation boundaries', () => {
 
   it('get pause instructions when the runtime declares them', () => {
     const { executor, distiller } = render(true);
-    expect(executor).toContain('write one awaited call');
+    expect(executor).toContain('save one awaited result');
     expect(executor).toContain('Result policy: inspect');
     expect(executor).toContain('await batch(');
     expect(distiller).toContain('Discovery and memory recall end');

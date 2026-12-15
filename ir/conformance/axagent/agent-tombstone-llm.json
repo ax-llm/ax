@@ -29,7 +29,7 @@
         "type": "code"
       },
       {
-        "code": "defineThing(); callThing()",
+        "code": "callThing()",
         "output": "ok",
         "tags": [],
         "turn": 2,

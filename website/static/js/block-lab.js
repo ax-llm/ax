@@ -101,15 +101,46 @@
       return `${flagged} flagged · ${errors} false alarm${errors === 1 ? '' : 's'} · ${rows.length - flagged} for review`;
     },
     agents() {
+      const trace = (first, second, third) => {
+        find('[data-order-call]').textContent = first[0];
+        find('[data-order]').textContent = first[1];
+        find('[data-stock-call]').textContent = second[0];
+        find('[data-available]').textContent = second[1];
+        find('[data-next]').textContent = third[0];
+        find('[data-quotes]').textContent = third[1];
+      };
+      if (input.value === 'read') {
+        trace(
+          ['stock(sku)', 'West empty · next B7'],
+          ['stock(sku, B7)', 'Read failed'],
+          ['stock(sku, B7)', 'East in stock']
+        );
+        return 'Keep the West result. Retry the safe read with B7, then ask East for a delivery date.';
+      }
+      if (input.value === 'receipt') {
+        trace(
+          ['Approval received', 'East · Thursday'],
+          ['placeOrder(R481)', 'No response'],
+          ['getOrder(R481)', 'Order confirmed']
+        );
+        return 'The order went through. Return the existing confirmation. Sending a second order could charge the customer twice.';
+      }
       const sites = [
         { name: 'West', day: 'Wednesday', available: input.value === 'both' },
         { name: 'East', day: 'Thursday', available: input.value !== 'none' },
       ].filter((site) => site.available);
-      find('[data-available]').textContent =
-        sites.map((site) => site.name).join(' and ') || 'No stock';
-      find('[data-quotes]').textContent =
-        sites.map((site) => `${site.name} · ${site.day}`).join(', ') ||
-        'Skipped';
+      trace(
+        ['findOrder(481)', 'Blue headphones'],
+        [
+          'stock(sku)',
+          sites.map((site) => site.name).join(' and ') || 'No stock',
+        ],
+        [
+          'Delivery quotes',
+          sites.map((site) => `${site.name} · ${site.day}`).join(', ') ||
+            'Skipped',
+        ]
+      );
       if (!sites.length)
         return '2 tool calls. Report the stock shortage and ask whether to check alternatives.';
       return `${2 + sites.length} tool calls. Offer ${sites[0].day} and wait for confirmation.`;

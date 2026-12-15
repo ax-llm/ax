@@ -41,7 +41,7 @@ _PRELUDE = (
     "function reportFailure(m){return axComplete({kind:'status',status:{type:'failed',message:String(m||'')}});}"
     "function guideAgent(g){return axComplete({type:'guide_agent',guidance:String(g||'')});}"
     "function axHe(m,c){var e=new Error(String(m||'host callable failed'));e.error_category=String(c||'runtime');return e;}"
-    "function axHc(name){return function(params){__ax_before_action(name);var args=__ax_host_arguments(name,params===undefined?null:params);var r=JSON.parse(globalThis.__ax_host_call(name,JSON.stringify(args)));if(r.ok)return __ax_host_result(name,r.result);throw axHe(r.error||('host callable failed: '+name),r.category);};}"
+    "function axHc(name){return function(params){__ax_before_action(name);var args=__ax_host_arguments(name,params===undefined?null:params,arguments);var r=JSON.parse(globalThis.__ax_host_call(name,JSON.stringify(args)));if(r.ok)return __ax_host_result(name,r.result);throw axHe(r.error||('host callable failed: '+name),r.category);};}"
     "function axSnap(){var R=globalThis.__ax_reserved||{};var o={};for(var k of Object.getOwnPropertyNames(globalThis)){if(k.indexOf('__ax_')===0)continue;if(R[k])continue;var v=globalThis[k];if(typeof v==='function'||typeof v==='undefined')continue;try{JSON.stringify(v);o[k]=v;}catch(e){}}return JSON.stringify(o);}"
     # console: the executor inspects intermediate values with console.log; capture each
     # turn's output into __ax_logs so the host can surface it back into the action log.

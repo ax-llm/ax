@@ -3449,20 +3449,34 @@ def _execute_tool_call(functions: list[Any], call: Any, options: Any) -> Any:
         pass
     params_is_string = _core_type_is(params, "string")
     if params_is_string:
-        parsed_params = _core_json_parse(params)
-        params = parsed_params
+        blank = _core_eq(params, "")
+        if blank:
+            params = {}
+        else:
+            try:
+                params = _core_json_parse_strict(params)
+            except Exception as parse_error:
+                invalid = _core_validation_error("arguments: Expected valid JSON")
+                raise invalid
     else:
-        pass
-    params_still_missing = _core_is_none(params)
-    if params_still_missing:
-        empty_params = {}
-        params = empty_params
-    else:
-        pass
+        params_still_missing = _core_is_none(params)
+        if params_still_missing:
+            params = {}
+        else:
+            pass
     for fn in functions:
         fn_name = _core_get(fn, "name", None)
         matches = _core_eq(fn_name, name)
         if matches:
+            schema = _core_get(fn, "parameters", None)
+            feedback = chat_session_tool_argument_error(fn_name, schema, params)
+            invalid_call = _core_is_not_none(feedback)
+            if invalid_call:
+                text = _core_string_str(feedback)
+                invalid = _core_validation_error(text)
+                raise invalid
+            else:
+                pass
             extras = tool_call_extras(options, name)
             result = _core_tool_invoke(fn, params, extras)
             return result
@@ -3654,27 +3668,6 @@ def _apply_model_config_option_impl(runtime_options: Any, base_options: Any, opt
     return None
 
 
-def _unknown_tool_call_message_impl(functions: list[Any], call: Any) -> Any:
-    _core_coverage_mark("_unknown_tool_call_message_impl")
-    fn_call = _core_get(call, "function", None)
-    direct_name = _core_get(call, "name", None)
-    name = _core_get(fn_call, "name", direct_name)
-    available_names = []
-    for fn in functions:
-        available_name = _core_get(fn, "name", None)
-        matches = _core_eq(available_name, name)
-        if matches:
-            nothing = _core_none()
-            return nothing
-        else:
-            pass
-        available_names.append(available_name)
-    available_joined = _core_string_join(", ", available_names)
-    available = _core_string_default_if_empty(available_joined, "(none)")
-    message = _core_string_format("Function not found: {}. Available functions: {}. Call one of these exact function names.", name, available)
-    return message
-
-
 def _date_parse_date_impl(text: Any) -> Any:
     _core_coverage_mark("_date_parse_date_impl")
     format_error = "Invalid date format. Please provide the date in \"YYYY-MM-DD\" format."
@@ -3805,45 +3798,31 @@ def eval_novel_f1(history: str, prediction: str, ground_truth: str, return_recal
     return score
 
 
+def _unknown_tool_call_message_impl(functions: list[Any], call: Any) -> Any:
+    _core_coverage_mark("_unknown_tool_call_message_impl")
+    fn_call = _core_get(call, "function", None)
+    direct_name = _core_get(call, "name", None)
+    name = _core_get(fn_call, "name", direct_name)
+    available_names = []
+    for fn in functions:
+        available_name = _core_get(fn, "name", None)
+        matches = _core_eq(available_name, name)
+        if matches:
+            nothing = _core_none()
+            return nothing
+        else:
+            pass
+        available_names.append(available_name)
+    available_joined = _core_string_join(", ", available_names)
+    available = _core_string_default_if_empty(available_joined, "(none)")
+    message = _core_string_format("Function not found: {}. Available functions: {}. Call one of these exact function names.", name, available)
+    return message
+
+
 def _serialize_optimized_artifact(artifact: Any) -> str:
     _core_coverage_mark("_serialize_optimized_artifact")
     text = _core_json_stringify(artifact)
     return text
-
-
-def tool_call_extras(options: Any, name: str) -> Any:
-    _core_coverage_mark("tool_call_extras")
-    extras = {}
-    options_map = _core_type_is(options, "object")
-    if options_map:
-        pass
-    else:
-        return extras
-    session_snake = _core_get(options, "session_id", None)
-    session = _core_get(options, "sessionId", session_snake)
-    has_session = _core_is_not_none(session)
-    if has_session:
-        extras["sessionId"] = session
-    else:
-        pass
-    control = _core_get(options, "control", None)
-    controlled = _core_is_not_none(control)
-    if controlled:
-        path_snake = _core_get(options, "execution_path", "root")
-        path = _core_get(options, "executionPath", path_snake)
-        tool_path = _core_string_format("{}/{}", path, name)
-        extras["executionPath"] = tool_path
-    else:
-        pass
-    event_snake = _core_get(options, "event_context", None)
-    event_context = _core_get(options, "eventContext", event_snake)
-    has_event_context = _core_is_not_none(event_context)
-    if has_event_context:
-        extras["eventContext"] = event_context
-    else:
-        pass
-    attributed = inherit_usage_context(options, extras)
-    return attributed
 
 
 def _stream_is_space_impl(ch: str) -> bool:
@@ -4452,6 +4431,41 @@ def _date_parse_datetime_impl(text: Any) -> Any:
         pass
     named = _date_parse_named_datetime_impl(text, units, start, end)
     return named
+
+
+def tool_call_extras(options: Any, name: str) -> Any:
+    _core_coverage_mark("tool_call_extras")
+    extras = {}
+    options_map = _core_type_is(options, "object")
+    if options_map:
+        pass
+    else:
+        return extras
+    session_snake = _core_get(options, "session_id", None)
+    session = _core_get(options, "sessionId", session_snake)
+    has_session = _core_is_not_none(session)
+    if has_session:
+        extras["sessionId"] = session
+    else:
+        pass
+    control = _core_get(options, "control", None)
+    controlled = _core_is_not_none(control)
+    if controlled:
+        path_snake = _core_get(options, "execution_path", "root")
+        path = _core_get(options, "executionPath", path_snake)
+        tool_path = _core_string_format("{}/{}", path, name)
+        extras["executionPath"] = tool_path
+    else:
+        pass
+    event_snake = _core_get(options, "event_context", None)
+    event_context = _core_get(options, "eventContext", event_snake)
+    has_event_context = _core_is_not_none(event_context)
+    if has_event_context:
+        extras["eventContext"] = event_context
+    else:
+        pass
+    attributed = inherit_usage_context(options, extras)
+    return attributed
 
 
 def _stream_field_labels_impl(field: Any) -> list[Any]:
@@ -14751,6 +14765,14 @@ def _date_iso_impl(millis: Any) -> Any:
     return iso
 
 
+def _optimization_component_tunable(component: Any) -> bool:
+    _core_coverage_mark("_optimization_component_tunable")
+    alias = _core_get(component, "alias_of", None)
+    is_alias = _core_is_not_none(alias)
+    tunable = _core_not(is_alias)
+    return tunable
+
+
 def _parse_output_fields_impl(content: str, fields: Any) -> Any:
     _core_coverage_mark("_parse_output_fields_impl")
     text = str(content).strip("\t\n\x0b\x0c\r \xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff")
@@ -14762,6 +14784,19 @@ def _parse_output_fields_impl(content: str, fields: Any) -> Any:
         pass
     output = _parse_text_output_fields_impl(text, fields, True)
     return output
+
+
+def _optimization_actor_stage_instruction(component: Any) -> bool:
+    _core_coverage_mark("_optimization_actor_stage_instruction")
+    id = _core_get(component, "id", "")
+    distiller = _core_eq(id, "ctx.root::instruction")
+    executor = _core_eq(id, "task.root::instruction")
+    stage = _core_or(distiller, executor)
+    root = _core_eq(id, "root::instruction")
+    tunable = _optimization_component_tunable(component)
+    own_root = _core_and(root, tunable)
+    match = _core_or(stage, own_root)
+    return match
 
 
 def _signature_has_complex_fields(signature: AxSignature, options: Any) -> bool:
@@ -14799,14 +14834,6 @@ def _signature_has_complex_fields(signature: AxSignature, options: Any) -> bool:
         else:
             pass
     return False
-
-
-def _optimization_component_tunable(component: Any) -> bool:
-    _core_coverage_mark("_optimization_component_tunable")
-    alias = _core_get(component, "alias_of", None)
-    is_alias = _core_is_not_none(alias)
-    tunable = _core_not(is_alias)
-    return tunable
 
 
 def _regex_validate_names(n: Any, path: Any, seen: Any, counter: Any) -> Any:
@@ -14910,19 +14937,6 @@ def _regex_validate_names(n: Any, path: Any, seen: Any, counter: Any) -> Any:
             else:
                 pass
     return None
-
-
-def _optimization_actor_stage_instruction(component: Any) -> bool:
-    _core_coverage_mark("_optimization_actor_stage_instruction")
-    id = _core_get(component, "id", "")
-    distiller = _core_eq(id, "ctx.root::instruction")
-    executor = _core_eq(id, "task.root::instruction")
-    stage = _core_or(distiller, executor)
-    root = _core_eq(id, "root::instruction")
-    tunable = _optimization_component_tunable(component)
-    own_root = _core_and(root, tunable)
-    match = _core_or(stage, own_root)
-    return match
 
 
 def _caller_function_call_impl(options: Any) -> Any:

@@ -20,7 +20,7 @@ import type { AxCodeSessionSnapshotEntry } from '../rlm.js';
 import { cloneAgentState } from '../state.js';
 
 // Re-exports to avoid unused-import warnings when types are used only transitively
-export type { AxOptimizedProgram, AxAgentUsage, AxChatLogEntry };
+export type { AxAgentUsage, AxChatLogEntry, AxOptimizedProgram };
 
 /**
  * Interface for agents that can be used as child agents.
@@ -129,7 +129,10 @@ export type AxAgentStateActionLogEntry = Pick<
   | 'replayMode'
   | 'rank'
   | 'tombstone'
->;
+> & {
+  /** Names only. Arguments and results stay out of saved retry metadata. */
+  recordedCallNames?: string[];
+};
 
 export type AxAgentStateCheckpointState = CheckpointSummaryState;
 
@@ -190,6 +193,19 @@ export type AxAgentState = {
   /** Logical MCP references only; never credentials, sessions, or transports. */
   mcp?: import('../../mcp/execution.js').AxMCPContinuationState;
 };
+
+/** An actor used its turn budget without signaling completion. */
+export class AxAgentTurnLimitError extends Error {
+  constructor(
+    public readonly stage: AxAgentContextStage,
+    public readonly maxTurns: number
+  ) {
+    super(
+      `AxAgent ${stage} reached maxTurns (${maxTurns}) without completing the task`
+    );
+    this.name = 'AxAgentTurnLimitError';
+  }
+}
 
 export class AxAgentClarificationError extends Error {
   public readonly question: string;

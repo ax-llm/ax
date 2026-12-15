@@ -278,7 +278,6 @@ export function buildSplitPrograms(self: any): void {
     runtimeCodeFenceLanguage,
     isJavaScriptRuntime,
     formatCallable: s.runtime.formatCallable?.bind(s.runtime),
-    promptLevel: s.rlmConfig.promptLevel,
     hasInspectRuntime: effectiveContextPolicy.stateInspection.enabled,
     hasLiveRuntimeState: liveRuntimeStateEnabled,
     hasCompressedActionReplay,

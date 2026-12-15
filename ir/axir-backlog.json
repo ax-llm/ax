@@ -4397,6 +4397,29 @@
       "verification": "227 TypeScript flow and decision tests passed. All 75 AxFlow cases passed in Python, Java, C++, Go and Rust, including pinned and mixed nodes, overrides, opt-out and provider preflight. Direct checks covered service routing, cache isolation and concurrent branches. Fixture sync, generated package comparison, type checks and build passed. Localhost HTTP overlap tests require a sandbox that permits listening on a port."
     },
     {
+      "id": "axir-2026-12-14-avoid-replaying-agent-tools-after-interrupted-execution",
+      "status": "done",
+      "title": "Avoid replaying agent tools after interrupted execution",
+      "createdAt": "2026-12-14",
+      "sourcePR": null,
+      "sourceCommit": "0ad5db40c06e251529d0e044c54379c751fa3b69",
+      "tsPaths": [
+        "src/ax/agent/agentInternal/runtimeGlobals.ts",
+        "src/ax/agent/agentInternal/runtimeExecutionHelpers.ts",
+        "src/ax/agent/agentInternal/turnObservations.ts"
+      ],
+      "portableSurface": "axagent",
+      "impact": "Track dispatch separately from return values and preserve bounded receipts on interruption. Only repeat a closed-session code block if no registered tool was dispatched. Bound repeated calls blocked by the inspection pause. Treat tool errors as failed outcomes and verify writes before retrying.",
+      "suggestedAxirWork": [
+        "Add or update the TS-derived conformance fixture.",
+        "Update AxIR/Core or descriptor data to match the portable TS behavior.",
+        "Run npm run axir:conformance:check and npm run test:axir."
+      ],
+      "completedAt": "2026-12-14",
+      "completedByCommit": "c1bd7d8e10740ecd47ff53946b6a76124aa82bac",
+      "verification": "The closed-session fixture submits a write, loses the reply and checks that the agent does not replay it. Each of Go, Python, Java, Rust and C++ passed 1,034 agent, generation, flow and optimization cases."
+    },
+    {
       "id": "axir-2026-12-14-bind-native-agent-evaluation-to-isolated-environments",
       "status": "done",
       "title": "Bind native agent evaluation to isolated environments",
@@ -4439,6 +4462,59 @@
       "completedAt": null,
       "completedByCommit": null,
       "verification": null
+    },
+    {
+      "id": "axir-2026-12-14-keep-agent-turn-outcomes-consistent-across-session-retries",
+      "status": "done",
+      "title": "Keep agent turn outcomes consistent across session retries",
+      "createdAt": "2026-12-14",
+      "sourcePR": null,
+      "sourceCommit": "0ad5db40c06e251529d0e044c54379c751fa3b69",
+      "tsPaths": [
+        "src/ax/agent/agentInternal/actorLoop.ts",
+        "src/ax/agent/agentInternal/actorLoopContext.ts",
+        "src/ax/agent/agentInternal/actorLoopSetup.ts",
+        "src/ax/agent/agentInternal/actorLoopTurn.ts",
+        "src/ax/agent/agentInternal/runtimeExecution.ts",
+        "src/ax/agent/agentInternal/runtimeExecutionHelpers.ts"
+      ],
+      "portableSurface": "axagent",
+      "impact": "On a closed session before tool dispatch, allow one retry through the same completion, pause, cancellation and error handling as the first attempt. Honor deferred final signals, propagate cancellation and never repeat a block after tool dispatch. Retain the last known inventory for a rejected snippet, refresh surviving bindings after observed work and clear stale bindings on session loss.",
+      "suggestedAxirWork": [
+        "Add or update the TS-derived conformance fixture.",
+        "Update AxIR/Core or descriptor data to match the portable TS behavior.",
+        "Run npm run axir:conformance:check and npm run test:axir."
+      ],
+      "completedAt": "2026-12-14",
+      "completedByCommit": "c1bd7d8e10740ecd47ff53946b6a76124aa82bac",
+      "verification": "The runtime tests cover pre-dispatch restart, completion, error and observation handling. Each of Go, Python, Java, Rust and C++ passed 1,034 agent, generation, flow and optimization cases."
+    },
+    {
+      "id": "axir-2026-12-14-keep-axagent-cancellations-continuation-and-evaluation-state-sco",
+      "status": "done",
+      "title": "Keep AxAgent cancellations, continuation and evaluation state scoped to a run",
+      "createdAt": "2026-12-14",
+      "sourcePR": null,
+      "sourceCommit": "a02f66fe6779a94320032537f09ed0b543815b3a",
+      "tsPaths": [
+        "src/ax/agent/agentInternal/coordinator.ts",
+        "src/ax/agent/agentInternal/actorLoopTurn.ts",
+        "src/ax/agent/agentInternal/pipelineForward.ts",
+        "src/ax/agent/agentInternal/pipelineForwardForEvaluation.ts",
+        "src/ax/agent/agentInternal/evaluationState.ts",
+        "src/ax/agent/agentInternal/runtimeGlobals.ts",
+        "src/ax/agent/agentInternal/runtimeExecutionLlmQuery.ts"
+      ],
+      "portableSurface": "axagent",
+      "impact": "One stop cancels one active or pending run. Reject overlapping calls and state replacement on a busy instance. Reset both actors on restore, publish distiller clarifications as canonical state, and persist recorded tool names when pausing. Respect the execution guard and isolate the conversation of each evaluated agent and its delegated children per example. Honor recursionOptions in both actor stages and keep parent model settings off a different subquery service.",
+      "suggestedAxirWork": [
+        "Use src/ax/agent/agent.lifecycle.test.ts to derive native cases for cancellation, resumption and isolated evaluations.",
+        "Update AxIR/Core or descriptor data to match the portable TS behavior.",
+        "Run npm run axir:conformance:check and npm run test:axir."
+      ],
+      "completedAt": "2026-12-14",
+      "completedByCommit": "c1bd7d8e10740ecd47ff53946b6a76124aa82bac",
+      "verification": "The idle stop oracle checks cancellation before model access and reuse. Python also passed active-stop and busy-state checks in both execution modes. Each of Go, Python, Java, Rust and C++ passed 1,034 agent, generation, flow and optimization cases."
     },
     {
       "id": "axir-2026-12-14-map-openai-in-stream-error-frames-to-their-http-status-as-typesc",
@@ -4486,6 +4562,66 @@
       "verification": null
     },
     {
+      "id": "axir-2026-12-14-preserve-agent-evidence-and-signal-incomplete-executor-runs",
+      "status": "done",
+      "title": "Preserve agent evidence and signal incomplete executor runs",
+      "createdAt": "2026-12-14",
+      "sourcePR": null,
+      "sourceCommit": "a02f66fe6779a94320032537f09ed0b543815b3a",
+      "tsPaths": [
+        "src/ax/agent/agentInternal/actorLoop.ts",
+        "src/ax/agent/agentInternal/actorLoopTurn.ts",
+        "src/ax/agent/agentInternal/agentOptimizeTypes.ts",
+        "src/ax/agent/agentInternal/agentStateTypes.ts",
+        "src/ax/agent/agentInternal/coordinator.ts",
+        "src/ax/agent/agentInternal/failureReport.ts",
+        "src/ax/agent/agentInternal/initialization.ts",
+        "src/ax/agent/agentInternal/signatureBuilders.ts",
+        "src/ax/agent/agentInternal/pipelineForward.ts",
+        "src/ax/agent/agentInternal/pipelineForwardForEvaluation.ts",
+        "src/ax/agent/rlm.ts",
+        "src/ax/agent/contextManager.ts"
+      ],
+      "portableSurface": "axagent",
+      "impact": "Keep tool evidence separate from user constraints. Require a matching retry for error resolution. Stop before synthesis on executor exhaustion, scope provider options to pinned stages, and retain one default actor prompt.",
+      "suggestedAxirWork": [
+        "Test descriptor-shaped data, partial state after the executor limit and the public error on each host. The shared prompt changes are already in place.",
+        "Update AxIR/Core or descriptor data to match the portable TS behavior.",
+        "Run npm run axir:conformance:check and npm run test:axir."
+      ],
+      "completedAt": "2026-12-14",
+      "completedByCommit": "c1bd7d8e10740ecd47ff53946b6a76124aa82bac",
+      "verification": "The agent suites cover strict recovery and evidence. A one-turn Python QuickJS probe stopped before synthesis in both execution modes. Each of Go, Python, Java, Rust and C++ passed 1,034 agent, generation, flow and optimization cases."
+    },
+    {
+      "id": "axir-2026-12-14-preserve-workspace-variables-and-distinguish-observation-pauses",
+      "status": "done",
+      "title": "Preserve workspace variables and distinguish observation pauses",
+      "createdAt": "2026-12-14",
+      "sourcePR": null,
+      "sourceCommit": "0ad5db40c06e251529d0e044c54379c751fa3b69",
+      "tsPaths": [
+        "src/ax/agent/agentInternal/turnObservations.ts",
+        "src/ax/agent/agentInternal/runtimeGlobals.ts",
+        "src/ax/agent/agentInternal/runtimeExecutionHelpers.ts",
+        "src/ax/agent/agentInternal/runtimeExecution.ts",
+        "src/ax/agent/contextManager.ts",
+        "src/ax/funcs/worker.runtime.ts",
+        "src/ax/funcs/worker.ts",
+        "src/ax/util/jsAnalysis.ts"
+      ],
+      "portableSurface": "axagent",
+      "impact": "Check that a redeclared var can read its prior value in an awaited initializer and keep it if the read throws. Do not infer which binding came from a tool on a multi-assignment turn. Match the shared observation lifecycle on each native host, including invalidation of late results, warnings only on actual pauses and no automatic replay after dispatch.",
+      "suggestedAxirWork": [
+        "The guarded var fixture passes on all five backends. Exercise failed awaits, multiple assignments and the host pause lifecycle separately.",
+        "Update AxIR/Core or descriptor data to match the portable TS behavior.",
+        "Run npm run axir:conformance:check and npm run test:axir."
+      ],
+      "completedAt": "2026-12-14",
+      "completedByCommit": "c1bd7d8e10740ecd47ff53946b6a76124aa82bac",
+      "verification": "Real JavaScript runtimes retained the previous binding when an awaited initializer rejected and handled inspection boundaries. Each of Go, Python, Java, Rust and C++ passed 1,034 agent, generation, flow and optimization cases."
+    },
+    {
       "id": "axir-2026-12-14-propagate-environment-failures-through-gepa",
       "status": "done",
       "title": "Propagate environment failures through GEPA",
@@ -4506,6 +4642,50 @@
       "completedAt": "2026-12-14",
       "completedByCommit": "8fb6074a28a0344f32fd2fe7c6089e05ea22f7d1",
       "verification": "Native step tests run real GEPA against fresh worlds in Go, Java, C++ and Rust. They check seed isolation, private targets, a 0.75 verified reward, verifier failure during bootstrap and resource cleanup. TypeScript and Python training tests cover evaluation and failure propagation."
+    },
+    {
+      "id": "axir-2026-12-14-refresh-agent-state-on-interrupted-tool-reads-and-retire-verifie",
+      "status": "done",
+      "title": "Refresh agent state on interrupted tool reads and retire verified retries",
+      "createdAt": "2026-12-14",
+      "sourcePR": null,
+      "sourceCommit": "0ad5db40c06e251529d0e044c54379c751fa3b69",
+      "tsPaths": [
+        "src/ax/agent/agentInternal/actorLoopTurn.ts",
+        "src/ax/agent/agentInternal/runtimeExecutionHelpers.ts",
+        "src/ax/agent/runtime.ts",
+        "src/ax/agent/contextManager.ts",
+        "src/ax/funcs/jsRuntimeSession.ts"
+      ],
+      "portableSurface": "axagent",
+      "impact": "After a tool rejects, refresh live bindings when enabled. Clear stale inventories on runtime loss and distinguish worker-reported tool errors from transport failures. In checkpointed replay, replace a lone failed tool call with a resolution only after an exact recorded retry succeeds. Preserve evidence from mixed calls.",
+      "suggestedAxirWork": [
+        "Check a failed read followed by an unrelated success and then a matching retry. Preserve mixed-call evidence. The current AxIR rule accepts any next success.",
+        "Update AxIR/Core or descriptor data to match the portable TS behavior.",
+        "Run npm run axir:conformance:check and npm run test:axir."
+      ],
+      "completedAt": "2026-12-14",
+      "completedByCommit": "c1bd7d8e10740ecd47ff53946b6a76124aa82bac",
+      "verification": "The rejection fixture checks the surviving workspace. Matching retry and tombstone tests cover exact and unrelated attempts. Each of Go, Python, Java, Rust and C++ passed 1,034 agent, generation, flow and optimization cases."
+    },
+    {
+      "id": "axir-2026-12-14-scope-pinned-flow-model-settings-to-their-own-service",
+      "status": "done",
+      "title": "Scope pinned flow model settings to their own service",
+      "createdAt": "2026-12-14",
+      "sourcePR": null,
+      "sourceCommit": "0ad5db40c06e251529d0e044c54379c751fa3b69",
+      "tsPaths": ["src/ax/flow/flow.ts", "src/ax/flow/modelOptions.ts"],
+      "portableSurface": "axflow",
+      "impact": "Drop primary model, generation, reasoning and service tier options on a different pinned AI while retaining explicit node overrides and run controls.",
+      "suggestedAxirWork": [
+        "Add or update the TS-derived conformance fixture.",
+        "Update AxIR/Core or descriptor data to match the portable TS behavior.",
+        "Run npm run axir:conformance:check and npm run test:axir."
+      ],
+      "completedAt": "2026-12-14",
+      "completedByCommit": "c1bd7d8e10740ecd47ff53946b6a76124aa82bac",
+      "verification": "The flow suite passed. A Python probe checked that the pinned model kept explicit overrides and inherited the timeout without primary service settings. Each of Go, Python, Java, Rust and C++ passed 1,034 agent, generation, flow and optimization cases."
     },
     {
       "id": "axir-2026-12-14-start-a-new-version-when-an-axgen-infrastructure-retry-diverges-",
@@ -4531,6 +4711,83 @@
       "completedAt": null,
       "completedByCommit": null,
       "verification": null
+    },
+    {
+      "id": "axir-2026-12-14-use-recorded-calls-and-surviving-bindings-for-agent-replay",
+      "status": "done",
+      "title": "Use recorded calls and surviving bindings for agent replay",
+      "createdAt": "2026-12-14",
+      "sourcePR": null,
+      "sourceCommit": "a02f66fe6779a94320032537f09ed0b543815b3a",
+      "tsPaths": [
+        "src/ax/agent/contextManager.ts",
+        "src/ax/agent/state.ts",
+        "src/ax/agent/runtime.ts",
+        "src/ax/agent/agentInternal/agentStateTypes.ts",
+        "src/ax/agent/agentInternal/agentInternalTypes.ts",
+        "src/ax/agent/agentInternal/runtimeSessionHelpers.ts",
+        "src/ax/agent/agentInternal/actorLoop.ts",
+        "src/ax/agent/agentInternal/actorLoopSetup.ts",
+        "src/ax/agent/agentInternal/actorLoopTurn.ts",
+        "src/ax/agent/agentInternal/runtimeExecution.ts",
+        "src/ax/agent/agentInternal/runtimeGlobals.ts"
+      ],
+      "portableSurface": "axagent",
+      "impact": "Preserve distinct recorded tool names without raw arguments or results. Rebuild cached dependencies on restore. Keep failed calls and unexecuted statements out of value origins, respect newer origins across pruned turns, and distinguish simple overwrites from reads. Count every actor attempt, including empty replies, independently of restored log length. Honor actual completions, isolate replay plans and persist a bounded digest of checkpoint inputs.",
+      "suggestedAxirWork": [
+        "Verify recorded names, origin tracking and checkpoint replay against TypeScript. The clarification and pruned-turn tests cover only part of this work.",
+        "Update AxIR/Core or descriptor data to match the portable TS behavior.",
+        "Run npm run axir:conformance:check and npm run test:axir."
+      ],
+      "completedAt": "2026-12-14",
+      "completedByCommit": "c1bd7d8e10740ecd47ff53946b6a76124aa82bac",
+      "verification": "The restored-binding fixture checks a newer write, later read and failed overwrite. The TypeScript tests cover pruned turns and isolated replay plans. Each of Go, Python, Java, Rust and C++ passed 1,034 agent, generation, flow and optimization cases."
+    },
+    {
+      "id": "axir-2026-12-14-use-the-same-argument-validation-in-ordinary-generation-and-chat",
+      "status": "done",
+      "title": "Use the same argument validation in ordinary generation and chat sessions",
+      "createdAt": "2026-12-14",
+      "sourcePR": null,
+      "sourceCommit": "a02f66fe6779a94320032537f09ed0b543815b3a",
+      "tsPaths": [
+        "src/ax/dsp/functions.ts",
+        "src/ax/dsp/generate.ts",
+        "src/ax/dsp/toolArguments.ts",
+        "src/ax/dsp/toolArguments.test.ts"
+      ],
+      "portableSurface": "axgen",
+      "impact": "Use completed schema validation for AxGen tools, emit recoverable argument errors for invalid JSON and values without calling handlers, and keep structured output fallback under signature validation.",
+      "suggestedAxirWork": [
+        "Add or update the TS-derived conformance fixture.",
+        "Update AxIR/Core or descriptor data to match the portable TS behavior.",
+        "Run npm run axir:conformance:check and npm run test:axir."
+      ],
+      "completedAt": "2026-12-14",
+      "completedByCommit": "c1bd7d8e10740ecd47ff53946b6a76124aa82bac",
+      "verification": "The generated Go AxGen example checks rejected and corrected inputs. Python rejected malformed JSON and invalid fields before invoking the handler. Each of Go, Python, Java, Rust and C++ passed 1,034 agent, generation, flow and optimization cases."
+    },
+    {
+      "id": "axir-2026-12-14-validate-axagent-arguments-before-dispatching-host-tools",
+      "status": "done",
+      "title": "Validate AxAgent arguments before dispatching host tools",
+      "createdAt": "2026-12-14",
+      "sourcePR": null,
+      "sourceCommit": "a02f66fe6779a94320032537f09ed0b543815b3a",
+      "tsPaths": [
+        "src/ax/agent/agentInternal/runtimeGlobals.ts",
+        "src/ax/agent/agent.toolArguments.test.ts"
+      ],
+      "portableSurface": "axagent",
+      "impact": "Check named, positional, batch and data tool arguments against declared schemas before handlers run. Reject invalid calls with a qualified name and field feedback, preserve valid batch siblings and let the actor correct rejected arguments.",
+      "suggestedAxirWork": [
+        "Add or update the TS-derived conformance fixture.",
+        "Update AxIR/Core or descriptor data to match the portable TS behavior.",
+        "Run npm run axir:conformance:check and npm run test:axir."
+      ],
+      "completedAt": "2026-12-14",
+      "completedByCommit": "c1bd7d8e10740ecd47ff53946b6a76124aa82bac",
+      "verification": "The real-runtime batch fixture checks that the valid sibling runs and the invalid call is rejected before dispatch. Each of Go, Python, Java, Rust and C++ passed 1,034 agent, generation, flow and optimization cases."
     },
     {
       "id": "axir-2026-12-15-use-openai-realtime-for-default-speech-synthesis-across-generate",

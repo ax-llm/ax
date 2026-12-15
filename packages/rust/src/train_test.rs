@@ -18,7 +18,9 @@ fn example() -> Value {
 
 // FinalRuntime runs final("task", {...}) and nothing else.
 struct FinalRuntime;
-struct FinalSession;
+struct FinalSession {
+    retried: bool,
+}
 
 impl AxCodeRuntime for FinalRuntime {
     fn language(&self) -> &str {
@@ -29,13 +31,19 @@ impl AxCodeRuntime for FinalRuntime {
         _globals: Value,
         _options: Value,
     ) -> AxResult<Box<dyn AxCodeSession>> {
-        Ok(Box::new(FinalSession))
+        Ok(Box::new(FinalSession { retried: false }))
     }
 }
 
 impl AxCodeSession for FinalSession {
     fn execute(&mut self, code: &str, _options: Value) -> AxResult<RuntimeEnvelope> {
         let call = code.trim().trim_start_matches("await ").trim();
+        if call.starts_with("final(\"retry\"") && !self.retried {
+            self.retried = true;
+            return Ok(RuntimeEnvelope {
+                payload: json!({"is_error": true, "error_category": "runtime", "error": "temporary failure"}),
+            });
+        }
         let args = call
             .strip_prefix("final(")
             .and_then(|rest| rest.strip_suffix(')'))
@@ -320,11 +328,19 @@ fn a_summarizer_call_is_a_staged_turn_paired_with_its_finish_reason() {
             r#"Javascript Code: await final("Answer the question", {})"#,
             "stop",
         ),
-        ("executor", "Javascript Code: callThing()", "stop"),
-        ("executor", PASSING, "stop"),
+        (
+            "executor",
+            "Javascript Code: await final(\"retry\", {\"answer\": \"5\"})",
+            "stop",
+        ),
+        (
+            "executor",
+            "Javascript Code: await final(\"retry\", {\"answer\": \"5\"})",
+            "stop",
+        ),
         (
             "summarizer",
-            "[TOMBSTONE]: callThing was undefined; answered directly.",
+            "[TOMBSTONE]: The identical retry succeeded after a temporary failure.",
             "length",
         ),
         ("responder", "Answer: 5", "stop"),

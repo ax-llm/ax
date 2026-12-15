@@ -6,6 +6,19 @@ import java.util.List;
 import java.util.Map;
 
 public final class AxAgent implements AxProgram {
+  private AxCancellationToken activeRun;
+  private boolean stopRequested;
+
+  /** Cancel the current run, or just the next run when idle. */
+  public void stop() {
+    AxCancellationToken token;
+    synchronized (this) {
+      token = activeRun;
+      if (token == null) stopRequested = true;
+    }
+    if (token != null) token.cancel("Stopped by user");
+  }
+
   final Map<String, Object> options;
   final AxExecutionContext executionContext;
   Map<String, Object> state;
@@ -226,6 +239,36 @@ public final class AxAgent implements AxProgram {
 
   // forward, and with a sink the streaming forward.
   private Map<String, Object> run(AiClient client, Map<String, Object> values, Map<String, Object> forwardOptions, AxRuntimeHooks hooks, java.util.function.Consumer<Map<String, Object>> sink) {
+    var local = new LinkedHashMap<String, Object>(forwardOptions == null ? Map.of() : forwardOptions);
+    AxCancellationToken parent = null;
+    for (String key : List.of("cancellation", "cancellationToken", "cancellation_token")) {
+      if (local.remove(key) instanceof AxCancellationToken given && parent == null) parent = given;
+    }
+    // A streamed run already owns its stop token.
+    AxCancellationToken token = sink != null && parent instanceof AxGenDeltaStream.StopToken
+        ? parent : new AxCancellationToken();
+    synchronized (this) {
+      if (activeRun != null) throw new IllegalStateException("An agent cannot delegate recursively to an already active agent");
+      if (stopRequested) {
+        stopRequested = false;
+        throw new AxAIServiceAbortedError("Stopped by user (pre-forward)");
+      }
+      activeRun = token;
+    }
+    AxCancellationToken source = parent;
+    try (var subscription = source == null || source == token ? null :
+        source.subscribe(() -> token.cancel(source.reason()))) {
+      local.put("cancellation", token);
+      token.throwIfCancelled();
+      var output = runOwned(client, values, local, hooks, sink);
+      token.throwIfCancelled();
+      return output;
+    } finally {
+      synchronized (this) { activeRun = null; }
+    }
+  }
+
+  private Map<String, Object> runOwned(AiClient client, Map<String, Object> values, Map<String, Object> forwardOptions, AxRuntimeHooks hooks, java.util.function.Consumer<Map<String, Object>> sink) {
     AxGlobals.checkProgramExecution("agent", client, options, forwardOptions, "root.agent", sink != null);
     Map<String, Object> attributes = new LinkedHashMap<>();
     attributes.put("ax.program.id", "root.agent");
@@ -282,7 +325,9 @@ public final class AxAgent implements AxProgram {
       runtime.registerHostCallable("llmQuery", params -> {
         if (!bindingActive.get()) throw new IllegalStateException("Agent invocation belongs to a closed run");
         if (Thread.currentThread() != owner) throw new IllegalStateException("Agent runtime callbacks must execute on the owning run thread");
-        return Core._agent_run_llm_query(llmQuery, client, params, callOptions);
+        AxAgent active = parent.get();
+        if (active == null) throw new IllegalStateException("Agent invocation belongs to a closed run");
+        return Core._agent_run_llm_query(active.state, llmQuery, client, params, callOptions);
       });
     }
     // As TypeScript's forward and streamingForward do, a run control hears
@@ -317,7 +362,7 @@ public final class AxAgent implements AxProgram {
       }
     } catch (RuntimeException | Error error) {
       if (control != null) {
-        if (sink != null && callOptions.get("cancellation") instanceof AxGenDeltaStream.StopToken stop && stop.consumerStopped()) {
+        if (error instanceof AxAIServiceAbortedError || (sink != null && callOptions.get("cancellation") instanceof AxGenDeltaStream.StopToken stop && stop.consumerStopped())) {
           // The consumer stopped the stream early: the run ended on purpose,
           // as with control.abort().
           control.emit(Map.of("type", "aborted", "path", runPath));
@@ -414,7 +459,8 @@ public final class AxAgent implements AxProgram {
     return Core.asMap(Core._agent_get_state(state));
   }
 
-  public Object setState(Map<String, Object> newState) {
+  public synchronized Object setState(Map<String, Object> newState) {
+    if (activeRun != null) throw new IllegalStateException("Cannot replace the state of a running agent");
     return Core._agent_set_state(state, newState == null ? Map.of() : newState);
   }
 

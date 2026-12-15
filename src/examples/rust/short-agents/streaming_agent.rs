@@ -50,6 +50,8 @@ fn main() -> AxResult<()> {
     .with_runtime(Box::new(QuickJsCodeRuntime::new()))?;
     assistant.set_citations_observer(|ids| println!("\ncited: {ids}"));
 
+    // For cancellation, use `let stop = assistant.stop_token();` before this call.
+    // Another thread can then call stop.cancel("Canceled by user").
     // The distiller and the executor run first; then the responder's answer
     // streams. Merge each delta and start over when the version changes (a retry).
     let seen = Cell::new(0);

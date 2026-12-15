@@ -1,3 +1,4 @@
+import { extractTopLevelDeclaredNames } from '../util/jsAnalysis.js';
 import { axWorkerRuntime } from './worker.runtime.js';
 
 /** Default number of prewarmed Node workers kept per worker-source key. */
@@ -18,7 +19,8 @@ export const MAX_ERROR_CAUSE_DEPTH = 16;
  *
  * `axWorkerRuntime` is serialized via `.toString()` and evaluated as a
  * standalone script in an isolated context (Web Worker or Node worker_threads).
- * The serialized string contains ONLY the function body — it has no access to
+ * The declaration scanner is passed explicitly as a self-contained function.
+ * Neither serialized function has access to
  * module-scope variables, imports, or bundler-injected helpers from the
  * original bundle.
  *
@@ -40,7 +42,7 @@ export function getWorkerSource(): string {
     maxErrorCauseDepth: MAX_ERROR_CAUSE_DEPTH,
   } as const;
 
-  const source = `(${axWorkerRuntime.toString()})(${JSON.stringify(runtimeConfig)});\n`;
+  const source = `(${axWorkerRuntime.toString()})(${JSON.stringify(runtimeConfig)}, ${extractTopLevelDeclaredNames.toString()});\n`;
 
   // --- Bundler helper polyfills ---
   //

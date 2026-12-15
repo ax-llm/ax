@@ -66,9 +66,6 @@ def get_runbook(p):
 
 
 runtime = AxQuickJsCodeRuntime()
-runtime.register_callable("summarizeIncident", summarize_incident)
-runtime.register_callable("getTimeline", get_timeline)
-runtime.register_callable("getRunbook", get_runbook)
 
 analyst = agent(
     'incidentLog:string, question:string -> rootCause:string, actions:string[] "Recommended remediation actions from the runbook", evidence:string[]',
@@ -79,6 +76,7 @@ analyst = agent(
         "functions": [
             {
                 "name": "summarizeIncident",
+                "handler": summarize_incident,
                 "description": "Summarize the current checkout incident and name the strongest runbook and memory matches.",
                 "parameters": {
                     "type": "object",
@@ -88,6 +86,7 @@ analyst = agent(
             },
             {
                 "name": "getTimeline",
+                "handler": get_timeline,
                 "description": "Return concrete timestamped evidence for the checkout incident.",
                 "parameters": {
                     "type": "object",
@@ -97,6 +96,7 @@ analyst = agent(
             },
             {
                 "name": "getRunbook",
+                "handler": get_runbook,
                 "description": "Fetch the operational runbook steps for a relevant incident pattern.",
                 "parameters": {
                     "type": "object",
@@ -130,8 +130,8 @@ analyst = agent(
         "executorOptions": {
             "description": "\n".join(
                 [
-                    "Call the bare async runtime functions summarizeIncident, getTimeline, and getRunbook before answering.",
-                    "Use top-level await, for example: const s = await summarizeIncident({service:'checkout'});",
+                    "Call utils.summarizeIncident, utils.getTimeline and utils.getRunbook before answering.",
+                    "Use top-level await with named arguments, as in await utils.summarizeIncident({service:'checkout'}).",
                     "The large incidentLog input is intentionally not declared as a context field; smart defaults keep it available at runtime without flooding the prompt.",
                     "Return the root cause, the first three remediation actions, and concrete evidence.",
                 ]

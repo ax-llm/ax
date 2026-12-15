@@ -34,6 +34,7 @@ import {
 } from '../../../src/ax/agent/truncate.js';
 import { AxMockAIService } from '../../../src/ax/ai/mock/api.js';
 import { AxSignature } from '../../../src/ax/dsp/sig.js';
+import { AxAIServiceAbortedError } from '../../../src/ax/util/apicall.js';
 import { legacyCompletionFixture } from './agent-fixture-mode.js';
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
@@ -70,6 +71,9 @@ function writeFixture(name: string, fixture: Fixture): void {
   if (
     parityContractsOnly &&
     !runtimeCodeNormalizationFixtures.has(name) &&
+    name !== 'context-tombstone-resolved-error-adaptive' &&
+    name !== 'context-restored-binding-overwritten' &&
+    name !== 'runtime-session-closed-after-dispatch' &&
     !name.startsWith('context-smart-stringify-') &&
     typeof fixture.parity_contract_id !== 'string' &&
     !Array.isArray(fixture.parity_contract_ids)
@@ -2716,6 +2720,68 @@ writeFixture('context-runtime-state-provenance-summary', {
   },
 });
 
+// A restored snapshot can precede the latest write or follow a pruned
+// portion of the log. A read after the overwrite must see the live origin.
+const updatedRows: ActionLogEntry[] = [
+  {
+    turn: 5,
+    code: 'rows = await db.refresh()',
+    output: 'ok',
+    tags: [],
+    _functionCalls: [{ qualifiedName: 'db.refresh' }],
+  },
+  { turn: 6, code: 'console.log(rows.length)', output: '1', tags: [] },
+];
+writeFixture('context-restored-binding-overwritten', {
+  kind: 'agent_runtime_policy',
+  signature: 'question:string -> answer:string',
+  options: {
+    runtime: { language: 'JavaScript' },
+    contextPolicy: { preset: 'adaptive' },
+  },
+  context_operation: 'prepare',
+  restore_runtime_state: {
+    provenance,
+    runtime_session_state: { entries: runtimeEntries },
+    action_log: [
+      {
+        turn: 5,
+        code: updatedRows[0]!.code,
+        output: 'ok',
+        tags: [],
+        producedVars: ['rows'],
+        callables: ['db.refresh'],
+        readVars: [],
+      },
+      {
+        turn: 6,
+        code: updatedRows[1]!.code,
+        output: '1',
+        tags: [],
+        producedVars: [],
+        readVars: ['rows'],
+      },
+      {
+        turn: 7,
+        code: 'rows = await db.failed()',
+        output: 'offline',
+        tags: ['error'],
+        producedVars: ['rows'],
+        callables: ['db.failed'],
+      },
+    ],
+  },
+  expected_context_result_subset: {
+    prepared: {
+      liveRuntimeState: formatStructuredRuntimeState(
+        runtimeEntries,
+        buildRuntimeStateProvenance(updatedRows),
+        { maxEntries: 8, maxChars: 1200 }
+      ),
+    },
+  },
+});
+
 writeFixture('context-full-preset-omits-pressure-field', {
   kind: 'agent_runtime_policy',
   signature: 'question:string -> answer:string',
@@ -4208,6 +4274,119 @@ writeFixture('runtime-session-closed-restart-notice', {
     'final',
     'runtime_lifecycle',
   ],
+});
+
+// One shared script also detects a canceled run consuming a response.
+async function writeIdleStopOracle() {
+  const input = { question: 'Capital of France?' };
+  const signature = 'question:string -> answer:string';
+  const script = [
+    JSON.stringify({ javascriptCode: 'final("execute-paris", {})' }),
+    JSON.stringify({
+      javascriptCode: 'final("answer-paris", {"answer":"paris"})',
+    }),
+    'Answer: Paris',
+  ];
+  let requests = 0;
+  const ai = new AxMockAIService({
+    features: { functions: false, streaming: false },
+    chatResponse: async () => ({
+      results: [
+        {
+          index: 0,
+          content: script[requests++]!,
+          finishReason: 'stop' as const,
+        },
+      ],
+      modelUsage: oracleModelUsage(),
+    }),
+  });
+  const reference = agent(signature, {
+    ai,
+    runtime: semanticSequenceRuntime(),
+    directResponse: 'off',
+  });
+  reference.stop();
+  try {
+    await reference.forward(ai, input);
+    throw new Error('An idle stop must cancel the next run');
+  } catch (error) {
+    if (!(error instanceof AxAIServiceAbortedError)) throw error;
+  }
+  const requestsBeforeReuse = requests;
+  const output = await reference.forward(ai, input);
+  if (
+    requestsBeforeReuse !== 0 ||
+    requests !== script.length ||
+    output.answer !== 'Paris'
+  ) {
+    throw new Error(
+      'Stopping an idle agent consumed a response or poisoned reuse'
+    );
+  }
+  writeFixture('agent-idle-stop-once', {
+    kind: 'agent_forward',
+    parity_contract_id: 'axagent.method.stop',
+    option_effect: 'Aborts before the first model request and permits reuse.',
+    option_effects: { 'axagent.method.stop': 'firstError' },
+    exact_observable_projection: {
+      firstError: 'AxAIServiceAbortedError',
+      requestsBeforeReuse,
+      output,
+    },
+    signature,
+    options: { actorMode: 'completion', directResponse: 'off' },
+    input,
+    stop_before_run: true,
+    responses: [
+      {
+        content: JSON.stringify({
+          completion: { type: 'final', args: ['execute-paris', {}] },
+        }),
+      },
+      {
+        content: JSON.stringify({
+          completion: {
+            type: 'final',
+            args: ['answer-paris', { answer: 'paris' }],
+          },
+        }),
+      },
+      { content: script[2]! },
+    ],
+    expected_output: output,
+  });
+}
+await writeIdleStopOracle();
+
+// A write was dispatched but its reply was lost. Any replay would
+// run past the end of this single-entry script.
+writeFixture('runtime-session-closed-after-dispatch', {
+  kind: 'agent_runtime_session',
+  operation: 'test',
+  signature: 'question:string -> answer:string',
+  code: 'ledger.commit()',
+  context_values: { question: 'verify before retry' },
+  runtime_script: [
+    {
+      expected_code: 'ledger.commit()',
+      result: {
+        kind: 'error',
+        is_error: true,
+        error_category: 'session_closed',
+        dispatched: true,
+        error: 'lost acknowledgment',
+      },
+    },
+  ],
+  expected_result_subset: {
+    kind: 'error',
+    is_error: true,
+    error_category: 'session_closed',
+    error: 'lost acknowledgment',
+  },
+  expected_session_count: 2,
+  expected_closed_session_count: 1,
 });
 
 writeFixture('runtime-session-closed-restart-once', {

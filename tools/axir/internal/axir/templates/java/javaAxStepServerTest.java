@@ -24,9 +24,14 @@ public final class AxStepServerTest {
   static final class FinalRuntime implements AxCodeRuntime {
     public AxCodeSession createSession(Map<String, Object> globals, Map<String, Object> options) {
       return new AxCodeSession() {
+        private boolean retried;
         public Object execute(String code, Map<String, Object> options) {
           String call = code.trim();
           if (call.startsWith("await ")) call = call.substring("await ".length()).trim();
+          if (call.startsWith("final(\"retry\"") && !retried) {
+            retried = true;
+            return new LinkedHashMap<>(Map.of("is_error", true, "error_category", "runtime", "error", "temporary failure"));
+          }
           if (call.startsWith("final(") && call.endsWith(")")) {
             try {
               Object args = Json.parse("[" + call.substring("final(".length(), call.length() - 1) + "]");
@@ -223,9 +228,9 @@ public final class AxStepServerTest {
       Map<String, Object> body = reset(url);
       String[][] replies = {
         {"distiller", "Javascript Code: await final(\"Answer the question\", {})", "stop"},
-        {"executor", "Javascript Code: callThing()", "stop"},
-        {"executor", PASSING, "stop"},
-        {"summarizer", "[TOMBSTONE]: callThing was undefined; answered directly.", "length"},
+        {"executor", "Javascript Code: await final(\"retry\", {\"answer\": \"5\"})", "stop"},
+        {"executor", "Javascript Code: await final(\"retry\", {\"answer\": \"5\"})", "stop"},
+        {"summarizer", "[TOMBSTONE]: The identical retry succeeded after a temporary failure.", "length"},
         {"responder", "Answer: 5", "stop"},
       };
       for (String[] reply : replies) {

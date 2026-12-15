@@ -8398,6 +8398,9 @@ func (g *AxGen) ApplyOptimizedComponents(m map[string]Value) {
 }
 
 type AxAgent struct {
+	runMu sync.Mutex
+	cancelRun context.CancelCauseFunc
+	stopRequested bool
 	State                 map[string]Value
 	Signature             AxSignature
 	Options               map[string]Value
@@ -8689,8 +8692,43 @@ func (a *AxAgent) StreamingForward(ctx context.Context, client AIClient, values 
 	}
 }
 
+// Stop cancels the current run, or just the next run when idle.
+func (a *AxAgent) Stop() {
+	a.runMu.Lock()
+	cancel := a.cancelRun
+	if cancel == nil {
+		a.stopRequested = true
+	}
+	a.runMu.Unlock()
+	if cancel != nil {
+		cancel(newAIServiceAbortedError("Stopped by user"))
+	}
+}
+
 // run is forward, and with a sink the streaming forward.
 func (a *AxAgent) run(ctx context.Context, client AIClient, values map[string]Value, options map[string]Value, hooks AxRuntimeHooks, sink axGenDeltaSink) (output Value, forwardErr error) {
+	a.runMu.Lock()
+	if a.cancelRun != nil {
+		a.runMu.Unlock()
+		return nil, fmt.Errorf("An agent cannot delegate recursively to an already active agent")
+	}
+	if a.stopRequested {
+		a.stopRequested = false
+		a.runMu.Unlock()
+		return nil, newAIServiceAbortedError("Stopped by user (pre-forward)")
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	ctx, cancel := context.WithCancelCause(ctx)
+	a.cancelRun = cancel
+	a.runMu.Unlock()
+	defer func() {
+		a.runMu.Lock()
+		a.cancelRun = nil
+		a.runMu.Unlock()
+		cancel(nil)
+	}()
     if err := checkProgramExecution(ctx, "agent", client, a.Options, options, "root.agent", sink != nil); err != nil { return nil, err }
 	attributes := Object("ax.program.id", "root.agent", "ax.program.type", "AxAgent")
 	if sink != nil {
@@ -8741,7 +8779,7 @@ func (a *AxAgent) run(ctx context.Context, client AIClient, values map[string]Va
         }
 		reg.RegisterHostCallable("llmQuery", func(params Value) (Value, error) {
             if !bindingActive.Load(){return nil,fmt.Errorf("Agent invocation belongs to a closed run")}
-			return _agent_run_llm_query(a.LlmQuery, boundClient, params, callOptions)
+			return _agent_run_llm_query(a.State, a.LlmQuery, boundClient, params, callOptions)
 		})
 	}
 	// As TypeScript's forward and streamingForward do, a run control hears
@@ -8758,9 +8796,12 @@ func (a *AxAgent) run(ctx context.Context, client AIClient, values map[string]Va
 		}
 		return mustCore(_agent_streaming_forward(a.State, a.Distiller, a.Executor, a.Responder, boundClient, values, callOptions, sink))
 	})
+	if cause := context.Cause(ctx); cause != nil && forwardErr == nil {
+		output, forwardErr = nil, cause
+	}
 	if forwardErr != nil {
 		if control != nil {
-			if sink != nil && errors.Is(context.Cause(ctx), errStreamingConsumerStopped) {
+			if ctx.Err() != nil {
 				// The consumer stopped the stream early: the run ended on
 				// purpose, as with control.Abort().
 				control.emit(Object("type", "aborted", "path", runPath))
@@ -8830,7 +8871,14 @@ func (a *AxAgent) CloseRuntimeSession() Value {
 	return mustCore(_agent_runtime_close_session(a.State, coreGet(a.State, "runtime_session", nil)))
 }
 func (a *AxAgent) GetState() Value            { return mustCore(_agent_get_state(a.State)) }
-func (a *AxAgent) SetState(state Value) Value { return mustCore(_agent_set_state(a.State, state)) }
+func (a *AxAgent) SetState(state Value) Value {
+	a.runMu.Lock()
+	defer a.runMu.Unlock()
+	if a.cancelRun != nil {
+		panic("Cannot replace the state of a running agent")
+	}
+	return mustCore(_agent_set_state(a.State, state))
+}
 func (a *AxAgent) refreshObservability() {
 	_, _ = _merge_agent_chat_log(a.State, a.Distiller, a.Executor, a.Responder)
 	_, _ = _merge_agent_usage(a.State, a.Distiller, a.Executor, a.Responder)
@@ -18586,6 +18634,14 @@ func runConformanceAgentForward(fixture map[string]Value) {
 	var playbookStateBeforeForward Value
 	_, err := safeValue(func() Value {
 		ag = NewAgent(display(coreGet(fixture, "signature", "question:string -> answer:string")), options)
+		if coreTruthy(fixture["stop_before_run"]) {
+			ag.Stop()
+			_, stopped := ag.Forward(context.Background(), client, asMap(fixture["input"]), nil)
+			var aborted AxAIServiceAbortedError
+			if !errors.As(stopped, &aborted) {
+				panic(fmt.Errorf("idle stop did not cancel the next run: %v", stopped))
+			}
+		}
 		if _, ok := fixture["expected_playbook_state_before_forward"]; ok {
 			if handle := ag.GetPlaybook(); handle != nil {
 				playbookStateBeforeForward = cloneValue(handle.GetState())

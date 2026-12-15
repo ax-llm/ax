@@ -776,6 +776,92 @@ describe('AxJSRuntime integration', () => {
     }
   });
 
+  it('can advance a saved var using its previous value in an awaited initializer', async () => {
+    const seen: string[] = [];
+    const session = new AxJSRuntime().createSession({
+      read: async (cursor: string) => {
+        seen.push(cursor);
+        return { next: `${cursor}!` };
+      },
+    });
+    try {
+      await session.execute('var page = await read("start")');
+      await session.execute('var page = await read(page.next)');
+      expect(seen).toEqual(['start', 'start!']);
+      expect(await session.execute('page.next')).toBe('start!!');
+    } finally {
+      session.close();
+    }
+  });
+
+  it('resumes an interrupted loop initialized inside a conditional', async () => {
+    const seen: number[] = [];
+    const session = new AxJSRuntime().createSession({
+      read: async (index: number) => {
+        seen.push(index);
+        if (seen.length === 3) throw new Error('offline');
+        return index + 1;
+      },
+    });
+    const code = `
+      if (typeof rows === "undefined") {
+        var rows = [], index = 0;
+      }
+      while (index < 4) {
+        const next = await read(index);
+        rows.push(next);
+        index = next;
+      }`;
+    try {
+      await expect(session.execute(code)).rejects.toThrow('offline');
+      expect(await session.execute('[rows, index, typeof next]')).toEqual([
+        [1, 2],
+        2,
+        'undefined',
+      ]);
+      await session.execute(code);
+      expect(await session.execute('rows')).toEqual([1, 2, 3, 4]);
+      expect(seen).toEqual([0, 1, 2, 2, 3]);
+    } finally {
+      session.close();
+    }
+  });
+
+  it('preserves previous var bindings on rejection, including later declarations', async () => {
+    const session = new AxJSRuntime().createSession();
+    try {
+      await session.execute('var page = { next: "second" }, count = 1');
+      await expect(
+        session.execute(
+          'var page = await Promise.reject(new Error("offline")); var count = 2'
+        )
+      ).rejects.toThrow('offline');
+      expect(await session.execute('[page.next, count]')).toEqual([
+        'second',
+        1,
+      ]);
+      await session.execute('var page = await Promise.resolve(undefined)');
+      expect(await session.execute('typeof page')).toBe('undefined');
+    } finally {
+      session.close();
+    }
+  });
+
+  it('keeps lexical declarations in the temporal dead zone until initialized', async () => {
+    const session = new AxJSRuntime().createSession();
+    try {
+      await session.execute('var value = 7');
+      const result = await session.executeWithStatus!(
+        'const value = await Promise.resolve(value + 1)'
+      );
+      expect(result.isError).toBe(true);
+      expect(String(result.value)).toMatch(/ReferenceError/);
+      expect(await session.execute('value')).toBe(7);
+    } finally {
+      session.close();
+    }
+  });
+
   it('persists object destructuring from async calls', async () => {
     const runtime = new AxJSRuntime({ outputMode: 'return' });
     const session = runtime.createSession();

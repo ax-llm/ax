@@ -267,6 +267,20 @@ export class TurnObservations {
     { name: string; finish: () => void }
   >();
 
+  private blockedAttempts = 0;
+  onRepeatedBlock?: () => void;
+  private lastDispatch?: string;
+
+  // Track dispatch separately from results. Data calls don't create an
+  // observation, and the session can die before any result comes back.
+  markDispatched(name: string): void {
+    this.lastDispatch = name;
+  }
+
+  getLastDispatch(): string | undefined {
+    return this.lastDispatch;
+  }
+
   captureGeneration(): number {
     return this.generation;
   }
@@ -284,6 +298,8 @@ export class TurnObservations {
   }
 
   reset(): void {
+    this.blockedAttempts = 0;
+    this.lastDispatch = undefined;
     this.results = [];
     this.discovery = false;
     this.blocked = false;
@@ -302,6 +318,9 @@ export class TurnObservations {
     ) {
       this.blocked = true;
       this.blockedAction ??= attemptedAction;
+      // A catch-all loop may swallow every pause. Leave pending siblings alone.
+      if (this.pending.size === 0 && ++this.blockedAttempts === 32)
+        this.onRepeatedBlock?.();
       throw new ObservationRequired();
     }
   }
@@ -362,7 +381,12 @@ export class TurnObservations {
     );
   }
 
-  render(maxChars: number, output = '', isError = false): string {
+  render(
+    maxChars: number,
+    output = '',
+    isError = false,
+    interrupted = false
+  ): string {
     const limit = Math.max(0, Math.floor(maxChars));
     const fit = fitObservationText;
     if (!this.discovery && this.results.length === 0)
@@ -406,7 +430,9 @@ export class TurnObservations {
     const discoveryNote = this.discovery
       ? 'Discovery completed. Dependent tool calls did not execute. Read the new docs, skills, or memories and issue needed calls next turn.'
       : '';
-    const metadata = [discoveryNote, header].filter(Boolean).join('\n');
+    const metadata = interrupted
+      ? ''
+      : [discoveryNote, header].filter(Boolean).join('\n');
     const entryBudget = Math.max(
       0,
       observationBudget - metadata.length - (this.results.length > 0 ? 1 : 0)

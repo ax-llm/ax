@@ -39,6 +39,7 @@ import {
   AxAgentClarificationError,
   type AxAgentContextEvent,
   type AxAgentState,
+  AxAgentTurnLimitError,
   agent,
 } from './index.js';
 import type { AxCodeRuntime } from './rlm.js';
@@ -794,28 +795,6 @@ describe('AxAgent', () => {
     expect(actorDesc).not.toContain('Exploration & Turn Discipline');
     expect(actorDesc).not.toContain('### Context Fields');
     expect(actorDesc).not.toContain('### Common Anti-Patterns');
-  });
-
-  it('should render detailed-only anti-pattern scaffolding when promptLevel is detailed', () => {
-    const a = new AxAgent(
-      {
-        signature: 'query: string -> answer: string',
-      },
-      {
-        ...defaultRlmFields,
-        promptLevel: 'detailed',
-      }
-    );
-
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const actorDesc = getInternal(a)
-      .actorProgram.getSignature()
-      .getDescription() as string;
-
-    // Anti-patterns block removed from prompt; detailed mode no longer adds it
-    expect(actorDesc).not.toContain('### Common Anti-Patterns');
-    expect(actorDesc).toContain('Executor Request & Distilled Context');
-    expect(actorDesc).not.toContain('Exploration & Turn Discipline');
   });
 
   it('should describe guidanceLog and actionLog trust boundaries in field descriptions', () => {
@@ -2622,163 +2601,49 @@ describe('Actor/Responder execution loop', () => {
     expect(result.answer).toBe('done');
   });
 
-  it('should enforce maxTurns limit', async () => {
-    let actorCallCount = 0;
-
-    const testMockAI = new AxMockAIService({
-      features: { functions: false, streaming: false },
-      chatResponse: async (req) => {
-        const systemPrompt = String(req.chatPrompt[0]?.content ?? '');
-
-        if (systemPrompt.includes('You (`distiller`)')) {
+  it.each(['forward', 'streamingForward'] as const)(
+    'reports exhausted executor turns without synthesis in %s',
+    async (method) => {
+      let executorCalls = 0;
+      let responderCalls = 0;
+      const service = new AxMockAIService({
+        features: { functions: false, streaming: false },
+        chatResponse: async (req) => {
+          const system = String(req.chatPrompt[0]?.content ?? '');
+          let content = 'Javascript Code: final("start", {})';
+          if (system.includes('You (`executor`)')) {
+            executorCalls++;
+            content = 'Javascript Code: console.log("still working")';
+          } else if (system.includes('Answer Synthesis Agent')) {
+            responderCalls++;
+            content = 'Answer: true';
+          }
           return {
-            results: [
-              {
-                index: 0,
-                content: 'Javascript Code: final("unused", {})',
-                finishReason: 'stop',
-              },
-            ],
+            results: [{ index: 0, content, finishReason: 'stop' }],
             modelUsage: makeModelUsage(),
           };
+        },
+      });
+      const program = agent('query:string -> answer:boolean', { maxTurns: 3 });
+      const run = async () => {
+        if (method === 'forward')
+          return program.forward(service, { query: 'start' });
+        for await (const _ of program.streamingForward(service, {
+          query: 'start',
+        })) {
+          throw new Error('Unexpected response before completion');
         }
-
-        if (systemPrompt.includes('You (`executor`)')) {
-          actorCallCount++;
-          // Never return final() — always return code
-          return {
-            results: [
-              {
-                index: 0,
-                content: `Javascript Code: var step${actorCallCount} = ${actorCallCount}`,
-                finishReason: 'stop',
-              },
-            ],
-            modelUsage: makeModelUsage(),
-          };
-        }
-
-        if (systemPrompt.includes('Answer Synthesis Agent')) {
-          return {
-            results: [
-              {
-                index: 0,
-                content: 'Answer: forced answer after max turns',
-                finishReason: 'stop',
-              },
-            ],
-            modelUsage: makeModelUsage(),
-          };
-        }
-
-        return {
-          results: [{ index: 0, content: 'fallback', finishReason: 'stop' }],
-          modelUsage: makeModelUsage(),
-        };
-      },
-    });
-
-    const runtime: AxCodeRuntime = {
-      getUsageInstructions: () => '',
-      createSession() {
-        return {
-          execute: async () => 'ok',
-          patchGlobals: async () => {},
-          close: () => {},
-        };
-      },
-    };
-
-    const testAgent = agent('context:string, query:string -> answer:string', {
-      ai: testMockAI,
-      contextFields: ['context'],
-      runtime,
-      maxTurns: 3,
-    });
-
-    const result = await testAgent.forward(testMockAI, {
-      context: 'unused',
-      query: 'unused',
-    });
-
-    expect(actorCallCount).toBe(3);
-    expect(result.answer).toBe('forced answer after max turns');
-  });
-
-  it('should send fallback contextData payload when no final()/askClarification() is called', async () => {
-    let responderPrompt = '';
-
-    const testMockAI = new AxMockAIService({
-      features: { functions: false, streaming: false },
-      chatResponse: async (req) => {
-        const systemPrompt = String(req.chatPrompt[0]?.content ?? '');
-
-        if (systemPrompt.includes('You (`executor`)')) {
-          return {
-            results: [
-              {
-                index: 0,
-                content: 'Javascript Code: var step = 1; step',
-                finishReason: 'stop',
-              },
-            ],
-            modelUsage: makeModelUsage(),
-          };
-        }
-
-        if (systemPrompt.includes('Answer Synthesis Agent')) {
-          responderPrompt = String(req.chatPrompt[1]?.content ?? '');
-          return {
-            results: [
-              {
-                index: 0,
-                content: 'Answer: fallback path',
-                finishReason: 'stop',
-              },
-            ],
-            modelUsage: makeModelUsage(),
-          };
-        }
-
-        return {
-          results: [{ index: 0, content: 'fallback', finishReason: 'stop' }],
-          modelUsage: makeModelUsage(),
-        };
-      },
-    });
-
-    const runtime: AxCodeRuntime = {
-      getUsageInstructions: () => '',
-      createSession() {
-        return {
-          execute: async () => 'executed-step',
-          patchGlobals: async () => {},
-          close: () => {},
-        };
-      },
-    };
-
-    const testAgent = agent('context:string, query:string -> answer:string', {
-      ai: testMockAI,
-      contextFields: ['context'],
-      runtime,
-      maxTurns: 1,
-    });
-
-    await testAgent.forward(testMockAI, {
-      context: 'unused',
-      query: 'unused',
-    });
-
-    expect(responderPrompt).toContain('Context Data:');
-    expect(responderPrompt).toContain('"task"');
-    expect(responderPrompt).toContain('Action 1:');
-    expect(responderPrompt).toContain('Evidence summary');
-    expect(responderPrompt).not.toContain('```javascript');
-    expect(responderPrompt).not.toContain('Action Log:');
-    expect(responderPrompt).not.toContain('"type": "final"');
-    expect(responderPrompt).not.toContain('"args":');
-  });
+      };
+      await expect(run()).rejects.toMatchObject({
+        name: 'AxAgentTurnLimitError',
+        stage: 'executor',
+        maxTurns: 3,
+      });
+      expect(executorCalls).toBe(3);
+      expect(responderCalls).toBe(0);
+      expect(program.getState()?.actionLogEntries.at(-1)?.turn).toBe(3);
+    }
+  );
 
   it('should accumulate actionLog across turns', async () => {
     let lastResponderPayload = '';
@@ -3032,7 +2897,7 @@ describe('Actor/Responder execution loop', () => {
               results: [
                 {
                   index: 0,
-                  content: 'Javascript Code: var y = 99; y',
+                  content: 'Javascript Code: triggerError()',
                   finishReason: 'stop',
                 },
               ],
@@ -3083,7 +2948,7 @@ describe('Actor/Responder execution loop', () => {
               );
               return 'done';
             }
-            if (code.includes('triggerError')) {
+            if (code.includes('triggerError') && actorCallCount === 1) {
               throw new Error('Execution timed out');
             }
             return '99';
@@ -3123,7 +2988,7 @@ describe('Actor/Responder execution loop', () => {
       '[TOMBSTONE]: Resolved Error: Execution timed out in turn 2.'
     );
     // The successful turn 2 should still be present
-    expect(thirdActorPrompt).toContain('var y = 99');
+    expect(thirdActorPrompt).toContain('triggerError()');
     expect(events).toContainEqual({
       kind: 'tombstone_created',
       stage: 'executor',
@@ -3163,8 +3028,7 @@ describe('Actor/Responder execution loop', () => {
               results: [
                 {
                   index: 0,
-                  content:
-                    'Javascript Code: const recovered = 7; console.log(recovered)',
+                  content: 'Javascript Code: triggerError()',
                   finishReason: 'stop',
                 },
               ],
@@ -3208,7 +3072,7 @@ describe('Actor/Responder execution loop', () => {
               );
               return 'done';
             }
-            if (code.includes('triggerError')) {
+            if (code.includes('triggerError') && actorCallCount === 1) {
               throw new Error('Execution timed out');
             }
             return '7';
@@ -3244,10 +3108,10 @@ describe('Actor/Responder execution loop', () => {
     expect(thirdActorPrompt).toContain(
       '[TOMBSTONE]: Resolved Error: Execution timed out in turn 2.'
     );
-    expect(thirdActorPrompt).toContain('const recovered = 7');
+    expect(thirdActorPrompt).toContain('triggerError()');
   });
 
-  it('should tombstone a resolved runtime ReferenceError from the default runtime', async () => {
+  it('keeps a runtime ReferenceError visible after an unrelated success', async () => {
     const executorPrompts: string[] = [];
     const events: AxAgentContextEvent[] = [];
     const executorTurns = [
@@ -3295,19 +3159,11 @@ describe('Actor/Responder execution loop', () => {
     expect(executorPrompts[1]).toContain(
       'ReferenceError: brokenHelper is not defined'
     );
-    // ...and once a later turn succeeds, the error turn is tombstoned.
-    const tombstone =
-      '[TOMBSTONE]: Resolved ReferenceError: brokenHelper is not defined in turn 2.';
-    expect(executorPrompts[2]).toContain(tombstone);
-    expect(executorPrompts[2]).not.toContain('Source:');
-    expect(events).toContainEqual({
-      kind: 'tombstone_created',
-      stage: 'executor',
-      turn: 1,
-      resolvedByTurn: 2,
-      source: 'deterministic',
-      summaryChars: tombstone.length,
-    });
+    expect(executorPrompts[2]).toContain(
+      'ReferenceError: brokenHelper is not defined'
+    );
+    expect(executorPrompts[2]).not.toContain('[TOMBSTONE]');
+    expect(events.some((e) => e.kind === 'tombstone_created')).toBe(false);
   });
 
   it('should forward request-level options into tombstone summarizer calls', async () => {
@@ -5168,8 +5024,12 @@ describe('Actor/Responder execution loop', () => {
               return 'done';
             }
             if (code.includes('await db.search(')) {
+              const db = globals?.db as {
+                search: (args: { query: string }) => Promise<unknown>;
+              };
+              const rows = await db.search({ query: 'widgets' });
               hasRows = true;
-              return '[{"id":1}]';
+              return JSON.stringify(rows);
             }
             return 'ok';
           },
@@ -5193,6 +5053,8 @@ describe('Actor/Responder execution loop', () => {
       ai: testMockAI,
       contextFields: ['context'],
       runtime,
+      functions: makeDiscoveryFunctionGroups(),
+      functionDiscovery: false,
       maxTurns: 2,
       contextPolicy: {
         preset: 'adaptive',
@@ -6392,7 +6254,9 @@ describe('Functions as runtime globals', () => {
       maxTurns: 1,
     });
 
-    await testAgent.forward(testMockAI, { query: 'test' });
+    await expect(
+      testAgent.forward(testMockAI, { query: 'test' })
+    ).rejects.toBeInstanceOf(AxAgentTurnLimitError);
 
     expect(functionCalled).toBe(true);
     expect(functionArg).toBe('test');
@@ -6641,6 +6505,10 @@ describe('final()/askClarification() as runtime globals', () => {
         return {
           execute: async (code: string) => {
             if (code.startsWith(AX_HOST_SNIPPET_MARKER)) return 'host-snippet';
+            if (code.includes('final("recovered')) {
+              (globals!.final as (...args: unknown[]) => void)('recovered', {});
+              return 'done';
+            }
             (globals!.final as (...args: unknown[]) => void)();
             return 'unreachable';
           },
@@ -6732,6 +6600,10 @@ describe('final()/askClarification() as runtime globals', () => {
         return {
           execute: async (code: string) => {
             if (code.startsWith(AX_HOST_SNIPPET_MARKER)) return 'host-snippet';
+            if (code.includes('final("recovered')) {
+              (globals!.final as (...args: unknown[]) => void)('recovered', {});
+              return 'done';
+            }
             (globals!.askClarification as (...args: unknown[]) => void)();
             return 'unreachable';
           },
@@ -7507,83 +7379,6 @@ describe('final()/askClarification() as runtime globals', () => {
     ).toThrow(
       'AxCodeSession.patchGlobals() is required to restore AxAgent state'
     );
-  });
-
-  it('should send responder a compact evidence summary when actor exits without final', async () => {
-    let responderPrompt = '';
-
-    const testMockAI = new AxMockAIService({
-      features: { functions: false, streaming: false },
-      chatResponse: async (req) => {
-        const systemPrompt = String(req.chatPrompt[0]?.content ?? '');
-        const userPrompt = String(req.chatPrompt[1]?.content ?? '');
-
-        if (systemPrompt.includes('You (`executor`)')) {
-          return {
-            results: [
-              {
-                index: 0,
-                content:
-                  'Javascript Code: const answer = 42; console.log(answer)',
-                finishReason: 'stop',
-              },
-            ],
-            modelUsage: makeModelUsage(),
-          };
-        }
-
-        if (systemPrompt.includes('Answer Synthesis Agent')) {
-          responderPrompt = userPrompt;
-          return {
-            results: [
-              {
-                index: 0,
-                content: 'Answer: summarized fallback',
-                finishReason: 'stop',
-              },
-            ],
-            modelUsage: makeModelUsage(),
-          };
-        }
-
-        return {
-          results: [{ index: 0, content: 'fallback', finishReason: 'stop' }],
-          modelUsage: makeModelUsage(),
-        };
-      },
-    });
-
-    const runtime: AxCodeRuntime = {
-      getUsageInstructions: () => '',
-      createSession() {
-        return {
-          execute: async (code: string) => {
-            if (code.startsWith(AX_HOST_SNIPPET_MARKER)) return 'host-snippet';
-            if (code.includes('const answer = 42')) {
-              return '42';
-            }
-            return 'ok';
-          },
-          patchGlobals: async () => {},
-          close: () => {},
-        };
-      },
-    };
-
-    const testAgent = agent('query:string -> answer:string', {
-      ai: testMockAI,
-      contextFields: [],
-      runtime,
-      maxTurns: 1,
-      contextPolicy: { preset: 'adaptive' },
-    });
-
-    const result = await testAgent.forward(testMockAI, { query: 'test' });
-
-    expect(result.answer).toBe('summarized fallback');
-    expect(responderPrompt).toContain('Evidence summary');
-    expect(responderPrompt).not.toContain('```javascript');
-    expect(responderPrompt).not.toContain('const answer = 42');
   });
 });
 
@@ -9005,16 +8800,6 @@ describe('axBuildExecutorDefinition', () => {
     );
   });
 
-  it('should render detailed-only anti-pattern examples when promptLevel is detailed', () => {
-    const result = axBuildExecutorDefinition(undefined, [], [], {
-      promptLevel: 'detailed',
-    });
-
-    // Anti-patterns block removed; detailed mode no longer adds it
-    expect(result).not.toContain('### Common Anti-Patterns');
-    expect(result).toContain('How to Work');
-  });
-
   it('should append base definition', () => {
     const result = axBuildExecutorDefinition(
       'You are a helpful assistant.',
@@ -9210,10 +8995,12 @@ describe('RLM llmQuery runtime behavior', () => {
       maxSubAgentCalls: 1,
     });
 
-    await testAgent.forward(testMockAI, {
-      context: 'unused',
-      query: 'unused',
-    });
+    await expect(
+      testAgent.forward(testMockAI, {
+        context: 'unused',
+        query: 'unused',
+      })
+    ).rejects.toBeInstanceOf(AxAgentTurnLimitError);
 
     expect(budgetResult[0]).not.toContain('sub-query budget exhausted');
     expect(budgetResult[1]).toContain('sub-query budget exhausted (1/1)');
@@ -9360,10 +9147,12 @@ describe('RLM llmQuery runtime behavior', () => {
       maxTurns: 1,
     });
 
-    await testAgent.forward(testMockAI, {
-      context: 'unused',
-      query: 'unused',
-    });
+    await expect(
+      testAgent.forward(testMockAI, {
+        context: 'unused',
+        query: 'unused',
+      })
+    ).rejects.toBeInstanceOf(AxAgentTurnLimitError);
 
     expect(batchResult[0]).toBe('ok');
     expect(batchResult[1]).toContain('boom');
@@ -9649,10 +9438,12 @@ describe('RLM llmQuery runtime behavior', () => {
       recursionOptions: {},
     });
 
-    await testAgent.forward(testMockAI, {
-      context: 'unused',
-      query: 'unused',
-    });
+    await expect(
+      testAgent.forward(testMockAI, {
+        context: 'unused',
+        query: 'unused',
+      })
+    ).rejects.toBeInstanceOf(AxAgentTurnLimitError);
 
     expect(llmQueryResult.startsWith('[ERROR]')).toBe(true);
     expect(llmQueryResult).toContain('subquery failed');
@@ -9791,10 +9582,12 @@ describe('RLM llmQuery runtime behavior', () => {
       maxTurns: 1,
     });
 
-    await testAgent.forward(testMockAI, {
-      context: 'unused',
-      query: 'unused',
-    });
+    await expect(
+      testAgent.forward(testMockAI, {
+        context: 'unused',
+        query: 'unused',
+      })
+    ).rejects.toBeInstanceOf(AxAgentTurnLimitError);
 
     expect(llmQueryResult).toBe('sub-lm-answer');
   });
@@ -9912,6 +9705,10 @@ describe('RLM session restart', () => {
         return {
           execute: async (code: string) => {
             if (code.startsWith(AX_HOST_SNIPPET_MARKER)) return 'host-snippet';
+            if (code.includes('final(')) {
+              (globals!.final as (...args: unknown[]) => void)('done', {});
+              return 'done';
+            }
             executeCount++;
             if (executeCount === 1) {
               throw new Error('Execution timed out');
@@ -10004,11 +9801,15 @@ describe('RLM session restart', () => {
     let executeCount = 0;
     const runtime: AxCodeRuntime = {
       getUsageInstructions: () => '',
-      createSession() {
+      createSession(globals) {
         createSessionCount++;
         return {
           execute: async (code: string) => {
             if (code.startsWith(AX_HOST_SNIPPET_MARKER)) return 'host-snippet';
+            if (code.includes('final(')) {
+              (globals!.final as (...args: unknown[]) => void)('done', {});
+              return 'done';
+            }
             executeCount++;
             if (executeCount === 1) {
               throw new Error('Session is closed');
@@ -10016,7 +9817,9 @@ describe('RLM session restart', () => {
             // Retry on new session succeeds
             return 'recovered';
           },
-          patchGlobals: async () => {},
+          patchGlobals: async (patch) => {
+            Object.assign(globals ?? {}, patch);
+          },
           close: () => {},
         };
       },
@@ -11387,16 +11190,7 @@ describe('inputUpdateCallback', () => {
 // ----- executorOptions / responderOptions tests -----
 
 describe('executorOptions / responderOptions', () => {
-  const runtime: AxCodeRuntime = {
-    getUsageInstructions: () => '',
-    createSession() {
-      return {
-        execute: async () => 'ok',
-        patchGlobals: async () => {},
-        close: () => {},
-      };
-    },
-  };
+  const runtime = defaultRuntime;
 
   it('should pass executorOptions to Actor forward calls', async () => {
     let capturedActorModel: string | undefined;
@@ -11696,16 +11490,7 @@ describe('executorOptions / responderOptions', () => {
 });
 
 describe('executorOptions.excludeFields / responderOptions.excludeFields', () => {
-  const runtime: AxCodeRuntime = {
-    getUsageInstructions: () => '',
-    createSession() {
-      return {
-        execute: async () => 'ok',
-        patchGlobals: async () => {},
-        close: () => {},
-      };
-    },
-  };
+  const runtime = defaultRuntime;
 
   it('should strip excludeFields from task-executor inputs', async () => {
     const capturedPrompts: string[] = [];

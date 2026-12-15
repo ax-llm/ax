@@ -207,18 +207,35 @@ module @ax.tool version "0.1" {
       }
       %params_is_string = core.type_is %params type "string"
       core.if %params_is_string {
-        %parsed_params = core.call intrinsic.json.parse(%params)
-        %params = core.let %parsed_params
-      }
-      %params_still_missing = core.call intrinsic.is_none(%params)
-      core.if %params_still_missing {
-        %empty_params = core.map
-        %params = core.let %empty_params
+        %blank = core.call intrinsic.eq(%params, "")
+        core.if %blank {
+          %params = core.map
+        } else {
+          core.try {
+            %params = core.call intrinsic.json.parse_strict(%params)
+          } catch %parse_error {
+            %invalid = core.call intrinsic.error.validation("arguments: Expected valid JSON")
+            core.raise %invalid
+          }
+        }
+      } else {
+        %params_still_missing = core.call intrinsic.is_none(%params)
+        core.if %params_still_missing {
+          %params = core.map
+        }
       }
       core.for %fn in %functions {
         %fn_name = core.get %fn["name"]
         %matches = core.call intrinsic.eq(%fn_name, %name)
         core.if %matches {
+          %schema = core.get %fn["parameters"] default null
+          %feedback = core.call @chat_session_tool_argument_error(%fn_name, %schema, %params)
+          %invalid_call = core.call intrinsic.is_not_none(%feedback)
+          core.if %invalid_call {
+            %text = core.call intrinsic.string.str(%feedback)
+            %invalid = core.call intrinsic.error.validation(%text)
+            core.raise %invalid
+          }
           // As TS, the tool gets the run's extras (see @tool_call_extras).
           %extras = core.call @tool_call_extras(%options, %name)
           %result = core.call intrinsic.tool.invoke(%fn, %params, %extras)
