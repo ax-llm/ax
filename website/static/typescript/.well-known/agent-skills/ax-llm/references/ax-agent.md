@@ -293,6 +293,7 @@ Rules:
 - `selectionCriteria` is optional but useful in discovery mode; it tells the actor when to choose that module.
 - The group's `namespace`, `title`, `selectionCriteria`, and `description` show up in `discover(...)` module docs.
 - `relevanceRanking` (default ON — set `false` to opt out): a deterministic local ranker that injects an advisory `### Likely Relevant` shortlist into the executor turn (dynamic, non-cached field — the cached prompt stays byte-stable). Enabled by default after its A/B gate passed on both small and frontier models and implemented in the generated language ports through AxIR Core. Details in `ax-agent-memory-skills`; outcomes observable via the `relevance_ranking` context event (`ax-agent-observability`).
+- TypeScript can rerank these hints with `agent(signature, { decisionOptions: { ai: decisionModel, mode: 'rank' } })`. Pass one decision service explicitly. Without it, ranking stays local. The model sees bounded task text, module and skill descriptions and memory previews. A second pass can rank tools inside chosen modules. Hints never grant access or execute a tool. Set `relevanceRanking: false` to disable both passes.
 - Add `alwaysInclude: true` to a group when discovery mode is on but the actor should always see that group's full callable definitions inline in the prompt.
 - Keep `functions: [...]` either flat or grouped. Runtime validation rejects mixed plain function entries and group objects.
 - In flat mode, pass `fn(...)` tools and child agents directly.
@@ -674,6 +675,10 @@ Rules:
 - Prefer `.forward(...)` for normal runs and `.streamingForward(...)` only when the caller needs streamed responder output.
 - `setSignature(...)` must preserve configured `contextFields`; it throws if a configured context field is missing from the new signature.
 - Treat low-level optimization component methods as advanced hooks; normal examples should use `agent.optimize(...)` and `agent.applyOptimization(...)`.
+
+## Stage execution in TypeScript
+
+`forward` and `streamingForward` run one AxFlow graph. Inspect `getExecutionPlan({ detail: true })` and observe `onProgress` or `onRun` for paths `root/distiller`, `root/executor` and `root/responder`. A direct response skips the executor. A cancelled stream does not train the context map. Pass `nodeModels` for per-run path overrides. Explicit stage services take priority. For top-level `optimize(agent, options)` execution search, see `ax-agent-optimize`.
 
 ## Tuning Hand-off
 

@@ -1,6 +1,116 @@
 module @ax.flow version "0.1" {
   dialect @ax.flow version "0.1"
 
+  // Only compare measurements on the same population. A missing cost is
+  // never interpreted as a free call when optimizing or bounding price.
+  op ax.flow.semantic @flow_score_status {
+    attr core_kind = "func"
+    attr emit_module = "flow"
+    attr private = true
+    type signature = "(row:json, base:json, field:json, limits:json) -> json"
+    body @entry(%row: json, %base: json, %field: json, %limits: json) {
+      %cases = core.get %row["cases"] default 0
+      %population = core.get %base["cases"] default 0
+      %other = core.call intrinsic.ne(%cases, %population)
+      core.if %other { core.return "invalid" }
+      %none = core.call intrinsic.lte(%cases, 0)
+      core.if %none { core.return "invalid" }
+      %quality = core.get %row["quality"] default -1
+      %tokens = core.get %row["tokens"] default -1
+      %time = core.get %row["p95Ms"] default -1
+      %amount = core.get %row["cost"] default -1
+      %original = core.get %base["quality"] default -1
+      %minimum = core.get %limits["minQuality"] default -1
+      %drop = core.get %limits["maxQualityRegression"] default 1
+      %ms = core.get %limits["maxLatencyMs"] default %time
+      %cost = core.get %limits["maxCost"] default null
+      %priced = core.call intrinsic.is_not_none(%cost)
+      %dollars = core.call intrinsic.eq(%field, "cost")
+      %need_price = core.call intrinsic.or(%priced, %dollars)
+      %negative = core.call intrinsic.lt(%amount, 0)
+      %missing = core.call intrinsic.and(%need_price, %negative)
+      core.if %missing { core.return "invalid" }
+      %bad0 = core.call intrinsic.lt(%quality, 0)
+      core.if %bad0 { core.return "invalid" }
+      %bad1 = core.call intrinsic.gt(%quality, 1)
+      core.if %bad1 { core.return "invalid" }
+      %bad2 = core.call intrinsic.lt(%minimum, 0)
+      core.if %bad2 { core.return "invalid" }
+      %bad3 = core.call intrinsic.gt(%minimum, 1)
+      core.if %bad3 { core.return "invalid" }
+      %bad4 = core.call intrinsic.lt(%tokens, 0)
+      core.if %bad4 { core.return "invalid" }
+      %bad5 = core.call intrinsic.lt(%time, 0)
+      core.if %bad5 { core.return "invalid" }
+      %low = core.call intrinsic.lt(%quality, %minimum)
+      core.if %low { core.return "blocked" }
+      %allowed = core.call intrinsic.add(%quality, %drop)
+      %regression = core.call intrinsic.lt(%allowed, %original)
+      core.if %regression { core.return "blocked" }
+      %slow = core.call intrinsic.gt(%time, %ms)
+      core.if %slow { core.return "blocked" }
+      core.if %priced {
+        %expensive = core.call intrinsic.gt(%amount, %cost)
+        core.if %expensive { core.return "blocked" }
+      }
+      core.return "eligible"
+    }
+  }
+
+  op ax.flow.semantic @flow_select_execution {
+    attr core_kind = "func"
+    attr emit_module = "flow"
+    attr private = true
+    type signature = "(baseline:json, candidates:json, objective:json, constraints:json) -> json"
+    body @entry(%baseline: json, %candidates: json, %objective: json, %constraints: json) {
+      %result = core.map
+      core.set %result["index"] = -1
+      core.set %result["reason"] = "infeasible"
+      %field = core.let %objective
+      %latency = core.call intrinsic.eq(%objective, "latency")
+      core.if %latency { %field = core.let "p95Ms" }
+      %by_cost = core.call intrinsic.eq(%objective, "cost")
+      %by_tokens = core.call intrinsic.eq(%objective, "tokens")
+      %other = core.call intrinsic.or(%by_cost, %by_tokens)
+      %known = core.call intrinsic.or(%latency, %other)
+      %unknown = core.call intrinsic.not(%known)
+      core.if %unknown { core.return %result }
+      %status = core.call @flow_score_status(%baseline, %baseline, %field, %constraints)
+      %invalid = core.call intrinsic.eq(%status, "invalid")
+      core.if %invalid { core.return %result }
+      %found = core.call intrinsic.eq(%status, "eligible")
+      core.if %found { core.set %result["reason"] = "unchanged" }
+      %best = core.get %baseline[%field] default 0
+      %quality = core.get %baseline["quality"] default 0
+      %i = core.let 0
+      core.for %row in %candidates {
+        %verdict = core.call @flow_score_status(%row, %baseline, %field, %constraints)
+        %ok = core.call intrinsic.eq(%verdict, "eligible")
+        core.if %ok {
+          %value = core.get %row[%field] default 0
+          %score = core.get %row["quality"] default 0
+          %cheaper = core.call intrinsic.lt(%value, %best)
+          %tie = core.call intrinsic.eq(%value, %best)
+          %higher = core.call intrinsic.gt(%score, %quality)
+          %wins_tie = core.call intrinsic.and(%tie, %higher)
+          %better = core.call intrinsic.or(%cheaper, %wins_tie)
+          %first = core.call intrinsic.not(%found)
+          %select = core.call intrinsic.or(%first, %better)
+          core.if %select {
+            core.set %result["index"] = %i
+            core.set %result["reason"] = "improved"
+            %best = core.let %value
+            %quality = core.let %score
+            %found = core.let true
+          }
+        }
+        %next = core.call intrinsic.add(%i, 1)
+        %i = core.let %next
+      }
+      core.return %result
+    }
+  }
+
   op ax.flow.semantic @flow_decision_policy {
     attr core_kind = "func"
     attr emit_module = "flow"
@@ -548,6 +658,15 @@ module @ax.flow version "0.1" {
       core.if %controlled {
         core.return %lookup
       }
+      // A per-call assignment must not reuse a result from a different plan.
+      %routes_snake = core.get %opts["node_models"] default null
+      %routes = core.get %opts["nodeModels"] default %routes_snake
+      %routed = core.call intrinsic.is_not_none(%routes)
+      core.if %routed { core.return %lookup }
+      %decisions_snake = core.get %opts["node_decision_models"] default null
+      %decisions = core.get %opts["nodeDecisionModels"] default %decisions_snake
+      %decided = core.call intrinsic.is_not_none(%decisions)
+      core.if %decided { core.return %lookup }
       %cache_fn = core.call intrinsic.flow.caching_function(%opts)
       %no_cache = core.call intrinsic.is_none(%cache_fn)
       core.if %no_cache {
@@ -770,6 +889,40 @@ module @ax.flow version "0.1" {
       }
       %runtime_options = core.call @merge_attributed_options(%runtime_base, %step_options)
       %policy = core.call @flow_decision_policy(%flow, %options)
+      // Use the same absolute node path for model selection and run events.
+      // Service and model pins belong to the program and take precedence.
+      %route_parent_snake = core.get %runtime_base["execution_path"] default "root"
+      %route_parent = core.get %runtime_base["executionPath"] default %route_parent_snake
+      %route_key = core.call intrinsic.string.format("{}/{}", %route_parent, %name)
+      %model_map_snake = core.get %options["node_models"] default %empty_map
+      %model_map = core.get %options["nodeModels"] default %model_map_snake
+      %choice = core.get %model_map[%route_key] default null
+      %decision_map_snake = core.get %options["node_decision_models"] default %empty_map
+      %decision_map = core.get %options["nodeDecisionModels"] default %decision_map_snake
+      %decision = core.get %decision_map[%route_key] default null
+      %has_choice = core.type_is %choice type "string"
+      %has_decision = core.call intrinsic.is_not_none(%decision)
+      %routed = core.call intrinsic.or(%has_choice, %has_decision)
+      core.if %routed {
+        %defaults = core.call intrinsic.flow.generator_options(%program)
+        %generator = core.call intrinsic.is_not_none(%defaults)
+        core.if %generator {
+          %pins = core.call intrinsic.map.merge(%defaults, %step_options)
+          %model_pin = core.get %pins["model"] default null
+          %service_pin = core.get %pins["ai"] default null
+          %free_model = core.call intrinsic.is_none(%model_pin)
+          %free_service = core.call intrinsic.is_none(%service_pin)
+          %free = core.call intrinsic.and(%free_model, %free_service)
+          core.if %free {
+            core.if %has_choice {
+              core.set %runtime_options["model"] = %choice
+              %policy = core.let false
+            } else {
+              %policy = core.let %decision
+            }
+          }
+        }
+      }
       %runtime_options = core.call @flow_decision_options(%program, %state, %step_options, %runtime_options, %policy)
       core.call intrinsic.map.delete(%runtime_options, "decisionModel")
       core.call intrinsic.map.delete(%runtime_options, "decision_model")
@@ -781,9 +934,7 @@ module @ax.flow version "0.1" {
       // As TS's executeNodeProgram, every node runs at <parent>/<node>, with
       // or without a flow control, so a node's own run control reports the
       // node's path; the flow's control, when it has one, goes to the node.
-      %parent_path_snake = core.get %runtime_base["execution_path"] default "root"
-      %parent_path = core.get %runtime_base["executionPath"] default %parent_path_snake
-      %node_path = core.call intrinsic.string.format("{}/{}", %parent_path, %name)
+      %node_path = core.let %route_key
       core.set %runtime_options["execution_path"] = %node_path
       core.set %runtime_options["executionPath"] = %node_path
       %controller = core.get %runtime_base["control"] default null

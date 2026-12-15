@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { summarizeFlowBenchmark } from './flow-benchmark.mjs';
 import { execFileSync } from 'node:child_process';
 import {
   copyFile,
@@ -230,16 +231,27 @@ await rm(generatedContentRoot, { recursive: true, force: true });
 await mkdir(generatedContentRoot, { recursive: true });
 await copyMermaidVendor();
 
-// Render actual offline AxFlow results. The browser only switches views.
-const replay = execFileSync(
-  process.execPath,
-  ['--import=tsx', 'src/examples/ax-flow-policy-replay.ts', '--json'],
-  { cwd: repoRoot, encoding: 'utf8' }
+const flowStudy = summarizeFlowBenchmark(
+  await readJson(path.join(siteRoot, 'static', 'flow-measurements.json'))
 );
 await writeFile(
-  path.join(siteRoot, '.generated', 'flow-replay.json'),
-  JSON.stringify(JSON.parse(replay))
+  path.join(siteRoot, '.generated', 'flow-study.json'),
+  JSON.stringify(flowStudy)
 );
+
+// Render actual offline AxFlow results. The browser only switches views.
+for (const name of ['flow-policy-replay', 'flow-execution']) {
+  const output = execFileSync(
+    process.execPath,
+    ['--import=tsx', `src/examples/ax-${name}.ts`, '--json'],
+    { cwd: repoRoot, encoding: 'utf8' }
+  );
+  const file = name === 'flow-policy-replay' ? 'flow-replay' : name;
+  await writeFile(
+    path.join(siteRoot, '.generated', `${file}.json`),
+    JSON.stringify(JSON.parse(output))
+  );
+}
 
 const siteMap = await readJson(path.join(contentSrcRoot, 'site-map.json'));
 const languages = await readLanguages(siteMap.languages);

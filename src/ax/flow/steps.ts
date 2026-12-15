@@ -91,6 +91,8 @@ export type AxFlowStepMeta =
     };
 
 export interface AxFlowStep {
+  readonly pinned?: boolean;
+  readonly bindings?: Readonly<Record<string, string>>;
   readonly kind: AxFlowStepKind;
   readonly nodeName?: string;
   readonly reads: readonly string[];

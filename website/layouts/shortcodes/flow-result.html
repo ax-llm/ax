@@ -1,0 +1,18 @@
+{{ $study := transform.Unmarshal (readFile ".generated/flow-study.json") }}
+{{ $rows := (index $study.views 0).rows }}
+{{ $base := index $rows 0 }}{{ $guided := index $rows 1 }}
+<div class="plan-home">
+  <div>
+    <p class="home-section-label">Inside an agent</p>
+    <h3>Find the right tool before the first turn.</h3>
+    <p>A ledger agent needs a formula, an account credit and the right lookup. On four test tasks, adding Jev to Luna reduced total tool calls from <strong>{{ $base.tools }} to {{ $guided.tools }}</strong>. Both completed all four tasks correctly.</p>
+    <a href="/building-blocks/workflows/#plans">Compare all five configurations →</a>
+  </div>
+  <figure>
+    <figcaption>Tool calls across four synthetic tasks</figcaption>
+    {{ range first 2 $rows }}
+      <div class="plan-bar"><span>{{ .label }}</span><strong>{{ .tools }}</strong><i style="--fraction:{{ .width }}%" aria-hidden="true"></i></div>
+    {{ end }}
+    <small>Live model calls · One run per task · December 2026</small>
+  </figure>
+</div>

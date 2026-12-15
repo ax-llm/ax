@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { AxMockAIService } from '../ai/mock/api.js';
 import { ai } from '../ai/wrap.js';
 import { axGlobals } from '../dsp/globals.js';
+import { optimize } from '../dsp/optimize.js';
 import { fn } from '../dsp/sig.js';
 import type { AxAgentContextEvent } from './contextEvents.js';
 import { agent } from './index.js';
@@ -88,6 +89,56 @@ function tools() {
     ],
   };
 }
+it('compares advisory and preload modes separately and meters the selector', async () => {
+  const decision = decisions();
+  const primary = new AxMockAIService<string>({
+    features: { functions: false, streaming: false },
+    chatResponse: async ({ chatPrompt }) => {
+      const text = JSON.stringify(chatPrompt);
+      const saved = text.includes('GUIDE_PRIVATE');
+      const tokens = saved ? 5 : 50;
+      return {
+        results: [
+          {
+            index: 0,
+            content: String(chatPrompt[0]?.content).includes('You (')
+              ? 'Javascript Code: await final("answer", {})'
+              : 'Answer: done',
+          },
+        ],
+        modelUsage: {
+          ai: 'mock',
+          model: 'main',
+          tokens: {
+            promptTokens: tokens - 1,
+            completionTokens: 1,
+            totalTokens: tokens,
+          },
+        },
+      };
+    },
+  });
+  const createProgram = () =>
+    agent(signature, { directResponse: 'off', skillsCatalog });
+  const result = await optimize(createProgram(), {
+    ai: primary,
+    decisionModel: decision.model,
+    contextModes: ['rank', 'preload'],
+    createProgram,
+    examples: [{ input: { task } }],
+    validationExamples: [{ input: { task: `${task} Today.` } }],
+    revision: 'settlement-v1',
+    replaySafe: true,
+    budget: { maxEvaluations: 5 },
+    constraints: { minQuality: 1 },
+    objective: 'tokens',
+    metric: (out) => Number(out.answer === 'done'),
+  });
+  expect(result.plan?.physical.default.context).toBe('preload');
+  expect(result.validation?.selected?.tokens).toBe(5 + 5 + 50 + 12);
+  expect(decision.fetch).toHaveBeenCalledTimes(3);
+});
+
 describe('automatic context selection', () => {
   it.each(['forward', 'stream', 'eval'])(
     'preloads selected context once before the first prompt in %s',

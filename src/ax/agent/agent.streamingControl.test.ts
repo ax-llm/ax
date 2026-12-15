@@ -184,14 +184,25 @@ describe('AxAgent.streamingForward under a run control', () => {
       directResponse: 'off',
       maxTurns: 4,
     });
+    const reports: string[] = [];
     for await (const _ of ag.streamingForward(
       ai,
       { question: 'How long do refunds take?' },
-      { control }
+      {
+        control,
+        onRun: (report) => {
+          reports.push(report.status);
+          expect(report.events.at(-1)).toMatchObject({
+            path: 'root/responder',
+            status: 'aborted',
+          });
+        },
+      }
     )) {
       break;
     }
     expect((ag as any).executor._sharedSession).toBeUndefined();
+    expect(reports).toEqual(['aborted']);
     expect((ag as any).distiller._sharedSession).toBeUndefined();
     expect(events).toEqual([
       'started@root',

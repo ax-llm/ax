@@ -8,6 +8,8 @@
 
 The optimizer runs a program against examples, scores predictions, searches for better instructions/demos/component settings, and returns an artifact that can be applied immediately or serialized.
 
+For TypeScript flows and agents, the [two-argument execution search](/typescript/subsystems/flow/#search-for-an-execution-plan) explores which models and steps to run under quality and resource constraints. Use the four-argument `optimize` call on this page for GEPA instruction tuning.
+
 ## What It Does
 
 GEPA explores changes and keeps tradeoffs visible through Pareto-aware results. The convenience helper runs bootstrap demos for small starter sets before GEPA, which gives the optimizer concrete examples to work with.

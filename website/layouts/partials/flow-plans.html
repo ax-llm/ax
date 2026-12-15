@@ -1,0 +1,62 @@
+{{ $study := transform.Unmarshal (readFile ".generated/flow-study.json") }}
+<section class="plan-lab" id="plans" aria-labelledby="plans-title">
+  <p class="product-kicker">Inside AxAgent · TypeScript</p>
+  <h2 id="plans-title">Which steps need the stronger model?</h2>
+  <p>Suppose an agent needs to settle an account. It has to find the right formula, follow every reference in a ledger and subtract a credit exactly once. An answer only passes if the amount is correct and every required entry was read once, in order.</p>
+  <div class="plan-map">
+    <div class="plan-heading"><strong>One agent run</strong><span>Same stages for streaming and regular replies</span></div>
+    <ol>
+      {{ range $i, $stage := $study.stages }}
+      <li><small>0{{ add 1 $i }} · {{ .name }}</small><strong>{{ .action }}</strong><span>{{ .model }}</span></li>
+      {{ end }}
+    </ol>
+    <p>{{ $study.summary }} <a href="#search">How Ax chose the plan ↓</a></p>
+  </div>
+  <div data-plan-chart>
+    <div class="plan-heading">
+      <h3>What changed on fresh tasks?</h3>
+      <div role="group" aria-label="Choose a task length">
+        {{ range $i, $view := $study.views }}<button type="button" data-plan-filter="{{ $i }}" aria-pressed="{{ eq $i 0 }}">{{ .label }}</button>{{ end }}
+      </div>
+    </div>
+    <div aria-live="polite">
+      {{ range $i, $view := $study.views }}
+      <div data-plan-view="{{ $i }}"{{ if $i }} hidden{{ end }}>
+        <p>{{ $view.description }}</p>
+        <div class="flow-comparison" tabindex="0" role="region" aria-label="Recorded benchmark measurements">
+          <table>
+            <caption>{{ $view.cases }} tasks per configuration · Live models on synthetic data · December 15, 2026</caption>
+            <thead><tr><th scope="col">Configuration</th><th scope="col">Passed</th><th scope="col">Tool calls</th><th scope="col">Tokens / task</th><th scope="col">Time / task</th><th scope="col">USD / task</th></tr></thead>
+            <tbody>
+              {{ range $view.rows }}
+                <tr><th scope="row">{{ .label }}</th><td data-label="Passed">{{ .passed }}/{{ $view.cases }}</td>
+                <td data-label="Tool calls"><div class="plan-bar"><strong>{{ .tools }}</strong><i style="--fraction:{{ .width }}%" aria-hidden="true"></i></div></td>
+                <td data-label="Tokens / task">{{ lang.FormatNumber 0 .tokens }}</td><td data-label="Time / task">{{ printf "%.1f" (float .seconds) }} s</td><td data-label="USD / task">{{ .price }}</td></tr>
+              {{ end }}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      {{ end }}
+    </div>
+  </div>
+  <p><strong>Why are there two Luna results?</strong> Ax chose Luna for every stage. We ran the selected plan again on fresh sessions, so its timing and token counts differ from the fixed Luna baseline. Search optimized estimated cost. The selected plan took longer than Astra on these four tasks.</p>
+  <p>Both decision services preloaded the right guide, memory and tool documentation. The agents made 16 tool calls each across all four tasks, exactly the number of ledger reads required. Luna alone made 30. The extra discovery work explains part of the difference in token use.</p>
+  <p class="flow-note">One run per task and configuration. Tool calls include discovery. Time and tokens are means, including decision calls. USD estimates use the Ax model catalog and exclude search costs. Jev pricing was unavailable. This small sample cannot establish a general speedup.</p>
+  <p><a href="https://github.com/ax-llm/ax/tree/main/tools/agentbench#axflow-execution-search">Reproduce the benchmark</a> · <a href="/flow-measurements.json">Inspect the measurements</a></p>
+</section>
+<section class="plan-search" id="search" aria-labelledby="search-title">
+  <p class="product-kicker">From a run to a recommendation</p>
+  <h2 id="search-title">What makes a plan worth keeping?</h2>
+  <ol>
+    <li><strong>Set the boundaries.</strong> Keep the ledger lookup mandatory. Pin a model where necessary. Use fresh, isolated tools for every evaluation so replaying a request cannot move money.</li>
+    <li><strong>Search on examples.</strong> Ax tested {{ $study.trials }} alternative assignments of Luna and Astra across three stages on two training tasks. It ranked passing plans by estimated cost.</li>
+    <li><strong>Validate once.</strong> Test the winning assignment and the original on two unseen tasks. {{ $study.outcome }} The four tasks above were reserved for the final comparison.</li>
+    <li><strong>Choose what to deploy.</strong> Inspect the results and save the plan as JSON. Bind its model names to your services when you apply it. Keep the original agent available for rollback.</li>
+  </ol>
+  <figure class="code-block home-code-block" data-code-block>
+    <figcaption class="code-block-header"><span class="code-block-lang">TypeScript · Search on replay-safe tasks</span><button class="copy-code-button" type="button" data-copy-code aria-label="Copy optimizer example">Copy</button></figcaption>
+    <div class="code-block-body">{{ highlight (readFile "content-src/flow-search.ts") "typescript" "" }}</div>
+  </figure>
+  <p><a href="/typescript/subsystems/flow/#search-for-an-execution-plan">Explore the optimizer API →</a> · <a href="/typescript/examples/flows/#search-for-an-execution-plan">Run the ticket example →</a></p>
+</section>

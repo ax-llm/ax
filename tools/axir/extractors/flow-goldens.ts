@@ -10,6 +10,7 @@ import type {
   AxChatLogEntry,
   AxProgramUsage,
 } from '../../../src/ax/dsp/types.js';
+import { axSelectExecution } from '../../../src/ax/flow/optimization.js';
 import { AxFlowExecutionPlanner } from '../../../src/ax/flow/executionPlanner.js';
 import { executeFlowSteps } from '../../../src/ax/flow/executor.js';
 import { flow } from '../../../src/ax/flow/flow.js';
@@ -265,6 +266,50 @@ const writeExecutionRuntimeFixtures = async () => {
     expected_output: { answer: 'dynamic' },
     expected_request_count: 1,
     expected_request_contains: ['gpt-flow-fixture'],
+  });
+
+  let chosen = '';
+  const named = (key: string) =>
+    new AxMockAIService<string>({
+      chatResponse: async () => {
+        chosen = key;
+        return { results: [{ index: 0, content: 'Answer: dynamic' }] };
+      },
+    });
+  const routed = flow<{ question: string }>()
+    .node('qa', 'question:string -> answer:string')
+    .executeFields('qa', { question: 'question' })
+    .returnsNode('qa');
+  const result = await routed.forward(
+    named('original'),
+    { question: 'dynamic?' },
+    { nodeModels: { 'root/qa': named('ledger-small') } }
+  );
+  if (chosen !== 'ledger-small')
+    throw new Error('Expected the configured service');
+  writeFixture(flowDir, 'node-model-routing.json', {
+    kind: 'flow',
+    name: 'node-model-routing',
+    source: source('node-model-routing', { chosen }),
+    input: { question: 'dynamic?' },
+    steps: [
+      {
+        kind: 'execute',
+        name: 'qa',
+        signature: 'question:string -> answer:string',
+        options: {
+          reads: ['question'],
+          writes: ['qaResult'],
+          isBarrier: false,
+        },
+      },
+    ],
+    returns: { answer: 'answer' },
+    forward_options: { nodeModels: { 'root/qa': chosen } },
+    responses: [{ content: 'Answer: dynamic' }],
+    expected_output: result,
+    expected_request_count: 1,
+    expected_request_contains: [chosen],
   });
 
   const parallelInput = { question: 'parallel?' };
@@ -552,6 +597,51 @@ const writePlanFixtures = () => {
     .map((state) => ({ ...state, shaped: true }))
     .returns((state) => ({ final: String((state as any).draft) }));
 
+  const baseline = { cases: 4, quality: 1, cost: 1, p95Ms: 300, tokens: 60 };
+  const trials = [
+    { ...baseline, cost: 0.05, tokens: 15, quality: 0.8 },
+    { ...baseline, cost: 0.35, p95Ms: 310, tokens: 50 },
+    { ...baseline, cost: 0.6, p95Ms: 230, tokens: 34 },
+  ];
+  const checks = [
+    { objective: 'cost', constraints: { minQuality: 0.95 } },
+    { objective: 'latency', constraints: { minQuality: 1 } },
+    {
+      objective: 'tokens',
+      constraints: { minQuality: 0.75, maxQualityRegression: 0 },
+    },
+    { objective: 'cost', constraints: { minQuality: 1, maxCost: 0.15 } },
+    { objective: 'cost', constraints: { minQuality: 0.9, maxLatencyMs: 280 } },
+    {
+      objective: 'tokens',
+      constraints: { minQuality: 1 },
+      candidates: [{ ...baseline, tokens: 88 }],
+    },
+  ] as const;
+  writeFixture(flowDir, 'plan-execution-selection.json', {
+    kind: 'flow',
+    name: 'plan-execution-selection',
+    operation: 'plan',
+    source: {
+      ...source('plan-execution-selection'),
+      reference: ['src/ax/flow/optimization.ts'],
+    },
+    steps: [{ kind: 'map', name: 'stable', output: { ok: true } }],
+    execution_checks: checks.map((c) => {
+      const candidates = 'candidates' in c ? c.candidates : trials;
+      return {
+        baseline,
+        candidates,
+        ...c,
+        expected: axSelectExecution(
+          baseline,
+          candidates,
+          c.objective,
+          c.constraints
+        ),
+      };
+    }),
+  });
   writeFixture(flowDir, 'plan-barriers.json', {
     kind: 'flow',
     name: 'plan-barriers',

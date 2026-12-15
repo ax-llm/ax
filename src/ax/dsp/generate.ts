@@ -403,6 +403,11 @@ export class AxGen<IN = any, OUT extends AxGenOut = any>
     cloned.streamingFieldProcessors = [...this.streamingFieldProcessors];
     return cloned;
   };
+  /** @internal Constructor model keys are local to their service. */
+  public _hasPinnedModel(): boolean {
+    return this.options?.model !== undefined;
+  }
+
   /** @internal Include changes made through a retained generator reference. */
   public _flowRevision() {
     return [
@@ -504,12 +509,12 @@ export class AxGen<IN = any, OUT extends AxGenOut = any>
   }
 
   private static stableFunctionComponentBase(name: string): string {
-    const normalized = name
-      .trim()
-      .replace(/[^a-zA-Z0-9]+/g, '_')
-      .replace(/^_+|_+$/g, '')
-      .toLowerCase();
-    return normalized || 'tool';
+    return (
+      name
+        .match(/[a-zA-Z0-9]+/g)
+        ?.join('_')
+        .toLowerCase() ?? 'tool'
+    );
   }
 
   private ensureFunctionComponentIds(): void {

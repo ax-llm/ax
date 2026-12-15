@@ -505,6 +505,21 @@ wf.applyOptimization(optimizedProgram);
 For tuning a flow, use top-level `optimize(wf, train, metric, options)` from the
 `ax-gepa` skill. There is no separate `flow.optimize(...)` helper.
 
+## Search execution plans
+
+- Call `optimize(program, options)` with `ai`, `revision`, named `models` and optional `decisionModels`, separate `examples` and `validationExamples` of `{input, expected}`, a 0–1 `metric(prediction, example, reports)`, `objective`, `constraints.minQuality` and `budget.maxEvaluations`. See `src/examples/ax-flow-execution.ts` and `src/examples/typescript/flows/execution-search.ts`.
+- Replace effects with isolated fixtures before setting `replaySafe: true`. The cap counts program executions, including baseline, validation and escalation. A program can make many model calls. Minimize mean `'tokens'`, mean `'cost'` with `price(report)`, or p95 `'latency'`. Optional limits include `maxQualityRegression`, `maxLatencyMs` and `maxCost`.
+- Restrict eligible paths with `paths`. Use `constraints.requiredPaths` for operations required on every run. Pins remain fixed. Item paths use `root/items/{id}/name`. Check `result.trials` and validation coverage before deployment.
+- Supply numeric pre-call `features(input)` to fit a threshold router. Missing or out-of-range values use the original program. For repeatable work, `escalation: { replaySafe: true, accept }` checks the full draft before delivery and retries a rejected draft once on the original. Provider errors propagate. Guarded streams deliver the final result once.
+- Optional `rewrites: { fuse, split, omitOptional }` apply to signature-defined generators with a public contract, `executeFields` mappings and `returnsNode`. Only specify optional input names for reduction. Keep custom callbacks, tools and required effects outside rewrite candidates.
+- Only `status: 'recommended'` provides `result.plan`. Persist the versioned JSON separately from service credentials. Review metadata, then use `axApplyExecutionPlan(program, plan, bindings)`. Bind the same named services, features, guard and revision. Bump the revision when callbacks, models, guards or other opaque behavior changes. No plan is installed automatically.
+
+### Optional decision policies
+
+- `axRerank(decisionModel, query, candidates, { topK, minProbability })` takes unique `{ id, text }` records. It sends text in batches of up to 12 and returns `{ item, probability }` matches. Use `axDecisionChecks(decisionModel, evidence, checks, { minProbability })` for independent boolean questions. A refusal cannot pass a check.
+- In execution search and binding, `decisionModel` is a single optional service. `routing: { path, query, when, minProbability }` maps model names to criteria. A unique passing winner uses its bound service. Ties and no match retain the original route. Search compares that strategy with fixed assignments, including the decision cost.
+- `verification: { evidence, checks, minProbability, onFailure: 'reject' }` blocks an answer unless every check passes. Only use `onFailure: 'escalate', replaySafe: true` when running the program again is safe. The original answer is checked too. Streams buffer until verification succeeds. Model-based checks supplement deterministic validation and permissions. Give the verifier only the required fields. See `src/examples/typescript/flows/decision-checks.ts`.
+
 ## Chat Logs
 
 `AxFlow.getChatLog()` returns a flat `readonly AxChatLogEntry[]` after `forward()`. Each child-node entry is tagged with `entry.name` so callers can filter by node:
@@ -829,3 +844,10 @@ group serially and emit a `flow_parallel_fallback` trace. Each node owns its
 conversation, pending calls, and control path; successful results merge in plan
 order. Native tests and provider-backed `flows/astra_parallel` examples cover
 coordinated overlap. Full session acceptance remains tracked in the AxIR backlog.
+
+### Inspect candidate selection
+
+- Compare measured scores with `axSelectExecution(baseline, candidates, objective, constraints)`. The result has a zero-based `index` and a `reason` of `improved`, `unchanged` or `infeasible`. A negative index keeps the original. Match case counts and provide cost when optimizing or limiting spend.
+- Pass `createProgram(input)` for an independent agent and tool environment per trial. Use `contextModes: ['rank', 'preload']` with one decision service to compare hints and preloading. Do not pin decision options on the source agent for that search. Only a stateless agent with no declared context or distiller configuration may opt into `rewrites.skipDistiller: { stateless: true }`. A restored session keeps its distiller.
+- Use `nodeModels` with absolute paths such as `root/triage` or `root/executor` for a single call. TypeScript takes service objects. Generated packages take model names or router keys. Use `nodeDecisionModels` for decision-compatible flow steps. Keep fixed settings on the step or stage.
+- Inspect `validationReason` and the scores before applying any plan. Keep both the original and the JSON plan so that rollback requires no retraining.

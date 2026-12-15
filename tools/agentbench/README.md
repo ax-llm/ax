@@ -90,3 +90,42 @@ python tools/agentbench/python-recovery.py --live
 ```
 
 This sends paid requests to GPT-6 Luna. The model reads a synthetic meter through the tool's declared `handler`. The check grades the total and the exact sequence of handler calls. In the fourteen-reading case only index 6 should appear twice. Each result is a JSON line. A failed check produces a nonzero exit code.
+
+## AxFlow execution search
+
+Run from the repository root with Node 24, an OpenAI key and a Typesafe key.
+This command sends paid requests to real model providers. The ledger,
+account credits and guides are synthetic. No external money moves.
+
+```sh
+node --env-file=.env --import=tsx tools/agentbench/flow-search.ts --live --with-jev --with-openai-decisions > measurements.jsonl
+```
+
+To run the two parts independently, pass `--baselines` for the four fixed
+configurations and `--optimized-only` for search, validation and a fresh
+run of the selected assignment. Concatenate the output files. Each line is
+a search observation, a selection report or a final test observation.
+Use `node tools/agentbench/record-flow.mjs measurements.jsonl` to export
+the public numeric measurements. Check the findings in the website copy
+against the new sample before replacing a published study.
+
+- Search compares all eight assignments of Astra and Luna to distiller,
+  executor and responder. The reference uses Astra throughout. Each trial
+  gets fresh state. A valid run follows every reference with no invalid
+  calls and returns the exact amount. The executor is mandatory.
+- Train on one single-entry and one seven-entry ledger, then check the
+  original and the winner once each on independent ledgers. No test input
+  is used for model selection. If validation fails, evaluate the original.
+- Run each configuration on four further accounts, two per length. The two
+  decision configurations preload skills, memories and tool docs on Luna.
+  The automatic search changes model assignments only. It can select the
+  same assignment as a fixed baseline. Those are fresh runs, not paired
+  replays of the same responses.
+- Time includes all model and tool calls. Tool counts include discovery.
+  Retries count actor turns reporting an error. Extra context counts
+  irrelevant loaded skills and memory entries. USD estimates use Ax catalog
+  rates for input, output and cached tokens. Unpriced calls leave the total
+  unknown. Search cost is separate from per-task estimates.
+- The test set is small. Provider load, parallel requests and cache hits
+  affect timing and price. Use representative samples and repeated runs
+  before deploying a plan.

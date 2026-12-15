@@ -505,7 +505,7 @@ async function record(name: string, spec: Case): Promise<JsonMap | undefined> {
     : signature;
   const ag = agent(tsSignature, {
     ...(options as object),
-    ai,
+    ...(spec.forward_options?.nodeModels ? {} : { ai }),
     runtime: spec.real_runtime
       ? new AxJSRuntime()
       : scriptedRuntime(spec.runtime_script),
@@ -526,6 +526,26 @@ async function record(name: string, spec: Case): Promise<JsonMap | undefined> {
   );
   if (spec.call_timeout_ms !== undefined) {
     forwardOptions.timeout = spec.call_timeout_ms;
+  }
+  const routedCalls: string[] = [];
+  if (forwardOptions.nodeModels) {
+    const targets = forwardOptions.nodeModels as Record<string, string>;
+    forwardOptions.nodeModels = Object.fromEntries(
+      Object.entries(targets).map(([path, key]) => [
+        path,
+        new Proxy(ai, {
+          get(target, property) {
+            const value = Reflect.get(target, property, target);
+            if (property === 'chat')
+              return (...args: unknown[]) => {
+                routedCalls.push(key);
+                return Reflect.apply(value, target, args);
+              };
+            return typeof value === 'function' ? value.bind(target) : value;
+          },
+        }),
+      ])
+    );
   }
   const turnRecords: JsonMap[] = [];
   if (spec.turn_records || spec.turn_record_error !== undefined) {
@@ -734,6 +754,17 @@ async function record(name: string, spec: Case): Promise<JsonMap | undefined> {
       name: entry.name ?? null,
       stage: entry.stage ?? null,
     }));
+  }
+  if (spec.forward_options?.nodeModels) {
+    const routes = spec.forward_options.nodeModels as Record<string, string>;
+    const keys = chatOptions.map(
+      (o) => routes[`root/${(o.stageIdentity as { stage: string }).stage}`]
+    );
+    if (JSON.stringify(keys) !== JSON.stringify(routedCalls))
+      throw new Error(
+        `${name} did not run requested stages: ${JSON.stringify(routedCalls)}`
+      );
+    fixture.expected_request_contains = routedCalls;
   }
   if (spec.request_contains) {
     fixture.expected_request_contains = spec.request_contains;
@@ -2222,6 +2253,36 @@ const cases: Record<string, Case> = {
   // Every stage model call carries its identity: the distiller's turn, the
   // executor's two turns (the first fails at runtime), then the responder,
   // with the run id the caller put in its usage context.
+  'agent-forward-stage-models': legacyCompletionFixture({
+    kind: 'agent_forward',
+    options: { directResponse: 'off' },
+    forward_options: {
+      nodeModels: {
+        'root/distiller': 'ledger-context',
+        'root/executor': 'ledger-tools',
+        'root/responder': 'ledger-answer',
+      },
+    },
+    responses: [
+      ...playbookActors(),
+      { content: 'Answer: Refunds take 30 days.' },
+    ],
+    runtime_script: playbookRuntime(),
+    stage_identity: true,
+  }),
+  'agent-streaming-forward-stage-models': {
+    options: { directResponse: 'off' },
+    forward_options: {
+      nodeModels: {
+        'root/distiller': 'ledger-context',
+        'root/executor': 'ledger-tools',
+        'root/responder': 'ledger-answer',
+      },
+    },
+    responses: [...playbookActors(), answerStream()],
+    runtime_script: playbookRuntime(),
+    stage_identity: true,
+  },
   'agent-forward-stage-identity': legacyCompletionFixture({
     kind: 'agent_forward',
     options: { directResponse: 'off' },

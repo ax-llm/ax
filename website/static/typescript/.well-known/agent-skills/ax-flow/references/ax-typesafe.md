@@ -80,6 +80,10 @@ Label-only examples are accepted without manufactured distributions. Examples
 containing actual evidence preserve it while omitting runtime-owned result metadata
 from the inference demonstration.
 
+### Batch checks in TypeScript
+
+Use `axRerank(decisionModel, query, [{ id, text }], { topK: 3 })` for relevance ranking with boolean probabilities, and `axDecisionChecks(decisionModel, evidence, { amount: 'Does the total match the receipt?' })` for named checks. Read `status` before `value` and calibrate `minProbability` on independent examples. Only send evidence approved for the provider. See `src/examples/typescript/flows/decision-checks.ts` for a field-level verification example.
+
 ## Boolean and Class Signatures
 
 ```typescript

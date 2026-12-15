@@ -2110,6 +2110,11 @@ public final class Conformance {
     List<Object> flowEvents = new ArrayList<>();
     try {
       AxFlow fl = buildFlow(fixture);
+      for (Object item : Core.asList(fixture.getOrDefault("execution_checks",List.of()))) {
+        var row = Core.asMap(item);
+        var selected = AxFlow.selectExecution(Core.asMap(row.get("baseline")),Core.asList(row.get("candidates")),String.valueOf(row.get("objective")),Core.asMap(row.get("constraints")));
+        assertEqual(selected,row.get("expected"),"execution selection");
+      }
       if (fixture.containsKey("expected_plan")) assertEqual(fl.getPlan(), fixture.get("expected_plan"), "flow plan");
       if (fixture.containsKey("expected_plan_subset")) assertListSubset(fl.getPlan(), fixture.get("expected_plan_subset"), "flow plan");
       if ("plan".equals(fixture.get("operation"))) return;

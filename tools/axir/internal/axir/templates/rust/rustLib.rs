@@ -8266,6 +8266,10 @@ impl AxFlow {
         with_caching_function_binding(Some(caching_function), || self.streaming_forward(client, input, options))
     }
 
+    pub fn select_execution(baseline: &Value, candidates: &Value, objective: &str, constraints: &Value) -> AxResult<Value> {
+        Ok(core_value_to_json(&_flow_select_execution(&[core_value_from_json(baseline), core_value_from_json(candidates), CoreValue::from(objective), core_value_from_json(constraints)])?))
+    }
+
     pub fn get_plan(&self) -> Value {
         let id = core_get(
             &core_get(&self.state, &CoreValue::from("options"), CoreValue::Null),
@@ -13001,6 +13005,12 @@ fn run_flow_fixture(fixture: &Value) -> AxResult<()> {
     if let Some(expected) = fixture.get("expected_node_control_events") {
         let events = Value::Array(node_events.lock().unwrap().clone());
         expect_json_equal("node run control events", &events, expected)?;
+    }
+    if let Some(checks) = fixture.get("execution_checks").and_then(Value::as_array) {
+        for row in checks {
+            let selected = AxFlow::select_execution(&row["baseline"], &row["candidates"], row["objective"].as_str().unwrap_or(""), &row["constraints"])?;
+            expect_json_equal("execution selection", &selected, &row["expected"])?;
+        }
     }
     if let Some(expected) = fixture.get("expected_plan") {
         expect_json_equal("flow plan", actual.get("plan").unwrap_or(&Value::Null), expected)?;

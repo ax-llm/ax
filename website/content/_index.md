@@ -143,7 +143,7 @@ description: "Build AI features and agents in your app with typed model calls, w
 </div>
 <nav class="ticket-next" aria-label="Extend the ticket example">
   <a href="/building-blocks/agents/"><img width="76" height="76" src="/products/agents.webp" alt="" loading="lazy"><span><strong>Add tools →</strong>Let an agent look up the order and check stock.</span></a>
-  <a href="/building-blocks/workflows/"><img width="76" height="76" src="/products/workflows.webp" alt="" loading="lazy"><span><strong>Build a workflow →</strong>Check inventory and the return policy in parallel.</span></a>
+  <a href="/building-blocks/workflows/"><img width="76" height="76" src="/products/workflows.webp" alt="" loading="lazy"><span><strong>Build a workflow →</strong>Compare ways to run the same steps.</span></a>
   <a href="/building-blocks/optimization/"><img width="76" height="76" src="/products/optimization.webp" alt="" loading="lazy"><span><strong>Improve accuracy →</strong>Test delivery promises against real customer requests.</span></a>
 </nav>
 </section>
@@ -290,16 +290,10 @@ description: "Build AI features and agents in your app with typed model calls, w
 <section class="home-section world-flow" aria-labelledby="workflows">
 <div class="home-section-heading">
   <p class="home-section-label">AxFlow</p>
-  <h2 id="workflows">Keep business rules in code.</h2>
-  <p>Let a model read the message. Use ordinary code to decide which orders qualify for a replacement. AxFlow connects those steps and can run independent checks in parallel.</p>
+  <h2 id="workflows">How much work does each request need?</h2>
+  <p>Write the steps once. Keep business rules in code and let AxFlow test different models for each step. A cheaper plan has to earn its place on examples the search has never seen.</p>
 </div>
-<ol class="world-route">
-  <li><strong>AxGen</strong>Extract the order number</li>
-  <li><strong>AxFlow</strong>Check the return policy</li>
-  <li><strong>AxAgent</strong>Find a delivery option</li>
-  <li><strong>AxGen</strong>Draft a reply for approval</li>
-</ol>
-<a href="/typescript/subsystems/flow/" data-home-lang-href="subsystems/flow/">Build a workflow →</a>
+{{< flow-result >}}
 <div class="home-resource-row home-resource-row-tight home-flow-mermaid" id="flows-as-diagrams">
   <div>
     <p class="home-section-label">Flows as diagrams</p>

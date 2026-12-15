@@ -48,3 +48,23 @@ optional factory returns a `Send` closure that constructs the program on its
 worker. The program itself and the existing client trait require no `Send` or
 `Sync` bound. Without a factory, the whole dependency group follows the traced
 serial fallback. Existing `execute` calls with `AxGen` remain compatible.
+
+### Selecting a measured execution plan
+
+`flow_select_execution` compares aggregate scores from an equal number of
+cases. Score fields are `cases`, `quality` in [0, 1], `tokens`, `p95Ms` and
+optional `cost`. Require cost for a cost objective or ceiling. Exclude
+quality regressions beyond the configured allowance, price or latency
+violations and unequal case counts. Compare the objective first and quality
+second. The original wins exact ties. A negative index means keep the
+original or report infeasibility. The caller owns the examples, model
+bindings and isolation. Evaluate the winner and baseline on held-out data
+before applying changes. The TS-derived fixture is
+`ir/conformance/axflow/plan-execution-selection.json`.
+
+For a single call, `nodeModels` maps absolute execution paths to model names
+or router keys. A flow generator can use `nodeDecisionModels` when the
+signature permits it. An explicit model takes precedence. Respect fixed
+assignments on the step and bypass whole-flow caching when routing by path.
+Agent stages use the same `nodeModels` lookup in both delivery modes.
+The TypeScript reference binds services to those keys before execution.

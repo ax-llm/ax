@@ -4501,6 +4501,10 @@ static void run_flow(Value fixture) {
     Value flow_fixture = Core::map_merge(Value::object(), fixture);
     Core::set(flow_fixture, "_node_control", node_control.value());
     AxFlow fl = build_flow(flow_fixture, programs, flows, agents);
+    for (const auto& row : Core::iter(Core::get(fixture, "execution_checks", Value::array()))) {
+      auto selected = AxFlow::select_execution(Core::get(row, "baseline"), Core::get(row, "candidates"), display(Core::get(row, "objective")), Core::get(row, "constraints"));
+      assert_equal(selected, Core::get(row, "expected"), "execution selection");
+    }
     if (!Core::get(fixture, "expected_plan").is_null()) assert_equal(fl.get_plan(), Core::get(fixture, "expected_plan"), "flow plan");
     if (!Core::get(fixture, "expected_plan_subset").is_null()) assert_list_subset(fl.get_plan(), Core::get(fixture, "expected_plan_subset"), "flow plan");
     if (display(Core::get(fixture, "operation", Value(""))) == "plan") return;

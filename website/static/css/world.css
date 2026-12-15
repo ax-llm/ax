@@ -1619,3 +1619,193 @@ section.product-index {
     grid-template-columns: 4rem 1fr 2rem 4.25rem;
   }
 }
+
+.plan-lab, .plan-search {
+  border-block-start: 1px solid var(--line);
+  line-height: 1.6;
+}
+.plan-home, .plan-map {
+  background: color-mix(in srgb, var(--accent) 6%, var(--bg));
+  border-radius: 1.5rem;
+  padding: clamp(1.15rem, 3.5vw, 2.6rem);
+  margin: 2rem 0;
+}
+.plan-home {
+  --accent: light-dark(#734496, #d5adff);
+  display: grid;
+  gap: clamp(1.4rem,4vw,4rem);
+  grid-template-columns: repeat(auto-fit,minmax(min(100%,19rem),1fr));
+  align-items: center;
+}
+.plan-home figure, .plan-map ol {
+  margin: 0;
+}
+.plan-home h3, .plan-heading h3 {
+  font-size: clamp(1.35rem,2.2vw,1.8rem);
+  line-height: 1.2;
+  margin: 0;
+  letter-spacing: -0.035em;
+}
+.plan-home figcaption, .plan-heading > strong {
+  font-weight: 650;
+}
+.plan-home p, .plan-home figure, .plan-lab > p, .plan-search p {
+  max-width: 72ch;
+  line-height: 1.6;
+}
+.plan-home small, .plan-heading > span, .plan-map small {
+  color: var(--muted);
+}
+.plan-home .plan-bar {
+  margin: 1rem 0;
+  font-size: 1rem;
+}
+.plan-bar {
+  display: grid;
+  grid-template-columns: auto auto;
+  align-items: center;
+  gap: .4rem;
+  font-variant-numeric: tabular-nums;
+  min-width: 6rem;
+}
+.plan-bar strong {
+  justify-self: end;
+}
+.plan-bar i {
+  grid-column: 1/-1;
+  display: block;
+  height: .6rem;
+  background: color-mix(in srgb, var(--accent) 12%, var(--panel));
+  border-radius: 1rem;
+}
+.plan-bar i::after {
+  content: "";
+  display: block;
+  height: 100%;
+  width: var(--fraction);
+  background: var(--accent);
+  border-radius: inherit;
+}
+.plan-home .plan-bar + .plan-bar i::after {
+  background: light-dark(#13766d, #64d6ba);
+}
+.plan-heading, .plan-heading [role="group"] {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: .65rem;
+}
+.plan-heading button {
+  font: inherit;
+  color: inherit;
+  border-radius: 2rem;
+  border: 1px solid var(--line-strong);
+  padding: .45rem .95rem;
+  background: var(--panel);
+  cursor: pointer;
+}
+.plan-heading button[aria-pressed="true"] {
+  color: var(--bg);
+  background: var(--accent);
+  border-color: transparent;
+}
+.plan-map ol {
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(3,minmax(0,1fr));
+  gap: 2.5rem;
+  margin: 1.3rem 0;
+  list-style: none;
+}
+.plan-map li {
+  display: grid;
+  justify-items: start;
+  gap: .5rem;
+  padding: 1.15rem;
+  position: relative;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: .85rem;
+}
+.plan-map li:not(:last-child)::after {
+  content: "→";
+  position: absolute;
+  left: 100%;
+  width: 2.5rem;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 1.4rem;
+  text-align: center;
+  color: var(--accent);
+}
+.plan-map li span {
+  background: var(--accent);
+  color: var(--bg);
+  padding: .15rem .65rem;
+  border-radius: .4rem;
+  font-size: .88rem;
+  font-weight: 600;
+}
+.plan-map p {margin-bottom: 0;}
+.plan-search ol { max-width: 75ch; padding-inline-start: 1.5rem; }
+.plan-search li { padding-left:.45rem; margin-bottom:1rem; }
+.plan-search li::marker {color:var(--accent);font-weight:700;}
+.plan-lab .flow-comparison td { font-variant-numeric: tabular-nums; }
+.plan-search .code-block {max-width: 53rem;}
+@media(max-width: 750px) {
+  .plan-map ol {grid-template-columns: 1fr;}
+  .plan-map li:not(:last-child)::after {
+    top:100%;left:50%;height:2.5rem;transform:translateX(-50%) rotate(90deg);
+  }
+}
+.plan-lab .flow-comparison table {
+  display: table;
+  width: 100%;
+  white-space: normal;
+  margin: 0;
+}
+.plan-lab .flow-comparison tbody th {
+  background: none;
+  font: inherit;
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: normal;
+}
+.plan-lab .flow-comparison caption {padding-bottom: .7rem;}
+.plan-lab td .plan-bar {text-align: left;}
+.plan-lab td .plan-bar strong {justify-self:start;}
+@media(max-width: 760px){
+  .plan-lab .flow-comparison {overflow: visible;}
+  .plan-lab .flow-comparison :is(table,caption,tbody) {display:block;min-width:0;}
+  .plan-lab .flow-comparison thead {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+  }
+  .plan-lab .flow-comparison tr {
+    display:grid;
+    grid-template-columns:repeat(3,minmax(0,1fr));
+    border-block-start:1px solid var(--line-strong);
+    padding-block:1rem;
+    gap:.5rem;
+  }
+  .plan-lab .flow-comparison tr > :is(th,td) {
+    display:block;
+    text-align:left;
+    border:0;
+    padding:0;
+    min-width:0;
+    white-space:normal;
+    font-size:.95rem;
+  }
+  .plan-lab .flow-comparison tr > th {grid-column: 1/-1; font-size:1.05rem;}
+  .plan-lab .flow-comparison td[data-label="Tool calls"] {grid-column: span 2;}
+  .plan-lab .flow-comparison td::before {
+    content:attr(data-label);display:block;color:var(--muted);font-size:.78rem;
+  }
+  .plan-lab td .plan-bar {display:flex;}
+  .plan-lab td .plan-bar i {flex:1;}
+}

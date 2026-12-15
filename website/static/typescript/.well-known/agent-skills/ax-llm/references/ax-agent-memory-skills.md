@@ -375,6 +375,12 @@ Rules:
 - Memory hint entries include an ~80-char content snippet; very short memories may be usable from the hint alone without a `recall(...)` (such use is not visible to `onUsedMemories`).
 - Observe outcomes via the `relevance_ranking` context event (see `ax-agent-observability`).
 
+### Optional decision model in TypeScript
+
+Set `decisionOptions: { ai: decisionModel, mode: 'rank' }` on the agent to rerank hints with one service such as Jev or OpenAI Decisions. Ax considers up to four entries per enabled domain, starting with lexical matches. It sends up to 2,048 task characters, module metadata, skill names and descriptions, and memory previews of up to 160 characters. Keep private catalogs local by leaving this option unset. Full skill bodies stay local during ranking.
+
+A second call compares up to 12 tools inside the selected namespaces when there are multiple choices. The shortlist guides the executor. Normal discovery, recall and permissions still apply. The shared advisory deadline defaults to 2,000 ms. Tune it with `relevanceRanking: { decisionTimeoutMs: 1000 }`. On timeout or provider error Ax keeps local hints. A caller cancellation or execution denial still stops the operation.
+
 ## Loaded And Used Tracking
 
 `onLoadedMemories` reports what `recall(...)` loaded. `onLoadedSkills` reports what `discover({ skills })` loaded. To track what the actor says it actually relied on, use `onUsedMemories` / `onUsedSkills`.

@@ -205,7 +205,11 @@ export class ActorAgentRLM<
   private skillsHintEnabled = false;
   private memoriesHintEnabled = false;
   private _relevanceRankingChoice = false;
-  private relevanceRankingOptions: { topK?: number; minScore?: number } = {};
+  private relevanceRankingOptions: {
+    topK?: number;
+    minScore?: number;
+    decisionTimeoutMs?: number;
+  } = {};
   private skillsCatalog?: readonly import('./agentInternal/skillsTypes.js').AxAgentCatalogSkill[];
   private memoriesCatalog?: readonly import('./agentInternal/memoriesTypes.js').AxAgentMemoryResult[];
   private runtimeLanguageName = 'JavaScript';
@@ -489,8 +493,12 @@ export class ActorAgentRLM<
     this.program.setDemos(demos as readonly AxProgramDemos<IN, OUT>[], options);
   }
 
+  private readonly decisionUsage: AxProgramUsage[] = [];
   public getUsage(): readonly AxProgramUsage[] {
-    return (this.actorProgram?.getUsage() as AxProgramUsage[]) ?? [];
+    return [
+      ...((this.actorProgram?.getUsage() as AxProgramUsage[]) ?? []),
+      ...this.decisionUsage,
+    ];
   }
 
   public getChatLog(): readonly AxChatLogEntry[] {
@@ -498,6 +506,7 @@ export class ActorAgentRLM<
   }
 
   public resetUsage() {
+    this.decisionUsage.length = 0;
     this.actorProgram?.resetUsage();
   }
 

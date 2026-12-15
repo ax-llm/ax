@@ -1165,6 +1165,7 @@ import {
   axEventSizeBytes,
   axValidateEventEnvelope,
 } from './event/util.js';
+import { axDecisionChecks, axRerank } from './flow/decisions.js';
 import type { AxFlowStateDependencyAnalysis } from './flow/dependencyAnalyzer.js';
 import {
   type AxFlowAssessment,
@@ -1173,6 +1174,18 @@ import {
   axCompareFlowModels,
   axFlowPolicy,
 } from './flow/evaluation.js';
+import {
+  type AxExecutionBindings,
+  type AxExecutionConstraints,
+  type AxExecutionPlan,
+  type AxExecutionProgram,
+  type AxExecutionRewrite,
+  type AxExecutionRouter,
+  type AxExecutionStrategy,
+  type AxLogicalPlan,
+  axApplyExecutionPlan,
+  axLogicalPlan,
+} from './flow/executionPlan.js';
 import { AxFlow, flow } from './flow/flow.js';
 import {
   type AxFlowBranchEvaluationData,
@@ -1197,6 +1210,14 @@ import {
   type AxFlowMermaidRenderOptions,
 } from './flow/mermaid.js';
 import type { AxFlowMetricsInstruments } from './flow/metrics.js';
+import {
+  type AxExecutionExample,
+  type AxExecutionOptimizationOptions,
+  type AxExecutionOptimizationResult,
+  type AxExecutionScore,
+  axOptimizeExecution,
+  axSelectExecution,
+} from './flow/optimization.js';
 import type {
   AxFlowable,
   AxFlowBindings,
@@ -2060,6 +2081,17 @@ export type {
   AxEvidenceOptions,
   AxExample,
   AxExamples,
+  AxExecutionBindings,
+  AxExecutionConstraints,
+  AxExecutionExample,
+  AxExecutionOptimizationOptions,
+  AxExecutionOptimizationResult,
+  AxExecutionPlan,
+  AxExecutionProgram,
+  AxExecutionRewrite,
+  AxExecutionRouter,
+  AxExecutionScore,
+  AxExecutionStrategy,
   AxExecutorModelPolicy,
   AxExecutorModelPolicyEntry,
   AxField,
@@ -2149,6 +2181,7 @@ export type {
   AxLlmQueryPromptMode,
   AxLoggerData,
   AxLoggerFunction,
+  AxLogicalPlan,
   AxMCPAnnotations,
   AxMCPAppBridgeOptions,
   AxMCPAppContextUpdate,
@@ -2643,6 +2676,7 @@ export {
   axAIWebLLMDefaultConfig,
   axAnalyzeChatPromptRequirements,
   axAnalyzeRequestRequirements,
+  axApplyExecutionPlan,
   axApplyMCPAuthentication,
   axApplyOpenAIChatAudioRequest,
   axAudioFormatFromMimeType,
@@ -2668,6 +2702,7 @@ export {
   axCreateGrokRealtimeApi,
   axCreateJSRuntime,
   axCreateOpenAIRealtimeApi,
+  axDecisionChecks,
   axDefaultFlowLogger,
   axDefaultMetricsConfig,
   axDefaultOptimizerLogger,
@@ -2703,6 +2738,7 @@ export {
   axIsOpenAIChatAudioModel,
   axIsOpenAIRealtimeModel,
   axIsOpenAIRealtimeTranscriptionModel,
+  axLogicalPlan,
   axMapGeminiLiveAudioPart,
   axMapOpenAIChatAudioDelta,
   axMapOpenAIChatAudioResponse,
@@ -2750,8 +2786,10 @@ export {
   axNormalizeTranscriptionResponse,
   axOpenAIChatAudioDefaults,
   axOptimizableValidators,
+  axOptimizeExecution,
   axPlaybookFailureSection,
   axProcessContentForProvider,
+  axRerank,
   axResolveAIProfileFeatures,
   axResolveAIProfileId,
   axResolveGeminiLiveAudioConfig,
@@ -2764,6 +2802,7 @@ export {
   axRuntimePrimitives,
   axScenarios,
   axScoreProvidersForRequest,
+  axSelectExecution,
   axSelectOptimalProvider,
   axSerializeOptimizedProgram,
   axShouldUseGeminiLiveAudio,

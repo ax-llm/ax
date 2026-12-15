@@ -9050,6 +9050,9 @@ Value AxFlow::streaming_forward(AIClient& client, Value values, Value options) {
   return array({object({{"version", Value(1)}, {"index", Value(0)}, {"delta", forward(client, std::move(values), std::move(options))}})});
 }
 
+Value AxFlow::select_execution(Value baseline, Value candidates, const std::string& objective, Value constraints) {
+  return Core::_flow_select_execution(baseline, candidates, Value(objective), constraints);
+}
 Value AxFlow::get_plan() const { return Core::_flow_plan(state_); }
 Value AxFlow::get_traces() const { return Core::get(state_, "traces", Value::array()); }
 Value AxFlow::get_chat_log() const { return Core::get(state_, "chat_log", Value::array()); }

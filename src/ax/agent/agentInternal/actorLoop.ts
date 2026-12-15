@@ -28,6 +28,7 @@ import { buildActorLoopSetup } from './actorLoopSetup.js';
 import { runActorTurn } from './actorLoopTurn.js';
 import { AxAgentTurnLimitError } from './agentStateTypes.js';
 import { newAppendPromptState, resolvePromptLayout } from './appendPrompt.js';
+import { rankAgentCapabilities } from './decisionRanking.js';
 import type { AxAgentFailureReport } from './failureReport.js';
 import { buildFailureReport } from './failureReport.js';
 import { renderGuidanceLog } from './guidanceHelpers.js';
@@ -144,66 +145,65 @@ export async function runActorLoop<IN extends AxGenIn>(
   s._relevanceHintsForTurn = {};
   if (stagePolicy.seesRelevanceHints && s.relevanceHintsEnabled) {
     const rankTask = contextTask(inputState.getNonContextValues());
-    if (s.moduleHintEnabled) {
-      const ranked = rankModules(
-        rankTask,
-        buildModuleRankInputs(s.agentFunctions, s.agentFunctionModuleMetadata),
-        s.relevanceRankingOptions
-      );
-      s._relevanceHintsForTurn.modules = ranked;
+    const loadedMemories = inputState.currentInputs?.memories;
+    const alreadyLoadedIds = new Set(
+      (Array.isArray(loadedMemories) ? loadedMemories : [])
+        .map((m: unknown) =>
+          m && typeof (m as { id?: unknown }).id === 'string'
+            ? ((m as { id: string }).id as string)
+            : undefined
+        )
+        .filter((id): id is string => Boolean(id))
+    );
+    const memories = (
+      (s.memoriesCatalog ?? []) as readonly { id: string; content: string }[]
+    ).filter((m) => !alreadyLoadedIds.has(m.id));
+    const modules = s.moduleHintEnabled
+      ? buildModuleRankInputs(s.agentFunctions, s.agentFunctionModuleMetadata)
+      : [];
+    const skills = s.skillsHintEnabled ? (s.skillsCatalog ?? []) : [];
+    const local = {
+      modules: rankModules(rankTask, modules, s.relevanceRankingOptions),
+      skills: rankCatalogSkills(rankTask, skills, s.relevanceRankingOptions),
+      memories: s.memoriesHintEnabled
+        ? rankCatalogMemories(rankTask, memories, s.relevanceRankingOptions)
+        : [],
+    };
+    const selection =
+      s._sharedSession?.decisionOptions ?? s.options?.decisionOptions;
+    const decisionModel = selection?.mode === 'rank' && selection.ai;
+    const ranked = decisionModel
+      ? await rankAgentCapabilities(decisionModel, rankTask, local, {
+          modules,
+          functions: s.agentFunctions,
+          skills,
+          memories: s.memoriesHintEnabled ? memories : [],
+          topK: s.relevanceRankingOptions?.topK ?? 3,
+          decisionTimeoutMs: s.relevanceRankingOptions?.decisionTimeoutMs,
+          options,
+          abortSignal: effectiveAbortSignal,
+          budget: s.llmQueryBudgetState,
+          recordUsage: (usage) => s.decisionUsage.push(...usage),
+        })
+      : local;
+    s._relevanceHintsForTurn = ranked;
+    for (const [domain, enabled] of [
+      ['modules', s.moduleHintEnabled],
+      ['skills', s.skillsHintEnabled],
+      ['memories', s.memoriesHintEnabled],
+    ] as const) {
+      if (!enabled) continue;
+      const shortlist = ranked[domain].map((r) => ({
+        id: 'namespace' in r ? r.namespace : r.id,
+        score: r.score,
+      }));
       await emitContextEvent(s.onContextEvent, {
         kind: 'relevance_ranking',
         stage: contextStage,
-        domain: 'modules',
+        domain,
         taskChars: rankTask.length,
-        shortlist: ranked.map((r) => ({ id: r.namespace, score: r.score })),
-        suppressed: ranked.length === 0,
-      });
-    }
-    if (s.skillsHintEnabled) {
-      const rankedSkills = rankCatalogSkills(
-        rankTask,
-        s.skillsCatalog ?? [],
-        s.relevanceRankingOptions
-      );
-      s._relevanceHintsForTurn.skills = rankedSkills;
-      await emitContextEvent(s.onContextEvent, {
-        kind: 'relevance_ranking',
-        stage: contextStage,
-        domain: 'skills',
-        taskChars: rankTask.length,
-        shortlist: rankedSkills.map((r) => ({ id: r.id, score: r.score })),
-        suppressed: rankedSkills.length === 0,
-      });
-    }
-    if (s.memoriesHintEnabled) {
-      // Hint only memories not already in scope (preloaded or prior recalls).
-      const loadedMemories = inputState.currentInputs?.memories;
-      const alreadyLoadedIds = new Set(
-        (Array.isArray(loadedMemories) ? loadedMemories : [])
-          .map((m: unknown) =>
-            m && typeof (m as { id?: unknown }).id === 'string'
-              ? ((m as { id: string }).id as string)
-              : undefined
-          )
-          .filter((id): id is string => Boolean(id))
-      );
-      const candidates = (
-        (s.memoriesCatalog ?? []) as readonly { id: string; content: string }[]
-      ).filter((m) => !alreadyLoadedIds.has(m.id));
-      const rankedMemories = rankCatalogMemories(
-        rankTask,
-        candidates,
-        s.relevanceRankingOptions
-      );
-      s._relevanceHintsForTurn.memories = rankedMemories;
-      await emitContextEvent(s.onContextEvent, {
-        kind: 'relevance_ranking',
-        stage: contextStage,
-        domain: 'memories',
-        taskChars: rankTask.length,
-        shortlist: rankedMemories.map((r) => ({ id: r.id, score: r.score })),
-        suppressed: rankedMemories.length === 0,
+        shortlist,
+        suppressed: shortlist.length === 0,
       });
     }
   }

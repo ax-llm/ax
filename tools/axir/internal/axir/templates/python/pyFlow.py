@@ -389,6 +389,10 @@ class AxFlow(AxProgram):
         self.state["demos"] = dict(demos or {})
         return self
 
+    @staticmethod
+    def select_execution(baseline, candidates, objective, constraints):
+        return _flow_select_execution(baseline, candidates, objective, constraints)
+
     def get_plan(self):
         return _flow_plan(self.state)
 

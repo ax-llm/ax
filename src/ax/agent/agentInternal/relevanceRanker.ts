@@ -340,6 +340,7 @@ export function buildModuleRankInputs(
 /** Per-domain shortlists for the advisory `relevanceHints` prompt field. */
 export interface AxRelevanceHints {
   modules?: readonly { namespace: string }[];
+  tools?: readonly string[];
   skills?: readonly { id: string; name: string }[];
   memories?: readonly { id: string; snippet?: string }[];
 }
@@ -356,6 +357,11 @@ export function renderRelevanceHintsMarkdown(
   if (hints.modules && hints.modules.length > 0) {
     sections.push(
       `Modules:\n${hints.modules.map((m) => `- \`${m.namespace}\``).join('\n')}`
+    );
+  }
+  if (hints.tools?.length) {
+    sections.push(
+      `Tools to inspect after discovery\n${hints.tools.join('\n')}`
     );
   }
   if (hints.skills && hints.skills.length > 0) {

@@ -283,9 +283,12 @@ export function createRuntimeExecutionContext(
   s._activeMCPExecutionContext = options?._mcpExecutionContext;
   s._activeEventContext = options?.eventContext;
 
-  const catalog = s.options?.decisionOptions
-    ? { functions: new Map(), modules: new Map() }
-    : undefined;
+  const selection =
+    sharedSession?.decisionOptions ?? s.options?.decisionOptions;
+  const catalog =
+    selection && selection.mode !== 'rank'
+      ? { functions: new Map(), modules: new Map() }
+      : undefined;
   const toolGlobals = s.buildRuntimeGlobals(
     effectiveAbortSignal,
     ai,

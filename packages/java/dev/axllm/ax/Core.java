@@ -47918,8 +47918,27 @@ final class Core {
       forward_options = Core.model_options_for_service(forward_options);
     }
     Object merged = Core.merge_attributed_options(stage_options, forward_options);
+    Object parent_snake = Core.get(forward_options, "execution_path", "root");
+    Object parent = Core.get(forward_options, "executionPath", parent_snake);
+    Object route_path = Core.stringFormat("{}/{}", parent, stage);
+    Object routes_snake = Core.get(forward_options, "node_models", empty_map);
+    Object routes = Core.get(forward_options, "nodeModels", routes_snake);
+    Object choice = Core.get(routes, route_path, null);
+    Object named = Core.typeIs(choice, "string");
+    if (Core.truthy(named)) {
+      Object model_pin = Core.get(stage_options, "model", null);
+      Object service_pin = Core.get(stage_options, "ai", null);
+      Object free_model = Core.isNone(model_pin);
+      Object free_service = Core.isNone(service_pin);
+      Object free = Core.and(free_model, free_service);
+      if (Core.truthy(free)) {
+        Core.set(merged, "model", choice);
+      }
+    }
     Object out = new java.util.LinkedHashMap<String, Object>();
     Object host_keys = new java.util.ArrayList<Object>();
+    Core.append(host_keys, "nodeModels");
+    Core.append(host_keys, "node_models");
     Core.append(host_keys, "executionContext");
     Core.append(host_keys, "inheritedExecutionContext");
     Core.append(host_keys, "mcpExecutionContext");
@@ -53976,16 +53995,79 @@ final class Core {
     return first_mode;
   }
 
-  static Object _flow_decision_policy(Object flow, Object options) {
-    axirCoverageMark("_flow_decision_policy");
-    Object base = Core.get(flow, "options", null);
-    Object global_policy = Core.get(options, "_ax_global_decision", Boolean.FALSE);
-    Object fallback = Core.get(options, "_ax_parent_decision", global_policy);
-    Object configured = Core.get(base, "decision_model", fallback);
-    configured = Core.get(base, "decisionModel", configured);
-    Object selected = Core.get(options, "decision_model", configured);
-    selected = Core.get(options, "decisionModel", selected);
-    return selected;
+  static Object _flow_score_status(Object row, Object base, Object field, Object limits) {
+    axirCoverageMark("_flow_score_status");
+    Object cases = Core.get(row, "cases", 0);
+    Object population = Core.get(base, "cases", 0);
+    Object other = Core.ne(cases, population);
+    if (Core.truthy(other)) {
+      return "invalid";
+    }
+    Object none = Core.lte(cases, 0);
+    if (Core.truthy(none)) {
+      return "invalid";
+    }
+    Object quality = Core.get(row, "quality", -1);
+    Object tokens = Core.get(row, "tokens", -1);
+    Object time = Core.get(row, "p95Ms", -1);
+    Object amount = Core.get(row, "cost", -1);
+    Object original = Core.get(base, "quality", -1);
+    Object minimum = Core.get(limits, "minQuality", -1);
+    Object drop = Core.get(limits, "maxQualityRegression", 1);
+    Object ms = Core.get(limits, "maxLatencyMs", time);
+    Object cost = Core.get(limits, "maxCost", null);
+    Object priced = Core.isNotNone(cost);
+    Object dollars = Core.eq(field, "cost");
+    Object need_price = Core.or(priced, dollars);
+    Object negative = Core.lt(amount, 0);
+    Object missing = Core.and(need_price, negative);
+    if (Core.truthy(missing)) {
+      return "invalid";
+    }
+    Object bad0 = Core.lt(quality, 0);
+    if (Core.truthy(bad0)) {
+      return "invalid";
+    }
+    Object bad1 = Core.gt(quality, 1);
+    if (Core.truthy(bad1)) {
+      return "invalid";
+    }
+    Object bad2 = Core.lt(minimum, 0);
+    if (Core.truthy(bad2)) {
+      return "invalid";
+    }
+    Object bad3 = Core.gt(minimum, 1);
+    if (Core.truthy(bad3)) {
+      return "invalid";
+    }
+    Object bad4 = Core.lt(tokens, 0);
+    if (Core.truthy(bad4)) {
+      return "invalid";
+    }
+    Object bad5 = Core.lt(time, 0);
+    if (Core.truthy(bad5)) {
+      return "invalid";
+    }
+    Object low = Core.lt(quality, minimum);
+    if (Core.truthy(low)) {
+      return "blocked";
+    }
+    Object allowed = Core.add(quality, drop);
+    Object regression = Core.lt(allowed, original);
+    if (Core.truthy(regression)) {
+      return "blocked";
+    }
+    Object slow = Core.gt(time, ms);
+    if (Core.truthy(slow)) {
+      return "blocked";
+    }
+    if (Core.truthy(priced)) {
+      Object expensive = Core.gt(amount, cost);
+      if (Core.truthy(expensive)) {
+        return "blocked";
+      }
+    }
+    return "eligible";
   }
 
   static Object _program_descriptor(Object kind, Object id, Object metadata) {
@@ -54001,6 +54083,124 @@ final class Core {
     Core.set(out, "id", id);
     Core.set(out, "metadata", meta);
     return out;
+  }
+
+  static Object _program_trace_event(Object program_id, Object kind, Object payload) {
+    axirCoverageMark("_program_trace_event");
+    Object empty_map = new java.util.LinkedHashMap<String, Object>();
+    Object payload_missing = Core.isNone(payload);
+    Object data = payload;
+    if (Core.truthy(payload_missing)) {
+      data = empty_map;
+    }
+    Object event = new java.util.LinkedHashMap<String, Object>();
+    Core.set(event, "programId", program_id);
+    Core.set(event, "kind", kind);
+    Core.set(event, "payload", data);
+    return event;
+  }
+
+  static Object _program_child_component_prefix(Object owner, Object node) {
+    axirCoverageMark("_program_child_component_prefix");
+    Object path = Core.stringFormat("{}.{}::", owner, node);
+    return path;
+  }
+
+  static Object _flow_select_execution(Object baseline, Object candidates, Object objective, Object constraints) {
+    axirCoverageMark("_flow_select_execution");
+    Object result = new java.util.LinkedHashMap<String, Object>();
+    Core.set(result, "index", -1);
+    Core.set(result, "reason", "infeasible");
+    Object field = objective;
+    Object latency = Core.eq(objective, "latency");
+    if (Core.truthy(latency)) {
+      field = "p95Ms";
+    }
+    Object by_cost = Core.eq(objective, "cost");
+    Object by_tokens = Core.eq(objective, "tokens");
+    Object other = Core.or(by_cost, by_tokens);
+    Object known = Core.or(latency, other);
+    Object unknown = Core.not(known);
+    if (Core.truthy(unknown)) {
+      return result;
+    }
+    Object status = Core._flow_score_status(baseline, baseline, field, constraints);
+    Object invalid = Core.eq(status, "invalid");
+    if (Core.truthy(invalid)) {
+      return result;
+    }
+    Object found = Core.eq(status, "eligible");
+    if (Core.truthy(found)) {
+      Core.set(result, "reason", "unchanged");
+    }
+    Object best = Core.get(baseline, field, 0);
+    Object quality = Core.get(baseline, "quality", 0);
+    Object i = 0;
+    for (Object row : Core.iter(candidates)) {
+      Object verdict = Core._flow_score_status(row, baseline, field, constraints);
+      Object ok = Core.eq(verdict, "eligible");
+      if (Core.truthy(ok)) {
+        Object value = Core.get(row, field, 0);
+        Object score = Core.get(row, "quality", 0);
+        Object cheaper = Core.lt(value, best);
+        Object tie = Core.eq(value, best);
+        Object higher = Core.gt(score, quality);
+        Object wins_tie = Core.and(tie, higher);
+        Object better = Core.or(cheaper, wins_tie);
+        Object first = Core.not(found);
+        Object select = Core.or(first, better);
+        if (Core.truthy(select)) {
+          Core.set(result, "index", i);
+          Core.set(result, "reason", "improved");
+          best = value;
+          quality = score;
+          found = Boolean.TRUE;
+        }
+      }
+      Object next = Core.add(i, 1);
+      i = next;
+    }
+    return result;
+  }
+
+  static Object _program_prefix_component(Object component, Object owner, Object node) {
+    axirCoverageMark("_program_prefix_component");
+    Object empty_map = new java.util.LinkedHashMap<String, Object>();
+    Object child = Core.mapMerge(empty_map, component);
+    Object child_owner = Core.stringFormat("{}.{}", owner, node);
+    Object child_id = Core.get(component, "id", "");
+    Object prefixed_id = Core.stringFormat("{}::{}", child_owner, child_id);
+    Core.set(child, "owner", child_owner);
+    Core.set(child, "id", prefixed_id);
+    return child;
+  }
+
+  static Object _program_slice_component_map(Object component_map, Object prefix) {
+    axirCoverageMark("_program_slice_component_map");
+    Object out = new java.util.LinkedHashMap<String, Object>();
+    Object keys = Core.mapKeys(component_map);
+    for (Object key : Core.iter(keys)) {
+      Object matches = Core.stringStartsWith(key, prefix);
+      if (Core.truthy(matches)) {
+        Object prefix_len = Core.len(prefix);
+        Object short_key = Core.stringSlice(key, prefix_len);
+        Object value = Core.get(component_map, key, null);
+        Core.set(out, short_key, value);
+      }
+    }
+    return out;
+  }
+
+  static Object _flow_decision_policy(Object flow, Object options) {
+    axirCoverageMark("_flow_decision_policy");
+    Object base = Core.get(flow, "options", null);
+    Object global_policy = Core.get(options, "_ax_global_decision", Boolean.FALSE);
+    Object fallback = Core.get(options, "_ax_parent_decision", global_policy);
+    Object configured = Core.get(base, "decision_model", fallback);
+    configured = Core.get(base, "decisionModel", configured);
+    Object selected = Core.get(options, "decision_model", configured);
+    selected = Core.get(options, "decisionModel", selected);
+    return selected;
   }
 
   static Object _flow_decision_options(Object program, Object state, Object node, Object runtime, Object policy) {
@@ -54151,55 +54351,6 @@ final class Core {
       return routed;
     }
     return runtime;
-  }
-
-  static Object _program_trace_event(Object program_id, Object kind, Object payload) {
-    axirCoverageMark("_program_trace_event");
-    Object empty_map = new java.util.LinkedHashMap<String, Object>();
-    Object payload_missing = Core.isNone(payload);
-    Object data = payload;
-    if (Core.truthy(payload_missing)) {
-      data = empty_map;
-    }
-    Object event = new java.util.LinkedHashMap<String, Object>();
-    Core.set(event, "programId", program_id);
-    Core.set(event, "kind", kind);
-    Core.set(event, "payload", data);
-    return event;
-  }
-
-  static Object _program_child_component_prefix(Object owner, Object node) {
-    axirCoverageMark("_program_child_component_prefix");
-    Object path = Core.stringFormat("{}.{}::", owner, node);
-    return path;
-  }
-
-  static Object _program_prefix_component(Object component, Object owner, Object node) {
-    axirCoverageMark("_program_prefix_component");
-    Object empty_map = new java.util.LinkedHashMap<String, Object>();
-    Object child = Core.mapMerge(empty_map, component);
-    Object child_owner = Core.stringFormat("{}.{}", owner, node);
-    Object child_id = Core.get(component, "id", "");
-    Object prefixed_id = Core.stringFormat("{}::{}", child_owner, child_id);
-    Core.set(child, "owner", child_owner);
-    Core.set(child, "id", prefixed_id);
-    return child;
-  }
-
-  static Object _program_slice_component_map(Object component_map, Object prefix) {
-    axirCoverageMark("_program_slice_component_map");
-    Object out = new java.util.LinkedHashMap<String, Object>();
-    Object keys = Core.mapKeys(component_map);
-    for (Object key : Core.iter(keys)) {
-      Object matches = Core.stringStartsWith(key, prefix);
-      if (Core.truthy(matches)) {
-        Object prefix_len = Core.len(prefix);
-        Object short_key = Core.stringSlice(key, prefix_len);
-        Object value = Core.get(component_map, key, null);
-        Core.set(out, short_key, value);
-      }
-    }
-    return out;
   }
 
   static Object _flow_factory(Object options) {
@@ -54539,6 +54690,18 @@ final class Core {
     if (Core.truthy(controlled)) {
       return lookup;
     }
+    Object routes_snake = Core.get(opts, "node_models", null);
+    Object routes = Core.get(opts, "nodeModels", routes_snake);
+    Object routed = Core.isNotNone(routes);
+    if (Core.truthy(routed)) {
+      return lookup;
+    }
+    Object decisions_snake = Core.get(opts, "node_decision_models", null);
+    Object decisions = Core.get(opts, "nodeDecisionModels", decisions_snake);
+    Object decided = Core.isNotNone(decisions);
+    if (Core.truthy(decided)) {
+      return lookup;
+    }
     Object cache_fn = Core.flowCachingFunction(opts);
     Object no_cache = Core.isNone(cache_fn);
     if (Core.truthy(no_cache)) {
@@ -54724,6 +54887,39 @@ final class Core {
     }
     Object runtime_options = Core.merge_attributed_options(runtime_base, step_options);
     Object policy = Core._flow_decision_policy(flow, options);
+    Object route_parent_snake = Core.get(runtime_base, "execution_path", "root");
+    Object route_parent = Core.get(runtime_base, "executionPath", route_parent_snake);
+    Object route_key = Core.stringFormat("{}/{}", route_parent, name);
+    Object model_map_snake = Core.get(options, "node_models", empty_map);
+    Object model_map = Core.get(options, "nodeModels", model_map_snake);
+    Object choice = Core.get(model_map, route_key, null);
+    Object decision_map_snake = Core.get(options, "node_decision_models", empty_map);
+    Object decision_map = Core.get(options, "nodeDecisionModels", decision_map_snake);
+    Object decision = Core.get(decision_map, route_key, null);
+    Object has_choice = Core.typeIs(choice, "string");
+    Object has_decision = Core.isNotNone(decision);
+    Object routed = Core.or(has_choice, has_decision);
+    if (Core.truthy(routed)) {
+      Object defaults = Core.flowGeneratorOptions(program);
+      Object generator = Core.isNotNone(defaults);
+      if (Core.truthy(generator)) {
+        Object pins = Core.mapMerge(defaults, step_options);
+        Object model_pin = Core.get(pins, "model", null);
+        Object service_pin = Core.get(pins, "ai", null);
+        Object free_model = Core.isNone(model_pin);
+        Object free_service = Core.isNone(service_pin);
+        Object free = Core.and(free_model, free_service);
+        if (Core.truthy(free)) {
+          if (Core.truthy(has_choice)) {
+            Core.set(runtime_options, "model", choice);
+            policy = Boolean.FALSE;
+          }
+          if (!Core.truthy(has_choice)) {
+            policy = decision;
+          }
+        }
+      }
+    }
     runtime_options = Core._flow_decision_options(program, state, step_options, runtime_options, policy);
     Core.mapDelete(runtime_options, "decisionModel");
     Core.mapDelete(runtime_options, "decision_model");
@@ -54732,9 +54928,7 @@ final class Core {
     Object policy_text = Core.jsonStableStringify(policy);
     Object child_scope = Core.stringFormat("{}:{}:{}", namespace, name, policy_text);
     Core.set(runtime_options, "_ax_flow_scope", child_scope);
-    Object parent_path_snake = Core.get(runtime_base, "execution_path", "root");
-    Object parent_path = Core.get(runtime_base, "executionPath", parent_path_snake);
-    Object node_path = Core.stringFormat("{}/{}", parent_path, name);
+    Object node_path = route_key;
     Core.set(runtime_options, "execution_path", node_path);
     Core.set(runtime_options, "executionPath", node_path);
     Object controller = Core.get(runtime_base, "control", null);

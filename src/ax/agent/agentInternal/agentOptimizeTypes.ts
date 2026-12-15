@@ -344,7 +344,9 @@ export type AxAgentOptions<IN extends AxGenIn = AxGenIn> = Omit<
    * and the model may still choose anything. Pass an object to tune `topK`
    * (default 3) / `minScore` (default 0.08).
    */
-  relevanceRanking?: boolean | { topK?: number; minScore?: number };
+  relevanceRanking?:
+    | boolean
+    | { topK?: number; minScore?: number; decisionTimeoutMs?: number };
 
   /**
    * Optional skills search callback. When set, the executor runtime gains a
@@ -537,9 +539,14 @@ export type AxAgentOptions<IN extends AxGenIn = AxGenIn> = Omit<
    * Opt in to preloading skills, memories and tool documentation. At most once
    * per forward this service receives bounded task text, catalog metadata and
    * short memory excerpts. Selection consumes one maxSubAgentCalls slot.
+   * Use mode 'rank' for advisory hints instead. This takes up to two slots
+   * to narrow tool choices by namespace, without loading catalog content.
    * Manual discovery stays available throughout the run.
    */
-  decisionOptions?: Readonly<{ ai: Readonly<AxAIService> }>;
+  decisionOptions?: Readonly<{
+    ai: Readonly<AxAIService>;
+    mode?: 'preload' | 'rank';
+  }>;
   /**
    * Forward options for the **context distiller** stage. Configures the
    * REPL/turn loop and forward-to-LLM options for the context-understanding
@@ -565,41 +572,25 @@ export type AxAgentOptions<IN extends AxGenIn = AxGenIn> = Omit<
   bubbleErrors?: ReadonlyArray<new (...args: any[]) => Error>;
 };
 
-/**
- * Per-stage forward options. Used by `contextOptions`, `executorOptions`, and
- * `responderOptions` — one shape, three peers, one per pipeline stage.
- */
-/**
- * Forward options for `AxAgent.forward(...)`. Extends the dsp-layer
- * `AxProgramForwardOptionsWithModels` with agent-specific knobs that only
- * make sense at the agent boundary (currently `skills` for one-shot
- * preloading). Forward-time `skills` merge on top of init-time `skills`
- * (forward overrides by id).
- */
+type AgentRunOptions<T extends Readonly<AxAIService>> = Pick<
+  import('../../flow/types.js').AxFlowForwardOptions<T>,
+  'onRun' | 'onProgress' | 'nodeModels'
+> & {
+  /** Forward-time skills override initial skills by ID for this run only. */
+  skills?: readonly import('./skillsTypes.js').AxAgentSkillResult[];
+  onUsedMemories?: import('./memoriesTypes.js').AxAgentUsedMemoriesCallback;
+  onUsedSkills?: import('./skillsTypes.js').AxAgentUsedSkillsCallback;
+  /** Each model call in order, including its input, output and acceptance. */
+  onTurnRecord?: import('./turnRecords.js').AxAgentTurnRecordCallback;
+};
+
 export type AxAgentForwardOptions<T extends Readonly<AxAIService>> =
-  AxProgramForwardOptionsWithModels<T> & {
-    skills?: readonly import('./skillsTypes.js').AxAgentSkillResult[];
-    onUsedMemories?: import('./memoriesTypes.js').AxAgentUsedMemoriesCallback;
-    onUsedSkills?: import('./skillsTypes.js').AxAgentUsedSkillsCallback;
-    /**
-     * Called once per model call the agent makes, in call order, with exactly
-     * what the model was given and wrote and whether Ax took the reply.
-     */
-    onTurnRecord?: import('./turnRecords.js').AxAgentTurnRecordCallback;
-  };
+  AxProgramForwardOptionsWithModels<T> & AgentRunOptions<T>;
 
 export type AxAgentStreamingForwardOptions<T extends Readonly<AxAIService>> =
-  AxProgramStreamingForwardOptionsWithModels<T> & {
-    skills?: readonly import('./skillsTypes.js').AxAgentSkillResult[];
-    onUsedMemories?: import('./memoriesTypes.js').AxAgentUsedMemoriesCallback;
-    onUsedSkills?: import('./skillsTypes.js').AxAgentUsedSkillsCallback;
-    /**
-     * Called once per model call the agent makes, in call order, with exactly
-     * what the model was given and wrote and whether Ax took the reply.
-     */
-    onTurnRecord?: import('./turnRecords.js').AxAgentTurnRecordCallback;
-  };
+  AxProgramStreamingForwardOptionsWithModels<T> & AgentRunOptions<T>;
 
+/** Per-stage overrides for contextOptions, executorOptions and responderOptions. */
 export type AxStageOptions = Partial<
   Omit<AxProgramForwardOptions<string>, 'functions'> & {
     description?: string;

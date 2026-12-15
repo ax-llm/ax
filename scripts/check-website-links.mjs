@@ -806,9 +806,21 @@ function collectQualityFailures(rel, html, failures) {
       if (!html.includes(item)) failures.push(`${rel}: missing ${item}`);
     }
     if (product === 'workflows') {
+      for (const hook of [
+        'data-plan-chart',
+        '/flow-measurements.json',
+        'root/executor',
+        'Luna + Jev',
+        'Luna + OpenAI Decisions',
+      ]) {
+        if (!html.includes(hook))
+          failures.push(`${rel} missing workflow measurement ${hook}`);
+      }
       for (const i of ['0', '1', '2']) {
         if (
           !hasAttributeValue(html, 'input', 'value', i) ||
+          !hasAttributeValue(html, 'button', 'data-plan-filter', i) ||
+          !hasAttributeValue(html, 'div', 'data-plan-view', i) ||
           !hasAttributeValue(html, 'div', 'data-policy', i)
         ) {
           failures.push(`${rel}: missing rule or results for replay ${i}`);

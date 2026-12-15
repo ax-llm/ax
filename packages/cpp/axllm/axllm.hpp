@@ -1740,13 +1740,15 @@ struct Core {
   static Value _agent_context_field_inline_value(Value value, Value config);
   static Value _agent_add_inline_context_values(Value state, Value values, Value context);
   static Value _agent_context_field_prompt_mode(Value state, Value name, Value value, Value mode);
-  static Value _flow_decision_policy(Value flow, Value options);
+  static Value _flow_score_status(Value row, Value base, Value field, Value limits);
   static Value _program_descriptor(Value kind, Value id, Value metadata);
-  static Value _flow_decision_options(Value program, Value state, Value node, Value runtime, Value policy);
   static Value _program_trace_event(Value program_id, Value kind, Value payload);
   static Value _program_child_component_prefix(Value owner, Value node);
+  static Value _flow_select_execution(Value baseline, Value candidates, Value objective, Value constraints);
   static Value _program_prefix_component(Value component, Value owner, Value node);
   static Value _program_slice_component_map(Value component_map, Value prefix);
+  static Value _flow_decision_policy(Value flow, Value options);
+  static Value _flow_decision_options(Value program, Value state, Value node, Value runtime, Value policy);
   static Value _flow_factory(Value options);
   static Value _flow_step(Value kind, Value name, Value program, Value options);
   static Value _flow_add_step(Value flow, Value step);
@@ -2696,6 +2698,7 @@ class AxFlow : public AxProgram {
   AxFlow& set_tracer(std::shared_ptr<AxTracer> tracer);
   AxFlow& set_meter(std::shared_ptr<AxMeter> meter);
   Value streaming_forward(AIClient& client, Value values, Value options = Value::object());
+  static Value select_execution(Value baseline, Value candidates, const std::string& objective, Value constraints);
   Value get_plan() const;
   Value get_traces() const;
   Value get_chat_log() const;

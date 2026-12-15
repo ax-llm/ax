@@ -23,6 +23,13 @@ const createMockTransport = () => {
   return mockTransport;
 };
 
+it('preserves internal underscores and defaults empty client names', () => {
+  const namespace = (value: string) =>
+    new AxMCPClient(createMockTransport(), { namespace: value }).getNamespace();
+  expect(namespace('___ hello__world-v2 __')).toBe('hello__world_v2');
+  expect(namespace('_'.repeat(10000))).toBe('mcp');
+});
+
 // Fake transport for testing
 class FakeTransport {
   sendResponses: Record<string, AxMCPJSONRPCResponse<unknown>> = {};

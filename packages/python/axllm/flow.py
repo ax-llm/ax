@@ -407,6 +407,10 @@ class AxFlow(AxProgram):
         self.state["demos"] = dict(demos or {})
         return self
 
+    @staticmethod
+    def select_execution(baseline, candidates, objective, constraints):
+        return _flow_select_execution(baseline, candidates, objective, constraints)
+
     def get_plan(self):
         return _flow_plan(self.state)
 
@@ -713,16 +717,93 @@ def _core_program_signature(program):
 
 
 # BEGIN AXIR CORE EMITTED FUNCTIONS
-def _flow_decision_policy(flow: Any, options: Any) -> Any:
-    _core_coverage_mark("_flow_decision_policy")
-    base = _core_get(flow, "options", None)
-    global_policy = _core_get(options, "_ax_global_decision", False)
-    fallback = _core_get(options, "_ax_parent_decision", global_policy)
-    configured = _core_get(base, "decision_model", fallback)
-    configured = _core_get(base, "decisionModel", configured)
-    selected = _core_get(options, "decision_model", configured)
-    selected = _core_get(options, "decisionModel", selected)
-    return selected
+def _flow_score_status(row: Any, base: Any, field: Any, limits: Any) -> Any:
+    _core_coverage_mark("_flow_score_status")
+    cases = _core_get(row, "cases", 0)
+    population = _core_get(base, "cases", 0)
+    other = _core_ne(cases, population)
+    if other:
+        return "invalid"
+    else:
+        pass
+    none = _core_lte(cases, 0)
+    if none:
+        return "invalid"
+    else:
+        pass
+    quality = _core_get(row, "quality", -1)
+    tokens = _core_get(row, "tokens", -1)
+    time = _core_get(row, "p95Ms", -1)
+    amount = _core_get(row, "cost", -1)
+    original = _core_get(base, "quality", -1)
+    minimum = _core_get(limits, "minQuality", -1)
+    drop = _core_get(limits, "maxQualityRegression", 1)
+    ms = _core_get(limits, "maxLatencyMs", time)
+    cost = _core_get(limits, "maxCost", None)
+    priced = _core_is_not_none(cost)
+    dollars = _core_eq(field, "cost")
+    need_price = _core_or(priced, dollars)
+    negative = _core_lt(amount, 0)
+    missing = _core_and(need_price, negative)
+    if missing:
+        return "invalid"
+    else:
+        pass
+    bad0 = _core_lt(quality, 0)
+    if bad0:
+        return "invalid"
+    else:
+        pass
+    bad1 = _core_gt(quality, 1)
+    if bad1:
+        return "invalid"
+    else:
+        pass
+    bad2 = _core_lt(minimum, 0)
+    if bad2:
+        return "invalid"
+    else:
+        pass
+    bad3 = _core_gt(minimum, 1)
+    if bad3:
+        return "invalid"
+    else:
+        pass
+    bad4 = _core_lt(tokens, 0)
+    if bad4:
+        return "invalid"
+    else:
+        pass
+    bad5 = _core_lt(time, 0)
+    if bad5:
+        return "invalid"
+    else:
+        pass
+    low = _core_lt(quality, minimum)
+    if low:
+        return "blocked"
+    else:
+        pass
+    allowed = _core_add(quality, drop)
+    regression = _core_lt(allowed, original)
+    if regression:
+        return "blocked"
+    else:
+        pass
+    slow = _core_gt(time, ms)
+    if slow:
+        return "blocked"
+    else:
+        pass
+    if priced:
+        expensive = _core_gt(amount, cost)
+        if expensive:
+            return "blocked"
+        else:
+            pass
+    else:
+        pass
+    return "eligible"
 
 
 def _program_descriptor(kind: str, id: str, metadata: Any) -> Any:
@@ -739,6 +820,130 @@ def _program_descriptor(kind: str, id: str, metadata: Any) -> Any:
     out["id"] = id
     out["metadata"] = meta
     return out
+
+
+def _program_trace_event(program_id: str, kind: str, payload: Any) -> Any:
+    _core_coverage_mark("_program_trace_event")
+    empty_map = {}
+    payload_missing = _core_is_none(payload)
+    data = payload
+    if payload_missing:
+        data = empty_map
+    else:
+        pass
+    event = {}
+    event["programId"] = program_id
+    event["kind"] = kind
+    event["payload"] = data
+    return event
+
+
+def _program_child_component_prefix(owner: str, node: str) -> str:
+    _core_coverage_mark("_program_child_component_prefix")
+    path = _core_string_format("{}.{}::", owner, node)
+    return path
+
+
+def _flow_select_execution(baseline: Any, candidates: Any, objective: Any, constraints: Any) -> Any:
+    _core_coverage_mark("_flow_select_execution")
+    result = {}
+    result["index"] = -1
+    result["reason"] = "infeasible"
+    field = objective
+    latency = _core_eq(objective, "latency")
+    if latency:
+        field = "p95Ms"
+    else:
+        pass
+    by_cost = _core_eq(objective, "cost")
+    by_tokens = _core_eq(objective, "tokens")
+    other = _core_or(by_cost, by_tokens)
+    known = _core_or(latency, other)
+    unknown = _core_not(known)
+    if unknown:
+        return result
+    else:
+        pass
+    status = _flow_score_status(baseline, baseline, field, constraints)
+    invalid = _core_eq(status, "invalid")
+    if invalid:
+        return result
+    else:
+        pass
+    found = _core_eq(status, "eligible")
+    if found:
+        result["reason"] = "unchanged"
+    else:
+        pass
+    best = _core_get(baseline, field, 0)
+    quality = _core_get(baseline, "quality", 0)
+    i = 0
+    for row in candidates:
+        verdict = _flow_score_status(row, baseline, field, constraints)
+        ok = _core_eq(verdict, "eligible")
+        if ok:
+            value = _core_get(row, field, 0)
+            score = _core_get(row, "quality", 0)
+            cheaper = _core_lt(value, best)
+            tie = _core_eq(value, best)
+            higher = _core_gt(score, quality)
+            wins_tie = _core_and(tie, higher)
+            better = _core_or(cheaper, wins_tie)
+            first = _core_not(found)
+            select = _core_or(first, better)
+            if select:
+                result["index"] = i
+                result["reason"] = "improved"
+                best = value
+                quality = score
+                found = True
+            else:
+                pass
+        else:
+            pass
+        next = _core_add(i, 1)
+        i = next
+    return result
+
+
+def _program_prefix_component(component: Any, owner: str, node: str) -> Any:
+    _core_coverage_mark("_program_prefix_component")
+    empty_map = {}
+    child = _core_map_merge(empty_map, component)
+    child_owner = _core_string_format("{}.{}", owner, node)
+    child_id = _core_get(component, "id", "")
+    prefixed_id = _core_string_format("{}::{}", child_owner, child_id)
+    child["owner"] = child_owner
+    child["id"] = prefixed_id
+    return child
+
+
+def _program_slice_component_map(component_map: Any, prefix: str) -> Any:
+    _core_coverage_mark("_program_slice_component_map")
+    out = {}
+    keys = _core_map_keys(component_map)
+    for key in keys:
+        matches = _core_string_starts_with(key, prefix)
+        if matches:
+            prefix_len = _core_len(prefix)
+            short_key = _core_string_slice(key, prefix_len)
+            value = _core_get(component_map, key, None)
+            out[short_key] = value
+        else:
+            pass
+    return out
+
+
+def _flow_decision_policy(flow: Any, options: Any) -> Any:
+    _core_coverage_mark("_flow_decision_policy")
+    base = _core_get(flow, "options", None)
+    global_policy = _core_get(options, "_ax_global_decision", False)
+    fallback = _core_get(options, "_ax_parent_decision", global_policy)
+    configured = _core_get(base, "decision_model", fallback)
+    configured = _core_get(base, "decisionModel", configured)
+    selected = _core_get(options, "decision_model", configured)
+    selected = _core_get(options, "decisionModel", selected)
+    return selected
 
 
 def _flow_decision_options(program: Any, state: Any, node: Any, runtime: Any, policy: Any) -> Any:
@@ -898,56 +1103,6 @@ def _flow_decision_options(program: Any, state: Any, node: Any, runtime: Any, po
     else:
         pass
     return runtime
-
-
-def _program_trace_event(program_id: str, kind: str, payload: Any) -> Any:
-    _core_coverage_mark("_program_trace_event")
-    empty_map = {}
-    payload_missing = _core_is_none(payload)
-    data = payload
-    if payload_missing:
-        data = empty_map
-    else:
-        pass
-    event = {}
-    event["programId"] = program_id
-    event["kind"] = kind
-    event["payload"] = data
-    return event
-
-
-def _program_child_component_prefix(owner: str, node: str) -> str:
-    _core_coverage_mark("_program_child_component_prefix")
-    path = _core_string_format("{}.{}::", owner, node)
-    return path
-
-
-def _program_prefix_component(component: Any, owner: str, node: str) -> Any:
-    _core_coverage_mark("_program_prefix_component")
-    empty_map = {}
-    child = _core_map_merge(empty_map, component)
-    child_owner = _core_string_format("{}.{}", owner, node)
-    child_id = _core_get(component, "id", "")
-    prefixed_id = _core_string_format("{}::{}", child_owner, child_id)
-    child["owner"] = child_owner
-    child["id"] = prefixed_id
-    return child
-
-
-def _program_slice_component_map(component_map: Any, prefix: str) -> Any:
-    _core_coverage_mark("_program_slice_component_map")
-    out = {}
-    keys = _core_map_keys(component_map)
-    for key in keys:
-        matches = _core_string_starts_with(key, prefix)
-        if matches:
-            prefix_len = _core_len(prefix)
-            short_key = _core_string_slice(key, prefix_len)
-            value = _core_get(component_map, key, None)
-            out[short_key] = value
-        else:
-            pass
-    return out
 
 
 def _flow_factory(options: Any) -> Any:
@@ -1298,6 +1453,20 @@ def _flow_cache_lookup_impl(flow: Any, values: Any, options: Any) -> Any:
         return lookup
     else:
         pass
+    routes_snake = _core_get(opts, "node_models", None)
+    routes = _core_get(opts, "nodeModels", routes_snake)
+    routed = _core_is_not_none(routes)
+    if routed:
+        return lookup
+    else:
+        pass
+    decisions_snake = _core_get(opts, "node_decision_models", None)
+    decisions = _core_get(opts, "nodeDecisionModels", decisions_snake)
+    decided = _core_is_not_none(decisions)
+    if decided:
+        return lookup
+    else:
+        pass
     cache_fn = _core_flow_caching_function(opts)
     no_cache = _core_is_none(cache_fn)
     if no_cache:
@@ -1480,6 +1649,40 @@ def _flow_prepare_program_node(flow: Any, step: Any, client: Any, state: Any, op
         pass
     runtime_options = merge_attributed_options(runtime_base, step_options)
     policy = _flow_decision_policy(flow, options)
+    route_parent_snake = _core_get(runtime_base, "execution_path", "root")
+    route_parent = _core_get(runtime_base, "executionPath", route_parent_snake)
+    route_key = _core_string_format("{}/{}", route_parent, name)
+    model_map_snake = _core_get(options, "node_models", empty_map)
+    model_map = _core_get(options, "nodeModels", model_map_snake)
+    choice = _core_get(model_map, route_key, None)
+    decision_map_snake = _core_get(options, "node_decision_models", empty_map)
+    decision_map = _core_get(options, "nodeDecisionModels", decision_map_snake)
+    decision = _core_get(decision_map, route_key, None)
+    has_choice = _core_type_is(choice, "string")
+    has_decision = _core_is_not_none(decision)
+    routed = _core_or(has_choice, has_decision)
+    if routed:
+        defaults = _core_flow_generator_options(program)
+        generator = _core_is_not_none(defaults)
+        if generator:
+            pins = _core_map_merge(defaults, step_options)
+            model_pin = _core_get(pins, "model", None)
+            service_pin = _core_get(pins, "ai", None)
+            free_model = _core_is_none(model_pin)
+            free_service = _core_is_none(service_pin)
+            free = _core_and(free_model, free_service)
+            if free:
+                if has_choice:
+                    runtime_options["model"] = choice
+                    policy = False
+                else:
+                    policy = decision
+            else:
+                pass
+        else:
+            pass
+    else:
+        pass
     runtime_options = _flow_decision_options(program, state, step_options, runtime_options, policy)
     _core_map_delete(runtime_options, "decisionModel")
     _core_map_delete(runtime_options, "decision_model")
@@ -1488,9 +1691,7 @@ def _flow_prepare_program_node(flow: Any, step: Any, client: Any, state: Any, op
     policy_text = _core_json_stable_stringify(policy)
     child_scope = _core_string_format("{}:{}:{}", namespace, name, policy_text)
     runtime_options["_ax_flow_scope"] = child_scope
-    parent_path_snake = _core_get(runtime_base, "execution_path", "root")
-    parent_path = _core_get(runtime_base, "executionPath", parent_path_snake)
-    node_path = _core_string_format("{}/{}", parent_path, name)
+    node_path = route_key
     runtime_options["execution_path"] = node_path
     runtime_options["executionPath"] = node_path
     controller = _core_get(runtime_base, "control", None)

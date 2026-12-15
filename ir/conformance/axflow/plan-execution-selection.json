@@ -1,0 +1,252 @@
+{
+  "kind": "flow",
+  "name": "plan-execution-selection",
+  "operation": "plan",
+  "source": {
+    "tsDerived": true,
+    "extractor": "tools/axir/extractors/flow-goldens.ts",
+    "reference": ["src/ax/flow/optimization.ts"],
+    "name": "plan-execution-selection",
+    "observed": {}
+  },
+  "steps": [
+    {
+      "kind": "map",
+      "name": "stable",
+      "output": {
+        "ok": true
+      }
+    }
+  ],
+  "execution_checks": [
+    {
+      "baseline": {
+        "cases": 4,
+        "quality": 1,
+        "cost": 1,
+        "p95Ms": 300,
+        "tokens": 60
+      },
+      "candidates": [
+        {
+          "cases": 4,
+          "quality": 0.8,
+          "cost": 0.05,
+          "p95Ms": 300,
+          "tokens": 15
+        },
+        {
+          "cases": 4,
+          "quality": 1,
+          "cost": 0.35,
+          "p95Ms": 310,
+          "tokens": 50
+        },
+        {
+          "cases": 4,
+          "quality": 1,
+          "cost": 0.6,
+          "p95Ms": 230,
+          "tokens": 34
+        }
+      ],
+      "objective": "cost",
+      "constraints": {
+        "minQuality": 0.95
+      },
+      "expected": {
+        "index": 1,
+        "reason": "improved"
+      }
+    },
+    {
+      "baseline": {
+        "cases": 4,
+        "quality": 1,
+        "cost": 1,
+        "p95Ms": 300,
+        "tokens": 60
+      },
+      "candidates": [
+        {
+          "cases": 4,
+          "quality": 0.8,
+          "cost": 0.05,
+          "p95Ms": 300,
+          "tokens": 15
+        },
+        {
+          "cases": 4,
+          "quality": 1,
+          "cost": 0.35,
+          "p95Ms": 310,
+          "tokens": 50
+        },
+        {
+          "cases": 4,
+          "quality": 1,
+          "cost": 0.6,
+          "p95Ms": 230,
+          "tokens": 34
+        }
+      ],
+      "objective": "latency",
+      "constraints": {
+        "minQuality": 1
+      },
+      "expected": {
+        "index": 2,
+        "reason": "improved"
+      }
+    },
+    {
+      "baseline": {
+        "cases": 4,
+        "quality": 1,
+        "cost": 1,
+        "p95Ms": 300,
+        "tokens": 60
+      },
+      "candidates": [
+        {
+          "cases": 4,
+          "quality": 0.8,
+          "cost": 0.05,
+          "p95Ms": 300,
+          "tokens": 15
+        },
+        {
+          "cases": 4,
+          "quality": 1,
+          "cost": 0.35,
+          "p95Ms": 310,
+          "tokens": 50
+        },
+        {
+          "cases": 4,
+          "quality": 1,
+          "cost": 0.6,
+          "p95Ms": 230,
+          "tokens": 34
+        }
+      ],
+      "objective": "tokens",
+      "constraints": {
+        "minQuality": 0.75,
+        "maxQualityRegression": 0
+      },
+      "expected": {
+        "index": 2,
+        "reason": "improved"
+      }
+    },
+    {
+      "baseline": {
+        "cases": 4,
+        "quality": 1,
+        "cost": 1,
+        "p95Ms": 300,
+        "tokens": 60
+      },
+      "candidates": [
+        {
+          "cases": 4,
+          "quality": 0.8,
+          "cost": 0.05,
+          "p95Ms": 300,
+          "tokens": 15
+        },
+        {
+          "cases": 4,
+          "quality": 1,
+          "cost": 0.35,
+          "p95Ms": 310,
+          "tokens": 50
+        },
+        {
+          "cases": 4,
+          "quality": 1,
+          "cost": 0.6,
+          "p95Ms": 230,
+          "tokens": 34
+        }
+      ],
+      "objective": "cost",
+      "constraints": {
+        "minQuality": 1,
+        "maxCost": 0.15
+      },
+      "expected": {
+        "index": -1,
+        "reason": "infeasible"
+      }
+    },
+    {
+      "baseline": {
+        "cases": 4,
+        "quality": 1,
+        "cost": 1,
+        "p95Ms": 300,
+        "tokens": 60
+      },
+      "candidates": [
+        {
+          "cases": 4,
+          "quality": 0.8,
+          "cost": 0.05,
+          "p95Ms": 300,
+          "tokens": 15
+        },
+        {
+          "cases": 4,
+          "quality": 1,
+          "cost": 0.35,
+          "p95Ms": 310,
+          "tokens": 50
+        },
+        {
+          "cases": 4,
+          "quality": 1,
+          "cost": 0.6,
+          "p95Ms": 230,
+          "tokens": 34
+        }
+      ],
+      "objective": "cost",
+      "constraints": {
+        "minQuality": 0.9,
+        "maxLatencyMs": 280
+      },
+      "expected": {
+        "index": 2,
+        "reason": "improved"
+      }
+    },
+    {
+      "baseline": {
+        "cases": 4,
+        "quality": 1,
+        "cost": 1,
+        "p95Ms": 300,
+        "tokens": 60
+      },
+      "candidates": [
+        {
+          "cases": 4,
+          "quality": 1,
+          "cost": 1,
+          "p95Ms": 300,
+          "tokens": 88
+        }
+      ],
+      "objective": "tokens",
+      "constraints": {
+        "minQuality": 1
+      },
+      "expected": {
+        "index": -1,
+        "reason": "unchanged"
+      }
+    }
+  ]
+}

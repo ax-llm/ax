@@ -1,0 +1,54 @@
+{
+  "kind": "flow",
+  "name": "node-model-routing",
+  "source": {
+    "tsDerived": true,
+    "extractor": "tools/axir/extractors/flow-goldens.ts",
+    "reference": [
+      "src/ax/flow/flow.ts",
+      "src/ax/flow/steps.ts",
+      "src/ax/flow/executor.ts",
+      "src/ax/flow/executionPlanner.ts",
+      "src/ax/flow/mermaid.ts",
+      "src/ax/flow/dependencyAnalyzer.ts",
+      "src/ax/dsp/program.ts"
+    ],
+    "name": "node-model-routing",
+    "observed": {
+      "chosen": "ledger-small"
+    }
+  },
+  "input": {
+    "question": "dynamic?"
+  },
+  "steps": [
+    {
+      "kind": "execute",
+      "name": "qa",
+      "signature": "question:string -> answer:string",
+      "options": {
+        "reads": ["question"],
+        "writes": ["qaResult"],
+        "isBarrier": false
+      }
+    }
+  ],
+  "returns": {
+    "answer": "answer"
+  },
+  "forward_options": {
+    "nodeModels": {
+      "root/qa": "ledger-small"
+    }
+  },
+  "responses": [
+    {
+      "content": "Answer: dynamic"
+    }
+  ],
+  "expected_output": {
+    "answer": "dynamic"
+  },
+  "expected_request_count": 1,
+  "expected_request_contains": ["ledger-small"]
+}

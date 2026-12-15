@@ -10530,8 +10530,25 @@ module @ax.agent version "0.1" {
         %forward_options = core.call @model_options_for_service(%forward_options)
       }
       %merged = core.call @merge_attributed_options(%stage_options, %forward_options)
+      %parent_snake = core.get %forward_options["execution_path"] default "root"
+      %parent = core.get %forward_options["executionPath"] default %parent_snake
+      %route_path = core.call intrinsic.string.format("{}/{}", %parent, %stage)
+      %routes_snake = core.get %forward_options["node_models"] default %empty_map
+      %routes = core.get %forward_options["nodeModels"] default %routes_snake
+      %choice = core.get %routes[%route_path] default null
+      %named = core.type_is %choice type "string"
+      core.if %named {
+        %model_pin = core.get %stage_options["model"] default null
+        %service_pin = core.get %stage_options["ai"] default null
+        %free_model = core.call intrinsic.is_none(%model_pin)
+        %free_service = core.call intrinsic.is_none(%service_pin)
+        %free = core.call intrinsic.and(%free_model, %free_service)
+        core.if %free { core.set %merged["model"] = %choice }
+      }
       %out = core.map
       %host_keys = core.list
+      core.append %host_keys, "nodeModels"
+      core.append %host_keys, "node_models"
       core.append %host_keys, "executionContext"
       core.append %host_keys, "inheritedExecutionContext"
       core.append %host_keys, "mcpExecutionContext"

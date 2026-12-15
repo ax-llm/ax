@@ -2104,6 +2104,9 @@ def _run_flow(fixture):
     control_events = []
     try:
         fl = _build_flow(fixture)
+        for row in fixture.get("execution_checks", []):
+            selected = fl.select_execution(row["baseline"], row["candidates"], row["objective"], row["constraints"])
+            _assert_equal(selected, row["expected"], "execution selection")
         if "expected_plan" in fixture:
             _assert_equal(fl.get_plan(), fixture["expected_plan"], "flow plan")
         if "expected_plan_subset" in fixture:
