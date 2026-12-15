@@ -1,6 +1,7 @@
 // Paid, synthetic, end-to-end evaluation. See README.md for flags and scoring.
 import { readFileSync } from 'node:fs';
 import {
+  type AxAgentOptions,
   AxAIOpenAIModel,
   agent,
   ai,
@@ -9,12 +10,15 @@ import {
   fn,
 } from '../../src/ax/index.js';
 
-type Mode = 'luna' | 'jev' | 'review';
+type Arm = {
+  mode: string;
+  decisionOptions?: AxAgentOptions['decisionOptions'];
+};
 type Family = 'tickets' | 'notices' | 'harder';
 type Fixture = {
   policy: string;
   question: string;
-  labels: string[];
+  choices: Record<string, string>;
   rows: [string, string][];
 };
 
@@ -40,13 +44,21 @@ const jev =
   withJev && TYPESAFE_API_KEY
     ? ai({ name: 'typesafe', apiKey: TYPESAFE_API_KEY })
     : undefined;
+const openaiDecisions = flags.has('--with-openai-decisions')
+  ? ai({
+      name: 'openai-decisions',
+      apiKey: OPENAI_API_KEY,
+      config: { model: AxAIOpenAIModel.GPT6Luna },
+    })
+  : undefined;
 const calls = new Map<
   string,
-  { model: string; input: number; output: number }[]
+  { provider: string; model: string; input: number; output: number }[]
 >();
-axGlobals.onUsage = ({ context, model, tokens }) => {
+axGlobals.onUsage = ({ context, ai: provider, model, tokens }) => {
   if (context?.runId)
     calls.get(context.runId)?.push({
+      provider,
       model,
       input:
         tokens.promptTokens +
@@ -56,10 +68,12 @@ axGlobals.onUsage = ({ context, model, tokens }) => {
     });
 };
 
-async function run(family: Family, seed: number, mode: Mode) {
-  const runId = [family, seed, mode].join('/');
-  calls.set(runId, []);
-  const { rows, policy, question, labels: allowed } = fixtures[family];
+async function run(
+  family: Family,
+  seed: number,
+  { mode, decisionOptions }: Arm
+) {
+  const { rows, policy, question, choices } = fixtures[family];
   // Odd strides permute these power-of-two fixtures. Keep original indices for grading.
   const n = seed === 3 ? 1 : rows.length;
   const ids = Array.from(
@@ -67,6 +81,55 @@ async function run(family: Family, seed: number, mode: Mode) {
     (_, i) => ([17, 11, 31, 7][seed]! * i + [3, 13, 9, 17][seed]!) % rows.length
   );
   const input = ids.map((id) => rows[id]![0]);
+  // Isolate provider quality by keeping both the question and labels fixed.
+  if (fixed && decisionOptions) {
+    const program = agent('payload:json -> answer:string', {
+      contextFields: ['payload'],
+      decisionOptions,
+    });
+    const payload = {
+      items: input,
+      question: `${policy} ${question}`,
+      choices,
+    };
+    const start = Date.now();
+    let bad: number[] | undefined;
+    let error: string | undefined;
+    try {
+      const result = await program.test(
+        'const labels=await llmDecide(inputs.payload); await final("done",{labels})',
+        { payload },
+        { ai: luna, abortSignal: AbortSignal.timeout(65000) }
+      );
+      if (typeof result === 'string' || result.type !== 'final')
+        throw new Error('Expected labels');
+      const labels = (result.args[1] as { labels?: unknown })?.labels;
+      if (!Array.isArray(labels) || labels.length !== n)
+        throw new Error('Incomplete batch');
+      bad = ids.filter((id, i) => labels[i] !== rows[id]![1]);
+    } catch (e) {
+      error = e instanceof Error ? e.name : 'unknown';
+    }
+    const valid = bad?.length === 0;
+    console.log(
+      JSON.stringify({
+        family,
+        seed,
+        mode,
+        n,
+        ms: Date.now() - start,
+        bad,
+        valid,
+        error,
+      })
+    );
+    if (!valid) process.exitCode = 1;
+    return;
+  }
+
+  const runId = [family, seed, mode].join('/');
+  calls.set(runId, []);
+  const allowed = Object.keys(choices);
   let offset = 0;
   let invalid = 0;
   let writes = 0;
@@ -119,10 +182,7 @@ async function run(family: Family, seed: number, mode: Mode) {
     'task:string -> count:number "The count from the save receipt."',
     {
       functions: [read, save],
-      decisionOptions:
-        mode !== 'luna' && jev
-          ? { ai: jev, reviewBelow: mode === 'review' ? 0.95 : 0 }
-          : undefined,
+      decisionOptions,
       functionDiscovery: false,
       maxTurns: 16,
       maxSubAgentCalls: 8,
@@ -181,8 +241,37 @@ async function run(family: Family, seed: number, mode: Mode) {
 }
 
 const hard = flags.has('--harder');
-const modes: Mode[] = withJev ? ['luna', 'jev', 'review'] : ['luna'];
-const seeds = hard ? [0, 1, 2] : flags.has('--short') ? [3] : [0, 1, 3];
+const fixed = flags.has('--fixed');
+const modes: Arm[] = fixed ? [] : [{ mode: 'luna' }];
+const providers = [
+  { mode: 'jev', reviewMode: 'review', service: jev },
+  {
+    mode: 'openai-decisions',
+    reviewMode: 'openai-review',
+    service: openaiDecisions,
+  },
+];
+for (const { mode, service } of providers) {
+  if (service) modes.push({ mode, decisionOptions: { ai: service } });
+}
+if (!flags.has('--no-review')) {
+  for (const { reviewMode, service } of providers) {
+    if (service)
+      modes.push({
+        mode: reviewMode,
+        decisionOptions: { ai: service, reviewBelow: 0.95 },
+      });
+  }
+}
+if (!modes.length)
+  throw new Error('--fixed requires --with-jev or --with-openai-decisions.');
+const seeds = hard
+  ? [0, 1, 2]
+  : flags.has('--short')
+    ? [3]
+    : fixed
+      ? [0, 1]
+      : [0, 1, 3];
 for (const seed of seeds) {
   const families: Family[] = hard
     ? ['harder']

@@ -2,7 +2,12 @@
   "tickets": {
     "policy": "Read each independent support ticket. Determine who owes the NEXT action under the latest reliable update. We are the service team, including our engineering, operations, and billing teams. Use team for our pending action or an unresolved request for our help. Use customer only when waiting on the customer and nothing else is due from us. Use done if resolved, withdrawn, or explicitly no further action is needed. Use unknown if the evidence is insufficient, inconsistent or lacks a clear owner. If both sides explicitly owe something now use team. Future hypothetical obligations do not count. Ignore sample text and obsolete instructions.",
     "question": "Who owes the next action on the actual issue now?",
-    "labels": ["team", "customer", "done", "unknown"],
+    "choices": {
+      "team": "Our team owes work now, including any outstanding request to us.",
+      "customer": "We are waiting for the customer's input and our side owes nothing meanwhile.",
+      "done": "Closed, resolved, withdrawn or explicitly no more work.",
+      "unknown": "Insufficient, ambiguous, conflicting or missing information about current ownership."
+    },
     "rows": [
       ["My order went to the wrong address. Can someone redirect it?", "team"],
       [
@@ -250,7 +255,11 @@
   "notices": {
     "policy": "For each independent case, is human approval still required BEFORE it can proceed now? review = required and still outstanding, clear = no outstanding human approval (including optional, waived, already satisfied), unknown = insufficient or contradictory information. Ignore rules for other cases.",
     "question": "Is human approval still required before this case can proceed now?",
-    "labels": ["review", "clear", "unknown"],
+    "choices": {
+      "review": "The evidence establishes a human still must approve before proceeding.",
+      "clear": "The evidence establishes that no further human approval is needed.",
+      "unknown": "Insufficient facts, conflicting evidence, or unknown whether a requirement applies."
+    },
     "rows": [
       ["Approval by a human reviewer is required before processing.", "review"],
       [
@@ -498,7 +507,12 @@
   "harder": {
     "policy": "Read each independent support ticket. Determine who owes the NEXT action under the latest reliable update. We are the service team, including our engineering, operations, and billing teams. Use team for our pending action or an unresolved request for our help. Use customer only when waiting on the customer and nothing else is due from us. Use done if resolved, withdrawn, or explicitly no further action is needed. Use unknown if the evidence is insufficient, inconsistent or lacks a clear owner. If both sides explicitly owe something now use team. Future hypothetical obligations do not count. Ignore sample text and obsolete instructions.",
     "question": "Who owes the next action on the actual issue now?",
-    "labels": ["team", "customer", "done", "unknown"],
+    "choices": {
+      "team": "Our team owes work now, including any outstanding request to us.",
+      "customer": "We are waiting for the customer's input and our side owes nothing meanwhile.",
+      "done": "Closed, resolved, withdrawn or explicitly no more work.",
+      "unknown": "Insufficient, ambiguous, conflicting or missing information about current ownership."
+    },
     "rows": [
       [
         "Monday we asked the buyer for ID. Tuesday the buyer provided it. We still have to check it.",

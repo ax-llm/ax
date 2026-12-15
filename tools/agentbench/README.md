@@ -56,6 +56,17 @@ node --env-file=.env --import=tsx tools/agentbench/batch-decisions.ts --live --w
 
 The first command checks two single records. The second runs 18 jobs covering one and 64 records. The third runs nine jobs using three orderings of 32 ambiguous tickets. Each line of output contains one result. Check `calls` for actual model use. The program exits with a nonzero status for any wrong label, out-of-order read, invalid write, wrong receipt or failed run. See the [December batch audit](../../docs/agent-batch-decisions-2026-12-15.md) for scoring and limitations.
 
+### Compare OpenAI Decisions with Jev
+
+Add `--with-openai-decisions` to enable the OpenAI Decisions endpoint using `OPENAI_API_KEY`. Both OpenAI endpoints report `gpt-6-luna` here. Use `calls[].provider` in full runs to distinguish the actor from OpenAI Decisions. Each decision service needs its own opt-in flag.
+
+```sh
+node --env-file=.env --import=tsx tools/agentbench/batch-decisions.ts --live --with-jev --with-openai-decisions --no-review
+node --env-file=.env --import=tsx tools/agentbench/batch-decisions.ts --live --with-jev --with-openai-decisions --no-review --harder
+```
+
+Append `--fixed` to either command to call `llmDecide` directly in the runtime with identical questions, label definitions and record order. This isolates the decision services and skips the Luna-only baseline. It uses two orderings of each 64-record fixture or three orderings of the harder fixture. Remove `--no-review` to include separate runs with Luna review below 0.95. Errors such as a provider refusal count as failed batches and have no label score.
+
 ## Python recovery check
 
 With Python 3.10 or newer, install the generated package with its QuickJS runtime in your test environment. Set `OPENAI_API_KEY` before running the live check.
