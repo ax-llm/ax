@@ -161,6 +161,27 @@ Start with `paths: ['root/distiller']` and score the final answer. A shorter con
 
 For a stateless, read-only task, `specialize: { stateless: true }` and separate `specializationExamples` let Ax try a single generator with demonstrations from a recurring successful stage sequence. Supply an escalation predicate that can reject the shortcut and call the original agent. Keep the private `result.demos` separate from the plan and pass them back in the bindings. A task that must perform an action should keep that path required.
 
+For context-heavy tasks, supply one `decisionModel` in the search bindings and `contextModes: ['rank', 'preload']`. The first strategy suggests relevant items. The second loads the chosen tool documentation, skills and memories. Leave `decisionOptions` unset on the agent to compare these candidates with manual discovery. Keep credentials and tool permissions in your application.
+
+An agent with no declared context fields or distiller configuration can opt into `rewrites: { skipDistiller: { stateless: true } }`. Only use this for independent requests. Required stages and pinned models still apply. Restored sessions keep their distiller.
+
+[Inspect the live ledger measurements](/building-blocks/workflows/#plans) for an example of selecting stage models and comparing the result with decision-assisted preloading.
+
+### Compare measured assignments in six languages
+
+Give each assignment the same cases and record mean quality, mean tokens, p95 latency in milliseconds and optionally mean cost. Supply a minimum quality and an objective of `tokens`, `cost` or `latency`. The selector reports the winning candidate’s zero-based index, or −1 when the original wins or nothing qualifies. Compare the winner with the original on independent data before deployment.
+
+| Language | Selection function |
+| --- | --- |
+| TypeScript | `axSelectExecution` |
+| Python | `AxFlow.select_execution` |
+| Go | `ax.SelectExecution` |
+| Java | `AxFlow.selectExecution` |
+| C++ | `AxFlow::select_execution` |
+| Rust | `AxFlow::select_execution` |
+
+The generated packages take measurements supplied by the caller. Automatic search, graph rewrites and saved-plan binding in this section are TypeScript features.
+
 ### Use a decision model before and after generation
 
 A question about a code change might need a coding model. A long investigation might need a stronger reasoning model. To try this in TypeScript, add one `decisionModel` and a `routing` policy to the bindings passed to both `optimize` and `axApplyExecutionPlan`. Only named services are eligible. If no route clears the threshold or the top scores tie, the original model handles the request.

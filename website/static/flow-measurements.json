@@ -1,0 +1,770 @@
+{
+  "selection": {
+    "status": "recommended",
+    "validation": {
+      "baseline": {
+        "cases": 2,
+        "quality": 1,
+        "cost": 0.15451775,
+        "tokens": 39188.5,
+        "p95Ms": 44032.21204100002
+      },
+      "selected": {
+        "cases": 2,
+        "quality": 1,
+        "cost": 0.0018738224999999998,
+        "tokens": 39101.5,
+        "p95Ms": 36381.64558400004
+      }
+    },
+    "evaluations": 20,
+    "training": {
+      "baseline": {
+        "cases": 2,
+        "quality": 1,
+        "cost": 0.16464175,
+        "tokens": 41001,
+        "p95Ms": 39945.317375
+      },
+      "selected": {
+        "cases": 2,
+        "quality": 1,
+        "cost": 0.0013886375,
+        "tokens": 33393.5,
+        "p95Ms": 85867.33320800005
+      }
+    },
+    "trials": [
+      {
+        "models": {
+          "root/distiller": "luna"
+        },
+        "eligible": true,
+        "score": {
+          "cases": 2,
+          "quality": 1,
+          "cost": 0.0971080375,
+          "tokens": 38760,
+          "p95Ms": 60137.716167000006
+        }
+      },
+      {
+        "models": {
+          "root/executor": "luna"
+        },
+        "eligible": true,
+        "score": {
+          "cases": 2,
+          "quality": 1,
+          "cost": 0.0368441275,
+          "tokens": 39479,
+          "p95Ms": 28273.387208
+        }
+      },
+      {
+        "models": {
+          "root/responder": "luna"
+        },
+        "eligible": true,
+        "score": {
+          "cases": 2,
+          "quality": 1,
+          "cost": 0.14956324999999998,
+          "tokens": 40965,
+          "p95Ms": 40520.57245899999
+        }
+      },
+      {
+        "models": {
+          "root/distiller": "luna",
+          "root/executor": "luna"
+        },
+        "eligible": true,
+        "score": {
+          "cases": 2,
+          "quality": 1,
+          "cost": 0.00698105,
+          "tokens": 39969,
+          "p95Ms": 51246.15512499999
+        }
+      },
+      {
+        "models": {
+          "root/distiller": "luna",
+          "root/responder": "luna"
+        },
+        "eligible": true,
+        "score": {
+          "cases": 2,
+          "quality": 1,
+          "cost": 0.08266526749999999,
+          "tokens": 36715,
+          "p95Ms": 40646.27974999999
+        }
+      },
+      {
+        "models": {
+          "root/executor": "luna",
+          "root/responder": "luna"
+        },
+        "eligible": true,
+        "score": {
+          "cases": 2,
+          "quality": 1,
+          "cost": 0.042302315,
+          "tokens": 41543,
+          "p95Ms": 84327.03512500005
+        }
+      },
+      {
+        "models": {
+          "root/distiller": "luna",
+          "root/executor": "luna",
+          "root/responder": "luna"
+        },
+        "eligible": true,
+        "score": {
+          "cases": 2,
+          "quality": 1,
+          "cost": 0.0013886375,
+          "tokens": 33393.5,
+          "p95Ms": 85867.33320800005
+        }
+      }
+    ],
+    "plan": {
+      "physical": {
+        "default": {
+          "models": {
+            "root/distiller": "luna",
+            "root/executor": "luna",
+            "root/responder": "luna"
+          }
+        }
+      }
+    }
+  },
+  "runs": [
+    {
+      "kind": "short",
+      "seed": 6,
+      "mode": "openai-decisions",
+      "pass": true,
+      "verified": true,
+      "ms": 13730,
+      "tokens": 14164,
+      "usd": 0.0011836400000000001,
+      "extra": 0,
+      "read": 1,
+      "invalid": 0,
+      "retries": 0,
+      "tools": 1,
+      "turns": 2,
+      "models": [
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna"
+      ],
+      "decisions": [
+        "selected"
+      ],
+      "fallback": false
+    },
+    {
+      "kind": "short",
+      "seed": 6,
+      "mode": "jev",
+      "pass": true,
+      "verified": true,
+      "ms": 16916,
+      "tokens": 13013,
+      "usd": null,
+      "extra": 0,
+      "read": 1,
+      "invalid": 0,
+      "retries": 0,
+      "tools": 1,
+      "turns": 2,
+      "models": [
+        "jev-1.14.0",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna"
+      ],
+      "decisions": [
+        "selected"
+      ],
+      "fallback": false
+    },
+    {
+      "kind": "short",
+      "seed": 6,
+      "mode": "luna",
+      "pass": true,
+      "verified": true,
+      "ms": 23507,
+      "tokens": 27182,
+      "usd": 0.0014977649999999999,
+      "extra": 1,
+      "read": 1,
+      "invalid": 0,
+      "retries": 0,
+      "tools": 5,
+      "turns": 3,
+      "models": [
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna"
+      ],
+      "decisions": [],
+      "fallback": false
+    },
+    {
+      "kind": "short",
+      "seed": 6,
+      "mode": "astra",
+      "pass": true,
+      "verified": true,
+      "ms": 25198,
+      "tokens": 24393,
+      "usd": 0.151975,
+      "extra": 1,
+      "read": 1,
+      "invalid": 0,
+      "retries": 0,
+      "tools": 5,
+      "turns": 4,
+      "models": [
+        "gpt-6-astra",
+        "gpt-6-astra",
+        "gpt-6-astra",
+        "gpt-6-astra",
+        "gpt-6-astra",
+        "gpt-6-astra",
+        "gpt-6-astra",
+        "gpt-6-astra"
+      ],
+      "decisions": [],
+      "fallback": false
+    },
+    {
+      "kind": "long",
+      "seed": 7,
+      "mode": "openai-decisions",
+      "pass": true,
+      "verified": true,
+      "ms": 14801,
+      "tokens": 40891,
+      "usd": 0.0022565050000000002,
+      "extra": 0,
+      "read": 7,
+      "invalid": 0,
+      "retries": 0,
+      "tools": 7,
+      "turns": 8,
+      "models": [
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna"
+      ],
+      "decisions": [
+        "selected"
+      ],
+      "fallback": false
+    },
+    {
+      "kind": "long",
+      "seed": 7,
+      "mode": "luna",
+      "pass": true,
+      "verified": true,
+      "ms": 18914,
+      "tokens": 46469,
+      "usd": 0.00219414,
+      "extra": 1,
+      "read": 7,
+      "invalid": 0,
+      "retries": 0,
+      "tools": 10,
+      "turns": 8,
+      "models": [
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna"
+      ],
+      "decisions": [],
+      "fallback": false
+    },
+    {
+      "kind": "long",
+      "seed": 7,
+      "mode": "jev",
+      "pass": true,
+      "verified": true,
+      "ms": 26539,
+      "tokens": 38826,
+      "usd": null,
+      "extra": 0,
+      "read": 7,
+      "invalid": 0,
+      "retries": 0,
+      "tools": 7,
+      "turns": 8,
+      "models": [
+        "jev-1.14.0",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna"
+      ],
+      "decisions": [
+        "selected"
+      ],
+      "fallback": false
+    },
+    {
+      "kind": "long",
+      "seed": 7,
+      "mode": "astra",
+      "pass": true,
+      "verified": true,
+      "ms": 43586,
+      "tokens": 55357,
+      "usd": 0.2491245,
+      "extra": 1,
+      "read": 7,
+      "invalid": 0,
+      "retries": 0,
+      "tools": 11,
+      "turns": 10,
+      "models": [
+        "gpt-6-astra",
+        "gpt-6-astra",
+        "gpt-6-astra",
+        "gpt-6-astra",
+        "gpt-6-astra",
+        "gpt-6-astra",
+        "gpt-6-astra",
+        "gpt-6-astra",
+        "gpt-6-astra",
+        "gpt-6-astra",
+        "gpt-6-astra",
+        "gpt-6-astra",
+        "gpt-6-astra",
+        "gpt-6-astra",
+        "gpt-6-astra",
+        "gpt-6-astra"
+      ],
+      "decisions": [],
+      "fallback": false
+    },
+    {
+      "kind": "short",
+      "seed": 8,
+      "mode": "openai-decisions",
+      "pass": true,
+      "verified": true,
+      "ms": 11200,
+      "tokens": 14230,
+      "usd": 0.00084291,
+      "extra": 0,
+      "read": 1,
+      "invalid": 0,
+      "retries": 0,
+      "tools": 1,
+      "turns": 2,
+      "models": [
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna"
+      ],
+      "decisions": [
+        "selected"
+      ],
+      "fallback": false
+    },
+    {
+      "kind": "short",
+      "seed": 8,
+      "mode": "jev",
+      "pass": true,
+      "verified": true,
+      "ms": 16622,
+      "tokens": 13101,
+      "usd": null,
+      "extra": 0,
+      "read": 1,
+      "invalid": 0,
+      "retries": 0,
+      "tools": 1,
+      "turns": 2,
+      "models": [
+        "jev-1.14.0",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna"
+      ],
+      "decisions": [
+        "selected"
+      ],
+      "fallback": false
+    },
+    {
+      "kind": "short",
+      "seed": 8,
+      "mode": "astra",
+      "pass": true,
+      "verified": true,
+      "ms": 17559,
+      "tokens": 27617,
+      "usd": 0.09451899999999999,
+      "extra": 1,
+      "read": 1,
+      "invalid": 0,
+      "retries": 0,
+      "tools": 5,
+      "turns": 4,
+      "models": [
+        "gpt-6-astra",
+        "gpt-6-astra",
+        "gpt-6-astra",
+        "gpt-6-astra",
+        "gpt-6-astra",
+        "gpt-6-astra",
+        "gpt-6-astra",
+        "gpt-6-astra",
+        "gpt-6-astra"
+      ],
+      "decisions": [],
+      "fallback": false
+    },
+    {
+      "kind": "short",
+      "seed": 8,
+      "mode": "luna",
+      "pass": true,
+      "verified": true,
+      "ms": 42368,
+      "tokens": 31165,
+      "usd": 0.0013397800000000003,
+      "extra": 1,
+      "read": 1,
+      "invalid": 0,
+      "retries": 0,
+      "tools": 4,
+      "turns": 4,
+      "models": [
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna"
+      ],
+      "decisions": [],
+      "fallback": false
+    },
+    {
+      "kind": "long",
+      "seed": 9,
+      "mode": "openai-decisions",
+      "pass": true,
+      "verified": true,
+      "ms": 25014,
+      "tokens": 40134,
+      "usd": 0.002149955,
+      "extra": 0,
+      "read": 7,
+      "invalid": 0,
+      "retries": 0,
+      "tools": 7,
+      "turns": 8,
+      "models": [
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna"
+      ],
+      "decisions": [
+        "selected"
+      ],
+      "fallback": false
+    },
+    {
+      "kind": "long",
+      "seed": 9,
+      "mode": "jev",
+      "pass": true,
+      "verified": true,
+      "ms": 31275,
+      "tokens": 42969,
+      "usd": null,
+      "extra": 0,
+      "read": 7,
+      "invalid": 0,
+      "retries": 0,
+      "tools": 7,
+      "turns": 9,
+      "models": [
+        "jev-1.14.0",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna"
+      ],
+      "decisions": [
+        "selected"
+      ],
+      "fallback": false
+    },
+    {
+      "kind": "long",
+      "seed": 9,
+      "mode": "astra",
+      "pass": true,
+      "verified": true,
+      "ms": 34660,
+      "tokens": 55406,
+      "usd": 0.25202450000000004,
+      "extra": 1,
+      "read": 7,
+      "invalid": 0,
+      "retries": 0,
+      "tools": 11,
+      "turns": 10,
+      "models": [
+        "gpt-6-astra",
+        "gpt-6-astra",
+        "gpt-6-astra",
+        "gpt-6-astra",
+        "gpt-6-astra",
+        "gpt-6-astra",
+        "gpt-6-astra",
+        "gpt-6-astra",
+        "gpt-6-astra",
+        "gpt-6-astra",
+        "gpt-6-astra",
+        "gpt-6-astra",
+        "gpt-6-astra",
+        "gpt-6-astra",
+        "gpt-6-astra",
+        "gpt-6-astra"
+      ],
+      "decisions": [],
+      "fallback": false
+    },
+    {
+      "kind": "long",
+      "seed": 9,
+      "mode": "luna",
+      "pass": true,
+      "verified": true,
+      "ms": 34716,
+      "tokens": 50096,
+      "usd": 0.00239636,
+      "extra": 1,
+      "read": 7,
+      "invalid": 0,
+      "retries": 0,
+      "tools": 11,
+      "turns": 8,
+      "models": [
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna"
+      ],
+      "decisions": [],
+      "fallback": false
+    },
+    {
+      "kind": "short",
+      "seed": 6,
+      "mode": "optimized",
+      "pass": true,
+      "verified": true,
+      "ms": 36569,
+      "tokens": 27336,
+      "usd": 0.00116784,
+      "extra": 1,
+      "read": 1,
+      "invalid": 0,
+      "retries": 0,
+      "tools": 4,
+      "turns": 2,
+      "models": [
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna"
+      ],
+      "decisions": [],
+      "fallback": false
+    },
+    {
+      "kind": "long",
+      "seed": 7,
+      "mode": "optimized",
+      "pass": true,
+      "verified": true,
+      "ms": 44828,
+      "tokens": 50125,
+      "usd": 0.0023767650000000007,
+      "extra": 1,
+      "read": 7,
+      "invalid": 0,
+      "retries": 0,
+      "tools": 10,
+      "turns": 8,
+      "models": [
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna"
+      ],
+      "decisions": [],
+      "fallback": false
+    },
+    {
+      "kind": "short",
+      "seed": 8,
+      "mode": "optimized",
+      "pass": true,
+      "verified": true,
+      "ms": 15710,
+      "tokens": 23762,
+      "usd": 0.00093563,
+      "extra": 1,
+      "read": 1,
+      "invalid": 0,
+      "retries": 0,
+      "tools": 4,
+      "turns": 3,
+      "models": [
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna"
+      ],
+      "decisions": [],
+      "fallback": false
+    },
+    {
+      "kind": "long",
+      "seed": 9,
+      "mode": "optimized",
+      "pass": true,
+      "verified": true,
+      "ms": 37463,
+      "tokens": 50303,
+      "usd": 0.0023648650000000007,
+      "extra": 1,
+      "read": 7,
+      "invalid": 0,
+      "retries": 0,
+      "tools": 10,
+      "turns": 8,
+      "models": [
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "gpt-6-luna"
+      ],
+      "decisions": [],
+      "fallback": false
+    }
+  ]
+}

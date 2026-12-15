@@ -221,3 +221,16 @@
   input.addEventListener('input', update);
   update();
 })();
+
+for (const chart of document.querySelectorAll('[data-plan-chart]')) {
+  const buttons = chart.querySelectorAll('[data-plan-filter]');
+  const views = chart.querySelectorAll('[data-plan-view]');
+  for (const button of buttons) {
+    button.addEventListener('click', () => {
+      for (const item of buttons)
+        item.setAttribute('aria-pressed', String(item === button));
+      for (const view of views)
+        view.hidden = view.dataset.planView !== button.dataset.planFilter;
+    });
+  }
+}

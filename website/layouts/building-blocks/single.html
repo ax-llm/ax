@@ -13,6 +13,9 @@
         {{ if eq $id "models" }}
           <a href="#providers-and-models">Browse providers and models ↓</a>
           <a href="#media-recipes">Image, video, and audio examples</a>
+        {{ else if eq $id "workflows" }}
+          <a href="#plans">Compare execution plans ↓</a>
+          <a href="#code">Write a workflow</a>
         {{ else }}
           <a href="#demo">Try the example ↓</a>
           <a href="#code">Code in your language</a>
@@ -26,6 +29,7 @@
       {{ .Content }}
     </section>
   {{ end }}
+  {{ if eq $id "workflows" }}{{ partial "flow-plans.html" . }}{{ end }}
   <section id="demo" class="product-demo" aria-labelledby="demo-title">
     <p class="product-kicker">Try it with sample data</p>
     <h2 id="demo-title">{{ $p.question }}</h2>

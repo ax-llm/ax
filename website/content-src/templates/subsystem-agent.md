@@ -19,7 +19,7 @@ See [short agent examples]({{langRoot}}/examples/short-agents/) and [Advanced St
 
 In TypeScript, `getExecutionPlan({ detail: true })` exposes the distiller, executor and responder used by both delivery modes. Use `onRun` to inspect completed or skipped stages and their usage. [Evaluate a different model for one stage](/typescript/subsystems/flow/#apply-the-same-search-to-an-agent) with a fresh agent per example.
 
-Set `decisionModel` on a TypeScript agent to rerank a shortlist of tool modules, skills and memory previews. Ax can then compare individual tools inside the selected modules. The choice stays advisory. The agent still uses its usual discovery and permission checks. Without a decision model the ranking stays local. [See how to route queries and check answers](/typescript/subsystems/flow/#use-a-decision-model-before-and-after-generation).
+Set `decisionOptions: { ai: decisionModel, mode: 'rank' }` on a TypeScript agent to rerank a shortlist of tool modules, skills and memory previews. Ax can then compare individual tools inside the selected modules. The choice stays advisory. The agent still uses its usual discovery and permission checks. Without a decision model the ranking stays local. [See how to route queries and check answers](/typescript/subsystems/flow/#use-a-decision-model-before-and-after-generation).
 
 ## What It Does
 

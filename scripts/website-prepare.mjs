@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { summarizeFlowBenchmark } from './flow-benchmark.mjs';
 import { execFileSync } from 'node:child_process';
 import {
   copyFile,
@@ -229,6 +230,14 @@ const skillNavOrder = [
 await rm(generatedContentRoot, { recursive: true, force: true });
 await mkdir(generatedContentRoot, { recursive: true });
 await copyMermaidVendor();
+
+const flowStudy = summarizeFlowBenchmark(
+  await readJson(path.join(siteRoot, 'static', 'flow-measurements.json'))
+);
+await writeFile(
+  path.join(siteRoot, '.generated', 'flow-study.json'),
+  JSON.stringify(flowStudy)
+);
 
 // Render actual offline AxFlow results. The browser only switches views.
 for (const name of ['flow-policy-replay', 'flow-execution']) {
