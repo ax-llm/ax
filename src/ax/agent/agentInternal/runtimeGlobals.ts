@@ -4,6 +4,8 @@ import type {
   AxFunction,
   AxFunctionJSONSchema,
 } from '../../ai/types.js';
+import { AxFunctionError } from '../../dsp/functions.js';
+import { axValidateToolArguments } from '../../dsp/toolArguments.js';
 import { AxAIServiceAbortedError } from '../../util/apicall.js';
 import { AxAgentProtocolCompletionSignal } from '../completion.js';
 import { DEFAULT_RLM_BATCH_CONCURRENCY } from '../config.js';
@@ -18,6 +20,7 @@ import {
   resolveDiscoveryCallableNamespaces,
   sortDiscoveryModules,
 } from '../runtimeDiscovery.js';
+import { evaluationFor, evaluationKey } from './evaluationState.js';
 import { normalizeMemoriesInput } from './memoriesHelpers.js';
 import type { AxAgentMemoryResult } from './memoriesTypes.js';
 import type { AxAgentSkillResult } from './skillsTypes.js';
@@ -160,6 +163,7 @@ export function wrapFunction(
     else observations?.assertCanAct(undefined, qualifiedName ?? fn.name);
     beforeCall?.();
     let callArgs: Record<string, unknown>;
+    let excessPositional = false;
 
     if (
       args.length === 1 &&
@@ -172,6 +176,9 @@ export function wrapFunction(
       const paramNames = fn.parameters?.properties
         ? Object.keys(fn.parameters.properties)
         : [];
+      excessPositional =
+        fn.parameters?.additionalProperties === false &&
+        args.length > paramNames.length;
       callArgs = {};
       paramNames.forEach((name, i) => {
         if (i < args.length) {
@@ -223,7 +230,31 @@ export function wrapFunction(
           'Runtime execution ended before tool dispatch'
         );
       }
+      // Validate at the last point before dispatch, including positional,
+      // batched and data-policy calls. The outer catch records the failure.
+      if (excessPositional) {
+        throw new Error(
+          `${normalizedQualifiedName} was not called. Too many positional arguments.`
+        );
+      }
+      try {
+        axValidateToolArguments(fn.parameters, callArgs);
+      } catch (error) {
+        if (!(error instanceof AxFunctionError)) throw error;
+        const details = error
+          .getFields()
+          .map(({ field, message }) => `${field}: ${message}`)
+          .join(', ');
+        throw new Error(
+          `${normalizedQualifiedName} was not called. Fix arguments: ${details}`,
+          { cause: error }
+        );
+      }
+      const evaluation =
+        kind === 'internal' ? evaluationFor(runOptions) : undefined;
+      observations?.markDispatched(normalizedQualifiedName);
       const result = await fn.func(callArgs, {
+        ...(evaluation ? { [evaluationKey]: evaluation } : {}),
         abortSignal,
         ai,
         protocol,
@@ -233,6 +264,7 @@ export function wrapFunction(
         executionPath: `${runOptions?.executionPath ?? 'root'}/${normalizedQualifiedName}`,
         usageContext: runOptions?.usageContext,
       });
+      if (generation !== observations?.captureGeneration()) return result;
       functionCallRecorder?.({
         qualifiedName: normalizedQualifiedName,
         name: fn.name,
@@ -244,6 +276,7 @@ export function wrapFunction(
       }
       return result;
     } catch (err) {
+      if (generation !== observations?.captureGeneration()) throw err;
       if (err instanceof AxAgentProtocolCompletionSignal) {
         functionCallRecorder?.({
           qualifiedName: normalizedQualifiedName,
@@ -485,6 +518,7 @@ export function buildRuntimeGlobals(
             const generation = observations?.captureGeneration();
             const finishCall = observations?.beginCall(qualifiedName);
             try {
+              observations?.markDispatched(qualifiedName);
               const result = await fn(...args);
               observations?.recordResult(label, result, generation);
               return result;

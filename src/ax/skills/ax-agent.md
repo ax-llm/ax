@@ -20,11 +20,17 @@ Your job is to choose the smallest correct `AxAgent` shape for the user's needs:
 
 ## Use These Defaults
 
-For Typesafe/Jev decisions inside an agent, keep a generative model for the
-actor's tools/code/prose and call Typesafe in a separate decision step. See the
-[ax-typesafe skill](https://github.com/ax-llm/ax/blob/main/src/ax/skills/ax-typesafe.md)
-for supported signatures and native questions; Jev cannot supply a general
-tool-using actor's output contract.
+Start with one generative model for the distiller, executor and responder.
+A Boolean output alone does not opt an AxAgent into Jev. In TypeScript, set
+`responderOptions: { ai: jev }` only when the entire final signature is
+[compatible with Typesafe](https://github.com/ax-llm/ax/blob/main/src/ax/skills/ax-typesafe.md)
+and you want Jev to make that decision. Forward-time model settings stay with
+the primary service. Configure a different service on its own stage.
+
+- Supply the original notice, including exceptions and negations, when the responder needs to interpret wording. Calculate sums and counts in code.
+- If a decision gates a write, make and enforce that decision in the application before dispatch. A final responder cannot undo an earlier action.
+- When the TypeScript executor reaches `maxTurns` without finishing, handle `AxAgentTurnLimitError`. Inspect `getState()` and check any external effects before resuming. An incomplete run gives no clearance to proceed.
+- When using a context map, consume the response stream to completion for the answer to reach the map. Early cancellation skips that update.
 
 - Use `agent(...)`, not `new AxAgent(...)`.
 - Prefer string signatures or `f()` signatures over hand-written signature objects.
@@ -223,6 +229,12 @@ Rules:
 - Tool observations are logged automatically; a literal `console.log(...)` is not required. Initialized values survive observation pauses, and code after a pause is never replayed automatically. In `AxJSRuntime`, pending calls and their continuations stay within the originating execution and its timeout.
 - `.arg()` and `.returns()` can use Ax field helpers or any Standard Schema v1 validator directly.
 
+### Tools that return a sequence
+
+Describe the first request, the next request and the end condition in the tool contract. Declare input and return fields with `.arg(...)` and `.returnsField(...)` when you own the tool. For an existing tool, read its actual schema and description. Never assume a field named `cursor`, a fixed page size, or that a short response means the sequence is complete.
+
+Test one short run and a run long enough to cross a checkpoint. Interrupt a read halfway through. Assert the exact inputs sent, the accumulated result and the number of committed writes. A correct Boolean answer can hide a skipped page or a duplicate order.
+
 ## Grouped Function Modules
 
 For discovery mode, group functions into modules using the `AxAgentFunctionGroup` shape when you want a clean namespace tree such as `kb.find(...)` or `metrics.score(...)` without setting `namespace` on every individual `fn(...)`:
@@ -338,6 +350,10 @@ Rules:
 - `askClarification(...)` accepts either a simple string or a structured object with `question` plus optional UI hints such as `type: 'date' | 'number' | 'single_choice' | 'multiple_choice'` and `choices`.
 
 ## Clarification And Resume State
+
+Run one request at a time per agent instance. Wait for the active run to finish before replacing state. Use another instance for concurrent requests.
+
+Calling `stop()` during a run requests cancellation. Calling it while idle cancels the next run before the first model request. The agent can then run again. Go spells this `Stop()`. In Rust, take `let stop = agent.stop_token();` before the mutable borrow and call `stop.cancel("Canceled by user")` from the cancellation handler. A stop cannot undo a dispatched write. Check its receipt before retrying.
 
 Use this pattern when the actor should pause for user input and continue later from the same runtime state.
 

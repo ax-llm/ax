@@ -70,9 +70,6 @@ verifier.set_instruction(
 memory_store = {}
 
 runtime = AxQuickJsCodeRuntime()
-runtime.register_callable("runExperiment", lambda p: run_in_sandbox(p.get("plan", "")))
-runtime.register_callable("listChecks", lambda p: CHECKS)
-runtime.register_callable("grade", lambda p: verifier.forward(client, {"rubric": p.get("rubric", ""), "evidence": p.get("evidence", [])}))
 
 
 def recall_tool(p):
@@ -86,15 +83,16 @@ def remember_tool(p):
     return {"stored": True, "total": len(memory_store)}
 
 
-runtime.register_callable("recall", recall_tool)
-runtime.register_callable("remember", remember_tool)
-
-
-def _spec(name, description, props, required=None):
+def _spec(name, handler, description, props, required=None):
     return {
         "name": name,
+        "handler": handler,
         "description": description,
-        "parameters": {"type": "object", "properties": props, **({"required": required} if required else {})},
+        "parameters": {
+            "type": "object",
+            "properties": props,
+            **({"required": required} if required else {}),
+        },
     }
 
 
@@ -103,23 +101,60 @@ self_improving = agent(
     {
         "contextFields": [],
         "functions": [
-            _spec("runExperiment", "Apply an ETL config plan; returns score, solved, passed[], failed[{check,fix}], logs. Pass an empty plan to discover the fixes.", {"plan": {"type": "string"}}, ["plan"]),
-            _spec("listChecks", "List the data-quality checks the experiment evaluates.", {}),
-            _spec("grade", "Independent rubric grader. Pass only when the evidence meets the rubric.", {"rubric": {"type": "string"}, "evidence": {"type": "array", "items": {"type": "string"}}}, ["rubric", "evidence"]),
-            _spec("recall", "Recall verified rules relevant to a topic.", {"topic": {"type": "string"}}, ["topic"]),
-            _spec("remember", "Store a verified, reusable rule (the rule, not raw notes).", {"rule": {"type": "string"}, "evidence": {"type": "string"}}, ["rule", "evidence"]),
+            _spec(
+                "runExperiment",
+                lambda p: run_in_sandbox(p.get("plan", "")),
+                "Apply an ETL config plan; returns score, solved, passed[], failed[{check,fix}], logs. Pass an empty plan to discover the fixes.",
+                {"plan": {"type": "string"}},
+                ["plan"],
+            ),
+            _spec(
+                "listChecks",
+                lambda p: CHECKS,
+                "List the data-quality checks the experiment evaluates.",
+                {},
+            ),
+            _spec(
+                "grade",
+                lambda p: verifier.forward(
+                    client,
+                    {"rubric": p.get("rubric", ""), "evidence": p.get("evidence", [])},
+                ),
+                "Independent rubric grader. Pass only when the evidence meets the rubric.",
+                {
+                    "rubric": {"type": "string"},
+                    "evidence": {"type": "array", "items": {"type": "string"}},
+                },
+                ["rubric", "evidence"],
+            ),
+            _spec(
+                "recall",
+                recall_tool,
+                "Recall verified rules relevant to a topic.",
+                {"topic": {"type": "string"}},
+                ["topic"],
+            ),
+            _spec(
+                "remember",
+                remember_tool,
+                "Store a verified, reusable rule (the rule, not raw notes).",
+                {"rule": {"type": "string"}, "evidence": {"type": "string"}},
+                ["rule", "evidence"],
+            ),
         ],
         "contextPolicy": {"preset": "adaptive", "budget": "balanced"},
         "executorOptions": {
-            "description": "\n".join([
-                "Use the tools -- do not answer from your own knowledge.",
-                "1. recall('etl data quality') to reuse anything already learned.",
-                "2. runExperiment('') once to see every failing check and its fix.",
-                "3. Build a plan applying all the fixes, then runExperiment again. Repeat until solved is true.",
-                "4. grade the passing evidence against the rubric.",
-                "5. For each check you fixed, remember(rule, evidence).",
-                "6. Then return the answer, the plans you tried, and the learned rules.",
-            ]),
+            "description": "\n".join(
+                [
+                    "Call the tools under utils with named arguments.",
+                    "1. Use await utils.recall({topic: 'etl data quality'}) to reuse anything already learned.",
+                    "2. Use await utils.runExperiment({plan: ''}) once to see every failing check and its fix.",
+                    "3. Build a plan applying all the fixes and call utils.runExperiment({plan}) until solved is true.",
+                    "4. Check the passing evidence with await utils.grade({rubric, evidence}).",
+                    "5. For each check you fixed, use await utils.remember({rule, evidence}) with a short evidence string.",
+                    "6. Then return the answer, the plans you tried, and the learned rules.",
+                ]
+            ),
         },
         "runtime": {"language": "JavaScript"},
     },

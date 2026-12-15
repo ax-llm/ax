@@ -47,6 +47,8 @@ public final class StreamingAgentExample {
             "runtime", Map.of("language", "JavaScript"),
             "citations", Map.of("onCitations", onCitations)));
 
+    // To cancel this run, call assistant.stop() from your cancellation handler.
+    // Calling it while idle cancels the next request.
     // The distiller and the executor run first; then the responder's answer
     // streams. Merge each delta and start over when the version changes (a retry).
     try (AxQuickJsCodeRuntime runtime = new AxQuickJsCodeRuntime();

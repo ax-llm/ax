@@ -98,6 +98,10 @@ class AxCancellationToken:
         self._subscriptions: dict[int, Callable[[], Any]] = {}
         self._next_subscription = 0
 
+    def __deepcopy__(self, memo):
+        # Copies of call options must keep listening to the same signal.
+        return self
+
     @property
     def cancelled(self) -> bool:
         return self._event.is_set()

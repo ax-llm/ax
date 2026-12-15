@@ -1,5 +1,6 @@
 import type { AxIField } from '../dsp/sig.js';
 import type { AxProgramForwardOptions } from '../dsp/types.js';
+import { WorkerReportedError } from '../funcs/jsRuntimeSession.js';
 import {
   type AxAIServiceAbortedError,
   AxAIServiceNetworkError,
@@ -758,11 +759,19 @@ export function looksLikePromisePlaceholder(result: unknown): boolean {
 }
 
 export function isSessionClosedError(err: unknown): boolean {
-  return err instanceof Error && err.message === 'Session is closed';
+  return (
+    err instanceof Error &&
+    !(err instanceof WorkerReportedError) &&
+    err.message === 'Session is closed'
+  );
 }
 
 export function isExecutionTimedOutError(err: unknown): boolean {
-  return err instanceof Error && err.message === 'Execution timed out';
+  return (
+    err instanceof Error &&
+    !(err instanceof WorkerReportedError) &&
+    err.message === 'Execution timed out'
+  );
 }
 
 export function isLikelyRuntimeErrorOutput(output: string): boolean {

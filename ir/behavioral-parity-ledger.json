@@ -91,6 +91,19 @@
       ]
     },
     {
+      "id": "axagent.stop.portable",
+      "members": ["method.stop"],
+      "classification": "portable",
+      "rationale": "Each generated agent consumes an idle stop at the public run boundary before entering the shared AxIR forward operation.",
+      "contract_id_prefix": "axagent",
+      "required_targets": ["python", "java", "cpp", "go", "rust"],
+      "ir_ops": ["@agent_factory", "@agent_forward"],
+      "oracle_scenario": "Call stop on an idle TypeScript agent and run it twice with one three-response script.",
+      "observable_projection": ["firstError", "requestsBeforeReuse", "output"],
+      "option_effect": "The first run aborts without consuming any model response. The next run completes on the same instance.",
+      "fixtures": ["axagent/agent-idle-stop-once.json"]
+    },
+    {
       "id": "axagent.public.target-specific",
       "member_selector": "inventory_except",
       "except": [
@@ -111,9 +124,10 @@
         "method.forward",
         "method.getState",
         "method.setState",
+        "method.stop",
         "state.skillsPromptState"
       ],
-      "inventory_sha256": "eadd1119c04fef6e06e4ccb1754327c6903298e196cff5c48d7e2179c0a53d7a",
+      "inventory_sha256": "44a2f45881a0298e485b73dbfb512dda15766e981b564138b2a1b6d4ab8f6598",
       "classification": "target-specific",
       "rationale": "This public TypeScript surface is either a DSP-layer pass-through, an optimizer/coordinator-only surface, streaming-only behavior, or an observable whose generated-language API has a target-native shape. It is inventoried but is not claimed semantically identical by this AxAgent lifecycle enrollment.",
       "contract_id_prefix": "axagent.target",

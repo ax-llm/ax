@@ -401,7 +401,7 @@ async function __ax_run(payloadJson) {
     return function(params) {
       __ax_before_action(name);
       if (spec.native === true) {
-        const args = __ax_host_arguments(name, params === undefined ? null : params);
+        const args = __ax_host_arguments(name, params === undefined ? null : params, arguments);
         const response = JSON.parse(__ax_host_call(name, JSON.stringify(args)));
         if (response.ok) return __ax_host_result(name, response.result);
         throw hostCallableError(response.error || ("host callable failed: " + name), response.category);

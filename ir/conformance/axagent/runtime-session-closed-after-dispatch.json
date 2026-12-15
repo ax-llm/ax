@@ -1,0 +1,30 @@
+{
+  "code": "ledger.commit()",
+  "context_values": {
+    "question": "verify before retry"
+  },
+  "expected_closed_session_count": 1,
+  "expected_result_subset": {
+    "error": "lost acknowledgment",
+    "error_category": "session_closed",
+    "is_error": true,
+    "kind": "error"
+  },
+  "expected_session_count": 2,
+  "kind": "agent_runtime_session",
+  "name": "runtime-session-closed-after-dispatch",
+  "operation": "test",
+  "runtime_script": [
+    {
+      "expected_code": "ledger.commit()",
+      "result": {
+        "dispatched": true,
+        "error": "lost acknowledgment",
+        "error_category": "session_closed",
+        "is_error": true,
+        "kind": "error"
+      }
+    }
+  ],
+  "signature": "question:string -> answer:string"
+}

@@ -1,0 +1,73 @@
+{
+  "context_operation": "prepare",
+  "expected_context_result_subset": {
+    "prepared": {
+      "liveRuntimeState": "rows: array (1 items) = [{\"id\":1}] [from t5 via db.refresh; read t6]\nstaleNote: string (6 chars) = \"unused\""
+    }
+  },
+  "kind": "agent_runtime_policy",
+  "name": "context-restored-binding-overwritten",
+  "options": {
+    "contextPolicy": {
+      "preset": "adaptive"
+    },
+    "runtime": {
+      "language": "JavaScript"
+    }
+  },
+  "restore_runtime_state": {
+    "action_log": [
+      {
+        "callables": ["db.refresh"],
+        "code": "rows = await db.refresh()",
+        "output": "ok",
+        "producedVars": ["rows"],
+        "readVars": [],
+        "tags": [],
+        "turn": 5
+      },
+      {
+        "code": "console.log(rows.length)",
+        "output": "1",
+        "producedVars": [],
+        "readVars": ["rows"],
+        "tags": [],
+        "turn": 6
+      },
+      {
+        "callables": ["db.failed"],
+        "code": "rows = await db.failed()",
+        "output": "offline",
+        "producedVars": ["rows"],
+        "tags": ["error"],
+        "turn": 7
+      }
+    ],
+    "provenance": {
+      "rows": {
+        "code": "const rows = await db.search({ query: \"widgets\" })",
+        "createdTurn": 1,
+        "lastReadTurn": 2,
+        "source": "db.search",
+        "stepKind": "transform"
+      }
+    },
+    "runtime_session_state": {
+      "entries": [
+        {
+          "name": "rows",
+          "preview": "[{\"id\":1}]",
+          "size": "1 items",
+          "type": "array"
+        },
+        {
+          "name": "staleNote",
+          "preview": "\"unused\"",
+          "size": "6 chars",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "signature": "question:string -> answer:string"
+}

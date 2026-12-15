@@ -2904,6 +2904,14 @@ def _run_agent_forward(fixture):
     playbook_state_before_forward = None
     try:
         ag = agent(fixture.get("signature"), agent_options)
+        if fixture.get("stop_before_run"):
+            ag.stop()
+            try:
+                ag.forward(client, fixture.get("input") or {})
+            except AxAIServiceAbortedError:
+                pass
+            else:
+                raise FixtureError("idle stop did not cancel the next run")
         if "expected_playbook_state_before_forward" in fixture:
             handle = ag.get_playbook()
             playbook_state_before_forward = copy.deepcopy(handle.get_state()) if handle is not None else None

@@ -2581,7 +2581,7 @@ module @ax.agent version "0.1" {
           }
         }
       }
-      %direct = core.get %entry["_directQualifiedCalls"] default %empty_list
+      %direct = core.get %entry["callables"] default %empty_list
       %direct_is_list = core.type_is %direct type "list"
       core.if %direct_is_list {
         core.for %direct_name in %direct {
@@ -2901,6 +2901,67 @@ module @ax.agent version "0.1" {
     }
   }
 
+  op ax.agent.semantic @agent_verified_retry {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    type signature = "(json, json) -> bool"
+    body @entry(%failed: json, %next: json) {
+      // A later success only resolves the failure it actually retried.
+      // A mixed turn could have performed writes. Keep all its evidence.
+      %empty = core.list
+      %left = core.get %failed["step_receipts"] default %empty
+      %right = core.get %next["step_receipts"] default %empty
+      %left_size = core.call intrinsic.len(%left)
+      %right_size = core.call intrinsic.len(%right)
+      %single_failure = core.call intrinsic.eq(%left_size, 1)
+      core.if %single_failure {
+        %single_retry = core.call intrinsic.eq(%right_size, 1)
+        core.if %single_retry {} else { core.return false }
+        %original = core.call intrinsic.list.get(%left, 0, null)
+        %retry = core.call intrinsic.list.get(%right, 0, null)
+        %original_status = core.get %original["status"] default ""
+        %retry_status = core.get %retry["status"] default ""
+        %was_error = core.call intrinsic.eq(%original_status, "error")
+        %succeeded = core.call intrinsic.eq(%retry_status, "ok")
+        %fixed = core.call intrinsic.and(%was_error, %succeeded)
+        core.if %fixed {} else { core.return false }
+        %name = core.get %original["name"] default ""
+        %retry_name = core.get %retry["name"] default ""
+        %same_name = core.call intrinsic.eq(%name, %retry_name)
+        %digest = core.get %original["digest"] default ""
+        %retry_digest = core.get %retry["digest"] default ""
+        %present = core.call intrinsic.ne(%digest, "")
+        %same_args = core.call intrinsic.eq(%digest, %retry_digest)
+        %match = core.call intrinsic.and(%same_name, %same_args)
+        %verified = core.call intrinsic.and(%match, %present)
+        core.return %verified
+      }
+      %count = core.call intrinsic.add(%left_size, %right_size)
+      %has_calls = core.call intrinsic.gt(%count, 0)
+      core.if %has_calls { core.return false }
+      %names = core.get %failed["callables"] default %empty
+      %names_count = core.call intrinsic.len(%names)
+      %retry_names = core.get %next["callables"] default %empty
+      %retry_names_count = core.call intrinsic.len(%retry_names)
+      %total_names = core.call intrinsic.add(%names_count, %retry_names_count)
+      %unknown_outcome = core.call intrinsic.gt(%total_names, 0)
+      core.if %unknown_outcome { core.return false }
+      %paused = core.call @agent_entry_is_paused(%failed)
+      %next_paused = core.call @agent_entry_is_paused(%next)
+      %partial = core.call intrinsic.or(%paused, %next_paused)
+      core.if %partial { core.return false }
+      %original_code = core.get %failed["code"] default ""
+      %next_code = core.get %next["code"] default ""
+      %code = core.string_trim %original_code
+      %retry_code = core.string_trim %next_code
+      %nonempty = core.call intrinsic.ne(%code, "")
+      %same_code = core.call intrinsic.eq(%code, %retry_code)
+      %exact = core.call intrinsic.and(%nonempty, %same_code)
+      core.return %exact
+    }
+  }
+
   op ax.agent.semantic @agent_apply_context_management {
     attr core_kind = "func"
     attr emit_module = "agent"
@@ -2912,7 +2973,10 @@ module @ax.agent version "0.1" {
       %policy = core.get %state["context_policy"] default null
       %error_pruning = core.get %policy["errorPruning"] default false
       %tombstoning = core.get %policy["tombstoning"] default false
-      %enabled = core.call intrinsic.or(%error_pruning, %tombstoning)
+      %pruning = core.call intrinsic.or(%error_pruning, %tombstoning)
+      %replay = core.get %policy["actionReplay"] default "full"
+      %checkpointed = core.call intrinsic.eq(%replay, "checkpointed")
+      %enabled = core.call intrinsic.or(%pruning, %checkpointed)
       core.if %enabled {
       } else {
         core.return %entries
@@ -2923,19 +2987,41 @@ module @ax.agent version "0.1" {
       } else {
         core.return %entries
       }
-      %prev = core.call intrinsic.none()
-      %has_prev = core.let false
+      // Intermediate observations or unrelated successes cannot resolve a tool error.
+      %pending = core.list
       core.for %entry in %entries {
-        core.if %has_prev {
-          %prev_is_error = core.call @agent_entry_is_error(%prev)
-          %current_is_error = core.call @agent_entry_is_error(%entry)
-          %current_success = core.call intrinsic.not(%current_is_error)
-          %resolved = core.call intrinsic.and(%prev_is_error, %current_success)
+        %audit = core.get %entry["observed_in_step"] default false
+        core.if %audit { core.continue }
+        %error = core.call @agent_entry_is_error(%entry)
+        core.if %error {
+          %receipts = core.get %entry["step_receipts"] default %empty_list
+          %receipt_count = core.call intrinsic.len(%receipts)
+          %one = core.call intrinsic.eq(%receipt_count, 1)
+          %eligible = core.call intrinsic.or(%pruning, %one)
+          %tomb = core.get %entry["tombstone"] default ""
+          %open = core.call intrinsic.eq(%tomb, "")
+          %keep = core.call intrinsic.and(%eligible, %open)
+          core.if %keep { core.append %pending, %entry }
+          core.continue
+        }
+        core.for %prev in %pending {
+          %resolved = core.call @agent_verified_retry(%prev, %entry)
           core.if %resolved {
             %existing = core.get %prev["tombstone"] default ""
             %missing = core.call intrinsic.eq(%existing, "")
             core.if %missing {
               %tombstone = core.call @agent_build_deterministic_tombstone(%prev, %entry)
+              core.if %checkpointed {
+                %previous = core.get %prev["step_receipts"] default %empty_list
+                %receipt = core.call intrinsic.list.get(%previous, 0, null)
+                %tool = core.get %receipt["name"] default ""
+                %named = core.call intrinsic.ne(%tool, "")
+                core.if %named {
+                  %success_turn = core.call @agent_entry_turn(%entry, 0)
+                  %failed_turn = core.call @agent_entry_turn(%prev, 0)
+                  %tombstone = core.call intrinsic.string.format("[TOMBSTONE]: {} succeeded on turn {} with the same arguments that failed on turn {}.", %tool, %success_turn, %failed_turn)
+                }
+              }
               core.set %prev["tombstone"] = %tombstone
               %event = core.map
               %kind = core.call @agent_context_event_name("tombstone_created")
@@ -2963,8 +3049,6 @@ module @ax.agent version "0.1" {
             }
           }
         }
-        %prev = core.let %entry
-        %has_prev = core.let true
       }
       core.set %state["action_log"] = %entries
       core.return %entries
@@ -3220,7 +3304,15 @@ module @ax.agent version "0.1" {
       }
       %summary = core.call @agent_fallback_checkpoint_summary(%entries, %covered_turns)
       %checkpoint = core.map
-      %fingerprint = core.call intrinsic.json.stable_stringify(%covered_turns)
+      %inputs = core.list
+      core.append %inputs, %covered_turns
+      core.append %inputs, %summary
+      %serialized = core.call intrinsic.json.stable_stringify(%inputs)
+      %fingerprint = core.call intrinsic.crypto.sha256_hex(%serialized)
+      %prior = core.get %state["checkpoint_state"] default null
+      %prior_fingerprint = core.get %prior["fingerprint"] default ""
+      %unchanged = core.call intrinsic.eq(%fingerprint, %prior_fingerprint)
+      core.if %unchanged { core.return %prior }
       core.set %checkpoint["fingerprint"] = %fingerprint
       core.set %checkpoint["summary"] = %summary
       core.set %checkpoint["turns"] = %covered_turns
@@ -3904,14 +3996,33 @@ module @ax.agent version "0.1" {
           core.set %clean["discovery_feedback"] = %discovery_feedback
         }
         %paused = core.call @agent_entry_is_paused(%entry)
-        core.if %paused {
-          %recorded_calls = core.get %entry["callables"] default %empty_list
+        %recorded_calls = core.get %entry["callables"] default %empty_list
+        %calls_are_list = core.type_is %recorded_calls type "list"
+        core.if %calls_are_list {
+        } else {
+          %recorded_calls = core.list
+        }
+        %name_count = core.call intrinsic.len(%recorded_calls)
+        %recorded = core.call intrinsic.gt(%name_count, 0)
+        %save_names = core.call intrinsic.or(%recorded, %paused)
+        core.if %save_names {
           core.set %clean["callables"] = %recorded_calls
         }
         %produced = core.get %entry["producedVars"] default null
         %produced_is_list = core.type_is %produced type "list"
         core.if %produced_is_list {
+          %failed = core.call @agent_entry_is_error(%entry)
+          core.if %failed {
+            %produced = core.list
+          }
           core.set %clean["producedVars"] = %produced
+        }
+        // Preserve the runtime's read set across a pause. A restored turn
+        // must never depend on a replay plan cached by a previous run.
+        %runtime_reads = core.get %entry["readVars"] default null
+        %has_reads = core.type_is %runtime_reads type "list"
+        core.if %has_reads {
+          core.set %clean["readVars"] = %runtime_reads
         }
         %referenced = core.get %entry["referencedVars"] default null
         %referenced_is_list = core.type_is %referenced type "list"
@@ -3927,11 +4038,6 @@ module @ax.agent version "0.1" {
         %has_step_kind = core.call intrinsic.ne(%step_kind, "")
         core.if %has_step_kind {
           core.set %clean["stepKind"] = %step_kind
-        }
-        %replay_mode = core.get %entry["replayMode"] default ""
-        %has_replay_mode = core.call intrinsic.ne(%replay_mode, "")
-        core.if %has_replay_mode {
-          core.set %clean["replayMode"] = %replay_mode
         }
         %rank = core.get %entry["rank"] default null
         %has_rank = core.call intrinsic.is_not_none(%rank)
@@ -5550,6 +5656,55 @@ module @ax.agent version "0.1" {
     }
   }
 
+  op ax.agent.semantic @agent_mark_dispatch {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    type signature = "(json, json) -> void throws"
+    body @entry(%state: json, %request: json) {
+      %empty = core.list
+      %names = core.get %state["step_dispatched"] default %empty
+      %name = core.get %request["qualified_name"] default ""
+      %names = core.call @agent_append_unique_string(%names, %name)
+      core.set %state["step_dispatched"] = %names
+      core.return
+    }
+  }
+
+  op ax.agent.semantic @agent_invalid_request {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    type signature = "(json, json) -> json throws"
+    body @entry(%implementation: json, %request: json) {
+      // Reject this member before starting any host work. Preserve its
+      // position so the caller can still use the other batch results.
+      %empty = core.map
+      %qualified = core.get %request["qualified_name"] default ""
+      %schema = core.get %implementation["parameters"] default null
+      %args = core.get %request["args"] default %empty
+      %invalid = core.get %request["argument_error"] default ""
+      %ok = core.call intrinsic.eq(%invalid, "")
+      %declared = core.call intrinsic.is_not_none(%schema)
+      %check = core.call intrinsic.and(%ok, %declared)
+      core.if %check {
+        core.try {
+          core.call @chat_session_validate_required_arguments(%schema, %args, %qualified)
+        } catch %error {
+          %invalid = core.call intrinsic.exception.message(%error)
+        }
+      }
+      %valid = core.call intrinsic.eq(%invalid, "")
+      core.if %valid { core.return null }
+      %result = core.map
+      %message = core.call intrinsic.string.format("{} was not called. {}", %qualified, %invalid)
+      core.set %result["status"] = "error"
+      core.set %result["error"] = %message
+      core.set %result["rejected"] = true
+      core.return %result
+    }
+  }
+
   op ax.agent.policy @agent_execute_callable {
     attr core_kind = "func"
     attr emit_module = "agent"
@@ -5567,15 +5722,16 @@ module @ax.agent version "0.1" {
         core.set %result["error"] = %message
       } else {
         %implementation = core.call @agent_callable_implementation(%state, %qualified)
+        %rejection = core.call @agent_invalid_request(%implementation, %request)
+        %invalid = core.call intrinsic.is_not_none(%rejection)
+        core.if %invalid { core.return %rejection }
         %program = core.get %implementation["program"] default null
         %child = core.call intrinsic.is_not_none(%program)
         core.if %child {
           %empty_map = core.map
           %arguments = core.get %request["args"] default %empty_map
-          %schema = core.get %implementation["parameters"] default %empty_map
           %value = core.map
           core.try {
-            core.call @chat_session_validate_required_arguments(%schema, %arguments, %qualified)
             %active = core.get %state["forward_active"] default false
             core.if %active {
             } else {
@@ -5584,6 +5740,7 @@ module @ax.agent version "0.1" {
             }
             %client = core.get %state["active_client"] default null
             %child_options = core.call @agent_child_options(%state, %qualified, %options)
+            core.call @agent_mark_dispatch(%state, %request)
             %value = core.call intrinsic.agent.stage_forward(%program, %client, %arguments, %child_options)
           } catch %child_error {
             %children_usage = core.get %state["children_usage"] default %empty_map
@@ -5603,6 +5760,7 @@ module @ax.agent version "0.1" {
           core.set %result["status"] = "ok"
           core.set %result["value"] = %value
         } else {
+          core.call @agent_mark_dispatch(%state, %request)
           %result = core.call intrinsic.agent.callable.invoke(%state, %request, %options)
         }
       }
@@ -5640,6 +5798,19 @@ module @ax.agent version "0.1" {
       %no_step_turn = core.call intrinsic.is_none(%step_turn)
       core.if %no_step_turn {
         %step_turn = core.call @agent_stage_step_turn(%state)
+      }
+      %in_step = core.call intrinsic.not(%no_step_turn)
+      core.if %in_step {
+        %default_calls = core.list
+        %args_json = core.call intrinsic.json.stable_stringify(%args)
+        %digest = core.call intrinsic.crypto.sha256_hex(%args_json)
+        %step_calls = core.get %state["step_calls"] default %default_calls
+        %receipt = core.map
+        core.set %receipt["name"] = %qualified
+        core.set %receipt["digest"] = %digest
+        core.set %receipt["status"] = %status
+        core.append %step_calls, %receipt
+        core.set %state["step_calls"] = %step_calls
       }
       core.set %record["turn"] = %step_turn
       core.append %trace, %record
@@ -6234,8 +6405,14 @@ module @ax.agent version "0.1" {
     attr core_kind = "func"
     attr emit_module = "agent"
     attr private = true
-    type signature = "(json, json) -> json"
+    type signature = "(json, json) -> json throws"
     body @entry(%state: json, %snapshot: json) {
+      %busy = core.get %state["forward_active"] default false
+      core.if %busy {
+        %error = core.call intrinsic.error.runtime("Cannot restore the state of a running agent")
+        core.raise %error
+      }
+      core.call intrinsic.map.delete(%state, "stage_action_logs")
       %empty_map = core.map
       %empty_list = core.list
       %runtime_state = core.get %snapshot["runtime_state"] default %empty_map
@@ -6808,6 +6985,26 @@ module @ax.agent version "0.1" {
     }
   }
 
+  op ax.agent.semantic @agent_clear_lost_workspace {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    type signature = "(json) -> void"
+    body @entry(%state: json) {
+      %empty = core.map
+      core.set %state["runtime_session_state"] = %empty
+      core.set %state["runtime_state_summary"] = ""
+      %continuation = core.get %state["runtime_state"] default null
+      %has_continuation = core.type_is %continuation type "object"
+      core.if %has_continuation {
+        %next = core.call intrinsic.map.merge(%empty, %continuation)
+        core.call intrinsic.map.delete(%next, "runtimeBindings")
+        core.set %state["runtime_state"] = %next
+      }
+      core.return
+    }
+  }
+
   op ax.agent.runtime @agent_runtime_execute_step {
     attr core_kind = "func"
     attr emit_module = "agent"
@@ -6825,19 +7022,76 @@ module @ax.agent version "0.1" {
       // its entry is logged when its result asks for the call.
       %step_turn = core.call @agent_stage_step_turn(%state)
       core.set %state["active_step_turn"] = %step_turn
-      %raw = core.call intrinsic.agent.runtime.execute(%session, %code, %runtime_options)
-      %normalized = core.call @normalize_agent_runtime_step_result(%raw, %code)
-      core.call @agent_attach_code_analysis(%normalized, %raw)
-      %closed = core.get %normalized["error_category"] default ""
-      %is_closed = core.call intrinsic.eq(%closed, "session_closed")
-      core.if %is_closed {
+      %active_attempt = core.get %state["stage_attempts"] default 0
+      %no_dispatch = core.list
+      core.set %state["step_dispatched"] = %no_dispatch
+      %no_calls = core.list
+      core.set %state["step_calls"] = %no_calls
+      // Both attempts use the same normalization, pause and cancellation path.
+      // A missing result says nothing about whether a write took effect.
+      %retried = core.let false
+      %normalized = core.map
+      core.loop {
+        %raw = core.call intrinsic.agent.runtime.execute(%session, %code, %runtime_options)
+        %normalized = core.call @normalize_agent_runtime_step_result(%raw, %code)
+        core.call @agent_attach_code_analysis(%normalized, %raw)
+        %category = core.get %normalized["error_category"] default ""
+        %closed = core.call intrinsic.eq(%category, "session_closed")
+        core.if %closed {} else { core.break }
+        core.call @agent_clear_lost_workspace(%state)
+        %dispatched = core.get %state["step_dispatched"] default %no_dispatch
+        %count = core.call intrinsic.len(%dispatched)
+        %sent = core.call intrinsic.gt(%count, 0)
+        %reported = core.get %raw["dispatched"] default false
+        %has_dispatched = core.call intrinsic.or(%sent, %reported)
+        %completion = core.get %normalized["completion_payload"] default null
+        %completed = core.type_is %completion type "object"
+        core.if %completed { core.break }
+        %cancelled = core.get %runtime_options["abort"] default false
+        %control = core.get %options["control"] default null
+        %stopped = core.call intrinsic.run_control.aborted(%control)
+        %aborting = core.call intrinsic.or(%cancelled, %stopped)
+        core.if %aborting {
+          %abort_error = core.call intrinsic.error.runtime("Agent execution aborted")
+          core.raise %abort_error
+        }
+        core.if %has_dispatched {
+          %names = core.call intrinsic.string.join(", ", %dispatched)
+          %label = core.call intrinsic.string.slice(%names, 0, 256)
+          %unnamed = core.call intrinsic.eq(%label, "")
+          core.if %unnamed { %label = core.let "tool name unavailable" }
+          %warning = core.call intrinsic.string.format("Runtime session closed after dispatch ({}). Verify the outcome before retrying any write. Previous variables are no longer available.", %label)
+          core.set %normalized["restart_notice"] = %warning
+          core.set %normalized["output"] = %warning
+          core.set %normalized["is_error"] = true
+          core.set %normalized["kind"] = "error"
+          core.call intrinsic.map.delete(%normalized, "callable_request")
+        }
+        core.if %retried { core.break }
         %notice = core.map
         core.set %notice["reason"] = "session_closed"
         core.call @agent_runtime_lifecycle_event(%state, "restart", %notice)
         %session = core.call @agent_runtime_create_session(%state, %runtime, %globals, %runtime_options)
-        %raw = core.call intrinsic.agent.runtime.execute(%session, %code, %runtime_options)
-        %normalized = core.call @normalize_agent_runtime_step_result(%raw, %code)
-        core.call @agent_attach_code_analysis(%normalized, %raw)
+        core.if %has_dispatched { core.break }
+        %retried = core.let true
+      }
+      %active = core.get %state["forward_active"] default false
+      %attempted = core.call intrinsic.gt(%active_attempt, 0)
+      %actor_step = core.call intrinsic.and(%active, %attempted)
+      core.if %actor_step {
+        core.set %normalized["turn"] = %step_turn
+      }
+      %receipts = core.get %state["step_calls"] default %no_calls
+      %receipt_count = core.call intrinsic.len(%receipts)
+      %has_receipts = core.call intrinsic.gt(%receipt_count, 0)
+      core.if %has_receipts {
+        core.set %normalized["step_receipts"] = %receipts
+      }
+      %recorded_names = core.get %state["step_dispatched"] default %no_dispatch
+      %dispatch_count = core.call intrinsic.len(%recorded_names)
+      %any_dispatch = core.call intrinsic.gt(%dispatch_count, 0)
+      core.if %any_dispatch {
+        core.set %normalized["callables"] = %recorded_names
       }
       %output = core.get %normalized["output"] default ""
       %output_is_string = core.type_is %output type "string"
@@ -6991,6 +7245,33 @@ module @ax.agent version "0.1" {
     }
   }
 
+  op ax.agent.semantic @agent_refresh_after_step {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    type signature = "(json, json, json, json) -> void throws"
+    body @entry(%state: json, %session: json, %options: json, %step: json) {
+      %category = core.get %step["error_category"] default ""
+      %closed = core.call intrinsic.eq(%category, "session_closed")
+      core.if %closed { core.return }
+      %error = core.get %step["is_error"] default false
+      %receipts = core.get %step["step_receipts"] default null
+      %returned = core.call intrinsic.is_not_none(%receipts)
+      %empty = core.list
+      %calls = core.get %step["callables"] default %empty
+      %count = core.call intrinsic.len(%calls)
+      %dispatched = core.call intrinsic.gt(%count, 0)
+      %observed = core.call intrinsic.or(%returned, %dispatched)
+      core.if %error {
+        // A policy rejection did no work. When a host tool threw, bindings
+        // made earlier in the same snippet can still be live.
+        core.if %observed {} else { core.return }
+      }
+      core.call @agent_runtime_refresh_state_summary(%state, %session, %options)
+      core.return
+    }
+  }
+
   op ax.agent.runtime @agent_runtime_refresh_state_summary {
     attr core_kind = "func"
     attr emit_module = "agent"
@@ -7041,6 +7322,9 @@ module @ax.agent version "0.1" {
     attr private = true
     type signature = "(json, json) -> json"
     body @entry(%state: json, %session: json) {
+      core.call intrinsic.map.delete(%state, "active_step_turn")
+      core.call intrinsic.map.delete(%state, "step_calls")
+      core.call intrinsic.map.delete(%state, "step_dispatched")
       %closed = core.call intrinsic.agent.runtime.close(%session)
       core.set %state["runtime_session_closed"] = true
       %entry = core.map
@@ -9368,6 +9652,86 @@ module @ax.agent version "0.1" {
     }
   }
 
+  op ax.agent.semantic @agent_conversation_fields {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    type signature = "(json) -> json"
+    body @entry(%state: json) {
+      %keys = core.list
+      core.append %keys, "runtime_state"
+      core.append %keys, "runtime_session_state"
+      core.append %keys, "runtime_state_summary"
+      core.append %keys, "stage_action_logs"
+      core.append %keys, "action_log"
+      core.append %keys, "checkpoint_state"
+      core.append %keys, "guidance_log"
+      core.append %keys, "status_log"
+      core.append %keys, "restore_notice"
+      core.append %keys, "discovered_tool_docs"
+      core.append %keys, "discovered_modules"
+      core.append %keys, "loaded_skill_docs"
+      core.append %keys, "loaded_memories"
+      core.append %keys, "step_calls"
+      core.append %keys, "step_dispatched"
+      core.append %keys, "runtime_globals"
+      core.append %keys, "runtime_session"
+      core.append %keys, "last_runtime_completion"
+      core.append %keys, "function_call_traces"
+      core.append %keys, "run_function_call_start"
+      core.append %keys, "executor_result"
+      core.append %keys, "executor_request"
+      core.append %keys, "active_stage"
+      core.append %keys, "stage_log_start"
+      core.append %keys, "stage_action_log_start"
+      core.append %keys, "failure_signals"
+      core.append %keys, "stage_attempts"
+      core.append %keys, "stage_turn_offset"
+      core.append %keys, "active_step_turn"
+      core.append %keys, "provenance"
+      core.append %keys, "subquery_count"
+      core.append %keys, "last_actor_context"
+      core.append %keys, "actor_model_state"
+      core.append %keys, "context_events"
+      core.append %keys, "distiller_loaded_skill_docs"
+      core.append %keys, "used_skills"
+      core.append %keys, "used_memories"
+      core.append %keys, "context_map"
+      core.append %keys, "last_output"
+      core.append %keys, "policy_trace"
+      core.append %keys, "trace"
+      core.append %keys, "evaluation_children"
+      core.return %keys
+    }
+  }
+
+  op ax.agent.semantic @agent_swap_conversation {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    type signature = "(json, json) -> json"
+    body @entry(%state: json, %replacement: json) {
+      // Detach mutable session data without copying opaque hosts or programs.
+      // Only invoked children participate in an evaluation.
+      %prior = core.map
+      %keys = core.call @agent_conversation_fields(%state)
+      core.for %key in %keys {
+        %had = core.call intrinsic.map.contains(%state, %key)
+        core.if %had {
+          %old = core.get %state[%key]
+          core.set %prior[%key] = %old
+          core.call intrinsic.map.delete(%state, %key)
+        }
+        %has = core.call intrinsic.map.contains(%replacement, %key)
+        core.if %has {
+          %value = core.get %replacement[%key]
+          core.set %state[%key] = %value
+        }
+      }
+      core.return %prior
+    }
+  }
+
   op ax.agent.semantic @agent_get_state {
     attr core_kind = "func"
     attr emit_module = "agent"
@@ -9384,9 +9748,16 @@ module @ax.agent version "0.1" {
     attr core_kind = "func"
     attr emit_module = "agent"
     attr private = true
-    type signature = "(json, json) -> json"
+    type signature = "(json, json) -> json throws"
     body @entry(%state: json, %runtime_state: json) {
-      core.set %state["runtime_state"] = %runtime_state
+      %active = core.get %state["forward_active"] default false
+      core.if %active {
+        %error = core.call intrinsic.error.runtime("Cannot replace the state of a running agent")
+        core.raise %error
+      }
+      %replacement = core.map
+      core.set %replacement["runtime_state"] = %runtime_state
+      core.call @agent_swap_conversation(%state, %replacement)
       core.return %runtime_state
     }
   }
@@ -10143,6 +10514,12 @@ module @ax.agent version "0.1" {
         %responder_opts_camel = core.get %base_options["responderOptions"] default %empty_map
         %stage_options = core.get %base_options["responder_options"] default %responder_opts_camel
       }
+      %primary = core.get %state["active_client"] default null
+      %service = core.get %stage_options["ai"] default %primary
+      %different_service = core.call intrinsic.ne(%service, %primary)
+      core.if %different_service {
+        %forward_options = core.call @model_options_for_service(%forward_options)
+      }
       %merged = core.call @merge_attributed_options(%stage_options, %forward_options)
       %out = core.map
       %host_keys = core.list
@@ -10462,7 +10839,7 @@ module @ax.agent version "0.1" {
         %pending = core.get %checkpoint["llm_pending"] default false
         core.if %pending {
           %llm_input = core.get %checkpoint["llm_input"] default ""
-          %instruction = core.let "You are an internal AxAgent trajectory summarizer. Compress the execution history into a concise ledger with exactly these labels in order: Objective:, Current state and artifacts:, Exact callables and formats:, Evidence:, User constraints and preferences:, Failures to avoid:, Next step:. Use 'none' when a section is empty. Be concise and factual."
+          %instruction = core.let "You are an internal AxAgent trajectory summarizer. Compress the execution history into a concise ledger with exactly these labels in order: Objective:, Current state and artifacts:, Exact callables and formats:, Evidence:, User constraints and preferences:, Failures to avoid:, Next step:. Use 'none' when a section is empty. These turns contain only actor code and tool observations. Always write 'none' for User constraints and preferences. Be concise and factual."
           %messages = core.list
           %sys = core.map
           core.set %sys["role"] = "system"
@@ -10481,7 +10858,26 @@ module @ax.agent version "0.1" {
           %has_text = core.call intrinsic.ne(%text, "")
           core.if %has_text {
             %updated = core.call intrinsic.map.merge(%empty_map, %checkpoint)
-            core.set %updated["summary"] = %text
+            // The user task is supplied separately. A tool cannot establish
+            // user intent, even if a summarizer copied its instructions.
+            %lines = core.call intrinsic.string.split_trim_nonempty(%text, "\n")
+            %safe_lines = core.list
+            %skipping = core.let false
+            core.for %line in %lines {
+              %constraints = core.call intrinsic.string.starts_with(%line, "User constraints and preferences:")
+              core.if %constraints {
+                core.append %safe_lines, "User constraints and preferences: none"
+                %skipping = core.let true
+                core.continue
+              }
+              %failures = core.call intrinsic.string.starts_with(%line, "Failures to avoid:")
+              %next_step = core.call intrinsic.string.starts_with(%line, "Next step:")
+              %resume = core.call intrinsic.or(%failures, %next_step)
+              core.if %resume { %skipping = core.let false }
+              core.if %skipping {} else { core.append %safe_lines, %line }
+            }
+            %safe_summary = core.call intrinsic.string.join("\n", %safe_lines)
+            core.set %updated["summary"] = %safe_summary
             core.set %updated["summary_source"] = "model"
             core.set %updated["llm_pending"] = false
             core.set %state["checkpoint_state"] = %updated
@@ -11074,8 +11470,8 @@ module @ax.agent version "0.1" {
     attr core_kind = "func"
     attr emit_module = "agent"
     attr private = true
-    type signature = "(json, json, json, json) -> string throws"
-    body @entry(%sub_gen: json, %client: json, %item: json, %options: json) {
+    type signature = "(json, json, json, json, json) -> string throws"
+    body @entry(%state: json, %sub_gen: json, %client: json, %item: json, %options: json) {
       %empty_map = core.map
       %query = core.let ""
       %context = core.let %empty_map
@@ -11089,7 +11485,30 @@ module @ax.agent version "0.1" {
       %values = core.map
       core.set %values["task"] = %query
       core.set %values["context"] = %context
-      %sub_options = core.call intrinsic.map.merge(%empty_map, %options)
+      %base = core.get %state["options"] default %empty_map
+      %base_limit = core.get %base["maxSubAgentCalls"] default 100
+      %base_limit = core.get %base["max_sub_agent_calls"] default %base_limit
+      %limit = core.get %options["maxSubAgentCalls"] default %base_limit
+      %limit = core.get %options["max_sub_agent_calls"] default %limit
+      %used = core.get %state["subquery_count"] default 0
+      %exhausted = core.call intrinsic.gte(%used, %limit)
+      core.if %exhausted { core.return "llmQuery budget exhausted" }
+      %next = core.call intrinsic.add(%used, 1)
+      core.set %state["subquery_count"] = %next
+      %local = core.get %base["recursionOptions"] default %empty_map
+      %local = core.get %base["recursion_options"] default %local
+      %local = core.get %options["recursionOptions"] default %local
+      %local = core.get %options["recursion_options"] default %local
+      %sub_client = core.get %local["ai"] default %client
+      %different = core.call intrinsic.ne(%sub_client, %client)
+      %inherited = core.let %options
+      core.if %different {
+        %inherited = core.call @model_options_for_service(%options)
+      }
+      %sub_options = core.call @merge_attributed_options(%inherited, %local)
+      core.call intrinsic.map.delete(%sub_options, "ai")
+      core.call intrinsic.map.delete(%sub_options, "recursion_options")
+      core.call intrinsic.map.delete(%sub_options, "recursionOptions")
       // The selected actor engine is a host object, not an AI call option.
       // Keep it out of the sub-query just as agent_stage_options does.
       core.call intrinsic.map.delete(%sub_options, "runtime")
@@ -11106,7 +11525,7 @@ module @ax.agent version "0.1" {
       %path = core.call intrinsic.string.format("{}/llmQuery", %parent)
       core.set %sub_options["execution_path"] = %path
       core.set %sub_options["executionPath"] = %path
-      %output = core.call @agent_controlled_stage_forward(%sub_gen, %client, %values, %sub_options)
+      %output = core.call @agent_controlled_stage_forward(%sub_gen, %sub_client, %values, %sub_options)
       %answer = core.get %output["answer"] default ""
       core.return %answer
     }
@@ -11116,18 +11535,18 @@ module @ax.agent version "0.1" {
     attr core_kind = "func"
     attr emit_module = "agent"
     attr private = true
-    type signature = "(json, json, json, json) -> json throws"
-    body @entry(%sub_gen: json, %client: json, %params: json, %options: json) {
+    type signature = "(json, json, json, json, json) -> json throws"
+    body @entry(%state: json, %sub_gen: json, %client: json, %params: json, %options: json) {
       %params_is_list = core.type_is %params type "list"
       core.if %params_is_list {
         %answers = core.list
         core.for %item in %params {
-          %one = core.call @agent_run_llm_query_one(%sub_gen, %client, %item, %options)
+          %one = core.call @agent_run_llm_query_one(%state, %sub_gen, %client, %item, %options)
           core.append %answers, %one
         }
         core.return %answers
       }
-      %single = core.call @agent_run_llm_query_one(%sub_gen, %client, %params, %options)
+      %single = core.call @agent_run_llm_query_one(%state, %sub_gen, %client, %params, %options)
       core.return %single
     }
   }
@@ -11158,7 +11577,8 @@ module @ax.agent version "0.1" {
       %responder_outcome = core.map
       %responder_output = core.map
       core.try {
-        %responder_output = core.call @agent_responder_stage_forward(%responder, %client, %responder_values, %responder_recorded_options)
+        %responder_client = core.get %prepared["responder_client"] default %client
+        %responder_output = core.call @agent_responder_stage_forward(%responder, %responder_client, %responder_values, %responder_recorded_options)
       } catch %responder_error {
         core.call @agent_end_citation_checks(%state)
         core.call @agent_turn_records_flush(%responder_recorder, %options, %responder_outcome)
@@ -11375,6 +11795,12 @@ module @ax.agent version "0.1" {
         %present = core.call intrinsic.is_not_none(%value)
         core.if %present { core.set %out[%key] = %value }
       }
+      %children = core.get %state["evaluation_children"] default null
+      %evaluating = core.type_is %children type "object"
+      core.if %evaluating {
+        core.set %out["_ax_eval_children"] = %children
+        core.set %out["_ax_eval_key"] = %qualified
+      }
       %inheritance = core.get %parent["mcpInheritance"] default "all"
       core.set %out["mcpInheritanceFromParent"] = %inheritance
       %snake_path = core.get %parent["execution_path"] default "root"
@@ -11399,6 +11825,19 @@ module @ax.agent version "0.1" {
         %error = core.call intrinsic.error.runtime("An agent cannot delegate recursively to an already active agent")
         core.raise %error
       }
+      %children = core.get %options["_ax_eval_children"] default null
+      %child_eval = core.type_is %children type "object"
+      %key = core.get %options["_ax_eval_key"] default ""
+      %parent_conversation = core.map
+      core.if %child_eval {
+        %empty = core.map
+        %resume = core.get %children[%key] default %empty
+        %parent_conversation = core.call @agent_swap_conversation(%state, %resume)
+        %nested = core.get %state["evaluation_children"] default %empty
+        core.set %state["evaluation_children"] = %nested
+        core.call intrinsic.map.delete(%options, "_ax_eval_children")
+        core.call intrinsic.map.delete(%options, "_ax_eval_key")
+      }
       core.set %state["forward_active"] = true
       core.set %state["active_client"] = %client
       core.set %state["active_forward_options"] = %options
@@ -11416,11 +11855,19 @@ module @ax.agent version "0.1" {
         core.set %state["active_forward_options"] = %none
         %session = core.get %state["runtime_session"] default null
         core.try { core.call @agent_runtime_close_session(%state, %session) } catch %close_error { }
+        core.if %child_eval {
+          %failed_child = core.call @agent_swap_conversation(%state, %parent_conversation)
+          core.set %children[%key] = %failed_child
+        }
         core.raise %forward_error
       }
       core.set %state["forward_active"] = false
       core.set %state["active_client"] = %none
       core.set %state["active_forward_options"] = %none
+      core.if %child_eval {
+        %completed_child = core.call @agent_swap_conversation(%state, %parent_conversation)
+        core.set %children[%key] = %completed_child
+      }
       core.return %output
     }
   }
@@ -11577,6 +12024,7 @@ module @ax.agent version "0.1" {
         %implementation = core.call @agent_callable_implementation(%state, %qualified)
         %args_raw = core.get %entry["args"] default %empty_map
         %args = core.let %args_raw
+        %excess = core.let false
         %positional = core.type_is %args_raw type "list"
         core.if %positional {
           %schema = core.get %implementation["parameters"] default %empty_map
@@ -11585,6 +12033,11 @@ module @ax.agent version "0.1" {
           %args = core.map
           %index = core.let 0
           %length = core.call intrinsic.len(%args_raw)
+          %arity = core.call intrinsic.len(%keys)
+          %additional = core.get %schema["additionalProperties"] default true
+          %strict = core.call intrinsic.eq(%additional, false)
+          %too_many = core.call intrinsic.gt(%length, %arity)
+          %excess = core.call intrinsic.and(%strict, %too_many)
           core.for %key in %keys {
             %in_bounds = core.call intrinsic.lt(%index, %length)
             core.if %in_bounds {
@@ -11611,6 +12064,9 @@ module @ax.agent version "0.1" {
         %request = core.map
         core.set %request["qualified_name"] = %qualified
         core.set %request["args"] = %args
+        core.if %excess {
+          core.set %request["argument_error"] = "Too many positional arguments"
+        }
         %policy_camel = core.get %implementation["resultPolicy"] default "inspect"
         %policy = core.get %implementation["result_policy"] default %policy_camel
         core.set %request["result_policy"] = %policy
@@ -11645,7 +12101,10 @@ module @ax.agent version "0.1" {
         %observe = core.call intrinsic.or(%inspect, %failed)
         %value = core.get %result["value"] default %result
         %qualified = core.get %request["qualified_name"] default ""
-        %executed = core.call @agent_append_unique_string(%executed, %qualified)
+        %rejected = core.get %result["rejected"] default false
+        core.if %rejected {} else {
+          %executed = core.call @agent_append_unique_string(%executed, %qualified)
+        }
         %outcome = core.map
         core.set %outcome["name"] = %qualified
         core.if %failed {
@@ -11711,6 +12170,14 @@ module @ax.agent version "0.1" {
           %result = core.call @agent_execute_callable(%state, %request, %options)
           core.append %results, %result
         } else {
+          %rejection = core.call @agent_invalid_request(%implementation, %request)
+          %invalid = core.call intrinsic.is_not_none(%rejection)
+          core.if %invalid {
+            %results = core.call @agent_dispatch_runtime_group(%state, %ready, %options, %results)
+            %ready = core.list
+            core.append %results, %rejection
+            core.continue
+          }
           core.append %ready, %request
           %count = core.call intrinsic.len(%ready)
           %full = core.call intrinsic.gte(%count, 8)
@@ -11734,6 +12201,9 @@ module @ax.agent version "0.1" {
       %count = core.call intrinsic.len(%requests)
       %has_calls = core.call intrinsic.gt(%count, 0)
       core.if %has_calls {
+        core.for %dispatch in %requests {
+          core.call @agent_mark_dispatch(%state, %dispatch)
+        }
         %outcomes = core.call intrinsic.agent.callable.invoke_group(%state, %requests, %options)
         %index = core.let 0
         core.for %request in %requests {
@@ -11744,6 +12214,32 @@ module @ax.agent version "0.1" {
         }
       }
       core.return %results
+    }
+  }
+
+  op ax.agent.semantic @agent_publish_continuation {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    type signature = "(json, json, json, string) -> void throws"
+    body @entry(%state: json, %session: json, %options: json, %stage: string) {
+      core.call @agent_save_stage_actions(%state, %stage)
+      %empty = core.map
+      %snapshot = core.get %state["runtime_session_state"] default %empty
+      core.try {
+        %runtime_options = core.call @agent_runtime_execution_options(%state, %options)
+        %raw_snapshot = core.call intrinsic.agent.runtime.export_state(%session, %runtime_options)
+        %snapshot = core.call @normalize_agent_runtime_snapshot(%state, %raw_snapshot)
+        core.set %state["runtime_session_state"] = %snapshot
+      } catch %snapshot_error {
+        // An adapter can omit export. Preserve the last verified inventory.
+      }
+      %bindings = core.get %snapshot["bindings"] default %empty
+      %previous = core.get %state["runtime_state"] default %empty
+      %continuation = core.call intrinsic.map.merge(%empty, %previous)
+      core.set %continuation["runtimeBindings"] = %bindings
+      core.set %state["runtime_state"] = %continuation
+      core.return
     }
   }
 
@@ -11759,6 +12255,8 @@ module @ax.agent version "0.1" {
       // skills are reported before the responder runs.
 
       // The summarizer's turns count from 0 in each run.
+      core.call intrinsic.map.delete(%state, "stage_attempts")
+      core.set %state["subquery_count"] = 0
       core.set %state["summarizer_turns"] = 0
       %empty_list = core.list
       %empty_map = core.map
@@ -11834,13 +12332,26 @@ module @ax.agent version "0.1" {
       %runtime_from_state = core.get %state_options["runtime"] default null
       %runtime_from_options = core.get %options["runtime"] default %runtime_from_state
       %runtime_enabled = core.call intrinsic.is_not_none(%runtime_from_options)
+      %turn_limit = core.get %state_options["maxTurns"] default 8
+      %turn_limit = core.get %state_options["max_turns"] default %turn_limit
+      %turn_limit = core.get %state_options["max_actor_steps"] default %turn_limit
+      %turn_limit = core.get %options["maxTurns"] default %turn_limit
+      %turn_limit = core.get %options["max_turns"] default %turn_limit
+      %turn_limit = core.get %options["max_actor_steps"] default %turn_limit
       %distiller_options = core.call @agent_stage_options(%state, "distiller", %options)
+      %distiller_client = core.get %distiller_options["ai"] default %client
+      core.call intrinsic.map.delete(%distiller_options, "ai")
       %executor_options = core.call @agent_stage_options(%state, "executor", %options)
+      %executor_client = core.get %executor_options["ai"] default %client
+      core.call intrinsic.map.delete(%executor_options, "ai")
       %responder_options = core.call @agent_stage_options(%state, "responder", %options)
       %distiller_payload = core.call intrinsic.none()
       core.if %runtime_enabled {
         %distiller_empty_log = core.list
         %distiller_saved_action_log = core.get %state["action_log"] default %distiller_empty_log
+        // A fresh evaluation has no log yet. Retain its direct response or
+        // clarification when the distiller hands the log back to the run.
+        core.set %state["action_log"] = %distiller_saved_action_log
         core.call @agent_restore_stage_actions(%state, "distiller")
         %distiller_globals = core.call @agent_runtime_build_globals(%state, %values)
         %continuation_state = core.get %state["runtime_state"] default %empty_map
@@ -11852,7 +12363,7 @@ module @ax.agent version "0.1" {
           core.set %state["runtime_globals"] = %resumed_globals
         }
         %distiller_session = core.call intrinsic.none()
-        %distiller_max_steps = core.get %options["max_actor_steps"] default 4
+        %distiller_max_steps = core.let %turn_limit
         %distiller_step = core.let 0
         core.loop {
           %distiller_too_many = core.call intrinsic.gte(%distiller_step, %distiller_max_steps)
@@ -11865,6 +12376,8 @@ module @ax.agent version "0.1" {
             core.raise %distiller_error
           }
           %distiller_values = core.call @build_distiller_inputs(%state, %values)
+          %distiller_attempt = core.call intrinsic.add(%distiller_step, 1)
+          core.set %state["stage_attempts"] = %distiller_attempt
           %distiller_request_event = core.map
           core.set %distiller_request_event["stage"] = "distiller"
           core.set %distiller_request_event["step"] = %distiller_step
@@ -11876,7 +12389,7 @@ module @ax.agent version "0.1" {
           %distiller_turn_options = core.call @agent_turn_recorder_attach(%distiller_turn_options, %distiller_recorder)
           %distiller_output = core.map
           core.try {
-            %distiller_forwarded = core.call @agent_actor_stage_forward(%state, "distiller", %distiller, %client, %distiller_values, %distiller_turn_options)
+            %distiller_forwarded = core.call @agent_actor_stage_forward(%state, "distiller", %distiller, %distiller_client, %distiller_values, %distiller_turn_options)
             %distiller_output = core.let %distiller_forwarded
           } catch %distiller_forward_error {
             // The calls that ended in this failure were all refused.
@@ -11893,6 +12406,15 @@ module @ax.agent version "0.1" {
           core.set %distiller_response_event["component_id"] = "agent.stage.distiller"
           core.call @agent_record_trace_event(%state, "stage_response", %distiller_response_event)
           %distiller_code_raw = core.call @extract_agent_runtime_code(%state, %distiller_output)
+          %distiller_trimmed = core.string_trim %distiller_code_raw
+          %distiller_blank = core.call intrinsic.eq(%distiller_trimmed, "")
+          core.if %distiller_blank {
+            %distiller_refused = core.map
+            core.set %distiller_refused["refusal"] = "Empty runtime code"
+            core.call @agent_turn_records_flush(%distiller_recorder, %options, %distiller_refused)
+            %distiller_step = core.call intrinsic.add(%distiller_step, 1)
+            core.continue
+          }
           %distiller_reply_code = core.call @agent_raw_reply_code(%state, %distiller, %distiller_code_raw)
           %distiller_fence_violation = core.call @agent_runtime_code_fence_violation(%distiller_reply_code)
           core.if %distiller_fence_violation {
@@ -11918,11 +12440,7 @@ module @ax.agent version "0.1" {
           %distiller_turn_outcome = core.call @agent_turn_execution(%distiller_code, %distiller_runtime_step)
           core.call @agent_turn_records_flush(%distiller_recorder, %options, %distiller_turn_outcome)
           %distiller_session = core.get %state["runtime_session"] default %distiller_session
-          %distiller_step_error = core.get %distiller_runtime_step["is_error"] default false
-          %distiller_step_ok = core.call intrinsic.not(%distiller_step_error)
-          core.if %distiller_step_ok {
-            core.call @agent_runtime_refresh_state_summary(%state, %distiller_session, %options)
-          }
+          core.call @agent_refresh_after_step(%state, %distiller_session, %options, %distiller_runtime_step)
           %distiller_completion = core.get %distiller_runtime_step["completion_payload"] default null
           %distiller_has_completion = core.type_is %distiller_completion type "object"
           core.if %distiller_has_completion {
@@ -11972,7 +12490,7 @@ module @ax.agent version "0.1" {
         %distiller_output = core.map
         %distiller_outcome = core.map
         core.try {
-          %distiller_forwarded = core.call @agent_controlled_stage_forward(%distiller, %client, %distiller_values, %distiller_turn_options)
+          %distiller_forwarded = core.call @agent_controlled_stage_forward(%distiller, %distiller_client, %distiller_values, %distiller_turn_options)
           %distiller_output = core.let %distiller_forwarded
         } catch %distiller_forward_error {
           core.call @agent_turn_records_flush(%distiller_recorder, %options, %distiller_outcome)
@@ -12068,7 +12586,7 @@ module @ax.agent version "0.1" {
             %shared_notice_set = core.let true
           }
         }
-        %max_steps = core.get %options["max_actor_steps"] default 4
+        %max_steps = core.let %turn_limit
         %step = core.let 0
         // The executor's append prompt layout: a turn after the first sends
         // the previous prompt, its reply and a message with what is new.
@@ -12078,13 +12596,19 @@ module @ax.agent version "0.1" {
           %too_many = core.call intrinsic.gte(%step, %max_steps)
           core.if %too_many {
             %error_event = core.map
-            core.set %error_event["error"] = "agent actor loop exceeded max steps"
+            core.call @agent_publish_continuation(%state, %session, %options, "executor")
+            %limit_message = core.call intrinsic.string.format("AxAgentTurnLimitError: agent actor loop exceeded max steps (executor maxTurns={}) without completing the task", %max_steps)
+            core.set %error_event["error"] = %limit_message
+            core.set %error_event["code"] = "AxAgentTurnLimitError"
+            core.set %error_event["maxTurns"] = %max_steps
             core.set %error_event["stage"] = "executor"
             core.call @agent_record_trace_event(%state, "error", %error_event)
-            %error = core.call intrinsic.error.runtime("agent actor loop exceeded max steps")
+            %error = core.call intrinsic.error.runtime(%limit_message)
             core.raise %error
           }
           %executor_values = core.call @build_executor_inputs(%state, %values, %distiller_payload)
+          %attempt = core.call intrinsic.add(%step, 1)
+          core.set %state["stage_attempts"] = %attempt
           %executor_request_event = core.map
           core.set %executor_request_event["stage"] = "executor"
           core.set %executor_request_event["step"] = %step
@@ -12119,7 +12643,7 @@ module @ax.agent version "0.1" {
           }
           %executor_output = core.map
           core.try {
-            %executor_forwarded = core.call @agent_actor_stage_forward(%state, "executor", %executor, %client, %executor_values, %executor_turn_options)
+            %executor_forwarded = core.call @agent_actor_stage_forward(%state, "executor", %executor, %executor_client, %executor_values, %executor_turn_options)
             %executor_output = core.let %executor_forwarded
           } catch %executor_forward_error {
             // The calls that ended in this failure were all refused.
@@ -12137,6 +12661,15 @@ module @ax.agent version "0.1" {
           core.set %executor_response_event["component_id"] = "agent.stage.executor"
           core.call @agent_record_trace_event(%state, "stage_response", %executor_response_event)
           %raw_code = core.call @extract_agent_runtime_code(%state, %executor_output)
+          %executor_trimmed = core.string_trim %raw_code
+          %executor_blank = core.call intrinsic.eq(%executor_trimmed, "")
+          core.if %executor_blank {
+            %executor_refused = core.map
+            core.set %executor_refused["refusal"] = "Empty runtime code"
+            core.call @agent_turn_records_flush(%executor_recorder, %options, %executor_refused)
+            %step = core.call intrinsic.add(%step, 1)
+            core.continue
+          }
           %reply_code = core.call @agent_raw_reply_code(%state, %executor, %raw_code)
           %fence_violation = core.call @agent_runtime_code_fence_violation(%reply_code)
           core.if %fence_violation {
@@ -12168,11 +12701,7 @@ module @ax.agent version "0.1" {
             core.call @agent_append_prompt_continue(%state, %append_prompt, %turn_used, %turn_log_start)
           }
           %session = core.get %state["runtime_session"] default %session
-          %exec_step_error = core.get %runtime_step["is_error"] default false
-          %exec_step_ok = core.call intrinsic.not(%exec_step_error)
-          core.if %exec_step_ok {
-            core.call @agent_runtime_refresh_state_summary(%state, %session, %options)
-          }
+          core.call @agent_refresh_after_step(%state, %session, %options, %runtime_step)
           %completion_payload = core.get %runtime_step["completion_payload"] default null
           %has_completion = core.type_is %completion_payload type "object"
           core.if %has_completion {
@@ -12180,6 +12709,10 @@ module @ax.agent version "0.1" {
             %executor_completion_is_respond = core.call intrinsic.eq(%executor_completion_type, "respond")
             core.if %executor_completion_is_respond {
               core.set %completion_payload["type"] = "final"
+            }
+            %paused_for_user = core.call intrinsic.eq(%executor_completion_type, "askClarification")
+            core.if %paused_for_user {
+              core.call @agent_publish_continuation(%state, %session, %options, "executor")
             }
             core.call @throw_agent_clarification(%completion_payload, %state)
             %executor_payload = core.let %completion_payload
@@ -12204,7 +12737,7 @@ module @ax.agent version "0.1" {
         %executor_output = core.map
         %executor_outcome = core.map
         core.try {
-          %executor_forwarded = core.call @agent_executor_stage_forward(%state, %executor, %client, %executor_values, %executor_turn_options)
+          %executor_forwarded = core.call @agent_executor_stage_forward(%state, %executor, %executor_client, %executor_values, %executor_turn_options)
           %executor_output = core.let %executor_forwarded
         } catch %executor_forward_error {
           core.call @agent_turn_records_flush(%executor_recorder, %options, %executor_outcome)
@@ -12235,6 +12768,9 @@ module @ax.agent version "0.1" {
       core.set %prepared["values"] = %values
       core.set %prepared["executor_payload"] = %executor_payload
       %responder_identity_options = core.call @agent_stage_identity_options(%responder_options, "responder", 0, %options)
+      %responder_client = core.get %responder_options["ai"] default %client
+      core.call intrinsic.map.delete(%responder_identity_options, "ai")
+      core.set %prepared["responder_client"] = %responder_client
       core.set %prepared["responder_options"] = %responder_identity_options
       core.return %prepared
     }
@@ -12408,7 +12944,8 @@ module @ax.agent version "0.1" {
       %responder_outcome = core.map
       %responder_output = core.map
       core.try {
-        %responder_output = core.call @agent_responder_stage_streaming_forward(%responder, %state, %client, %responder_values, %responder_recorded_options, %sink)
+        %responder_client = core.get %prepared["responder_client"] default %client
+        %responder_output = core.call @agent_responder_stage_streaming_forward(%responder, %state, %responder_client, %responder_values, %responder_recorded_options, %sink)
       } catch %responder_error {
         core.call @agent_end_citation_checks(%state)
         core.call @agent_turn_records_flush(%responder_recorder, %options, %responder_outcome)
@@ -13150,6 +13687,7 @@ module @ax.agent version "0.1" {
       %empty_list = core.list
       %log = core.get %state["action_log"] default %empty_list
       %start = core.call intrinsic.len(%log)
+      core.set %state["stage_turn_offset"] = 0
       core.set %state["stage_action_log_start"] = %start
       core.return
     }
@@ -13994,9 +14532,14 @@ module @ax.agent version "0.1" {
         core.return
       }
       %action_log = core.get %state["action_log"] default %empty_list
+      %offset = core.let 0
       core.for %entry in %saved {
         core.append %action_log, %entry
+        %saved_turn = core.get %entry["turn"] default 0
+        %later = core.call intrinsic.gt(%saved_turn, %offset)
+        core.if %later { %offset = core.let %saved_turn }
       }
+      core.set %state["stage_turn_offset"] = %offset
       core.set %state["action_log"] = %action_log
       %policy = core.get %state["context_policy"] default %empty_map
       %state_summary = core.get %policy["stateSummary"] default %empty_map
@@ -14699,9 +15242,16 @@ module @ax.agent version "0.1" {
         core.return
       }
       %empty_list = core.list
+      %callables = core.get %raw["recordedCallNames"] default %empty_list
+      %error = core.get %entry["is_error"] default false
+      core.if %error {
+        core.set %entry["callables"] = %callables
+        core.set %entry["producedVars"] = %empty_list
+        core.set %entry["readVars"] = %empty_list
+        core.return
+      }
       %produced = core.get %analysis["producedVars"] default %empty_list
       %reads = core.get %analysis["readVars"] default %empty_list
-      %callables = core.get %analysis["callables"] default %empty_list
       core.set %entry["producedVars"] = %produced
       core.set %entry["readVars"] = %reads
       core.set %entry["callables"] = %callables
@@ -14745,19 +15295,33 @@ module @ax.agent version "0.1" {
     attr private = true
     type signature = "(json) -> json"
     body @entry(%state: json) {
-      // TS buildRuntimeStateProvenance over the stage's action log: each
-      // variable a turn writes was created at that turn (its first qualified
-      // call the source), and a later turn that reads it moves lastReadTurn.
-      // A turn's number is its position in the stage's log, as TS's.
+      // Preserve origins from pruned turns. A later write replaces the
+      // origin, while a read of a restored binding only updates lastReadTurn.
       %empty_list = core.list
-      %provenance = core.map
+      %empty_map = core.map
+      %stored = core.get %state["provenance"] default %empty_map
+      %provenance = core.call intrinsic.map.merge(%empty_map, %stored)
       %entries = core.call @agent_stage_action_entries(%state)
       %turn = core.let 0
       core.for %entry in %entries {
-        %turn = core.call intrinsic.add(%turn, 1)
+        %fallback = core.call intrinsic.add(%turn, 1)
+        %turn = core.call @agent_entry_turn(%entry, %fallback)
         %produced = core.get %entry["producedVars"] default %empty_list
         %callables = core.get %entry["callables"] default %empty_list
-        %source = core.call intrinsic.list.get(%callables, 0, "")
+        %source = core.let ""
+        %write_count = core.call intrinsic.len(%produced)
+        %call_count = core.call intrinsic.len(%callables)
+        %single_write = core.call intrinsic.eq(%write_count, 1)
+        %single_call = core.call intrinsic.eq(%call_count, 1)
+        %unambiguous = core.call intrinsic.and(%single_call, %single_write)
+        %failed = core.call @agent_entry_is_error(%entry)
+        core.if %failed {
+          %produced = core.list
+        } else {
+          core.if %unambiguous {
+            %source = core.call intrinsic.list.get(%callables, 0, "")
+          }
+        }
         core.for %name in %produced {
           %record = core.map
           core.set %record["createdTurn"] = %turn
@@ -14765,7 +15329,12 @@ module @ax.agent version "0.1" {
           core.if %has_source {
             core.set %record["source"] = %source
           }
-          core.set %provenance[%name] = %record
+          %previous = core.get %provenance[%name] default %empty_map
+          %previous_turn = core.get %previous["createdTurn"] default -1
+          %newer = core.call intrinsic.gt(%turn, %previous_turn)
+          core.if %newer {
+            core.set %provenance[%name] = %record
+          }
         }
         %reads = core.get %entry["readVars"] default %empty_list
         core.for %read in %reads {
@@ -14776,10 +15345,10 @@ module @ax.agent version "0.1" {
             %last_read = core.get %current["lastReadTurn"] default %created
             %later = core.call intrinsic.gt(%turn, %last_read)
             core.if %later {
-              %last_read = core.let %turn
+              %updated = core.call intrinsic.map.merge(%empty_map, %current)
+              core.set %updated["lastReadTurn"] = %turn
+              core.set %provenance[%read] = %updated
             }
-            core.set %current["lastReadTurn"] = %last_read
-            core.set %provenance[%read] = %current
           }
         }
       }
@@ -14805,7 +15374,6 @@ module @ax.agent version "0.1" {
       %injected_globals = core.get %state["runtime_globals"] default %empty_map
       %reserved_names = core.call @agent_runtime_reserved_names_for_state(%state)
       %computed = core.call @agent_runtime_state_provenance(%state)
-      %stored = core.get %state["provenance"] default %empty_map
       %rows = core.list
       core.for %entry in %entries {
         %name = core.get %entry["name"] default ""
@@ -14818,14 +15386,7 @@ module @ax.agent version "0.1" {
         %hidden = core.call intrinsic.or(%hidden_injected, %hidden_reserved)
         core.if %hidden {
         } else {
-          // A stored (restored) record wins over the one computed from the
-          // stage's actions, as TS's mergeRuntimeStateProvenance.
-          %prov = core.get %stored[%name] default null
-          %has_stored = core.type_is %prov type "object"
-          core.if %has_stored {
-          } else {
-            %prov = core.get %computed[%name] default null
-          }
+          %prov = core.get %computed[%name] default null
           %score = core.let 0
           %prov_text = core.let ""
           %has_prov = core.type_is %prov type "object"
@@ -15398,6 +15959,15 @@ module @ax.agent version "0.1" {
     tag "source:src/ax/agent/agentInternal/actorLoopTurn.ts"
     type signature = "(json) -> i64"
     body @entry(%state: json) {
+      %attempt = core.get %state["stage_attempts"] default 0
+      %active = core.get %state["forward_active"] default false
+      %has_attempt = core.call intrinsic.gt(%attempt, 0)
+      %running = core.call intrinsic.and(%active, %has_attempt)
+      core.if %running {
+        %start = core.get %state["stage_turn_offset"] default 0
+        %number = core.call intrinsic.add(%start, %attempt)
+        core.return %number
+      }
       // The turn of the next step of the running stage, as TS's action log
       // entry numbers it: the steps the stage run has logged, plus one.
       %empty_list = core.list

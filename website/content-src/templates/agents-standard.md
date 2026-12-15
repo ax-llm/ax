@@ -49,9 +49,34 @@ With TypeScript's default `checkpointed` preset, the newest observation stays vi
 
 The [TypeScript observation-boundary example](/typescript/examples/short-agents/observation-boundaries/) demonstrates result review with Gemini Flash-Lite and in-memory tools. The example uses the TypeScript tool and runtime contracts.
 
+## Continue after a failed read
+
+You define the tool contract. AxAgent can see inline tool documentation or discover a specific function to load its argument and return fields. Describe how to start, advance and stop. Here are two contracts for the same job.
+
+| Tool | First request | Next request | Stop when |
+| --- | --- | --- | --- |
+| Meter readings | `startIndex: 0` | Add `page.changes.length` to the index | The index reaches `page.readingCount` |
+| Freight manifest | `seal: "intake"` | Copy `page.routing.pass` into `seal` unchanged | `page.routing.complete` is true |
+
+In the JavaScript runtime, a saved variable such as `page` can hold the full result while the model sees a preview. The agent can inspect a field on the next turn. A failed read can leave earlier changes in place. If the seventh read fails after six successes, keep the six results and retry only the seventh read when it is safe. With the default inspection policy, allow a turn to review each result. Use the data policy only if code can determine the next step entirely from the contract.
+
+**A missing receipt needs a different check.** An order can succeed even if the caller times out. Look it up by request ID before considering another attempt. Enforce approval and duplicate prevention in the service that owns the order. A saved code block shows what was attempted. Only a receipt or a check against the service can confirm the effect.
+
+In TypeScript, budget for discovery, reads, retries and completion. If the executor runs out of turns, catch `AxAgentTurnLimitError` and inspect `getState()` for available progress. Check the service for any writes. A turn limit is separate from a clarification request.
+
+Test both a one-page job and a job long enough to cross a checkpoint. Record the arguments sent to each tool, count committed writes and verify the answer independently. A correct total can hide a repeated request.
+
+## Choose who makes the decision
+
+Start with one model. Compute totals in code and give the responder the original wording of any notice, including exceptions such as “unless already approved.” In TypeScript, set `responderOptions: { ai: jev }` to opt into Jev for a supported final signature such as `escalate:boolean`. If the decision authorizes an action, check it before the tool runs. The responder runs after the action.
+
+The [TypeScript decision example](/typescript/examples/short-agents/decision-responder/) uses Luna alone by default. Pass `--with-jev` and set `TYPESAFE_API_KEY` to compare the same task with a Jev responder.
+
 ## Clarification And Resume
 
 Agents ask instead of guessing. When required information is genuinely missing, `forward()` and `streamingForward()` throw a structured clarification error; the host saves state, asks the user, restores, and resumes. Use clarification when the missing fact changes the action, side effect, recipient, policy, or output contract.
+
+Use one agent instance per concurrent request. Wait for the run to finish before restoring saved state. Calling `stop()` cancels the active run. If the agent is idle, it cancels the next run before the first model request. In Go use `Stop()`. In Rust, obtain `agent.stop_token()` before starting the run so another thread can cancel it. Check for any completed writes before you resume.
 
 ## Chain-Of-Evidence Citations
 
@@ -70,7 +95,7 @@ Lineage: Self-RAG (citation-aware generation) and Attributed QA (attribution as 
 | `autoUpgrade` | Smart defaults, ON: auto-enable discovery for big catalogs, keep oversized inputs runtime-only |
 | `citations` | Opt-in: answers must cite the evidence ids they rely on, validated in-pipeline |
 | `agentIdentity` | Name, description, and namespace when this agent is someone's child |
-| `maxTurns` | Upper bound on actor turns per forward |
+| `maxTurns` | Turn budget per actor stage in TypeScript (default 8) |
 
 ## When To Graduate
 

@@ -62,7 +62,7 @@
         "kind": "error_turn",
         "signature": "runtime_error:boom",
         "occurrences": 1,
-        "turn": 2
+        "turn": 1
       },
       {
         "code": "raise Error('boom')",
@@ -70,7 +70,7 @@
         "kind": "dead_end",
         "signature": "runtime_error:boom",
         "occurrences": 1,
-        "turn": 3
+        "turn": 2
       }
     ]
   }

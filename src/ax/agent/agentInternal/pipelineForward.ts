@@ -6,6 +6,7 @@ import { axMergeUsageContexts } from '../../ai/usage.js';
 import { axGlobals } from '../../dsp/globals.js';
 import type {
   AxChatLogEntry,
+  AxGenDeltaOut,
   AxGenIn,
   AxGenOut,
   AxGenStreamingOut,
@@ -17,8 +18,10 @@ import type {
   AxProgramTrace,
   AxProgramUsage,
 } from '../../dsp/types.js';
+import { mergeDeltas } from '../../dsp/util.js';
 import { withoutNodeStages } from '../../flow/executor.js';
 import { flow } from '../../flow/flow.js';
+import { withoutPrimaryModelOptions } from '../../flow/modelOptions.js';
 import { axResolveMCPExecutionContext } from '../../mcp/execution.js';
 import {
   axGetRuntimeHookFrame,
@@ -51,7 +54,7 @@ import { AUTO_PROMOTION_RESERVED_FIELDS } from './runtimeInputState.js';
 import {
   AxAgentSharedRuntimeSession,
   buildEvidenceDescriptor,
-  isEvidenceDescriptor,
+  isSharedEvidenceDescriptor,
   renderEvidenceDescriptor,
   supportsSharedRuntimeSession,
 } from './sharedSession.js';
@@ -71,7 +74,7 @@ type PipelineForwardState<IN extends AxGenIn> = {
   forwardOptions?: Readonly<Record<string, unknown>>;
 };
 
-async function beginAgentRuntimeScope<T extends Readonly<AxAIService>>(
+export async function beginAgentRuntimeScope<T extends Readonly<AxAIService>>(
   pipeline: AxAgent<any, any>,
   ai: T,
   options:
@@ -173,28 +176,13 @@ function throwOnClarification(executorResult: any, owner: any): void {
   }
 }
 
-/**
- * Split incoming values into (contextValues, nonContextValues) using the
- * coordinator's `contextFieldNames` set.
- */
-function splitValuesByContext(
-  values: any,
-  contextFieldNames: Set<string>
-): {
-  ctxValues: Record<string, unknown>;
-  nonCtxValues: Record<string, unknown>;
-} {
-  const rawValues = (values ?? {}) as Record<string, unknown>;
-  const ctxValues: Record<string, unknown> = {};
-  const nonCtxValues: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(rawValues)) {
-    if (contextFieldNames.has(k)) {
-      ctxValues[k] = v;
-    } else {
-      nonCtxValues[k] = v;
-    }
-  }
-  return { ctxValues, nonCtxValues };
+export function nonContextInputs(
+  values: Record<string, unknown>,
+  contextFields: ReadonlySet<string>
+): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(values ?? {}).filter(([name]) => !contextFields.has(name))
+  );
 }
 
 function defaultExecutorRequest(values: Record<string, unknown>): string {
@@ -215,7 +203,7 @@ function defaultExecutorRequest(values: Record<string, unknown>): string {
  * topology stays a static three-node walk while the executor makes zero
  * model calls.
  */
-const AX_DIRECT_RESPOND_RUN_KEY = '__axDirectRespondRun';
+const directRun = Symbol('directRespondRun');
 
 export function isDirectRespondPayload(
   payload: unknown
@@ -268,28 +256,98 @@ export function buildDirectRespondExecutorRun(
   };
 }
 
-/**
- * On a direct-respond skip the distiller's exported state (bindings included
- * — see the `endedInRespond` exception in the actor loop) becomes the
- * pipeline's canonical cross-run state, replacing whatever the executor held
- * from a previous run (stale by definition once this run completed).
- */
-function applyDirectRespondState(p: any): void {
+// Both respond() and askClarification() skip the executor. The distiller
+// owns the new snapshot, including bindings and any export error.
+function applyDistillerState(p: any): void {
   p.executor.state = p.distiller.state;
   p.executor.stateError = p.distiller.stateError;
+}
+
+function checkDistillerClarification(p: any, payload: any): void {
+  if (payload?.type !== 'askClarification') return;
+  // getState(), the thrown error and an in-place resume must agree, even
+  // when this instance still holds an executor snapshot from a prior turn.
+  applyDistillerState(p);
+  throwOnClarification(payload, p.executor);
 }
 
 // Actor stages belong to this agent; only delegated programs inherit a filtered context.
 const actorMCPContext = Symbol('actorMCPContext');
 
-class ActorStageProgram {
+abstract class PipelineStage {
   private id = '';
 
   constructor(
-    private readonly actor: any,
-    private readonly stage?: 'ctx' | 'task'
+    protected readonly program: any,
+    private readonly stage: 'ctx' | 'task'
   ) {}
 
+  public getSignature() {
+    return this.program.getSignature();
+  }
+
+  public getId(): string {
+    return this.id;
+  }
+
+  public setId(id: string): void {
+    this.id = id;
+  }
+
+  public namedPrograms(): Array<{ id: string; signature?: string }> {
+    return this.program.namedPrograms();
+  }
+
+  public namedProgramInstances(): AxNamedProgramInstance<any, any>[] {
+    return this.program.namedProgramInstances();
+  }
+
+  public getTraces(): AxProgramTrace<any, any>[] {
+    return this.program.getTraces();
+  }
+
+  public setDemos(
+    demos: readonly AxProgramDemos<any, any>[],
+    options?: { modelConfig?: Record<string, unknown> }
+  ): void {
+    this.program.setDemos(demos, options);
+  }
+
+  public applyOptimization(optimizedProgram: any): void {
+    this.program.applyOptimization(optimizedProgram);
+  }
+
+  public getOptimizableComponents(): readonly any[] {
+    return this.program.getOptimizableComponents();
+  }
+
+  public applyOptimizedComponents(
+    updates: Readonly<Record<string, string>>
+  ): void {
+    this.program.applyOptimizedComponents(updates);
+  }
+
+  public getUsage(): readonly AxProgramUsage[] {
+    return this.program.getUsage();
+  }
+
+  public getChatLog(): readonly AxChatLogEntry[] {
+    return this.program.getChatLog().map((entry: AxChatLogEntry) => ({
+      ...entry,
+      stage: this.stage,
+    }));
+  }
+
+  public resetUsage(): void {
+    this.program.resetUsage();
+  }
+
+  public stop(): void {
+    this.program.stop();
+  }
+}
+
+class ActorStageProgram extends PipelineStage {
   public async forward(
     ai: Readonly<AxAIService>,
     values: any,
@@ -297,18 +355,18 @@ class ActorStageProgram {
   ) {
     // Direct-respond skip: the handoff step already synthesized this stage's
     // run — return it without touching the actor (zero model calls).
-    const directRespondRun = values?.[AX_DIRECT_RESPOND_RUN_KEY];
+    const directRespondRun = values?.[directRun];
     if (directRespondRun) {
       return directRespondRun;
     }
     if (values && actorMCPContext in values) {
       const { [actorMCPContext]: context, ...inputs } = values;
-      return this.actor.run(ai, inputs, {
+      return this.program.run(ai, inputs, {
         ...options,
         _mcpExecutionContext: context,
       });
     }
-    return this.actor.run(ai, values, options);
+    return this.program.run(ai, values, options);
   }
 
   public async *streamingForward(
@@ -322,172 +380,34 @@ class ActorStageProgram {
       delta: await this.forward(ai, values, options),
     };
   }
-
-  public getSignature() {
-    return this.actor.getSignature();
-  }
-
-  public getId(): string {
-    return this.id;
-  }
-
-  public setId(id: string): void {
-    this.id = id;
-  }
-
-  public namedPrograms(): Array<{ id: string; signature?: string }> {
-    return this.actor.namedPrograms();
-  }
-
-  public namedProgramInstances(): AxNamedProgramInstance<any, any>[] {
-    return this.actor.namedProgramInstances();
-  }
-
-  public getTraces(): AxProgramTrace<any, any>[] {
-    return this.actor.getTraces();
-  }
-
-  public setDemos(
-    demos: readonly AxProgramDemos<any, any>[],
-    options?: { modelConfig?: Record<string, unknown> }
-  ): void {
-    this.actor.setDemos(demos, options);
-  }
-
-  public applyOptimization(optimizedProgram: any): void {
-    this.actor.applyOptimization(optimizedProgram);
-  }
-
-  public getOptimizableComponents(): readonly any[] {
-    return this.actor.getOptimizableComponents();
-  }
-
-  public applyOptimizedComponents(
-    updates: Readonly<Record<string, string>>
-  ): void {
-    this.actor.applyOptimizedComponents(updates);
-  }
-
-  public getUsage(): readonly AxProgramUsage[] {
-    return this.actor.getUsage();
-  }
-
-  public getChatLog(): readonly AxChatLogEntry[] {
-    return this.actor.getChatLog().map((entry: AxChatLogEntry) => ({
-      ...entry,
-      ...(this.stage ? { stage: this.stage } : {}),
-    }));
-  }
-
-  public resetUsage(): void {
-    this.actor.resetUsage();
-  }
-
-  public stop(): void {
-    this.actor.stop();
-  }
 }
 
-class FinalResponderStageProgram {
-  private id = '';
+type ResponderInput = Readonly<{
+  nonContextValues: Record<string, unknown>;
+  executorResult: unknown;
+}>;
 
-  constructor(
-    private readonly responder: any,
-    private readonly stage?: 'ctx' | 'task'
-  ) {}
-
+class FinalResponderStageProgram extends PipelineStage {
   public async forward(
     ai: Readonly<AxAIService>,
-    values: Readonly<{
-      nonContextValues: Record<string, unknown>;
-      executorResult: unknown;
-    }>,
+    values: ResponderInput,
     options?: Readonly<AxProgramForwardOptions<string>>
   ) {
-    return this.responder.forward(ai, {
-      nonContextValues: values.nonContextValues,
-      executorResult: values.executorResult,
+    return this.program.forward(ai, {
+      ...values,
       options,
     });
   }
 
   public async *streamingForward(
     ai: Readonly<AxAIService>,
-    values: Readonly<{
-      nonContextValues: Record<string, unknown>;
-      executorResult: unknown;
-    }>,
+    values: ResponderInput,
     options?: Readonly<AxProgramForwardOptions<string>>
   ): AxGenStreamingOut<any> {
-    yield* this.responder.streamingForward(ai, {
-      nonContextValues: values.nonContextValues,
-      executorResult: values.executorResult,
+    yield* this.program.streamingForward(ai, {
+      ...values,
       options,
     });
-  }
-
-  public getSignature() {
-    return this.responder.getSignature();
-  }
-
-  public getId(): string {
-    return this.id;
-  }
-
-  public setId(id: string): void {
-    this.id = id;
-  }
-
-  public namedPrograms(): Array<{ id: string; signature?: string }> {
-    return this.responder.namedPrograms();
-  }
-
-  public namedProgramInstances(): AxNamedProgramInstance<any, any>[] {
-    return this.responder.namedProgramInstances();
-  }
-
-  public getTraces(): AxProgramTrace<any, any>[] {
-    return this.responder.getTraces();
-  }
-
-  public setDemos(
-    demos: readonly AxProgramDemos<any, any>[],
-    options?: { modelConfig?: Record<string, unknown> }
-  ): void {
-    this.responder.setDemos(demos, options);
-  }
-
-  public applyOptimization(optimizedProgram: any): void {
-    this.responder.applyOptimization(optimizedProgram);
-  }
-
-  public getOptimizableComponents(): readonly any[] {
-    return this.responder.getOptimizableComponents();
-  }
-
-  public applyOptimizedComponents(
-    updates: Readonly<Record<string, string>>
-  ): void {
-    this.responder.applyOptimizedComponents(updates);
-  }
-
-  public getUsage(): readonly AxProgramUsage[] {
-    return this.responder.getUsage();
-  }
-
-  public getChatLog(): readonly AxChatLogEntry[] {
-    return this.responder.getChatLog().map((entry: AxChatLogEntry) => ({
-      ...entry,
-      ...(this.stage ? { stage: this.stage } : {}),
-    }));
-  }
-
-  public resetUsage(): void {
-    this.responder.resetUsage();
-  }
-
-  public stop(): void {
-    this.responder.stop();
   }
 }
 
@@ -572,7 +492,7 @@ export function buildExecutorHandoffInputs(
 
   const rawEvidence = distillerArgs[1];
   let distilledContextSummary: string | undefined;
-  if (isEvidenceDescriptor(rawEvidence)) {
+  if (isSharedEvidenceDescriptor(sharedSession, rawEvidence)) {
     distilledContextSummary = renderEvidenceDescriptor(rawEvidence);
   } else if (
     rawEvidence &&
@@ -625,25 +545,22 @@ export function buildExecutorHandoffInputs(
  */
 function buildExecutorInputsFromDistiller(p: any, state: any) {
   const distillerRun = state.distillerResult;
-  throwOnClarification(distillerRun.executorResult, p.distiller);
-  const { nonCtxValues } = splitValuesByContext(
-    state.agentValues,
-    p.contextFieldNames
-  );
+  checkDistillerClarification(p, distillerRun.executorResult);
+  const nonCtxValues = nonContextInputs(state.agentValues, p.contextFieldNames);
   if (isDirectRespondPayload(distillerRun.executorResult)) {
     const directRespondRun = buildDirectRespondExecutorRun(
       p,
       nonCtxValues,
       distillerRun
     );
-    applyDirectRespondState(p);
+    applyDistillerState(p);
     return {
       ...state,
       executorInputs: {
         // The real task string, so the contextMap trajectory update reads a
         // meaningful `executorRequest` from the skip run too.
         executorRequest: String(distillerRun.executorResult.args?.[0] ?? ''),
-        [AX_DIRECT_RESPOND_RUN_KEY]: directRespondRun,
+        [directRun]: directRespondRun,
       },
       originalNonCtxValues: nonCtxValues,
     };
@@ -677,11 +594,17 @@ function buildExecutorInputsFromDistiller(p: any, state: any) {
  */
 export function finalizeResponderNonContextValues(
   p: any,
-  nonCtxFromExecutor: Record<string, unknown>,
-  originalNonCtxValues: Record<string, unknown>,
-  loadedMemories?: unknown
+  executorValues: Record<string, unknown>,
+  originalNonCtxValues: Record<string, unknown>
 ): Record<string, unknown> {
-  const out: Record<string, unknown> = { ...nonCtxFromExecutor };
+  // Drop internal handoff fields before restoring original user inputs.
+  const {
+    executorRequest: _request,
+    distilledContextSummary: _summary,
+    contextMetadata: _metadata,
+    memories: loadedMemories,
+    ...out
+  } = executorValues;
   const executorExclude: Set<string> = p.executorExcludeFields;
   for (const [key, value] of Object.entries(originalNonCtxValues)) {
     if (executorExclude.has(key) || !(key in out)) {
@@ -739,22 +662,10 @@ export function finalizeResponderNonContextValues(
 function buildResponderInputFromExecutor(p: any, state: any) {
   const executorRun = state.executorResult;
   throwOnClarification(executorRun.executorResult, p.executor);
-  const {
-    executorRequest: _ignoreT,
-    distilledContextSummary: _ignoreC,
-    contextMetadata: _ignoreCM,
-    memories: loadedMemories,
-    ...nonCtxFromExecutor
-  } = executorRun.nonContextValues as Record<string, unknown>;
-  const originalNonCtxValues = state.originalNonCtxValues as Record<
-    string,
-    unknown
-  >;
   const nonCtxForResponder = finalizeResponderNonContextValues(
     p,
-    nonCtxFromExecutor,
-    originalNonCtxValues,
-    loadedMemories
+    executorRun.nonContextValues,
+    state.originalNonCtxValues
   );
   const usedMemories = mergeUsedMemoryResults(
     state.distillerResult?.usedMemories,
@@ -777,25 +688,13 @@ function buildResponderInputFromExecutor(p: any, state: any) {
   };
 }
 
-function mergePipelineReturn(state: any) {
-  return state.responderResult;
-}
-
-async function updateContextMapFromState(p: any, state: any) {
-  if (state.ai && typeof p._updateContextMapFromPipelineState === 'function') {
-    await p._updateContextMapFromPipelineState(
-      state.ai,
-      state,
-      state.responderResult
-    );
-  }
-  return state;
-}
-
-async function learnFailuresFromState(p: any, state: any) {
-  if (typeof p._updatePlaybookFromPipelineState === 'function') {
-    await p._updatePlaybookFromPipelineState(state);
-  }
+async function finishPipeline(p: any, state: any) {
+  await p._updateContextMapFromPipelineState?.(
+    state.ai,
+    state,
+    state.responderResult
+  );
+  await p._updatePlaybookFromPipelineState?.(state);
   return state;
 }
 
@@ -890,22 +789,13 @@ export function buildPipelineFlow<IN extends AxGenIn, OUT extends AxGenOut>(
         (state) => (state as any).responderInput,
         p.responderAi ? { ai: p.responderAi } : undefined
       )
-      .map((state) => updateContextMapFromState(p, state))
-      .map((state) => learnFailuresFromState(p, state))
-      .returns(mergePipelineReturn)
+      .map((state) => finishPipeline(p, state))
+      .returns((state) => state.responderResult as OUT)
   );
 }
 
-/**
- * Walk the pipeline once and return the final user output.
- *
- *   distiller.run → executor.run → responder.forward
- *
- * Every agent run walks the static pipeline in order. `actorFieldValues` from
- * the task actor are merged into the final result *after* the responder output,
- * matching the legacy "responder can't overwrite extra actor outputs" contract.
- */
-export async function forwardPipeline<
+/** Prepare the same continuation, input and runtime for both delivery modes. */
+async function openPipeline<
   IN extends AxGenIn,
   OUT extends AxGenOut,
   T extends Readonly<AxAIService>,
@@ -913,16 +803,21 @@ export async function forwardPipeline<
   pipeline: AxAgent<IN, OUT>,
   ai: T,
   values: IN,
-  options?: Readonly<AxProgramForwardOptionsWithModels<T>>
-): Promise<OUT> {
+  options:
+    | Readonly<
+        | AxProgramForwardOptionsWithModels<T>
+        | AxProgramStreamingForwardOptionsWithModels<T>
+      >
+    | undefined,
+  streaming: boolean
+) {
   const p = pipeline as any;
   const runtimeScope = await beginAgentRuntimeScope(
     pipeline,
     ai,
     options,
-    false
+    streaming
   );
-  let runtimeError: unknown;
   try {
     const mcpExecutionContext = await axResolveMCPExecutionContext(
       runtimeScope.options,
@@ -941,36 +836,57 @@ export async function forwardPipeline<
       values,
       runOptions as any
     );
-    if (typeof p._syncContextMapPrompt === 'function') {
-      p._syncContextMapPrompt();
-    }
-    const sharedSession = beginPipelineSharedSession(p);
-    try {
-      return (await p.pipelineFlow.forward(
+    p._syncContextMapPrompt?.();
+    const session = beginPipelineSharedSession(p);
+    return {
+      state: {
+        agentValues,
         ai,
-        {
-          agentValues,
-          ai,
-          forwardOptions: runOptions,
-          _sharedSession: sharedSession,
-        },
-        runOptions
-      )) as OUT;
-    } finally {
-      endPipelineSharedSession(p, sharedSession);
-    }
+        forwardOptions: runOptions,
+        _sharedSession: session,
+      },
+      close(error?: unknown) {
+        try {
+          endPipelineSharedSession(p, session);
+        } finally {
+          runtimeScope.finish(error);
+        }
+      },
+    };
   } catch (error) {
-    runtimeError = error;
+    runtimeScope.finish(error);
     throw error;
-  } finally {
-    runtimeScope.finish(runtimeError);
   }
 }
 
-/**
- * Streaming variant of `forwardPipeline`. All actor stages run non-streaming;
- * only the responder is streamed.
- */
+export async function forwardPipeline<
+  IN extends AxGenIn,
+  OUT extends AxGenOut,
+  T extends Readonly<AxAIService>,
+>(
+  pipeline: AxAgent<IN, OUT>,
+  ai: T,
+  values: IN,
+  options?: Readonly<AxProgramForwardOptionsWithModels<T>>
+): Promise<OUT> {
+  const run = await openPipeline(pipeline, ai, values, options, false);
+  let failure: unknown;
+  try {
+    return await (pipeline as any).pipelineFlow.forward(
+      ai,
+      run.state,
+      run.state.forwardOptions
+    );
+  } catch (error) {
+    failure = error;
+    throw error;
+  } finally {
+    run.close(failure);
+  }
+}
+
+// AxFlow streams terminal AxGen nodes only. Keep the responder iterator
+// pull-driven, sharing the flow's handoffs and completion hooks.
 export async function* streamingForwardPipeline<
   IN extends AxGenIn,
   OUT extends AxGenOut,
@@ -982,165 +898,74 @@ export async function* streamingForwardPipeline<
   options?: Readonly<AxProgramStreamingForwardOptionsWithModels<T>>
 ): AxGenStreamingOut<OUT> {
   const p = pipeline as any;
-  const runtimeScope = await beginAgentRuntimeScope(
-    pipeline,
-    ai,
-    options,
-    true
-  );
-  let runtimeError: unknown;
+  const run = await openPipeline(pipeline, ai, values, options, true);
+  const { forwardOptions, agentValues } = run.state;
+  const { control, executionPath: path = 'root' } = forwardOptions;
+  const stageOptions = (stage: string, service: AxAIService) => ({
+    ...(service === ai
+      ? forwardOptions
+      : withoutPrimaryModelOptions(forwardOptions)),
+    executionPath: `${path}/${stage}`,
+  });
+  let status: 'aborted' | 'failed' | 'completed' = 'aborted';
+  let failure: unknown;
   try {
-    const mcpExecutionContext = await axResolveMCPExecutionContext(
-      runtimeScope.options,
-      p.options ?? {}
+    control?.emit({ type: 'started', path });
+    const distiller = p.distillerAi ?? ai;
+    const distillerResult = await p.distiller.run(
+      distiller,
+      agentValues,
+      stageOptions('distiller', distiller)
     );
-    const runOptions = mcpExecutionContext
-      ? {
-          ...runtimeScope.options,
-          _mcpExecutionContext: mcpExecutionContext,
-        }
-      : runtimeScope.options;
-    await mcpExecutionContext?.restoreContinuationState(p.executor.state?.mcp);
-    const valuesForStages = await transcribeAgentAudioInputs(
-      p.distillerAi ?? ai,
-      p.fullSignature ?? pipeline.getSignature(),
-      values,
-      runOptions as any
-    );
-    const contextFieldNames: Set<string> = p.contextFieldNames;
-    // The distiller receives the full input so it can normalize the request
-    // while treating declared contextFields as runtime-only context. The task
-    // stage receives only non-context inputs plus the handoff fields.
-    const { nonCtxValues } = splitValuesByContext(
-      valuesForStages,
-      contextFieldNames
-    );
-
-    const distillerAi = p.distillerAi ?? ai;
-    const executorAi = p.executorAi ?? ai;
-    const responderAi = p.responderAi ?? ai;
-    if (typeof p._syncContextMapPrompt === 'function') {
-      p._syncContextMapPrompt();
-    }
-
-    const sharedSession = beginPipelineSharedSession(p);
-    // As forward's flow does, the run reports its lifecycle to a run control
-    // at its own path and runs each stage at `<path>/<stage>`, so a steer
-    // targeted at a stage reaches it.
-    const control = runOptions.control;
-    const runPath = runOptions.executionPath ?? 'root';
-    const stageOptions = (stage: 'distiller' | 'executor' | 'responder') => ({
-      ...runOptions,
-      executionPath: `${runPath}/${stage}`,
+    const handoff = buildExecutorInputsFromDistiller(p, {
+      ...run.state,
+      distillerResult,
     });
-    let runSucceeded = false;
-    let runFailed = false;
-    let runFailure: unknown;
-    control?.emit({ type: 'started', path: runPath });
-    try {
-      const distillerRun = await p.distiller.run(
-        distillerAi,
-        valuesForStages,
-        stageOptions('distiller')
-      );
-      throwOnClarification(distillerRun.executorResult, p.distiller);
-
-      let executorInputs: Record<string, unknown>;
-      let executorRun: any;
-      if (isDirectRespondPayload(distillerRun.executorResult)) {
-        // Direct-respond skip: synthesize the executor run host-side (zero
-        // executor model calls) and stream the responder as usual.
-        executorRun = buildDirectRespondExecutorRun(
-          p,
-          nonCtxValues,
-          distillerRun
-        );
-        applyDirectRespondState(p);
-        executorInputs = {
-          executorRequest: String(distillerRun.executorResult.args?.[0] ?? ''),
-        };
-      } else {
-        executorInputs = buildExecutorHandoffInputs(
-          p,
-          sharedSession,
-          nonCtxValues,
-          distillerRun
-        );
-        executorRun = await p.executor.run(
-          executorAi,
-          executorInputs,
-          stageOptions('executor')
-        );
-        throwOnClarification(executorRun.executorResult, p.executor);
+    const executor = p.executorAi ?? ai;
+    const executorResult =
+      handoff.executorInputs[directRun] ??
+      (await p.executor.run(
+        executor,
+        handoff.executorInputs,
+        stageOptions('executor', executor)
+      ));
+    const state = buildResponderInputFromExecutor(p, {
+      ...handoff,
+      executorResult,
+    });
+    const responder = p.responderAi ?? ai;
+    const stream: AxGenStreamingOut<OUT> = p.responder.streamingForward(
+      responder,
+      {
+        ...state.responderInput,
+        options: stageOptions('responder', responder),
       }
-      const usedMemories = mergeUsedMemoryResults(
-        distillerRun.usedMemories,
-        executorRun.usedMemories ?? []
-      );
-      const usedSkills = mergeUsedSkillResults(
-        distillerRun.usedSkills,
-        executorRun.usedSkills ?? []
-      );
-      notifyUsedMemories(p, runOptions, usedMemories);
-      notifyUsedSkills(p, runOptions, usedSkills);
-      const {
-        executorRequest: _ignoreT,
-        distilledContextSummary: _ignoreC,
-        contextMetadata: _ignoreCM,
-        memories: loadedMemories,
-        ...nonCtxFromExecutor
-      } = executorRun.nonContextValues as Record<string, unknown>;
-      const nonCtxForResponder = finalizeResponderNonContextValues(
-        p,
-        nonCtxFromExecutor,
-        nonCtxValues as Record<string, unknown>,
-        loadedMemories
-      );
-      yield* p.responder.streamingForward(responderAi, {
-        nonContextValues: nonCtxForResponder,
-        executorResult: executorRun.executorResult,
-        options: stageOptions('responder'),
-      });
-      if (typeof p._updateContextMapFromPipelineState === 'function') {
-        await p._updateContextMapFromPipelineState(ai, {
-          agentValues: valuesForStages,
-          executorInputs,
-          distillerResult: distillerRun,
-          executorResult: executorRun,
-          forwardOptions: runOptions,
-        });
+    );
+    // Only a context map needs a copy of the completed stream. Never mutate
+    // a delta held by a caller, or learn from partial/cancelled answers.
+    let buffer: AxGenDeltaOut<OUT>[] = [];
+    for await (const chunk of stream) {
+      if (p.contextMap) {
+        if (buffer[0]?.version !== chunk.version) buffer = [];
+        mergeDeltas(buffer, { ...chunk, delta: { ...chunk.delta } });
       }
-      if (typeof p._updatePlaybookFromPipelineState === 'function') {
-        await p._updatePlaybookFromPipelineState({
-          agentValues: valuesForStages,
-          executorInputs,
-          distillerResult: distillerRun,
-          executorResult: executorRun,
-        });
-      }
-      runSucceeded = true;
-    } catch (error) {
-      runFailed = true;
-      runFailure = error;
-      throw error;
-    } finally {
-      if (runSucceeded || runFailed) {
-        control?.emit({
-          type: runSucceeded ? 'completed' : 'failed',
-          path: runPath,
-          ...(runFailed ? { error: runFailure } : {}),
-        });
-      } else {
-        // The consumer stopped the stream early: the run ended on purpose,
-        // as a streaming AxGen reports it.
-        control?.emit({ type: 'aborted', path: runPath });
-      }
-      endPipelineSharedSession(p, sharedSession);
+      yield chunk;
     }
+    await finishPipeline(p, { ...state, responderResult: buffer[0]?.delta });
+    status = 'completed';
   } catch (error) {
-    runtimeError = error;
+    failure = error;
+    status = 'failed';
     throw error;
   } finally {
-    runtimeScope.finish(runtimeError);
+    try {
+      control?.emit(
+        status === 'failed'
+          ? { type: status, path, error: failure }
+          : { type: status, path }
+      );
+    } finally {
+      run.close(failure);
+    }
   }
 }

@@ -17,6 +17,8 @@ import type {
 } from '../../dsp/types.js';
 import { axMCPChildExecutionOptions } from '../../mcp/execution.js';
 import type { AxAgentEnvironment } from '../../train/environment.js';
+import { mergeAbortSignals } from '../../util/abort.js';
+import { AxAIServiceAbortedError } from '../../util/apicall.js';
 import { ActorAgentRLM } from '../AxAgent.js';
 import {
   type AxResolvedAutoUpgrade,
@@ -63,6 +65,7 @@ import type {
 } from './agentPublicTypes.js';
 import { resolvePromptLayout } from './appendPrompt.js';
 import { transcribedAgentInputFields } from './audioInputs.js';
+import { evaluationFor } from './evaluationState.js';
 import {
   type AxAgentFailureReport,
   type AxAgentFailureSignal,
@@ -108,9 +111,9 @@ const SHARED_KNOB_KEYS = [
   'maxEvidenceChars',
   'contextPolicy',
   'summarizerOptions',
-  'promptLevel',
   'maxTurns',
   'maxSubAgentCalls',
+  'recursionOptions',
   'maxBatchedLlmQueryConcurrency',
   'debug',
   'bubbleErrors',
@@ -612,12 +615,18 @@ export class AxAgent<IN extends AxGenIn, OUT extends AxGenOut>
     },
     options?: Readonly<AxAgentForwardOptions<T>>
   ): Promise<OUT> {
-    return forwardPipeline<IN, OUT, T>(
-      this,
-      ai,
-      values,
-      withoutCallerStage(options)
-    );
+    const abortSignal = this.beginRun(options);
+    let restore: (() => void) | undefined;
+    try {
+      restore = evaluationFor(options)?.enter(this);
+      return await forwardPipeline<IN, OUT, T>(this, ai, values, {
+        ...withoutCallerStage(options),
+        abortSignal,
+      });
+    } finally {
+      this.activeRun = undefined;
+      restore?.();
+    }
   }
 
   /**
@@ -637,12 +646,15 @@ export class AxAgent<IN extends AxGenIn, OUT extends AxGenOut>
     },
     options?: Readonly<AxAgentStreamingForwardOptions<T>>
   ): AxGenStreamingOut<OUT> {
-    yield* streamingForwardPipeline<IN, OUT, T>(
-      this,
-      ai,
-      values,
-      withoutCallerStage(options)
-    );
+    const abortSignal = this.beginRun(options);
+    try {
+      yield* streamingForwardPipeline<IN, OUT, T>(this, ai, values, {
+        ...withoutCallerStage(options),
+        abortSignal,
+      });
+    } finally {
+      this.activeRun = undefined;
+    }
   }
 
   public getFunction(): AxFunction {
@@ -688,11 +700,46 @@ export class AxAgent<IN extends AxGenIn, OUT extends AxGenOut>
     ).getReplyContract(stage);
   }
 
+  // Both actors hold the live session, prompt state and one shared budget.
+  // Acquire ownership before any async setup (including execution hooks).
+  private activeRun?: AbortController;
+  private stopRequested = false;
+
+  private assertIdle(): void {
+    if (this.activeRun) {
+      throw new Error(
+        'AxAgent is already running. Use a separate agent instance for concurrent calls.'
+      );
+    }
+  }
+
+  private beginRun(options?: {
+    abortSignal?: AbortSignal;
+    control?: { readonly signal?: AbortSignal };
+  }): AbortSignal {
+    this.assertIdle();
+    if (this.stopRequested) {
+      this.stopRequested = false;
+      throw new AxAIServiceAbortedError(
+        'agent',
+        'Stopped by user (pre-forward)'
+      );
+    }
+    const controller = new AbortController();
+    const signal =
+      mergeAbortSignals(
+        controller.signal,
+        mergeAbortSignals(options?.abortSignal, options?.control?.signal)
+      ) ?? controller.signal;
+    this.activeRun = controller;
+    return signal;
+  }
+
   public stop(): void {
-    this.pipelineFlow.stop();
-    this.distiller.stop();
-    this.executor.stop();
-    this.responder.stop();
+    // A downstream stage may never run. Calling stop() on every stage
+    // leaves independent pre-forward aborts armed on subsequent requests.
+    if (this.activeRun) this.activeRun.abort('Stopped by user');
+    else this.stopRequested = true;
   }
 
   public getId(): string {
@@ -851,7 +898,10 @@ export class AxAgent<IN extends AxGenIn, OUT extends AxGenOut>
   }
 
   public setState(state?: AxAgentState): void {
+    this.assertIdle();
+    // Install the canonical snapshot first so an invalid restore changes neither actor.
     this.primaryAgent.setState(state);
+    this.distiller.setState(undefined);
   }
 
   public getContextMap(): AxAgentContextMap | undefined {
@@ -1425,12 +1475,17 @@ export class AxAgent<IN extends AxGenIn, OUT extends AxGenOut>
     task: Readonly<AxAgentEvalTask<IN>>,
     options?: Readonly<AxProgramForwardOptionsWithModels<T>>
   ): Promise<AxAgentEvalPrediction<OUT>> {
-    return forwardPipelineForEvaluation<IN, OUT, T>(
-      this,
-      parentAi,
-      task,
-      options
-    );
+    const abortSignal = this.beginRun(options);
+    try {
+      return await forwardPipelineForEvaluation<IN, OUT, T>(
+        this,
+        parentAi,
+        task,
+        { ...options, abortSignal }
+      );
+    } finally {
+      this.activeRun = undefined;
+    }
   }
 
   public async test(
@@ -1445,9 +1500,14 @@ export class AxAgent<IN extends AxGenIn, OUT extends AxGenOut>
     // Test code runs where its declared runtime values and tools live. Context
     // field snippets use the distiller; ordinary tool/function snippets use the
     // executor, where task-only knobs are intentionally routed.
-    return this.contextFieldNames.size > 0
-      ? this.distiller.test(code, values as any, options)
-      : this.executor.test(code, values, options);
+    const abortSignal = this.beginRun(options);
+    try {
+      const actor =
+        this.contextFieldNames.size > 0 ? this.distiller : this.executor;
+      return await actor.test(code, values, { ...options, abortSignal });
+    } finally {
+      this.activeRun = undefined;
+    }
   }
 }
 

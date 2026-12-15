@@ -13,6 +13,7 @@ import threading
 from typing import Any
 
 from .ai import (
+    AxCancellationToken,
     _cancellation_token,
     _check_cancelled,
     _check_program_execution,
@@ -36,6 +37,7 @@ from .gen import (
     AxGen,
     _StreamingConsumerStopped,
     _core_agent_turn_record_emit,
+    _core_crypto_sha256_hex,
     _core_ai_complete_once,
     _core_ai_client_features,
     _core_axgen_deprecation,
@@ -1787,6 +1789,9 @@ class AxAgentPlaybook:
 
 class AxAgent:
     def __init__(self, signature, options: dict[str, Any] | None = None, hooks: AxRuntimeHooks | None = None):
+        self._run_lock = threading.Lock()
+        self._active_run = None
+        self._stop_requested = False
         self.runtime_hooks = _merge_runtime_hooks(_coerce_runtime_hooks(hooks), _runtime_hooks_from_options(options))
         self.options = _strip_runtime_hooks(options)
         self.execution_context = resolve_execution_context(self.options)
@@ -1975,7 +1980,40 @@ class AxAgent:
             resume.release()
             worker.join()
 
+    def stop(self):
+        """Cancel the current run, or just the next run when idle."""
+        with self._run_lock:
+            token = self._active_run
+            if token is None:
+                self._stop_requested = True
+                return
+        token.cancel("Stopped by user")
+
     def _run(self, client, values, options, hooks, sink=None):
+        with self._run_lock:
+            if self._active_run is not None:
+                raise RuntimeError("An agent cannot delegate recursively to an already active agent")
+            if self._stop_requested:
+                self._stop_requested = False
+                raise AxAIServiceAbortedError("Stopped by user (pre-forward)")
+            token = self._active_run = AxCancellationToken()
+        unsubscribe = None
+        try:
+            parent = _cancellation_token(options)
+            if parent is not None:
+                unsubscribe = parent.subscribe(lambda: token.cancel(parent.reason))
+            token.throw_if_cancelled()
+            run_options = dict(options or {}, cancellation=token)
+            result = self._run_owned(client, values, run_options, hooks, sink)
+            token.throw_if_cancelled()
+            return result
+        finally:
+            if unsubscribe is not None:
+                unsubscribe()
+            with self._run_lock:
+                self._active_run = None
+
+    def _run_owned(self, client, values, options, hooks, sink):
         _check_program_execution("agent", client, self.options, options, "root.agent", sink is not None)
         call_hooks = _merge_runtime_hooks(_coerce_runtime_hooks(hooks), _runtime_hooks_from_options(options))
         attributes = {"ax.program.id": "root.agent", "ax.program.type": "AxAgent"}
@@ -2042,7 +2080,7 @@ class AxAgent:
                     raise RuntimeError("Agent invocation belongs to a closed run")
                 if threading.get_ident() != binding.owner:
                     raise RuntimeError("Agent runtime callbacks must execute on the owning run thread")
-                return _agent_run_llm_query(binding.sub_gen, binding.client, params, binding.options)
+                return _agent_run_llm_query(binding.state, binding.sub_gen, binding.client, params, binding.options)
             runtime.register_callable("llmQuery", llm_query)
         # As TypeScript's forward and streamingForward do, a run control hears
         # the run's own lifecycle at its path; each stage reports at
@@ -2075,7 +2113,7 @@ class AxAgent:
                 )
         except BaseException as error:
             if control is not None:
-                if isinstance(error, _StreamingConsumerStopped):
+                if isinstance(error, (_StreamingConsumerStopped, AxAIServiceAbortedError)):
                     # The consumer stopped the stream early: the run ended on
                     # purpose, as with control.abort().
                     control._emit({"type": "aborted", "path": run_path})
@@ -2132,7 +2170,10 @@ class AxAgent:
         return _agent_get_state(self.state)
 
     def set_state(self, state):
-        return _agent_set_state(self.state, state or {})
+        with self._run_lock:
+            if self._active_run is not None:
+                raise RuntimeError("Cannot replace the state of a running agent")
+            return _agent_set_state(self.state, state or {})
 
     def _refresh_observability(self):
         _merge_agent_chat_log(self.state, self.distiller, self.executor, self.responder)

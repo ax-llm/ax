@@ -1413,6 +1413,69 @@ const cases: Record<string, Case> = {
     runtime_script: baseRuntime(),
     first_requests: true,
   },
+  'agent-runtime-real-ts-rejected-initializer': legacyCompletionFixture({
+    kind: 'agent_forward',
+    options: { directResponse: 'off' },
+    features: { functions: false, streaming: false, structured_outputs: false },
+    responses: [
+      actor('final("Read the current page", {})'),
+      actor('var page = { cursor: "next" }; console.log(page.cursor)'),
+      actor(
+        'var page = await Promise.reject(new Error("temporary")); var skipped = 1;'
+      ),
+      actor(
+        'final("Report the saved page", { page, skipped: typeof skipped })'
+      ),
+      { content: 'Answer: next' },
+    ],
+    runtime_script: [],
+    real_runtime: true,
+    first_requests: true,
+    pin_stage_requests: ['responder'],
+  }),
+  'agent-runtime-real-ts-batch-argument-check': legacyCompletionFixture({
+    kind: 'agent_forward',
+    options: {
+      directResponse: 'off',
+      functionDiscovery: false,
+      functions: [CRM_LOOKUP],
+    },
+    port_options: { callable_results: { 'crm.lookup': { value: {} } } },
+    features: { functions: false, streaming: false, structured_outputs: false },
+    responses: [
+      actor('final("Look up records", {})'),
+      actor(
+        'var results = await batch([{ name: "crm.lookup", args: { id: 7 } }, { name: "crm.lookup", args: ["c-1"] }]);'
+      ),
+      actor(
+        'final("Report both outcomes", { statuses: results.map(x => x.status) })'
+      ),
+      { content: 'Answer: rejected, fulfilled' },
+    ],
+    runtime_script: [],
+    real_runtime: true,
+    first_requests: true,
+    pin_stage_requests: ['responder'],
+  }),
+  'agent-runtime-real-ts-guarded-var': legacyCompletionFixture({
+    kind: 'agent_forward',
+    options: { directResponse: 'off' },
+    features: { functions: false, streaming: false, structured_outputs: false },
+    responses: [
+      actor('final("Read the entries", {})'),
+      actor(
+        'if (typeof entries === "undefined") { var entries = [], offset = 0; } while (offset < 2) { const value = await Promise.resolve(offset); entries.push(value); offset++; } console.log(entries.length)'
+      ),
+      actor(
+        'final("Report the entries", { entries, local: typeof value, offset })'
+      ),
+      { content: 'Answer: 0 and 1' },
+    ],
+    runtime_script: [],
+    real_runtime: true,
+    first_requests: true,
+    pin_stage_requests: ['responder'],
+  }),
   'agent-runtime-real-ts-live-state': legacyCompletionFixture({
     kind: 'agent_forward',
     options: { directResponse: 'off' },
@@ -2722,7 +2785,7 @@ await record('agent-forward-resume-clarification-state', {
           type: 'code',
         },
         {
-          code: 'defineThing(); callThing()',
+          code: 'callThing()',
           output: 'ok',
           tags: [],
           turn: 2,

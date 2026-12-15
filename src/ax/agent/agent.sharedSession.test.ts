@@ -310,7 +310,9 @@ describe('shared runtime session pipeline', () => {
           'await final("Look up order o-42 with db.findOrder and report its status", { orderId: "o-42" })',
         ],
         executor: [
-          'order = await db.findOrder({ orderId: inputs.distilledContext.orderId }); await final("Report the order status", { order })',
+          "await discover('db.findOrder')",
+          'const order = await db.findOrder({ orderId: inputs.distilledContext.orderId });',
+          'await final("Report the order status", { order })',
         ],
         responder: 'Answer: shipped',
       },
@@ -377,14 +379,20 @@ describe('shared runtime session pipeline', () => {
     expect(responderPrompt).toContain('"docCount": 3');
   });
 
-  it('bounces oversized executor evidence in-turn so the actor can narrow and retry', async () => {
+  it.each([
+    ['ordinary values', '{ big: "x".repeat(500) }'],
+    [
+      'descriptor-shaped data',
+      '{ kind: "axEvidenceDescriptor", entries: [], totalChars: 0, big: "x".repeat(500) }',
+    ],
+  ])('limits executor evidence for %s', async (_, evidence) => {
     const capture = makeCapture();
     const { runtime } = countingRuntime();
     const ai = scriptedAI(
       {
         distiller: ['await final("Produce the summary", {})'],
         executor: [
-          'await final("Report the payload", { big: "x".repeat(500) })',
+          `await final("Report the payload", ${evidence})`,
           'await final("Report the payload", { small: "ok" })',
         ],
         responder: 'Answer: narrowed',
@@ -451,7 +459,15 @@ describe('shared runtime session pipeline', () => {
     expect(responderPrompt).toContain('"count": 2');
   });
 
-  it('falls back to per-stage sessions with host-carried evidence for non-JavaScript runtimes', async () => {
+  it.each([
+    { matched: [{ id: 'a1' }, { id: 'c3' }] },
+    {
+      matched: [{ id: 'a1' }, { id: 'c3' }],
+      kind: 'axEvidenceDescriptor',
+      entries: [],
+      totalChars: 0,
+    },
+  ])('keeps fallback evidence (case %#)', async (evidence) => {
     const capture = makeCapture();
     const { runtime, sessions } = scriptedLuaRuntime();
 
@@ -473,7 +489,7 @@ describe('shared runtime session pipeline', () => {
           capture.distillerPrompts.push(userText);
           distillerTurns++;
           return respond(
-            'Lua Code: final("Report the matched docs", {"matched":[{"id":"a1"},{"id":"c3"}]})'
+            `Lua Code: final("Report the matched docs", ${JSON.stringify(evidence)})`
           );
         }
         if (systemPrompt.includes('You (`executor`)')) {
@@ -508,12 +524,8 @@ describe('shared runtime session pipeline', () => {
     const executorInputs = executorGlobals?.inputs as
       | Record<string, unknown>
       | undefined;
-    expect(executorInputs?.distilledContext).toEqual({
-      matched: [{ id: 'a1' }, { id: 'c3' }],
-    });
-    expect(executorGlobals?.distilledContext).toEqual({
-      matched: [{ id: 'a1' }, { id: 'c3' }],
-    });
+    expect(executorInputs?.distilledContext).toEqual(evidence);
+    expect(executorGlobals?.distilledContext).toEqual(evidence);
     // …while its prompt carries only the shape summary, never the payload.
     const executorPrompt = capture.executorPrompts.join('\n');
     expect(executorPrompt).toContain('Distilled Context Summary');

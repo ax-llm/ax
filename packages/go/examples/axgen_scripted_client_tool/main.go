@@ -31,16 +31,26 @@ func (c *scriptedClient) Stream(context.Context, map[string]ax.Value, map[string
 func main() {
 	searches := 0
 	search := ax.Fn("search").WithHandler(func(args map[string]ax.Value) (ax.Value, error) {
+		searches++
 		if args["query"] != "ax docs" {
 			return nil, fmt.Errorf("unexpected query: %v", args["query"])
 		}
-		searches++
 		return ax.Object("title", "Ax docs"), nil
 	})
+	search.Args["query"] = ax.Field{Name: "query", Type: ax.FieldType{Name: "string"}}
 	qa := ax.NewAx("query:string -> answer:string", nil)
 	qa.Functions = []ax.Tool{search}
 	qa.AddFieldTransform("answer", "trim")
+	// The model corrects an invalid argument. Only the valid request reaches the handler.
 	client := &scriptedClient{responses: []ax.Value{
+		ax.Object("results", ax.Array(ax.Object(
+			"content", "",
+			"function_calls", ax.Array(ax.Object(
+				"id", "call_invalid",
+				"type", "function",
+				"function", ax.Object("name", "search", "params", ax.Object("query", 42)),
+			)),
+		))),
 		ax.Object("results", ax.Array(ax.Object(
 			"content", "",
 			"function_calls", ax.Array(ax.Object(

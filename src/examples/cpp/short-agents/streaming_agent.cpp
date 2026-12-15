@@ -49,6 +49,8 @@ int main() {
       }));
   assistant.set_citations_observer([](axllm::Value ids) { std::cout << "\ncited: " << axllm::stringify(ids) << "\n"; });
 
+  // To cancel this run, call assistant.stop() from your cancellation handler.
+  // Calling it while idle cancels the next request.
   // The distiller and the executor run first; then the responder's answer
   // streams. Merge each delta and start over when the version changes (a retry).
   axllm::runtime::quickjs::QuickJsCodeRuntime runtime;

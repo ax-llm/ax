@@ -1,3 +1,4 @@
+import { withoutPrimaryModelOptions } from './modelOptions.js';
 /* eslint-disable @typescript-eslint/no-explicit-any, functional/prefer-immutable-types */
 
 import type { Meter, Tracer } from '@opentelemetry/api';
@@ -1465,6 +1466,9 @@ export class AxFlow<
             dynamicContext?.options?.usageContext
           ),
         } as AxFlowForwardOptions<AxAIService>;
+        if (dynamicContext?.ai && ai !== context.mainAi) {
+          options = withoutPrimaryModelOptions(options, dynamicContext.options);
+        }
         if (context.nodeModels) options.cachingFunction = () => undefined;
         const nodeCache = options.cachingFunction;
         if (nodeCache) {
@@ -1483,18 +1487,10 @@ export class AxFlow<
         ) {
           // Primary model settings are scoped to the primary service. Preserve
           // node-level overrides, along with run control, telemetry and usage.
-          const decisionOptions = { ...options };
-          for (const key of [
-            'model',
-            'modelConfig',
-            'thinkingTokenBudget',
-            'showThoughts',
-            'serviceTier',
-            'useExpensiveModel',
-          ] as const) {
-            if (dynamicContext?.options?.[key] === undefined)
-              delete decisionOptions[key];
-          }
+          const decisionOptions = withoutPrimaryModelOptions(
+            options,
+            dynamicContext?.options
+          );
           if (
             candidate ||
             (context.decisionModel &&

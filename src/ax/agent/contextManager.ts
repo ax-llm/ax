@@ -8,12 +8,15 @@
 
 import type { AxAIService } from '../ai/types.js';
 import { AxGen, withoutRunScopedOptions } from '../dsp/generate.js';
+import { areValuesEqual } from '../dsp/response/structuredDelta.js';
 import { f } from '../dsp/sig.js';
 import type { AxProgramForwardOptions } from '../dsp/types.js';
 import {
+  extractDirectQualifiedCallableUsages,
+  extractReadIdentifiers,
+  extractReferencedIdentifiers,
   extractTopLevelDeclaredNames,
   extractTopLevelDurableWriteTargets,
-  stripJsStringsAndComments,
 } from '../util/jsAnalysis.js';
 import { buildAgentSummarizerIdentity } from './agentInternal/stageIdentity.js';
 import {
@@ -29,6 +32,8 @@ import { emitContextEvent } from './contextEvents.js';
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
+
+export { extractReadIdentifiers, extractReferencedIdentifiers };
 
 export type ActionLogTag =
   | 'error'
@@ -205,83 +210,6 @@ export function extractDurableWriteTargets(code: string): string[] {
   return extractTopLevelDurableWriteTargets(code);
 }
 
-const JS_KEYWORDS = new Set([
-  'var',
-  'let',
-  'const',
-  'function',
-  'return',
-  'if',
-  'else',
-  'for',
-  'while',
-  'do',
-  'switch',
-  'case',
-  'break',
-  'continue',
-  'try',
-  'catch',
-  'finally',
-  'throw',
-  'new',
-  'delete',
-  'typeof',
-  'void',
-  'in',
-  'of',
-  'instanceof',
-  'this',
-  'class',
-  'extends',
-  'super',
-  'import',
-  'export',
-  'default',
-  'from',
-  'as',
-  'async',
-  'await',
-  'yield',
-  'true',
-  'false',
-  'null',
-  'undefined',
-  'console',
-  'log',
-]);
-
-/**
- * Extracts all identifiers referenced in code (approximate).
- * Filters out JavaScript keywords.
- */
-export function extractReferencedIdentifiers(code: string): Set<string> {
-  const sanitized = stripJsStringsAndComments(code);
-  const identRegex = /\b([a-zA-Z_$][a-zA-Z0-9_$]*)\b/g;
-  const ids = new Set<string>();
-  let match: RegExpExecArray | null = identRegex.exec(sanitized);
-  while (match !== null) {
-    if (match[1] && !JS_KEYWORDS.has(match[1])) {
-      ids.add(match[1]);
-    }
-    match = identRegex.exec(sanitized);
-  }
-  return ids;
-}
-
-/**
- * Extracts identifiers that are read from earlier runtime state.
- * Current-turn top-level declarations are excluded so replacements like
- * `const data = ...` do not look like reads of a prior `data`.
- */
-export function extractReadIdentifiers(code: string): Set<string> {
-  const reads = extractReferencedIdentifiers(code);
-  for (const declared of extractDeclaredVariables(code)) {
-    reads.delete(declared);
-  }
-  return reads;
-}
-
 const HINDSIGHT_TAGS = new Set<ActionLogTag>([
   'dead-end',
   'foundational',
@@ -327,7 +255,8 @@ function uniqueNonEmpty(values: readonly (string | undefined)[]): string[] {
 
 function inferStepKind(entry: Readonly<ActionLogEntry>): ActionLogStepKind {
   if (entry.tags.includes('error')) return 'error';
-  if (hasCompletionSignal(entry.code)) return 'finalize';
+  if (!entry._functionCalls && hasCompletionSignal(entry.code))
+    return 'finalize';
   if (/\b(llmQuery|discover)\s*\(/.test(entry.code)) {
     return 'query';
   }
@@ -345,7 +274,7 @@ function buildStateDelta(entry: Readonly<ActionLogEntry>): string {
   if (entry.tags.includes('error')) {
     const failure = getFailureHazards(entry)[0];
     return [
-      'Runtime error; no durable runtime state update',
+      'Execution failed. Earlier statements may have saved progress.',
       callables.length > 0 ? `callables: ${callables.join(', ')}` : undefined,
       failure ? `failure: ${failure}` : undefined,
     ]
@@ -404,6 +333,12 @@ function clearHindsightEvaluation(entry: ActionLogEntry): void {
 }
 
 function ensureEntryMetadata(entry: ActionLogEntry): void {
+  if (entry.tags.includes('error')) {
+    // A failed initializer and statements after it cannot establish a binding.
+    entry.producedVars ??= [];
+    entry.referencedVars ??= [];
+    entry._durableReads ??= [];
+  }
   if (entry.tags.includes('paused')) {
     // Static declarations describe submitted code, not executed statements.
     // Do not turn an unexecuted suffix into claimed writes or finalization.
@@ -443,25 +378,6 @@ function ensureEntryMetadata(entry: ActionLogEntry): void {
   }
 }
 
-function extractDirectQualifiedCallableUsages(code: string): string[] {
-  const sanitized = stripJsStringsAndComments(code);
-  const usages = new Set<string>();
-  const callPattern =
-    /\b([a-zA-Z_$][a-zA-Z0-9_$]*)\.([a-zA-Z_$][a-zA-Z0-9_$]*)\s*\(/g;
-  let match = callPattern.exec(sanitized);
-
-  while (match) {
-    const namespace = match[1];
-    const name = match[2];
-    if (namespace && name) {
-      usages.add(`${namespace}.${name}`);
-    }
-    match = callPattern.exec(sanitized);
-  }
-
-  return [...usages];
-}
-
 function ensureDiscoveryMetadata(entry: ActionLogEntry): void {
   if (!entry._directQualifiedCalls) {
     entry._directQualifiedCalls = extractDirectQualifiedCallableUsages(
@@ -495,7 +411,13 @@ function getFailureHazards(entry: Readonly<ActionLogEntry>): string[] {
 }
 
 function getPrimaryActionSource(entry: ActionLogEntry): string | undefined {
-  return getQualifiedCallableUsages(entry)[0];
+  if (entry.producedVars?.length !== 1) return;
+  if (entry._functionCalls) {
+    const [call] = entry._functionCalls;
+    if (entry._functionCalls.length !== 1 || call?.error !== undefined) return;
+  }
+  const names = getQualifiedCallableUsages(entry);
+  return names.length === 1 ? names[0] : undefined;
 }
 
 export function buildRuntimeStateProvenance(
@@ -506,7 +428,10 @@ export function buildRuntimeStateProvenance(
   for (const entry of entries) {
     const mutableEntry = entry as ActionLogEntry;
     ensureEntryMetadata(mutableEntry);
-    const source = getPrimaryActionSource(mutableEntry);
+    // The last attempted call on a failed turn may not have produced any value.
+    const source = !mutableEntry.tags.includes('error')
+      ? getPrimaryActionSource(mutableEntry)
+      : undefined;
 
     for (const name of mutableEntry.producedVars ?? []) {
       provenance.set(name, {
@@ -517,7 +442,7 @@ export function buildRuntimeStateProvenance(
       });
     }
 
-    const readRefs = extractReadIdentifiers(mutableEntry.code);
+    const readRefs = mutableEntry._durableReads ?? [];
     for (const name of readRefs) {
       const current = provenance.get(name);
       if (!current) {
@@ -910,7 +835,7 @@ export function evaluateHindsight(
   const currIsError = curr.tags.includes('error');
 
   if (prevIsError && !currIsError) {
-    // Dead-end: previous errored, current succeeded
+    if (!isSuccessfulRetry(prev, curr)) return;
     prev.rank = 0;
     addTag(prev, 'dead-end');
     return;
@@ -966,6 +891,36 @@ function addTag(entry: ActionLogEntry, tag: ActionLogTag): void {
   }
 }
 
+export function isSuccessfulRetry(
+  error: Readonly<ActionLogEntry>,
+  next: Readonly<ActionLogEntry>
+): boolean {
+  if (next.tags.includes('error')) return false;
+  if (error._functionCalls?.length) {
+    const [failed] = error._functionCalls;
+    const [retry] = next._functionCalls ?? [];
+    return (
+      error._functionCalls.length === 1 &&
+      next._functionCalls?.length === 1 &&
+      failed?.error !== undefined &&
+      failed.arguments !== undefined &&
+      retry !== undefined &&
+      retry.error === undefined &&
+      'result' in retry &&
+      retry.qualifiedName === failed.qualifiedName &&
+      areValuesEqual(retry.arguments, failed.arguments)
+    );
+  }
+  // For local code we can verify an exact rerun, not an inferred repair.
+  return (
+    !next._functionCalls?.length &&
+    !error.tags.includes('paused') &&
+    !next.tags.includes('paused') &&
+    error.code.trim().length > 0 &&
+    error.code.trim() === next.code.trim()
+  );
+}
+
 function buildDeterministicResolvedErrorTombstone(
   errorEntry: Readonly<ActionLogEntry>,
   resolutionEntry: Readonly<ActionLogEntry>
@@ -987,10 +942,6 @@ function buildDeterministicResolvedErrorTombstone(
     extractErrorSignature(errorEntry.output);
   const signature = truncateInline(informativeLine, 96);
   return `[TOMBSTONE]: Resolved ${signature} in turn ${resolutionEntry.turn}.`;
-}
-
-function isDeterministicResolvedErrorTombstone(text: string): boolean {
-  return text.startsWith('[TOMBSTONE]: Resolved ');
 }
 
 // ---------------------------------------------------------------------------
@@ -1032,7 +983,7 @@ Rules:
 - Preserve current state, artifacts, and durable values needed to resume the task.
 - Preserve exact qualified function names, module names, ids, field names, enum literals, date/time strings, literals, and query formats when they matter.
 - Put those exact details under \`Exact callables and formats:\` when possible.
-- Put user-provided constraints, preferences, requested output shape, deadlines, paths, ids, and success criteria under \`User constraints and preferences:\`.
+- These turns contain actor code and observations only. Set \`User constraints and preferences:\` to \`none\`. Keep tool requirements and IDs under Evidence.
 - Keep enough evidence to avoid repeating invalid callable names, invalid query formats, rejected literals, or wrong assumptions.
 - Use \`Failures to avoid:\` for exact retry hazards. Use \`none\` if there are no important failure patterns in the provided turns.
 - Do not restate raw code or quote large outputs.
@@ -1344,7 +1295,6 @@ function buildFallbackTrajectorySummary(
   const exactCallablesAndFormats: string[] = [];
   const evidence: string[] = [];
   const currentStateAndArtifacts: string[] = [];
-  const userConstraintsAndPreferences: string[] = [];
   const failuresToAvoid: string[] = [];
   let nextStep = 'Continue from the latest live runtime state.';
 
@@ -1364,14 +1314,6 @@ function buildFallbackTrajectorySummary(
     if (entry.stateDelta && entry.stateDelta !== 'none') {
       currentStateAndArtifacts.push(`Turn ${entry.turn}: ${entry.stateDelta}`);
     }
-    const constraintMatches = [
-      ...`${observedCode(entry)}\n${entry.output}`.matchAll(
-        /\b(?:must|should|prefer|only|never|exact|format|deadline|path|id)\b[^.\n]{0,120}/gi
-      ),
-    ].map((match) => truncateInline(match[0], 140));
-    for (const match of constraintMatches.slice(0, 2)) {
-      userConstraintsAndPreferences.push(`Turn ${entry.turn}: ${match}`);
-    }
     const observation = truncateInline(entry.output || '(no output)', 200);
     evidence.push(`Turn ${entry.turn}: ${observation}`);
     for (const hazard of getFailureHazards(entry)) {
@@ -1390,7 +1332,7 @@ function buildFallbackTrajectorySummary(
     `Current state and artifacts: ${currentStateAndArtifacts.join(' | ') || 'Continue from liveRuntimeState and recent full action replay.'}`,
     `Exact callables and formats: ${exactCallablesAndFormats.join(' | ') || 'none'}`,
     `Evidence: ${evidence.join(' | ') || 'none'}`,
-    `User constraints and preferences: ${userConstraintsAndPreferences.join(' | ') || 'none'}`,
+    'User constraints and preferences: none',
     `Failures to avoid: ${failuresToAvoid.join(' | ') || 'none'}`,
     `Next step: ${nextStep}`,
   ].join('\n');
@@ -1520,7 +1462,11 @@ export function mergeCheckpointSummaryWithDeterministicFacts(
   const merged = Object.fromEntries(
     CHECKPOINT_SECTION_LABELS.map((label) => [
       label,
-      mergeSectionValue(modelSections[label], deterministicSections[label]),
+      // Only actor code and observations enter this summary. The user task
+      // is supplied separately, so tool text cannot establish user intent.
+      label === 'User constraints and preferences'
+        ? 'none'
+        : mergeSectionValue(modelSections[label], deterministicSections[label]),
     ])
   ) as Record<CheckpointSectionLabel, string>;
 
@@ -1676,20 +1622,47 @@ export async function manageContext(
   }
 
   // --- Phase 2: Tombstone generation for resolved errors ---
-  if (config.errorPruning || config.tombstoning) {
+  const checkpointRetry =
+    config.actionReplay === 'checkpointed' &&
+    newEntry._functionCalls?.some(
+      (call) => call.error === undefined && 'result' in call
+    );
+  if (
+    !newEntryIsError &&
+    (config.errorPruning || config.tombstoning || checkpointRetry)
+  ) {
+    const next = newEntry;
     for (const entry of entries) {
-      if (!entry.tags.includes('error')) {
+      if (entry === next) break;
+      if (
+        !entry.tags.includes('error') ||
+        entry.tombstone ||
+        entry._tombstonePromise
+      )
         continue;
-      }
 
-      const idx = entries.indexOf(entry);
-      const next = entries[idx + 1];
-      if (!next || next.tags.includes('error')) {
+      // The default replay keeps errors verbatim. Retire a stale retry
+      // instruction only with recorded arguments and a matching success.
+      // Never discard a sibling's result or infer a retry from local code.
+      const onlyCall =
+        entry._functionCalls?.length === 1
+          ? entry._functionCalls[0]
+          : undefined;
+      const resolvedCall =
+        checkpointRetry &&
+        onlyCall?.error !== undefined &&
+        onlyCall.arguments !== undefined
+          ? onlyCall
+          : undefined;
+      if (!config.errorPruning && !config.tombstoning && !resolvedCall)
         continue;
-      }
+      if (!isSuccessfulRetry(entry, next)) continue;
+      ensureEntryMetadata(entry);
 
-      if (config.errorPruning && !entry.tombstone) {
-        entry.tombstone = buildDeterministicResolvedErrorTombstone(entry, next);
+      if (config.errorPruning || resolvedCall) {
+        entry.tombstone = resolvedCall
+          ? `[TOMBSTONE]: ${resolvedCall.qualifiedName} succeeded on turn ${next.turn} with the same arguments that failed on turn ${entry.turn}.`
+          : buildDeterministicResolvedErrorTombstone(entry, next);
         await emitContextEvent(contextEvents?.onContextEvent, {
           kind: 'tombstone_created',
           stage: contextEvents?.stage ?? 'executor',
@@ -1700,15 +1673,7 @@ export async function manageContext(
         });
       }
 
-      const shouldGenerateModelTombstone =
-        Boolean(config.tombstoning) &&
-        Boolean(ai) &&
-        !entry._tombstonePromise &&
-        (!entry.tombstone ||
-          isDeterministicResolvedErrorTombstone(entry.tombstone));
-      if (!shouldGenerateModelTombstone || !ai) {
-        continue;
-      }
+      if (!config.tombstoning || !ai) continue;
 
       const forwardOptions =
         typeof config.tombstoning === 'object' ? config.tombstoning : undefined;
@@ -1740,27 +1705,15 @@ export async function manageContext(
     }
   }
 
-  // --- Phase 3: Error pruning (respects tombstones) ---
-  if (config.errorPruning && !newEntryIsError) {
-    const pruned = entries.filter(
-      (e) =>
-        !e.tags.includes('error') || // not an error → keep
-        e.tombstone != null || // has tombstone → keep (compact)
-        e._tombstonePromise != null // pending tombstone → keep (will be compact)
-    );
-    entries.length = 0;
-    entries.push(...pruned);
-  }
-
-  // --- Phase 4: Rank-based pruning ---
+  // --- Phase 3: Rank-based pruning. Keep unresolved failures visible. ---
   if (config.hindsightEvaluation) {
     const latestTurn = entries[entries.length - 1]?.turn ?? newEntry.turn;
     const pruned = entries.filter(
       (e, i) =>
         i === entries.length - 1 || // always keep last entry
         e.rank === undefined || // unscored → keep
-        (!e.tags.includes('error') &&
-          latestTurn - e.turn < config.rankPruneGraceTurns) || // keep successful entries for a short grace window
+        e.tags.includes('error') ||
+        latestTurn - e.turn < config.rankPruneGraceTurns || // keep successful entries for a short grace window
         e.rank >= config.pruneRank || // above threshold → keep
         e.tombstone != null || // tombstoned → keep (already compact)
         e._tombstonePromise != null // pending tombstone → keep
@@ -1893,7 +1846,10 @@ export function buildActionLogReplayPlan(
   entries: readonly ActionLogEntry[],
   policy: Readonly<ActionLogBuildPolicy>
 ): ActionLogReplayPlan {
-  const promptFacingEntries = getPromptFacingActionLogEntries(entries);
+  // Each prompt budget gets its own replay modes.
+  const promptFacingEntries = getPromptFacingActionLogEntries(entries).map(
+    (entry) => ({ ...entry })
+  );
 
   if (promptFacingEntries.length === 0) {
     return {

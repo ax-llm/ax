@@ -571,7 +571,7 @@ func (s *Session) installBuiltins() {
 			if len(call.Arguments) > 0 {
 				params = call.Arguments[0]
 			}
-			wrapped := s.turnHook("__ax_host_arguments", nameValue, params)
+			wrapped := s.turnHook("__ax_host_arguments", nameValue, params, s.vm.ToValue(call.Arguments))
 			arguments := normalizeExport(wrapped.Export())
 			if envelope, ok := arguments.(map[string]ax.Value); ok && envelope["__axAgentInvocation"] == true {
 				delete(envelope, "__axTurnDeadlineMs")

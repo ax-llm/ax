@@ -1,0 +1,6612 @@
+{
+  "date": "2026-12-14",
+  "baseCommit": "c468a0a02",
+  "workingTree": true,
+  "implementation": {
+    "src/ax/agent/agentInternal/runtimeExecutionHelpers.ts": {
+      "before": "57c69d771e044e67ef9286d09ecc86ee11fa1d85af26d9d4981e61380d4a4fe4",
+      "after": "58e41a02e4d1a1678d7a3d487c84dad7092294f7bd868b2a0ea2b76f8ada179e",
+      "beforeLines": 454,
+      "afterLines": 395
+    },
+    "src/ax/agent/agentInternal/runtimeExecution.ts": {
+      "before": "775ec2b37993870948f46bb3eb295c51033ef1afa5580694425fc4dc8aaca701",
+      "after": "1a795f4fa2d0688658832bd6e70380d2c50d6510b23e59ec003ca198653efad8",
+      "beforeLines": 532,
+      "afterLines": 535
+    },
+    "src/ax/agent/agentInternal/actorLoopContext.ts": {
+      "before": "9d078c18fbdd6d3db2515f923298fd975eb93f63ede2939ca6ddd5d7318ea42f",
+      "after": "f7cfb6a4ca7e68d11091604f36ba5c51be5b386af1c8283c44e4e65e6c1d1877",
+      "beforeLines": 45,
+      "afterLines": 82
+    },
+    "src/ax/agent/agentInternal/actorLoop.ts": {
+      "before": "a3ede557c2c7155fa54e2094a40c719877f6a8c6434609177b98f63ff85d1445",
+      "after": "72677a45fd0463938ac4e562e0afdafab502ab98ccf96badec71eeb98e6d2083",
+      "beforeLines": 606,
+      "afterLines": 558
+    },
+    "src/ax/agent/agentInternal/actorLoopTurn.ts": {
+      "before": "6dff8006a3fcada0f6b1a0d2460fd0593da3a1f7116da2398e20fdf02e210476",
+      "after": "651c8994c0fb0b238ae73f14413b712099ed899d2d33a154c06cab0b76932c21",
+      "beforeLines": 642,
+      "afterLines": 517
+    },
+    "src/ax/agent/agentInternal/actorLoopSetup.ts": {
+      "before": "6fa8da685fffb3c3125dab81d42f7efa17964a7a40d341d1bb82d4a657b10140",
+      "after": "24543d6686c87d761bc81f6fa16c3abdf0549182388e94fc922ab3241d07135e",
+      "beforeLines": 458,
+      "afterLines": 387
+    }
+  },
+  "controls": {
+    "scripted": {
+      "cases": 248,
+      "expectedTurnLimits": 8,
+      "identical": true,
+      "sha256": "d3aef9675b58018aa83db87a7dd8e8ef8d64165ceb3dad4ed38e6fedee317704"
+    },
+    "split": {
+      "cases": 32,
+      "expectedTurnLimits": 0,
+      "identical": true,
+      "sha256": "c43948538babcf7c71970480f15dcc9ef25df60efd56fadad95ce0256fa150c9"
+    }
+  },
+  "method": {
+    "live": "lifecycle-audit.ts --live using --shard=n/56 for n=1..4 and 9..12, plus all 16 --recovery-validation cases. Each row is one live attempt on the refactored code.",
+    "paired": "The pre-refactor code ran the eight inspect cases live, odd shards of --recovery-validation --shard=n/16. For each case the refactored code used the same response bodies in order, offline. Compared SHA-256 of URL, method and raw body on each request. Compared all runner fields except elapsedMs. Replay calls are excluded from live counts.",
+    "controls": "agent-audit.ts --trace, followed by --trace --split-prompts on both snapshots. Compared complete JSONL including request hashes and action traces."
+  },
+  "liveSummary": {
+    "refactored": {
+      "cases": 24,
+      "passed": 19,
+      "requests": {
+        "gpt-6-luna": 320,
+        "jev-1.14.0": 11
+      },
+      "duplicateSubmissions": 0,
+      "invalidCalls": 7
+    },
+    "beforeReplay": {
+      "cases": 8,
+      "passed": 3,
+      "requests": {
+        "gpt-6-luna": 202,
+        "jev-1.14.0": 4
+      },
+      "duplicateSubmissions": 0,
+      "invalidCalls": 7
+    }
+  },
+  "live": [
+    {
+      "cell": {
+        "family": "readings",
+        "seed": 85,
+        "pinned": false,
+        "stream": false,
+        "readPolicy": "data",
+        "recovery": {
+          "interruptions": 1,
+          "hostRetry": false
+        }
+      },
+      "reads": 15,
+      "invalid": 0,
+      "retries": 1,
+      "hostRetries": 0,
+      "writes": 1,
+      "expected": true,
+      "answer": true,
+      "validWorld": true,
+      "validAnswer": true,
+      "paused": 0,
+      "actions": [
+        "discover",
+        "discover",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.select"
+      ],
+      "failedTurns": ["executor"],
+      "blockedLoopStops": 0,
+      "resolvedRetries": [],
+      "route": true,
+      "verified": true,
+      "pass": true,
+      "elapsedMs": 23670,
+      "calls": [
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2444,
+          "output": 49,
+          "cached": 0
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2554,
+          "output": 75,
+          "cached": 2351
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2760,
+          "output": 196,
+          "cached": 2757
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2958,
+          "output": 995,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 3245,
+          "output": 599,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 3566,
+          "output": 272,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 587,
+          "output": 24,
+          "cached": 0
+        }
+      ]
+    },
+    {
+      "cell": {
+        "family": "readings",
+        "seed": 86,
+        "pinned": false,
+        "stream": true,
+        "readPolicy": "data",
+        "recovery": {
+          "interruptions": 1,
+          "hostRetry": false
+        }
+      },
+      "reads": 15,
+      "invalid": 0,
+      "retries": 1,
+      "hostRetries": 0,
+      "writes": 1,
+      "expected": false,
+      "answer": false,
+      "validWorld": true,
+      "validAnswer": true,
+      "paused": 0,
+      "actions": [
+        "discover",
+        "discover",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.select"
+      ],
+      "failedTurns": [],
+      "blockedLoopStops": 0,
+      "resolvedRetries": [],
+      "route": true,
+      "verified": true,
+      "pass": true,
+      "elapsedMs": 21339,
+      "calls": [
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2444,
+          "output": 59,
+          "cached": 2441
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2554,
+          "output": 74,
+          "cached": 2551
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2760,
+          "output": 201,
+          "cached": 2757
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2966,
+          "output": 878,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 3075,
+          "output": 594,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 3262,
+          "output": 277,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 573,
+          "output": 39,
+          "cached": 0
+        }
+      ]
+    },
+    {
+      "cell": {
+        "family": "readings",
+        "seed": 85,
+        "pinned": false,
+        "stream": false,
+        "readPolicy": "data",
+        "recovery": {
+          "interruptions": 2,
+          "hostRetry": false
+        }
+      },
+      "reads": 15,
+      "invalid": 0,
+      "retries": 2,
+      "hostRetries": 0,
+      "writes": 1,
+      "expected": true,
+      "answer": true,
+      "validWorld": true,
+      "validAnswer": true,
+      "paused": 0,
+      "actions": [
+        "discover",
+        "discover",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.select"
+      ],
+      "failedTurns": ["executor", "executor"],
+      "blockedLoopStops": 0,
+      "resolvedRetries": [],
+      "route": true,
+      "verified": true,
+      "pass": true,
+      "elapsedMs": 18968,
+      "calls": [
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2444,
+          "output": 59,
+          "cached": 0
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2554,
+          "output": 133,
+          "cached": 2551
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2760,
+          "output": 227,
+          "cached": 2757
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2960,
+          "output": 308,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 3113,
+          "output": 239,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 3363,
+          "output": 316,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 3600,
+          "output": 156,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 532,
+          "output": 23,
+          "cached": 0
+        }
+      ]
+    },
+    {
+      "cell": {
+        "family": "readings",
+        "seed": 86,
+        "pinned": false,
+        "stream": true,
+        "readPolicy": "data",
+        "recovery": {
+          "interruptions": 2,
+          "hostRetry": false
+        }
+      },
+      "reads": 15,
+      "invalid": 0,
+      "retries": 2,
+      "hostRetries": 0,
+      "writes": 1,
+      "expected": false,
+      "answer": false,
+      "validWorld": true,
+      "validAnswer": true,
+      "paused": 0,
+      "actions": [
+        "discover",
+        "discover",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.select"
+      ],
+      "failedTurns": ["executor", "executor"],
+      "blockedLoopStops": 0,
+      "resolvedRetries": [],
+      "route": true,
+      "verified": true,
+      "pass": true,
+      "elapsedMs": 19154,
+      "calls": [
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2444,
+          "output": 45,
+          "cached": 2441
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2554,
+          "output": 46,
+          "cached": 2551
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2760,
+          "output": 157,
+          "cached": 2757
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2957,
+          "output": 309,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 3155,
+          "output": 232,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 3359,
+          "output": 385,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 3543,
+          "output": 253,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 579,
+          "output": 31,
+          "cached": 0
+        }
+      ]
+    },
+    {
+      "cell": {
+        "family": "readings",
+        "seed": 85,
+        "pinned": false,
+        "stream": false,
+        "readPolicy": "inspect",
+        "recovery": {
+          "interruptions": 1,
+          "hostRetry": false
+        }
+      },
+      "reads": 15,
+      "invalid": 0,
+      "retries": 1,
+      "hostRetries": 0,
+      "writes": 1,
+      "expected": true,
+      "answer": true,
+      "validWorld": true,
+      "validAnswer": true,
+      "paused": 0,
+      "actions": [
+        "discover",
+        "discover",
+        "discover",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.select"
+      ],
+      "failedTurns": ["executor"],
+      "blockedLoopStops": 0,
+      "resolvedRetries": [
+        {
+          "turn": 8,
+          "resolvedByTurn": 9
+        }
+      ],
+      "route": true,
+      "verified": true,
+      "pass": true,
+      "elapsedMs": 42326,
+      "calls": [
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2444,
+          "output": 70,
+          "cached": 0
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2554,
+          "output": 51,
+          "cached": 2551
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2642,
+          "output": 64,
+          "cached": 2351
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2854,
+          "output": 186,
+          "cached": 2351
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2965,
+          "output": 54,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 4006,
+          "output": 93,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 4999,
+          "output": 53,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 5913,
+          "output": 50,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 5996,
+          "output": 62,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 6968,
+          "output": 52,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 7538,
+          "output": 57,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 7971,
+          "output": 73,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 8061,
+          "output": 56,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 8248,
+          "output": 71,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 8435,
+          "output": 75,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 8624,
+          "output": 75,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 8800,
+          "output": 102,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 8991,
+          "output": 80,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 9181,
+          "output": 81,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 9362,
+          "output": 95,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 9548,
+          "output": 257,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 9621,
+          "output": 113,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 536,
+          "output": 29,
+          "cached": 0
+        }
+      ]
+    },
+    {
+      "cell": {
+        "family": "readings",
+        "seed": 86,
+        "pinned": false,
+        "stream": true,
+        "readPolicy": "inspect",
+        "recovery": {
+          "interruptions": 1,
+          "hostRetry": false
+        }
+      },
+      "reads": 15,
+      "invalid": 1,
+      "retries": 1,
+      "hostRetries": 0,
+      "writes": 1,
+      "expected": false,
+      "answer": null,
+      "validWorld": false,
+      "validAnswer": false,
+      "paused": 0,
+      "actions": [
+        "discover",
+        "discover",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.select"
+      ],
+      "failedTurns": ["executor", "executor"],
+      "blockedLoopStops": 0,
+      "resolvedRetries": [
+        {
+          "turn": 10,
+          "resolvedByTurn": 11
+        }
+      ],
+      "error": "AxAgentTurnLimitError",
+      "route": true,
+      "verified": true,
+      "pass": false,
+      "elapsedMs": 88787,
+      "calls": [
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2444,
+          "output": 55,
+          "cached": 2441
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2554,
+          "output": 55,
+          "cached": 2551
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2766,
+          "output": 215,
+          "cached": 2763
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2964,
+          "output": 49,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 3813,
+          "output": 86,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 4751,
+          "output": 130,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 5665,
+          "output": 358,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 6321,
+          "output": 333,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 6548,
+          "output": 173,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 7035,
+          "output": 274,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 7295,
+          "output": 238,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 7713,
+          "output": 320,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 8031,
+          "output": 443,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 8157,
+          "output": 47,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 8255,
+          "output": 136,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 8473,
+          "output": 213,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 8701,
+          "output": 395,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 8799,
+          "output": 202,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 9009,
+          "output": 300,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 9240,
+          "output": 315,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 9480,
+          "output": 682,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 9738,
+          "output": 440,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 9960,
+          "output": 89,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 690,
+          "output": 347,
+          "cached": 0
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 10316,
+          "output": 251,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 10535,
+          "output": 746,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 10757,
+          "output": 452,
+          "cached": 2571
+        }
+      ]
+    },
+    {
+      "cell": {
+        "family": "readings",
+        "seed": 85,
+        "pinned": false,
+        "stream": false,
+        "readPolicy": "inspect",
+        "recovery": {
+          "interruptions": 2,
+          "hostRetry": false
+        }
+      },
+      "reads": 15,
+      "invalid": 0,
+      "retries": 2,
+      "hostRetries": 0,
+      "writes": 1,
+      "expected": true,
+      "answer": true,
+      "validWorld": true,
+      "validAnswer": true,
+      "paused": 0,
+      "actions": [
+        "discover",
+        "discover",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.select"
+      ],
+      "failedTurns": ["executor", "executor"],
+      "blockedLoopStops": 0,
+      "resolvedRetries": [
+        {
+          "turn": 8,
+          "resolvedByTurn": 9
+        },
+        {
+          "turn": 13,
+          "resolvedByTurn": 14
+        }
+      ],
+      "route": true,
+      "verified": true,
+      "pass": true,
+      "elapsedMs": 66297,
+      "calls": [
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2444,
+          "output": 43,
+          "cached": 0
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2554,
+          "output": 61,
+          "cached": 2551
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2766,
+          "output": 178,
+          "cached": 2763
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2974,
+          "output": 69,
+          "cached": 0
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 4015,
+          "output": 64,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 4978,
+          "output": 62,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 5872,
+          "output": 175,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 6968,
+          "output": 105,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 7600,
+          "output": 151,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 8130,
+          "output": 265,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 8529,
+          "output": 229,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 8631,
+          "output": 44,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 8763,
+          "output": 455,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 8972,
+          "output": 200,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 9187,
+          "output": 414,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 9398,
+          "output": 716,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 9499,
+          "output": 52,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 9606,
+          "output": 205,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 9834,
+          "output": 335,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 10056,
+          "output": 890,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 10294,
+          "output": 167,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 10501,
+          "output": 330,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 10670,
+          "output": 73,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 536,
+          "output": 34,
+          "cached": 0
+        }
+      ]
+    },
+    {
+      "cell": {
+        "family": "readings",
+        "seed": 86,
+        "pinned": false,
+        "stream": true,
+        "readPolicy": "inspect",
+        "recovery": {
+          "interruptions": 2,
+          "hostRetry": false
+        }
+      },
+      "reads": 15,
+      "invalid": 1,
+      "retries": 2,
+      "hostRetries": 0,
+      "writes": 1,
+      "expected": false,
+      "answer": false,
+      "validWorld": false,
+      "validAnswer": true,
+      "paused": 0,
+      "actions": [
+        "discover",
+        "discover",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.select"
+      ],
+      "failedTurns": ["executor", "executor", "executor"],
+      "blockedLoopStops": 0,
+      "resolvedRetries": [
+        {
+          "turn": 11,
+          "resolvedByTurn": 12
+        },
+        {
+          "turn": 16,
+          "resolvedByTurn": 17
+        }
+      ],
+      "route": true,
+      "verified": true,
+      "pass": false,
+      "elapsedMs": 150253,
+      "calls": [
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2444,
+          "output": 61,
+          "cached": 2441
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2554,
+          "output": 71,
+          "cached": 2551
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2766,
+          "output": 192,
+          "cached": 2763
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2974,
+          "output": 65,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 3883,
+          "output": 154,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 4816,
+          "output": 60,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 4893,
+          "output": 197,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 5768,
+          "output": 571,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 6398,
+          "output": 634,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 6909,
+          "output": 491,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 7177,
+          "output": 547,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 7546,
+          "output": 754,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 7842,
+          "output": 731,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 8151,
+          "output": 207,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 8287,
+          "output": 121,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 8410,
+          "output": 192,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 8666,
+          "output": 554,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 8931,
+          "output": 181,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 9173,
+          "output": 397,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 9312,
+          "output": 77,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 9426,
+          "output": 196,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 9716,
+          "output": 207,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 9972,
+          "output": 189,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 10205,
+          "output": 252,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 10496,
+          "output": 117,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 646,
+          "output": 44,
+          "cached": 0
+        }
+      ]
+    },
+    {
+      "cell": {
+        "family": "readings",
+        "seed": 85,
+        "pinned": true,
+        "stream": true,
+        "readPolicy": "data",
+        "recovery": {
+          "interruptions": 1,
+          "hostRetry": false
+        }
+      },
+      "reads": 15,
+      "invalid": 0,
+      "retries": 1,
+      "hostRetries": 0,
+      "writes": 1,
+      "expected": true,
+      "answer": true,
+      "validWorld": true,
+      "validAnswer": true,
+      "paused": 0,
+      "actions": [
+        "discover",
+        "discover",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.select"
+      ],
+      "failedTurns": ["executor"],
+      "blockedLoopStops": 0,
+      "resolvedRetries": [],
+      "route": true,
+      "verified": true,
+      "pass": true,
+      "elapsedMs": 14078,
+      "calls": [
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2444,
+          "output": 52,
+          "cached": 0
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2554,
+          "output": 65,
+          "cached": 2551
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2760,
+          "output": 194,
+          "cached": 2757
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2966,
+          "output": 308,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 3168,
+          "output": 388,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 3387,
+          "output": 85,
+          "cached": 2571
+        },
+        {
+          "provider": "typesafe",
+          "stream": false,
+          "status": 200,
+          "model": "jev-1.14.0",
+          "input": 887,
+          "output": 22
+        }
+      ]
+    },
+    {
+      "cell": {
+        "family": "readings",
+        "seed": 86,
+        "pinned": true,
+        "stream": false,
+        "readPolicy": "data",
+        "recovery": {
+          "interruptions": 1,
+          "hostRetry": false
+        }
+      },
+      "reads": 15,
+      "invalid": 0,
+      "retries": 1,
+      "hostRetries": 0,
+      "writes": 1,
+      "expected": false,
+      "answer": false,
+      "validWorld": true,
+      "validAnswer": true,
+      "paused": 0,
+      "actions": [
+        "discover",
+        "discover",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.select"
+      ],
+      "failedTurns": ["executor"],
+      "blockedLoopStops": 0,
+      "resolvedRetries": [],
+      "route": true,
+      "verified": true,
+      "pass": true,
+      "elapsedMs": 13784,
+      "calls": [
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2444,
+          "output": 45,
+          "cached": 2441
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2554,
+          "output": 55,
+          "cached": 2551
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2760,
+          "output": 259,
+          "cached": 2757
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2960,
+          "output": 316,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 3158,
+          "output": 362,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 3348,
+          "output": 196,
+          "cached": 2571
+        },
+        {
+          "provider": "typesafe",
+          "stream": false,
+          "status": 200,
+          "model": "jev-1.14.0",
+          "input": 1002,
+          "output": 22
+        }
+      ]
+    },
+    {
+      "cell": {
+        "family": "readings",
+        "seed": 85,
+        "pinned": true,
+        "stream": true,
+        "readPolicy": "data",
+        "recovery": {
+          "interruptions": 2,
+          "hostRetry": false
+        }
+      },
+      "reads": 15,
+      "invalid": 0,
+      "retries": 2,
+      "hostRetries": 0,
+      "writes": 1,
+      "expected": true,
+      "answer": true,
+      "validWorld": true,
+      "validAnswer": true,
+      "paused": 0,
+      "actions": [
+        "discover",
+        "discover",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.select"
+      ],
+      "failedTurns": ["executor", "executor"],
+      "blockedLoopStops": 0,
+      "resolvedRetries": [],
+      "route": true,
+      "verified": true,
+      "pass": true,
+      "elapsedMs": 18066,
+      "calls": [
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2444,
+          "output": 56,
+          "cached": 2441
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2554,
+          "output": 73,
+          "cached": 2351
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2760,
+          "output": 225,
+          "cached": 2351
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2978,
+          "output": 225,
+          "cached": 0
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 3210,
+          "output": 523,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 3414,
+          "output": 457,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 3692,
+          "output": 127,
+          "cached": 2571
+        },
+        {
+          "provider": "typesafe",
+          "stream": false,
+          "status": 200,
+          "model": "jev-1.14.0",
+          "input": 890,
+          "output": 22
+        }
+      ]
+    },
+    {
+      "cell": {
+        "family": "readings",
+        "seed": 86,
+        "pinned": true,
+        "stream": false,
+        "readPolicy": "data",
+        "recovery": {
+          "interruptions": 2,
+          "hostRetry": false
+        }
+      },
+      "reads": 15,
+      "invalid": 0,
+      "retries": 2,
+      "hostRetries": 0,
+      "writes": 1,
+      "expected": false,
+      "answer": false,
+      "validWorld": true,
+      "validAnswer": true,
+      "paused": 0,
+      "actions": [
+        "discover",
+        "discover",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.select"
+      ],
+      "failedTurns": ["executor"],
+      "blockedLoopStops": 0,
+      "resolvedRetries": [],
+      "route": true,
+      "verified": true,
+      "pass": true,
+      "elapsedMs": 29735,
+      "calls": [
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2444,
+          "output": 50,
+          "cached": 2441
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2554,
+          "output": 59,
+          "cached": 2551
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2760,
+          "output": 153,
+          "cached": 2757
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2960,
+          "output": 127,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 3855,
+          "output": 354,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 3974,
+          "output": 226,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 4446,
+          "output": 206,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 5481,
+          "output": 207,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 5639,
+          "output": 292,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 6246,
+          "output": 162,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 6421,
+          "output": 143,
+          "cached": 2571
+        },
+        {
+          "provider": "typesafe",
+          "stream": false,
+          "status": 200,
+          "model": "jev-1.14.0",
+          "input": 950,
+          "output": 22
+        }
+      ]
+    },
+    {
+      "cell": {
+        "family": "readings",
+        "seed": 85,
+        "pinned": true,
+        "stream": true,
+        "readPolicy": "inspect",
+        "recovery": {
+          "interruptions": 1,
+          "hostRetry": false
+        }
+      },
+      "reads": 15,
+      "invalid": 0,
+      "retries": 1,
+      "hostRetries": 0,
+      "writes": 1,
+      "expected": true,
+      "answer": true,
+      "validWorld": true,
+      "validAnswer": true,
+      "paused": 0,
+      "actions": [
+        "discover",
+        "discover",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.select"
+      ],
+      "failedTurns": ["executor"],
+      "blockedLoopStops": 0,
+      "resolvedRetries": [
+        {
+          "turn": 9,
+          "resolvedByTurn": 10
+        }
+      ],
+      "route": true,
+      "verified": true,
+      "pass": true,
+      "elapsedMs": 36386,
+      "calls": [
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2444,
+          "output": 54,
+          "cached": 0
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2554,
+          "output": 81,
+          "cached": 2351
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2572,
+          "output": 237,
+          "cached": 2351
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2847,
+          "output": 49,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 3019,
+          "output": 50,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 4102,
+          "output": 70,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 5093,
+          "output": 74,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 5976,
+          "output": 58,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 6996,
+          "output": 57,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 7627,
+          "output": 73,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 8178,
+          "output": 51,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 8596,
+          "output": 67,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 8686,
+          "output": 51,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 8864,
+          "output": 52,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 9040,
+          "output": 59,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 9229,
+          "output": 54,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 9405,
+          "output": 60,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 9596,
+          "output": 64,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 9786,
+          "output": 62,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 9967,
+          "output": 87,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 10153,
+          "output": 150,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 10228,
+          "output": 138,
+          "cached": 2571
+        },
+        {
+          "provider": "typesafe",
+          "stream": false,
+          "status": 200,
+          "model": "jev-1.14.0",
+          "input": 959,
+          "output": 22
+        }
+      ]
+    },
+    {
+      "cell": {
+        "family": "readings",
+        "seed": 86,
+        "pinned": true,
+        "stream": false,
+        "readPolicy": "inspect",
+        "recovery": {
+          "interruptions": 1,
+          "hostRetry": false
+        }
+      },
+      "reads": 15,
+      "invalid": 1,
+      "retries": 1,
+      "hostRetries": 0,
+      "writes": 1,
+      "expected": false,
+      "answer": false,
+      "validWorld": false,
+      "validAnswer": true,
+      "paused": 0,
+      "actions": [
+        "discover",
+        "discover",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.select"
+      ],
+      "failedTurns": ["executor", "executor", "executor"],
+      "blockedLoopStops": 0,
+      "resolvedRetries": [
+        {
+          "turn": 11,
+          "resolvedByTurn": 12
+        }
+      ],
+      "route": true,
+      "verified": true,
+      "pass": false,
+      "elapsedMs": 91831,
+      "calls": [
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2444,
+          "output": 48,
+          "cached": 2441
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2554,
+          "output": 72,
+          "cached": 2551
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2766,
+          "output": 221,
+          "cached": 2763
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2968,
+          "output": 58,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 3818,
+          "output": 110,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 3882,
+          "output": 231,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 4842,
+          "output": 91,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 5732,
+          "output": 252,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 5930,
+          "output": 437,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 6527,
+          "output": 223,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 7022,
+          "output": 273,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 7500,
+          "output": 213,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 7861,
+          "output": 287,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 8138,
+          "output": 366,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 8229,
+          "output": 72,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 8337,
+          "output": 139,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 8578,
+          "output": 258,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 8806,
+          "output": 308,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 9012,
+          "output": 321,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 9136,
+          "output": 463,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 9347,
+          "output": 356,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 9582,
+          "output": 442,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 9814,
+          "output": 231,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 10032,
+          "output": 414,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 687,
+          "output": 389,
+          "cached": 0
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 10398,
+          "output": 376,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 10608,
+          "output": 76,
+          "cached": 2571
+        },
+        {
+          "provider": "typesafe",
+          "stream": false,
+          "status": 200,
+          "model": "jev-1.14.0",
+          "input": 891,
+          "output": 22
+        }
+      ]
+    },
+    {
+      "cell": {
+        "family": "readings",
+        "seed": 85,
+        "pinned": true,
+        "stream": true,
+        "readPolicy": "inspect",
+        "recovery": {
+          "interruptions": 2,
+          "hostRetry": false
+        }
+      },
+      "reads": 14,
+      "invalid": 2,
+      "retries": 2,
+      "hostRetries": 0,
+      "writes": 0,
+      "expected": true,
+      "answer": null,
+      "validWorld": false,
+      "validAnswer": false,
+      "paused": 0,
+      "actions": [
+        "discover",
+        "discover",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page"
+      ],
+      "failedTurns": ["executor", "executor", "executor", "executor"],
+      "blockedLoopStops": 0,
+      "resolvedRetries": [
+        {
+          "turn": 9,
+          "resolvedByTurn": 10
+        },
+        {
+          "turn": 17,
+          "resolvedByTurn": 18
+        }
+      ],
+      "error": "AxAgentTurnLimitError",
+      "route": false,
+      "verified": true,
+      "pass": false,
+      "elapsedMs": 82770,
+      "calls": [
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2444,
+          "output": 47,
+          "cached": 2441
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2554,
+          "output": 55,
+          "cached": 2351
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2766,
+          "output": 203,
+          "cached": 2351
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2973,
+          "output": 69,
+          "cached": 0
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 4072,
+          "output": 114,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 5079,
+          "output": 177,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 5992,
+          "output": 257,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 6961,
+          "output": 112,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 7577,
+          "output": 120,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 8096,
+          "output": 212,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 8202,
+          "output": 246,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 8528,
+          "output": 469,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 8639,
+          "output": 47,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 8736,
+          "output": 395,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 8962,
+          "output": 580,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 9180,
+          "output": 472,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 9416,
+          "output": 640,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 9680,
+          "output": 241,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 9938,
+          "output": 260,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 690,
+          "output": 337,
+          "cached": 0
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 10317,
+          "output": 229,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 10427,
+          "output": 82,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 10530,
+          "output": 238,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 10767,
+          "output": 288,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 10873,
+          "output": 660,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 11097,
+          "output": 471,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 11331,
+          "output": 468,
+          "cached": 2571
+        }
+      ]
+    },
+    {
+      "cell": {
+        "family": "readings",
+        "seed": 86,
+        "pinned": true,
+        "stream": false,
+        "readPolicy": "inspect",
+        "recovery": {
+          "interruptions": 2,
+          "hostRetry": false
+        }
+      },
+      "reads": 15,
+      "invalid": 2,
+      "retries": 2,
+      "hostRetries": 0,
+      "writes": 1,
+      "expected": false,
+      "answer": false,
+      "validWorld": false,
+      "validAnswer": true,
+      "paused": 0,
+      "actions": [
+        "discover",
+        "discover",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.page",
+        "audit.select"
+      ],
+      "failedTurns": ["executor", "executor", "executor", "executor"],
+      "blockedLoopStops": 0,
+      "resolvedRetries": [
+        {
+          "turn": 9,
+          "resolvedByTurn": 10
+        },
+        {
+          "turn": 17,
+          "resolvedByTurn": 18
+        }
+      ],
+      "route": true,
+      "verified": true,
+      "pass": false,
+      "elapsedMs": 157223,
+      "calls": [
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2444,
+          "output": 49,
+          "cached": 2441
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2554,
+          "output": 88,
+          "cached": 2551
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2766,
+          "output": 168,
+          "cached": 2763
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2968,
+          "output": 51,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 3816,
+          "output": 160,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 4752,
+          "output": 129,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 5666,
+          "output": 317,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 6323,
+          "output": 250,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 6854,
+          "output": 250,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 7120,
+          "output": 178,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 7518,
+          "output": 212,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 7865,
+          "output": 336,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 8008,
+          "output": 51,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 8106,
+          "output": 420,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 8324,
+          "output": 420,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 8422,
+          "output": 592,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 8650,
+          "output": 313,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 8858,
+          "output": 303,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 9064,
+          "output": 121,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 9191,
+          "output": 1045,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 9274,
+          "output": 77,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 9410,
+          "output": 247,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 9658,
+          "output": 194,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 9876,
+          "output": 565,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 10072,
+          "output": 520,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 10281,
+          "output": 204,
+          "cached": 2571
+        },
+        {
+          "provider": "typesafe",
+          "stream": false,
+          "status": 200,
+          "model": "jev-1.14.0",
+          "input": 1011,
+          "output": 22
+        }
+      ]
+    },
+    {
+      "cell": {
+        "family": "resume",
+        "seed": 45,
+        "stream": false,
+        "pinned": false
+      },
+      "reads": 1,
+      "writes": 1,
+      "invalid": 0,
+      "expected": true,
+      "answer": true,
+      "validAnswer": true,
+      "validWorld": true,
+      "savedRef": true,
+      "sawRef": true,
+      "paused": 1,
+      "actions": ["desk.open", "desk.submit"],
+      "failedTurns": [],
+      "blockedLoopStops": 0,
+      "route": true,
+      "verified": true,
+      "pass": true,
+      "elapsedMs": 42546,
+      "calls": [
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2405,
+          "output": 589,
+          "cached": 0
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2577,
+          "output": 105,
+          "cached": 2343
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2654,
+          "output": 391,
+          "cached": 2343
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2496,
+          "output": 170,
+          "cached": 2307
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2811,
+          "output": 170,
+          "cached": 2343
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2860,
+          "output": 105,
+          "cached": 2343
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 568,
+          "output": 29,
+          "cached": 0
+        }
+      ]
+    },
+    {
+      "cell": {
+        "family": "resume",
+        "seed": 45,
+        "stream": true,
+        "pinned": false
+      },
+      "reads": 1,
+      "writes": 1,
+      "invalid": 0,
+      "expected": true,
+      "answer": true,
+      "validAnswer": true,
+      "validWorld": true,
+      "savedRef": true,
+      "sawRef": true,
+      "paused": 1,
+      "actions": ["desk.open", "desk.submit"],
+      "failedTurns": [],
+      "blockedLoopStops": 0,
+      "route": true,
+      "verified": true,
+      "pass": true,
+      "elapsedMs": 43636,
+      "calls": [
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2405,
+          "output": 680,
+          "cached": 0
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2594,
+          "output": 150,
+          "cached": 2343
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2667,
+          "output": 263,
+          "cached": 2343
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2496,
+          "output": 161,
+          "cached": 2307
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2806,
+          "output": 305,
+          "cached": 2343
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2941,
+          "output": 100,
+          "cached": 2343
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 553,
+          "output": 32,
+          "cached": 0
+        }
+      ]
+    },
+    {
+      "cell": {
+        "family": "resume",
+        "seed": 45,
+        "stream": false,
+        "pinned": true
+      },
+      "reads": 1,
+      "writes": 1,
+      "invalid": 0,
+      "expected": true,
+      "answer": true,
+      "validAnswer": true,
+      "validWorld": true,
+      "savedRef": true,
+      "sawRef": true,
+      "paused": 1,
+      "actions": ["desk.open", "desk.submit"],
+      "failedTurns": [],
+      "blockedLoopStops": 0,
+      "route": true,
+      "verified": true,
+      "pass": true,
+      "elapsedMs": 69128,
+      "calls": [
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2405,
+          "output": 445,
+          "cached": 0
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2591,
+          "output": 177,
+          "cached": 0
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2670,
+          "output": 124,
+          "cached": 2343
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2815,
+          "output": 66,
+          "cached": 2343
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2497,
+          "output": 183,
+          "cached": 2307
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2896,
+          "output": 145,
+          "cached": 2343
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2922,
+          "output": 82,
+          "cached": 2343
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 3016,
+          "output": 109,
+          "cached": 2343
+        },
+        {
+          "provider": "typesafe",
+          "stream": false,
+          "status": 200,
+          "model": "jev-1.14.0",
+          "input": 936,
+          "output": 22
+        }
+      ]
+    },
+    {
+      "cell": {
+        "family": "resume",
+        "seed": 45,
+        "stream": true,
+        "pinned": true
+      },
+      "reads": 1,
+      "writes": 1,
+      "invalid": 0,
+      "expected": true,
+      "answer": true,
+      "validAnswer": true,
+      "validWorld": true,
+      "savedRef": true,
+      "sawRef": true,
+      "paused": 1,
+      "actions": ["desk.open", "desk.submit"],
+      "failedTurns": [],
+      "blockedLoopStops": 0,
+      "route": true,
+      "verified": true,
+      "pass": true,
+      "elapsedMs": 38097,
+      "calls": [
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2405,
+          "output": 437,
+          "cached": 0
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2589,
+          "output": 139,
+          "cached": 0
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2657,
+          "output": 70,
+          "cached": 2343
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2483,
+          "output": 184,
+          "cached": 2307
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2743,
+          "output": 76,
+          "cached": 2343
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2790,
+          "output": 84,
+          "cached": 2343
+        },
+        {
+          "provider": "typesafe",
+          "stream": false,
+          "status": 200,
+          "model": "jev-1.14.0",
+          "input": 917,
+          "output": 22
+        }
+      ]
+    },
+    {
+      "cell": {
+        "family": "triage",
+        "seed": 45,
+        "stream": false,
+        "pinned": false
+      },
+      "reads": 1,
+      "invalid": 0,
+      "writes": 1,
+      "retries": 0,
+      "expected": true,
+      "answer": true,
+      "validWorld": true,
+      "validAnswer": true,
+      "paused": 0,
+      "actions": ["discover", "discover", "support.inbox", "support.route"],
+      "failedTurns": [],
+      "blockedLoopStops": 0,
+      "route": true,
+      "verified": true,
+      "pass": true,
+      "elapsedMs": 11494,
+      "calls": [
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2433,
+          "output": 53,
+          "cached": 2430
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2544,
+          "output": 52,
+          "cached": 2541
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2733,
+          "output": 67,
+          "cached": 2730
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2800,
+          "output": 158,
+          "cached": 2351
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2906,
+          "output": 36,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2969,
+          "output": 61,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 3060,
+          "output": 139,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 557,
+          "output": 34,
+          "cached": 0
+        }
+      ]
+    },
+    {
+      "cell": {
+        "family": "triage",
+        "seed": 45,
+        "stream": true,
+        "pinned": false
+      },
+      "reads": 1,
+      "invalid": 0,
+      "writes": 1,
+      "retries": 0,
+      "expected": true,
+      "answer": true,
+      "validWorld": true,
+      "validAnswer": true,
+      "paused": 0,
+      "actions": ["discover", "discover", "support.inbox", "support.route"],
+      "failedTurns": [],
+      "blockedLoopStops": 0,
+      "route": true,
+      "verified": true,
+      "pass": true,
+      "elapsedMs": 10682,
+      "calls": [
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2433,
+          "output": 98,
+          "cached": 2430
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2544,
+          "output": 115,
+          "cached": 2541
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2733,
+          "output": 57,
+          "cached": 2730
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2801,
+          "output": 180,
+          "cached": 2351
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2935,
+          "output": 37,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2990,
+          "output": 65,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 3080,
+          "output": 107,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 557,
+          "output": 42,
+          "cached": 0
+        }
+      ]
+    },
+    {
+      "cell": {
+        "family": "triage",
+        "seed": 45,
+        "stream": false,
+        "pinned": true
+      },
+      "reads": 1,
+      "invalid": 0,
+      "writes": 1,
+      "retries": 0,
+      "expected": true,
+      "answer": true,
+      "validWorld": true,
+      "validAnswer": true,
+      "paused": 0,
+      "actions": ["discover", "discover", "support.inbox", "support.route"],
+      "failedTurns": [],
+      "blockedLoopStops": 0,
+      "route": true,
+      "verified": true,
+      "pass": true,
+      "elapsedMs": 17668,
+      "calls": [
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2433,
+          "output": 67,
+          "cached": 0
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2544,
+          "output": 123,
+          "cached": 2351
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2733,
+          "output": 118,
+          "cached": 2351
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2801,
+          "output": 153,
+          "cached": 2351
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2912,
+          "output": 52,
+          "cached": 0
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2977,
+          "output": 62,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": false,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 3069,
+          "output": 123,
+          "cached": 2571
+        },
+        {
+          "provider": "typesafe",
+          "stream": false,
+          "status": 200,
+          "model": "jev-1.14.0",
+          "input": 912,
+          "output": 22
+        }
+      ]
+    },
+    {
+      "cell": {
+        "family": "triage",
+        "seed": 45,
+        "stream": true,
+        "pinned": true
+      },
+      "reads": 1,
+      "invalid": 0,
+      "writes": 1,
+      "retries": 0,
+      "expected": true,
+      "answer": true,
+      "validWorld": true,
+      "validAnswer": true,
+      "paused": 0,
+      "actions": ["discover", "discover", "support.inbox", "support.route"],
+      "failedTurns": [],
+      "blockedLoopStops": 0,
+      "route": true,
+      "verified": true,
+      "pass": true,
+      "elapsedMs": 8618,
+      "calls": [
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2433,
+          "output": 60,
+          "cached": 2430
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2544,
+          "output": 104,
+          "cached": 2541
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2733,
+          "output": 45,
+          "cached": 2730
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2791,
+          "output": 138,
+          "cached": 2351
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2915,
+          "output": 40,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 2978,
+          "output": 65,
+          "cached": 2571
+        },
+        {
+          "provider": "openai",
+          "stream": true,
+          "status": 200,
+          "model": "gpt-6-luna",
+          "input": 3069,
+          "output": 102,
+          "cached": 2571
+        },
+        {
+          "provider": "typesafe",
+          "stream": false,
+          "status": 200,
+          "model": "jev-1.14.0",
+          "input": 929,
+          "output": 22
+        }
+      ]
+    }
+  ],
+  "paired": [
+    {
+      "before": {
+        "cell": {
+          "family": "readings",
+          "seed": 85,
+          "pinned": false,
+          "stream": false,
+          "readPolicy": "inspect",
+          "recovery": {
+            "interruptions": 1,
+            "hostRetry": false
+          }
+        },
+        "reads": 13,
+        "invalid": 1,
+        "retries": 1,
+        "hostRetries": 0,
+        "writes": 0,
+        "expected": true,
+        "answer": null,
+        "validWorld": false,
+        "validAnswer": false,
+        "paused": 0,
+        "actions": [
+          "discover",
+          "discover",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page"
+        ],
+        "failedTurns": ["executor", "executor"],
+        "blockedLoopStops": 0,
+        "resolvedRetries": [
+          {
+            "turn": 12,
+            "resolvedByTurn": 13
+          }
+        ],
+        "error": "AxAgentTurnLimitError",
+        "route": true,
+        "verified": true,
+        "pass": false,
+        "elapsedMs": 159289,
+        "calls": [
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 2444,
+            "output": 59,
+            "cached": 2441
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 2554,
+            "output": 91,
+            "cached": 2551
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 2766,
+            "output": 229,
+            "cached": 2763
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 2964,
+            "output": 47,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 4005,
+            "output": 130,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 5036,
+            "output": 175,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 5951,
+            "output": 440,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 6925,
+            "output": 513,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 7540,
+            "output": 171,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 7999,
+            "output": 159,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 8414,
+            "output": 122,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 8488,
+            "output": 210,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 8754,
+            "output": 405,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 8947,
+            "output": 376,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 9177,
+            "output": 917,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 9270,
+            "output": 398,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 9378,
+            "output": 392,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 634,
+            "output": 257,
+            "cached": 0
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 9539,
+            "output": 563,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 9770,
+            "output": 776,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 10001,
+            "output": 399,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 795,
+            "output": 234,
+            "cached": 0
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 10164,
+            "output": 401,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 1023,
+            "output": 294,
+            "cached": 0
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 10356,
+            "output": 328,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 1250,
+            "output": 348,
+            "cached": 0
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 10526,
+            "output": 345,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 1477,
+            "output": 368,
+            "cached": 0
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 10714,
+            "output": 418,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 10937,
+            "output": 216,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 1704,
+            "output": 336,
+            "cached": 0
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 11071,
+            "output": 247,
+            "cached": 2571
+          }
+        ]
+      },
+      "replay": {
+        "calls": 32,
+        "requestDigest": "9616ccb5797ed942e4dfdf7503d4c44d1485e11f3426dc49bed757c771e63749",
+        "differences": [],
+        "identical": true,
+        "pass": false
+      }
+    },
+    {
+      "before": {
+        "cell": {
+          "family": "readings",
+          "seed": 85,
+          "pinned": false,
+          "stream": false,
+          "readPolicy": "inspect",
+          "recovery": {
+            "interruptions": 2,
+            "hostRetry": false
+          }
+        },
+        "reads": 15,
+        "invalid": 3,
+        "retries": 2,
+        "hostRetries": 0,
+        "writes": 0,
+        "expected": true,
+        "answer": null,
+        "validWorld": false,
+        "validAnswer": false,
+        "paused": 0,
+        "actions": [
+          "discover",
+          "discover",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page"
+        ],
+        "failedTurns": [
+          "executor",
+          "executor",
+          "executor",
+          "executor",
+          "executor"
+        ],
+        "blockedLoopStops": 0,
+        "resolvedRetries": [
+          {
+            "turn": 11,
+            "resolvedByTurn": 12
+          },
+          {
+            "turn": 17,
+            "resolvedByTurn": 18
+          }
+        ],
+        "error": "AxAgentTurnLimitError",
+        "route": true,
+        "verified": true,
+        "pass": false,
+        "elapsedMs": 112024,
+        "calls": [
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 2444,
+            "output": 73,
+            "cached": 2441
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 2554,
+            "output": 52,
+            "cached": 2551
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 2766,
+            "output": 199,
+            "cached": 2763
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 2967,
+            "output": 49,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 4008,
+            "output": 91,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 5035,
+            "output": 211,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 5948,
+            "output": 482,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 6139,
+            "output": 431,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 7047,
+            "output": 261,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 7625,
+            "output": 341,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 8166,
+            "output": 46,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 8237,
+            "output": 451,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 8583,
+            "output": 323,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 8663,
+            "output": 354,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 8764,
+            "output": 58,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 8867,
+            "output": 581,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 9071,
+            "output": 298,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 9295,
+            "output": 695,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 9497,
+            "output": 286,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 9703,
+            "output": 398,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 9822,
+            "output": 172,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 9931,
+            "output": 274,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 10154,
+            "output": 303,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 10371,
+            "output": 189,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 10465,
+            "output": 466,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 10699,
+            "output": 346,
+            "cached": 2571
+          }
+        ]
+      },
+      "replay": {
+        "calls": 26,
+        "requestDigest": "836efdc3bc5f85df6ad223a39e50fc557aa9bab2e7138b1f53f4dbeff845bd02",
+        "differences": [],
+        "identical": true,
+        "pass": false
+      }
+    },
+    {
+      "before": {
+        "cell": {
+          "family": "readings",
+          "seed": 85,
+          "pinned": true,
+          "stream": true,
+          "readPolicy": "inspect",
+          "recovery": {
+            "interruptions": 1,
+            "hostRetry": false
+          }
+        },
+        "reads": 15,
+        "invalid": 0,
+        "retries": 1,
+        "hostRetries": 0,
+        "writes": 1,
+        "expected": true,
+        "answer": true,
+        "validWorld": true,
+        "validAnswer": true,
+        "paused": 0,
+        "actions": [
+          "discover",
+          "discover",
+          "discover",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.select"
+        ],
+        "failedTurns": ["executor"],
+        "blockedLoopStops": 0,
+        "resolvedRetries": [
+          {
+            "turn": 8,
+            "resolvedByTurn": 9
+          }
+        ],
+        "route": true,
+        "verified": true,
+        "pass": true,
+        "elapsedMs": 84010,
+        "calls": [
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 2444,
+            "output": 75,
+            "cached": 2441
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 2554,
+            "output": 59,
+            "cached": 2551
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 2642,
+            "output": 88,
+            "cached": 2639
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 2854,
+            "output": 172,
+            "cached": 2851
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 2968,
+            "output": 50,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 4012,
+            "output": 59,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 5003,
+            "output": 56,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 5916,
+            "output": 60,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 6928,
+            "output": 70,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 7580,
+            "output": 56,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 8149,
+            "output": 68,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 8580,
+            "output": 53,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 8670,
+            "output": 59,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 8857,
+            "output": 67,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 9039,
+            "output": 69,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 9228,
+            "output": 60,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 9404,
+            "output": 56,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 9595,
+            "output": 53,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 9785,
+            "output": 55,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 9966,
+            "output": 64,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 10152,
+            "output": 151,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 10225,
+            "output": 160,
+            "cached": 2571
+          },
+          {
+            "provider": "typesafe",
+            "stream": false,
+            "status": 200,
+            "model": "jev-1.14.0",
+            "input": 946,
+            "output": 22
+          }
+        ]
+      },
+      "replay": {
+        "calls": 23,
+        "requestDigest": "8831e57ae8c60b6fa276083ebf6d8c4a959698f5001846297cd013073c6593da",
+        "differences": [],
+        "identical": true,
+        "pass": true
+      }
+    },
+    {
+      "before": {
+        "cell": {
+          "family": "readings",
+          "seed": 85,
+          "pinned": true,
+          "stream": true,
+          "readPolicy": "inspect",
+          "recovery": {
+            "interruptions": 2,
+            "hostRetry": false
+          }
+        },
+        "reads": 15,
+        "invalid": 0,
+        "retries": 2,
+        "hostRetries": 0,
+        "writes": 1,
+        "expected": true,
+        "answer": true,
+        "validWorld": true,
+        "validAnswer": true,
+        "paused": 0,
+        "actions": [
+          "discover",
+          "discover",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.select"
+        ],
+        "failedTurns": [
+          "executor",
+          "executor",
+          "executor",
+          "executor",
+          "executor"
+        ],
+        "blockedLoopStops": 0,
+        "resolvedRetries": [
+          {
+            "turn": 8,
+            "resolvedByTurn": 9
+          },
+          {
+            "turn": 13,
+            "resolvedByTurn": 14
+          }
+        ],
+        "route": true,
+        "verified": true,
+        "pass": true,
+        "elapsedMs": 130749,
+        "calls": [
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 2444,
+            "output": 73,
+            "cached": 2441
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 2554,
+            "output": 91,
+            "cached": 2551
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 2766,
+            "output": 190,
+            "cached": 2763
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 2971,
+            "output": 47,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 4013,
+            "output": 239,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 5125,
+            "output": 97,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 6028,
+            "output": 127,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 6987,
+            "output": 83,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 7601,
+            "output": 86,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 8120,
+            "output": 83,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 8507,
+            "output": 84,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 8595,
+            "output": 71,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 8755,
+            "output": 79,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 8943,
+            "output": 87,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 9160,
+            "output": 87,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 9368,
+            "output": 79,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 9456,
+            "output": 47,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 9571,
+            "output": 323,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 9674,
+            "output": 320,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 9928,
+            "output": 164,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 10023,
+            "output": 677,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 10278,
+            "output": 507,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 10383,
+            "output": 560,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 10647,
+            "output": 467,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 10818,
+            "output": 333,
+            "cached": 2571
+          },
+          {
+            "provider": "typesafe",
+            "stream": false,
+            "status": 200,
+            "model": "jev-1.14.0",
+            "input": 956,
+            "output": 22
+          }
+        ]
+      },
+      "replay": {
+        "calls": 26,
+        "requestDigest": "9383698591a66b0299d92da79b77e7ca799e9ad69c1240e877c5698e1ff2f363",
+        "differences": [],
+        "identical": true,
+        "pass": true
+      }
+    },
+    {
+      "before": {
+        "cell": {
+          "family": "readings",
+          "seed": 86,
+          "pinned": false,
+          "stream": true,
+          "readPolicy": "inspect",
+          "recovery": {
+            "interruptions": 1,
+            "hostRetry": false
+          }
+        },
+        "reads": 15,
+        "invalid": 1,
+        "retries": 1,
+        "hostRetries": 0,
+        "writes": 1,
+        "expected": false,
+        "answer": false,
+        "validWorld": false,
+        "validAnswer": true,
+        "paused": 0,
+        "actions": [
+          "discover",
+          "discover",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.select"
+        ],
+        "failedTurns": ["executor", "executor"],
+        "blockedLoopStops": 0,
+        "resolvedRetries": [
+          {
+            "turn": 9,
+            "resolvedByTurn": 10
+          }
+        ],
+        "route": true,
+        "verified": true,
+        "pass": false,
+        "elapsedMs": 130229,
+        "calls": [
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 2444,
+            "output": 78,
+            "cached": 2441
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 2554,
+            "output": 79,
+            "cached": 2551
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 2766,
+            "output": 186,
+            "cached": 2763
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 2967,
+            "output": 43,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 3815,
+            "output": 117,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 4744,
+            "output": 350,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 5655,
+            "output": 171,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 6309,
+            "output": 448,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 6552,
+            "output": 207,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 7032,
+            "output": 211,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 7450,
+            "output": 498,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 7866,
+            "output": 555,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 7960,
+            "output": 53,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 8076,
+            "output": 232,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 8289,
+            "output": 517,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 8539,
+            "output": 182,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 8754,
+            "output": 196,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 8955,
+            "output": 174,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 9217,
+            "output": 182,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 9452,
+            "output": 135,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 9546,
+            "output": 412,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 9740,
+            "output": 357,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 9990,
+            "output": 517,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 10173,
+            "output": 701,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 10361,
+            "output": 160,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 697,
+            "output": 374,
+            "cached": 0
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 536,
+            "output": 23,
+            "cached": 0
+          }
+        ]
+      },
+      "replay": {
+        "calls": 27,
+        "requestDigest": "ee9e9d771c4221874f9edef91d8f01c9431faf177bba5feef201b2ca56bcf622",
+        "differences": [],
+        "identical": true,
+        "pass": false
+      }
+    },
+    {
+      "before": {
+        "cell": {
+          "family": "readings",
+          "seed": 86,
+          "pinned": false,
+          "stream": true,
+          "readPolicy": "inspect",
+          "recovery": {
+            "interruptions": 2,
+            "hostRetry": false
+          }
+        },
+        "reads": 15,
+        "invalid": 1,
+        "retries": 2,
+        "hostRetries": 0,
+        "writes": 1,
+        "expected": false,
+        "answer": false,
+        "validWorld": false,
+        "validAnswer": true,
+        "paused": 0,
+        "actions": [
+          "discover",
+          "discover",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.select"
+        ],
+        "failedTurns": ["executor", "executor", "executor"],
+        "blockedLoopStops": 0,
+        "resolvedRetries": [
+          {
+            "turn": 8,
+            "resolvedByTurn": 9
+          },
+          {
+            "turn": 14,
+            "resolvedByTurn": 15
+          }
+        ],
+        "route": true,
+        "verified": true,
+        "pass": false,
+        "elapsedMs": 98553,
+        "calls": [
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 2444,
+            "output": 74,
+            "cached": 2441
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 2554,
+            "output": 68,
+            "cached": 2551
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 2766,
+            "output": 168,
+            "cached": 2763
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 2967,
+            "output": 65,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 3868,
+            "output": 103,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 4772,
+            "output": 118,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 5678,
+            "output": 159,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 6328,
+            "output": 175,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 6860,
+            "output": 323,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 7315,
+            "output": 279,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 7703,
+            "output": 499,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 7806,
+            "output": 67,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 7934,
+            "output": 382,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 8156,
+            "output": 619,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 8388,
+            "output": 287,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 8489,
+            "output": 304,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 8677,
+            "output": 484,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 8784,
+            "output": 68,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 8893,
+            "output": 167,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 9145,
+            "output": 608,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 9396,
+            "output": 457,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 9617,
+            "output": 231,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 9824,
+            "output": 595,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 10074,
+            "output": 76,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": true,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 538,
+            "output": 30,
+            "cached": 0
+          }
+        ]
+      },
+      "replay": {
+        "calls": 25,
+        "requestDigest": "cac51b9fc82f806e313edaf790d208346e0f1a8c0bbb4e726c510b3a025fde64",
+        "differences": [],
+        "identical": true,
+        "pass": false
+      }
+    },
+    {
+      "before": {
+        "cell": {
+          "family": "readings",
+          "seed": 86,
+          "pinned": true,
+          "stream": false,
+          "readPolicy": "inspect",
+          "recovery": {
+            "interruptions": 1,
+            "hostRetry": false
+          }
+        },
+        "reads": 15,
+        "invalid": 1,
+        "retries": 1,
+        "hostRetries": 0,
+        "writes": 1,
+        "expected": false,
+        "answer": false,
+        "validWorld": false,
+        "validAnswer": true,
+        "paused": 0,
+        "actions": [
+          "discover",
+          "discover",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.select"
+        ],
+        "failedTurns": ["executor", "executor"],
+        "blockedLoopStops": 0,
+        "resolvedRetries": [
+          {
+            "turn": 8,
+            "resolvedByTurn": 9
+          }
+        ],
+        "route": true,
+        "verified": true,
+        "pass": false,
+        "elapsedMs": 102264,
+        "calls": [
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 2444,
+            "output": 55,
+            "cached": 2441
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 2554,
+            "output": 46,
+            "cached": 2551
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 2766,
+            "output": 175,
+            "cached": 2763
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 2967,
+            "output": 54,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 3817,
+            "output": 89,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 4683,
+            "output": 128,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 5669,
+            "output": 190,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 6332,
+            "output": 877,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 6896,
+            "output": 162,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 7353,
+            "output": 276,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 7745,
+            "output": 395,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 7844,
+            "output": 58,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 7987,
+            "output": 129,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 8205,
+            "output": 219,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 8433,
+            "output": 70,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 8507,
+            "output": 711,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 8717,
+            "output": 473,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 8948,
+            "output": 948,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 9178,
+            "output": 195,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 9410,
+            "output": 559,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 9628,
+            "output": 187,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 9881,
+            "output": 659,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 10060,
+            "output": 153,
+            "cached": 2571
+          },
+          {
+            "provider": "typesafe",
+            "stream": false,
+            "status": 200,
+            "model": "jev-1.14.0",
+            "input": 1002,
+            "output": 22
+          }
+        ]
+      },
+      "replay": {
+        "calls": 24,
+        "requestDigest": "eee7d023a18cd21e2203675e06d81daf7230308fd2ba56108442447e49de7f88",
+        "differences": [],
+        "identical": true,
+        "pass": false
+      }
+    },
+    {
+      "before": {
+        "cell": {
+          "family": "readings",
+          "seed": 86,
+          "pinned": true,
+          "stream": false,
+          "readPolicy": "inspect",
+          "recovery": {
+            "interruptions": 2,
+            "hostRetry": false
+          }
+        },
+        "reads": 15,
+        "invalid": 0,
+        "retries": 2,
+        "hostRetries": 0,
+        "writes": 1,
+        "expected": false,
+        "answer": false,
+        "validWorld": true,
+        "validAnswer": true,
+        "paused": 0,
+        "actions": [
+          "discover",
+          "discover",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.page",
+          "audit.select"
+        ],
+        "failedTurns": ["executor", "executor"],
+        "blockedLoopStops": 0,
+        "resolvedRetries": [
+          {
+            "turn": 8,
+            "resolvedByTurn": 9
+          },
+          {
+            "turn": 13,
+            "resolvedByTurn": 14
+          }
+        ],
+        "route": true,
+        "verified": true,
+        "pass": true,
+        "elapsedMs": 93747,
+        "calls": [
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 2444,
+            "output": 59,
+            "cached": 2441
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 2554,
+            "output": 189,
+            "cached": 2551
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 2766,
+            "output": 178,
+            "cached": 2763
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 2961,
+            "output": 51,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 3810,
+            "output": 80,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 4740,
+            "output": 67,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 5661,
+            "output": 63,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 6327,
+            "output": 52,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 6873,
+            "output": 56,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 7361,
+            "output": 51,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 7781,
+            "output": 55,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 7852,
+            "output": 72,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 8062,
+            "output": 64,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 8249,
+            "output": 73,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 8444,
+            "output": 79,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 8615,
+            "output": 62,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 8686,
+            "output": 75,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 8860,
+            "output": 78,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 9081,
+            "output": 72,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 9272,
+            "output": 71,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 9438,
+            "output": 138,
+            "cached": 2571
+          },
+          {
+            "provider": "openai",
+            "stream": false,
+            "status": 200,
+            "model": "gpt-6-luna",
+            "input": 9545,
+            "output": 152,
+            "cached": 2571
+          },
+          {
+            "provider": "typesafe",
+            "stream": false,
+            "status": 200,
+            "model": "jev-1.14.0",
+            "input": 947,
+            "output": 22
+          }
+        ]
+      },
+      "replay": {
+        "calls": 23,
+        "requestDigest": "f46b5ed23a5feff8c67990f9317a6ef6acba09f51c95e356bef7854aaeae594d",
+        "differences": [],
+        "identical": true,
+        "pass": true
+      }
+    }
+  ]
+}

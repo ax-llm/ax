@@ -24,7 +24,7 @@ import { wrapFunction } from './runtimeGlobals.js';
 import {
   AX_SHARED_EVIDENCE_GLOBAL,
   type AxAgentSharedRuntimeSession,
-  isEvidenceDescriptor,
+  isSharedEvidenceDescriptor,
   measureEvidenceChars,
 } from './sharedSession.js';
 import type { AxAgentUsedSkill } from './skillsTypes.js';
@@ -189,7 +189,10 @@ export function createRuntimeExecutionContext(
       args.length === 2 &&
       args[1] !== null &&
       typeof args[1] === 'object' &&
-      !isEvidenceDescriptor(args[1])
+      !(
+        stagePolicy.createsSharedSession &&
+        isSharedEvidenceDescriptor(sharedSession, args[1])
+      )
     ) {
       const evidenceChars = measureEvidenceChars(args[1]);
       if (evidenceChars > maxEvidenceChars) {
@@ -495,7 +498,7 @@ export function createRuntimeExecutionContext(
   });
 
   const { executeActorCode, executeTestCode, dispose } = buildExecutionHelpers({
-    s,
+    shouldBubbleUserError: (error) => s.shouldBubbleUserError(error),
     sessionRef: lifecycle.sessionRef,
     effectiveAbortSignal,
     protectedRuntimeNames,

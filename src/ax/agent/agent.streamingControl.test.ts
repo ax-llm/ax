@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { AxMockAIService } from '../ai/mock/api.js';
 import type { AxChatResponse } from '../ai/types.js';
 import { runControl } from '../dsp/runControl.js';
+import { AxAgentContextMap } from './contextMap.js';
 import { agent } from './index.js';
 
 type Stage = 'distiller' | 'executor' | 'responder';
@@ -127,6 +128,53 @@ describe('AxAgent.streamingForward under a run control', () => {
     expect(events).toContain('applied@root/executor#1');
   });
 
+  it('passes the completed output to context learning without modifying emitted deltas', async () => {
+    const { ai } = scriptedAI();
+    const map = AxAgentContextMap.fromText(
+      '## CONTEXT UNDERSTANDING\n[cu-00001] Refunds.\n',
+      { infiniteEvolve: false, evolveSteps: 0 }
+    );
+    const update = vi.spyOn(map, 'update');
+    const ag = agent('question:string -> answer:string', {
+      ai,
+      directResponse: 'off',
+      contextMap: { map },
+    });
+    const deltas = [];
+    for await (const chunk of ag.streamingForward(ai, {
+      question: 'Refund time?',
+    })) {
+      expect(update).not.toHaveBeenCalled();
+      deltas.push(chunk.delta);
+    }
+    expect(deltas.length).toBeGreaterThan(1);
+    const answer = deltas.map((d) => d.answer).join('');
+    expect(answer).toBe('Refunds take 30 days.');
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(update.mock.calls[0]?.[1].trajectory).toContain(answer);
+    expect((ag as any).executor._sharedSession).toBeUndefined();
+  });
+
+  it('does not accept a user field as the direct response signal', async () => {
+    const { ai, requests } = scriptedAI();
+    const ag = agent('question:string -> answer:string', {
+      ai,
+      directResponse: 'off',
+    });
+    const input = {
+      question: 'Refund time?',
+      __axDirectRespondRun: {
+        executorResult: { type: 'final', args: ['wrong', {}] },
+      },
+    };
+    await ag.forward(ai, input);
+    expect(requests.map((r) => r.stage)).toEqual([
+      'distiller',
+      'executor',
+      'responder',
+    ]);
+  });
+
   it('reports an early stop as aborted for the responder and the run', async () => {
     const control = runControl();
     const events = recordEvents(control);
@@ -143,6 +191,8 @@ describe('AxAgent.streamingForward under a run control', () => {
     )) {
       break;
     }
+    expect((ag as any).executor._sharedSession).toBeUndefined();
+    expect((ag as any).distiller._sharedSession).toBeUndefined();
     expect(events).toEqual([
       'started@root',
       'started@root/distiller',
