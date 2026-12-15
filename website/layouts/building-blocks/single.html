@@ -15,7 +15,8 @@
           <a href="#media-recipes">Image, video, and audio examples</a>
         {{ else if eq $id "workflows" }}
           <a href="#demo">Try a return ↓</a>
-          <a href="#code">See the code</a>
+          <a href="#code">Start with Mermaid</a>
+          <a href="#delivery">Try a bigger workflow</a>
         {{ else }}
           <a href="#demo">Try the example ↓</a>
           <a href="#code">Code in your language</a>
@@ -110,11 +111,24 @@
     {{ partial "lessons/training-rewards.html" . }}
     {{ partial "lessons/training-environment.html" . }}
   {{ end }}
+  {{ $replyDiagram := "" }}
+  {{ if eq $id "workflows" }}{{ $replyDiagram = strings.TrimSpace (readFile "static/workflows/reply.mmd") }}{{ end }}
   <section class="product-code" id="code">
     <h2>{{ $p.codeheading }}</h2>
     {{ if eq $id "workflows" }}
-      <p>Start with two sample orders. Order #481 arrived 7 days ago and #502 arrived 45 days ago. The first function uses the 30-day rule to choose what to say.</p>
-      <p>In the workflow below it, <code>read</code> asks AI for the order number and passes it to that function. Use your <a href="/typescript/quick-start/" data-home-lang-href="quick-start/">Quick Start</a> model connection (<code>llm</code>) and customer message (<code>message</code>).</p>
+      {{ $sample := transform.Unmarshal (readFile ".generated/flow-diagrams.json") }}
+      <div class="flow-intro">
+        <div>
+          <p>The store has approved a replacement. Your customer wrote in Spanish. How do you give them the good news?</p>
+          <p>Mermaid lets you draw a flowchart with text. AxFlow can run that same text. Here, the first step identifies the language and the problem. The second uses both, along with the store’s decision, to draft a reply.</p>
+        </div>
+        <figure class="flow-picture">
+          <pre class="mermaid" aria-label="Read the message, then draft a reply">{{ $replyDiagram }}</pre>
+          <figcaption>“Mis auriculares llegaron rotos.”<br><strong>“{{ $sample.reply }}”</strong></figcaption>
+        </figure>
+      </div>
+      <p>Each <code>%%ax</code> line tells Ax what a step needs and what it produces. Follow the arrow from <code>read</code> to <code>draft</code>. Both steps use the same field names, so Ax passes the values along for you.</p>
+      <p>Use the model you connected in the <a href="/typescript/quick-start/" data-home-lang-href="quick-start/">Quick Start</a> as <code>llm</code>. <a href="/workflows/reply.mmd" download>Download the diagram</a></p>
     {{ end }}
     {{ if eq $id "training" }}
       <p>After you serve the checkpoint, set the local client’s endpoint and credentials. Replace <code>your-model-id</code> with the served model ID. Keep the classifier’s signature fixed when you switch clients.</p>
@@ -130,6 +144,9 @@
         {{ end }}
         {{ if reflect.IsMap $snippet }}{{ $snippet = $snippet.code }}{{ end }}
         {{ if reflect.IsSlice $snippet }}{{ $snippet = delimit $snippet "\n" }}{{ end }}
+        {{ if eq $id "workflows" }}
+          {{ $snippet = replace $snippet "DIAGRAM" $replyDiagram }}
+        {{ end }}
         {{ if not $snippet }}{{ errorf "Missing %s example for %s" $lang.id $id }}{{ end }}
         <figure class="code-block home-code-block" data-code-block data-home-code-panel data-home-lang="{{ $lang.id }}" data-home-active="{{ eq $i 0 }}"{{ if $i }} aria-hidden="true" inert{{ end }}>
           <figcaption class="code-block-header">
@@ -142,6 +159,7 @@
     </div>
   </section>
   {{ if eq $id "workflows" }}
+    {{ partial "delivery-flow.html" . }}
     <section class="product-split return-parallel">
       <div>
         <p class="product-kicker">Make it faster</p>

@@ -1,0 +1,47 @@
+{{ $diagram := strings.TrimSpace (readFile "static/workflows/delivery.mmd") }}
+{{ $demo := transform.Unmarshal (readFile ".generated/flow-diagrams.json") }}
+<section id="delivery" class="product-code delivery-flow" data-delivery-flow aria-labelledby="delivery-title">
+  <p class="product-kicker">A bigger workflow</p>
+  <h2 id="delivery-title">Can the replacement arrive by Friday?</h2>
+  <p>Now the customer has a deadline. Your app supplies the stock count and a delivery estimate. AxFlow can check both at once, then use the two answers to decide what to draft.</p>
+  <div class="delivery-case" data-story>
+    <div>
+      <p class="return-quote">“{{ $demo.message }}”</p>
+      <div class="product-choices" role="group" aria-label="Try a delivery scenario">
+        {{ range $i, $case := $demo.cases }}
+          <button type="button" data-choice="{{ $case.id }}" aria-pressed="{{ eq $i 0 }}">{{ $case.label }}</button>
+        {{ end }}
+      </div>
+      <div aria-live="polite" aria-atomic="true">
+        {{ range $i, $case := $demo.cases }}
+          <div data-stage="{{ $case.id }}" data-delivery-outcome="{{ $case.ready }}"{{ if $i }} hidden{{ end }}>
+            <dl>
+              <div><dt>Stock</dt><dd>{{ $case.inventory }}</dd></div>
+              <div><dt>Earliest delivery</dt><dd>{{ $case.estimate }}</dd></div>
+            </dl>
+            <strong>{{ if eq $case.ready "yes" }}Draft for the customer{{ else }}Note for the support team{{ end }}</strong>
+            <p>{{ $case.text }}</p>
+          </div>
+        {{ end }}
+      </div>
+      <small>Sample data and scripted replies. Nothing is sent or ordered.</small>
+    </div>
+    <figure class="flow-picture">
+      <pre class="mermaid" aria-label="Check stock and delivery in parallel. Draft an offer when both checks pass, otherwise write a note for review.">{{ $diagram }}</pre>
+    </figure>
+  </div>
+  <h3>How to read the diagram</h3>
+  <p>The <code>&amp;</code> starts two checks together. Both arrows lead to <code>check</code>, so it waits for both answers. The diamond is a choice. If the headphones are in stock and can arrive by Friday, follow <code>yes</code> to draft an offer. Otherwise, follow <code>no</code> to ask a teammate for help.</p>
+  <figure class="code-block home-code-block" data-code-block>
+    <figcaption class="code-block-header">
+      <span class="code-block-lang">Mermaid · delivery.mmd</span>
+      <button type="button" class="copy-code-button" data-copy-code aria-label="Copy delivery diagram">Copy</button>
+    </figcaption>
+    <div class="code-block-body"><pre><code>{{ $diagram }}</code></pre></div>
+  </figure>
+  <p>Use this diagram in place of the first one. Your app supplies <code>message</code>, <code>inventory</code> and <code>estimate</code> when it runs the workflow. It returns either a customer <code>reply</code> or an internal <code>note</code>.</p>
+  <div class="return-links">
+    <a href="/workflows/delivery.mmd" download>Download delivery.mmd</a>
+    <a href="/typescript/subsystems/flow/#mermaid-source" data-home-lang-href="subsystems/flow/#mermaid-source">Explore loops and retries →</a>
+  </div>
+</section>

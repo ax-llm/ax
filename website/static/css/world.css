@@ -1744,6 +1744,76 @@ section.product-index {
 .flow-study h1 { font-size: clamp(2.2rem, 4.5vw, 4rem); letter-spacing: -.04em; }
 .flow-study header > p:not(.product-kicker) { font-size: 1.2rem; }
 .return-diagram { max-width: 48rem; }
+.flow-intro, .delivery-case {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(1.2rem, 4vw, 4rem);
+  margin-block: 1.75rem;
+  line-height: 1.6;
+}
+.flow-intro p:first-child { margin-top: 0; }
+.flow-intro p:last-child { margin-bottom: 0; }
+.flow-picture {
+  margin: 0;
+  padding: clamp(.7rem, 2vw, 1.6rem);
+  border-radius: 1.45rem;
+  background: color-mix(in srgb, var(--accent) 5%, var(--bg));
+}
+.flow-picture pre.mermaid {
+  padding: 0;
+  border: 0;
+  overflow: auto;
+  font: inherit;
+  background: none;
+}
+.flow-picture pre.mermaid:not(:has(svg)) {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: .875rem/1.55 var(--font-mono);
+}
+.flow-picture svg { margin-inline: auto; }
+.flow-picture figcaption {
+  text-align: center;
+  font-size: 1rem;
+  margin-block: 1rem .35rem;
+  line-height: 1.65;
+}
+.flow-picture figcaption strong { color: var(--accent); }
+.delivery-case { margin-top: 2.2rem; }
+.delivery-case .return-quote { margin-top: 0; }
+.delivery-case dl { margin: 1.5rem 0; }
+.delivery-case dl > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: .2rem .6rem;
+  padding-block: .65rem;
+  border-bottom: 1px solid var(--line);
+}
+.delivery-case dd { margin: 0; font-weight: 600; }
+.delivery-case [data-delivery-outcome] p { margin-top: .3rem; }
+.delivery-case small { display: block; color: var(--muted); line-height: 1.5; }
+.delivery-case [data-delivery-outcome="yes"] strong {color: light-dark(#08745a, #60d7b1);}
+.delivery-case [data-delivery-outcome="no"] strong {color: light-dark(#a5410f, #ffba84);}
+.delivery-case:has([data-delivery-outcome="yes"]:not([hidden])) .flow-picture { --path: light-dark(#08745a, #60d7b1); }
+.delivery-case:has([data-delivery-outcome="no"]:not([hidden])) .flow-picture { --path: light-dark(#a5410f, #ffba84); }
+.delivery-case:has([data-delivery-outcome="yes"]:not([hidden])) [id*="flowchart-offer-"] > rect,
+.delivery-case:has([data-delivery-outcome="no"]:not([hidden])) [id*="flowchart-review-"] > rect {
+  stroke: var(--path) !important;
+  stroke-width: 2px !important;
+  fill: color-mix(in srgb, var(--path) 12%, var(--bg)) !important;
+}
+.delivery-case:has([data-delivery-outcome="yes"]:not([hidden])) [id*="L_check_offer_"],
+.delivery-case:has([data-delivery-outcome="no"]:not([hidden])) [id*="L_check_review_"] {
+  stroke: var(--path) !important;
+  stroke-width: 3px !important;
+}
+@media (max-width: 850px) {
+  .flow-intro, .delivery-case { grid-template-columns: minmax(0, 1fr); }
+  .delivery-case .product-choices {gap: .4rem;}
+  .delivery-case .product-choices button {padding: .55em .8em;}
+}
 .flow-study .product-code .home-code-rotator { margin-block: 1.5rem; }
 @media (max-width: 850px) {
   .return-story .return-steps { grid-template-columns: 1fr; gap: 1.65rem; }

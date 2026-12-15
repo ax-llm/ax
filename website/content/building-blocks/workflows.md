@@ -24,8 +24,9 @@ requests:
 diagram: flow-branches
 alt: With an order number, the app can look up the delivery date and the return policy at the same time. The reply needs both results.
 lesson: Which steps can run together?
-snippet: returnFlow
-codeHeading: Connect AI to your code
+snippet: replyFlow
+mermaid: true
+codeHeading: Write a workflow as a diagram
 api: flow
 examples: flows
 test: Try an order delivered exactly 30 days ago, then one delivered 31 days ago. With a 30-day policy, only the first qualifies. Leave out the order number and check that the store never gets a lookup request.
@@ -34,14 +35,14 @@ reference: https://arxiv.org/abs/2310.03714
 next: optimization
 guide:
   why: "Once you have the order number, you can ask the store for the delivery date and the return policy at the same time. Wait for both answers before offering a replacement."
-  build: "What goes into the workflow?"
+  build: "Where does AI help?"
   steps:
     - title: "Ask AI to find one thing."
-      body: "Customers use different words. Give AI the message and ask for an order number. The question mark in `orderId?` means the number can be missing."
+      body: "Customers use different words. Give AI the message and ask for an order number. Leave it blank if they didn’t include one."
     - title: "Check the order in your app."
       body: "If there’s no number, ask for it. Otherwise, look up the order in the customer’s account. Use the store’s delivery date to count the days."
     - title: "Choose a reply."
-      body: "Compare that number of days with your policy. Offer a replacement if the order qualifies. Otherwise, offer to have a teammate review it. Your app can show the draft before anyone sends it."
+      body: "Your return policy determines what you can offer. Once you know the answer, AI can help you say it in the customer’s language."
   experiment: "How long does the customer wait?"
   setup: "The order lookup takes 300 milliseconds. Choosing a reply takes another 100. Move the slider to make the policy lookup faster or slower."
   insight: "When both checks start together, you only wait for the slower one. You still make both calls."
