@@ -135,7 +135,8 @@ export const axPcm16ToWav = (base64: string, sampleRate: number): string => {
   const encode = new TextEncoder();
   wav.set(encode.encode('RIFF'), 0);
   view.setUint32(4, wav.length - 8, true);
-  wav.set(encode.encode('WAVEfmt '), 8);
+  wav.set(encode.encode('WAVE'), 8);
+  wav.set(encode.encode('fmt '), 12);
   view.setUint32(16, 16, true);
   view.setUint16(20, 1, true); // PCM
   view.setUint16(22, 1, true); // Mono
