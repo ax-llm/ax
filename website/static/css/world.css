@@ -836,6 +836,31 @@ section.product-index {
 .product-page h2 {
   font-size: clamp(1.6rem, 3vw, 2.35rem);
 }
+.models-guide > h2:not(:first-child) {
+  margin-block-start: clamp(2.5rem, 5vw, 4rem);
+}
+.models-guide .code-block {
+  max-width: 53rem;
+}
+.models-guide .ai-provider-directory {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 0.7rem 1rem;
+  list-style: none;
+  padding: 0;
+}
+.ai-provider-directory li {
+  display: grid;
+  align-content: start;
+  gap: 0.2rem;
+  margin: 0;
+  padding: 0.65rem 0;
+  border-top: 1px solid var(--line);
+}
+.ai-provider-directory code {
+  justify-self: start;
+  overflow-wrap: anywhere;
+}
 .product-page > section.product-demo {
   padding: clamp(1.3rem, 4vw, 3.5rem);
   border-radius: 1.5rem;

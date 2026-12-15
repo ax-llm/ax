@@ -1,0 +1,9 @@
+{{- $profiles := hugo.Data.ai_provider_profiles.profiles -}}
+{{- if not $profiles -}}
+  {{- errorf "Missing provider profiles for %s" .Page.RelPermalink -}}
+{{- end -}}
+<ul class="ai-provider-directory" role="list">
+  {{ range sort $profiles "name" }}
+    <li><strong>{{ .name }}</strong><code>{{ .id }}</code></li>
+  {{ end }}
+</ul>

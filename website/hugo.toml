@@ -43,3 +43,11 @@ canonifyURLs = false
 [[module.mounts]]
   source = "assets"
   target = "assets"
+
+[[module.mounts]]
+  source = "data"
+  target = "data"
+
+[[module.mounts]]
+  source = "../ir/axcore/data/provider-profiles.json"
+  target = "data/ai_provider_profiles.json"
