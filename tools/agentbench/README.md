@@ -43,3 +43,14 @@ node --env-file=.env --import=tsx tools/agentbench/lifecycle-audit.ts --live --j
 ```
 
 Run each experiment separately. [Earlier results](../../docs/agent-recovery-decisions-2026-12-14.md) include development runs with both providers. Their original shard numbers and experimental prompts belong to those runs.
+
+## Python recovery check
+
+With Python 3.10 or newer, install the generated package with its QuickJS runtime in your test environment. Set `OPENAI_API_KEY` before running the live check.
+
+```sh
+python -m pip install './packages/python[runtime-quickjs]'
+python tools/agentbench/python-recovery.py --live
+```
+
+This sends paid requests to GPT-6 Luna. The model reads a synthetic meter through the tool's declared `handler`. The check grades the total and the exact sequence of handler calls. In the fourteen-reading case only index 6 should appear twice. Each result is a JSON line. A failed check produces a nonzero exit code.

@@ -345,6 +345,10 @@ Rules:
 
 ## Clarification And Resume State
 
+Run one request at a time per agent instance. Wait for the active run to finish before replacing state. Use another instance for concurrent requests.
+
+Calling `stop()` during a run requests cancellation. Calling it while idle cancels the next run before the first model request. The agent can then run again. Go spells this `Stop()`. In Rust, take `let stop = agent.stop_token();` before the mutable borrow and call `stop.cancel("Canceled by user")` from the cancellation handler. A stop cannot undo a dispatched write. Check its receipt before retrying.
+
 Use this pattern when the actor should pause for user input and continue later from the same runtime state.
 
 ```typescript

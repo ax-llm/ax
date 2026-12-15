@@ -64,7 +64,7 @@ In the JavaScript runtime, a saved variable such as `page` can hold the full res
 
 In TypeScript, budget for discovery, reads, retries and completion. If the executor runs out of turns, catch `AxAgentTurnLimitError` and inspect `getState()` for available progress. Check the service for any writes. A turn limit is separate from a clarification request.
 
- Test both a one-page job and a job long enough to cross a checkpoint. Record the arguments sent to each tool, count committed writes and verify the answer independently. A correct total can hide a repeated request.
+Test both a one-page job and a job long enough to cross a checkpoint. Record the arguments sent to each tool, count committed writes and verify the answer independently. A correct total can hide a repeated request.
 
 ## Choose who makes the decision
 
@@ -75,6 +75,8 @@ The [TypeScript decision example](/typescript/examples/short-agents/decision-res
 ## Clarification And Resume
 
 Agents ask instead of guessing. When required information is genuinely missing, `forward()` and `streamingForward()` throw a structured clarification error; the host saves state, asks the user, restores, and resumes. Use clarification when the missing fact changes the action, side effect, recipient, policy, or output contract.
+
+Use one agent instance per concurrent request. Wait for the run to finish before restoring saved state. Calling `stop()` cancels the active run. If the agent is idle, it cancels the next run before the first model request. In Go use `Stop()`. In Rust, obtain `agent.stop_token()` before starting the run so another thread can cancel it. Check for any completed writes before you resume.
 
 ## Chain-Of-Evidence Citations
 

@@ -59,6 +59,8 @@ func main() {
 		"citations":     ax.Object("onCitations", func(ids []ax.Value) { fmt.Printf("\ncited: %v\n", ids) }),
 	})
 
+	// To cancel this run, call assistant.Stop() from your cancellation handler.
+	// Calling it while idle cancels the next request.
 	// The distiller and the executor run first; then the responder's answer
 	// streams. Merge each delta and start over when the version changes (a retry).
 	version := 0
