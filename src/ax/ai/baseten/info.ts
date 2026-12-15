@@ -21,6 +21,16 @@ export const axModelInfoBaseten: AxModelInfo[] = [
     modalities: { input: ['text', 'image'], output: ['text'] },
   },
   {
+    name: 'deepseek-ai/DeepSeek-V4.1-Flash-1214',
+    currency: 'USD',
+    promptTokenCostPer1M: 0.3,
+    completionTokenCostPer1M: 1.2,
+    cacheReadTokenCostPer1M: 0.007,
+    contextWindow: 1_048_576,
+    supported: { ...thinking, structuredOutputs: true },
+    modalities: { input: ['text', 'image'], output: ['text'] },
+  },
+  {
     name: 'deepseek-ai/DeepSeek-V4.1-Flash-1017-Fast',
     currency: 'USD',
     promptTokenCostPer1M: 0.6,
