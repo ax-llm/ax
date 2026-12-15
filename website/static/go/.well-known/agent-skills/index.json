@@ -6,14 +6,14 @@
       "type": "archive",
       "description": "Use when writing Go code with `github.com/ax-llm/ax/packages/go` for using the generated Ax package, factory functions, package docs, examples, and API reference.",
       "url": "ax-go-llm/skill.tar.gz",
-      "digest": "sha256:67b3cf4b79248710cf08b95f6b4c4ec36cf461620ca95a7a3359140047c6a9c4"
+      "digest": "sha256:b333a90a9ec46726b94379af0b3a42fa5ffcb0eccf20e336972f146c745972d8"
     },
     {
       "name": "ax-go-ai",
       "type": "skill-md",
       "description": "Use when writing Go code with `github.com/ax-llm/ax/packages/go` for named deployment profiles, generic provider clients, model selection, OpenAI-compatible calls, Responses, Gemini, Anthropic, routers, and balancers.",
       "url": "ax-go-ai/SKILL.md",
-      "digest": "sha256:f5cc5b7b50e721cc979ebabcf3c4266aa22db2fb3c150b470f802e4614c511c6"
+      "digest": "sha256:54cd4b28d4f0cdd2dd43e18dec0407e3fe05f1691f4ff75ab8bdf042fa48bbc1"
     },
     {
       "name": "ax-go-typesafe",
@@ -27,7 +27,7 @@
       "type": "skill-md",
       "description": "Use when writing Go code with `github.com/ax-llm/ax/packages/go` for audio input/output, OpenAI Responses audio mapping, realtime event folding, and generated package audio examples.",
       "url": "ax-go-audio/SKILL.md",
-      "digest": "sha256:bc12237844ea4aaa1f0c2cd0628d027b18dee22d49ad8c8576b46849b455d610"
+      "digest": "sha256:6e69f407a20311d31107298b8d13d5c8779fa9ea453266c36d2c4840d44f5662"
     },
     {
       "name": "ax-go-signature",

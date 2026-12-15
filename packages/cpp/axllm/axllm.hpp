@@ -900,6 +900,8 @@ struct Core {
   static Value provider_normalize_embed_response(Value profile, Value raw, Value ai_name, Value model);
   static Value provider_build_transcribe_request(Value profile, Value request);
   static Value provider_build_speak_request(Value profile, Value request);
+  static Value provider_resolve_speak_operation(Value profile, Value request, Value options);
+  static Value _openai_build_audio_chat_speech_request(Value request);
   static Value provider_normalize_transcribe_response(Value profile, Value raw, Value request);
   static Value _meta_build_transcribe_request(Value request);
   static Value _meta_normalize_transcribe_response(Value raw, Value request);

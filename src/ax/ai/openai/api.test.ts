@@ -676,7 +676,7 @@ describe('AxAIOpenAI audio chat', () => {
     expect(capture.url).toBe('https://api.openai.com/v1/audio/transcriptions');
     expect(capture.body).toBeInstanceOf(FormData);
     const form = capture.body as FormData;
-    expect(form.get('model')).toBe('gpt-4o-mini-transcribe');
+    expect(form.get('model')).toBe('gpt-transcribe');
     expect(form.get('language')).toBe('en');
     expect(form.get('file')).toBeInstanceOf(Blob);
     expect(res.text).toBe('hello world');
@@ -703,6 +703,7 @@ describe('AxAIOpenAI audio chat', () => {
 
     const res = await ai.speak({
       text: 'hello world',
+      model: 'gpt-4o-mini-tts',
       voice: 'nova',
       format: 'mp3',
     });
@@ -744,11 +745,128 @@ describe('AxAIOpenAI audio chat', () => {
           ),
       });
 
-      const res = await ai.speak({ text: 'hello world', format });
+      const res = await ai.speak({
+        text: 'hello world',
+        format,
+        model: 'gpt-4o-mini-tts',
+      });
 
       expect(capture.body.response_format).toBe('pcm');
       expect(res.format).toBe(format);
       expect(res.mimeType).toBe('audio/pcm');
+    }
+  );
+
+  it('synthesizes speech over Realtime and returns a 24 kHz WAV', async () => {
+    const credentialProvider = vi.fn(async () => ({
+      Authorization: 'Bearer fresh',
+    }));
+    const fetch = vi.fn();
+    const ai = new AxAIOpenAI({ credentialProvider, options: { fetch } });
+    const webSocket = openAIRealtimeWebSocket([
+      { type: 'response.output_audio.delta', delta: 'AQI=' },
+      { type: 'response.output_audio.delta', delta: 'AwQ=' },
+      { type: 'response.output_audio_transcript.done', transcript: 'hello' },
+      { type: 'response.done', response: { status: 'completed' } },
+    ]);
+
+    const speech = await ai.speak(
+      { text: 'hello', voice: { id: 'voice_1' }, speed: 1.25 },
+      { webSocket }
+    );
+
+    expect(fetch).not.toHaveBeenCalled();
+    const socket = FakeOpenAIRealtimeWebSocket.instances[0]!;
+    expect(socket.url).toBe(
+      'wss://api.openai.com/v1/realtime?model=gpt-realtime-2.1-mini'
+    );
+    expect(socket.options?.headers?.Authorization).toBe('Bearer fresh');
+    expect(credentialProvider).toHaveBeenCalledWith(
+      expect.objectContaining({
+        operation: 'speak',
+        url: socket.url,
+      })
+    );
+    const [setup, input, response] = socket.sent.map((frame) =>
+      JSON.parse(frame)
+    );
+    expect(setup.session.audio.output).toEqual({
+      format: { type: 'audio/pcm', rate: 24_000 },
+      speed: 1.25,
+      voice: { id: 'voice_1' },
+    });
+    expect(input.item.content).toEqual([
+      {
+        type: 'input_text',
+        text: 'Read the following text aloud exactly as written.\n\nhello',
+      },
+    ]);
+    expect(response.type).toBe('response.create');
+    expect(speech).toMatchObject({
+      format: 'wav',
+      mimeType: 'audio/wav',
+      sampleRate: 24_000,
+      channels: 1,
+      transcript: 'hello',
+    });
+    const wav = Buffer.from(speech.data, 'base64');
+    expect(wav.toString('ascii', 0, 12)).toBe('RIFF(\0\0\0WAVE');
+    expect(wav.readUInt32LE(24)).toBe(24_000);
+    expect(wav.readUInt32LE(40)).toBe(4);
+    expect([...wav.subarray(44)]).toEqual([1, 2, 3, 4]);
+  });
+
+  it('rejects incomplete Realtime speech even after audio arrives', async () => {
+    const ai = new AxAIOpenAI({ apiKey: 'key' });
+    const webSocket = openAIRealtimeWebSocket([
+      { type: 'response.output_audio.delta', delta: 'AQI=' },
+      { type: 'response.done', response: { status: 'incomplete' } },
+    ]);
+    await expect(ai.speak({ text: 'hello' }, { webSocket })).rejects.toThrow(
+      'response incomplete'
+    );
+  });
+
+  it.each([
+    {
+      request: { format: 'mp3' },
+      format: 'mp3',
+      mimeType: 'audio/mpeg',
+      voice: 'alloy',
+    },
+    {
+      request: { voice: 'nova' },
+      format: 'wav',
+      mimeType: 'audio/wav',
+      voice: 'nova',
+    },
+  ] as const)(
+    'uses audio Chat Completions for $format with $voice',
+    async ({ request, format, mimeType, voice }) => {
+      const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+        Response.json({
+          choices: [
+            { message: { audio: { data: 'AQID', transcript: 'hello' } } },
+          ],
+        })
+      );
+      const ai = new AxAIOpenAI({ apiKey: 'key', options: { fetch } });
+
+      await expect(
+        ai.speak({ text: 'hello', ...request })
+      ).resolves.toMatchObject({
+        data: 'AQID',
+        format,
+        mimeType,
+        transcript: 'hello',
+      });
+      const [url, init] = fetch.mock.calls[0]!;
+      expect(url).toBe('https://api.openai.com/v1/chat/completions');
+      expect(JSON.parse(String(init?.body))).toMatchObject({
+        model: 'gpt-audio-1.5',
+        modalities: ['text', 'audio'],
+        audio: { format, voice },
+      });
     }
   );
 

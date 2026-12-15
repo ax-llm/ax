@@ -123,3 +123,28 @@ export const axConcatBase64 = (chunks: readonly string[]): string => {
 
   return bytesToBase64(merged);
 };
+
+/** Wrap mono 16-bit little-endian PCM in a WAV container. */
+export const axPcm16ToWav = (base64: string, sampleRate: number): string => {
+  const pcm = base64ToBytes(base64);
+  if (pcm.length % 2 !== 0) {
+    throw new Error('PCM16 audio must contain complete 16-bit samples');
+  }
+  const wav = new Uint8Array(44 + pcm.length);
+  const view = new DataView(wav.buffer);
+  const encode = new TextEncoder();
+  wav.set(encode.encode('RIFF'), 0);
+  view.setUint32(4, wav.length - 8, true);
+  wav.set(encode.encode('WAVEfmt '), 8);
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true); // PCM
+  view.setUint16(22, 1, true); // Mono
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  wav.set(encode.encode('data'), 36);
+  view.setUint32(40, pcm.length, true);
+  wav.set(pcm, 44);
+  return bytesToBase64(wav);
+};

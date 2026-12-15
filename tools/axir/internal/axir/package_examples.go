@@ -2512,8 +2512,8 @@ transport_requests = []
 
 def scripted_transport(request):
     transport_requests.append(request)
-    if request["url"].endswith("/audio/speech"):
-        return {"status": 200, "json": {"data": "base64-speech"}}
+    if request["url"].endswith("/chat/completions"):
+        return {"status": 200, "json": {"choices": [{"message": {"audio": {"data": "base64-speech"}}}]}}
     if request["url"].endswith("/audio/transcriptions"):
         return {
             "status": 200,
@@ -2525,7 +2525,7 @@ def scripted_transport(request):
 client = OpenAIResponsesClient(api_key="test-key", transport=scripted_transport)
 speech = client.speak({"text": "hello", "voice": "alloy", "format": "mp3"})
 transcript = client.transcribe(
-    {"audio": "base64-audio", "language": "en", "model": "whisper-1", "format": "json"}
+    {"audio": "base64-audio", "language": "en", "format": "json"}
 )
 assert speech["data"] == "base64-speech", speech
 assert transcript["text"] == "hello world", transcript
@@ -3315,8 +3315,10 @@ public final class AudioResponsesMappingExample {
         request -> {
           transportRequests.add(new LinkedHashMap<>(request));
           String url = String.valueOf(request.get("url"));
-          if (url.endsWith("/audio/speech")) {
-            return Map.of("status", 200, "json", Map.of("data", "base64-speech"));
+          if (url.endsWith("/chat/completions")) {
+            var audio = Map.of("data", "base64-speech");
+            var choice = Map.of("message", Map.of("audio", audio));
+            return Map.of("status", 200, "json", Map.of("choices", List.of(choice)));
           }
           if (url.endsWith("/audio/transcriptions")) {
             return Map.of(
@@ -3334,7 +3336,7 @@ public final class AudioResponsesMappingExample {
         client.speak(Map.of("text", "hello", "voice", "alloy", "format", "mp3"));
     Map<String, Object> transcript =
         client.transcribe(
-            Map.of("audio", "base64-audio", "language", "en", "model", "whisper-1", "format", "json"));
+            Map.of("audio", "base64-audio", "language", "en", "format", "json"));
     if (!"base64-speech".equals(speech.get("data"))) throw new RuntimeException("bad speech: " + speech);
     if (!"hello world".equals(transcript.get("text"))) throw new RuntimeException("bad transcript: " + transcript);
 
@@ -4968,8 +4970,10 @@ struct ScriptedTransport : axllm::Transport {
   axllm::Value call(axllm::Value request) override {
     requests.push_back(request);
     std::string url = axllm::stringify(axllm::Core::get(request, "url"));
-    if (url.find("/audio/speech") != std::string::npos) {
-      return axllm::object({{"status", 200}, {"json", axllm::object({{"data", "base64-speech"}})}});
+    if (url.find("/chat/completions") != std::string::npos) {
+      auto audio = axllm::object({{"data", "base64-speech"}});
+      auto choice = axllm::object({{"message", axllm::object({{"audio", audio}})}});
+      return axllm::object({{"status", 200}, {"json", axllm::object({{"choices", axllm::Value(axllm::Array{choice})}})}});
     }
     if (url.find("/audio/transcriptions") != std::string::npos) {
       return axllm::object({
@@ -4989,7 +4993,6 @@ int main() {
   axllm::Value transcript = client.transcribe(axllm::object({
       {"audio", "base64-audio"},
       {"language", "en"},
-      {"model", "whisper-1"},
       {"format", "json"},
   }));
   if (!axllm::equal(axllm::Core::get(speech, "data"), "base64-speech")) return 1;

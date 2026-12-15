@@ -4341,7 +4341,6 @@ writeFixture('responses-transcribe', {
   provider: 'openai-responses',
   request: {
     audio: 'base64-audio',
-    model: 'whisper-1',
     format: 'json',
     language: 'en',
   },
@@ -4356,7 +4355,7 @@ writeFixture('responses-transcribe', {
     url: 'https://api.openai.com/v1/audio/transcriptions',
     data: {
       file: 'base64-audio',
-      model: 'whisper-1',
+      model: 'gpt-transcribe',
       response_format: 'json',
       language: 'en',
     },
@@ -4431,25 +4430,35 @@ function portSpeechOutput(
   return ts;
 }
 
-// The Responses profile delegates speech to the OpenAI speech endpoint.
+// Generated SDKs use audio Chat Completions for default one-shot speech.
 writeFixture('responses-speak', {
   kind: 'ai_speak',
   provider: 'openai-responses',
-  request: { text: 'hello', voice: 'alloy', format: 'mp3' },
-  transport_responses: [{ status: 200, json: { data: 'base64-speech' } }],
+  request: { text: 'hello' },
+  transport_responses: [
+    {
+      status: 200,
+      json: {
+        choices: [
+          {
+            message: { audio: { data: 'base64-speech', transcript: 'Hello.' } },
+          },
+        ],
+      },
+    },
+  ],
   expected_output: {
     format: 'mp3',
     data: 'base64-speech',
     mimeType: 'audio/mpeg',
-    transcript: 'hello',
+    transcript: 'Hello.',
   },
   expected_transport_request: {
-    url: 'https://api.openai.com/v1/audio/speech',
+    url: 'https://api.openai.com/v1/chat/completions',
     json: {
-      model: 'gpt-4o-mini-tts',
-      input: 'hello',
-      voice: 'alloy',
-      response_format: 'mp3',
+      model: 'gpt-audio-1.5',
+      modalities: ['text', 'audio'],
+      audio: { voice: 'alloy', format: 'mp3' },
     },
   },
 });
@@ -4494,8 +4503,8 @@ writeFixture('responses-speak', {
 }
 
 // Speak requests and responses as TypeScript's real providers build and read
-// them: OpenAI's defaults (gpt-4o-mini-tts, a voice object's id, pcm sent as
-// pcm16, speed), Mistral's and Grok's profile dialects, the JSON bodies
+// them: OpenAI's current compressed audio route and explicit legacy model
+// mappings (voice id, pcm, speed), Mistral's and Grok's profile dialects, the JSON bodies
 // axFetchJsonSpeech reads, and Gemini audio with no or snake_case mime data.
 // Ports return the exact TypeScript response shape.
 {
@@ -4541,9 +4550,21 @@ writeFixture('responses-speak', {
   await speakFixture(
     'openai-speak-default-model',
     'openai',
-    { text: 'Hello there' },
-    binaryResponse(mp3, 'audio/mpeg'),
-    { body: b64(mp3) },
+    { text: 'Hello there', format: 'mp3' },
+    jsonResponse({
+      choices: [
+        { message: { audio: { data: b64(mp3), transcript: 'Hello there.' } } },
+      ],
+    }),
+    {
+      json: {
+        choices: [
+          {
+            message: { audio: { data: b64(mp3), transcript: 'Hello there.' } },
+          },
+        ],
+      },
+    },
     binaryOlder
   );
   // The port never sees the Content-Type of a binary body, so the stub sends
@@ -4551,7 +4572,13 @@ writeFixture('responses-speak', {
   await speakFixture(
     'openai-speak-voice-object-speed-pcm',
     'openai',
-    { text: 'Hello there', voice: { id: 'verse' }, speed: 1.25, format: 'pcm' },
+    {
+      text: 'Hello there',
+      model: 'gpt-4o-mini-tts',
+      voice: { id: 'verse' },
+      speed: 1.25,
+      format: 'pcm',
+    },
     binaryResponse(pcm, 'audio/pcm'),
     { body: b64(pcm) },
     binaryOlder
@@ -4585,7 +4612,7 @@ writeFixture('responses-speak', {
   await speakFixture(
     'openai-speak-binary-content-type',
     'openai',
-    { text: 'Hello there', format: 'pcm' },
+    { text: 'Hello there', model: 'gpt-4o-mini-tts', format: 'pcm' },
     binaryResponse(pcm, 'audio/pcm;rate=24000'),
     { body: b64(pcm), headers: { 'content-type': 'audio/pcm;rate=24000' } },
     binaryOlder
@@ -4593,7 +4620,7 @@ writeFixture('responses-speak', {
   await speakFixture(
     'openai-speak-json-audio-data',
     'openai',
-    { text: 'Hello there' },
+    { text: 'Hello there', model: 'gpt-4o-mini-tts' },
     jsonResponse({ audio_data: b64(mp3) }),
     { json: { audio_data: b64(mp3) } },
     binaryOlder
@@ -4603,7 +4630,7 @@ writeFixture('responses-speak', {
   await speakFixture(
     'openai-speak-json-content-type-body',
     'openai',
-    { text: 'Hello there' },
+    { text: 'Hello there', model: 'gpt-4o-mini-tts' },
     jsonResponse({ audio_data: b64(mp3) }),
     {
       body: JSON.stringify({ audio_data: b64(mp3) }),
@@ -4614,14 +4641,14 @@ writeFixture('responses-speak', {
   await speakFixture(
     'openai-speak-json-nested-audio-and-mime-type',
     'openai',
-    { text: 'Hello there', format: 'wav' },
+    { text: 'Hello there', model: 'gpt-4o-mini-tts', format: 'wav' },
     jsonResponse({ audio: { data: b64(wav) }, mimeType: 'audio/wav' }),
     { json: { audio: { data: b64(wav) }, mimeType: 'audio/wav' } },
     binaryOlder
   );
   // Reject both missing data and the removed bare audio-string fallback.
   for (const body of [{ status: 'ok' }, { audio: 'legacy-base64' }]) {
-    const request = { text: 'Hello there' };
+    const request = { text: 'Hello there', model: 'gpt-4o-mini-tts' };
     const message = await tsSpeechError('openai', request, jsonResponse(body));
     if (!message) throw new Error('TS speak accepted a JSON body without data');
     writeFixture(
@@ -10076,7 +10103,7 @@ writeFixture('vertex-anthropic-eu-resolved-descriptor', {
   },
 });
 
-writeFixture('vertex-gemini-us-chat', {
+const vertexGeminiUsChat = {
   kind: 'ai_chat',
   provider: 'google-gemini',
   model: 'gemini-3.1-flash-lite',
@@ -10112,6 +10139,18 @@ writeFixture('vertex-gemini-us-chat', {
     json: {
       contents: [{ role: 'user', parts: [{ text: 'hi multi-region' }] }],
     },
+  },
+};
+writeFixture('vertex-gemini-us-chat', vertexGeminiUsChat);
+writeFixture('vertex-gemini-us-chat-api-key', {
+  ...vertexGeminiUsChat,
+  service_options: {
+    ...vertexGeminiUsChat.service_options,
+    vertexAuth: 'api-key',
+  },
+  expected_transport_request: {
+    ...vertexGeminiUsChat.expected_transport_request,
+    headers: { 'x-goog-api-key': 'test-key' },
   },
 });
 
@@ -10163,7 +10202,7 @@ writeFixture('vertex-gemini-per-call-beta-over-service', {
     url: vertexCallUrl('v1', 'generateContent'),
   },
 });
-writeFixture('vertex-gemini-per-call-beta-stream', {
+const vertexGeminiBetaStream = {
   kind: 'ai_stream',
   provider: 'google-gemini',
   model: 'gemini-3.5-flash',
@@ -10181,6 +10220,18 @@ writeFixture('vertex-gemini-per-call-beta-stream', {
   ],
   expected_transport_request: {
     url: vertexCallUrl('v1beta1', 'streamGenerateContent?alt=sse'),
+  },
+};
+writeFixture('vertex-gemini-per-call-beta-stream', vertexGeminiBetaStream);
+writeFixture('vertex-gemini-per-call-beta-stream-api-key', {
+  ...vertexGeminiBetaStream,
+  service_options: {
+    ...vertexGeminiBetaStream.service_options,
+    vertex_auth: 'api-key',
+  },
+  expected_transport_request: {
+    ...vertexGeminiBetaStream.expected_transport_request,
+    headers: { 'x-goog-api-key': 'test-key' },
   },
 });
 

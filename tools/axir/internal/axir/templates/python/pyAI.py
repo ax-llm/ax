@@ -1698,13 +1698,14 @@ class ProviderOperationClient(AxBaseAI):
 
     def speak(self, request: dict[str, Any], options: dict[str, Any] | None = None):
         cancellation = _check_cancelled(options)
-        descriptor = provider_operation_descriptor(self.profile, "speak")
+        merged_options = self._merged_options(options)
+        descriptor = provider_resolve_speak_operation(self.profile, request, merged_options)
         model = request.get("model") or descriptor.get("defaultModel") or self.model
-        _check_execution("speak", self._merged_options(options), provider=self.name, model=str(model))
+        _check_execution("speak", merged_options, provider=self.name, model=str(model))
         payload = provider_build_speak_request(self.profile, request)
         body_key = "data" if descriptor.get("body") == "multipart" else "json"
         binary_response = descriptor.get("response") == "binary"
-        raw = self._request_json(self._operation_path("speak", model), payload, stream=False, body_key=body_key, binary_response=binary_response, method=self._operation_method("speak"), operation="speak", cancellation=cancellation, error_options=self._merged_options(options))
+        raw = self._request_json(self._operation_path("speak", model, descriptor), payload, stream=False, body_key=body_key, binary_response=binary_response, method=str(descriptor.get("method") or "POST").upper(), operation="speak", cancellation=cancellation, error_options=merged_options)
         # As TS's axFetchJsonSpeech: a JSON body arrives parsed, and a binary
         # one as base64 with its Content-Type, which names its mime type.
         content_type = None
@@ -1865,8 +1866,8 @@ class ProviderOperationClient(AxBaseAI):
         headers = [f"{key}: {value}" for key, value in (target.get("headers") or {}).items()]
         return target.get("url", ""), headers
 
-    def _operation_path(self, operation: str, model: str | None = None):
-        descriptor = (self.descriptor.get("operations") or {}).get(operation) or provider_operation_descriptor(self.profile, operation)
+    def _operation_path(self, operation: str, model: str | None = None, descriptor=None):
+        descriptor = descriptor or (self.descriptor.get("operations") or {}).get(operation) or provider_operation_descriptor(self.profile, operation)
         path = provider_chat_operation_path(self.profile, str(model or self.model), operation, str(descriptor.get("path", "/" + operation)))
         if model is not None:
             path = path.replace("{model}", urllib.parse.quote(str(model), safe=""))

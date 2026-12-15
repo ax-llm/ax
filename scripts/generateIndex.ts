@@ -90,6 +90,10 @@ const internalExportNames = new Set([
   'axCreateMetaRealtimeApi',
   'axFetchMetaTranscription',
   'axNormalizeMetaTranscriptionResponse',
+  'axOpenAISpeechMessages',
+  'axPcm16ToWav',
+  'axResolveOpenAIOutputAudioFormat',
+  'axSpeakOpenAIRealtime',
   // OpenAI prompt-caching internals. The breakpoint marker and content-part
   // types stay public because AxAIOpenAIChatRequest is built out of them.
   'axApplyOpenAIPromptCacheBreakpoints',

@@ -654,6 +654,8 @@ export interface AxAIGoogleGeminiArgs<TModelKey> {
   credentialProvider?: AxAICredentialProvider;
   projectId?: string;
   region?: string;
+  /** Credential type for Vertex AI. Defaults to an OAuth bearer token. */
+  vertexAuth?: 'api-key' | 'bearer';
   endpointId?: string;
   config?: Readonly<Partial<AxAIGoogleGeminiConfig>>;
   options?: Readonly<AxAIServiceOptions & AxAIGoogleGeminiOptionsTools>;
@@ -664,6 +666,19 @@ export interface AxAIGoogleGeminiArgs<TModelKey> {
   >;
   modelInfo?: AxModelInfo[];
 }
+
+const geminiCredentialHeaders =
+  (
+    apiKey: AxAIGoogleGeminiArgs<unknown>['apiKey'],
+    auth: 'api-key' | 'bearer'
+  ): (() => Promise<Record<string, string>>) =>
+  async (): Promise<Record<string, string>> => {
+    const key = typeof apiKey === 'function' ? await apiKey() : apiKey;
+    if (!key) return {};
+    return auth === 'bearer'
+      ? { Authorization: `Bearer ${key}` }
+      : { 'x-goog-api-key': key };
+  };
 
 class AxAIGoogleGeminiImpl
   implements
@@ -694,8 +709,8 @@ class AxAIGoogleGeminiImpl
   constructor(
     private config: AxAIGoogleGeminiConfig,
     private vertexConfig: { projectId: string; region: string } | undefined,
+    private getCredentialHeaders: () => Promise<Record<string, string>>,
     private endpointId?: string,
-    private apiKey?: string | (() => Promise<string>),
     private credentialProvider?: AxAICredentialProvider,
     private options?: AxAIGoogleGeminiArgs<any>['options'],
     private vertexApiURLForModel?: (model: string, beta?: boolean) => string
@@ -813,8 +828,6 @@ class AxAIGoogleGeminiImpl
     options?: Readonly<AxAIServiceOptions>
   ): Promise<AxTranscriptionResponse> {
     const model = req.model ?? AxAIGoogleGeminiModel.Gemini35Transcribe;
-    const keyValue =
-      typeof this.apiKey === 'function' ? await this.apiKey() : this.apiKey;
     const url = this.isVertex
       ? `${this.getVertexApiURL(model as string, options?.beta)}/models/${model}:generateContent`
       : `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
@@ -843,11 +856,7 @@ class AxAIGoogleGeminiImpl
 
     const staticHeaders = {
       'Content-Type': 'application/json',
-      ...(this.isVertex && keyValue
-        ? { Authorization: `Bearer ${keyValue}` }
-        : !this.isVertex && keyValue
-          ? { 'x-goog-api-key': keyValue }
-          : {}),
+      ...(await this.getCredentialHeaders()),
     };
     const response = await (options?.fetch ?? globalThis.fetch)(url, {
       method: 'POST',
@@ -892,8 +901,6 @@ class AxAIGoogleGeminiImpl
     options?: Readonly<AxAIServiceOptions>
   ): Promise<AxSpeechResponse> {
     const model = req.model ?? AxAIGoogleGeminiModel.Gemini38FlashTTS;
-    const keyValue =
-      typeof this.apiKey === 'function' ? await this.apiKey() : this.apiKey;
     const url = this.isVertex
       ? `${this.getVertexApiURL(model as string, options?.beta)}/models/${model}:generateContent`
       : `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
@@ -902,11 +909,7 @@ class AxAIGoogleGeminiImpl
     return await axFetchJsonSpeech({
       url,
       headers: {
-        ...(this.isVertex && keyValue
-          ? { Authorization: `Bearer ${keyValue}` }
-          : !this.isVertex && keyValue
-            ? { 'x-goog-api-key': keyValue }
-            : {}),
+        ...(await this.getCredentialHeaders()),
         ...(this.credentialProvider
           ? await this.credentialProvider({
               profile: 'google-gemini',
@@ -1508,8 +1511,7 @@ class AxAIGoogleGeminiImpl
     };
 
     if (useLiveAudio) {
-      const keyValue =
-        typeof this.apiKey === 'function' ? await this.apiKey() : this.apiKey;
+      const keyValue = (await this.getCredentialHeaders())['x-goog-api-key'];
       if (!keyValue) {
         throw new Error('GoogleGemini AI API key not set');
       }
@@ -2534,6 +2536,7 @@ export class AxAIGoogleGemini<TModelKey = string> extends AxBaseAI<
     credentialProvider,
     projectId,
     region,
+    vertexAuth = 'bearer',
     endpointId,
     config,
     options,
@@ -2556,7 +2559,10 @@ export class AxAIGoogleGemini<TModelKey = string> extends AxBaseAI<
     }
 
     let apiURL: string;
-    let headers: () => Promise<Record<string, string>>;
+    const headers = geminiCredentialHeaders(
+      apiKey,
+      vertexConfig ? vertexAuth : 'api-key'
+    );
     let buildVertexApiURL:
       | ((model: string, beta?: boolean) => string)
       | undefined;
@@ -2568,7 +2574,7 @@ export class AxAIGoogleGemini<TModelKey = string> extends AxBaseAI<
           'GoogleGemini Vertex API key or credential provider not set'
         );
       }
-      if (apiKey && typeof apiKey !== 'function') {
+      if (vertexAuth === 'bearer' && apiKey && typeof apiKey !== 'function') {
         throw new Error(
           'GoogleGemini Vertex API key must be a function for token-based authentication'
         );
@@ -2585,15 +2591,6 @@ export class AxAIGoogleGemini<TModelKey = string> extends AxBaseAI<
       buildVertexApiURL = (model: string, beta?: boolean) =>
         `https://${host}/${getVertexGeminiAPIVersion(model, beta)}/projects/${projectId}/locations/${region}/${path}`;
       apiURL = buildVertexApiURL(Config.model);
-      headers = async () => ({
-        ...(apiKey
-          ? {
-              Authorization: `Bearer ${
-                typeof apiKey === 'function' ? await apiKey() : apiKey
-              }`,
-            }
-          : {}),
-      });
     } else {
       if (!apiKey && !credentialProvider) {
         throw new Error(
@@ -2601,21 +2598,13 @@ export class AxAIGoogleGemini<TModelKey = string> extends AxBaseAI<
         );
       }
       apiURL = 'https://generativelanguage.googleapis.com/v1beta';
-      headers = async () => ({
-        ...(apiKey
-          ? {
-              'x-goog-api-key':
-                typeof apiKey === 'function' ? await apiKey() : apiKey,
-            }
-          : {}),
-      });
     }
 
     const aiImpl = new AxAIGoogleGeminiImpl(
       Config,
       vertexConfig,
+      headers,
       endpointId,
-      apiKey,
       credentialProvider,
       options,
       buildVertexApiURL

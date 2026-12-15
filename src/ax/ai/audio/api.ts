@@ -430,12 +430,14 @@ export const axFetchJsonSpeech = async ({
   const contentType = response.headers.get('content-type') ?? '';
   if (contentType.includes('application/json')) {
     const json = (await response.json()) as JsonRecord;
+    const chatAudio = json.choices?.[0]?.message?.audio;
     const data =
       json.audio_data ??
       json.audioData ??
       json.data ??
       json.audio?.data ??
       json.output?.audio?.data ??
+      chatAudio?.data ??
       json.candidates?.[0]?.content?.parts?.find(
         (part: JsonRecord) => part.inlineData?.data || part.inline_data?.data
       )?.inlineData?.data ??
@@ -461,7 +463,7 @@ export const axFetchJsonSpeech = async ({
       data,
       format: format ?? axAudioFormatFromMimeType(mimeType),
       mimeType,
-      transcript,
+      transcript: chatAudio?.transcript ?? transcript,
       ...axAudioParamsFromMimeType(mimeType),
     };
   }

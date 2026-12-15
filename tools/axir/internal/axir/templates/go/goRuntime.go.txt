@@ -5459,6 +5459,7 @@ func (c *OpenAICompatibleClient) requestJSON(ctx context.Context, operation stri
 	// operation endpoint and reject an extra body field.
 	var operationDescriptor Value
 	if c.Profile=="typesafe" && operation=="models" { operationDescriptor=Object("path","/v1/models","method","GET") } else {operationDescriptor=mustCore(provider_resolve_operation_descriptor(c.Profile,operation,opts))}
+	if operation == "speak" { operationDescriptor = mustCore(provider_resolve_speak_operation(c.Profile, request, opts)) }
 	path := display(mustCore(provider_chat_operation_path(c.Profile, coreGet(request, "model", ""), operation, coreGet(operationDescriptor, "path", "/chat/completions"))))
 	descriptor := mustCore(provider_resolve_descriptor(c.Profile, opts))
 	base := display(coreGet(opts, "base_url", coreGet(opts, "baseUrl", coreGet(descriptor, "baseUrl", "https://api.openai.com/v1"))))

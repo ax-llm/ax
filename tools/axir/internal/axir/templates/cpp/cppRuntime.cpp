@@ -5927,7 +5927,7 @@ Value OpenAICompatibleClient::speak(Value request) {
 }
 
 Value OpenAICompatibleClient::speak(Value request, Value options) {
-  Value descriptor = Core::provider_operation_descriptor(profile_, "speak");
+  Value descriptor = Core::provider_resolve_speak_operation(profile_, request, merge_usage_options(options_, options));
   Value model = Core::get(request, "model", Core::get(descriptor, "defaultModel", model_));
   check_execution("speak", merge_usage_options(options_, options), object({{"provider", name_}, {"model", model}}));
   Value payload = Core::provider_build_speak_request(profile_, request);
@@ -5936,7 +5936,9 @@ Value OpenAICompatibleClient::speak(Value request, Value options) {
   // it as base64 with its Content-Type, as TS's axFetchJsonSpeech reads it,
   // and a JSON body (by its Content-Type) parsed.
   bool binary = str(Core::get(descriptor, "response", Value(""))) == "binary";
-  Value call = build_request(operation_path("speak", model), payload, false, body_key, binary, operation_method("speak"));
+  bool chat_audio = str(Core::get(descriptor, "dialect", "")) == "openai-audio-chat-speech";
+  std::string path = chat_audio ? str(Core::get(descriptor, "path")) : operation_path("speak", model);
+  Value call = build_request(path, payload, false, body_key, binary, str(Core::get(descriptor, "method", "POST")));
   if (transport_ == nullptr) throw Core::as_error(Core::ai_error_unsupported("C++ HTTP transport is not available; build with AXLLM_ENABLE_CURL=ON or pass a custom Transport"));
   Value result;
   try {

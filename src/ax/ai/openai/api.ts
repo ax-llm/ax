@@ -42,6 +42,7 @@ import {
   axMapOpenAIChatAudioDelta,
   axMapOpenAIChatAudioResponse,
   axMapOpenAIInputAudioPart,
+  axResolveOpenAIOutputAudioFormat,
 } from './audio.js';
 import {
   axApplyOpenAIPromptCacheBreakpoints,
@@ -72,8 +73,10 @@ import {
   axCreateOpenAIRealtimeApi,
   axIsOpenAIRealtimeModel,
   axIsOpenAIRealtimeTranscriptionModel,
+  axOpenAISpeechMessages,
   axResolveOpenAIRealtimeAudioConfig,
   axShouldUseOpenAIRealtime,
+  axSpeakOpenAIRealtime,
   type OpenAIRealtimeRequest,
 } from './realtime.js';
 import {
@@ -1162,10 +1165,8 @@ export class AxAIOpenAIBase<
   TModelKey
 > {
   protected batchAudioConfig: AxOpenAIBatchAudioConfig = {
-    transcriptionModel: 'gpt-4o-mini-transcribe',
-    speechModel: 'gpt-4o-mini-tts',
+    transcriptionModel: AxAIOpenAIModel.GPTTranscribe,
     speechVoice: 'alloy',
-    speechFormat: 'mp3',
   };
   protected readonly openAICompatibleApiKey: string;
   protected readonly openAICompatibleApiURL: string;
@@ -1283,38 +1284,82 @@ export class AxAIOpenAIBase<
     req: Readonly<AxSpeechRequest<TModel | TModelKey>>,
     options?: Readonly<AxAIServiceOptions>
   ): Promise<AxSpeechResponse> {
-    const format = req.format ?? this.batchAudioConfig.speechFormat ?? 'mp3';
-    const model =
+    const requestedFormat = req.format ?? this.batchAudioConfig.speechFormat;
+    const requestedModel =
       typeof req.model === 'string'
         ? req.model
         : this.batchAudioConfig.speechModel;
-    const voice =
-      typeof req.voice === 'object'
-        ? req.voice.id
-        : (req.voice ?? this.batchAudioConfig.speechVoice ?? 'alloy');
+    const voice = req.voice ?? this.batchAudioConfig.speechVoice ?? 'alloy';
+    const chatOnlyVoice =
+      voice === 'fable' || voice === 'nova' || voice === 'onyx';
+    const compressed =
+      requestedFormat === 'mp3' ||
+      requestedFormat === 'aac' ||
+      requestedFormat === 'flac' ||
+      requestedFormat === 'opus';
+    const model =
+      requestedModel ??
+      (compressed || chatOnlyVoice
+        ? AxAIOpenAIModel.GPTAudio15
+        : AxAIOpenAIModel.GPTRealtime21Mini);
     const serviceOptions = this.getOptions();
+    const abortSignal = options?.abortSignal ?? serviceOptions.abortSignal;
+    const baseURL = this.openAICompatibleApiURL.replace(/\/$/, '');
+    if (
+      axIsOpenAIRealtimeModel(model) &&
+      !axIsOpenAIRealtimeTranscriptionModel(model)
+    ) {
+      const url = new URL(`${baseURL}/realtime`);
+      url.protocol = url.protocol === 'http:' ? 'ws:' : 'wss:';
+      url.searchParams.set('model', model);
+      const wsURL = url.toString();
+      abortSignal?.throwIfAborted();
+      return await axSpeakOpenAIRealtime({
+        ...req,
+        model,
+        voice,
+        format: requestedFormat,
+        url: wsURL,
+        headers: await this.buildHeaders(
+          {},
+          { operation: 'speak', method: 'GET', url: wsURL }
+        ),
+        webSocket: options?.webSocket ?? serviceOptions.webSocket,
+        timeout: options?.timeout ?? serviceOptions.timeout,
+        abortSignal,
+      });
+    }
+
+    const chatAudio = axIsOpenAIChatAudioModel(model);
+    const format =
+      requestedFormat ?? (!requestedModel && chatOnlyVoice ? 'wav' : 'mp3');
+    const url = `${baseURL}${chatAudio ? '/chat/completions' : '/audio/speech'}`;
     return await axFetchJsonSpeech({
-      url: `${this.openAICompatibleApiURL}/audio/speech`,
+      url,
       headers: await this.buildHeaders(
         {},
-        {
-          operation: 'speak',
-          method: 'POST',
-          url: `${this.openAICompatibleApiURL}/audio/speech`,
-        }
+        { operation: 'speak', method: 'POST', url }
       ),
-      body: {
-        model,
-        input: req.text,
-        voice,
-        // OpenAI's `pcm` is 16-bit PCM; it rejects `pcm16`.
-        response_format: format === 'pcm16' ? 'pcm' : format,
-        ...(req.speed !== undefined ? { speed: req.speed } : {}),
-      },
+      body: chatAudio
+        ? {
+            model,
+            modalities: ['text', 'audio'],
+            temperature: 0,
+            audio: { format: axResolveOpenAIOutputAudioFormat(format), voice },
+            messages: axOpenAISpeechMessages(req.text, req.speed),
+          }
+        : {
+            model,
+            input: req.text,
+            voice: typeof voice === 'object' ? voice.id : voice,
+            // OpenAI's `pcm` is 16-bit PCM; it rejects `pcm16`.
+            response_format: format === 'pcm16' ? 'pcm' : format,
+            ...(req.speed !== undefined ? { speed: req.speed } : {}),
+          },
       format,
       transcript: req.text,
       fetch: options?.fetch ?? serviceOptions.fetch,
-      abortSignal: options?.abortSignal ?? serviceOptions.abortSignal,
+      abortSignal,
     });
   }
 }
