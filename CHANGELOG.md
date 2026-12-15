@@ -1,5 +1,12 @@
 # Changelog
 
+## [25.6.10](https://github.com/ax-llm/ax/compare/25.6.9...25.6.10) (2026-12-15)
+
+### Features
+
+* **baseten:** add DeepSeek V4.1 Flash 1214 to the baseten profile ([#1039](https://github.com/ax-llm/ax/issues/1039)) ([72b552d](https://github.com/ax-llm/ax/commit/72b552d0cf793f243f363d574cdbd6a5910b931e))
+* **flow:** evaluate execution plans and show agent benchmarks ([#1034](https://github.com/ax-llm/ax/issues/1034)) ([b3b9298](https://github.com/ax-llm/ax/commit/b3b9298e30cf7c91ba301333d2083484475281b6))
+
 ## [25.6.9](https://github.com/ax-llm/ax/compare/25.6.8...25.6.9) (2026-12-15)
 
 ### Features
