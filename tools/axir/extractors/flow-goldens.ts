@@ -268,6 +268,50 @@ const writeExecutionRuntimeFixtures = async () => {
     expected_request_contains: ['gpt-flow-fixture'],
   });
 
+  let chosen = '';
+  const named = (key: string) =>
+    new AxMockAIService<string>({
+      chatResponse: async () => {
+        chosen = key;
+        return { results: [{ index: 0, content: 'Answer: dynamic' }] };
+      },
+    });
+  const routed = flow<{ question: string }>()
+    .node('qa', 'question:string -> answer:string')
+    .executeFields('qa', { question: 'question' })
+    .returnsNode('qa');
+  const result = await routed.forward(
+    named('original'),
+    { question: 'dynamic?' },
+    { nodeModels: { 'root/qa': named('ledger-small') } }
+  );
+  if (chosen !== 'ledger-small')
+    throw new Error('Expected the configured service');
+  writeFixture(flowDir, 'node-model-routing.json', {
+    kind: 'flow',
+    name: 'node-model-routing',
+    source: source('node-model-routing', { chosen }),
+    input: { question: 'dynamic?' },
+    steps: [
+      {
+        kind: 'execute',
+        name: 'qa',
+        signature: 'question:string -> answer:string',
+        options: {
+          reads: ['question'],
+          writes: ['qaResult'],
+          isBarrier: false,
+        },
+      },
+    ],
+    returns: { answer: 'answer' },
+    forward_options: { nodeModels: { 'root/qa': chosen } },
+    responses: [{ content: 'Answer: dynamic' }],
+    expected_output: result,
+    expected_request_count: 1,
+    expected_request_contains: [chosen],
+  });
+
   const parallelInput = { question: 'parallel?' };
   const observed = await flow<typeof parallelInput>()
     .node(

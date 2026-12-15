@@ -99978,12 +99978,16 @@ func _agent_stage_options(args ...Value) (Value, error) {
 	var v_cache Value
 	var v_call_cache Value
 	var v_call_cache_snake Value
+	var v_choice Value
 	var v_context_opts_camel Value
 	var v_controlled Value
 	var v_controller Value
 	var v_different_service Value
 	var v_empty_map Value
 	var v_executor_opts_camel Value
+	var v_free Value
+	var v_free_model Value
+	var v_free_service Value
 	var v_has_cache Value
 	var v_has_call_cache Value
 	var v_has_stage_cache Value
@@ -99994,12 +99998,20 @@ func _agent_stage_options(args ...Value) (Value, error) {
 	var v_is_responder Value
 	var v_key Value
 	var v_merged Value
+	var v_model_pin Value
+	var v_named Value
 	var v_out Value
+	var v_parent Value
 	var v_parent_path Value
 	var v_parent_path_snake Value
+	var v_parent_snake Value
 	var v_primary Value
 	var v_responder_opts_camel Value
+	var v_route_path Value
+	var v_routes Value
+	var v_routes_snake Value
 	var v_service Value
+	var v_service_pin Value
 	var v_stage_cache Value
 	var v_stage_cache_snake Value
 	var v_stage_options Value
@@ -100019,12 +100031,16 @@ func _agent_stage_options(args ...Value) (Value, error) {
 	_ = v_cache
 	_ = v_call_cache
 	_ = v_call_cache_snake
+	_ = v_choice
 	_ = v_context_opts_camel
 	_ = v_controlled
 	_ = v_controller
 	_ = v_different_service
 	_ = v_empty_map
 	_ = v_executor_opts_camel
+	_ = v_free
+	_ = v_free_model
+	_ = v_free_service
 	_ = v_has_cache
 	_ = v_has_call_cache
 	_ = v_has_stage_cache
@@ -100035,12 +100051,20 @@ func _agent_stage_options(args ...Value) (Value, error) {
 	_ = v_is_responder
 	_ = v_key
 	_ = v_merged
+	_ = v_model_pin
+	_ = v_named
 	_ = v_out
+	_ = v_parent
 	_ = v_parent_path
 	_ = v_parent_path_snake
+	_ = v_parent_snake
 	_ = v_primary
 	_ = v_responder_opts_camel
+	_ = v_route_path
+	_ = v_routes
+	_ = v_routes_snake
 	_ = v_service
+	_ = v_service_pin
 	_ = v_stage_cache
 	_ = v_stage_cache_snake
 	_ = v_stage_options
@@ -100081,8 +100105,31 @@ func _agent_stage_options(args ...Value) (Value, error) {
 	// empty
 	}
 	{ v, err := merge_attributed_options(v_stage_options, v_forward_options); if err != nil { return nil, err }; v_merged = v }
+	v_parent_snake = coreGet(v_forward_options, "execution_path", "root")
+	v_parent = coreGet(v_forward_options, "executionPath", v_parent_snake)
+	v_route_path = _core_string_format("{}/{}", v_parent, v_stage)
+	v_routes_snake = coreGet(v_forward_options, "node_models", v_empty_map)
+	v_routes = coreGet(v_forward_options, "nodeModels", v_routes_snake)
+	v_choice = coreGet(v_routes, v_route_path, nil)
+	v_named = coreTypeIs(v_choice, "string")
+	if coreTruthy(v_named) {
+		v_model_pin = coreGet(v_stage_options, "model", nil)
+		v_service_pin = coreGet(v_stage_options, "ai", nil)
+		v_free_model = _core_is_none(v_model_pin)
+		v_free_service = _core_is_none(v_service_pin)
+		v_free = _core_and(v_free_model, v_free_service)
+		if coreTruthy(v_free) {
+			if err := coreSet(v_merged, "model", v_choice); err != nil { return nil, err }
+		} else {
+		// empty
+		}
+	} else {
+	// empty
+	}
 	v_out = Object()
 	v_host_keys = MutableArray()
+	v_host_keys = coreAppend(v_host_keys, "nodeModels")
+	v_host_keys = coreAppend(v_host_keys, "node_models")
 	v_host_keys = coreAppend(v_host_keys, "executionContext")
 	v_host_keys = coreAppend(v_host_keys, "inheritedExecutionContext")
 	v_host_keys = coreAppend(v_host_keys, "mcpExecutionContext")
@@ -114185,6 +114232,9 @@ func _flow_cache_lookup_impl(args ...Value) (Value, error) {
 	var v_cached Value
 	var v_controlled Value
 	var v_controller Value
+	var v_decided Value
+	var v_decisions Value
+	var v_decisions_snake Value
 	var v_digest Value
 	var v_empty_map Value
 	var v_hit Value
@@ -114198,6 +114248,9 @@ func _flow_cache_lookup_impl(args ...Value) (Value, error) {
 	var v_policy Value
 	var v_policy_text Value
 	var v_read_error Value
+	var v_routed Value
+	var v_routes Value
+	var v_routes_snake Value
 	var v_scoped Value
 	if len(args) > 0 { v_flow = args[0] }
 	_ = v_flow
@@ -114209,6 +114262,9 @@ func _flow_cache_lookup_impl(args ...Value) (Value, error) {
 	_ = v_cached
 	_ = v_controlled
 	_ = v_controller
+	_ = v_decided
+	_ = v_decisions
+	_ = v_decisions_snake
 	_ = v_digest
 	_ = v_empty_map
 	_ = v_hit
@@ -114222,6 +114278,9 @@ func _flow_cache_lookup_impl(args ...Value) (Value, error) {
 	_ = v_policy
 	_ = v_policy_text
 	_ = v_read_error
+	_ = v_routed
+	_ = v_routes
+	_ = v_routes_snake
 	_ = v_scoped
 	v_empty_map = Object()
 	v_opts_missing = _core_is_none(v_options)
@@ -114239,6 +114298,22 @@ func _flow_cache_lookup_impl(args ...Value) (Value, error) {
 	v_controller = coreGet(v_opts, "control", nil)
 	v_controlled = _core_is_not_none(v_controller)
 	if coreTruthy(v_controlled) {
+		return v_lookup, nil
+	} else {
+	// empty
+	}
+	v_routes_snake = coreGet(v_opts, "node_models", nil)
+	v_routes = coreGet(v_opts, "nodeModels", v_routes_snake)
+	v_routed = _core_is_not_none(v_routes)
+	if coreTruthy(v_routed) {
+		return v_lookup, nil
+	} else {
+	// empty
+	}
+	v_decisions_snake = coreGet(v_opts, "node_decision_models", nil)
+	v_decisions = coreGet(v_opts, "nodeDecisionModels", v_decisions_snake)
+	v_decided = _core_is_not_none(v_decisions)
+	if coreTruthy(v_decided) {
 		return v_lookup, nil
 	} else {
 	// empty
@@ -114613,34 +114688,52 @@ func _flow_prepare_program_node(args ...Value) (Value, error) {
 	var v_abort_this_node Value
 	var v_base_options Value
 	var v_child_scope Value
+	var v_choice Value
 	var v_component_id Value
 	var v_context Value
 	var v_context_snake Value
 	var v_controlled Value
 	var v_controller Value
 	var v_counting Value
+	var v_decision Value
+	var v_decision_map Value
+	var v_decision_map_snake Value
+	var v_defaults Value
 	var v_different_service Value
 	var v_empty_map Value
+	var v_free Value
+	var v_free_model Value
+	var v_free_service Value
+	var v_generator Value
+	var v_has_choice Value
 	var v_has_context Value
+	var v_has_decision Value
 	var v_has_run_id Value
 	var v_has_trace_label Value
 	var v_identity Value
 	var v_kind Value
+	var v_model_map Value
+	var v_model_map_snake Value
+	var v_model_pin Value
 	var v_name Value
 	var v_namespace Value
 	var v_next_turn Value
 	var v_node_client Value
 	var v_node_path Value
 	var v_node_turns Value
-	var v_parent_path Value
-	var v_parent_path_snake Value
+	var v_pins Value
 	var v_policy Value
 	var v_policy_text Value
 	var v_prepared Value
 	var v_program Value
+	var v_route_key Value
+	var v_route_parent Value
+	var v_route_parent_snake Value
+	var v_routed Value
 	var v_run_id Value
 	var v_runtime_base Value
 	var v_runtime_options Value
+	var v_service_pin Value
 	var v_step_options Value
 	var v_trace_label Value
 	var v_trace_label_in Value
@@ -114668,34 +114761,52 @@ func _flow_prepare_program_node(args ...Value) (Value, error) {
 	_ = v_abort_this_node
 	_ = v_base_options
 	_ = v_child_scope
+	_ = v_choice
 	_ = v_component_id
 	_ = v_context
 	_ = v_context_snake
 	_ = v_controlled
 	_ = v_controller
 	_ = v_counting
+	_ = v_decision
+	_ = v_decision_map
+	_ = v_decision_map_snake
+	_ = v_defaults
 	_ = v_different_service
 	_ = v_empty_map
+	_ = v_free
+	_ = v_free_model
+	_ = v_free_service
+	_ = v_generator
+	_ = v_has_choice
 	_ = v_has_context
+	_ = v_has_decision
 	_ = v_has_run_id
 	_ = v_has_trace_label
 	_ = v_identity
 	_ = v_kind
+	_ = v_model_map
+	_ = v_model_map_snake
+	_ = v_model_pin
 	_ = v_name
 	_ = v_namespace
 	_ = v_next_turn
 	_ = v_node_client
 	_ = v_node_path
 	_ = v_node_turns
-	_ = v_parent_path
-	_ = v_parent_path_snake
+	_ = v_pins
 	_ = v_policy
 	_ = v_policy_text
 	_ = v_prepared
 	_ = v_program
+	_ = v_route_key
+	_ = v_route_parent
+	_ = v_route_parent_snake
+	_ = v_routed
 	_ = v_run_id
 	_ = v_runtime_base
 	_ = v_runtime_options
+	_ = v_service_pin
 	_ = v_step_options
 	_ = v_trace_label
 	_ = v_trace_label_in
@@ -114716,6 +114827,44 @@ func _flow_prepare_program_node(args ...Value) (Value, error) {
 	}
 	{ v, err := merge_attributed_options(v_runtime_base, v_step_options); if err != nil { return nil, err }; v_runtime_options = v }
 	{ v, err := _flow_decision_policy(v_flow, v_options); if err != nil { return nil, err }; v_policy = v }
+	v_route_parent_snake = coreGet(v_runtime_base, "execution_path", "root")
+	v_route_parent = coreGet(v_runtime_base, "executionPath", v_route_parent_snake)
+	v_route_key = _core_string_format("{}/{}", v_route_parent, v_name)
+	v_model_map_snake = coreGet(v_options, "node_models", v_empty_map)
+	v_model_map = coreGet(v_options, "nodeModels", v_model_map_snake)
+	v_choice = coreGet(v_model_map, v_route_key, nil)
+	v_decision_map_snake = coreGet(v_options, "node_decision_models", v_empty_map)
+	v_decision_map = coreGet(v_options, "nodeDecisionModels", v_decision_map_snake)
+	v_decision = coreGet(v_decision_map, v_route_key, nil)
+	v_has_choice = coreTypeIs(v_choice, "string")
+	v_has_decision = _core_is_not_none(v_decision)
+	v_routed = _core_or(v_has_choice, v_has_decision)
+	if coreTruthy(v_routed) {
+		v_defaults = _core_flow_generator_options(v_program)
+		v_generator = _core_is_not_none(v_defaults)
+		if coreTruthy(v_generator) {
+			v_pins = _core_map_merge(v_defaults, v_step_options)
+			v_model_pin = coreGet(v_pins, "model", nil)
+			v_service_pin = coreGet(v_pins, "ai", nil)
+			v_free_model = _core_is_none(v_model_pin)
+			v_free_service = _core_is_none(v_service_pin)
+			v_free = _core_and(v_free_model, v_free_service)
+			if coreTruthy(v_free) {
+				if coreTruthy(v_has_choice) {
+					if err := coreSet(v_runtime_options, "model", v_choice); err != nil { return nil, err }
+					v_policy = false
+				} else {
+					v_policy = v_decision
+				}
+			} else {
+			// empty
+			}
+		} else {
+		// empty
+		}
+	} else {
+	// empty
+	}
 	{ v, err := _flow_decision_options(v_program, v_state, v_step_options, v_runtime_options, v_policy); if err != nil { return nil, err }; v_runtime_options = v }
 	_core_map_delete(v_runtime_options, "decisionModel")
 	_core_map_delete(v_runtime_options, "decision_model")
@@ -114724,9 +114873,7 @@ func _flow_prepare_program_node(args ...Value) (Value, error) {
 	v_policy_text = _core_json_stable_stringify(v_policy)
 	v_child_scope = _core_string_format("{}:{}:{}", v_namespace, v_name, v_policy_text)
 	if err := coreSet(v_runtime_options, "_ax_flow_scope", v_child_scope); err != nil { return nil, err }
-	v_parent_path_snake = coreGet(v_runtime_base, "execution_path", "root")
-	v_parent_path = coreGet(v_runtime_base, "executionPath", v_parent_path_snake)
-	v_node_path = _core_string_format("{}/{}", v_parent_path, v_name)
+	v_node_path = v_route_key
 	if err := coreSet(v_runtime_options, "execution_path", v_node_path); err != nil { return nil, err }
 	if err := coreSet(v_runtime_options, "executionPath", v_node_path); err != nil { return nil, err }
 	v_controller = coreGet(v_runtime_base, "control", nil)

@@ -49720,8 +49720,27 @@ Value Core::_agent_stage_options(Value state, Value stage, Value forward_options
     forward_options = Core::model_options_for_service(forward_options);
   }
   Value merged = Core::merge_attributed_options(stage_options, forward_options);
+  Value parent_snake = Core::get(forward_options, Value("execution_path"), Value("root"));
+  Value parent = Core::get(forward_options, Value("executionPath"), parent_snake);
+  Value route_path = Core::string_format(Value("{}/{}"), parent, stage);
+  Value routes_snake = Core::get(forward_options, Value("node_models"), empty_map);
+  Value routes = Core::get(forward_options, Value("nodeModels"), routes_snake);
+  Value choice = Core::get(routes, route_path, Value());
+  Value named = Core::type_is(choice, Value("string"));
+  if (Core::truthy(named)) {
+    Value model_pin = Core::get(stage_options, Value("model"), Value());
+    Value service_pin = Core::get(stage_options, Value("ai"), Value());
+    Value free_model = Core::is_none(model_pin);
+    Value free_service = Core::is_none(service_pin);
+    Value free = Core::and_(free_model, free_service);
+    if (Core::truthy(free)) {
+      Core::set(merged, Value("model"), choice);
+    }
+  }
   Value out = Value::object();
   Value host_keys = Value::array();
+  Core::append(host_keys, Value("nodeModels"));
+  Core::append(host_keys, Value("node_models"));
   Core::append(host_keys, Value("executionContext"));
   Core::append(host_keys, Value("inheritedExecutionContext"));
   Core::append(host_keys, Value("mcpExecutionContext"));
@@ -56495,6 +56514,18 @@ Value Core::_flow_cache_lookup_impl(Value flow, Value values, Value options) {
   if (Core::truthy(controlled)) {
     return lookup;
   }
+  Value routes_snake = Core::get(opts, Value("node_models"), Value());
+  Value routes = Core::get(opts, Value("nodeModels"), routes_snake);
+  Value routed = Core::is_not_none(routes);
+  if (Core::truthy(routed)) {
+    return lookup;
+  }
+  Value decisions_snake = Core::get(opts, Value("node_decision_models"), Value());
+  Value decisions = Core::get(opts, Value("nodeDecisionModels"), decisions_snake);
+  Value decided = Core::is_not_none(decisions);
+  if (Core::truthy(decided)) {
+    return lookup;
+  }
   Value cache_fn = Core::flow_caching_function(opts);
   Value no_cache = Core::is_none(cache_fn);
   if (Core::truthy(no_cache)) {
@@ -56682,6 +56713,39 @@ Value Core::_flow_prepare_program_node(Value flow, Value step, Value client, Val
   }
   Value runtime_options = Core::merge_attributed_options(runtime_base, step_options);
   Value policy = Core::_flow_decision_policy(flow, options);
+  Value route_parent_snake = Core::get(runtime_base, Value("execution_path"), Value("root"));
+  Value route_parent = Core::get(runtime_base, Value("executionPath"), route_parent_snake);
+  Value route_key = Core::string_format(Value("{}/{}"), route_parent, name);
+  Value model_map_snake = Core::get(options, Value("node_models"), empty_map);
+  Value model_map = Core::get(options, Value("nodeModels"), model_map_snake);
+  Value choice = Core::get(model_map, route_key, Value());
+  Value decision_map_snake = Core::get(options, Value("node_decision_models"), empty_map);
+  Value decision_map = Core::get(options, Value("nodeDecisionModels"), decision_map_snake);
+  Value decision = Core::get(decision_map, route_key, Value());
+  Value has_choice = Core::type_is(choice, Value("string"));
+  Value has_decision = Core::is_not_none(decision);
+  Value routed = Core::or_(has_choice, has_decision);
+  if (Core::truthy(routed)) {
+    Value defaults = Core::flow_generator_options(program);
+    Value generator = Core::is_not_none(defaults);
+    if (Core::truthy(generator)) {
+      Value pins = Core::map_merge(defaults, step_options);
+      Value model_pin = Core::get(pins, Value("model"), Value());
+      Value service_pin = Core::get(pins, Value("ai"), Value());
+      Value free_model = Core::is_none(model_pin);
+      Value free_service = Core::is_none(service_pin);
+      Value free = Core::and_(free_model, free_service);
+      if (Core::truthy(free)) {
+        if (Core::truthy(has_choice)) {
+          Core::set(runtime_options, Value("model"), choice);
+          policy = Value(false);
+        }
+        if (!Core::truthy(has_choice)) {
+          policy = decision;
+        }
+      }
+    }
+  }
   runtime_options = Core::_flow_decision_options(program, state, step_options, runtime_options, policy);
   Core::map_delete(runtime_options, Value("decisionModel"));
   Core::map_delete(runtime_options, Value("decision_model"));
@@ -56690,9 +56754,7 @@ Value Core::_flow_prepare_program_node(Value flow, Value step, Value client, Val
   Value policy_text = Core::json_stable_stringify(policy);
   Value child_scope = Core::string_format(Value("{}:{}:{}"), namespace_, name, policy_text);
   Core::set(runtime_options, Value("_ax_flow_scope"), child_scope);
-  Value parent_path_snake = Core::get(runtime_base, Value("execution_path"), Value("root"));
-  Value parent_path = Core::get(runtime_base, Value("executionPath"), parent_path_snake);
-  Value node_path = Core::string_format(Value("{}/{}"), parent_path, name);
+  Value node_path = route_key;
   Core::set(runtime_options, Value("execution_path"), node_path);
   Core::set(runtime_options, Value("executionPath"), node_path);
   Value controller = Core::get(runtime_base, Value("control"), Value());

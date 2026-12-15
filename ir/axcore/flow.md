@@ -61,3 +61,10 @@ original or report infeasibility. The caller owns the examples, model
 bindings and isolation. Evaluate the winner and baseline on held-out data
 before applying changes. The TS-derived fixture is
 `ir/conformance/axflow/plan-execution-selection.json`.
+
+For a single call, `nodeModels` maps absolute execution paths to model names
+or router keys. A flow generator can use `nodeDecisionModels` when the
+signature permits it. An explicit model takes precedence. Respect fixed
+assignments on the step and bypass whole-flow caching when routing by path.
+Agent stages use the same `nodeModels` lookup in both delivery modes.
+The TypeScript reference binds services to those keys before execution.

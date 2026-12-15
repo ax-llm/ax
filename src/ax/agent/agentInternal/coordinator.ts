@@ -367,8 +367,10 @@ export class AxAgent<IN extends AxGenIn, OUT extends AxGenOut>
       options.responderMemories === true &&
       memoriesEnabledFromOptions(options) &&
       !this.responderExcludeFields.has('memories');
-    this.distillerAi = options.contextOptions?.ai;
-    this.executorAi = options.executorOptions?.ai;
+    // ActorAgentRLM prioritizes its constructor service over the caller.
+    // Reflect those pins in the plan so trials cannot claim an unused route.
+    this.distillerAi = options.contextOptions?.ai ?? init.ai;
+    this.executorAi = options.executorOptions?.ai ?? init.ai;
     this.responderAi = options.responderOptions?.ai;
 
     const ctxFieldInputs = options.contextFields ?? [];
@@ -453,7 +455,7 @@ export class AxAgent<IN extends AxGenIn, OUT extends AxGenOut>
     const { description: distillerDescription, ...distillerOverrides } =
       options.contextOptions ?? {};
     this.distiller = new ActorAgentRLM<any, any>(
-      { ...init, signature: distillerSig },
+      { ...init, ai: this.distillerAi, signature: distillerSig },
       {
         ...shared,
         ...distillerOverrides,
@@ -527,7 +529,7 @@ export class AxAgent<IN extends AxGenIn, OUT extends AxGenOut>
     };
 
     this.executor = new ActorAgentRLM<any, any>(
-      { ...init, signature: executorSig },
+      { ...init, ai: this.executorAi, signature: executorSig },
       executorInitOptions as any
     );
 

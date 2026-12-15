@@ -658,6 +658,15 @@ module @ax.flow version "0.1" {
       core.if %controlled {
         core.return %lookup
       }
+      // A per-call assignment must not reuse a result from a different plan.
+      %routes_snake = core.get %opts["node_models"] default null
+      %routes = core.get %opts["nodeModels"] default %routes_snake
+      %routed = core.call intrinsic.is_not_none(%routes)
+      core.if %routed { core.return %lookup }
+      %decisions_snake = core.get %opts["node_decision_models"] default null
+      %decisions = core.get %opts["nodeDecisionModels"] default %decisions_snake
+      %decided = core.call intrinsic.is_not_none(%decisions)
+      core.if %decided { core.return %lookup }
       %cache_fn = core.call intrinsic.flow.caching_function(%opts)
       %no_cache = core.call intrinsic.is_none(%cache_fn)
       core.if %no_cache {
@@ -880,6 +889,40 @@ module @ax.flow version "0.1" {
       }
       %runtime_options = core.call @merge_attributed_options(%runtime_base, %step_options)
       %policy = core.call @flow_decision_policy(%flow, %options)
+      // Use the same absolute node path for model selection and run events.
+      // Service and model pins belong to the program and take precedence.
+      %route_parent_snake = core.get %runtime_base["execution_path"] default "root"
+      %route_parent = core.get %runtime_base["executionPath"] default %route_parent_snake
+      %route_key = core.call intrinsic.string.format("{}/{}", %route_parent, %name)
+      %model_map_snake = core.get %options["node_models"] default %empty_map
+      %model_map = core.get %options["nodeModels"] default %model_map_snake
+      %choice = core.get %model_map[%route_key] default null
+      %decision_map_snake = core.get %options["node_decision_models"] default %empty_map
+      %decision_map = core.get %options["nodeDecisionModels"] default %decision_map_snake
+      %decision = core.get %decision_map[%route_key] default null
+      %has_choice = core.type_is %choice type "string"
+      %has_decision = core.call intrinsic.is_not_none(%decision)
+      %routed = core.call intrinsic.or(%has_choice, %has_decision)
+      core.if %routed {
+        %defaults = core.call intrinsic.flow.generator_options(%program)
+        %generator = core.call intrinsic.is_not_none(%defaults)
+        core.if %generator {
+          %pins = core.call intrinsic.map.merge(%defaults, %step_options)
+          %model_pin = core.get %pins["model"] default null
+          %service_pin = core.get %pins["ai"] default null
+          %free_model = core.call intrinsic.is_none(%model_pin)
+          %free_service = core.call intrinsic.is_none(%service_pin)
+          %free = core.call intrinsic.and(%free_model, %free_service)
+          core.if %free {
+            core.if %has_choice {
+              core.set %runtime_options["model"] = %choice
+              %policy = core.let false
+            } else {
+              %policy = core.let %decision
+            }
+          }
+        }
+      }
       %runtime_options = core.call @flow_decision_options(%program, %state, %step_options, %runtime_options, %policy)
       core.call intrinsic.map.delete(%runtime_options, "decisionModel")
       core.call intrinsic.map.delete(%runtime_options, "decision_model")
@@ -891,9 +934,7 @@ module @ax.flow version "0.1" {
       // As TS's executeNodeProgram, every node runs at <parent>/<node>, with
       // or without a flow control, so a node's own run control reports the
       // node's path; the flow's control, when it has one, goes to the node.
-      %parent_path_snake = core.get %runtime_base["execution_path"] default "root"
-      %parent_path = core.get %runtime_base["executionPath"] default %parent_path_snake
-      %node_path = core.call intrinsic.string.format("{}/{}", %parent_path, %name)
+      %node_path = core.let %route_key
       core.set %runtime_options["execution_path"] = %node_path
       core.set %runtime_options["executionPath"] = %node_path
       %controller = core.get %runtime_base["control"] default null

@@ -1453,6 +1453,20 @@ def _flow_cache_lookup_impl(flow: Any, values: Any, options: Any) -> Any:
         return lookup
     else:
         pass
+    routes_snake = _core_get(opts, "node_models", None)
+    routes = _core_get(opts, "nodeModels", routes_snake)
+    routed = _core_is_not_none(routes)
+    if routed:
+        return lookup
+    else:
+        pass
+    decisions_snake = _core_get(opts, "node_decision_models", None)
+    decisions = _core_get(opts, "nodeDecisionModels", decisions_snake)
+    decided = _core_is_not_none(decisions)
+    if decided:
+        return lookup
+    else:
+        pass
     cache_fn = _core_flow_caching_function(opts)
     no_cache = _core_is_none(cache_fn)
     if no_cache:
@@ -1635,6 +1649,40 @@ def _flow_prepare_program_node(flow: Any, step: Any, client: Any, state: Any, op
         pass
     runtime_options = merge_attributed_options(runtime_base, step_options)
     policy = _flow_decision_policy(flow, options)
+    route_parent_snake = _core_get(runtime_base, "execution_path", "root")
+    route_parent = _core_get(runtime_base, "executionPath", route_parent_snake)
+    route_key = _core_string_format("{}/{}", route_parent, name)
+    model_map_snake = _core_get(options, "node_models", empty_map)
+    model_map = _core_get(options, "nodeModels", model_map_snake)
+    choice = _core_get(model_map, route_key, None)
+    decision_map_snake = _core_get(options, "node_decision_models", empty_map)
+    decision_map = _core_get(options, "nodeDecisionModels", decision_map_snake)
+    decision = _core_get(decision_map, route_key, None)
+    has_choice = _core_type_is(choice, "string")
+    has_decision = _core_is_not_none(decision)
+    routed = _core_or(has_choice, has_decision)
+    if routed:
+        defaults = _core_flow_generator_options(program)
+        generator = _core_is_not_none(defaults)
+        if generator:
+            pins = _core_map_merge(defaults, step_options)
+            model_pin = _core_get(pins, "model", None)
+            service_pin = _core_get(pins, "ai", None)
+            free_model = _core_is_none(model_pin)
+            free_service = _core_is_none(service_pin)
+            free = _core_and(free_model, free_service)
+            if free:
+                if has_choice:
+                    runtime_options["model"] = choice
+                    policy = False
+                else:
+                    policy = decision
+            else:
+                pass
+        else:
+            pass
+    else:
+        pass
     runtime_options = _flow_decision_options(program, state, step_options, runtime_options, policy)
     _core_map_delete(runtime_options, "decisionModel")
     _core_map_delete(runtime_options, "decision_model")
@@ -1643,9 +1691,7 @@ def _flow_prepare_program_node(flow: Any, step: Any, client: Any, state: Any, op
     policy_text = _core_json_stable_stringify(policy)
     child_scope = _core_string_format("{}:{}:{}", namespace, name, policy_text)
     runtime_options["_ax_flow_scope"] = child_scope
-    parent_path_snake = _core_get(runtime_base, "execution_path", "root")
-    parent_path = _core_get(runtime_base, "executionPath", parent_path_snake)
-    node_path = _core_string_format("{}/{}", parent_path, name)
+    node_path = route_key
     runtime_options["execution_path"] = node_path
     runtime_options["executionPath"] = node_path
     controller = _core_get(runtime_base, "control", None)

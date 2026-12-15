@@ -47918,8 +47918,27 @@ final class Core {
       forward_options = Core.model_options_for_service(forward_options);
     }
     Object merged = Core.merge_attributed_options(stage_options, forward_options);
+    Object parent_snake = Core.get(forward_options, "execution_path", "root");
+    Object parent = Core.get(forward_options, "executionPath", parent_snake);
+    Object route_path = Core.stringFormat("{}/{}", parent, stage);
+    Object routes_snake = Core.get(forward_options, "node_models", empty_map);
+    Object routes = Core.get(forward_options, "nodeModels", routes_snake);
+    Object choice = Core.get(routes, route_path, null);
+    Object named = Core.typeIs(choice, "string");
+    if (Core.truthy(named)) {
+      Object model_pin = Core.get(stage_options, "model", null);
+      Object service_pin = Core.get(stage_options, "ai", null);
+      Object free_model = Core.isNone(model_pin);
+      Object free_service = Core.isNone(service_pin);
+      Object free = Core.and(free_model, free_service);
+      if (Core.truthy(free)) {
+        Core.set(merged, "model", choice);
+      }
+    }
     Object out = new java.util.LinkedHashMap<String, Object>();
     Object host_keys = new java.util.ArrayList<Object>();
+    Core.append(host_keys, "nodeModels");
+    Core.append(host_keys, "node_models");
     Core.append(host_keys, "executionContext");
     Core.append(host_keys, "inheritedExecutionContext");
     Core.append(host_keys, "mcpExecutionContext");
@@ -54671,6 +54690,18 @@ final class Core {
     if (Core.truthy(controlled)) {
       return lookup;
     }
+    Object routes_snake = Core.get(opts, "node_models", null);
+    Object routes = Core.get(opts, "nodeModels", routes_snake);
+    Object routed = Core.isNotNone(routes);
+    if (Core.truthy(routed)) {
+      return lookup;
+    }
+    Object decisions_snake = Core.get(opts, "node_decision_models", null);
+    Object decisions = Core.get(opts, "nodeDecisionModels", decisions_snake);
+    Object decided = Core.isNotNone(decisions);
+    if (Core.truthy(decided)) {
+      return lookup;
+    }
     Object cache_fn = Core.flowCachingFunction(opts);
     Object no_cache = Core.isNone(cache_fn);
     if (Core.truthy(no_cache)) {
@@ -54856,6 +54887,39 @@ final class Core {
     }
     Object runtime_options = Core.merge_attributed_options(runtime_base, step_options);
     Object policy = Core._flow_decision_policy(flow, options);
+    Object route_parent_snake = Core.get(runtime_base, "execution_path", "root");
+    Object route_parent = Core.get(runtime_base, "executionPath", route_parent_snake);
+    Object route_key = Core.stringFormat("{}/{}", route_parent, name);
+    Object model_map_snake = Core.get(options, "node_models", empty_map);
+    Object model_map = Core.get(options, "nodeModels", model_map_snake);
+    Object choice = Core.get(model_map, route_key, null);
+    Object decision_map_snake = Core.get(options, "node_decision_models", empty_map);
+    Object decision_map = Core.get(options, "nodeDecisionModels", decision_map_snake);
+    Object decision = Core.get(decision_map, route_key, null);
+    Object has_choice = Core.typeIs(choice, "string");
+    Object has_decision = Core.isNotNone(decision);
+    Object routed = Core.or(has_choice, has_decision);
+    if (Core.truthy(routed)) {
+      Object defaults = Core.flowGeneratorOptions(program);
+      Object generator = Core.isNotNone(defaults);
+      if (Core.truthy(generator)) {
+        Object pins = Core.mapMerge(defaults, step_options);
+        Object model_pin = Core.get(pins, "model", null);
+        Object service_pin = Core.get(pins, "ai", null);
+        Object free_model = Core.isNone(model_pin);
+        Object free_service = Core.isNone(service_pin);
+        Object free = Core.and(free_model, free_service);
+        if (Core.truthy(free)) {
+          if (Core.truthy(has_choice)) {
+            Core.set(runtime_options, "model", choice);
+            policy = Boolean.FALSE;
+          }
+          if (!Core.truthy(has_choice)) {
+            policy = decision;
+          }
+        }
+      }
+    }
     runtime_options = Core._flow_decision_options(program, state, step_options, runtime_options, policy);
     Core.mapDelete(runtime_options, "decisionModel");
     Core.mapDelete(runtime_options, "decision_model");
@@ -54864,9 +54928,7 @@ final class Core {
     Object policy_text = Core.jsonStableStringify(policy);
     Object child_scope = Core.stringFormat("{}:{}:{}", namespace, name, policy_text);
     Core.set(runtime_options, "_ax_flow_scope", child_scope);
-    Object parent_path_snake = Core.get(runtime_base, "execution_path", "root");
-    Object parent_path = Core.get(runtime_base, "executionPath", parent_path_snake);
-    Object node_path = Core.stringFormat("{}/{}", parent_path, name);
+    Object node_path = route_key;
     Core.set(runtime_options, "execution_path", node_path);
     Core.set(runtime_options, "executionPath", node_path);
     Object controller = Core.get(runtime_base, "control", null);

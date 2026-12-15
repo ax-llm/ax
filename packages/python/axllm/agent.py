@@ -12930,8 +12930,29 @@ def _agent_stage_options(state: Any, stage: str, forward_options: Any) -> Any:
     else:
         pass
     merged = merge_attributed_options(stage_options, forward_options)
+    parent_snake = _core_get(forward_options, "execution_path", "root")
+    parent = _core_get(forward_options, "executionPath", parent_snake)
+    route_path = _core_string_format("{}/{}", parent, stage)
+    routes_snake = _core_get(forward_options, "node_models", empty_map)
+    routes = _core_get(forward_options, "nodeModels", routes_snake)
+    choice = _core_get(routes, route_path, None)
+    named = _core_type_is(choice, "string")
+    if named:
+        model_pin = _core_get(stage_options, "model", None)
+        service_pin = _core_get(stage_options, "ai", None)
+        free_model = _core_is_none(model_pin)
+        free_service = _core_is_none(service_pin)
+        free = _core_and(free_model, free_service)
+        if free:
+            merged["model"] = choice
+        else:
+            pass
+    else:
+        pass
     out = {}
     host_keys = []
+    host_keys.append("nodeModels")
+    host_keys.append("node_models")
     host_keys.append("executionContext")
     host_keys.append("inheritedExecutionContext")
     host_keys.append("mcpExecutionContext")

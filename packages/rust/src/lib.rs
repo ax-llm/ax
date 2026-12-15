@@ -138391,12 +138391,16 @@ fn _agent_stage_options(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_cache = CoreValue::Null;
     let mut v_call_cache = CoreValue::Null;
     let mut v_call_cache_snake = CoreValue::Null;
+    let mut v_choice = CoreValue::Null;
     let mut v_context_opts_camel = CoreValue::Null;
     let mut v_controlled = CoreValue::Null;
     let mut v_controller = CoreValue::Null;
     let mut v_different_service = CoreValue::Null;
     let mut v_empty_map = CoreValue::Null;
     let mut v_executor_opts_camel = CoreValue::Null;
+    let mut v_free = CoreValue::Null;
+    let mut v_free_model = CoreValue::Null;
+    let mut v_free_service = CoreValue::Null;
     let mut v_has_cache = CoreValue::Null;
     let mut v_has_call_cache = CoreValue::Null;
     let mut v_has_stage_cache = CoreValue::Null;
@@ -138407,12 +138411,20 @@ fn _agent_stage_options(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_is_responder = CoreValue::Null;
     let mut v_key = CoreValue::Null;
     let mut v_merged = CoreValue::Null;
+    let mut v_model_pin = CoreValue::Null;
+    let mut v_named = CoreValue::Null;
     let mut v_out = CoreValue::Null;
+    let mut v_parent = CoreValue::Null;
     let mut v_parent_path = CoreValue::Null;
     let mut v_parent_path_snake = CoreValue::Null;
+    let mut v_parent_snake = CoreValue::Null;
     let mut v_primary = CoreValue::Null;
     let mut v_responder_opts_camel = CoreValue::Null;
+    let mut v_route_path = CoreValue::Null;
+    let mut v_routes = CoreValue::Null;
+    let mut v_routes_snake = CoreValue::Null;
     let mut v_service = CoreValue::Null;
+    let mut v_service_pin = CoreValue::Null;
     let mut v_stage_cache = CoreValue::Null;
     let mut v_stage_cache_snake = CoreValue::Null;
     let mut v_stage_options = CoreValue::Null;
@@ -138469,8 +138481,44 @@ fn _agent_stage_options(args: &[CoreValue]) -> Result<CoreValue, AxError> {
         v_forward_options = model_options_for_service(&[v_forward_options.clone()])?;
     }
     v_merged = merge_attributed_options(&[v_stage_options.clone(), v_forward_options.clone()])?;
+    v_parent_snake = core_get(
+        &v_forward_options,
+        &CoreValue::from("execution_path"),
+        CoreValue::from("root"),
+    );
+    v_parent = core_get(
+        &v_forward_options,
+        &CoreValue::from("executionPath"),
+        v_parent_snake.clone(),
+    );
+    v_route_path =
+        core_string_format(&[CoreValue::from("{}/{}"), v_parent.clone(), v_stage.clone()])?;
+    v_routes_snake = core_get(
+        &v_forward_options,
+        &CoreValue::from("node_models"),
+        v_empty_map.clone(),
+    );
+    v_routes = core_get(
+        &v_forward_options,
+        &CoreValue::from("nodeModels"),
+        v_routes_snake.clone(),
+    );
+    v_choice = core_get(&v_routes, &v_route_path.clone(), CoreValue::Null);
+    v_named = core_type_is(&v_choice, CoreValue::from("string"));
+    if core_truthy(&v_named) {
+        v_model_pin = core_get(&v_stage_options, &CoreValue::from("model"), CoreValue::Null);
+        v_service_pin = core_get(&v_stage_options, &CoreValue::from("ai"), CoreValue::Null);
+        v_free_model = core_is_none(&[v_model_pin.clone()])?;
+        v_free_service = core_is_none(&[v_service_pin.clone()])?;
+        v_free = core_and(&[v_free_model.clone(), v_free_service.clone()])?;
+        if core_truthy(&v_free) {
+            core_set(&v_merged, CoreValue::from("model"), v_choice.clone())?;
+        }
+    }
     v_out = CoreValue::new_map();
     v_host_keys = CoreValue::new_list();
+    core_append(&v_host_keys, CoreValue::from("nodeModels"))?;
+    core_append(&v_host_keys, CoreValue::from("node_models"))?;
     core_append(&v_host_keys, CoreValue::from("executionContext"))?;
     core_append(&v_host_keys, CoreValue::from("inheritedExecutionContext"))?;
     core_append(&v_host_keys, CoreValue::from("mcpExecutionContext"))?;
@@ -153617,6 +153665,9 @@ fn _flow_cache_lookup_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_cached = CoreValue::Null;
     let mut v_controlled = CoreValue::Null;
     let mut v_controller = CoreValue::Null;
+    let mut v_decided = CoreValue::Null;
+    let mut v_decisions = CoreValue::Null;
+    let mut v_decisions_snake = CoreValue::Null;
     let mut v_digest = CoreValue::Null;
     let mut v_empty_map = CoreValue::Null;
     let mut v_hit = CoreValue::Null;
@@ -153630,6 +153681,9 @@ fn _flow_cache_lookup_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_policy = CoreValue::Null;
     let mut v_policy_text = CoreValue::Null;
     let mut v_read_error = CoreValue::Null;
+    let mut v_routed = CoreValue::Null;
+    let mut v_routes = CoreValue::Null;
+    let mut v_routes_snake = CoreValue::Null;
     let mut v_scoped = CoreValue::Null;
     v_empty_map = CoreValue::new_map();
     v_opts_missing = core_is_none(&[v_options.clone()])?;
@@ -153645,6 +153699,30 @@ fn _flow_cache_lookup_impl(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     v_controller = core_get(&v_opts, &CoreValue::from("control"), CoreValue::Null);
     v_controlled = core_is_not_none(&[v_controller.clone()])?;
     if core_truthy(&v_controlled) {
+        return Ok(v_lookup.clone());
+    }
+    v_routes_snake = core_get(&v_opts, &CoreValue::from("node_models"), CoreValue::Null);
+    v_routes = core_get(
+        &v_opts,
+        &CoreValue::from("nodeModels"),
+        v_routes_snake.clone(),
+    );
+    v_routed = core_is_not_none(&[v_routes.clone()])?;
+    if core_truthy(&v_routed) {
+        return Ok(v_lookup.clone());
+    }
+    v_decisions_snake = core_get(
+        &v_opts,
+        &CoreValue::from("node_decision_models"),
+        CoreValue::Null,
+    );
+    v_decisions = core_get(
+        &v_opts,
+        &CoreValue::from("nodeDecisionModels"),
+        v_decisions_snake.clone(),
+    );
+    v_decided = core_is_not_none(&[v_decisions.clone()])?;
+    if core_truthy(&v_decided) {
         return Ok(v_lookup.clone());
     }
     v_cache_fn = core_flow_caching_function(&[v_opts.clone()])?;
@@ -154012,34 +154090,52 @@ fn _flow_prepare_program_node(args: &[CoreValue]) -> Result<CoreValue, AxError> 
     let mut v_abort_this_node = CoreValue::Null;
     let mut v_base_options = CoreValue::Null;
     let mut v_child_scope = CoreValue::Null;
+    let mut v_choice = CoreValue::Null;
     let mut v_component_id = CoreValue::Null;
     let mut v_context = CoreValue::Null;
     let mut v_context_snake = CoreValue::Null;
     let mut v_controlled = CoreValue::Null;
     let mut v_controller = CoreValue::Null;
     let mut v_counting = CoreValue::Null;
+    let mut v_decision = CoreValue::Null;
+    let mut v_decision_map = CoreValue::Null;
+    let mut v_decision_map_snake = CoreValue::Null;
+    let mut v_defaults = CoreValue::Null;
     let mut v_different_service = CoreValue::Null;
     let mut v_empty_map = CoreValue::Null;
+    let mut v_free = CoreValue::Null;
+    let mut v_free_model = CoreValue::Null;
+    let mut v_free_service = CoreValue::Null;
+    let mut v_generator = CoreValue::Null;
+    let mut v_has_choice = CoreValue::Null;
     let mut v_has_context = CoreValue::Null;
+    let mut v_has_decision = CoreValue::Null;
     let mut v_has_run_id = CoreValue::Null;
     let mut v_has_trace_label = CoreValue::Null;
     let mut v_identity = CoreValue::Null;
     let mut v_kind = CoreValue::Null;
+    let mut v_model_map = CoreValue::Null;
+    let mut v_model_map_snake = CoreValue::Null;
+    let mut v_model_pin = CoreValue::Null;
     let mut v_name = CoreValue::Null;
     let mut v_namespace = CoreValue::Null;
     let mut v_next_turn = CoreValue::Null;
     let mut v_node_client = CoreValue::Null;
     let mut v_node_path = CoreValue::Null;
     let mut v_node_turns = CoreValue::Null;
-    let mut v_parent_path = CoreValue::Null;
-    let mut v_parent_path_snake = CoreValue::Null;
+    let mut v_pins = CoreValue::Null;
     let mut v_policy = CoreValue::Null;
     let mut v_policy_text = CoreValue::Null;
     let mut v_prepared = CoreValue::Null;
     let mut v_program = CoreValue::Null;
+    let mut v_route_key = CoreValue::Null;
+    let mut v_route_parent = CoreValue::Null;
+    let mut v_route_parent_snake = CoreValue::Null;
+    let mut v_routed = CoreValue::Null;
     let mut v_run_id = CoreValue::Null;
     let mut v_runtime_base = CoreValue::Null;
     let mut v_runtime_options = CoreValue::Null;
+    let mut v_service_pin = CoreValue::Null;
     let mut v_step_options = CoreValue::Null;
     let mut v_trace_label = CoreValue::Null;
     let mut v_trace_label_in = CoreValue::Null;
@@ -154063,6 +154159,70 @@ fn _flow_prepare_program_node(args: &[CoreValue]) -> Result<CoreValue, AxError> 
     v_runtime_options =
         merge_attributed_options(&[v_runtime_base.clone(), v_step_options.clone()])?;
     v_policy = _flow_decision_policy(&[v_flow.clone(), v_options.clone()])?;
+    v_route_parent_snake = core_get(
+        &v_runtime_base,
+        &CoreValue::from("execution_path"),
+        CoreValue::from("root"),
+    );
+    v_route_parent = core_get(
+        &v_runtime_base,
+        &CoreValue::from("executionPath"),
+        v_route_parent_snake.clone(),
+    );
+    v_route_key = core_string_format(&[
+        CoreValue::from("{}/{}"),
+        v_route_parent.clone(),
+        v_name.clone(),
+    ])?;
+    v_model_map_snake = core_get(
+        &v_options,
+        &CoreValue::from("node_models"),
+        v_empty_map.clone(),
+    );
+    v_model_map = core_get(
+        &v_options,
+        &CoreValue::from("nodeModels"),
+        v_model_map_snake.clone(),
+    );
+    v_choice = core_get(&v_model_map, &v_route_key.clone(), CoreValue::Null);
+    v_decision_map_snake = core_get(
+        &v_options,
+        &CoreValue::from("node_decision_models"),
+        v_empty_map.clone(),
+    );
+    v_decision_map = core_get(
+        &v_options,
+        &CoreValue::from("nodeDecisionModels"),
+        v_decision_map_snake.clone(),
+    );
+    v_decision = core_get(&v_decision_map, &v_route_key.clone(), CoreValue::Null);
+    v_has_choice = core_type_is(&v_choice, CoreValue::from("string"));
+    v_has_decision = core_is_not_none(&[v_decision.clone()])?;
+    v_routed = core_or(&[v_has_choice.clone(), v_has_decision.clone()])?;
+    if core_truthy(&v_routed) {
+        v_defaults = core_flow_generator_options(&[v_program.clone()])?;
+        v_generator = core_is_not_none(&[v_defaults.clone()])?;
+        if core_truthy(&v_generator) {
+            v_pins = core_map_merge(&[v_defaults.clone(), v_step_options.clone()])?;
+            v_model_pin = core_get(&v_pins, &CoreValue::from("model"), CoreValue::Null);
+            v_service_pin = core_get(&v_pins, &CoreValue::from("ai"), CoreValue::Null);
+            v_free_model = core_is_none(&[v_model_pin.clone()])?;
+            v_free_service = core_is_none(&[v_service_pin.clone()])?;
+            v_free = core_and(&[v_free_model.clone(), v_free_service.clone()])?;
+            if core_truthy(&v_free) {
+                if core_truthy(&v_has_choice) {
+                    core_set(
+                        &v_runtime_options,
+                        CoreValue::from("model"),
+                        v_choice.clone(),
+                    )?;
+                    v_policy = CoreValue::Bool(false);
+                } else {
+                    v_policy = v_decision.clone();
+                }
+            }
+        }
+    }
     v_runtime_options = _flow_decision_options(&[
         v_program.clone(),
         v_state.clone(),
@@ -154094,21 +154254,7 @@ fn _flow_prepare_program_node(args: &[CoreValue]) -> Result<CoreValue, AxError> 
         CoreValue::from("_ax_flow_scope"),
         v_child_scope.clone(),
     )?;
-    v_parent_path_snake = core_get(
-        &v_runtime_base,
-        &CoreValue::from("execution_path"),
-        CoreValue::from("root"),
-    );
-    v_parent_path = core_get(
-        &v_runtime_base,
-        &CoreValue::from("executionPath"),
-        v_parent_path_snake.clone(),
-    );
-    v_node_path = core_string_format(&[
-        CoreValue::from("{}/{}"),
-        v_parent_path.clone(),
-        v_name.clone(),
-    ])?;
+    v_node_path = v_route_key.clone();
     core_set(
         &v_runtime_options,
         CoreValue::from("execution_path"),

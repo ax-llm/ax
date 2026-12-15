@@ -447,6 +447,30 @@ describe('agent execution policies', () => {
       })
     ).rejects.toThrow(/skip distiller/);
   });
+  it('accounts for constructor pins in the plan and gives a stage override precedence', async () => {
+    const pinned = model('pinned', 20, stageReply);
+    const alternate = model('alternate', 5, stageReply);
+    const caller = model('caller', 10, stageReply);
+    const source = agent('question:string -> answer:string', {
+      ai: pinned.ai,
+      executorOptions: { ai: alternate.ai },
+      directResponse: 'off',
+    });
+    const nodes = axLogicalPlan(source, 'pins')
+      .operations.filter((o) => o.pinned)
+      .map((o) => o.path);
+    expect(nodes).toEqual(['root/distiller', 'root/executor']);
+    await source.forward(
+      caller.ai,
+      { question: 'pin test' },
+      { nodeModels: { 'root/executor': caller.ai } }
+    );
+    expect([
+      pinned.calls.length,
+      alternate.calls.length,
+      caller.calls.length,
+    ]).toEqual([1, 1, 1]);
+  });
   it('marks stage-local services and model keys as pinned', () => {
     const source = agent('question:string -> answer:string', {
       contextOptions: { model: 'internal' },

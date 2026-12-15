@@ -180,6 +180,8 @@ Give each assignment the same cases and record mean quality, mean tokens, p95 la
 | C++ | `AxFlow::select_execution` |
 | Rust | `AxFlow::select_execution` |
 
+Use paths from the run trace to assign models for a single call. In TypeScript, pass service objects in `nodeModels`, for example `{ nodeModels: { 'root/triage': small } }`. Python, Go, Java, C++ and Rust accept model names or configured router keys instead, for example `{ "nodeModels": { "root/triage": "fast" } }`. Use `nodeDecisionModels` for decision-compatible flow nodes. An explicit model assignment takes priority over automatic decision routing. Keep any fixed model or service on the step itself.
+
 The generated packages take measurements supplied by the caller. Automatic search, graph rewrites and saved-plan binding in this section are TypeScript features.
 
 ### Use a decision model before and after generation
