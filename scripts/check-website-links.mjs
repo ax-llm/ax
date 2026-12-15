@@ -867,6 +867,14 @@ function collectQualityFailures(rel, html, failures) {
     if (
       product === 'workflows' &&
       (!html.includes('data-return-window') ||
+        !html.includes('data-delivery-flow') ||
+        !html.includes('/workflows/reply.mmd') ||
+        !html.includes('/workflows/delivery.mmd') ||
+        !html.includes('/building-blocks/workflows/examples/#diagrams') ||
+        !html.includes('/js/mermaid-init.js') ||
+        (html.match(/<pre\b[^>]*\bclass=["']?mermaid\b/g) ?? []).length !== 2 ||
+        html.includes('DIAGRAM') ||
+        countOccurrences(html, 'data-delivery-outcome') !== 3 ||
         !html.includes('/building-blocks/workflows/benchmark/') ||
         !html.includes('/building-blocks/workflows/examples/#execution'))
     )
@@ -880,10 +888,10 @@ function collectQualityFailures(rel, html, failures) {
         choices.length < 2 ||
         choices.length !== stages.length ||
         choices.length !==
-          countOccurrences(
-            html,
-            product === 'workflows' ? 'data-return-steps' : 'ticket-example'
-          ) ||
+          (product === 'workflows'
+            ? countOccurrences(html, 'data-return-steps') +
+              countOccurrences(html, 'data-delivery-outcome')
+            : countOccurrences(html, 'ticket-example')) ||
         choices.some(
           ([tag], i) =>
             attrValue(tag, 'data-choice') !==
@@ -1157,7 +1165,8 @@ function collectQualityFailures(rel, html, failures) {
     }
     for (const flowTerm of [
       'Rules in the signature',
-      '/building-blocks/workflows/examples/#diagrams',
+      '/building-blocks/workflows/#code',
+      '/building-blocks/workflows/#delivery',
       '/building-blocks/workflows/#case-complete',
     ]) {
       if (!html.includes(flowTerm)) {

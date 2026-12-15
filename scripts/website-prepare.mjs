@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 
-import { summarizeFlowBenchmark } from './flow-benchmark.mjs';
 import { execFileSync } from 'node:child_process';
 import {
   copyFile,
@@ -23,6 +22,7 @@ import {
   groupPublicExamples,
   readPublicExampleCatalog,
 } from './example-catalog.mjs';
+import { summarizeFlowBenchmark } from './flow-benchmark.mjs';
 import {
   readSkillMirrorSources,
   skillArtifact,
@@ -240,13 +240,16 @@ await writeFile(
 );
 
 // Render actual offline AxFlow results. The browser only switches views.
-for (const name of ['flow-policy-replay', 'flow-execution']) {
+for (const [file, source] of [
+  ['flow-replay', 'src/examples/ax-flow-policy-replay.ts'],
+  ['flow-execution', 'src/examples/ax-flow-execution.ts'],
+  ['flow-diagrams', 'scripts/website-flow-examples.mjs'],
+]) {
   const output = execFileSync(
     process.execPath,
-    ['--import=tsx', `src/examples/ax-${name}.ts`, '--json'],
+    ['--import=tsx', source, '--json'],
     { cwd: repoRoot, encoding: 'utf8' }
   );
-  const file = name === 'flow-policy-replay' ? 'flow-replay' : name;
   await writeFile(
     path.join(siteRoot, '.generated', `${file}.json`),
     JSON.stringify(JSON.parse(output))

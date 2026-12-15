@@ -29,7 +29,7 @@
     {{ if .Params.academy }}
       <script src="{{ "js/academy.js" | relURL }}?v={{ $assetVersion }}" type="module"></script>
     {{ end }}
-    {{ if in .RawContent "```mermaid" }}
+    {{ if or .Params.mermaid (in .RawContent "```mermaid") }}
       <script src="{{ "js/mermaid-init.js" | relURL }}?v={{ $assetVersion }}" type="module"></script>
     {{ end }}
   </head>

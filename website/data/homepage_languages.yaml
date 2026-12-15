@@ -36,24 +36,13 @@ languages:
           },
           priority:number(min 1, max 5)
         `);
-    returnFlow: |
-      const daysSinceDelivery = new Map([[481, 7], [502, 45]])
+    replyFlow: |
+      const support = flow(`DIAGRAM`)
 
-      function replyFor(orderId?: number) {
-        if (orderId == null) return 'Ask for the order number'
-        const days = daysSinceDelivery.get(orderId)
-        if (days == null) return 'Check the order number'
-        return days <= 30 ? 'Offer a replacement' : 'Ask for a review'
-      }
-
-      const returns = flow<{ message: string }>()
-        .node('read', 'message:string -> orderId?:number')
-        .executeFields('read', { message: 'message' })
-        .returns(({ readResult }) => ({
-          reply: replyFor(readResult.orderId)
-        }))
-
-      const { reply } = await returns.forward(llm, { message })
+      const { reply } = await support.forward(llm, {
+        message: 'Mis auriculares llegaron rotos.',
+        decision: 'Offer a replacement.'
+      })
     flowMermaid:
       filename: support.ts
       code: |
@@ -163,26 +152,13 @@ languages:
           },
           priority:number(min 1, max 5)
         """)
-    returnFlow: |
-      def reply_for(order_id):
-          if order_id is None:
-              return "Ask for the order number"
-          days = {481: 7, 502: 45}.get(order_id)
-          if days is None:
-              return "Check the order number"
-          return "Offer a replacement" if days <= 30 else "Ask for a review"
+    replyFlow: |
+      support = flow("""DIAGRAM""")
 
-      read = ax("message:string -> orderId?:number")
-      returns = (
-          flow()
-          .execute("read", read)
-          .map("respond", lambda state: {
-              "reply": reply_for(state.get("orderId"))
-          })
-          .returns({"reply": "reply"})
-      )
-
-      result = returns.forward(llm, {"message": message})
+      result = support.forward(llm, {
+          "message": "Mis auriculares llegaron rotos.",
+          "decision": "Offer a replacement."
+      })
     flowMermaid:
       filename: support.py
       code: |
@@ -291,24 +267,15 @@ languages:
             },
             priority:number(min 1, max 5)
             """);
-    returnFlow: |
-      var orders = Map.of(481.0, 7, 502.0, 45);
-      java.util.function.Function<Object, String> replyFor = id -> {
-          if (id == null) return "Ask for the order number";
-          var days = orders.get(((Number) id).doubleValue());
-          if (days == null) return "Check the order number";
-          return days <= 30 ? "Offer a replacement" : "Ask for a review";
-      };
+    replyFlow: |
+      var support = Ax.flow("""
+      DIAGRAM
+      """);
 
-      var read = Ax.ax("message:string -> orderId?:number");
-      var returns = Ax.flow()
-          .execute("read", read)
-          .map("respond", state -> Map.of(
-              "reply", replyFor.apply(state.get("orderId"))
-          ))
-          .returns(Map.of("reply", "reply"));
-
-      var result = returns.forward(llm, Map.of("message", message));
+      var result = support.forward(llm, Map.of(
+          "message", "Mis auriculares llegaron rotos.",
+          "decision", "Offer a replacement."
+      ));
     flowMermaid:
       filename: Support.java
       code: |
@@ -416,25 +383,14 @@ languages:
           },
           priority:number(min 1, max 5)
         )");
-    returnFlow: |
-      auto replyFor = [](axllm::Value id) {
-          if (id.is_null()) return "Ask for the order number";
-          const std::map<double, int> orders{{481, 7}, {502, 45}};
-          auto order = orders.find(std::get<double>(id.data));
-          if (order == orders.end()) return "Check the order number";
-          return order->second <= 30 ? "Offer a replacement" : "Ask for a review";
-      };
+    replyFlow: |
+      std::string diagram = R"(DIAGRAM)";
+      auto support = axllm::flow(diagram);
 
-      auto read = axllm::ax("message:string -> orderId?:number");
-      auto returns = axllm::flow()
-          .execute("read", read)
-          .map("respond", [replyFor](axllm::Value state) {
-              auto id = axllm::Core::get(state, "orderId");
-              return axllm::object({{"reply", replyFor(id)}});
-          })
-          .returns(axllm::object({{"reply", "reply"}}));
-
-      auto result = returns.forward(*llm, axllm::object({{"message", message}}));
+      auto result = support.forward(*llm, axllm::object({
+          {"message", "Mis auriculares llegaron rotos."},
+          {"decision", "Offer a replacement."}
+      }));
     flowMermaid:
       filename: support.cpp
       code: |
@@ -542,26 +498,12 @@ languages:
           },
           priority:number(min 1, max 5)
         `, nil)
-    returnFlow: |
-      replyFor := func(id ax.Value) string {
-          if id == nil { return "Ask for the order number" }
-          orders := map[string]int{"481": 7, "502": 45}
-          days, found := orders[fmt.Sprint(id)]
-          if !found { return "Check the order number" }
-          if days <= 30 { return "Offer a replacement" }
-          return "Ask for a review"
-      }
+    replyFlow: |
+      support := ax.NewFlow(`DIAGRAM`)
 
-      read := ax.NewAx("message:string -> orderId?:number", nil)
-      returns := ax.NewFlow(map[string]ax.Value{"id": "returns"}).
-          Execute("read", read, nil).
-          Map("respond", func(state map[string]ax.Value) ax.Value {
-              return map[string]ax.Value{"reply": replyFor(state["orderId"])}
-          }).
-          Returns(map[string]ax.Value{"reply": "reply"})
-
-      result, err := returns.Forward(ctx, llm, map[string]ax.Value{
-          "message": message,
+      result, err := support.Forward(ctx, llm, map[string]ax.Value{
+          "message": "Mis auriculares llegaron rotos.",
+          "decision": "Offer a replacement.",
       }, nil)
     flowMermaid:
       filename: support.go
@@ -670,26 +612,13 @@ languages:
           },
           priority:number(min 1, max 5)
         "#)?;
-    returnFlow: |
-      fn reply_for(id: &serde_json::Value) -> &'static str {
-          let days = match id.as_f64() {
-              None => return "Ask for the order number",
-              Some(481.0) => 7,
-              Some(502.0) => 45,
-              _ => return "Check the order number",
-          };
-          if days <= 30 { "Offer a replacement" } else { "Ask for a review" }
-      }
+    replyFlow: |
+      let mut support = flow(r#"DIAGRAM"#);
 
-      let read = ax("message:string -> orderId?:number")?;
-      let mut returns = flow("returns")
-          .execute("read", read)
-          .map("respond", |state| json!({
-              "reply": reply_for(&state["orderId"])
-          }))
-          .returns(json!({"reply": "reply"}));
-
-      let result = returns.forward(&mut llm, json!({"message": message}))?;
+      let result = support.forward(&mut llm, json!({
+          "message": "Mis auriculares llegaron rotos.",
+          "decision": "Offer a replacement."
+      }))?;
     flowMermaid:
       filename: support.rs
       code: |
