@@ -13,7 +13,7 @@ Use this skill for code-runtime agents and `llmQuery(...)` semantic-helper behav
 - Prefer `executorModelPolicy` when the actor may need to upgrade after repeated error turns or discovery in specific namespaces without also upgrading the responder.
 - Use explicit child agents in `functions: [...]` when the task needs specialist agents with their own tools/runtime.
 - Use `llmQuery(...)` only for focused semantic questions over narrowed context; it does not spawn a tool-using child AxAgent.
-- Prefer `maxSubAgentCalls` only when you need an explicit cap on `llmQuery(...)` sub-query usage.
+- Prefer `maxSubAgentCalls` only when you need an explicit cap on `llmQuery(...)` calls and optional `llmDecide(...)` batches and reviews.
 
 ## Mental Model
 
@@ -162,7 +162,7 @@ Use these top-level controls consistently:
 
 - `recursionOptions.ai`: routes `llmQuery(...)` sub-query calls to a different AI service than the parent run.
 - `recursionOptions.model`, `modelConfig`, and other forward options: tune the AxGen call used by `llmQuery(...)`.
-- `maxSubAgentCalls`: shared `llmQuery(...)` sub-query budget across the whole run. Default is `100`.
+- `maxSubAgentCalls`: shared budget for `llmQuery(...)`, `llmDecide(...)` batches and reviews across the whole run. Default is `100`.
 - `maxBatchedLlmQueryConcurrency`: caps batched `llmQuery([...])` concurrency.
 - `maxRuntimeChars` caps console output, tool results, and interpreter output replay. The default is 12,000 characters. The `full` preset keeps that ceiling each turn. Other presets adjust the effective limit based on the remaining context budget.
 - `summarizerOptions`: default model/options for the internal checkpoint summarizer.
@@ -403,6 +403,34 @@ Rules:
 - Pass only `contextFields` values to `test(...)`; it is not a general way to inject arbitrary non-context inputs.
 - If the snippet uses `llmQuery(...)`, provide an AI service through the agent config or `options.ai`.
 
+## Batch decisions in TypeScript
+
+Use `decisionOptions: { ai: decisionAI }` on the agent to make `llmDecide` available to both actors. This is separate from final responder routing. A global decision model alone does not enable the helper. The configured provider can receive the question, labels, definitions and records selected by the actor. Pass only fields the provider should see.
+
+For example, the actor can run this code in its JavaScript session.
+
+```javascript
+const owners = await llmDecide({
+  items: inputs.tickets,
+  question: 'Who owes the next action?',
+  choices: {
+    team: 'We still owe work.',
+    customer: 'Only the customer owes work.',
+    done: 'The case is resolved.',
+    unknown: 'The evidence is insufficient.',
+  },
+});
+const teamCount = owners.filter(owner => owner === 'team').length;
+```
+
+- Omit `choices` for booleans or supply distinct labels as an array or a map of definitions. Results follow input order. An empty list returns `[]` without a model call.
+- `batchSize` defaults to 64 records and accepts 1–64. Reduce it for large records or smaller provider limits. Each batch costs one shared sub-query slot.
+- Optional `reviewBelow` (0–1) sends only the original items below the threshold to the current stage AI for a fresh decision. Each such review costs one more slot. Ax uses native confidence if present, otherwise the selected answer's probability. Review is off by default. Calibrate the threshold on labeled data for each provider. For booleans, enabling review uses Ax evidence with a 0.5 cutoff for the first pass. A provider-specific `trueThreshold` applies to plain booleans only.
+- A confident label can still be wrong. Treat `unknown` as unresolved, keep the original records and check important exceptions before acting.
+- An incomplete or invalid result or an exhausted budget throws inside the actor's code. The helper never returns partial labels. The actor can still handle errors or try another approach. Enforce any permission to write in application code.
+
+See [the runnable batch example](https://github.com/ax-llm/ax/blob/main/src/examples/typescript/long-agents/batch-decisions.ts) to compare Luna alone, Jev and Jev with review.
+
 ## `llmQuery(...)` Rules
 
 Available forms:
@@ -419,7 +447,7 @@ Rules:
 - Use batched `llmQuery([...])` only for independent semantic questions. Use serial calls when later work depends on earlier results.
 - Pass compact named object context instead of huge raw parent payloads.
 - Do not assume anything other than the returned string comes back from `llmQuery(...)`.
-- `maxSubAgentCalls` is a shared budget for `llmQuery(...)` sub-queries across the top-level run.
+- `maxSubAgentCalls` also counts decision batches and reviews across the top-level run.
 - Single-call `llmQuery(...)` may return `[ERROR] ...` on non-abort failures.
 - Batched `llmQuery([...])` returns per-item `[ERROR] ...`.
 - If a result starts with `[ERROR]`, inspect or branch on it instead of assuming success.

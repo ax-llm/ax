@@ -257,7 +257,7 @@ function inferStepKind(entry: Readonly<ActionLogEntry>): ActionLogStepKind {
   if (entry.tags.includes('error')) return 'error';
   if (!entry._functionCalls && hasCompletionSignal(entry.code))
     return 'finalize';
-  if (/\b(llmQuery|discover)\s*\(/.test(entry.code)) {
+  if (/\b(llmQuery|llmDecide|discover)\s*\(/.test(entry.code)) {
     return 'query';
   }
   if ((entry.producedVars?.length ?? 0) > 0) return 'transform';

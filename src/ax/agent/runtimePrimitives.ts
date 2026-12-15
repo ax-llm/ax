@@ -79,6 +79,19 @@ export const axRuntimePrimitives: readonly AxRuntimePrimitive[] = [
     ],
   },
   {
+    id: 'llmDecide',
+    typescriptOnly: true,
+    stages: ['distiller', 'executor'],
+    enabledBy: 'hasLlmDecide',
+    description:
+      'Classify many independent items in one call. Pass only relevant fields. Returns one value per item in order. Omit choices for booleans, or supply exact labels or a map of labels to definitions. Keep unknowns explicit. Use code for exact computation.',
+    signatures: [
+      {
+        code: 'await llmDecide({ items: any[], question: string, choices?: string[] | Record<string, string> }): boolean[] | string[]',
+      },
+    ],
+  },
+  {
     id: 'final',
     stages: ['distiller', 'executor'],
     disabledBy: 'directRespondOnly',

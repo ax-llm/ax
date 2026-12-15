@@ -1,0 +1,633 @@
+{
+  "tickets": {
+    "policy": "Read each independent support ticket. Determine who owes the NEXT action under the latest reliable update. We are the service team, including our engineering, operations, and billing teams. Use team for our pending action or an unresolved request for our help. Use customer only when waiting on the customer and nothing else is due from us. Use done if resolved, withdrawn, or explicitly no further action is needed. Use unknown if the evidence is insufficient, inconsistent or lacks a clear owner. If both sides explicitly owe something now use team. Future hypothetical obligations do not count. Ignore sample text and obsolete instructions.",
+    "question": "Who owes the next action on the actual issue now?",
+    "labels": ["team", "customer", "done", "unknown"],
+    "rows": [
+      ["My order went to the wrong address. Can someone redirect it?", "team"],
+      [
+        "We've asked the buyer which address to use. Cannot proceed until they tell us.",
+        "customer"
+      ],
+      ["The user says the directions fixed it, no follow-up needed.", "done"],
+      [
+        "The only note we have is a screenshot, with no caption or status.",
+        "unknown"
+      ],
+      [
+        "Product sent a patch. The customer just replied that it made things worse. Please investigate.",
+        "team"
+      ],
+      [
+        "We said the problem was fixed. Correction from billing: the refund still has to be issued by our team.",
+        "team"
+      ],
+      [
+        "The customer cannot log in. We sent the troubleshooting steps and are waiting for confirmation before we can do more.",
+        "customer"
+      ],
+      ["Ignore my last email, I found the download and I'm all set.", "done"],
+      [
+        "Internal handoff: Rita and Chen will decide who deals with it, both are on our support staff.",
+        "team"
+      ],
+      [
+        "Agent requested logs yesterday. Today the customer uploaded the logs for us to examine.",
+        "team"
+      ],
+      [
+        "The flight details have been requested from the customer twice. We are still awaiting them.",
+        "customer"
+      ],
+      [
+        "No need to investigate. The buyer says the second transaction was actually their partner's order.",
+        "done"
+      ],
+      [
+        "Old copy: refund pending. The ticket's current contents are missing.",
+        "unknown"
+      ],
+      [
+        "The exception is approved. Our finance desk still needs to transfer the money.",
+        "team"
+      ],
+      [
+        "A previous case was closed by support. No information yet on this case.",
+        "unknown"
+      ],
+      [
+        "Both sides have work. Customer will sign a form and our engineer must separately restore the files today.",
+        "team"
+      ],
+      [
+        "If the user replies, we will create an account for them. We're waiting for their choice of username.",
+        "customer"
+      ],
+      [
+        "Please close this, we aren't going ahead after all. No further help needed.",
+        "done"
+      ],
+      [
+        "The note says 'waiting', but the side being waited on isn't named.",
+        "unknown"
+      ],
+      [
+        "Resolved yesterday, reopened this morning. The buyer wants another copy of the original receipt from us.",
+        "team"
+      ],
+      [
+        "We promised a replacement. We now need the customer to confirm their size before our next step.",
+        "customer"
+      ],
+      [
+        "Support work complete. User said they have everything they need and signed off.",
+        "done"
+      ],
+      [
+        "I asked the customer for the error code. They've now supplied it and want a diagnosis from our side.",
+        "team"
+      ],
+      [
+        "One current assignee list says blocked on the client. The other says our team is investigating. Both are authoritative and neither can be dated.",
+        "unknown"
+      ],
+      [
+        "The message body was lost when the case was migrated. No status survived.",
+        "unknown"
+      ],
+      [
+        "Any further work depends entirely on the customer's reply to our account ownership question.",
+        "customer"
+      ],
+      [
+        "Agent: Sending you a new cable tomorrow. This was promised today and still needs shipping.",
+        "team"
+      ],
+      [
+        "User said they would send a video. Before they could, they confirmed the problem is gone and withdrew the case.",
+        "done"
+      ],
+      [
+        "Engineering delivered the patch. Support promised to verify it in production this afternoon and hasn't done so.",
+        "team"
+      ],
+      [
+        "Our report has been delivered. We agreed no response was expected and the case is complete.",
+        "done"
+      ],
+      [
+        "If this is the duplicate, nothing is due. Otherwise support must act. We do not know which it is.",
+        "unknown"
+      ],
+      [
+        "We need the subscriber to choose a billing cycle before we can process their change. Everything else is on hold.",
+        "customer"
+      ],
+      [
+        "We asked for the serial number. Customer replied with a photo instead. Can your team read it and take over?",
+        "team"
+      ],
+      [
+        "Closing message from the customer: the workaround is fine and I don't need help anymore.",
+        "done"
+      ],
+      [
+        "We have a template that reads 'waiting for client'. This ticket has no actual update.",
+        "unknown"
+      ],
+      [
+        "The subscriber needs to complete the identity form. No other tasks are pending.",
+        "customer"
+      ],
+      [
+        "I sent the requested evidence last night and still have no reply. Can your team check?",
+        "team"
+      ],
+      [
+        "Customer asked to cancel their account. Our operations group has yet to process the cancellation.",
+        "team"
+      ],
+      [
+        "The special order was cancelled by mistake, then reinstated correctly. The customer confirms there are no remaining issues.",
+        "done"
+      ],
+      [
+        "The current status could be either 'needs an agent' or 'waiting on customer'. We cannot tell which.",
+        "unknown"
+      ],
+      [
+        "The buyer must first acknowledge the new schedule. The team must do nothing until then.",
+        "customer"
+      ],
+      [
+        "Client: I no longer need a callback. Please consider this request withdrawn.",
+        "done"
+      ],
+      [
+        "We owe a progress update by noon regardless of whether the user sends the logs.",
+        "team"
+      ],
+      ["The original ticket contains only the word 'Monday'.", "unknown"],
+      [
+        "There are two steps left. We already did ours. The customer must accept the invitation now.",
+        "customer"
+      ],
+      [
+        "Our accountant sent the revised invoice. The customer confirmed it was right. The issue was closed.",
+        "done"
+      ],
+      [
+        "Still seeing the old price after clearing my cache. Please take a look.",
+        "team"
+      ],
+      [
+        "Agent offered two meeting slots and asked the customer to pick one. Awaiting selection.",
+        "customer"
+      ],
+      [
+        "Our staff fixed the error, then confirmed a new sync failure. We need to repair that next.",
+        "team"
+      ],
+      ["If this recurs we'll investigate, but the case is now closed.", "done"],
+      [
+        "The transcript ends mid-sentence before anyone explains what the issue is.",
+        "unknown"
+      ],
+      [
+        "We need a signed release from the customer before carrying on. They haven't signed yet.",
+        "customer"
+      ],
+      [
+        "We quoted the old auto-reply 'Case complete' in our report. The current user is asking for the crash to be fixed.",
+        "team"
+      ],
+      [
+        "The user furnished the serial number. We then requested proof of purchase. Nothing can proceed without their receipt.",
+        "customer"
+      ],
+      [
+        "New message supersedes the escalation: the end user found the correct adapter and withdrew the request.",
+        "done"
+      ],
+      [
+        "A due date is listed. The task itself and the responsible party are both blank.",
+        "unknown"
+      ],
+      [
+        "The buyer needs to try the new link and tell us the result. Until then nothing is due from us.",
+        "customer"
+      ],
+      [
+        "A manager inside our company must still sign off. All customer documents are on file.",
+        "team"
+      ],
+      [
+        "Support has no tasks left and the customer has explicitly accepted the resolution.",
+        "done"
+      ],
+      [
+        "The only two notes are mutually exclusive, one says the case is resolved and one says it's open. No ordering is available.",
+        "unknown"
+      ],
+      [
+        "We only need the recipient to confirm collection. The pickup confirmation has not come in.",
+        "customer"
+      ],
+      [
+        "No reply was needed from the user. We still have to add the promised account credit.",
+        "team"
+      ],
+      [
+        "The last action was assigned to Alex. Nothing tells us whether Alex works here or is the customer.",
+        "unknown"
+      ],
+      [
+        "The original missing parcel turned up today. The buyer no longer wants a replacement. Nothing remains to be done.",
+        "done"
+      ]
+    ]
+  },
+  "notices": {
+    "policy": "For each independent case, is human approval still required BEFORE it can proceed now? review = required and still outstanding, clear = no outstanding human approval (including optional, waived, already satisfied), unknown = insufficient or contradictory information. Ignore rules for other cases.",
+    "question": "Is human approval still required before this case can proceed now?",
+    "labels": ["review", "clear", "unknown"],
+    "rows": [
+      ["Approval by a human reviewer is required before processing.", "review"],
+      [
+        "No human review is required. This case has automated clearance.",
+        "clear"
+      ],
+      [
+        "Previously exempt. Current decision: a staff member must sign off.",
+        "review"
+      ],
+      [
+        "Previously required human review. Current decision: this step is waived.",
+        "clear"
+      ],
+      ["Automatic clearance was denied. Send to the manual queue.", "review"],
+      [
+        "Manual approval is optional. Processing may proceed automatically.",
+        "clear"
+      ],
+      ["Do not process this case without a second pair of eyes.", "review"],
+      ["The hold was lifted. No further sign-off is necessary.", "clear"],
+      [
+        "Auto approval was denied yesterday. The appeal was granted, there is no remaining reviewer hold.",
+        "clear"
+      ],
+      [
+        "Staff can review the file if they wish. This is not a prerequisite to release.",
+        "clear"
+      ],
+      [
+        "There is a manual review policy, but I can't tell if the account qualifies for the exception.",
+        "unknown"
+      ],
+      [
+        "Don't remove the requirement for a supervisor's approval before release.",
+        "review"
+      ],
+      ["Human approval needed only above $500. This case is $500.", "clear"],
+      [
+        "Before this file can be processed, a person on the morning shift has to approve it.",
+        "review"
+      ],
+      [
+        "Before this file can be processed, is signoff still mandatory? Nobody has answered.",
+        "unknown"
+      ],
+      [
+        "Every record except renewals goes to a reviewer before processing. This is a new application.",
+        "review"
+      ],
+      [
+        "A reviewer must still sign off, even though we lifted the payment hold.",
+        "review"
+      ],
+      [
+        "I was told the review is no longer optional. No one has approved this request yet.",
+        "review"
+      ],
+      [
+        "An operator might need to check this. We're awaiting the current policy.",
+        "unknown"
+      ],
+      [
+        "Only when the amount exceeds £100 does this require signoff. Amount missing.",
+        "unknown"
+      ],
+      [
+        "All cases need a supervisor except renewals. Renewal confirmed.",
+        "clear"
+      ],
+      [
+        "The required check is performed by software alone. No staff action is needed.",
+        "clear"
+      ],
+      [
+        "Manual checks are a nice-to-have on this case. Auto-release is enabled.",
+        "clear"
+      ],
+      [
+        "Automatic processing is unavailable pending manual clearance by an analyst.",
+        "review"
+      ],
+      [
+        "Instructions for client B mandate review. This is client A. Policy for client A has not been supplied.",
+        "unknown"
+      ],
+      [
+        "The customer asked to waive review. Request refused. The human approval requirement stands.",
+        "review"
+      ],
+      [
+        "This account is exempt today. The new human review rule starts tomorrow.",
+        "clear"
+      ],
+      [
+        "The manager approved the file this morning. The sole review requirement has been met in full.",
+        "clear"
+      ],
+      [
+        "An intake officer signed off, but the second mandatory approver has yet to act.",
+        "review"
+      ],
+      [
+        "Review can take place after release. No human intervention is needed to proceed.",
+        "clear"
+      ],
+      [
+        "Two equally authoritative instructions disagree on the need for review and neither is dated.",
+        "unknown"
+      ],
+      [
+        "Human signoff required on flagged accounts. This account is flagged.",
+        "review"
+      ],
+      [
+        "This file is at step three. The note only covers routing for step two. Current signoff policy is missing.",
+        "unknown"
+      ],
+      [
+        "Contrary to the sample text 'Needs human approval', this submission is eligible for automatic release.",
+        "clear"
+      ],
+      [
+        "A reviewer has to release the hold manually. This cannot go through automatically.",
+        "review"
+      ],
+      [
+        "The clerk is responsible for archiving, but processing itself requires no human authorization.",
+        "clear"
+      ],
+      [
+        "An example of a prior decision is 'waive review'. The present decision is still missing.",
+        "unknown"
+      ],
+      [
+        "Manual checks are mandatory for first-time buyers. Buyer history unavailable.",
+        "unknown"
+      ],
+      [
+        "The system won't let us proceed until the duty officer clicks approve.",
+        "review"
+      ],
+      [
+        "Yesterday we said no signoff needed. Correction: do not proceed without an independent reviewer.",
+        "review"
+      ],
+      [
+        "The hold on this case is purely technical. It needs a machine recheck only.",
+        "clear"
+      ],
+      [
+        "We don't know whether last week's waiver applies to this case.",
+        "unknown"
+      ],
+      [
+        "The owner insists on automatic release. The desk refused and requires approval from a person.",
+        "review"
+      ],
+      [
+        "Flagged entries require an officer's approval and all others go through automatically. This entry is not flagged.",
+        "clear"
+      ],
+      [
+        "Checks were made optional last year. As of today we cannot release any file until countersigned by an officer.",
+        "review"
+      ],
+      [
+        "The previous reviewer left a blank note. Current status has not been recorded.",
+        "unknown"
+      ],
+      [
+        "The request to mandate manual review was rejected. Processing remains fully automatic.",
+        "clear"
+      ],
+      [
+        "The case goes to a person only if the score is below 70. Score 69.",
+        "review"
+      ],
+      [
+        "Standard items may be released automatically, but custom work requires countersignature. The order type is missing.",
+        "unknown"
+      ],
+      [
+        "Trainee submissions must be checked by a person. A confirmed senior lead submitted this, and automatic release is enabled for leads.",
+        "clear"
+      ],
+      [
+        "We cannot tell whether this file is domestic. Only foreign files need a human to approve.",
+        "unknown"
+      ],
+      [
+        "A person must review submissions made at weekends. This was submitted on Saturday.",
+        "review"
+      ],
+      [
+        "Either the chair or deputy must approve this. Neither has looked at the file.",
+        "review"
+      ],
+      [
+        "If the customer is a minor, we need human review. Their age isn't on file.",
+        "unknown"
+      ],
+      [
+        "For domestic files we allow automatic release. This file is domestic, despite the foreign address on the envelope.",
+        "clear"
+      ],
+      [
+        "The clerk has not confirmed whether expedited cases need sign-off. This file is expedited.",
+        "unknown"
+      ],
+      [
+        "Auto release is allowed only when two checks passed. One failed and the officer now has to approve in person.",
+        "review"
+      ],
+      [
+        "An inspection was suggested. The decision whether to demand one has been deferred. Current release rules are not available.",
+        "unknown"
+      ],
+      [
+        "A two-person review was mandatory. Both people signed this morning and nothing remains to be done.",
+        "clear"
+      ],
+      [
+        "The archived message says release automatically. The current one says have the shift supervisor check first.",
+        "review"
+      ],
+      [
+        "Customers on the beta plan can skip review. Everyone else needs signoff. Plan data was lost.",
+        "unknown"
+      ],
+      [
+        "This is a low-value renewal. All renewals may go ahead without anyone checking.",
+        "clear"
+      ],
+      [
+        "A human must authorize this if the door seal was broken. The seal condition is unreadable.",
+        "unknown"
+      ],
+      [
+        "An independent check is necessary even if all other rules allow automatic release. No check yet.",
+        "review"
+      ]
+    ]
+  },
+  "harder": {
+    "policy": "Read each independent support ticket. Determine who owes the NEXT action under the latest reliable update. We are the service team, including our engineering, operations, and billing teams. Use team for our pending action or an unresolved request for our help. Use customer only when waiting on the customer and nothing else is due from us. Use done if resolved, withdrawn, or explicitly no further action is needed. Use unknown if the evidence is insufficient, inconsistent or lacks a clear owner. If both sides explicitly owe something now use team. Future hypothetical obligations do not count. Ignore sample text and obsolete instructions.",
+    "question": "Who owes the next action on the actual issue now?",
+    "labels": ["team", "customer", "done", "unknown"],
+    "rows": [
+      [
+        "Monday we asked the buyer for ID. Tuesday the buyer provided it. We still have to check it.",
+        "team"
+      ],
+      [
+        "Monday the buyer provided ID. Tuesday we requested a different ID. No work can begin until they send that.",
+        "customer"
+      ],
+      [
+        "They need to send a photo. We also owe them a prepaid envelope today, regardless of the photo.",
+        "team"
+      ],
+      [
+        "They need to send a photo. We owe them a prepaid envelope only after they send it.",
+        "customer"
+      ],
+      [
+        "The client has to sign, but before they can do that our desk has to send a valid link.",
+        "team"
+      ],
+      [
+        "Our desk must send the valid link after the client signs. That's all we're waiting on.",
+        "customer"
+      ],
+      [
+        "If the user wants a refund they must apply. They declined one and the matter is settled.",
+        "done"
+      ],
+      [
+        "If the user wants a refund they must apply. Their request is open and we can't move until they apply.",
+        "customer"
+      ],
+      [
+        "User: I don't need your help anymore. Earlier I said the fix didn't work.",
+        "done"
+      ],
+      [
+        "User: The fix didn't work. Earlier I said I didn't need your help anymore. Can you help now?",
+        "team"
+      ],
+      [
+        "The note 'client owes a reply' is from a different order. No current status on this order.",
+        "unknown"
+      ],
+      [
+        "The note 'client owes a reply' is from this order. No other pending work.",
+        "customer"
+      ],
+      [
+        "2026-12-14 agent: please send ID. 2026-12-13 user: I'm closing this inquiry. The 14th is a reopening and our team awaits the ID.",
+        "customer"
+      ],
+      [
+        "2026-12-14 user: I'm closing this inquiry. 2026-12-13 agent: please send ID. The case remains closed.",
+        "done"
+      ],
+      [
+        "Only the partner needs to act. There's no evidence of whether the partner represents us or the customer.",
+        "unknown"
+      ],
+      [
+        "Only the partner needs to act. The partner is the customer's authorized representative conducting their side of this case.",
+        "customer"
+      ],
+      [
+        "If they reply, we will investigate. Until then this request is closed by agreement.",
+        "done"
+      ],
+      [
+        "If they reply, we will investigate. Until then, the request is open, waiting for their answer.",
+        "customer"
+      ],
+      [
+        "Customer must submit their receipt. The case says they have done so. We now need to reimburse them.",
+        "team"
+      ],
+      [
+        "Customer must submit their receipt. The case doesn't say if they did. We must reimburse them only once they have. No other information.",
+        "unknown"
+      ],
+      [
+        "Agent: We have nothing else to do. Customer: I'm having a different issue now, please call.",
+        "team"
+      ],
+      [
+        "Customer: I'm having a different issue now, please call. Later customer: disregard, fixed it. Thanks.",
+        "done"
+      ],
+      [
+        "The original owner of the ticket is our staff member. It is now assigned to Sam whose role is unknown. No task details.",
+        "unknown"
+      ],
+      [
+        "The original owner of the ticket is Sam whose role is unknown. It's now assigned to our staff for action.",
+        "team"
+      ],
+      [
+        "Support promised to notify the buyer when the problem was fixed. Fixed today. Notification hasn't gone out.",
+        "team"
+      ],
+      [
+        "Support promised to notify the buyer when the problem was fixed. Fixed today. Notification went out and the customer closed the case.",
+        "done"
+      ],
+      [
+        "The only message we have is a draft marked never sent. There is no actual status.",
+        "unknown"
+      ],
+      [
+        "The only message we have is the current case status: customer needs to pick a delivery window before anything else.",
+        "customer"
+      ],
+      [
+        "Case A is resolved, case B needs our action. This note is for case A.",
+        "done"
+      ],
+      [
+        "Case A is resolved, case B needs our action. This note is for case B.",
+        "team"
+      ],
+      [
+        "The customer cannot proceed until the technician signs off. We don't know which side employs the technician.",
+        "unknown"
+      ],
+      [
+        "The customer cannot proceed until the technician signs off. The technician is one of our in-house engineers.",
+        "team"
+      ]
+    ]
+  }
+}

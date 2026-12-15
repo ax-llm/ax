@@ -114,6 +114,7 @@ const SHARED_KNOB_KEYS = [
   'maxTurns',
   'maxSubAgentCalls',
   'recursionOptions',
+  'decisionOptions',
   'maxBatchedLlmQueryConcurrency',
   'debug',
   'bubbleErrors',

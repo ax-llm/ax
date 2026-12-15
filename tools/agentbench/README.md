@@ -44,6 +44,18 @@ node --env-file=.env --import=tsx tools/agentbench/lifecycle-audit.ts --live --j
 
 Run each experiment separately. [Earlier results](../../docs/agent-recovery-decisions-2026-12-14.md) include development runs with both providers. Their original shard numbers and experimental prompts belong to those runs.
 
+## Batch decisions
+
+`batch-decisions.ts` runs a paid evaluation with synthetic tickets and notices. Luna reads pages, selects its own strategy and saves one ordered list of labels. Set `OPENAI_API_KEY` for Luna. Add `--with-jev` and set `TYPESAFE_API_KEY` to compare the same tasks concurrently with Jev available and with Jev plus selective review.
+
+```sh
+node --env-file=.env --import=tsx tools/agentbench/batch-decisions.ts --live --short
+node --env-file=.env --import=tsx tools/agentbench/batch-decisions.ts --live --with-jev
+node --env-file=.env --import=tsx tools/agentbench/batch-decisions.ts --live --with-jev --harder
+```
+
+The first command checks two single records. The second runs 18 jobs covering one and 64 records. The third runs nine jobs using three orderings of 32 ambiguous tickets. Each line of output contains one result. Check `calls` for actual model use. The program exits with a nonzero status for any wrong label, out-of-order read, invalid write, wrong receipt or failed run. See the [December batch audit](../../docs/agent-batch-decisions-2026-12-15.md) for scoring and limitations.
+
 ## Python recovery check
 
 With Python 3.10 or newer, install the generated package with its QuickJS runtime in your test environment. Set `OPENAI_API_KEY` before running the live check.

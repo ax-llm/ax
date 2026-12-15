@@ -925,6 +925,7 @@ export class ActorAgentRLM<
     const {
       functions: _fn,
       functionDiscovery: _fd,
+      decisionOptions: _decision,
       autoUpgrade: _au,
       relevanceRanking: _rr,
       skills: _sk,

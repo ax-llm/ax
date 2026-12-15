@@ -72,6 +72,10 @@ Start with one model. Compute totals in code and give the responder the original
 
 The [TypeScript decision example](/typescript/examples/short-agents/decision-responder/) uses Luna alone by default. Pass `--with-jev` and set `TYPESAFE_API_KEY` to compare the same task with a Jev responder.
 
+For repeated decisions during a TypeScript run, set `decisionOptions: { ai: decisionAI }`. Both actors can then call `llmDecide({ items, question, choices })` and get one label per item in order. Omit `choices` for booleans. The decision service receives the records the actor selects. Each batch of up to 64 records uses one slot from the same budget as `llmQuery`.
+
+The [batch ticket example](/typescript/examples/long-agents/batch-decisions/) compares Luna alone, `--with-jev` and `--with-jev --review`. Optional `reviewBelow` sends uncertain records back to the current actor's model for a second pass. Each review uses another slot. Tune the threshold with labeled examples and measure end-to-end time, especially on small batches. Confidence can change with record order. Keep final approval checks in application code.
+
 ## Clarification And Resume
 
 Agents ask instead of guessing. When required information is genuinely missing, `forward()` and `streamingForward()` throw a structured clarification error; the host saves state, asks the user, restores, and resumes. Use clarification when the missing fact changes the action, side effect, recipient, policy, or output contract.

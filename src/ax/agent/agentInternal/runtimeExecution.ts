@@ -16,6 +16,7 @@ import { serializeForEval } from '../optimize.js';
 import { buildBootstrapRuntimeGlobals } from '../runtime.js';
 import { computeDynamicRuntimeChars } from '../truncate.js';
 import type { AxAgentUsedMemory } from './memoriesTypes.js';
+import { buildDecisionBinding } from './runtimeDecision.js';
 import { buildExecutionHelpers } from './runtimeExecutionHelpers.js';
 import { buildLlmQueryBindings } from './runtimeExecutionLlmQuery.js';
 import { buildRunNoteBindings } from './runtimeExecutionNotes.js';
@@ -298,6 +299,17 @@ export function createRuntimeExecutionContext(
     options,
     observations
   );
+  if (s.options?.decisionOptions) {
+    toolGlobals.llmDecide = guard(
+      buildDecisionBinding(
+        s.options.decisionOptions,
+        ai,
+        llmQueryBudgetState,
+        parentForwardOptions,
+        effectiveAbortSignal
+      )
+    );
+  }
   const nativeNames = new Set<string>();
   const nativeActivity: string[] = [];
   const nativeBindings = (

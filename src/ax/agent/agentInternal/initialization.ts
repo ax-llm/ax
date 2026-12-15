@@ -20,6 +20,7 @@ import {
   toCamelCase,
 } from '../runtimeDiscovery.js';
 import { createCatalogMemoriesSearch } from './memoriesHelpers.js';
+import { validateDecisionOptions } from './runtimeDecision.js';
 import {
   createCatalogSkillsSearch,
   createMutableSkillsPromptState,
@@ -138,6 +139,8 @@ export function initializeAgentInternal(
     ingestSkillResults(s.currentSkillsPromptState, s.presetSkills);
   }
   s.debug = debug;
+  if (options.decisionOptions !== undefined)
+    validateDecisionOptions(options.decisionOptions);
   s.options = options;
   s.contextMapText =
     typeof contextMapText === 'string' && contextMapText.trim()
@@ -204,6 +207,7 @@ export function initializeAgentInternal(
   const {
     functions: _fn,
     functionDiscovery: _fd,
+    decisionOptions: _decision,
     autoUpgrade: _au,
     directResponse: _drs,
     relevanceRanking: _rr,

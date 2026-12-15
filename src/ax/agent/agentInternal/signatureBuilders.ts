@@ -279,6 +279,7 @@ export function buildSplitPrograms(self: any): void {
     isJavaScriptRuntime,
     formatCallable: s.runtime.formatCallable?.bind(s.runtime),
     hasInspectRuntime: effectiveContextPolicy.stateInspection.enabled,
+    hasLlmDecide: Boolean(s.options?.decisionOptions),
     hasLiveRuntimeState: liveRuntimeStateEnabled,
     hasCompressedActionReplay,
     llmQueryPromptMode: effectiveLlmQueryPromptMode,
