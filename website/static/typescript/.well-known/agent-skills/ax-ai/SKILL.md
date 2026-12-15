@@ -698,8 +698,9 @@ model ID; prices and context windows for the models Ax knows are in
   `sessionId` is never sent. Baseten caches prefixes on its own; `contextCache`
   is not supported here and throws.
 - Reasoning comes back as `thought`. Only DeepSeek V4.1 Flash
-  (`deepseek-ai/DeepSeek-V4.1-Flash-1017`) is sent its own past reasoning.
-- The same model is the one that sees images returned by tools. See
+  (`deepseek-ai/DeepSeek-V4.1-Flash-1017` and
+  `deepseek-ai/DeepSeek-V4.1-Flash-1214`) is sent its own past reasoning.
+- The same models are the ones that see images returned by tools. See
   [Images in tool results](#images-in-tool-results).
 
 ## Extended Thinking

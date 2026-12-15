@@ -2299,7 +2299,8 @@ export const axAIProviderProfiles = {
       {
         "match": {
           "exact": [
-            "deepseek-ai/DeepSeek-V4.1-Flash-1017"
+            "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+            "deepseek-ai/DeepSeek-V4.1-Flash-1214"
           ]
         },
         "capabilities": {

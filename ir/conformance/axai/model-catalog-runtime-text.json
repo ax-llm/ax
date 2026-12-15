@@ -1695,6 +1695,50 @@
             "type": "text"
           },
           {
+            "cacheReadTokenCostPer1M": 0.007,
+            "capabilities": {
+              "audioInput": false,
+              "audioOutput": false,
+              "imageInput": true,
+              "imageOutput": false,
+              "pdfInput": false,
+              "serviceTiers": [],
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "temperature": true,
+              "textInput": true,
+              "textOutput": true,
+              "thinkingBudget": true,
+              "thinkingLevels": [
+                "none",
+                "minimal",
+                "low",
+                "medium",
+                "high",
+                "highest"
+              ],
+              "topP": true,
+              "videoInput": false
+            },
+            "completionTokenCostPer1M": 1.2,
+            "contextWindow": 1048576,
+            "currency": "USD",
+            "isDefault": false,
+            "modalities": {
+              "input": ["text", "image"],
+              "output": ["text"]
+            },
+            "name": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+            "promptTokenCostPer1M": 0.3,
+            "provider": "baseten",
+            "supported": {
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "thinkingBudget": true
+            },
+            "type": "text"
+          },
+          {
             "cacheReadTokenCostPer1M": 0.014,
             "capabilities": {
               "audioInput": false,
@@ -8644,7 +8688,7 @@
         "name": "typesafe"
       }
     ],
-    "modelCount": 233,
+    "modelCount": 234,
     "openaiFirstModel": "gpt-5-nano",
     "openaiModelTypes": ["code", "text"],
     "providerCount": 52,
