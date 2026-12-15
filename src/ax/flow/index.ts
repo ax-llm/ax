@@ -1,3 +1,4 @@
+export * from './decisions.js';
 export * from './evaluation.js';
 export {
   type AxExecutionBindings,

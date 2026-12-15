@@ -1165,6 +1165,7 @@ import {
   axEventSizeBytes,
   axValidateEventEnvelope,
 } from './event/util.js';
+import { axDecisionChecks, axRerank } from './flow/decisions.js';
 import type { AxFlowStateDependencyAnalysis } from './flow/dependencyAnalyzer.js';
 import {
   type AxFlowAssessment,
@@ -2700,6 +2701,7 @@ export {
   axCreateGrokRealtimeApi,
   axCreateJSRuntime,
   axCreateOpenAIRealtimeApi,
+  axDecisionChecks,
   axDefaultFlowLogger,
   axDefaultMetricsConfig,
   axDefaultOptimizerLogger,
@@ -2786,6 +2788,7 @@ export {
   axOptimizeExecution,
   axPlaybookFailureSection,
   axProcessContentForProvider,
+  axRerank,
   axResolveAIProfileFeatures,
   axResolveAIProfileId,
   axResolveGeminiLiveAudioConfig,

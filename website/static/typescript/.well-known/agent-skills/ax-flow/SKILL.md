@@ -514,6 +514,12 @@ For tuning a flow, use top-level `optimize(wf, train, metric, options)` from the
 - Optional `rewrites: { fuse, split, omitOptional }` apply to signature-defined generators with a public contract, `executeFields` mappings and `returnsNode`. Only specify optional input names for reduction. Keep custom callbacks, tools and required effects outside rewrite candidates.
 - Only `status: 'recommended'` provides `result.plan`. Persist the versioned JSON separately from service credentials. Review metadata, then use `axApplyExecutionPlan(program, plan, bindings)`. Bind the same named services, features, guard and revision. Bump the revision when callbacks, models, guards or other opaque behavior changes. No plan is installed automatically.
 
+### Optional decision policies
+
+- `axRerank(decisionModel, query, candidates, { topK, minProbability })` takes unique `{ id, text }` records. It sends text in batches of up to 12 and returns `{ item, probability }` matches. Use `axDecisionChecks(decisionModel, evidence, checks, { minProbability })` for independent boolean questions. A refusal cannot pass a check.
+- In execution search and binding, `decisionModel` is a single optional service. `routing: { path, query, when, minProbability }` maps model names to criteria. A unique passing winner uses its bound service. Ties and no match retain the original route. Search compares that strategy with fixed assignments, including the decision cost.
+- `verification: { evidence, checks, minProbability, onFailure: 'reject' }` blocks an answer unless every check passes. Only use `onFailure: 'escalate', replaySafe: true` when running the program again is safe. The original answer is checked too. Streams buffer until verification succeeds. Model-based checks supplement deterministic validation and permissions. Give the verifier only the required fields. See `src/examples/typescript/flows/decision-checks.ts`.
+
 ## Chat Logs
 
 `AxFlow.getChatLog()` returns a flat `readonly AxChatLogEntry[]` after `forward()`. Each child-node entry is tagged with `entry.name` so callers can filter by node:

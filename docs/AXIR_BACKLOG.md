@@ -61,6 +61,18 @@ This ledger tracks portable TypeScript behavior that should be migrated into AxI
   - TS paths: `src/ax/dsp/optimize.ts`, `src/ax/dsp/generate.ts`
   - Impact: Add the execution search entry point alongside prompt optimization. Respect constructor model pins and keep the existing prompt optimizer API.
   - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
+- `axir-2026-12-15-rerank-agent-hints-with-an-optional-decision-model` [axagent] Rerank agent hints with an optional decision model
+  - Status: open
+  - Source commit: `8b98021b7131dd48bb5939c5072375cea03257c9`
+  - TS paths: `src/ax/agent/AxAgent.ts`, `src/ax/agent/agentInternal/actorLoop.ts`, `src/ax/agent/agentInternal/decisionRanking.ts`, `src/ax/agent/agentInternal/agentOptimizeTypes.ts`, `src/ax/agent/agentInternal/initialization.ts`, `src/ax/agent/agentInternal/relevanceRanker.ts`
+  - Impact: Share one advisory decision model for catalog and namespace relevance, narrow tools inside shortlisted namespaces, count usage, preserve local fallback on timeout and propagate cancellation and denials.
+  - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
+- `axir-2026-12-15-score-decision-checks-for-routing-and-verified-escalation` [axflow] Score decision checks for routing and verified escalation
+  - Status: open
+  - Source commit: `8b98021b7131dd48bb5939c5072375cea03257c9`
+  - TS paths: `src/ax/flow/decisions.ts`, `src/ax/flow/decisions.test.ts`, `src/ax/flow/index.ts`, `src/ax/flow/executionPlan.ts`, `src/ax/flow/optimization.ts`
+  - Impact: Batch evidence checks, rerank document previews, compare allowlisted routes, account for decision usage, block failed checks and recheck a single replay-safe escalation before delivery.
+  - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
 - `axir-2026-12-15-stream-axagent-through-the-shared-stage-graph` [axagent] Stream AxAgent through the shared stage graph
   - Status: open
   - Source commit: `5f8213c15b2da5e0833b169bd3369ee43212fd91`

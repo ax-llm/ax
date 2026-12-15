@@ -161,6 +161,33 @@ Start with `paths: ['root/distiller']` and score the final answer. A shorter con
 
 For a stateless, read-only task, `specialize: { stateless: true }` and separate `specializationExamples` let Ax try a single generator with demonstrations from a recurring successful stage sequence. Supply an escalation predicate that can reject the shortcut and call the original agent. Keep the private `result.demos` separate from the plan and pass them back in the bindings. A task that must perform an action should keep that path required.
 
+### Use a decision model before and after generation
+
+A question about a code change might need a coding model. A long investigation might need a stronger reasoning model. To try this in TypeScript, add one `decisionModel` and a `routing` policy to the bindings passed to both `optimize` and `axApplyExecutionPlan`. Only named services are eligible. If no route clears the threshold or the top scores tie, the original model handles the request.
+
+```typescript
+const bindings = {
+  revision: 'assistant-v1',
+  decisionModel,
+  models: { coding, reasoning },
+  routing: {
+    path: 'root/responder',
+    query: ({ question }: { question: string }) => question,
+    when: {
+      coding: 'Does the request primarily require writing or debugging code?',
+      reasoning: 'Does this require a multi-step mathematical argument?',
+    },
+    minProbability: 0.85,
+  },
+};
+```
+
+For extraction, verify each field against its source. The [invoice example](/typescript/examples/flows/#rerank-documents-and-verify-extracted-fields) ranks three documents with `axRerank`, then asks `axDecisionChecks` whether the draft has the right amount and currency. Correct digits alone would let a USD invoice pass against a CAD receipt.
+
+To require checks during execution, add `verification` to the bindings. Provide `evidence(input, output)` to select the text the service may see, `checks` with a question for each condition, and `onFailure: 'reject'` to block failed or refused checks. On a repeatable read-only task, `onFailure: 'escalate'` with `replaySafe: true` lets Ax try the original program once. The original must also pass. No draft is streamed before verification. Each decision contributes to measured usage and latency.
+
+A model can flag suspected instruction overrides or unsupported claims. Keep permissions, schema validation and required approvals in application code. A probability is one signal for that policy.
+
 ## Decision routing in Python, Go, Java, C++ and Rust
 
 Use a model name or a configured router key for `decisionModel`. For a router

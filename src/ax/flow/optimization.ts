@@ -12,10 +12,12 @@ import {
   axLogicalPlan,
   compileStrategy,
   covered,
+  decisionRouting,
   fingerprint,
   original,
   permittedRewrites,
   targets,
+  verificationHash,
 } from './executionPlan.js';
 import type { AxFlowOperation, AxFlowRunReport } from './types.js';
 
@@ -82,6 +84,7 @@ type Observation = {
   tokens: number;
   latency: number;
   assigned: string[];
+  routed?: string;
 };
 type Trial = { strategy: AxExecutionStrategy; rows: Observation[] };
 type Objective = AxExecutionPlan['objective'];
@@ -129,6 +132,16 @@ function better(
 }
 
 function exercised(strategy: AxExecutionStrategy, rows: Observation[]) {
+  const route = strategy.routing;
+  if (
+    route &&
+    !route.names.every((name) =>
+      rows.some(
+        (row) => row.routed === name && row.assigned.includes(route.path)
+      )
+    )
+  )
+    return false;
   return [
     ...Object.keys(strategy.models),
     ...Object.keys(strategy.decisions),
@@ -273,6 +286,9 @@ export async function axOptimizeExecution<
   const max = options.budget.maxEvaluations;
   const minLeaf = options.minLeafSize ?? 2;
   const guarded = !!options.escalation;
+  const mayRetry = guarded || options.verification?.onFailure === 'escalate';
+  const verification = verificationHash(options);
+  const routing = decisionRouting(options);
   if (
     options.replaySafe !== true ||
     (logical.kind === 'agent' && !options.createProgram)
@@ -294,6 +310,13 @@ export async function axOptimizeExecution<
   const nodes = targets(logical.operations);
   for (const path of [...(options.paths ?? []), ...(c.requiredPaths ?? [])])
     if (!nodes.has(path)) throw new Error(`Unknown execution path ${path}`);
+  if (
+    routing &&
+    (!nodes.has(routing.path) ||
+      nodes.get(routing.path)?.pinned ||
+      (options.paths && !options.paths.includes(routing.path)))
+  )
+    throw new Error('Invalid decision routing path');
   const specialize = options.specialize;
   const minSupport = specialize?.minSupport ?? 2;
   const maxDemos = specialize?.maxDemos ?? 4;
@@ -325,8 +348,8 @@ export async function axOptimizeExecution<
       throw new Error('Evaluation partitions must be disjoint');
     for (const key of keys) seen.add(key);
   }
-  const reserve = validation.length * (guarded ? 3 : 2);
-  const batch = examples.length * (guarded ? 2 : 1);
+  const reserve = validation.length * (mayRetry ? 3 : 2);
+  const batch = examples.length * (mayRetry ? 2 : 1);
   if (
     !Number.isSafeInteger(max) ||
     max < examples.length + (specialize ? teacher.length : 0) + batch + reserve
@@ -346,22 +369,18 @@ export async function axOptimizeExecution<
     objective,
     constraints: structuredClone(c),
     guarded,
+    ...(verification ? { verificationHash: verification } : {}),
     physical: { default: strategy, ...(router ? { router } : {}) },
   });
   const baselinePlan = makePlan(original());
   // Each rejected draft incurs one more forward. The reserved budget
   // assumes that every draft is rejected.
-  const guard = options.escalation;
   const bindings = (): AxExecutionBindings<I, O> => ({
     ...options,
     demos,
-    escalation: guard && {
-      ...guard,
-      accept(input, output) {
-        const accepted = guard.accept(input, output) === true;
-        if (!accepted) evaluations++;
-        return accepted;
-      },
+    onEscalate() {
+      evaluations++;
+      options.onEscalate?.();
     },
   });
   const run = async (
@@ -375,7 +394,14 @@ export async function axOptimizeExecution<
         throw new Error('Expected a fresh evaluation program');
       fresh.add(instance);
     }
-    const bound = axApplyExecutionPlan(instance, plan, bindings());
+    let routed: string | undefined;
+    const bound = axApplyExecutionPlan(instance, plan, {
+      ...bindings(),
+      onRoute(name) {
+        routed = name;
+        options.onRoute?.(name);
+      },
+    });
     const reports: AxFlowRunReport[] = [];
     const input = structuredClone(example.input);
     const start = performance.now();
@@ -418,15 +444,16 @@ export async function axOptimizeExecution<
       )
     )
       throw new Error('Missing token usage');
-    const assigned = [
-      ...nodes.keys(),
-      ...reports[0]!.events.map((e) => e.path),
-    ].filter((path) => covered(reports[0]!, path, true));
+    const assigned = reports.flatMap((report) =>
+      [...nodes.keys(), ...report.events.map((e) => e.path)].filter((path) =>
+        covered(report, path, true)
+      )
+    );
     const trajectory = reports[0]!.events
       .filter((e) => e.status === 'completed')
       .map((e) => e.path);
     return {
-      row: { quality, cost, tokens, latency, assigned },
+      row: { quality, cost, tokens, latency, assigned, routed },
       output,
       trajectory,
     };
@@ -506,6 +533,12 @@ export async function axOptimizeExecution<
       options.paths
     );
   });
+  if (routing)
+    iterators.unshift(
+      (function* (): Generator<AxExecutionStrategy> {
+        yield { ...original(), routing };
+      })()
+    );
   while (iterators.length && evaluations + batch + reserve <= max) {
     const iterator = iterators.shift()!;
     const next = iterator.next();

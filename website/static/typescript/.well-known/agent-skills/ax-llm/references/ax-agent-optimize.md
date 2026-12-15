@@ -55,6 +55,8 @@ Use top-level `optimize(agent, options)` to compare stage models. Use `agent.opt
 
 For a repeatable read-only task, `specialize: { stateless: true, minSupport: 2, maxDemos: 4 }` and separate `specializationExamples` propose a generator from successful input/output pairs sharing a stage sequence. Supply `escalation: { replaySafe: true, accept }` to fall back to the original agent. Keep `result.demos` private and pass them in the bindings to `axApplyExecutionPlan`. Never use a shortcut for required tools, writes, approvals, continuations or stateful work.
 
+A single `decisionModel` in execution bindings can score a developer-projected query before a call and check a projected draft afterward. Use `routing: { path, query, when, minProbability }` to compare allowed named models with fixed assignments. Use `verification: { evidence, checks, minProbability, onFailure: 'reject' }` for mandatory output checks. For stateless work only, `onFailure: 'escalate', replaySafe: true` retries once with the original program and runs every check again. Include decision calls in cost and latency. The separate agent constructor option controls discovery hints.
+
 ## Make Agents Optimizable
 
 Optimization works much better when the agent and dataset remove avoidable ambiguity:

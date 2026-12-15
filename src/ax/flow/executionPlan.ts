@@ -2,7 +2,9 @@ import type { AxAIService } from '../ai/types.js';
 import { AxSignature } from '../dsp/sig.js';
 import { ax } from '../dsp/template.js';
 import type { AxGenIn, AxGenOut, AxGenStreamingOut } from '../dsp/types.js';
+import { mergeAbortSignals } from '../util/abort.js';
 import { createHash } from '../util/crypto.js';
+import { axDecisionChecks } from './decisions.js';
 import { flow } from './flow.js';
 import type {
   AxFlowForwardOptions,
@@ -60,6 +62,7 @@ export type AxExecutionRewrite =
 
 export interface AxExecutionStrategy {
   rewrite: AxExecutionRewrite;
+  routing?: { path: string; names: string[]; hash: string };
   models: Record<string, string>;
   decisions: Record<string, string>;
 }
@@ -87,6 +90,7 @@ export interface AxExecutionPlan {
   objective: 'cost' | 'latency' | 'tokens';
   constraints: AxExecutionConstraints;
   guarded: boolean;
+  verificationHash?: string;
   physical: { default: AxExecutionStrategy; router?: AxExecutionRouter };
 }
 
@@ -96,6 +100,22 @@ export interface AxExecutionBindings<I extends AxGenIn, O extends AxGenOut> {
   models?: Readonly<Record<string, Service>>;
   decisionModels?: Readonly<Record<string, Service>>;
   paths?: readonly string[];
+  /** One optional service for pre-call routing and post-call verification. */
+  decisionModel?: Service | false;
+  routing?: {
+    path: string;
+    query: (input: Readonly<I>) => string;
+    /** Each trusted question is keyed by an allowed model name. */
+    when: Readonly<Record<string, string>>;
+    minProbability?: number;
+  };
+  verification?: {
+    evidence: (input: Readonly<I>, output: Readonly<O>) => string;
+    checks: Readonly<Record<string, string>>;
+    minProbability?: number;
+  } & ({ onFailure: 'reject' } | { onFailure: 'escalate'; replaySafe: true });
+  onRoute?: (name: string | undefined) => void;
+  onEscalate?: () => void;
   features?: (input: Readonly<I>) => Readonly<Record<string, number>>;
   /** Only enable for stateless, repeatable work. A rejection runs the original once. */
   escalation?: {
@@ -355,6 +375,7 @@ export function original(): AxExecutionStrategy {
 function isOriginal(s: AxExecutionStrategy) {
   return (
     s.rewrite.kind === 'original' &&
+    !s.routing &&
     !Object.keys(s.models).length &&
     !Object.keys(s.decisions).length
   );
@@ -418,6 +439,46 @@ function bindRoutes<I extends AxGenIn, O extends AxGenOut>(
   };
 }
 
+export function verificationHash<I extends AxGenIn, O extends AxGenOut>(
+  bindings: AxExecutionBindings<I, O>
+) {
+  const verify = bindings.verification;
+  if (!verify) return undefined;
+  if (
+    !bindings.decisionModel ||
+    !Object.keys(verify.checks).length ||
+    (verify.onFailure !== 'reject' &&
+      (verify.onFailure !== 'escalate' || !verify.replaySafe))
+  )
+    throw new Error(
+      'Verification requires a decision model, checks and a failure policy'
+    );
+  return fingerprint([verify.checks, verify.minProbability, verify.onFailure]);
+}
+
+export function decisionRouting<I extends AxGenIn, O extends AxGenOut>(
+  bindings: AxExecutionBindings<I, O>
+) {
+  const route = bindings.routing;
+  if (!route) return undefined;
+  const names = Object.keys(route.when).sort();
+  if (
+    !bindings.decisionModel ||
+    !names.length ||
+    names.some(
+      (name) => !bindings.models || !Object.hasOwn(bindings.models, name)
+    )
+  )
+    throw new Error(
+      'Routing requires a decision model and named model bindings'
+    );
+  return {
+    path: route.path,
+    names,
+    hash: fingerprint([route.when, route.minProbability]),
+  };
+}
+
 /** Validate a serialized artifact against the local graph and trusted services.
  * The source program and its default routing are never modified. */
 export function axApplyExecutionPlan<I extends AxGenIn, O extends AxGenOut>(
@@ -430,6 +491,10 @@ export function axApplyExecutionPlan<I extends AxGenIn, O extends AxGenOut>(
   if (plan.version !== 1 || fingerprint(logical) !== fingerprint(plan.logical))
     throw new Error('Execution plan version, revision or graph mismatch');
   const guard = bindings.escalation;
+  const verify = bindings.verification;
+  if (plan.verificationHash !== verificationHash(bindings))
+    throw new Error('Execution verification mismatch');
+  const decision = bindings.decisionModel;
   if (plan.guarded !== !!guard || (guard && guard.replaySafe !== true))
     throw new Error('Execution guard mismatch');
   const router = plan.physical.router;
@@ -452,7 +517,35 @@ export function axApplyExecutionPlan<I extends AxGenIn, O extends AxGenOut>(
       plan.constraints
     );
     const routes = bindRoutes(target, strategy, bindings);
-    return { target, routes, guarded: !!guard && !isOriginal(strategy) };
+    const alternate = new Map<string, typeof routes>();
+    if (strategy.routing) {
+      if (
+        !bindings.routing ||
+        fingerprint(decisionRouting(bindings)) !==
+          fingerprint(strategy.routing) ||
+        strategy.rewrite.kind !== 'original' ||
+        Object.keys(strategy.models).length ||
+        Object.keys(strategy.decisions).length
+      )
+        throw new Error('Execution routing mismatch');
+      for (const name of strategy.routing.names) {
+        alternate.set(
+          name,
+          bindRoutes(
+            target,
+            { ...original(), models: { [strategy.routing.path]: name } },
+            bindings
+          )
+        );
+      }
+    }
+    return {
+      target,
+      routes,
+      alternate,
+      guarded: !!guard && !isOriginal(strategy),
+      original: isOriginal(strategy),
+    };
   };
   const base = prepare(original());
   const fallback = prepare(plan.physical.default);
@@ -488,12 +581,56 @@ export function axApplyExecutionPlan<I extends AxGenIn, O extends AxGenOut>(
       },
     };
   }
+  function checkOptions(
+    options: Options | undefined,
+    path: string,
+    minProbability?: number
+  ) {
+    return {
+      abortSignal: mergeAbortSignals(
+        options?.abortSignal,
+        options?.control?.signal
+      ),
+      executionPath: path,
+      minProbability,
+      usageContext: options?.usageContext,
+      onRun: options?.onRun,
+      onProgress: options?.onProgress,
+    };
+  }
+  async function select(input: I, options?: Options) {
+    const selected = choose(input);
+    const routing = bindings.routing;
+    if (!selected.alternate.size || !decision || !routing) return selected;
+    const answers = await axDecisionChecks(
+      decision,
+      routing.query(input),
+      routing.when,
+      checkOptions(options, 'root/routing', routing.minProbability)
+    );
+    const matches = Object.entries(answers)
+      .flatMap(([name, answer]) =>
+        answer.status === 'answered' && answer.value
+          ? [{ name, probability: answer.probability }]
+          : []
+      )
+      .sort((a, b) => b.probability - a.probability);
+    const name =
+      matches[0]?.probability === matches[1]?.probability
+        ? undefined
+        : matches[0]?.name;
+    bindings.onRoute?.(name);
+    if (name === undefined) return base;
+    const routes = selected.alternate.get(name);
+    if (!routes) throw new Error('Unbound routing decision');
+    return { ...selected, routes };
+  }
   async function run(
     selected: typeof base,
     ai: Service,
     input: I,
     options?: Options
-  ) {
+  ): Promise<O> {
     const output = await selected.target.forward(
       ai,
       input,
@@ -501,20 +638,42 @@ export function axApplyExecutionPlan<I extends AxGenIn, O extends AxGenOut>(
     );
     options?.abortSignal?.throwIfAborted();
     options?.control?.signal.throwIfAborted();
-    if (selected.guarded && guard?.accept(input, output) !== true)
-      return program.forward(ai, input, optionsFor(base, options));
-    return output;
+    let rejected = selected.guarded && guard?.accept(input, output) !== true;
+    if (!rejected && verify && decision) {
+      const checks = await axDecisionChecks(
+        decision,
+        verify.evidence(input, output),
+        verify.checks,
+        checkOptions(options, 'root/verification', verify.minProbability)
+      );
+      rejected = Object.values(checks).some(
+        (answer) => answer.status !== 'answered' || !answer.value
+      );
+      if (rejected && (verify.onFailure === 'reject' || selected.original))
+        throw new Error('Output verification failed');
+    }
+    options?.abortSignal?.throwIfAborted();
+    options?.control?.signal.throwIfAborted();
+    if (!rejected) return output;
+    bindings.onEscalate?.();
+    // Only the original is eligible for a retry. It must pass the same
+    // verifier before any output is released, including during streaming.
+    return run(base, ai, input, options);
   }
   return {
-    forward: (ai: Service, input: I, options?: Options) =>
-      run(choose(input), ai, input, options),
+    forward: async (ai: Service, input: I, options?: Options) =>
+      run(await select(input, options), ai, input, options),
     async *streamingForward(
       ai: Service,
       input: I,
       options?: Options
     ): AxGenStreamingOut<O> {
-      const selected = choose(input);
-      if (selected.guarded || plan.constraints.requiredPaths?.length) {
+      const selected = await select(input, options);
+      if (
+        verify ||
+        selected.guarded ||
+        plan.constraints.requiredPaths?.length
+      ) {
         // A rejected draft must never escape, even for a streaming consumer.
         yield {
           version: 1,

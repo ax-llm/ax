@@ -6,21 +6,21 @@
       "type": "archive",
       "description": "Build or debug TypeScript LLM applications with @ax-llm/ax. Use for Ax providers, structured generation, signatures, agents and tools, memory, MCP, workflows, audio, and optimization.",
       "url": "ax-llm/skill.tar.gz",
-      "digest": "sha256:e2f5e55f180ff32fd3142b204187a9c0bfbb5a45c2cb5c311f5e5306b84c8fd1"
+      "digest": "sha256:8c312f50fc96f200a08774fa5b8bfd6abdc01957be36c1013ca295de32b027f0"
     },
     {
       "name": "ax-ai",
       "type": "archive",
       "description": "This skill helps an LLM generate correct AI provider setup and configuration code using @ax-llm/ax. Use when the user asks about ai(), providers, models, routing, adaptive balancing, presets, embeddings, batch audio with ai.transcribe() or ai.speak(), extended thinking, context caching, or mentions OpenAI/Anthropic/Google/Azure/DeepSeek/Baseten/Meta/Mistral/Cohere/Reka/Grok/Typesafe/Jev with @ax-llm/ax.",
       "url": "ax-ai/skill.tar.gz",
-      "digest": "sha256:b9bf5d876eb7f84802a6a210d42a036715d3cb6e1c73f8ba64dd589be7106561"
+      "digest": "sha256:4a8593007bfe05120874fed7242a6cf599deb51e08c0255558207a764d0de43f"
     },
     {
       "name": "ax-typesafe",
       "type": "skill-md",
       "description": "Use Typesafe Jev models with @ax-llm/ax in TypeScript. Covers images, box outputs, and boolean/class/rubric score signatures with decision evidence, value descriptions, provider trueThreshold, native Noul/Choice/Score questions, structured criteria, probability-based decisions, and explicit hybrid generation.",
       "url": "ax-typesafe/SKILL.md",
-      "digest": "sha256:e213efc8cfc1fecc9ed85db8dda493fc3e7748bd420cca5935f635aeb0266216"
+      "digest": "sha256:bc918d352ff8ab14f667c62200c7890d47c072426329ddf647c00a962ffb6973"
     },
     {
       "name": "ax-audio",
@@ -34,14 +34,14 @@
       "type": "archive",
       "description": "This skill helps an LLM generate correct DSPy signature code using @ax-llm/ax. Use when the user asks about signatures, s(), f(), field types, string syntax, fluent builder API, validation constraints, or type-safe inputs/outputs.",
       "url": "ax-signature/skill.tar.gz",
-      "digest": "sha256:2d31d96a6aeda461a0111692df3cc797a193361a29ffc8fe22cd80e30c1f1005"
+      "digest": "sha256:bd4bd88913b0441c9f144c4a5a31fafe571cff0e6d8e692eab7e4f6d6a293080"
     },
     {
       "name": "ax-gen",
       "type": "archive",
       "description": "This skill helps an LLM generate correct AxGen code using @ax-llm/ax. Use when the user asks about ax(), AxGen, generators, forward(), streamingForward(), validation, assertions, streaming assertions, field processors, step hooks, self-tuning, or structured outputs. For MCP clients, transports, prompts, resources, tasks, subscriptions, or authentication use ax-mcp alongside this skill.",
       "url": "ax-gen/skill.tar.gz",
-      "digest": "sha256:327283a60be5c9b0a3a2774c2f28c3a92002f0d167bc2facc0efe7cb591fa819"
+      "digest": "sha256:5d86b0e1ca1af3752c379caa89dade99a08098345a1b280ca940e5326bcc5396"
     },
     {
       "name": "ax-mcp",
@@ -55,14 +55,14 @@
       "type": "archive",
       "description": "This skill helps an LLM generate correct AxFlow workflow code using @ax-llm/ax. Use when the user asks about flow(), AxFlow, workflow orchestration, parallel execution, DAG workflows, conditional routing, map/reduce patterns, or multi-node AI pipelines.",
       "url": "ax-flow/skill.tar.gz",
-      "digest": "sha256:ffe832f1a68eca0bb5fc647a95855b21f6e576e44706c81826f7aa6cfb965535"
+      "digest": "sha256:8465a64a797d407763b87f5c024ffb6fc6804b3d6cc7137b88908143ee38e26e"
     },
     {
       "name": "ax-agent",
       "type": "skill-md",
       "description": "This skill helps an LLM generate correct core AxAgent code using @ax-llm/ax. Use when the user asks about agent(), child agents, namespaced functions, discovery mode, clarification, bubbleErrors, host-side final/clarification protocol, or ordinary agent runtime behavior. For MCP clients, native runtime modules, subscriptions, tasks, or authentication use ax-mcp alongside this skill. For RLM/code-runtime work use ax-agent-rlm; for callbacks and telemetry use ax-agent-observability; for recall/memory/skill loading use ax-agent-memory-skills; for agent.optimize(...) use ax-agent-optimize.",
       "url": "ax-agent/SKILL.md",
-      "digest": "sha256:26d4a1118d06b77d4d7c81488889bf8ccbaed5fd9ff1fbf1eac7f2e1fc92c58c"
+      "digest": "sha256:0c9af5a2108215446fdd9dab3278be61f47314f62433a90bc5706c21c4d02d71"
     },
     {
       "name": "ax-agent-rlm",
@@ -76,7 +76,7 @@
       "type": "skill-md",
       "description": "This skill helps an LLM generate correct AxAgent memory retrieval, context-map, and dynamic skill-loading code using @ax-llm/ax. Use when the user asks about contextMap, AxAgentContextMap, onMemoriesSearch, memoriesCatalog, recall(...), inputs.memories, onLoadedMemories, onUsedMemories, onSkillsSearch, skillsCatalog, AxAgentCatalogSkill, discover({ skills }), onLoadedSkills, onUsedSkills, preloaded skills, preloading memories at forward time, relevanceRanking hints, loaded memory/skill IDs, or carrying memories across forward() calls.",
       "url": "ax-agent-memory-skills/SKILL.md",
-      "digest": "sha256:90e42fdc91ec581ed41dc6bec5a77c6a742378aa71c4d5fa68a7d030c4ce7791"
+      "digest": "sha256:8a4905e562abc37f79b61fe3acdcf01f915d47681bafa42dbf57cc873f78af9e"
     },
     {
       "name": "ax-agent-observability",
@@ -90,7 +90,7 @@
       "type": "skill-md",
       "description": "This skill helps an LLM generate correct AxAgent tuning and evaluation code using @ax-llm/ax. Use when the user asks about agent.optimize(...), judgeOptions, eval datasets, optimization targets, saved optimizedProgram artifacts, or agent optimization guidance.",
       "url": "ax-agent-optimize/SKILL.md",
-      "digest": "sha256:f68a7f005ccc32749ba60df92849886cd240cf2988941dae84263db429f9ef59"
+      "digest": "sha256:b4257ed3fdad23f64f47d599c692c55cb8a0cdc413d62c54e4b4dd51f3f9ddb5"
     },
     {
       "name": "ax-agent-context",

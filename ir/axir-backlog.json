@@ -4828,6 +4828,57 @@
       "verification": null
     },
     {
+      "id": "axir-2026-12-15-rerank-agent-hints-with-an-optional-decision-model",
+      "status": "open",
+      "title": "Rerank agent hints with an optional decision model",
+      "createdAt": "2026-12-15",
+      "sourcePR": null,
+      "sourceCommit": "8b98021b7131dd48bb5939c5072375cea03257c9",
+      "tsPaths": [
+        "src/ax/agent/AxAgent.ts",
+        "src/ax/agent/agentInternal/actorLoop.ts",
+        "src/ax/agent/agentInternal/decisionRanking.ts",
+        "src/ax/agent/agentInternal/agentOptimizeTypes.ts",
+        "src/ax/agent/agentInternal/initialization.ts",
+        "src/ax/agent/agentInternal/relevanceRanker.ts"
+      ],
+      "portableSurface": "axagent",
+      "impact": "Share one advisory decision model for catalog and namespace relevance, narrow tools inside shortlisted namespaces, count usage, preserve local fallback on timeout and propagate cancellation and denials.",
+      "suggestedAxirWork": [
+        "Add or update the TS-derived conformance fixture.",
+        "Update AxIR/Core or descriptor data to match the portable TS behavior.",
+        "Run npm run axir:conformance:check and npm run test:axir."
+      ],
+      "completedAt": null,
+      "completedByCommit": null,
+      "verification": null
+    },
+    {
+      "id": "axir-2026-12-15-score-decision-checks-for-routing-and-verified-escalation",
+      "status": "open",
+      "title": "Score decision checks for routing and verified escalation",
+      "createdAt": "2026-12-15",
+      "sourcePR": null,
+      "sourceCommit": "8b98021b7131dd48bb5939c5072375cea03257c9",
+      "tsPaths": [
+        "src/ax/flow/decisions.ts",
+        "src/ax/flow/decisions.test.ts",
+        "src/ax/flow/index.ts",
+        "src/ax/flow/executionPlan.ts",
+        "src/ax/flow/optimization.ts"
+      ],
+      "portableSurface": "axflow",
+      "impact": "Batch evidence checks, rerank document previews, compare allowlisted routes, account for decision usage, block failed checks and recheck a single replay-safe escalation before delivery.",
+      "suggestedAxirWork": [
+        "Add or update the TS-derived conformance fixture.",
+        "Update AxIR/Core or descriptor data to match the portable TS behavior.",
+        "Run npm run axir:conformance:check and npm run test:axir."
+      ],
+      "completedAt": null,
+      "completedByCommit": null,
+      "verification": null
+    },
+    {
       "id": "axir-2026-12-15-stream-axagent-through-the-shared-stage-graph",
       "status": "open",
       "title": "Stream AxAgent through the shared stage graph",

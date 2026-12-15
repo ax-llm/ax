@@ -28,6 +28,8 @@ guide:
       body: "By default, a refusal raises `AxDecisionRefusalError`. The demo uses `refusal return` so the app can check `status` first. Only an answered ticket can pass the cutoff. A refusal goes straight to review."
     - title: "Route the work in AxFlow."
       body: "Set `decisionModel` to route compatible questions to a specialist. Keep `reply:string` in a separate step. If you ask for prose alongside the decision, the main model handles both. [Explore routing in six languages](/typescript/subsystems/flow/#automatic-decision-routing-typescript)."
+    - title: "Check a draft against its source."
+      body: "A receipt says CAD 42. A draft says USD 42. Ask separately whether the amount and currency match. A failing check can block the draft or trigger one verified retry. [Try the invoice example](/typescript/examples/flows/#rerank-documents-and-verify-extracted-fields)."
   experiment: "What does one fewer false alarm cost?"
   setup: "Each row shows a reviewed ticket and its original probability of damage. Start at 0.70, then try 0.77. Watch which tickets move to the review queue."
   insight: "At 0.70 the app flags three tickets, including an intact package at 0.76. At 0.77 the false alarm disappears, but the damaged package at 0.72 also goes to a person. The queue grows from three tickets to five."

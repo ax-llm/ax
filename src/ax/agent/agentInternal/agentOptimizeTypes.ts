@@ -327,6 +327,10 @@ export type AxAgentOptions<IN extends AxGenIn = AxGenIn> = Omit<
    */
   directResponse?: import('../config.js').AxAgentDirectResponse;
 
+  /** Optional decision service for bounded module, skill and memory hints.
+   * Only task text and catalog previews are sent. No tool is invoked. */
+  decisionModel?: Readonly<AxAIService> | false;
+
   /**
    * Advisory local relevance ranker — ON by default (set `false` to opt out).
    * Enabled by default since its A/B gate passed (substance-judged,
@@ -344,7 +348,9 @@ export type AxAgentOptions<IN extends AxGenIn = AxGenIn> = Omit<
    * and the model may still choose anything. Pass an object to tune `topK`
    * (default 3) / `minScore` (default 0.08).
    */
-  relevanceRanking?: boolean | { topK?: number; minScore?: number };
+  relevanceRanking?:
+    | boolean
+    | { topK?: number; minScore?: number; decisionTimeoutMs?: number };
 
   /**
    * Optional skills search callback. When set, the executor runtime gains a

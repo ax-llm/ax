@@ -206,6 +206,7 @@ export function initializeAgentInternal(
     functionDiscovery: _fd,
     autoUpgrade: _au,
     directResponse: _drs,
+    decisionModel: _decision,
     relevanceRanking: _rr,
     skills: _sk,
     skillsCatalog: _skc,
