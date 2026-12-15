@@ -66,15 +66,17 @@ In TypeScript, budget for discovery, reads, retries and completion. If the execu
 
 Test both a one-page job and a job long enough to cross a checkpoint. Record the arguments sent to each tool, count committed writes and verify the answer independently. A correct total can hide a repeated request.
 
+## Preload context before the first turn
+
+If an agent keeps spending its first turns looking up the same guide, account credit and ledger schema, try the [TypeScript context selection example](/typescript/examples/long-agents/context-selection/). Pass one decision service as `decisionOptions: { ai: selector }`. The selector can load a namespace index, individual function contracts, skill guides and memories before Luna starts. Loading docs never runs a tool. Luna can still discover anything missing.
+
+This is opt-in. The service receives short task text, catalog descriptions and excerpts from static memories. AxAgent makes at most one selection request per run and counts it against `maxSubAgentCalls`. Later turns keep ordinary discovery and adaptive context management. On self-contained tasks the extra request can cost more time than it saves.
+
 ## Choose who makes the decision
 
 Start with one model. Compute totals in code and give the responder the original wording of any notice, including exceptions such as “unless already approved.” In TypeScript, set `responderOptions: { ai: jev }` to opt into Jev for a supported final signature such as `escalate:boolean`. If the decision authorizes an action, check it before the tool runs. The responder runs after the action.
 
 The [TypeScript decision example](/typescript/examples/short-agents/decision-responder/) uses Luna alone by default. Pass `--with-jev` and set `TYPESAFE_API_KEY` to compare the same task with a Jev responder.
-
-For repeated decisions during a TypeScript run, set `decisionOptions: { ai: decisionAI }`. Both actors can then call `llmDecide({ items, question, choices })` and get one label per item in order. Omit `choices` for booleans. The decision service receives the records the actor selects. Each batch of up to 64 records uses one slot from the same budget as `llmQuery`.
-
-The [batch ticket example](/typescript/examples/long-agents/batch-decisions/) compares Luna alone, `--with-jev` and `--with-jev --review`. Optional `reviewBelow` sends uncertain records back to the current actor's model for a second pass. Each review uses another slot. Tune the threshold with labeled examples and measure end-to-end time, especially on small batches. Confidence can change with record order. Keep final approval checks in application code.
 
 ## Clarification And Resume
 

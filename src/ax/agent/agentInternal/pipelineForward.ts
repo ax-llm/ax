@@ -37,6 +37,10 @@ import {
   buildContextFieldPromptInlineValue,
   fieldAcceptsStringPreview,
 } from '../runtime.js';
+import type {
+  AxAgentForwardOptions,
+  AxAgentStreamingForwardOptions,
+} from './agentOptimizeTypes.js';
 import type { AxAgentClarification } from './agentStateTypes.js';
 import { AxAgentClarificationError } from './agentStateTypes.js';
 import { transcribeAgentAudioInputs } from './audioInputs.js';
@@ -804,10 +808,7 @@ async function openPipeline<
   ai: T,
   values: IN,
   options:
-    | Readonly<
-        | AxProgramForwardOptionsWithModels<T>
-        | AxProgramStreamingForwardOptionsWithModels<T>
-      >
+    | Readonly<AxAgentForwardOptions<T> | AxAgentStreamingForwardOptions<T>>
     | undefined,
   streaming: boolean
 ) {
@@ -838,6 +839,13 @@ async function openPipeline<
     );
     p._syncContextMapPrompt?.();
     const session = beginPipelineSharedSession(p);
+    if (p.options?.decisionOptions) {
+      // Keep executor-only presets out of automatic distiller searches.
+      session.executorSkillIds = new Set([
+        ...p.executor.currentSkillsPromptState.loaded.keys(),
+        ...(options?.skills ?? []).map((skill) => skill.id ?? skill.name),
+      ]);
+    }
     return {
       state: {
         agentValues,

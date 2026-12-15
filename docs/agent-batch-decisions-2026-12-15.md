@@ -1,10 +1,10 @@
 # AxAgent batch decision audit, December 15, 2026
 
-**Keep the decision helper opt-in.** Jev cut median elapsed time for repeated classifications in this sample. Luna alone made fewer errors. Adding a second look at low-confidence labels recovered some accuracy and used up the time saved.
+This historical audit tested a retired actor helper at commit `fb29bacbd`. See that revision for the original benchmark and the [context selection comparison](agent-context-selection-2026-12-15.md) for the current approach. Jev cut median elapsed time for repeated classifications in this sample. Luna alone made fewer errors. Adding a second look at low-confidence labels recovered some accuracy and used up the time saved.
 
 ## Full-agent comparison
 
-The [benchmark](../tools/agentbench/README.md#batch-decisions) sent the same task to GPT-6 Luna in all three configurations. Each 64-record job read eight pages, classified each record, saved the ordered labels exactly once and reported the receipt count. The actor chose its own code, question and labels. No task instructed it to use Jev. All tools and [records](../tools/agentbench/batch-tickets.json) were synthetic. The model calls were live.
+The benchmark sent the same task to GPT-6 Luna in all three configurations. Each 64-record job read eight pages, classified each record, saved the ordered labels exactly once and reported the receipt count. The actor chose its own code, question and labels. No task instructed it to use Jev. All tools and [records](../tools/agentbench/batch-tickets.json) were synthetic. The model calls were live.
 
 | Configuration offered to Luna | Correct labels | Jobs with all labels right | Median elapsed | Luna output tokens | Jev input tokens |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -46,8 +46,8 @@ The routine sample contains two orderings each of 64 tickets and 64 notices. The
 
 ### Identical questions and label definitions
 
-Calling `llmDecide` directly removed variation in the actor's code and decision prompts. Both services got 254/256 routine labels correct. On the harder tickets Jev got 92/96 and OpenAI Decisions got 89/96. Across the seven requests per provider the median API time was 124 ms for Jev and 419 ms for OpenAI Decisions. These probes reused HTTP connections.
+Calling the old helper directly removed variation in the actor's code and decision prompts. Both services got 254/256 routine labels correct. On the harder tickets Jev got 92/96 and OpenAI Decisions got 89/96. Across the seven requests per provider the median API time was 124 ms for Jev and 419 ms for OpenAI Decisions. These probes reused HTTP connections.
 
 In those calls a 0.95 cutoff would have flagged 30 of 352 Jev labels and 113 of 352 OpenAI labels. In separate live runs with review enabled, Jev returned 351/352 correct across all seven batches. OpenAI Decisions returned 287/288 correct across six completed batches. It refused one ambiguous notice in the seventh batch, so the helper withheld all 64 labels. The same request failed again on retry. A refusal needs an explicit application policy. Confidence review alone cannot handle it.
 
-[Run the comparisons](../tools/agentbench/README.md#compare-openai-decisions-with-jev) or inspect the [per-run data](evaluations/agent-openai-decisions-2026-12-15.csv). The `agent` rows measure the full workflow. The `fixed`, `review` and `retry` rows are direct probes. `decisions` and `generations` count provider calls, `below95` counts low-confidence labels, and `bad` lists original zero-based record indices. A blank score with an error means the batch did not return labels.
+Inspect the [per-run data](evaluations/agent-openai-decisions-2026-12-15.csv). The `agent` rows measure the full workflow. The `fixed`, `review` and `retry` rows are direct probes. `decisions` and `generations` count provider calls, `below95` counts low-confidence labels, and `bad` lists original zero-based record indices. A blank score with an error means the batch did not return labels.

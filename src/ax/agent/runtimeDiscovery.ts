@@ -66,6 +66,11 @@ export function stripSchemaProperties(
   };
 }
 
+export type DiscoveryCatalog = {
+  functions: Map<string, DiscoveryCallableMeta>;
+  modules: Map<string, string[]>;
+};
+
 export type DiscoveryCallableMeta = {
   resultPolicy?: 'inspect' | 'data';
   module: string;

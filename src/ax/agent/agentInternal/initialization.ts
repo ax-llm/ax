@@ -20,7 +20,6 @@ import {
   toCamelCase,
 } from '../runtimeDiscovery.js';
 import { createCatalogMemoriesSearch } from './memoriesHelpers.js';
-import { validateDecisionOptions } from './runtimeDecision.js';
 import {
   createCatalogSkillsSearch,
   createMutableSkillsPromptState,
@@ -139,8 +138,11 @@ export function initializeAgentInternal(
     ingestSkillResults(s.currentSkillsPromptState, s.presetSkills);
   }
   s.debug = debug;
-  if (options.decisionOptions !== undefined)
-    validateDecisionOptions(options.decisionOptions);
+  if (
+    options.decisionOptions !== undefined &&
+    typeof options.decisionOptions?.ai?.chat !== 'function'
+  )
+    throw new Error('decisionOptions.ai must be an AI service.');
   s.options = options;
   s.contextMapText =
     typeof contextMapText === 'string' && contextMapText.trim()

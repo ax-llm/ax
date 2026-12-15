@@ -27,7 +27,14 @@ A Boolean output alone does not opt an AxAgent into Jev. In TypeScript, set
 and you want Jev to make that decision. Forward-time model settings stay with
 the primary service. Configure a different service on its own stage.
 
-- For repeated independent decisions inside the TypeScript runtime, opt into `decisionOptions: { ai: decisionAI }`. This exposes `llmDecide({ items, question, choices? })` to both actors. See `ax-agent-rlm` for batching, confidence review and shared budget rules.
+For discovery-heavy tasks in TypeScript, pass one optional service as
+`decisionOptions: { ai: selector }` on `agent(...)`. Either a Typesafe/Jev
+service or an OpenAI Decisions service can select initial skills, memories,
+namespace indexes and callable docs once per forward. Luna still writes code and answers.
+The option is independent of `responderOptions` and `axGlobals.decisionModel`.
+Omit it for self-contained tasks to avoid an extra call.
+See the [runnable example](https://github.com/ax-llm/ax/blob/main/src/examples/typescript/long-agents/context-selection.ts).
+
 - Supply the original notice, including exceptions and negations, when the responder needs to interpret wording. Calculate sums and counts in code.
 - If a decision gates a write, make and enforce that decision in the application before dispatch. A final responder cannot undo an earlier action.
 - When the TypeScript executor reaches `maxTurns` without finishing, handle `AxAgentTurnLimitError`. Inspect `getState()` and check any external effects before resuming. An incomplete run gives no clearance to proceed.
@@ -189,8 +196,6 @@ inspectRuntime
 discover
 recall
 ```
-
-The name `llmDecide` is also reserved when `decisionOptions` is set.
 
 Pick any other lowercase identifier such as `utils`, `kb`, `tools`, `team`, or `db`.
 

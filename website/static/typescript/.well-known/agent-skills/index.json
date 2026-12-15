@@ -6,7 +6,7 @@
       "type": "archive",
       "description": "Build or debug TypeScript LLM applications with @ax-llm/ax. Use for Ax providers, structured generation, signatures, agents and tools, memory, MCP, workflows, audio, and optimization.",
       "url": "ax-llm/skill.tar.gz",
-      "digest": "sha256:6f90f1cc6990b9cdda1ffa496fc85962c98af8475bdf88f9a8f0da6794f24168"
+      "digest": "sha256:bfe0060e43b8e7d3045671ba004950546913d5a5ab77485962798e51623ae27f"
     },
     {
       "name": "ax-ai",
@@ -62,28 +62,28 @@
       "type": "skill-md",
       "description": "This skill helps an LLM generate correct core AxAgent code using @ax-llm/ax. Use when the user asks about agent(), child agents, namespaced functions, discovery mode, clarification, bubbleErrors, host-side final/clarification protocol, or ordinary agent runtime behavior. For MCP clients, native runtime modules, subscriptions, tasks, or authentication use ax-mcp alongside this skill. For RLM/code-runtime work use ax-agent-rlm; for callbacks and telemetry use ax-agent-observability; for recall/memory/skill loading use ax-agent-memory-skills; for agent.optimize(...) use ax-agent-optimize.",
       "url": "ax-agent/SKILL.md",
-      "digest": "sha256:1d364b39d7975e1ec2ac2a2d395b7e7c3e85ab74d489ba7db9d63ea7e08e27f5"
+      "digest": "sha256:4a4fb7d755472c9d539cb7465c8a3cddd63bd1dc46f1da9dc48e8b1c083adc81"
     },
     {
       "name": "ax-agent-rlm",
       "type": "skill-md",
       "description": "This skill helps an LLM generate correct AxAgent RLM/runtime code using @ax-llm/ax. Use when the user asks about RLM code execution, AxJSRuntime, contextFields, contextPolicy, liveRuntimeState, stage prompt controls, executorModelPolicy, maxRuntimeChars, agent.test(...), llmQuery(...), recursionOptions, or long-running agent runtime behavior.",
       "url": "ax-agent-rlm/SKILL.md",
-      "digest": "sha256:d71ebb062ca1539d49589a0d5bf9b84530dab7996badbde732d03fdbf34f351e"
+      "digest": "sha256:86687582eaef7e3d554444ded006a8a28afaddd862f93cccc53c171d08370a40"
     },
     {
       "name": "ax-agent-memory-skills",
       "type": "skill-md",
       "description": "This skill helps an LLM generate correct AxAgent memory retrieval, context-map, and dynamic skill-loading code using @ax-llm/ax. Use when the user asks about contextMap, AxAgentContextMap, onMemoriesSearch, memoriesCatalog, recall(...), inputs.memories, onLoadedMemories, onUsedMemories, onSkillsSearch, skillsCatalog, AxAgentCatalogSkill, discover({ skills }), onLoadedSkills, onUsedSkills, preloaded skills, preloading memories at forward time, relevanceRanking hints, loaded memory/skill IDs, or carrying memories across forward() calls.",
       "url": "ax-agent-memory-skills/SKILL.md",
-      "digest": "sha256:90e42fdc91ec581ed41dc6bec5a77c6a742378aa71c4d5fa68a7d030c4ce7791"
+      "digest": "sha256:f11121f6031c5e346b085f3b9788f68c1d86bda6ee4044396a1610eedc9f8b72"
     },
     {
       "name": "ax-agent-observability",
       "type": "skill-md",
       "description": "This skill helps an LLM generate correct AxAgent observability code using @ax-llm/ax. Use when the user asks about axGlobals.onUsage, usageContext, stageIdentity, onTurnRecord, turn records for training, promptLayout append, getReplyContract, per-stage model routing, centralized or multi-tenant usage accounting, actorTurnCallback, onContextEvent, agentStatusCallback, onFunctionCall, reportSuccess, reportFailure, getChatLog(), getUsage(), resetUsage(), debug traces, progress updates, or telemetry for AxAgent runs.",
       "url": "ax-agent-observability/SKILL.md",
-      "digest": "sha256:3fdc736eee495bfb4ae452fd4d7fa6f75a8c00f9ce85f909b03d04fdc8a41b82"
+      "digest": "sha256:7916e977ce412280634c2b12d8b0497cde3ed881d484fb6bb974aa9e34695abc"
     },
     {
       "name": "ax-agent-optimize",

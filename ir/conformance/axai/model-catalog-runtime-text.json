@@ -1296,8 +1296,8 @@
         "isDynamic": false,
         "models": [
           {
-            "cacheReadTokenCostPer1M": 0,
-            "cacheWriteTokenCostPer1M": 0,
+            "cacheReadTokenCostPer1M": 0.01,
+            "cacheWriteTokenCostPer1M": 0.125,
             "capabilities": {
               "audioInput": false,
               "audioOutput": false,

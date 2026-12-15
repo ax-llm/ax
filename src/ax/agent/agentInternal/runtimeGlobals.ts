@@ -13,6 +13,7 @@ import { serializeForEval } from '../optimize.js';
 import { DISCOVERY_DISCOVER_NAME, MEMORIES_LOAD_NAME } from '../runtime.js';
 import {
   type DiscoveryCallableMeta,
+  type DiscoveryCatalog,
   normalizeAndSortDiscoveryFunctionIdentifiers,
   normalizeDiscoveryStringInput,
   renderDiscoveryFunctionDefinitionsMarkdown,
@@ -340,7 +341,8 @@ export function buildRuntimeGlobals(
     import('../../ai/types.js').AxAIServiceOptions,
     'control' | 'executionPath' | 'usageContext'
   >,
-  observations?: TurnObservations
+  observations?: TurnObservations,
+  catalog?: DiscoveryCatalog
 ): Record<string, unknown> {
   const fireInternal = async (
     name: string,
@@ -358,8 +360,9 @@ export function buildRuntimeGlobals(
   };
   const s = self as any;
   const globals: Record<string, unknown> = {};
-  const callableLookup = new Map<string, DiscoveryCallableMeta>();
-  const moduleLookup = new Map<string, string[]>();
+  const callableLookup =
+    catalog?.functions ?? new Map<string, DiscoveryCallableMeta>();
+  const moduleLookup = catalog?.modules ?? new Map<string, string[]>();
   const moduleMetaLookup = new Map<string, AxAgentFunctionModuleMeta>();
   const batchFunctions = new Map<
     string,

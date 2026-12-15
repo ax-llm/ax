@@ -560,7 +560,6 @@ export function axBuildDistillerDefinition(
     isJavaScriptRuntime?: boolean;
     formatCallable?: AxCodeRuntime['formatCallable'];
     hasInspectRuntime?: boolean;
-    hasLlmDecide?: boolean;
     hasLiveRuntimeState?: boolean;
     hasCompressedActionReplay?: boolean;
     /** Enables tool discovery (`discover`) in the prompt. */
@@ -675,7 +674,6 @@ export function axBuildDistillerDefinition(
         {
           observationBoundaries,
           hasInspectRuntime: Boolean(options.hasInspectRuntime),
-          hasLlmDecide: Boolean(options.hasLlmDecide),
           discoveryMode,
           skillsMode: Boolean(
             options.skillsDiscoveryMode ?? options.skillsMode
@@ -776,7 +774,6 @@ export function axBuildExecutorDefinition(
     isJavaScriptRuntime?: boolean;
     formatCallable?: AxCodeRuntime['formatCallable'];
     hasInspectRuntime?: boolean;
-    hasLlmDecide?: boolean;
     hasLiveRuntimeState?: boolean;
     hasCompressedActionReplay?: boolean;
     llmQueryPromptMode?: 'simple';
@@ -898,7 +895,6 @@ export function axBuildExecutorDefinition(
         {
           observationBoundaries,
           hasInspectRuntime: Boolean(options.hasInspectRuntime),
-          hasLlmDecide: Boolean(options.hasLlmDecide),
           hasAgentStatusCallback: Boolean(options.hasAgentStatusCallback),
           discoveryMode,
           skillsMode: Boolean(

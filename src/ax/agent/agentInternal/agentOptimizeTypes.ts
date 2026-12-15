@@ -456,7 +456,7 @@ export type AxAgentOptions<IN extends AxGenIn = AxGenIn> = Omit<
 
   /** Code runtime for the REPL loop (default: AxJSRuntime). */
   runtime?: import('../rlm.js').AxCodeRuntime;
-  /** Shared cap for llmQuery calls, llmDecide batches and reviews (default: 100). */
+  /** Shared cap for llmQuery calls and internal context selections (default: 100). */
   maxSubAgentCalls?: number;
   /** Maximum parallel llmQuery calls in batched mode (default: 8). */
   maxBatchedLlmQueryConcurrency?: number;
@@ -534,19 +534,12 @@ export type AxAgentOptions<IN extends AxGenIn = AxGenIn> = Omit<
    */
   recursionOptions?: AxAgentRecursionOptions;
   /**
-   * Opt in to llmDecide({ items, question, choices? }) in both runtime stages.
-   * The actor may send selected items to this service. Each batch and each
-   * optional review uses one slot from maxSubAgentCalls.
+   * Opt in to preloading skills, memories and tool documentation. At most once
+   * per forward this service receives bounded task text, catalog metadata and
+   * short memory excerpts. Selection consumes one maxSubAgentCalls slot.
+   * Manual discovery stays available throughout the run.
    */
-  decisionOptions?: Readonly<{
-    ai: Readonly<AxAIService>;
-    /** Maximum records per request (1–64, default 64). */
-    batchSize?: number;
-    /** Ask the stage AI to review native confidence below this value (0–1).
-     * Uses the selected probability if native confidence is absent.
-     * Omit to disable review. */
-    reviewBelow?: number;
-  }>;
+  decisionOptions?: Readonly<{ ai: Readonly<AxAIService> }>;
   /**
    * Forward options for the **context distiller** stage. Configures the
    * REPL/turn loop and forward-to-LLM options for the context-understanding

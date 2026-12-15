@@ -35,7 +35,11 @@ import {
   mergeUsedMemoryResults,
   rankCatalogMemories,
 } from './memoriesHelpers.js';
-import { buildModuleRankInputs, rankModules } from './relevanceRanker.js';
+import {
+  buildModuleRankInputs,
+  contextTask,
+  rankModules,
+} from './relevanceRanker.js';
 import type { AxAgentSharedRuntimeSession } from './sharedSession.js';
 import {
   ingestSkillResults,
@@ -139,20 +143,7 @@ export async function runActorLoop<IN extends AxGenIn>(
   // they never affect the prompt cache.
   s._relevanceHintsForTurn = {};
   if (stagePolicy.seesRelevanceHints && s.relevanceHintsEnabled) {
-    // Rank against the user's task signal: the original non-context inputs plus
-    // the distiller's expanded request. Exclude distilledContext (bulky
-    // evidence) and memories (already-loaded facts) so they don't dilute it.
-    const nonContextValues = inputState.getNonContextValues();
-    const rankTask = Object.entries(nonContextValues)
-      .filter(
-        ([key, value]) =>
-          typeof value === 'string' &&
-          key !== 'distilledContextSummary' &&
-          key !== 'contextMetadata' &&
-          key !== 'memories'
-      )
-      .map(([, value]) => value as string)
-      .join(' ');
+    const rankTask = contextTask(inputState.getNonContextValues());
     if (s.moduleHintEnabled) {
       const ranked = rankModules(
         rankTask,

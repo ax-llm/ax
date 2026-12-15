@@ -180,7 +180,7 @@ describe('OpenAI Decisions adapter', () => {
       ).toThrow('invalid probability');
     }
   );
-  it('normalizes full token details and keeps Decisions cache/output prices free', async () => {
+  it('charges Luna cache reads and writes and keeps Decisions output free', async () => {
     const llm = ai({
       name: 'openai-decisions',
       apiKey: 'key',
@@ -204,7 +204,10 @@ describe('OpenAI Decisions adapter', () => {
       totalTokens: 23,
       reasoningTokens: 0,
     });
-    expect(llm.getEstimatedCost(response.modelUsage)).toBeCloseTo(0.000001, 10);
+    expect(llm.getEstimatedCost(response.modelUsage)).toBeCloseTo(
+      (10 * 0.1 + 8 * 0.01 + 2 * 0.125) / 1_000_000,
+      10
+    );
   });
   it('preserves inline image evidence and system/history text in a user message', async () => {
     const fetch = vi.fn(async () => json(result([pAnswer])));
