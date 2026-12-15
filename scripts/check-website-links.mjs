@@ -771,6 +771,65 @@ function collectQualityFailures(rel, html, failures) {
   const product = products.find(
     (id) => rel === `building-blocks/${id}/index.html`
   );
+  if (rel === 'index.html' || product === 'workflows') {
+    if (
+      !html.includes('data-return-story') ||
+      !html.includes('data-return-offer') ||
+      !html.includes('data-return-review') ||
+      html.includes('data-plan-chart') ||
+      html.includes('data-replay') ||
+      html.includes('flow-measurements.json')
+    ) {
+      failures.push(
+        `${rel}: keep the returns example separate from measurements`
+      );
+    }
+    for (const id of ['complete', 'missing-id', 'exception']) {
+      if (!hasAttributeValue(html, 'button', 'id', `case-${id}`))
+        failures.push(`${rel}: missing sample return ${id}`);
+    }
+  }
+  if (rel === 'building-blocks/workflows/benchmark/index.html') {
+    for (const hook of [
+      'data-plan-chart',
+      '/flow-measurements.json',
+      'root/executor',
+      'Luna + Jev',
+      'Luna + OpenAI Decisions',
+    ]) {
+      if (!html.includes(hook))
+        failures.push(`${rel} missing workflow measurement ${hook}`);
+    }
+    for (const i of ['0', '1', '2']) {
+      if (
+        !hasAttributeValue(html, 'button', 'data-plan-filter', i) ||
+        !hasAttributeValue(html, 'div', 'data-plan-view', i)
+      ) {
+        failures.push(`${rel}: missing benchmark results for filter ${i}`);
+      }
+    }
+  }
+  if (rel === 'building-blocks/workflows/examples/index.html') {
+    for (const i of ['0', '1', '2']) {
+      if (
+        !hasAttributeValue(html, 'input', 'value', i) ||
+        !hasAttributeValue(html, 'div', 'data-policy', i)
+      ) {
+        failures.push(`${rel}: missing replay for rule ${i}`);
+      }
+    }
+    if (
+      countOccurrences(html, 'data-route=') !== 24 ||
+      !html.includes('Cost per resolution') ||
+      !html.includes('/typescript/subsystems/flow/#compare-rules-and-models') ||
+      !hasAttributeValue(html, 'figure', 'data-svg', 'flow-mermaid') ||
+      !html.includes('%%ax triage')
+    ) {
+      failures.push(
+        `${rel}: incomplete workflow replay, comparison or diagram`
+      );
+    }
+  }
   if (product) {
     if (
       !hasAttributeValue(html, 'section', 'data-lab', product) ||
@@ -798,42 +857,20 @@ function collectQualityFailures(rel, html, failures) {
       `/products/${product}.webp`,
       '/svg/',
       'product-next',
-      'ticket-example',
+      product === 'workflows' ? 'data-return-story' : 'ticket-example',
       'How to test it',
       'API reference',
       'runnable examples',
     ]) {
       if (!html.includes(item)) failures.push(`${rel}: missing ${item}`);
     }
-    if (product === 'workflows') {
-      for (const hook of [
-        'data-plan-chart',
-        '/flow-measurements.json',
-        'root/executor',
-        'Luna + Jev',
-        'Luna + OpenAI Decisions',
-      ]) {
-        if (!html.includes(hook))
-          failures.push(`${rel} missing workflow measurement ${hook}`);
-      }
-      for (const i of ['0', '1', '2']) {
-        if (
-          !hasAttributeValue(html, 'input', 'value', i) ||
-          !hasAttributeValue(html, 'button', 'data-plan-filter', i) ||
-          !hasAttributeValue(html, 'div', 'data-plan-view', i) ||
-          !hasAttributeValue(html, 'div', 'data-policy', i)
-        ) {
-          failures.push(`${rel}: missing rule or results for replay ${i}`);
-        }
-      }
-      if (
-        countOccurrences(html, 'data-route=') !== 24 ||
-        !html.includes('Cost per resolution') ||
-        !html.includes('/typescript/subsystems/flow/#compare-rules-and-models')
-      ) {
-        failures.push(`${rel}: incomplete AxFlow replay or model comparison`);
-      }
-    }
+    if (
+      product === 'workflows' &&
+      (!html.includes('data-return-window') ||
+        !html.includes('/building-blocks/workflows/benchmark/') ||
+        !html.includes('/building-blocks/workflows/examples/#execution'))
+    )
+      failures.push(`${rel}: incomplete returns lesson or further examples`);
     if (control === 'data-choice') {
       const choices = [
         ...html.matchAll(/<button\b[^>]*\bdata-choice=[^>]*>/gi),
@@ -842,7 +879,11 @@ function collectQualityFailures(rel, html, failures) {
       if (
         choices.length < 2 ||
         choices.length !== stages.length ||
-        choices.length !== countOccurrences(html, 'ticket-example') ||
+        choices.length !==
+          countOccurrences(
+            html,
+            product === 'workflows' ? 'data-return-steps' : 'ticket-example'
+          ) ||
         choices.some(
           ([tag], i) =>
             attrValue(tag, 'data-choice') !==
@@ -850,7 +891,7 @@ function collectQualityFailures(rel, html, failures) {
         )
       ) {
         failures.push(
-          `${rel}: each choice needs a matching result and code example`
+          `${rel}: each choice needs a matching example and result`
         );
       }
     } else if (!html.includes('data-example-literal')) {
@@ -1103,7 +1144,7 @@ function collectQualityFailures(rel, html, failures) {
         failures.push(`${rel}: homepage missing static SVG ${svg}`);
       }
     }
-    for (const diagram of ['flow-mermaid', 'training-loop']) {
+    for (const diagram of ['training-loop']) {
       if (!hasAttributeValue(html, 'figure', 'data-svg', diagram)) {
         failures.push(`${rel}: homepage missing inline diagram ${diagram}`);
       }
@@ -1116,8 +1157,8 @@ function collectQualityFailures(rel, html, failures) {
     }
     for (const flowTerm of [
       'Rules in the signature',
-      'Write a whole workflow as a Mermaid diagram.',
-      '%%ax triage',
+      '/building-blocks/workflows/examples/#diagrams',
+      '/building-blocks/workflows/#case-complete',
     ]) {
       if (!html.includes(flowTerm)) {
         failures.push(

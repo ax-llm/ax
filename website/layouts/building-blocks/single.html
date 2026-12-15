@@ -14,8 +14,8 @@
           <a href="#providers-and-models">Browse providers and models ↓</a>
           <a href="#media-recipes">Image, video, and audio examples</a>
         {{ else if eq $id "workflows" }}
-          <a href="#plans">Compare execution plans ↓</a>
-          <a href="#code">Write a workflow</a>
+          <a href="#demo">Try a return ↓</a>
+          <a href="#code">See the code</a>
         {{ else }}
           <a href="#demo">Try the example ↓</a>
           <a href="#code">Code in your language</a>
@@ -29,11 +29,13 @@
       {{ .Content }}
     </section>
   {{ end }}
-  {{ if eq $id "workflows" }}{{ partial "flow-plans.html" . }}{{ end }}
   <section id="demo" class="product-demo" aria-labelledby="demo-title">
     <p class="product-kicker">Try it with sample data</p>
     <h2 id="demo-title">{{ $p.question }}</h2>
-    {{ if eq $id "optimization" }}
+    {{ if eq $id "workflows" }}
+      <p>Pick a message and follow the steps. Try the older order, then change the return policy to 60 days.</p>
+      {{ partial "flow-story.html" (dict "page" . "home" false) }}
+    {{ else if eq $id "optimization" }}
       {{ partial "score-replies.html" . }}
       <div class="ticket-pair">
         <div><h3>What does the metric check?</h3><p>A correct reply earns one point. The strict comparison matters because Friday itself is too late.</p></div>
@@ -83,6 +85,7 @@
       </div>
     {{ end }}
   </section>
+  {{ if ne $id "workflows" }}
   <section class="product-split">
     <div>
       <p class="product-kicker">When to use it</p>
@@ -93,6 +96,7 @@
     </div>
     <img loading="lazy" src="/svg/{{ $p.diagram }}.svg" alt="{{ $p.alt }}">
   </section>
+  {{ end }}
   <section class="block-method" aria-labelledby="build-title">
     <p class="product-kicker">How to use it</p>
     <h2 id="build-title">{{ $guide.build }}</h2>
@@ -108,6 +112,10 @@
   {{ end }}
   <section class="product-code" id="code">
     <h2>{{ $p.codeheading }}</h2>
+    {{ if eq $id "workflows" }}
+      <p>Start with two sample orders. Order #481 arrived 7 days ago and #502 arrived 45 days ago. The first function uses the 30-day rule to choose what to say.</p>
+      <p>In the workflow below it, <code>read</code> asks AI for the order number and passes it to that function. Use your <a href="/typescript/quick-start/" data-home-lang-href="quick-start/">Quick Start</a> model connection (<code>llm</code>) and customer message (<code>message</code>).</p>
+    {{ end }}
     {{ if eq $id "training" }}
       <p>After you serve the checkpoint, set the local client’s endpoint and credentials. Replace <code>your-model-id</code> with the served model ID. Keep the classifier’s signature fixed when you switch clients.</p>
     {{ end }}
@@ -133,6 +141,17 @@
       {{ end }}
     </div>
   </section>
+  {{ if eq $id "workflows" }}
+    <section class="product-split return-parallel">
+      <div>
+        <p class="product-kicker">Make it faster</p>
+        <h2>{{ $p.lesson }}</h2>
+        <p>{{ $guide.why }}</p>
+        {{ .Content }}
+      </div>
+      <img loading="lazy" src="/svg/{{ $p.diagram }}.svg" alt="{{ $p.alt }}">
+    </section>
+  {{ end }}
   <section class="block-lab" data-lab="{{ $id }}" aria-labelledby="lab-title">
     <div class="lab-intro">
       <img src="/lessons/{{ $id }}.webp" alt="" width="442" height="442" loading="lazy" decoding="async">
@@ -148,7 +167,7 @@
     </figure>
   </section>
   {{ if eq $id "agents" }}{{ partial "lessons/agent-recovery.html" . }}{{ end }}
-  {{ if eq $id "workflows" }}{{ partial "flow-replay.html" . }}{{ end }}
+  {{ if eq $id "workflows" }}{{ partial "flow-next.html" . }}{{ end }}
   <section class="product-split product-check">
     <div><h2>How to test it</h2><p>{{ $p.test }}</p></div>
     <nav aria-label="Learn more">
@@ -162,6 +181,7 @@
       <a href="/typescript/subsystems/{{ $p.api }}/" data-home-lang-href="subsystems/{{ $p.api }}/">Developer guide →</a>
       <a href="/typescript/api/{{ $p.api }}/" data-home-lang-href="api/{{ $p.api }}/">API reference →</a>
       <a href="/typescript/academy/" data-home-lang-href="academy/">Practice in Ax Academy →</a>
+      {{ if eq $id "workflows" }}<a href="{{ $p.reference }}">Read {{ $p.reading }} →</a>{{ end }}
       <a href="/research/">Research behind Ax →</a>
     </nav>
   </section>
