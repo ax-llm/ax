@@ -1,0 +1,23 @@
+<section id="connect" class="decision-setup" aria-labelledby="connect-title">
+  <p class="product-kicker">Connect a specialist · TypeScript</p>
+  <h2 id="connect-title">Give the small questions their own model</h2>
+  <p>Start with the model you already use. If your app sorts hundreds of requests or your agent has dozens of tools, try a specialist such as Jev. Connect it once using your Typesafe key. Then opt in separately for each job.</p>
+  {{ partial "product-example.html" (dict "label" "Setup" "code" .Params.specialist) }}
+  <div class="decision-pair">
+    <div>
+      <h3><a href="/building-blocks/workflows/">AxFlow</a> can hand off a whole step</h3>
+      <p>Ask for one of three labels. Ax checks that the specialist supports every output. Keep the written reply in its own step so your main model can write it.</p>
+      {{ partial "product-example.html" (dict "label" "AxFlow" "code" .Params.flowExample) }}
+      <p>Run <code>triage.forward(mainModel, { message })</code> with the model you already use. Add a free-form reply to the same question and the whole step stays with that model.</p>
+      <a href="/typescript/examples/flows/#typescript-decision-routing">Run the routing example →</a>
+    </div>
+    <div>
+      <h3><a href="/building-blocks/agents/">AxAgent</a> can find a useful tool sooner</h3>
+      <p>“Before Friday” is a clue to check delivery times. The specialist can move the shipping tools up the list, even if the customer never says “shipping.”</p>
+      {{ partial "product-example.html" (dict "label" "AxAgent" "code" .Params.agentExample) }}
+      <p>Here <code>tools</code> is the list your app supplies, such as stock lookup and shipping estimates. The specialist suggests what to read. The agent still has to look up a real delivery date and follow your permissions.</p>
+      <a href="/typescript/examples/long-agents/#preload-the-right-context-for-luna">Try the agent with and without a specialist →</a>
+    </div>
+  </div>
+  <p>Ranking tools adds model calls. For a simple job, one model may be quicker. Try both versions on your own requests. <a href="/typescript/subsystems/ai/#decision-models">Compare decision APIs</a> or <a href="/typescript/subsystems/flow/#decision-routing-in-python-go-java-c-and-rust">set up routing in Python, Go, Java, C++ or Rust</a>.</p>
+</section>

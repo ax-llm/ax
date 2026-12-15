@@ -3,39 +3,83 @@ aliases: ["/products/decisions/"]
 title: Decisions
 weight: 3
 primitive: Decision model
-responsibility: Answer a bounded question with measurable evidence.
-headline: Which tickets need a second look?
-description: A customer says the box is crushed. Should you flag damage or ask a person to check? Move the cutoff to see how the same evidence can lead to a different action.
-question: What happens at the cutoff?
+responsibility: Turn a question into an answer your code can use.
+headline: The box is crushed. Are the headphones broken?
+description: The party is on Friday. Does the customer need a new pair, a gift box or a little help checking? Add an optional decision model to answer questions like these while your main model works out a solution and writes back.
+question: Can we save the birthday?
+tickets:
+  - label: Cracked ear cup
+    message: "The left ear cup on order #481 is cracked. Can I get another pair before Friday?"
+    route: Replacement
+    reason: "The headphones themselves are broken. The store confirms the order is still covered."
+    tools: "Stock lookup and delivery estimates"
+    finding: "The closest warehouse is sold out. Another has three pairs. Express arrives Thursday."
+    reply: "I found a pair that can arrive Thursday. Would you like me to arrange a replacement?"
+  - label: Crushed box
+    message: "The box for order #481 is crushed. The headphones are fine. Can I get a new gift box before Friday?"
+    route: Packaging
+    reason: "Only the packaging needs replacing. The store can supply a gift box separately."
+    tools: "Gift packaging guide and store pickup"
+    finding: "The guide lists the right box size. The local shop has one available today."
+    reply: "You can keep the headphones. Our local shop has a matching gift box. Shall I reserve it for pickup?"
+  - label: Still sealed
+    message: "The box for order #481 is crushed. I haven’t opened it yet. These are for a birthday on Friday."
+    route: Clarification
+    reason: "The customer hasn’t seen the headphones yet. The app pauses the replacement process."
+    reply: "Could you check whether the headphones are damaged too? That will help me find the quickest fix before Friday."
+specialist: |
+  import { ai, agent, flow } from '@ax-llm/ax'
+
+  const specialist = ai({
+    name: 'typesafe',
+    apiKey: process.env.TYPESAFE_API_KEY!
+  })
+flowExample: |
+  const question =
+    'message:string -> route:class "replacement, packaging, clarification"'
+
+  const triage = flow<{ message: string }>({
+    decisionModel: specialist
+  })
+    .node('sort', question)
+    .execute('sort', ({ message }) => ({ message }))
+    .returns(({ sortResult }) => sortResult)
+agentExample: |
+  const support = agent('message:string -> reply:string', {
+    functions: tools,
+    functionDiscovery: true,
+    decisionOptions: {
+      ai: specialist,
+      mode: 'rank'
+    }
+  })
 diagram: decision-policy
-alt: Compare the probability of damage to a threshold in code, then flag damage or request review.
-lesson: Separate the score from the policy
+alt: Compare the probability of damage to a cutoff, then flag damage or request review.
+lesson: How sure is sure enough?
 snippet: decisionEvidenceExample
-codeHeading: Rank help articles for a refund question
+codeHeading: Which help article answers the question?
 api: ai
 examples: generation
-test: Have reviewers label past tickets using the same definition of damage. Choose a cutoff on a validation set, then measure false flags, genuine reports sent for review and total queue size on fresh tickets. Test a refusal and a probability exactly at the cutoff. Repeat calibration when you change models.
+test: Start with one model. Try the same messages with a specialist, including a crushed box, a broken ear cup and a request with no deadline. Did the app take the right path? Did the agent find the right tools? Compare the time and cost of the whole task, including the extra calls.
 reading: On Calibration of Modern Neural Networks
 reference: https://arxiv.org/abs/1706.04599
 next: agents
 guide:
-  why: "A crushed box tells you something about the packaging. It tells you very little about the item inside. Decide which question matters before you label tickets. Here, damage to either the box or its contents counts."
-  build: "From a ticket to a review queue"
+  why: "There are two different questions here. Does the customer report any damage? Yes, the box is crushed. Do the headphones need replacing? We still don’t know."
+  build: "Three questions you can ask in code"
   steps:
-    - title: "Read the evidence."
-      body: "With `boolean(evidence)`, Ax returns the yes/no answer in `value` and the probability of yes in `probability`. `provenance.source` tells you whether the provider supplied the evidence directly (`native`) or Ax asked a generative model for it (`elicited`)."
-    - title: "Handle refusals explicitly."
-      body: "By default, a refusal raises `AxDecisionRefusalError`. The demo uses `refusal return` so the app can check `status` first. Only an answered ticket can pass the cutoff. A refusal goes straight to review."
-    - title: "Route the work in AxFlow."
-      body: "Set `decisionModel` to route compatible questions to a specialist. Keep `reply:string` in a separate step. If you ask for prose alongside the decision, the main model handles both. [Explore routing in six languages](/typescript/subsystems/flow/#automatic-decision-routing-typescript)."
-    - title: "Check a draft against its source."
-      body: "A receipt says CAD 42. A draft says USD 42. Ask separately whether the amount and currency match. A failing check can block the draft or trigger one verified retry. [Try the invoice example](/typescript/examples/flows/#rerank-documents-and-verify-extracted-fields)."
+    - title: "Is the item broken?"
+      body: "A `boolean` gives you yes or no. Add `(evidence)` to keep the probability of yes. If you need to handle a refusal yourself, use `refusal return` and check the status before reading the probability."
+    - title: "Who can help?"
+      body: "A `class` picks from labels you define, such as replacement, packaging or clarification. Your code can send each label to a different step."
+    - title: "Which guide fits best?"
+      body: "A `score` rates each guide on a scale you describe. A guide to pairing headphones might mention the right product. A guide to replacing a cracked ear cup actually answers the question."
   experiment: "What does one fewer false alarm cost?"
   setup: "Each row shows a reviewed ticket and its original probability of damage. Start at 0.70, then try 0.77. Watch which tickets move to the review queue."
   insight: "At 0.70 the app flags three tickets, including an intact package at 0.76. At 0.77 the false alarm disappears, but the damaged package at 0.72 also goes to a person. The queue grows from three tickets to five."
   related: "workflows"
-  link: "Put the review rule in a workflow"
+  link: "Build the replacement workflow"
 ---
-Move the cutoff from 0.72 to 0.73 and the ticket goes to a person. Save each probability with the model version and the outcome. You can then replay new cutoffs without another model call and check whether roughly 72% of reports near 0.72 really describe damage.
+Save the probability alongside the outcome. Later you can ask whether roughly 72 out of 100 reports scored near 0.72 really described damage. Check again when you switch models.
 
-Choose the output that fits the question. A **boolean** answers yes or no. A **class** picks one label, such as damage, delay or other. A **score** places an answer on an ordered scale. In the help article example below, `relevant.value` answers whether an article qualifies and `relevance.value` ranks it from 0 (irrelevant) to 3 (direct answer).
+The [evidence guide](/typescript/concepts/signatures/#decision-evidence-and-reranking) explains how to tell whether the provider supplied a probability directly or a generative model estimated it.

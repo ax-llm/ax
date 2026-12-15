@@ -47,12 +47,12 @@ const providerProfilesManifest = await readJson(
 );
 
 const subsystemHeadings = {
-  ai: 'LLM provider, model, media, routing, and embedding APIs.',
+  ai: 'LLM provider, model, media, routing, and embedding APIs. [When should I add a decision model?](/building-blocks/decisions/#demo)',
   ax: 'Structured generation APIs for typed programs.',
   s: 'Signature, field, schema, and validation APIs.',
   agent:
-    'Agent, RLM runtime, context, memory, skill, MCP, and delegation APIs.',
-  flow: 'Flow builder, workflow graph, execution plan, and mermaid APIs.',
+    'Agent, RLM runtime, context, memory, skill, MCP, and delegation APIs. [Help a TypeScript agent find tools](/typescript/subsystems/agent/#decision-options).',
+  flow: 'Flow builder, workflow graph, execution plan, and Mermaid APIs. [See how AxFlow routes questions to a specialist](/building-blocks/decisions/#connect).',
   optimize: 'GEPA, Pareto, artifact, and optimizer APIs.',
 };
 

@@ -60,6 +60,19 @@
     showPolicy();
   }
 
+  const specialist = document.querySelector('[data-specialist]');
+  if (specialist) {
+    const story = specialist.closest('[data-story]');
+    const showRoles = () => {
+      for (const role of story.querySelectorAll('[data-with]'))
+        role.hidden = !specialist.checked;
+      for (const role of story.querySelectorAll('[data-without]'))
+        role.hidden = specialist.checked;
+    };
+    specialist.addEventListener('change', showRoles);
+    showRoles();
+  }
+
   const evidence = document.querySelector('[data-evidence]');
   if (evidence) {
     const cutoff = evidence.querySelector('input');

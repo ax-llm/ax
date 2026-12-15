@@ -53,6 +53,12 @@ failed in the last five minutes. Keep that count in code.
 
 ## Automatic decision routing (TypeScript)
 
+Imagine sorting requests into replacement, packaging and clarification.
+A specialist can pick the label. Your main model can then write the reply.
+Keep these in separate steps so AxFlow can choose a model for each one.
+[Switch the specialist on and off](/building-blocks/decisions/#demo) to
+see how this differs from helping an agent choose tools.
+
 In the [ticket example](https://github.com/ax-llm/ax/blob/main/src/examples/typescript/flows/decision-routing.ts),
 the triage node asks for `blocked:boolean(evidence, threshold 0.9)` and a
 topic. Ax keeps the probability and sets `blocked.value` when it reaches

@@ -172,8 +172,12 @@ description: "Build AI features and agents in your app with typed model calls, w
 {{< svg "provider-router" "Provider router map" >}}
   </div>
 </div>
-<div class="world-decision"><h3>Decision models as programming primitives</h3>
-<p>For a choice like “Is this item damaged?”, use a decision model to return a boolean or a class. Keep a generative model for the written reply. <a href="/typescript/subsystems/ai/#typesafe-jev" data-home-lang-href="subsystems/ai/#typesafe-jev">Explore Jev</a> or <a href="https://github.com/ax-llm/ax/blob/main/src/examples/typescript/flows/decision-routing.ts">see the TypeScript routing example</a>.</p></div>
+<div class="world-decision" id="decisions">
+  <h3>“The box is crushed. The headphones are fine.”</h3>
+  <p>Should you send a replacement? A keyword search finds “crushed.” A decision model can answer the question you actually care about. <strong>Did the customer say the headphones broke?</strong></p>
+  <p>You can start with a single model. Add a specialist and <strong>AxFlow</strong> can send it the yes or no questions. <strong>AxAgent</strong> can ask it which tools might help, while your main model investigates and writes back.</p>
+  <p><a href="/building-blocks/decisions/#demo">Change the message and see who does what →</a></p>
+</div>
 </section>
 
 <section class="home-section home-audio-section" aria-labelledby="audio">
