@@ -129,7 +129,10 @@ export type AxAgentStateActionLogEntry = Pick<
   | 'replayMode'
   | 'rank'
   | 'tombstone'
->;
+> & {
+  /** Names only. Arguments and results stay out of saved retry metadata. */
+  recordedCallNames?: string[];
+};
 
 export type AxAgentStateCheckpointState = CheckpointSummaryState;
 

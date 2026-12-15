@@ -12217,6 +12217,35 @@ final class Core {
     return out;
   }
 
+  static Object model_options_for_service(Object parent) {
+    axirCoverageMark("model_options_for_service");
+    Object empty = new java.util.LinkedHashMap<String, Object>();
+    Object scoped = Core.mapMerge(empty, parent);
+    Object controls = new java.util.ArrayList<Object>();
+    Core.append(controls, "model");
+    Core.append(controls, "modelConfig");
+    Core.append(controls, "model_config");
+    Core.append(controls, "thinkingTokenBudget");
+    Core.append(controls, "thinking_token_budget");
+    Core.append(controls, "showThoughts");
+    Core.append(controls, "show_thoughts");
+    Core.append(controls, "serviceTier");
+    Core.append(controls, "service_tier");
+    Core.append(controls, "useExpensiveModel");
+    Core.append(controls, "use_expensive_model");
+    Core.append(controls, "temperature");
+    Core.append(controls, "top_p");
+    Core.append(controls, "max_tokens");
+    Core.append(controls, "reasoning_effort");
+    Core.append(controls, "reasoningEffort");
+    Core.append(controls, "maxTokens");
+    Core.append(controls, "topP");
+    for (Object key : Core.iter(controls)) {
+      Core.mapDelete(scoped, key);
+    }
+    return scoped;
+  }
+
   static Object provider_route_recommendation(Object providers, Object request, Object options) {
     axirCoverageMark("provider_route_recommendation");
     Object provider_count = Core.len(providers);
@@ -23922,18 +23951,37 @@ final class Core {
     }
     Object params_is_string = Core.typeIs(params, "string");
     if (Core.truthy(params_is_string)) {
-      Object parsed_params = Core.jsonParse(params);
-      params = parsed_params;
+      Object blank = Core.eq(params, "");
+      if (Core.truthy(blank)) {
+        params = new java.util.LinkedHashMap<String, Object>();
+      }
+      if (!Core.truthy(blank)) {
+        try {
+          params = Core.jsonParseStrict(params);
+        } catch (RuntimeException parse_error) {
+          Object invalid = Core.validationError("arguments: Expected valid JSON");
+          throw Core.asRuntime(invalid);
+        }
+      }
     }
-    Object params_still_missing = Core.isNone(params);
-    if (Core.truthy(params_still_missing)) {
-      Object empty_params = new java.util.LinkedHashMap<String, Object>();
-      params = empty_params;
+    if (!Core.truthy(params_is_string)) {
+      Object params_still_missing = Core.isNone(params);
+      if (Core.truthy(params_still_missing)) {
+        params = new java.util.LinkedHashMap<String, Object>();
+      }
     }
     for (Object fn : Core.iter(functions)) {
       Object fn_name = Core.get(fn, "name", null);
       Object matches = Core.eq(fn_name, name);
       if (Core.truthy(matches)) {
+        Object schema = Core.get(fn, "parameters", null);
+        Object feedback = Core.chat_session_tool_argument_error(fn_name, schema, params);
+        Object invalid_call = Core.isNotNone(feedback);
+        if (Core.truthy(invalid_call)) {
+          Object text = Core.stringStr(feedback);
+          Object invalid = Core.validationError(text);
+          throw Core.asRuntime(invalid);
+        }
         Object extras = Core.tool_call_extras(options, name);
         Object result = Core.toolInvoke(fn, params, extras);
         return result;
@@ -24109,27 +24157,6 @@ final class Core {
     return null;
   }
 
-  static Object _unknown_tool_call_message_impl(Object functions, Object call) {
-    axirCoverageMark("_unknown_tool_call_message_impl");
-    Object fn_call = Core.get(call, "function", null);
-    Object direct_name = Core.get(call, "name", null);
-    Object name = Core.get(fn_call, "name", direct_name);
-    Object available_names = new java.util.ArrayList<Object>();
-    for (Object fn : Core.iter(functions)) {
-      Object available_name = Core.get(fn, "name", null);
-      Object matches = Core.eq(available_name, name);
-      if (Core.truthy(matches)) {
-        Object nothing = Core.none();
-        return nothing;
-      }
-      Core.append(available_names, available_name);
-    }
-    Object available_joined = Core.stringJoin(", ", available_names);
-    Object available = Core.stringDefaultIfEmpty(available_joined, "(none)");
-    Object message = Core.stringFormat("Function not found: {}. Available functions: {}. Call one of these exact function names.", name, available);
-    return message;
-  }
-
   static Object _date_parse_date_impl(Object text) {
     axirCoverageMark("_date_parse_date_impl");
     Object format_error = "Invalid date format. Please provide the date in \"YYYY-MM-DD\" format.";
@@ -24276,44 +24303,31 @@ final class Core {
     return score;
   }
 
+  static Object _unknown_tool_call_message_impl(Object functions, Object call) {
+    axirCoverageMark("_unknown_tool_call_message_impl");
+    Object fn_call = Core.get(call, "function", null);
+    Object direct_name = Core.get(call, "name", null);
+    Object name = Core.get(fn_call, "name", direct_name);
+    Object available_names = new java.util.ArrayList<Object>();
+    for (Object fn : Core.iter(functions)) {
+      Object available_name = Core.get(fn, "name", null);
+      Object matches = Core.eq(available_name, name);
+      if (Core.truthy(matches)) {
+        Object nothing = Core.none();
+        return nothing;
+      }
+      Core.append(available_names, available_name);
+    }
+    Object available_joined = Core.stringJoin(", ", available_names);
+    Object available = Core.stringDefaultIfEmpty(available_joined, "(none)");
+    Object message = Core.stringFormat("Function not found: {}. Available functions: {}. Call one of these exact function names.", name, available);
+    return message;
+  }
+
   static Object _serialize_optimized_artifact(Object artifact) {
     axirCoverageMark("_serialize_optimized_artifact");
     Object text = Core.jsonStringify(artifact);
     return text;
-  }
-
-  static Object tool_call_extras(Object options, Object name) {
-    axirCoverageMark("tool_call_extras");
-    Object extras = new java.util.LinkedHashMap<String, Object>();
-    Object options_map = Core.typeIs(options, "object");
-    if (Core.truthy(options_map)) {
-      // empty
-    }
-    if (!Core.truthy(options_map)) {
-      return extras;
-    }
-    Object session_snake = Core.get(options, "session_id", null);
-    Object session = Core.get(options, "sessionId", session_snake);
-    Object has_session = Core.isNotNone(session);
-    if (Core.truthy(has_session)) {
-      Core.set(extras, "sessionId", session);
-    }
-    Object control = Core.get(options, "control", null);
-    Object controlled = Core.isNotNone(control);
-    if (Core.truthy(controlled)) {
-      Object path_snake = Core.get(options, "execution_path", "root");
-      Object path = Core.get(options, "executionPath", path_snake);
-      Object tool_path = Core.stringFormat("{}/{}", path, name);
-      Core.set(extras, "executionPath", tool_path);
-    }
-    Object event_snake = Core.get(options, "event_context", null);
-    Object event_context = Core.get(options, "eventContext", event_snake);
-    Object has_event_context = Core.isNotNone(event_context);
-    if (Core.truthy(has_event_context)) {
-      Core.set(extras, "eventContext", event_context);
-    }
-    Object attributed = Core.inherit_usage_context(options, extras);
-    return attributed;
   }
 
   static Object _stream_is_space_impl(Object ch) {
@@ -24858,6 +24872,40 @@ final class Core {
     }
     Object named = Core._date_parse_named_datetime_impl(text, units, start, end);
     return named;
+  }
+
+  static Object tool_call_extras(Object options, Object name) {
+    axirCoverageMark("tool_call_extras");
+    Object extras = new java.util.LinkedHashMap<String, Object>();
+    Object options_map = Core.typeIs(options, "object");
+    if (Core.truthy(options_map)) {
+      // empty
+    }
+    if (!Core.truthy(options_map)) {
+      return extras;
+    }
+    Object session_snake = Core.get(options, "session_id", null);
+    Object session = Core.get(options, "sessionId", session_snake);
+    Object has_session = Core.isNotNone(session);
+    if (Core.truthy(has_session)) {
+      Core.set(extras, "sessionId", session);
+    }
+    Object control = Core.get(options, "control", null);
+    Object controlled = Core.isNotNone(control);
+    if (Core.truthy(controlled)) {
+      Object path_snake = Core.get(options, "execution_path", "root");
+      Object path = Core.get(options, "executionPath", path_snake);
+      Object tool_path = Core.stringFormat("{}/{}", path, name);
+      Core.set(extras, "executionPath", tool_path);
+    }
+    Object event_snake = Core.get(options, "event_context", null);
+    Object event_context = Core.get(options, "eventContext", event_snake);
+    Object has_event_context = Core.isNotNone(event_context);
+    if (Core.truthy(has_event_context)) {
+      Core.set(extras, "eventContext", event_context);
+    }
+    Object attributed = Core.inherit_usage_context(options, extras);
+    return attributed;
   }
 
   static Object _stream_field_labels_impl(Object field) {
@@ -34663,6 +34711,14 @@ final class Core {
     return iso;
   }
 
+  static Object _optimization_component_tunable(Object component) {
+    axirCoverageMark("_optimization_component_tunable");
+    Object alias = Core.get(component, "alias_of", null);
+    Object is_alias = Core.isNotNone(alias);
+    Object tunable = Core.not(is_alias);
+    return tunable;
+  }
+
   static Object _parse_output_fields_impl(Object content, Object fields) {
     axirCoverageMark("_parse_output_fields_impl");
     Object text = Core.stringTrim(content);
@@ -34673,6 +34729,19 @@ final class Core {
     }
     Object output = Core._parse_text_output_fields_impl(text, fields, Boolean.TRUE);
     return output;
+  }
+
+  static Object _optimization_actor_stage_instruction(Object component) {
+    axirCoverageMark("_optimization_actor_stage_instruction");
+    Object id = Core.get(component, "id", "");
+    Object distiller = Core.eq(id, "ctx.root::instruction");
+    Object executor = Core.eq(id, "task.root::instruction");
+    Object stage = Core.or(distiller, executor);
+    Object root = Core.eq(id, "root::instruction");
+    Object tunable = Core._optimization_component_tunable(component);
+    Object own_root = Core.and(root, tunable);
+    Object match = Core.or(stage, own_root);
+    return match;
   }
 
   static Object _signature_has_complex_fields(Object signature, Object options) {
@@ -34707,14 +34776,6 @@ final class Core {
       }
     }
     return Boolean.FALSE;
-  }
-
-  static Object _optimization_component_tunable(Object component) {
-    axirCoverageMark("_optimization_component_tunable");
-    Object alias = Core.get(component, "alias_of", null);
-    Object is_alias = Core.isNotNone(alias);
-    Object tunable = Core.not(is_alias);
-    return tunable;
   }
 
   static Object _regex_validate_names(Object n, Object path, Object seen, Object counter) {
@@ -34819,19 +34880,6 @@ final class Core {
       }
     }
     return null;
-  }
-
-  static Object _optimization_actor_stage_instruction(Object component) {
-    axirCoverageMark("_optimization_actor_stage_instruction");
-    Object id = Core.get(component, "id", "");
-    Object distiller = Core.eq(id, "ctx.root::instruction");
-    Object executor = Core.eq(id, "task.root::instruction");
-    Object stage = Core.or(distiller, executor);
-    Object root = Core.eq(id, "root::instruction");
-    Object tunable = Core._optimization_component_tunable(component);
-    Object own_root = Core.and(root, tunable);
-    Object match = Core.or(stage, own_root);
-    return match;
   }
 
   static Object _caller_function_call_impl(Object options) {
@@ -40060,19 +40108,17 @@ final class Core {
 
   static Object _agent_eval_marks(Object state) {
     axirCoverageMark("_agent_eval_marks");
-    Object empty_list = new java.util.ArrayList<Object>();
-    Object log = Core.get(state, "action_log", empty_list);
-    Object traces = Core.get(state, "function_call_traces", empty_list);
-    Object log_count = Core.len(log);
-    Object trace_count = Core.len(traces);
     Object marks = new java.util.LinkedHashMap<String, Object>();
-    Core.set(marks, "action_log", log_count);
-    Core.set(marks, "function_call_traces", trace_count);
-    Object empty_map = new java.util.LinkedHashMap<String, Object>();
-    Object stage_logs = Core.get(state, "stage_action_logs", empty_map);
-    Core.set(marks, "stage_action_logs", stage_logs);
-    Object fresh_stage_logs = new java.util.LinkedHashMap<String, Object>();
-    Core.set(state, "stage_action_logs", fresh_stage_logs);
+    Object active = Core.get(state, "forward_active", Boolean.FALSE);
+    if (Core.truthy(active)) {
+      Object busy = Core.runtimeError("Cannot evaluate a running agent");
+      throw Core.asRuntime(busy);
+    }
+    Object fresh = new java.util.LinkedHashMap<String, Object>();
+    Object children = new java.util.LinkedHashMap<String, Object>();
+    Core.set(fresh, "evaluation_children", children);
+    Object prior = Core._agent_swap_conversation(state, fresh);
+    Core.set(marks, "conversation", prior);
     return marks;
   }
 
@@ -40128,32 +40174,11 @@ final class Core {
     axirCoverageMark("_agent_eval_run");
     Object empty_list = new java.util.ArrayList<Object>();
     Object empty_map = new java.util.LinkedHashMap<String, Object>();
-    Object saved_stage_logs = Core.get(marks, "stage_action_logs", empty_map);
-    Core.set(state, "stage_action_logs", saved_stage_logs);
-    Object log = Core.get(state, "action_log", empty_list);
-    Object traces = Core.get(state, "function_call_traces", empty_list);
-    Object log_start = Core.get(marks, "action_log", 0);
-    Object trace_start = Core.get(marks, "function_call_traces", 0);
-    Object run_log = new java.util.ArrayList<Object>();
-    Object log_index = 0;
-    for (Object entry : Core.iter(log)) {
-      Object entry_in_run = Core.gte(log_index, log_start);
-      if (Core.truthy(entry_in_run)) {
-        Core.append(run_log, entry);
-      }
-      Object next_log_index = Core.add(log_index, 1);
-      log_index = next_log_index;
-    }
-    Object run_traces = new java.util.ArrayList<Object>();
-    Object trace_index = 0;
-    for (Object trace : Core.iter(traces)) {
-      Object trace_in_run = Core.gte(trace_index, trace_start);
-      if (Core.truthy(trace_in_run)) {
-        Core.append(run_traces, trace);
-      }
-      Object next_trace_index = Core.add(trace_index, 1);
-      trace_index = next_trace_index;
-    }
+    Object run_log = Core.get(state, "action_log", empty_list);
+    Object run_traces = Core.get(state, "function_call_traces", empty_list);
+    Object attempts = Core.get(state, "stage_attempts", 0);
+    Object prior = Core.get(marks, "conversation", empty_map);
+    Core._agent_swap_conversation(state, prior);
     Object calls = Core._agent_eval_function_calls(run_traces);
     Object tool_errors = new java.util.ArrayList<Object>();
     for (Object call : Core.iter(calls)) {
@@ -40200,6 +40225,10 @@ final class Core {
     Core.set(run, "actionLog", run_log);
     Core.set(run, "functionCalls", calls);
     Core.set(run, "toolErrors", tool_errors);
+    Object count_attempts = Core.gt(attempts, turn_count);
+    if (Core.truthy(count_attempts)) {
+      turn_count = attempts;
+    }
     Core.set(run, "turnCount", turn_count);
     Core.set(run, "failureSignals", signals);
     return run;
@@ -40276,28 +40305,6 @@ final class Core {
     return budget;
   }
 
-  static Object _agent_action_log_char_count(Object entries) {
-    axirCoverageMark("_agent_action_log_char_count");
-    Object total = 0;
-    for (Object entry : Core.iter(entries)) {
-      Object audit_only = Core.get(entry, "observed_in_step", Boolean.FALSE);
-      if (Core.truthy(audit_only)) {
-        continue;
-      }
-      Object code = Core.get(entry, "code", "");
-      Object paused = Core._agent_entry_is_paused(entry);
-      if (Core.truthy(paused)) {
-        code = "";
-      }
-      Object output = Core.get(entry, "output", "");
-      Object code_len = Core.len(code);
-      Object output_len = Core.len(output);
-      Object entry_len = Core.add(code_len, output_len);
-      total = Core.add(total, entry_len);
-    }
-    return total;
-  }
-
   static Object _build_agent_run_prediction(Object state, Object marks, Object completion, Object usage, Object trace) {
     axirCoverageMark("_build_agent_run_prediction");
     Object run = Core._agent_eval_run(state, marks);
@@ -40338,6 +40345,28 @@ final class Core {
     Object turn_count = Core.get(run, "turnCount", null);
     Core.set(out, "turnCount", turn_count);
     return out;
+  }
+
+  static Object _agent_action_log_char_count(Object entries) {
+    axirCoverageMark("_agent_action_log_char_count");
+    Object total = 0;
+    for (Object entry : Core.iter(entries)) {
+      Object audit_only = Core.get(entry, "observed_in_step", Boolean.FALSE);
+      if (Core.truthy(audit_only)) {
+        continue;
+      }
+      Object code = Core.get(entry, "code", "");
+      Object paused = Core._agent_entry_is_paused(entry);
+      if (Core.truthy(paused)) {
+        code = "";
+      }
+      Object output = Core.get(entry, "output", "");
+      Object code_len = Core.len(code);
+      Object output_len = Core.len(output);
+      Object entry_len = Core.add(code_len, output_len);
+      total = Core.add(total, entry_len);
+    }
+    return total;
   }
 
   static Object _agent_compute_dynamic_runtime_chars(Object entries, Object target_prompt_chars, Object max_runtime_chars) {
@@ -40608,7 +40637,7 @@ final class Core {
         }
       }
     }
-    Object direct = Core.get(entry, "_directQualifiedCalls", empty_list);
+    Object direct = Core.get(entry, "callables", empty_list);
     Object direct_is_list = Core.typeIs(direct, "list");
     if (Core.truthy(direct_is_list)) {
       for (Object direct_name : Core.iter(direct)) {
@@ -40890,6 +40919,76 @@ final class Core {
     return text;
   }
 
+  static Object _agent_verified_retry(Object failed, Object next) {
+    axirCoverageMark("_agent_verified_retry");
+    Object empty = new java.util.ArrayList<Object>();
+    Object left = Core.get(failed, "step_receipts", empty);
+    Object right = Core.get(next, "step_receipts", empty);
+    Object left_size = Core.len(left);
+    Object right_size = Core.len(right);
+    Object single_failure = Core.eq(left_size, 1);
+    if (Core.truthy(single_failure)) {
+      Object single_retry = Core.eq(right_size, 1);
+      if (Core.truthy(single_retry)) {
+        // empty
+      }
+      if (!Core.truthy(single_retry)) {
+        return Boolean.FALSE;
+      }
+      Object original = Core.listGet(left, 0, null);
+      Object retry = Core.listGet(right, 0, null);
+      Object original_status = Core.get(original, "status", "");
+      Object retry_status = Core.get(retry, "status", "");
+      Object was_error = Core.eq(original_status, "error");
+      Object succeeded = Core.eq(retry_status, "ok");
+      Object fixed = Core.and(was_error, succeeded);
+      if (Core.truthy(fixed)) {
+        // empty
+      }
+      if (!Core.truthy(fixed)) {
+        return Boolean.FALSE;
+      }
+      Object name = Core.get(original, "name", "");
+      Object retry_name = Core.get(retry, "name", "");
+      Object same_name = Core.eq(name, retry_name);
+      Object digest = Core.get(original, "digest", "");
+      Object retry_digest = Core.get(retry, "digest", "");
+      Object present = Core.ne(digest, "");
+      Object same_args = Core.eq(digest, retry_digest);
+      Object match = Core.and(same_name, same_args);
+      Object verified = Core.and(match, present);
+      return verified;
+    }
+    Object count = Core.add(left_size, right_size);
+    Object has_calls = Core.gt(count, 0);
+    if (Core.truthy(has_calls)) {
+      return Boolean.FALSE;
+    }
+    Object names = Core.get(failed, "callables", empty);
+    Object names_count = Core.len(names);
+    Object retry_names = Core.get(next, "callables", empty);
+    Object retry_names_count = Core.len(retry_names);
+    Object total_names = Core.add(names_count, retry_names_count);
+    Object unknown_outcome = Core.gt(total_names, 0);
+    if (Core.truthy(unknown_outcome)) {
+      return Boolean.FALSE;
+    }
+    Object paused = Core._agent_entry_is_paused(failed);
+    Object next_paused = Core._agent_entry_is_paused(next);
+    Object partial = Core.or(paused, next_paused);
+    if (Core.truthy(partial)) {
+      return Boolean.FALSE;
+    }
+    Object original_code = Core.get(failed, "code", "");
+    Object next_code = Core.get(next, "code", "");
+    Object code = Core.stringTrim(original_code);
+    Object retry_code = Core.stringTrim(next_code);
+    Object nonempty = Core.ne(code, "");
+    Object same_code = Core.eq(code, retry_code);
+    Object exact = Core.and(nonempty, same_code);
+    return exact;
+  }
+
   static Object _agent_apply_context_management(Object state) {
     axirCoverageMark("_agent_apply_context_management");
     Object empty_list = new java.util.ArrayList<Object>();
@@ -40897,7 +40996,10 @@ final class Core {
     Object policy = Core.get(state, "context_policy", null);
     Object error_pruning = Core.get(policy, "errorPruning", Boolean.FALSE);
     Object tombstoning = Core.get(policy, "tombstoning", Boolean.FALSE);
-    Object enabled = Core.or(error_pruning, tombstoning);
+    Object pruning = Core.or(error_pruning, tombstoning);
+    Object replay = Core.get(policy, "actionReplay", "full");
+    Object checkpointed = Core.eq(replay, "checkpointed");
+    Object enabled = Core.or(pruning, checkpointed);
     if (Core.truthy(enabled)) {
       // empty
     }
@@ -40912,19 +41014,44 @@ final class Core {
     if (!Core.truthy(has_pairs)) {
       return entries;
     }
-    Object prev = Core.none();
-    Object has_prev = Boolean.FALSE;
+    Object pending = new java.util.ArrayList<Object>();
     for (Object entry : Core.iter(entries)) {
-      if (Core.truthy(has_prev)) {
-        Object prev_is_error = Core._agent_entry_is_error(prev);
-        Object current_is_error = Core._agent_entry_is_error(entry);
-        Object current_success = Core.not(current_is_error);
-        Object resolved = Core.and(prev_is_error, current_success);
+      Object audit = Core.get(entry, "observed_in_step", Boolean.FALSE);
+      if (Core.truthy(audit)) {
+        continue;
+      }
+      Object error = Core._agent_entry_is_error(entry);
+      if (Core.truthy(error)) {
+        Object receipts = Core.get(entry, "step_receipts", empty_list);
+        Object receipt_count = Core.len(receipts);
+        Object one = Core.eq(receipt_count, 1);
+        Object eligible = Core.or(pruning, one);
+        Object tomb = Core.get(entry, "tombstone", "");
+        Object open = Core.eq(tomb, "");
+        Object keep = Core.and(eligible, open);
+        if (Core.truthy(keep)) {
+          Core.append(pending, entry);
+        }
+        continue;
+      }
+      for (Object prev : Core.iter(pending)) {
+        Object resolved = Core._agent_verified_retry(prev, entry);
         if (Core.truthy(resolved)) {
           Object existing = Core.get(prev, "tombstone", "");
           Object missing = Core.eq(existing, "");
           if (Core.truthy(missing)) {
             Object tombstone = Core._agent_build_deterministic_tombstone(prev, entry);
+            if (Core.truthy(checkpointed)) {
+              Object previous = Core.get(prev, "step_receipts", empty_list);
+              Object receipt = Core.listGet(previous, 0, null);
+              Object tool = Core.get(receipt, "name", "");
+              Object named = Core.ne(tool, "");
+              if (Core.truthy(named)) {
+                Object success_turn = Core._agent_entry_turn(entry, 0);
+                Object failed_turn = Core._agent_entry_turn(prev, 0);
+                tombstone = Core.stringFormat("[TOMBSTONE]: {} succeeded on turn {} with the same arguments that failed on turn {}.", tool, success_turn, failed_turn);
+              }
+            }
             Core.set(prev, "tombstone", tombstone);
             Object event = new java.util.LinkedHashMap<String, Object>();
             Object kind = Core._agent_context_event_name("tombstone_created");
@@ -40952,8 +41079,6 @@ final class Core {
           }
         }
       }
-      prev = entry;
-      has_prev = Boolean.TRUE;
     }
     Core.set(state, "action_log", entries);
     return entries;
@@ -41203,7 +41328,17 @@ final class Core {
     }
     Object summary = Core._agent_fallback_checkpoint_summary(entries, covered_turns);
     Object checkpoint = new java.util.LinkedHashMap<String, Object>();
-    Object fingerprint = Core.jsonStableStringify(covered_turns);
+    Object inputs = new java.util.ArrayList<Object>();
+    Core.append(inputs, covered_turns);
+    Core.append(inputs, summary);
+    Object serialized = Core.jsonStableStringify(inputs);
+    Object fingerprint = Core.cryptoSha256Hex(serialized);
+    Object prior = Core.get(state, "checkpoint_state", null);
+    Object prior_fingerprint = Core.get(prior, "fingerprint", "");
+    Object unchanged = Core.eq(fingerprint, prior_fingerprint);
+    if (Core.truthy(unchanged)) {
+      return prior;
+    }
     Core.set(checkpoint, "fingerprint", fingerprint);
     Core.set(checkpoint, "summary", summary);
     Core.set(checkpoint, "turns", covered_turns);
@@ -41871,14 +42006,33 @@ final class Core {
         Core.set(clean, "discovery_feedback", discovery_feedback);
       }
       Object paused = Core._agent_entry_is_paused(entry);
-      if (Core.truthy(paused)) {
-        Object recorded_calls = Core.get(entry, "callables", empty_list);
+      Object recorded_calls = Core.get(entry, "callables", empty_list);
+      Object calls_are_list = Core.typeIs(recorded_calls, "list");
+      if (Core.truthy(calls_are_list)) {
+        // empty
+      }
+      if (!Core.truthy(calls_are_list)) {
+        recorded_calls = new java.util.ArrayList<Object>();
+      }
+      Object name_count = Core.len(recorded_calls);
+      Object recorded = Core.gt(name_count, 0);
+      Object save_names = Core.or(recorded, paused);
+      if (Core.truthy(save_names)) {
         Core.set(clean, "callables", recorded_calls);
       }
       Object produced = Core.get(entry, "producedVars", null);
       Object produced_is_list = Core.typeIs(produced, "list");
       if (Core.truthy(produced_is_list)) {
+        Object failed = Core._agent_entry_is_error(entry);
+        if (Core.truthy(failed)) {
+          produced = new java.util.ArrayList<Object>();
+        }
         Core.set(clean, "producedVars", produced);
+      }
+      Object runtime_reads = Core.get(entry, "readVars", null);
+      Object has_reads = Core.typeIs(runtime_reads, "list");
+      if (Core.truthy(has_reads)) {
+        Core.set(clean, "readVars", runtime_reads);
       }
       Object referenced = Core.get(entry, "referencedVars", null);
       Object referenced_is_list = Core.typeIs(referenced, "list");
@@ -41894,11 +42048,6 @@ final class Core {
       Object has_step_kind = Core.ne(step_kind, "");
       if (Core.truthy(has_step_kind)) {
         Core.set(clean, "stepKind", step_kind);
-      }
-      Object replay_mode = Core.get(entry, "replayMode", "");
-      Object has_replay_mode = Core.ne(replay_mode, "");
-      if (Core.truthy(has_replay_mode)) {
-        Core.set(clean, "replayMode", replay_mode);
       }
       Object rank = Core.get(entry, "rank", null);
       Object has_rank = Core.isNotNone(rank);
@@ -43377,6 +43526,45 @@ final class Core {
     return null;
   }
 
+  static Object _agent_mark_dispatch(Object state, Object request) {
+    axirCoverageMark("_agent_mark_dispatch");
+    Object empty = new java.util.ArrayList<Object>();
+    Object names = Core.get(state, "step_dispatched", empty);
+    Object name = Core.get(request, "qualified_name", "");
+    names = Core._agent_append_unique_string(names, name);
+    Core.set(state, "step_dispatched", names);
+    return null;
+  }
+
+  static Object _agent_invalid_request(Object implementation, Object request) {
+    axirCoverageMark("_agent_invalid_request");
+    Object empty = new java.util.LinkedHashMap<String, Object>();
+    Object qualified = Core.get(request, "qualified_name", "");
+    Object schema = Core.get(implementation, "parameters", null);
+    Object args = Core.get(request, "args", empty);
+    Object invalid = Core.get(request, "argument_error", "");
+    Object ok = Core.eq(invalid, "");
+    Object declared = Core.isNotNone(schema);
+    Object check = Core.and(ok, declared);
+    if (Core.truthy(check)) {
+      try {
+        Core.chat_session_validate_required_arguments(schema, args, qualified);
+      } catch (RuntimeException error) {
+        invalid = Core.exceptionMessage(error);
+      }
+    }
+    Object valid = Core.eq(invalid, "");
+    if (Core.truthy(valid)) {
+      return null;
+    }
+    Object result = new java.util.LinkedHashMap<String, Object>();
+    Object message = Core.stringFormat("{} was not called. {}", qualified, invalid);
+    Core.set(result, "status", "error");
+    Core.set(result, "error", message);
+    Core.set(result, "rejected", Boolean.TRUE);
+    return result;
+  }
+
   static Object _agent_execute_callable(Object state, Object request, Object options) {
     axirCoverageMark("_agent_execute_callable");
     Object empty_list = new java.util.ArrayList<Object>();
@@ -43391,15 +43579,18 @@ final class Core {
     }
     if (!Core.truthy(native_tool)) {
       Object implementation = Core._agent_callable_implementation(state, qualified);
+      Object rejection = Core._agent_invalid_request(implementation, request);
+      Object invalid = Core.isNotNone(rejection);
+      if (Core.truthy(invalid)) {
+        return rejection;
+      }
       Object program = Core.get(implementation, "program", null);
       Object child = Core.isNotNone(program);
       if (Core.truthy(child)) {
         Object empty_map = new java.util.LinkedHashMap<String, Object>();
         Object arguments = Core.get(request, "args", empty_map);
-        Object schema = Core.get(implementation, "parameters", empty_map);
         Object value = new java.util.LinkedHashMap<String, Object>();
         try {
-          Core.chat_session_validate_required_arguments(schema, arguments, qualified);
           Object active = Core.get(state, "forward_active", Boolean.FALSE);
           if (Core.truthy(active)) {
             // empty
@@ -43410,6 +43601,7 @@ final class Core {
           }
           Object client = Core.get(state, "active_client", null);
           Object child_options = Core._agent_child_options(state, qualified, options);
+          Core._agent_mark_dispatch(state, request);
           value = Core.agentStageForward(program, client, arguments, child_options);
         } catch (RuntimeException child_error) {
           Object children_usage = Core.get(state, "children_usage", empty_map);
@@ -43430,6 +43622,7 @@ final class Core {
         Core.set(result, "value", value);
       }
       if (!Core.truthy(child)) {
+        Core._agent_mark_dispatch(state, request);
         result = Core.agentCallableInvoke(state, request, options);
       }
     }
@@ -43460,6 +43653,19 @@ final class Core {
     Object no_step_turn = Core.isNone(step_turn);
     if (Core.truthy(no_step_turn)) {
       step_turn = Core._agent_stage_step_turn(state);
+    }
+    Object in_step = Core.not(no_step_turn);
+    if (Core.truthy(in_step)) {
+      Object default_calls = new java.util.ArrayList<Object>();
+      Object args_json = Core.jsonStableStringify(args);
+      Object digest = Core.cryptoSha256Hex(args_json);
+      Object step_calls = Core.get(state, "step_calls", default_calls);
+      Object receipt = new java.util.LinkedHashMap<String, Object>();
+      Core.set(receipt, "name", qualified);
+      Core.set(receipt, "digest", digest);
+      Core.set(receipt, "status", status);
+      Core.append(step_calls, receipt);
+      Core.set(state, "step_calls", step_calls);
     }
     Core.set(record, "turn", step_turn);
     Core.append(trace, record);
@@ -43967,6 +44173,12 @@ final class Core {
 
   static Object _agent_restore_runtime_state(Object state, Object snapshot) {
     axirCoverageMark("_agent_restore_runtime_state");
+    Object busy = Core.get(state, "forward_active", Boolean.FALSE);
+    if (Core.truthy(busy)) {
+      Object error = Core.runtimeError("Cannot restore the state of a running agent");
+      throw Core.asRuntime(error);
+    }
+    Core.mapDelete(state, "stage_action_logs");
     Object empty_map = new java.util.LinkedHashMap<String, Object>();
     Object empty_list = new java.util.ArrayList<Object>();
     Object runtime_state = Core.get(snapshot, "runtime_state", empty_map);
@@ -44494,6 +44706,21 @@ final class Core {
     return is_data;
   }
 
+  static Object _agent_clear_lost_workspace(Object state) {
+    axirCoverageMark("_agent_clear_lost_workspace");
+    Object empty = new java.util.LinkedHashMap<String, Object>();
+    Core.set(state, "runtime_session_state", empty);
+    Core.set(state, "runtime_state_summary", "");
+    Object continuation = Core.get(state, "runtime_state", null);
+    Object has_continuation = Core.typeIs(continuation, "object");
+    if (Core.truthy(has_continuation)) {
+      Object next = Core.mapMerge(empty, continuation);
+      Core.mapDelete(next, "runtimeBindings");
+      Core.set(state, "runtime_state", next);
+    }
+    return null;
+  }
+
   static Object _agent_runtime_execute_step(Object state, Object runtime, Object session, Object code, Object options) {
     axirCoverageMark("_agent_runtime_execute_step");
     Object runtime_options = Core._agent_runtime_execution_options(state, options);
@@ -44505,19 +44732,87 @@ final class Core {
     }
     Object step_turn = Core._agent_stage_step_turn(state);
     Core.set(state, "active_step_turn", step_turn);
-    Object raw = Core.agentRuntimeExecute(session, code, runtime_options);
-    Object normalized = Core._normalize_agent_runtime_step_result(raw, code);
-    Core._agent_attach_code_analysis(normalized, raw);
-    Object closed = Core.get(normalized, "error_category", "");
-    Object is_closed = Core.eq(closed, "session_closed");
-    if (Core.truthy(is_closed)) {
+    Object active_attempt = Core.get(state, "stage_attempts", 0);
+    Object no_dispatch = new java.util.ArrayList<Object>();
+    Core.set(state, "step_dispatched", no_dispatch);
+    Object no_calls = new java.util.ArrayList<Object>();
+    Core.set(state, "step_calls", no_calls);
+    Object retried = Boolean.FALSE;
+    Object normalized = new java.util.LinkedHashMap<String, Object>();
+    while (Core.truthy(Boolean.TRUE)) {
+      Object raw = Core.agentRuntimeExecute(session, code, runtime_options);
+      normalized = Core._normalize_agent_runtime_step_result(raw, code);
+      Core._agent_attach_code_analysis(normalized, raw);
+      Object category = Core.get(normalized, "error_category", "");
+      Object closed = Core.eq(category, "session_closed");
+      if (Core.truthy(closed)) {
+        // empty
+      }
+      if (!Core.truthy(closed)) {
+        break;
+      }
+      Core._agent_clear_lost_workspace(state);
+      Object dispatched = Core.get(state, "step_dispatched", no_dispatch);
+      Object count = Core.len(dispatched);
+      Object sent = Core.gt(count, 0);
+      Object reported = Core.get(raw, "dispatched", Boolean.FALSE);
+      Object has_dispatched = Core.or(sent, reported);
+      Object completion = Core.get(normalized, "completion_payload", null);
+      Object completed = Core.typeIs(completion, "object");
+      if (Core.truthy(completed)) {
+        break;
+      }
+      Object cancelled = Core.get(runtime_options, "abort", Boolean.FALSE);
+      Object control = Core.get(options, "control", null);
+      Object stopped = Core.runControlAborted(control);
+      Object aborting = Core.or(cancelled, stopped);
+      if (Core.truthy(aborting)) {
+        Object abort_error = Core.runtimeError("Agent execution aborted");
+        throw Core.asRuntime(abort_error);
+      }
+      if (Core.truthy(has_dispatched)) {
+        Object names = Core.stringJoin(", ", dispatched);
+        Object label = Core.stringSlice(names, 0, 256);
+        Object unnamed = Core.eq(label, "");
+        if (Core.truthy(unnamed)) {
+          label = "tool name unavailable";
+        }
+        Object warning = Core.stringFormat("Runtime session closed after dispatch ({}). Verify the outcome before retrying any write. Previous variables are no longer available.", label);
+        Core.set(normalized, "restart_notice", warning);
+        Core.set(normalized, "output", warning);
+        Core.set(normalized, "is_error", Boolean.TRUE);
+        Core.set(normalized, "kind", "error");
+        Core.mapDelete(normalized, "callable_request");
+      }
+      if (Core.truthy(retried)) {
+        break;
+      }
       Object notice = new java.util.LinkedHashMap<String, Object>();
       Core.set(notice, "reason", "session_closed");
       Core._agent_runtime_lifecycle_event(state, "restart", notice);
       session = Core._agent_runtime_create_session(state, runtime, globals, runtime_options);
-      raw = Core.agentRuntimeExecute(session, code, runtime_options);
-      normalized = Core._normalize_agent_runtime_step_result(raw, code);
-      Core._agent_attach_code_analysis(normalized, raw);
+      if (Core.truthy(has_dispatched)) {
+        break;
+      }
+      retried = Boolean.TRUE;
+    }
+    Object active = Core.get(state, "forward_active", Boolean.FALSE);
+    Object attempted = Core.gt(active_attempt, 0);
+    Object actor_step = Core.and(active, attempted);
+    if (Core.truthy(actor_step)) {
+      Core.set(normalized, "turn", step_turn);
+    }
+    Object receipts = Core.get(state, "step_calls", no_calls);
+    Object receipt_count = Core.len(receipts);
+    Object has_receipts = Core.gt(receipt_count, 0);
+    if (Core.truthy(has_receipts)) {
+      Core.set(normalized, "step_receipts", receipts);
+    }
+    Object recorded_names = Core.get(state, "step_dispatched", no_dispatch);
+    Object dispatch_count = Core.len(recorded_names);
+    Object any_dispatch = Core.gt(dispatch_count, 0);
+    if (Core.truthy(any_dispatch)) {
+      Core.set(normalized, "callables", recorded_names);
     }
     Object output = Core.get(normalized, "output", "");
     Object output_is_string = Core.typeIs(output, "string");
@@ -44662,6 +44957,33 @@ final class Core {
     return snapshot;
   }
 
+  static Object _agent_refresh_after_step(Object state, Object session, Object options, Object step) {
+    axirCoverageMark("_agent_refresh_after_step");
+    Object category = Core.get(step, "error_category", "");
+    Object closed = Core.eq(category, "session_closed");
+    if (Core.truthy(closed)) {
+      return null;
+    }
+    Object error = Core.get(step, "is_error", Boolean.FALSE);
+    Object receipts = Core.get(step, "step_receipts", null);
+    Object returned = Core.isNotNone(receipts);
+    Object empty = new java.util.ArrayList<Object>();
+    Object calls = Core.get(step, "callables", empty);
+    Object count = Core.len(calls);
+    Object dispatched = Core.gt(count, 0);
+    Object observed = Core.or(returned, dispatched);
+    if (Core.truthy(error)) {
+      if (Core.truthy(observed)) {
+        // empty
+      }
+      if (!Core.truthy(observed)) {
+        return null;
+      }
+    }
+    Core._agent_runtime_refresh_state_summary(state, session, options);
+    return null;
+  }
+
   static Object _agent_runtime_refresh_state_summary(Object state, Object session, Object options) {
     axirCoverageMark("_agent_runtime_refresh_state_summary");
     Object empty_map = new java.util.LinkedHashMap<String, Object>();
@@ -44698,6 +45020,9 @@ final class Core {
 
   static Object _agent_runtime_close_session(Object state, Object session) {
     axirCoverageMark("_agent_runtime_close_session");
+    Core.mapDelete(state, "active_step_turn");
+    Core.mapDelete(state, "step_calls");
+    Core.mapDelete(state, "step_dispatched");
     Object closed = Core.agentRuntimeClose(session);
     Core.set(state, "runtime_session_closed", Boolean.TRUE);
     Object entry = new java.util.LinkedHashMap<String, Object>();
@@ -46783,6 +47108,74 @@ final class Core {
     return usage;
   }
 
+  static Object _agent_conversation_fields(Object state) {
+    axirCoverageMark("_agent_conversation_fields");
+    Object keys = new java.util.ArrayList<Object>();
+    Core.append(keys, "runtime_state");
+    Core.append(keys, "runtime_session_state");
+    Core.append(keys, "runtime_state_summary");
+    Core.append(keys, "stage_action_logs");
+    Core.append(keys, "action_log");
+    Core.append(keys, "checkpoint_state");
+    Core.append(keys, "guidance_log");
+    Core.append(keys, "status_log");
+    Core.append(keys, "restore_notice");
+    Core.append(keys, "discovered_tool_docs");
+    Core.append(keys, "discovered_modules");
+    Core.append(keys, "loaded_skill_docs");
+    Core.append(keys, "loaded_memories");
+    Core.append(keys, "step_calls");
+    Core.append(keys, "step_dispatched");
+    Core.append(keys, "runtime_globals");
+    Core.append(keys, "runtime_session");
+    Core.append(keys, "last_runtime_completion");
+    Core.append(keys, "function_call_traces");
+    Core.append(keys, "run_function_call_start");
+    Core.append(keys, "executor_result");
+    Core.append(keys, "executor_request");
+    Core.append(keys, "active_stage");
+    Core.append(keys, "stage_log_start");
+    Core.append(keys, "stage_action_log_start");
+    Core.append(keys, "failure_signals");
+    Core.append(keys, "stage_attempts");
+    Core.append(keys, "stage_turn_offset");
+    Core.append(keys, "active_step_turn");
+    Core.append(keys, "provenance");
+    Core.append(keys, "subquery_count");
+    Core.append(keys, "last_actor_context");
+    Core.append(keys, "actor_model_state");
+    Core.append(keys, "context_events");
+    Core.append(keys, "distiller_loaded_skill_docs");
+    Core.append(keys, "used_skills");
+    Core.append(keys, "used_memories");
+    Core.append(keys, "context_map");
+    Core.append(keys, "last_output");
+    Core.append(keys, "policy_trace");
+    Core.append(keys, "trace");
+    Core.append(keys, "evaluation_children");
+    return keys;
+  }
+
+  static Object _agent_swap_conversation(Object state, Object replacement) {
+    axirCoverageMark("_agent_swap_conversation");
+    Object prior = new java.util.LinkedHashMap<String, Object>();
+    Object keys = Core._agent_conversation_fields(state);
+    for (Object key : Core.iter(keys)) {
+      Object had = Core.mapContains(state, key);
+      if (Core.truthy(had)) {
+        Object old = Core.get(state, key, null);
+        Core.set(prior, key, old);
+        Core.mapDelete(state, key);
+      }
+      Object has = Core.mapContains(replacement, key);
+      if (Core.truthy(has)) {
+        Object value = Core.get(replacement, key, null);
+        Core.set(state, key, value);
+      }
+    }
+    return prior;
+  }
+
   static Object _agent_get_state(Object state) {
     axirCoverageMark("_agent_get_state");
     Object empty_map = new java.util.LinkedHashMap<String, Object>();
@@ -46792,7 +47185,14 @@ final class Core {
 
   static Object _agent_set_state(Object state, Object runtime_state) {
     axirCoverageMark("_agent_set_state");
-    Core.set(state, "runtime_state", runtime_state);
+    Object active = Core.get(state, "forward_active", Boolean.FALSE);
+    if (Core.truthy(active)) {
+      Object error = Core.runtimeError("Cannot replace the state of a running agent");
+      throw Core.asRuntime(error);
+    }
+    Object replacement = new java.util.LinkedHashMap<String, Object>();
+    Core.set(replacement, "runtime_state", runtime_state);
+    Core._agent_swap_conversation(state, replacement);
     return runtime_state;
   }
 
@@ -47399,6 +47799,12 @@ final class Core {
       Object responder_opts_camel = Core.get(base_options, "responderOptions", empty_map);
       stage_options = Core.get(base_options, "responder_options", responder_opts_camel);
     }
+    Object primary = Core.get(state, "active_client", null);
+    Object service = Core.get(stage_options, "ai", primary);
+    Object different_service = Core.ne(service, primary);
+    if (Core.truthy(different_service)) {
+      forward_options = Core.model_options_for_service(forward_options);
+    }
     Object merged = Core.merge_attributed_options(stage_options, forward_options);
     Object out = new java.util.LinkedHashMap<String, Object>();
     Object host_keys = new java.util.ArrayList<Object>();
@@ -47687,7 +48093,7 @@ final class Core {
       Object pending = Core.get(checkpoint, "llm_pending", Boolean.FALSE);
       if (Core.truthy(pending)) {
         Object llm_input = Core.get(checkpoint, "llm_input", "");
-        Object instruction = "You are an internal AxAgent trajectory summarizer. Compress the execution history into a concise ledger with exactly these labels in order: Objective:, Current state and artifacts:, Exact callables and formats:, Evidence:, User constraints and preferences:, Failures to avoid:, Next step:. Use 'none' when a section is empty. Be concise and factual.";
+        Object instruction = "You are an internal AxAgent trajectory summarizer. Compress the execution history into a concise ledger with exactly these labels in order: Objective:, Current state and artifacts:, Exact callables and formats:, Evidence:, User constraints and preferences:, Failures to avoid:, Next step:. Use 'none' when a section is empty. These turns contain only actor code and tool observations. Always write 'none' for User constraints and preferences. Be concise and factual.";
         Object messages = new java.util.ArrayList<Object>();
         Object sys = new java.util.LinkedHashMap<String, Object>();
         Core.set(sys, "role", "system");
@@ -47706,7 +48112,31 @@ final class Core {
         Object has_text = Core.ne(text, "");
         if (Core.truthy(has_text)) {
           Object updated = Core.mapMerge(empty_map, checkpoint);
-          Core.set(updated, "summary", text);
+          Object lines = Core.stringSplitTrimNonEmpty(text, "\n");
+          Object safe_lines = new java.util.ArrayList<Object>();
+          Object skipping = Boolean.FALSE;
+          for (Object line : Core.iter(lines)) {
+            Object constraints = Core.stringStartsWith(line, "User constraints and preferences:");
+            if (Core.truthy(constraints)) {
+              Core.append(safe_lines, "User constraints and preferences: none");
+              skipping = Boolean.TRUE;
+              continue;
+            }
+            Object failures = Core.stringStartsWith(line, "Failures to avoid:");
+            Object next_step = Core.stringStartsWith(line, "Next step:");
+            Object resume = Core.or(failures, next_step);
+            if (Core.truthy(resume)) {
+              skipping = Boolean.FALSE;
+            }
+            if (Core.truthy(skipping)) {
+              // empty
+            }
+            if (!Core.truthy(skipping)) {
+              Core.append(safe_lines, line);
+            }
+          }
+          Object safe_summary = Core.stringJoin("\n", safe_lines);
+          Core.set(updated, "summary", safe_summary);
           Core.set(updated, "summary_source", "model");
           Core.set(updated, "llm_pending", Boolean.FALSE);
           Core.set(state, "checkpoint_state", updated);
@@ -48247,7 +48677,7 @@ final class Core {
     return result;
   }
 
-  static Object _agent_run_llm_query_one(Object sub_gen, Object client, Object item, Object options) {
+  static Object _agent_run_llm_query_one(Object state, Object sub_gen, Object client, Object item, Object options) {
     axirCoverageMark("_agent_run_llm_query_one");
     Object empty_map = new java.util.LinkedHashMap<String, Object>();
     Object query = "";
@@ -48263,7 +48693,32 @@ final class Core {
     Object values = new java.util.LinkedHashMap<String, Object>();
     Core.set(values, "task", query);
     Core.set(values, "context", context);
-    Object sub_options = Core.mapMerge(empty_map, options);
+    Object base = Core.get(state, "options", empty_map);
+    Object base_limit = Core.get(base, "maxSubAgentCalls", 100);
+    base_limit = Core.get(base, "max_sub_agent_calls", base_limit);
+    Object limit = Core.get(options, "maxSubAgentCalls", base_limit);
+    limit = Core.get(options, "max_sub_agent_calls", limit);
+    Object used = Core.get(state, "subquery_count", 0);
+    Object exhausted = Core.gte(used, limit);
+    if (Core.truthy(exhausted)) {
+      return "llmQuery budget exhausted";
+    }
+    Object next = Core.add(used, 1);
+    Core.set(state, "subquery_count", next);
+    Object local = Core.get(base, "recursionOptions", empty_map);
+    local = Core.get(base, "recursion_options", local);
+    local = Core.get(options, "recursionOptions", local);
+    local = Core.get(options, "recursion_options", local);
+    Object sub_client = Core.get(local, "ai", client);
+    Object different = Core.ne(sub_client, client);
+    Object inherited = options;
+    if (Core.truthy(different)) {
+      inherited = Core.model_options_for_service(options);
+    }
+    Object sub_options = Core.merge_attributed_options(inherited, local);
+    Core.mapDelete(sub_options, "ai");
+    Core.mapDelete(sub_options, "recursion_options");
+    Core.mapDelete(sub_options, "recursionOptions");
     Core.mapDelete(sub_options, "runtime");
     Core.mapDelete(sub_options, "on_turn_record");
     Core.mapDelete(sub_options, "onTurnRecord");
@@ -48276,23 +48731,23 @@ final class Core {
     Object path = Core.stringFormat("{}/llmQuery", parent);
     Core.set(sub_options, "execution_path", path);
     Core.set(sub_options, "executionPath", path);
-    Object output = Core._agent_controlled_stage_forward(sub_gen, client, values, sub_options);
+    Object output = Core._agent_controlled_stage_forward(sub_gen, sub_client, values, sub_options);
     Object answer = Core.get(output, "answer", "");
     return answer;
   }
 
-  static Object _agent_run_llm_query(Object sub_gen, Object client, Object params, Object options) {
+  static Object _agent_run_llm_query(Object state, Object sub_gen, Object client, Object params, Object options) {
     axirCoverageMark("_agent_run_llm_query");
     Object params_is_list = Core.typeIs(params, "list");
     if (Core.truthy(params_is_list)) {
       Object answers = new java.util.ArrayList<Object>();
       for (Object item : Core.iter(params)) {
-        Object one = Core._agent_run_llm_query_one(sub_gen, client, item, options);
+        Object one = Core._agent_run_llm_query_one(state, sub_gen, client, item, options);
         Core.append(answers, one);
       }
       return answers;
     }
-    Object single = Core._agent_run_llm_query_one(sub_gen, client, params, options);
+    Object single = Core._agent_run_llm_query_one(state, sub_gen, client, params, options);
     return single;
   }
 
@@ -48315,7 +48770,8 @@ final class Core {
     Object responder_outcome = new java.util.LinkedHashMap<String, Object>();
     Object responder_output = new java.util.LinkedHashMap<String, Object>();
     try {
-      responder_output = Core._agent_responder_stage_forward(responder, client, responder_values, responder_recorded_options);
+      Object responder_client = Core.get(prepared, "responder_client", client);
+      responder_output = Core._agent_responder_stage_forward(responder, responder_client, responder_values, responder_recorded_options);
     } catch (RuntimeException responder_error) {
       Core._agent_end_citation_checks(state);
       Core._agent_turn_records_flush(responder_recorder, options, responder_outcome);
@@ -48536,6 +48992,12 @@ final class Core {
         Core.set(out, key, value);
       }
     }
+    Object children = Core.get(state, "evaluation_children", null);
+    Object evaluating = Core.typeIs(children, "object");
+    if (Core.truthy(evaluating)) {
+      Core.set(out, "_ax_eval_children", children);
+      Core.set(out, "_ax_eval_key", qualified);
+    }
     Object inheritance = Core.get(parent, "mcpInheritance", "all");
     Core.set(out, "mcpInheritanceFromParent", inheritance);
     Object snake_path = Core.get(parent, "execution_path", "root");
@@ -48554,6 +49016,19 @@ final class Core {
     if (Core.truthy(active)) {
       Object error = Core.runtimeError("An agent cannot delegate recursively to an already active agent");
       throw Core.asRuntime(error);
+    }
+    Object children = Core.get(options, "_ax_eval_children", null);
+    Object child_eval = Core.typeIs(children, "object");
+    Object key = Core.get(options, "_ax_eval_key", "");
+    Object parent_conversation = new java.util.LinkedHashMap<String, Object>();
+    if (Core.truthy(child_eval)) {
+      Object empty = new java.util.LinkedHashMap<String, Object>();
+      Object resume = Core.get(children, key, empty);
+      parent_conversation = Core._agent_swap_conversation(state, resume);
+      Object nested = Core.get(state, "evaluation_children", empty);
+      Core.set(state, "evaluation_children", nested);
+      Core.mapDelete(options, "_ax_eval_children");
+      Core.mapDelete(options, "_ax_eval_key");
     }
     Core.set(state, "forward_active", Boolean.TRUE);
     Core.set(state, "active_client", client);
@@ -48575,11 +49050,19 @@ final class Core {
       } catch (RuntimeException close_error) {
         // empty
       }
+      if (Core.truthy(child_eval)) {
+        Object failed_child = Core._agent_swap_conversation(state, parent_conversation);
+        Core.set(children, key, failed_child);
+      }
       throw Core.asRuntime(forward_error);
     }
     Core.set(state, "forward_active", Boolean.FALSE);
     Core.set(state, "active_client", none);
     Core.set(state, "active_forward_options", none);
+    if (Core.truthy(child_eval)) {
+      Object completed_child = Core._agent_swap_conversation(state, parent_conversation);
+      Core.set(children, key, completed_child);
+    }
     return output;
   }
 
@@ -48723,6 +49206,7 @@ final class Core {
       Object implementation = Core._agent_callable_implementation(state, qualified);
       Object args_raw = Core.get(entry, "args", empty_map);
       Object args = args_raw;
+      Object excess = Boolean.FALSE;
       Object positional = Core.typeIs(args_raw, "list");
       if (Core.truthy(positional)) {
         Object schema = Core.get(implementation, "parameters", empty_map);
@@ -48731,6 +49215,11 @@ final class Core {
         args = new java.util.LinkedHashMap<String, Object>();
         Object index = 0;
         Object length = Core.len(args_raw);
+        Object arity = Core.len(keys);
+        Object additional = Core.get(schema, "additionalProperties", Boolean.TRUE);
+        Object strict = Core.eq(additional, Boolean.FALSE);
+        Object too_many = Core.gt(length, arity);
+        excess = Core.and(strict, too_many);
         for (Object key : Core.iter(keys)) {
           Object in_bounds = Core.lt(index, length);
           if (Core.truthy(in_bounds)) {
@@ -48759,6 +49248,9 @@ final class Core {
       Object request = new java.util.LinkedHashMap<String, Object>();
       Core.set(request, "qualified_name", qualified);
       Core.set(request, "args", args);
+      if (Core.truthy(excess)) {
+        Core.set(request, "argument_error", "Too many positional arguments");
+      }
       Object policy_camel = Core.get(implementation, "resultPolicy", "inspect");
       Object policy = Core.get(implementation, "result_policy", policy_camel);
       Core.set(request, "result_policy", policy);
@@ -48793,7 +49285,13 @@ final class Core {
       Object observe = Core.or(inspect, failed);
       Object value = Core.get(result, "value", result);
       Object qualified = Core.get(request, "qualified_name", "");
-      executed = Core._agent_append_unique_string(executed, qualified);
+      Object rejected = Core.get(result, "rejected", Boolean.FALSE);
+      if (Core.truthy(rejected)) {
+        // empty
+      }
+      if (!Core.truthy(rejected)) {
+        executed = Core._agent_append_unique_string(executed, qualified);
+      }
       Object outcome = new java.util.LinkedHashMap<String, Object>();
       Core.set(outcome, "name", qualified);
       if (Core.truthy(failed)) {
@@ -48855,6 +49353,14 @@ final class Core {
         Core.append(results, result);
       }
       if (!Core.truthy(requires_owner)) {
+        Object rejection = Core._agent_invalid_request(implementation, request);
+        Object invalid = Core.isNotNone(rejection);
+        if (Core.truthy(invalid)) {
+          results = Core._agent_dispatch_runtime_group(state, ready, options, results);
+          ready = new java.util.ArrayList<Object>();
+          Core.append(results, rejection);
+          continue;
+        }
         Core.append(ready, request);
         Object count = Core.len(ready);
         Object full = Core.gte(count, 8);
@@ -48873,6 +49379,9 @@ final class Core {
     Object count = Core.len(requests);
     Object has_calls = Core.gt(count, 0);
     if (Core.truthy(has_calls)) {
+      for (Object dispatch : Core.iter(requests)) {
+        Core._agent_mark_dispatch(state, dispatch);
+      }
       Object outcomes = Core.agentCallableInvokeGroup(state, requests, options);
       Object index = 0;
       for (Object request : Core.iter(requests)) {
@@ -48885,8 +49394,31 @@ final class Core {
     return results;
   }
 
+  static Object _agent_publish_continuation(Object state, Object session, Object options, Object stage) {
+    axirCoverageMark("_agent_publish_continuation");
+    Core._agent_save_stage_actions(state, stage);
+    Object empty = new java.util.LinkedHashMap<String, Object>();
+    Object snapshot = Core.get(state, "runtime_session_state", empty);
+    try {
+      Object runtime_options = Core._agent_runtime_execution_options(state, options);
+      Object raw_snapshot = Core.agentRuntimeExportState(session, runtime_options);
+      snapshot = Core._normalize_agent_runtime_snapshot(state, raw_snapshot);
+      Core.set(state, "runtime_session_state", snapshot);
+    } catch (RuntimeException snapshot_error) {
+      // empty
+    }
+    Object bindings = Core.get(snapshot, "bindings", empty);
+    Object previous = Core.get(state, "runtime_state", empty);
+    Object continuation = Core.mapMerge(empty, previous);
+    Core.set(continuation, "runtimeBindings", bindings);
+    Core.set(state, "runtime_state", continuation);
+    return null;
+  }
+
   static Object _agent_run_actor_stages(Object state, Object distiller, Object executor, Object client, Object values, Object options) {
     axirCoverageMark("_agent_run_actor_stages");
+    Core.mapDelete(state, "stage_attempts");
+    Core.set(state, "subquery_count", 0);
     Core.set(state, "summarizer_turns", 0);
     Object empty_list = new java.util.ArrayList<Object>();
     Object empty_map = new java.util.LinkedHashMap<String, Object>();
@@ -48961,13 +49493,24 @@ final class Core {
     Object runtime_from_state = Core.get(state_options, "runtime", null);
     Object runtime_from_options = Core.get(options, "runtime", runtime_from_state);
     Object runtime_enabled = Core.isNotNone(runtime_from_options);
+    Object turn_limit = Core.get(state_options, "maxTurns", 8);
+    turn_limit = Core.get(state_options, "max_turns", turn_limit);
+    turn_limit = Core.get(state_options, "max_actor_steps", turn_limit);
+    turn_limit = Core.get(options, "maxTurns", turn_limit);
+    turn_limit = Core.get(options, "max_turns", turn_limit);
+    turn_limit = Core.get(options, "max_actor_steps", turn_limit);
     Object distiller_options = Core._agent_stage_options(state, "distiller", options);
+    Object distiller_client = Core.get(distiller_options, "ai", client);
+    Core.mapDelete(distiller_options, "ai");
     Object executor_options = Core._agent_stage_options(state, "executor", options);
+    Object executor_client = Core.get(executor_options, "ai", client);
+    Core.mapDelete(executor_options, "ai");
     Object responder_options = Core._agent_stage_options(state, "responder", options);
     Object distiller_payload = Core.none();
     if (Core.truthy(runtime_enabled)) {
       Object distiller_empty_log = new java.util.ArrayList<Object>();
       Object distiller_saved_action_log = Core.get(state, "action_log", distiller_empty_log);
+      Core.set(state, "action_log", distiller_saved_action_log);
       Core._agent_restore_stage_actions(state, "distiller");
       Object distiller_globals = Core._agent_runtime_build_globals(state, values);
       Object continuation_state = Core.get(state, "runtime_state", empty_map);
@@ -48979,7 +49522,7 @@ final class Core {
         Core.set(state, "runtime_globals", resumed_globals);
       }
       Object distiller_session = Core.none();
-      Object distiller_max_steps = Core.get(options, "max_actor_steps", 4);
+      Object distiller_max_steps = turn_limit;
       Object distiller_step = 0;
       while (Core.truthy(Boolean.TRUE)) {
         Object distiller_too_many = Core.gte(distiller_step, distiller_max_steps);
@@ -48992,6 +49535,8 @@ final class Core {
           throw Core.asRuntime(distiller_error);
         }
         Object distiller_values = Core._build_distiller_inputs(state, values);
+        Object distiller_attempt = Core.add(distiller_step, 1);
+        Core.set(state, "stage_attempts", distiller_attempt);
         Object distiller_request_event = new java.util.LinkedHashMap<String, Object>();
         Core.set(distiller_request_event, "stage", "distiller");
         Core.set(distiller_request_event, "step", distiller_step);
@@ -49003,7 +49548,7 @@ final class Core {
         distiller_turn_options = Core._agent_turn_recorder_attach(distiller_turn_options, distiller_recorder);
         Object distiller_output = new java.util.LinkedHashMap<String, Object>();
         try {
-          Object distiller_forwarded = Core._agent_actor_stage_forward(state, "distiller", distiller, client, distiller_values, distiller_turn_options);
+          Object distiller_forwarded = Core._agent_actor_stage_forward(state, "distiller", distiller, distiller_client, distiller_values, distiller_turn_options);
           distiller_output = distiller_forwarded;
         } catch (RuntimeException distiller_forward_error) {
           Object distiller_failed_outcome = new java.util.LinkedHashMap<String, Object>();
@@ -49018,6 +49563,15 @@ final class Core {
         Core.set(distiller_response_event, "component_id", "agent.stage.distiller");
         Core._agent_record_trace_event(state, "stage_response", distiller_response_event);
         Object distiller_code_raw = Core._extract_agent_runtime_code(state, distiller_output);
+        Object distiller_trimmed = Core.stringTrim(distiller_code_raw);
+        Object distiller_blank = Core.eq(distiller_trimmed, "");
+        if (Core.truthy(distiller_blank)) {
+          Object distiller_refused = new java.util.LinkedHashMap<String, Object>();
+          Core.set(distiller_refused, "refusal", "Empty runtime code");
+          Core._agent_turn_records_flush(distiller_recorder, options, distiller_refused);
+          distiller_step = Core.add(distiller_step, 1);
+          continue;
+        }
         Object distiller_reply_code = Core._agent_raw_reply_code(state, distiller, distiller_code_raw);
         Object distiller_fence_violation = Core._agent_runtime_code_fence_violation(distiller_reply_code);
         if (Core.truthy(distiller_fence_violation)) {
@@ -49042,11 +49596,7 @@ final class Core {
         Object distiller_turn_outcome = Core._agent_turn_execution(distiller_code, distiller_runtime_step);
         Core._agent_turn_records_flush(distiller_recorder, options, distiller_turn_outcome);
         distiller_session = Core.get(state, "runtime_session", distiller_session);
-        Object distiller_step_error = Core.get(distiller_runtime_step, "is_error", Boolean.FALSE);
-        Object distiller_step_ok = Core.not(distiller_step_error);
-        if (Core.truthy(distiller_step_ok)) {
-          Core._agent_runtime_refresh_state_summary(state, distiller_session, options);
-        }
+        Core._agent_refresh_after_step(state, distiller_session, options, distiller_runtime_step);
         Object distiller_completion = Core.get(distiller_runtime_step, "completion_payload", null);
         Object distiller_has_completion = Core.typeIs(distiller_completion, "object");
         if (Core.truthy(distiller_has_completion)) {
@@ -49096,7 +49646,7 @@ final class Core {
       Object distiller_output = new java.util.LinkedHashMap<String, Object>();
       Object distiller_outcome = new java.util.LinkedHashMap<String, Object>();
       try {
-        Object distiller_forwarded = Core._agent_controlled_stage_forward(distiller, client, distiller_values, distiller_turn_options);
+        Object distiller_forwarded = Core._agent_controlled_stage_forward(distiller, distiller_client, distiller_values, distiller_turn_options);
         distiller_output = distiller_forwarded;
       } catch (RuntimeException distiller_forward_error) {
         Core._agent_turn_records_flush(distiller_recorder, options, distiller_outcome);
@@ -49188,7 +49738,7 @@ final class Core {
           shared_notice_set = Boolean.TRUE;
         }
       }
-      Object max_steps = Core.get(options, "max_actor_steps", 4);
+      Object max_steps = turn_limit;
       Object step = 0;
       Object append_prompt = Core._agent_append_prompt_new(state);
       Object append_recording = Core.typeIs(append_prompt, "object");
@@ -49196,13 +49746,19 @@ final class Core {
         Object too_many = Core.gte(step, max_steps);
         if (Core.truthy(too_many)) {
           Object error_event = new java.util.LinkedHashMap<String, Object>();
-          Core.set(error_event, "error", "agent actor loop exceeded max steps");
+          Core._agent_publish_continuation(state, session, options, "executor");
+          Object limit_message = Core.stringFormat("AxAgentTurnLimitError: agent actor loop exceeded max steps (executor maxTurns={}) without completing the task", max_steps);
+          Core.set(error_event, "error", limit_message);
+          Core.set(error_event, "code", "AxAgentTurnLimitError");
+          Core.set(error_event, "maxTurns", max_steps);
           Core.set(error_event, "stage", "executor");
           Core._agent_record_trace_event(state, "error", error_event);
-          Object error = Core.runtimeError("agent actor loop exceeded max steps");
+          Object error = Core.runtimeError(limit_message);
           throw Core.asRuntime(error);
         }
         Object executor_values = Core._build_executor_inputs(state, values, distiller_payload);
+        Object attempt = Core.add(step, 1);
+        Core.set(state, "stage_attempts", attempt);
         Object executor_request_event = new java.util.LinkedHashMap<String, Object>();
         Core.set(executor_request_event, "stage", "executor");
         Core.set(executor_request_event, "step", step);
@@ -49238,7 +49794,7 @@ final class Core {
         }
         Object executor_output = new java.util.LinkedHashMap<String, Object>();
         try {
-          Object executor_forwarded = Core._agent_actor_stage_forward(state, "executor", executor, client, executor_values, executor_turn_options);
+          Object executor_forwarded = Core._agent_actor_stage_forward(state, "executor", executor, executor_client, executor_values, executor_turn_options);
           executor_output = executor_forwarded;
         } catch (RuntimeException executor_forward_error) {
           Object executor_failed_outcome = new java.util.LinkedHashMap<String, Object>();
@@ -49254,6 +49810,15 @@ final class Core {
         Core.set(executor_response_event, "component_id", "agent.stage.executor");
         Core._agent_record_trace_event(state, "stage_response", executor_response_event);
         Object raw_code = Core._extract_agent_runtime_code(state, executor_output);
+        Object executor_trimmed = Core.stringTrim(raw_code);
+        Object executor_blank = Core.eq(executor_trimmed, "");
+        if (Core.truthy(executor_blank)) {
+          Object executor_refused = new java.util.LinkedHashMap<String, Object>();
+          Core.set(executor_refused, "refusal", "Empty runtime code");
+          Core._agent_turn_records_flush(executor_recorder, options, executor_refused);
+          step = Core.add(step, 1);
+          continue;
+        }
         Object reply_code = Core._agent_raw_reply_code(state, executor, raw_code);
         Object fence_violation = Core._agent_runtime_code_fence_violation(reply_code);
         if (Core.truthy(fence_violation)) {
@@ -49284,11 +49849,7 @@ final class Core {
           Core._agent_append_prompt_continue(state, append_prompt, turn_used, turn_log_start);
         }
         session = Core.get(state, "runtime_session", session);
-        Object exec_step_error = Core.get(runtime_step, "is_error", Boolean.FALSE);
-        Object exec_step_ok = Core.not(exec_step_error);
-        if (Core.truthy(exec_step_ok)) {
-          Core._agent_runtime_refresh_state_summary(state, session, options);
-        }
+        Core._agent_refresh_after_step(state, session, options, runtime_step);
         Object completion_payload = Core.get(runtime_step, "completion_payload", null);
         Object has_completion = Core.typeIs(completion_payload, "object");
         if (Core.truthy(has_completion)) {
@@ -49296,6 +49857,10 @@ final class Core {
           Object executor_completion_is_respond = Core.eq(executor_completion_type, "respond");
           if (Core.truthy(executor_completion_is_respond)) {
             Core.set(completion_payload, "type", "final");
+          }
+          Object paused_for_user = Core.eq(executor_completion_type, "askClarification");
+          if (Core.truthy(paused_for_user)) {
+            Core._agent_publish_continuation(state, session, options, "executor");
           }
           Core._throw_agent_clarification(completion_payload, state);
           executor_payload = completion_payload;
@@ -49320,7 +49885,7 @@ final class Core {
       Object executor_output = new java.util.LinkedHashMap<String, Object>();
       Object executor_outcome = new java.util.LinkedHashMap<String, Object>();
       try {
-        Object executor_forwarded = Core._agent_executor_stage_forward(state, executor, client, executor_values, executor_turn_options);
+        Object executor_forwarded = Core._agent_executor_stage_forward(state, executor, executor_client, executor_values, executor_turn_options);
         executor_output = executor_forwarded;
       } catch (RuntimeException executor_forward_error) {
         Core._agent_turn_records_flush(executor_recorder, options, executor_outcome);
@@ -49351,6 +49916,9 @@ final class Core {
     Core.set(prepared, "values", values);
     Core.set(prepared, "executor_payload", executor_payload);
     Object responder_identity_options = Core._agent_stage_identity_options(responder_options, "responder", 0, options);
+    Object responder_client = Core.get(responder_options, "ai", client);
+    Core.mapDelete(responder_identity_options, "ai");
+    Core.set(prepared, "responder_client", responder_client);
     Core.set(prepared, "responder_options", responder_identity_options);
     return prepared;
   }
@@ -49488,7 +50056,8 @@ final class Core {
     Object responder_outcome = new java.util.LinkedHashMap<String, Object>();
     Object responder_output = new java.util.LinkedHashMap<String, Object>();
     try {
-      responder_output = Core._agent_responder_stage_streaming_forward(responder, state, client, responder_values, responder_recorded_options, sink);
+      Object responder_client = Core.get(prepared, "responder_client", client);
+      responder_output = Core._agent_responder_stage_streaming_forward(responder, state, responder_client, responder_values, responder_recorded_options, sink);
     } catch (RuntimeException responder_error) {
       Core._agent_end_citation_checks(state);
       Core._agent_turn_records_flush(responder_recorder, options, responder_outcome);
@@ -50102,6 +50671,7 @@ final class Core {
     Object empty_list = new java.util.ArrayList<Object>();
     Object log = Core.get(state, "action_log", empty_list);
     Object start = Core.len(log);
+    Core.set(state, "stage_turn_offset", 0);
     Core.set(state, "stage_action_log_start", start);
     return null;
   }
@@ -50833,9 +51403,16 @@ final class Core {
       return null;
     }
     Object action_log = Core.get(state, "action_log", empty_list);
+    Object offset = 0;
     for (Object entry : Core.iter(saved)) {
       Core.append(action_log, entry);
+      Object saved_turn = Core.get(entry, "turn", 0);
+      Object later = Core.gt(saved_turn, offset);
+      if (Core.truthy(later)) {
+        offset = saved_turn;
+      }
     }
+    Core.set(state, "stage_turn_offset", offset);
     Core.set(state, "action_log", action_log);
     Object policy = Core.get(state, "context_policy", empty_map);
     Object state_summary = Core.get(policy, "stateSummary", empty_map);
@@ -51426,9 +52003,16 @@ final class Core {
       return null;
     }
     Object empty_list = new java.util.ArrayList<Object>();
+    Object callables = Core.get(raw, "recordedCallNames", empty_list);
+    Object error = Core.get(entry, "is_error", Boolean.FALSE);
+    if (Core.truthy(error)) {
+      Core.set(entry, "callables", callables);
+      Core.set(entry, "producedVars", empty_list);
+      Core.set(entry, "readVars", empty_list);
+      return null;
+    }
     Object produced = Core.get(analysis, "producedVars", empty_list);
     Object reads = Core.get(analysis, "readVars", empty_list);
-    Object callables = Core.get(analysis, "callables", empty_list);
     Core.set(entry, "producedVars", produced);
     Core.set(entry, "readVars", reads);
     Core.set(entry, "callables", callables);
@@ -51463,14 +52047,31 @@ final class Core {
   static Object _agent_runtime_state_provenance(Object state) {
     axirCoverageMark("_agent_runtime_state_provenance");
     Object empty_list = new java.util.ArrayList<Object>();
-    Object provenance = new java.util.LinkedHashMap<String, Object>();
+    Object empty_map = new java.util.LinkedHashMap<String, Object>();
+    Object stored = Core.get(state, "provenance", empty_map);
+    Object provenance = Core.mapMerge(empty_map, stored);
     Object entries = Core._agent_stage_action_entries(state);
     Object turn = 0;
     for (Object entry : Core.iter(entries)) {
-      turn = Core.add(turn, 1);
+      Object fallback = Core.add(turn, 1);
+      turn = Core._agent_entry_turn(entry, fallback);
       Object produced = Core.get(entry, "producedVars", empty_list);
       Object callables = Core.get(entry, "callables", empty_list);
-      Object source = Core.listGet(callables, 0, "");
+      Object source = "";
+      Object write_count = Core.len(produced);
+      Object call_count = Core.len(callables);
+      Object single_write = Core.eq(write_count, 1);
+      Object single_call = Core.eq(call_count, 1);
+      Object unambiguous = Core.and(single_call, single_write);
+      Object failed = Core._agent_entry_is_error(entry);
+      if (Core.truthy(failed)) {
+        produced = new java.util.ArrayList<Object>();
+      }
+      if (!Core.truthy(failed)) {
+        if (Core.truthy(unambiguous)) {
+          source = Core.listGet(callables, 0, "");
+        }
+      }
       for (Object name : Core.iter(produced)) {
         Object record = new java.util.LinkedHashMap<String, Object>();
         Core.set(record, "createdTurn", turn);
@@ -51478,7 +52079,12 @@ final class Core {
         if (Core.truthy(has_source)) {
           Core.set(record, "source", source);
         }
-        Core.set(provenance, name, record);
+        Object previous = Core.get(provenance, name, empty_map);
+        Object previous_turn = Core.get(previous, "createdTurn", -1);
+        Object newer = Core.gt(turn, previous_turn);
+        if (Core.truthy(newer)) {
+          Core.set(provenance, name, record);
+        }
       }
       Object reads = Core.get(entry, "readVars", empty_list);
       for (Object read : Core.iter(reads)) {
@@ -51489,10 +52095,10 @@ final class Core {
           Object last_read = Core.get(current, "lastReadTurn", created);
           Object later = Core.gt(turn, last_read);
           if (Core.truthy(later)) {
-            last_read = turn;
+            Object updated = Core.mapMerge(empty_map, current);
+            Core.set(updated, "lastReadTurn", turn);
+            Core.set(provenance, read, updated);
           }
-          Core.set(current, "lastReadTurn", last_read);
-          Core.set(provenance, read, current);
         }
       }
     }
@@ -51506,7 +52112,6 @@ final class Core {
     Object injected_globals = Core.get(state, "runtime_globals", empty_map);
     Object reserved_names = Core._agent_runtime_reserved_names_for_state(state);
     Object computed = Core._agent_runtime_state_provenance(state);
-    Object stored = Core.get(state, "provenance", empty_map);
     Object rows = new java.util.ArrayList<Object>();
     for (Object entry : Core.iter(entries)) {
       Object name = Core.get(entry, "name", "");
@@ -51521,14 +52126,7 @@ final class Core {
         // empty
       }
       if (!Core.truthy(hidden)) {
-        Object prov = Core.get(stored, name, null);
-        Object has_stored = Core.typeIs(prov, "object");
-        if (Core.truthy(has_stored)) {
-          // empty
-        }
-        if (!Core.truthy(has_stored)) {
-          prov = Core.get(computed, name, null);
-        }
+        Object prov = Core.get(computed, name, null);
         Object score = 0;
         Object prov_text = "";
         Object has_prov = Core.typeIs(prov, "object");
@@ -52052,6 +52650,15 @@ final class Core {
 
   static Object _agent_stage_step_turn(Object state) {
     axirCoverageMark("_agent_stage_step_turn");
+    Object attempt = Core.get(state, "stage_attempts", 0);
+    Object active = Core.get(state, "forward_active", Boolean.FALSE);
+    Object has_attempt = Core.gt(attempt, 0);
+    Object running = Core.and(active, has_attempt);
+    if (Core.truthy(running)) {
+      Object start = Core.get(state, "stage_turn_offset", 0);
+      Object number = Core.add(start, attempt);
+      return number;
+    }
     Object empty_list = new java.util.ArrayList<Object>();
     Object log = Core.get(state, "action_log", empty_list);
     Object log_start = Core.get(state, "stage_log_start", 0);
@@ -53466,6 +54073,11 @@ final class Core {
     Object step_options = Core.get(step, "options", empty_map);
     Object base_options = Core.get(flow, "options", empty_map);
     Object runtime_base = Core.merge_attributed_options(base_options, options);
+    Object node_client = Core.get(step_options, "ai", client);
+    Object different_service = Core.ne(node_client, client);
+    if (Core.truthy(different_service)) {
+      runtime_base = Core.model_options_for_service(runtime_base);
+    }
     Object runtime_options = Core.merge_attributed_options(runtime_base, step_options);
     Object policy = Core._flow_decision_policy(flow, options);
     runtime_options = Core._flow_decision_options(program, state, step_options, runtime_options, policy);
@@ -53540,6 +54152,8 @@ final class Core {
     }
     Object prepared = new java.util.LinkedHashMap<String, Object>();
     Core.set(prepared, "name", name);
+    Core.mapDelete(runtime_options, "ai");
+    Core.set(prepared, "client", node_client);
     Core.set(prepared, "program", program);
     Core.set(prepared, "options", runtime_options);
     return prepared;
@@ -53565,7 +54179,8 @@ final class Core {
     Object prepared = Core._flow_prepare_program_node(flow, step, client, state, options);
     Object program = Core.get(prepared, "program", null);
     Object runtime_options = Core.get(prepared, "options", null);
-    Object result = Core.agentStageForward(program, client, state, runtime_options);
+    Object selected = Core.get(prepared, "client", client);
+    Object result = Core.agentStageForward(program, selected, state, runtime_options);
     Object out = Core._flow_finish_program_node(flow, prepared, result, state);
     return out;
   }

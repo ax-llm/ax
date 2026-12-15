@@ -806,3 +806,115 @@ export function extractTopLevelDurableWriteTargets(code: string): string[] {
 
   return [...names];
 }
+
+const JS_KEYWORDS = new Set([
+  'var',
+  'let',
+  'const',
+  'function',
+  'return',
+  'if',
+  'else',
+  'for',
+  'while',
+  'do',
+  'switch',
+  'case',
+  'break',
+  'continue',
+  'try',
+  'catch',
+  'finally',
+  'throw',
+  'new',
+  'delete',
+  'typeof',
+  'void',
+  'in',
+  'of',
+  'instanceof',
+  'this',
+  'class',
+  'extends',
+  'super',
+  'import',
+  'export',
+  'default',
+  'from',
+  'as',
+  'async',
+  'await',
+  'yield',
+  'true',
+  'false',
+  'null',
+  'undefined',
+  'console',
+  'log',
+]);
+
+/**
+ * Extracts all identifiers referenced in code (approximate).
+ * Filters out JavaScript keywords.
+ */
+export function extractReferencedIdentifiers(code: string): Set<string> {
+  const sanitized = stripJsStringsAndComments(code);
+  const identRegex = /\b([a-zA-Z_$][a-zA-Z0-9_$]*)\b/g;
+  const ids = new Set<string>();
+  let match: RegExpExecArray | null = identRegex.exec(sanitized);
+  while (match !== null) {
+    if (match[1] && !JS_KEYWORDS.has(match[1])) {
+      ids.add(match[1]);
+    }
+    match = identRegex.exec(sanitized);
+  }
+  return ids;
+}
+
+/**
+ * Extracts identifiers that are read from earlier runtime state.
+ * Current-turn top-level declarations are excluded so replacements like
+ * `const data = ...` do not look like reads of a prior `data`.
+ */
+export function extractReadIdentifiers(code: string): Set<string> {
+  // Mask assignment targets without shifting initializer offsets. A persisted
+  // var can read its old value until its initializer completes.
+  const varEnds = new Map<string, number>();
+  const declared = new Set(extractTopLevelDeclaredNames(code, varEnds));
+  const source = stripJsStringsAndComments(code).replace(
+    /(^|[;{},\n])\s*(?:(?:const|let|var)\s+|globalThis\.)?[a-zA-Z_$][\w$]*\s*=(?!=|>)/g,
+    (target) => ' '.repeat(target.length)
+  );
+  const reads = new Set<string>();
+  const identifiers = /\b[a-zA-Z_$][\w$]*\b/g;
+  for (
+    let match = identifiers.exec(source);
+    match;
+    match = identifiers.exec(source)
+  ) {
+    const name = match[0];
+    if (JS_KEYWORDS.has(name)) continue;
+    if (declared.has(name) && match.index >= (varEnds.get(name) ?? 0)) continue;
+    reads.add(name);
+  }
+  return reads;
+}
+
+export function extractDirectQualifiedCallableUsages(code: string): string[] {
+  const sanitized = stripJsStringsAndComments(code);
+  const usages = new Set<string>();
+  const callPattern =
+    /\b([a-zA-Z_$][a-zA-Z0-9_$]*)\.([a-zA-Z_$][a-zA-Z0-9_$]*)\s*\(/g;
+  let match = callPattern.exec(sanitized);
+
+  while (match) {
+    const namespace = match[1];
+    const name = match[2];
+    if (namespace && name) {
+      usages.add(`${namespace}.${name}`);
+    }
+    match = callPattern.exec(sanitized);
+  }
+
+  return [...usages];
+}

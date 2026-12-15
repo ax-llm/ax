@@ -3050,6 +3050,13 @@ public final class Conformance {
     Object playbookStateBeforeForward = null;
     try {
       agent = Ax.agent(String.valueOf(fixture.get("signature")), agentOptions);
+      if (Boolean.TRUE.equals(fixture.get("stop_before_run"))) {
+        agent.stop();
+        try {
+          agent.forward(client, Core.asMap(fixture.get("input")));
+          throw new IllegalStateException("idle stop did not cancel the next run");
+        } catch (AxAIServiceAbortedError expected) {}
+      }
       if (fixture.containsKey("expected_playbook_state_before_forward") && agent.getPlaybook() != null) {
         playbookStateBeforeForward = Core.ownedCopy(agent.getPlaybook().getState());
       }

@@ -5024,8 +5024,12 @@ describe('Actor/Responder execution loop', () => {
               return 'done';
             }
             if (code.includes('await db.search(')) {
+              const db = globals?.db as {
+                search: (args: { query: string }) => Promise<unknown>;
+              };
+              const rows = await db.search({ query: 'widgets' });
               hasRows = true;
-              return '[{"id":1}]';
+              return JSON.stringify(rows);
             }
             return 'ok';
           },
@@ -5049,6 +5053,8 @@ describe('Actor/Responder execution loop', () => {
       ai: testMockAI,
       contextFields: ['context'],
       runtime,
+      functions: makeDiscoveryFunctionGroups(),
+      functionDiscovery: false,
       maxTurns: 2,
       contextPolicy: {
         preset: 'adaptive',

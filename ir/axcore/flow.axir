@@ -763,6 +763,11 @@ module @ax.flow version "0.1" {
       %step_options = core.get %step["options"] default %empty_map
       %base_options = core.get %flow["options"] default %empty_map
       %runtime_base = core.call @merge_attributed_options(%base_options, %options)
+      %node_client = core.get %step_options["ai"] default %client
+      %different_service = core.call intrinsic.ne(%node_client, %client)
+      core.if %different_service {
+        %runtime_base = core.call @model_options_for_service(%runtime_base)
+      }
       %runtime_options = core.call @merge_attributed_options(%runtime_base, %step_options)
       %policy = core.call @flow_decision_policy(%flow, %options)
       %runtime_options = core.call @flow_decision_options(%program, %state, %step_options, %runtime_options, %policy)
@@ -841,6 +846,8 @@ module @ax.flow version "0.1" {
       }
       %prepared = core.map
       core.set %prepared["name"] = %name
+      core.call intrinsic.map.delete(%runtime_options, "ai")
+      core.set %prepared["client"] = %node_client
       core.set %prepared["program"] = %program
       core.set %prepared["options"] = %runtime_options
       core.return %prepared
@@ -876,7 +883,8 @@ module @ax.flow version "0.1" {
       %prepared = core.call @flow_prepare_program_node(%flow, %step, %client, %state, %options)
       %program = core.get %prepared["program"]
       %runtime_options = core.get %prepared["options"]
-      %result = core.call intrinsic.agent.stage_forward(%program, %client, %state, %runtime_options)
+      %selected = core.get %prepared["client"] default %client
+      %result = core.call intrinsic.agent.stage_forward(%program, %selected, %state, %runtime_options)
       %out = core.call @flow_finish_program_node(%flow, %prepared, %result, %state)
       core.return %out
     }

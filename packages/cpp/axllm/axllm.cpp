@@ -14040,6 +14040,35 @@ Value Core::_ai_stream_text_or_empty(Value fields, Value key) {
   return out;
 }
 
+Value Core::model_options_for_service(Value parent) {
+  axir_coverage_mark("model_options_for_service");
+  Value empty = Value::object();
+  Value scoped = Core::map_merge(empty, parent);
+  Value controls = Value::array();
+  Core::append(controls, Value("model"));
+  Core::append(controls, Value("modelConfig"));
+  Core::append(controls, Value("model_config"));
+  Core::append(controls, Value("thinkingTokenBudget"));
+  Core::append(controls, Value("thinking_token_budget"));
+  Core::append(controls, Value("showThoughts"));
+  Core::append(controls, Value("show_thoughts"));
+  Core::append(controls, Value("serviceTier"));
+  Core::append(controls, Value("service_tier"));
+  Core::append(controls, Value("useExpensiveModel"));
+  Core::append(controls, Value("use_expensive_model"));
+  Core::append(controls, Value("temperature"));
+  Core::append(controls, Value("top_p"));
+  Core::append(controls, Value("max_tokens"));
+  Core::append(controls, Value("reasoning_effort"));
+  Core::append(controls, Value("reasoningEffort"));
+  Core::append(controls, Value("maxTokens"));
+  Core::append(controls, Value("topP"));
+  for (auto key : Core::iter(controls)) {
+    Core::map_delete(scoped, key);
+  }
+  return scoped;
+}
+
 Value Core::provider_route_recommendation(Value providers, Value request, Value options) {
   axir_coverage_mark("provider_route_recommendation");
   Value provider_count = Core::len(providers);
@@ -25738,18 +25767,38 @@ Value Core::_execute_tool_call(Value functions, Value call, Value options) {
   }
   Value params_is_string = Core::type_is(params, Value("string"));
   if (Core::truthy(params_is_string)) {
-    Value parsed_params = Core::json_parse(params);
-    params = parsed_params;
+    Value blank = Core::eq(params, Value(""));
+    if (Core::truthy(blank)) {
+      params = Value::object();
+    }
+    if (!Core::truthy(blank)) {
+      try {
+        params = Core::json_parse_strict(params);
+      } catch (const std::exception& e) {
+        Value parse_error = Core::exception_value(e);
+        Value invalid = Core::validation_error(Value("arguments: Expected valid JSON"));
+        Core::raise_error(invalid);
+      }
+    }
   }
-  Value params_still_missing = Core::is_none(params);
-  if (Core::truthy(params_still_missing)) {
-    Value empty_params = Value::object();
-    params = empty_params;
+  if (!Core::truthy(params_is_string)) {
+    Value params_still_missing = Core::is_none(params);
+    if (Core::truthy(params_still_missing)) {
+      params = Value::object();
+    }
   }
   for (auto fn : Core::iter(functions)) {
     Value fn_name = Core::get(fn, Value("name"), Value());
     Value matches = Core::eq(fn_name, name);
     if (Core::truthy(matches)) {
+      Value schema = Core::get(fn, Value("parameters"), Value());
+      Value feedback = Core::chat_session_tool_argument_error(fn_name, schema, params);
+      Value invalid_call = Core::is_not_none(feedback);
+      if (Core::truthy(invalid_call)) {
+        Value text = Core::string_str(feedback);
+        Value invalid = Core::validation_error(text);
+        Core::raise_error(invalid);
+      }
       Value extras = Core::tool_call_extras(options, name);
       Value result = Core::tool_invoke(fn, params, extras);
       return result;
@@ -25925,27 +25974,6 @@ Value Core::_apply_model_config_option_impl(Value runtime_options, Value base_op
   return Value();
 }
 
-Value Core::_unknown_tool_call_message_impl(Value functions, Value call) {
-  axir_coverage_mark("_unknown_tool_call_message_impl");
-  Value fn_call = Core::get(call, Value("function"), Value());
-  Value direct_name = Core::get(call, Value("name"), Value());
-  Value name = Core::get(fn_call, Value("name"), direct_name);
-  Value available_names = Value::array();
-  for (auto fn : Core::iter(functions)) {
-    Value available_name = Core::get(fn, Value("name"), Value());
-    Value matches = Core::eq(available_name, name);
-    if (Core::truthy(matches)) {
-      Value nothing = Core::none();
-      return nothing;
-    }
-    Core::append(available_names, available_name);
-  }
-  Value available_joined = Core::string_join(Value(", "), available_names);
-  Value available = Core::string_default_if_empty(available_joined, Value("(none)"));
-  Value message = Core::string_format(Value("Function not found: {}. Available functions: {}. Call one of these exact function names."), name, available);
-  return message;
-}
-
 Value Core::_date_parse_date_impl(Value text) {
   axir_coverage_mark("_date_parse_date_impl");
   Value format_error = Value("Invalid date format. Please provide the date in \"YYYY-MM-DD\" format.");
@@ -26076,44 +26104,31 @@ Value Core::eval_novel_f1(Value history, Value prediction, Value ground_truth, V
   return score;
 }
 
+Value Core::_unknown_tool_call_message_impl(Value functions, Value call) {
+  axir_coverage_mark("_unknown_tool_call_message_impl");
+  Value fn_call = Core::get(call, Value("function"), Value());
+  Value direct_name = Core::get(call, Value("name"), Value());
+  Value name = Core::get(fn_call, Value("name"), direct_name);
+  Value available_names = Value::array();
+  for (auto fn : Core::iter(functions)) {
+    Value available_name = Core::get(fn, Value("name"), Value());
+    Value matches = Core::eq(available_name, name);
+    if (Core::truthy(matches)) {
+      Value nothing = Core::none();
+      return nothing;
+    }
+    Core::append(available_names, available_name);
+  }
+  Value available_joined = Core::string_join(Value(", "), available_names);
+  Value available = Core::string_default_if_empty(available_joined, Value("(none)"));
+  Value message = Core::string_format(Value("Function not found: {}. Available functions: {}. Call one of these exact function names."), name, available);
+  return message;
+}
+
 Value Core::_serialize_optimized_artifact(Value artifact) {
   axir_coverage_mark("_serialize_optimized_artifact");
   Value text = Core::json_stringify(artifact);
   return text;
-}
-
-Value Core::tool_call_extras(Value options, Value name) {
-  axir_coverage_mark("tool_call_extras");
-  Value extras = Value::object();
-  Value options_map = Core::type_is(options, Value("object"));
-  if (Core::truthy(options_map)) {
-    // empty
-  }
-  if (!Core::truthy(options_map)) {
-    return extras;
-  }
-  Value session_snake = Core::get(options, Value("session_id"), Value());
-  Value session = Core::get(options, Value("sessionId"), session_snake);
-  Value has_session = Core::is_not_none(session);
-  if (Core::truthy(has_session)) {
-    Core::set(extras, Value("sessionId"), session);
-  }
-  Value control = Core::get(options, Value("control"), Value());
-  Value controlled = Core::is_not_none(control);
-  if (Core::truthy(controlled)) {
-    Value path_snake = Core::get(options, Value("execution_path"), Value("root"));
-    Value path = Core::get(options, Value("executionPath"), path_snake);
-    Value tool_path = Core::string_format(Value("{}/{}"), path, name);
-    Core::set(extras, Value("executionPath"), tool_path);
-  }
-  Value event_snake = Core::get(options, Value("event_context"), Value());
-  Value event_context = Core::get(options, Value("eventContext"), event_snake);
-  Value has_event_context = Core::is_not_none(event_context);
-  if (Core::truthy(has_event_context)) {
-    Core::set(extras, Value("eventContext"), event_context);
-  }
-  Value attributed = Core::inherit_usage_context(options, extras);
-  return attributed;
 }
 
 Value Core::_stream_is_space_impl(Value ch) {
@@ -26658,6 +26673,40 @@ Value Core::_date_parse_datetime_impl(Value text) {
   }
   Value named = Core::_date_parse_named_datetime_impl(text, units, start, end);
   return named;
+}
+
+Value Core::tool_call_extras(Value options, Value name) {
+  axir_coverage_mark("tool_call_extras");
+  Value extras = Value::object();
+  Value options_map = Core::type_is(options, Value("object"));
+  if (Core::truthy(options_map)) {
+    // empty
+  }
+  if (!Core::truthy(options_map)) {
+    return extras;
+  }
+  Value session_snake = Core::get(options, Value("session_id"), Value());
+  Value session = Core::get(options, Value("sessionId"), session_snake);
+  Value has_session = Core::is_not_none(session);
+  if (Core::truthy(has_session)) {
+    Core::set(extras, Value("sessionId"), session);
+  }
+  Value control = Core::get(options, Value("control"), Value());
+  Value controlled = Core::is_not_none(control);
+  if (Core::truthy(controlled)) {
+    Value path_snake = Core::get(options, Value("execution_path"), Value("root"));
+    Value path = Core::get(options, Value("executionPath"), path_snake);
+    Value tool_path = Core::string_format(Value("{}/{}"), path, name);
+    Core::set(extras, Value("executionPath"), tool_path);
+  }
+  Value event_snake = Core::get(options, Value("event_context"), Value());
+  Value event_context = Core::get(options, Value("eventContext"), event_snake);
+  Value has_event_context = Core::is_not_none(event_context);
+  if (Core::truthy(has_event_context)) {
+    Core::set(extras, Value("eventContext"), event_context);
+  }
+  Value attributed = Core::inherit_usage_context(options, extras);
+  return attributed;
 }
 
 Value Core::_stream_field_labels_impl(Value field) {
@@ -36463,6 +36512,14 @@ Value Core::_date_iso_impl(Value millis) {
   return iso;
 }
 
+Value Core::_optimization_component_tunable(Value component) {
+  axir_coverage_mark("_optimization_component_tunable");
+  Value alias = Core::get(component, Value("alias_of"), Value());
+  Value is_alias = Core::is_not_none(alias);
+  Value tunable = Core::not_(is_alias);
+  return tunable;
+}
+
 Value Core::_parse_output_fields_impl(Value content, Value fields) {
   axir_coverage_mark("_parse_output_fields_impl");
   Value text = Core::string_trim(content);
@@ -36473,6 +36530,19 @@ Value Core::_parse_output_fields_impl(Value content, Value fields) {
   }
   Value output = Core::_parse_text_output_fields_impl(text, fields, Value(true));
   return output;
+}
+
+Value Core::_optimization_actor_stage_instruction(Value component) {
+  axir_coverage_mark("_optimization_actor_stage_instruction");
+  Value id = Core::get(component, Value("id"), Value(""));
+  Value distiller = Core::eq(id, Value("ctx.root::instruction"));
+  Value executor = Core::eq(id, Value("task.root::instruction"));
+  Value stage = Core::or_(distiller, executor);
+  Value root = Core::eq(id, Value("root::instruction"));
+  Value tunable = Core::_optimization_component_tunable(component);
+  Value own_root = Core::and_(root, tunable);
+  Value match = Core::or_(stage, own_root);
+  return match;
 }
 
 Value Core::_signature_has_complex_fields(Value signature, Value options) {
@@ -36507,14 +36577,6 @@ Value Core::_signature_has_complex_fields(Value signature, Value options) {
     }
   }
   return Value(false);
-}
-
-Value Core::_optimization_component_tunable(Value component) {
-  axir_coverage_mark("_optimization_component_tunable");
-  Value alias = Core::get(component, Value("alias_of"), Value());
-  Value is_alias = Core::is_not_none(alias);
-  Value tunable = Core::not_(is_alias);
-  return tunable;
 }
 
 Value Core::_regex_validate_names(Value n, Value path, Value seen, Value counter) {
@@ -36619,19 +36681,6 @@ Value Core::_regex_validate_names(Value n, Value path, Value seen, Value counter
     }
   }
   return Value();
-}
-
-Value Core::_optimization_actor_stage_instruction(Value component) {
-  axir_coverage_mark("_optimization_actor_stage_instruction");
-  Value id = Core::get(component, Value("id"), Value(""));
-  Value distiller = Core::eq(id, Value("ctx.root::instruction"));
-  Value executor = Core::eq(id, Value("task.root::instruction"));
-  Value stage = Core::or_(distiller, executor);
-  Value root = Core::eq(id, Value("root::instruction"));
-  Value tunable = Core::_optimization_component_tunable(component);
-  Value own_root = Core::and_(root, tunable);
-  Value match = Core::or_(stage, own_root);
-  return match;
 }
 
 Value Core::_caller_function_call_impl(Value options) {
@@ -41857,19 +41906,17 @@ Value Core::_resolve_agent_executor_model_policy(Value options) {
 
 Value Core::_agent_eval_marks(Value state) {
   axir_coverage_mark("_agent_eval_marks");
-  Value empty_list = Value::array();
-  Value log = Core::get(state, Value("action_log"), empty_list);
-  Value traces = Core::get(state, Value("function_call_traces"), empty_list);
-  Value log_count = Core::len(log);
-  Value trace_count = Core::len(traces);
   Value marks = Value::object();
-  Core::set(marks, Value("action_log"), log_count);
-  Core::set(marks, Value("function_call_traces"), trace_count);
-  Value empty_map = Value::object();
-  Value stage_logs = Core::get(state, Value("stage_action_logs"), empty_map);
-  Core::set(marks, Value("stage_action_logs"), stage_logs);
-  Value fresh_stage_logs = Value::object();
-  Core::set(state, Value("stage_action_logs"), fresh_stage_logs);
+  Value active = Core::get(state, Value("forward_active"), Value(false));
+  if (Core::truthy(active)) {
+    Value busy = Core::runtime_error(Value("Cannot evaluate a running agent"));
+    Core::raise_error(busy);
+  }
+  Value fresh = Value::object();
+  Value children = Value::object();
+  Core::set(fresh, Value("evaluation_children"), children);
+  Value prior = Core::_agent_swap_conversation(state, fresh);
+  Core::set(marks, Value("conversation"), prior);
   return marks;
 }
 
@@ -41925,32 +41972,11 @@ Value Core::_agent_eval_run(Value state, Value marks) {
   axir_coverage_mark("_agent_eval_run");
   Value empty_list = Value::array();
   Value empty_map = Value::object();
-  Value saved_stage_logs = Core::get(marks, Value("stage_action_logs"), empty_map);
-  Core::set(state, Value("stage_action_logs"), saved_stage_logs);
-  Value log = Core::get(state, Value("action_log"), empty_list);
-  Value traces = Core::get(state, Value("function_call_traces"), empty_list);
-  Value log_start = Core::get(marks, Value("action_log"), Value(0));
-  Value trace_start = Core::get(marks, Value("function_call_traces"), Value(0));
-  Value run_log = Value::array();
-  Value log_index = Value(0);
-  for (auto entry : Core::iter(log)) {
-    Value entry_in_run = Core::gte(log_index, log_start);
-    if (Core::truthy(entry_in_run)) {
-      Core::append(run_log, entry);
-    }
-    Value next_log_index = Core::add(log_index, Value(1));
-    log_index = next_log_index;
-  }
-  Value run_traces = Value::array();
-  Value trace_index = Value(0);
-  for (auto trace : Core::iter(traces)) {
-    Value trace_in_run = Core::gte(trace_index, trace_start);
-    if (Core::truthy(trace_in_run)) {
-      Core::append(run_traces, trace);
-    }
-    Value next_trace_index = Core::add(trace_index, Value(1));
-    trace_index = next_trace_index;
-  }
+  Value run_log = Core::get(state, Value("action_log"), empty_list);
+  Value run_traces = Core::get(state, Value("function_call_traces"), empty_list);
+  Value attempts = Core::get(state, Value("stage_attempts"), Value(0));
+  Value prior = Core::get(marks, Value("conversation"), empty_map);
+  Core::_agent_swap_conversation(state, prior);
   Value calls = Core::_agent_eval_function_calls(run_traces);
   Value tool_errors = Value::array();
   for (auto call : Core::iter(calls)) {
@@ -41997,6 +42023,10 @@ Value Core::_agent_eval_run(Value state, Value marks) {
   Core::set(run, Value("actionLog"), run_log);
   Core::set(run, Value("functionCalls"), calls);
   Core::set(run, Value("toolErrors"), tool_errors);
+  Value count_attempts = Core::gt(attempts, turn_count);
+  if (Core::truthy(count_attempts)) {
+    turn_count = attempts;
+  }
   Core::set(run, Value("turnCount"), turn_count);
   Core::set(run, Value("failureSignals"), signals);
   return run;
@@ -42073,28 +42103,6 @@ Value Core::_agent_compute_effective_chat_budget(Value base_budget, Value fixed_
   return budget;
 }
 
-Value Core::_agent_action_log_char_count(Value entries) {
-  axir_coverage_mark("_agent_action_log_char_count");
-  Value total = Value(0);
-  for (auto entry : Core::iter(entries)) {
-    Value audit_only = Core::get(entry, Value("observed_in_step"), Value(false));
-    if (Core::truthy(audit_only)) {
-      continue;
-    }
-    Value code = Core::get(entry, Value("code"), Value(""));
-    Value paused = Core::_agent_entry_is_paused(entry);
-    if (Core::truthy(paused)) {
-      code = Value("");
-    }
-    Value output = Core::get(entry, Value("output"), Value(""));
-    Value code_len = Core::len(code);
-    Value output_len = Core::len(output);
-    Value entry_len = Core::add(code_len, output_len);
-    total = Core::add(total, entry_len);
-  }
-  return total;
-}
-
 Value Core::_build_agent_run_prediction(Value state, Value marks, Value completion, Value usage, Value trace) {
   axir_coverage_mark("_build_agent_run_prediction");
   Value run = Core::_agent_eval_run(state, marks);
@@ -42135,6 +42143,28 @@ Value Core::_build_agent_run_prediction(Value state, Value marks, Value completi
   Value turn_count = Core::get(run, Value("turnCount"), Value());
   Core::set(out, Value("turnCount"), turn_count);
   return out;
+}
+
+Value Core::_agent_action_log_char_count(Value entries) {
+  axir_coverage_mark("_agent_action_log_char_count");
+  Value total = Value(0);
+  for (auto entry : Core::iter(entries)) {
+    Value audit_only = Core::get(entry, Value("observed_in_step"), Value(false));
+    if (Core::truthy(audit_only)) {
+      continue;
+    }
+    Value code = Core::get(entry, Value("code"), Value(""));
+    Value paused = Core::_agent_entry_is_paused(entry);
+    if (Core::truthy(paused)) {
+      code = Value("");
+    }
+    Value output = Core::get(entry, Value("output"), Value(""));
+    Value code_len = Core::len(code);
+    Value output_len = Core::len(output);
+    Value entry_len = Core::add(code_len, output_len);
+    total = Core::add(total, entry_len);
+  }
+  return total;
 }
 
 Value Core::_agent_compute_dynamic_runtime_chars(Value entries, Value target_prompt_chars, Value max_runtime_chars) {
@@ -42405,7 +42435,7 @@ Value Core::_agent_entry_callables_text(Value entry) {
       }
     }
   }
-  Value direct = Core::get(entry, Value("_directQualifiedCalls"), empty_list);
+  Value direct = Core::get(entry, Value("callables"), empty_list);
   Value direct_is_list = Core::type_is(direct, Value("list"));
   if (Core::truthy(direct_is_list)) {
     for (auto direct_name : Core::iter(direct)) {
@@ -42687,6 +42717,76 @@ Value Core::_agent_build_deterministic_tombstone(Value error_entry, Value resolu
   return text;
 }
 
+Value Core::_agent_verified_retry(Value failed, Value next) {
+  axir_coverage_mark("_agent_verified_retry");
+  Value empty = Value::array();
+  Value left = Core::get(failed, Value("step_receipts"), empty);
+  Value right = Core::get(next, Value("step_receipts"), empty);
+  Value left_size = Core::len(left);
+  Value right_size = Core::len(right);
+  Value single_failure = Core::eq(left_size, Value(1));
+  if (Core::truthy(single_failure)) {
+    Value single_retry = Core::eq(right_size, Value(1));
+    if (Core::truthy(single_retry)) {
+      // empty
+    }
+    if (!Core::truthy(single_retry)) {
+      return Value(false);
+    }
+    Value original = Core::list_get(left, Value(0), Value());
+    Value retry = Core::list_get(right, Value(0), Value());
+    Value original_status = Core::get(original, Value("status"), Value(""));
+    Value retry_status = Core::get(retry, Value("status"), Value(""));
+    Value was_error = Core::eq(original_status, Value("error"));
+    Value succeeded = Core::eq(retry_status, Value("ok"));
+    Value fixed = Core::and_(was_error, succeeded);
+    if (Core::truthy(fixed)) {
+      // empty
+    }
+    if (!Core::truthy(fixed)) {
+      return Value(false);
+    }
+    Value name = Core::get(original, Value("name"), Value(""));
+    Value retry_name = Core::get(retry, Value("name"), Value(""));
+    Value same_name = Core::eq(name, retry_name);
+    Value digest = Core::get(original, Value("digest"), Value(""));
+    Value retry_digest = Core::get(retry, Value("digest"), Value(""));
+    Value present = Core::ne(digest, Value(""));
+    Value same_args = Core::eq(digest, retry_digest);
+    Value match = Core::and_(same_name, same_args);
+    Value verified = Core::and_(match, present);
+    return verified;
+  }
+  Value count = Core::add(left_size, right_size);
+  Value has_calls = Core::gt(count, Value(0));
+  if (Core::truthy(has_calls)) {
+    return Value(false);
+  }
+  Value names = Core::get(failed, Value("callables"), empty);
+  Value names_count = Core::len(names);
+  Value retry_names = Core::get(next, Value("callables"), empty);
+  Value retry_names_count = Core::len(retry_names);
+  Value total_names = Core::add(names_count, retry_names_count);
+  Value unknown_outcome = Core::gt(total_names, Value(0));
+  if (Core::truthy(unknown_outcome)) {
+    return Value(false);
+  }
+  Value paused = Core::_agent_entry_is_paused(failed);
+  Value next_paused = Core::_agent_entry_is_paused(next);
+  Value partial = Core::or_(paused, next_paused);
+  if (Core::truthy(partial)) {
+    return Value(false);
+  }
+  Value original_code = Core::get(failed, Value("code"), Value(""));
+  Value next_code = Core::get(next, Value("code"), Value(""));
+  Value code = Core::string_trim(original_code);
+  Value retry_code = Core::string_trim(next_code);
+  Value nonempty = Core::ne(code, Value(""));
+  Value same_code = Core::eq(code, retry_code);
+  Value exact = Core::and_(nonempty, same_code);
+  return exact;
+}
+
 Value Core::_agent_apply_context_management(Value state) {
   axir_coverage_mark("_agent_apply_context_management");
   Value empty_list = Value::array();
@@ -42694,7 +42794,10 @@ Value Core::_agent_apply_context_management(Value state) {
   Value policy = Core::get(state, Value("context_policy"), Value());
   Value error_pruning = Core::get(policy, Value("errorPruning"), Value(false));
   Value tombstoning = Core::get(policy, Value("tombstoning"), Value(false));
-  Value enabled = Core::or_(error_pruning, tombstoning);
+  Value pruning = Core::or_(error_pruning, tombstoning);
+  Value replay = Core::get(policy, Value("actionReplay"), Value("full"));
+  Value checkpointed = Core::eq(replay, Value("checkpointed"));
+  Value enabled = Core::or_(pruning, checkpointed);
   if (Core::truthy(enabled)) {
     // empty
   }
@@ -42709,19 +42812,44 @@ Value Core::_agent_apply_context_management(Value state) {
   if (!Core::truthy(has_pairs)) {
     return entries;
   }
-  Value prev = Core::none();
-  Value has_prev = Value(false);
+  Value pending = Value::array();
   for (auto entry : Core::iter(entries)) {
-    if (Core::truthy(has_prev)) {
-      Value prev_is_error = Core::_agent_entry_is_error(prev);
-      Value current_is_error = Core::_agent_entry_is_error(entry);
-      Value current_success = Core::not_(current_is_error);
-      Value resolved = Core::and_(prev_is_error, current_success);
+    Value audit = Core::get(entry, Value("observed_in_step"), Value(false));
+    if (Core::truthy(audit)) {
+      continue;
+    }
+    Value error = Core::_agent_entry_is_error(entry);
+    if (Core::truthy(error)) {
+      Value receipts = Core::get(entry, Value("step_receipts"), empty_list);
+      Value receipt_count = Core::len(receipts);
+      Value one = Core::eq(receipt_count, Value(1));
+      Value eligible = Core::or_(pruning, one);
+      Value tomb = Core::get(entry, Value("tombstone"), Value(""));
+      Value open = Core::eq(tomb, Value(""));
+      Value keep = Core::and_(eligible, open);
+      if (Core::truthy(keep)) {
+        Core::append(pending, entry);
+      }
+      continue;
+    }
+    for (auto prev : Core::iter(pending)) {
+      Value resolved = Core::_agent_verified_retry(prev, entry);
       if (Core::truthy(resolved)) {
         Value existing = Core::get(prev, Value("tombstone"), Value(""));
         Value missing = Core::eq(existing, Value(""));
         if (Core::truthy(missing)) {
           Value tombstone = Core::_agent_build_deterministic_tombstone(prev, entry);
+          if (Core::truthy(checkpointed)) {
+            Value previous = Core::get(prev, Value("step_receipts"), empty_list);
+            Value receipt = Core::list_get(previous, Value(0), Value());
+            Value tool = Core::get(receipt, Value("name"), Value(""));
+            Value named = Core::ne(tool, Value(""));
+            if (Core::truthy(named)) {
+              Value success_turn = Core::_agent_entry_turn(entry, Value(0));
+              Value failed_turn = Core::_agent_entry_turn(prev, Value(0));
+              tombstone = Core::string_format(Value("[TOMBSTONE]: {} succeeded on turn {} with the same arguments that failed on turn {}."), tool, success_turn, failed_turn);
+            }
+          }
           Core::set(prev, Value("tombstone"), tombstone);
           Value event = Value::object();
           Value kind = Core::_agent_context_event_name(Value("tombstone_created"));
@@ -42749,8 +42877,6 @@ Value Core::_agent_apply_context_management(Value state) {
         }
       }
     }
-    prev = entry;
-    has_prev = Value(true);
   }
   Core::set(state, Value("action_log"), entries);
   return entries;
@@ -43000,7 +43126,17 @@ Value Core::_agent_refresh_checkpoint_state(Value state) {
   }
   Value summary = Core::_agent_fallback_checkpoint_summary(entries, covered_turns);
   Value checkpoint = Value::object();
-  Value fingerprint = Core::json_stable_stringify(covered_turns);
+  Value inputs = Value::array();
+  Core::append(inputs, covered_turns);
+  Core::append(inputs, summary);
+  Value serialized = Core::json_stable_stringify(inputs);
+  Value fingerprint = Core::crypto_sha256_hex(serialized);
+  Value prior = Core::get(state, Value("checkpoint_state"), Value());
+  Value prior_fingerprint = Core::get(prior, Value("fingerprint"), Value(""));
+  Value unchanged = Core::eq(fingerprint, prior_fingerprint);
+  if (Core::truthy(unchanged)) {
+    return prior;
+  }
   Core::set(checkpoint, Value("fingerprint"), fingerprint);
   Core::set(checkpoint, Value("summary"), summary);
   Core::set(checkpoint, Value("turns"), covered_turns);
@@ -43668,14 +43804,33 @@ Value Core::_agent_sanitize_action_log_entries(Value entries) {
       Core::set(clean, Value("discovery_feedback"), discovery_feedback);
     }
     Value paused = Core::_agent_entry_is_paused(entry);
-    if (Core::truthy(paused)) {
-      Value recorded_calls = Core::get(entry, Value("callables"), empty_list);
+    Value recorded_calls = Core::get(entry, Value("callables"), empty_list);
+    Value calls_are_list = Core::type_is(recorded_calls, Value("list"));
+    if (Core::truthy(calls_are_list)) {
+      // empty
+    }
+    if (!Core::truthy(calls_are_list)) {
+      recorded_calls = Value::array();
+    }
+    Value name_count = Core::len(recorded_calls);
+    Value recorded = Core::gt(name_count, Value(0));
+    Value save_names = Core::or_(recorded, paused);
+    if (Core::truthy(save_names)) {
       Core::set(clean, Value("callables"), recorded_calls);
     }
     Value produced = Core::get(entry, Value("producedVars"), Value());
     Value produced_is_list = Core::type_is(produced, Value("list"));
     if (Core::truthy(produced_is_list)) {
+      Value failed = Core::_agent_entry_is_error(entry);
+      if (Core::truthy(failed)) {
+        produced = Value::array();
+      }
       Core::set(clean, Value("producedVars"), produced);
+    }
+    Value runtime_reads = Core::get(entry, Value("readVars"), Value());
+    Value has_reads = Core::type_is(runtime_reads, Value("list"));
+    if (Core::truthy(has_reads)) {
+      Core::set(clean, Value("readVars"), runtime_reads);
     }
     Value referenced = Core::get(entry, Value("referencedVars"), Value());
     Value referenced_is_list = Core::type_is(referenced, Value("list"));
@@ -43691,11 +43846,6 @@ Value Core::_agent_sanitize_action_log_entries(Value entries) {
     Value has_step_kind = Core::ne(step_kind, Value(""));
     if (Core::truthy(has_step_kind)) {
       Core::set(clean, Value("stepKind"), step_kind);
-    }
-    Value replay_mode = Core::get(entry, Value("replayMode"), Value(""));
-    Value has_replay_mode = Core::ne(replay_mode, Value(""));
-    if (Core::truthy(has_replay_mode)) {
-      Core::set(clean, Value("replayMode"), replay_mode);
     }
     Value rank = Core::get(entry, Value("rank"), Value());
     Value has_rank = Core::is_not_none(rank);
@@ -45174,6 +45324,46 @@ Value Core::_agent_callable_implementation(Value state, Value qualified) {
   return Value();
 }
 
+Value Core::_agent_mark_dispatch(Value state, Value request) {
+  axir_coverage_mark("_agent_mark_dispatch");
+  Value empty = Value::array();
+  Value names = Core::get(state, Value("step_dispatched"), empty);
+  Value name = Core::get(request, Value("qualified_name"), Value(""));
+  names = Core::_agent_append_unique_string(names, name);
+  Core::set(state, Value("step_dispatched"), names);
+  return Value();
+}
+
+Value Core::_agent_invalid_request(Value implementation, Value request) {
+  axir_coverage_mark("_agent_invalid_request");
+  Value empty = Value::object();
+  Value qualified = Core::get(request, Value("qualified_name"), Value(""));
+  Value schema = Core::get(implementation, Value("parameters"), Value());
+  Value args = Core::get(request, Value("args"), empty);
+  Value invalid = Core::get(request, Value("argument_error"), Value(""));
+  Value ok = Core::eq(invalid, Value(""));
+  Value declared = Core::is_not_none(schema);
+  Value check = Core::and_(ok, declared);
+  if (Core::truthy(check)) {
+    try {
+      Core::chat_session_validate_required_arguments(schema, args, qualified);
+    } catch (const std::exception& e) {
+      Value error = Core::exception_value(e);
+      invalid = Core::exception_message(error);
+    }
+  }
+  Value valid = Core::eq(invalid, Value(""));
+  if (Core::truthy(valid)) {
+    return Value();
+  }
+  Value result = Value::object();
+  Value message = Core::string_format(Value("{} was not called. {}"), qualified, invalid);
+  Core::set(result, Value("status"), Value("error"));
+  Core::set(result, Value("error"), message);
+  Core::set(result, Value("rejected"), Value(true));
+  return result;
+}
+
 Value Core::_agent_execute_callable(Value state, Value request, Value options) {
   axir_coverage_mark("_agent_execute_callable");
   Value empty_list = Value::array();
@@ -45188,15 +45378,18 @@ Value Core::_agent_execute_callable(Value state, Value request, Value options) {
   }
   if (!Core::truthy(native_tool)) {
     Value implementation = Core::_agent_callable_implementation(state, qualified);
+    Value rejection = Core::_agent_invalid_request(implementation, request);
+    Value invalid = Core::is_not_none(rejection);
+    if (Core::truthy(invalid)) {
+      return rejection;
+    }
     Value program = Core::get(implementation, Value("program"), Value());
     Value child = Core::is_not_none(program);
     if (Core::truthy(child)) {
       Value empty_map = Value::object();
       Value arguments = Core::get(request, Value("args"), empty_map);
-      Value schema = Core::get(implementation, Value("parameters"), empty_map);
       Value value = Value::object();
       try {
-        Core::chat_session_validate_required_arguments(schema, arguments, qualified);
         Value active = Core::get(state, Value("forward_active"), Value(false));
         if (Core::truthy(active)) {
           // empty
@@ -45207,6 +45400,7 @@ Value Core::_agent_execute_callable(Value state, Value request, Value options) {
         }
         Value client = Core::get(state, Value("active_client"), Value());
         Value child_options = Core::_agent_child_options(state, qualified, options);
+        Core::_agent_mark_dispatch(state, request);
         value = Core::agent_stage_forward(program, client, arguments, child_options);
       } catch (const std::exception& e) {
         Value child_error = Core::exception_value(e);
@@ -45228,6 +45422,7 @@ Value Core::_agent_execute_callable(Value state, Value request, Value options) {
       Core::set(result, Value("value"), value);
     }
     if (!Core::truthy(child)) {
+      Core::_agent_mark_dispatch(state, request);
       result = Core::agent_callable_invoke(state, request, options);
     }
   }
@@ -45258,6 +45453,19 @@ Value Core::_agent_record_callable_result(Value state, Value request, Value resu
   Value no_step_turn = Core::is_none(step_turn);
   if (Core::truthy(no_step_turn)) {
     step_turn = Core::_agent_stage_step_turn(state);
+  }
+  Value in_step = Core::not_(no_step_turn);
+  if (Core::truthy(in_step)) {
+    Value default_calls = Value::array();
+    Value args_json = Core::json_stable_stringify(args);
+    Value digest = Core::crypto_sha256_hex(args_json);
+    Value step_calls = Core::get(state, Value("step_calls"), default_calls);
+    Value receipt = Value::object();
+    Core::set(receipt, Value("name"), qualified);
+    Core::set(receipt, Value("digest"), digest);
+    Core::set(receipt, Value("status"), status);
+    Core::append(step_calls, receipt);
+    Core::set(state, Value("step_calls"), step_calls);
   }
   Core::set(record, Value("turn"), step_turn);
   Core::append(trace, record);
@@ -45765,6 +45973,12 @@ Value Core::_agent_export_runtime_state(Value state) {
 
 Value Core::_agent_restore_runtime_state(Value state, Value snapshot) {
   axir_coverage_mark("_agent_restore_runtime_state");
+  Value busy = Core::get(state, Value("forward_active"), Value(false));
+  if (Core::truthy(busy)) {
+    Value error = Core::runtime_error(Value("Cannot restore the state of a running agent"));
+    Core::raise_error(error);
+  }
+  Core::map_delete(state, Value("stage_action_logs"));
   Value empty_map = Value::object();
   Value empty_list = Value::array();
   Value runtime_state = Core::get(snapshot, Value("runtime_state"), empty_map);
@@ -46292,6 +46506,21 @@ Value Core::_agent_logged_value_is_data(Value value) {
   return is_data;
 }
 
+Value Core::_agent_clear_lost_workspace(Value state) {
+  axir_coverage_mark("_agent_clear_lost_workspace");
+  Value empty = Value::object();
+  Core::set(state, Value("runtime_session_state"), empty);
+  Core::set(state, Value("runtime_state_summary"), Value(""));
+  Value continuation = Core::get(state, Value("runtime_state"), Value());
+  Value has_continuation = Core::type_is(continuation, Value("object"));
+  if (Core::truthy(has_continuation)) {
+    Value next = Core::map_merge(empty, continuation);
+    Core::map_delete(next, Value("runtimeBindings"));
+    Core::set(state, Value("runtime_state"), next);
+  }
+  return Value();
+}
+
 Value Core::_agent_runtime_execute_step(Value state, Value runtime, Value session, Value code, Value options) {
   axir_coverage_mark("_agent_runtime_execute_step");
   Value runtime_options = Core::_agent_runtime_execution_options(state, options);
@@ -46303,19 +46532,87 @@ Value Core::_agent_runtime_execute_step(Value state, Value runtime, Value sessio
   }
   Value step_turn = Core::_agent_stage_step_turn(state);
   Core::set(state, Value("active_step_turn"), step_turn);
-  Value raw = Core::agent_runtime_execute(session, code, runtime_options);
-  Value normalized = Core::_normalize_agent_runtime_step_result(raw, code);
-  Core::_agent_attach_code_analysis(normalized, raw);
-  Value closed = Core::get(normalized, Value("error_category"), Value(""));
-  Value is_closed = Core::eq(closed, Value("session_closed"));
-  if (Core::truthy(is_closed)) {
+  Value active_attempt = Core::get(state, Value("stage_attempts"), Value(0));
+  Value no_dispatch = Value::array();
+  Core::set(state, Value("step_dispatched"), no_dispatch);
+  Value no_calls = Value::array();
+  Core::set(state, Value("step_calls"), no_calls);
+  Value retried = Value(false);
+  Value normalized = Value::object();
+  while (true) {
+    Value raw = Core::agent_runtime_execute(session, code, runtime_options);
+    normalized = Core::_normalize_agent_runtime_step_result(raw, code);
+    Core::_agent_attach_code_analysis(normalized, raw);
+    Value category = Core::get(normalized, Value("error_category"), Value(""));
+    Value closed = Core::eq(category, Value("session_closed"));
+    if (Core::truthy(closed)) {
+      // empty
+    }
+    if (!Core::truthy(closed)) {
+      break;
+    }
+    Core::_agent_clear_lost_workspace(state);
+    Value dispatched = Core::get(state, Value("step_dispatched"), no_dispatch);
+    Value count = Core::len(dispatched);
+    Value sent = Core::gt(count, Value(0));
+    Value reported = Core::get(raw, Value("dispatched"), Value(false));
+    Value has_dispatched = Core::or_(sent, reported);
+    Value completion = Core::get(normalized, Value("completion_payload"), Value());
+    Value completed = Core::type_is(completion, Value("object"));
+    if (Core::truthy(completed)) {
+      break;
+    }
+    Value cancelled = Core::get(runtime_options, Value("abort"), Value(false));
+    Value control = Core::get(options, Value("control"), Value());
+    Value stopped = Core::run_control_aborted(control);
+    Value aborting = Core::or_(cancelled, stopped);
+    if (Core::truthy(aborting)) {
+      Value abort_error = Core::runtime_error(Value("Agent execution aborted"));
+      Core::raise_error(abort_error);
+    }
+    if (Core::truthy(has_dispatched)) {
+      Value names = Core::string_join(Value(", "), dispatched);
+      Value label = Core::string_slice(names, Value(0), Value(256));
+      Value unnamed = Core::eq(label, Value(""));
+      if (Core::truthy(unnamed)) {
+        label = Value("tool name unavailable");
+      }
+      Value warning = Core::string_format(Value("Runtime session closed after dispatch ({}). Verify the outcome before retrying any write. Previous variables are no longer available."), label);
+      Core::set(normalized, Value("restart_notice"), warning);
+      Core::set(normalized, Value("output"), warning);
+      Core::set(normalized, Value("is_error"), Value(true));
+      Core::set(normalized, Value("kind"), Value("error"));
+      Core::map_delete(normalized, Value("callable_request"));
+    }
+    if (Core::truthy(retried)) {
+      break;
+    }
     Value notice = Value::object();
     Core::set(notice, Value("reason"), Value("session_closed"));
     Core::_agent_runtime_lifecycle_event(state, Value("restart"), notice);
     session = Core::_agent_runtime_create_session(state, runtime, globals, runtime_options);
-    raw = Core::agent_runtime_execute(session, code, runtime_options);
-    normalized = Core::_normalize_agent_runtime_step_result(raw, code);
-    Core::_agent_attach_code_analysis(normalized, raw);
+    if (Core::truthy(has_dispatched)) {
+      break;
+    }
+    retried = Value(true);
+  }
+  Value active = Core::get(state, Value("forward_active"), Value(false));
+  Value attempted = Core::gt(active_attempt, Value(0));
+  Value actor_step = Core::and_(active, attempted);
+  if (Core::truthy(actor_step)) {
+    Core::set(normalized, Value("turn"), step_turn);
+  }
+  Value receipts = Core::get(state, Value("step_calls"), no_calls);
+  Value receipt_count = Core::len(receipts);
+  Value has_receipts = Core::gt(receipt_count, Value(0));
+  if (Core::truthy(has_receipts)) {
+    Core::set(normalized, Value("step_receipts"), receipts);
+  }
+  Value recorded_names = Core::get(state, Value("step_dispatched"), no_dispatch);
+  Value dispatch_count = Core::len(recorded_names);
+  Value any_dispatch = Core::gt(dispatch_count, Value(0));
+  if (Core::truthy(any_dispatch)) {
+    Core::set(normalized, Value("callables"), recorded_names);
   }
   Value output = Core::get(normalized, Value("output"), Value(""));
   Value output_is_string = Core::type_is(output, Value("string"));
@@ -46461,6 +46758,33 @@ Value Core::_agent_runtime_export_session_state(Value state, Value session, Valu
   return snapshot;
 }
 
+Value Core::_agent_refresh_after_step(Value state, Value session, Value options, Value step) {
+  axir_coverage_mark("_agent_refresh_after_step");
+  Value category = Core::get(step, Value("error_category"), Value(""));
+  Value closed = Core::eq(category, Value("session_closed"));
+  if (Core::truthy(closed)) {
+    return Value();
+  }
+  Value error = Core::get(step, Value("is_error"), Value(false));
+  Value receipts = Core::get(step, Value("step_receipts"), Value());
+  Value returned = Core::is_not_none(receipts);
+  Value empty = Value::array();
+  Value calls = Core::get(step, Value("callables"), empty);
+  Value count = Core::len(calls);
+  Value dispatched = Core::gt(count, Value(0));
+  Value observed = Core::or_(returned, dispatched);
+  if (Core::truthy(error)) {
+    if (Core::truthy(observed)) {
+      // empty
+    }
+    if (!Core::truthy(observed)) {
+      return Value();
+    }
+  }
+  Core::_agent_runtime_refresh_state_summary(state, session, options);
+  return Value();
+}
+
 Value Core::_agent_runtime_refresh_state_summary(Value state, Value session, Value options) {
   axir_coverage_mark("_agent_runtime_refresh_state_summary");
   Value empty_map = Value::object();
@@ -46497,6 +46821,9 @@ Value Core::_agent_runtime_restore_session_state(Value state, Value session, Val
 
 Value Core::_agent_runtime_close_session(Value state, Value session) {
   axir_coverage_mark("_agent_runtime_close_session");
+  Core::map_delete(state, Value("active_step_turn"));
+  Core::map_delete(state, Value("step_calls"));
+  Core::map_delete(state, Value("step_dispatched"));
   Value closed = Core::agent_runtime_close(session);
   Core::set(state, Value("runtime_session_closed"), Value(true));
   Value entry = Value::object();
@@ -48583,6 +48910,74 @@ Value Core::_merge_agent_usage(Value state, Value distiller, Value executor, Val
   return usage;
 }
 
+Value Core::_agent_conversation_fields(Value state) {
+  axir_coverage_mark("_agent_conversation_fields");
+  Value keys = Value::array();
+  Core::append(keys, Value("runtime_state"));
+  Core::append(keys, Value("runtime_session_state"));
+  Core::append(keys, Value("runtime_state_summary"));
+  Core::append(keys, Value("stage_action_logs"));
+  Core::append(keys, Value("action_log"));
+  Core::append(keys, Value("checkpoint_state"));
+  Core::append(keys, Value("guidance_log"));
+  Core::append(keys, Value("status_log"));
+  Core::append(keys, Value("restore_notice"));
+  Core::append(keys, Value("discovered_tool_docs"));
+  Core::append(keys, Value("discovered_modules"));
+  Core::append(keys, Value("loaded_skill_docs"));
+  Core::append(keys, Value("loaded_memories"));
+  Core::append(keys, Value("step_calls"));
+  Core::append(keys, Value("step_dispatched"));
+  Core::append(keys, Value("runtime_globals"));
+  Core::append(keys, Value("runtime_session"));
+  Core::append(keys, Value("last_runtime_completion"));
+  Core::append(keys, Value("function_call_traces"));
+  Core::append(keys, Value("run_function_call_start"));
+  Core::append(keys, Value("executor_result"));
+  Core::append(keys, Value("executor_request"));
+  Core::append(keys, Value("active_stage"));
+  Core::append(keys, Value("stage_log_start"));
+  Core::append(keys, Value("stage_action_log_start"));
+  Core::append(keys, Value("failure_signals"));
+  Core::append(keys, Value("stage_attempts"));
+  Core::append(keys, Value("stage_turn_offset"));
+  Core::append(keys, Value("active_step_turn"));
+  Core::append(keys, Value("provenance"));
+  Core::append(keys, Value("subquery_count"));
+  Core::append(keys, Value("last_actor_context"));
+  Core::append(keys, Value("actor_model_state"));
+  Core::append(keys, Value("context_events"));
+  Core::append(keys, Value("distiller_loaded_skill_docs"));
+  Core::append(keys, Value("used_skills"));
+  Core::append(keys, Value("used_memories"));
+  Core::append(keys, Value("context_map"));
+  Core::append(keys, Value("last_output"));
+  Core::append(keys, Value("policy_trace"));
+  Core::append(keys, Value("trace"));
+  Core::append(keys, Value("evaluation_children"));
+  return keys;
+}
+
+Value Core::_agent_swap_conversation(Value state, Value replacement) {
+  axir_coverage_mark("_agent_swap_conversation");
+  Value prior = Value::object();
+  Value keys = Core::_agent_conversation_fields(state);
+  for (auto key : Core::iter(keys)) {
+    Value had = Core::map_contains(state, key);
+    if (Core::truthy(had)) {
+      Value old = Core::get(state, key, Value());
+      Core::set(prior, key, old);
+      Core::map_delete(state, key);
+    }
+    Value has = Core::map_contains(replacement, key);
+    if (Core::truthy(has)) {
+      Value value = Core::get(replacement, key, Value());
+      Core::set(state, key, value);
+    }
+  }
+  return prior;
+}
+
 Value Core::_agent_get_state(Value state) {
   axir_coverage_mark("_agent_get_state");
   Value empty_map = Value::object();
@@ -48592,7 +48987,14 @@ Value Core::_agent_get_state(Value state) {
 
 Value Core::_agent_set_state(Value state, Value runtime_state) {
   axir_coverage_mark("_agent_set_state");
-  Core::set(state, Value("runtime_state"), runtime_state);
+  Value active = Core::get(state, Value("forward_active"), Value(false));
+  if (Core::truthy(active)) {
+    Value error = Core::runtime_error(Value("Cannot replace the state of a running agent"));
+    Core::raise_error(error);
+  }
+  Value replacement = Value::object();
+  Core::set(replacement, Value("runtime_state"), runtime_state);
+  Core::_agent_swap_conversation(state, replacement);
   return runtime_state;
 }
 
@@ -49199,6 +49601,12 @@ Value Core::_agent_stage_options(Value state, Value stage, Value forward_options
     Value responder_opts_camel = Core::get(base_options, Value("responderOptions"), empty_map);
     stage_options = Core::get(base_options, Value("responder_options"), responder_opts_camel);
   }
+  Value primary = Core::get(state, Value("active_client"), Value());
+  Value service = Core::get(stage_options, Value("ai"), primary);
+  Value different_service = Core::ne(service, primary);
+  if (Core::truthy(different_service)) {
+    forward_options = Core::model_options_for_service(forward_options);
+  }
   Value merged = Core::merge_attributed_options(stage_options, forward_options);
   Value out = Value::object();
   Value host_keys = Value::array();
@@ -49488,7 +49896,7 @@ Value Core::_agent_apply_llm_checkpoint_summary(Value state, Value client, Value
     Value pending = Core::get(checkpoint, Value("llm_pending"), Value(false));
     if (Core::truthy(pending)) {
       Value llm_input = Core::get(checkpoint, Value("llm_input"), Value(""));
-      Value instruction = Value("You are an internal AxAgent trajectory summarizer. Compress the execution history into a concise ledger with exactly these labels in order: Objective:, Current state and artifacts:, Exact callables and formats:, Evidence:, User constraints and preferences:, Failures to avoid:, Next step:. Use 'none' when a section is empty. Be concise and factual.");
+      Value instruction = Value("You are an internal AxAgent trajectory summarizer. Compress the execution history into a concise ledger with exactly these labels in order: Objective:, Current state and artifacts:, Exact callables and formats:, Evidence:, User constraints and preferences:, Failures to avoid:, Next step:. Use 'none' when a section is empty. These turns contain only actor code and tool observations. Always write 'none' for User constraints and preferences. Be concise and factual.");
       Value messages = Value::array();
       Value sys = Value::object();
       Core::set(sys, Value("role"), Value("system"));
@@ -49507,7 +49915,31 @@ Value Core::_agent_apply_llm_checkpoint_summary(Value state, Value client, Value
       Value has_text = Core::ne(text, Value(""));
       if (Core::truthy(has_text)) {
         Value updated = Core::map_merge(empty_map, checkpoint);
-        Core::set(updated, Value("summary"), text);
+        Value lines = Core::string_split_trim_nonempty(text, Value("\n"));
+        Value safe_lines = Value::array();
+        Value skipping = Value(false);
+        for (auto line : Core::iter(lines)) {
+          Value constraints = Core::string_starts_with(line, Value("User constraints and preferences:"));
+          if (Core::truthy(constraints)) {
+            Core::append(safe_lines, Value("User constraints and preferences: none"));
+            skipping = Value(true);
+            continue;
+          }
+          Value failures = Core::string_starts_with(line, Value("Failures to avoid:"));
+          Value next_step = Core::string_starts_with(line, Value("Next step:"));
+          Value resume = Core::or_(failures, next_step);
+          if (Core::truthy(resume)) {
+            skipping = Value(false);
+          }
+          if (Core::truthy(skipping)) {
+            // empty
+          }
+          if (!Core::truthy(skipping)) {
+            Core::append(safe_lines, line);
+          }
+        }
+        Value safe_summary = Core::string_join(Value("\n"), safe_lines);
+        Core::set(updated, Value("summary"), safe_summary);
         Core::set(updated, Value("summary_source"), Value("model"));
         Core::set(updated, Value("llm_pending"), Value(false));
         Core::set(state, Value("checkpoint_state"), updated);
@@ -50048,7 +50480,7 @@ Value Core::_agent_transcribe_audio_inputs(Value state, Value client, Value valu
   return result;
 }
 
-Value Core::_agent_run_llm_query_one(Value sub_gen, Value client, Value item, Value options) {
+Value Core::_agent_run_llm_query_one(Value state, Value sub_gen, Value client, Value item, Value options) {
   axir_coverage_mark("_agent_run_llm_query_one");
   Value empty_map = Value::object();
   Value query = Value("");
@@ -50064,7 +50496,32 @@ Value Core::_agent_run_llm_query_one(Value sub_gen, Value client, Value item, Va
   Value values = Value::object();
   Core::set(values, Value("task"), query);
   Core::set(values, Value("context"), context);
-  Value sub_options = Core::map_merge(empty_map, options);
+  Value base = Core::get(state, Value("options"), empty_map);
+  Value base_limit = Core::get(base, Value("maxSubAgentCalls"), Value(100));
+  base_limit = Core::get(base, Value("max_sub_agent_calls"), base_limit);
+  Value limit = Core::get(options, Value("maxSubAgentCalls"), base_limit);
+  limit = Core::get(options, Value("max_sub_agent_calls"), limit);
+  Value used = Core::get(state, Value("subquery_count"), Value(0));
+  Value exhausted = Core::gte(used, limit);
+  if (Core::truthy(exhausted)) {
+    return Value("llmQuery budget exhausted");
+  }
+  Value next = Core::add(used, Value(1));
+  Core::set(state, Value("subquery_count"), next);
+  Value local = Core::get(base, Value("recursionOptions"), empty_map);
+  local = Core::get(base, Value("recursion_options"), local);
+  local = Core::get(options, Value("recursionOptions"), local);
+  local = Core::get(options, Value("recursion_options"), local);
+  Value sub_client = Core::get(local, Value("ai"), client);
+  Value different = Core::ne(sub_client, client);
+  Value inherited = options;
+  if (Core::truthy(different)) {
+    inherited = Core::model_options_for_service(options);
+  }
+  Value sub_options = Core::merge_attributed_options(inherited, local);
+  Core::map_delete(sub_options, Value("ai"));
+  Core::map_delete(sub_options, Value("recursion_options"));
+  Core::map_delete(sub_options, Value("recursionOptions"));
   Core::map_delete(sub_options, Value("runtime"));
   Core::map_delete(sub_options, Value("on_turn_record"));
   Core::map_delete(sub_options, Value("onTurnRecord"));
@@ -50077,23 +50534,23 @@ Value Core::_agent_run_llm_query_one(Value sub_gen, Value client, Value item, Va
   Value path = Core::string_format(Value("{}/llmQuery"), parent);
   Core::set(sub_options, Value("execution_path"), path);
   Core::set(sub_options, Value("executionPath"), path);
-  Value output = Core::_agent_controlled_stage_forward(sub_gen, client, values, sub_options);
+  Value output = Core::_agent_controlled_stage_forward(sub_gen, sub_client, values, sub_options);
   Value answer = Core::get(output, Value("answer"), Value(""));
   return answer;
 }
 
-Value Core::_agent_run_llm_query(Value sub_gen, Value client, Value params, Value options) {
+Value Core::_agent_run_llm_query(Value state, Value sub_gen, Value client, Value params, Value options) {
   axir_coverage_mark("_agent_run_llm_query");
   Value params_is_list = Core::type_is(params, Value("list"));
   if (Core::truthy(params_is_list)) {
     Value answers = Value::array();
     for (auto item : Core::iter(params)) {
-      Value one = Core::_agent_run_llm_query_one(sub_gen, client, item, options);
+      Value one = Core::_agent_run_llm_query_one(state, sub_gen, client, item, options);
       Core::append(answers, one);
     }
     return answers;
   }
-  Value single = Core::_agent_run_llm_query_one(sub_gen, client, params, options);
+  Value single = Core::_agent_run_llm_query_one(state, sub_gen, client, params, options);
   return single;
 }
 
@@ -50116,7 +50573,8 @@ Value Core::_agent_forward_impl(Value state, Value distiller, Value executor, Va
   Value responder_outcome = Value::object();
   Value responder_output = Value::object();
   try {
-    responder_output = Core::_agent_responder_stage_forward(responder, client, responder_values, responder_recorded_options);
+    Value responder_client = Core::get(prepared, Value("responder_client"), client);
+    responder_output = Core::_agent_responder_stage_forward(responder, responder_client, responder_values, responder_recorded_options);
   } catch (const std::exception& e) {
     Value responder_error = Core::exception_value(e);
     Core::_agent_end_citation_checks(state);
@@ -50338,6 +50796,12 @@ Value Core::_agent_child_options(Value state, Value qualified, Value options) {
       Core::set(out, key, value);
     }
   }
+  Value children = Core::get(state, Value("evaluation_children"), Value());
+  Value evaluating = Core::type_is(children, Value("object"));
+  if (Core::truthy(evaluating)) {
+    Core::set(out, Value("_ax_eval_children"), children);
+    Core::set(out, Value("_ax_eval_key"), qualified);
+  }
   Value inheritance = Core::get(parent, Value("mcpInheritance"), Value("all"));
   Core::set(out, Value("mcpInheritanceFromParent"), inheritance);
   Value snake_path = Core::get(parent, Value("execution_path"), Value("root"));
@@ -50356,6 +50820,19 @@ Value Core::_agent_forward(Value state, Value distiller, Value executor, Value r
   if (Core::truthy(active)) {
     Value error = Core::runtime_error(Value("An agent cannot delegate recursively to an already active agent"));
     Core::raise_error(error);
+  }
+  Value children = Core::get(options, Value("_ax_eval_children"), Value());
+  Value child_eval = Core::type_is(children, Value("object"));
+  Value key = Core::get(options, Value("_ax_eval_key"), Value(""));
+  Value parent_conversation = Value::object();
+  if (Core::truthy(child_eval)) {
+    Value empty = Value::object();
+    Value resume = Core::get(children, key, empty);
+    parent_conversation = Core::_agent_swap_conversation(state, resume);
+    Value nested = Core::get(state, Value("evaluation_children"), empty);
+    Core::set(state, Value("evaluation_children"), nested);
+    Core::map_delete(options, Value("_ax_eval_children"));
+    Core::map_delete(options, Value("_ax_eval_key"));
   }
   Core::set(state, Value("forward_active"), Value(true));
   Core::set(state, Value("active_client"), client);
@@ -50379,11 +50856,19 @@ Value Core::_agent_forward(Value state, Value distiller, Value executor, Value r
       Value close_error = Core::exception_value(e);
       // empty
     }
+    if (Core::truthy(child_eval)) {
+      Value failed_child = Core::_agent_swap_conversation(state, parent_conversation);
+      Core::set(children, key, failed_child);
+    }
     Core::raise_error(forward_error);
   }
   Core::set(state, Value("forward_active"), Value(false));
   Core::set(state, Value("active_client"), none);
   Core::set(state, Value("active_forward_options"), none);
+  if (Core::truthy(child_eval)) {
+    Value completed_child = Core::_agent_swap_conversation(state, parent_conversation);
+    Core::set(children, key, completed_child);
+  }
   return output;
 }
 
@@ -50527,6 +51012,7 @@ Value Core::_agent_runtime_invoke_observed(Value state, Value name, Value argume
     Value implementation = Core::_agent_callable_implementation(state, qualified);
     Value args_raw = Core::get(entry, Value("args"), empty_map);
     Value args = args_raw;
+    Value excess = Value(false);
     Value positional = Core::type_is(args_raw, Value("list"));
     if (Core::truthy(positional)) {
       Value schema = Core::get(implementation, Value("parameters"), empty_map);
@@ -50535,6 +51021,11 @@ Value Core::_agent_runtime_invoke_observed(Value state, Value name, Value argume
       args = Value::object();
       Value index = Value(0);
       Value length = Core::len(args_raw);
+      Value arity = Core::len(keys);
+      Value additional = Core::get(schema, Value("additionalProperties"), Value(true));
+      Value strict = Core::eq(additional, Value(false));
+      Value too_many = Core::gt(length, arity);
+      excess = Core::and_(strict, too_many);
       for (auto key : Core::iter(keys)) {
         Value in_bounds = Core::lt(index, length);
         if (Core::truthy(in_bounds)) {
@@ -50563,6 +51054,9 @@ Value Core::_agent_runtime_invoke_observed(Value state, Value name, Value argume
     Value request = Value::object();
     Core::set(request, Value("qualified_name"), qualified);
     Core::set(request, Value("args"), args);
+    if (Core::truthy(excess)) {
+      Core::set(request, Value("argument_error"), Value("Too many positional arguments"));
+    }
     Value policy_camel = Core::get(implementation, Value("resultPolicy"), Value("inspect"));
     Value policy = Core::get(implementation, Value("result_policy"), policy_camel);
     Core::set(request, Value("result_policy"), policy);
@@ -50597,7 +51091,13 @@ Value Core::_agent_runtime_invoke_observed(Value state, Value name, Value argume
     Value observe = Core::or_(inspect, failed);
     Value value = Core::get(result, Value("value"), result);
     Value qualified = Core::get(request, Value("qualified_name"), Value(""));
-    executed = Core::_agent_append_unique_string(executed, qualified);
+    Value rejected = Core::get(result, Value("rejected"), Value(false));
+    if (Core::truthy(rejected)) {
+      // empty
+    }
+    if (!Core::truthy(rejected)) {
+      executed = Core::_agent_append_unique_string(executed, qualified);
+    }
     Value outcome = Value::object();
     Core::set(outcome, Value("name"), qualified);
     if (Core::truthy(failed)) {
@@ -50659,6 +51159,14 @@ Value Core::_agent_dispatch_runtime_requests(Value state, Value requests, Value 
       Core::append(results, result);
     }
     if (!Core::truthy(requires_owner)) {
+      Value rejection = Core::_agent_invalid_request(implementation, request);
+      Value invalid = Core::is_not_none(rejection);
+      if (Core::truthy(invalid)) {
+        results = Core::_agent_dispatch_runtime_group(state, ready, options, results);
+        ready = Value::array();
+        Core::append(results, rejection);
+        continue;
+      }
       Core::append(ready, request);
       Value count = Core::len(ready);
       Value full = Core::gte(count, Value(8));
@@ -50677,6 +51185,9 @@ Value Core::_agent_dispatch_runtime_group(Value state, Value requests, Value opt
   Value count = Core::len(requests);
   Value has_calls = Core::gt(count, Value(0));
   if (Core::truthy(has_calls)) {
+    for (auto dispatch : Core::iter(requests)) {
+      Core::_agent_mark_dispatch(state, dispatch);
+    }
     Value outcomes = Core::agent_callable_invoke_group(state, requests, options);
     Value index = Value(0);
     for (auto request : Core::iter(requests)) {
@@ -50689,8 +51200,32 @@ Value Core::_agent_dispatch_runtime_group(Value state, Value requests, Value opt
   return results;
 }
 
+Value Core::_agent_publish_continuation(Value state, Value session, Value options, Value stage) {
+  axir_coverage_mark("_agent_publish_continuation");
+  Core::_agent_save_stage_actions(state, stage);
+  Value empty = Value::object();
+  Value snapshot = Core::get(state, Value("runtime_session_state"), empty);
+  try {
+    Value runtime_options = Core::_agent_runtime_execution_options(state, options);
+    Value raw_snapshot = Core::agent_runtime_export_state(session, runtime_options);
+    snapshot = Core::_normalize_agent_runtime_snapshot(state, raw_snapshot);
+    Core::set(state, Value("runtime_session_state"), snapshot);
+  } catch (const std::exception& e) {
+    Value snapshot_error = Core::exception_value(e);
+    // empty
+  }
+  Value bindings = Core::get(snapshot, Value("bindings"), empty);
+  Value previous = Core::get(state, Value("runtime_state"), empty);
+  Value continuation = Core::map_merge(empty, previous);
+  Core::set(continuation, Value("runtimeBindings"), bindings);
+  Core::set(state, Value("runtime_state"), continuation);
+  return Value();
+}
+
 Value Core::_agent_run_actor_stages(Value state, Value distiller, Value executor, Value client, Value values, Value options) {
   axir_coverage_mark("_agent_run_actor_stages");
+  Core::map_delete(state, Value("stage_attempts"));
+  Core::set(state, Value("subquery_count"), Value(0));
   Core::set(state, Value("summarizer_turns"), Value(0));
   Value empty_list = Value::array();
   Value empty_map = Value::object();
@@ -50765,13 +51300,24 @@ Value Core::_agent_run_actor_stages(Value state, Value distiller, Value executor
   Value runtime_from_state = Core::get(state_options, Value("runtime"), Value());
   Value runtime_from_options = Core::get(options, Value("runtime"), runtime_from_state);
   Value runtime_enabled = Core::is_not_none(runtime_from_options);
+  Value turn_limit = Core::get(state_options, Value("maxTurns"), Value(8));
+  turn_limit = Core::get(state_options, Value("max_turns"), turn_limit);
+  turn_limit = Core::get(state_options, Value("max_actor_steps"), turn_limit);
+  turn_limit = Core::get(options, Value("maxTurns"), turn_limit);
+  turn_limit = Core::get(options, Value("max_turns"), turn_limit);
+  turn_limit = Core::get(options, Value("max_actor_steps"), turn_limit);
   Value distiller_options = Core::_agent_stage_options(state, Value("distiller"), options);
+  Value distiller_client = Core::get(distiller_options, Value("ai"), client);
+  Core::map_delete(distiller_options, Value("ai"));
   Value executor_options = Core::_agent_stage_options(state, Value("executor"), options);
+  Value executor_client = Core::get(executor_options, Value("ai"), client);
+  Core::map_delete(executor_options, Value("ai"));
   Value responder_options = Core::_agent_stage_options(state, Value("responder"), options);
   Value distiller_payload = Core::none();
   if (Core::truthy(runtime_enabled)) {
     Value distiller_empty_log = Value::array();
     Value distiller_saved_action_log = Core::get(state, Value("action_log"), distiller_empty_log);
+    Core::set(state, Value("action_log"), distiller_saved_action_log);
     Core::_agent_restore_stage_actions(state, Value("distiller"));
     Value distiller_globals = Core::_agent_runtime_build_globals(state, values);
     Value continuation_state = Core::get(state, Value("runtime_state"), empty_map);
@@ -50783,7 +51329,7 @@ Value Core::_agent_run_actor_stages(Value state, Value distiller, Value executor
       Core::set(state, Value("runtime_globals"), resumed_globals);
     }
     Value distiller_session = Core::none();
-    Value distiller_max_steps = Core::get(options, Value("max_actor_steps"), Value(4));
+    Value distiller_max_steps = turn_limit;
     Value distiller_step = Value(0);
     while (true) {
       Value distiller_too_many = Core::gte(distiller_step, distiller_max_steps);
@@ -50796,6 +51342,8 @@ Value Core::_agent_run_actor_stages(Value state, Value distiller, Value executor
         Core::raise_error(distiller_error);
       }
       Value distiller_values = Core::_build_distiller_inputs(state, values);
+      Value distiller_attempt = Core::add(distiller_step, Value(1));
+      Core::set(state, Value("stage_attempts"), distiller_attempt);
       Value distiller_request_event = Value::object();
       Core::set(distiller_request_event, Value("stage"), Value("distiller"));
       Core::set(distiller_request_event, Value("step"), distiller_step);
@@ -50807,7 +51355,7 @@ Value Core::_agent_run_actor_stages(Value state, Value distiller, Value executor
       distiller_turn_options = Core::_agent_turn_recorder_attach(distiller_turn_options, distiller_recorder);
       Value distiller_output = Value::object();
       try {
-        Value distiller_forwarded = Core::_agent_actor_stage_forward(state, Value("distiller"), distiller, client, distiller_values, distiller_turn_options);
+        Value distiller_forwarded = Core::_agent_actor_stage_forward(state, Value("distiller"), distiller, distiller_client, distiller_values, distiller_turn_options);
         distiller_output = distiller_forwarded;
       } catch (const std::exception& e) {
         Value distiller_forward_error = Core::exception_value(e);
@@ -50823,6 +51371,15 @@ Value Core::_agent_run_actor_stages(Value state, Value distiller, Value executor
       Core::set(distiller_response_event, Value("component_id"), Value("agent.stage.distiller"));
       Core::_agent_record_trace_event(state, Value("stage_response"), distiller_response_event);
       Value distiller_code_raw = Core::_extract_agent_runtime_code(state, distiller_output);
+      Value distiller_trimmed = Core::string_trim(distiller_code_raw);
+      Value distiller_blank = Core::eq(distiller_trimmed, Value(""));
+      if (Core::truthy(distiller_blank)) {
+        Value distiller_refused = Value::object();
+        Core::set(distiller_refused, Value("refusal"), Value("Empty runtime code"));
+        Core::_agent_turn_records_flush(distiller_recorder, options, distiller_refused);
+        distiller_step = Core::add(distiller_step, Value(1));
+        continue;
+      }
       Value distiller_reply_code = Core::_agent_raw_reply_code(state, distiller, distiller_code_raw);
       Value distiller_fence_violation = Core::_agent_runtime_code_fence_violation(distiller_reply_code);
       if (Core::truthy(distiller_fence_violation)) {
@@ -50848,11 +51405,7 @@ Value Core::_agent_run_actor_stages(Value state, Value distiller, Value executor
       Value distiller_turn_outcome = Core::_agent_turn_execution(distiller_code, distiller_runtime_step);
       Core::_agent_turn_records_flush(distiller_recorder, options, distiller_turn_outcome);
       distiller_session = Core::get(state, Value("runtime_session"), distiller_session);
-      Value distiller_step_error = Core::get(distiller_runtime_step, Value("is_error"), Value(false));
-      Value distiller_step_ok = Core::not_(distiller_step_error);
-      if (Core::truthy(distiller_step_ok)) {
-        Core::_agent_runtime_refresh_state_summary(state, distiller_session, options);
-      }
+      Core::_agent_refresh_after_step(state, distiller_session, options, distiller_runtime_step);
       Value distiller_completion = Core::get(distiller_runtime_step, Value("completion_payload"), Value());
       Value distiller_has_completion = Core::type_is(distiller_completion, Value("object"));
       if (Core::truthy(distiller_has_completion)) {
@@ -50903,7 +51456,7 @@ Value Core::_agent_run_actor_stages(Value state, Value distiller, Value executor
     Value distiller_output = Value::object();
     Value distiller_outcome = Value::object();
     try {
-      Value distiller_forwarded = Core::_agent_controlled_stage_forward(distiller, client, distiller_values, distiller_turn_options);
+      Value distiller_forwarded = Core::_agent_controlled_stage_forward(distiller, distiller_client, distiller_values, distiller_turn_options);
       distiller_output = distiller_forwarded;
     } catch (const std::exception& e) {
       Value distiller_forward_error = Core::exception_value(e);
@@ -50996,7 +51549,7 @@ Value Core::_agent_run_actor_stages(Value state, Value distiller, Value executor
         shared_notice_set = Value(true);
       }
     }
-    Value max_steps = Core::get(options, Value("max_actor_steps"), Value(4));
+    Value max_steps = turn_limit;
     Value step = Value(0);
     Value append_prompt = Core::_agent_append_prompt_new(state);
     Value append_recording = Core::type_is(append_prompt, Value("object"));
@@ -51004,13 +51557,19 @@ Value Core::_agent_run_actor_stages(Value state, Value distiller, Value executor
       Value too_many = Core::gte(step, max_steps);
       if (Core::truthy(too_many)) {
         Value error_event = Value::object();
-        Core::set(error_event, Value("error"), Value("agent actor loop exceeded max steps"));
+        Core::_agent_publish_continuation(state, session, options, Value("executor"));
+        Value limit_message = Core::string_format(Value("AxAgentTurnLimitError: agent actor loop exceeded max steps (executor maxTurns={}) without completing the task"), max_steps);
+        Core::set(error_event, Value("error"), limit_message);
+        Core::set(error_event, Value("code"), Value("AxAgentTurnLimitError"));
+        Core::set(error_event, Value("maxTurns"), max_steps);
         Core::set(error_event, Value("stage"), Value("executor"));
         Core::_agent_record_trace_event(state, Value("error"), error_event);
-        Value error = Core::runtime_error(Value("agent actor loop exceeded max steps"));
+        Value error = Core::runtime_error(limit_message);
         Core::raise_error(error);
       }
       Value executor_values = Core::_build_executor_inputs(state, values, distiller_payload);
+      Value attempt = Core::add(step, Value(1));
+      Core::set(state, Value("stage_attempts"), attempt);
       Value executor_request_event = Value::object();
       Core::set(executor_request_event, Value("stage"), Value("executor"));
       Core::set(executor_request_event, Value("step"), step);
@@ -51046,7 +51605,7 @@ Value Core::_agent_run_actor_stages(Value state, Value distiller, Value executor
       }
       Value executor_output = Value::object();
       try {
-        Value executor_forwarded = Core::_agent_actor_stage_forward(state, Value("executor"), executor, client, executor_values, executor_turn_options);
+        Value executor_forwarded = Core::_agent_actor_stage_forward(state, Value("executor"), executor, executor_client, executor_values, executor_turn_options);
         executor_output = executor_forwarded;
       } catch (const std::exception& e) {
         Value executor_forward_error = Core::exception_value(e);
@@ -51063,6 +51622,15 @@ Value Core::_agent_run_actor_stages(Value state, Value distiller, Value executor
       Core::set(executor_response_event, Value("component_id"), Value("agent.stage.executor"));
       Core::_agent_record_trace_event(state, Value("stage_response"), executor_response_event);
       Value raw_code = Core::_extract_agent_runtime_code(state, executor_output);
+      Value executor_trimmed = Core::string_trim(raw_code);
+      Value executor_blank = Core::eq(executor_trimmed, Value(""));
+      if (Core::truthy(executor_blank)) {
+        Value executor_refused = Value::object();
+        Core::set(executor_refused, Value("refusal"), Value("Empty runtime code"));
+        Core::_agent_turn_records_flush(executor_recorder, options, executor_refused);
+        step = Core::add(step, Value(1));
+        continue;
+      }
       Value reply_code = Core::_agent_raw_reply_code(state, executor, raw_code);
       Value fence_violation = Core::_agent_runtime_code_fence_violation(reply_code);
       if (Core::truthy(fence_violation)) {
@@ -51094,11 +51662,7 @@ Value Core::_agent_run_actor_stages(Value state, Value distiller, Value executor
         Core::_agent_append_prompt_continue(state, append_prompt, turn_used, turn_log_start);
       }
       session = Core::get(state, Value("runtime_session"), session);
-      Value exec_step_error = Core::get(runtime_step, Value("is_error"), Value(false));
-      Value exec_step_ok = Core::not_(exec_step_error);
-      if (Core::truthy(exec_step_ok)) {
-        Core::_agent_runtime_refresh_state_summary(state, session, options);
-      }
+      Core::_agent_refresh_after_step(state, session, options, runtime_step);
       Value completion_payload = Core::get(runtime_step, Value("completion_payload"), Value());
       Value has_completion = Core::type_is(completion_payload, Value("object"));
       if (Core::truthy(has_completion)) {
@@ -51106,6 +51670,10 @@ Value Core::_agent_run_actor_stages(Value state, Value distiller, Value executor
         Value executor_completion_is_respond = Core::eq(executor_completion_type, Value("respond"));
         if (Core::truthy(executor_completion_is_respond)) {
           Core::set(completion_payload, Value("type"), Value("final"));
+        }
+        Value paused_for_user = Core::eq(executor_completion_type, Value("askClarification"));
+        if (Core::truthy(paused_for_user)) {
+          Core::_agent_publish_continuation(state, session, options, Value("executor"));
         }
         Core::_throw_agent_clarification(completion_payload, state);
         executor_payload = completion_payload;
@@ -51130,7 +51698,7 @@ Value Core::_agent_run_actor_stages(Value state, Value distiller, Value executor
     Value executor_output = Value::object();
     Value executor_outcome = Value::object();
     try {
-      Value executor_forwarded = Core::_agent_executor_stage_forward(state, executor, client, executor_values, executor_turn_options);
+      Value executor_forwarded = Core::_agent_executor_stage_forward(state, executor, executor_client, executor_values, executor_turn_options);
       executor_output = executor_forwarded;
     } catch (const std::exception& e) {
       Value executor_forward_error = Core::exception_value(e);
@@ -51162,6 +51730,9 @@ Value Core::_agent_run_actor_stages(Value state, Value distiller, Value executor
   Core::set(prepared, Value("values"), values);
   Core::set(prepared, Value("executor_payload"), executor_payload);
   Value responder_identity_options = Core::_agent_stage_identity_options(responder_options, Value("responder"), Value(0), options);
+  Value responder_client = Core::get(responder_options, Value("ai"), client);
+  Core::map_delete(responder_identity_options, Value("ai"));
+  Core::set(prepared, Value("responder_client"), responder_client);
   Core::set(prepared, Value("responder_options"), responder_identity_options);
   return prepared;
 }
@@ -51300,7 +51871,8 @@ Value Core::_agent_streaming_forward_impl(Value state, Value distiller, Value ex
   Value responder_outcome = Value::object();
   Value responder_output = Value::object();
   try {
-    responder_output = Core::_agent_responder_stage_streaming_forward(responder, state, client, responder_values, responder_recorded_options, sink);
+    Value responder_client = Core::get(prepared, Value("responder_client"), client);
+    responder_output = Core::_agent_responder_stage_streaming_forward(responder, state, responder_client, responder_values, responder_recorded_options, sink);
   } catch (const std::exception& e) {
     Value responder_error = Core::exception_value(e);
     Core::_agent_end_citation_checks(state);
@@ -51917,6 +52489,7 @@ Value Core::_agent_mark_stage_action_log_start(Value state) {
   Value empty_list = Value::array();
   Value log = Core::get(state, Value("action_log"), empty_list);
   Value start = Core::len(log);
+  Core::set(state, Value("stage_turn_offset"), Value(0));
   Core::set(state, Value("stage_action_log_start"), start);
   return Value();
 }
@@ -52648,9 +53221,16 @@ Value Core::_agent_restore_stage_actions(Value state, Value stage) {
     return Value();
   }
   Value action_log = Core::get(state, Value("action_log"), empty_list);
+  Value offset = Value(0);
   for (auto entry : Core::iter(saved)) {
     Core::append(action_log, entry);
+    Value saved_turn = Core::get(entry, Value("turn"), Value(0));
+    Value later = Core::gt(saved_turn, offset);
+    if (Core::truthy(later)) {
+      offset = saved_turn;
+    }
   }
+  Core::set(state, Value("stage_turn_offset"), offset);
   Core::set(state, Value("action_log"), action_log);
   Value policy = Core::get(state, Value("context_policy"), empty_map);
   Value state_summary = Core::get(policy, Value("stateSummary"), empty_map);
@@ -53241,9 +53821,16 @@ Value Core::_agent_attach_code_analysis(Value entry, Value raw) {
     return Value();
   }
   Value empty_list = Value::array();
+  Value callables = Core::get(raw, Value("recordedCallNames"), empty_list);
+  Value error = Core::get(entry, Value("is_error"), Value(false));
+  if (Core::truthy(error)) {
+    Core::set(entry, Value("callables"), callables);
+    Core::set(entry, Value("producedVars"), empty_list);
+    Core::set(entry, Value("readVars"), empty_list);
+    return Value();
+  }
   Value produced = Core::get(analysis, Value("producedVars"), empty_list);
   Value reads = Core::get(analysis, Value("readVars"), empty_list);
-  Value callables = Core::get(analysis, Value("callables"), empty_list);
   Core::set(entry, Value("producedVars"), produced);
   Core::set(entry, Value("readVars"), reads);
   Core::set(entry, Value("callables"), callables);
@@ -53278,14 +53865,31 @@ Value Core::_agent_stage_action_entries(Value state) {
 Value Core::_agent_runtime_state_provenance(Value state) {
   axir_coverage_mark("_agent_runtime_state_provenance");
   Value empty_list = Value::array();
-  Value provenance = Value::object();
+  Value empty_map = Value::object();
+  Value stored = Core::get(state, Value("provenance"), empty_map);
+  Value provenance = Core::map_merge(empty_map, stored);
   Value entries = Core::_agent_stage_action_entries(state);
   Value turn = Value(0);
   for (auto entry : Core::iter(entries)) {
-    turn = Core::add(turn, Value(1));
+    Value fallback = Core::add(turn, Value(1));
+    turn = Core::_agent_entry_turn(entry, fallback);
     Value produced = Core::get(entry, Value("producedVars"), empty_list);
     Value callables = Core::get(entry, Value("callables"), empty_list);
-    Value source = Core::list_get(callables, Value(0), Value(""));
+    Value source = Value("");
+    Value write_count = Core::len(produced);
+    Value call_count = Core::len(callables);
+    Value single_write = Core::eq(write_count, Value(1));
+    Value single_call = Core::eq(call_count, Value(1));
+    Value unambiguous = Core::and_(single_call, single_write);
+    Value failed = Core::_agent_entry_is_error(entry);
+    if (Core::truthy(failed)) {
+      produced = Value::array();
+    }
+    if (!Core::truthy(failed)) {
+      if (Core::truthy(unambiguous)) {
+        source = Core::list_get(callables, Value(0), Value(""));
+      }
+    }
     for (auto name : Core::iter(produced)) {
       Value record = Value::object();
       Core::set(record, Value("createdTurn"), turn);
@@ -53293,7 +53897,12 @@ Value Core::_agent_runtime_state_provenance(Value state) {
       if (Core::truthy(has_source)) {
         Core::set(record, Value("source"), source);
       }
-      Core::set(provenance, name, record);
+      Value previous = Core::get(provenance, name, empty_map);
+      Value previous_turn = Core::get(previous, Value("createdTurn"), Value(-1));
+      Value newer = Core::gt(turn, previous_turn);
+      if (Core::truthy(newer)) {
+        Core::set(provenance, name, record);
+      }
     }
     Value reads = Core::get(entry, Value("readVars"), empty_list);
     for (auto read : Core::iter(reads)) {
@@ -53304,10 +53913,10 @@ Value Core::_agent_runtime_state_provenance(Value state) {
         Value last_read = Core::get(current, Value("lastReadTurn"), created);
         Value later = Core::gt(turn, last_read);
         if (Core::truthy(later)) {
-          last_read = turn;
+          Value updated = Core::map_merge(empty_map, current);
+          Core::set(updated, Value("lastReadTurn"), turn);
+          Core::set(provenance, read, updated);
         }
-        Core::set(current, Value("lastReadTurn"), last_read);
-        Core::set(provenance, read, current);
       }
     }
   }
@@ -53321,7 +53930,6 @@ Value Core::_agent_render_structured_runtime_state(Value state, Value state_summ
   Value injected_globals = Core::get(state, Value("runtime_globals"), empty_map);
   Value reserved_names = Core::_agent_runtime_reserved_names_for_state(state);
   Value computed = Core::_agent_runtime_state_provenance(state);
-  Value stored = Core::get(state, Value("provenance"), empty_map);
   Value rows = Value::array();
   for (auto entry : Core::iter(entries)) {
     Value name = Core::get(entry, Value("name"), Value(""));
@@ -53336,14 +53944,7 @@ Value Core::_agent_render_structured_runtime_state(Value state, Value state_summ
       // empty
     }
     if (!Core::truthy(hidden)) {
-      Value prov = Core::get(stored, name, Value());
-      Value has_stored = Core::type_is(prov, Value("object"));
-      if (Core::truthy(has_stored)) {
-        // empty
-      }
-      if (!Core::truthy(has_stored)) {
-        prov = Core::get(computed, name, Value());
-      }
+      Value prov = Core::get(computed, name, Value());
       Value score = Value(0);
       Value prov_text = Value("");
       Value has_prov = Core::type_is(prov, Value("object"));
@@ -53868,6 +54469,15 @@ Value Core::_agent_truncate_inline(Value text, Value max_chars) {
 
 Value Core::_agent_stage_step_turn(Value state) {
   axir_coverage_mark("_agent_stage_step_turn");
+  Value attempt = Core::get(state, Value("stage_attempts"), Value(0));
+  Value active = Core::get(state, Value("forward_active"), Value(false));
+  Value has_attempt = Core::gt(attempt, Value(0));
+  Value running = Core::and_(active, has_attempt);
+  if (Core::truthy(running)) {
+    Value start = Core::get(state, Value("stage_turn_offset"), Value(0));
+    Value number = Core::add(start, attempt);
+    return number;
+  }
   Value empty_list = Value::array();
   Value log = Core::get(state, Value("action_log"), empty_list);
   Value log_start = Core::get(state, Value("stage_log_start"), Value(0));
@@ -55288,6 +55898,11 @@ Value Core::_flow_prepare_program_node(Value flow, Value step, Value client, Val
   Value step_options = Core::get(step, Value("options"), empty_map);
   Value base_options = Core::get(flow, Value("options"), empty_map);
   Value runtime_base = Core::merge_attributed_options(base_options, options);
+  Value node_client = Core::get(step_options, Value("ai"), client);
+  Value different_service = Core::ne(node_client, client);
+  if (Core::truthy(different_service)) {
+    runtime_base = Core::model_options_for_service(runtime_base);
+  }
   Value runtime_options = Core::merge_attributed_options(runtime_base, step_options);
   Value policy = Core::_flow_decision_policy(flow, options);
   runtime_options = Core::_flow_decision_options(program, state, step_options, runtime_options, policy);
@@ -55362,6 +55977,8 @@ Value Core::_flow_prepare_program_node(Value flow, Value step, Value client, Val
   }
   Value prepared = Value::object();
   Core::set(prepared, Value("name"), name);
+  Core::map_delete(runtime_options, Value("ai"));
+  Core::set(prepared, Value("client"), node_client);
   Core::set(prepared, Value("program"), program);
   Core::set(prepared, Value("options"), runtime_options);
   return prepared;
@@ -55387,7 +56004,8 @@ Value Core::_flow_execute_program_node(Value flow, Value step, Value client, Val
   Value prepared = Core::_flow_prepare_program_node(flow, step, client, state, options);
   Value program = Core::get(prepared, Value("program"), Value());
   Value runtime_options = Core::get(prepared, Value("options"), Value());
-  Value result = Core::agent_stage_forward(program, client, state, runtime_options);
+  Value selected = Core::get(prepared, Value("client"), client);
+  Value result = Core::agent_stage_forward(program, selected, state, runtime_options);
   Value out = Core::_flow_finish_program_node(flow, prepared, result, state);
   return out;
 }
@@ -65475,7 +66093,39 @@ Value AxAgent::streaming_forward(AIClient& client, Value values, Value options, 
 }
 
 // forward, and with a sink the streaming forward.
+void AxAgent::stop() {
+  std::shared_ptr<AxCancellationToken> token;
+  {
+    std::lock_guard<std::mutex> lock(run_state_->mutex);
+    token = run_state_->active;
+    if (!token) run_state_->pending = true;
+  }
+  if (token) token->cancel("Stopped by user");
+}
+
 Value AxAgent::run(AIClient& client, Value values, Value options, const AxRuntimeHooks& hooks, Value sink, const bool* consumer_stopped) {
+  auto token = std::make_shared<AxCancellationToken>();
+  {
+    std::lock_guard<std::mutex> lock(run_state_->mutex);
+    if (run_state_->active) throw AxError("runtime", "An agent cannot delegate recursively to an already active agent");
+    if (run_state_->pending) {
+      run_state_->pending = false;
+      throw AxAIServiceAbortedError("Stopped by user (pre-forward)");
+    }
+    run_state_->active = token;
+  }
+  struct ReleaseRun {
+    RunState& run;
+    ~ReleaseRun() {
+      std::lock_guard<std::mutex> lock(run.mutex);
+      run.active.reset();
+    }
+  } release{*run_state_};
+  AxCancellationToken::Subscription subscription;
+  if (auto parent = current_cancellation_token()) {
+    subscription = parent->subscribe([source = *parent, token] { token->cancel(source.reason()); });
+  }
+  AxCancellationScope cancellation_scope(token.get());
   check_program_execution("agent", client, options_, options, Value("root.agent"), !sink.is_null());
   options = Core::inherit_usage_context(options_, options);
   AxRuntimeHooks program_hooks = *std::atomic_load(&runtime_hooks_);
@@ -65523,7 +66173,7 @@ Value AxAgent::run(AIClient& client, Value values, Value options, const AxRuntim
         auto binding = weak_binding.lock();
         if (!binding) throw AxError("runtime", "Agent invocation belongs to a closed run");
         if (binding->second != std::this_thread::get_id()) throw AxError("runtime", "Agent runtime callbacks must execute on the owning run thread");
-        return Core::_agent_run_llm_query(Core::agent_stage_ref(*sub), Core::client_ref(*client_ptr), std::move(params), options);
+        return Core::_agent_run_llm_query(binding->first, Core::agent_stage_ref(*sub), Core::client_ref(*client_ptr), std::move(params), options);
       });
     }
   }
@@ -65554,11 +66204,12 @@ Value AxAgent::run(AIClient& client, Value values, Value options, const AxRuntim
           std::move(options),
           sink);
     }
+    token->throw_if_cancelled();
   } catch (const std::exception& error) {
     if (control) {
       // A consumer that stopped the stream early ended the run on purpose, as
       // control.abort() does.
-      if (consumer_stopped && *consumer_stopped) control->emit(object({{"type", "aborted"}, {"path", run_path}}));
+      if (token->is_cancelled() || (consumer_stopped && *consumer_stopped)) control->emit(object({{"type", "aborted"}, {"path", run_path}}));
       else control->emit(object({{"type", "failed"}, {"path", run_path}, {"error", std::string(error.what())}}));
     }
     throw;
@@ -65663,7 +66314,11 @@ Value AxAgent::close_runtime_session() {
 }
 
 Value AxAgent::get_state() const { return Core::_agent_get_state(state_); }
-void AxAgent::set_state(Value state) { Core::_agent_set_state(state_, std::move(state)); }
+void AxAgent::set_state(Value state) {
+  std::lock_guard<std::mutex> lock(run_state_->mutex);
+  if (run_state_->active) throw AxError("runtime", "Cannot replace the state of a running agent");
+  Core::_agent_set_state(state_, std::move(state));
+}
 void AxAgent::refresh_observability() const {
   Core::_merge_agent_chat_log(state_, Core::agent_stage_ref(*distiller_), Core::agent_stage_ref(*executor_), Core::agent_stage_ref(*responder_));
   Core::_merge_agent_usage(state_, Core::agent_stage_ref(*distiller_), Core::agent_stage_ref(*executor_), Core::agent_stage_ref(*responder_));

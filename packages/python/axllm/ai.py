@@ -104,6 +104,10 @@ class AxCancellationToken:
         self._subscriptions: dict[int, Callable[[], Any]] = {}
         self._next_subscription = 0
 
+    def __deepcopy__(self, memo):
+        # Copies of call options must keep listening to the same signal.
+        return self
+
     @property
     def cancelled(self) -> bool:
         return self._event.is_set()
@@ -10608,6 +10612,34 @@ def _ai_stream_text_or_empty(fields: Any, key: str) -> str:
     else:
         pass
     return out
+
+
+def model_options_for_service(parent: Any) -> Any:
+    _core_coverage_mark("model_options_for_service")
+    empty = {}
+    scoped = _core_map_merge(empty, parent)
+    controls = []
+    controls.append("model")
+    controls.append("modelConfig")
+    controls.append("model_config")
+    controls.append("thinkingTokenBudget")
+    controls.append("thinking_token_budget")
+    controls.append("showThoughts")
+    controls.append("show_thoughts")
+    controls.append("serviceTier")
+    controls.append("service_tier")
+    controls.append("useExpensiveModel")
+    controls.append("use_expensive_model")
+    controls.append("temperature")
+    controls.append("top_p")
+    controls.append("max_tokens")
+    controls.append("reasoning_effort")
+    controls.append("reasoningEffort")
+    controls.append("maxTokens")
+    controls.append("topP")
+    for key in controls:
+        _core_map_delete(scoped, key)
+    return scoped
 
 
 def provider_route_recommendation(providers: Any, request: Any, options: Any) -> Any:

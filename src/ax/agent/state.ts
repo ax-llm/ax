@@ -26,6 +26,13 @@ export function serializeAgentStateActionLogEntries(
     code: entry.code,
     output: entry.output,
     tags: [...entry.tags],
+    ...(entry._functionCalls?.length
+      ? {
+          recordedCallNames: [
+            ...new Set(entry._functionCalls.map((call) => call.qualifiedName)),
+          ],
+        }
+      : {}),
     ...(entry.summary ? { summary: entry.summary } : {}),
     ...(entry.producedVars ? { producedVars: [...entry.producedVars] } : {}),
     ...(entry.referencedVars
@@ -47,14 +54,19 @@ export function deserializeAgentStateActionLogEntries(
     code: entry.code,
     output: entry.output,
     tags: [...entry.tags],
-    ...(entry.summary ? { summary: entry.summary } : {}),
-    ...(entry.producedVars ? { producedVars: [...entry.producedVars] } : {}),
-    ...(entry.referencedVars
-      ? { referencedVars: [...entry.referencedVars] }
+    ...(entry.tags.includes('paused') || entry.tags.includes('error')
+      ? { producedVars: [] }
       : {}),
-    ...(entry.stateDelta ? { stateDelta: entry.stateDelta } : {}),
-    ...(entry.stepKind ? { stepKind: entry.stepKind } : {}),
-    ...(entry.replayMode ? { replayMode: entry.replayMode } : {}),
+    // Rebuild cached dependencies from the saved turn. Only the runtime
+    // knows which branches actually called a tool.
+    _functionCalls: (entry.recordedCallNames ?? []).map((qualifiedName) => ({
+      qualifiedName,
+    })),
+    ...(entry.stepKind === 'finalize' &&
+    !entry.tags.includes('error') &&
+    !entry.tags.includes('paused')
+      ? { stepKind: entry.stepKind }
+      : {}),
     ...(entry.rank !== undefined ? { rank: entry.rank } : {}),
     ...(entry.tombstone ? { tombstone: entry.tombstone } : {}),
   }));
@@ -123,7 +135,10 @@ export function mergeRuntimeStateProvenance(
   }
 
   for (const [name, meta] of incoming.entries()) {
-    merged.set(name, { ...meta });
+    const prior = merged.get(name);
+    if (!prior || prior.createdTurn <= meta.createdTurn) {
+      merged.set(name, { ...meta });
+    }
   }
 
   return merged;

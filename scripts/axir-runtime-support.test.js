@@ -25,6 +25,9 @@ function loadSupport() {
 }
 
 const CODE_SAMPLES = [
+  'page = []',
+  'var page = await more(page)',
+  'page += 1',
   "const kept = 41; var items = [1, 2, 3, 4]; bare = { a: 1, b: 'x' }; let label = 'refunds'; console.log('seen', kept, items.length)",
   'const { a, b: renamed, ...rest } = source; const [first, , third] = list;',
   "globalThis.total = sum(values); count += 1; items.push(value); // note = 'x'",
@@ -161,6 +164,57 @@ describe('axir runtime support JavaScript', () => {
     expect(context.neverCreated).toBeUndefined();
     expect(context.__ax_completion).toBeUndefined();
     expect(context.__ax_turn_output('')).toContain('"id": 4');
+  });
+
+  it('preserves positional arguments across the native host boundary', async () => {
+    const context = loadSupport();
+    const options = { agentCallables: ['db.read', 'batch'] };
+    await context.__ax_run_turn('', options);
+    const args = (...values) =>
+      context.__ax_host_arguments('db.read', values[0], values).args;
+    expect(args()).toEqual([]);
+    expect(args({ id: 7 })).toEqual({ id: 7 });
+    expect(args(7, 'red')).toEqual([7, 'red']);
+    expect(args([7, 9])).toEqual([[7, 9]]);
+    const list = [{ name: 'db.read', args: [7] }];
+    expect(context.__ax_host_arguments('batch', list, [list]).args).toEqual(
+      list
+    );
+    expect(context.__ax_host_arguments('llmQuery', 'task', ['task'])).toBe(
+      'task'
+    );
+  });
+
+  it('records only dispatched calls and resets observation state each turn', async () => {
+    const context = loadSupport();
+    const options = {
+      agentCallables: ['db.read', 'db.write'],
+      observationChars: 500,
+    };
+    context.read = () => {
+      context.__ax_before_action('db.read');
+      return context.__ax_host_result('db.read', {
+        __axAgentOutcome: true,
+        value: 4,
+        callables: ['db.read'],
+        observations: [{ name: 'db.read', value: 4 }],
+      });
+    };
+    await context.__ax_run_turn(
+      'var value = await read(); __ax_before_action("db.write")',
+      options
+    );
+    const first = context.__ax_finish_payload(undefined, []);
+    expect(first.recordedCallNames).toEqual(['db.read']);
+    expect(first.pause.initializedBindings).toEqual(['value']);
+    context.__ax_end_turn();
+    await context.__ax_run_turn(
+      'if (false) __ax_before_action("db.write");',
+      options
+    );
+    const second = context.__ax_finish_payload(undefined, []);
+    expect(second.recordedCallNames).toEqual([]);
+    expect(second.pause).toBeUndefined();
   });
 
   it('allocates nested batch previews without cutting off shorter siblings', async () => {

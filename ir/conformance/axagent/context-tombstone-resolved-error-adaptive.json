@@ -20,29 +20,20 @@
     }
   ],
   "context_operation": "manage_context",
-  "expected_context_events_subset": [
-    {
-      "kind": "tombstone_created",
-      "resolvedByTurn": 2,
-      "source": "deterministic",
-      "stage": "executor",
-      "summaryChars": 59,
-      "turn": 1
-    }
-  ],
+  "expected_context_events_subset": [],
   "expected_context_result_subset": {
     "prepared": {
-      "actionLog": "[TOMBSTONE]: Resolved Error: Execution timed out in turn 2.\n\n```javascript\nvar y = 99; y\n```\nResult:\n99"
+      "actionLog": "```javascript\ntriggerError()\n```\nResult:\nError: Execution timed out\n\n```javascript\nvar y = 99; y\n```\nResult:\n99"
     }
   },
   "kind": "agent_runtime_policy",
   "name": "context-tombstone-resolved-error-adaptive",
   "options": {
-    "runtime": {
-      "language": "JavaScript"
-    },
     "contextPolicy": {
       "preset": "adaptive"
+    },
+    "runtime": {
+      "language": "JavaScript"
     }
   },
   "signature": "question:string -> answer:string"

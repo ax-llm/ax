@@ -88,6 +88,7 @@ from .agent import (
 from .mcp import resolve_execution_context
 from .ai import (
     merge_attributed_options,
+    model_options_for_service,
     provider_validate_chat_request,
 )
 from .prompt import (
@@ -1471,6 +1472,12 @@ def _flow_prepare_program_node(flow: Any, step: Any, client: Any, state: Any, op
     step_options = _core_get(step, "options", empty_map)
     base_options = _core_get(flow, "options", empty_map)
     runtime_base = merge_attributed_options(base_options, options)
+    node_client = _core_get(step_options, "ai", client)
+    different_service = _core_ne(node_client, client)
+    if different_service:
+        runtime_base = model_options_for_service(runtime_base)
+    else:
+        pass
     runtime_options = merge_attributed_options(runtime_base, step_options)
     policy = _flow_decision_policy(flow, options)
     runtime_options = _flow_decision_options(program, state, step_options, runtime_options, policy)
@@ -1548,6 +1555,8 @@ def _flow_prepare_program_node(flow: Any, step: Any, client: Any, state: Any, op
         pass
     prepared = {}
     prepared["name"] = name
+    _core_map_delete(runtime_options, "ai")
+    prepared["client"] = node_client
     prepared["program"] = program
     prepared["options"] = runtime_options
     return prepared
@@ -1573,7 +1582,8 @@ def _flow_execute_program_node(flow: Any, step: Any, client: Any, state: Any, op
     prepared = _flow_prepare_program_node(flow, step, client, state, options)
     program = _core_get(prepared, "program", None)
     runtime_options = _core_get(prepared, "options", None)
-    result = _core_agent_stage_forward(program, client, state, runtime_options)
+    selected = _core_get(prepared, "client", client)
+    result = _core_agent_stage_forward(program, selected, state, runtime_options)
     out = _flow_finish_program_node(flow, prepared, result, state)
     return out
 

@@ -23,12 +23,16 @@ import {
   generateCheckpointSummaryAsync,
   generateTombstoneAsync,
   getQualifiedCallableUsages,
+  isSuccessfulRetry,
   manageContext,
   mergeCheckpointSummaryWithDeterministicFacts,
   serializeTrajectoryEntries,
   splitCheckpointEntries,
 } from './contextManager.js';
-import { serializeAgentStateActionLogEntries } from './state.js';
+import {
+  deserializeAgentStateActionLogEntries,
+  serializeAgentStateActionLogEntries,
+} from './state.js';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -180,6 +184,32 @@ describe('extractReferencedIdentifiers', () => {
   });
 });
 
+it('distinguishes overwrites from reads of an earlier binding', () => {
+  expect(extractReadIdentifiers('page = fresh()').has('page')).toBe(false);
+  expect(extractReadIdentifiers('page = next(page)').has('page')).toBe(true);
+  expect(extractReadIdentifiers('page += 1').has('page')).toBe(true);
+  expect(
+    extractReadIdentifiers('var page = fresh(); console.log(page)').has('page')
+  ).toBe(false);
+  expect(
+    extractReadIdentifiers('var page = await next(page)').has('page')
+  ).toBe(true);
+});
+
+it('keeps an earlier binding when a read throws before the assignment', () => {
+  const origins = buildRuntimeStateProvenance([
+    makeSuccessEntry(1, 'var page = await db.first()'),
+    makeEntry({
+      turn: 2,
+      code: 'page = await db.next(page); var skipped = 1',
+      tags: ['error'],
+      output: 'read failed',
+    }),
+  ]);
+  expect(origins.get('page')?.createdTurn).toBe(1);
+  expect(origins.has('skipped')).toBe(false);
+});
+
 describe('extractReadIdentifiers', () => {
   it('should exclude identifiers declared in the current turn', () => {
     const ids = extractReadIdentifiers(
@@ -277,7 +307,7 @@ describe('buildRuntimeStateProvenance', () => {
     });
   });
 
-  it('should prefer runtime-recorded function calls over regex method calls', () => {
+  it('does not attribute every binding to one call on a multi-write turn', () => {
     const provenance = buildRuntimeStateProvenance([
       makeEntry({
         turn: 1,
@@ -298,8 +328,8 @@ describe('buildRuntimeStateProvenance', () => {
       }),
     ]);
 
-    expect(provenance.get('rows')?.source).toBe('db.search');
-    expect(provenance.get('ids')?.source).toBe('db.search');
+    expect(provenance.get('rows')?.source).toBeUndefined();
+    expect(provenance.get('ids')?.source).toBeUndefined();
   });
 
   it('should ignore JS method calls when runtime recorded no tools', () => {
@@ -403,6 +433,23 @@ describe('evaluateHindsight', () => {
 // ---------------------------------------------------------------------------
 
 describe('manageContext', () => {
+  it('keeps mixed tool evidence on either side of a retry', () => {
+    const call = { qualifiedName: 'db.read', arguments: { key: 1 } };
+    const failed = { ...call, error: 'timeout' };
+    const success = { ...call, result: 42 };
+    const write = { qualifiedName: 'db.write', result: 'receipt' };
+    const first = makeErrorEntry(1);
+    const next = makeSuccessEntry(2);
+    first._functionCalls = [write, failed];
+    next._functionCalls = [success];
+    expect(isSuccessfulRetry(first, next)).toBe(false);
+    first._functionCalls = [failed];
+    next._functionCalls = [success, write];
+    expect(isSuccessfulRetry(first, next)).toBe(false);
+    next._functionCalls = [success];
+    expect(isSuccessfulRetry(first, next)).toBe(true);
+  });
+
   it('retires a checkpointed retry instruction only for the verified call', async () => {
     const config = {
       errorPruning: false,
@@ -1519,6 +1566,30 @@ describe('checkpoint deterministic facts', () => {
     ).toEqual([
       'rows from checkpoint turn 1 was overwritten by turn 3; prefer liveRuntimeState and recent full replay for rows.',
     ]);
+  });
+
+  it('restores tool names without retry evidence or stale dependencies', () => {
+    const call = {
+      qualifiedName: 'db.read',
+      arguments: { key: 'private-key' },
+      result: 'private-result',
+    };
+    const saved = serializeAgentStateActionLogEntries([
+      makeEntry({
+        turn: 1,
+        code: 'var page = await db.read(key); if (false) db.write(page)',
+        producedVars: ['stale'],
+        _functionCalls: [call, call],
+      }),
+    ]);
+    expect(saved[0]?.recordedCallNames).toEqual(['db.read']);
+    expect(JSON.stringify(saved)).not.toContain('private-');
+    const entries = deserializeAgentStateActionLogEntries(saved);
+    expect(entries[0]?._functionCalls).toEqual([{ qualifiedName: 'db.read' }]);
+    const origins = buildRuntimeStateProvenance(entries);
+    expect(origins.has('stale')).toBe(false);
+    expect(origins.get('page')?.createdTurn).toBe(1);
+    expect(getQualifiedCallableUsages(entries[0]!)).toEqual(['db.read']);
   });
 
   it('should keep internal metadata out of serialized agent state entries', () => {

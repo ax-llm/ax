@@ -9237,7 +9237,39 @@ Value AxAgent::streaming_forward(AIClient& client, Value values, Value options, 
 }
 
 // forward, and with a sink the streaming forward.
+void AxAgent::stop() {
+  std::shared_ptr<AxCancellationToken> token;
+  {
+    std::lock_guard<std::mutex> lock(run_state_->mutex);
+    token = run_state_->active;
+    if (!token) run_state_->pending = true;
+  }
+  if (token) token->cancel("Stopped by user");
+}
+
 Value AxAgent::run(AIClient& client, Value values, Value options, const AxRuntimeHooks& hooks, Value sink, const bool* consumer_stopped) {
+  auto token = std::make_shared<AxCancellationToken>();
+  {
+    std::lock_guard<std::mutex> lock(run_state_->mutex);
+    if (run_state_->active) throw AxError("runtime", "An agent cannot delegate recursively to an already active agent");
+    if (run_state_->pending) {
+      run_state_->pending = false;
+      throw AxAIServiceAbortedError("Stopped by user (pre-forward)");
+    }
+    run_state_->active = token;
+  }
+  struct ReleaseRun {
+    RunState& run;
+    ~ReleaseRun() {
+      std::lock_guard<std::mutex> lock(run.mutex);
+      run.active.reset();
+    }
+  } release{*run_state_};
+  AxCancellationToken::Subscription subscription;
+  if (auto parent = current_cancellation_token()) {
+    subscription = parent->subscribe([source = *parent, token] { token->cancel(source.reason()); });
+  }
+  AxCancellationScope cancellation_scope(token.get());
   check_program_execution("agent", client, options_, options, Value("root.agent"), !sink.is_null());
   options = Core::inherit_usage_context(options_, options);
   AxRuntimeHooks program_hooks = *std::atomic_load(&runtime_hooks_);
@@ -9285,7 +9317,7 @@ Value AxAgent::run(AIClient& client, Value values, Value options, const AxRuntim
         auto binding = weak_binding.lock();
         if (!binding) throw AxError("runtime", "Agent invocation belongs to a closed run");
         if (binding->second != std::this_thread::get_id()) throw AxError("runtime", "Agent runtime callbacks must execute on the owning run thread");
-        return Core::_agent_run_llm_query(Core::agent_stage_ref(*sub), Core::client_ref(*client_ptr), std::move(params), options);
+        return Core::_agent_run_llm_query(binding->first, Core::agent_stage_ref(*sub), Core::client_ref(*client_ptr), std::move(params), options);
       });
     }
   }
@@ -9316,11 +9348,12 @@ Value AxAgent::run(AIClient& client, Value values, Value options, const AxRuntim
           std::move(options),
           sink);
     }
+    token->throw_if_cancelled();
   } catch (const std::exception& error) {
     if (control) {
       // A consumer that stopped the stream early ended the run on purpose, as
       // control.abort() does.
-      if (consumer_stopped && *consumer_stopped) control->emit(object({{"type", "aborted"}, {"path", run_path}}));
+      if (token->is_cancelled() || (consumer_stopped && *consumer_stopped)) control->emit(object({{"type", "aborted"}, {"path", run_path}}));
       else control->emit(object({{"type", "failed"}, {"path", run_path}, {"error", std::string(error.what())}}));
     }
     throw;
@@ -9425,7 +9458,11 @@ Value AxAgent::close_runtime_session() {
 }
 
 Value AxAgent::get_state() const { return Core::_agent_get_state(state_); }
-void AxAgent::set_state(Value state) { Core::_agent_set_state(state_, std::move(state)); }
+void AxAgent::set_state(Value state) {
+  std::lock_guard<std::mutex> lock(run_state_->mutex);
+  if (run_state_->active) throw AxError("runtime", "Cannot replace the state of a running agent");
+  Core::_agent_set_state(state_, std::move(state));
+}
 void AxAgent::refresh_observability() const {
   Core::_merge_agent_chat_log(state_, Core::agent_stage_ref(*distiller_), Core::agent_stage_ref(*executor_), Core::agent_stage_ref(*responder_));
   Core::_merge_agent_usage(state_, Core::agent_stage_ref(*distiller_), Core::agent_stage_ref(*executor_), Core::agent_stage_ref(*responder_));

@@ -44,6 +44,7 @@ const Array& items(const Value& value) {
 
 // FinalSession runs final("task", {...}) and nothing else.
 class FinalSession : public AxCodeSession {
+  bool retried = false;
  public:
   Value execute(Value code, Value) override {
     std::string call = text(code);
@@ -51,6 +52,10 @@ class FinalSession : public AxCodeSession {
     call = start == std::string::npos ? "" : call.substr(start);
     if (call.rfind("await ", 0) == 0) call = call.substr(6);
     while (!call.empty() && (call.back() == ' ' || call.back() == '\n' || call.back() == ';')) call.pop_back();
+    if (call.rfind("final(\"retry\"", 0) == 0 && !retried) {
+      retried = true;
+      return RuntimeEnvelope::error("temporary failure");
+    }
     if (call.rfind("final(", 0) == 0 && call.back() == ')') {
       try {
         return RuntimeEnvelope::final_payload(parse_json("[" + call.substr(6, call.size() - 7) + "]"));
@@ -259,9 +264,9 @@ void a_summarizer_call_is_a_staged_turn_paired_with_its_finish_reason() {
   struct Answer { std::string stage, reply, reason; };
   std::vector<Answer> replies = {
     {"distiller", "Javascript Code: await final(\"Answer the question\", {})", "stop"},
-    {"executor", "Javascript Code: callThing()", "stop"},
-    {"executor", PASSING, "stop"},
-    {"summarizer", "[TOMBSTONE]: callThing was undefined; answered directly.", "length"},
+    {"executor", "Javascript Code: await final(\"retry\", {\"answer\": \"5\"})", "stop"},
+    {"executor", "Javascript Code: await final(\"retry\", {\"answer\": \"5\"})", "stop"},
+    {"summarizer", "[TOMBSTONE]: The identical retry succeeded after a temporary failure.", "length"},
     {"responder", "Answer: 5", "stop"},
   };
   for (const auto& reply : replies) {

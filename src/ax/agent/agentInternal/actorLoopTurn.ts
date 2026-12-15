@@ -660,7 +660,10 @@ export async function runActorTurn<_IN extends AxGenIn>(
       ...(isError ? ['error' as const] : []),
       ...(execution.paused ? ['paused' as const] : []),
     ],
-    ...(calls.length > 0 ? { _functionCalls: calls } : {}),
+    _functionCalls: calls,
+    ...(completionPayload && !guidancePayload
+      ? { stepKind: 'finalize' as const }
+      : {}),
   });
 
   await turnRecorder?.flush({ execution: { code, output, isError } });

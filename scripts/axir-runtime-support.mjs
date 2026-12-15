@@ -3,8 +3,7 @@
 // bootstrap (tools/axir/internal/axir/templates/runtime/runtimeSupport.js):
 //
 // - __ax_analyze_code(code): TypeScript's action-log code analysis
-//   (src/ax/util/jsAnalysis.ts, transpiled, plus the helpers
-//   src/ax/agent/contextManager.ts builds on it): the top-level variables a
+//   (src/ax/util/jsAnalysis.ts, transpiled): the top-level variables a
 //   turn writes, the ones it reads, and the qualified calls it makes. The
 //   agent derives each live variable's provenance from them, as TS's
 //   buildRuntimeStateProvenance does.
@@ -28,54 +27,6 @@ const outPath = path.join(
   repoRoot,
   'tools/axir/internal/axir/templates/runtime/runtimeSupport.js'
 );
-
-// src/ax/agent/contextManager.ts: JS_KEYWORDS, extractReferencedIdentifiers,
-// extractReadIdentifiers and extractDirectQualifiedCallableUsages.
-const CONTEXT_MANAGER_HELPERS = `
-const JS_KEYWORDS = new Set([
-  'var', 'let', 'const', 'function', 'return', 'if', 'else', 'for', 'while',
-  'do', 'switch', 'case', 'break', 'continue', 'try', 'catch', 'finally',
-  'throw', 'new', 'delete', 'typeof', 'void', 'in', 'of', 'instanceof',
-  'this', 'class', 'extends', 'super', 'import', 'export', 'default', 'from',
-  'as', 'async', 'await', 'yield', 'true', 'false', 'null', 'undefined',
-  'console', 'log'
-]);
-function extractReferencedIdentifiers(code) {
-  const sanitized = stripJsStringsAndComments(code);
-  const identRegex = /\\b([a-zA-Z_$][a-zA-Z0-9_$]*)\\b/g;
-  const ids = new Set();
-  let match = identRegex.exec(sanitized);
-  while (match !== null) {
-    if (match[1] && !JS_KEYWORDS.has(match[1])) {
-      ids.add(match[1]);
-    }
-    match = identRegex.exec(sanitized);
-  }
-  return ids;
-}
-function extractReadIdentifiers(code) {
-  const reads = extractReferencedIdentifiers(code);
-  for (const declared of extractTopLevelDeclaredNames(code)) {
-    reads.delete(declared);
-  }
-  return reads;
-}
-function extractDirectQualifiedCallableUsages(code) {
-  const sanitized = stripJsStringsAndComments(code);
-  const usages = new Set();
-  const callPattern = /\\b([a-zA-Z_$][a-zA-Z0-9_$]*)\\.([a-zA-Z_$][a-zA-Z0-9_$]*)\\s*\\(/g;
-  let match = callPattern.exec(sanitized);
-  while (match) {
-    const namespace = match[1];
-    const name = match[2];
-    if (namespace && name) {
-      usages.add(namespace + '.' + name);
-    }
-    match = callPattern.exec(sanitized);
-  }
-  return [...usages];
-}
-`;
 
 // src/ax/funcs/worker.runtime.ts: the snapshot entry helpers. Engines without
 // structuredClone decide restorability with a structured-clone check of their
@@ -305,7 +256,10 @@ globalThis.__ax_detached_error = function () {
 };
 
 globalThis.__ax_end_turn = function () {
-  if (activeTurn) activeTurn.finished = true;
+  if (activeTurn) {
+    activeTurn.finished = true;
+    activeTurn.observations.invalidate();
+  }
 };
 
 globalThis.__ax_before_action = function (name) {
@@ -313,7 +267,7 @@ globalThis.__ax_before_action = function (name) {
     throw new Error('Host calls require an active runtime execution');
   }
   activeTurn.observations.assertCanAct(undefined, name);
-  activeTurn.callables.add(name);
+  if (!activeTurn.agentCallables.has(name)) activeTurn.callables.add(name);
 };
 globalThis.__ax_pause_discovery = function () {
   activeTurn.observations.finishDiscovery();
@@ -333,8 +287,14 @@ globalThis.__ax_pause_metadata = function () {
     initializedBindings: Array.from(activeTurn.initialized),
   };
 };
-globalThis.__ax_host_arguments = function (name, args) {
+globalThis.__ax_host_arguments = function (name, args, positional) {
   if (!activeTurn.agentCallables.has(name)) return args;
+  // Preserve positional calls including zero arguments or one array argument.
+  if (positional && name !== 'batch') {
+    const named = positional.length === 1 && args !== null &&
+      typeof args === 'object' && !Array.isArray(args);
+    if (!named) args = Array.from(positional);
+  }
   return { __axAgentInvocation: true, args };
 };
 globalThis.__ax_host_result = function (name, outcome) {
@@ -347,7 +307,7 @@ globalThis.__ax_host_result = function (name, outcome) {
     globalThis.__ax_completion = { kind: 'discover', discover: outcome.discover };
     activeTurn.observations.finishDiscovery();
   }
-  for (const callable of outcome.callables || []) {
+  for (const callable of outcome.callables || (outcome.discover ? [] : [name])) {
     activeTurn.callables.add(callable);
   }
   for (const observation of outcome.observations || []) {
@@ -367,6 +327,10 @@ globalThis.__ax_finish_payload = function (payload, logs) {
     : payload === undefined ? { kind: 'result', result: null } : payload;
   const pause = __ax_pause_metadata();
   if (pause) result.pause = pause;
+  if (activeTurn && activeTurn.agentCallables.size) {
+    result.recordedCallNames = Array.from(activeTurn.callables)
+      .filter(name => activeTurn.agentCallables.has(name));
+  }
   const failed = result.is_error === true;
   if (!failed && logs && logs.length) result.logs = logs;
   const printed = (result.logs || []).join('\n');
@@ -387,6 +351,7 @@ globalThis.__ax_run_turn = async function (source, options) {
     outputLimit: typeof settings.observationChars === 'number' ? settings.observationChars : undefined,
     finished: false,
   };
+  if (activeTurn) activeTurn.observations.invalidate();
   activeTurn = turn;
   const declared = extractTopLevelDeclaredNames(source)
     .filter(function (name) { return !name.startsWith('__ax_'); });
@@ -460,11 +425,10 @@ function buildSupport() {
   }).outputFiles[0].text.trimEnd();
   const body = [
     '// Generated by scripts/axir-runtime-support.mjs from',
-    '// src/ax/util/jsAnalysis.ts, src/ax/agent/contextManager.ts and',
+    '// src/ax/util/jsAnalysis.ts and',
     '// src/ax/funcs/worker.runtime.ts. Do not edit by hand.',
     '(function () {',
     analysis,
-    CONTEXT_MANAGER_HELPERS.trim(),
     INSPECT_HELPERS.trim(),
     observationSupport,
     TURN_HELPERS.trim(),

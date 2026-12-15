@@ -832,6 +832,7 @@ struct Core {
   static Value _ai_merge_citation_metadata(Value target, Value incoming);
   static Value _provider_route_score(Value provider, Value requirements);
   static Value _ai_stream_text_or_empty(Value fields, Value key);
+  static Value model_options_for_service(Value parent);
   static Value provider_route_recommendation(Value providers, Value request, Value options);
   static Value _provider_route_any_supports(Value providers, Value path);
   static Value provider_route_validation(Value providers, Value request, Value processing, Value options);
@@ -1080,17 +1081,17 @@ struct Core {
   static Value _structured_output_call_args(Value call);
   static Value _stream_trim_end_impl(Value text);
   static Value _apply_model_config_option_impl(Value runtime_options, Value base_options, Value options);
-  static Value _unknown_tool_call_message_impl(Value functions, Value call);
   static Value _date_parse_date_impl(Value text);
   static Value _stream_trim_start_impl(Value text);
   static Value eval_novel_f1(Value history, Value prediction, Value ground_truth, Value return_recall);
+  static Value _unknown_tool_call_message_impl(Value functions, Value call);
   static Value _serialize_optimized_artifact(Value artifact);
-  static Value tool_call_extras(Value options, Value name);
   static Value _stream_is_space_impl(Value ch);
   static Value _regex_escaped(Value s, Value inside);
   static Value _deserialize_optimized_artifact(Value text, Value components);
   static Value _build_gen_chat_request(Value gen, Value messages, Value options, Value selection, Value step);
   static Value _date_parse_datetime_impl(Value text);
+  static Value tool_call_extras(Value options, Value name);
   static Value _stream_field_labels_impl(Value field);
   static Value _optimization_changed_components(Value components, Value component_map);
   static Value _chat_session_argument_value_errors(Value root, Value schema, Value arguments, Value path, Value next_depth);
@@ -1291,11 +1292,11 @@ struct Core {
   static Value _stream_json_repair_impl(Value json_text);
   static Value _date_pad_impl(Value value, Value width);
   static Value _date_iso_impl(Value millis);
-  static Value _parse_output_fields_impl(Value content, Value fields);
-  static Value _signature_has_complex_fields(Value signature, Value options);
   static Value _optimization_component_tunable(Value component);
-  static Value _regex_validate_names(Value n, Value path, Value seen, Value counter);
+  static Value _parse_output_fields_impl(Value content, Value fields);
   static Value _optimization_actor_stage_instruction(Value component);
+  static Value _signature_has_complex_fields(Value signature, Value options);
+  static Value _regex_validate_names(Value n, Value path, Value seen, Value counter);
   static Value _caller_function_call_impl(Value options);
   static Value _function_call_forces_tool_impl(Value choice);
   static Value _function_call_names_output_impl(Value choice);
@@ -1433,8 +1434,8 @@ struct Core {
   static Value _agent_eval_run(Value state, Value marks);
   static Value _select_agent_executor_model(Value policy, Value actor_model_state);
   static Value _agent_compute_effective_chat_budget(Value base_budget, Value fixed_overhead_chars);
-  static Value _agent_action_log_char_count(Value entries);
   static Value _build_agent_run_prediction(Value state, Value marks, Value completion, Value usage, Value trace);
+  static Value _agent_action_log_char_count(Value entries);
   static Value _agent_compute_dynamic_runtime_chars(Value entries, Value target_prompt_chars, Value max_runtime_chars);
   static Value _agent_context_pressure(Value mutable_prompt_chars, Value effective_budget_chars, Value checkpoint_active);
   static Value _agent_render_context_pressure(Value pressure);
@@ -1452,6 +1453,7 @@ struct Core {
   static Value _agent_render_compact_action_entry(Value entry, Value turn, Value reason);
   static Value _agent_fallback_checkpoint_summary(Value entries, Value turns);
   static Value _agent_build_deterministic_tombstone(Value error_entry, Value resolution_entry);
+  static Value _agent_verified_retry(Value failed, Value next);
   static Value _agent_apply_context_management(Value state);
   static Value _agent_apply_llm_tombstone_summary(Value state, Value client, Value options);
   static Value _agent_working_code_state(Value entries, Value turns);
@@ -1494,6 +1496,8 @@ struct Core {
   static Value _agent_append_guidance(Value state, Value payload);
   static Value _agent_native_callables(Value state, Value features, Value options);
   static Value _agent_callable_implementation(Value state, Value qualified);
+  static Value _agent_mark_dispatch(Value state, Value request);
+  static Value _agent_invalid_request(Value implementation, Value request);
   static Value _agent_execute_callable(Value state, Value request, Value options);
   static Value _agent_record_callable_result(Value state, Value request, Value result, Value options);
   static Value _normalize_agent_final_payload(Value value);
@@ -1524,9 +1528,11 @@ struct Core {
   static Value _agent_logged_options(Value options);
   static Value _agent_logged_value(Value value);
   static Value _agent_logged_value_is_data(Value value);
+  static Value _agent_clear_lost_workspace(Value state);
   static Value _agent_runtime_execute_step(Value state, Value runtime, Value session, Value code, Value options);
   static Value _agent_runtime_inspect_state(Value state, Value session, Value options);
   static Value _agent_runtime_export_session_state(Value state, Value session, Value options);
+  static Value _agent_refresh_after_step(Value state, Value session, Value options, Value step);
   static Value _agent_runtime_refresh_state_summary(Value state, Value session, Value options);
   static Value _agent_runtime_restore_session_state(Value state, Value session, Value snapshot, Value options);
   static Value _agent_runtime_close_session(Value state, Value session);
@@ -1573,6 +1579,8 @@ struct Core {
   static Value _throw_agent_clarification(Value payload, Value state);
   static Value _merge_agent_chat_log(Value state, Value distiller, Value executor, Value responder);
   static Value _merge_agent_usage(Value state, Value distiller, Value executor, Value responder);
+  static Value _agent_conversation_fields(Value state);
+  static Value _agent_swap_conversation(Value state, Value replacement);
   static Value _agent_get_state(Value state);
   static Value _agent_set_state(Value state, Value runtime_state);
   static Value _agent_executor_stage_forward(Value state, Value stage, Value client, Value values, Value options);
@@ -1611,8 +1619,8 @@ struct Core {
   static Value _agent_evolve_context_map(Value state, Value client, Value options);
   static Value _agent_transcribe_one_audio(Value client, Value audio, Value transcribe_opts, Value options);
   static Value _agent_transcribe_audio_inputs(Value state, Value client, Value values, Value options);
-  static Value _agent_run_llm_query_one(Value sub_gen, Value client, Value item, Value options);
-  static Value _agent_run_llm_query(Value sub_gen, Value client, Value params, Value options);
+  static Value _agent_run_llm_query_one(Value state, Value sub_gen, Value client, Value item, Value options);
+  static Value _agent_run_llm_query(Value state, Value sub_gen, Value client, Value params, Value options);
   static Value _agent_forward_impl(Value state, Value distiller, Value executor, Value responder, Value client, Value values, Value options);
   static Value _agent_apply_run_context(Value state, Value configured, Value call, Value modules);
   static Value _agent_append_runtime_modules(Value options, Value additional);
@@ -1625,6 +1633,7 @@ struct Core {
   static Value _agent_runtime_invoke_observed(Value state, Value name, Value arguments, Value deadline);
   static Value _agent_dispatch_runtime_requests(Value state, Value requests, Value options);
   static Value _agent_dispatch_runtime_group(Value state, Value requests, Value options, Value results);
+  static Value _agent_publish_continuation(Value state, Value session, Value options, Value stage);
   static Value _agent_run_actor_stages(Value state, Value distiller, Value executor, Value client, Value values, Value options);
   static Value _agent_complete_run(Value state, Value distiller, Value executor, Value responder, Value client, Value options, Value output);
   static Value _agent_stream_citation_delta(Value state, Value envelope);
@@ -2975,6 +2984,8 @@ namespace train { class Environment; }
 class AxAgent : public AxProgram {
  public:
   explicit AxAgent(Value signature, Value options = Value::object(), AxRuntimeHooks hooks = {});
+  // Cancel the current run, or just the next run when idle.
+  void stop();
   AxAgent& set_signature(Value signature);
   Value get_instruction() const;
   AxAgent& set_instruction(Value instruction);
@@ -3054,6 +3065,12 @@ class AxAgent : public AxProgram {
 
  private:
   friend class AxExecutionContext;
+  struct RunState {
+    std::mutex mutex;
+    std::shared_ptr<AxCancellationToken> active;
+    bool pending = false;
+  };
+  std::shared_ptr<RunState> run_state_ = std::make_shared<RunState>();
   // Core::program_signature reads the agent's signature from its state.
   friend struct Core;
   std::shared_ptr<detail::AgentExecutionContext> execution_context_;

@@ -6258,6 +6258,7 @@ impl AxProgram for AxGen {
 }
 
 pub struct AxAgent {
+    stop_token: AxCancellationToken,
     state: CoreValue,
     configured_options: CoreValue,
     distiller: CoreValue,
@@ -6557,6 +6558,7 @@ pub(crate) fn agent_with_core_options(spec: &str, options: CoreValue) -> AxResul
             json!({"validation_retries": actor_validation_retries, "id": "task.root.actor", "instruction": executor_instruction, "includeOptionalInputFieldsInSystemPrompt": true}),
         ),
         responder,
+        stop_token: AxCancellationToken::default(),
         llm_query_signature,
         llm_query_instruction,
         execution_context: None,
@@ -6858,6 +6860,12 @@ impl AxAgent {
         }
     }
 
+    /// Stop the next run. For an in-flight run, clone stop_token before borrowing the agent.
+    pub fn stop(&self) { self.stop_token.cancel("Stopped by user"); }
+
+    /// A one-shot handle for the next run, safe to cancel from another thread.
+    pub fn stop_token(&self) -> AxCancellationToken { self.stop_token.clone() }
+
     // forward_with_options, and with a sink the streaming forward.
     fn run<C: AxAIClient>(
         &mut self,
@@ -6867,6 +6875,13 @@ impl AxAgent {
         sink: Option<Rc<CoreDeltaSinkHost>>,
         forward_runtime: Option<CoreValue>,
     ) -> AxResult<Value> {
+        let token = std::mem::take(&mut self.stop_token);
+        let _subscription = current_cancellation_token().map(|parent| {
+            let child = token.clone();
+            let source = parent.clone();
+            parent.subscribe(move || { child.cancel(source.reason().unwrap_or_default()); })
+        });
+        let _scope = AxCancellationScope::enter(&token)?;
         session::with_control(options, |options| {
         let configured = core_value_to_json(&self.configured_options);
         check_program_execution("agent", client, &configured, &options, "root.agent", sink.is_some())?;
@@ -6946,15 +6961,15 @@ impl AxAgent {
             let query_options = options.clone();
             let binding_id = invocation_binding.0;
             let callable: AxHostCallable = Arc::new(move |params: Value| -> AxResult<Value> {
-                if !AGENT_RUN_BINDINGS.with(|bindings| bindings.borrow().contains_key(&binding_id)) {
-                    return Err(AxError::runtime("Agent invocation is closed or is not on the owning run thread"));
-                }
+                let state = AGENT_RUN_BINDINGS.with(|bindings| bindings.borrow().get(&binding_id).cloned())
+                    .ok_or_else(|| AxError::runtime("Agent invocation is closed or is not on the owning run thread"))?;
                 let signature = s(&llm_query_signature)?;
                 let sub_gen = agent_stage_gen(
                     signature,
                     json!({"validation_retries": 1, "id": "rlm.llmquery", "instruction": llm_query_instruction.clone()}),
                 );
                 let result = _agent_run_llm_query(&[
+                    state,
                     sub_gen,
                     CoreValue::Null,
                     core_value_from_json(&params),
@@ -7018,6 +7033,7 @@ impl AxAgent {
         // TS learns from the responder's answer after forward; a stream has no
         // single answer to hand the playbook.
         let learned = if sink.is_some() { json!({}) } else { output.clone() };
+        token.throw_if_cancelled()?;
         self.learn_playbook_failures(client, &learned);
         if let Some(control) = &control {
             control.emit(json!({"type": "completed", "path": run_path}));
@@ -14748,6 +14764,13 @@ fn run_agent_forward_contract_fixture(fixture: &Value) -> AxResult<()> {
             return Err(error);
         }
     };
+    if fixture["stop_before_run"].as_bool() == Some(true) {
+        agent.stop();
+        let result = agent.forward(&mut client, fixture["input"].clone());
+        if !matches!(result, Err(ref error) if error.error_type.as_deref() == Some("AxAIServiceAbortedError")) {
+            return Err(AxError::new("fixture", "idle stop did not cancel the next run"));
+        }
+    }
     let playbook_state_before_forward = agent.get_playbook_state().unwrap_or(Value::Null);
     agent.execution_context=contexts.get("parent").cloned();
     for child in fixture.get("child_agents").and_then(Value::as_array).into_iter().flatten() {

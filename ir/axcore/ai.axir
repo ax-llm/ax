@@ -2093,4 +2093,37 @@ module @ax.ai version "0.1" {
     }
   }
 
+  op ax.ai.semantic @model_options_for_service {
+    attr core_kind = "func"
+    attr emit_module = "ai"
+    type signature = "(json) -> json"
+    body @entry(%parent: json) {
+      // Keep run controls and tracing. Apply the new service's own settings last.
+      %empty = core.map
+      %scoped = core.call intrinsic.map.merge(%empty, %parent)
+      %controls = core.list
+      core.append %controls, "model"
+      core.append %controls, "modelConfig"
+      core.append %controls, "model_config"
+      core.append %controls, "thinkingTokenBudget"
+      core.append %controls, "thinking_token_budget"
+      core.append %controls, "showThoughts"
+      core.append %controls, "show_thoughts"
+      core.append %controls, "serviceTier"
+      core.append %controls, "service_tier"
+      core.append %controls, "useExpensiveModel"
+      core.append %controls, "use_expensive_model"
+      core.append %controls, "temperature"
+      core.append %controls, "top_p"
+      core.append %controls, "max_tokens"
+      core.append %controls, "reasoning_effort"
+      core.append %controls, "reasoningEffort"
+      core.append %controls, "maxTokens"
+      core.append %controls, "topP"
+      core.for %key in %controls {
+        core.call intrinsic.map.delete(%scoped, %key)
+      }
+      core.return %scoped
+    }
+  }
 }

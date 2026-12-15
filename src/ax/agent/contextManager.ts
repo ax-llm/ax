@@ -12,9 +12,11 @@ import { areValuesEqual } from '../dsp/response/structuredDelta.js';
 import { f } from '../dsp/sig.js';
 import type { AxProgramForwardOptions } from '../dsp/types.js';
 import {
+  extractDirectQualifiedCallableUsages,
+  extractReadIdentifiers,
+  extractReferencedIdentifiers,
   extractTopLevelDeclaredNames,
   extractTopLevelDurableWriteTargets,
-  stripJsStringsAndComments,
 } from '../util/jsAnalysis.js';
 import { buildAgentSummarizerIdentity } from './agentInternal/stageIdentity.js';
 import {
@@ -30,6 +32,8 @@ import { emitContextEvent } from './contextEvents.js';
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
+
+export { extractReadIdentifiers, extractReferencedIdentifiers };
 
 export type ActionLogTag =
   | 'error'
@@ -206,83 +210,6 @@ export function extractDurableWriteTargets(code: string): string[] {
   return extractTopLevelDurableWriteTargets(code);
 }
 
-const JS_KEYWORDS = new Set([
-  'var',
-  'let',
-  'const',
-  'function',
-  'return',
-  'if',
-  'else',
-  'for',
-  'while',
-  'do',
-  'switch',
-  'case',
-  'break',
-  'continue',
-  'try',
-  'catch',
-  'finally',
-  'throw',
-  'new',
-  'delete',
-  'typeof',
-  'void',
-  'in',
-  'of',
-  'instanceof',
-  'this',
-  'class',
-  'extends',
-  'super',
-  'import',
-  'export',
-  'default',
-  'from',
-  'as',
-  'async',
-  'await',
-  'yield',
-  'true',
-  'false',
-  'null',
-  'undefined',
-  'console',
-  'log',
-]);
-
-/**
- * Extracts all identifiers referenced in code (approximate).
- * Filters out JavaScript keywords.
- */
-export function extractReferencedIdentifiers(code: string): Set<string> {
-  const sanitized = stripJsStringsAndComments(code);
-  const identRegex = /\b([a-zA-Z_$][a-zA-Z0-9_$]*)\b/g;
-  const ids = new Set<string>();
-  let match: RegExpExecArray | null = identRegex.exec(sanitized);
-  while (match !== null) {
-    if (match[1] && !JS_KEYWORDS.has(match[1])) {
-      ids.add(match[1]);
-    }
-    match = identRegex.exec(sanitized);
-  }
-  return ids;
-}
-
-/**
- * Extracts identifiers that are read from earlier runtime state.
- * Current-turn top-level declarations are excluded so replacements like
- * `const data = ...` do not look like reads of a prior `data`.
- */
-export function extractReadIdentifiers(code: string): Set<string> {
-  const reads = extractReferencedIdentifiers(code);
-  for (const declared of extractDeclaredVariables(code)) {
-    reads.delete(declared);
-  }
-  return reads;
-}
-
 const HINDSIGHT_TAGS = new Set<ActionLogTag>([
   'dead-end',
   'foundational',
@@ -328,7 +255,8 @@ function uniqueNonEmpty(values: readonly (string | undefined)[]): string[] {
 
 function inferStepKind(entry: Readonly<ActionLogEntry>): ActionLogStepKind {
   if (entry.tags.includes('error')) return 'error';
-  if (hasCompletionSignal(entry.code)) return 'finalize';
+  if (!entry._functionCalls && hasCompletionSignal(entry.code))
+    return 'finalize';
   if (/\b(llmQuery|discover)\s*\(/.test(entry.code)) {
     return 'query';
   }
@@ -405,6 +333,12 @@ function clearHindsightEvaluation(entry: ActionLogEntry): void {
 }
 
 function ensureEntryMetadata(entry: ActionLogEntry): void {
+  if (entry.tags.includes('error')) {
+    // A failed initializer and statements after it cannot establish a binding.
+    entry.producedVars ??= [];
+    entry.referencedVars ??= [];
+    entry._durableReads ??= [];
+  }
   if (entry.tags.includes('paused')) {
     // Static declarations describe submitted code, not executed statements.
     // Do not turn an unexecuted suffix into claimed writes or finalization.
@@ -444,25 +378,6 @@ function ensureEntryMetadata(entry: ActionLogEntry): void {
   }
 }
 
-function extractDirectQualifiedCallableUsages(code: string): string[] {
-  const sanitized = stripJsStringsAndComments(code);
-  const usages = new Set<string>();
-  const callPattern =
-    /\b([a-zA-Z_$][a-zA-Z0-9_$]*)\.([a-zA-Z_$][a-zA-Z0-9_$]*)\s*\(/g;
-  let match = callPattern.exec(sanitized);
-
-  while (match) {
-    const namespace = match[1];
-    const name = match[2];
-    if (namespace && name) {
-      usages.add(`${namespace}.${name}`);
-    }
-    match = callPattern.exec(sanitized);
-  }
-
-  return [...usages];
-}
-
 function ensureDiscoveryMetadata(entry: ActionLogEntry): void {
   if (!entry._directQualifiedCalls) {
     entry._directQualifiedCalls = extractDirectQualifiedCallableUsages(
@@ -496,7 +411,13 @@ function getFailureHazards(entry: Readonly<ActionLogEntry>): string[] {
 }
 
 function getPrimaryActionSource(entry: ActionLogEntry): string | undefined {
-  return getQualifiedCallableUsages(entry)[0];
+  if (entry.producedVars?.length !== 1) return;
+  if (entry._functionCalls) {
+    const [call] = entry._functionCalls;
+    if (entry._functionCalls.length !== 1 || call?.error !== undefined) return;
+  }
+  const names = getQualifiedCallableUsages(entry);
+  return names.length === 1 ? names[0] : undefined;
 }
 
 export function buildRuntimeStateProvenance(
@@ -521,7 +442,7 @@ export function buildRuntimeStateProvenance(
       });
     }
 
-    const readRefs = extractReadIdentifiers(mutableEntry.code);
+    const readRefs = mutableEntry._durableReads ?? [];
     for (const name of readRefs) {
       const current = provenance.get(name);
       if (!current) {
@@ -976,21 +897,18 @@ export function isSuccessfulRetry(
 ): boolean {
   if (next.tags.includes('error')) return false;
   if (error._functionCalls?.length) {
-    const failures = error._functionCalls.filter(
-      (call) => call.error !== undefined
-    );
+    const [failed] = error._functionCalls;
+    const [retry] = next._functionCalls ?? [];
     return (
-      failures.length > 0 &&
-      failures.every((failed) =>
-        next._functionCalls?.some(
-          (call) =>
-            call.error === undefined &&
-            'result' in call &&
-            call.qualifiedName === failed.qualifiedName &&
-            failed.arguments !== undefined &&
-            areValuesEqual(call.arguments, failed.arguments)
-        )
-      )
+      error._functionCalls.length === 1 &&
+      next._functionCalls?.length === 1 &&
+      failed?.error !== undefined &&
+      failed.arguments !== undefined &&
+      retry !== undefined &&
+      retry.error === undefined &&
+      'result' in retry &&
+      retry.qualifiedName === failed.qualifiedName &&
+      areValuesEqual(retry.arguments, failed.arguments)
     );
   }
   // For local code we can verify an exact rerun, not an inferred repair.
@@ -1739,6 +1657,7 @@ export async function manageContext(
       if (!config.errorPruning && !config.tombstoning && !resolvedCall)
         continue;
       if (!isSuccessfulRetry(entry, next)) continue;
+      ensureEntryMetadata(entry);
 
       if (config.errorPruning || resolvedCall) {
         entry.tombstone = resolvedCall
@@ -1927,7 +1846,10 @@ export function buildActionLogReplayPlan(
   entries: readonly ActionLogEntry[],
   policy: Readonly<ActionLogBuildPolicy>
 ): ActionLogReplayPlan {
-  const promptFacingEntries = getPromptFacingActionLogEntries(entries);
+  // Each prompt budget gets its own replay modes.
+  const promptFacingEntries = getPromptFacingActionLogEntries(entries).map(
+    (entry) => ({ ...entry })
+  );
 
   if (promptFacingEntries.length === 0) {
     return {

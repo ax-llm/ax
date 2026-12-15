@@ -782,6 +782,7 @@ func axAgentSemanticParityContractIDs() []string {
 		"axagent.method.forward",
 		"axagent.method.getState",
 		"axagent.method.setState",
+		"axagent.method.stop",
 		"axagent.state.skillsPromptState",
 	}
 }

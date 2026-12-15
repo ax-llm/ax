@@ -2615,6 +2615,13 @@ static void run_agent_forward(Value fixture) {
   Value playbook_state_before_forward;
   try {
     ag = std::make_unique<AxAgent>(Core::get(fixture, "signature"), agent_options);
+    if (Core::truthy(Core::get(fixture, "stop_before_run"))) {
+      ag->stop();
+      try {
+        ag->forward(client, Core::get(fixture, "input"));
+        throw AxError("fixture", "idle stop did not cancel the next run");
+      } catch (const AxAIServiceAbortedError&) {}
+    }
     if (!Core::get(fixture, "expected_playbook_state_before_forward").is_null() && ag->get_playbook() != nullptr) {
       playbook_state_before_forward = parse_json(stringify(ag->get_playbook()->get_state()));
     }

@@ -1,4 +1,5 @@
 import type { AxAIService } from '../../ai/types.js';
+import { createHash } from '../../util/crypto.js';
 import {
   computeEffectiveChatBudget,
   resetActorModelErrorTurns,
@@ -19,6 +20,7 @@ import {
   type CheckpointSummaryState,
   generateCheckpointSummaryAsync,
   getPromptFacingActionLogEntries,
+  getQualifiedCallableUsages,
 } from '../contextManager.js';
 import { resolvePromptLayout } from './appendPrompt.js';
 import { renderDiscoveryPromptMarkdown } from './discoveryHelpers.js';
@@ -442,18 +444,22 @@ export function buildActorLoopSetup(
       actionLogEntries
     );
 
-    const fingerprint = JSON.stringify({
-      checkpointEntries: checkpointEntries.map((entry) => ({
-        turn: entry.turn,
-        code: entry.code,
-        output: entry.output,
-        tags: entry.tags,
-        tombstone: entry.tombstone,
-        functionCalls: entry._functionCalls,
-        stateDelta: entry.stateDelta,
-      })),
-      supersessionNotes,
-    });
+    const fingerprint = createHash('sha256')
+      .update(
+        JSON.stringify({
+          checkpointEntries: checkpointEntries.map((entry) => ({
+            turn: entry.turn,
+            code: entry.code,
+            output: entry.output,
+            tags: entry.tags,
+            tombstone: entry.tombstone,
+            functionCalls: getQualifiedCallableUsages(entry),
+            stateDelta: entry.stateDelta,
+          })),
+          supersessionNotes,
+        })
+      )
+      .digest('hex');
 
     if (current?.fingerprint === fingerprint) {
       return false;
