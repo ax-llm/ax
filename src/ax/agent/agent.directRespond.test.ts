@@ -520,13 +520,23 @@ describe('direct-respond executor skip', () => {
     });
 
     let lastDelta: Record<string, unknown> = {};
-    for await (const chunk of myAgent.streamingForward(ai, {
-      docs: DOCS,
-      query: 'How many kept?',
-    })) {
+    const skipped: string[] = [];
+    for await (const chunk of myAgent.streamingForward(
+      ai,
+      {
+        docs: DOCS,
+        query: 'How many kept?',
+      },
+      {
+        onProgress: (event) => {
+          if (event.status === 'skipped') skipped.push(event.path);
+        },
+      }
+    )) {
       lastDelta = { ...lastDelta, ...(chunk.delta as object) };
     }
 
+    expect(skipped).toEqual(['root/executor']);
     expect(lastDelta.answer).toBe('2 kept');
     expect(capture.executorPrompts).toHaveLength(0);
     expect(capture.responderPrompts.join('\n')).toContain('"count": 2');

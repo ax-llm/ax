@@ -647,13 +647,16 @@ export class AxAgent<IN extends AxGenIn, OUT extends AxGenOut>
     options?: Readonly<AxAgentStreamingForwardOptions<T>>
   ): AxGenStreamingOut<OUT> {
     const abortSignal = this.beginRun(options);
+    let restore: (() => void) | undefined;
     try {
+      restore = evaluationFor(options)?.enter(this);
       yield* streamingForwardPipeline<IN, OUT, T>(this, ai, values, {
         ...withoutCallerStage(options),
         abortSignal,
       });
     } finally {
       this.activeRun = undefined;
+      restore?.();
     }
   }
 
@@ -664,6 +667,18 @@ export class AxAgent<IN extends AxGenIn, OUT extends AxGenOut>
       );
     }
     return this.func;
+  }
+
+  /** Inspect the same stage graph used for both delivery modes. */
+  public getExecutionPlan(options?: { detail?: boolean }) {
+    const plan: ReturnType<
+      import('../../flow/flow.js').AxFlow<IN, OUT>['getExecutionPlan']
+    > = this.pipelineFlow.getExecutionPlan(options);
+    return {
+      ...plan,
+      kind: 'agent' as const,
+      signature: this.getSignature().toString(),
+    };
   }
 
   public getSignature(): AxSignature {
@@ -865,28 +880,7 @@ export class AxAgent<IN extends AxGenIn, OUT extends AxGenOut>
   }
 
   public getChatLog(): readonly AxChatLogEntry[] {
-    const fromFlow = this.pipelineFlow.getChatLog();
-    if (fromFlow.length > 0) {
-      return fromFlow;
-    }
-    // streamingForward() still streams the final responder manually so it can
-    // yield true responder deltas. Reconstruct the same flat shape from stage
-    // programs when a caller asks for logs after a streaming run.
-    const tag = (
-      entries: readonly AxChatLogEntry[],
-      name: 'distiller' | 'executor' | 'responder',
-      stage: 'ctx' | 'task'
-    ): AxChatLogEntry[] =>
-      entries.map((entry) => ({
-        ...entry,
-        name: entry.name ? `${name}.${entry.name}` : name,
-        ...(stage ? { stage } : {}),
-      }));
-    return [
-      ...tag(this.distiller.getChatLog(), 'distiller', 'ctx'),
-      ...tag(this.executor.getChatLog(), 'executor', 'task'),
-      ...tag(this.responder.getChatLog(), 'responder', 'task'),
-    ];
+    return this.pipelineFlow.getChatLog();
   }
 
   public resetUsage(): void {

@@ -181,6 +181,7 @@ export class AxFlow<
 > implements AxFlowable<IN, OUT>
 {
   private readonly steps: AxFlowStep[] = [];
+  private readonly declarativeNodes = new Set<string>();
   private terminal?: { execute: AxFlowStep; projection: AxFlowStep };
   private currentSteps: AxFlowStep[] = this.steps;
   private readonly nodeGenerators: Map<
@@ -766,6 +767,16 @@ export class AxFlow<
     return report;
   }
 
+  /** @internal The agent's completion hook observes the fully merged responder. */
+  public _streamTerminalNode(name: keyof TNodes & string): this {
+    const execute = this.steps.findLast((step) => step.kind === 'execute');
+    const projection = this.steps.at(-1);
+    if (execute?.nodeName !== name || projection?.kind !== 'returns')
+      throw new Error('Missing terminal streaming node');
+    this.terminal = { execute, projection };
+    return this;
+  }
+
   public async *streamingForward<T extends Readonly<AxAIService>>(
     ai: T,
     values: IN,
@@ -790,6 +801,7 @@ export class AxFlow<
     const writer = channel.writable.getWriter();
     const controller = new AbortController();
     let emitted = false;
+    let resume: (() => void) | undefined;
     const streaming = {
       ...options,
       abortSignal: mergeAbortSignals(options?.abortSignal, controller.signal),
@@ -797,7 +809,14 @@ export class AxFlow<
         step: this.terminal.execute,
         send: async (delta: AxGenDeltaOut<OUT>) => {
           emitted = true;
+          // A write completes as soon as the consumer reads. Wait for its
+          // next pull before committing state or requesting another chunk.
+          const pulled = new Promise<void>((resolve) => {
+            resume = resolve;
+          });
           await writer.write(delta);
+          await pulled;
+          controller.signal.throwIfAborted();
         },
       },
     };
@@ -813,9 +832,11 @@ export class AxFlow<
         const item = await reader.read();
         if (item.done) break;
         yield item.value;
+        resume?.();
       }
     } finally {
       controller.abort();
+      resume?.();
       await reader.cancel().catch(() => {});
       await producer;
     }
@@ -834,12 +855,17 @@ export class AxFlow<
       usageContext?.runId ?? randomUUID(),
       options?.onProgress
     );
-    let status: 'failed' | 'completed' | 'cached' = 'failed';
+    let status: 'failed' | 'completed' | 'cached' | 'aborted' = 'failed';
     try {
       const value = await this.runFlow(ai, values, options, run);
       status = value.cached ? 'cached' : 'completed';
       return value.output;
     } finally {
+      if (
+        status === 'failed' &&
+        (options?.abortSignal?.aborted || options?.control?.signal?.aborted)
+      )
+        status = 'aborted';
       this.nodeUsage = run.usage;
       this.nodeTraces = run.traces;
       this.nodeChatLog = run.chat;
@@ -876,9 +902,12 @@ export class AxFlow<
         executionPath: options?.executionPath,
       });
     }
-    const cache = options?.nodeModels
-      ? undefined
-      : (options?.cachingFunction ?? axGlobals.cachingFunction);
+    const cache =
+      !labelsNodeStages(this) ||
+      options?.nodeModels ||
+      options?.nodeDecisionModels
+        ? undefined
+        : (options?.cachingFunction ?? axGlobals.cachingFunction);
     // Keep both whole-flow and child cache entries isolated across routing policies.
     const serviceScope = cache
       ? `${this.serviceCacheKey(ai)}:${decisionModel ? this.serviceCacheKey(decisionModel) : 'off'}:${JSON.stringify(options?.model)}`
@@ -1051,7 +1080,8 @@ export class AxFlow<
       }
       delete mainOptions.onRun;
       mainOptions.onProgress = (event) => run.emit(event);
-      if (options?.nodeModels) mainOptions.cachingFunction = () => undefined;
+      if (options?.nodeModels || options?.nodeDecisionModels)
+        mainOptions.cachingFunction = () => undefined;
       delete mainOptions.decisionModel;
       delete mainOptions.mcp;
       delete mainOptions.ucp;
@@ -1127,11 +1157,12 @@ export class AxFlow<
       });
       return { output: state as OUT, cached: false };
     } catch (error) {
-      options?.control?.emit({
-        type: 'failed',
-        path: options.executionPath ?? 'root',
-        error,
-      });
+      const path = options?.executionPath ?? 'root';
+      options?.control?.emit(
+        options.abortSignal?.aborted || options.control.signal.aborted
+          ? { type: 'aborted', path }
+          : { type: 'failed', path, error }
+      );
       recordFlowMetric(flowMetrics?.errors, 1, flowMetricAttributes);
       this.flowLogger?.({
         name: 'FlowError',
@@ -1203,6 +1234,7 @@ export class AxFlow<
           `Invalid signature for node '${name}': signature cannot be empty`
         );
       }
+      this.declarativeNodes.add(name);
       nodeGenerator = ax(nodeValue as any);
     } else if (typeof nodeValue === 'function') {
       nodeGenerator = new nodeValue() as AxProgrammable<any, any, unknown>;
@@ -1450,13 +1482,29 @@ export class AxFlow<
     const step: AxFlowStep = createFlowStep({
       kind: 'execute',
       nodeName,
+      pinned: Boolean(
+        dynamicContext?.ai ||
+          dynamicContext?.options?.model !== undefined ||
+          (nodeProgram instanceof AxGen && nodeProgram._hasPinnedModel())
+      ),
       reads: dependencyMetadata.dependencies,
       writes: [`${nodeName}Result`],
       isBarrier: !dependencyMetadata.isSafe,
       run: async (state, context) => {
         context.checkAbort(`flow-node-${nodeName}`);
         const path = `${context.mainOptions?.executionPath ?? 'root'}/${nodeName}`;
-        const candidate = context.nodeModels?.[path];
+        const lookup = (
+          routes?: AxFlowForwardOptions<AxAIService>['nodeModels']
+        ) =>
+          routes?.[path] ??
+          routes?.[path.replace(/\/items\/[^/]+\//g, '/items/{id}/')];
+        let candidate = step.pinned ? undefined : lookup(context.nodeModels);
+        const decisionCandidate = step.pinned
+          ? undefined
+          : lookup(
+              (context.mainOptions as AxFlowForwardOptions<AxAIService>)
+                ?.nodeDecisionModels
+            );
         let ai = dynamicContext?.ai ?? candidate ?? context.mainAi;
         let options = {
           ...(context.mainOptions ?? {}),
@@ -1466,10 +1514,14 @@ export class AxFlow<
             dynamicContext?.options?.usageContext
           ),
         } as AxFlowForwardOptions<AxAIService>;
-        if (dynamicContext?.ai && ai !== context.mainAi) {
-          options = withoutPrimaryModelOptions(options, dynamicContext.options);
+        if ((dynamicContext?.ai || candidate) && ai !== context.mainAi) {
+          options = withoutPrimaryModelOptions(
+            options,
+            dynamicContext?.options
+          );
         }
-        if (context.nodeModels) options.cachingFunction = () => undefined;
+        if (context.nodeModels || decisionCandidate)
+          options.cachingFunction = () => undefined;
         const nodeCache = options.cachingFunction;
         if (nodeCache) {
           options.cachingFunction = (key: string, ...args: [AxGenOut?]) =>
@@ -1481,8 +1533,8 @@ export class AxFlow<
           options.decisionModel =
             nodeProgram.decisionModel ?? context.decisionModel;
         } else if (
-          (context.decisionModel || candidate) &&
-          !dynamicContext?.ai &&
+          (context.decisionModel || candidate || decisionCandidate) &&
+          !step.pinned &&
           nodeProgram instanceof AxGen
         ) {
           // Primary model settings are scoped to the primary service. Preserve
@@ -1491,6 +1543,16 @@ export class AxFlow<
             options,
             dynamicContext?.options
           );
+          if (
+            !candidate &&
+            decisionCandidate &&
+            (await nodeProgram._canUseDecisionModel(
+              decisionCandidate,
+              nodeInputs,
+              decisionOptions
+            ))
+          )
+            candidate = decisionCandidate;
           if (
             candidate ||
             (context.decisionModel &&
@@ -1518,7 +1580,7 @@ export class AxFlow<
           route:
             nodeProgram instanceof AxFlow
               ? 'nested'
-              : dynamicContext?.ai
+              : step.pinned
                 ? 'pinned'
                 : candidate
                   ? 'candidate'
@@ -1542,7 +1604,7 @@ export class AxFlow<
     fields: AxFlowBindings<TState, GetGenIn<TNodes[Name]>>
   ) {
     const entries = Object.entries(fields) as [string, string][];
-    return this.execute(
+    const built = this.execute(
       name,
       (state) =>
         Object.fromEntries(
@@ -1550,6 +1612,12 @@ export class AxFlow<
         ) as GetGenIn<TNodes[Name]>,
       { reads: entries.map(([, key]) => key) }
     );
+    if (this.declarativeNodes.has(name)) {
+      const step = this.currentSteps.at(-1)!;
+      // Streaming keys the terminal generator by step identity.
+      Object.assign(step, { bindings: Object.fromEntries(entries) });
+    }
+    return built;
   }
 
   /** Run one typed node per item, preserving order and a stable path per item. */
@@ -2117,6 +2185,10 @@ export class AxFlow<
           meta?.kind === 'each' ? `${base}/items/{id}/${step.nodeName}` : path;
         if (meta?.kind === 'each') operation.concurrency = meta.limit;
         operation.signature = signature.toString();
+        if (step.pinned) operation.pinned = true;
+        if (step.bindings) operation.bindings = { ...step.bindings };
+        if (!labelsNodeStages(this)) operation.target = 'agentStage';
+        else if (node instanceof AxGen) operation.target = 'generator';
         operation.decisionEligible =
           node instanceof AxGen && signature.isDecisionModelCompatible();
         operation.effect = 'model';
@@ -2172,6 +2244,7 @@ export class AxFlow<
     parallelGroups: number;
     maxParallelism: number;
     autoParallelEnabled: boolean;
+    declarative?: boolean;
     steps?: AxFlowExecutionPlanStep[];
     groups?: AxFlowExecutionPlanGroup[];
   } {
@@ -2182,6 +2255,13 @@ export class AxFlow<
         ? {
             signature: this.getSignature().toString(),
             operations: this.describeOperations(this.steps, 'root'),
+            declarative: Boolean(
+              this.contract &&
+                !this.defaultAIOptions &&
+                this.terminal &&
+                this.terminal.projection === this.steps.at(-1) &&
+                this.steps.slice(0, -1).every((step) => step.bindings)
+            ),
           }
         : {}),
       autoParallelEnabled: this.autoParallelConfig.enabled,

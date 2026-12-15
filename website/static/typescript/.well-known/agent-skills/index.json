@@ -6,7 +6,7 @@
       "type": "archive",
       "description": "Build or debug TypeScript LLM applications with @ax-llm/ax. Use for Ax providers, structured generation, signatures, agents and tools, memory, MCP, workflows, audio, and optimization.",
       "url": "ax-llm/skill.tar.gz",
-      "digest": "sha256:12e0f61ffbb1ac96904ac3f47bc0319fd06c381a80efab33d15239fcd4e192a2"
+      "digest": "sha256:e2f5e55f180ff32fd3142b204187a9c0bfbb5a45c2cb5c311f5e5306b84c8fd1"
     },
     {
       "name": "ax-ai",
@@ -55,14 +55,14 @@
       "type": "archive",
       "description": "This skill helps an LLM generate correct AxFlow workflow code using @ax-llm/ax. Use when the user asks about flow(), AxFlow, workflow orchestration, parallel execution, DAG workflows, conditional routing, map/reduce patterns, or multi-node AI pipelines.",
       "url": "ax-flow/skill.tar.gz",
-      "digest": "sha256:fbc7f72ca65f0e6eaabf011e75bbffb49803115dc21d291828b94ef2f64aebca"
+      "digest": "sha256:ffe832f1a68eca0bb5fc647a95855b21f6e576e44706c81826f7aa6cfb965535"
     },
     {
       "name": "ax-agent",
       "type": "skill-md",
       "description": "This skill helps an LLM generate correct core AxAgent code using @ax-llm/ax. Use when the user asks about agent(), child agents, namespaced functions, discovery mode, clarification, bubbleErrors, host-side final/clarification protocol, or ordinary agent runtime behavior. For MCP clients, native runtime modules, subscriptions, tasks, or authentication use ax-mcp alongside this skill. For RLM/code-runtime work use ax-agent-rlm; for callbacks and telemetry use ax-agent-observability; for recall/memory/skill loading use ax-agent-memory-skills; for agent.optimize(...) use ax-agent-optimize.",
       "url": "ax-agent/SKILL.md",
-      "digest": "sha256:08e1c5d13ccd2a23ed68fa85e52b1e4a6383d53469cbb4c2f2e09cc894d5eec0"
+      "digest": "sha256:26d4a1118d06b77d4d7c81488889bf8ccbaed5fd9ff1fbf1eac7f2e1fc92c58c"
     },
     {
       "name": "ax-agent-rlm",
@@ -90,7 +90,7 @@
       "type": "skill-md",
       "description": "This skill helps an LLM generate correct AxAgent tuning and evaluation code using @ax-llm/ax. Use when the user asks about agent.optimize(...), judgeOptions, eval datasets, optimization targets, saved optimizedProgram artifacts, or agent optimization guidance.",
       "url": "ax-agent-optimize/SKILL.md",
-      "digest": "sha256:8e66745e457ae13f6d237055b403005378da8210bf2433cbf91f06757ed11dbb"
+      "digest": "sha256:f68a7f005ccc32749ba60df92849886cd240cf2988941dae84263db429f9ef59"
     },
     {
       "name": "ax-agent-context",

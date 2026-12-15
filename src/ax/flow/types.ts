@@ -45,6 +45,8 @@ export type AxFlowForwardOptions<T extends Readonly<AxAIService>> =
     onRun?: (report: AxFlowRunReport) => void;
     /** Explicit per-path alternatives. Pinned nodes take precedence. */
     nodeModels?: Readonly<Record<string, Readonly<AxAIService>>>;
+    /** Preflight these path-specific services against each actual request. */
+    nodeDecisionModels?: Readonly<Record<string, Readonly<AxAIService>>>;
   };
 
 // Type for dynamic context overrides
@@ -166,7 +168,14 @@ export interface AxFlowExecutionPlan {
 /** Metadata only. Prompts and replies require the separate onTurnRecord hook. */
 export type AxFlowProgress = Readonly<{
   path: string;
-  status: 'started' | 'completed' | 'failed' | 'skipped' | 'cached' | 'branch';
+  status:
+    | 'started'
+    | 'completed'
+    | 'aborted'
+    | 'failed'
+    | 'skipped'
+    | 'cached'
+    | 'branch';
   turn?: number;
   durationMs?: number;
   route?: 'primary' | 'decision' | 'pinned' | 'nested' | 'candidate';
@@ -178,7 +187,7 @@ export type AxFlowProgress = Readonly<{
 export type AxFlowRunReport = Readonly<{
   runId: string;
   durationMs: number;
-  status: 'completed' | 'failed' | 'cached';
+  status: 'completed' | 'failed' | 'aborted' | 'cached';
   events: readonly AxFlowProgress[];
   usage: readonly import('../dsp/types.js').AxProgramUsage[];
 }>;
@@ -199,6 +208,9 @@ export interface AxFlowOperation {
   writes: readonly string[];
   concurrency?: number;
   decisionEligible?: boolean;
+  pinned?: boolean;
+  bindings?: Readonly<Record<string, string>>;
+  target?: 'generator' | 'agentStage';
   signature?: string;
   guards?: readonly { value: unknown; steps: readonly AxFlowOperation[] }[];
   body?: readonly AxFlowOperation[];

@@ -49,3 +49,22 @@
   <p class="flow-note">This example counts a correct automatic route as a resolution. Prices exclude review time. All scores and costs are synthetic.</p>
   <a href="/typescript/subsystems/flow/#compare-rules-and-models">Run the comparison in TypeScript →</a>
 </section>
+
+{{ $execution := transform.Unmarshal (readFile ".generated/flow-execution.json") }}
+<section class="flow-replay" id="execution" aria-labelledby="execution-title">
+  <h2 id="execution-title">Can Ax learn when the small model is enough?</h2>
+  <p>Give Ax four labeled support tickets, two models and a rule. Keep every answer correct while minimizing tokens. The smaller model gets the long investigations wrong. Ax tries both models and learns a cutoff from the examples.</p>
+  <p>On {{ $execution.cases }} separate validation tickets, both the original and the learned plan chose the right queue. Average simulated usage fell from <strong>{{ $execution.baseline }} to {{ $execution.selected }} tokens</strong>. Here’s what the saved plan does on three more requests.</p>
+  <div class="flow-comparison" tabindex="0" role="region" aria-label="Learned ticket routing">
+    <table>
+      <caption>Saved plan · Scripted responses</caption>
+      <thead><tr><th scope="col">Ticket</th><th scope="col">Characters</th><th scope="col">Model</th><th scope="col">Queue</th><th scope="col">Tokens</th></tr></thead>
+      <tbody>{{ range $execution.tickets }}
+        <tr><th scope="row">{{ .ticket }}</th><td>{{ .length }}</td><td>{{ .model | humanize }}</td><td>{{ .queue | humanize }}</td><td>{{ .tokens }}</td></tr>
+      {{ end }}</tbody>
+    </table>
+  </div>
+  <p>Why send “Help” to the primary model? The small model won for tickets from {{ $execution.min }} through {{ $execution.threshold }} characters. A shorter request falls outside the training range, so the original route applies.</p>
+  <p class="flow-note">Ticket length makes the lesson easy to see. For a real queue, test meaningful features and enough examples of rare failures. The developer decides whether to apply the plan.</p>
+  <a href="/typescript/subsystems/flow/#search-for-an-execution-plan">Train and inspect a plan in TypeScript →</a>
+</section>

@@ -558,41 +558,25 @@ export type AxAgentOptions<IN extends AxGenIn = AxGenIn> = Omit<
   bubbleErrors?: ReadonlyArray<new (...args: any[]) => Error>;
 };
 
-/**
- * Per-stage forward options. Used by `contextOptions`, `executorOptions`, and
- * `responderOptions` — one shape, three peers, one per pipeline stage.
- */
-/**
- * Forward options for `AxAgent.forward(...)`. Extends the dsp-layer
- * `AxProgramForwardOptionsWithModels` with agent-specific knobs that only
- * make sense at the agent boundary (currently `skills` for one-shot
- * preloading). Forward-time `skills` merge on top of init-time `skills`
- * (forward overrides by id).
- */
+type AgentRunOptions<T extends Readonly<AxAIService>> = Pick<
+  import('../../flow/types.js').AxFlowForwardOptions<T>,
+  'onRun' | 'onProgress' | 'nodeModels'
+> & {
+  /** Forward-time skills override initial skills by ID for this run only. */
+  skills?: readonly import('./skillsTypes.js').AxAgentSkillResult[];
+  onUsedMemories?: import('./memoriesTypes.js').AxAgentUsedMemoriesCallback;
+  onUsedSkills?: import('./skillsTypes.js').AxAgentUsedSkillsCallback;
+  /** Each model call in order, including its input, output and acceptance. */
+  onTurnRecord?: import('./turnRecords.js').AxAgentTurnRecordCallback;
+};
+
 export type AxAgentForwardOptions<T extends Readonly<AxAIService>> =
-  AxProgramForwardOptionsWithModels<T> & {
-    skills?: readonly import('./skillsTypes.js').AxAgentSkillResult[];
-    onUsedMemories?: import('./memoriesTypes.js').AxAgentUsedMemoriesCallback;
-    onUsedSkills?: import('./skillsTypes.js').AxAgentUsedSkillsCallback;
-    /**
-     * Called once per model call the agent makes, in call order, with exactly
-     * what the model was given and wrote and whether Ax took the reply.
-     */
-    onTurnRecord?: import('./turnRecords.js').AxAgentTurnRecordCallback;
-  };
+  AxProgramForwardOptionsWithModels<T> & AgentRunOptions<T>;
 
 export type AxAgentStreamingForwardOptions<T extends Readonly<AxAIService>> =
-  AxProgramStreamingForwardOptionsWithModels<T> & {
-    skills?: readonly import('./skillsTypes.js').AxAgentSkillResult[];
-    onUsedMemories?: import('./memoriesTypes.js').AxAgentUsedMemoriesCallback;
-    onUsedSkills?: import('./skillsTypes.js').AxAgentUsedSkillsCallback;
-    /**
-     * Called once per model call the agent makes, in call order, with exactly
-     * what the model was given and wrote and whether Ax took the reply.
-     */
-    onTurnRecord?: import('./turnRecords.js').AxAgentTurnRecordCallback;
-  };
+  AxProgramStreamingForwardOptionsWithModels<T> & AgentRunOptions<T>;
 
+/** Per-stage overrides for contextOptions, executorOptions and responderOptions. */
 export type AxStageOptions = Partial<
   Omit<AxProgramForwardOptions<string>, 'functions'> & {
     description?: string;

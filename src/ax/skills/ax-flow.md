@@ -505,6 +505,15 @@ wf.applyOptimization(optimizedProgram);
 For tuning a flow, use top-level `optimize(wf, train, metric, options)` from the
 `ax-gepa` skill. There is no separate `flow.optimize(...)` helper.
 
+## Search execution plans
+
+- Call `optimize(program, options)` with `ai`, `revision`, named `models` and optional `decisionModels`, separate `examples` and `validationExamples` of `{input, expected}`, a 0–1 `metric(prediction, example, reports)`, `objective`, `constraints.minQuality` and `budget.maxEvaluations`. See `src/examples/ax-flow-execution.ts` and `src/examples/typescript/flows/execution-search.ts`.
+- Replace effects with isolated fixtures before setting `replaySafe: true`. The cap counts program executions, including baseline, validation and escalation. A program can make many model calls. Minimize mean `'tokens'`, mean `'cost'` with `price(report)`, or p95 `'latency'`. Optional limits include `maxQualityRegression`, `maxLatencyMs` and `maxCost`.
+- Restrict eligible paths with `paths`. Use `constraints.requiredPaths` for operations required on every run. Pins remain fixed. Item paths use `root/items/{id}/name`. Check `result.trials` and validation coverage before deployment.
+- Supply numeric pre-call `features(input)` to fit a threshold router. Missing or out-of-range values use the original program. For repeatable work, `escalation: { replaySafe: true, accept }` checks the full draft before delivery and retries a rejected draft once on the original. Provider errors propagate. Guarded streams deliver the final result once.
+- Optional `rewrites: { fuse, split, omitOptional }` apply to signature-defined generators with a public contract, `executeFields` mappings and `returnsNode`. Only specify optional input names for reduction. Keep custom callbacks, tools and required effects outside rewrite candidates.
+- Only `status: 'recommended'` provides `result.plan`. Persist the versioned JSON separately from service credentials. Review metadata, then use `axApplyExecutionPlan(program, plan, bindings)`. Bind the same named services, features, guard and revision. Bump the revision when callbacks, models, guards or other opaque behavior changes. No plan is installed automatically.
+
 ## Chat Logs
 
 `AxFlow.getChatLog()` returns a flat `readonly AxChatLogEntry[]` after `forward()`. Each child-node entry is tagged with `entry.name` so callers can filter by node:

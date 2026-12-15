@@ -49,6 +49,12 @@ Choose task design carefully:
 - Prefer explicit action expectations when correctness depends on tools, recipients, dates, or side effects.
 - Prefer eval-safe mocks anytime the task touches email, scheduling, external APIs, or persistence.
 
+## Execution search in TypeScript
+
+Use top-level `optimize(agent, options)` to compare stage models. Use `agent.optimize(...)` for instruction tuning. Follow the execution options in `ax-flow` and supply `createProgram: () => agent(signature, isolatedOptions)`. Every evaluation needs fresh state, simulated effects and separate training and validation inputs. Limit search with `paths: ['root/distiller']` or include `root/executor` and `root/responder`. Score the final answer, including tool and quality requirements. A pinned service stays fixed.
+
+For a repeatable read-only task, `specialize: { stateless: true, minSupport: 2, maxDemos: 4 }` and separate `specializationExamples` propose a generator from successful input/output pairs sharing a stage sequence. Supply `escalation: { replaySafe: true, accept }` to fall back to the original agent. Keep `result.demos` private and pass them in the bindings to `axApplyExecutionPlan`. Never use a shortcut for required tools, writes, approvals, continuations or stateful work.
+
 ## Make Agents Optimizable
 
 Optimization works much better when the agent and dataset remove avoidable ambiguity:

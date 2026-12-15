@@ -6,7 +6,6 @@ import { axMergeUsageContexts } from '../../ai/usage.js';
 import { axGlobals } from '../../dsp/globals.js';
 import type {
   AxChatLogEntry,
-  AxGenDeltaOut,
   AxGenIn,
   AxGenOut,
   AxGenStreamingOut,
@@ -18,10 +17,11 @@ import type {
   AxProgramTrace,
   AxProgramUsage,
 } from '../../dsp/types.js';
-import { mergeDeltas } from '../../dsp/util.js';
-import { withoutNodeStages } from '../../flow/executor.js';
+import {
+  flowSkipResult as directRun,
+  withoutNodeStages,
+} from '../../flow/executor.js';
 import { flow } from '../../flow/flow.js';
-import { withoutPrimaryModelOptions } from '../../flow/modelOptions.js';
 import { axResolveMCPExecutionContext } from '../../mcp/execution.js';
 import {
   axGetRuntimeHookFrame,
@@ -196,15 +196,6 @@ function defaultExecutorRequest(values: Record<string, unknown>): string {
     .join('\n');
 }
 
-/**
- * Sentinel key carried in the executor stage's input record when the
- * distiller ended the run with `respond(task, evidence)`. The executor stage
- * node returns the pre-built run instead of calling the actor — the flow
- * topology stays a static three-node walk while the executor makes zero
- * model calls.
- */
-const directRun = Symbol('directRespondRun');
-
 export function isDirectRespondPayload(
   payload: unknown
 ): payload is { type: 'respond'; args: unknown[] } {
@@ -353,12 +344,6 @@ class ActorStageProgram extends PipelineStage {
     values: any,
     options?: Readonly<AxProgramForwardOptions<string>>
   ) {
-    // Direct-respond skip: the handoff step already synthesized this stage's
-    // run — return it without touching the actor (zero model calls).
-    const directRespondRun = values?.[directRun];
-    if (directRespondRun) {
-      return directRespondRun;
-    }
     if (values && actorMCPContext in values) {
       const { [actorMCPContext]: context, ...inputs } = values;
       return this.program.run(ai, inputs, {
@@ -754,6 +739,12 @@ export function buildPipelineFlow<IN extends AxGenIn, OUT extends AxGenOut>(
   pipeline: AxAgent<IN, OUT>
 ) {
   const p = pipeline as any;
+  // A configured model key is scoped to its own service, even if the stage
+  // inherits that service from the caller.
+  const stageContext = (ai?: Readonly<AxAIService>, model?: string) =>
+    ai || model !== undefined
+      ? { ai, ...(model !== undefined ? { options: { model } } : {}) }
+      : undefined;
   // The agent sets each stage call's identity itself.
   return withoutNodeStages(
     flow<PipelineForwardState<IN>, OUT>({
@@ -772,7 +763,7 @@ export function buildPipelineFlow<IN extends AxGenIn, OUT extends AxGenOut>(
             ...state.agentValues,
             [actorMCPContext]: state.forwardOptions?._mcpExecutionContext,
           }) as any,
-        p.distillerAi ? { ai: p.distillerAi } : undefined
+        stageContext(p.distillerAi, p.options?.contextOptions?.model)
       )
       .map((state) => buildExecutorInputsFromDistiller(p, state))
       .execute(
@@ -781,16 +772,17 @@ export function buildPipelineFlow<IN extends AxGenIn, OUT extends AxGenOut>(
           ...(state as any).executorInputs,
           [actorMCPContext]: state.forwardOptions?._mcpExecutionContext,
         }),
-        p.executorAi ? { ai: p.executorAi } : undefined
+        stageContext(p.executorAi, p.options?.executorOptions?.model)
       )
       .map((state) => buildResponderInputFromExecutor(p, state))
       .execute(
         'responder',
         (state) => (state as any).responderInput,
-        p.responderAi ? { ai: p.responderAi } : undefined
+        stageContext(p.responderAi, p.options?.responderOptions?.model)
       )
       .map((state) => finishPipeline(p, state))
       .returns((state) => state.responderResult as OUT)
+      ._streamTerminalNode('responder')
   );
 }
 
@@ -837,6 +829,9 @@ async function openPipeline<
       runOptions as any
     );
     p._syncContextMapPrompt?.();
+    // Reused actors accumulate usage across turns. Keep each flow report
+    // scoped to one invocation, including when the executor is skipped.
+    p.pipelineFlow.resetUsage();
     const session = beginPipelineSharedSession(p);
     return {
       state: {
@@ -885,8 +880,6 @@ export async function forwardPipeline<
   }
 }
 
-// AxFlow streams terminal AxGen nodes only. Keep the responder iterator
-// pull-driven, sharing the flow's handoffs and completion hooks.
 export async function* streamingForwardPipeline<
   IN extends AxGenIn,
   OUT extends AxGenOut,
@@ -897,75 +890,18 @@ export async function* streamingForwardPipeline<
   values: IN,
   options?: Readonly<AxProgramStreamingForwardOptionsWithModels<T>>
 ): AxGenStreamingOut<OUT> {
-  const p = pipeline as any;
   const run = await openPipeline(pipeline, ai, values, options, true);
-  const { forwardOptions, agentValues } = run.state;
-  const { control, executionPath: path = 'root' } = forwardOptions;
-  const stageOptions = (stage: string, service: AxAIService) => ({
-    ...(service === ai
-      ? forwardOptions
-      : withoutPrimaryModelOptions(forwardOptions)),
-    executionPath: `${path}/${stage}`,
-  });
-  let status: 'aborted' | 'failed' | 'completed' = 'aborted';
   let failure: unknown;
   try {
-    control?.emit({ type: 'started', path });
-    const distiller = p.distillerAi ?? ai;
-    const distillerResult = await p.distiller.run(
-      distiller,
-      agentValues,
-      stageOptions('distiller', distiller)
+    yield* (pipeline as any).pipelineFlow.streamingForward(
+      ai,
+      run.state,
+      run.state.forwardOptions
     );
-    const handoff = buildExecutorInputsFromDistiller(p, {
-      ...run.state,
-      distillerResult,
-    });
-    const executor = p.executorAi ?? ai;
-    const executorResult =
-      handoff.executorInputs[directRun] ??
-      (await p.executor.run(
-        executor,
-        handoff.executorInputs,
-        stageOptions('executor', executor)
-      ));
-    const state = buildResponderInputFromExecutor(p, {
-      ...handoff,
-      executorResult,
-    });
-    const responder = p.responderAi ?? ai;
-    const stream: AxGenStreamingOut<OUT> = p.responder.streamingForward(
-      responder,
-      {
-        ...state.responderInput,
-        options: stageOptions('responder', responder),
-      }
-    );
-    // Only a context map needs a copy of the completed stream. Never mutate
-    // a delta held by a caller, or learn from partial/cancelled answers.
-    let buffer: AxGenDeltaOut<OUT>[] = [];
-    for await (const chunk of stream) {
-      if (p.contextMap) {
-        if (buffer[0]?.version !== chunk.version) buffer = [];
-        mergeDeltas(buffer, { ...chunk, delta: { ...chunk.delta } });
-      }
-      yield chunk;
-    }
-    await finishPipeline(p, { ...state, responderResult: buffer[0]?.delta });
-    status = 'completed';
   } catch (error) {
     failure = error;
-    status = 'failed';
     throw error;
   } finally {
-    try {
-      control?.emit(
-        status === 'failed'
-          ? { type: status, path, error: failure }
-          : { type: status, path }
-      );
-    } finally {
-      run.close(failure);
-    }
+    run.close(failure);
   }
 }

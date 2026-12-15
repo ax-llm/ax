@@ -1,3 +1,9 @@
+import type { AxExecutionProgram } from '../flow/executionPlan.js';
+import {
+  type AxExecutionOptimizationOptions,
+  type AxExecutionOptimizationResult,
+  axOptimizeExecution,
+} from '../flow/optimization.js';
 import type {
   AxCompileOptions,
   AxMetricFn,
@@ -16,7 +22,12 @@ import {
   normalizeGEPAScores,
   scalarizeGEPAScores,
 } from './optimizers/gepaEvaluation.js';
-import type { AxGenOut, AxProgramDemos, AxProgrammable } from './types.js';
+import type {
+  AxGenIn,
+  AxGenOut,
+  AxProgramDemos,
+  AxProgrammable,
+} from './types.js';
 
 const DEFAULT_OPTIMIZE_MAX_METRIC_CALLS = 100;
 const DEFAULT_BOOTSTRAP_EXAMPLE_LIMIT = 8;
@@ -26,6 +37,11 @@ export type AxOptimizeOptions = AxOptimizerArgs &
     bootstrap?: boolean | AxBootstrapOptimizerOptions;
   };
 
+/** Discover physical execution plans without modifying the source program. */
+export function optimize<I extends AxGenIn, O extends AxGenOut>(
+  program: AxExecutionProgram<I, O>,
+  options: AxExecutionOptimizationOptions<NoInfer<I>, NoInfer<O>>
+): Promise<AxExecutionOptimizationResult<I, O>>;
 /**
  * Optimize a program, measuring baselineScore and baselineScores before any
  * bootstrap demos or component changes. Existing caller-supplied demos remain
@@ -34,7 +50,37 @@ export type AxOptimizeOptions = AxOptimizerArgs &
  * The implicit budget is at least 100 and fits the required validation passes.
  * An explicit maxMetricCalls is always respected.
  */
+export function optimize<IN, OUT extends AxGenOut>(
+  program: Readonly<AxProgrammable<IN, OUT>>,
+  examples: readonly AxTypedExample<IN>[],
+  metricFn: AxMetricFn | AxMultiMetricFn,
+  options: Readonly<AxOptimizeOptions>
+): Promise<AxParetoResult<OUT>>;
 export async function optimize<IN, OUT extends AxGenOut>(
+  program: Readonly<AxProgrammable<IN, OUT>> | AxExecutionProgram<AxGenIn, OUT>,
+  examples:
+    | readonly AxTypedExample<IN>[]
+    | AxExecutionOptimizationOptions<AxGenIn, OUT>,
+  metricFn?: AxMetricFn | AxMultiMetricFn,
+  options?: Readonly<AxOptimizeOptions>
+) {
+  if (
+    !Array.isArray(examples) &&
+    'budget' in examples &&
+    'getExecutionPlan' in program
+  )
+    return axOptimizeExecution(program, examples);
+  if (!Array.isArray(examples) || !metricFn || !options)
+    throw new Error('Invalid optimization arguments');
+  return optimizePrompts(
+    program as Readonly<AxProgrammable<IN, OUT>>,
+    examples,
+    metricFn,
+    options
+  );
+}
+
+async function optimizePrompts<IN, OUT extends AxGenOut>(
   program: Readonly<AxProgrammable<IN, OUT>>,
   examples: readonly AxTypedExample<IN>[],
   metricFn: AxMetricFn | AxMultiMetricFn,

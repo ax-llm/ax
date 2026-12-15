@@ -17,6 +17,8 @@ See [short agent examples]({{langRoot}}/examples/short-agents/) and [Advanced St
 
 {{< svg "agent-tree" "Agent tree" >}}
 
+In TypeScript, `getExecutionPlan({ detail: true })` exposes the distiller, executor and responder used by both delivery modes. Use `onRun` to inspect completed or skipped stages and their usage. [Evaluate a different model for one stage](/typescript/subsystems/flow/#apply-the-same-search-to-an-agent) with a fresh agent per example.
+
 ## What It Does
 
 `agent()` creates a structured agent program. The agent planner/executor/responder loop can call tools, delegate to child agents, inspect runtime state, ask for clarification, discover tools or skills, recall memory, and finish with a typed output object.

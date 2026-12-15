@@ -40,6 +40,9 @@ export const flowNodeTurnsKey = Symbol('ax.flowNodeTurns');
  */
 const flowsWithoutNodeStages = new WeakSet<object>();
 
+/** @internal The distiller can supply a completed executor handoff. */
+export const flowSkipResult = Symbol('ax.flow.skipResult');
+
 /** @internal Stops `flow` labelling its node calls with the node name. */
 export function withoutNodeStages<F extends object>(flow: F): F {
   flowsWithoutNodeStages.add(flow);
@@ -174,11 +177,19 @@ export async function executeNodeProgram({
     };
   }
   const info = { path, turn, route };
+  if (!labelStage && flowSkipResult in inputs) {
+    recorder?.emit?.({ ...info, status: 'skipped' });
+    return (inputs as Record<symbol, AxGenOut>)[flowSkipResult]!;
+  }
   recorder?.emit?.({ ...info, status: 'started' });
   let succeeded = false;
   let result: unknown;
   try {
-    if (streamDelta && nodeProgram instanceof AxGen) {
+    if (
+      streamDelta &&
+      (nodeProgram instanceof AxGen || !labelStage) &&
+      typeof nodeProgram.streamingForward === 'function'
+    ) {
       let buffer: AxGenDeltaOut<AxGenOut>[] = [];
       for await (const chunk of nodeProgram.streamingForward(
         ai,
@@ -186,7 +197,7 @@ export async function executeNodeProgram({
         forwardOptions
       )) {
         if (buffer[0]?.version !== chunk.version) buffer = [];
-        mergeDeltas(buffer, { ...chunk, delta: { ...chunk.delta } });
+        mergeDeltas(buffer, structuredClone(chunk));
         await streamDelta(chunk);
       }
       result = buffer[0]?.delta ?? {};
@@ -238,7 +249,13 @@ export async function executeNodeProgram({
     const model = usage[0]?.model ?? forwardOptions.model;
     recorder?.emit?.({
       ...info,
-      status: !succeeded ? 'failed' : cached ? 'cached' : 'completed',
+      status: !succeeded
+        ? forwardOptions.abortSignal?.aborted
+          ? 'aborted'
+          : 'failed'
+        : cached
+          ? 'cached'
+          : 'completed',
       durationMs: Date.now() - start,
       tokens: usage.reduce((n, u) => n + (u.tokens?.totalTokens ?? 0), 0),
       ...(model ? { model: String(model) } : {}),

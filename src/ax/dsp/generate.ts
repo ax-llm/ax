@@ -403,6 +403,11 @@ export class AxGen<IN = any, OUT extends AxGenOut = any>
     cloned.streamingFieldProcessors = [...this.streamingFieldProcessors];
     return cloned;
   };
+  /** @internal Constructor model keys are local to their service. */
+  public _hasPinnedModel(): boolean {
+    return this.options?.model !== undefined;
+  }
+
   /** @internal Include changes made through a retained generator reference. */
   public _flowRevision() {
     return [

@@ -110,11 +110,56 @@ node --import=tsx src/examples/ax-flow-policy-replay.ts
 1. **Change only a rule.** Use `axFlowPolicy(version, decide)` with a pure synchronous function. Record only the evidence it needs with `rule.record(id, input)`. Call `newRule.replay(records)` to find changed IDs without model or tool calls. Coverage counts unchanged routes. The downstream outcome of a changed route is unknown.
 2. **Change a model.** Fix the rule and use `axCompareFlowModels` with a path such as `root/triage`, named candidates and held-out examples. This runs the flow again. Replace external actions with test doubles. Pinned services take priority. Supply `score`, `price` and `accept` to reject unacceptable outcomes before ranking by cost per resolution and then p95 latency. The helper leaves the deployed flow unchanged.
 
-### How this applies to agents
+## Search for an execution plan
 
-The [TypeScript AxAgent pipeline](https://github.com/ax-llm/ax/blob/main/src/ax/agent/agentInternal/pipelineForward.ts) uses AxFlow for non-streaming execution. The distiller selects context, the executor does the work and the responder writes the answer. Streaming currently orchestrates those stages separately.
+In TypeScript, keep the typed workflow and let Ax test different ways to run it. Run `npm run tsx src/examples/ax-flow-execution.ts` for an offline demonstration, or try the [two-model search](/typescript/examples/flows/#search-for-an-execution-plan) with OpenAI. The second example makes real provider calls.
 
-A useful experiment is to hold the tools and responder fixed, try a cheaper distiller and score the **final answer**. A shorter context saves tokens but can drop the one fact the executor needs. For your own flows, compare named models as above. For agent instructions, use `agent.optimize()`. Ax does not automatically search for or install a new agent execution plan.
+The [ticket routing demonstration](/building-blocks/workflows/#execution) starts with a model that handles every request. A smaller model gets both long investigations wrong. Ax tests whether a rule based on ticket length can save tokens while still routing every ticket correctly. It checks that rule once on separate examples. An input outside the observed range uses the original model.
+
+```typescript
+const bindings = {
+  revision: 'triage-v1',
+  models: { small },
+  features: ({ ticket }: { ticket: string }) => ({ length: ticket.length }),
+};
+
+const result = await optimize(triage, {
+  ...bindings,
+  ai: primary,
+  replaySafe: true,
+  examples,
+  validationExamples,
+  metric: (answer, row) => Number(answer.queue === row.expected?.queue),
+  objective: 'tokens',
+  constraints: { minQuality: 1, maxQualityRegression: 0 },
+  budget: { maxEvaluations: 100 },
+});
+
+if (result.plan) {
+  const selected = axApplyExecutionPlan(triage, result.plan, bindings);
+  console.log(await selected.forward(primary, { ticket: 'Refund status' }));
+}
+```
+
+Use separate, labeled `{ input, expected }` examples for search and validation. Replace external actions with fixtures before setting `replaySafe`. A single evaluation runs the program once and may invoke several models or tools. The budget includes baseline, validation and fallback attempts. The original program stays in place unless your application explicitly chooses a recommended plan.
+
+| Developer choice | What Ax measures or preserves |
+| --- | --- |
+| `objective` | Minimize mean tokens, mean cost with a `price(report)` callback, or p95 latency with `'latency'`. Latency limits are evaluation criteria. Use an abort signal for a live deadline. |
+| `paths` and `constraints.requiredPaths` | Limit which nodes can change and require named paths to complete on every case. A pinned service keeps its assignment. |
+| `decisionModels` | Try named services on compatible generator outputs. Ax checks the actual request before sending it. |
+| `rewrites` | Opt into `fuse` for a linear chain, `split` for a multi-output call, or `omitOptional` for selected optional inputs. Use a public signature, signature-defined generators, `executeFields` and `returnsNode`. Opaque callbacks stay in place. |
+| `escalation` | Set `{ replaySafe: true, accept }` for repeatable work. If the predicate rejects a completed draft, Ax runs the original once. Guarded streaming buffers the draft so a rejected answer never reaches the user. |
+
+Inspect `result.trials`, `result.training` and `result.validation` before deployment. Store `result.plan` as JSON and bind it to trusted services locally. Update `revision` when models, callback behavior, tools or guards change. Treat signature descriptions and routing metadata as application data.
+
+### Apply the same search to an agent
+
+The TypeScript agent runs its distiller, executor and responder through AxFlow for both `forward()` and `streamingForward()`. Streamed answers arrive from the responder. A direct answer marks the executor as skipped. Both modes support `onProgress` and `onRun`.
+
+Start with `paths: ['root/distiller']` and score the final answer. A shorter context can drop the one fact the executor needs. Provide `createProgram` to construct a fresh agent with isolated tools, memory and sessions for each evaluation. The same search can try `root/executor` and `root/responder`. Use `agent.optimize()` to tune instructions.
+
+For a stateless, read-only task, `specialize: { stateless: true }` and separate `specializationExamples` let Ax try a single generator with demonstrations from a recurring successful stage sequence. Supply an escalation predicate that can reject the shortcut and call the original agent. Keep the private `result.demos` separate from the plan and pass them back in the bindings. A task that must perform an action should keep that path required.
 
 ## Decision routing in Python, Go, Java, C++ and Rust
 

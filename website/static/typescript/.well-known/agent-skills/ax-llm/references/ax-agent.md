@@ -667,6 +667,10 @@ Rules:
 - `setSignature(...)` must preserve configured `contextFields`; it throws if a configured context field is missing from the new signature.
 - Treat low-level optimization component methods as advanced hooks; normal examples should use `agent.optimize(...)` and `agent.applyOptimization(...)`.
 
+## Stage execution in TypeScript
+
+`forward` and `streamingForward` run one AxFlow graph. Inspect `getExecutionPlan({ detail: true })` and observe `onProgress` or `onRun` for paths `root/distiller`, `root/executor` and `root/responder`. A direct response skips the executor. A cancelled stream does not train the context map. Pass `nodeModels` for per-run path overrides. Explicit stage services take priority. For top-level `optimize(agent, options)` execution search, see `ax-agent-optimize`.
+
 ## Tuning Hand-off
 
 When the user wants `agent.optimize(...)`, judge configuration, eval datasets, saved optimization artifacts, or optimization guidance, use `ax-agent-optimize`.

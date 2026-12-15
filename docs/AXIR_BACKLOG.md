@@ -49,6 +49,24 @@ This ledger tracks portable TypeScript behavior that should be migrated into AxI
   - TS paths: `src/ax/dsp/generate.ts`, `src/ax/dsp/response/structuredDelta.ts`, `src/ax/dsp/generate.infraRetryDivergence.test.ts`, `src/ax/dsp/response/streaming.ts`, `src/ax/dsp/response/types.ts`
   - Impact: When a stream dies after emitting output and the infrastructure retry says something different, TypeScript now starts a new version holding only the retry's output, carries the thought of earlier steps into it, and does not append to a rejected answer when a validation retry dies before it emits. It also removes the cut-off assistant reply from memory before the retry. A retry that repeats the same text still continues the current version. The generated Python, Java, C++, Go and Rust packages emit the diverging text in the same version, so merged output joins both attempts ('par' then 'whole' gives 'parwhole').
   - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
+- `axir-2026-12-15-bind-versioned-axflow-execution-plans-and-search-eligible-routes` [axflow] Bind versioned AxFlow execution plans and search eligible routes
+  - Status: open
+  - Source commit: `5f8213c15b2da5e0833b169bd3369ee43212fd91`
+  - TS paths: `src/ax/flow`
+  - Impact: Port named model and decision assignments, declarative rewrites, guarded retries, agent specialization, learned routing, validation gates and evaluation budgets. Preserve pins, typed outputs and abort semantics.
+  - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
+- `axir-2026-12-15-expose-execution-optimization-alongside-gepa` [axoptimize] Expose execution optimization alongside GEPA
+  - Status: open
+  - Source commit: `5f8213c15b2da5e0833b169bd3369ee43212fd91`
+  - TS paths: `src/ax/dsp/optimize.ts`, `src/ax/dsp/generate.ts`
+  - Impact: Add the execution search entry point alongside prompt optimization. Respect constructor model pins and keep the existing prompt optimizer API.
+  - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
+- `axir-2026-12-15-stream-axagent-through-the-shared-stage-graph` [axagent] Stream AxAgent through the shared stage graph
+  - Status: open
+  - Source commit: `5f8213c15b2da5e0833b169bd3369ee43212fd91`
+  - TS paths: `src/ax/agent/agent.directRespond.test.ts`, `src/ax/agent/agent.streamingControl.test.ts`, `src/ax/agent/agentInternal/agentOptimizeTypes.ts`, `src/ax/agent/agentInternal/coordinator.ts`, `src/ax/agent/agentInternal/pipelineForward.ts`
+  - Impact: Share responder streaming and lifecycle, stage pins, per-run usage, progress, cancellation, and skipped executor handoffs with forward. Expose stage plans and per-path overrides.
+  - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
 - `axir-2026-12-15-use-openai-realtime-for-default-speech-synthesis-across-generate` [axai] Use OpenAI Realtime for default speech synthesis across generated SDKs
   - Status: open
   - Source commit: `bac86351f20a7c06e7c7675fe8e3d0d85885dddd`
