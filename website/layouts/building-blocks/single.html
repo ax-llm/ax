@@ -10,12 +10,22 @@
       <h1>{{ $p.headline }}</h1>
       <p>{{ .Description }}</p>
       <div class="world-actions">
-        <a href="#demo">Try the example ↓</a>
-        <a href="#code">Code in your language</a>
+        {{ if eq $id "models" }}
+          <a href="#providers-and-models">Browse providers and models ↓</a>
+          <a href="#media-recipes">Image, video, and audio examples</a>
+        {{ else }}
+          <a href="#demo">Try the example ↓</a>
+          <a href="#code">Code in your language</a>
+        {{ end }}
       </div>
     </div>
     <img width="512" height="512" fetchpriority="high" src="/products/{{ $id }}.webp" alt="">
   </header>
+  {{ if eq $id "models" }}
+    <section class="models-guide" aria-labelledby="providers-and-models">
+      {{ .Content }}
+    </section>
+  {{ end }}
   <section id="demo" class="product-demo" aria-labelledby="demo-title">
     <p class="product-kicker">Try it with sample data</p>
     <h2 id="demo-title">{{ $p.question }}</h2>
@@ -74,7 +84,7 @@
       <p class="product-kicker">When to use it</p>
       <h2>{{ $p.lesson }}</h2>
       <p>{{ $guide.why | markdownify }}</p>
-      {{ .Content }}
+      {{ if ne $id "models" }}{{ .Content }}{{ end }}
       <a href="{{ $p.reference }}"{{ if hasPrefix $p.reference "/typescript/" }} data-home-lang-href="{{ strings.TrimPrefix "/typescript/" $p.reference }}"{{ end }}>Read {{ $p.reading }} →</a>
     </div>
     <img loading="lazy" src="/svg/{{ $p.diagram }}.svg" alt="{{ $p.alt }}">
