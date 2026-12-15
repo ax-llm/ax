@@ -15,6 +15,7 @@
 * **agent:** preserve interrupted work and align recovery across all five backends ([#1031](https://github.com/ax-llm/ax/issues/1031)) ([5f8213c](https://github.com/ax-llm/ax/commit/5f8213c15b2da5e0833b169bd3369ee43212fd91))
 * **ai,gen:** type OpenAI in-stream errors and keep a dead stream's output out of its retry ([#1026](https://github.com/ax-llm/ax/issues/1026)) ([e5213da](https://github.com/ax-llm/ax/commit/e5213da12d23035844ead32644eee4a82e65a9e0))
 * **ai:** support Vertex API keys and migrate OpenAI audio defaults ([#1029](https://github.com/ax-llm/ax/issues/1029)) ([043c112](https://github.com/ax-llm/ax/commit/043c112ac96f18ec75905a3cfa9d418e435b4163)), closes [#1024](https://github.com/ax-llm/ax/issues/1024) [#1027](https://github.com/ax-llm/ax/issues/1027)
+* **axflow:** fix scheduling and cache isolation, and port decision routing to AxIR ([#1015](https://github.com/ax-llm/ax/issues/1015)) ([b005dfe](https://github.com/ax-llm/ax/commit/b005dfe1895cbe3956c5e6b0d1ea905db39f6ba8))
 * **mcp:** validate SSE retry delays ([#1016](https://github.com/ax-llm/ax/issues/1016)) ([3917946](https://github.com/ax-llm/ax/commit/39179461b204dc3f5f35cb3f0d8cd573990bb3b9))
 
 ## [25.6.8](https://github.com/ax-llm/ax/compare/25.6.7...25.6.8) (2026-12-13)
