@@ -2012,3 +2012,101 @@ section.product-index {
   .plan-lab td .plan-bar {display:flex;}
   .plan-lab td .plan-bar i {flex:1;}
 }
+
+/* Show who reads, investigates and replies to one message. */
+.world-decision {
+  border-inline-start: 3px solid light-dark(#c78c28, #f6ce6e);
+  padding-inline-start: clamp(1rem, 3vw, 2rem);
+  max-width: 55rem;
+}
+.decision-controls,
+.decision-controls label {
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+}
+.decision-controls {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  margin-block: 1.6rem;
+}
+.decision-controls .product-choices { margin: 0; }
+.decision-controls label {
+  cursor: pointer;
+  min-height: 44px;
+  font-weight: 600;
+}
+.decision-controls input {
+  appearance: none;
+  margin: 0;
+  padding: .2rem;
+  background: var(--muted);
+  border-radius: 2rem;
+  width: 2.75rem;
+  height: 1.6rem;
+  cursor: pointer;
+}
+.decision-controls input::before {
+  display: block;
+  content: "";
+  width: 1.2rem;
+  height: 1.2rem;
+  background: var(--bg);
+  border-radius: 50%;
+}
+.decision-controls input:checked { background: var(--accent); }
+.decision-controls input:checked::before { margin-inline-start: auto; }
+.decision-controls input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+@media (forced-colors: active) {
+  .decision-controls input { appearance: auto; }
+  .decision-controls input::before { display: none; }
+}
+.decision-story .decision-message {
+  font-size: clamp(1.25rem, 2.3vw, 1.8rem);
+  line-height: 1.35;
+  letter-spacing: -.025em;
+  color: var(--heading);
+  max-width: 38em;
+  margin: 1.5rem 0;
+}
+.decision-steps,
+.decision-pair {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(1.25rem, 3vw, 3rem);
+  padding: 0;
+  margin-block: 1.8rem;
+}
+.decision-steps li {
+  display: flex;
+  flex-direction: column;
+  border-top: 2px solid var(--accent);
+  padding-top: 1.15rem;
+  margin: 0;
+}
+.decision-steps h3 { margin: 0; font-size: 1.18rem; }
+.decision-steps small {
+  margin-top: auto;
+  font-weight: 650;
+  color: var(--muted);
+}
+.decision-steps small[data-with] { color: var(--accent); }
+.decision-story > small { color: var(--muted); }
+.decision-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.decision-setup > p, .decision-cutoff > p { max-width: 48rem; }
+.decision-setup > .ticket-example { max-width: 37rem; }
+.decision-setup .ticket-example { margin: 1.25rem 0; }
+.decision-setup pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.decision-setup pre code { white-space: inherit; }
+@media (max-width: 52rem) {
+  .decision-steps, .decision-pair { grid-template-columns: minmax(0, 1fr); }
+  .decision-steps li {
+    border: none;
+    border-inline-start: 2px solid var(--accent);
+    padding: 0 0 0 1rem;
+  }
+  .decision-steps .product-kicker { margin-bottom: .4rem; }
+}

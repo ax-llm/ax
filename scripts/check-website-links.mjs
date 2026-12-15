@@ -879,6 +879,27 @@ function collectQualityFailures(rel, html, failures) {
         !html.includes('/building-blocks/workflows/examples/#execution'))
     )
       failures.push(`${rel}: incomplete returns lesson or further examples`);
+    if (product === 'decisions') {
+      for (const hook of [
+        'data-specialist',
+        'data-with',
+        'data-without',
+        'decisionModel',
+        'decisionOptions',
+        '/typescript/examples/flows/#typescript-decision-routing',
+        '/typescript/examples/long-agents/#preload-the-right-context-for-luna',
+      ]) {
+        if (!html.includes(hook)) failures.push(`${rel}: missing ${hook}`);
+      }
+      for (const id of ['0', '1', '2']) {
+        if (
+          !hasAttributeValue(html, 'button', 'data-choice', id) ||
+          !hasAttributeValue(html, 'div', 'data-stage', id)
+        ) {
+          failures.push(`${rel}: incomplete decision example ${id}`);
+        }
+      }
+    }
     if (control === 'data-choice') {
       const choices = [
         ...html.matchAll(/<button\b[^>]*\bdata-choice=[^>]*>/gi),

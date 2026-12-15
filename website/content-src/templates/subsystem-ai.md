@@ -6,6 +6,23 @@ Use `ai()` to create provider clients and keep model traffic behind one Ax reque
 {{llmCode}}
 ```
 
+## When would I add a decision model? {#decision-models}
+
+“My headphones are fine. The box is crushed.” If your app asks whether **the
+headphones** broke, a useful answer is `false`. Code can act on it straight
+away. The model that writes the reply can still be the one you already use.
+
+[Try the same job with one or two models](/building-blocks/decisions/#demo).
+
+| What you want to do | Where to start |
+| --- | --- |
+| Ask a yes or no question, choose a label or rate a result | Connect [Typesafe / Jev](#typesafe-jev), [OpenAI Decisions](#openai-decisions) or [Gemini Decisions](#google-gemini-decisions). Check the supported fields below for your provider. |
+| Send just the classification step to a specialist | [Configure AxFlow]({{langRoot}}/subsystems/flow/#automatic-decision-routing-typescript). Give the reply its own step. |
+| Suggest tools for a TypeScript agent | [Set up AxAgent separately](/typescript/subsystems/agent/#decision-options). Start with local ranking and compare on real questions. |
+
+Keep business rules in your app. A model can tell you a customer wants a
+replacement. Your store decides whether the purchase qualifies.
+
 ## What It Does
 
 `ai()` selects a provider implementation from configuration and returns a client that Ax programs can call. The client handles chat, streaming, embeddings, media where supported, usage normalization, provider options, model keys, routing hooks, tracing, and runtime defaults.
