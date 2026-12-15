@@ -17,6 +17,7 @@ import { ValidationError } from './errors.js';
 import { axGlobals } from './globals.js';
 import { validateJSONSchema } from './jsonSchema.js';
 import type { AxStepContextImpl } from './stepContext.js';
+import { AxFunctionError, axValidateToolArguments } from './toolArguments.js';
 import type { AxFunctionCallTrace, AxProgramForwardOptions } from './types.js';
 
 export class AxStopFunctionCallException extends Error {
@@ -41,35 +42,7 @@ export class AxStopFunctionCallException extends Error {
   }
 }
 
-export class AxFunctionError extends Error {
-  constructor(
-    private fields: {
-      field: string;
-      message: string;
-    }[]
-  ) {
-    super();
-    this.name = 'AxFunctionError';
-  }
-
-  getFields = () => this.fields;
-
-  override toString(): string {
-    return [
-      `${this.name}: Function validation error`,
-      ...this.fields.map((field) => `  - ${field.field}: ${field.message}`),
-    ].join('\n');
-  }
-
-  [Symbol.for('nodejs.util.inspect.custom')](
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    _depth: number,
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    _options: Record<string, unknown>
-  ) {
-    return this.toString();
-  }
-}
+export { AxFunctionError };
 
 type FunctionFieldErrors = ConstructorParameters<typeof AxFunctionError>[0];
 
@@ -222,6 +195,11 @@ function parseFunctionResultContent(value: unknown):
   };
 }
 
+// The synthetic output tool has no host effect. AxGen validates its result
+// against the signature, using the output retry budget and field diagnostics.
+// Compare the handler itself so a user tool name cannot bypass validation.
+export const structuredOutputHandler = async () => 'done';
+
 export class AxFunctionProcessor {
   private funcList: Readonly<AxFunction[]> = [];
 
@@ -245,13 +223,20 @@ export class AxFunctionProcessor {
     if (typeof func.args === 'string' && func.args.length > 0) {
       try {
         args = JSON.parse(func.args);
-      } catch (e) {
-        throw new Error(`Invalid function arguments: ${func.args}`, {
-          cause: e,
-        });
+      } catch {
+        throw new AxFunctionError([
+          { field: 'arguments', message: 'Expected valid JSON' },
+        ]);
       }
     } else {
       args = func.args;
+    }
+
+    // Some providers represent a call without arguments as an empty string.
+    // Keep that form distinct from an explicit JSON null.
+    if (fnSpec.parameters && fnSpec.func !== structuredOutputHandler) {
+      if (func.args === '' || args === undefined) args = {};
+      axValidateToolArguments(fnSpec.parameters, args);
     }
 
     const opt = options

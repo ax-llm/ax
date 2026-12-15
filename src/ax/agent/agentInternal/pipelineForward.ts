@@ -54,7 +54,7 @@ import { AUTO_PROMOTION_RESERVED_FIELDS } from './runtimeInputState.js';
 import {
   AxAgentSharedRuntimeSession,
   buildEvidenceDescriptor,
-  isEvidenceDescriptor,
+  isSharedEvidenceDescriptor,
   renderEvidenceDescriptor,
   supportsSharedRuntimeSession,
 } from './sharedSession.js';
@@ -74,7 +74,7 @@ type PipelineForwardState<IN extends AxGenIn> = {
   forwardOptions?: Readonly<Record<string, unknown>>;
 };
 
-async function beginAgentRuntimeScope<T extends Readonly<AxAIService>>(
+export async function beginAgentRuntimeScope<T extends Readonly<AxAIService>>(
   pipeline: AxAgent<any, any>,
   ai: T,
   options:
@@ -492,7 +492,7 @@ export function buildExecutorHandoffInputs(
 
   const rawEvidence = distillerArgs[1];
   let distilledContextSummary: string | undefined;
-  if (isEvidenceDescriptor(rawEvidence)) {
+  if (isSharedEvidenceDescriptor(sharedSession, rawEvidence)) {
     distilledContextSummary = renderEvidenceDescriptor(rawEvidence);
   } else if (
     rawEvidence &&

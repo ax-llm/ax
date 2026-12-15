@@ -17,7 +17,6 @@ import {
 } from './modelCallRecorder.js';
 import { processSessionPartialResult } from './response/streaming.js';
 import { createStructuredDelta } from './response/structuredDelta.js';
-import { axValidateToolArguments } from './toolArguments.js';
 import type { DeltaOut } from './types.js';
 import { outputValueDescriptions } from './valueDescriptions.js';
 // ReadableStream is available globally in modern browsers and Node.js 16+
@@ -96,6 +95,7 @@ import {
   createFunctionConfig,
   parseFunctions,
   processFunctions,
+  structuredOutputHandler,
 } from './functions.js';
 import { axGlobals } from './globals.js';
 import { toJsonSchema } from './jsonSchema.js';
@@ -721,7 +721,7 @@ export class AxGen<IN = any, OUT extends AxGenOut = any>
         description:
           'Emit the complete structured program output using the declared argument shape.',
         parameters: toJsonSchema(signature.getOutputFields()),
-        func: async () => 'done',
+        func: structuredOutputHandler,
       };
       mutableFunctions.push(syntheticFunction);
     }
@@ -1848,7 +1848,6 @@ export class AxGen<IN = any, OUT extends AxGenOut = any>
                           properties: {},
                         },
                         func: (args, extra) => {
-                          axValidateToolArguments(fn.parameters, args);
                           options.control?.emit({
                             type: 'tool.started',
                             path: options.executionPath ?? 'root',
@@ -2261,7 +2260,7 @@ export class AxGen<IN = any, OUT extends AxGenOut = any>
         description:
           'Emit the complete structured program output using the declared argument shape.',
         parameters,
-        func: async () => 'done',
+        func: structuredOutputHandler,
       };
       const legacyReplayFunction: AxFunction = {
         ...syntheticFunction,

@@ -231,6 +231,7 @@ export async function runActorLoop<IN extends AxGenIn>(
     completionState.payload = payload;
   }, s.agentStatusCallback);
   const actionLogEntries: ActionLogEntry[] = [];
+  let turnCount = 0;
   const mutableState: MutableActorLoopState = {
     checkpointState: undefined,
     actorModelState: undefined,
@@ -504,15 +505,18 @@ export async function runActorLoop<IN extends AxGenIn>(
       }
     }
 
-    for (let turn = 0; turn < maxTurns; turn++) {
+    const firstTurn = (actionLogEntries.at(-1)?.turn ?? 0) + 1;
+    while (turnCount < maxTurns) {
       const { shouldBreak, shouldContinue } = await runActorTurn(
         ctx,
-        turn,
+        turnCount,
+        firstTurn + turnCount,
         options,
         effectiveAbortSignal,
         applyInputUpdateCallback,
         maxTurns
       );
+      turnCount++;
       if (shouldContinue) {
         continue;
       }
@@ -606,7 +610,7 @@ export async function runActorLoop<IN extends AxGenIn>(
     actorFieldValues: mutableState.actorFieldValues,
     usedMemories: mutableState.usedMemories,
     usedSkills: mutableState.usedSkills,
-    turnCount: actionLogEntries.length,
+    turnCount,
     failureReport: buildFailureReport(actionLogEntries, contextStage),
   };
 }

@@ -150,6 +150,7 @@ function containsMultipleFencedCodeBlocks(code: string): boolean {
 export async function runActorTurn<_IN extends AxGenIn>(
   ctx: ActorLoopContext,
   turn: number,
+  entryTurn: number,
   _options: Readonly<AxProgramForwardOptions<string>> | undefined,
   _effectiveAbortSignal: AbortSignal | undefined,
   applyInputUpdateCallback: () => Promise<void>,
@@ -193,7 +194,7 @@ export async function runActorTurn<_IN extends AxGenIn>(
     await emitContextEvent(s.onContextEvent, {
       kind: 'field_auto_promoted',
       stage: contextStage,
-      turn: turn + 1,
+      turn: entryTurn,
       ...promotion,
     });
   }
@@ -288,7 +289,7 @@ export async function runActorTurn<_IN extends AxGenIn>(
   await emitContextEvent(s.onContextEvent, {
     kind: 'budget_check',
     stage: contextStage,
-    turn: turn + 1,
+    turn: entryTurn,
     pressure,
     mutablePromptChars: inspectMetrics.mutableChatContextCharacters,
     fixedPromptChars: inspectFixedOverhead,
@@ -455,7 +456,7 @@ export async function runActorTurn<_IN extends AxGenIn>(
   } else {
     if (!code || !trimmedCode) {
       await turnRecorder?.flush();
-      return { shouldBreak: true, shouldContinue: false };
+      return { shouldBreak: false, shouldContinue: true };
     }
     code = normalizeActorCode(trimmedCode);
   }
@@ -478,7 +479,6 @@ export async function runActorTurn<_IN extends AxGenIn>(
       // The reply parsed, but the agent would not run it.
       await turnRecorder?.flush({ refusal: policyViolation });
       if (appendPrompt) continueAppendPrompt(appendPrompt, turnRecorder?.used);
-      const entryTurn = actionLogEntries.length + 1;
       appendGuidanceEntry(guidanceState.entries, {
         turn: entryTurn,
         guidance: hasMultipleFencedCodeBlocks
@@ -576,7 +576,7 @@ export async function runActorTurn<_IN extends AxGenIn>(
       if (actorTurnCallback) {
         await actorTurnCallback({
           stage: contextStage,
-          turn: actionLogEntries.length + 1,
+          turn: entryTurn,
           actionLogEntryCount: actionLogEntries.length,
           guidanceLogEntryCount: guidanceState.entries.length,
           executorResult: executorResult as Record<string, unknown>,
@@ -612,9 +612,8 @@ export async function runActorTurn<_IN extends AxGenIn>(
       ? (completionPayload as AxAgentGuidancePayload)
       : undefined;
   if (guidancePayload) {
-    const nextTurn = actionLogEntries.length + 1;
     appendGuidanceEntry(guidanceState.entries, {
-      turn: nextTurn,
+      turn: entryTurn,
       guidance: guidancePayload.guidance,
       ...(guidancePayload.triggeredBy
         ? { triggeredBy: guidancePayload.triggeredBy }
@@ -636,7 +635,20 @@ export async function runActorTurn<_IN extends AxGenIn>(
     ...(runtimeContext.consumeNativeToolActivity?.() ?? []),
     output,
   ].join('\n');
-  const entryTurn = actionLogEntries.length + 1;
+  const calls = functionCallRecords?.slice(functionCallStartIndex) ?? [];
+  if (completionPayload?.type === 'askClarification') {
+    // A branch in the saved source can mention a write that never ran.
+    // Persist only recorded names and error status, never arguments/results.
+    const recorded = calls.map((call) =>
+      call.error !== undefined
+        ? `${call.qualifiedName} (error)`
+        : call.qualifiedName
+    );
+    const notice = `Paused for clarification. Recorded tool calls this turn: ${recorded.join(', ') || 'none'}. Code in other branches does not confirm a tool ran.`;
+    output =
+      output && output !== '(no output)' ? `${notice}\n${output}` : notice;
+  }
+
   const actionLogCode = guidancePayload
     ? buildGuidanceActionLogCode(guidancePayload)
     : code;
@@ -648,10 +660,7 @@ export async function runActorTurn<_IN extends AxGenIn>(
       ...(isError ? ['error' as const] : []),
       ...(execution.paused ? ['paused' as const] : []),
     ],
-    ...(() => {
-      const calls = functionCallRecords?.slice(functionCallStartIndex) ?? [];
-      return calls.length > 0 ? { _functionCalls: calls } : {};
-    })(),
+    ...(calls.length > 0 ? { _functionCalls: calls } : {}),
   });
 
   await turnRecorder?.flush({ execution: { code, output, isError } });
