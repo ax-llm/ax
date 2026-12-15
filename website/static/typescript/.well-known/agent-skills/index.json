@@ -6,7 +6,7 @@
       "type": "archive",
       "description": "Build or debug TypeScript LLM applications with @ax-llm/ax. Use for Ax providers, structured generation, signatures, agents and tools, memory, MCP, workflows, audio, and optimization.",
       "url": "ax-llm/skill.tar.gz",
-      "digest": "sha256:75500ce1b85b0a05deadd67b9683f23ed2f3a4fce86f3404b088cd9b6013669f"
+      "digest": "sha256:9b508aacdd8fa674c0fbe65d85795520b2e70bcf597dae2a220fb4240f2390ab"
     },
     {
       "name": "ax-ai",
@@ -62,7 +62,7 @@
       "type": "skill-md",
       "description": "This skill helps an LLM generate correct core AxAgent code using @ax-llm/ax. Use when the user asks about agent(), child agents, namespaced functions, discovery mode, clarification, bubbleErrors, host-side final/clarification protocol, or ordinary agent runtime behavior. For MCP clients, native runtime modules, subscriptions, tasks, or authentication use ax-mcp alongside this skill. For RLM/code-runtime work use ax-agent-rlm; for callbacks and telemetry use ax-agent-observability; for recall/memory/skill loading use ax-agent-memory-skills; for agent.optimize(...) use ax-agent-optimize.",
       "url": "ax-agent/SKILL.md",
-      "digest": "sha256:4449b07f5f92c33da767168d4bb8c6574e47f076eb61036c640ac923b8740f62"
+      "digest": "sha256:67969b3bbc2f56a0fe1d53f7677a8d0de69caa580dab3de5d4db2f2efc9632b9"
     },
     {
       "name": "ax-agent-rlm",

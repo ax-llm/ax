@@ -129,3 +129,23 @@ against the new sample before replacing a published study.
 - The test set is small. Provider load, parallel requests and cache hits
   affect timing and price. Use representative samples and repeated runs
   before deploying a plan.
+
+## Verify a completed answer
+
+The [TypeScript example](../../src/examples/typescript/flows/verified-routing.ts) uses Luna only by default. Choose one reviewer. Add `--with-sol` to let a disagreement trigger one tool-free call to GPT-6.1 Sol. The example and the benchmark use paid services. Set `OPENAI_API_KEY` and, for Jev, `TYPESAFE_API_KEY`.
+
+```sh
+npm run tsx -- src/examples/typescript/flows/verified-routing.ts
+npm run tsx -- src/examples/typescript/flows/verified-routing.ts --with-jev --with-sol
+npm run tsx -- src/examples/typescript/flows/verified-routing.ts --with-openai-decisions --with-sol
+```
+
+For the [verification audit](../../docs/agent-verification-2026-12-15.md), collect the Luna answers once. The default is 68 jobs. Add `--round=initial`, `--round=holdout` or `--round=challenge` to limit collection. The collector exits nonzero on a provider error or invalid workflow. Keep rows with a Boolean answer and an invalid workflow to test that review stops. Resolve provider errors before replaying.
+
+```sh
+node --env-file=.env --import=tsx tools/agentbench/review-collect.ts --live > drafts.jsonl
+node --env-file=.env --import=tsx tools/agentbench/review-replay.ts --live --drafts=drafts.jsonl --with-jev --with-openai-decisions --with-sol > original.jsonl
+node --env-file=.env --import=tsx tools/agentbench/review-replay.ts --live --drafts=drafts.jsonl --with-jev --with-openai-decisions --with-sol --inject > injected.jsonl
+```
+
+Replay runs a no-review control plus a separate flow per selected reviewer. Each flow gets the same saved proposal. The original notice comes from the fixture. No replay invokes the worker or repeats a write. `--inject` tests only flipped correct proposals from complete one-page and long inspection jobs. Count the original and injected results separately. `verified` checks provider usage. Compare `reviewRequired` with `expected` to grade an automatic answer. `manual` and `incomplete` withhold the answer.

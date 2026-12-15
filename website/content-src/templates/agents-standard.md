@@ -89,6 +89,12 @@ Start with one model. Compute totals in code and give the responder the original
 
 The [TypeScript decision example](/typescript/examples/short-agents/decision-responder/) uses Luna alone by default. Pass `--with-jev` and set `TYPESAFE_API_KEY` to compare the same task with a Jev responder.
 
+### Check a finished answer
+
+The [TypeScript verification flow](/typescript/examples/flows/verified-routing/) checks the tool receipts before asking a model anything. If the evidence is complete, a reviewer reads the original notice without seeing the draft. On disagreement, the application can ask one approved specialist to read the same notice. Neither reviewer has tools. An unclear decision or unresolved disagreement goes to a person.
+
+In [68 live Luna runs](https://github.com/ax-llm/ax/blob/main/docs/agent-verification-2026-12-15.md), three correct answers hid an invalid tool sequence. The receipt check caught all three. Both reviewers sometimes agreed with deliberately wrong answers, so keep permissions, totals and deadlines in application code.
+
 ## Clarification And Resume
 
 Agents ask instead of guessing. When required information is genuinely missing, `forward()` and `streamingForward()` throw a structured clarification error; the host saves state, asks the user, restores, and resumes. Use clarification when the missing fact changes the action, side effect, recipient, policy, or output contract.
