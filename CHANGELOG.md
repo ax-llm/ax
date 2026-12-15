@@ -1,5 +1,23 @@
 # Changelog
 
+## [25.6.9](https://github.com/ax-llm/ax/compare/25.6.8...25.6.9) (2026-12-15)
+
+### Features
+
+* **agent:** preload context with a single optional decision service across runtimes ([#1032](https://github.com/ax-llm/ax/issues/1032)) ([143d9c1](https://github.com/ax-llm/ax/commit/143d9c181faf5d12acdf4f5de51abdfd48c81629))
+* **ai:** make the baseten profile work out of the box, and send images from tool results ([#1028](https://github.com/ax-llm/ax/issues/1028)) ([bac8635](https://github.com/ax-llm/ax/commit/bac86351f20a7c06e7c7675fe8e3d0d85885dddd))
+* **axflow:** validate contracts, fix guarded routing and evaluate alternative models ([#1025](https://github.com/ax-llm/ax/issues/1025)) ([87fac59](https://github.com/ax-llm/ax/commit/87fac59d0d0a5a17af80014dec5493124dc08c43))
+* **train:** share verified environments across evaluation, GEPA, SFT and GRPO ([#1023](https://github.com/ax-llm/ax/issues/1023)) ([0e90599](https://github.com/ax-llm/ax/commit/0e90599b60a687ecfdb95e6667a21c4bcb1e818f))
+* **website:** introduce Ax through an interactive quick start and illustrated product guides ([#1017](https://github.com/ax-llm/ax/issues/1017)) ([8960641](https://github.com/ax-llm/ax/commit/896064169b99b45d412f4778c451659d5b0ad943))
+
+### Bug Fixes
+
+* **agent:** preserve interrupted work and align recovery across all five backends ([#1031](https://github.com/ax-llm/ax/issues/1031)) ([5f8213c](https://github.com/ax-llm/ax/commit/5f8213c15b2da5e0833b169bd3369ee43212fd91))
+* **ai,gen:** type OpenAI in-stream errors and keep a dead stream's output out of its retry ([#1026](https://github.com/ax-llm/ax/issues/1026)) ([e5213da](https://github.com/ax-llm/ax/commit/e5213da12d23035844ead32644eee4a82e65a9e0))
+* **ai:** support Vertex API keys and migrate OpenAI audio defaults ([#1029](https://github.com/ax-llm/ax/issues/1029)) ([043c112](https://github.com/ax-llm/ax/commit/043c112ac96f18ec75905a3cfa9d418e435b4163)), closes [#1024](https://github.com/ax-llm/ax/issues/1024) [#1027](https://github.com/ax-llm/ax/issues/1027)
+* **axflow:** fix scheduling and cache isolation, and port decision routing to AxIR ([#1015](https://github.com/ax-llm/ax/issues/1015)) ([b005dfe](https://github.com/ax-llm/ax/commit/b005dfe1895cbe3956c5e6b0d1ea905db39f6ba8))
+* **mcp:** validate SSE retry delays ([#1016](https://github.com/ax-llm/ax/issues/1016)) ([3917946](https://github.com/ax-llm/ax/commit/39179461b204dc3f5f35cb3f0d8cd573990bb3b9))
+
 ## [25.6.8](https://github.com/ax-llm/ax/compare/25.6.7...25.6.8) (2026-12-13)
 
 ### Features

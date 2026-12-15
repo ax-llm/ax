@@ -1,7 +1,7 @@
 ---
 name: ax-flow
 description: This skill helps an LLM generate correct AxFlow workflow code using @ax-llm/ax. Use when the user asks about flow(), AxFlow, workflow orchestration, parallel execution, DAG workflows, conditional routing, map/reduce patterns, or multi-node AI pipelines.
-version: "25.6.8"
+version: "25.6.9"
 ---
 
 # AxFlow Codegen Rules (@ax-llm/ax)
@@ -844,3 +844,9 @@ group serially and emit a `flow_parallel_fallback` trace. Each node owns its
 conversation, pending calls, and control path; successful results merge in plan
 order. Native tests and provider-backed `flows/astra_parallel` examples cover
 coordinated overlap. Full session acceptance remains tracked in the AxIR backlog.
+
+### Inspect candidate selection
+
+- Compare measured scores with `axSelectExecution(baseline, candidates, objective, constraints)`. The result has a zero-based `index` and a `reason` of `improved`, `unchanged` or `infeasible`. A negative index keeps the original. Match case counts and provide cost when optimizing or limiting spend.
+- Pass `createProgram(input)` for an independent agent and tool environment per trial. Use `contextModes: ['rank', 'preload']` with one decision service to compare hints and preloading. Do not pin decision options on the source agent for that search. Only a stateless agent with no declared context or distiller configuration may opt into `rewrites.skipDistiller: { stateless: true }`. A restored session keeps its distiller.
+- Inspect `validationReason` and the scores before applying any plan. Keep both the original and the JSON plan so that rollback requires no retraining.
