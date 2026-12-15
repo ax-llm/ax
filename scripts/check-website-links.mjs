@@ -830,6 +830,21 @@ function collectQualityFailures(rel, html, failures) {
       );
     }
   }
+  if (product === 'agents' || rel === 'index.html') {
+    if (
+      !html.includes('data-agent-story') ||
+      countOccurrences(html, 'data-agent-steps') !== 3 ||
+      !['west', 'east', 'none'].every((id) =>
+        hasAttributeValue(html, 'div', 'data-warehouse', id)
+      ) ||
+      (product === 'agents'
+        ? !html.includes('/typescript/examples/short-agents/delivery-agent/') ||
+          !html.includes('make-it-yours')
+        : !html.includes('/building-blocks/agents/#stock-east'))
+    ) {
+      failures.push(`${rel}: missing agent routes or runnable store example`);
+    }
+  }
   if (product) {
     if (
       !hasAttributeValue(html, 'section', 'data-lab', product) ||
@@ -844,6 +859,12 @@ function collectQualityFailures(rel, html, failures) {
         : product === 'optimization'
           ? 'data-rule'
           : 'data-choice';
+    const story =
+      product === 'workflows'
+        ? ['data-return-story', 'data-return-steps']
+        : product === 'agents'
+          ? ['data-agent-story', 'data-agent-steps']
+          : ['ticket-example', 'ticket-example'];
     for (const item of [
       'data-product-menu',
       'block-chevron',
@@ -857,7 +878,7 @@ function collectQualityFailures(rel, html, failures) {
       `/products/${product}.webp`,
       '/svg/',
       'product-next',
-      product === 'workflows' ? 'data-return-story' : 'ticket-example',
+      story[0],
       'How to test it',
       'API reference',
       'runnable examples',
@@ -888,10 +909,10 @@ function collectQualityFailures(rel, html, failures) {
         choices.length < 2 ||
         choices.length !== stages.length ||
         choices.length !==
-          (product === 'workflows'
-            ? countOccurrences(html, 'data-return-steps') +
-              countOccurrences(html, 'data-delivery-outcome')
-            : countOccurrences(html, 'ticket-example')) ||
+          countOccurrences(html, story[1]) +
+            (product === 'workflows'
+              ? countOccurrences(html, 'data-delivery-outcome')
+              : 0) ||
         choices.some(
           ([tag], i) =>
             attrValue(tag, 'data-choice') !==
@@ -1286,7 +1307,7 @@ function collectQualityFailures(rel, html, failures) {
       'context management',
       'skills',
       'runtime session',
-      'grounded-audit example',
+      'Three tools, one question',
       'Long-horizon',
       'agent.optimize',
     ]) {

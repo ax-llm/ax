@@ -1,0 +1,60 @@
+{{ $home := .home }}
+{{ $scenarios := .page.Params.scenarios }}
+<div class="stock-story" data-story data-agent-story>
+  <div class="stock-controls">
+    <span>Change the stock</span>
+    <div class="product-choices" role="group" aria-label="Which warehouses have blue headphones?">
+      {{ range $i, $case := $scenarios }}
+        <button type="button" id="stock-{{ $case.anchor }}" data-choice="{{ $i }}" aria-pressed="{{ eq $i 0 }}">{{ $case.label }}</button>
+      {{ end }}
+    </div>
+    <small>Sample store · Order #481</small>
+  </div>
+  {{ partial "agent-map.html" . }}
+  <div aria-live="polite" aria-atomic="true">
+    {{ range $i, $case := $scenarios }}
+      {{ $calls := 2 }}
+      {{ if $case.east }}{{ $calls = add $calls 1 }}{{ end }}
+      {{ if $case.west }}{{ $calls = add $calls 1 }}{{ end }}
+      <div data-stage="{{ $i }}" data-warehouse="{{ $case.winner }}"{{ if $i }} hidden{{ end }}>
+        <div class="stock-journey">
+          <div class="stock-map" aria-hidden="true">
+            <svg viewBox="0 0 480 260">
+              <use href="#stock-town"/>
+              <use href="#stock-routes"/>
+              {{ if ne $case.winner "none" }}<use href="#stock-{{ $case.winner }}-route" class="stock-path"/>{{ end }}
+              <use href="#stock-west-depot" class="{{ if $case.west }}stock-full{{ else }}stock-empty{{ end }}"/>
+              <use href="#stock-east-depot" class="{{ if $case.east }}stock-full{{ else }}stock-empty{{ end }}"/>
+              <use href="#stock-house"/>
+            </svg>
+            <div class="stock-label west"><strong>West</strong>{{ if $case.west }}Wednesday{{ else }}Sold out{{ end }}</div>
+            <div class="stock-label east"><strong>East</strong>{{ if $case.east }}Thursday{{ else }}Sold out{{ end }}</div>
+            <span class="stock-customer">Customer</span>
+          </div>
+          <div class="stock-plan">
+            <p>One possible run <span>{{ $calls }} tool calls</span></p>
+            <ol data-agent-steps>
+              <li><strong>Look up order #481</strong>It’s a pair of blue headphones.</li>
+              <li>
+                <strong>Check stock in both warehouses</strong>
+                {{ if eq $calls 2 }}Both are sold out. The agent skips delivery quotes because there’s nothing to ship.
+                {{ else }}West has {{ if $case.west }}two pairs{{ else }}none{{ end }}. East has three pairs.{{ end }}
+              </li>
+              {{ if $case.east }}
+                <li><strong>Check delivery from East</strong>Express arrives on Thursday.{{ if not $case.west }} The agent skips West because it’s sold out.{{ end }}</li>
+              {{ end }}
+              {{ if $case.west }}
+                <li><strong>Check delivery from West</strong>Wednesday beats East by a day.</li>
+              {{ end }}
+            </ol>
+          </div>
+        </div>
+        <div class="stock-answer">
+          <span>Suggested reply</span>
+          <p>“{{ $case.reply }}”</p>
+        </div>
+        {{ if $home }}<a class="stock-build" href="/building-blocks/agents/#stock-{{ $case.anchor }}">Build this agent →</a>{{ end }}
+      </div>
+    {{ end }}
+  </div>
+</div>

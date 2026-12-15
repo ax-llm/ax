@@ -81,7 +81,7 @@ This is opt-in. The service receives short task text, catalog descriptions and e
 | Check a generated answer | Give the judge the source and ask separate questions about missing fields and unsupported claims. Validate IDs, dates and totals in code. |
 | Route or escalate | Map a small set of labels to services you allow. Measure unnecessary escalations as well as missed errors. |
 
-These are application decisions. The automatic agent selector only preloads context. It never changes the generation model, grants permission to use a tool or approves a write. In our [Luna evaluation](https://github.com/ax-llm/ax/blob/main/docs/agent-enterprise-audit-2026-12-15.md), both services caught incorrect invoice fields. Neither reliably verified long sums.
+These are application decisions. The automatic agent selector only preloads context. It never changes the generation model, grants permission to use a tool or approves a write.
 
 ## Choose who makes the decision
 
@@ -91,9 +91,9 @@ The [TypeScript decision example](/typescript/examples/short-agents/decision-res
 
 ### Check a finished answer
 
-The [TypeScript verification flow](/typescript/examples/flows/verified-routing/) checks the tool receipts before asking a model anything. If the evidence is complete, a reviewer reads the original notice without seeing the draft. On disagreement, the application can ask one approved specialist to read the same notice. Neither reviewer has tools. An unclear decision or unresolved disagreement goes to a person.
+A customer asks for a replacement before Friday. Your code can compare dates. What if the policy says “express shipping is included unless the item was a gift”? Give the agent the original wording and check whether the order was a gift.
 
-In [68 live Luna runs](https://github.com/ax-llm/ax/blob/main/docs/agent-verification-2026-12-15.md), three correct answers hid an invalid tool sequence. The receipt check caught all three. Both reviewers sometimes agreed with deliberately wrong answers, so keep permissions, totals and deadlines in application code.
+For a second opinion, the [TypeScript verification flow](/typescript/examples/flows/verified-routing/) gives another model just the original notice. If the two answers disagree, you can ask a specialist or let a person decide. The reviewers have no tools, so they can’t accidentally place another order.
 
 ## Clarification And Resume
 

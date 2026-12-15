@@ -109,41 +109,20 @@
         find('[data-next]').textContent = third[0];
         find('[data-quotes]').textContent = third[1];
       };
-      if (input.value === 'read') {
-        trace(
-          ['stock(sku)', 'West empty · next B7'],
-          ['stock(sku, B7)', 'Read failed'],
-          ['stock(sku, B7)', 'East in stock']
-        );
-        return 'Keep the West result. Retry the safe read with B7, then ask East for a delivery date.';
-      }
       if (input.value === 'receipt') {
         trace(
-          ['Approval received', 'East · Thursday'],
-          ['placeOrder(R481)', 'No response'],
-          ['getOrder(R481)', 'Order confirmed']
+          ['Customer confirms', 'East · Thursday'],
+          ['Place order', 'No response'],
+          ['Look up receipt', 'Order confirmed']
         );
-        return 'The order went through. Return the existing confirmation. Sending a second order could charge the customer twice.';
+        return 'The order went through. Show the existing confirmation. Sending the order again could charge the customer twice.';
       }
-      const sites = [
-        { name: 'West', day: 'Wednesday', available: input.value === 'both' },
-        { name: 'East', day: 'Thursday', available: input.value !== 'none' },
-      ].filter((site) => site.available);
       trace(
-        ['findOrder(481)', 'Blue headphones'],
-        [
-          'stock(sku)',
-          sites.map((site) => site.name).join(' and ') || 'No stock',
-        ],
-        [
-          'Delivery quotes',
-          sites.map((site) => `${site.name} · ${site.day}`).join(', ') ||
-            'Skipped',
-        ]
+        ['Check West', 'Sold out'],
+        ['Check East', 'No response'],
+        ['Retry East', '3 pairs']
       );
-      if (!sites.length)
-        return '2 tool calls. Report the stock shortage and ask whether to check alternatives.';
-      return `${2 + sites.length} tool calls. Offer ${sites[0].day} and wait for confirmation.`;
+      return 'Keep the West result. Checking East again is safe because a stock lookup can’t place an order.';
     },
     workflows() {
       const policy = input.valueAsNumber;
