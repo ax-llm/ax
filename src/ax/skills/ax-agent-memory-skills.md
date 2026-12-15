@@ -21,6 +21,14 @@ Use this skill when an agent needs a persistent context map, task-relevant memor
 - Use `onUsedMemories` / `onUsedSkills` to track what the actor says it actually relied on.
 - Child agents do not inherit memory or skills search callbacks; wire them explicitly on every agent that needs the capability.
 
+## Optional context selection in TypeScript
+
+- Pass `decisionOptions: { ai: selector }` to `agent(...)` to select context before the first actor request. Omit it to keep normal discovery. A globally configured flow decision model does not enable it.
+- With a string task, AxAgent shortlists up to six candidates per catalog locally. It sends the configured service up to 1,600 characters of prompt-visible task text, identifiers, short descriptions and static memory excerpts of up to 200 characters. Skill bodies and declared context fields stay out of this request. A configured memory callback limits memory candidates to identifiers.
+- Catalog-backed callbacks receive selected IDs. When only a callback exists, the service can choose to search using the task text. The callback controls the returned content. Explicitly supplied skills and memories retain priority.
+- Preloads include at most three guides and three memories. Together with namespace and tool documentation their bodies fit within the smaller of `maxRuntimeChars` and 12,000 characters. Oversized items remain available through ordinary discovery.
+- Inspect `context_selection` events and the loaded and used callbacks separately. A guide can be loaded without affecting the answer. Compare successful tasks, calls and elapsed time against the same agent with the option omitted.
+
 ## Context Map
 
 Use `contextMap` when repeated runs ask different questions over the same long context, document set, or repository. The map is prompt-resident orientation knowledge: structure, concepts, constants, parsing schema, reusable aggregate results, and concrete error patterns. It is not a task-specific answer cache.
@@ -138,7 +146,7 @@ const myAgent = agent('task:string -> answer:string', {
 Rules:
 
 - If both `memoriesCatalog` and `onMemoriesSearch` are set, the host callback handles all `recall(...)` searches; the catalog still powers the advisory `relevanceRanking` hint.
-- Catalog content is NOT preloaded into the prompt; entries load only when recalled.
+- By default, catalog memories load on recall. An optional decision service can select memories before the first turn.
 - The built-in search is lexical. For semantic retrieval over large stores, supply `onMemoriesSearch` instead.
 
 ### Preloading memories at forward time
@@ -287,7 +295,7 @@ Rules:
 - An entry with an empty or blank `name` is skipped, and an entry with an empty or blank `id` is listed and searched under its `name`, as in every language port.
 
 - If both `skillsCatalog` and `onSkillsSearch` are set, the host callback handles all `discover({ skills })` searches; the catalog still powers the `### Available Skills` index and the advisory `relevanceRanking` hint.
-- Catalog content is NOT preloaded into the prompt (unlike `skills`); entries load only when matched. Use `skills` for guides that must always be in context, `skillsCatalog` for a larger set loaded on demand.
+- Catalog guides load on demand or through optional context selection. Use `skills` for guides that must always be in context, `skillsCatalog` for a larger set loaded on demand.
 - The built-in search is lexical. For semantic retrieval over large stores, supply `onSkillsSearch` instead.
 
 ### Actor usage
@@ -375,7 +383,7 @@ Rules:
 
 ### Optional decision model in TypeScript
 
-Set `decisionModel` on the agent to rerank hints with one service such as Jev or OpenAI Decisions. Ax considers up to four entries per enabled domain, starting with lexical matches. It sends up to 2,048 task characters, module metadata, skill names and descriptions, and memory previews of up to 160 characters. Keep private catalogs local by leaving this option unset. Full skill bodies stay local during ranking.
+Set `decisionOptions: { ai: decisionModel, mode: 'rank' }` on the agent to rerank hints with one service such as Jev or OpenAI Decisions. Ax considers up to four entries per enabled domain, starting with lexical matches. It sends up to 2,048 task characters, module metadata, skill names and descriptions, and memory previews of up to 160 characters. Keep private catalogs local by leaving this option unset. Full skill bodies stay local during ranking.
 
 A second call compares up to 12 tools inside the selected namespaces when there are multiple choices. The shortlist guides the executor. Normal discovery, recall and permissions still apply. The shared advisory deadline defaults to 2,000 ms. Tune it with `relevanceRanking: { decisionTimeoutMs: 1000 }`. On timeout or provider error Ax keeps local hints. A caller cancellation or execution denial still stops the operation.
 

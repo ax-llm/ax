@@ -41,6 +41,7 @@ export const flowNodeTurnsKey = Symbol('ax.flowNodeTurns');
 const flowsWithoutNodeStages = new WeakSet<object>();
 
 /** @internal The distiller can supply a completed executor handoff. */
+export const agentExecution = Symbol('ax.agent.execution');
 export const flowSkipResult = Symbol('ax.flow.skipResult');
 
 /** @internal Stops `flow` labelling its node calls with the node name. */

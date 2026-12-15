@@ -6,7 +6,7 @@
       "type": "archive",
       "description": "Use when writing Python code with `axllm` for using the generated Ax package, factory functions, package docs, examples, and API reference.",
       "url": "ax-python-llm/skill.tar.gz",
-      "digest": "sha256:fd6770a9ff4ddb8317608a517e00270f3c23f7763152484c4445eb58b84c264d"
+      "digest": "sha256:229ec6c83e1da10f195ce518de3c6f0e411c1ee89dd85e360afea2d429d24714"
     },
     {
       "name": "ax-python-ai",
@@ -69,7 +69,7 @@
       "type": "skill-md",
       "description": "Use when writing Python code with `axllm` for agent memory, recall callbacks, dynamic skill discovery, loaded-skill state, and used-skill tracking.",
       "url": "ax-python-agent-memory-skills/SKILL.md",
-      "digest": "sha256:c1bf954c3ad19f70e6d0ed59df907efafdf59389d9647eb3c966caca4214216d"
+      "digest": "sha256:faf5969653d85c306f7d45ca6d56d158acb6bd9ed985a956638a23debb1361b2"
     },
     {
       "name": "ax-python-agent-observability",

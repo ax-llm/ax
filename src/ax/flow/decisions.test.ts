@@ -104,7 +104,9 @@ describe('optional decision model', () => {
     for (const decisionModel of [false as const, model]) {
       const program = agent('question:string -> answer:string', {
         directResponse: 'off',
-        decisionModel,
+        decisionOptions: decisionModel
+          ? { ai: decisionModel, mode: 'rank' }
+          : undefined,
         relevanceRanking: { decisionTimeoutMs: 100 },
         skillsCatalog: [
           { id: 'billing', name: 'Billing', content: 'Search invoices' },
@@ -149,7 +151,7 @@ describe('optional decision model', () => {
     });
     const hints: string[] = [];
     const source = agent('question:string -> answer:string', {
-      decisionModel: model,
+      decisionOptions: { ai: model, mode: 'rank' },
       directResponse: 'off',
       functionDiscovery: true,
       functions: [

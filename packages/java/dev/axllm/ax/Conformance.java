@@ -2110,6 +2110,11 @@ public final class Conformance {
     List<Object> flowEvents = new ArrayList<>();
     try {
       AxFlow fl = buildFlow(fixture);
+      for (Object item : Core.asList(fixture.getOrDefault("execution_checks",List.of()))) {
+        var row = Core.asMap(item);
+        var selected = AxFlow.selectExecution(Core.asMap(row.get("baseline")),Core.asList(row.get("candidates")),String.valueOf(row.get("objective")),Core.asMap(row.get("constraints")));
+        assertEqual(selected,row.get("expected"),"execution selection");
+      }
       if (fixture.containsKey("expected_plan")) assertEqual(fl.getPlan(), fixture.get("expected_plan"), "flow plan");
       if (fixture.containsKey("expected_plan_subset")) assertListSubset(fl.getPlan(), fixture.get("expected_plan_subset"), "flow plan");
       if ("plan".equals(fixture.get("operation"))) return;
@@ -2950,6 +2955,9 @@ public final class Conformance {
     ConformanceScriptedAI client = new ConformanceScriptedAI(Core.asList(fixture.getOrDefault("responses", List.of())), Core.asList(fixture.getOrDefault("stream_events", List.of())), Core.asMap(fixture.getOrDefault("features", Map.of()))).scriptSpeak(fixture);
     client.transcribeResponses.addAll(Core.asList(fixture.getOrDefault("transcribe_responses", List.of())));
     Map<String, Object> agentOptions = new LinkedHashMap<>(Core.asMap(fixture.getOrDefault("options", Map.of())));
+    if (fixture.containsKey("decision_responses")) {
+      agentOptions.put("decisionOptions", Map.of("ai", new ConformanceScriptedAI(Core.asList(fixture.get("decision_responses")), List.of(), Core.asMap(fixture.get("features")))));
+    }
     List<Object> semanticObserverTranscript = new ArrayList<>();
     boolean semanticObserversEnabled = fixture.containsKey("expected_observer_transcript");
     // The turn records the run hands onTurnRecord, in call order.

@@ -114,6 +114,7 @@ const SHARED_KNOB_KEYS = [
   'maxTurns',
   'maxSubAgentCalls',
   'recursionOptions',
+  'decisionOptions',
   'maxBatchedLlmQueryConcurrency',
   'debug',
   'bubbleErrors',
@@ -677,6 +678,11 @@ export class AxAgent<IN extends AxGenIn, OUT extends AxGenOut>
     return {
       ...plan,
       kind: 'agent' as const,
+      ...(options?.detail && {
+        canSkipDistiller:
+          this.contextFieldNames.size === 0 && !this.options?.contextOptions,
+        contextPinned: !!this.options?.decisionOptions,
+      }),
       signature: this.getSignature().toString(),
     };
   }

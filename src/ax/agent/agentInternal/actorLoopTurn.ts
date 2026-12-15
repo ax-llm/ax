@@ -190,6 +190,9 @@ export async function runActorTurn<_IN extends AxGenIn>(
   const actorInstruction = refreshActorInstruction();
   await applyInputUpdateCallback();
   inputState.recomputeTurnInputs(true);
+  if (turn === 0 && (await runtimeContext.contextSelector?.(entryTurn))) {
+    inputState.recomputeTurnInputs(true);
+  }
   for (const promotion of inputState.drainAutoPromotionEvents()) {
     await emitContextEvent(s.onContextEvent, {
       kind: 'field_auto_promoted',

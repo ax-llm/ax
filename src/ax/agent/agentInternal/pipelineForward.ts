@@ -18,6 +18,7 @@ import type {
   AxProgramUsage,
 } from '../../dsp/types.js';
 import {
+  agentExecution,
   flowSkipResult as directRun,
   withoutNodeStages,
 } from '../../flow/executor.js';
@@ -37,6 +38,10 @@ import {
   buildContextFieldPromptInlineValue,
   fieldAcceptsStringPreview,
 } from '../runtime.js';
+import type {
+  AxAgentForwardOptions,
+  AxAgentStreamingForwardOptions,
+} from './agentOptimizeTypes.js';
 import type { AxAgentClarification } from './agentStateTypes.js';
 import { AxAgentClarificationError } from './agentStateTypes.js';
 import { transcribeAgentAudioInputs } from './audioInputs.js';
@@ -735,6 +740,11 @@ function notifyUsedSkills(
   Promise.resolve(callback(usedSkills)).catch(() => {});
 }
 
+function shouldSkipDistiller(state: unknown) {
+  return (state as { _sharedSession?: AxAgentSharedRuntimeSession })
+    ._sharedSession?.skipDistiller;
+}
+
 export function buildPipelineFlow<IN extends AxGenIn, OUT extends AxGenOut>(
   pipeline: AxAgent<IN, OUT>
 ) {
@@ -759,10 +769,17 @@ export function buildPipelineFlow<IN extends AxGenIn, OUT extends AxGenOut>(
       .execute(
         'distiller',
         (state) =>
-          ({
-            ...state.agentValues,
-            [actorMCPContext]: state.forwardOptions?._mcpExecutionContext,
-          }) as any,
+          (shouldSkipDistiller(state)
+            ? {
+                [directRun]: {
+                  nonContextValues: {},
+                  executorResult: { args: [] },
+                },
+              }
+            : {
+                ...state.agentValues,
+                [actorMCPContext]: state.forwardOptions?._mcpExecutionContext,
+              }) as any,
         stageContext(p.distillerAi, p.options?.contextOptions?.model)
       )
       .map((state) => buildExecutorInputsFromDistiller(p, state))
@@ -796,10 +813,7 @@ async function openPipeline<
   ai: T,
   values: IN,
   options:
-    | Readonly<
-        | AxProgramForwardOptionsWithModels<T>
-        | AxProgramStreamingForwardOptionsWithModels<T>
-      >
+    | Readonly<AxAgentForwardOptions<T> | AxAgentStreamingForwardOptions<T>>
     | undefined,
   streaming: boolean
 ) {
@@ -833,6 +847,21 @@ async function openPipeline<
     // scoped to one invocation, including when the executor is skipped.
     p.pipelineFlow.resetUsage();
     const session = beginPipelineSharedSession(p);
+    const selected = (options as any)?.[agentExecution];
+    session.decisionOptions =
+      p.options?.decisionOptions ?? selected?.decisionOptions;
+    // On a continuation the distiller may own state or pending clarification.
+    session.skipDistiller =
+      !!selected?.skipDistiller &&
+      !session.restoreState &&
+      !p.contextFieldNames.size;
+    if (session.decisionOptions) {
+      // Keep executor-only presets out of automatic distiller searches.
+      session.executorSkillIds = new Set([
+        ...p.executor.currentSkillsPromptState.loaded.keys(),
+        ...(options?.skills ?? []).map((skill) => skill.id ?? skill.name),
+      ]);
+    }
     return {
       state: {
         agentValues,

@@ -522,6 +522,8 @@ func renderSkill(spec packageSkillSpec, model AxRuntimeModel, target string) str
 		agentMemoryGuide = readmeLines(
 			"## Lifecycle And State",
 			"",
+			"- To preload context, supply one optional decision client in `decisionOptions.ai` (Python also accepts `decision_options`). In C++ wrap the live client with `Core::client_ref` and keep it alive for the run. In Rust use `with_decision_service` with an `Rc<RefCell<_>>` client.",
+			"- One selection per run with candidates consumes a shared subquery slot. The client sees bounded task and catalog text, including excerpts from static memories. The `context_selection` event records IDs and the outcome. Selection loads guides, memories, module indexes and tool contracts without calling tools. Omit the service for ordinary discovery.",
 			"- Constructor `skills` seed the loaded-skill prompt without firing load observers.",
 			"- Forward-time `skills` override constructor entries by normalized ID and remain loaded for later calls. IDs and names are trimmed, malformed entries are skipped, valid empty content is preserved, and rendered entries are ID-sorted.",
 			"- A forward input named `memories` seeds the first actor turn. Recalled entries merge by ID for that run, then memory state resets before the next forward.",

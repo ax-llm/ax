@@ -6631,6 +6631,27 @@ impl AxAgent {
         self
     }
 
+    /// Bind a single optional decision service to this agent. Keep the client
+    /// in the host options so rebuilding a stage never serializes credentials.
+    pub fn with_decision_service<C: AxAIClient + 'static>(self, service: Rc<RefCell<C>>) -> AxResult<Self> {
+        let host = CoreValue::Host(Rc::new(SearchCallbackHost {
+            label: "AxAgentDecisionService",
+            f: Box::new(move |args| {
+                let mut service = service.try_borrow_mut().map_err(|_| AxError::runtime("Decision service is busy"))?;
+                let mut program = AxGen::with_signature(s(&core_arg(args, 0).text())?);
+                program.options = core_value_to_json(&core_arg(args, 1));
+                let output = program.forward_with_options(&mut *service, core_value_to_json(&core_arg(args, 3)), core_value_to_json(&core_arg(args, 4)))?;
+                Ok(core_value_from_json(&output))
+            }),
+        }));
+        let decision = core_agent_map(&[("ai", host)])?;
+        let options = core_get(&self.state, &CoreValue::from("options"), CoreValue::Null);
+        for target in [&self.configured_options, &options] {
+            core_set(target, CoreValue::from("decisionOptions"), decision.clone())?;
+        }
+        Ok(self)
+    }
+
     pub fn with_runtime_hooks(mut self, hooks: AxRuntimeHooks) -> Self {
         self.runtime_hooks = hooks;
         self
@@ -8243,6 +8264,10 @@ impl AxFlow {
         caching_function: AxCachingFunction,
     ) -> AxResult<Vec<AxGenDelta>> {
         with_caching_function_binding(Some(caching_function), || self.streaming_forward(client, input, options))
+    }
+
+    pub fn select_execution(baseline: &Value, candidates: &Value, objective: &str, constraints: &Value) -> AxResult<Value> {
+        Ok(core_value_to_json(&_flow_select_execution(&[core_value_from_json(baseline), core_value_from_json(candidates), CoreValue::from(objective), core_value_from_json(constraints)])?))
     }
 
     pub fn get_plan(&self) -> Value {
@@ -12981,6 +13006,12 @@ fn run_flow_fixture(fixture: &Value) -> AxResult<()> {
         let events = Value::Array(node_events.lock().unwrap().clone());
         expect_json_equal("node run control events", &events, expected)?;
     }
+    if let Some(checks) = fixture.get("execution_checks").and_then(Value::as_array) {
+        for row in checks {
+            let selected = AxFlow::select_execution(&row["baseline"], &row["candidates"], row["objective"].as_str().unwrap_or(""), &row["constraints"])?;
+            expect_json_equal("execution selection", &selected, &row["expected"])?;
+        }
+    }
     if let Some(expected) = fixture.get("expected_plan") {
         expect_json_equal("flow plan", actual.get("plan").unwrap_or(&Value::Null), expected)?;
     }
@@ -14760,6 +14791,10 @@ fn run_agent_forward_contract_fixture(fixture: &Value) -> AxResult<()> {
             return Err(error);
         }
     };
+    if let Some(script) = fixture.get("decision_responses").and_then(Value::as_array) {
+        let service = FixtureClient::scripted(script.clone(), fixture["features"].clone());
+        agent = agent.with_decision_service(Rc::new(RefCell::new(service)))?;
+    }
     if fixture["stop_before_run"].as_bool() == Some(true) {
         agent.stop();
         let result = agent.forward(&mut client, fixture["input"].clone());
@@ -27366,6 +27401,14 @@ fn core_agent_stage_forward(args: &[CoreValue]) -> Result<CoreValue, AxError> {
 // A one-off AxGen (the context map's distiller and cartographer), forwarded
 // like an agent stage.
 fn core_agent_program_forward(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    if core_get(&core_arg(args, 1), &CoreValue::from("id"), CoreValue::Null).text() == "contextSelection" {
+        if let CoreValue::Host(host) = core_arg(args, 2) {
+            if host.host_type() == "AxAgentDecisionService" {
+                return host.call_method("call", args);
+            }
+        }
+        return Err(AxError::runtime("Bind an AI client with with_decision_service"));
+    }
     let signature = s(&core_arg(args, 0).text())?;
     let program_options = core_arg(args, 1);
     let program_options = if program_options.is_null() { json!({}) } else { core_value_to_json(&program_options) };

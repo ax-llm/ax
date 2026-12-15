@@ -1460,6 +1460,7 @@ class AxFlow : public AxProgram {
   AxFlow& set_tracer(std::shared_ptr<AxTracer> tracer);
   AxFlow& set_meter(std::shared_ptr<AxMeter> meter);
   Value streaming_forward(AIClient& client, Value values, Value options = Value::object());
+  static Value select_execution(Value baseline, Value candidates, const std::string& objective, Value constraints);
   Value get_plan() const;
   Value get_traces() const;
   Value get_chat_log() const;

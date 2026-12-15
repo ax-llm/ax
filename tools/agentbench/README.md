@@ -33,6 +33,42 @@ Omit the shard flag to run every selected case. Shards are one-based. Use a sepa
 
 The [schema audit](../../docs/agent-schema-transfer-2026-12-14.md) exercises short and long tasks through two different pagination contracts. The context rounds compare how much state the agent sees after a read fails.
 
+## Automatic context selection
+
+Run Luna alone by default. Add either flag or both to compare independent agents, each with at most one selector. Live runs require `OPENAI_API_KEY`. Jev also requires `TYPESAFE_API_KEY`.
+
+```sh
+node --env-file=.env --import=tsx tools/agentbench/context-decisions.ts --live
+node --env-file=.env --import=tsx tools/agentbench/context-decisions.ts --live --with-jev --with-openai-decisions
+```
+
+Use `--short` for the single-read and self-contained tasks or `--long` for seven single-use reads. The default runs both. Each JSON line includes the provider calls, time, loaded context, selections and answer. `verified` checks that the requested providers actually ran. `valid` requires the expected result and exact tool use. A failed check sets a nonzero exit status. Use `--trace` to include synthetic executor code. See the [live comparison](../../docs/agent-context-selection-2026-12-15.md).
+
+## Enterprise catalog audit
+
+Run on Node 24 with the same credentials and provider flags as the context selection benchmark. The default is Luna alone. Each case has a fresh SQLite database, a simulated catalog of 128 tools, 30 guides and 240 memories. No enterprise system is contacted. Each condition runs in its own agent with at most one decision service.
+
+```sh
+node --env-file=.env --import=tsx tools/agentbench/enterprise-audit.ts --live --with-jev --with-openai-decisions
+node --env-file=.env --import=tsx tools/agentbench/enterprise-audit.ts --live --short --implicit --with-jev --with-openai-decisions
+```
+
+- Select `--short`, `--long`, or a single `--case=credit|warehouse|escalation|clarify|reconcile`. Use `--seed=0` or `--seed=1` to narrow to one variant.
+- `--implicit` removes the guide names and memory hints. `--trace` includes generated code and synthetic observations.
+- Each JSON line separates answer correctness, required work, rejected operations, timeout recovery and provider verification. A failed job or missing provider returns a nonzero status. The initial selection counts only when the expected provider actually ran. Token and cost estimates include both generation and selection. Cached input is part of total input.
+- See the [live results and methodology](../../docs/agent-enterprise-audit-2026-12-15.md) for limitations and historical controls.
+
+### Recovery strategies and decision probes
+
+Run the same reconciliation inputs across five Luna configurations with `--long --strategies`. The default page counts are 20 and 26. Set `--pages=38` to run both seeds at 38 reads. Each strategy has an independent manifest and a timeout on the tenth read. The strategies intentionally run concurrently, so use the call counts and the strict workflow grade alongside elapsed time.
+
+```sh
+node --env-file=.env --import=tsx tools/agentbench/enterprise-audit.ts --live --long --strategies --pages=38
+node --env-file=.env --import=tsx tools/agentbench/decision-probes.ts --live --with-jev --with-openai-decisions
+```
+
+The probes run each named decision service separately. They test document relevance and ranking, direct and hierarchical tool selection, model routing, invoice extraction checks, instruction overrides and arithmetic. They record the predicted label and expected label for each case. A routing or escalation decision never invokes an additional model. See [the results and limitations](../../docs/agent-enterprise-audit-2026-12-15.md#which-work-should-a-decision-service-do).
+
 ## Decisions and interrupted tasks
 
 Jev is opt-in even when `TYPESAFE_API_KEY` is set. Pass `--with-jev` to include decision routes. Only shards that select Jev require that key. `--luna-only` is an explicit spelling of the default. The standalone `--jev-only` check is available on `agent-audit.ts` for a decision-only flow.

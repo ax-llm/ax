@@ -9569,6 +9569,11 @@ func (f *AxFlow) Returns(mapping map[string]Value) *AxFlow {
 	mustCore(_flow_set_returns(f.State, mapping))
 	return f
 }
+// SelectExecution ranks measured model assignments against a baseline.
+func SelectExecution(baseline, candidates Value, objective string, constraints Value) Value {
+	return mustCore(_flow_select_execution(baseline, candidates, objective, constraints))
+}
+
 func (f *AxFlow) GetPlan() Value { return mustCore(_flow_plan(f.State)) }
 func (f *AxFlow) Forward(ctx context.Context, client AIClient, values map[string]Value, options map[string]Value) (Value, error) {
 	return f.ForwardWithHooks(ctx, client, values, options, runtimeHooksFromOptions(options))
@@ -16885,6 +16890,10 @@ func runConformanceFlow(fixture map[string]Value) {
 	conformanceNodeControl = nodeOptions["control"]
 	defer func() { conformanceNodeControl = nil }()
 	flow := conformanceBuildFlow(fixture)
+	for _, row := range coreIter(coreGet(fixture, "execution_checks", Array())) {
+		selected := SelectExecution(coreGet(row,"baseline",nil), coreGet(row,"candidates",nil), display(coreGet(row,"objective",nil)), coreGet(row,"constraints",nil))
+		assertEqual(selected,coreGet(row,"expected",nil),"execution selection")
+	}
 	if expected := coreGet(fixture, "expected_plan", nil); expected != nil {
 		assertEqual(mustCore(_flow_plan(flow.State)), expected, "flow plan")
 	}
@@ -18525,6 +18534,9 @@ func conformanceAgentRequestStage(request map[string]Value) string {
 func runConformanceAgentForward(fixture map[string]Value) {
 	client := conformanceScriptSpeak(&conformanceScriptedAI{Responses: asSlice(coreGet(fixture, "responses", Array())), StreamEventValues: asSlice(coreGet(fixture, "stream_events", Array())), TranscribeResponses: asSlice(coreGet(fixture, "transcribe_responses", Array())), Features: asMap(coreGet(fixture, "features", Object()))}, fixture)
 	options := cloneMap(asMap(coreGet(fixture, "options", Object())))
+	if responses := coreGet(fixture, "decision_responses", nil); responses != nil {
+		options["decisionOptions"] = Object("ai", &conformanceScriptedAI{Responses: asSlice(responses), Features: asMap(coreGet(fixture, "features", Object()))})
+	}
 	observerTranscript := MutableArray()
 	semanticObserversEnabled := coreGet(fixture, "expected_observer_transcript", nil) != nil
 	// The turn records the run hands onTurnRecord, in call order.

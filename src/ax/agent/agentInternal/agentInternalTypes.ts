@@ -147,6 +147,7 @@ export type AxAgentGuidanceState = {
 };
 
 export type AxAgentRuntimeExecutionContext = {
+  contextSelector?: import('./contextSelection.js').ContextSelector;
   beginActorTurn?: () => void;
   consumeNativeToolActivity?: () => readonly string[];
   getNativeFunctions?: (

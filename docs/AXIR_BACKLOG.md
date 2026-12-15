@@ -49,6 +49,12 @@ This ledger tracks portable TypeScript behavior that should be migrated into AxI
   - TS paths: `src/ax/dsp/generate.ts`, `src/ax/dsp/response/structuredDelta.ts`, `src/ax/dsp/generate.infraRetryDivergence.test.ts`, `src/ax/dsp/response/streaming.ts`, `src/ax/dsp/response/types.ts`
   - Impact: When a stream dies after emitting output and the infrastructure retry says something different, TypeScript now starts a new version holding only the retry's output, carries the thought of earlier steps into it, and does not append to a rejected answer when a validation retry dies before it emits. It also removes the cut-off assistant reply from memory before the retry. A retry that repeats the same text still continues the current version. The generated Python, Java, C++, Go and Rust packages emit the diverging text in the same version, so merged output joins both attempts ('par' then 'whole' gives 'parwhole').
   - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
+- `axir-2026-12-15-use-openai-realtime-for-default-speech-synthesis-across-generate` [axai] Use OpenAI Realtime for default speech synthesis across generated SDKs
+  - Status: open
+  - Source commit: `bac86351f20a7c06e7c7675fe8e3d0d85885dddd`
+  - TS paths: `src/ax/ai/openai/api.ts`, `src/ax/ai/openai/realtime.ts`
+  - Impact: Generated OpenAI SDKs use gpt-audio-1.5 for speech. Match the default TypeScript Realtime WebSocket transport, WAV/PCM output and cancellation while preserving compressed formats and explicit speech model overrides.
+  - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
 - `axir-2026-12-15-bind-versioned-axflow-execution-plans-and-search-eligible-routes` [axflow] Bind versioned AxFlow execution plans and search eligible routes
   - Status: open
   - Source commit: `5f8213c15b2da5e0833b169bd3369ee43212fd91`
@@ -78,12 +84,6 @@ This ledger tracks portable TypeScript behavior that should be migrated into AxI
   - Source commit: `5f8213c15b2da5e0833b169bd3369ee43212fd91`
   - TS paths: `src/ax/agent/agent.directRespond.test.ts`, `src/ax/agent/agent.streamingControl.test.ts`, `src/ax/agent/agentInternal/agentOptimizeTypes.ts`, `src/ax/agent/agentInternal/coordinator.ts`, `src/ax/agent/agentInternal/pipelineForward.ts`
   - Impact: Share responder streaming and lifecycle, stage pins, per-run usage, progress, cancellation, and skipped executor handoffs with forward. Expose stage plans and per-path overrides.
-  - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
-- `axir-2026-12-15-use-openai-realtime-for-default-speech-synthesis-across-generate` [axai] Use OpenAI Realtime for default speech synthesis across generated SDKs
-  - Status: open
-  - Source commit: `bac86351f20a7c06e7c7675fe8e3d0d85885dddd`
-  - TS paths: `src/ax/ai/openai/api.ts`, `src/ax/ai/openai/realtime.ts`
-  - Impact: Generated OpenAI SDKs use gpt-audio-1.5 for speech. Match the default TypeScript Realtime WebSocket transport, WAV/PCM output and cancellation while preserving compressed formats and explicit speech model overrides.
   - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
 
 ## Done
@@ -1989,3 +1989,12 @@ This ledger tracks portable TypeScript behavior that should be migrated into AxI
   - Completed at: 2026-12-14
   - Completed by: `c1bd7d8e10740ecd47ff53946b6a76124aa82bac`
   - Verification: `The real-runtime batch fixture checks that the valid sibling runs and the invalid call is rejected before dispatch. Each of Go, Python, Java, Rust and C++ passed 1,034 agent, generation, flow and optimization cases.`
+- `axir-2026-12-15-axagent-context-preloading` [axagent] Opt into internal AxAgent context selection with a single decision service
+  - Status: done
+  - Source commit: `fb29bacbd918bb469298da6340c9b2bfb3660424`
+  - TS paths: `src/ax/agent/AxAgent.ts`, `src/ax/agent/agent.contextSelection.test.ts`, `src/ax/agent/agentInternal/actorLoop.ts`, `src/ax/agent/agentInternal/actorLoopTurn.ts`, `src/ax/agent/agentInternal/agentInternalTypes.ts`, `src/ax/agent/agentInternal/agentOptimizeTypes.ts`, `src/ax/agent/agentInternal/contextSelection.ts`, `src/ax/agent/agentInternal/coordinator.ts`, `src/ax/agent/agentInternal/initialization.ts`, `src/ax/agent/agentInternal/pipelineForward.ts`, `src/ax/agent/agentInternal/relevanceRanker.ts`, `src/ax/agent/agentInternal/runtimeExecution.ts`, `src/ax/agent/agentInternal/runtimeExecutionLlmQuery.ts`, `src/ax/agent/agentInternal/runtimeGlobals.ts`, `src/ax/agent/agentInternal/sharedSession.ts`, `src/ax/agent/contextEvents.ts`, `src/ax/agent/runtimeDiscovery.ts`
+  - Impact: Match TypeScript's optional per-agent decision service for bounded skill, memory, namespace and function contract preloading, one selection per forward, shared call limits, execution controls, fallback and context events. Leave discovery unchanged by default.
+  - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
+  - Completed at: 2026-12-15
+  - Completed by: `working-tree`
+  - Verification: `TypeScript-derived agent-context-selection fixtures executed on Python, Go, Java, C++ and Rust for selected, unneeded, unavailable and budget outcomes`

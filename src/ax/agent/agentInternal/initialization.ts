@@ -138,6 +138,11 @@ export function initializeAgentInternal(
     ingestSkillResults(s.currentSkillsPromptState, s.presetSkills);
   }
   s.debug = debug;
+  if (
+    options.decisionOptions !== undefined &&
+    typeof options.decisionOptions?.ai?.chat !== 'function'
+  )
+    throw new Error('decisionOptions.ai must be an AI service.');
   s.options = options;
   s.contextMapText =
     typeof contextMapText === 'string' && contextMapText.trim()
@@ -204,9 +209,9 @@ export function initializeAgentInternal(
   const {
     functions: _fn,
     functionDiscovery: _fd,
+    decisionOptions: _decision,
     autoUpgrade: _au,
     directResponse: _drs,
-    decisionModel: _decision,
     relevanceRanking: _rr,
     skills: _sk,
     skillsCatalog: _skc,

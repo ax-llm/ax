@@ -327,10 +327,6 @@ export type AxAgentOptions<IN extends AxGenIn = AxGenIn> = Omit<
    */
   directResponse?: import('../config.js').AxAgentDirectResponse;
 
-  /** Optional decision service for bounded module, skill and memory hints.
-   * Only task text and catalog previews are sent. No tool is invoked. */
-  decisionModel?: Readonly<AxAIService> | false;
-
   /**
    * Advisory local relevance ranker — ON by default (set `false` to opt out).
    * Enabled by default since its A/B gate passed (substance-judged,
@@ -462,7 +458,7 @@ export type AxAgentOptions<IN extends AxGenIn = AxGenIn> = Omit<
 
   /** Code runtime for the REPL loop (default: AxJSRuntime). */
   runtime?: import('../rlm.js').AxCodeRuntime;
-  /** Global cap on recursive sub-agent calls across all descendants (default: 100). */
+  /** Shared cap for llmQuery calls and internal context selections (default: 100). */
   maxSubAgentCalls?: number;
   /** Maximum parallel llmQuery calls in batched mode (default: 8). */
   maxBatchedLlmQueryConcurrency?: number;
@@ -539,6 +535,18 @@ export type AxAgentOptions<IN extends AxGenIn = AxGenIn> = Omit<
    * `forward(ai, ...)` argument when `ai` is not set.
    */
   recursionOptions?: AxAgentRecursionOptions;
+  /**
+   * Opt in to preloading skills, memories and tool documentation. At most once
+   * per forward this service receives bounded task text, catalog metadata and
+   * short memory excerpts. Selection consumes one maxSubAgentCalls slot.
+   * Use mode 'rank' for advisory hints instead. This takes up to two slots
+   * to narrow tool choices by namespace, without loading catalog content.
+   * Manual discovery stays available throughout the run.
+   */
+  decisionOptions?: Readonly<{
+    ai: Readonly<AxAIService>;
+    mode?: 'preload' | 'rank';
+  }>;
   /**
    * Forward options for the **context distiller** stage. Configures the
    * REPL/turn loop and forward-to-LLM options for the context-understanding

@@ -45,6 +45,21 @@ export interface LlmQueryBindings {
   ) => Promise<string | string[]>;
 }
 
+/** Charge before dispatch so concurrent helpers cannot overdraw the shared budget. */
+export function takeSubquerySlot(
+  budget: AxLlmQueryBudgetState
+): string | undefined {
+  if (budget.global.used >= budget.globalMax) {
+    return `[ERROR] Global sub-query budget exhausted (${budget.globalMax}/${budget.globalMax}). Complete the task using data already gathered or handle remaining work directly in JS.`;
+  }
+  if (budget.localUsed >= budget.localMax) {
+    return `[ERROR] Per-agent sub-query budget exhausted (${budget.localMax}/${budget.localMax}). Complete the task using data already gathered or handle remaining work directly in JS.`;
+  }
+  budget.global.used++;
+  budget.localUsed++;
+  return undefined;
+}
+
 export function buildLlmQueryBindings(
   deps: LlmQueryBindingsDeps
 ): LlmQueryBindings {
@@ -137,14 +152,8 @@ export function buildLlmQueryBindings(
             ? truncateText(singleCtx, getMaxRuntimeChars())
             : singleCtx;
 
-      if (llmQueryBudgetState.global.used >= llmQueryBudgetState.globalMax) {
-        return `[ERROR] Global sub-query budget exhausted (${llmQueryBudgetState.globalMax}/${llmQueryBudgetState.globalMax}). Complete the task using data already gathered or handle remaining work directly in JS.`;
-      }
-      if (llmQueryBudgetState.localUsed >= llmQueryBudgetState.localMax) {
-        return `[ERROR] Per-agent sub-query budget exhausted (${llmQueryBudgetState.localMax}/${llmQueryBudgetState.localMax}). Complete the task using data already gathered or handle remaining work directly in JS.`;
-      }
-      llmQueryBudgetState.global.used++;
-      llmQueryBudgetState.localUsed++;
+      const exhausted = takeSubquerySlot(llmQueryBudgetState);
+      if (exhausted) return exhausted;
       const queryPath = `${parentForwardOptions.executionPath ?? 'root'}/llmQuery/${llmQueryBudgetState.localUsed}`;
 
       const { ai: recursionAi = ai, ...local } = recursionForwardOptions;

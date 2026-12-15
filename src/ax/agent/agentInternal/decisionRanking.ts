@@ -10,6 +10,9 @@ import { AxAIServiceAbortedError } from '../../util/apicall.js';
 import type { AxModuleRankInput } from './relevanceRanker.js';
 import type { AxAgentCatalogSkill } from './skillsTypes.js';
 
+import { takeSubquerySlot } from './runtimeExecutionLlmQuery.js';
+import type { AxLlmQueryBudgetState } from './types.js';
+
 interface Hints {
   modules: { namespace: string; score: number }[];
   tools?: string[];
@@ -34,6 +37,7 @@ export async function rankAgentCapabilities(
     skills: readonly AxAgentCatalogSkill[];
     memories: readonly { id: string; content: string }[];
     topK: number;
+    budget?: AxLlmQueryBudgetState;
     decisionTimeoutMs?: number;
     abortSignal?: AbortSignal;
     options?: Readonly<AxProgramForwardOptions<string>>;
@@ -111,7 +115,8 @@ export async function rankAgentCapabilities(
       },
     });
   }
-  if (!candidates.length) return local;
+  if (!candidates.length || (config.budget && takeSubquerySlot(config.budget)))
+    return local;
   const deadline = AbortSignal.timeout(config.decisionTimeoutMs ?? 2000);
   try {
     const shared = {
@@ -143,7 +148,10 @@ export async function rankAgentCapabilities(
           }))
       )
       .slice(0, 12);
-    if (tools.length > 1) {
+    if (
+      tools.length > 1 &&
+      (!config.budget || !takeSubquerySlot(config.budget))
+    ) {
       const choices = await axRerank(model, query, tools, {
         ...shared,
         topK,

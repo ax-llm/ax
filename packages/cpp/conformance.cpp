@@ -2514,6 +2514,11 @@ static void run_agent_forward(Value fixture) {
   client.script_speak(fixture);
   client.transcribe_responses = as_array(Core::get(fixture, "transcribe_responses", Value::array()));
   Value agent_options = Core::get(fixture, "options", Value::object());
+  std::unique_ptr<ConformanceScriptedAI> decision;
+  if (!Core::get(fixture, "decision_responses").is_null()) {
+    decision = std::make_unique<ConformanceScriptedAI>(Core::get(fixture, "decision_responses"), Core::get(fixture, "features"));
+    Core::set(agent_options, "decisionOptions", Value(Object{{"ai", Core::client_ref(*decision)}}));
+  }
   Value semantic_observer_transcript = Value::array();
   // The turn records the run hands onTurnRecord, in call order.
   Value turn_records = Value::array();
@@ -4496,6 +4501,10 @@ static void run_flow(Value fixture) {
     Value flow_fixture = Core::map_merge(Value::object(), fixture);
     Core::set(flow_fixture, "_node_control", node_control.value());
     AxFlow fl = build_flow(flow_fixture, programs, flows, agents);
+    for (const auto& row : Core::iter(Core::get(fixture, "execution_checks", Value::array()))) {
+      auto selected = AxFlow::select_execution(Core::get(row, "baseline"), Core::get(row, "candidates"), display(Core::get(row, "objective")), Core::get(row, "constraints"));
+      assert_equal(selected, Core::get(row, "expected"), "execution selection");
+    }
     if (!Core::get(fixture, "expected_plan").is_null()) assert_equal(fl.get_plan(), Core::get(fixture, "expected_plan"), "flow plan");
     if (!Core::get(fixture, "expected_plan_subset").is_null()) assert_list_subset(fl.get_plan(), Core::get(fixture, "expected_plan_subset"), "flow plan");
     if (display(Core::get(fixture, "operation", Value(""))) == "plan") return;

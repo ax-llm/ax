@@ -290,6 +290,12 @@ export type AxSharedSessionPhase = 'distiller' | 'executor';
  */
 export class AxAgentSharedRuntimeSession {
   public readonly mode: 'shared' | 'fallback';
+  /** The two stages share one initial catalog selection per forward. */
+  public contextSelected = false;
+  public decisionOptions?: import('./types.js').AxAgentOptions['decisionOptions'];
+  public skipDistiller = false;
+  public selectedToolNamespaces?: readonly string[];
+  public executorSkillIds?: ReadonlySet<string>;
   public phase: AxSharedSessionPhase = 'distiller';
   public session: AxCodeSession | undefined;
   /**

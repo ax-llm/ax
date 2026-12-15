@@ -5,6 +5,7 @@ import type { AxGenIn, AxGenOut, AxGenStreamingOut } from '../dsp/types.js';
 import { mergeAbortSignals } from '../util/abort.js';
 import { createHash } from '../util/crypto.js';
 import { axDecisionChecks } from './decisions.js';
+import { agentExecution } from './executor.js';
 import { flow } from './flow.js';
 import type {
   AxFlowForwardOptions,
@@ -28,6 +29,8 @@ export interface AxExecutionProgram<I extends AxGenIn, O extends AxGenOut> {
   getSignature(): AxSignature;
   getExecutionPlan(options: { detail: true }): {
     kind?: 'agent';
+    canSkipDistiller?: boolean;
+    contextPinned?: boolean;
     operations?: readonly AxFlowOperation[];
     declarative?: boolean;
     autoParallelEnabled: boolean;
@@ -43,6 +46,8 @@ export interface AxExecutionProgram<I extends AxGenIn, O extends AxGenOut> {
 export interface AxLogicalPlan {
   version: 1;
   kind: 'agent' | 'flow';
+  canSkipDistiller?: boolean;
+  contextPinned?: boolean;
   revision: string;
   signature: string;
   operations: readonly AxFlowOperation[];
@@ -62,6 +67,8 @@ export type AxExecutionRewrite =
 
 export interface AxExecutionStrategy {
   rewrite: AxExecutionRewrite;
+  skipDistiller?: true;
+  context?: 'preload' | 'rank';
   routing?: { path: string; names: string[]; hash: string };
   models: Record<string, string>;
   decisions: Record<string, string>;
@@ -122,7 +129,11 @@ export interface AxExecutionBindings<I extends AxGenIn, O extends AxGenOut> {
     replaySafe: true;
     accept: (input: Readonly<I>, output: Readonly<O>) => boolean;
   };
+  /** Allow search to try a single decision service on catalog context. */
+  contextModes?: readonly ('preload' | 'rank')[];
   rewrites?: {
+    /** Only for a stateless agent with no context fields or pinned distiller. */
+    skipDistiller?: { stateless: true };
     fuse?: boolean;
     split?: boolean;
     omitOptional?: readonly string[];
@@ -167,6 +178,8 @@ export function axLogicalPlan<I extends AxGenIn, O extends AxGenOut>(
   const logical: AxLogicalPlan = {
     version: 1,
     kind: meta.kind ?? 'flow',
+    ...(meta.canSkipDistiller && { canSkipDistiller: true }),
+    ...(meta.contextPinned && { contextPinned: true }),
     revision,
     signature: program.getSignature().toString(),
     operations: meta.operations,
@@ -376,6 +389,8 @@ function isOriginal(s: AxExecutionStrategy) {
   return (
     s.rewrite.kind === 'original' &&
     !s.routing &&
+    !s.context &&
+    !s.skipDistiller &&
     !Object.keys(s.models).length &&
     !Object.keys(s.decisions).length
   );
@@ -516,6 +531,31 @@ export function axApplyExecutionPlan<I extends AxGenIn, O extends AxGenOut>(
       bindings,
       plan.constraints
     );
+    if (strategy.skipDistiller || strategy.context) {
+      if (
+        logical.kind !== 'agent' ||
+        strategy.rewrite.kind !== 'original' ||
+        strategy.routing
+      )
+        throw new Error('Invalid agent strategy');
+      if (
+        strategy.skipDistiller &&
+        (!bindings.rewrites?.skipDistiller?.stateless ||
+          !logical.canSkipDistiller ||
+          plan.constraints.requiredPaths?.includes('root/distiller') ||
+          (bindings.paths && !bindings.paths.includes('root/distiller')) ||
+          targets(logical.operations).get('root/distiller')?.pinned ||
+          Object.hasOwn(strategy.models, 'root/distiller'))
+      )
+        throw new Error('Cannot skip distiller');
+      if (
+        strategy.context &&
+        (logical.contextPinned ||
+          !decision ||
+          !bindings.contextModes?.includes(strategy.context))
+      )
+        throw new Error('Invalid agent context mode');
+    }
     const routes = bindRoutes(target, strategy, bindings);
     const alternate = new Map<string, typeof routes>();
     if (strategy.routing) {
@@ -543,6 +583,15 @@ export function axApplyExecutionPlan<I extends AxGenIn, O extends AxGenOut>(
       target,
       routes,
       alternate,
+      agent:
+        strategy.skipDistiller || strategy.context
+          ? {
+              skipDistiller: strategy.skipDistiller,
+              decisionOptions: strategy.context
+                ? { ai: decision, mode: strategy.context }
+                : undefined,
+            }
+          : undefined,
       guarded: !!guard && !isOriginal(strategy),
       original: isOriginal(strategy),
     };
@@ -571,6 +620,7 @@ export function axApplyExecutionPlan<I extends AxGenIn, O extends AxGenOut>(
     return {
       ...options,
       ...selected.routes,
+      ...(selected.agent && { [agentExecution]: selected.agent }),
       onRun: (report) => {
         options?.onRun?.(report);
         if (

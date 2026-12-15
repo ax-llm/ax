@@ -41,7 +41,7 @@ export interface AxExecutionOptimizationOptions<
   /** All tools and sinks must be simulated, read-only or reset between evaluations. */
   replaySafe: true;
   /** Required for stateful programs. Each invocation must supply a fresh instance. */
-  createProgram?: () => AxExecutionProgram<I, O>;
+  createProgram?: (input: Readonly<I>) => AxExecutionProgram<I, O>;
   examples: readonly AxExecutionExample<I, O>[];
   validationExamples: readonly AxExecutionExample<I, O>[];
   /** Separate teacher data. Never used for ranking or validation. */
@@ -65,6 +65,13 @@ export interface AxExecutionOptimizationResult<
 > {
   status: 'recommended' | 'unchanged' | 'infeasible' | 'rejected';
   plan?: AxExecutionPlan;
+  /** Comparison on unseen examples. No plan is applied automatically. */
+  validationReason?:
+    | 'improved'
+    | 'unchanged'
+    | 'infeasible'
+    | 'unobserved path'
+    | 'evaluation failed';
   /** Private teaching data. Store separately from execution metadata. */
   demos?: readonly (I & O)[];
   evaluations: number;
@@ -129,6 +136,45 @@ function better(
     score[field]! < other[field]! ||
     (score[field] === other[field] && score.quality > other.quality)
   );
+}
+
+/** Rank already measured assignments. Use independent data for a final
+ * comparison against the baseline. A negative index keeps the original. */
+export function axSelectExecution(
+  baseline: AxExecutionScore,
+  candidates: readonly AxExecutionScore[],
+  objective: AxExecutionPlan['objective'],
+  constraints: AxExecutionConstraints
+): { index: number; reason: 'improved' | 'unchanged' | 'infeasible' } {
+  const valid = (s: AxExecutionScore) =>
+    s.cases > 0 &&
+    s.cases === baseline.cases &&
+    s.quality <= 1 &&
+    [s.quality, s.tokens, s.p95Ms].every((n) => Number.isFinite(n) && n >= 0) &&
+    ((objective !== 'cost' && constraints.maxCost === undefined) ||
+      (s.cost !== undefined && Number.isFinite(s.cost) && s.cost >= 0));
+  if (
+    !valid(baseline) ||
+    !['cost', 'latency', 'tokens'].includes(objective) ||
+    !(constraints.minQuality >= 0 && constraints.minQuality <= 1)
+  )
+    return { index: -1, reason: 'infeasible' };
+  let best = viable(baseline, baseline, constraints) ? baseline : undefined;
+  let index = -1;
+  candidates.forEach((s, i) => {
+    if (
+      valid(s) &&
+      viable(s, baseline, constraints) &&
+      better(s, best, objective)
+    ) {
+      best = s;
+      index = i;
+    }
+  });
+  return {
+    index,
+    reason: index >= 0 ? 'improved' : best ? 'unchanged' : 'infeasible',
+  };
 }
 
 function exercised(strategy: AxExecutionStrategy, rows: Observation[]) {
@@ -317,6 +363,25 @@ export async function axOptimizeExecution<
       (options.paths && !options.paths.includes(routing.path)))
   )
     throw new Error('Invalid decision routing path');
+  const skip = options.rewrites?.skipDistiller;
+  if (
+    skip &&
+    (skip.stateless !== true ||
+      !logical.canSkipDistiller ||
+      nodes.get('root/distiller')?.pinned ||
+      c.requiredPaths?.includes('root/distiller') ||
+      (options.paths && !options.paths.includes('root/distiller')))
+  )
+    throw new Error('Cannot skip distiller');
+  const modes = [...new Set(options.contextModes)];
+  if (
+    modes.length &&
+    (logical.kind !== 'agent' ||
+      logical.contextPinned ||
+      !options.decisionModel ||
+      modes.some((m) => m !== 'preload' && m !== 'rank'))
+  )
+    throw new Error('Invalid agent context mode');
   const specialize = options.specialize;
   const minSupport = specialize?.minSupport ?? 2;
   const maxDemos = specialize?.maxDemos ?? 4;
@@ -388,7 +453,8 @@ export async function axOptimizeExecution<
     example: AxExecutionExample<I, O>
   ) => {
     abortSignal?.throwIfAborted();
-    const instance = options.createProgram?.() ?? program;
+    const instance =
+      options.createProgram?.(structuredClone(example.input)) ?? program;
     if (options.createProgram) {
       if (fresh.has(instance))
         throw new Error('Expected a fresh evaluation program');
@@ -533,6 +599,32 @@ export async function axOptimizeExecution<
       options.paths
     );
   });
+  // Rotate through eligible stage configurations before spending the
+  // remaining budget on combinations of model assignments.
+  for (const skipDistiller of skip ? [false, true] : [false]) {
+    for (const context of [undefined, ...modes]) {
+      if (!skipDistiller && !context) continue;
+      const variant = {
+        ...(skipDistiller && { skipDistiller: true as const }),
+        ...(context && { context }),
+      };
+      const eligible = new Map(nodes);
+      if (skipDistiller) eligible.delete('root/distiller');
+      iterators.push(
+        (function* (): Generator<AxExecutionStrategy> {
+          yield { ...original(), ...variant };
+          for (const assignment of assignments(
+            eligible,
+            { kind: 'original' },
+            Object.keys(options.models ?? {}),
+            [],
+            options.paths
+          ))
+            yield { ...assignment, ...variant };
+        })()
+      );
+    }
+  }
   if (routing)
     iterators.unshift(
       (function* (): Generator<AxExecutionStrategy> {
@@ -626,11 +718,9 @@ export async function axOptimizeExecution<
           (v) => v > router.threshold && v <= router.max
         );
     }
-    if (
-      coverage &&
-      viable(selected, base, c) &&
-      (!viable(base, base, c) || better(selected, base, objective))
-    ) {
+    const decision = axSelectExecution(base, [selected], objective, c);
+    report.validationReason = coverage ? decision.reason : 'unobserved path';
+    if (coverage && decision.index === 0) {
       report.status = 'recommended';
       report.plan = best.plan;
       if (
@@ -642,6 +732,7 @@ export async function axOptimizeExecution<
     }
   } catch {
     abortSignal?.throwIfAborted();
+    report.validationReason = 'evaluation failed';
   }
   report.evaluations = evaluations;
   return report;

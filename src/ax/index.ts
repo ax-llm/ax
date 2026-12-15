@@ -1216,6 +1216,7 @@ import {
   type AxExecutionOptimizationResult,
   type AxExecutionScore,
   axOptimizeExecution,
+  axSelectExecution,
 } from './flow/optimization.js';
 import type {
   AxFlowable,
@@ -2801,6 +2802,7 @@ export {
   axRuntimePrimitives,
   axScenarios,
   axScoreProvidersForRequest,
+  axSelectExecution,
   axSelectOptimalProvider,
   axSerializeOptimizedProgram,
   axShouldUseGeminiLiveAudio,

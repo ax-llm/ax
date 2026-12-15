@@ -27,6 +27,14 @@ A Boolean output alone does not opt an AxAgent into Jev. In TypeScript, set
 and you want Jev to make that decision. Forward-time model settings stay with
 the primary service. Configure a different service on its own stage.
 
+For discovery-heavy tasks in TypeScript, pass one optional service as
+`decisionOptions: { ai: selector }` on `agent(...)`. Either a Typesafe/Jev
+service or an OpenAI Decisions service can select initial skills, memories,
+namespace indexes and callable docs once per forward. Luna still writes code and answers.
+The option is independent of `responderOptions` and `axGlobals.decisionModel`.
+Omit it for self-contained tasks to avoid an extra call.
+See the [runnable example](https://github.com/ax-llm/ax/blob/main/src/examples/typescript/long-agents/context-selection.ts).
+
 - Supply the original notice, including exceptions and negations, when the responder needs to interpret wording. Calculate sums and counts in code.
 - If a decision gates a write, make and enforce that decision in the application before dispatch. A final responder cannot undo an earlier action.
 - When the TypeScript executor reaches `maxTurns` without finishing, handle `AxAgentTurnLimitError`. Inspect `getState()` and check any external effects before resuming. An incomplete run gives no clearance to proceed.
@@ -291,7 +299,7 @@ Rules:
 - `selectionCriteria` is optional but useful in discovery mode; it tells the actor when to choose that module.
 - The group's `namespace`, `title`, `selectionCriteria`, and `description` show up in `discover(...)` module docs.
 - `relevanceRanking` (default ON — set `false` to opt out): a deterministic local ranker that injects an advisory `### Likely Relevant` shortlist into the executor turn (dynamic, non-cached field — the cached prompt stays byte-stable). Enabled by default after its A/B gate passed on both small and frontier models and implemented in the generated language ports through AxIR Core. Details in `ax-agent-memory-skills`; outcomes observable via the `relevance_ranking` context event (`ax-agent-observability`).
-- TypeScript can rerank these hints with `agent(signature, { decisionModel, ... })`. Pass one decision service explicitly. Without it, ranking stays local. The model sees bounded task text, module and skill descriptions and memory previews. A second pass can rank tools inside chosen modules. Hints never grant access or execute a tool. Set `relevanceRanking: false` to disable both passes.
+- TypeScript can rerank these hints with `agent(signature, { decisionOptions: { ai: decisionModel, mode: 'rank' } })`. Pass one decision service explicitly. Without it, ranking stays local. The model sees bounded task text, module and skill descriptions and memory previews. A second pass can rank tools inside chosen modules. Hints never grant access or execute a tool. Set `relevanceRanking: false` to disable both passes.
 - Add `alwaysInclude: true` to a group when discovery mode is on but the actor should always see that group's full callable definitions inline in the prompt.
 - Keep `functions: [...]` either flat or grouped. Runtime validation rejects mixed plain function entries and group objects.
 - In flat mode, pass `fn(...)` tools and child agents directly.

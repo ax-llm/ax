@@ -5,6 +5,7 @@ import { optimize } from '../dsp/optimize.js';
 import { ax } from '../dsp/template.js';
 import { axApplyExecutionPlan, axLogicalPlan } from './executionPlan.js';
 import { flow } from './flow.js';
+import { axSelectExecution } from './optimization.js';
 import type { AxFlowRunReport } from './types.js';
 
 function model(
@@ -59,6 +60,38 @@ function options() {
 }
 
 describe('automatic execution optimization', () => {
+  it('rejects cheaper scores with missing prices, unequal coverage or a quality regression', () => {
+    const base = { cases: 4, cost: 1, tokens: 24, p95Ms: 90, quality: 1 };
+    const limits = {
+      minQuality: 0.9,
+      maxQualityRegression: 0,
+      maxLatencyMs: 100,
+    };
+    expect(
+      axSelectExecution(
+        base,
+        [
+          { ...base, cost: 0.1, quality: 0.92 },
+          { ...base, cost: undefined },
+          { ...base, cost: 0.4, cases: 2 },
+          { ...base, cost: 0.65 },
+        ],
+        'cost',
+        limits
+      )
+    ).toEqual({ index: 3, reason: 'improved' });
+    expect(
+      axSelectExecution(
+        base,
+        [{ ...base, cost: 0.001, p95Ms: 120 }],
+        'cost',
+        limits
+      )
+    ).toEqual({ index: -1, reason: 'unchanged' });
+    expect(
+      axSelectExecution(base, [], 'tokens', { ...limits, maxCost: 0.5 })
+    ).toEqual({ index: -1, reason: 'infeasible' });
+  });
   it('evaluates combinations, serializes an approved plan, preserves defaults and enforces the budget', async () => {
     const source = flow({ signature: 'question:string -> answer:string' })
       .node('one', 'question:string -> answer:string')
@@ -376,6 +409,44 @@ function stageReply(_: string, system: string) {
 }
 
 describe('agent execution policies', () => {
+  it('skips an unneeded distiller only on explicitly stateless tasks', async () => {
+    const source = () =>
+      agent('question:string -> answer:string', { directResponse: 'off' });
+    const ai = model('primary', 20, stageReply);
+    const opts = {
+      ...options(),
+      ai: ai.ai,
+      createProgram: source,
+      rewrites: { skipDistiller: { stateless: true as const } },
+    };
+    const result = await optimize(source(), opts);
+    expect(result.plan?.physical.default.skipDistiller).toBe(true);
+    expect(result.validation?.selected?.tokens).toBe(40);
+    expect(() =>
+      axApplyExecutionPlan(source(), result.plan!, {
+        ...opts,
+        rewrites: undefined,
+      })
+    ).toThrow(/skip distiller/);
+    const events: string[] = [];
+    for await (const _ of axApplyExecutionPlan(
+      source(),
+      result.plan!,
+      opts
+    ).streamingForward(
+      ai.ai,
+      { question: 'new' },
+      { onProgress: (e) => events.push(`${e.path} ${e.status}`) }
+    )) {
+    }
+    expect(events).toContain('root/distiller skipped');
+    await expect(
+      optimize(source(), {
+        ...opts,
+        constraints: { ...opts.constraints, requiredPaths: ['root/distiller'] },
+      })
+    ).rejects.toThrow(/skip distiller/);
+  });
   it('marks stage-local services and model keys as pinned', () => {
     const source = agent('question:string -> answer:string', {
       contextOptions: { model: 'internal' },

@@ -210,6 +210,10 @@ public final class AxFlow implements AxProgram {
     return this;
   }
 
+  public static Map<String, Object> selectExecution(Map<String, Object> baseline, List<?> candidates, String objective, Map<String, Object> constraints) {
+    return Core.asMap(Core._flow_select_execution(baseline, candidates, objective, constraints));
+  }
+
   public Map<String, Object> getPlan() {
     return Core.asMap(Core._flow_plan(state));
   }

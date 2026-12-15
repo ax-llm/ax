@@ -381,3 +381,17 @@ export function renderRelevanceHintsMarkdown(
   if (sections.length === 0) return undefined;
   return sections.join('\n');
 }
+
+/** Use the same prompt-visible task text for ranking and optional selection. */
+export function contextTask(values: Readonly<Record<string, unknown>>): string {
+  return Object.entries(values)
+    .filter(
+      ([key, value]) =>
+        typeof value === 'string' &&
+        key !== 'distilledContextSummary' &&
+        key !== 'contextMetadata' &&
+        key !== 'memories'
+    )
+    .map(([, value]) => value)
+    .join(' ');
+}
