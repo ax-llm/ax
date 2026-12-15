@@ -104100,6 +104100,7 @@ func _agent_context_apply(args ...Value) (Value, error) {
 	var v_policy Value
 	var v_recall Value
 	var v_render Value
+	var v_resolved Value
 	var v_results Value
 	var v_search Value
 	var v_search_memories Value
@@ -104108,7 +104109,6 @@ func _agent_context_apply(args ...Value) (Value, error) {
 	var v_skill_ids Value
 	var v_skill_queries Value
 	var v_skills Value
-	var v_source Value
 	var v_text Value
 	var v_tool_ids Value
 	var v_tools Value
@@ -104176,6 +104176,7 @@ func _agent_context_apply(args ...Value) (Value, error) {
 	_ = v_policy
 	_ = v_recall
 	_ = v_render
+	_ = v_resolved
 	_ = v_results
 	_ = v_search
 	_ = v_search_memories
@@ -104184,7 +104185,6 @@ func _agent_context_apply(args ...Value) (Value, error) {
 	_ = v_skill_ids
 	_ = v_skill_queries
 	_ = v_skills
-	_ = v_source
 	_ = v_text
 	_ = v_tool_ids
 	_ = v_tools
@@ -104229,13 +104229,13 @@ func _agent_context_apply(args ...Value) (Value, error) {
 	v_facts = MutableArray()
 	v_want_guides = _core_truthy(v_skill_queries)
 	if coreTruthy(v_want_guides) {
-		v_source = coreGet(v_state, "skills_catalog", v_empty)
+		v_normalized = MutableArray()
 		if coreTruthy(v_host_skills) {
-			v_source = _core_agent_skill_search(v_state, v_skill_queries)
+			v_resolved = _core_agent_skill_search(v_state, v_skill_queries)
+			{ v, err := _agent_merge_skill_results(v_empty, v_resolved); if err != nil { return nil, err }; v_normalized = v }
 		} else {
-		// empty
+			v_normalized = coreGet(v_state, "skills_catalog", v_empty)
 		}
-		{ v, err := _agent_merge_skill_results(v_empty, v_source); if err != nil { return nil, err }; v_normalized = v }
 		{ v, err := _agent_merge_skill_results(v_existing, v_distiller); if err != nil { return nil, err }; v_already = v }
 		{ v, err := _agent_context_matches(v_normalized, v_skills, v_already, v_skill_ids, v_budget); if err != nil { return nil, err }; v_guides = v }
 	} else {
@@ -104467,9 +104467,13 @@ func _agent_select_context(args ...Value) (Value, error) {
 	} else {
 	// empty
 	}
-	v_search = coreGet(v_base, "onSkillsSearch", nil)
+	v_search = coreGet(v_base, "skillSearchResults", nil)
+	v_search = coreGet(v_base, "skill_search_results", v_search)
+	v_search = coreGet(v_base, "onSkillsSearch", v_search)
 	v_search = coreGet(v_base, "on_skills_search", v_search)
-	v_recall = coreGet(v_base, "onMemoriesSearch", nil)
+	v_recall = coreGet(v_base, "memorySearchResults", nil)
+	v_recall = coreGet(v_base, "memory_search_results", v_recall)
+	v_recall = coreGet(v_base, "onMemoriesSearch", v_recall)
 	v_recall = coreGet(v_base, "on_memories_search", v_recall)
 	v_host_skills = _core_is_not_none(v_search)
 	v_host_memories = _core_is_not_none(v_recall)

@@ -12574,9 +12574,15 @@ module @ax.agent version "0.1" {
       %facts = core.list
       %want_guides = core.call intrinsic.truthy(%skill_queries)
       core.if %want_guides {
-        %source = core.get %state["skills_catalog"] default %empty
-        core.if %host_skills { %source = core.call intrinsic.agent.skill_search(%state, %skill_queries) }
-        %normalized = core.call @agent_merge_skill_results(%empty, %source)
+        // Catalog rows are already normalized and may contain only metadata.
+        // Resolve host-owned rows before validating required guide content.
+        %normalized = core.list
+        core.if %host_skills {
+          %resolved = core.call intrinsic.agent.skill_search(%state, %skill_queries)
+          %normalized = core.call @agent_merge_skill_results(%empty, %resolved)
+        } else {
+          %normalized = core.get %state["skills_catalog"] default %empty
+        }
         %already = core.call @agent_merge_skill_results(%existing, %distiller)
         %guides = core.call @agent_context_matches(%normalized, %skills, %already, %skill_ids, %budget)
       }
@@ -12701,9 +12707,13 @@ module @ax.agent version "0.1" {
       %task = core.call intrinsic.string.slice(%trimmed, 0, 1600)
       %blank = core.call intrinsic.eq(%task, "")
       core.if %blank { core.return %state }
-      %search = core.get %base["onSkillsSearch"] default null
+      %search = core.get %base["skillSearchResults"] default null
+      %search = core.get %base["skill_search_results"] default %search
+      %search = core.get %base["onSkillsSearch"] default %search
       %search = core.get %base["on_skills_search"] default %search
-      %recall = core.get %base["onMemoriesSearch"] default null
+      %recall = core.get %base["memorySearchResults"] default null
+      %recall = core.get %base["memory_search_results"] default %recall
+      %recall = core.get %base["onMemoriesSearch"] default %recall
       %recall = core.get %base["on_memories_search"] default %recall
       %host_skills = core.call intrinsic.is_not_none(%search)
       %host_memories = core.call intrinsic.is_not_none(%recall)

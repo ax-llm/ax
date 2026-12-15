@@ -1192,6 +1192,34 @@ const cases: Record<string, Case> = {
       },
     ])
   ),
+  'agent-context-selection-host-guide': {
+    kind: 'agent_forward',
+    options: {
+      directResponse: 'off',
+      skillsCatalog: [
+        { id: 'refund', name: 'Refund guide', description: 'Current terms' },
+      ],
+      skillSearchResults: {
+        refund: [
+          {
+            id: 'refund',
+            name: 'Refund guide',
+            content: 'Resolve with the current settlement policy.',
+          },
+          {
+            id: 'other',
+            name: 'Other guide',
+            content: 'Unrequested guide must stay out.',
+          },
+        ],
+      },
+    },
+    features: { functions: false, streaming: false, structured_outputs: false },
+    decision_responses: [{ content: 'Needs Context: true\nUse 0: true' }],
+    responses: [...baseActors(), { content: 'Answer: Refunds take 30 days.' }],
+    runtime_script: baseRuntime(),
+    first_requests: true,
+  },
   'agent-context-selection': {
     kind: 'agent_forward',
     options: {

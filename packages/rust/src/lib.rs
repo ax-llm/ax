@@ -142781,6 +142781,7 @@ fn _agent_context_apply(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_policy = CoreValue::Null;
     let mut v_recall = CoreValue::Null;
     let mut v_render = CoreValue::Null;
+    let mut v_resolved = CoreValue::Null;
     let mut v_results = CoreValue::Null;
     let mut v_search = CoreValue::Null;
     let mut v_search_memories = CoreValue::Null;
@@ -142789,7 +142790,6 @@ fn _agent_context_apply(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     let mut v_skill_ids = CoreValue::Null;
     let mut v_skill_queries = CoreValue::Null;
     let mut v_skills = CoreValue::Null;
-    let mut v_source = CoreValue::Null;
     let mut v_text = CoreValue::Null;
     let mut v_tool_ids = CoreValue::Null;
     let mut v_tools = CoreValue::Null;
@@ -142848,15 +142848,17 @@ fn _agent_context_apply(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     v_facts = CoreValue::new_list();
     v_want_guides = core_truthy_value(&[v_skill_queries.clone()])?;
     if core_truthy(&v_want_guides) {
-        v_source = core_get(
-            &v_state,
-            &CoreValue::from("skills_catalog"),
-            v_empty.clone(),
-        );
+        v_normalized = CoreValue::new_list();
         if core_truthy(&v_host_skills) {
-            v_source = core_agent_skill_search(&[v_state.clone(), v_skill_queries.clone()])?;
+            v_resolved = core_agent_skill_search(&[v_state.clone(), v_skill_queries.clone()])?;
+            v_normalized = _agent_merge_skill_results(&[v_empty.clone(), v_resolved.clone()])?;
+        } else {
+            v_normalized = core_get(
+                &v_state,
+                &CoreValue::from("skills_catalog"),
+                v_empty.clone(),
+            );
         }
-        v_normalized = _agent_merge_skill_results(&[v_empty.clone(), v_source.clone()])?;
         v_already = _agent_merge_skill_results(&[v_existing.clone(), v_distiller.clone()])?;
         v_guides = _agent_context_matches(&[
             v_normalized.clone(),
@@ -143168,7 +143170,21 @@ fn _agent_select_context(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     if core_truthy(&v_blank) {
         return Ok(v_state.clone());
     }
-    v_search = core_get(&v_base, &CoreValue::from("onSkillsSearch"), CoreValue::Null);
+    v_search = core_get(
+        &v_base,
+        &CoreValue::from("skillSearchResults"),
+        CoreValue::Null,
+    );
+    v_search = core_get(
+        &v_base,
+        &CoreValue::from("skill_search_results"),
+        v_search.clone(),
+    );
+    v_search = core_get(
+        &v_base,
+        &CoreValue::from("onSkillsSearch"),
+        v_search.clone(),
+    );
     v_search = core_get(
         &v_base,
         &CoreValue::from("on_skills_search"),
@@ -143176,8 +143192,18 @@ fn _agent_select_context(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     );
     v_recall = core_get(
         &v_base,
-        &CoreValue::from("onMemoriesSearch"),
+        &CoreValue::from("memorySearchResults"),
         CoreValue::Null,
+    );
+    v_recall = core_get(
+        &v_base,
+        &CoreValue::from("memory_search_results"),
+        v_recall.clone(),
+    );
+    v_recall = core_get(
+        &v_base,
+        &CoreValue::from("onMemoriesSearch"),
+        v_recall.clone(),
     );
     v_recall = core_get(
         &v_base,

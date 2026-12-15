@@ -14841,12 +14841,12 @@ def _agent_context_apply(state: Any, chosen: Any, event: Any, task: str, host_sk
     facts = []
     want_guides = _core_truthy(skill_queries)
     if want_guides:
-        source = _core_get(state, "skills_catalog", empty)
+        normalized = []
         if host_skills:
-            source = _core_agent_skill_search(state, skill_queries)
+            resolved = _core_agent_skill_search(state, skill_queries)
+            normalized = _agent_merge_skill_results(empty, resolved)
         else:
-            pass
-        normalized = _agent_merge_skill_results(empty, source)
+            normalized = _core_get(state, "skills_catalog", empty)
         already = _agent_merge_skill_results(existing, distiller)
         guides = _agent_context_matches(normalized, skills, already, skill_ids, budget)
     else:
@@ -14983,9 +14983,13 @@ def _agent_select_context(state: Any, values: Any, options: Any) -> Any:
         return state
     else:
         pass
-    search = _core_get(base, "onSkillsSearch", None)
+    search = _core_get(base, "skillSearchResults", None)
+    search = _core_get(base, "skill_search_results", search)
+    search = _core_get(base, "onSkillsSearch", search)
     search = _core_get(base, "on_skills_search", search)
-    recall = _core_get(base, "onMemoriesSearch", None)
+    recall = _core_get(base, "memorySearchResults", None)
+    recall = _core_get(base, "memory_search_results", recall)
+    recall = _core_get(base, "onMemoriesSearch", recall)
     recall = _core_get(base, "on_memories_search", recall)
     host_skills = _core_is_not_none(search)
     host_memories = _core_is_not_none(recall)

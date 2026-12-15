@@ -51678,11 +51678,14 @@ Value Core::_agent_context_apply(Value state, Value chosen, Value event, Value t
   Value facts = Value::array();
   Value want_guides = Core::truthy_value(skill_queries);
   if (Core::truthy(want_guides)) {
-    Value source = Core::get(state, Value("skills_catalog"), empty);
+    Value normalized = Value::array();
     if (Core::truthy(host_skills)) {
-      source = Core::agent_skill_search(state, skill_queries);
+      Value resolved = Core::agent_skill_search(state, skill_queries);
+      normalized = Core::_agent_merge_skill_results(empty, resolved);
     }
-    Value normalized = Core::_agent_merge_skill_results(empty, source);
+    if (!Core::truthy(host_skills)) {
+      normalized = Core::get(state, Value("skills_catalog"), empty);
+    }
     Value already = Core::_agent_merge_skill_results(existing, distiller);
     guides = Core::_agent_context_matches(normalized, skills, already, skill_ids, budget);
   }
@@ -51812,9 +51815,13 @@ Value Core::_agent_select_context(Value state, Value values, Value options) {
   if (Core::truthy(blank)) {
     return state;
   }
-  Value search = Core::get(base, Value("onSkillsSearch"), Value());
+  Value search = Core::get(base, Value("skillSearchResults"), Value());
+  search = Core::get(base, Value("skill_search_results"), search);
+  search = Core::get(base, Value("onSkillsSearch"), search);
   search = Core::get(base, Value("on_skills_search"), search);
-  Value recall = Core::get(base, Value("onMemoriesSearch"), Value());
+  Value recall = Core::get(base, Value("memorySearchResults"), Value());
+  recall = Core::get(base, Value("memory_search_results"), recall);
+  recall = Core::get(base, Value("onMemoriesSearch"), recall);
   recall = Core::get(base, Value("on_memories_search"), recall);
   Value host_skills = Core::is_not_none(search);
   Value host_memories = Core::is_not_none(recall);

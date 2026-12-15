@@ -49871,11 +49871,14 @@ final class Core {
     Object facts = new java.util.ArrayList<Object>();
     Object want_guides = Core.truthyValue(skill_queries);
     if (Core.truthy(want_guides)) {
-      Object source = Core.get(state, "skills_catalog", empty);
+      Object normalized = new java.util.ArrayList<Object>();
       if (Core.truthy(host_skills)) {
-        source = Core.agentSkillSearch(state, skill_queries);
+        Object resolved = Core.agentSkillSearch(state, skill_queries);
+        normalized = Core._agent_merge_skill_results(empty, resolved);
       }
-      Object normalized = Core._agent_merge_skill_results(empty, source);
+      if (!Core.truthy(host_skills)) {
+        normalized = Core.get(state, "skills_catalog", empty);
+      }
       Object already = Core._agent_merge_skill_results(existing, distiller);
       guides = Core._agent_context_matches(normalized, skills, already, skill_ids, budget);
     }
@@ -50005,9 +50008,13 @@ final class Core {
     if (Core.truthy(blank)) {
       return state;
     }
-    Object search = Core.get(base, "onSkillsSearch", null);
+    Object search = Core.get(base, "skillSearchResults", null);
+    search = Core.get(base, "skill_search_results", search);
+    search = Core.get(base, "onSkillsSearch", search);
     search = Core.get(base, "on_skills_search", search);
-    Object recall = Core.get(base, "onMemoriesSearch", null);
+    Object recall = Core.get(base, "memorySearchResults", null);
+    recall = Core.get(base, "memory_search_results", recall);
+    recall = Core.get(base, "onMemoriesSearch", recall);
     recall = Core.get(base, "on_memories_search", recall);
     Object host_skills = Core.isNotNone(search);
     Object host_memories = Core.isNotNone(recall);

@@ -4,8 +4,8 @@
   "emitted_functions": 1235,
   "files": {
     "axllm/agent.py": {
-      "emitted_lines": 15975,
-      "total_lines": 19011
+      "emitted_lines": 15979,
+      "total_lines": 19015
     },
     "axllm/ai.py": {
       "emitted_lines": 17500,
