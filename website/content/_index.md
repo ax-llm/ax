@@ -294,7 +294,7 @@ description: "Build AI features and agents in your app with typed model calls, w
   <p>A workflow connects an AI task to the rest of your app. AI finds the order number in a message. Your store checks the delivery date. Your code checks what the return policy allows.</p>
 </div>
 {{< flow-result >}}
-<p id="flows-as-diagrams" class="return-more">Prefer to draw the steps? <a href="/building-blocks/workflows/examples/#diagrams">See how Ax runs a Mermaid diagram →</a></p>
+<p id="flows-as-diagrams" class="return-more">You can also <a href="/building-blocks/workflows/#code">write a workflow as a Mermaid diagram</a>. Try a bigger example that <a href="/building-blocks/workflows/#delivery">checks stock and delivery at the same time →</a></p>
 </section>
 
 <section class="home-section home-agent-section home-chapter-start" data-home-foundation="rlm" aria-labelledby="agents-that-work">

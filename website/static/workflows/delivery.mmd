@@ -1,0 +1,12 @@
+flowchart TD
+  %%ax read: message -> product, deadline
+  %%ax stock: product, inventory -> availability
+  %%ax shipping: deadline, estimate -> timing "Compare delivery with the deadline"
+  %%ax check: availability, timing -> ready:class "yes, no" "In stock and on time?"
+  %%ax offer: product, timing -> reply
+  %%ax review: product, availability, timing -> note
+
+  read[Read request] --> stock[Check stock] & shipping[Check delivery]
+  stock & shipping --> check{ready}
+  check -->|yes| offer[Draft an offer]
+  check -->|no| review[Write a review note]
