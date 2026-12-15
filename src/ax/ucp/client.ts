@@ -7,6 +7,7 @@ import type {
   AxMCPJSONRPCResponse,
   AxMCPToolCallResult,
 } from '../mcp/types.js';
+import { normalizeNamespace } from '../mcp/util/namespace.js';
 import { fetchWithSSRFProtection } from '../mcp/util/ssrf.js';
 import { randomUUID } from '../util/crypto.js';
 import { AxUCPSchemaValidator } from './schema.js';
@@ -116,13 +117,8 @@ export class AxUCPClient {
   }
 
   getNamespace(): string {
-    const value = this.options.namespace ?? 'ucp';
-    return (
-      value
-        .trim()
-        .replace(/[^a-zA-Z0-9_]+/g, '_')
-        .replace(/^_+|_+$/g, '') || 'ucp'
-    );
+    const candidate = this.options.namespace ?? 'ucp';
+    return normalizeNamespace(candidate) || 'ucp';
   }
 
   getEvaluationMode(): 'live' | 'replay' | 'sandbox' {

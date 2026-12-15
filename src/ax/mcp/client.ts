@@ -82,6 +82,7 @@ import {
   type AxMCPToolsListResult,
   axMCPToolInputSchemaToFunctionSchema,
 } from './types.js';
+import { normalizeNamespace } from './util/namespace.js';
 import {
   AxMCPParamHeaderSchemaError,
   axMCPBuildParamHeaders,
@@ -670,11 +671,7 @@ export class AxMCPClient {
 
   getNamespace(): string {
     const candidate = this.options.namespace ?? this.serverInfo?.name ?? 'mcp';
-    const normalized = candidate
-      .trim()
-      .replace(/[^a-zA-Z0-9_]+/g, '_')
-      .replace(/^_+|_+$/g, '');
-    return normalized || 'mcp';
+    return normalizeNamespace(candidate) || 'mcp';
   }
 
   getTools(): readonly AxMCPTool[] {

@@ -216,13 +216,13 @@ function parseIPv6(host: string): bigint | undefined {
 }
 
 function expandIPv6(host: string): number[] | undefined {
-  const ipv4Match = host.match(/(.+):(\d+\.\d+\.\d+\.\d+)$/);
+  const lastColon = host.lastIndexOf(':');
   let working = host;
   let ipv4Segments: number[] = [];
-  if (ipv4Match) {
-    const ipv4 = parseIPv4(ipv4Match[2]!);
+  if (lastColon > 0 && host.includes('.', lastColon + 1)) {
+    const ipv4 = parseIPv4(host.slice(lastColon + 1));
     if (!ipv4) return;
-    working = ipv4Match[1]!;
+    working = host.slice(0, lastColon);
     ipv4Segments = [(ipv4[0] << 8) + ipv4[1], (ipv4[2] << 8) + ipv4[3]];
   }
 

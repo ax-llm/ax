@@ -11,6 +11,14 @@ describe('templateEngine', () => {
     expect(rendered).toBe('hello world');
   });
 
+  it('keeps malformed text around a valid tag and ignores an unfinished tail', () => {
+    const prefix = '{{}} {{unfinished} ';
+    const tail = '{{'.repeat(10000);
+    expect(
+      renderTemplateContent(`${prefix}{{ name }}${tail}`, { name: 'ok' })
+    ).toBe(`${prefix}ok${tail}`);
+  });
+
   it('throws on missing variables', () => {
     expect(() =>
       renderTemplateContent('hello {{ name }}', {

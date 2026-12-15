@@ -23,7 +23,6 @@ type ParseResult = {
   terminator?: 'else' | '/if';
 };
 
-const TAG_PATTERN = /{{\s*([^}]+?)\s*}}/g;
 const IDENTIFIER_PATTERN =
   /^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*$/;
 const STRING_EQUALITY_PATTERN =
@@ -48,12 +47,15 @@ function tokenize(template: string): readonly Token[] {
   const tokens: Token[] = [];
 
   let lastIndex = 0;
-  TAG_PATTERN.lastIndex = 0;
-
-  let match = TAG_PATTERN.exec(template);
-  while (match) {
-    const [raw, expression] = match;
-    const start = match.index;
+  // Scan each candidate once, including malformed or unfinished tags.
+  let cursor = 0;
+  while (cursor < template.length) {
+    const start = template.indexOf('{{', cursor);
+    if (start === -1) break;
+    const end = template.indexOf('}', start + 2);
+    if (end === -1) break;
+    cursor = end + 1;
+    if (end === start + 2 || template[cursor] !== '}') continue;
 
     if (start > lastIndex) {
       tokens.push({
@@ -64,12 +66,12 @@ function tokenize(template: string): readonly Token[] {
 
     tokens.push({
       type: 'tag',
-      value: expression.trim(),
+      value: template.slice(start + 2, end).trim(),
       index: start,
     });
 
-    lastIndex = start + raw.length;
-    match = TAG_PATTERN.exec(template);
+    lastIndex = end + 2;
+    cursor = lastIndex;
   }
 
   if (lastIndex < template.length) {
