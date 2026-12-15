@@ -6,14 +6,14 @@
       "type": "archive",
       "description": "Use when writing C++ code with `axllm` for using the generated Ax package, factory functions, package docs, examples, and API reference.",
       "url": "ax-cpp-llm/skill.tar.gz",
-      "digest": "sha256:9b681cef1e9ac775a6c026a4eda23f044a64e10538ab9fcaafa932a52c14291c"
+      "digest": "sha256:f32a9b629a6d24d54cfd25cdc72d1d2111df36f7c3f44d74bb10b3915dd0619c"
     },
     {
       "name": "ax-cpp-ai",
       "type": "skill-md",
       "description": "Use when writing C++ code with `axllm` for named deployment profiles, generic provider clients, model selection, OpenAI-compatible calls, Responses, Gemini, Anthropic, routers, and balancers.",
       "url": "ax-cpp-ai/SKILL.md",
-      "digest": "sha256:e529eb78a1d32965c7cb87f8f185260eff9b50deae3e44144654e7c3c1d11678"
+      "digest": "sha256:c3611773dda2d32494d3249a529f46c979ad4a14bfdf0f764a7c13cd1c9a6aab"
     },
     {
       "name": "ax-cpp-typesafe",
@@ -27,7 +27,7 @@
       "type": "skill-md",
       "description": "Use when writing C++ code with `axllm` for audio input/output, OpenAI Responses audio mapping, realtime event folding, and generated package audio examples.",
       "url": "ax-cpp-audio/SKILL.md",
-      "digest": "sha256:2c9b0688892acf5eb7d2accc2701ed104bd55a75f187e7a5c887a501e8061e1f"
+      "digest": "sha256:32ee1ea3feeead0befff95203699199bd794eee5e8c1e3c9865fe69c5ad7c651"
     },
     {
       "name": "ax-cpp-signature",

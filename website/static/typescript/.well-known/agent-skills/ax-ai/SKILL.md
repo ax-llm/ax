@@ -415,15 +415,13 @@ Use `ai.transcribe(...)` for batch speech-to-text and `ai.speak(...)` for batch 
 ```typescript
 const transcript = await llm.transcribe({
   audio: { data: base64Wav, format: 'wav' },
-  model: 'gpt-4o-mini-transcribe',
+  model: 'gpt-transcribe',
   language: 'en',
 });
 
 const speech = await llm.speak({
   text: transcript.text,
-  model: 'gpt-4o-mini-tts',
   voice: 'alloy',
-  format: 'mp3',
 });
 
 console.log(transcript.text);
@@ -958,11 +956,17 @@ when `embedType` is configured, since Vertex ignores one for this model. Put
 task instructions in the text itself, e.g. `task: search result | query: {content}`. Other embedding models keep the
 regional `:predict` endpoint.
 
-The generated Python, Java, C++, Go, and Rust clients accept the same
-`projectId` / `project_id`, `region`, and optional `endpointId` / `endpoint_id`
-options. In generated clients, `apiKey` / `api_key` is a caller-supplied bearer
-access token (or `GOOGLE_VERTEX_ACCESS_TOKEN`); ADC discovery and automatic
-token refresh remain host-owned. An explicit `baseUrl` / `base_url` always wins.
+Gemini on Vertex defaults to OAuth bearer authentication. For a Google Cloud
+API key, set `vertexAuth: 'api-key'` and pass the key as `apiKey` with
+`projectId` and `region`. Ax sends it in `x-goog-api-key`. For OAuth in
+TypeScript, pass a token callback using `apiKey` or supply headers through
+`credentialProvider`.
+
+The generated Python, Java, C++, Go, and Rust clients also accept
+`projectId` / `project_id`, `region`, `endpointId` / `endpoint_id`, and
+`vertexAuth` / `vertex_auth`. Set `apiKey` / `api_key` to a Google Cloud API
+key when opting in. For OAuth, ADC acquisition and refresh remain host-owned.
+An explicit `baseUrl` / `base_url` takes precedence in generated clients.
 
 ## Context Caching
 

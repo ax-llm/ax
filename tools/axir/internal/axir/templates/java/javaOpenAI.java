@@ -624,13 +624,14 @@ public class OpenAICompatibleClient extends AxBaseAI implements AxChatSession.Pr
 
   @Override public Map<String,Object> speak(Map<String,Object> request,Map<String,Object> options)throws Exception{
     AxCancellationToken cancellation=cancellation(options);if(cancellation!=null)cancellation.throwIfCancelled();
-    Map<String, Object> descriptor = Core.asMap(Core.provider_operation_descriptor(profile, "speak"));
+    Map<String, Object> callOptions = mergedOptions(options);
+    Map<String, Object> descriptor = Core.asMap(Core.provider_resolve_speak_operation(profile, request, callOptions));
     Object modelName = request.getOrDefault("model", descriptor.getOrDefault("defaultModel", model));
-    AxGlobals.checkExecution("speak", mergedOptions(options), Map.of("provider", name, "model", String.valueOf(modelName)));
+    AxGlobals.checkExecution("speak", callOptions, Map.of("provider", name, "model", String.valueOf(modelName)));
     Map<String, Object> payload = Core.asMap(Core.provider_build_speak_request(profile, request));
     String bodyKey = "multipart".equals(String.valueOf(descriptor.getOrDefault("body", "json"))) ? "data" : "json";
     boolean binary = "binary".equals(String.valueOf(descriptor.get("response")));
-    Object raw = requestJson(operationPath("speak", modelName), payload, false, bodyKey, binary, operationMethod("speak"), "speak",cancellation, mergedOptions(options));
+    Object raw = requestJson(operationPath("speak", modelName, descriptor), payload, false, bodyKey, binary, String.valueOf(descriptor.getOrDefault("method", "POST")), "speak", cancellation, callOptions);
     // As TS's axFetchJsonSpeech: a JSON body arrives parsed, and a binary one
     // as base64 with its Content-Type, which names its mime type.
     Object contentType = null;
@@ -1431,6 +1432,10 @@ public class OpenAICompatibleClient extends AxBaseAI implements AxChatSession.Pr
 
   String operationPath(String operation, Object modelName) {
     Map<String, Object> desc = Core.asMap(Core.asMap(descriptor.get("operations")).get(operation));
+    return operationPath(operation, modelName, desc);
+  }
+
+  private String operationPath(String operation, Object modelName, Map<String, Object> desc) {
     String path = String.valueOf(Core.provider_chat_operation_path(profile, String.valueOf(modelName), operation, String.valueOf(desc.getOrDefault("path", "/" + operation))));
     if (modelName != null) {
       path = path.replace("{model}", URLEncoder.encode(String.valueOf(modelName), StandardCharsets.UTF_8));

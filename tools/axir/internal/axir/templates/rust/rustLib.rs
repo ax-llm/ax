@@ -3617,25 +3617,21 @@ impl OpenAICompatibleClient {
         // Some speak endpoints (e.g. OpenAI /audio/speech) return RAW binary audio
         // rather than JSON. The operation descriptor flags this with `response:
         // "binary"`; when set, the HTTP layer base64-encodes the response bytes.
-        let speak_descriptor = core_value_to_json(&provider_operation_descriptor(&[
+        let speak_descriptor = core_value_to_json(&provider_resolve_speak_operation(&[
             CoreValue::from(profile.as_str()),
-            CoreValue::from("speak"),
+            core_value_from_json(&request),
+            core_value_from_json(&self.options),
         ])?);
         let binary = speak_descriptor.get("response").and_then(Value::as_str) == Some("binary");
-        let raw = match profile.as_str() {
-            "google-gemini" => {
-                let model = string_at(&request, "model")
-                    .or_else(|| string_at(&speak_descriptor, "defaultModel"))
-                    .unwrap_or_else(|| self.model.clone());
-                let path = format!(
-                    "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-                );
-                self.post_json(&path, body, binary, "speak")?
-            }
-            "grok" => self.post_json("/tts", body, binary, "speak")?,
-            "mistral" => self.post_json("/audio/speech", body, binary, "speak")?,
-            _ => self.post_json("/audio/speech", body, binary, "speak")?,
+        let path = if profile == "google-gemini" {
+            let model = string_at(&request, "model")
+                .or_else(|| string_at(&speak_descriptor, "defaultModel"))
+                .unwrap_or_else(|| self.model.clone());
+            format!("https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent")
+        } else {
+            string_at(&speak_descriptor, "path").unwrap_or_else(|| "/audio/speech".to_string())
         };
+        let raw = self.post_json(&path, body, binary, "speak")?;
         // As TS's axFetchJsonSpeech: a JSON body (by its Content-Type) is read
         // as JSON, and a binary one as base64 with its Content-Type.
         let content_type = transport_content_type(&raw);

@@ -79,7 +79,7 @@ const resolveOpenAIInputAudioFormat = (
   );
 };
 
-const resolveOpenAIOutputAudioFormat = (
+export const axResolveOpenAIOutputAudioFormat = (
   format?: AxAudioFormat
 ): AxOpenAIOutputAudioFormat => {
   const resolved = format ?? 'wav';
@@ -181,7 +181,7 @@ export const axApplyOpenAIChatAudioRequest = <TModel>(
   }
 
   const output = audio?.output;
-  const format = resolveOpenAIOutputAudioFormat(output?.format);
+  const format = axResolveOpenAIOutputAudioFormat(output?.format);
 
   return {
     ...reqValue,

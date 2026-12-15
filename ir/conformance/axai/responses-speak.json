@@ -3,29 +3,38 @@
     "data": "base64-speech",
     "format": "mp3",
     "mimeType": "audio/mpeg",
-    "transcript": "hello"
+    "transcript": "Hello."
   },
   "expected_transport_request": {
     "json": {
-      "input": "hello",
-      "model": "gpt-4o-mini-tts",
-      "response_format": "mp3",
-      "voice": "alloy"
+      "audio": {
+        "format": "mp3",
+        "voice": "alloy"
+      },
+      "modalities": ["text", "audio"],
+      "model": "gpt-audio-1.5"
     },
-    "url": "https://api.openai.com/v1/audio/speech"
+    "url": "https://api.openai.com/v1/chat/completions"
   },
   "kind": "ai_speak",
   "name": "responses-speak",
   "provider": "openai-responses",
   "request": {
-    "format": "mp3",
-    "text": "hello",
-    "voice": "alloy"
+    "text": "hello"
   },
   "transport_responses": [
     {
       "json": {
-        "data": "base64-speech"
+        "choices": [
+          {
+            "message": {
+              "audio": {
+                "data": "base64-speech",
+                "transcript": "Hello."
+              }
+            }
+          }
+        ]
       },
       "status": 200
     }

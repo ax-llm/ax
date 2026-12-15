@@ -6,14 +6,14 @@
       "type": "archive",
       "description": "Build or debug TypeScript LLM applications with @ax-llm/ax. Use for Ax providers, structured generation, signatures, agents and tools, memory, MCP, workflows, audio, and optimization.",
       "url": "ax-llm/skill.tar.gz",
-      "digest": "sha256:9cc789b6b46ab2a45cb5d06e718f2d45e72e450b61fcc71ea8094ab5092d8806"
+      "digest": "sha256:186910bfc6e4f3ac84a2828c3aacd15440fac90c4a1cbe0b6f92738fd8515cb5"
     },
     {
       "name": "ax-ai",
       "type": "archive",
       "description": "This skill helps an LLM generate correct AI provider setup and configuration code using @ax-llm/ax. Use when the user asks about ai(), providers, models, routing, adaptive balancing, presets, embeddings, batch audio with ai.transcribe() or ai.speak(), extended thinking, context caching, or mentions OpenAI/Anthropic/Google/Azure/DeepSeek/Baseten/Meta/Mistral/Cohere/Reka/Grok/Typesafe/Jev with @ax-llm/ax.",
       "url": "ax-ai/skill.tar.gz",
-      "digest": "sha256:11852dfdbdd527b03b59cd632921228baca420c1842b638b864a855027ac06e9"
+      "digest": "sha256:b9bf5d876eb7f84802a6a210d42a036715d3cb6e1c73f8ba64dd589be7106561"
     },
     {
       "name": "ax-typesafe",
@@ -27,7 +27,7 @@
       "type": "skill-md",
       "description": "This skill helps an LLM generate correct audio code with @ax-llm/ax. Use when the user asks about ai.transcribe(), ai.speak(), signature audio inputs or outputs, agent audio behavior, .chat() conversational audio, OpenAI audio or realtime models, Gemini Live native audio, Grok Voice Agent models, voices, formats, transcripts, or how audio fits with structured outputs.",
       "url": "ax-audio/SKILL.md",
-      "digest": "sha256:27cabe65e5e95d93c8d6919fc2872f74ec36e833890a3de379822c944ba62d40"
+      "digest": "sha256:13b2efd0f0da6000a4ba4440471eca11d9f29aa6613a0716ab20c4fa6f12a2c6"
     },
     {
       "name": "ax-signature",
@@ -62,7 +62,7 @@
       "type": "skill-md",
       "description": "This skill helps an LLM generate correct core AxAgent code using @ax-llm/ax. Use when the user asks about agent(), child agents, namespaced functions, discovery mode, clarification, bubbleErrors, host-side final/clarification protocol, or ordinary agent runtime behavior. For MCP clients, native runtime modules, subscriptions, tasks, or authentication use ax-mcp alongside this skill. For RLM/code-runtime work use ax-agent-rlm; for callbacks and telemetry use ax-agent-observability; for recall/memory/skill loading use ax-agent-memory-skills; for agent.optimize(...) use ax-agent-optimize.",
       "url": "ax-agent/SKILL.md",
-      "digest": "sha256:a061235d7db97236b2487dc8a8b6c7eb16f743b6b9ebf1d13782b61f58d77b37"
+      "digest": "sha256:44882c28e14caba55fd82ef601f3e5818aa69e2057618d0a067a53b362794eeb"
     },
     {
       "name": "ax-agent-rlm",

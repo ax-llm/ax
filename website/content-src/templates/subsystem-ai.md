@@ -212,6 +212,11 @@ explicit base URL takes precedence. Generated packages accept a renewable
 credential callback, leaving ADC acquisition and refresh to the host
 application.
 
+Gemini on Vertex defaults to OAuth bearer authentication. To use a Google Cloud
+API key with the same project and location, set `vertexAuth` (or `vertex_auth`
+in generated SDKs) to `api-key` and pass the key as `apiKey` or `api_key`.
+Ax sends the credential in `x-goog-api-key`.
+
 The OpenAI-compatible `vertex-ai` profile keeps unknown models conservative.
 Documented Gemini MaaS IDs prefer native schema. The exact
 `google/gemma-4-26b-a4b-it-maas` rule prefers JSON-object output, excludes native

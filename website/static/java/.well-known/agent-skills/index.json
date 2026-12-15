@@ -6,14 +6,14 @@
       "type": "archive",
       "description": "Use when writing Java code with `dev.axllm:ax` for using the generated Ax package, factory functions, package docs, examples, and API reference.",
       "url": "ax-java-llm/skill.tar.gz",
-      "digest": "sha256:6dc0b4f944a61f4b8ba0a233c5f99d2641606dcac0dcce00d0626010a3142589"
+      "digest": "sha256:bf0ad0b12d31ac40ae2190707cbe4de095a8b6d6610da18936fb887f896baca3"
     },
     {
       "name": "ax-java-ai",
       "type": "skill-md",
       "description": "Use when writing Java code with `dev.axllm:ax` for named deployment profiles, generic provider clients, model selection, OpenAI-compatible calls, Responses, Gemini, Anthropic, routers, and balancers.",
       "url": "ax-java-ai/SKILL.md",
-      "digest": "sha256:02257eb74a3de60aba48f305172d6a4d34bf0055955cf2ec69bbab1da5c1433b"
+      "digest": "sha256:6e6e6110cba5808b0fa2e3c5fb14adbb9e4f1a28fb40e853f42061591b9339ae"
     },
     {
       "name": "ax-java-typesafe",
@@ -27,7 +27,7 @@
       "type": "skill-md",
       "description": "Use when writing Java code with `dev.axllm:ax` for audio input/output, OpenAI Responses audio mapping, realtime event folding, and generated package audio examples.",
       "url": "ax-java-audio/SKILL.md",
-      "digest": "sha256:392a3be197e04bddddd125cc3ecdd76348fd52f58f3ed85ec15f4c7b04aa2728"
+      "digest": "sha256:2453738b30c4e9686844342579a05b52af8aca14d3e2bb3ad713eab1c37abcdf"
     },
     {
       "name": "ax-java-signature",

@@ -29,12 +29,6 @@ This ledger tracks portable TypeScript behavior that should be migrated into AxI
   - TS paths: `src/ax/dsp/generate.ts`, `src/ax/dsp/optimizers/`
   - Impact: Preserve effective instructions and demonstrations in generator revisions, isolate each generator invocation and exclude stale responses from optimizer and bootstrap evaluation.
   - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
-- `axir-2026-12-14-port-axflow-public-contracts-run-reporting-list-execution-and-po` [axflow] Port AxFlow public contracts, run reporting, list execution and policy evaluation
-  - Status: open
-  - Source commit: `working-tree`
-  - TS paths: `src/ax/flow/`
-  - Impact: Align explicit public signatures and validation, typed wiring, branch narrowing, loop carry bindings, scoped usage and progress, node model overrides, terminal streaming, ordered per-item execution and policy replay. Guarded Mermaid routing is implemented in flow.axir with cross-language fixtures.
-  - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
 - `axir-2026-12-14-map-openai-in-stream-error-frames-to-their-http-status-as-typesc` [axai] Map OpenAI in-stream error frames to their HTTP status as TypeScript does
   - Status: open
   - Source PR: #1026
@@ -42,12 +36,24 @@ This ledger tracks portable TypeScript behavior that should be migrated into AxI
   - TS paths: `src/ax/ai/openai/api.ts`, `src/ax/ai/openai/stream_error.ts`, `src/ax/ai/openai/chat_types.ts`, `src/ax/ai/openai/stream-error-frame.test.ts`, `src/ax/ai/base.ts`, `src/ax/util/apicall.ts`
   - Impact: TypeScript now maps an OpenAI Chat Completions {"error": ...} stream frame to the error class of the matching HTTP failure (AxAIServiceStatusError with the status from error.code or error.type, AxTokenLimitError, AxAIServiceAuthenticationError, or AxAIServiceResponseError when unknown, which the same client does not retry but the balancer fails over on) and retries a retryable first frame. The generated Python, Java, C++, Go and Rust packages raise AxAIServiceStreamTerminatedError marked retryable for every error frame, so a context-length or invalid-request error is retried there and its status, type and code are not classified.
   - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
+- `axir-2026-12-14-port-axflow-public-contracts-run-reporting-list-execution-and-po` [axflow] Port AxFlow public contracts, run reporting, list execution and policy evaluation
+  - Status: open
+  - Source commit: `working-tree`
+  - TS paths: `src/ax/flow/`
+  - Impact: Align explicit public signatures and validation, typed wiring, branch narrowing, loop carry bindings, scoped usage and progress, node model overrides, terminal streaming, ordered per-item execution and policy replay. Guarded Mermaid routing is implemented in flow.axir with cross-language fixtures.
+  - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
 - `axir-2026-12-14-start-a-new-version-when-an-axgen-infrastructure-retry-diverges-` [axgen] Start a new version when an AxGen infrastructure retry diverges from the output its dead attempt emitted
   - Status: open
   - Source PR: #1026
   - Source commit: `51e25ccbf222aa224554ca6a08c6120cdd98fd0f`
   - TS paths: `src/ax/dsp/generate.ts`, `src/ax/dsp/response/structuredDelta.ts`, `src/ax/dsp/generate.infraRetryDivergence.test.ts`, `src/ax/dsp/response/streaming.ts`, `src/ax/dsp/response/types.ts`
   - Impact: When a stream dies after emitting output and the infrastructure retry says something different, TypeScript now starts a new version holding only the retry's output, carries the thought of earlier steps into it, and does not append to a rejected answer when a validation retry dies before it emits. It also removes the cut-off assistant reply from memory before the retry. A retry that repeats the same text still continues the current version. The generated Python, Java, C++, Go and Rust packages emit the diverging text in the same version, so merged output joins both attempts ('par' then 'whole' gives 'parwhole').
+  - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
+- `axir-2026-12-15-use-openai-realtime-for-default-speech-synthesis-across-generate` [axai] Use OpenAI Realtime for default speech synthesis across generated SDKs
+  - Status: open
+  - Source commit: `bac86351f20a7c06e7c7675fe8e3d0d85885dddd`
+  - TS paths: `src/ax/ai/openai/api.ts`, `src/ax/ai/openai/realtime.ts`
+  - Impact: Generated OpenAI SDKs use gpt-audio-1.5 for speech. Match the default TypeScript Realtime WebSocket transport, WAV/PCM output and cancellation while preserving compressed formats and explicit speech model overrides.
   - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
 
 ## Done

@@ -5,6 +5,7 @@
   "name": "openai-speak-json-without-audio-data",
   "provider": "openai",
   "request": {
+    "model": "gpt-4o-mini-tts",
     "text": "Hello there"
   },
   "transport_responses": [

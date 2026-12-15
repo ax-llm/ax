@@ -6,14 +6,14 @@
       "type": "archive",
       "description": "Use when writing Python code with `axllm` for using the generated Ax package, factory functions, package docs, examples, and API reference.",
       "url": "ax-python-llm/skill.tar.gz",
-      "digest": "sha256:294c799069c720647d632f1bd4c20ddcb8433eb8fb1ab0bdde8db65e1aa3bc35"
+      "digest": "sha256:fd6770a9ff4ddb8317608a517e00270f3c23f7763152484c4445eb58b84c264d"
     },
     {
       "name": "ax-python-ai",
       "type": "skill-md",
       "description": "Use when writing Python code with `axllm` for named deployment profiles, generic provider clients, model selection, OpenAI-compatible calls, Responses, Gemini, Anthropic, routers, and balancers.",
       "url": "ax-python-ai/SKILL.md",
-      "digest": "sha256:45a7c22f5f1a89f7fc0f9df74ec9f836cbae4fce713c2a7f750016ab8e70b255"
+      "digest": "sha256:2fcd0c7fde78a4ff3c8061359f93d750aa76f8e65d9eecfc7add65d728f8fa7c"
     },
     {
       "name": "ax-python-typesafe",
@@ -27,7 +27,7 @@
       "type": "skill-md",
       "description": "Use when writing Python code with `axllm` for audio input/output, OpenAI Responses audio mapping, realtime event folding, and generated package audio examples.",
       "url": "ax-python-audio/SKILL.md",
-      "digest": "sha256:b49f9596e807743aaee77f54a688e73806a60ba94d9f6a8f30a32686be6d624f"
+      "digest": "sha256:e2ca9505075a7a45306887a359665ff8af21fed88611e7aa62628970edb35eed"
     },
     {
       "name": "ax-python-signature",

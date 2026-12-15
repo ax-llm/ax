@@ -114,6 +114,7 @@ Runnable signature and native examples are under src/examples/cpp/generation/. S
 
 - Configure Gemini or Anthropic Vertex mode with `projectId` / `project_id` and `region`; optionally select a Vertex endpoint with `endpointId` / `endpoint_id`.
 - Use `credentialProvider` / `credential_provider` for expiring Vertex and cloud tokens. It receives profile, operation, method, and URL on every attempt; its headers override static authentication.
+- For a Google Cloud API key on Gemini Vertex, set `vertexAuth` / `vertex_auth` to `api-key` and supply `apiKey` / `api_key` with the project and region. Ax sends `x-goog-api-key`. OAuth bearer authentication is the default.
 - Credential callbacks cover chat, stream, embeddings, Responses, transcription, speech, and retries. Callback errors stop before transport, and completed 401/403 generation responses are not replayed automatically.
 - Keep ADC and cloud SDK dependencies host-owned: obtain or refresh the token inside the callback. A required-auth profile accepts either a static key or the callback.
 - Core resolves `global`, `us`, `eu`, and regional Vertex hosts. An explicit `baseUrl` / `base_url` takes precedence.

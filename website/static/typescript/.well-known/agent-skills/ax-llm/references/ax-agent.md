@@ -111,7 +111,7 @@ const result = await voiceAgent.forward(
   },
   {
     speech: {
-      transcribe: { model: 'gpt-4o-mini-transcribe' },
+      transcribe: { model: 'gpt-transcribe' },
       speak: { voice: 'alloy', format: 'mp3' },
     },
   }

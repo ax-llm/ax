@@ -176,6 +176,59 @@ function installFakeGeminiLiveWebSocket(
 }
 
 describe('AxAIGoogleGemini schema validation', () => {
+  it.each(['api-key', 'bearer'] as const)(
+    'uses %s auth on Vertex chat and streaming routes',
+    async (auth) => {
+      const body = {
+        candidates: [
+          {
+            content: { role: 'model', parts: [{ text: 'ok' }] },
+            finishReason: 'STOP',
+          },
+        ],
+      };
+      const fetch = vi.fn<typeof globalThis.fetch>(async (url) => {
+        if (String(url).includes(':streamGenerateContent')) {
+          return new Response(`data: ${JSON.stringify(body)}\n\n`, {
+            headers: { 'Content-Type': 'text/event-stream' },
+          });
+        }
+        return Response.json(body);
+      });
+      const llm = createAI({
+        name: 'google-gemini',
+        apiKey: auth === 'api-key' ? 'project-key' : async () => 'oauth-token',
+        projectId: 'demo-project',
+        region: 'global',
+        config: { model: AxAIGoogleGeminiModel.Gemini38Flash },
+        ...(auth === 'api-key' ? { vertexAuth: auth } : {}),
+        options: { fetch },
+      });
+      const chatPrompt = [{ role: 'user' as const, content: 'hello' }];
+      await llm.chat({ chatPrompt }, { stream: false });
+      const stream = await llm.chat({ chatPrompt }, { stream: true });
+      if (stream instanceof ReadableStream) {
+        expect((await stream.getReader().read()).done).toBe(false);
+      }
+
+      expect(fetch).toHaveBeenCalledTimes(2);
+      const [batch, streaming] = fetch.mock.calls;
+      expect(String(batch![0])).toMatch(
+        /aiplatform\.googleapis\.com\/v1\/projects\/demo-project\/locations\/global\/publishers\/google\/models\/.*:generateContent$/
+      );
+      expect(String(streaming![0])).toMatch(/:streamGenerateContent\?alt=sse$/);
+      for (const [, init] of fetch.mock.calls) {
+        const headers = new Headers(init?.headers);
+        expect(headers.get('x-goog-api-key')).toBe(
+          auth === 'api-key' ? 'project-key' : null
+        );
+        expect(headers.get('authorization')).toBe(
+          auth === 'bearer' ? 'Bearer oauth-token' : null
+        );
+      }
+    }
+  );
+
   it('accepts a renewable credential provider without a static API key', async () => {
     const requests: Array<{
       profile: string;

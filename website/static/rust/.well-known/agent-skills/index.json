@@ -6,14 +6,14 @@
       "type": "archive",
       "description": "Use when writing Rust code with `axllm` for using the generated Ax package, factory functions, package docs, examples, and API reference.",
       "url": "ax-rust-llm/skill.tar.gz",
-      "digest": "sha256:5bd28e226b10fee3184883ac0cfcdae5a87a80b81c5e64a05cd903343009b952"
+      "digest": "sha256:aa61e7efceedc5d151f226e973b61d1ae7c8727897e81e1841059b14a199331d"
     },
     {
       "name": "ax-rust-ai",
       "type": "skill-md",
       "description": "Use when writing Rust code with `axllm` for named deployment profiles, generic provider clients, model selection, OpenAI-compatible calls, Responses, Gemini, Anthropic, routers, and balancers.",
       "url": "ax-rust-ai/SKILL.md",
-      "digest": "sha256:1905058ef6d39002d5a08f4ec72101edcd4aae0c58d203ff24dea74cb1bb7d32"
+      "digest": "sha256:88cc05bcfec0bf7060ddfed1da8b092886df8d91369c6f08f597a73b9c55f211"
     },
     {
       "name": "ax-rust-typesafe",
@@ -27,7 +27,7 @@
       "type": "skill-md",
       "description": "Use when writing Rust code with `axllm` for audio input/output, OpenAI Responses audio mapping, realtime event folding, and generated package audio examples.",
       "url": "ax-rust-audio/SKILL.md",
-      "digest": "sha256:ebc69d36d0e38bbfb4a0d726408aa8f18221e141c4f745e4e76de937462f9faf"
+      "digest": "sha256:d18cc9246a3ceff6f2458d6565ea3cf772632db265086ac721fdf2da00c143b4"
     },
     {
       "name": "ax-rust-signature",

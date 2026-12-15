@@ -3,7 +3,7 @@ use serde_json::json;
 
 fn main() -> AxResult<()> {
     let transport = ScriptedTransport::new(vec![
-        json!({"status": 200, "json": {"data": "base64-speech"}}),
+        json!({"status": 200, "json": {"choices": [{"message": {"audio": {"data": "base64-speech"}}}]}}),
         json!({"status": 200, "json": {"text": "hello world", "language": "en", "duration": 1.25}}),
     ]);
     let mut client = ai("openai-responses", json!({"api_key": "test-key"}))?.with_transport(transport);
@@ -11,7 +11,6 @@ fn main() -> AxResult<()> {
     let transcript = client.transcribe(json!({
         "audio": "base64-audio",
         "language": "en",
-        "model": "whisper-1",
         "format": "json"
     }))?;
     assert_eq!(speech["data"], "base64-speech");

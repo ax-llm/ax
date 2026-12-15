@@ -4422,28 +4422,6 @@
       "verification": "Native step tests run real GEPA against fresh worlds in Go, Java, C++ and Rust. They check seed isolation, private targets, a 0.75 verified reward, verifier failure during bootstrap and resource cleanup. TypeScript and Python training tests cover evaluation and failure propagation."
     },
     {
-      "id": "axir-2026-12-14-propagate-environment-failures-through-gepa",
-      "status": "done",
-      "title": "Propagate environment failures through GEPA",
-      "createdAt": "2026-12-14",
-      "sourcePR": null,
-      "sourceCommit": "8bacfe8daa8852d1ad2b29146178f6326ab89f9e",
-      "tsPaths": [
-        "src/ax/dsp/optimizers/gepaBootstrap.ts",
-        "src/ax/dsp/optimizers/gepaEvaluation.ts"
-      ],
-      "portableSurface": "axoptimize",
-      "impact": "Keep broken simulator, support and verifier infrastructure out of policy scores during bootstrap and evaluation in generated optimizers.",
-      "suggestedAxirWork": [
-        "Add or update the TS-derived conformance fixture.",
-        "Update AxIR/Core or descriptor data to match the portable TS behavior.",
-        "Run npm run axir:conformance:check and npm run test:axir."
-      ],
-      "completedAt": "2026-12-14",
-      "completedByCommit": "8fb6074a28a0344f32fd2fe7c6089e05ea22f7d1",
-      "verification": "Native step tests run real GEPA against fresh worlds in Go, Java, C++ and Rust. They check seed isolation, private targets, a 0.75 verified reward, verifier failure during bootstrap and resource cleanup. TypeScript and Python training tests cover evaluation and failure propagation."
-    },
-    {
       "id": "axir-2026-12-14-isolate-axflow-generator-state-and-bypass-result-caches-for-gepa",
       "status": "open",
       "title": "Isolate AxFlow generator state and bypass result caches for GEPA evaluations",
@@ -4453,25 +4431,6 @@
       "tsPaths": ["src/ax/dsp/generate.ts", "src/ax/dsp/optimizers/"],
       "portableSurface": "axgen",
       "impact": "Preserve effective instructions and demonstrations in generator revisions, isolate each generator invocation and exclude stale responses from optimizer and bootstrap evaluation.",
-      "suggestedAxirWork": [
-        "Add or update the TS-derived conformance fixture.",
-        "Update AxIR/Core or descriptor data to match the portable TS behavior.",
-        "Run npm run axir:conformance:check and npm run test:axir."
-      ],
-      "completedAt": null,
-      "completedByCommit": null,
-      "verification": null
-    },
-    {
-      "id": "axir-2026-12-14-port-axflow-public-contracts-run-reporting-list-execution-and-po",
-      "status": "open",
-      "title": "Port AxFlow public contracts, run reporting, list execution and policy evaluation",
-      "createdAt": "2026-12-14",
-      "sourcePR": null,
-      "sourceCommit": "working-tree",
-      "tsPaths": ["src/ax/flow/"],
-      "portableSurface": "axflow",
-      "impact": "Align explicit public signatures and validation, typed wiring, branch narrowing, loop carry bindings, scoped usage and progress, node model overrides, terminal streaming, ordered per-item execution and policy replay. Guarded Mermaid routing is implemented in flow.axir with cross-language fixtures.",
       "suggestedAxirWork": [
         "Add or update the TS-derived conformance fixture.",
         "Update AxIR/Core or descriptor data to match the portable TS behavior.",
@@ -4508,6 +4467,47 @@
       "verification": null
     },
     {
+      "id": "axir-2026-12-14-port-axflow-public-contracts-run-reporting-list-execution-and-po",
+      "status": "open",
+      "title": "Port AxFlow public contracts, run reporting, list execution and policy evaluation",
+      "createdAt": "2026-12-14",
+      "sourcePR": null,
+      "sourceCommit": "working-tree",
+      "tsPaths": ["src/ax/flow/"],
+      "portableSurface": "axflow",
+      "impact": "Align explicit public signatures and validation, typed wiring, branch narrowing, loop carry bindings, scoped usage and progress, node model overrides, terminal streaming, ordered per-item execution and policy replay. Guarded Mermaid routing is implemented in flow.axir with cross-language fixtures.",
+      "suggestedAxirWork": [
+        "Add or update the TS-derived conformance fixture.",
+        "Update AxIR/Core or descriptor data to match the portable TS behavior.",
+        "Run npm run axir:conformance:check and npm run test:axir."
+      ],
+      "completedAt": null,
+      "completedByCommit": null,
+      "verification": null
+    },
+    {
+      "id": "axir-2026-12-14-propagate-environment-failures-through-gepa",
+      "status": "done",
+      "title": "Propagate environment failures through GEPA",
+      "createdAt": "2026-12-14",
+      "sourcePR": null,
+      "sourceCommit": "8bacfe8daa8852d1ad2b29146178f6326ab89f9e",
+      "tsPaths": [
+        "src/ax/dsp/optimizers/gepaBootstrap.ts",
+        "src/ax/dsp/optimizers/gepaEvaluation.ts"
+      ],
+      "portableSurface": "axoptimize",
+      "impact": "Keep broken simulator, support and verifier infrastructure out of policy scores during bootstrap and evaluation in generated optimizers.",
+      "suggestedAxirWork": [
+        "Add or update the TS-derived conformance fixture.",
+        "Update AxIR/Core or descriptor data to match the portable TS behavior.",
+        "Run npm run axir:conformance:check and npm run test:axir."
+      ],
+      "completedAt": "2026-12-14",
+      "completedByCommit": "8fb6074a28a0344f32fd2fe7c6089e05ea22f7d1",
+      "verification": "Native step tests run real GEPA against fresh worlds in Go, Java, C++ and Rust. They check seed isolation, private targets, a 0.75 verified reward, verifier failure during bootstrap and resource cleanup. TypeScript and Python training tests cover evaluation and failure propagation."
+    },
+    {
       "id": "axir-2026-12-14-start-a-new-version-when-an-axgen-infrastructure-retry-diverges-",
       "status": "open",
       "title": "Start a new version when an AxGen infrastructure retry diverges from the output its dead attempt emitted",
@@ -4523,6 +4523,25 @@
       ],
       "portableSurface": "axgen",
       "impact": "When a stream dies after emitting output and the infrastructure retry says something different, TypeScript now starts a new version holding only the retry's output, carries the thought of earlier steps into it, and does not append to a rejected answer when a validation retry dies before it emits. It also removes the cut-off assistant reply from memory before the retry. A retry that repeats the same text still continues the current version. The generated Python, Java, C++, Go and Rust packages emit the diverging text in the same version, so merged output joins both attempts ('par' then 'whole' gives 'parwhole').",
+      "suggestedAxirWork": [
+        "Add or update the TS-derived conformance fixture.",
+        "Update AxIR/Core or descriptor data to match the portable TS behavior.",
+        "Run npm run axir:conformance:check and npm run test:axir."
+      ],
+      "completedAt": null,
+      "completedByCommit": null,
+      "verification": null
+    },
+    {
+      "id": "axir-2026-12-15-use-openai-realtime-for-default-speech-synthesis-across-generate",
+      "status": "open",
+      "title": "Use OpenAI Realtime for default speech synthesis across generated SDKs",
+      "createdAt": "2026-12-15",
+      "sourcePR": null,
+      "sourceCommit": "bac86351f20a7c06e7c7675fe8e3d0d85885dddd",
+      "tsPaths": ["src/ax/ai/openai/api.ts", "src/ax/ai/openai/realtime.ts"],
+      "portableSurface": "axai",
+      "impact": "Generated OpenAI SDKs use gpt-audio-1.5 for speech. Match the default TypeScript Realtime WebSocket transport, WAV/PCM output and cancellation while preserving compressed formats and explicit speech model overrides.",
       "suggestedAxirWork": [
         "Add or update the TS-derived conformance fixture.",
         "Update AxIR/Core or descriptor data to match the portable TS behavior.",

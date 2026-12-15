@@ -10,7 +10,9 @@ import (
 
 func main() {
 	transport := ax.NewScriptedTransport([]ax.Value{
-		ax.Object("status", 200, "json", ax.Object("data", "base64-speech")),
+		ax.Object("status", 200, "json", ax.Object("choices", ax.Array(
+			ax.Object("message", ax.Object("audio", ax.Object("data", "base64-speech"))),
+		))),
 		ax.Object("status", 200, "json", ax.Object("text", "hello world", "language", "en", "duration", 1.25)),
 	})
 	client := ax.NewOpenAIResponsesClient(map[string]ax.Value{
@@ -24,7 +26,7 @@ func main() {
 		panic(err)
 	}
 	transcript, err := client.Transcribe(context.Background(), map[string]ax.Value{
-		"audio": "base64-audio", "language": "en", "model": "whisper-1", "format": "json",
+		"audio": "base64-audio", "language": "en", "format": "json",
 	}, nil)
 	if err != nil {
 		panic(err)
