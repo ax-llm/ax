@@ -395,6 +395,7 @@ type Case = {
   // Pin the first request of each stage (distiller, executor, responder)
   // in full: every message's role and content, as each port must send them.
   first_requests?: boolean;
+  decision_responses?: ResponseSpec[];
   // Why the fixture leaves out expected_request_roles.
   no_request_roles?: string;
 };
@@ -440,6 +441,15 @@ async function record(name: string, spec: Case): Promise<JsonMap | undefined> {
       observerCalls.push({ callback: label, payload: clone(payload) as Json });
     };
   const options: Record<string, unknown> = clone(spec.options ?? {});
+  const selections: JsonMap[] = [];
+  if (spec.decision_responses) {
+    options.decisionOptions = {
+      ai: scriptedAI(spec.decision_responses, features, []).ai,
+    };
+    options.onContextEvent = (event: JsonMap) => {
+      if (event.kind === 'context_selection') selections.push(clone(event));
+    };
+  }
   // The fixture's functions carry no implementation; the scripted runtime
   // never calls them.
   if (Array.isArray(options.functions)) {
@@ -610,6 +620,12 @@ async function record(name: string, spec: Case): Promise<JsonMap | undefined> {
     features,
     responses: spec.responses,
     ...(spec.real_runtime ? {} : { runtime_script: spec.runtime_script }),
+    ...(spec.decision_responses
+      ? {
+          decision_responses: spec.decision_responses,
+          expected_context_events_subset: selections,
+        }
+      : {}),
     expected_request_count: calls(),
     expected_transcript: transcript,
   };
@@ -1148,6 +1164,71 @@ const cases: Record<string, Case> = {
     runtime_script: baseRuntime(),
     first_requests: true,
   }),
+  ...Object.fromEntries(
+    (['budget', 'unneeded', 'unavailable'] as const).map((outcome) => [
+      `agent-context-selection-${outcome}`,
+      {
+        kind: 'agent_forward',
+        options: {
+          directResponse: 'off',
+          maxSubAgentCalls: outcome === 'budget' ? 0 : 2,
+          memoriesCatalog: [{ id: 'unused', content: 'An unused memory.' }],
+        },
+        features: {
+          functions: false,
+          streaming: false,
+          structured_outputs: false,
+        },
+        decision_responses:
+          outcome === 'unavailable'
+            ? []
+            : [{ content: 'Needs Context: false\nUse 0: true' }],
+        responses: [
+          ...baseActors(),
+          { content: 'Answer: Refunds take 30 days.' },
+        ],
+        runtime_script: baseRuntime(),
+        first_requests: true,
+      },
+    ])
+  ),
+  'agent-context-selection': {
+    kind: 'agent_forward',
+    options: {
+      directResponse: 'off',
+      functionDiscovery: true,
+      functions: [
+        {
+          namespace: 'billing',
+          functions: [
+            {
+              name: 'lookup',
+              description: 'Find settlement status',
+              parameters: { type: 'object', properties: {}, required: [] },
+            },
+          ],
+        },
+      ],
+      skillsCatalog: [
+        {
+          id: 'refund',
+          name: 'Refund procedure',
+          description: 'Settlement times',
+          content: 'Quote the settlement policy.',
+        },
+      ],
+      memoriesCatalog: [
+        { id: 'duration', content: 'Settlement takes 30 days.' },
+      ],
+    },
+    features: { functions: false, streaming: false, structured_outputs: false },
+    decision_responses: [
+      { content: 'Needs Context: true\nUse 0: true\nUse 1: true\nUse 2: true' },
+    ],
+    responses: [...baseActors(), { content: 'Answer: Refunds take 30 days.' }],
+    runtime_script: baseRuntime(),
+    first_requests: true,
+  },
   'agent-first-requests-discovery': legacyCompletionFixture({
     kind: 'agent_forward',
     options: {

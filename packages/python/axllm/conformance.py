@@ -2812,6 +2812,8 @@ def _run_agent_forward(fixture):
     client = ConformanceScriptedAI(fixture.get("responses") or [], fixture.get("stream_events") or [], fixture.get("transcribe_responses") or [], fixture.get("features"), speak_responses=fixture.get("speak_responses"))
     runtime = None
     agent_options = copy.deepcopy(fixture.get("options") or {})
+    if "decision_responses" in fixture:
+        agent_options["decisionOptions"] = {"ai": ConformanceScriptedAI(fixture["decision_responses"], features=fixture.get("features"))}
     mcp_transports, context_clients = {}, {}
     for spec in fixture.get("mcp_clients") or []:
         owner = spec.get("owner", "parent")

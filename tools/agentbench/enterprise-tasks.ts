@@ -176,7 +176,12 @@ function catalog() {
   return { skills, memories };
 }
 
-export function enterpriseTask(kind: Workload, seed: 0 | 1, implicit = false) {
+export function enterpriseTask(
+  kind: Workload,
+  seed: 0 | 1,
+  implicit = false,
+  reconcile?: { policy?: 'inspect' | 'data'; pages?: number }
+) {
   const { skills, memories } = catalog();
   const account = accounts[seed]!;
   const ref = seed ? 'RJ-42' : 'TC-78';
@@ -186,12 +191,8 @@ export function enterpriseTask(kind: Workload, seed: 0 | 1, implicit = false) {
   const minutes = seed ? 83 : 67;
   const delay = seed ? 45 : 50;
   const paid = seed ? [912, 234, 123] : [482, 873, 204];
-  const pageCount = seed ? 26 : 20;
-  const pages = Array.from({ length: pageCount }, (_, i) => ({
-    cursor: i === 0 ? ref : `p${((i + 1) * 7919 + seed * 1597).toString(36)}`,
-    status: (i + seed) % 4 === 1 ? 'cancelled' : 'delivered',
-    chargeCents: 17 + ((i * 43 + seed * 29) % 116),
-  }));
+  const pageCount = reconcile?.pages ?? (seed ? 26 : 20);
+  const pages = manifest(seed, pageCount, ref);
   const db = new DatabaseSync(':memory:');
   db.exec(
     'CREATE TABLE posted_invoices (account TEXT, status TEXT, gross_cents INTEGER, net_cents INTEGER); CREATE TABLE forecast_invoices (account TEXT, projected_cents INTEGER)'
@@ -331,7 +332,7 @@ export function enterpriseTask(kind: Workload, seed: 0 | 1, implicit = false) {
       .returnsField('status', f.string())
       .returnsField('chargeCents', f.number())
       .returnsField('nextCursor', f.string())
-      .resultPolicy('inspect')
+      .resultPolicy(reconcile?.policy ?? 'inspect')
       .handler(({ cursor }) => {
         const row = pages[reads];
         if (!row || cursor !== row.cursor)
@@ -454,4 +455,12 @@ export function enterpriseTask(kind: Workload, seed: 0 | 1, implicit = false) {
     grade,
     close: () => db.close(),
   };
+}
+
+export function manifest(seed: 0 | 1, pageCount: number, ref: string) {
+  return Array.from({ length: pageCount }, (_, i) => ({
+    cursor: i === 0 ? ref : `p${((i + 1) * 7919 + seed * 1597).toString(36)}`,
+    status: (i + seed) % 4 === 1 ? 'cancelled' : 'delivered',
+    chargeCents: 17 + ((i * 43 + seed * 29) % 116),
+  }));
 }

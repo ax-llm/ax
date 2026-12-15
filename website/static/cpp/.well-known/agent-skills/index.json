@@ -6,7 +6,7 @@
       "type": "archive",
       "description": "Use when writing C++ code with `axllm` for using the generated Ax package, factory functions, package docs, examples, and API reference.",
       "url": "ax-cpp-llm/skill.tar.gz",
-      "digest": "sha256:f32a9b629a6d24d54cfd25cdc72d1d2111df36f7c3f44d74bb10b3915dd0619c"
+      "digest": "sha256:d9c1421887e9c2a84b900dbe792b77e3ad6913eebf70e76944f47d4697bc8e12"
     },
     {
       "name": "ax-cpp-ai",
@@ -69,7 +69,7 @@
       "type": "skill-md",
       "description": "Use when writing C++ code with `axllm` for agent memory, recall callbacks, dynamic skill discovery, loaded-skill state, and used-skill tracking.",
       "url": "ax-cpp-agent-memory-skills/SKILL.md",
-      "digest": "sha256:a26c86b9234df80c4773065885e6fa31f40ab77cfdb672641f792a275676e056"
+      "digest": "sha256:f3b0a0d767556fdcfc7846448755cd01091df2b3732ea40707de8126b620d306"
     },
     {
       "name": "ax-cpp-agent-observability",

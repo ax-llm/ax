@@ -146,7 +146,7 @@ const myAgent = agent('task:string -> answer:string', {
 Rules:
 
 - If both `memoriesCatalog` and `onMemoriesSearch` are set, the host callback handles all `recall(...)` searches; the catalog still powers the advisory `relevanceRanking` hint.
-- Catalog content is NOT preloaded into the prompt; entries load only when recalled.
+- By default, catalog memories load on recall. An optional decision service can select memories before the first turn.
 - The built-in search is lexical. For semantic retrieval over large stores, supply `onMemoriesSearch` instead.
 
 ### Preloading memories at forward time
@@ -295,7 +295,7 @@ Rules:
 - An entry with an empty or blank `name` is skipped, and an entry with an empty or blank `id` is listed and searched under its `name`, as in every language port.
 
 - If both `skillsCatalog` and `onSkillsSearch` are set, the host callback handles all `discover({ skills })` searches; the catalog still powers the `### Available Skills` index and the advisory `relevanceRanking` hint.
-- Catalog content is NOT preloaded into the prompt (unlike `skills`); entries load only when matched. Use `skills` for guides that must always be in context, `skillsCatalog` for a larger set loaded on demand.
+- Catalog guides load on demand or through optional context selection. Use `skills` for guides that must always be in context, `skillsCatalog` for a larger set loaded on demand.
 - The built-in search is lexical. For semantic retrieval over large stores, supply `onSkillsSearch` instead.
 
 ### Actor usage

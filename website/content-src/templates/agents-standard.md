@@ -72,6 +72,17 @@ If an agent keeps spending its first turns looking up the same guide, account cr
 
 This is opt-in. The service receives short task text, catalog descriptions and excerpts from static memories. AxAgent makes at most one selection request per run and counts it against `maxSubAgentCalls`. Later turns keep ordinary discovery and adaptive context management. On self-contained tasks the extra request can cost more time than it saves.
 
+### Which decisions are worth a call?
+
+| Task | Practical approach |
+| --- | --- |
+| Find a useful document | Search locally first. Score the shortlist against the question when exact words favor stale or unrelated matches. |
+| Select tools or skills | Start with a single selection over a small catalog. For large catalogs, measure how often the correct tool survives namespace selection. |
+| Check a generated answer | Give the judge the source and ask separate questions about missing fields and unsupported claims. Validate IDs, dates and totals in code. |
+| Route or escalate | Map a small set of labels to services you allow. Measure unnecessary escalations as well as missed errors. |
+
+These are application decisions. The automatic agent selector only preloads context. It never changes the generation model, grants permission to use a tool or approves a write. In our [Luna evaluation](https://github.com/ax-llm/ax/blob/main/docs/agent-enterprise-audit-2026-12-15.md), both services caught incorrect invoice fields. Neither reliably verified long sums.
+
 ## Choose who makes the decision
 
 Start with one model. Compute totals in code and give the responder the original wording of any notice, including exceptions such as “unless already approved.” In TypeScript, set `responderOptions: { ai: jev }` to opt into Jev for a supported final signature such as `escalate:boolean`. If the decision authorizes an action, check it before the tool runs. The responder runs after the action.

@@ -18525,6 +18525,9 @@ func conformanceAgentRequestStage(request map[string]Value) string {
 func runConformanceAgentForward(fixture map[string]Value) {
 	client := conformanceScriptSpeak(&conformanceScriptedAI{Responses: asSlice(coreGet(fixture, "responses", Array())), StreamEventValues: asSlice(coreGet(fixture, "stream_events", Array())), TranscribeResponses: asSlice(coreGet(fixture, "transcribe_responses", Array())), Features: asMap(coreGet(fixture, "features", Object()))}, fixture)
 	options := cloneMap(asMap(coreGet(fixture, "options", Object())))
+	if responses := coreGet(fixture, "decision_responses", nil); responses != nil {
+		options["decisionOptions"] = Object("ai", &conformanceScriptedAI{Responses: asSlice(responses), Features: asMap(coreGet(fixture, "features", Object()))})
+	}
 	observerTranscript := MutableArray()
 	semanticObserversEnabled := coreGet(fixture, "expected_observer_transcript", nil) != nil
 	// The turn records the run hands onTurnRecord, in call order.

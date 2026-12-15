@@ -4791,7 +4791,7 @@
     },
     {
       "id": "axir-2026-12-15-axagent-context-preloading",
-      "status": "open",
+      "status": "done",
       "title": "Opt into internal AxAgent context selection with a single decision service",
       "createdAt": "2026-12-15",
       "sourcePR": null,
@@ -4822,9 +4822,9 @@
         "Update AxIR/Core or descriptor data to match the portable TS behavior.",
         "Run npm run axir:conformance:check and npm run test:axir."
       ],
-      "completedAt": null,
-      "completedByCommit": null,
-      "verification": null
+      "completedAt": "2026-12-15",
+      "completedByCommit": "working-tree",
+      "verification": "TypeScript-derived agent-context-selection fixtures executed on Python, Go, Java, C++ and Rust for selected, unneeded, unavailable and budget outcomes"
     },
     {
       "id": "axir-2026-12-15-use-openai-realtime-for-default-speech-synthesis-across-generate",

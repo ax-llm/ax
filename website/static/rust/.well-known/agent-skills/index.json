@@ -6,7 +6,7 @@
       "type": "archive",
       "description": "Use when writing Rust code with `axllm` for using the generated Ax package, factory functions, package docs, examples, and API reference.",
       "url": "ax-rust-llm/skill.tar.gz",
-      "digest": "sha256:aa61e7efceedc5d151f226e973b61d1ae7c8727897e81e1841059b14a199331d"
+      "digest": "sha256:a1d1b0e149323f7411d2c1bcbbb8e4b160fbd1ffff36900fb19f8bff4f348136"
     },
     {
       "name": "ax-rust-ai",
@@ -69,7 +69,7 @@
       "type": "skill-md",
       "description": "Use when writing Rust code with `axllm` for agent memory, recall callbacks, dynamic skill discovery, loaded-skill state, and used-skill tracking.",
       "url": "ax-rust-agent-memory-skills/SKILL.md",
-      "digest": "sha256:2a90b08d7e11ad311e906c635d17b490fd31517b59ac0635bdade2623c94b8da"
+      "digest": "sha256:102b2c5d2b4cc6d449d16ef4c853c662025f10bb09a4fdcd8b74174eb4375a83"
     },
     {
       "name": "ax-rust-agent-observability",

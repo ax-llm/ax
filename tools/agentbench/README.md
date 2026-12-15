@@ -58,6 +58,17 @@ node --env-file=.env --import=tsx tools/agentbench/enterprise-audit.ts --live --
 - Each JSON line separates answer correctness, required work, rejected operations, timeout recovery and provider verification. A failed job or missing provider returns a nonzero status. The initial selection counts only when the expected provider actually ran. Token and cost estimates include both generation and selection. Cached input is part of total input.
 - See the [live results and methodology](../../docs/agent-enterprise-audit-2026-12-15.md) for limitations and historical controls.
 
+### Recovery strategies and decision probes
+
+Run the same reconciliation inputs across five Luna configurations with `--long --strategies`. The default page counts are 20 and 26. Set `--pages=38` to run both seeds at 38 reads. Each strategy has an independent manifest and a timeout on the tenth read. The strategies intentionally run concurrently, so use the call counts and the strict workflow grade alongside elapsed time.
+
+```sh
+node --env-file=.env --import=tsx tools/agentbench/enterprise-audit.ts --live --long --strategies --pages=38
+node --env-file=.env --import=tsx tools/agentbench/decision-probes.ts --live --with-jev --with-openai-decisions
+```
+
+The probes run each named decision service separately. They test document relevance and ranking, direct and hierarchical tool selection, model routing, invoice extraction checks, instruction overrides and arithmetic. They record the predicted label and expected label for each case. A routing or escalation decision never invokes an additional model. See [the results and limitations](../../docs/agent-enterprise-audit-2026-12-15.md#which-work-should-a-decision-service-do).
+
 ## Decisions and interrupted tasks
 
 Jev is opt-in even when `TYPESAFE_API_KEY` is set. Pass `--with-jev` to include decision routes. Only shards that select Jev require that key. `--luna-only` is an explicit spelling of the default. The standalone `--jev-only` check is available on `agent-audit.ts` for a decision-only flow.

@@ -7,8 +7,13 @@ afterEach(() => {
   for (const release of close.splice(0)) release();
 });
 
-function setup(kind: Workload, seed: 0 | 1 = 0, implicit = false) {
-  const fixture = enterpriseTask(kind, seed, implicit);
+function setup(
+  kind: Workload,
+  seed: 0 | 1 = 0,
+  implicit = false,
+  reconcile?: Parameters<typeof enterpriseTask>[3]
+) {
+  const fixture = enterpriseTask(kind, seed, implicit, reconcile);
   close.push(fixture.close);
   const invoke = async (name: string, args: Record<string, string>) => {
     const tool = fixture.functions.find(
@@ -80,10 +85,19 @@ it('rejects a guess and any hold before clarification', async () => {
     valid: false,
   });
 });
-it.each([0, 1] as const)(
-  'forces recovery on the same cursor for variant %d',
-  async (seed) => {
-    const t = setup('reconcile', seed);
+it.each([
+  [0, undefined, 'inspect', 1075],
+  [1, undefined, 'inspect', 1464],
+  [0, 38, 'data', 2040],
+  [1, 38, 'inspect', 2172],
+] as const)(
+  'forces recovery with seed %d, page override %s and policy %s',
+  async (seed, pages, policy, expected) => {
+    const t = setup('reconcile', seed, false, { pages, policy });
+    expect(
+      t.functions.find((fn) => fn.namespace === 'freight' && fn.name === 'page')
+        ?.resultPolicy
+    ).toBe(policy);
     let cursor = seed ? 'RJ-42' : 'TC-78';
     let sum = seed ? -29 : 37;
     let count = 0;
@@ -103,7 +117,8 @@ it.each([0, 1] as const)(
     expect(t.grade(sum)).toMatchObject({
       valid: true,
       recovered: true,
-      reads: seed ? 26 : 20,
+      reads: pages ?? (seed ? 26 : 20),
+      expected,
       invalid: 0,
     });
     expect(t.grade(sum - 151).valid).toBe(false);

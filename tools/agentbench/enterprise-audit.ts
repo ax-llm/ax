@@ -22,6 +22,21 @@ if (single && !workloads.some((w) => w === single))
 if (variant !== undefined && !['0', '1'].includes(variant))
   throw new Error('Invalid seed');
 const { luna, modes } = contextProviders(flags);
+const strategies = [
+  'baseline',
+  'visibility',
+  'recovery',
+  'collect',
+  'data',
+] as const;
+type Strategy = (typeof strategies)[number];
+const compare = flags.has('--strategies');
+const pageFlag = args.find((a) => a.startsWith('--pages='));
+const pages = pageFlag ? Number(pageFlag.slice(8)) : 0;
+if (pageFlag && (!Number.isInteger(pages) || pages < 10 || pages > 42))
+  throw new Error('Use 10 to 42 pages.');
+if (compare && (modes.length > 1 || !flags.has('--long')))
+  throw new Error('Use --strategies with --long and Luna alone.');
 const usage = new Map<string, AxUsageEvent[]>();
 axGlobals.onUsage = (e) => {
   if (e.context?.runId) usage.get(e.context.runId)?.push(e);
@@ -29,11 +44,21 @@ axGlobals.onUsage = (e) => {
 async function run(
   kind: Workload,
   seed: 0 | 1,
-  { mode, decisionOptions }: (typeof modes)[number]
+  { mode, decisionOptions }: (typeof modes)[number],
+  strategy?: Strategy
 ) {
   const implicit = flags.has('--implicit');
-  const fixture = enterpriseTask(kind, seed, implicit);
-  const runId = [kind, seed, mode].join('/');
+  const fixture = enterpriseTask(kind, seed, implicit, {
+    policy: strategy === 'data' ? 'data' : 'inspect',
+    pages: pages || undefined,
+  });
+  const description =
+    strategy === 'recovery'
+      ? 'After a failed read, inspect the saved variables. Resume at the last successful result. Never apply a successful result twice.'
+      : strategy === 'collect'
+        ? 'For sequential reads, save every successful result in one array. Append one result per turn. Compute the aggregate once from the array after the last result. Do not maintain a running total.'
+        : undefined;
+  const runId = [kind, seed, mode, strategy ?? 'default'].join('/');
   const calls: AxUsageEvent[] = [];
   usage.set(runId, calls);
   const selections: Extract<
@@ -55,7 +80,12 @@ async function run(
       memoriesCatalog: fixture.memories,
       functionDiscovery: true,
       decisionOptions,
-      maxTurns: kind === 'reconcile' ? 42 : 14,
+      executorOptions: description ? { description } : undefined,
+      contextPolicy:
+        strategy === 'visibility'
+          ? { preset: 'adaptive', budget: 'expanded' }
+          : undefined,
+      maxTurns: kind === 'reconcile' ? Math.max(42, pages + 10) : 14,
       maxSubAgentCalls: 12,
       onLoadedSkills: (xs) => {
         for (const x of xs) skills.add(x.id ?? x.name);
@@ -87,7 +117,14 @@ async function run(
     answer = (
       await a.forward(
         luna,
-        { task: fixture.task },
+        {
+          task: strategy
+            ? fixture.task.replace(
+                'Keep the running total',
+                'Compute the total'
+              )
+            : fixture.task,
+        },
         {
           stream: false,
           usageContext: { runId },
@@ -126,6 +163,8 @@ async function run(
     JSON.stringify({
       kind,
       implicit,
+      strategy,
+      pages: pages || undefined,
       seed,
       mode,
       ms,
@@ -159,6 +198,10 @@ for (const seed of [0, 1] as const) {
     if (single && kind !== single) continue;
     if (flags.has('--short') && kind === 'reconcile') continue;
     if (flags.has('--long') && kind !== 'reconcile') continue;
+    if (compare) {
+      await Promise.all(strategies.map((s) => run(kind, seed, modes[0]!, s)));
+      continue;
+    }
     const shift = (index + seed) % modes.length;
     await Promise.all(
       [...modes.slice(shift), ...modes.slice(0, shift)].map((m) =>
