@@ -2950,6 +2950,9 @@ public final class Conformance {
     ConformanceScriptedAI client = new ConformanceScriptedAI(Core.asList(fixture.getOrDefault("responses", List.of())), Core.asList(fixture.getOrDefault("stream_events", List.of())), Core.asMap(fixture.getOrDefault("features", Map.of()))).scriptSpeak(fixture);
     client.transcribeResponses.addAll(Core.asList(fixture.getOrDefault("transcribe_responses", List.of())));
     Map<String, Object> agentOptions = new LinkedHashMap<>(Core.asMap(fixture.getOrDefault("options", Map.of())));
+    if (fixture.containsKey("decision_responses")) {
+      agentOptions.put("decisionOptions", Map.of("ai", new ConformanceScriptedAI(Core.asList(fixture.get("decision_responses")), List.of(), Core.asMap(fixture.get("features")))));
+    }
     List<Object> semanticObserverTranscript = new ArrayList<>();
     boolean semanticObserversEnabled = fixture.containsKey("expected_observer_transcript");
     // The turn records the run hands onTurnRecord, in call order.

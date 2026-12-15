@@ -4,6 +4,17 @@ export type AxAgentContextPressure = 'ok' | 'watch' | 'critical';
 
 export type AxAgentContextEvent =
   | {
+      kind: 'context_selection';
+      stage: AxAgentContextStage;
+      turn: number;
+      outcome: 'selected' | 'unneeded' | 'unavailable' | 'budget';
+      candidates: number;
+      skills: string[];
+      memories: string[];
+      namespaces: string[];
+      tools: string[];
+    }
+  | {
       kind: 'budget_check';
       stage: AxAgentContextStage;
       turn: number;

@@ -15,6 +15,7 @@ import type { ActionLogEntry } from '../contextManager.js';
 import { serializeForEval } from '../optimize.js';
 import { buildBootstrapRuntimeGlobals } from '../runtime.js';
 import { computeDynamicRuntimeChars } from '../truncate.js';
+import { createContextSelector } from './contextSelection.js';
 import type { AxAgentUsedMemory } from './memoriesTypes.js';
 import { buildExecutionHelpers } from './runtimeExecutionHelpers.js';
 import { buildLlmQueryBindings } from './runtimeExecutionLlmQuery.js';
@@ -282,6 +283,9 @@ export function createRuntimeExecutionContext(
   s._activeMCPExecutionContext = options?._mcpExecutionContext;
   s._activeEventContext = options?.eventContext;
 
+  const catalog = s.options?.decisionOptions
+    ? { functions: new Map(), modules: new Map() }
+    : undefined;
   const toolGlobals = s.buildRuntimeGlobals(
     effectiveAbortSignal,
     ai,
@@ -296,8 +300,23 @@ export function createRuntimeExecutionContext(
     onFunctionCall ?? s.onFunctionCall,
     notes.getCurrentMemories,
     options,
-    observations
+    observations,
+    catalog
   );
+  const contextSelector = catalog
+    ? createContextSelector({
+        s,
+        catalog,
+        notes,
+        inputState,
+        sharedSession,
+        budget: llmQueryBudgetState,
+        config: effectiveContextConfig,
+        options: parentForwardOptions,
+        signal: effectiveAbortSignal,
+        stage: stagePolicy.variant,
+      })
+    : undefined;
   const nativeNames = new Set<string>();
   const nativeActivity: string[] = [];
   const nativeBindings = (
@@ -512,6 +531,7 @@ export function createRuntimeExecutionContext(
   });
 
   return {
+    contextSelector,
     beginActorTurn: () => observations.reset(),
     getNativeFunctions,
     consumeNativeToolActivity: () => nativeActivity.splice(0),

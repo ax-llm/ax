@@ -1481,7 +1481,7 @@ struct Core {
   static Value _agent_normalize_skill_catalog(Value catalog);
   static Value _agent_catalog_skill_search(Value catalog, Value searches);
   static Value _agent_catalog_memory_search(Value catalog, Value searches, Value already_loaded);
-  static Value _agent_render_discovered_tool_docs(Value state, Value docs);
+  static Value _agent_render_discovered_tool_docs(Value state, Value docs, Value prompt);
   static Value _agent_schema_description_lines(Value schema, Value path, Value depth, Value is_argument, Value requirement);
   static Value _agent_callable_schema_details(Value parameters, Value returns);
   static Value _agent_render_loaded_skills(Value skills);
@@ -1636,6 +1636,15 @@ struct Core {
   static Value _agent_dispatch_runtime_requests(Value state, Value requests, Value options);
   static Value _agent_dispatch_runtime_group(Value state, Value requests, Value options, Value results);
   static Value _agent_publish_continuation(Value state, Value session, Value options, Value stage);
+  static Value _agent_context_candidate(Value kind, Value id, Value text);
+  static Value _agent_context_shortlist(Value task, Value items, Value out);
+  static Value _agent_context_candidates(Value state, Value task, Value host_skills, Value host_memories);
+  static Value _agent_context_choose(Value service, Value task, Value items, Value options);
+  static Value _agent_context_fits(Value budget, Value text);
+  static Value _agent_context_matches(Value incoming, Value wanted, Value loaded, Value ids, Value budget);
+  static Value _agent_context_apply(Value state, Value chosen, Value event, Value task, Value host_skills, Value host_memories);
+  static Value _agent_take_subquery_slot(Value state, Value options);
+  static Value _agent_select_context(Value state, Value values, Value options);
   static Value _agent_run_actor_stages(Value state, Value distiller, Value executor, Value client, Value values, Value options);
   static Value _agent_complete_run(Value state, Value distiller, Value executor, Value responder, Value client, Value options, Value output);
   static Value _agent_stream_citation_delta(Value state, Value envelope);
@@ -1662,7 +1671,7 @@ struct Core {
   static Value _agent_schema_types(Value schema);
   static Value _agent_schema_short_type(Value schema);
   static Value _agent_schema_object_type(Value schema, Value respect_required);
-  static Value _agent_render_callable_block(Value callable, Value language, Value is_javascript, Value observation_boundaries);
+  static Value _agent_render_callable_block(Value callable, Value language, Value is_javascript, Value observation_boundaries, Value discovery);
   static Value _agent_render_actor_functions_list(Value callable_split, Value discovery_mode, Value language, Value is_javascript, Value contract);
   static Value _agent_render_actor_modules_list(Value callable_split);
   static Value _agent_context_input_fields(Value state);

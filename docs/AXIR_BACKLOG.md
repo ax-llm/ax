@@ -1959,3 +1959,12 @@ This ledger tracks portable TypeScript behavior that should be migrated into AxI
   - Completed at: 2026-12-14
   - Completed by: `c1bd7d8e10740ecd47ff53946b6a76124aa82bac`
   - Verification: `The real-runtime batch fixture checks that the valid sibling runs and the invalid call is rejected before dispatch. Each of Go, Python, Java, Rust and C++ passed 1,034 agent, generation, flow and optimization cases.`
+- `axir-2026-12-15-axagent-context-preloading` [axagent] Opt into internal AxAgent context selection with a single decision service
+  - Status: done
+  - Source commit: `fb29bacbd918bb469298da6340c9b2bfb3660424`
+  - TS paths: `src/ax/agent/AxAgent.ts`, `src/ax/agent/agent.contextSelection.test.ts`, `src/ax/agent/agentInternal/actorLoop.ts`, `src/ax/agent/agentInternal/actorLoopTurn.ts`, `src/ax/agent/agentInternal/agentInternalTypes.ts`, `src/ax/agent/agentInternal/agentOptimizeTypes.ts`, `src/ax/agent/agentInternal/contextSelection.ts`, `src/ax/agent/agentInternal/coordinator.ts`, `src/ax/agent/agentInternal/initialization.ts`, `src/ax/agent/agentInternal/pipelineForward.ts`, `src/ax/agent/agentInternal/relevanceRanker.ts`, `src/ax/agent/agentInternal/runtimeExecution.ts`, `src/ax/agent/agentInternal/runtimeExecutionLlmQuery.ts`, `src/ax/agent/agentInternal/runtimeGlobals.ts`, `src/ax/agent/agentInternal/sharedSession.ts`, `src/ax/agent/contextEvents.ts`, `src/ax/agent/runtimeDiscovery.ts`
+  - Impact: Match TypeScript's optional per-agent decision service for bounded skill, memory, namespace and function contract preloading, one selection per forward, shared call limits, execution controls, fallback and context events. Leave discovery unchanged by default.
+  - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
+  - Completed at: 2026-12-15
+  - Completed by: `working-tree`
+  - Verification: `TypeScript-derived agent-context-selection fixtures executed on Python, Go, Java, C++ and Rust for selected, unneeded, unavailable and budget outcomes`

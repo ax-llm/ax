@@ -456,7 +456,7 @@ export type AxAgentOptions<IN extends AxGenIn = AxGenIn> = Omit<
 
   /** Code runtime for the REPL loop (default: AxJSRuntime). */
   runtime?: import('../rlm.js').AxCodeRuntime;
-  /** Global cap on recursive sub-agent calls across all descendants (default: 100). */
+  /** Shared cap for llmQuery calls and internal context selections (default: 100). */
   maxSubAgentCalls?: number;
   /** Maximum parallel llmQuery calls in batched mode (default: 8). */
   maxBatchedLlmQueryConcurrency?: number;
@@ -533,6 +533,13 @@ export type AxAgentOptions<IN extends AxGenIn = AxGenIn> = Omit<
    * `forward(ai, ...)` argument when `ai` is not set.
    */
   recursionOptions?: AxAgentRecursionOptions;
+  /**
+   * Opt in to preloading skills, memories and tool documentation. At most once
+   * per forward this service receives bounded task text, catalog metadata and
+   * short memory excerpts. Selection consumes one maxSubAgentCalls slot.
+   * Manual discovery stays available throughout the run.
+   */
+  decisionOptions?: Readonly<{ ai: Readonly<AxAIService> }>;
   /**
    * Forward options for the **context distiller** stage. Configures the
    * REPL/turn loop and forward-to-LLM options for the context-understanding

@@ -6,7 +6,7 @@
       "type": "archive",
       "description": "Use when writing Go code with `github.com/ax-llm/ax/packages/go` for using the generated Ax package, factory functions, package docs, examples, and API reference.",
       "url": "ax-go-llm/skill.tar.gz",
-      "digest": "sha256:b333a90a9ec46726b94379af0b3a42fa5ffcb0eccf20e336972f146c745972d8"
+      "digest": "sha256:995f522cd1109db570085b7808161abd36b2878f4356d514379e4fa24ec6e3ad"
     },
     {
       "name": "ax-go-ai",
@@ -69,7 +69,7 @@
       "type": "skill-md",
       "description": "Use when writing Go code with `github.com/ax-llm/ax/packages/go` for agent memory, recall callbacks, dynamic skill discovery, loaded-skill state, and used-skill tracking.",
       "url": "ax-go-agent-memory-skills/SKILL.md",
-      "digest": "sha256:328a7f057df3238db989b85f6eae21b037c2cf5617e1df1c7381797278e16df6"
+      "digest": "sha256:a646569d07bb2f4eaf332083501183bcc5c26dd447e4c0fc1997b4a1d74e9b28"
     },
     {
       "name": "ax-go-agent-observability",

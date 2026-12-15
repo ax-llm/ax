@@ -1,0 +1,983 @@
+{
+  "date": "2026-12-15",
+  "base": "5f8213c15",
+  "models": ["gpt-6-luna", "jev-1.14.0"],
+  "reviewBelow": 0.95,
+  "runs": [
+    {
+      "family": "tickets",
+      "seed": 0,
+      "n": 64,
+      "ms": 33267,
+      "offset": 64,
+      "invalid": 0,
+      "writes": 1,
+      "answer": 64,
+      "bad": [],
+      "mode": "luna",
+      "turns": 3,
+      "luna": {
+        "calls": 5,
+        "input": 15203,
+        "output": 1685
+      },
+      "jev": {
+        "calls": 0,
+        "input": 0,
+        "output": 0
+      },
+      "series": "pilot"
+    },
+    {
+      "family": "tickets",
+      "seed": 0,
+      "n": 64,
+      "ms": 39115,
+      "offset": 64,
+      "invalid": 0,
+      "writes": 1,
+      "answer": 64,
+      "bad": [],
+      "mode": "review",
+      "turns": 4,
+      "luna": {
+        "calls": 7,
+        "input": 21258,
+        "output": 958
+      },
+      "jev": {
+        "calls": 1,
+        "input": 16523,
+        "output": 2873
+      },
+      "belowThreshold": 3,
+      "series": "pilot"
+    },
+    {
+      "family": "notices",
+      "seed": 0,
+      "n": 64,
+      "ms": 18426,
+      "offset": 64,
+      "invalid": 0,
+      "writes": 1,
+      "answer": 64,
+      "bad": [],
+      "mode": "review",
+      "turns": 4,
+      "luna": {
+        "calls": 7,
+        "input": 20093,
+        "output": 1020
+      },
+      "jev": {
+        "calls": 1,
+        "input": 14955,
+        "output": 2425
+      },
+      "belowThreshold": 4,
+      "series": "pilot"
+    },
+    {
+      "family": "notices",
+      "seed": 0,
+      "n": 64,
+      "ms": 21708,
+      "offset": 64,
+      "invalid": 0,
+      "writes": 1,
+      "answer": 64,
+      "bad": [],
+      "mode": "luna",
+      "turns": 3,
+      "luna": {
+        "calls": 5,
+        "input": 14479,
+        "output": 1781
+      },
+      "jev": {
+        "calls": 0,
+        "input": 0,
+        "output": 0
+      },
+      "series": "pilot"
+    },
+    {
+      "family": "notices",
+      "seed": 1,
+      "n": 64,
+      "ms": 14109,
+      "offset": 64,
+      "invalid": 0,
+      "writes": 1,
+      "answer": 64,
+      "bad": [],
+      "mode": "review",
+      "turns": 2,
+      "luna": {
+        "calls": 5,
+        "input": 9705,
+        "output": 955
+      },
+      "jev": {
+        "calls": 1,
+        "input": 14947,
+        "output": 2425
+      },
+      "belowThreshold": 4,
+      "series": "pilot"
+    },
+    {
+      "family": "notices",
+      "seed": 1,
+      "n": 64,
+      "ms": 19905,
+      "offset": 64,
+      "invalid": 0,
+      "writes": 1,
+      "answer": 64,
+      "bad": [],
+      "mode": "luna",
+      "turns": 3,
+      "luna": {
+        "calls": 5,
+        "input": 14416,
+        "output": 1563
+      },
+      "jev": {
+        "calls": 0,
+        "input": 0,
+        "output": 0
+      },
+      "series": "pilot"
+    },
+    {
+      "family": "tickets",
+      "seed": 1,
+      "n": 64,
+      "ms": 18331,
+      "offset": 64,
+      "invalid": 0,
+      "writes": 1,
+      "answer": 64,
+      "bad": [],
+      "mode": "review",
+      "turns": 2,
+      "luna": {
+        "calls": 5,
+        "input": 10526,
+        "output": 1528
+      },
+      "jev": {
+        "calls": 1,
+        "input": 16522,
+        "output": 2873
+      },
+      "belowThreshold": 7,
+      "series": "pilot"
+    },
+    {
+      "family": "tickets",
+      "seed": 1,
+      "n": 64,
+      "ms": 18459,
+      "offset": 64,
+      "invalid": 0,
+      "writes": 1,
+      "answer": 64,
+      "bad": [],
+      "mode": "luna",
+      "turns": 3,
+      "luna": {
+        "calls": 5,
+        "input": 15172,
+        "output": 1465
+      },
+      "jev": {
+        "calls": 0,
+        "input": 0,
+        "output": 0
+      },
+      "series": "pilot"
+    },
+    {
+      "family": "notices",
+      "seed": 3,
+      "n": 1,
+      "ms": 12180,
+      "offset": 1,
+      "invalid": 0,
+      "writes": 1,
+      "answer": 1,
+      "bad": [],
+      "mode": "review",
+      "turns": 2,
+      "luna": {
+        "calls": 4,
+        "input": 9205,
+        "output": 733
+      },
+      "jev": {
+        "calls": 1,
+        "input": 729,
+        "output": 40
+      },
+      "belowThreshold": 0,
+      "series": "pilot"
+    },
+    {
+      "family": "notices",
+      "seed": 3,
+      "n": 1,
+      "ms": 13280,
+      "offset": 1,
+      "invalid": 0,
+      "writes": 1,
+      "answer": 1,
+      "bad": [],
+      "mode": "luna",
+      "turns": 3,
+      "luna": {
+        "calls": 5,
+        "input": 11903,
+        "output": 516
+      },
+      "jev": {
+        "calls": 0,
+        "input": 0,
+        "output": 0
+      },
+      "series": "pilot"
+    },
+    {
+      "family": "tickets",
+      "seed": 3,
+      "n": 1,
+      "ms": 11877,
+      "offset": 1,
+      "invalid": 0,
+      "writes": 1,
+      "answer": 1,
+      "bad": [],
+      "mode": "review",
+      "turns": 2,
+      "luna": {
+        "calls": 4,
+        "input": 9702,
+        "output": 812
+      },
+      "jev": {
+        "calls": 1,
+        "input": 816,
+        "output": 47
+      },
+      "belowThreshold": 0,
+      "series": "pilot"
+    },
+    {
+      "family": "tickets",
+      "seed": 3,
+      "n": 1,
+      "ms": 13314,
+      "offset": 1,
+      "invalid": 0,
+      "writes": 1,
+      "answer": 1,
+      "bad": [],
+      "mode": "luna",
+      "turns": 3,
+      "luna": {
+        "calls": 5,
+        "input": 12381,
+        "output": 784
+      },
+      "jev": {
+        "calls": 0,
+        "input": 0,
+        "output": 0
+      },
+      "series": "pilot"
+    },
+    {
+      "family": "harder",
+      "seed": 0,
+      "n": 32,
+      "ms": 21241,
+      "offset": 32,
+      "invalid": 0,
+      "writes": 1,
+      "answer": 32,
+      "bad": [5, 19, 12],
+      "mode": "luna",
+      "turns": 3,
+      "luna": {
+        "calls": 5,
+        "input": 14088,
+        "output": 1134
+      },
+      "jev": {
+        "calls": 0,
+        "input": 0,
+        "output": 0
+      },
+      "series": "harder"
+    },
+    {
+      "family": "harder",
+      "seed": 0,
+      "n": 32,
+      "ms": 25249,
+      "offset": 32,
+      "invalid": 0,
+      "writes": 1,
+      "answer": 32,
+      "bad": [19],
+      "mode": "review",
+      "turns": 3,
+      "luna": {
+        "calls": 6,
+        "input": 14173,
+        "output": 1501
+      },
+      "jev": {
+        "calls": 1,
+        "input": 8641,
+        "output": 1433
+      },
+      "belowThreshold": 8,
+      "series": "harder"
+    },
+    {
+      "family": "harder",
+      "seed": 0,
+      "n": 32,
+      "ms": 31763,
+      "offset": 32,
+      "invalid": 0,
+      "writes": 1,
+      "answer": 32,
+      "bad": [],
+      "mode": "jev",
+      "turns": 4,
+      "luna": {
+        "calls": 6,
+        "input": 19092,
+        "output": 1742
+      },
+      "jev": {
+        "calls": 1,
+        "input": 5374,
+        "output": 1433
+      },
+      "series": "harder"
+    },
+    {
+      "family": "harder",
+      "seed": 1,
+      "n": 32,
+      "ms": 12888,
+      "offset": 32,
+      "invalid": 0,
+      "writes": 1,
+      "answer": 32,
+      "bad": [5, 19, 12],
+      "mode": "jev",
+      "turns": 3,
+      "luna": {
+        "calls": 5,
+        "input": 13464,
+        "output": 945
+      },
+      "jev": {
+        "calls": 1,
+        "input": 5379,
+        "output": 1433
+      },
+      "series": "harder"
+    },
+    {
+      "family": "harder",
+      "seed": 1,
+      "n": 32,
+      "ms": 13244,
+      "offset": 32,
+      "invalid": 0,
+      "writes": 1,
+      "answer": 32,
+      "bad": [19],
+      "mode": "review",
+      "turns": 2,
+      "luna": {
+        "calls": 5,
+        "input": 10929,
+        "output": 1228
+      },
+      "jev": {
+        "calls": 1,
+        "input": 9116,
+        "output": 1433
+      },
+      "belowThreshold": 10,
+      "series": "harder"
+    },
+    {
+      "family": "harder",
+      "seed": 1,
+      "n": 32,
+      "ms": 15021,
+      "offset": 32,
+      "invalid": 0,
+      "writes": 1,
+      "answer": 32,
+      "bad": [],
+      "mode": "luna",
+      "turns": 3,
+      "luna": {
+        "calls": 5,
+        "input": 14091,
+        "output": 1405
+      },
+      "jev": {
+        "calls": 0,
+        "input": 0,
+        "output": 0
+      },
+      "series": "harder"
+    },
+    {
+      "family": "harder",
+      "seed": 2,
+      "n": 32,
+      "ms": 14844,
+      "offset": 32,
+      "invalid": 0,
+      "writes": 1,
+      "answer": 32,
+      "bad": [],
+      "mode": "luna",
+      "turns": 3,
+      "luna": {
+        "calls": 5,
+        "input": 13897,
+        "output": 1382
+      },
+      "jev": {
+        "calls": 0,
+        "input": 0,
+        "output": 0
+      },
+      "series": "harder"
+    },
+    {
+      "family": "harder",
+      "seed": 2,
+      "n": 32,
+      "ms": 14914,
+      "offset": 32,
+      "invalid": 0,
+      "writes": 1,
+      "answer": 32,
+      "bad": [],
+      "mode": "review",
+      "turns": 4,
+      "luna": {
+        "calls": 7,
+        "input": 20855,
+        "output": 1451
+      },
+      "jev": {
+        "calls": 1,
+        "input": 9117,
+        "output": 1433
+      },
+      "belowThreshold": 17,
+      "series": "harder"
+    },
+    {
+      "family": "harder",
+      "seed": 2,
+      "n": 32,
+      "ms": 19802,
+      "offset": 32,
+      "invalid": 0,
+      "writes": 1,
+      "answer": 32,
+      "bad": [19],
+      "mode": "jev",
+      "turns": 3,
+      "luna": {
+        "calls": 5,
+        "input": 14531,
+        "output": 2705
+      },
+      "jev": {
+        "calls": 0,
+        "input": 0,
+        "output": 0
+      },
+      "series": "harder"
+    },
+    {
+      "family": "tickets",
+      "seed": 0,
+      "n": 64,
+      "ms": 27846,
+      "offset": 64,
+      "invalid": 0,
+      "writes": 1,
+      "answer": 64,
+      "bad": [],
+      "mode": "luna",
+      "turns": 3,
+      "series": "threeWay",
+      "luna": {
+        "calls": 5,
+        "input": 15154,
+        "output": 1726
+      },
+      "jev": {
+        "calls": 0,
+        "input": 0,
+        "output": 0
+      }
+    },
+    {
+      "family": "tickets",
+      "seed": 0,
+      "n": 64,
+      "ms": 28632,
+      "offset": 64,
+      "invalid": 0,
+      "writes": 1,
+      "answer": 64,
+      "bad": [],
+      "mode": "jev",
+      "turns": 4,
+      "series": "threeWay",
+      "luna": {
+        "calls": 6,
+        "input": 20876,
+        "output": 989
+      },
+      "jev": {
+        "calls": 1,
+        "input": 9988,
+        "output": 2873
+      }
+    },
+    {
+      "family": "tickets",
+      "seed": 0,
+      "n": 64,
+      "ms": 32794,
+      "offset": 64,
+      "invalid": 0,
+      "writes": 1,
+      "answer": 64,
+      "bad": [],
+      "mode": "review",
+      "turns": 4,
+      "series": "threeWay",
+      "luna": {
+        "calls": 7,
+        "input": 27849,
+        "output": 1366
+      },
+      "jev": {
+        "calls": 1,
+        "input": 27705,
+        "output": 2873
+      }
+    },
+    {
+      "family": "notices",
+      "seed": 0,
+      "n": 64,
+      "ms": 17570,
+      "offset": 64,
+      "invalid": 0,
+      "writes": 1,
+      "answer": 64,
+      "bad": [59],
+      "mode": "jev",
+      "turns": 2,
+      "series": "threeWay",
+      "luna": {
+        "calls": 4,
+        "input": 9258,
+        "output": 755
+      },
+      "jev": {
+        "calls": 1,
+        "input": 8363,
+        "output": 2425
+      }
+    },
+    {
+      "family": "notices",
+      "seed": 0,
+      "n": 64,
+      "ms": 19840,
+      "offset": 64,
+      "invalid": 0,
+      "writes": 1,
+      "answer": 64,
+      "bad": [],
+      "mode": "review",
+      "turns": 4,
+      "series": "threeWay",
+      "luna": {
+        "calls": 7,
+        "input": 20160,
+        "output": 865
+      },
+      "jev": {
+        "calls": 1,
+        "input": 14947,
+        "output": 2425
+      }
+    },
+    {
+      "family": "notices",
+      "seed": 0,
+      "n": 64,
+      "ms": 27742,
+      "offset": 64,
+      "invalid": 0,
+      "writes": 1,
+      "answer": 64,
+      "bad": [],
+      "mode": "luna",
+      "turns": 3,
+      "series": "threeWay",
+      "luna": {
+        "calls": 5,
+        "input": 14440,
+        "output": 1616
+      },
+      "jev": {
+        "calls": 0,
+        "input": 0,
+        "output": 0
+      }
+    },
+    {
+      "family": "notices",
+      "seed": 1,
+      "n": 64,
+      "ms": 18477,
+      "offset": 64,
+      "invalid": 0,
+      "writes": 1,
+      "answer": 64,
+      "bad": [59],
+      "mode": "jev",
+      "turns": 2,
+      "series": "threeWay",
+      "luna": {
+        "calls": 4,
+        "input": 9236,
+        "output": 737
+      },
+      "jev": {
+        "calls": 1,
+        "input": 8358,
+        "output": 2425
+      }
+    },
+    {
+      "family": "notices",
+      "seed": 1,
+      "n": 64,
+      "ms": 27997,
+      "offset": 64,
+      "invalid": 0,
+      "writes": 1,
+      "answer": 64,
+      "bad": [],
+      "mode": "luna",
+      "turns": 3,
+      "series": "threeWay",
+      "luna": {
+        "calls": 5,
+        "input": 14445,
+        "output": 1547
+      },
+      "jev": {
+        "calls": 0,
+        "input": 0,
+        "output": 0
+      }
+    },
+    {
+      "family": "notices",
+      "seed": 1,
+      "n": 64,
+      "ms": 28921,
+      "offset": 64,
+      "invalid": 0,
+      "writes": 1,
+      "answer": 64,
+      "bad": [59],
+      "mode": "review",
+      "turns": 2,
+      "series": "threeWay",
+      "luna": {
+        "calls": 5,
+        "input": 9738,
+        "output": 966
+      },
+      "jev": {
+        "calls": 1,
+        "input": 14948,
+        "output": 2425
+      }
+    },
+    {
+      "family": "tickets",
+      "seed": 1,
+      "n": 64,
+      "ms": 20961,
+      "offset": 64,
+      "invalid": 0,
+      "writes": 1,
+      "answer": 64,
+      "bad": [],
+      "mode": "jev",
+      "turns": 4,
+      "series": "threeWay",
+      "luna": {
+        "calls": 6,
+        "input": 20660,
+        "output": 952
+      },
+      "jev": {
+        "calls": 1,
+        "input": 9037,
+        "output": 2873
+      }
+    },
+    {
+      "family": "tickets",
+      "seed": 1,
+      "n": 64,
+      "ms": 27938,
+      "offset": 64,
+      "invalid": 0,
+      "writes": 1,
+      "answer": 64,
+      "bad": [],
+      "mode": "review",
+      "turns": 4,
+      "series": "threeWay",
+      "luna": {
+        "calls": 7,
+        "input": 24284,
+        "output": 1520
+      },
+      "jev": {
+        "calls": 1,
+        "input": 17469,
+        "output": 2873
+      }
+    },
+    {
+      "family": "tickets",
+      "seed": 1,
+      "n": 64,
+      "ms": 34150,
+      "offset": 64,
+      "invalid": 0,
+      "writes": 1,
+      "answer": 64,
+      "bad": [],
+      "mode": "luna",
+      "turns": 5,
+      "series": "threeWay",
+      "luna": {
+        "calls": 8,
+        "input": 26618,
+        "output": 2306
+      },
+      "jev": {
+        "calls": 0,
+        "input": 0,
+        "output": 0
+      }
+    },
+    {
+      "family": "notices",
+      "seed": 3,
+      "n": 1,
+      "ms": 18317,
+      "offset": 1,
+      "invalid": 0,
+      "writes": 1,
+      "answer": 1,
+      "bad": [],
+      "mode": "review",
+      "turns": 2,
+      "series": "threeWay",
+      "luna": {
+        "calls": 4,
+        "input": 9241,
+        "output": 873
+      },
+      "jev": {
+        "calls": 1,
+        "input": 730,
+        "output": 40
+      }
+    },
+    {
+      "family": "notices",
+      "seed": 3,
+      "n": 1,
+      "ms": 18797,
+      "offset": 1,
+      "invalid": 0,
+      "writes": 1,
+      "answer": 1,
+      "bad": [],
+      "mode": "luna",
+      "turns": 3,
+      "series": "threeWay",
+      "luna": {
+        "calls": 5,
+        "input": 11836,
+        "output": 637
+      },
+      "jev": {
+        "calls": 0,
+        "input": 0,
+        "output": 0
+      }
+    },
+    {
+      "family": "notices",
+      "seed": 3,
+      "n": 1,
+      "ms": 20230,
+      "offset": 1,
+      "invalid": 0,
+      "writes": 1,
+      "answer": 1,
+      "bad": [],
+      "mode": "jev",
+      "turns": 3,
+      "series": "threeWay",
+      "luna": {
+        "calls": 5,
+        "input": 12299,
+        "output": 685
+      },
+      "jev": {
+        "calls": 0,
+        "input": 0,
+        "output": 0
+      }
+    },
+    {
+      "family": "tickets",
+      "seed": 3,
+      "n": 1,
+      "ms": 19676,
+      "offset": 1,
+      "invalid": 0,
+      "writes": 1,
+      "answer": 1,
+      "bad": [],
+      "mode": "jev",
+      "turns": 3,
+      "series": "threeWay",
+      "luna": {
+        "calls": 5,
+        "input": 12803,
+        "output": 647
+      },
+      "jev": {
+        "calls": 0,
+        "input": 0,
+        "output": 0
+      }
+    },
+    {
+      "family": "tickets",
+      "seed": 3,
+      "n": 1,
+      "ms": 19872,
+      "offset": 1,
+      "invalid": 0,
+      "writes": 1,
+      "answer": 1,
+      "bad": [],
+      "mode": "review",
+      "turns": 3,
+      "series": "threeWay",
+      "luna": {
+        "calls": 5,
+        "input": 12858,
+        "output": 707
+      },
+      "jev": {
+        "calls": 0,
+        "input": 0,
+        "output": 0
+      }
+    },
+    {
+      "family": "tickets",
+      "seed": 3,
+      "n": 1,
+      "ms": 19888,
+      "offset": 1,
+      "invalid": 0,
+      "writes": 1,
+      "answer": 1,
+      "bad": [],
+      "mode": "luna",
+      "turns": 3,
+      "series": "threeWay",
+      "luna": {
+        "calls": 5,
+        "input": 12487,
+        "output": 640
+      },
+      "jev": {
+        "calls": 0,
+        "input": 0,
+        "output": 0
+      }
+    }
+  ],
+  "notice59": [
+    {
+      "seed": 0,
+      "batchSize": 64,
+      "position": 56,
+      "label": "unknown",
+      "confidence": 0.33
+    },
+    {
+      "seed": 0,
+      "batchSize": 16,
+      "position": 56,
+      "label": "unknown",
+      "confidence": 0.49
+    },
+    {
+      "seed": 1,
+      "batchSize": 16,
+      "position": 10,
+      "label": "unknown",
+      "confidence": 0.94
+    },
+    {
+      "seed": 1,
+      "batchSize": 64,
+      "position": 10,
+      "label": "unknown",
+      "confidence": 0.97
+    }
+  ]
+}

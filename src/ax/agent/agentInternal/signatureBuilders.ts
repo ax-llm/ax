@@ -131,9 +131,7 @@ export function buildSplitPrograms(self: any): void {
   actorSigBuilder = actorSigBuilder.input(
     'loadedSkills',
     f
-      .string(
-        'Skill guides loaded for this run. Apply the guides that are relevant, and call `used(id, reason)` for loaded skills that actually influenced the turn when usage tracking is enabled.'
-      )
+      .string('Apply the loaded skill guides relevant to this task.')
       .cache()
       .optional()
   );

@@ -896,7 +896,8 @@ export class ActorAgentRLM<
       import('../ai/types.js').AxAIServiceOptions,
       'control' | 'executionPath' | 'usageContext'
     >,
-    observations?: import('./agentInternal/turnObservations.js').TurnObservations
+    observations?: import('./agentInternal/turnObservations.js').TurnObservations,
+    catalog?: import('./runtimeDiscovery.js').DiscoveryCatalog
   ): Record<string, unknown> {
     return buildRuntimeGlobals(
       this,
@@ -913,7 +914,8 @@ export class ActorAgentRLM<
       onFunctionCall,
       getCurrentMemories,
       runOptions,
-      observations
+      observations,
+      catalog
     );
   }
 
@@ -925,6 +927,7 @@ export class ActorAgentRLM<
     const {
       functions: _fn,
       functionDiscovery: _fd,
+      decisionOptions: _decision,
       autoUpgrade: _au,
       relevanceRanking: _rr,
       skills: _sk,

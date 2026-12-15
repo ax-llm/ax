@@ -2514,6 +2514,11 @@ static void run_agent_forward(Value fixture) {
   client.script_speak(fixture);
   client.transcribe_responses = as_array(Core::get(fixture, "transcribe_responses", Value::array()));
   Value agent_options = Core::get(fixture, "options", Value::object());
+  std::unique_ptr<ConformanceScriptedAI> decision;
+  if (!Core::get(fixture, "decision_responses").is_null()) {
+    decision = std::make_unique<ConformanceScriptedAI>(Core::get(fixture, "decision_responses"), Core::get(fixture, "features"));
+    Core::set(agent_options, "decisionOptions", Value(Object{{"ai", Core::client_ref(*decision)}}));
+  }
   Value semantic_observer_transcript = Value::array();
   // The turn records the run hands onTurnRecord, in call order.
   Value turn_records = Value::array();

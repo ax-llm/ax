@@ -251,6 +251,7 @@ Use `onContextEvent` when the caller needs structured telemetry about prompt pre
 
 Events:
 
+- `context_selection` reports the stage, turn, number of candidates, loaded `skills`, `memories`, `namespaces` and `tools`. Check `outcome` for `selected`, `unneeded`, `budget` or `unavailable`. The event omits the task and observation text.
 - `budget_check`: character-based prompt pressure before an actor turn, with detailed metrics kept out of the actor prompt
 - `checkpoint_created` / `checkpoint_cleared`: checkpoint lifecycle events with covered turns and reason
 - `tombstone_created`: compact resolved-error summary creation
