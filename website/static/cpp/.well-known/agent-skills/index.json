@@ -6,119 +6,119 @@
       "type": "archive",
       "description": "Use when writing C++ code with `axllm` for using the generated Ax package, factory functions, package docs, examples, and API reference.",
       "url": "ax-cpp-llm/skill.tar.gz",
-      "digest": "sha256:29b05097962ef419375806997955f37725c78f16cb41dc93c1d45a5e7126bfe8"
+      "digest": "sha256:f91f77d3e708176d13795560e705f4a8841a5ccc1247f4bf4b10c9a66fbcd05b"
     },
     {
       "name": "ax-cpp-ai",
       "type": "skill-md",
       "description": "Use when writing C++ code with `axllm` for named deployment profiles, generic provider clients, model selection, OpenAI-compatible calls, Responses, Gemini, Anthropic, routers, and balancers.",
       "url": "ax-cpp-ai/SKILL.md",
-      "digest": "sha256:22455caf31e3e89968af4c7bf1a2fbcaaebfc9822e84c152432c12c573c08e54"
+      "digest": "sha256:4fa5b6f7a1a7fce4f72c3b0a7e945c672ac2dd04c5c13a364d99f5d1889eb1e2"
     },
     {
       "name": "ax-cpp-typesafe",
       "type": "skill-md",
       "description": "Use when writing C++ code with `axllm` for Typesafe Jev image inputs, boolean/class/rubric score/box signatures, decision evidence and provenance, native Noul/Choice/Score/Box, structured criteria and hybrid generation.",
       "url": "ax-cpp-typesafe/SKILL.md",
-      "digest": "sha256:4a8c1aa402da107b71f18af1edff381154e1764d6244159875f3ada41a68f5cd"
+      "digest": "sha256:2b8b1b1291c056f30f3884b3e1eeed0aa53088f8f239c91bf2dec5c669b14057"
     },
     {
       "name": "ax-cpp-audio",
       "type": "skill-md",
       "description": "Use when writing C++ code with `axllm` for audio input/output, OpenAI Responses audio mapping, realtime event folding, and generated package audio examples.",
       "url": "ax-cpp-audio/SKILL.md",
-      "digest": "sha256:4502ea9026c086cdd6232f3510e1e3132754c6b97e145fc6ad01a1b721b2177c"
+      "digest": "sha256:7aba63013331069306b1c1456e99c70d0e627f2f07a495519edfc927f625a805"
     },
     {
       "name": "ax-cpp-signature",
       "type": "skill-md",
       "description": "Use when writing C++ code with `axllm` for string signatures, field descriptors, JSON schema output, validation, and typed tool argument shapes.",
       "url": "ax-cpp-signature/SKILL.md",
-      "digest": "sha256:ce905fa6526f335376d5bd7220ba8ed6dd63bb04ac41f433e9c66c7c357d39ab"
+      "digest": "sha256:e974434497b99bcac6cff4e25de0e8175d63af3149f09e6851dbd3fa997b5874"
     },
     {
       "name": "ax-cpp-gen",
       "type": "skill-md",
       "description": "Use when writing C++ code with `axllm` for AxGen programs, forward calls, indexed multi-sampling, result pickers, streaming, tools, assertions, traces, usage, and output parsing.",
       "url": "ax-cpp-gen/SKILL.md",
-      "digest": "sha256:aef7769b4ed8793e3102e02b2eaf938ff88bdee51055e561afb5e54b70272653"
+      "digest": "sha256:0715d3b2fc6f150d60988273d2929b4e479b76784f3a15ba8a43f08395ffc2ab"
     },
     {
       "name": "ax-cpp-flow",
       "type": "skill-md",
       "description": "Use when writing C++ code with `axllm` for flows, nodes, program graphs, nested programs, dynamic options, caching, and optimizer components.",
       "url": "ax-cpp-flow/SKILL.md",
-      "digest": "sha256:58197df2003b483220adaad79f5ec025004023e1d4440a48755de23790ed3836"
+      "digest": "sha256:594f49f943fdaf2b4fa7f2e9723325eba46ead57b2d1ddccd8ce631206042ea2"
     },
     {
       "name": "ax-cpp-agent",
       "type": "skill-md",
       "description": "Use when writing C++ code with `axllm` for agents, child delegation, tools, MCP, citations, persistent playbook learning, stage instructions, runtime state, final typed responses, and direct-respond executor skipping.",
       "url": "ax-cpp-agent/SKILL.md",
-      "digest": "sha256:82835daf13fd9d42821a6da3625aadb2fdf9b41f37562b2e23580328e82c65f4"
+      "digest": "sha256:7283c83cf34d206e6922036d09d3baf7829086a7aadbd8a1e927fbf2dea31cbb"
     },
     {
       "name": "ax-cpp-agent-rlm",
       "type": "skill-md",
       "description": "Use when writing C++ code with `axllm` for RLM executor loops, AxCodeRuntime sessions, runtime envelopes, process runtimes, and optional runtime profiles.",
       "url": "ax-cpp-agent-rlm/SKILL.md",
-      "digest": "sha256:3a2a545fc4976d6d6bef0bf4bde59726a29f1508a68d3f0179a51482723ea780"
+      "digest": "sha256:b444accb7d504e4a29df2055353326b685f21c28358a35257962e5e251032ed2"
     },
     {
       "name": "ax-cpp-agent-memory-skills",
       "type": "skill-md",
       "description": "Use when writing C++ code with `axllm` for agent memory, recall callbacks, dynamic skill discovery, loaded-skill state, and used-skill tracking.",
       "url": "ax-cpp-agent-memory-skills/SKILL.md",
-      "digest": "sha256:636a2d35e46162e18ff22b395f88bd81e24d0183de5b0243c6cd9a842e80acb6"
+      "digest": "sha256:6e98c628ec24b31792a17484fe41091ebea44331f4b9b0bb95290d9d88f00e7a"
     },
     {
       "name": "ax-cpp-agent-observability",
       "type": "skill-md",
       "description": "Use when writing C++ code with `axllm` for agent tracing, centralized and multi-tenant usage accounting, action logs, runtime diagnostics, replay, and production debugging.",
       "url": "ax-cpp-agent-observability/SKILL.md",
-      "digest": "sha256:e05c3f119a2b5115ed928e850bbb6eb19a7a9491cc4524ce782466e4ce5fe7bc"
+      "digest": "sha256:d43d1f1cb847eb112613028fc093603c5f7d539641118f885c0deecd0df7f5e1"
     },
     {
       "name": "ax-cpp-agent-optimize",
       "type": "skill-md",
       "description": "Use when writing C++ code with `axllm` for agent optimization, verified agent-playbook evolution, evaluators, judges, optimizer artifacts, BootstrapFewShot, and GEPA.",
       "url": "ax-cpp-agent-optimize/SKILL.md",
-      "digest": "sha256:c1808876f7fa5f9dc24c51c09fb4b7daad9711f52d21dfb0c33cbab4b8b8f448"
+      "digest": "sha256:c19aa1388ecaaec22a581ecd694e409588265588ee1d6cd43ef9de130bd02e87"
     },
     {
       "name": "ax-cpp-agent-context",
       "type": "skill-md",
       "description": "Use when writing C++ code with `axllm` for deciding between context maps, trajectory context policy, offline optimization (ACE/GEPA), and memory recall for long-context agents.",
       "url": "ax-cpp-agent-context/SKILL.md",
-      "digest": "sha256:639fb45581d8d9a10cff806b458805cfab3de6a0a343bd2d989e77b9fcaa53fc"
+      "digest": "sha256:8cd9c92a42b987f80e47e94b02ba30c741b32cc16b8188e3bb483e4034542ded"
     },
     {
       "name": "ax-cpp-gepa",
       "type": "skill-md",
       "description": "Use when writing C++ code with `axllm` for GEPA, Pareto tradeoffs, reflection clients, metric budgets, optimizer state, and artifacts.",
       "url": "ax-cpp-gepa/SKILL.md",
-      "digest": "sha256:dc06b02c6d8124050b288bffb64d81f5d8cdc90024c7d9391dab7b0a75e962b8"
+      "digest": "sha256:cbae9015cfe783cd1ff9cc7df9f53772024ae565dc8cc31fdd9c5328231b0ea0"
     },
     {
       "name": "ax-cpp-refine",
       "type": "skill-md",
       "description": "Use when writing C++ code with `axllm` for reward-scored generation, iterative candidate improvement, evaluator feedback, and optimizer-backed refinement patterns.",
       "url": "ax-cpp-refine/SKILL.md",
-      "digest": "sha256:40cc761c92b6df71d26e9c7dcb41b9f74ad264ab262c66dcdc92a31dc981f154"
+      "digest": "sha256:38347b0cbf4c5ff774f79ff86fee7eeb6d2aaa1a68200499a3af0fcccd250283"
     },
     {
       "name": "ax-cpp-playbook",
       "type": "skill-md",
       "description": "Use when writing C++ code with `axllm` for the playbook() context-engineering surface, agent-bound verified evolution, run-end learning, online updates, and rendering a playbook into a program.",
       "url": "ax-cpp-playbook/SKILL.md",
-      "digest": "sha256:77131cd2bad8cade2bd7aff5ab34d0898cc87ad409c4c201dfa9123bd00d311a"
+      "digest": "sha256:0731373c05c9dcd3ac173c4e161e2ff6ebdebdc7b14469ad9c3137b194e280d7"
     },
     {
       "name": "ax-cpp-train",
       "type": "skill-md",
       "description": "Use when writing C++ code with `axllm` for training or fine-tuning the model behind an agent, AxGen or AxFlow: turn records, reply contracts, step servers, the Python axllm.train package, GRPO and SFT, Tinker (including its free tier), TRL and verl.",
       "url": "ax-cpp-train/SKILL.md",
-      "digest": "sha256:e0d0997eb0ad741c70ad54859963d5f7ab02dc771b4b14e79c31589331718a9e"
+      "digest": "sha256:2827e1b8419656c88694f8b74249b7ea452f5503d0d5ebc2ec2a442aef80bdfe"
     }
   ]
 }
