@@ -13,7 +13,7 @@ resultLabel: What happens
 choices:
   - label: Split
     input: "Order #481 has three messages. Order #513 has two."
-    result: Train on #481, test on #513
+    result: "Train on #481, test on #513"
     why: Keep the entire test order out of training.
   - label: Grade
     input: "“My headphones arrived cracked.”"

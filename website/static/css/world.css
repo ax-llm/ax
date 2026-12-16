@@ -1055,6 +1055,9 @@ section.product-index {
     gap: 0.25rem;
     flex-wrap: wrap;
   }
+  .product-choices button:nth-child(5):last-child {
+    grid-column: 1 / -1;
+  }
   .product-choices:has(:last-child:nth-child(3)) button:has(span) {
     flex-direction: column;
     justify-content: flex-start;
