@@ -7,11 +7,23 @@ primitive: AxIR
 responsibility: Bring the same programming model to six native languages.
 headline: One framework. Six native languages.
 description: A TypeScript app and a Go service can use the same typed signature. AxIR lets Ax maintainers bring shared behavior to native packages you can call directly.
-question: How does a feature reach your language?
+question: Will Go catch the same error as TypeScript?
+sequence: true
+inputLabel: Example
+resultLabel: What Ax does
 choices:
-  - [Reference, TypeScript, "Capture how the reference runtime handles a case, such as rejecting a missing required field. Store the input and expected behavior in a test fixture."]
-  - [Compile, AxIR Core, "The compiler checks shared runtime definitions and emits source for Python, Java, C++, Go and Rust."]
-  - [Verify, Native packages, "Run the same fixtures against each target. Check for differences in parsing, validation and error handling before release."]
+  - label: Reference
+    input: "A reply is missing a required order number."
+    result: Record the error
+    why: TypeScript rejects the reply. That becomes the expected result.
+  - label: Compile
+    input: "The shared AxIR rules say how to check required fields."
+    result: Generate native code
+    why: Go and four other languages get the same check.
+  - label: Verify
+    input: "Give Go the same reply with no order number."
+    result: Go rejects it too
+    why: If Go accepts it, the test fails.
 diagram: axir-compiler
 alt: Shared runtime definitions produce five native packages checked against TypeScript fixtures.
 lesson: Share behavior across language boundaries

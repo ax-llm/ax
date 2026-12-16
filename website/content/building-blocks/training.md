@@ -6,13 +6,31 @@ primitive: Training
 responsibility: Specialize a model for one task and test it in Ax.
 headline: Train for the task you repeat.
 description: “My headphones arrived cracked.” Can a smaller model recognize damage as reliably as your current model? Teach it with reviewed tickets, then compare both models on fresh orders.
-question: How do you train a ticket classifier?
+question: How does a model learn to spot damage?
+sequence: true
+inputLabel: Training example
+resultLabel: What happens
 choices:
-  - [Split, "Keep each order together", "Start with reviewed, de-identified tickets. Reserve whole orders before removing their IDs. A follow-up that repeats the original complaint could otherwise give away the answer."]
-  - [Grade, "Can the grader catch a wrong answer?", "A reviewer labeled the ticket as damage. The classifier sees only the message. Check that the grader accepts damage and rejects delay before you spend money on training."]
-  - [SFT, "Teach from verified replies", "Supervised fine-tuning (SFT) teaches the model to reproduce good replies. Run a teacher on the training tickets and keep accepted replies that match the reviewed labels. Only the reply contributes to the training loss."]
-  - [GRPO, "Learn from different attempts", "Group relative policy optimization (GRPO) samples several replies to one ticket. Ax scores them against the same reviewed label. Tinker updates the weights when some attempts score better than others."]
-  - [Compare, "Which orders got better or worse?", "Run the original model and the specialist on exactly the same held-out messages. A win means only the specialist got it right. Inspect losses individually, especially missed damage reports."]
+  - label: Split
+    input: "Order #481 has three messages. Order #513 has two."
+    result: "Train on #481, test on #513"
+    why: Keep the entire test order out of training.
+  - label: Grade
+    input: "“My headphones arrived cracked.”"
+    result: Score the answers
+    why: A reviewer confirmed damage. Give “damage” one point and “delay” zero.
+  - label: SFT
+    input: "A teacher model labels the cracked headphones as damaged."
+    result: Learn from a good answer
+    why: Supervised fine-tuning teaches the model to copy verified answers.
+  - label: GRPO
+    input: "The model tries several answers, including “delay” and “damage”."
+    result: Reward the better attempts
+    why: GRPO uses the scores to make “damage” more likely next time.
+  - label: Compare
+    input: "Both models see “the case is dented” from order #513 for the first time."
+    result: Compare their answers
+    why: Count a win if only the trained model spots the damage.
 diagram: model-training
 alt: A reviewer checks examples before training. Fresh orders test the original model and the specialist side by side.
 lesson: Is the task ready for training?
