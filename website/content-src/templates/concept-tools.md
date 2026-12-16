@@ -58,6 +58,15 @@ Use direct `ax()` generation when the task is one structured request and the mod
 
 {{toolsAxExample}}
 
+In TypeScript, AxGen checks each call against its parameter schema before
+running the handler. Suppose a model requests two scrolls in one turn, first
+12,000 pixels and then 10,000. With a limit of 10,000, only the second scroll
+runs. The model receives an error for the first and the result of the second.
+
+If your app queues browser actions, enqueue each action inside its handler.
+Chat history includes both requests, so using it as a queue would leave the
+browser waiting for a scroll that never runs.
+
 A tool handler can return a non-empty list of Ax chat content parts, such as an
 image with `type: "image"`, `mimeType`, and base64 `image` data. Ax keeps the
 parts with the tool call in chat history and translates them for the model.
