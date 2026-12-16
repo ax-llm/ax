@@ -1,10 +1,9 @@
 ---
 aliases: ["/products/models/"]
 title: Models
-supporting: true
 weight: 1
 primitive: ai()
-responsibility: Connect to a model and use its native features.
+responsibility: Choose an AI model for text, images, voice or video.
 headline: Switch models. Keep your function.
 description: Connect OpenAI, Claude, Gemini, and local models through ai(). Read photos and video, work with speech, and keep the same typed contract as you switch models.
 question: Which model feature would help?

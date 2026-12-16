@@ -2,7 +2,7 @@
 title: MCP & Tools
 weight: 4
 primitive: MCP
-responsibility: Connect AI to the tools and data your applications already have.
+responsibility: Give AI access to the tools and data in your existing apps.
 headline: Give your AI a way into your apps.
 description: "Your store already knows what’s on the shelf. Instead of rebuilding an integration for each AI feature, connect an MCP server and let Ax discover what the store can do."
 question: What can this inventory server do?
@@ -47,8 +47,8 @@ guide:
   related: events
   link: React when the inventory changes
 ---
-**Tools** do things, like look up stock or create an order. **Resources** provide data, like a current stock list. **Prompts** are reusable instructions a server can share. Ax keeps all three connected to the native protocol rather than flattening them into text or losing tool identity in a generic function adapter.
+A **tool** performs an action, like checking stock. A **resource** provides information, like an inventory list. A **prompt** is a set of instructions the server can share.
 
-Beyond straightforward tool calls, the MCP client handles authentication, OAuth, modern and legacy protocol negotiation, custom WebSocket and HTTP transports, long-running tasks, progress, cancellation, subscriptions and structured or multimodal results. Some advanced capabilities, including sampling and legacy inbound elicitation, are TypeScript-only. See [MCP subscriptions](/typescript/concepts/mcp-subscriptions/) for the precise protocol and lifecycle details.
+If you already have a function in your app, [turn it into a tool](/typescript/concepts/tools/) with `fn()`. If the warehouse runs an MCP server, Ax can discover what it offers, handle sign-in and report progress on long jobs.
 
-You can also use a local function written with Ax’s `fn()` tool builder when you don't need a separate server. Choose a native MCP connection when another service already exposes one.
+For online stores, Ax also supports the [Universal Commerce Protocol](https://github.com/ax-llm/ax/blob/main/docs/MCP_UCP.md#ucp) for catalogs, carts, checkout and orders. See [MCP subscriptions](/typescript/concepts/mcp-subscriptions/) for transport options and language-specific features.

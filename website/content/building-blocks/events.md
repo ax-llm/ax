@@ -2,7 +2,7 @@
 title: Events
 weight: 6
 primitive: eventRuntime()
-responsibility: Start or resume AI programs when something changes.
+responsibility: Start or resume work when something changes.
 headline: Let your AI notice when things happen.
 description: "A warehouse runs out of headphones while customers are waiting. Rather than asking an AI to check stock every minute, give your app a way to respond when the inventory actually changes."
 question: A notification arrives. What should Ax do?
@@ -51,8 +51,8 @@ guide:
   related: mcp
   link: Connect the inventory server with MCP
 ---
-Instead of running a model in a webhook or notification callback, Ax uses an **inbox, routing rules, typed targets, and output sinks**. This keeps event ingestion separate from model execution and lets your app choose whether to observe, invalidate, wake or resume work.
+Think of an **inbox** for your app. A rule called a **route** decides which messages deserve attention. A progress update can just change a progress bar. A stock alert can start an investigation.
 
-An agent can register a continuation before a long-running operation finishes. When its completion event comes back, an explicit resume route restores the owning run. The runtime can redrive failed output delivery independently without repeating an already completed model call. Uncertain side effects are not blindly retried.
+A waiting agent can save where it stopped. When the warehouse finishes its job, a matching completion event can continue that run. If sending a finished answer fails, Ax can retry delivery separately.
 
-The in-memory event store is volatile; TypeScript also offers an optional SQLite store from `@ax-llm/ax-tools` for cooperating workers on one local disk. Generated Python, Go, Rust, Java and C++ runtimes expose the single-worker event state machine and host-owned scheduling. Persistent multi-worker operation requires a conforming store. See the [Event Runtime developer guide](/typescript/concepts/event-runtime/) for exact delivery and state guarantees.
+The default in-memory store loses its contents on restart. See the [event runtime guide](/typescript/concepts/event-runtime/) for storage options, including local SQLite in TypeScript and the worker requirements for other languages.

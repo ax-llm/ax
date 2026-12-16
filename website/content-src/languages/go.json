@@ -7,10 +7,11 @@
   "install": ["go get github.com/ax-llm/ax/packages/go"],
   "quickStartRun": {
     "file": "main.go",
-    "setup": [
-      "export OPENAI_API_KEY=\"sk-...\"",
+    "installNote": "In an empty folder, create a Go module and add Ax.",
+    "install": [
       "go mod init quickstart && go get github.com/ax-llm/ax/packages/go"
     ],
+    "setup": ["export OPENAI_API_KEY=\"sk-...\""],
     "run": ["go run ."],
     "output": ["sentiment: positive"]
   },
@@ -225,7 +226,7 @@
       "    client := axllm.NewAI(\"openai\", map[string]axllm.Value{\"apiKey\": os.Getenv(\"OPENAI_API_KEY\")})",
       "    classify := axllm.NewAx(\"review:string -> sentiment:class \\\"positive, negative, neutral\\\"\", nil)",
       "    result, err := classify.Forward(context.Background(), client, map[string]axllm.Value{",
-      "        \"review\": \"Useful and boring in the best way.\"",
+      "        \"review\": \"Useful and boring in the best way.\",",
       "    }, nil)",
       "    if err != nil {",
       "        panic(err)",
@@ -255,6 +256,17 @@
     ],
     "llm": [
       "client := axllm.NewAI(\"openai\", map[string]axllm.Value{\"apiKey\": os.Getenv(\"OPENAI_API_KEY\")})"
+    ],
+    "deliveryMetric": [
+      "func score(offered, lastAllowed int) int {",
+      "    if offered <= lastAllowed {",
+      "        return 1",
+      "    }",
+      "    return 0",
+      "}",
+      "",
+      "// score(5, 4) returns 0 for before Friday.",
+      "// score(5, 5) returns 1 for by Friday."
     ],
     "telemetry": {
       "sourcePath": "src/examples/go/generation/runtime_hooks.go",

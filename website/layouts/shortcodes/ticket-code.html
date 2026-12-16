@@ -37,7 +37,7 @@
     {{ $run := replace (delimit $doc.quickStartRun.run "\n") $doc.quickStartRun.file $file }}
     {{ if eq $lang.id "java" }}
       {{ $run = replace $run "QuickStart" "Ticket" }}
-      {{ $run = printf "%s\n%s" (index $doc.quickStartRun.setup 1) $run }}
+      {{ $run = printf "%s\n%s" (index $doc.quickStartRun.install 0) $run }}
     {{ end }}
     <div data-home-lang-text="{{ $lang.id }}" data-home-active="{{ eq $i 0 }}"{{ if $i }} aria-hidden="true" inert{{ end }}>
       {{ if eq $lang.id "cpp" }}

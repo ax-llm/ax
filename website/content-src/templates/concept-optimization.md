@@ -1,5 +1,7 @@
 # Optimization
 
+Start by [scoring a few sample replies](/building-blocks/evaluation/). Once you know which answers fail, [compare two instructions](/building-blocks/optimization/).
+
 Optimization means measuring a program and improving the parts that affect quality: instructions, demos, tool descriptions, templates, component maps, or saved optimizer artifacts.
 
 For TypeScript, use the top-level `optimize(...)` helper for normal AxGen and Flow tuning, and `agent.optimize(...)` for agent-specific tuning. Generated languages expose the AxIR-supported optimizer surface, usually around `AxGEPA` and artifact application.
@@ -8,7 +10,7 @@ For TypeScript, use the top-level `optimize(...)` helper for normal AxGen and Fl
 {{optimizeCode}}
 ```
 
-GEPA is useful when accuracy, cost, latency, brevity, tool-use quality, or policy quality are real tradeoffs. The output can be a Pareto frontier instead of one fake "best" prompt.
+GEPA is useful when accuracy, cost, latency, brevity, tool-use quality, or policy quality are real tradeoffs. Ax can keep several useful options. One may produce more accurate answers, while another costs less. This set of trade-offs is called a Pareto frontier.
 
 {{< svg "pareto-frontier" "GEPA Pareto frontier" >}}
 

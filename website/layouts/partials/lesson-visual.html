@@ -1,0 +1,31 @@
+{{ if eq . "evaluation" }}
+  <figure class="lesson-visual">
+    <figcaption>Same Friday offer, different requests</figcaption>
+    <div class="deadline-grid">
+      <span>Arrives on</span><strong>Thu</strong><strong>Fri</strong><strong>Sat</strong>
+      <span>Before Friday</span><b>Pass</b><span>Fail</span><span>Fail</span>
+      <span>By Friday</span><b>Pass</b><b>Pass</b><span>Fail</span>
+    </div>
+  </figure>
+{{ else if eq . "playbooks" }}
+  <figure class="lesson-visual">
+    <figcaption>Inside a delivery playbook</figcaption>
+    <div class="lesson-note"><strong>When a customer says “before”</strong>
+      <p>Check the last day they can accept the order. Offer only dates earlier than the day they named.</p>
+      <span>Example · Before Monday → Sunday or earlier</span>
+    </div>
+  </figure>
+{{ else if eq . "observability" }}
+  <figure class="lesson-visual">
+    <figcaption>Order 481 · Sample trace</figcaption>
+    <div class="time-plot">
+      <div>Find order · 0.2 s</div>
+      <div class="time-track"><span style="width:4%"></span></div>
+      <div>Check stock · 4 s</div>
+      <div class="time-track"><span style="width:80%; margin-left:4%"></span></div>
+      <div>Write reply · 0.8 s</div>
+      <div class="time-track"><span style="width:16%; margin-left:84%"></span></div>
+      <div class="time-axis"><span>0 s</span><span>5 s</span></div>
+    </div>
+  </figure>
+{{ end }}

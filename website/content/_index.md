@@ -55,7 +55,7 @@ description: "Build AI features and agents in your app with typed model calls, w
     <div class="paper-item-main">
       <div class="paper-title-row"><span class="paper-logo-mark paper-logo-arxiv" aria-label="arXiv"><span>ar</span><strong>X</strong><span>iv</span></span><h3><a href="https://arxiv.org/abs/2510.04618">Agentic Context Engineering: Evolving Contexts for Self-Improving Language Models</a></h3></div>
       <p class="paper-authors">Qizheng Zhang et al.</p>
-      <p>Keep useful lessons from previous attempts in a playbook. <a href="/typescript/concepts/playbook/" data-home-lang-href="concepts/playbook/">Explore playbooks →</a></p>
+      <p>Keep useful lessons from previous attempts in a playbook. <a href="/building-blocks/playbooks/">Explore playbooks →</a></p>
     </div>
     <div class="paper-item-meta">
       <a class="paper-arxiv-link" href="https://arxiv.org/abs/2510.04618">arXiv 2510.04618</a>
@@ -96,7 +96,7 @@ description: "Build AI features and agents in your app with typed model calls, w
 <div class="home-section-heading home-section-heading-wide">
   <p class="home-section-label">Quick start</p>
   <h2 id="quick-install">Your first AI feature in 5 minutes.</h2>
-  <p>Turn a customer message into an order number and an issue your app can route. Try a message without an order number to see what changes.</p>
+  <p>Try the example below without an account or an API key. Then pick your language and a model provider to run it yourself.</p>
 </div>
 <div class="world-start">
 <div>
@@ -104,7 +104,8 @@ description: "Build AI features and agents in your app with typed model calls, w
 {{< ticket-lab >}}
 </div>
 <div class="world-install">
-  <h3>2. Build it in your language</h3>
+  <h3>2. Run it in your language</h3>
+  <p>Choose a provider, then open <strong>Full runnable code</strong> for the key name and run command. The setup guide uses OpenAI.</p>
   <div class="home-quick-install-bar">
 {{< home-language-controls >}}
     <label class="ticket-provider"><span class="sr-only">Model provider</span>
@@ -147,7 +148,7 @@ description: "Build AI features and agents in your app with typed model calls, w
   <a href="/building-blocks/events/"><img width="76" height="76" src="/products/events.webp" alt="" loading="lazy"><span><strong>React to changes →</strong>Start an investigation when stock changes.</span></a>
   <a href="/building-blocks/workflows/"><img width="76" height="76" src="/products/workflows.webp" alt="" loading="lazy"><span><strong>Build a workflow →</strong>Check whether a damaged order qualifies for a replacement.</span></a>
   <a href="/building-blocks/decisions/"><img width="76" height="76" src="/products/decisions.webp" alt="" loading="lazy"><span><strong>Make a decision →</strong>Route a request with a specialized model.</span></a>
-  <a href="/building-blocks/optimization/"><img width="76" height="76" src="/products/optimization.webp" alt="" loading="lazy"><span><strong>Improve accuracy →</strong>Test delivery promises against real customer requests.</span></a>
+  <a href="/building-blocks/evaluation/"><img width="76" height="76" src="/products/evaluation.webp" alt="" loading="lazy"><span><strong>Test the reply →</strong>Catch a delivery promise the store can’t keep.</span></a>
 </nav>
 </section>
 
@@ -401,11 +402,33 @@ description: "Build AI features and agents in your app with typed model calls, w
 </div>
 </section>
 
+<section class="home-section home-improvement-section" aria-labelledby="improve-replies">
+<div class="home-section-heading">
+  <p class="home-section-label">Evaluation and playbooks</p>
+  <h2 id="improve-replies">“Before Friday” was the part it missed.</h2>
+  <p>The store offered Friday delivery. The customer leaves Friday morning. How do you catch that mistake and help the next customer?</p>
+</div>
+<div class="home-resource-row home-resource-row-tight learning-pair">
+  <div>
+    <img src="/products/evaluation.webp" alt="" width="112" height="112" loading="lazy">
+    <h3>Turn the mistake into a test.</h3>
+    <p>Keep two requests side by side. Friday delivery fails “before Friday” and passes “by Friday”. Run both whenever you change your AI feature.</p>
+    <a href="/building-blocks/evaluation/">Score three replies →</a>
+  </div>
+  <div>
+    <img src="/products/playbooks.webp" alt="" width="112" height="112" loading="lazy">
+    <h3>Keep the lesson for next time.</h3>
+    <p>Give the program feedback. Ax can save a tip in its playbook and use it on the next order, even when the deadline changes to Monday.</p>
+    <a href="/building-blocks/playbooks/">Try a lesson on a new order →</a>
+  </div>
+</div>
+</section>
+
 <section class="home-section home-optimization-section" aria-labelledby="optimize-frontiers">
 <div class="home-section-heading">
   <p class="home-section-label">Optimization · GEPA</p>
-  <h2 id="optimize-frontiers">Did the new prompt actually help?</h2>
-  <p>The customer asked for delivery <strong>before Friday</strong>. Try both instructions and see which one keeps that promise.</p>
+  <h2 id="optimize-frontiers">Can Ax find a better way to ask?</h2>
+  <p>A prompt is the set of instructions the model receives. Try two versions on the same delivery request to see which one keeps the promise.</p>
 </div>
 {{< score-replies >}}
 <p>Ax can run this experiment for you. Its GEPA optimizer uses failed cases to propose and test new instructions. <a href="/building-blocks/optimization/">See how optimization works →</a></p>
@@ -426,14 +449,14 @@ description: "Build AI features and agents in your app with typed model calls, w
 <div class="home-section-heading">
   <p class="home-section-label">Train your own model · RL</p>
   <h2 id="train-your-model">Teach a small model your exact job.</h2>
-  <p>The same examples and score can train an open model, not just its prompt. Try it free on Tinker.</p>
+  <p>Once you have a reliable test and enough examples, you can use them to train a smaller model for that job.</p>
 </div>
 <div class="home-resource-row home-resource-row-tight">
   <div>
     <h3>Practice with a scorecard.</h3>
-    <p>Ax runs your program many times, scores every try with your metric, and a trainer makes the model more like its best tries. That is reinforcement learning, and nobody has to label answers.</p>
-    <p>Tinker from Thinking Machines trains and serves small open models like Inkling 2 Mini, and its free tier covers training. Your program can stay in any Ax language.</p>
-    <p><a href="/typescript/training/" data-home-lang-href="training/">Learn how training works</a> or <a href="/typescript/training/tinker/" data-home-lang-href="training/tinker/">try it free on Tinker</a>.</p>
+    <p>Ax runs your program several times and scores the attempts with a rule you provide. A trainer uses those scores to make good answers more likely. This is reinforcement learning.</p>
+    <p>You can use Tinker from Thinking Machines to train and serve a model. Your program can stay in any Ax language.</p>
+    <p><a href="/typescript/training/" data-home-lang-href="training/">Learn how training works</a> or <a href="/typescript/training/tinker/" data-home-lang-href="training/tinker/">try it on Tinker</a>.</p>
   </div>
   <div>
 {{< svg "training-loop" "The Ax training loop" >}}
@@ -443,9 +466,9 @@ description: "Build AI features and agents in your app with typed model calls, w
 
 <section class="home-section home-production-section" aria-labelledby="production-ready">
 <div class="home-section-heading">
-  <p class="home-section-label">Production</p>
+  <p class="home-section-label">Observability &amp; Control</p>
   <h2 id="production-ready">See what happened and what it cost.</h2>
-  <p>Follow a request from the first model call to the last tool result. OpenTelemetry traces show where time went, what failed and how many tokens each step used.</p>
+  <p>Your app took five seconds to answer. Was it the model or the warehouse? A trace shows how long each step took. <a href="/building-blocks/observability/">Find the slow step →</a></p>
 </div>
 <div class="home-stats" aria-label="Ax production highlights">
   <div><strong>1000+</strong><span>tests</span></div>
@@ -465,7 +488,7 @@ description: "Build AI features and agents in your app with typed model calls, w
   <div>
     <p class="home-section-label">Operate Ax systems</p>
     <h3>Trace a result back to the steps that produced it.</h3>
-    <p>Use the telemetry guide to connect Ax’s traces and metrics to your monitoring tools.</p>
+    <p>See which calls retried, count the tokens each model used and set a limit on how often your app can call it.</p>
     <p><a href="/typescript/concepts/telemetry/" data-home-lang-href="concepts/telemetry/">Read telemetry docs</a>.</p>
   </div>
   <div>

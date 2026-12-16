@@ -3,7 +3,7 @@ aliases: ["/products/generation/"]
 title: Generation
 weight: 2
 primitive: ax()
-responsibility: Describe a task with typed inputs and outputs.
+responsibility: Turn a message into fields like an order number and an issue.
 headline: Turn a message into data your app can use.
 description: Your customer writes a paragraph. Your app needs an order number and a reason. Describe those fields in a signature and AxGen checks the result.
 question: What’s in the message?
@@ -49,3 +49,5 @@ guide:
 A **signature** describes what goes in and what comes back. For this ticket, use `message:string -> orderId?:number, issue:class "damage, delay, other"`. An optional field lets the app ask for missing information.
 
 Ax extends DSPy signatures with types and constraints. AxGen builds the prompt, parses the response and can send validation feedback to the model for a retry. Your code receives fields it can use directly.
+
+If two valid replies differ in quality, you can [score several drafts or refine one with feedback](https://github.com/ax-llm/ax/blob/main/docs/REFINE.md). Use [evaluation](/building-blocks/evaluation/) to check that the extra calls improve the answer.

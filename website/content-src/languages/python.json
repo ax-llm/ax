@@ -7,6 +7,11 @@
   "install": ["pip install axllm"],
   "quickStartRun": {
     "file": "classify.py",
+    "install": [
+      "python3 -m venv .venv",
+      "source .venv/bin/activate",
+      "python -m pip install axllm"
+    ],
     "setup": ["export OPENAI_API_KEY=\"sk-...\""],
     "run": ["python classify.py"],
     "output": ["sentiment: positive"]
@@ -218,6 +223,13 @@
       "from axllm import ai",
       "",
       "client = ai('openai', api_key=os.environ['OPENAI_API_KEY'])"
+    ],
+    "deliveryMetric": [
+      "def score(offered, last_allowed):",
+      "    return int(offered <= last_allowed)",
+      "",
+      "print(score(5, 4))  # Before Friday: 0",
+      "print(score(5, 5))  # By Friday: 1"
     ],
     "telemetry": {
       "sourcePath": "src/examples/python/generation/runtime-hooks.py",

@@ -1,8 +1,10 @@
 # Playbook
 
-A playbook is an evolving body of task knowledge that Ax grows for you and renders into a program's context. Unlike `optimize(...)`, which tunes a program's instructions and demos once, a playbook keeps accumulating concrete, structured guidance — offline from labeled examples, and online from live feedback — then injects it into the prompt at run time.
+[Teach a delivery assistant a lesson](/building-blocks/playbooks/) and see how it handles a new deadline.
 
-> The evolution engine (the Agentic Context Engineering loop) is an implementation detail hidden behind `playbook(...)`, just as `optimize(...)` hides its optimizer — so it can be improved or swapped without changing your code. Playbooks are available across the Ax languages.
+A playbook collects written lessons that Ax includes in later prompts. You can grow one from examples you have already scored, or update it when a reviewer corrects an answer.
+
+The `playbook(...)` helper uses Agentic Context Engineering (ACE) to turn those corrections into guidance. The example below assumes you have a program, a model and some reviewed cases.
 
 ```{{fence}}
 {{playbookCode}}
