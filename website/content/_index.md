@@ -142,8 +142,11 @@ description: "Build AI features and agents in your app with typed model calls, w
   <h2 id="why-ax">What can you build from here?</h2>
 </div>
 <nav class="ticket-next" aria-label="Extend the ticket example">
-  <a href="/building-blocks/agents/"><img width="76" height="76" src="/products/agents.webp" alt="" loading="lazy"><span><strong>Add tools →</strong>Let an agent look up the order and check stock.</span></a>
+  <a href="/building-blocks/mcp/"><img width="76" height="76" src="/products/mcp.webp" alt="" loading="lazy"><span><strong>Connect your apps →</strong>Discover the tools your store already has.</span></a>
+  <a href="/building-blocks/agents/"><img width="76" height="76" src="/products/agents.webp" alt="" loading="lazy"><span><strong>Build an agent →</strong>Let AI look up the order and check stock.</span></a>
+  <a href="/building-blocks/events/"><img width="76" height="76" src="/products/events.webp" alt="" loading="lazy"><span><strong>React to changes →</strong>Start an investigation when stock changes.</span></a>
   <a href="/building-blocks/workflows/"><img width="76" height="76" src="/products/workflows.webp" alt="" loading="lazy"><span><strong>Build a workflow →</strong>Check whether a damaged order qualifies for a replacement.</span></a>
+  <a href="/building-blocks/decisions/"><img width="76" height="76" src="/products/decisions.webp" alt="" loading="lazy"><span><strong>Make a decision →</strong>Route a request with a specialized model.</span></a>
   <a href="/building-blocks/optimization/"><img width="76" height="76" src="/products/optimization.webp" alt="" loading="lazy"><span><strong>Improve accuracy →</strong>Test delivery promises against real customer requests.</span></a>
 </nav>
 </section>
@@ -301,6 +304,25 @@ description: "Build AI features and agents in your app with typed model calls, w
 <p id="flows-as-diagrams" class="return-more">You can also <a href="/building-blocks/workflows/#code">write a workflow as a Mermaid diagram</a>. Try a bigger example that <a href="/building-blocks/workflows/#delivery">checks stock and delivery at the same time →</a></p>
 </section>
 
+<section class="home-section" aria-labelledby="connect-your-apps">
+<div class="home-section-heading">
+  <p class="home-section-label">MCP &amp; Tools</p>
+  <h2 id="connect-your-apps">Connect the store you already have.</h2>
+  <p>Your warehouse knows what’s in stock. The shipping service knows which deliveries can arrive on time. Give your AI a connection to those services instead of putting all their information into a prompt.</p>
+</div>
+<div class="home-resource-row home-resource-row-tight">
+  <div>
+    <h3>One connection, many capabilities.</h3>
+    <p>With the Model Context Protocol (MCP), Ax discovers the server’s tools, reads its resources and preserves structured or multimodal results. The same live connection works with AxGen, AxAgent and AxFlow.</p>
+    <p>Your app controls which tools are allowed to run, while Ax manages the protocol connection, authentication, progress and cancellation.</p>
+    <p><a href="/building-blocks/mcp/">Explore a connected inventory server →</a></p>
+  </div>
+  <div>
+{{< svg "mcp-bridge" "A native MCP connection exposes tools, resources and prompts" >}}
+  </div>
+</div>
+</section>
+
 <section class="home-section home-agent-section home-chapter-start" data-home-foundation="rlm" aria-labelledby="agents-that-work">
 <div class="home-section-heading home-agent-heading">
   <p class="home-section-label">Agents · AxAgent</p>
@@ -353,21 +375,29 @@ description: "Build AI features and agents in your app with typed model calls, w
 {{< svg "context-growth" "Keeping records in the workspace can reduce how much the model needs to read each turn" >}}
   </div>
 </div>
-<div class="home-resource-row home-resource-row-tight">
-  <div>
-    <p class="home-section-label">MCP and tools</p>
-    <h3>Already using a shipping service?</h3>
-    <p>You can wrap its API in <a href="/typescript/concepts/tools/" data-home-lang-href="concepts/tools/">a function</a>. If it offers an MCP server, the Model Context Protocol lets Ax discover and call the tools it shares.</p>
-    <a href="/typescript/concepts/mcp/" data-home-lang-href="concepts/mcp/">Connect an MCP server →</a>
-  </div>
-  <div>
-{{< svg "mcp-bridge" "Ax connects to tools through MCP" >}}
-  </div>
-</div>
 <div class="home-actions home-section-actions">
   <a href="/building-blocks/agents/">Build the delivery agent</a>
   <a class="home-button-secondary" href="/typescript/agents/micro/" data-home-lang-href="agents/micro/">Start with one tool</a>
   <a class="home-button-secondary" href="/building-blocks/agents/#make-it-yours">Try a different idea</a>
+</div>
+</section>
+
+<section class="home-section" aria-labelledby="event-driven-ai">
+<div class="home-section-heading">
+  <p class="home-section-label">Events · AxEventRuntime</p>
+  <h2 id="event-driven-ai">What if the warehouse runs out of stock overnight?</h2>
+  <p>A customer shouldn’t have to message the store again just to find out their replacement is unavailable. Let a notification start an investigation when the stock actually changes.</p>
+</div>
+<div class="home-resource-row home-resource-row-tight">
+  <div>
+    <h3>Only wake AI when it needs to work.</h3>
+    <p>Route an authenticated stock update to an agent that can find affected orders. Record progress without a model call, refresh changed catalogs, or resume a program when its long-running task finishes.</p>
+    <p>Ax keeps the incoming event, routing policy and program state separate. Your app chooses when a notification is allowed to start work.</p>
+    <p><a href="/building-blocks/events/">Try four different notifications →</a></p>
+  </div>
+  <div>
+{{< svg "event-pipeline" "An event inbox routes notifications to observe, invalidate, wake or resume" >}}
+  </div>
 </div>
 </section>
 

@@ -1,7 +1,7 @@
 ---
 aliases: ["/products/workflows/"]
 title: Workflows
-weight: 5
+weight: 7
 primitive: flow()
 responsibility: Connect AI to your own code and decide what happens next.
 headline: Handle a return, step by step.

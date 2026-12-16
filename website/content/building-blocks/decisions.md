@@ -56,7 +56,7 @@ examples: generation
 test: Start with one model. Try the same messages with a specialist, including a crushed box, a broken ear cup and a request with no deadline. Did the app take the right path? Did the agent find the right tools? Compare the time and cost of the whole task, including the extra calls.
 reading: On Calibration of Modern Neural Networks
 reference: https://arxiv.org/abs/1706.04599
-next: agents
+next: mcp
 guide:
   why: "There are two different questions here. Does the customer report any damage? Yes, the box is crushed. Do the headphones need replacing? We still don’t know."
   build: "Three questions you can ask in code"

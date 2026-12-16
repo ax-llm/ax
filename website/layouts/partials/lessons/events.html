@@ -1,0 +1,12 @@
+<label for="stock-notification">Incoming notification</label>
+<select id="stock-notification" data-lab-input>
+  <option value="new">New authenticated event</option>
+  <option value="duplicate">Same event delivered again</option>
+  <option value="anonymous">Event from an unknown sender</option>
+</select>
+<ol class="lab-trace">
+  <li>Application identity<strong data-identity>Authenticated</strong></li>
+  <li>Inbox and delivery<strong data-delivery>New event</strong></li>
+  <li>Route result<strong data-route>Wake inventory agent</strong></li>
+</ol>
+<output for="stock-notification" data-lab-result>The event matches the configured wake route. Start one inventory investigation.</output>

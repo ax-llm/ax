@@ -1,0 +1,12 @@
+<label for="store-operation">Requested operation</label>
+<select id="store-operation" data-lab-input>
+  <option value="stock">Check stock</option>
+  <option value="delivery">Look up a delivery date</option>
+  <option value="place-order">Place a replacement order</option>
+</select>
+<ol class="lab-trace">
+  <li>Discovered tool<strong data-tool>check_stock</strong></li>
+  <li>Application permission<strong data-policy>Read-only access allowed</strong></li>
+  <li>Server dispatch<strong data-dispatch>Called</strong></li>
+</ol>
+<output for="store-operation" data-lab-result>The store allows the lookup. The agent can use the result without changing an order.</output>

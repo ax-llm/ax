@@ -13,7 +13,9 @@ const products = [
   'models',
   'generation',
   'decisions',
+  'mcp',
   'agents',
+  'events',
   'workflows',
   'optimization',
   'training',
@@ -22,6 +24,7 @@ const products = [
 const destination = await mkdtemp(path.join(tmpdir(), 'website-public-'));
 
 try {
+  run(process.execPath, ['--test', 'website/tests/building-blocks.test.mjs']);
   run('npm', ['run', 'doc:build:markdown']);
   run('npm', ['run', 'website:prepare']);
   run('hugo', [
@@ -314,7 +317,9 @@ try {
     'js/world.js',
     'js/block-lab.js',
     ...products.map((id) => `products/${id}.webp`),
-    ...products.map((id) => `lessons/${id}.webp`),
+    ...products
+      .filter((id) => id !== 'mcp' && id !== 'events')
+      .map((id) => `lessons/${id}.webp`),
   ]) {
     if (!(await exists(path.join(destination, asset)))) {
       qualityFailures.push(`homepage missing walkthrough asset ${asset}`);
@@ -896,7 +901,9 @@ function collectQualityFailures(rel, html, failures) {
       '/js/block-lab.js',
       'block-lab',
       'lab-figure',
-      `/lessons/${product}.webp`,
+      ...(product === 'mcp' || product === 'events'
+        ? []
+        : [`/lessons/${product}.webp`]),
       'data-lab-result',
       control,
       `/products/${product}.webp`,
@@ -908,6 +915,23 @@ function collectQualityFailures(rel, html, failures) {
       'runnable examples',
     ]) {
       if (!html.includes(item)) failures.push(`${rel}: missing ${item}`);
+    }
+    if (product === 'mcp' || product === 'events') {
+      const concept = product === 'mcp' ? 'mcp' : 'event-runtime';
+      for (const lang of [
+        'typescript',
+        'python',
+        'java',
+        'cpp',
+        'go',
+        'rust',
+      ]) {
+        if (!hasAttributeValue(html, 'figure', 'data-home-lang', lang)) {
+          failures.push(`${rel}: missing ${lang} code excerpt`);
+        }
+      }
+      if (!html.includes(`/typescript/concepts/${concept}/`))
+        failures.push(`${rel}: missing developer guide for ${product}`);
     }
     if (
       product === 'workflows' &&
@@ -1112,7 +1136,7 @@ function collectQualityFailures(rel, html, failures) {
     }
     const nextSteps =
       html.match(/<nav\b[^>]*ticket-next[^>]*>[\s\S]*?<\/nav>/)?.[0] ?? '';
-    for (const id of ['agents', 'workflows', 'optimization']) {
+    for (const id of ['mcp', 'agents', 'events', 'workflows', 'optimization']) {
       if (!nextSteps.includes(`/building-blocks/${id}/`)) {
         failures.push(`${rel}: missing Quick Start next step ${id}`);
       }

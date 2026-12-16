@@ -3,6 +3,7 @@
 {{ $p := .Params }}
 {{ $guide := $p.guide }}
 {{ $samples := index hugo.Data.ticket_examples $id }}
+{{ $connectionBlock := or (eq $id "mcp") (eq $id "events") }}
 <article class="home product-page" data-product="{{ $id }}"{{ if $p.choices }} data-story{{ end }} data-home-language-root data-active-language="typescript">
   <header class="product-hero">
     <div>
@@ -19,6 +20,12 @@
         {{ else if eq $id "decisions" }}
           <a href="#demo">Try three messages ↓</a>
           <a href="#connect">Add a decision model</a>
+        {{ else if eq $id "mcp" }}
+          <a href="#demo">Explore the server ↓</a>
+          <a href="#code">Connect it in code</a>
+        {{ else if eq $id "events" }}
+          <a href="#demo">Send an event ↓</a>
+          <a href="#code">Set up a route</a>
         {{ else if eq $id "workflows" }}
           <a href="#demo">Try a return ↓</a>
           <a href="#code">Start with Mermaid</a>
@@ -38,7 +45,7 @@
   {{ end }}
   <section id="demo" class="product-demo" aria-labelledby="demo-title">
     <p class="product-kicker">
-      {{ if $p.sequence }}Follow the steps{{ else if eq $id "decisions" }}Pick a sample message{{ else if eq $id "optimization" }}Compare two rules{{ else }}Pick a sample{{ end }}
+      {{ if eq $id "mcp" }}Explore an example server{{ else if eq $id "events" }}Choose a sample notification{{ else if $p.sequence }}Follow the steps{{ else if eq $id "decisions" }}Pick a sample message{{ else if eq $id "optimization" }}Compare two rules{{ else }}Pick a sample{{ end }}
     </p>
     <h2 id="demo-title">{{ $p.question }}</h2>
     {{ if eq $id "workflows" }}
@@ -196,6 +203,7 @@
     {{ if eq $id "decisions" }}
       <p>Now the customer wants a refund. Try ranking two articles, one about refunds and one about passwords. <code>relevant.value</code> tells you whether an article passes the cutoff. Sort by <code>relevance.value</code> to put the best match first, from 0 for irrelevant to 3 for a direct answer.</p>
     {{ end }}
+    {{ if $connectionBlock }}<p>These language excerpts use established SDK APIs; supply your own endpoint, model and application callbacks. The runnable inventory examples include connection setup and cleanup.{{ if eq $id "events" }} The local sample subscribes to all concrete resources on its demo server; choose only authorized resources in production.{{ end }}</p>{{ end }}
     <p>Code excerpts · <a href="/typescript/examples/{{ $p.examples }}/" data-home-lang-href="examples/{{ $p.examples }}/">Open runnable examples →</a></p>
     {{ partial "home-languages.html" (dict "hero" false) }}
     <div class="home-code-rotator">
@@ -203,7 +211,13 @@
         {{ $snippet := index $lang $p.snippet }}
         {{ if not $snippet }}
           {{ $spec := transform.Unmarshal (readFile (printf "content-src/languages/%s.json" $lang.id)) }}
-          {{ $snippet = index $spec.snippets $p.snippet }}
+          {{ if eq $id "mcp" }}
+            {{ $snippet = $spec.snippetGroups.mcp.native }}
+          {{ else if eq $id "events" }}
+            {{ $snippet = $spec.snippetGroups.mcp.resourceWake }}
+          {{ else }}
+            {{ $snippet = index $spec.snippets $p.snippet }}
+          {{ end }}
         {{ end }}
         {{ if reflect.IsMap $snippet }}{{ $snippet = $snippet.code }}{{ end }}
         {{ if reflect.IsSlice $snippet }}{{ $snippet = delimit $snippet "\n" }}{{ end }}
@@ -235,7 +249,7 @@
   {{ end }}
   <section class="block-lab" data-lab="{{ $id }}" aria-labelledby="lab-title">
     <div class="lab-intro">
-      <img src="/lessons/{{ $id }}.webp" alt="" width="442" height="442" loading="lazy" decoding="async">
+      {{ if not $connectionBlock }}<img src="/lessons/{{ $id }}.webp" alt="" width="442" height="442" loading="lazy" decoding="async">{{ end }}
       <div>
         <p class="product-kicker">Experiment · Sample data</p>
         <h2 id="lab-title">{{ $guide.experiment }}</h2>
@@ -270,8 +284,19 @@
         <a href="/typescript/examples/flows/#rerank-documents-and-verify-extracted-fields">Check a draft against its source →</a>
         <a href="/typescript/subsystems/ai/#decision-models" data-home-lang-href="subsystems/ai/#decision-models">Choose a decision model →</a>
       {{ end }}
-      <a href="/typescript/subsystems/{{ $p.api }}/" data-home-lang-href="subsystems/{{ $p.api }}/">Developer guide →</a>
-      <a href="/typescript/api/{{ $p.api }}/" data-home-lang-href="api/{{ $p.api }}/">API reference →</a>
+      {{ if $connectionBlock }}
+        <a href="{{ $p.reference }}" data-home-lang-href="{{ strings.TrimPrefix "/typescript/" $p.reference }}">Developer guide →</a>
+        <a href="/typescript/api/reference/" data-home-lang-href="api/reference/">API reference →</a>
+        {{ if eq $id "mcp" }}
+          <a href="/typescript/concepts/mcp-subscriptions/" data-home-lang-href="concepts/mcp-subscriptions/">Catalogs and subscriptions →</a>
+          <a href="/typescript/concepts/tools/" data-home-lang-href="concepts/tools/">Write your own tools →</a>
+        {{ else }}
+          <a href="https://github.com/ax-llm/ax/blob/main/docs/EVENT_RUNTIME.md">Event stores, retries and continuations →</a>
+        {{ end }}
+      {{ else }}
+        <a href="/typescript/subsystems/{{ $p.api }}/" data-home-lang-href="subsystems/{{ $p.api }}/">Developer guide →</a>
+        <a href="/typescript/api/{{ $p.api }}/" data-home-lang-href="api/{{ $p.api }}/">API reference →</a>
+      {{ end }}
       <a href="/typescript/academy/" data-home-lang-href="academy/">Practice in Ax Academy →</a>
       {{ if eq $id "workflows" }}<a href="{{ $p.reference }}">Read {{ $p.reading }} →</a>{{ end }}
       <a href="/research/">Research behind Ax →</a>
