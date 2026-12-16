@@ -1,10 +1,9 @@
 ---
 aliases: ["/products/axir/"]
 title: AxIR
-supporting: true
-weight: 10
+weight: 13
 primitive: AxIR
-responsibility: Bring the same programming model to six native languages.
+responsibility: See how Ax keeps six language libraries in sync.
 headline: One framework. Six native languages.
 description: A TypeScript app and a Go service can use the same typed signature. AxIR lets Ax maintainers bring shared behavior to native packages you can call directly.
 question: Will Go catch the same error as TypeScript?

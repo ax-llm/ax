@@ -17,10 +17,15 @@ const products = [
   'agents',
   'events',
   'workflows',
+  'evaluation',
+  'playbooks',
   'optimization',
   'training',
+  'observability',
   'axir',
 ];
+const visualLessons = ['evaluation', 'playbooks', 'observability'];
+const hasLessonArt = (id) => !['mcp', 'events', ...visualLessons].includes(id);
 const destination = await mkdtemp(path.join(tmpdir(), 'website-public-'));
 
 try {
@@ -317,9 +322,7 @@ try {
     'js/world.js',
     'js/block-lab.js',
     ...products.map((id) => `products/${id}.webp`),
-    ...products
-      .filter((id) => id !== 'mcp' && id !== 'events')
-      .map((id) => `lessons/${id}.webp`),
+    ...products.filter(hasLessonArt).map((id) => `lessons/${id}.webp`),
   ]) {
     if (!(await exists(path.join(destination, asset)))) {
       qualityFailures.push(`homepage missing walkthrough asset ${asset}`);
@@ -901,13 +904,11 @@ function collectQualityFailures(rel, html, failures) {
       '/js/block-lab.js',
       'block-lab',
       'lab-figure',
-      ...(product === 'mcp' || product === 'events'
-        ? []
-        : [`/lessons/${product}.webp`]),
+      ...(hasLessonArt(product) ? [`/lessons/${product}.webp`] : []),
       'data-lab-result',
       control,
       `/products/${product}.webp`,
-      '/svg/',
+      visualLessons.includes(product) ? 'lesson-visual' : '/svg/',
       'product-next',
       story[0],
       'How to test it',
@@ -1136,7 +1137,7 @@ function collectQualityFailures(rel, html, failures) {
     }
     const nextSteps =
       html.match(/<nav\b[^>]*ticket-next[^>]*>[\s\S]*?<\/nav>/)?.[0] ?? '';
-    for (const id of ['mcp', 'agents', 'events', 'workflows', 'optimization']) {
+    for (const id of ['mcp', 'agents', 'events', 'workflows', 'evaluation']) {
       if (!nextSteps.includes(`/building-blocks/${id}/`)) {
         failures.push(`${rel}: missing Quick Start next step ${id}`);
       }
@@ -1459,6 +1460,7 @@ function collectQualityFailures(rel, html, failures) {
       'home-code-story',
       'world-flow',
       'home-agent-section',
+      'home-improvement-section',
       'home-optimization-section',
       'home-training-section',
       'home-production-section',

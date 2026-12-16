@@ -7,10 +7,11 @@
   "install": ["cargo add axllm"],
   "quickStartRun": {
     "file": "src/main.rs",
-    "setup": [
-      "export OPENAI_API_KEY=\"sk-...\"",
+    "installNote": "Create a Cargo project. Keep this terminal in the new project folder for the remaining steps.",
+    "install": [
       "cargo new quickstart && cd quickstart && cargo add axllm serde_json"
     ],
+    "setup": ["export OPENAI_API_KEY=\"sk-...\""],
     "run": ["cargo run"],
     "output": ["sentiment: positive"]
   },
@@ -213,6 +214,14 @@
     ],
     "agent": ["let helper = agent(\"question:string -> answer:string\")?;"],
     "llm": ["let client = ai(\"openai\", json!({}))?; // reads OPENAI_API_KEY"],
+    "deliveryMetric": [
+      "fn score(offered: u8, last_allowed: u8) -> u8 {",
+      "    u8::from(offered <= last_allowed)",
+      "}",
+      "",
+      "// score(5, 4) returns 0 for before Friday.",
+      "// score(5, 5) returns 1 for by Friday."
+    ],
     "telemetry": {
       "sourcePath": "src/examples/rust/generation/runtime_hooks.rs",
       "code": [

@@ -3,7 +3,7 @@ aliases: ["/products/decisions/"]
 title: Decisions
 weight: 3
 primitive: Decision model
-responsibility: Turn a question into an answer your code can use.
+responsibility: Sort requests, rank matches or decide who needs help.
 headline: The box is crushed. Are the headphones broken?
 description: The party is on Friday. Does the customer need a new pair, a gift box or a little help checking? Add an optional decision model to answer questions like these while your main model works out a solution and writes back.
 question: Can we save the birthday?

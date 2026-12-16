@@ -3,7 +3,7 @@ aliases: ["/products/workflows/"]
 title: Workflows
 weight: 7
 primitive: flow()
-responsibility: Connect AI to your own code and decide what happens next.
+responsibility: Combine AI with your own rules in a series of steps.
 headline: Handle a return, step by step.
 description: A workflow is a series of steps your app follows to get a job done. With AxFlow, one step can ask AI to read a customer’s message and the next can check your store’s return policy.
 question: What would you tell this customer?
@@ -32,7 +32,7 @@ examples: flows
 test: Try an order delivered exactly 30 days ago, then one delivered 31 days ago. With a 30-day policy, only the first qualifies. Leave out the order number and check that the store never gets a lookup request.
 reading: the DSPy paper
 reference: https://arxiv.org/abs/2310.03714
-next: optimization
+next: evaluation
 guide:
   why: "Once you have the order number, you can ask the store for the delivery date and the return policy at the same time. Wait for both answers before offering a replacement."
   build: "Where does AI help?"

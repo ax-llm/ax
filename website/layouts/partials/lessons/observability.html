@@ -1,0 +1,13 @@
+<label for="faster-step">Cut one step’s time in half</label>
+<select id="faster-step" data-lab-input>
+  <option value="order">Order lookup</option>
+  <option value="stock">Stock check</option>
+  <option value="reply">Write reply</option>
+</select>
+<div class="time-plot">
+  <div>Original · 5 seconds</div>
+  <div class="time-track"><span style="width:100%"></span></div>
+  <div>New wait · <strong data-duration>4.9 seconds</strong></div>
+  <div class="time-track"><span data-new-time style="width:98%"></span></div>
+</div>
+<output for="faster-step" data-lab-result>Saved 0.1 seconds. The stock check still takes four seconds.</output>

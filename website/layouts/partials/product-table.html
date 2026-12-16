@@ -1,18 +1,15 @@
-<div class="product-table">
-  <div class="product-columns"><span>Primitive</span><span>Responsibility</span></div>
-  {{ range where .RegularPages.ByWeight "Params.supporting" "!=" true }}
-    <a href="{{ .RelPermalink }}" data-product="{{ .File.ContentBaseName }}">
-      <span><img loading="lazy" alt="" width="64" height="64" src="/products/{{ .File.ContentBaseName }}.webp"><strong>{{ .Params.primitive }}</strong></span>
-      <span>{{ .Params.responsibility }}</span>
-      <span aria-hidden="true">→</span>
-    </a>
-  {{ end }}
-</div>
-<div class="product-guides">
-  {{ range where .RegularPages.ByWeight "Params.supporting" true }}
-    <a href="{{ .RelPermalink }}" data-product="{{ .File.ContentBaseName }}">
-      <img loading="lazy" alt="" width="58" height="58" src="/products/{{ .File.ContentBaseName }}.webp">
-      <span><strong>{{ .Title }} →</strong>{{ .Params.responsibility }}</span>
-    </a>
+<div class="block-directory">
+  {{ range hugo.Data.block_groups }}
+    <div class="block-group">
+      <h3>{{ .title }}</h3>
+      {{ range .blocks }}
+        {{ $page := site.GetPage (printf "/building-blocks/%s" .) }}
+        <a href="{{ $page.RelPermalink }}" data-product="{{ . }}">
+          <img loading="lazy" alt="" width="64" height="64" src="/products/{{ . }}.webp">
+          <span><strong>{{ $page.Title }}</strong>{{ $page.Params.responsibility }}</span>
+          <span aria-hidden="true">→</span>
+        </a>
+      {{ end }}
+    </div>
   {{ end }}
 </div>

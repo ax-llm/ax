@@ -6,8 +6,14 @@
     </svg>
   </summary>
   <div class="product-menu-items">
-    {{ range .RegularPages.ByWeight }}
-      <a href="{{ .RelPermalink }}"><img width="48" height="48" loading="lazy" alt="" src="/products/{{ .File.ContentBaseName }}.webp"><span>{{ .Title }}{{ if ne .Title .Params.primitive }}<small>{{ .Params.primitive }}</small>{{ end }}</span></a>
+    {{ range hugo.Data.block_groups }}
+      <div class="block-group">
+        <strong>{{ .title }}</strong>
+        {{ range .blocks }}
+          {{ $page := site.GetPage (printf "/building-blocks/%s" .) }}
+          <a href="{{ $page.RelPermalink }}"><img width="38" height="38" loading="lazy" alt="" src="/products/{{ . }}.webp">{{ $page.Title }}</a>
+        {{ end }}
+      </div>
     {{ end }}
     <a class="product-all" href="/building-blocks/">View all building blocks →</a>
   </div>

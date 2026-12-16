@@ -18,6 +18,8 @@
   ],
   "quickStartRun": {
     "file": "quick_start.cpp",
+    "installNote": "Save this as `CMakeLists.txt` in an empty folder. CMake will fetch Ax when you build the program.",
+    "installFence": "cmake",
     "setup": ["export OPENAI_API_KEY=\"sk-...\""],
     "run": [
       "cmake -S . -B build && cmake --build build",
@@ -171,6 +173,8 @@
     },
     "ticket": {
       "file": "quick_start.cpp",
+      "installNote": "Save this as `CMakeLists.txt` in an empty folder. CMake will fetch Ax when you build the program.",
+      "installFence": "cmake",
       "code": [
         "#include <axllm/axllm.hpp>",
         "#include <cstdlib>",
@@ -227,6 +231,14 @@
       "auto helper = axllm::agent(\"question:string -> answer:string\");"
     ],
     "llm": ["auto client = axllm::ai(\"openai\"); // reads OPENAI_API_KEY"],
+    "deliveryMetric": [
+      "int score(int offered, int lastAllowed) {",
+      "    return offered <= lastAllowed ? 1 : 0;",
+      "}",
+      "",
+      "// score(5, 4) returns 0 for before Friday.",
+      "// score(5, 5) returns 1 for by Friday."
+    ],
     "telemetry": {
       "sourcePath": "src/examples/cpp/generation/runtime_hooks.cpp",
       "code": [

@@ -43,6 +43,51 @@
   const result = find('[data-lab-result]');
 
   const lessons = {
+    evaluation() {
+      const before = input.value !== 'always';
+      const by = input.value !== 'strict';
+      find('[data-before]').textContent = before
+        ? 'Pass · declined'
+        : 'Fail · offered Friday';
+      find('[data-by]').textContent = by
+        ? 'Pass · offered Friday'
+        : 'Fail · declined';
+      if (!before)
+        return '2 of 3 correct. Friday is too late for the first customer.';
+      if (!by)
+        return '2 of 3 correct. The score stayed the same, but now the second customer loses a valid offer.';
+      return '3 of 3 correct. This rule understands both deadlines. Try it on fresh cases next.';
+    },
+    playbooks() {
+      const specific = input.value === 'specific';
+      const general = input.value === 'general';
+      find('[data-monday]').textContent = specific
+        ? 'Monday · too late'
+        : 'Sunday · on time';
+      find('[data-sunday]').textContent = general
+        ? 'Saturday · on time'
+        : 'Sunday · too late';
+      if (specific)
+        return 'The tip mentions Friday alone. It misses the reason that promise failed.';
+      return general
+        ? 'Both promises work. The lesson applies even when the deadline changes.'
+        : 'Sunday works for one customer. The second customer needs an earlier delivery.';
+    },
+    observability() {
+      const duration = { order: 0.2, stock: 4, reply: 0.8 }[input.value];
+      const saved = duration / 2;
+      const remaining = 5 - saved;
+      find('[data-duration]').textContent = `${remaining} seconds`;
+      find('[data-new-time]').style.width = `${Math.round(remaining * 20)}%`;
+      return (
+        'Saved ' +
+        saved +
+        ' seconds. ' +
+        (input.value === 'stock'
+          ? 'That cuts the total wait by 40%.'
+          : 'The stock check still takes four seconds.')
+      );
+    },
     models() {
       const voice = input.valueAsNumber;
       const cents = 100 + 4 * voice;

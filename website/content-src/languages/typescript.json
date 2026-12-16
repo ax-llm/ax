@@ -6,9 +6,11 @@
   "packageName": "@ax-llm/ax",
   "install": ["npm install @ax-llm/ax"],
   "quickStartRun": {
-    "file": "classify.ts",
-    "setup": ["export OPENAI_APIKEY=\"sk-...\""],
-    "run": ["npx tsx classify.ts"],
+    "file": "classify.mts",
+    "installNote": "In an empty folder with Node.js 20 or newer, initialize a project and install Ax.",
+    "install": ["npm init -y", "npm install @ax-llm/ax"],
+    "setup": ["export OPENAI_API_KEY=\"sk-...\""],
+    "run": ["npx tsx classify.mts"],
     "output": ["sentiment: positive"]
   },
   "exampleRoot": "src/examples",
@@ -122,7 +124,7 @@
     "quickStart": [
       "import { ai, ax } from '@ax-llm/ax';",
       "",
-      "const llm = ai({ name: 'openai', apiKey: process.env.OPENAI_APIKEY! });",
+      "const llm = ai({ name: 'openai', apiKey: process.env.OPENAI_API_KEY! });",
       "const classify = ax('review:string -> sentiment:class \"positive, negative, neutral\"');",
       "",
       "const result = await classify.forward(llm, {",
@@ -134,7 +136,7 @@
     "dspy": [
       "import { ai, ax } from '@ax-llm/ax';",
       "",
-      "const llm = ai({ name: 'openai', apiKey: process.env.OPENAI_APIKEY! });",
+      "const llm = ai({ name: 'openai', apiKey: process.env.OPENAI_API_KEY! });",
       "const qa = ax('question:string -> answer:string, confidence:number');",
       "const out = await qa.forward(llm, { question: 'What is Ax?' });"
     ],
@@ -146,7 +148,7 @@
     "ax": [
       "import { ai, ax, f, fn } from '@ax-llm/ax';",
       "",
-      "const llm = ai({ name: 'openai', apiKey: process.env.OPENAI_APIKEY! });",
+      "const llm = ai({ name: 'openai', apiKey: process.env.OPENAI_API_KEY! });",
       "const lookup = fn('lookup')",
       "  .description('Look up a document')",
       "  .arg('query', f.string('Search query'))",
@@ -159,7 +161,7 @@
     "flow": [
       "import { ai, flow } from '@ax-llm/ax';",
       "",
-      "const llm = ai({ name: 'openai', apiKey: process.env.OPENAI_APIKEY! });",
+      "const llm = ai({ name: 'openai', apiKey: process.env.OPENAI_API_KEY! });",
       "",
       "const wf = flow({ signature: 'ticketText:string -> replyText:string(max 300)' })",
       "  .node('triage', 'ticketText:string -> ticketClass:class \"bug, billing, question\"')",
@@ -173,7 +175,7 @@
     "agent": [
       "import { agent, ai, f, fn } from '@ax-llm/ax';",
       "",
-      "const llm = ai({ name: 'openai', apiKey: process.env.OPENAI_APIKEY! });",
+      "const llm = ai({ name: 'openai', apiKey: process.env.OPENAI_API_KEY! });",
       "const search = fn('search')",
       "  .description('Search docs')",
       "  .arg('query', f.string('Search query'))",
@@ -194,9 +196,17 @@
       ");",
       "const llm = ai({",
       "  name: 'openai',",
-      "  apiKey: process.env.OPENAI_APIKEY!,",
+      "  apiKey: process.env.OPENAI_API_KEY!,",
       "  config: { model: AxAIOpenAIModel.GPT54Mini },",
       "});"
+    ],
+    "deliveryMetric": [
+      "function score(offered: number, lastAllowed: number) {",
+      "  return Number(offered <= lastAllowed);",
+      "}",
+      "",
+      "console.log(score(5, 4)); // Before Friday: 0",
+      "console.log(score(5, 5)); // By Friday: 1"
     ],
     "telemetry": {
       "sourcePath": "src/examples/typescript/generation/runtime-hooks.ts",
@@ -214,8 +224,8 @@
       "import { AxAIOpenAIModel, ai, ax, optimize } from '@ax-llm/ax';",
       "",
       "const program = ax('emailText:string -> priority:class \"high, normal, low\"');",
-      "const studentAI = ai({ name: 'openai', apiKey: process.env.OPENAI_APIKEY!, config: { model: AxAIOpenAIModel.GPT54Mini } });",
-      "const teacherAI = ai({ name: 'openai', apiKey: process.env.OPENAI_APIKEY!, config: { model: AxAIOpenAIModel.GPT54 } });",
+      "const studentAI = ai({ name: 'openai', apiKey: process.env.OPENAI_API_KEY!, config: { model: AxAIOpenAIModel.GPT54Mini } });",
+      "const teacherAI = ai({ name: 'openai', apiKey: process.env.OPENAI_API_KEY!, config: { model: AxAIOpenAIModel.GPT54 } });",
       "const metric = ({ prediction, example }: any) => prediction.priority === example.priority ? 1 : 0;",
       "",
       "const result = await optimize(program, train, metric, { studentAI, teacherAI, maxMetricCalls: 40 });",
@@ -225,7 +235,7 @@
       "import { AxAIOpenAIModel, ai, ax, playbook } from '@ax-llm/ax';",
       "",
       "const program = ax('review:string -> sentiment:class \"positive, negative\"');",
-      "const studentAI = ai({ name: 'openai', apiKey: process.env.OPENAI_APIKEY!, config: { model: AxAIOpenAIModel.GPT54Mini } });",
+      "const studentAI = ai({ name: 'openai', apiKey: process.env.OPENAI_API_KEY!, config: { model: AxAIOpenAIModel.GPT54Mini } });",
       "const metric = ({ prediction, example }: any) => (prediction.sentiment === example.sentiment ? 1 : 0);",
       "",
       "// Grow a context playbook offline from examples, then render it into the program.",

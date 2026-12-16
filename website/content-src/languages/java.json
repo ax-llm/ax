@@ -6,23 +6,24 @@
   "packageName": "dev.axllm:ax",
   "install": [
     "// Gradle (build.gradle):",
-    "implementation 'dev.axllm:ax:24.0.15'",
+    "implementation 'dev.axllm:ax:25.5.0'",
     "// Maven (pom.xml):",
     "<dependency>",
     "  <groupId>dev.axllm</groupId>",
     "  <artifactId>ax</artifactId>",
-    "  <version>24.0.15</version>",
+    "  <version>25.5.0</version>",
     "</dependency>"
   ],
   "quickStartRun": {
     "file": "QuickStart.java",
-    "setup": [
-      "export OPENAI_API_KEY=\"sk-...\"",
-      "mvn dependency:copy -Dartifact=dev.axllm:ax:24.0.15 -DoutputDirectory=."
+    "installNote": "In an empty folder with Maven and a JDK installed, download the Ax JAR.",
+    "install": [
+      "mvn dependency:copy -Dartifact=dev.axllm:ax:25.5.0 -DoutputDirectory=."
     ],
+    "setup": ["export OPENAI_API_KEY=\"sk-...\""],
     "run": [
-      "javac -cp ax-24.0.15.jar QuickStart.java",
-      "java -cp \".:ax-24.0.15.jar\" QuickStart"
+      "javac -cp ax-25.5.0.jar QuickStart.java",
+      "java -cp \".:ax-25.5.0.jar\" QuickStart"
     ],
     "output": ["sentiment: positive"]
   },
@@ -221,6 +222,14 @@
     "agent": ["var helper = Ax.agent(\"question:string -> answer:string\");"],
     "llm": [
       "var client = Ax.ai(\"openai\", Map.of(\"apiKey\", System.getenv(\"OPENAI_API_KEY\")));"
+    ],
+    "deliveryMetric": [
+      "static int score(int offered, int lastAllowed) {",
+      "    return offered <= lastAllowed ? 1 : 0;",
+      "}",
+      "",
+      "// score(5, 4) returns 0 for before Friday.",
+      "// score(5, 5) returns 1 for by Friday."
     ],
     "telemetry": {
       "sourcePath": "src/examples/java/generation/RuntimeHooksExample.java",

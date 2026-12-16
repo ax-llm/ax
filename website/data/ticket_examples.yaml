@@ -168,3 +168,57 @@ events:
       .correlate('job', eventPath.data('jobId'))
       .resume(target)
       .build();
+evaluation:
+  - |
+    // Use ax and the model client from Quick Start.
+    const check = ax('request:string, offer:string -> meetsDeadline:boolean');
+    const result = await check.forward(llm, {
+      request: 'I need it before Friday.', offer: 'Friday',
+    });
+    // The offer is late. The program earns a point if it spots that.
+    console.log(Number(result.meetsDeadline === false));
+  - |
+    const check = ax('request:string, offer:string -> meetsDeadline:boolean');
+    const result = await check.forward(llm, {
+      request: 'I need it by Friday.', offer: 'Friday',
+    });
+    // Friday is allowed. The program should accept the offer.
+    console.log(Number(result.meetsDeadline === true));
+  - |
+    const pick = ax('availableDays:number[] -> earliestDay:number');
+    const availableDays = [5, 6];
+    const result = await pick.forward(llm, { availableDays });
+    console.log(Number(result.earliestDay === Math.min(...availableDays)));
+playbooks:
+  - |
+    // Use a reviewed example of an incorrect reply.
+    const example = { request: 'I need it before Friday.' };
+    const prediction = { reply: 'Friday delivery works.' };
+  - |
+    import { ax, playbook } from '@ax-llm/ax';
+    // llm is the model client from Quick Start.
+    const draft = ax('request:string -> reply:string');
+    const tips = playbook(draft, { studentAI: llm });
+    await tips.update({
+      example: { request: 'I need it before Friday.' },
+      prediction: { reply: 'Friday delivery works.' },
+      feedback: 'Before excludes the named day.',
+    });
+    console.log(tips.render());
+  - |
+    // The update applies to the bound draft program.
+    const result = await draft.forward(llm, {
+      request: 'I need it before Monday. Sunday and Monday are available.',
+    });
+    console.log(result.reply);
+observability:
+  - |
+    // Sample durations from three consecutive steps, in milliseconds.
+    const total = 200 + 4000 + 800;
+    console.log(100 * 200 / total); // 4% for the order lookup
+  - |
+    const total = 200 + 4000 + 800;
+    console.log(100 * 4000 / total); // 80% for the stock check
+  - |
+    const total = 200 + 4000 + 800;
+    console.log(100 * 800 / total); // 16% for the reply

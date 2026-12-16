@@ -1,6 +1,8 @@
 # Telemetry
 
-Telemetry answers practical questions: what model was called, how long it took, what tools ran, where retries happened, and how optimization progressed. The portable runtime-hook surface is available in TypeScript, Python, Java, C++, Go, and Rust.
+[Explore a five-second request](/building-blocks/observability/) and see which step is worth speeding up.
+
+Telemetry helps you see which model answered, how long it took and which tools ran. You can also see when a request needed another try. Ax supports these hooks in TypeScript, Python, Java, C++, Go and Rust.
 
 {{telemetryExample}}
 

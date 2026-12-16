@@ -1,10 +1,10 @@
 ---
 aliases: ["/products/optimization/"]
 title: Optimization
-weight: 8
+weight: 10
 primitive: optimize()
-responsibility: Improve a program against measured outcomes.
-headline: Find out which change helped.
+responsibility: Use scored examples to find better instructions.
+headline: Let Ax try better instructions.
 description: “Before Friday” rules out a Friday delivery. A fluent reply can still get that wrong. Score the promise against real dates and use failures to improve the instructions.
 question: Which rule respects “before Friday”?
 diagram: pareto-frontier
@@ -34,6 +34,6 @@ guide:
   related: "training"
   link: "Decide when to train a specialist"
 ---
-Give Ax a program, labeled examples and a scoring function. GEPA examines traces of failures, proposes revised instructions and evaluates the candidates. The signature stays the same.
+Start with [a test you trust](/building-blocks/evaluation/). Give Ax a program, labeled examples and a scoring function. GEPA examines traces of failures, proposes revised instructions and evaluates the candidates. The signature stays the same.
 
 A candidate may fix deadline handling while making returns worse. GEPA can keep several promising candidates so you can compare them. Set a budget for evaluations and test the winner on cases the optimizer never saw.

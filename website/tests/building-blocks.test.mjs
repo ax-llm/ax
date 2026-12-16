@@ -9,7 +9,7 @@ const script = await readFile(
 );
 
 function sampleLab(name, initial, selectors) {
-  const state = new Map(selectors.map((selector) => [selector, {}]));
+  const state = new Map(selectors.map((selector) => [selector, { style: {} }]));
   const result = { value: '' };
   let update;
   const input = {
@@ -73,4 +73,61 @@ test('Events lesson wakes only for a new authorized delivery', () => {
   assert.match(lab.result(), /No model call/);
   lab.select('new');
   assert.equal(lab.field('[data-route]'), 'Wake inventory agent');
+});
+
+test('evaluation exposes a regression even with the same total', () => {
+  const lab = sampleLab('evaluation', 'always', ['[data-before]', '[data-by]']);
+  assert.match(lab.result(), /2 of 3/);
+  assert.match(lab.field('[data-before]'), /Fail/);
+  lab.select('strict');
+  assert.match(lab.result(), /2 of 3/);
+  assert.match(lab.field('[data-by]'), /Fail/);
+  lab.select('meaning');
+  assert.match(lab.result(), /3 of 3/);
+  assert.match(lab.field('[data-before]'), /Pass/);
+  assert.match(lab.field('[data-by]'), /Pass/);
+});
+
+test('playbooks illustrate how specific advice fails on new dates', () => {
+  const lab = sampleLab('playbooks', 'specific', [
+    '[data-monday]',
+    '[data-sunday]',
+  ]);
+  assert.match(lab.field('[data-monday]'), /late/);
+  lab.select('always');
+  assert.match(lab.field('[data-monday]'), /on time/);
+  assert.match(lab.field('[data-sunday]'), /late/);
+  lab.select('general');
+  assert.match(lab.field('[data-sunday]'), /on time/);
+  assert.match(lab.result(), /Both promises work/);
+});
+
+test('trace savings reflect the selected step', () => {
+  const lab = sampleLab('observability', 'order', [
+    '[data-duration]',
+    '[data-new-time]',
+  ]);
+  assert.equal(lab.field('[data-duration]'), '4.9 seconds');
+  lab.select('stock');
+  assert.equal(lab.field('[data-duration]'), '3 seconds');
+  assert.match(lab.result(), /40%/);
+  lab.select('reply');
+  assert.equal(lab.field('[data-duration]'), '4.6 seconds');
+});
+
+test('the homepage ticket and Quick Start use the same OpenAI key', async () => {
+  for (const lang of ['typescript', 'python', 'java', 'cpp', 'go', 'rust']) {
+    const spec = JSON.parse(
+      await readFile(
+        new URL(`../content-src/languages/${lang}.json`, import.meta.url),
+        'utf8'
+      )
+    );
+    const [setup] = spec.quickStartRun.setup;
+    const key = setup.match(/^export (\w+)=/)?.[1];
+    assert.equal(key, 'OPENAI_API_KEY', lang);
+    for (const code of [spec.snippets.quickStart, spec.snippets.ticket.code]) {
+      assert.ok(code.join('\n').includes(key), lang);
+    }
+  }
 });

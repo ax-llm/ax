@@ -1,26 +1,22 @@
 # How Ax Fits Together
 
-Ax starts with one signature and lets you add only the machinery the job needs. A typed call can become a workflow, a workflow can include agents, and an agent can become a tool for another agent. The model client stays a forward argument, so the same program can use a different provider on another call—or a different provider at each agent stage. Optimizers and playbooks can wrap any of those programs, while AxIR carries the shared contract into every supported language.
+Start with [one model call](/building-blocks/generation/). A customer sends a message and your program pulls out the order number. If that solves your problem, you’re done.
 
 ## The Map
 
-The stack is compositional rather than a set of competing APIs. Signatures define the boundary. `ai()` supplies a model when a program runs. `ax()`, `flow()`, and `agent()` are programs that can be nested and forwarded through the same interface. `{{optimizeName}}` and `playbook()` improve those programs without changing their public input and output contract.
-
-```mermaid
-flowchart TB
-  signature["s() signature"] --> gen["ax() typed call"]
-  signature --> flowNode["flow() composition"]
-  signature --> agentNode["agent() runtime pipeline"]
-  client["ai() client per forward"] --> gen
-  client --> flowNode
-  client --> agentNode
-  gen --> wrappers["optimize() and playbook()"]
-  flowNode --> wrappers
-  agentNode --> wrappers
-  wrappers --> compiler["AxIR six language output"]
-```
-
-Every layer shares one programming contract: typed inputs go in, typed outputs come back, and the caller chooses the model client at run time.
+| What you want to do | What to use |
+| --- | --- |
+| Choose the model that reads the message | [Models](/building-blocks/models/) |
+| Decide which team should handle it | [Decisions](/building-blocks/decisions/) |
+| Look up the order in your store | [MCP & Tools](/building-blocks/mcp/) |
+| Follow your return policy step by step | [Workflows](/building-blocks/workflows/) |
+| Let AI decide which warehouses to check | [Agents](/building-blocks/agents/) |
+| Act when an item comes back in stock | [Events](/building-blocks/events/) |
+| Catch broken promises before launch | [Evaluation](/building-blocks/evaluation/) |
+| Reuse feedback on future orders | [Playbooks](/building-blocks/playbooks/) |
+| Test better instructions or teach a specialist model | [Optimization](/building-blocks/optimization/) or [Training](/building-blocks/training/) |
+| Find slow calls and track usage | [Observability & Control](/building-blocks/observability/) |
+| Understand how Ax supports six languages | [AxIR](/building-blocks/axir/) |
 
 ## s() — One Signature
 
@@ -100,7 +96,7 @@ flowchart LR
   responder --> output["Typed result"]
 ```
 
-The reveal is literal: the agent pipeline is itself an AxFlow of three AxGens. Agents also expose `getFunction()`, so one agent can become a typed tool of another. Read [Agent Internals]({{langRoot}}/agents/internals/) for the full boundary.
+Ax uses a workflow to connect these three stages. Agents also expose `getFunction()`, so one agent can become a typed tool of another. Read [Agent Internals]({{langRoot}}/agents/internals/) for the full boundary.
 
 ## {{optimizeName}} — Improve With Evals
 
@@ -119,7 +115,7 @@ Because the optimizer accepts a programmable root, it can improve a generator, f
 
 ## playbook() — Evolving Context
 
-`playbook()` grows a curated set of strategies from program runs and feedback. Instead of replaying a raw history, it keeps verified, reusable guidance and injects the relevant part into later runs of any program.
+`playbook()` grows a curated set of strategies from program runs and feedback. Ax includes the guidance in later requests. Test new tips on fresh examples before you rely on them.
 
 ```mermaid
 flowchart LR
@@ -131,9 +127,9 @@ flowchart LR
 
 Use [Playbooks]({{langRoot}}/concepts/playbook/) when the system should learn durable operating guidance from experience.
 
-## AxIR — Compiled Six-Wide
+## AxIR — How Ax supports six languages
 
-TypeScript is the behavioral reference runtime. AxIR extracts and lowers the shared semantics into one core model, then emits native {{packageName}}-style APIs for Python, Java, C++, Go, and Rust. The result is not transpiled TypeScript: each package keeps native names, errors, builders, callbacks, transports, and runtime boundaries.
+Ax maintainers use TypeScript as a reference when testing the other five libraries. AxIR describes shared behavior and generates native code for Python, Java, C++, Go and Rust. Each library uses the conventions of its own language.
 
 ```mermaid
 flowchart LR

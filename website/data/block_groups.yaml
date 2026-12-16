@@ -1,0 +1,8 @@
+- title: Start with one task
+  blocks: [models, generation, decisions]
+- title: Connect your app
+  blocks: [mcp, agents, events, workflows]
+- title: Improve the results
+  blocks: [evaluation, playbooks, optimization, training]
+- title: Run in production
+  blocks: [observability, axir]

@@ -1,0 +1,12 @@
+<label for="delivery-rule">How should the app handle Friday?</label>
+<select id="delivery-rule" data-lab-input>
+  <option value="always">Always offer Friday</option>
+  <option value="strict">Exclude Friday for both deadlines</option>
+  <option value="meaning">Distinguish “before” from “by”</option>
+</select>
+<ol class="lab-trace">
+  <li>Before Friday<strong data-before>Fail · offered Friday</strong></li>
+  <li>By Friday<strong data-by>Pass · offered Friday</strong></li>
+  <li>No deadline<strong>Pass · offered Friday</strong></li>
+</ol>
+<output for="delivery-rule" data-lab-result>2 of 3 correct. Friday is too late for the first customer.</output>

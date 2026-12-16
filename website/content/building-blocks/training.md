@@ -1,9 +1,9 @@
 ---
 aliases: ["/products/training/"]
 title: Training
-weight: 9
+weight: 11
 primitive: Training
-responsibility: Specialize a model for one task and test it in Ax.
+responsibility: Teach a model a specific job with examples and rewards.
 headline: Train for the task you repeat.
 description: “My headphones arrived cracked.” Can a smaller model recognize damage as reliably as your current model? Teach it with reviewed tickets, then compare both models on fresh orders.
 question: How does a model learn to spot damage?
@@ -41,7 +41,7 @@ examples: optimization
 test: A classifier can get 99 of 100 tickets right and still miss the only damage report. Track misses for each label, inspect disagreements and measure latency. Add training and hosting costs to the cost of serving your expected ticket volume.
 reading: "DeepSeekMath, the paper that introduced GRPO"
 reference: https://arxiv.org/abs/2402.03300
-next: axir
+next: observability
 guide:
   why: "Training is worth exploring when a task repeats often and you can tell a good answer from a bad one. If two reviewers disagree about whether a crushed box counts as product damage, settle that question before training a model to make the call."
   build: "Choose what the model learns from"

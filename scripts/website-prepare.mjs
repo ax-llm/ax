@@ -470,6 +470,12 @@ async function renderContext(language, page) {
     skillList: skillList(inventory.languageSkills[language.id] ?? [], language),
     skillSource: skillSource(language),
     quickStartFile: language.quickStartRun.file,
+    quickStartInstallNote:
+      language.quickStartRun.installNote ?? 'Start in an empty project folder.',
+    quickStartInstallFence: language.quickStartRun.installFence ?? 'bash',
+    quickStartInstall: (
+      language.quickStartRun.install ?? language.install
+    ).join('\n'),
     quickStartSetup: language.quickStartRun.setup.join('\n'),
     quickStartRunCommand: language.quickStartRun.run.join('\n'),
     quickStartOutput: language.quickStartRun.output.join('\n'),

@@ -56,3 +56,5 @@ guide:
 AxAgent lets the AI write and run small pieces of code as it goes. It can keep the stock list in a workspace, compare dates there and pass just the best option to the model writing the reply. That’s the idea behind **Recursive Language Models (RLM)**.
 
 If your store already exposes an MCP server, [connect it instead of writing every tool by hand](/building-blocks/mcp/). To react to a notification without waiting for another customer message, use [Events](/building-blocks/events/).
+
+An agent can keep track of earlier results with a context map, look up a saved preference in memory, or load a skill that explains your store’s return policy. [See how it handles longer tasks](/typescript/agents/long-horizon/).
