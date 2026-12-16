@@ -171,8 +171,8 @@ class Completion:
     prompt_ids: list[int] | None = None
     completion_ids: list[int] | None = None
     logprobs: list[float] | None = None
-    prompt_tokens: int = 0
-    completion_tokens: int = 0
+    prompt_tokens: int | None = None
+    completion_tokens: int | None = None
     extra: dict[str, Any] = field(default_factory=dict)
     finish_reason: str = "stop"
 
@@ -269,6 +269,15 @@ class Run:
 
     def __post_init__(self):
         self.score = finite(self.score)
+        if "passed" in self.info and type(self.info["passed"]) is not bool:
+            raise ValueError("passed must be a boolean")
+        if "checks" in self.info:
+            checked = grade(self.info["checks"])
+            if self.info.get("passed", checked["passed"]) != checked["passed"]:
+                raise ValueError("passed contradicts checks")
+            self.info = {**self.info, "passed": checked["passed"], "checks": checked["checks"]}
+        if self.error is not None and self.info.get("passed"):
+            raise ValueError("a failed run cannot pass")
 
     @property
     def trained_turns(self) -> list[Turn]:
@@ -325,6 +334,10 @@ def make(reference: Any) -> Any:
     if inspect.isclass(value) or inspect.isfunction(value) or inspect.ismethod(value):
         return value()
     return value
+
+
+class _EpisodeWaitTimeout(TimeoutError):
+    """The episode queue wait expired, independently of callback errors."""
 
 
 class EpisodeAbandoned(RuntimeError):
@@ -426,12 +439,15 @@ class PolicyAI(AxBaseAI):
         with self._lock:
             self.calls.append((copy.deepcopy(identity), trained, completion))
         usage = None
-        if completion.prompt_tokens or completion.completion_tokens:
-            usage = {"tokens": {
-                "promptTokens": completion.prompt_tokens,
-                "completionTokens": completion.completion_tokens,
-                "totalTokens": completion.prompt_tokens + completion.completion_tokens,
-            }}
+        if completion.prompt_tokens is not None or completion.completion_tokens is not None:
+            tokens = {}
+            if completion.prompt_tokens is not None:
+                tokens["promptTokens"] = completion.prompt_tokens
+            if completion.completion_tokens is not None:
+                tokens["completionTokens"] = completion.completion_tokens
+            if len(tokens) == 2:
+                tokens["totalTokens"] = sum(tokens.values())
+            usage = {"tokens": tokens}
         return {
             "results": [{"index": 0, "content": completion.text, "finish_reason": completion.finish_reason}],
             "model_usage": usage,
@@ -628,11 +644,11 @@ def _retry_wait(attempt: int, retry_backoff: float) -> None:
 
 
 def _remote_rollout(program: Any, example: Mapping[str, Any], policy: Policy, *, retries: int = 0,
-                    retry_backoff: float = 1.0) -> Run:
+                    retry_backoff: float = 1.0, run_id: str | None = None) -> Run:
     from .remote import RETRYABLE, RemoteEpisode
 
     for attempt in itertools.count():
-        episode = RemoteEpisode(program, example)
+        episode = RemoteEpisode(program, example, run_id=run_id)
         try:
             observation = episode.reset()
             while observation is not None:
@@ -815,9 +831,8 @@ def pass_rate_interval(passed: int, total: int, *, z: float = 1.96) -> tuple[flo
 
     The textbook interval on a proportion shrinks to zero width at 0% and
     100%, which is where an untrained model and a saturated one sit, exactly
-    when an honest interval matters most. Two checkpoints whose intervals
-    overlap have not been shown to differ; measure again before reading a gap
-    as progress.
+    when an honest interval matters most. For matched cases, estimate the
+    paired difference separately. Interval overlap cannot settle that comparison.
     """
     if total <= 0:
         return 0.0, 0.0
@@ -889,10 +904,8 @@ def sft_records(
                 continue
             # A structured grade gates SFT independently of its efficiency objectives.
             finite(run.score)
-            if run.info.get("passed") is False or ("checks" in run.info and not grade(run.info["checks"])["passed"]):
-                continue
-            structured = "checks" in run.info and "passed" in run.info
-            if structured and run.info["passed"] is not True:
+            structured = "checks" in run.info
+            if run.info.get("passed") is False or (structured and not grade(run.info["checks"])["passed"]):
                 continue
             threshold = (None if structured else 1.0) if min_score is _DEFAULT_THRESHOLD else min_score
             if threshold is not None and run.score < threshold:
@@ -1109,7 +1122,7 @@ class Episode:
             item = self._asks.get(timeout=self._timeout)
         except queue.Empty:
             self.abandon(wait=False)
-            raise TimeoutError("the agent neither asked for a completion nor finished in time") from None
+            raise _EpisodeWaitTimeout("the agent neither asked for a completion nor finished in time") from None
         if item is _DONE:
             self._waiting = False
             if self.error is not None and not isinstance(self.error, EpisodeAbandoned):

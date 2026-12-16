@@ -86,6 +86,31 @@ records.
 
 Use a training host to collect demonstrations and a separate test host for evaluation. Register trusted instructions on the test host under a name such as `gepa`. A Python trainer can try the original weights and the new weights with each instruction set on the same test cases. The server creates a fresh agent each time. [Compare the four combinations](https://github.com/ax-llm/ax/blob/main/docs/ENVIRONMENTS.md#compare-weights-and-instructions-on-one-host).
 
+### Compare two sets of instructions with the same model
+
+Assume a training server on port 8090 and a test server on port 8091. Use the
+same frozen policy for both test runs. Only the second run uses the registered
+instructions. Replace `policy` with your existing sampling policy.
+
+```python
+from axllm.train import compare_checkpoints, rollout_groups
+from axllm.train.remote import RemoteAgent
+
+train = RemoteAgent("http://127.0.0.1:8090")
+test = RemoteAgent("http://127.0.0.1:8091")
+groups = rollout_groups(train, train.examples(), policy=policy, n=2)
+
+rows = compare_checkpoints(
+    test, {"original": policy, "revised": policy}, test.examples(),
+    artifacts={"revised": "gepa"},
+)
+print(rows["revised"]["improvements"], rows["revised"]["regressions"])
+```
+
+The first number counts cases that changed from fail to pass. The second
+counts cases that changed from pass to fail. A scripted policy can test
+the wiring. Use an actual model to measure quality.
+
 If you have four simulators, advertise a capacity of four. Add a bounded queue if the next request should wait. When a simulator pool already handles waiting, use physical capacity alone so the trainer still knows how many attempts can run together.
 
 ## Using The Trained Model From {{language}}

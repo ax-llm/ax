@@ -716,17 +716,13 @@ impl StepServer {
             return failure(500, "episode_failed", "episode could not be graded");
         }
         let mut info = Map::new();
-        let (status, score, error) = match (run_error, graded, &options.metric) {
-            (Some(error), _, _) => ("failed", options.error_score, Value::String(error)),
-            (None, Some((score, graded_info)), _) => {
+        let (status, score, error) = match (run_error, graded) {
+            (Some(error), _) => ("failed", options.error_score, Value::String(error)),
+            (None, Some((score, graded_info))) => {
                 info = graded_info;
                 ("completed", score, Value::Null)
             }
-            (None, None, Some(metric)) => match metric(&prediction, &episode.example) {
-                Ok(score) => ("completed", score, Value::Null),
-                Err(_) => return failure(500, "episode_failed", "the metric failed"),
-            },
-            (None, None, None) => ("completed", options.error_score, Value::Null),
+            (None, None) => return failure(500, "episode_failed", "the metric failed"),
         };
         if !score.is_finite() {
             return failure(500, "episode_failed", "score must be finite");
@@ -790,8 +786,19 @@ fn route_of<'a>(inner: &'a Inner, stage: &str) -> &'a str {
 // play runs the agent on its own thread; trained-stage calls are parked for
 // the trainer.
 fn play(inner: Arc<Inner>, episode: Arc<Episode>, run_id: String) {
-    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run_episode(&inner, &episode, &run_id)))
+    let mut outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run_episode(&inner, &episode, &run_id)))
         .unwrap_or_else(|_| Err(AxError::runtime("episode failed")));
+    // The worker holds its slot through scoring. Drop the lock before invoking user code.
+    if let (Ok((prediction, grade @ None)), Some(metric)) = (&mut outcome, &inner.options.metric) {
+        let should_grade = {
+            let state = episode.state.lock().unwrap();
+            !state.closed && state.support_error.is_none()
+        };
+        if should_grade {
+            *grade = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| metric(prediction, &episode.example)))
+                .ok().and_then(Result::ok).map(|score| (score, Map::new()));
+        }
+    }
     release(&inner);
     let mut state = episode.state.lock().unwrap();
     match outcome {

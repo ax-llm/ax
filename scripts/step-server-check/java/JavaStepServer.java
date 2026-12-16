@@ -51,6 +51,31 @@ public final class JavaStepServer {
       "runtime", new AxQuickJsCodeRuntime(), "directResponse", "off", "functionDiscovery", false)));
   }
 
+  static class Addition implements AxEnvironment.World {
+    final Map<String, Boolean> checks = new LinkedHashMap<>();
+    public AxEnvironment.Task generateTask(AxEnvironment.Scenario s) {
+      return new AxEnvironment.Task(Map.of("question", "What is 2 + 3?"), "oracle-only");
+    }
+    public AxAgent program() { return makeAgent(); }
+    public AxEnvironment.Verdict verify(AxEnvironment.Task t, Map<String,Object> p, List<Map<String,Object>> turns) {
+      boolean passed = "5".equals(p.get("answer"));
+      checks.put("answer", passed);
+      return new AxEnvironment.Verdict(checks, Map.of(), passed ? .75 : .3);
+    }
+    public void close() { checks.clear(); }
+  }
+
+  static AxStepServer environmentServer() {
+    var env = new AxEnvironment<>(0, 2, 1, s -> new Addition(), Map.of("train", 1));
+    Map<String,Object> artifact = Map.of("artifactVersion","axir-optimized-artifact-v1","optimizerName","GEPA",
+        "optimizerVersion","test","metadata",Map.of(),"provenance",Map.of(),"evidence",Map.of(),
+        "componentMap",Map.of("task.root::instruction","CANDIDATE_ONLY. Compute the sum carefully."));
+    return new AxStepServer(env.stepOptions(JavaStepServer::makeAgent, 1, "test", Map.of("gepa", artifact))
+        .metadata(Map.of("fixture", "audit-1"))
+        .prepare(raw -> new AxStepServer.Prepared(raw, Map.of("task", "addition")))
+        .capacity(2).support(new Support()));
+  }
+
   public static void main(String[] args) throws Exception {
     // The run function: the agent's forward, graded here, with the grade as
     // run info beside the score. An example marked "decide" is graded at
@@ -71,6 +96,7 @@ public final class JavaStepServer {
       .support(new Support())
       .capacity(2)
       .timeout(Duration.ofMinutes(1)));
+    System.out.println("AX_STEP_ENV_URL=" + environmentServer().start("127.0.0.1", 0));
     String url = server.start("127.0.0.1", 0);
     System.out.println("AX_STEP_URL=" + url);
     System.out.flush();

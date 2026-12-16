@@ -271,6 +271,34 @@ describe('AxGEPA Optimizer', () => {
       expect(result.stats.totalCalls).toBe(6);
     });
 
+    it('keeps partial credit without copying a failed answer', async () => {
+      let traces: unknown[] = [];
+      const program = {
+        ...createSingleRootProgram('task', () => {
+          traces = [
+            { programId: 'root', trace: { question: 'sum', answer: '4' } },
+          ];
+          return { answer: '4' };
+        }),
+        getTraces: () => traces,
+        isDemoEligible: () => false,
+      };
+      const result = await new AxGEPA({
+        studentAI: {} as AxAIService,
+        numTrials: 0,
+      }).compile(
+        program as any,
+        [{ question: 'sum' }, { question: 'other' }],
+        () => 0.95,
+        {
+          bootstrap: true,
+          maxMetricCalls: 4,
+        }
+      );
+      expect(result.baselineScore).toBeCloseTo(0.95);
+      expect(result.optimizedProgram?.demos ?? []).toHaveLength(0);
+    });
+
     it('reuses the baseline evaluation when bootstrap produces no demos', async () => {
       let calls = 0;
       const program = createSingleRootProgram('task', () => {

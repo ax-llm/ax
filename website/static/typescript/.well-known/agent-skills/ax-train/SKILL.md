@@ -20,7 +20,7 @@ the `AxStepServer`.
 - Forward `onTurnRecord` from the policy callback for usage accounting and `env.collect`. Export training descriptors with `env.stepServer({ program, support, bind })`. The optional `bind(world)` builds an agent with tools bound to the current sandbox.
 - In Python, use `axllm.train.environment` and `env.train(client, renderer=renderer, curriculum=Curriculum())`. `sft_records` now keeps verified passes or scalar scores of at least 1 by default. Explicit `min_score=None` removes the scalar cutoff.
 
-- Return `{ checks, reward, info }` for custom credit. Omit `reward` for the standard grade. Zero and negative values are valid. Non-finite grades and infrastructure failures must abort the attempt. A failed mandatory check always blocks verified SFT.
+- Return `{ checks, reward, info }` for custom credit. Omit `reward` for the standard grade. Zero and negative values are valid. Non-finite grades and infrastructure failures must abort the attempt. A failed mandatory check blocks verified SFT and GEPA demonstrations even when the score is high. Search and RL still receive the reward.
 - Use `counts` for unequal split sizes. On a restricted evaluation host set `split: 'test'` and register `artifacts` by name. Pass those names to Python `compare_checkpoints` with the baseline first. Compare paired pass changes as well as reward wins.
 - Set `capacity` alone for immediate rejection, or add `queueSize` and `queueTimeoutMs` for bounded waiting. Use `physicalCapacity` alone when an external pool already manages admission. Pass an HTTP abort signal to `handle` and await `shutdown()` before closing resources.
 - Inspect the Tinker SDK result with `result.report()`. Check effective groups, weighted tokens and confirmed optimizer updates before comparing checkpoints.
@@ -109,19 +109,44 @@ const steps = new AxStepServer({
   capacity: 8,
 });
 
-createServer(async (req, res) => {
-  let text = '';
-  for await (const chunk of req) text += chunk;
-  const { status, body } = await steps.handle({
+const server = createServer(async (req, res) => {
+  const disconnect = new AbortController();
+  res.once('close', () => {
+    if (!res.writableFinished) disconnect.abort();
+  });
+
+  let body: unknown;
+  try {
+    let text = '';
+    req.setEncoding('utf8');
+    for await (const chunk of req) text += chunk;
+    body = text ? JSON.parse(text) : undefined;
+  } catch {
+    if (res.destroyed) return;
+    body = null;
+  }
+  const { status, body: out } = await steps.handle({
     method: req.method ?? 'GET',
     path: req.url ?? '/',
-    body: text ? JSON.parse(text) : undefined,
+    body,
+    signal: disconnect.signal,
   });
+  if (res.destroyed) return;
   res.writeHead(status, { 'content-type': 'application/json' });
-  res.end(JSON.stringify(body));
-}).listen(8090);
+  res.end(JSON.stringify(out));
+});
 
-setInterval(() => steps.reap(), 1000).unref();
+server.listen(8090, '127.0.0.1');
+const reaper = setInterval(() => steps.reap(), 1000).unref();
+
+async function shutdown() {
+  server.close();
+  clearInterval(reaper);
+  await steps.shutdown();
+  // Shared simulator and grading resources can close here.
+}
+process.once('SIGINT', shutdown);
+process.once('SIGTERM', shutdown);
 ```
 
 The Python trainer then uses `axllm.train.remote.RemoteAgent('http://127.0.0.1:8090')`

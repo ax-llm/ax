@@ -112,7 +112,7 @@ def offline_check():
     artifact = sales.optimize(None, policy=accountant, numTrials=0)
     reports = sales.compare({"near miss": near_miss, "reference": accountant},
                             artifacts={"reference": artifact}, concurrency=2)
-    print("Paired improvements", reports["reference"]["improvements"])
+    print("Offline check, paired improvements", reports["reference"]["improvements"])
 
 
 def benchmark():

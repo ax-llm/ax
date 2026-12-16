@@ -33,6 +33,10 @@ public final class AxEnvironment<W extends AxEnvironment.World> {
       return new Scenario(split,integer(example.get("seed")),integer(example.get("difficulty")));
     }
   }
+  private static Map<String,Object> copyInput(Map<String,Object> input) {
+    return Core.asMap(Core.ownedCopy(input));
+  }
+
   public record Task(Map<String,Object> input, Object expected) {}
   public record Objective(String direction, double value, double scale) {
     public Objective {
@@ -66,7 +70,7 @@ public final class AxEnvironment<W extends AxEnvironment.World> {
       double score = reward == null ? (passed ? 0.5 + quality / 2 : 0) : reward;
       if (!Double.isFinite(score)) throw new IllegalArgumentException("reward must be finite");
       var result = new LinkedHashMap<>(info);
-      result.put("checks",checks);
+      result.put("checks",Map.copyOf(checks));
       result.put("passed",passed);
       result.put("objectives",details);
       return new AxStepServer.Result(prediction, score, result);
@@ -97,7 +101,7 @@ public final class AxEnvironment<W extends AxEnvironment.World> {
     if (seed < 0 || seed > MAX || count < 1 || difficulty < 1 || difficulty > MAX)
       throw new IllegalArgumentException("invalid scenario range");
     this.seed = seed;
-    this.count = counts.getOrDefault("train",count);
+    this.count = count;
     this.difficulty = difficulty;
     this.setup = Objects.requireNonNull(setup);
   }
@@ -131,7 +135,7 @@ public final class AxEnvironment<W extends AxEnvironment.World> {
         turns.add(t);
         if (observer != null) observer.accept(t);
       });
-      var prediction = w.policy(agent,client,task.input(),forward);
+      var prediction = w.policy(agent,client,copyInput(task.input()),forward);
       return w.verify(task,prediction,turns).grade(prediction);
     }
   }
@@ -176,7 +180,7 @@ public final class AxEnvironment<W extends AxEnvironment.World> {
           w.reset(s);
           Task task = w.generateTask(s);
           refs.put(s.seed(),fingerprint(task));
-          tasks.add(Map.of("input",task.input(),"metadata",example));
+          tasks.add(Map.of("input",copyInput(task.input()),"metadata",example));
         }
       }
       dataset.put(split,tasks);
@@ -186,7 +190,7 @@ public final class AxEnvironment<W extends AxEnvironment.World> {
     opts.remove("optimizer");
     AiClient client = (AiClient)opts.remove("client");
     var forward = options.containsKey("forwardOptions") ? Core.asMap(opts.remove("forwardOptions")) : Map.<String,Object>of();
-    opts.putIfAbsent("maxMetricCalls",8L*count);
+    opts.putIfAbsent("maxMetricCalls",8L*counts.getOrDefault("train", count));
     var artifact = engine.optimize(Map.of("programKind","axagent","components",agent.getOptimizableComponents(),
         "dataset",dataset,"options",opts), (candidate,params) -> {
       List<Object> rows = new ArrayList<>();
@@ -197,7 +201,7 @@ public final class AxEnvironment<W extends AxEnvironment.World> {
         var result = play(client,s,forward,candidate,refs);
         sum += result.score();
         rows.add(Map.of("input",task,"prediction",Map.of("completionType","final","output",result.prediction()),
-            "scalar",result.score(),"scores",Map.of("score",result.score()),"trace",Map.of("checks",result.info().get("checks"))));
+            "scalar",result.score(),"demoEligible",result.info().get("passed"),"scores",Map.of("score",result.score()),"trace",Map.of("checks",result.info().get("checks"))));
       }
       return Map.of("rows",rows,"count",rows.size(),"sum",sum,"avg",sum/Math.max(1,rows.size()),
           "phase",params.getOrDefault("phase","train"),"candidateMap",candidate);

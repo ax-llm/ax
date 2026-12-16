@@ -446,6 +446,7 @@ public final class AxStepServerTest {
     } catch (IllegalArgumentException expected) {}
     int[] calls = {0,0};
     boolean[] fail = {false};
+    boolean[] partial = {false};
     class TestWorld implements AxEnvironment.World {
       public AxEnvironment.Task generateTask(AxEnvironment.Scenario s) {
         return new AxEnvironment.Task(Map.of("question",s.seed()),42);
@@ -453,9 +454,12 @@ public final class AxStepServerTest {
       public AxAgent program() { return makeAgent(); }
       public Map<String,Object> policy(AxAgent a, AiClient c, Map<String,Object> input, Map<String,Object> opts) {
         check(input.size()==1 && opts.containsKey("onTurnRecord"),"private label or missing recorder");
-        return Map.of("answer",42);
+        input.put("question", -1L);
+        return Map.of("answer",partial[0] ? 41 : 42);
       }
       public AxEnvironment.Verdict verify(AxEnvironment.Task t, Map<String,Object> p, List<Map<String,Object>> turns) {
+        check(!t.input().get("question").equals(-1L), "policy mutated verifier input");
+        if (partial[0]) return new AxEnvironment.Verdict(Map.of("exact",false),Map.of(),.95);
         if (fail[0] && t.input().get("question").equals(21L)) throw new IllegalStateException("verifier unavailable");
         return new AxEnvironment.Verdict(Map.of("exact",p.get("answer").equals(t.expected())),Map.of("tokens",AxEnvironment.minimize(5,5)));
       }
@@ -471,8 +475,14 @@ public final class AxStepServerTest {
       }
     }
     check(calls[0]==1,"rejected case reached setup");
-    Map<String,Object> opts = Map.of("engine",new AxGEPA(),"apply",false,"numTrials",0,"bootstrap",true);
-    makeAgent().optimize(env,opts);
+    Map<String,Object> opts = Map.of("engine",new AxGEPA(),"apply",false,"numTrials",0,
+        "bootstrap",Map.of("scoreThreshold",.7));
+    var good = makeAgent().optimize(env,opts);
+    check(good.get("demos") instanceof List<?> demos && !demos.isEmpty(), "missing passing demo");
+    partial[0]=true;
+    var bad = makeAgent().optimize(env,opts);
+    check(bad.get("demos") instanceof List<?> demos && demos.isEmpty(), "copied failed check");
+    partial[0]=false;
     fail[0]=true;
     try {
       makeAgent().optimize(env,opts);
@@ -481,7 +491,38 @@ public final class AxStepServerTest {
     check(calls[0]==calls[1],"world leaked");
   }
 
+  static void metricHoldsCapacity() throws Exception {
+    var entered = new CountDownLatch(1);
+    var resume = new CountDownLatch(1);
+    var options = new AxStepServer.Options(AxStepServerTest::makeAgent, (p, e) -> {
+      entered.countDown();
+      if (!resume.await(10, TimeUnit.SECONDS)) throw new AssertionError("grader blocked");
+      return 1.0;
+    }).capacity(1).support(new Support());
+    try (var server = new AxStepServer(options)) {
+      var body = Json.stringify(Map.of("example", EXAMPLE));
+      var first = server.handle("POST", "/step/reset", body);
+      var reply = Json.stringify(Map.of("episode_id",first.body().get("episode_id"), "completion", PASSING));
+      var result = CompletableFuture.supplyAsync(() -> server.handle("POST","/step",reply));
+      try {
+        check(entered.await(5, TimeUnit.SECONDS), "metric never entered");
+        check(server.handle("POST","/step/reset",body).status() == 503, "admitted during grading");
+        check(!server.shutdown(Duration.ofMillis(50)), "shutdown before grading ended");
+      } finally { resume.countDown(); }
+      result.get(5, TimeUnit.SECONDS);
+      check(server.shutdown(Duration.ofSeconds(5)), "grader did not drain");
+    }
+  }
+
   public static void main(String[] args) throws Exception {
+    var env = new AxEnvironment<AxEnvironment.World>(0, 8, 1, s -> null, Map.of("train", 2));
+    check(env.examples("train").size() == 2 && env.examples("validation").size() == 8
+        && env.examples("test").size() == 8, "independent split sizes");
+    var checks = new HashMap<>(Map.of("valid", true));
+    var result = new AxEnvironment.Verdict(checks, Map.of()).grade(Map.of());
+    checks.clear();
+    check(result.info().get("checks").equals(Map.of("valid", true)), "mutable grade");
+    metricHoldsCapacity();
     environment();
     infoCarriesTheReplyContracts();
     aRunIsParkedAnsweredAndScored();

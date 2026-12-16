@@ -787,6 +787,48 @@ class EnvironmentTest(unittest.TestCase):
                 with self.subTest(stage=stage), self.assertRaisesRegex(RuntimeError, "unavailable"):
                     operation()
 
+    def test_helper_usage_and_missing_counts_are_independent(self):
+        from axllm.train import Completion, compare_checkpoints
+        def helper(client, example, options):
+            client.chat({"chat_prompt": [{"role": "user", "content": "helper"}]}, {})
+            return {"score": .4}
+
+        reports = compare_checkpoints(None, {
+            "both": lambda _: Completion("ok", prompt_tokens=7, completion_tokens=3),
+            "partial": lambda _: Completion("ok", prompt_tokens=0),
+        }, self.make().examples("test")[:1], run=helper)
+        both, partial = reports.values()
+        self.assertEqual((both["prompt_tokens"], both["completion_tokens"]), (0, 0))
+        self.assertEqual((both["policy_prompt_tokens"], both["policy_completion_tokens"]), (7, 3))
+        self.assertEqual((partial["policy_calls"], partial["policy_prompt_observations"],
+                          partial["policy_completion_observations"]), (1, 1, 0))
+        self.assertEqual(partial["policy_prompt_tokens"], 0)
+        self.assertIsNone(partial["policy_completion_tokens"])
+
+    def test_inconsistent_custom_grade_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "contradicts"):
+            rollout(None, {}, policy=lambda _: "", run=lambda *_: {
+                "score": 1, "info": {"passed": True, "checks": {"required": False}}})
+
+    def test_turnless_remote_program_keeps_local_grading_and_public_metadata(self):
+        from axllm.train.remote import RemoteAgent, StepServer
+        def decide(client, example, options):
+            return {"prediction": {"answer": 5}, "score": 0, "info": {"passed": False}}
+
+        host = StepServer(make_agent, run=decide, candidates={"named": decide},
+                          prepare=lambda example: (example, {"fixture": 7}))
+        self.addCleanup(host.stop)
+        target = RemoteAgent(host.start())
+        env = self.make(stages=("executor",), program=lambda world: target, count=1)
+        rows = env.compare({"base": None, "candidate": None}, artifacts={"candidate": "named"})
+        for row in rows.values():
+            run, = row["runs"]
+            self.assertTrue(run.info["passed"])
+            self.assertEqual(run.info["remote_metadata"], {"fixture": 7})
+            self.assertEqual(run.turns, [])
+            self.assertEqual(row["policy_calls"], 0)
+        self.assertIsNone(target._candidate)
+
     def test_custom_reward_in_groups_and_checkpoint_pairs(self):
         from axllm.train import Verdict
         def verify(prediction, expected, world, **_):
@@ -805,6 +847,40 @@ class EnvironmentTest(unittest.TestCase):
         self.assertEqual((report["paired_cases"], report["improvements"], report["wins"]), (3, 3, 3))
         self.assertIsNone(report["prompt_tokens"])
 
+    def test_pair_verification_keeps_references_private(self):
+        answers = iter([4, 5])
+        closed = []
+        env = self.make(count=1, teardown=closed.append,
+                        generate_task=lambda *_: ({"question": "Two plus three?"}, next(answers)))
+        answer = lambda _: "Answer: 5"
+        with self.assertRaisesRegex(ValueError, "^task changed between checkpoints$"):
+            env.compare({"base": answer, "same": answer}, verify_pairs=True)
+        self.assertEqual(len(closed), 2)
+
+    def test_named_comparison_requires_unique_held_out_cases_and_stable_ids(self):
+        from axllm.train import compare_checkpoints
+        from axllm.train.remote import StepServer, RemoteAgent
+        tasks = [{"task": "invoice-12"}, {"task": "invoice-13"}]
+        ids = iter(["a", "b", "a", "b", "a", "changed", None])
+        host = StepServer(make_agent, run=lambda *_: {"score": 1},
+                          prepare=lambda case: (case, {"task_id": next(ids)}))
+        self.addCleanup(host.stop)
+        remote = RemoteAgent(host.start())
+        def compare(cases, **options):
+            return compare_checkpoints(remote, {"base": None, "repeat": None}, cases,
+                                       case_key=lambda case: case["task"], verify_pairs=True, **options)
+        with self.assertRaisesRegex(ValueError, "held_out"):
+            compare(tasks)
+        with self.assertRaisesRegex(ValueError, "distinct"):
+            compare(tasks * 2, held_out=True)
+        with self.assertRaisesRegex(ValueError, "non-seeded"):
+            compare(self.make().examples("train"), held_out=True)
+        self.assertEqual(compare(tasks, held_out=True)["repeat"]["ties"], 2)
+        with self.assertRaisesRegex(ValueError, "task changed"):
+            compare(tasks[:1], held_out=True)
+        with self.assertRaisesRegex(ValueError, "metadata.task_id"):
+            compare(tasks[:1], held_out=True)
+
     def test_parallel_worlds_and_seeded_paired_comparisons(self):
         closed = []
         env = self.make(teardown=closed.append)
@@ -812,7 +888,7 @@ class EnvironmentTest(unittest.TestCase):
         self.assertEqual([e["seed"] for e in env.examples("validation")], [1, 4, 7])
         self.assertEqual([e["seed"] for e in env.examples("test")], [2, 5, 8])
         result = env.compare({"base": lambda obs: "Answer: 4", "candidate": lambda obs: "Answer: 5"},
-                             concurrency=2)
+                             concurrency=2, verify_pairs=True)
         self.assertEqual(result["base"]["passed"], 0)
         self.assertEqual(result["candidate"]["wins"], 3)
         self.assertEqual(result["candidate"]["mean_score"], 0.75)
@@ -821,6 +897,14 @@ class EnvironmentTest(unittest.TestCase):
         self.assertEqual(env.collect(lambda obs: "Answer: 6"), [])
         with self.assertRaises(ValueError):
             rollout(env, {"split": "test", "seed": 1, "difficulty": 1}, policy=lambda obs: "")
+
+    def test_gepa_does_not_bootstrap_high_reward_failures(self):
+        from axllm.train import Verdict
+        env = self.make(verify=lambda prediction, **_: Verdict({"answer": prediction["answer"] == 5}, .95))
+        for answer in (4, 5):
+            result = env.optimize(None, policy=lambda obs: f"Answer: {answer}", numTrials=0, bootstrap=True)
+            self.assertAlmostEqual(result["baselineScore"], .95)
+            self.assertEqual(bool(result["demos"]), answer == 5)
 
     def test_gepa_uses_the_same_grader_and_preserves_the_baseline(self):
         env = self.make()

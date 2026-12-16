@@ -87,7 +87,11 @@ export type AxAgentEnvironment<I, P> = {
       input: I,
       record: AxTurnRecordCallback
     ) => Promise<AxAgentEvalPrediction<P>>
-  ): Promise<{ prediction: AxAgentEvalPrediction<P>; score: number }>;
+  ): Promise<{
+    prediction: AxAgentEvalPrediction<P>;
+    score: number;
+    passed?: boolean;
+  }>;
 };
 
 function count(n: number, field: string, min = 1) {
@@ -405,10 +409,14 @@ export class AxEnvironment<W, I, E, P> implements AxAgentEnvironment<I, P> {
           return prediction.output;
         });
       });
-      return { prediction: prediction!, score: result.score };
+      return {
+        prediction: prediction!,
+        score: result.score,
+        passed: result.passed,
+      };
     } catch (error) {
       if (error instanceof Clarification && prediction)
-        return { prediction, score: 0 };
+        return { prediction, score: 0, passed: false };
       throw new AxEnvironmentError('Environment evaluation failed', {
         cause: error,
       });

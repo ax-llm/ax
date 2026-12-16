@@ -105,10 +105,10 @@ export async function optimizeAgent<IN extends AxGenIn, OUT extends AxGenOut>(
     optimizationTargets,
     options?.target ?? 'actor'
   );
-  const grades = new WeakMap<object, number>();
+  const grades = new WeakMap<object, { score: number; passed?: boolean }>();
   const metric: AxMetricFn = env
     ? ({ prediction }) => {
-        const score = grades.get(prediction as object);
+        const score = grades.get(prediction as object)?.score;
         if (score === undefined) throw new Error('Missing environment grade');
         return score;
       }
@@ -131,6 +131,9 @@ export async function optimizeAgent<IN extends AxGenIn, OUT extends AxGenOut>(
     }
   );
   if (env) {
+    optimizationProgram.isDemoEligible = (
+      prediction: AxAgentEvalPrediction<OUT>
+    ) => grades.get(prediction)?.passed !== false;
     const forward = optimizationProgram.forward.bind(optimizationProgram);
     optimizationProgram.forward = async (
       ai: AxAIService,
@@ -140,7 +143,7 @@ export async function optimizeAgent<IN extends AxGenIn, OUT extends AxGenOut>(
       const result = await env.evaluateAgentTask(task, (input, onTurnRecord) =>
         forward(ai, { ...task, input }, { ...options, onTurnRecord })
       );
-      grades.set(result.prediction, result.score);
+      grades.set(result.prediction, result);
       return result.prediction;
     };
   }

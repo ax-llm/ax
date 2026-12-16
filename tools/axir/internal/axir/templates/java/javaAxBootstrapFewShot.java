@@ -71,7 +71,7 @@ public final class AxBootstrapFewShot implements OptimizerEngine {
           totalCalls += ((Number) result.getOrDefault("count", rows.isEmpty() ? 1 : rows.size())).intValue();
           if (rows.isEmpty()) continue;
           Map<String, Object> row = Core.asMap(rows.get(0));
-          if (num(row.get("scalar"), 0) >= threshold) {
+          if (!Boolean.FALSE.equals(row.get("demoEligible")) && num(row.get("scalar"), 0) >= threshold) {
             accepted.add(exampleKey);
             demos.add(Core._optimization_bootstrap_demo(row));
           }

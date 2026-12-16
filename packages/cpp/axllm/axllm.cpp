@@ -64943,7 +64943,7 @@ Value AxBootstrapFewShot::optimize(Value request, OptimizerEvaluator* evaluator)
         std::vector<Value> rows = Core::iter(Core::get(result, "rows", Value::array()));
         total_calls += gepa_int(Core::get(result, "count", Value(static_cast<double>(rows.empty() ? 1 : rows.size()))), rows.empty() ? 1 : static_cast<int>(rows.size()));
         if (rows.empty()) continue;
-        if (gepa_num(Core::get(rows[0], "scalar", Value(0)), 0) >= threshold) {
+        if (!equal(Core::get(rows[0], "demoEligible"), false) && gepa_num(Core::get(rows[0], "scalar", Value(0)), 0) >= threshold) {
           accepted.insert(example_key);
           Core::append(demos, Core::_optimization_bootstrap_demo(rows[0]));
         }
@@ -65061,7 +65061,7 @@ Value AxGEPA::optimize(Value request, OptimizerEvaluator* evaluator) {
       boot_calls += 1;
       if (boot_eval.is_null()) break;
       std::vector<Value> rows = Core::iter(Core::get(boot_eval, "rows", Value::array()));
-      if (!rows.empty() && gepa_num(Core::get(rows[0], "scalar", Value(0)), 0.0) >= threshold) {
+      if (!rows.empty() && !equal(Core::get(rows[0], "demoEligible"), false) && gepa_num(Core::get(rows[0], "scalar", Value(0)), 0.0) >= threshold) {
         Core::append(demos, Core::_optimization_bootstrap_demo(rows[0]));
       }
     }

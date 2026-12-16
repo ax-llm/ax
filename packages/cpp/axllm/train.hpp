@@ -257,7 +257,7 @@ class Environment {
     Object forward=options.is_object() ? *std::get<std::shared_ptr<Object>>(options.data) : Object{};
     forward.erase("on_turn_record");
     forward["onTurnRecord"]=Recorder::marker();
-    auto prediction=world->policy(agent,client,task.input,forward);
+    auto prediction=world->policy(agent,client,Core::json_parse(Value(stringify(task.input))),forward);
     return world->verify(task,prediction,recorder.turns).grade(prediction);
   }
   struct Evaluator : OptimizerEvaluator {
@@ -274,7 +274,7 @@ class Environment {
         auto s=Scenario::parse(Core::get(task,"metadata"));
         auto r=env.play(client,s,forward,candidate,&refs);
         rows.push_back(object({{"input",task},{"prediction",object({{"completionType","final"},{"output",r.prediction}})},
-            {"scalar",r.score},{"scores",object({{"score",r.score}})},{"trace",object({{"checks",Core::get(r.info,"checks")}})}}));
+            {"scalar",r.score},{"demoEligible",Core::get(r.info,"passed")},{"scores",object({{"score",r.score}})},{"trace",object({{"checks",Core::get(r.info,"checks")}})}}));
         sum+=r.score;
       }
       return object({{"rows",rows},{"count",double(rows.size())},{"sum",sum},{"avg",rows.empty()?0:sum/rows.size()},
@@ -290,8 +290,7 @@ class Environment {
     Scenario::offset(split);
     if (!count) throw std::invalid_argument("empty split");
     auto copy=*this;
-    if (split=="train") copy.count_=count;
-    else copy.counts_[split]=count;
+    copy.counts_[split]=count;
     return copy;
   }
   Array examples(const std::string& split="train") const {
@@ -340,13 +339,13 @@ class Environment {
         auto world=fresh(s);
         auto task=world->generate_task(s);
         evaluator.refs[s.seed]=fingerprint(task);
-        tasks.push_back(object({{"input",task.input},{"metadata",example}}));
+        tasks.push_back(object({{"input",Core::json_parse(Value(stringify(task.input)))},{"metadata",example}}));
       }
       dataset[split]=tasks;
     }
     Object opts=*std::get<std::shared_ptr<Object>>(options.data);
     opts.erase("forwardOptions");
-    opts.try_emplace("maxMetricCalls",8.0*count_);
+    opts.try_emplace("maxMetricCalls",8.0*(counts_.count("train") ? counts_.at("train") : count_));
     auto artifact=engine.optimize(object({{"programKind","axagent"},{"components",agent.get_optimizable_components()},
                                           {"dataset",dataset},{"options",opts}}),&evaluator);
     if (!equal(Core::get(options,"apply"),false)) agent.apply_optimization(artifact);

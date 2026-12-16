@@ -114,7 +114,10 @@ export async function bootstrapGEPADemos<IN, OUT extends AxGenOut>(args: {
 
       metricCalls += 1;
 
-      if (scalar < args.options.scoreThreshold) {
+      if (
+        scalar < args.options.scoreThreshold ||
+        args.program.isDemoEligible?.(prediction) === false
+      ) {
         continue;
       }
 

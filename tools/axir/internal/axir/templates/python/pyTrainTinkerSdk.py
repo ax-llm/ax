@@ -64,6 +64,7 @@ from . import (
     chat_messages,
     rollout,
 )
+from .environment import _PolicyUsage
 from .tinker import reply_of
 
 __all__ = [
@@ -205,12 +206,19 @@ class TrainResult:
                 "optimizer_updates", "signal_updates")
         totals = {key: sum(step.get(key, 0) for step in self.steps) for key in keys}
         sampled = totals["sampled_tokens"]
+        if any("policy_calls" in step for step in self.steps):
+            for key in ("policy_calls", "policy_prompt_observations", "policy_completion_observations",
+                        "policy_prompt_tokens", "policy_completion_tokens"):
+                values = [step.get(key) for step in self.steps]
+                totals[key] = None if None in values else sum(values)
         cost = None
         if rates is not None:
             if len(rates) != 2 or any(type(x) not in (int, float) or not math.isfinite(x) or x < 0 for x in rates):
                 raise ValueError("provide nonnegative prompt and completion rates per million tokens")
-            if any("sampled_tokens" in step for step in self.steps):
-                cost = (rates[0] * totals["prompt_tokens"] + rates[1] * sampled) / 1_000_000
+            prompt = totals.get("policy_prompt_tokens", totals["prompt_tokens"])
+            completion = totals.get("policy_completion_tokens", sampled)
+            if prompt is not None and completion is not None and any("sampled_tokens" in s for s in self.steps):
+                cost = (rates[0] * prompt + rates[1] * completion) / 1_000_000
         useful = totals["useful_trajectories"]
         return {**totals, "sampling_cost": cost,
                 "cost_per_useful_trajectory": cost / useful if cost is not None and useful else None,
@@ -622,13 +630,14 @@ def _play(program: Any, batch: Sequence[Mapping[str, Any]], *, group_size: int, 
 
 
 def grpo_train(training_client: Any, program: Any, examples: Sequence[Mapping[str, Any]], *,
-               metric: Metric | None, renderer: renderers.Renderer, group_size: int = 8,
+               metric: Metric | None = None, renderer: renderers.Renderer, group_size: int = 8,
                groups_per_step: int | None = None, steps: int | None = None, learning_rate: float = 4e-5,
                max_tokens: int = 1024, temperature: float = 1.0, support: Any = None,
                stages: Iterable[str] | None = None, features: Mapping[str, Any] | None = None,
                forward_options: Mapping[str, Any] | None = None, error_score: float = 0.0,
                loss_fn: str = "importance_sampling", loss_fn_config: Mapping[str, Any] | None = None,
-               concurrency: int = 8, save_as: str | None = None,
+               concurrency: int | None = None, retries: int = 0, retry_backoff: float = 1.0,
+               save_as: str | None = None,
                on_step: Callable[[dict[str, Any]], None] | None = None,
                curriculum: Curriculum | None = None,
                timeout: float | None = DEFAULT_TIMEOUT,
@@ -665,7 +674,8 @@ def grpo_train(training_client: Any, program: Any, examples: Sequence[Mapping[st
     ``groups_skipped`` (all runs scored the same), ``datums``, ``tokens``
     (sent to ``forward_backward``), ``trained_turns``, ``coverage`` (the share
     of the step's trained turns that carried a gradient), ``sampled_tokens``
-    and ``prompt_tokens`` (over every stage call the policy answered) and
+    and ``prompt_tokens`` (over every stage call the policy answered),
+    ``policy_prompt_tokens`` and ``policy_completion_tokens`` (including helpers) and
     whatever Tinker reported.
 
     Each Tinker call waits at most ``timeout`` seconds. A timeout, or a
@@ -678,14 +688,12 @@ def grpo_train(training_client: Any, program: Any, examples: Sequence[Mapping[st
         raise ValueError("no examples")
     if groups_per_step is not None and groups_per_step < 1:
         raise ValueError("groups_per_step must be positive")
-    if curriculum is not None or isinstance(program, Environment):
-        from .environment import validate_scenario
-        for example in examples:
-            case = validate_scenario(example)
-            if case["split"] != "train":
-                raise ValueError("training requires the train split")
-            if curriculum is not None and case["difficulty"] > curriculum.max_difficulty:
-                raise ValueError("difficulty exceeds curriculum limit")
+    from .environment import _training_cases
+    examples = [dict(example) for example in examples]
+    _training_cases(examples, strict=isinstance(program, Environment), curriculum=curriculum)
+    if concurrency is None:
+        capacity = program.capacity if _is_remote(program) else 0
+        concurrency = min(8, capacity) if capacity > 0 else 8
     if concurrency > 1 and hasattr(program, "forward") and not _is_remote(program):
         raise TypeError("grpo_train plays runs at once, so program must be a function returning a fresh agent")
     if temperature == 0.0:
@@ -695,12 +703,11 @@ def grpo_train(training_client: Any, program: Any, examples: Sequence[Mapping[st
         stages = program.stages
     trained = None if stages is None else tuple(stages)
     client = _ready(training_client, timeout)
-    examples = [dict(example) for example in examples]
     per_step = groups_per_step or min(len(examples), 8)
     per_pass = math.ceil(len(examples) / per_step)
     total = steps if steps is not None else per_pass
     run_options = dict(metric=metric, support=support, features=features, forward_options=forward_options,
-                       error_score=error_score)
+                       error_score=error_score, retries=retries, retry_backoff=retry_backoff)
     result = TrainResult()
     epoch_groups = []
     for step in range(total):
@@ -709,7 +716,8 @@ def grpo_train(training_client: Any, program: Any, examples: Sequence[Mapping[st
         sampling_client = _ready(client.save_weights_and_get_sampling_client(), timeout)
         policy = TinkerPolicy(sampling_client, renderer, max_tokens=max_tokens, temperature=temperature,
                               timeout=timeout, reply_of=reply_of)
-        groups = _play(program, batch, group_size=group_size, policy=policy, concurrency=concurrency,
+        usage = _PolicyUsage(policy)
+        groups = _play(program, batch, group_size=group_size, policy=usage, concurrency=concurrency,
                        stages=trained, run_options=run_options)
 
         reports = [group_report(group) for group in groups]
@@ -761,6 +769,7 @@ def grpo_train(training_client: Any, program: Any, examples: Sequence[Mapping[st
             "tokens": sum(datum.model_input.length for datum in data),
             "trained_turns": trained_turns,
             "coverage": signal_turns / trained_turns if trained_turns else 0.0,
+            **usage.totals(),
             "sampled_tokens": sum(c.completion_tokens for c in completions),
             "prompt_tokens": sum(c.prompt_tokens for c in completions),
             "learning_rate": learning_rate,

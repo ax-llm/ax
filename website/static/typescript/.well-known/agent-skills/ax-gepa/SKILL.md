@@ -259,6 +259,7 @@ const optimizer = new AxGEPA({
 - Always create distinct `train` and `validationExamples` arrays.
 - Size `maxMetricCalls` for at least one full validation pass plus several rounds. If bootstrap adds demos, reserve two validation passes: the original baseline and the bootstrapped seed. Runs without new demos reuse the baseline evaluation without extra model calls.
 - Both validation passes count against GEPA's `maxMetricCalls`. Bootstrap demo generation remains separately bounded by its bootstrap options; `stats.totalCalls` includes bootstrap and GEPA evaluations.
+- GEPA and AxBootstrapFewShot both honor `program.isDemoEligible(prediction)` in addition to the score threshold. AxAgent environments exclude failed checks from demos while keeping partial rewards for search.
 - Bootstrap collects only fresh traces from the current training run. A conditional child that was last used during baseline validation cannot contribute its stale held-out trace as a demo.
 - If the user wants a strict budget, say so explicitly and set `maxMetricCalls`.
 - For expensive trees, start with `auto: 'light'` or fewer `numTrials`, then scale up.

@@ -151,8 +151,7 @@ impl<W: World + 'static> Environment<W> {
     pub fn with_count(mut self, split: &str, count: u32) -> AxResult<Self> {
         Scenario::offset(split)?;
         if count == 0 { return Err(AxError::runtime("empty split")); }
-        if split == "train" { self.count = count; }
-        else { self.counts.insert(split.into(), count); }
+        self.counts.insert(split.into(), count);
         Ok(self)
     }
 
@@ -275,7 +274,7 @@ impl<W: World + 'static> Environment<W> {
             dataset[split] = Value::Array(tasks);
         }
         let mut opts = options.as_object().cloned().unwrap_or_default();
-        opts.entry("maxMetricCalls").or_insert(json!(8 * u64::from(self.count)));
+        opts.entry("maxMetricCalls").or_insert(json!(8 * u64::from(*self.counts.get("train").unwrap_or(&self.count))));
         let forward = opts.remove("forwardOptions").unwrap_or_else(|| json!({}));
         let request = json!({"programKind":"axagent","components":agent.get_optimizable_components()?,
                              "dataset":dataset,"options":opts});
@@ -291,7 +290,7 @@ impl<W: World + 'static> Environment<W> {
                                        Some((candidate, Some(&refs))))?;
                 rows.push(json!({
                     "input":task,"prediction":{"completionType":"final","output":result.prediction},
-                    "scalar":result.score,"scores":{"score":result.score},"trace":{"checks":result.info["checks"]}
+                    "scalar":result.score,"demoEligible":result.info["passed"],"scores":{"score":result.score},"trace":{"checks":result.info["checks"]}
                 }));
                 sum += result.score;
             }

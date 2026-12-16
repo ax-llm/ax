@@ -144,7 +144,9 @@ export class AxBootstrapFewShot extends AxBaseOptimizer {
             prediction: res,
             example: ex as AxExample,
           });
-          const success = score >= this.qualityThreshold;
+          const success =
+            score >= this.qualityThreshold &&
+            program.isDemoEligible?.(res) !== false;
           if (success) {
             this.traces = [
               ...this.traces,

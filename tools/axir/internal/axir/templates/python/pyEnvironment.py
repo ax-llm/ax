@@ -95,6 +95,18 @@ def validate_scenario(case: Mapping) -> dict:
     return dict(case)
 
 
+def _training_cases(examples, *, strict=False, curriculum=None):
+    """Guard Ax scenarios at optimizer boundaries, leaving arbitrary examples alone."""
+    for example in examples:
+        if not strict and curriculum is None and set(example) != {"split", "seed", "difficulty"}:
+            continue
+        case = validate_scenario(example)
+        if case["split"] != "train":
+            raise ValueError("training requires the train split")
+        if curriculum is not None and case["difficulty"] > curriculum.max_difficulty:
+            raise ValueError("difficulty exceeds curriculum limit")
+
+
 def _passed(run) -> bool:
     return run.error is None and run.info.get("passed", run.score >= 1.0) is True
 
@@ -143,21 +155,72 @@ def _parallel(fn, items, concurrency):
         return results
 
 
+class _PolicyUsage:
+    """Count policy responses at sampling time, including helpers and retried attempts."""
+
+    def __init__(self, policy):
+        self.policy = policy
+        self.lock = threading.Lock()
+        self.calls = self.prompts = self.completions = 0
+        self.prompt_tokens = self.completion_tokens = 0
+
+    def __call__(self, observation):
+        from . import Completion
+        reply = Completion.coerce(self.policy(observation))
+        with self.lock:
+            self.calls += 1
+            if reply.prompt_tokens is not None:
+                self.prompts += 1
+                self.prompt_tokens += reply.prompt_tokens
+            if reply.completion_tokens is not None:
+                self.completions += 1
+                self.completion_tokens += reply.completion_tokens
+        return reply
+
+    def totals(self):
+        return {"policy_calls": self.calls,
+                "policy_prompt_observations": self.prompts,
+                "policy_completion_observations": self.completions,
+                "policy_prompt_tokens": self.prompt_tokens if self.calls == self.prompts else None,
+                "policy_completion_tokens": self.completion_tokens if self.calls == self.completions else None}
+
+
+def _stage_tokens(completions, field):
+    counts = [getattr(c, field) for c in completions]
+    return None if None in counts else sum(counts)
+
+
 def compare_checkpoints(program, policies: Mapping[str, Callable], examples: Sequence[Mapping],
                         *, concurrency: int = 1, artifacts: Mapping | None = None,
-                        metrics: Mapping[str, Callable] | None = None, **kwargs) -> dict:
+                        metrics: Mapping[str, Callable] | None = None,
+                        case_key: Callable[[Mapping], str] | None = None, held_out: bool = False,
+                        verify_pairs: bool = False, **kwargs) -> dict:
     """Fail fast on incomplete pairs. Use distinct test seeds per independent comparison.
 
     Artifacts are local optimization results or names registered by the remote host.
     Metrics map a name to a function of a Run. Report their means over exactly these pairs.
+    For named cases without seeds, supply a unique string case_key and held_out=True.
+    With verify_pairs, compare local inputs and references privately, or require the
+    same opaque metadata.task_id from the host on every attempt at a case.
     """
     from . import pass_rate_interval, rollout, _is_remote
 
-    cases = [validate_scenario(ex) for ex in examples]
-    if not cases or not policies or any(c["split"] != "test" for c in cases):
+    cases = [copy.deepcopy(dict(ex)) for ex in examples]
+    if not cases or not policies:
         raise ValueError("checkpoint comparison requires policies and held-out test scenarios")
-    if len({c["seed"] for c in cases}) != len(cases):
-        raise ValueError("use distinct test seeds")
+    if case_key is None:
+        keys = [validate_scenario(case)["seed"] for case in cases]
+        if any(case["split"] != "test" for case in cases):
+            raise ValueError("checkpoint comparison requires held-out test scenarios")
+        if len(set(keys)) != len(keys):
+            raise ValueError("use distinct test seeds")
+    else:
+        if held_out is not True or any("seed" in case or "split" in case for case in cases):
+            raise ValueError("case_key requires non-seeded cases and held_out=True")
+        keys = [case_key(copy.deepcopy(case)) for case in cases]
+        if any(not isinstance(k, str) or not k.strip() for k in keys) or len(set(keys)) != len(keys):
+            raise ValueError("case_key must return distinct nonempty strings")
+    indexed = list(zip(keys, cases))
     if artifacts and (not (isinstance(program, Environment) or _is_remote(program))
                       or set(artifacts) - set(policies)):
         raise ValueError("artifacts must name policies for an environment or step server")
@@ -165,15 +228,48 @@ def compare_checkpoints(program, policies: Mapping[str, Callable], examples: Seq
                   else program for name in policies}
     results = {}
     baseline = None
+    identities = {}
+
+    def check_pair(key, identity):
+        # Cases have distinct keys and each checkpoint finishes before the next starts.
+        if baseline is None:
+            identities[key] = identity
+        elif identities[key] != identity:
+            raise ValueError("task changed between checkpoints")
+
+    def checked_environment(env):
+        # Keep private references out of run info, metrics, prompts and exceptions.
+        checked = copy.copy(env)
+
+        def generate(world, case):
+            inputs, expected = env.generate_task(world, case)
+            check_pair(case["seed"], copy.deepcopy((inputs, expected)))
+            return inputs, expected
+
+        checked.generate_task = generate
+        return checked
+
     for name, policy in policies.items():
-        def evaluate(case):
+        usage = _PolicyUsage(policy)
+        candidate = candidates[name]
+        local = isinstance(candidate, Environment)
+        if verify_pairs and local:
+            candidate = checked_environment(candidate)
+
+        def evaluate(item):
+            key, case = item
             start = time.perf_counter()
-            run = rollout(candidates[name], dict(case), policy=policy, **kwargs)
+            run = rollout(candidate, copy.deepcopy(case), policy=usage, **kwargs)
             if run.error is not None:
-                raise RuntimeError(f"checkpoint {name} has an incomplete pair for seed {case['seed']}")
+                raise RuntimeError(f"checkpoint {name} has an incomplete pair for case {key}")
+            if verify_pairs and not local:
+                identity = (run.info.get("metadata") or {}).get("task_id")
+                if not isinstance(identity, str) or not identity.strip():
+                    raise ValueError("pair verification requires an opaque metadata.task_id")
+                check_pair(key, identity)
             return run, time.perf_counter() - start
 
-        pairs = _parallel(evaluate, cases, concurrency)
+        pairs = _parallel(evaluate, indexed, concurrency)
         runs = [r for r, _ in pairs]
         if baseline is None:
             baseline = runs
@@ -181,15 +277,15 @@ def compare_checkpoints(program, policies: Mapping[str, Callable], examples: Seq
         changes = [a.score - b.score for a, b in zip(runs, baseline)]
         flips = [int(_passed(a)) - int(_passed(b)) for a, b in zip(runs, baseline)]
         completions = [t.completion for r in runs for t in r.turns if t.completion is not None]
-        measured = all(c.prompt_tokens or c.completion_tokens for c in completions)
         results[name] = {
             "passed": passed, "total": len(runs), "paired_cases": len(runs),
             "pass_rate": passed / len(runs), "interval": pass_rate_interval(passed, len(runs)),
             "mean_score": math.fsum(r.score / len(runs) for r in runs),
             "wins": sum(d > 0 for d in changes), "losses": sum(d < 0 for d in changes),
             "ties": changes.count(0), "improvements": flips.count(1), "regressions": flips.count(-1),
-            "prompt_tokens": sum(c.prompt_tokens for c in completions) if measured else None,
-            "completion_tokens": sum(c.completion_tokens for c in completions) if measured else None,
+            "prompt_tokens": _stage_tokens(completions, "prompt_tokens"),
+            "completion_tokens": _stage_tokens(completions, "completion_tokens"),
+            **usage.totals(),
             "mean_latency_ms": 1000 * sum(elapsed for _, elapsed in pairs) / len(runs),
             "metrics": {key: math.fsum(finite(fn(r), key) / len(runs) for r in runs)
                         for key, fn in (metrics or {}).items()},
@@ -256,7 +352,9 @@ class Environment:
                 # A foreign host executes the program, the trainer owns the private oracle.
                 if client.support is not None or set(agent.stages) != client.stages:
                     raise ValueError("match the server's stages and configure support on the server")
-                remote = _remote_rollout(agent, copy.deepcopy(inputs), client.policy)
+                usage = options.get("usageContext") or options.get("usage_context") or {}
+                remote = _remote_rollout(agent, copy.deepcopy(inputs), client.policy,
+                                         run_id=usage.get("runId") or usage.get("run_id"))
                 for turn in remote.turns:
                     client.calls.append((turn.identity, turn.trained, turn.completion))
                     record(turn.record)
@@ -265,9 +363,11 @@ class Environment:
                 prediction = remote.prediction
             else:
                 prediction = agent.forward(client, copy.deepcopy(inputs), {**options, "on_turn_record": record})
-            if not records:
-                raise RuntimeError("environment program finished without a turn record")
+                if not records:
+                    raise RuntimeError("environment program finished without a turn record")
             result = self._grade(world, inputs, prediction, expected, records)
+            if _is_remote(agent) and "metadata" in remote.info:
+                result["remote_metadata"] = remote.info["metadata"]
             score = result.pop("score")
             return {"prediction": prediction, "score": score, "info": result}
 
@@ -333,7 +433,10 @@ class Environment:
         artifact = copy.deepcopy(artifact)
 
         def make(world):
+            from . import _is_remote
             agent = self.program(world)
+            if _is_remote(agent):
+                return agent.with_optimization(artifact)
             agent.apply_optimization(copy.deepcopy(artifact))
             return agent
 
@@ -384,7 +487,7 @@ class Environment:
                     prediction = {"completionType": "final",
                                   "output": run.prediction, "error": run.error}
                     rows.append({"input": task, "prediction": prediction, "scalar": run.score,
-                                 "scores": {"score": run.score},
+                                 "scores": {"score": run.score}, "demoEligible": run.info["passed"],
                                  "trace": {"turns": [t.record for t in run.turns],
                                            "checks": run.info.get("checks", {})}})
                 total = sum(row["scalar"] for row in rows)

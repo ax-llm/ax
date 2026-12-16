@@ -152,9 +152,14 @@ class AxAgentLoop(AgentLoopBase):
                                              sampling_params=sampling_params),
                 loop,
             ).result()
+            reason = getattr(output, "stop_reason", None) or getattr(output, "finish_reason", None)
+            if reason in ("abort", "aborted", "cancelled", "canceled"):
+                raise InterruptedError("verl generation was interrupted")
+            cut = reason in ("length", "max_tokens")
             ids = list(output.token_ids)
             return Completion(
-                text=self.tokenizer.decode(ids, skip_special_tokens=True),
+                text="" if cut else self.tokenizer.decode(ids, skip_special_tokens=True),
+                finish_reason="length" if cut else "stop",
                 prompt_ids=list(prompt_ids), completion_ids=ids,
                 logprobs=list(output.log_probs) if output.log_probs else None,
                 prompt_tokens=len(prompt_ids), completion_tokens=len(ids),

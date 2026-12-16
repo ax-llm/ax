@@ -8510,7 +8510,7 @@ impl OptimizerEngine for AxBootstrapFewShot {
                         .or_else(|| row.as_ref().and_then(|value| value.get("scalar")).and_then(Value::as_f64))
                         .or_else(|| score.as_f64())
                         .unwrap_or(1.0);
-                    if scalar >= threshold {
+                    if scalar >= threshold && row.as_ref().and_then(|r| r.get("demoEligible")).and_then(Value::as_bool) != Some(false) {
                         accepted.insert(example_key);
                         let row = row.unwrap_or_else(|| json!({"input": example, "prediction": example.get("output").unwrap_or(example)}));
                         demos.push(core_value_to_json(&_optimization_bootstrap_demo(&[core_value_from_json(&row)])?));
@@ -8761,7 +8761,8 @@ impl OptimizerEngine for AxGEPA {
                         .and_then(|items| items.first())
                         .cloned()
                         .unwrap_or_else(|| json!({}));
-                    if row.get("scalar").and_then(Value::as_f64).unwrap_or(0.0) >= threshold {
+                    if row.get("demoEligible").and_then(Value::as_bool) != Some(false)
+                        && row.get("scalar").and_then(Value::as_f64).unwrap_or(0.0) >= threshold {
                         demos.push(core_value_to_json(&_optimization_bootstrap_demo(&[core_value_from_json(&row)])?));
                     }
                 }

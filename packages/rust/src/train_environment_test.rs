@@ -26,6 +26,7 @@ fn environment_grades_fresh_worlds_and_propagates_failures() -> AxResult<()> {
         open: AtomicUsize,
         closed: AtomicUsize,
         fail: AtomicBool,
+        partial: AtomicBool,
     }
 
     struct TestWorld(Arc<Stats>);
@@ -46,7 +47,7 @@ fn environment_grades_fresh_worlds_and_propagates_failures() -> AxResult<()> {
         ) -> AxResult<Value> {
             assert_eq!(input.as_object().unwrap().len(), 1);
             assert!(options.get("onTurnRecord").is_some());
-            Ok(json!(42))
+            Ok(json!(if self.0.partial.load(Ordering::SeqCst) { 41 } else { 42 }))
         }
         fn verify(&mut self, t: &Task, p: &Value, _: &[Value]) -> AxResult<Verdict> {
             if self.0.fail.load(Ordering::SeqCst) && t.input["question"] == 21 {
@@ -55,11 +56,16 @@ fn environment_grades_fresh_worlds_and_propagates_failures() -> AxResult<()> {
             Ok(Verdict {
                 checks: BTreeMap::from([("exact".into(), *p == t.expected)]),
                 objectives: BTreeMap::from([("tokens".into(), minimize(5.0, 5.0))]),
+                reward: (*p != t.expected).then_some(0.95),
                 ..Verdict::default()
             })
         }
     }
 
+    let sized = Environment::new(0, 8, 1, |_| Ok(TestWorld(Arc::default())))?.with_count("train", 2)?;
+    assert_eq!(sized.examples("train")?.len(), 2);
+    assert_eq!(sized.examples("validation")?.len(), 8);
+    assert_eq!(sized.examples("test")?.len(), 8);
     let stats = Arc::new(Stats::default());
     let state = stats.clone();
     let env = Environment::new(7, 1, 1, move |_| {
@@ -70,9 +76,14 @@ fn environment_grades_fresh_worlds_and_propagates_failures() -> AxResult<()> {
     let example = &env.examples("train")?[0];
     assert_eq!(example["seed"], 21);
     assert_eq!(env.run(&mut client, example, json!({}), &AxCancellationToken::default())?.score, 0.75);
-    let options = json!({"numTrials":0,"apply":false,"bootstrap":true});
+    let options = json!({"numTrials":0,"apply":false,"bootstrap":{"scoreThreshold":0.7}});
     let mut engine = crate::AxGEPA::default();
-    make_agent()?.optimize_environment(&mut engine, &env, &mut client, &options)?;
+    let good = make_agent()?.optimize_environment(&mut engine, &env, &mut client, &options)?;
+    assert!(!good["demos"].as_array().unwrap().is_empty());
+    stats.partial.store(true, Ordering::SeqCst);
+    let bad = make_agent()?.optimize_environment(&mut engine, &env, &mut client, &options)?;
+    assert!(bad["demos"].as_array().unwrap().is_empty());
+    stats.partial.store(false, Ordering::SeqCst);
     stats.fail.store(true, Ordering::SeqCst);
     let error = make_agent()?.optimize_environment(&mut engine, &env, &mut client, &options).unwrap_err();
     assert!(error.to_string().contains("verifier unavailable"), "{error}");

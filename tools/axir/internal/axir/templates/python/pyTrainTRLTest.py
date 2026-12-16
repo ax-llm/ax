@@ -47,6 +47,31 @@ class TRLTest(unittest.TestCase):
         self.program = make_agent()
         self.out = tempfile.mkdtemp(prefix="axllm-trl-")
 
+    def test_cap_without_eos_withholds_text_but_keeps_tokens(self):
+        import torch
+        from axllm.train import Observation
+        from axllm.train.trl import HFPolicy
+
+        class Model(torch.nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.parameter = torch.nn.Parameter(torch.ones(1))
+
+            def generate(self, input_ids, **kwargs):
+                tokens = torch.tensor([[3, 3], [3, 2]])
+                return SimpleNamespace(sequences=torch.cat([input_ids, tokens], dim=1), scores=None)
+
+            def compute_transition_scores(self, *args, **kwargs):
+                return torch.full((2, 2), -0.5)
+
+        tokenizer = SimpleNamespace(eos_token_id=2, pad_token_id=0, apply_chat_template=lambda *a, **k: [1],
+                                    decode=lambda *a, **k: "answer")
+        observation = Observation(identity={}, messages=[])
+        cut, full = HFPolicy(Model(), tokenizer, max_new_tokens=2)([observation, observation])
+        self.assertEqual((cut.text, cut.finish_reason), ("", "length"))
+        self.assertEqual((cut.completion_ids, cut.logprobs), ([3, 3], [-0.5, -0.5]))
+        self.assertEqual((full.text, full.finish_reason), ("answer", "stop"))
+
     def test_sft_trains_only_the_reply(self):
         from axllm.train.trl import sft_dataset
 
