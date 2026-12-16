@@ -41,6 +41,8 @@ installation. Load additional guides when the task crosses into another area.
 - Check the installed package's types and version before borrowing an example
   from another release. These guides ship with the package version above.
 - Use provider credentials from the application's environment.
+- With `ax()`, queue work inside the tool handler. Chat history includes
+  requests that Ax rejects before the handler runs. See [Generation](ax-gen.md).
 
 ```typescript
 import { ai, ax } from '@ax-llm/ax';

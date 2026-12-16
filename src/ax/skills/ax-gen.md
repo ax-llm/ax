@@ -108,7 +108,7 @@ const result = await gen.forward(llm, { ... }, { functions: [lookupProduct] });
 
 Return a non-empty `AxFunctionResultContent` array from the handler to attach
 text, image, audio, file, or URL parts to the tool result in chat history.
-AxGen supplies the call ID and the provider adapter handles the wire format.
+AxGen matches each result to its request and the provider adapter handles the wire format.
 Provide descriptions such as `altText` or `transcription` for text fallbacks.
 Ordinary tool results continue to use `functionResultFormatter`.
 
@@ -273,6 +273,22 @@ Rules:
 - A streamed delta never ends in half of a surrogate pair; a trailing high surrogate waits for its low half.
 
 ## Function Calling
+
+AxGen checks each tool call against its JSON parameter schema before invoking
+the handler. If a turn requests two scrolls of 12,000 and 10,000 pixels and
+the tool declares `f.number().max(10_000)`, the handler runs once with 10,000.
+AxGen returns both results to the model, an argument error for the first call
+and the handler's result for the second.
+
+- Queue work and record execution attempts inside the handler. Chat history
+  includes rejected requests, so matching handlers to requests by position
+  can associate an action with the wrong request.
+- Handlers can overlap. Serialize access to shared state when needed. If an
+  action depends on a prior result, wait for that result before requesting it.
+- Use `onFunctionCall` for diagnostics. A later handler can start before an
+  earlier call's error trace arrives.
+- Let AxGen check schema bounds. Keep application checks for permissions and
+  business rules that the schema cannot express.
 
 An unregistered tool name is answered with an error result for that call alone,
 including the available names. Other calls in the batch still run. The error
