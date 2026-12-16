@@ -7,6 +7,7 @@ import type { AxAIServiceOptions, AxChatRequest } from '../types.js';
 import { ai } from '../wrap.js';
 
 const FLASH = 'deepseek-ai/DeepSeek-V4.1-Flash-1017';
+const FLASH_1214 = 'deepseek-ai/DeepSeek-V4.1-Flash-1214';
 const PIXEL = 'iVBORw0KGgo=';
 
 type Sent = { headers: Headers; body: Record<string, any> };
@@ -92,6 +93,7 @@ describe('Baseten profile', () => {
   // Baseten answers 400 to an effort the model does not list.
   it.each([
     [FLASH, ['none', 'low', 'low', 'medium', 'high', 'max']],
+    [FLASH_1214, ['none', 'low', 'low', 'medium', 'high', 'max']],
     ['zai-org/GLM-5.2', ['none', 'none', 'high', 'high', 'high', 'max']],
     ['zai-org/GLM-5.3', ['none', 'low', 'low', 'high', 'high', 'max']],
     ['moonshotai/Kimi-K3', ['none', 'low', 'low', 'high', 'high', 'max']],
@@ -177,10 +179,12 @@ describe('Baseten profile', () => {
     };
     const assistant = async (model: string) =>
       (await send({ model }, request)).body.messages[1];
-    expect(await assistant(FLASH)).toMatchObject({
-      content: '',
-      reasoning_content: 'because',
-    });
+    for (const model of [FLASH, FLASH_1214]) {
+      expect(await assistant(model)).toMatchObject({
+        content: '',
+        reasoning_content: 'because',
+      });
+    }
     for (const model of [
       `${FLASH}-Fast`,
       'zai-org/GLM-5.3',
@@ -290,29 +294,32 @@ describe('Baseten profile', () => {
       altText: 'a page',
     } as const;
 
-    it('reach DeepSeek V4.1 Flash inside their own tool message', async () => {
-      const { body } = await send(
-        {},
-        toolResult([{ type: 'text', text: 'Loaded.' }, image])
-      );
-      expect(body.messages.slice(2)).toEqual([
-        {
-          role: 'tool',
-          tool_call_id: 'c1',
-          content: [
-            { type: 'text', text: 'Loaded.' },
-            {
-              type: 'image_url',
-              image_url: {
-                url: `data:image/png;base64,${PIXEL}`,
-                detail: 'auto',
+    it.each([FLASH, FLASH_1214])(
+      'reach %s inside their own tool message',
+      async (model) => {
+        const { body } = await send(
+          { model },
+          toolResult([{ type: 'text', text: 'Loaded.' }, image])
+        );
+        expect(body.messages.slice(2)).toEqual([
+          {
+            role: 'tool',
+            tool_call_id: 'c1',
+            content: [
+              { type: 'text', text: 'Loaded.' },
+              {
+                type: 'image_url',
+                image_url: {
+                  url: `data:image/png;base64,${PIXEL}`,
+                  detail: 'auto',
+                },
               },
-            },
-          ],
-        },
-        { role: 'tool', tool_call_id: 'c2', content: 'plain' },
-      ]);
-    });
+            ],
+          },
+          { role: 'tool', tool_call_id: 'c2', content: 'plain' },
+        ]);
+      }
+    );
 
     it('keep a result without an image as text', async () => {
       const { body } = await send(
@@ -382,11 +389,12 @@ describe('Baseten profile', () => {
   it('reports images, prices and context windows per model', () => {
     const { llm } = service();
     expect(llm.getFeatures(FLASH).media.images.supported).toBe(true);
+    expect(llm.getFeatures(FLASH_1214).media.images.supported).toBe(true);
     expect(llm.getFeatures('zai-org/GLM-5.3').media.images.supported).toBe(
       false
     );
     const baseten = axGetSupportedAIModels().find((p) => p.name === 'baseten')!;
-    expect(baseten.models).toHaveLength(12);
+    expect(baseten.models).toHaveLength(13);
     for (const model of baseten.models) {
       expect(model.promptTokenCostPer1M).toBeGreaterThan(0);
       expect(model.completionTokenCostPer1M).toBeGreaterThan(0);

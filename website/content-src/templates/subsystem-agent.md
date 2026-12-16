@@ -21,7 +21,23 @@ In TypeScript, `getExecutionPlan({ detail: true })` exposes the distiller, execu
 
 To route a single stage, use `nodeModels` with `root/distiller`, `root/executor` or `root/responder` on either a regular or streaming call. Use a service object in TypeScript and a model name or router key in the generated packages. Stage settings take priority. In TypeScript, passing `ai` to the agent constructor also fixes the distiller and executor services. Pass the default service to the call to keep those stages available for search.
 
-Set `decisionOptions: { ai: decisionModel, mode: 'rank' }` on a TypeScript agent to rerank a shortlist of tool modules, skills and memory previews. Ax can then compare individual tools inside the selected modules. The choice stays advisory. The agent still uses its usual discovery and permission checks. Without a decision model the ranking stays local. [See how to route queries and check answers](/typescript/subsystems/flow/#use-a-decision-model-before-and-after-generation).
+## Help the agent find the right tool (TypeScript) {#decision-options}
+
+“Can it arrive before Friday?” is a delivery question, even if the word
+“shipping” never appears. AxAgent already ranks tools locally. With a large
+catalog, try giving a decision model the job of suggesting what to read first.
+
+- Use `decisionOptions: { ai: specialist, mode: 'rank' }` for hints. Ax can rerank tool groups, skills and memory previews, then compare tools inside promising groups.
+- Use `decisionOptions: { ai: specialist }` to preload selected context, including tool instructions, before the first turn.
+- Leave the option out when the agent already has everything it needs. This avoids extra model calls.
+
+Ranking can use up to two calls. Preloading uses at most one. The selector receives task text and candidate descriptions or previews.
+Choosing a tool gives the agent no new permissions and runs nothing.
+AxFlow’s `decisionModel` setting and the agent’s final responder are separate.
+
+[Try the birthday delivery story](/building-blocks/decisions/#demo) ·
+[Run the context selection example](/typescript/examples/long-agents/#preload-the-right-context-for-luna) ·
+[Check a draft against its source](/typescript/subsystems/flow/#use-a-decision-model-before-and-after-generation)
 
 ## What It Does
 

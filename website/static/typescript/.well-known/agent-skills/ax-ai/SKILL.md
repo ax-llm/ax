@@ -1,7 +1,7 @@
 ---
 name: ax-ai
 description: This skill helps an LLM generate correct AI provider setup and configuration code using @ax-llm/ax. Use when the user asks about ai(), providers, models, routing, adaptive balancing, presets, embeddings, batch audio with ai.transcribe() or ai.speak(), extended thinking, context caching, or mentions OpenAI/Anthropic/Google/Azure/DeepSeek/Baseten/Meta/Mistral/Cohere/Reka/Grok/Typesafe/Jev with @ax-llm/ax.
-version: "25.6.9"
+version: "25.6.10"
 ---
 
 # AI Provider Codegen Rules (@ax-llm/ax)
@@ -698,8 +698,9 @@ model ID; prices and context windows for the models Ax knows are in
   `sessionId` is never sent. Baseten caches prefixes on its own; `contextCache`
   is not supported here and throws.
 - Reasoning comes back as `thought`. Only DeepSeek V4.1 Flash
-  (`deepseek-ai/DeepSeek-V4.1-Flash-1017`) is sent its own past reasoning.
-- The same model is the one that sees images returned by tools. See
+  (`deepseek-ai/DeepSeek-V4.1-Flash-1017` and
+  `deepseek-ai/DeepSeek-V4.1-Flash-1214`) is sent its own past reasoning.
+- The same models are the ones that see images returned by tools. See
   [Images in tool results](#images-in-tool-results).
 
 ## Extended Thinking

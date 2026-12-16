@@ -1,0 +1,49 @@
+<div class="decision-story" data-story>
+  <p>Pick a message. Then switch the specialist off and see which jobs move back to the main model.</p>
+  <div class="decision-controls">
+    <div class="product-choices" role="group" aria-label="Customer message">
+      {{ range $i, $ticket := .Params.tickets }}
+        <button type="button" data-choice="{{ $i }}" aria-pressed="{{ eq $i 0 }}">{{ $ticket.label }}</button>
+      {{ end }}
+    </div>
+    <label><input type="checkbox" role="switch" checked data-specialist> Use a decision model</label>
+  </div>
+  <div aria-live="polite" aria-atomic="true">
+    {{ range $i, $ticket := .Params.tickets }}
+      <div data-stage="{{ $i }}"{{ if $i }} hidden{{ end }}>
+        <p class="decision-message">“{{ $ticket.message }}”</p>
+        <ol class="decision-steps">
+          <li>
+            <span class="product-kicker">1 · AxFlow</span>
+            <h3>What does the customer need?</h3>
+            <p><strong>{{ $ticket.route }}.</strong> {{ $ticket.reason }}</p>
+            <small data-with>Decision model picks a label</small>
+            <small data-without hidden>Main model picks a label</small>
+          </li>
+          <li>
+            <span class="product-kicker">2 · AxAgent</span>
+            {{ with $ticket.tools }}
+              <h3>Where should we look?</h3>
+              <p><strong>{{ . }}.</strong> {{ $ticket.finding }}</p>
+              <small data-with>Decision model recommends tools</small>
+              <small data-without hidden>Ax ranks tools locally</small>
+            {{ else }}
+              <h3>Skip the lookup</h3>
+              <p>Our rule asks for more information first. No agent runs and no store tools are called.</p>
+              <small>Skipped by your code</small>
+            {{ end }}
+          </li>
+          <li>
+            <span class="product-kicker">3 · Draft reply</span>
+            <h3>What can we offer?</h3>
+            <p>“{{ $ticket.reply }}”</p>
+            <small>Main model writes the reply</small>
+          </li>
+        </ol>
+      </div>
+    {{ end }}
+    <p data-with><strong>Two models.</strong> You can try a faster or cheaper model for the small questions and keep your favorite writer for the reply. Your code still decides what the store can offer.</p>
+    <p data-without hidden><strong>One model.</strong> The same model reads the request and writes back. Ax can suggest tools locally without paying for an extra model call.</p>
+  </div>
+  <small>Scripted examples. The switch shows how work is shared. No messages are sent or orders placed.</small>
+</div>
