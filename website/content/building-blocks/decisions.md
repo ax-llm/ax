@@ -9,24 +9,17 @@ description: The party is on Friday. Does the customer need a new pair, a gift b
 question: Can we save the birthday?
 tickets:
   - label: Cracked ear cup
-    message: "The left ear cup on order #481 is cracked. Can I get another pair before Friday?"
+    message: "My headphones cracked. Can I get a new pair before Friday?"
     route: Replacement
-    reason: "The headphones themselves are broken. The store confirms the order is still covered."
-    tools: "Stock lookup and delivery estimates"
-    finding: "The closest warehouse is sold out. Another has three pairs. Express arrives Thursday."
     reply: "I found a pair that can arrive Thursday. Would you like me to arrange a replacement?"
   - label: Crushed box
-    message: "The box for order #481 is crushed. The headphones are fine. Can I get a new gift box before Friday?"
+    message: "The headphones are fine. Can you replace the crushed gift box?"
     route: Packaging
-    reason: "Only the packaging needs replacing. The store can supply a gift box separately."
-    tools: "Gift packaging guide and store pickup"
-    finding: "The guide lists the right box size. The local shop has one available today."
-    reply: "You can keep the headphones. Our local shop has a matching gift box. Shall I reserve it for pickup?"
+    reply: "Our shop has a matching gift box. Shall I reserve it?"
   - label: Still sealed
-    message: "The box for order #481 is crushed. I haven’t opened it yet. These are for a birthday on Friday."
+    message: "The box is crushed. I haven’t opened it yet."
     route: Clarification
-    reason: "The customer hasn’t seen the headphones yet. The app pauses the replacement process."
-    reply: "Could you check whether the headphones are damaged too? That will help me find the quickest fix before Friday."
+    reply: "Could you check whether the headphones are damaged too?"
 specialist: |
   import { ai, agent, flow } from '@ax-llm/ax'
 

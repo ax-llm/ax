@@ -7,11 +7,22 @@ primitive: ai()
 responsibility: Connect to a model and use its native features.
 headline: Switch models. Keep your function.
 description: Connect OpenAI, Claude, Gemini, and local models through ai(). Read photos and video, work with speech, and keep the same typed contract as you switch models.
-question: What does this ticket need?
+question: Which model feature would help?
+inputLabel: Customer request
+resultLabel: One way to handle it
 choices:
-  - [Voice, OpenAI, "Transcribe the voice message and pass the text to the same extraction function you use for email. For a live conversation, use the realtime API."]
-  - [Long policy, Gemini, "Cache a shared returns policy for repeated questions. Check the model’s minimum cache size and storage price first."]
-  - [Complex case, Claude, "Give a reasoning model more thinking time to reconcile conflicting warranties. Track the extra latency."]
+  - label: Voice
+    input: "A customer leaves a voicemail about a broken headset."
+    result: OpenAI transcription
+    why: Turn speech into text, then process it like an email.
+  - label: Long policy
+    input: "Hundreds of customers ask about the same 80-page policy."
+    result: Gemini caching
+    why: Save the policy once and reuse it for each question.
+  - label: Complex case
+    input: "The store and the manufacturer give different warranty dates."
+    result: Claude reasoning
+    why: Give the model more time to compare both warranties.
 diagram: provider-router
 alt: A single AI client connects the same program to different provider APIs.
 lesson: Keep the provider controls you need

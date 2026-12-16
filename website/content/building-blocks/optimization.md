@@ -6,7 +6,7 @@ primitive: optimize()
 responsibility: Improve a program against measured outcomes.
 headline: Find out which change helped.
 description: “Before Friday” rules out a Friday delivery. A fluent reply can still get that wrong. Score the promise against real dates and use failures to improve the instructions.
-question: Which instruction keeps the promise?
+question: Which rule respects “before Friday”?
 diagram: pareto-frontier
 alt: Candidate instructions trade cost against quality along a Pareto frontier.
 lesson: Learn from failed runs with GEPA

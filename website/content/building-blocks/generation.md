@@ -6,11 +6,19 @@ primitive: ax()
 responsibility: Describe a task with typed inputs and outputs.
 headline: Turn a message into data your app can use.
 description: Your customer writes a paragraph. Your app needs an order number and a reason. Describe those fields in a signature and AxGen checks the result.
-question: What can you extract from a message?
+question: What’s in the message?
+inputLabel: Customer message
+resultLabel: Fields your app gets
 choices:
-  - [Damage, "“My headphones arrived cracked. Can you replace order #481 before Friday?”", '{ "orderId": 481, "issue": "damage" }']
-  - [Delay, "“Where’s order 502? It’s a week late.”", '{ "orderId": 502, "issue": "delay" }']
-  - [Missing ID, "“The left ear cup is cracked.”", '{ "issue": "damage" }']
+  - label: Damage
+    input: "My headphones arrived cracked. Can you replace order #481 before Friday?"
+    result: '{ "orderId": 481, "issue": "damage" }'
+  - label: Delay
+    input: "Where’s order 502? It’s a week late."
+    result: '{ "orderId": 502, "issue": "delay" }'
+  - label: Missing ID
+    input: "The left ear cup is cracked."
+    result: '{ "issue": "damage" }'
 diagram: signature-runtime
 alt: AxGen turns a signature and examples into a model request, validates the response and can retry.
 lesson: Give the model a contract

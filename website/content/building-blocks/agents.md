@@ -6,11 +6,23 @@ primitive: agent()
 responsibility: Solve an open-ended problem with tools and code.
 headline: Give an agent the tools to investigate.
 description: A customer wants replacement headphones before Friday. The answer depends on stock, shipping and the order history. Give the agent a goal and the tools it can use.
-question: Can we get a replacement there in time?
+question: Can we deliver before Friday?
+sequence: true
+inputLabel: What the agent finds
+resultLabel: Next move
 choices:
-  - [Find order, "Look up order 481", "The order contains blue headphones. The return window is open. Check stock for this exact model."]
-  - [Check stock, "Compare two warehouses", "The closest warehouse is out of blue. A second warehouse has three pairs. Ask for its delivery options."]
-  - [Check delivery, "Compare dates in code", "Standard arrives Friday. Express arrives Thursday. Offer express and ask for confirmation before placing the order."]
+  - label: Find order
+    input: "Order #481 is for blue headphones. It’s still covered."
+    result: Check stock
+    why: The replacement needs to match the model and color.
+  - label: Check stock
+    input: "West has none in blue. East has three pairs."
+    result: Ask East for delivery dates
+    why: Only East can ship a matching pair.
+  - label: Check delivery
+    input: "Standard arrives Friday. Express arrives Thursday."
+    result: Offer express
+    why: "“We can deliver Thursday. Should I arrange that?”"
 diagram: rlm-loop
 alt: The agent selects tools and runs code on runtime state before returning an answer.
 lesson: Let the next step depend on the last result
