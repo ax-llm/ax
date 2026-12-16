@@ -81,13 +81,19 @@ This is opt-in. The service receives short task text, catalog descriptions and e
 | Check a generated answer | Give the judge the source and ask separate questions about missing fields and unsupported claims. Validate IDs, dates and totals in code. |
 | Route or escalate | Map a small set of labels to services you allow. Measure unnecessary escalations as well as missed errors. |
 
-These are application decisions. The automatic agent selector only preloads context. It never changes the generation model, grants permission to use a tool or approves a write. In our [Luna evaluation](https://github.com/ax-llm/ax/blob/main/docs/agent-enterprise-audit-2026-12-15.md), both services caught incorrect invoice fields. Neither reliably verified long sums.
+These are application decisions. The automatic agent selector only preloads context. It never changes the generation model, grants permission to use a tool or approves a write.
 
 ## Choose who makes the decision
 
 Start with one model. Compute totals in code and give the responder the original wording of any notice, including exceptions such as “unless already approved.” In TypeScript, set `responderOptions: { ai: jev }` to opt into Jev for a supported final signature such as `escalate:boolean`. If the decision authorizes an action, check it before the tool runs. The responder runs after the action.
 
 The [TypeScript decision example](/typescript/examples/short-agents/decision-responder/) uses Luna alone by default. Pass `--with-jev` and set `TYPESAFE_API_KEY` to compare the same task with a Jev responder.
+
+### Check a finished answer
+
+A customer asks for a replacement before Friday. Your code can compare dates. What if the policy says “express shipping is included unless the item was a gift”? Give the agent the original wording and check whether the order was a gift.
+
+For a second opinion, the [TypeScript verification flow](/typescript/examples/flows/verified-routing/) gives another model just the original notice. If the two answers disagree, you can ask a specialist or let a person decide. The reviewers have no tools, so they can’t accidentally place another order.
 
 ## Clarification And Resume
 

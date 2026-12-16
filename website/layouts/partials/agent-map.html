@@ -1,0 +1,58 @@
+{{/* The routes use the same warehouse IDs as the lesson. The ordered list provides the text equivalent. */}}
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <g id="stock-pine">
+      <ellipse rx="12" ry="5" cy="1" fill="#699d7e" opacity=".24"/>
+      <path d="M0 -16V0" stroke="#834b32" stroke-width="4" stroke-linecap="round"/>
+      <path d="M0 -39Q-3 -39 -11 -13Q-11 -3 0 -4T11 -13Q3 -39 0 -39" fill="#36976f"/>
+      <path d="M0 -39Q-3 -39 -11 -13Q-11 -4 0 -4" fill="#61c696"/>
+    </g>
+    <g id="stock-town">
+      <path d="M12 141Q-5 104 34 80L120 42Q146 31 175 44L228 65Q242 71 267 62L351 34Q392 20 435 59Q480 98 462 133L300 224Q250 250 195 226Z" fill="#91be9f"/>
+      <path d="M12 131Q-5 94 34 70L120 32Q146 21 175 34L228 55Q242 61 267 52L351 24Q392 10 435 49Q480 88 462 123L300 214Q250 240 195 216Z" fill="#cde9cb"/>
+      <path d="M158 41L190 54 137 79 178 99 246 67 320 100 393 68M50 139L110 110 67 89M320 100L351 114 282 146 331 169M200 204L250 179" stroke="#f5f4d8" stroke-width="8" stroke-linejoin="round" fill="none"/>
+      <path d="M274 51Q320 77 262 96T296 152L353 182" fill="none" stroke="#78cfd3" stroke-width="16"/>
+      <path d="M275 51Q321 77 263 96T297 152L354 182" fill="none" stroke="#cff6ed" stroke-width="3" stroke-dasharray="8 16"/>
+      <use href="#stock-pine" x="149" y="62"/><use href="#stock-pine" x="173" y="73"/>
+      <use href="#stock-pine" x="182" y="122"/><use href="#stock-pine" x="204" y="112"/>
+      <use href="#stock-pine" x="330" y="58"/><use href="#stock-pine" x="32" y="123"/>
+      <use href="#stock-pine" x="441" y="124"/><use href="#stock-pine" x="348" y="172"/>
+      <use href="#stock-pine" x="146" y="183"/><use href="#stock-pine" x="166" y="190"/>
+    </g>
+    <path id="stock-west-route" d="M107 104L241 175"/>
+    <path id="stock-east-route" d="M376 104L241 175"/>
+    <g id="stock-routes" fill="none" stroke-linecap="round">
+      <g stroke="#fffdf4" stroke-width="16"><use href="#stock-east-route"/><use href="#stock-west-route"/></g>
+      <g stroke="#9aaa9f" stroke-width="3" stroke-dasharray="3 8"><use href="#stock-east-route"/><use href="#stock-west-route"/></g>
+    </g>
+    <g id="stock-depot">
+      <path fill="#41664f" opacity=".2" d="M-61 -4L-8 23 65 -9 9 -36Z"/>
+      <path fill="currentColor" d="M-52 -48L-7 -27 51 -54V-13L-7 14 -52 -7Z"/>
+      <path fill="#193d45" opacity=".23" d="M-7 -27L51 -54V-13L-7 14Z"/>
+      <path fill="#fffdfa" d="M-56 -48L7 -77 55 -54 -7 -24Z"/>
+      <path fill="currentColor" d="M-47 -48L7 -73 46 -54 -7 -29Z"/>
+      <path fill="white" opacity=".33" d="M-47 -48L7 -73 46 -54 -7 -29Z"/>
+      <path stroke="#fff" stroke-width="3" d="M-34 -48L8 -67M-21 -42L20 -61M-10 -36L32 -56" opacity=".78"/>
+      <path fill="#2b4149" d="M0 -15L22 -25V0L0 10ZM28 -28L44 -36V-11L28 -3Z"/>
+      <path stroke="#fff9d7" stroke-width="4" d="M-44 -33L-16 -20M0 -19L44 -40"/>
+      <path fill="#ffde97" d="M-39 -22L-26 -16 -26 0 -39 -6Z"/>
+    </g>
+    <g id="stock-west-depot"><use href="#stock-depot" transform="translate(92 97) scale(-1 1)"/></g>
+    <g id="stock-east-depot"><use href="#stock-depot" x="389" y="97"/></g>
+    <g id="stock-house" transform="translate(242 187)">
+      <ellipse cy="3" rx="53" ry="16" fill="#3c7d62" opacity=".26"/>
+      <path fill="#fff9e7" d="M-37 -32L-2 -49 34 -32V-2L0 14 -37 -3Z"/>
+      <path fill="#f6d5aa" d="M0 -15L34 -32V-2L0 14Z"/>
+      <path fill="#b7441b" d="M-23 -64L15 -46 41 -32 3 -50Z"/>
+      <path fill="#bd4e29" d="M-24 -57L-24 -77 -13 -72 -13 -52Z"/>
+      <path fill="#fa956d" d="M-24 -77L-18 -80 -7 -75 -13 -72Z"/>
+      <path fill="#953e25" d="M-13 -72L-7 -75 -7 -52 -13 -51Z"/>
+      <path fill="#fff9e7" d="M-2 -15L16 -45 38 -32 0 -11Z"/>
+      <path fill="#ff8c40" d="M-44 -32L-23 -64 15 -46 -3 -13Z"/>
+      <path stroke="#ffab66" stroke-width="3" d="M-23 -64L15 -46" fill="none"/>
+      <path stroke="#9a3516" stroke-linejoin="round" stroke-width="5" d="M-3 -13L15 -46 41 -32" fill="none"/>
+      <path fill="#305467" d="M8 -11L21 -17V4L8 10ZM-30 -22L-11 -13V-2L-30 -11Z"/>
+      <path stroke="#fff9e7" stroke-width="2" d="M-21 -19V-6"/>
+    </g>
+  </defs>
+</svg>

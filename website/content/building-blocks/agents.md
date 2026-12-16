@@ -3,53 +3,54 @@ aliases: ["/products/agents/"]
 title: Agents
 weight: 4
 primitive: agent()
-responsibility: Solve an open-ended problem with tools and code.
-headline: Give an agent the tools to investigate.
-description: A customer wants replacement headphones before Friday. The answer depends on stock, shipping and the order history. Give the agent a goal and the tools it can use.
-question: Can we deliver before Friday?
-sequence: true
-inputLabel: What the agent finds
-resultLabel: Next move
-choices:
-  - label: Find order
-    input: "Order #481 is for blue headphones. It’s still covered."
-    result: Check stock
-    why: The replacement needs to match the model and color.
-  - label: Check stock
-    input: "West has none in blue. East has three pairs."
-    result: Ask East for delivery dates
-    why: Only East can ship a matching pair.
-  - label: Check delivery
-    input: "Standard arrives Friday. Express arrives Thursday."
-    result: Offer express
-    why: "“We can deliver Thursday. Should I arrange that?”"
+responsibility: Give AI a goal and let it choose which tools to use.
+headline: Give your agent a deadline.
+description: "“My headphones broke. I fly on Friday. Can I get a new pair before then?” Give an AI agent three ways to look things up. It can find the order, check stock and figure out which warehouse can beat the deadline."
+question: "Which warehouse should we ship from?"
+scenarios:
+  - label: East only
+    anchor: east
+    west: 0
+    east: 3
+    winner: east
+    reply: "I can get a blue pair to you on Thursday with express shipping. Would you like that?"
+  - label: Both in stock
+    anchor: both
+    west: 2
+    east: 3
+    winner: west
+    reply: "West can get a blue pair to you on Wednesday. Shall I arrange that?"
+  - label: Sold out
+    anchor: empty
+    west: 0
+    east: 0
+    winner: none
+    reply: "I’m sorry, both warehouses are out of blue headphones. I can’t promise a replacement before Friday."
 diagram: rlm-loop
-alt: The agent selects tools and runs code on runtime state before returning an answer.
-lesson: Let the next step depend on the last result
+alt: "The agent runs code, looks at the result and chooses whether to try another tool or reply."
+lesson: How does the agent know what to try next?
 snippet: agent
-codeHeading: Apply the same pattern to a ledger
+codeHeading: Give the agent three tools
 api: agent
 examples: short-agents
-test: Try one page and then fourteen. Interrupt the seventh read. Check which calls ran, whether the agent counted each item once and whether the service recorded exactly one approved order. A correct reply alone can hide a duplicate write.
+test: "Try an empty store. Did the agent skip shipping quotes? Try a Friday delivery. Did it catch that Friday is too late? Check which tools actually ran, even when the reply sounds right."
 reading: Recursive Language Models
 reference: https://arxiv.org/abs/2512.24601
 next: workflows
 guide:
-  why: "Use an agent when the next useful question depends on a result you have yet to see. A successful stock check leads to a delivery quote. An empty warehouse sends the search elsewhere. If the steps are always the same, a flow is easier to test."
-  build: "Give the agent a job and a boundary"
+  why: "A tool is a function in your app. The agent can call one, read the result and use what it learned to pick another. In this store, it needs the product number from the order before it can look up stock."
+  build: "What do you have to build?"
   steps:
-    - title: "Define what counts as a useful answer."
-      body: "Ask for a warehouse, an arrival date and the evidence behind the offer. Allow an explicit no-match outcome so the agent can stop when nothing qualifies."
-    - title: "Expose small, read-only tools."
-      body: "Use `fn()` for order, stock and shipping lookups. Describe the arguments and return fields, including how to request more rows and how to recognize the last page. Scope each call to the signed-in customer."
-    - title: "Keep the final action separate."
-      body: "Ask the agent for a proposal. Validate price and availability again in your service after the customer approves. The agent can compare quotes without having permission to place an order."
-  experiment: "What should the agent do next?"
-  setup: "West can deliver Wednesday and East can deliver Thursday. Change the stock or interrupt a request. Watch which parts of the job the agent can reuse."
-  insight: "This simulation distinguishes a failed lookup from a missing receipt. A lookup can be safe to repeat. A lost receipt can mean the order already went through."
+    - title: "Give it a goal"
+      body: "Ask for the earliest replacement before Friday. Include the order number so the agent can find the right model and colour."
+    - title: "Connect your store"
+      body: "Describe what each function does, what it needs and what it returns. Your app decides which orders the customer can see."
+    - title: "Decide where it stops"
+      body: "Give the agent permission to look things up. Keep the function that places an order in your checkout, where the customer can confirm."
+  experiment: "The connection drops. Try again?"
+  setup: "Suppose the agent checks stock and the customer later confirms an order. Pick where the connection fails. Retrying the wrong step could send two pairs."
+  insight: "The agent can save a successful lookup for the next step. If a purchase may have gone through, check the order before trying again."
   related: "workflows"
-  link: "Wrap an agent in a predictable flow"
+  link: "Put the agent inside a workflow"
 ---
-An agent can choose its next tool after seeing a result. Borrowing an idea from recursive language models, AxAgent lets code inspect data in a runtime. A large inventory table can stay there while the model sees the few rows it needs.
-
-Expose narrow tools such as stock lookup. Keep permission checks and final approval in your application. In a 250-row ledger audit, the agent matched the expected total, count and flagged IDs in all three verification runs. <a href="/typescript/agents/performance/" data-home-lang-href="agents/performance/">Inspect the task and measurements →</a>
+AxAgent lets the AI write and run small pieces of code as it goes. It can keep the stock list in a workspace, compare dates there and pass just the best option to the model writing the reply. That’s the idea behind **Recursive Language Models (RLM)**.

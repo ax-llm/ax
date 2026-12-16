@@ -1,14 +1,11 @@
-<label for="stock">What happens with order 481?</label>
+<label for="stock">Where does the connection drop?</label>
 <select id="stock" data-lab-input>
-  <option value="east">West empty · East in stock</option>
-  <option value="both">Both in stock</option>
-  <option value="none">Both empty</option>
-  <option value="read">Stock lookup fails on page two</option>
-  <option value="receipt">Approved order · receipt missing</option>
+  <option value="read">While checking stock</option>
+  <option value="receipt">After the customer confirms</option>
 </select>
 <ol class="lab-trace">
-  <li><code data-order-call>findOrder(481)</code><strong data-order>Blue headphones</strong></li>
-  <li><code data-stock-call>stock(sku)</code><strong data-available>East only</strong></li>
-  <li><span data-next>Delivery quotes</span><strong data-quotes>East · Thursday</strong></li>
+  <li><span data-order-call>Check West</span><strong data-order>Sold out</strong></li>
+  <li><span data-stock-call>Check East</span><strong data-available>No response</strong></li>
+  <li><span data-next>Retry East</span><strong data-quotes>3 pairs</strong></li>
 </ol>
-<output for="stock" data-lab-result>3 tool calls. Offer Thursday and wait for confirmation.</output>
+<output for="stock" data-lab-result>Keep the West result and retry the East lookup.</output>

@@ -29,30 +29,6 @@ optimization: |
   const metric = ({ prediction, example }) =>
     Number(prediction.accept ===
       (example.earliestDay < example.deadline))
-agents:
-  - |
-    const investigate = agent(
-      'orderId:number, before:string -> reply:string',
-      { functions: [findOrder, stock, delivery] }
-    )
-    const result = await investigate.forward(llm, {
-      orderId: 481, before: 'Friday'
-    })
-  - |
-    // Sample tool calls from the agent’s runtime
-    const item = await utils.findOrder({ orderId: 481 })
-    const options = await utils.stock({ sku: item.sku })
-    const available = options.filter(
-      warehouse => warehouse.quantity > 0
-    )
-  - |
-    // Sample tool call and date comparison
-    const dates = await utils.delivery({
-      warehouse: available[0].id, orderId: 481
-    })
-    const offer = dates.find(
-      option => option.arrivalDay < 5 // Friday
-    )
 training:
   - |
     # reviewed contains one row per message.

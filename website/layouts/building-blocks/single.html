@@ -13,6 +13,9 @@
         {{ if eq $id "models" }}
           <a href="#providers-and-models">Browse providers and models ↓</a>
           <a href="#media-recipes">Image, video, and audio examples</a>
+        {{ else if eq $id "agents" }}
+          <a href="#demo">Try the store ↓</a>
+          <a href="#code">See the code</a>
         {{ else if eq $id "decisions" }}
           <a href="#demo">Try three messages ↓</a>
           <a href="#connect">Add a decision model</a>
@@ -40,6 +43,8 @@
     <h2 id="demo-title">{{ $p.question }}</h2>
     {{ if eq $id "workflows" }}
       {{ partial "flow-story.html" (dict "page" . "home" false) }}
+    {{ else if eq $id "agents" }}
+      {{ partial "agent-story.html" (dict "page" . "home" false) }}
     {{ else if eq $id "optimization" }}
       {{ partial "score-replies.html" . }}
     {{ else if eq $id "decisions" }}
@@ -78,6 +83,8 @@
     {{ end }}
     {{ if eq $id "workflows" }}
       <a href="#code">See the diagram ↓</a>
+    {{ else if eq $id "agents" }}
+      <a href="#code">See the code ↓</a>
     {{ else if eq $id "decisions" }}
       <a href="#connect">See the code ↓</a>
     {{ else }}
@@ -131,7 +138,7 @@
     {{ partial "lessons/training-rewards.html" . }}
     {{ partial "lessons/training-environment.html" . }}
   {{ end }}
-  {{ if ne $id "workflows" }}
+  {{ if and (ne $id "workflows") (ne $id "agents") }}
   <section class="sample-code" id="example-code" aria-labelledby="example-title">
     <div>
       <p class="product-kicker">Example code</p>
@@ -164,6 +171,10 @@
   {{ if eq $id "workflows" }}{{ $replyDiagram = strings.TrimSpace (readFile "static/workflows/reply.mmd") }}{{ end }}
   <section class="product-code" id="code">
     <h2>{{ $p.codeheading }}</h2>
+    {{ if eq $id "agents" }}
+      <p>Start with your <a href="/typescript/quick-start/" data-home-lang-href="quick-start/">model connection</a> and three store functions. The part before <code>-&gt;</code> tells Ax what you’ll give the agent. The part after it asks for a written reply.</p>
+      <p><a href="/typescript/examples/short-agents/delivery-agent/">Run the TypeScript example with a sample store →</a> Try <code>--both</code> to stock both warehouses or <code>--empty</code> to sell out.</p>
+    {{ end }}
     {{ if eq $id "workflows" }}
       {{ $sample := transform.Unmarshal (readFile ".generated/flow-diagrams.json") }}
       <div class="flow-intro">
@@ -236,7 +247,10 @@
       <figcaption>{{ $guide.insight | markdownify }}</figcaption>
     </figure>
   </section>
-  {{ if eq $id "agents" }}{{ partial "lessons/agent-recovery.html" . }}{{ end }}
+  {{ if eq $id "agents" }}
+    {{ partial "lessons/agent-recovery.html" . }}
+    {{ partial "lessons/agent-projects.html" . }}
+  {{ end }}
   {{ if eq $id "workflows" }}{{ partial "flow-next.html" . }}{{ end }}
   <section class="product-split product-check">
     <div><h2>How to test it</h2><p>{{ $p.test }}</p></div>

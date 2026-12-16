@@ -68,32 +68,17 @@ languages:
           }))
           .build();
     agent:
-      filename: audit.ts
-      runtimeLabel: JS runtime session
-      output: |
-        {
-          "total": 9161.10,
-          "flagged": [
-            "txn-2020", "txn-2054", "txn-2088",
-            "txn-2105", "txn-2122", "txn-2156",
-            "txn-2207", "txn-2224", "txn-2241"
-          ]
-        }
+      filename: delivery.ts
+      runtimeLabel: Store functions · excerpt
       code: |
-        import { agent, ai } from "@ax-llm/ax";
-
-        const llm = ai({ name: "google-gemini" });
-        const auditor = agent(
-          "ledger:json[], question:string -> total:number, flagged:string[]",
-          {
-            contextFields: ["ledger"], // 250 rows stay in the runtime
-            functions: [getVendor, getPolicy],
-          }
+        const helper = agent(
+          'orderId:number, question:string -> reply:string',
+          { functions: [findOrder, stock, delivery] }
         );
 
-        const result = await auditor.forward(llm, {
-          ledger, // never enters the prompt
-          question: "Total PROJECT-X spend; flag txns over threshold",
+        const { reply } = await helper.forward(llm, {
+          orderId: 481,
+          question: 'I fly on Friday. Can a replacement arrive before then?',
         });
     provider:
       filename: providers.ts
@@ -182,33 +167,18 @@ languages:
         )
         schema = sig.to_json_schema("outputs")
     agent:
-      filename: audit.py
-      runtimeLabel: Python host session
-      output: |
-        {
-          "total": 9161.10,
-          "flagged": [
-            "txn-2020", "txn-2054", "txn-2088",
-            "txn-2105", "txn-2122", "txn-2156",
-            "txn-2207", "txn-2224", "txn-2241"
-          ]
-        }
+      filename: delivery.py
+      runtimeLabel: Store functions · excerpt
       code: |
-        from axllm import agent, ai
-
-        llm = ai("google-gemini")
-        auditor = agent(
-            "ledger:json[], question:string -> total:number, flagged:string[]",
-            {
-                "contextFields": ["ledger"],  # 250 rows stay in the runtime
-                "functions": [get_vendor, get_policy],
-            },
+        helper = agent(
+            "orderId:number, question:string -> reply:string",
+            {"functions": [find_order, stock, delivery]},
         )
 
-        result = auditor.forward(llm, {
-            "ledger": ledger,  # never enters the prompt
-            "question": "Total PROJECT-X spend; flag txns over threshold",
-        })
+        result = helper.forward(llm, {
+            "orderId": 481,
+            "question": "I fly on Friday. Can a replacement arrive before then?",
+        }, {"runtime": runtime})
     provider:
       filename: providers.py
       code: |
@@ -300,34 +270,18 @@ languages:
         );
         var schema = sig.toJSONSchema("outputs");
     agent:
-      filename: Audit.java
-      runtimeLabel: JVM host session
-      output: |
-        {
-          "total": 9161.10,
-          "flagged": [
-            "txn-2020", "txn-2054", "txn-2088",
-            "txn-2105", "txn-2122", "txn-2156",
-            "txn-2207", "txn-2224", "txn-2241"
-          ]
-        }
+      filename: Delivery.java
+      runtimeLabel: Store functions · excerpt
       code: |
-        import dev.axllm.ax.*;
-        import java.util.*;
-
-        var llm = Ax.ai("google-gemini", Map.of());
-        var auditor = Ax.agent(
-          "ledger:json[], question:string -> total:number, flagged:string[]",
-          Map.of(
-            "contextFields", List.of("ledger"),
-            "functions", List.of(getVendor, getPolicy)
-          )
+        var helper = Ax.agent(
+            "orderId:number, question:string -> reply:string",
+            Map.of("functions", List.of(findOrder, stock, delivery))
         );
 
-        var result = auditor.forward(llm, Map.of(
-          "ledger", ledger,
-          "question", "Total PROJECT-X spend; flag txns over threshold"
-        ));
+        var result = helper.forward(llm, Map.of(
+            "orderId", 481,
+            "question", "I fly on Friday. Can a replacement arrive before then?"
+        ), Map.of("runtime", runtime));
     provider:
       filename: Providers.java
       code: |
@@ -414,33 +368,19 @@ languages:
         );
         auto schema = sig.to_json_schema("outputs");
     agent:
-      filename: audit.cpp
-      runtimeLabel: C++ host session
-      output: |
-        {
-          "total": 9161.10,
-          "flagged": [
-            "txn-2020", "txn-2054", "txn-2088",
-            "txn-2105", "txn-2122", "txn-2156",
-            "txn-2207", "txn-2224", "txn-2241"
-          ]
-        }
+      filename: delivery.cpp
+      runtimeLabel: Store functions · excerpt
       code: |
-        #include "axllm/axllm.hpp"
+        auto helper = axllm::agent(
+            "orderId:number, question:string -> reply:string",
+            axllm::object({
+                {"functions", axllm::array({find_order, stock, delivery})}
+            }));
 
-        auto llm = axllm::ai("google-gemini");
-        auto auditor = axllm::agent(
-          "ledger:json[], question:string -> total:number, flagged:string[]",
-          axllm::object({
-            {"contextFields", axllm::array({"ledger"})},
-            {"functions", axllm::array({get_vendor, get_policy})}
-          })
-        );
-
-        auto result = auditor.forward(*llm, axllm::object({
-          {"ledger", ledger},
-          {"question", "Total PROJECT-X spend; flag txns over threshold"}
-        }));
+        auto result = helper.forward(*llm, axllm::object({
+            {"orderId", 481},
+            {"question", "I fly on Friday. Can a replacement arrive before then?"}
+        }), axllm::object({{"runtime", axllm::Core::code_runtime_ref(runtime)}}));
     provider:
       filename: providers.cpp
       code: |
@@ -529,33 +469,18 @@ languages:
         )
         schema := sig.ToJSONSchema("outputs")
     agent:
-      filename: audit.go
-      runtimeLabel: Go host session
-      output: |
-        {
-          "total": 9161.10,
-          "flagged": [
-            "txn-2020", "txn-2054", "txn-2088",
-            "txn-2105", "txn-2122", "txn-2156",
-            "txn-2207", "txn-2224", "txn-2241"
-          ]
-        }
+      filename: delivery.go
+      runtimeLabel: Store functions · excerpt
       code: |
-        import ax "github.com/ax-llm/ax/packages/go"
-
-        llm := ax.NewAI("google-gemini", nil)
-        auditor := ax.NewAgent(
-          "ledger:json[], question:string -> total:number, flagged:string[]",
-          map[string]ax.Value{
-            "contextFields": ax.Array("ledger"), // stays in the runtime
-            "functions":     ax.Array(getVendor, getPolicy),
-          },
+        helper := ax.NewAgent(
+            "orderId:number, question:string -> reply:string",
+            ax.Object("functions", ax.Array(findOrder, stock, delivery)),
         )
 
-        result, err := auditor.Forward(ctx, llm, map[string]ax.Value{
-          "ledger":   ledger, // never enters the prompt
-          "question": "Total PROJECT-X spend; flag txns over threshold",
-        }, nil)
+        result, err := helper.Forward(ctx, llm, ax.Object(
+            "orderId", 481,
+            "question", "I fly on Friday. Can a replacement arrive before then?",
+        ), ax.Object("runtime", runtime))
     provider:
       filename: providers.go
       code: |
@@ -641,30 +566,17 @@ languages:
         )?;
         let schema = sig.to_json_schema("outputs");
     agent:
-      filename: audit.rs
-      runtimeLabel: Rust host session
-      output: |
-        {
-          "total": 9161.10,
-          "flagged": [
-            "txn-2020", "txn-2054", "txn-2088",
-            "txn-2105", "txn-2122", "txn-2156",
-            "txn-2207", "txn-2224", "txn-2241"
-          ]
-        }
+      filename: delivery.rs
+      runtimeLabel: Store functions · excerpt
       code: |
-        use axllm::{agent_with_options, ai};
-        use serde_json::json;
+        let mut helper = agent_with_options(
+            "orderId:number, question:string -> reply:string",
+            json!({ "functions": [find_order, stock, delivery] }),
+        )?.with_runtime(Box::new(runtime))?;
 
-        let mut llm = ai("google-gemini", json!({}))?;
-        let mut auditor = agent_with_options(
-          "ledger:json[], question:string -> total:number, flagged:string[]",
-          json!({ "contextFields": ["ledger"] }), // rows stay in the runtime
-        )?;
-
-        let result = auditor.forward(&mut llm, json!({
-          "ledger": ledger, // never enters the prompt
-          "question": "Total PROJECT-X spend; flag txns over threshold"
+        let result = helper.forward(&mut llm, json!({
+            "orderId": 481,
+            "question": "I fly on Friday. Can a replacement arrive before then?"
         }))?;
     provider:
       filename: providers.rs

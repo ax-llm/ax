@@ -30,6 +30,7 @@ Omit it for self-contained tasks to avoid an extra call.
 See the [runnable example](https://github.com/ax-llm/ax/blob/main/src/examples/typescript/long-agents/context-selection.ts).
 
 - Supply the original notice, including exceptions and negations, when the responder needs to interpret wording. Calculate sums and counts in code.
+- To check a finished answer, validate the tool receipts in code. The [TypeScript verification flow](https://github.com/ax-llm/ax/blob/main/src/examples/typescript/flows/verified-routing.ts) sends only the original notice to an optional decision service. On disagreement, one explicitly chosen specialist can reassess it without tools. Handle `incomplete` and `manual` without using the draft.
 - If a decision gates a write, make and enforce that decision in the application before dispatch. A final responder cannot undo an earlier action.
 - When the TypeScript executor reaches `maxTurns` without finishing, handle `AxAgentTurnLimitError`. Inspect `getState()` and check any external effects before resuming. An incomplete run gives no clearance to proceed.
 - When using a context map, consume the response stream to completion for the answer to reach the map. Early cancellation skips that update.

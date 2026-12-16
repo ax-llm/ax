@@ -303,65 +303,71 @@ description: "Build AI features and agents in your app with typed model calls, w
 
 <section class="home-section home-agent-section home-chapter-start" data-home-foundation="rlm" aria-labelledby="agents-that-work">
 <div class="home-section-heading home-agent-heading">
-  <p class="home-section-label">AxAgent · Recursive Language Models</p>
-  <h2 id="agents-that-work">Build agents that work through data and tools.</h2>
-  <p>An agent works through a task over several steps. With the RLM approach, the agent writes and runs code against data and tools, then uses the results to decide what to do next. Large inputs can stay in its runtime session, with selected evidence passed to the model.</p>
-  <p>Try the <a href="https://github.com/ax-llm/ax/blob/main/src/examples/agent-grounded-audit.ts">grounded-audit example</a>: an agent audits a 250-row ledger and checks its totals and flagged transactions against an answer calculated in ordinary code. The published results describe this specific task and the models tested. <a href="/typescript/agents/performance/" data-home-lang-href="agents/performance/">See the measurements</a>.</p>
+  <p class="home-section-label">Agents · AxAgent</p>
+  <h2 id="agents-that-work">Can the headphones arrive before Friday?</h2>
+  <p>“My headphones broke. I fly on Friday. Can you get me a new pair in time?” Give an AI agent a goal and a few tools. Change the stock below and see how it changes its plan.</p>
 </div>
-<div class="home-card-grid three-up home-agent-tier-grid">
-  <article class="home-marketing-card home-agent-tier-card">{{< home-icon "zap" "icon-blue" >}}<h3>Answer using a few tools <span>Micro agents</span></h3><p>Start with a small task, the functions it needs, and the fields you want in the reply.</p><p><a href="/typescript/agents/micro/" data-home-lang-href="agents/micro/">Micro agents</a></p></article>
-  <article class="home-marketing-card home-agent-tier-card">{{< home-icon "tools" "icon-teal" >}}<h3>Coordinate tools and specialists <span>Standard agents</span></h3><p>Let an agent find relevant tools, delegate work to specialist agents, and ask for clarification.</p><p><a href="/typescript/agents/standard/" data-home-lang-href="agents/standard/">Standard agents</a></p></article>
-  <article class="home-marketing-card home-agent-tier-card">{{< home-icon "brain" "icon-green" >}}<h3>Work through larger tasks <span>Long-horizon agents</span></h3><p>Keep useful state, memory, and instructions available as an agent works through a longer job.</p><p><a href="/typescript/agents/long-horizon/" data-home-lang-href="agents/long-horizon/">Long-horizon agents</a></p></article>
+{{< agent-story >}}
+<div class="home-section-heading">
+  <h3>Three tools, one question</h3>
+  <p>A tool is a function you share with the agent. These three let it find the order, check stock and compare delivery dates. Your checkout still controls the purchase. <a href="/typescript/examples/short-agents/" data-home-lang-href="examples/short-agents/">Try a short agent example →</a></p>
 </div>
 <div class="home-agent-code">
+{{< home-language-controls >}}
 {{< home-code topic="agent" group="agent" >}}
+</div>
+<div class="home-section-heading">
+  <h3>How does it figure that out?</h3>
+  <p>AxAgent can write and run code between questions. It can hold a stock list in its workspace (the runtime session), filter out empty warehouses and compare the remaining dates. This way of working comes from <a href="https://arxiv.org/abs/2512.24601">Recursive Language Models (RLM)</a>.</p>
 </div>
 <div class="home-agent-layout">
   <div class="home-chart-panel">
 {{< svg "rlm-loop" "RLM loop" >}}
   </div>
   <div class="home-agent-feature-grid">
-    <article><h3>Find the right tools</h3><p>Discovery lets the agent load the tools it needs as it works, even when many are available.</p></article>
-    <article><h3>Keep track of the task</h3><p>Context maps and summaries help the agent find relevant information without rereading the whole conversation.</p></article>
-    <article><h3>Reuse useful knowledge</h3><p>Add memory for information worth recalling and skills for instructions the agent can use again.</p></article>
-    <article><h3>Improve against your tests</h3><p>Use <code>agent.optimize(...)</code> with examples and scoring criteria to evaluate changes to agent behavior.</p></article>
+    <article><h3>Find the right tools</h3><p>Discovery lets the agent look up shipping tools when it needs a quote, even if your app has hundreds of functions.</p></article>
+    <article><h3>Pick up where it left off</h3><p>Context maps help the agent find an earlier result, like the product number it needs after a customer changes the deadline.</p></article>
+    <article><h3>Remember a preference</h3><p>Save a customer’s preferred pickup location in memory. Give the agent skills that explain how your store handles replacements.</p></article>
+    <article><h3>Learn from missed deadlines</h3><p>If the agent offers Friday, show it examples where that’s too late. Use <code>agent.optimize(...)</code> to try clearer instructions.</p></article>
   </div>
 </div>
 <div class="home-resource-row home-resource-row-tight">
   <div>
-    <p class="home-section-label">Function discovery</p>
-    <h3>Connect tools and specialist agents as the job grows.</h3>
-    <p>Group related tools and give specialist agents focused jobs. The main agent can discover those capabilities when it needs them.</p>
+    <p class="home-section-label">Specialists</p>
+    <h3>What if the order is a gift?</h3>
+    <p>The same agent can ask a returns specialist about gift receipts and a shipping specialist about delivery dates. You choose which tools each one gets.</p>
+    <a href="/typescript/agents/standard/" data-home-lang-href="agents/standard/">Connect a second agent →</a>
   </div>
   <div>
-{{< svg "agent-tree" "Agent function discovery tree" >}}
+{{< svg "agent-tree" "How one agent finds functions, other agents and connected services" >}}
   </div>
 </div>
 <div class="home-resource-row home-resource-row-tight">
   <div>
-    <p class="home-section-label">Context policy</p>
-    <h3>Keep the work available between steps.</h3>
-    <p>Store intermediate results in the runtime and use summaries to track progress. Context policies control how much of the conversation the model sees on later turns.</p>
+    <p class="home-section-label">Long-horizon agents</p>
+    <h3>What if a storm grounds every flight?</h3>
+    <p>Now the job is finding every order at risk. Let code work through the shipping list in batches. The agent can keep its place, look for another route and bring you the orders that need attention.</p>
+    <p><a href="/typescript/agents/long-horizon/" data-home-lang-href="agents/long-horizon/">See how context management works →</a></p>
   </div>
   <div>
-{{< svg "context-growth" "Context growth chart" >}}
+{{< svg "context-growth" "Keeping records in the workspace can reduce how much the model needs to read each turn" >}}
   </div>
 </div>
 <div class="home-resource-row home-resource-row-tight">
   <div>
     <p class="home-section-label">MCP and tools</p>
-    <h3>Connect your AI to tools and services.</h3>
-    <p>Tools let your AI call functions in your application. MCP (Model Context Protocol) is a standard way to connect tools from other services. Ax can use both in a task or an agent.</p>
-    <p><a href="/typescript/concepts/mcp/" data-home-lang-href="concepts/mcp/">Read the MCP guide</a> or <a href="/typescript/concepts/tools/" data-home-lang-href="concepts/tools/">open the tools guide</a>.</p>
+    <h3>Already using a shipping service?</h3>
+    <p>You can wrap its API in <a href="/typescript/concepts/tools/" data-home-lang-href="concepts/tools/">a function</a>. If it offers an MCP server, the Model Context Protocol lets Ax discover and call the tools it shares.</p>
+    <a href="/typescript/concepts/mcp/" data-home-lang-href="concepts/mcp/">Connect an MCP server →</a>
   </div>
   <div>
-{{< svg "mcp-bridge" "MCP bridge" >}}
+{{< svg "mcp-bridge" "Ax connects to tools through MCP" >}}
   </div>
 </div>
 <div class="home-actions home-section-actions">
-  <a href="/typescript/agents/" data-home-lang-href="agents/">Build an agent</a>
-  <a class="home-button-secondary" href="/typescript/agents/performance/" data-home-lang-href="agents/performance/">Performance &amp; measurements</a>
-  <a class="home-button-secondary" href="/typescript/concepts/optimization/" data-home-lang-href="concepts/optimization/">Optimization guide</a>
+  <a href="/building-blocks/agents/">Build the delivery agent</a>
+  <a class="home-button-secondary" href="/typescript/agents/micro/" data-home-lang-href="agents/micro/">Start with one tool</a>
+  <a class="home-button-secondary" href="/building-blocks/agents/#make-it-yours">Try a different idea</a>
 </div>
 </section>
 
