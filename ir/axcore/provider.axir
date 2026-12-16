@@ -4271,9 +4271,10 @@ module @ax.provider version "0.1" {
       }
       %transport = core.get %descriptor["transport"] default ""
       %native_gemini = core.call intrinsic.eq(%transport, "gemini-generate-content")
-      %hydrogen_model = core.call intrinsic.eq(%model, "gemini-4-hydrogen")
-      %hydrogen = core.call intrinsic.and(%native_gemini, %hydrogen_model)
-      core.if %hydrogen {
+      %gemini4_family = core.call @gemini4_generation_family_impl(%model)
+      %gemini4 = core.call intrinsic.truthy(%gemini4_family)
+      %implicit_cache_only = core.call intrinsic.and(%native_gemini, %gemini4)
+      core.if %implicit_cache_only {
         %cache_features = core.map
         %cache_types = core.list
         core.append %cache_types, "persistent"
@@ -8634,15 +8635,17 @@ module @ax.provider version "0.1" {
         core.set %payload["systemInstruction"] = %system_instruction
       }
       core.set %payload["contents"] = %contents
-      %is_hydrogen = core.call intrinsic.eq(%model, "gemini-4-hydrogen")
-      core.if %is_hydrogen {
+      %gemini4_family = core.call @gemini4_generation_family_impl(%model)
+      %is_gemini4 = core.call intrinsic.truthy(%gemini4_family)
+      core.if %is_gemini4 {
         %cache_snake = core.get %options["context_cache"]
         %cache = core.get %options["contextCache"] default %cache_snake
         %cache_object = core.type_is %cache type "object"
         %cache_truthy = core.call intrinsic.truthy(%cache)
         %cache_requested = core.call intrinsic.or(%cache_object, %cache_truthy)
         core.if %cache_requested {
-          %error = core.call intrinsic.ai.error.unsupported("Context caching is not supported by this provider/model (Google Gemini/gemini-4-hydrogen). Remove the contextCache option.")
+          %message = core.call intrinsic.string.format("Context caching is not supported by this provider/model (Google Gemini/{}). Remove the contextCache option.", %model)
+          %error = core.call intrinsic.ai.error.unsupported(%message)
           core.raise %error
         }
       }
@@ -8652,7 +8655,7 @@ module @ax.provider version "0.1" {
       %is_gemini35_flash_lite = core.call intrinsic.eq(%model, "gemini-3.5-flash-lite")
       %server_managed_sampling_37 = core.call intrinsic.or(%is_gemini38_flash, %is_gemini37_flash)
       %strict_flash_parameters = core.call intrinsic.or(%server_managed_sampling_37, %is_gemini36_flash)
-      %strict_flash_parameters = core.call intrinsic.or(%strict_flash_parameters, %is_hydrogen)
+      %strict_flash_parameters = core.call intrinsic.or(%strict_flash_parameters, %is_gemini4)
       %server_managed_sampling = core.call intrinsic.or(%strict_flash_parameters, %is_gemini35_flash_lite)
       %generation_config = core.map
       core.set %generation_config["responseMimeType"] = "text/plain"
@@ -8696,6 +8699,29 @@ module @ax.provider version "0.1" {
     }
   }
 
+  op ax.provider.semantic @gemini4_generation_family_impl {
+    attr core_kind = "func"
+    attr emit_module = "ai"
+    attr private = true
+    tag "gemini-4-generation-settings"
+    type signature = "(string) -> string"
+    body @entry(%model: string) {
+      %is_hydrogen = core.call intrinsic.eq(%model, "gemini-4-hydrogen")
+      %is_neon = core.call intrinsic.eq(%model, "gemini-4-neon")
+      %supports_xhigh = core.call intrinsic.or(%is_hydrogen, %is_neon)
+      core.if %supports_xhigh {
+        core.return "extended"
+      }
+      %is_carbon = core.call intrinsic.eq(%model, "gemini-4-carbon")
+      %is_argon = core.call intrinsic.eq(%model, "gemini-4-argon")
+      %standard = core.call intrinsic.or(%is_carbon, %is_argon)
+      core.if %standard {
+        core.return "standard"
+      }
+      core.return ""
+    }
+  }
+
   op ax.provider.semantic @gemini_clamp_thinking_level_impl {
     attr core_kind = "func"
     attr effect = "throws"
@@ -8704,10 +8730,12 @@ module @ax.provider version "0.1" {
     tag "gemini-thinking-level-model-clamp"
     type signature = "(string, string) -> string throws"
     body @entry(%model: string, %level: string) {
-      %is_hydrogen = core.call intrinsic.eq(%model, "gemini-4-hydrogen")
+      %gemini4_family = core.call @gemini4_generation_family_impl(%model)
+      %is_gemini4 = core.call intrinsic.truthy(%gemini4_family)
+      %supports_xhigh = core.call intrinsic.eq(%gemini4_family, "extended")
       %is_xhigh = core.call intrinsic.eq(%level, "xhigh")
       core.if %is_xhigh {
-        core.if %is_hydrogen {
+        core.if %supports_xhigh {
           core.return "xhigh"
         }
         core.return "high"
@@ -8726,7 +8754,7 @@ module @ax.provider version "0.1" {
         core.raise %error
       }
 
-      core.if %is_hydrogen {
+      core.if %is_gemini4 {
         core.if %is_minimal {
           core.return "low"
         }
@@ -8783,8 +8811,9 @@ module @ax.provider version "0.1" {
       %has_thinking = core.let false
       %budget_is_none = core.let false
       %is_gemini3 = core.call intrinsic.contains(%model, "gemini-3")
-      %is_hydrogen = core.call intrinsic.eq(%model, "gemini-4-hydrogen")
-      %uses_thinking_level = core.call intrinsic.or(%is_gemini3, %is_hydrogen)
+      %gemini4_family = core.call @gemini4_generation_family_impl(%model)
+      %is_gemini4 = core.call intrinsic.truthy(%gemini4_family)
+      %uses_thinking_level = core.call intrinsic.or(%is_gemini3, %is_gemini4)
       %is_25_pro = core.call intrinsic.contains(%model, "gemini-2.5-pro")
       %empty_level_mapping = core.map
       %level_mapping_snake = core.get %model_config["thinking_level_mapping"] default %empty_level_mapping
@@ -8913,8 +8942,8 @@ module @ax.provider version "0.1" {
       %explicit_level = core.get %model_config["thinkingLevel"] default %level_snake
       %has_explicit_level = core.call intrinsic.is_not_none(%explicit_level)
       %use_explicit_level = core.call intrinsic.and(%uses_thinking_level, %has_explicit_level)
-      %hydrogen_budget = core.call intrinsic.and(%is_hydrogen, %has_budget)
-      %use_native_default = core.call intrinsic.not(%hydrogen_budget)
+      %gemini4_budget = core.call intrinsic.and(%is_gemini4, %has_budget)
+      %use_native_default = core.call intrinsic.not(%gemini4_budget)
       %use_explicit_level = core.call intrinsic.and(%use_explicit_level, %use_native_default)
       core.if %use_explicit_level {
         %level_is_string = core.type_is %explicit_level type "string"
@@ -8965,16 +8994,26 @@ module @ax.provider version "0.1" {
     body @entry(%payload: json, %model: string, %model_config: json, %server_managed_sampling: bool, %strict_flash_parameters: bool, %is_vertex: bool, %explicit_keys: json) {
       core.call @openai_copy_config_key_impl(%payload, %model_config, "maxTokens", "maxOutputTokens")
       core.call @openai_copy_config_key_impl(%payload, %model_config, "max_tokens", "maxOutputTokens")
-      %is_hydrogen = core.call intrinsic.eq(%model, "gemini-4-hydrogen")
-      core.if %is_hydrogen {
-        %max_tokens = core.get %payload["maxOutputTokens"]
-        %has_max_tokens = core.call intrinsic.is_not_none(%max_tokens)
-        core.if %has_max_tokens {
-          %needs_continuation = core.call intrinsic.gt(%max_tokens, 65536)
-          core.if %needs_continuation {
-            %error = core.call intrinsic.ai.error.unsupported("Gemini 4 Hydrogen maxTokens cannot exceed 65536: long decodes require continuation support.")
-            core.raise %error
-          }
+      %gemini4_family = core.call @gemini4_generation_family_impl(%model)
+      %is_gemini4 = core.call intrinsic.truthy(%gemini4_family)
+      %max_tokens = core.get %payload["maxOutputTokens"]
+      %has_max_tokens = core.call intrinsic.is_not_none(%max_tokens)
+      %check_gemini4_limit = core.call intrinsic.and(%is_gemini4, %has_max_tokens)
+      core.if %check_gemini4_limit {
+        %max_output_tokens = core.let 65536
+        %standard = core.call intrinsic.eq(%gemini4_family, "standard")
+        %vertex_standard = core.call intrinsic.and(%is_vertex, %standard)
+        %stream = core.get %model_config["stream"] default false
+        %non_streaming = core.call intrinsic.not(%stream)
+        %vertex_sync = core.call intrinsic.and(%vertex_standard, %non_streaming)
+        core.if %vertex_sync {
+          %max_output_tokens = core.let 32768
+        }
+        %needs_continuation = core.call intrinsic.gt(%max_tokens, %max_output_tokens)
+        core.if %needs_continuation {
+          %message = core.call intrinsic.string.format("{} maxTokens cannot exceed {} for this endpoint and streaming mode: long decodes require continuation support.", %model, %max_output_tokens)
+          %error = core.call intrinsic.ai.error.unsupported(%message)
+          core.raise %error
         }
       }
       %client_managed_sampling = core.call intrinsic.not(%server_managed_sampling)

@@ -1132,6 +1132,72 @@
           },
           {
             "audio": {
+              "input": true
+            },
+            "cacheReadTokenCostPer1M": 0.15,
+            "capabilities": {
+              "audioInput": true,
+              "audioOutput": false,
+              "imageInput": true,
+              "imageOutput": false,
+              "pdfInput": true,
+              "serviceTiers": ["standard", "flex", "priority"],
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "temperature": false,
+              "textInput": true,
+              "textOutput": true,
+              "thinkingBudget": true,
+              "thinkingLevels": [
+                "none",
+                "minimal",
+                "low",
+                "medium",
+                "high",
+                "highest"
+              ],
+              "topP": false,
+              "videoInput": true
+            },
+            "characterIsToken": false,
+            "completionTokenCostPer1M": 15,
+            "contextWindow": 1048576,
+            "currency": "usd",
+            "isDefault": false,
+            "maxTokens": 65536,
+            "modalities": {
+              "input": ["text", "image", "audio", "video", "pdf"],
+              "output": ["text"]
+            },
+            "name": "gemini-4-neon",
+            "notSupported": {
+              "temperature": true,
+              "topK": true,
+              "topP": true
+            },
+            "promptTokenCostPer1M": 3,
+            "provider": "google-gemini",
+            "serviceTierPricing": {
+              "flex": {
+                "cacheReadTokenCostPer1M": 0.075,
+                "completionTokenCostPer1M": 7.5,
+                "promptTokenCostPer1M": 1.5
+              },
+              "priority": {
+                "cacheReadTokenCostPer1M": 0.27,
+                "completionTokenCostPer1M": 27,
+                "promptTokenCostPer1M": 5.4
+              }
+            },
+            "supported": {
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "thinkingBudget": true
+            },
+            "type": "text"
+          },
+          {
+            "audio": {
               "input": false,
               "output": true
             },
@@ -1185,6 +1251,139 @@
             "promptTokenCostPer1M": 1,
             "provider": "google-gemini",
             "type": "audio"
+          },
+          {
+            "audio": {
+              "input": true
+            },
+            "cacheReadTokenCostPer1M": 0.2,
+            "capabilities": {
+              "audioInput": true,
+              "audioOutput": false,
+              "imageInput": true,
+              "imageOutput": false,
+              "pdfInput": true,
+              "serviceTiers": ["standard", "flex", "priority"],
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "temperature": false,
+              "textInput": true,
+              "textOutput": true,
+              "thinkingBudget": true,
+              "thinkingLevels": [
+                "none",
+                "minimal",
+                "low",
+                "medium",
+                "high",
+                "highest"
+              ],
+              "topP": false,
+              "videoInput": true
+            },
+            "characterIsToken": false,
+            "completionTokenCostPer1M": 20,
+            "contextWindow": 1048576,
+            "currency": "usd",
+            "isDefault": false,
+            "isDeprecated": true,
+            "maxTokens": 65536,
+            "modalities": {
+              "input": ["text", "image", "audio", "video", "pdf"],
+              "output": ["text"]
+            },
+            "name": "gemini-4-argon",
+            "notSupported": {
+              "temperature": true,
+              "topK": true,
+              "topP": true
+            },
+            "promptTokenCostPer1M": 4,
+            "provider": "google-gemini",
+            "serviceTierPricing": {
+              "flex": {
+                "cacheReadTokenCostPer1M": 0.1,
+                "completionTokenCostPer1M": 10,
+                "promptTokenCostPer1M": 2
+              },
+              "priority": {
+                "cacheReadTokenCostPer1M": 0.36,
+                "completionTokenCostPer1M": 36,
+                "promptTokenCostPer1M": 7.2
+              }
+            },
+            "supported": {
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "thinkingBudget": true
+            },
+            "type": "text"
+          },
+          {
+            "audio": {
+              "input": true
+            },
+            "cacheReadTokenCostPer1M": 0.2,
+            "capabilities": {
+              "audioInput": true,
+              "audioOutput": false,
+              "imageInput": true,
+              "imageOutput": false,
+              "pdfInput": true,
+              "serviceTiers": ["standard", "flex", "priority"],
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "temperature": false,
+              "textInput": true,
+              "textOutput": true,
+              "thinkingBudget": true,
+              "thinkingLevels": [
+                "none",
+                "minimal",
+                "low",
+                "medium",
+                "high",
+                "highest"
+              ],
+              "topP": false,
+              "videoInput": true
+            },
+            "characterIsToken": false,
+            "completionTokenCostPer1M": 20,
+            "contextWindow": 1048576,
+            "currency": "usd",
+            "isDefault": false,
+            "maxTokens": 65536,
+            "modalities": {
+              "input": ["text", "image", "audio", "video", "pdf"],
+              "output": ["text"]
+            },
+            "name": "gemini-4-carbon",
+            "notSupported": {
+              "temperature": true,
+              "topK": true,
+              "topP": true
+            },
+            "promptTokenCostPer1M": 4,
+            "provider": "google-gemini",
+            "serviceTierPricing": {
+              "flex": {
+                "cacheReadTokenCostPer1M": 0.1,
+                "completionTokenCostPer1M": 10,
+                "promptTokenCostPer1M": 2
+              },
+              "priority": {
+                "cacheReadTokenCostPer1M": 0.36,
+                "completionTokenCostPer1M": 36,
+                "promptTokenCostPer1M": 7.2
+              }
+            },
+            "supported": {
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "thinkingBudget": true
+            },
+            "type": "text"
           },
           {
             "audio": {
@@ -9589,7 +9788,7 @@
         "name": "typesafe"
       }
     ],
-    "modelCount": 268,
+    "modelCount": 271,
     "openaiFirstModel": "text-embedding-3-small",
     "openaiModelTypes": ["audio", "code", "embeddings", "text"],
     "providerCount": 52,

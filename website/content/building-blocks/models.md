@@ -57,7 +57,7 @@ Set `name` to the provider profile and `config.model` to the model ID on that en
 | --- | --- | --- |
 | OpenAI | `openai`, `openai-responses` | `gpt-6-luna`, `gpt-6.1-sol` |
 | Anthropic | `anthropic` | `claude-haiku-5-5`, `claude-sonnet-5-5`, `claude-opus-5-5` |
-| Google Gemini | `google-gemini` | `gemini-4-hydrogen`, `gemini-3.8-flash`, `gemini-3.8-live` |
+| Google Gemini | `google-gemini` | `gemini-4-hydrogen`, `gemini-4-neon`, `gemini-4-carbon`, `gemini-3.8-flash`, `gemini-3.8-live` |
 | DeepSeek | `deepseek`, `deepseek-responses` | `deepseek-flash`, `deepseek-v4-pro` |
 | Meta | `meta` | `muse-spark-1.3`, `muse-image-1.0`, `muse-voice-transcribe-1.0` |
 | xAI | `grok` | `grok-4.6`, `grok-voice-think-fast-1.0` |
@@ -67,6 +67,11 @@ Set `name` to the provider profile and `config.model` to the model ID on that en
 | Local and self-hosted endpoints | `llama-cpp`, `ollama`, `lm-studio`, `vllm`, `openai-compatible`, and [more](#all-provider-profiles) | Use the model ID served by your endpoint |
 
 [See all provider profiles](#all-provider-profiles) · [Connect a provider in your language](#code) · [Try the ticket demo](#demo)
+
+Try Gemini 4 Neon for coding and reasoning. Run the same examples with Carbon
+when you want to compare results on harder inputs. Both require paid access in
+the Gemini Developer API. Existing Argon apps can keep their model ID there
+while Google routes requests to Carbon. [Gemini 4 settings and examples](/typescript/subsystems/ai/#gemini-hydrogen)
 
 For an app’s model picker, use the bundled catalog. It includes model IDs, pricing metadata, supported thinking levels, and service tiers. Dynamic profiles can have empty model lists. Get the available IDs from the deployment or gateway for those profiles.
 

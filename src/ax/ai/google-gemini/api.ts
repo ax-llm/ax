@@ -19,25 +19,32 @@ import { resolveVertexAIHost } from '../vertex.js';
  */
 const isGemini3Model = (model: string): boolean => model.includes('gemini-3');
 
-const isGeminiHydrogen = (model: string): boolean =>
-  model.toLowerCase() === 'gemini-4-hydrogen';
+const gemini4ModelSettings = new Map([
+  ['gemini-4-hydrogen', { xhigh: true, vertexSyncMax: 65_536 }],
+  ['gemini-4-neon', { xhigh: true, vertexSyncMax: 65_536 }],
+  ['gemini-4-carbon', { xhigh: false, vertexSyncMax: 32_768 }],
+  ['gemini-4-argon', { xhigh: false, vertexSyncMax: 32_768 }],
+]);
+
+const getGemini4ModelSettings = (model: string) =>
+  gemini4ModelSettings.get(model.toLowerCase());
 
 /**
- * Hydrogen, Gemini 3.8 Flash, 3.7 Flash, 3.6 Flash, and 3.5 Flash-Lite use
+ * Gemini 4, Gemini 3.8 Flash, 3.7 Flash, 3.6 Flash, and 3.5 Flash-Lite use
  * server-managed sampling and ignore temperature, topP, and topK.
  */
 const usesServerManagedSampling = (model: string): boolean =>
-  isGeminiHydrogen(model) ||
+  getGemini4ModelSettings(model) !== undefined ||
   model === 'gemini-3.8-flash' ||
   model === 'gemini-3.7-flash' ||
   model === 'gemini-3.6-flash' ||
   model === 'gemini-3.5-flash-lite';
 
 /**
- * Hydrogen and current Gemini Flash models reject multiple candidates and penalties.
+ * Ax omits multiple candidates and penalties for Gemini 4 and current Flash models.
  */
 const usesStrictFlashParameters = (model: string): boolean =>
-  isGeminiHydrogen(model) ||
+  getGemini4ModelSettings(model) !== undefined ||
   model === 'gemini-3.8-flash' ||
   model === 'gemini-3.7-flash' ||
   model === 'gemini-3.6-flash';
@@ -220,7 +227,7 @@ type AxGeminiLogicalThinkingLevel =
   | 'highest';
 
 type AxGeminiThinkingFamily =
-  | 'hydrogen'
+  | 'gemini-4'
   | 'full'
   | 'no-minimal'
   | 'image'
@@ -240,7 +247,7 @@ const getGeminiThinkingFamily = (
   model: string
 ): AxGeminiThinkingFamily | undefined => {
   const normalized = model.toLowerCase();
-  if (isGeminiHydrogen(normalized)) return 'hydrogen';
+  if (getGemini4ModelSettings(normalized)) return 'gemini-4';
   if (!isGemini3Model(normalized)) return undefined;
   // 3.8 Live rejects every thinking setting, including a thinking level.
   if (normalized === 'gemini-3.8-live') return 'unsupported';
@@ -263,11 +270,11 @@ const clampGeminiThinkingLevel = (
 ): AxAIGoogleGeminiThinkingLevel => {
   const family = getGeminiThinkingFamily(model);
   const level =
-    requestedLevel === 'xhigh' && family !== 'hydrogen'
+    requestedLevel === 'xhigh' && !getGemini4ModelSettings(model)?.xhigh
       ? 'high'
       : requestedLevel;
   switch (family) {
-    case 'hydrogen':
+    case 'gemini-4':
       return level === 'minimal' ? 'low' : level;
     case 'image':
       return level === 'minimal' || level === 'low' ? 'minimal' : 'high';
@@ -1429,21 +1436,20 @@ class AxAIGoogleGeminiImpl
       ...effectiveMappings,
     });
 
-    // Keep the existing Gemini 3 restriction; Hydrogen accepts an output cap.
-    // Long decodes need a continuation loop, which this adapter does not implement.
     const effectiveMaxTokens =
       req.modelConfig?.maxTokens ?? this.config.maxTokens;
-    if (
-      isGeminiHydrogen(model) &&
-      effectiveMaxTokens !== undefined &&
-      effectiveMaxTokens > 65_536
-    ) {
-      throw new Error(
-        'Gemini 4 Hydrogen maxTokens cannot exceed 65536: long decodes require continuation support.'
-      );
+    const gemini4Settings = getGemini4ModelSettings(model);
+    if (gemini4Settings && effectiveMaxTokens !== undefined) {
+      const maxOutputTokens =
+        this.isVertex && !stream ? gemini4Settings.vertexSyncMax : 65_536;
+      if (effectiveMaxTokens > maxOutputTokens) {
+        throw new Error(
+          `${model} maxTokens cannot exceed ${maxOutputTokens} for this endpoint and streaming mode: long decodes require continuation support.`
+        );
+      }
     }
     if (
-      !isGeminiHydrogen(model) &&
+      !gemini4Settings &&
       thinkingConfig.thinkingLevel &&
       effectiveMaxTokens !== undefined
     ) {
@@ -1455,7 +1461,7 @@ class AxAIGoogleGeminiImpl
     }
 
     const generationConfig: AxAIGoogleGeminiGenerationConfig = {
-      maxOutputTokens: req.modelConfig?.maxTokens ?? this.config.maxTokens,
+      maxOutputTokens: effectiveMaxTokens,
       ...geminiSamplingConfig({
         model: model as string,
         modelConfig: req.modelConfig,

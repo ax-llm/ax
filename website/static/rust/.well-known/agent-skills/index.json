@@ -6,14 +6,14 @@
       "type": "archive",
       "description": "Use when writing Rust code with `axllm` for using the generated Ax package, factory functions, package docs, examples, and API reference.",
       "url": "ax-rust-llm/skill.tar.gz",
-      "digest": "sha256:fca3c62c04ed1dbe8199a46000919f216efbe74b9927888e8839848516493a40"
+      "digest": "sha256:cc2ebc7eddf5380d1bc5773dd8dfbeccb236954e051d5407dda307e4014c5c87"
     },
     {
       "name": "ax-rust-ai",
       "type": "skill-md",
       "description": "Use when writing Rust code with `axllm` for named deployment profiles, generic provider clients, model selection, OpenAI-compatible calls, Responses, Gemini, Anthropic, routers, and balancers.",
       "url": "ax-rust-ai/SKILL.md",
-      "digest": "sha256:59bb48bd0fea8cafedbf3220462a38a0aa76adb3ab3e570bff0b7595f83ce9da"
+      "digest": "sha256:6ccdc0cff328358265651e880200b7029e5a52cf9ce0e7ac0f195d46c7aa961b"
     },
     {
       "name": "ax-rust-typesafe",

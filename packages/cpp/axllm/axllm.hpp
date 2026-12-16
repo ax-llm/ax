@@ -954,6 +954,7 @@ struct Core {
   static Value _gemini_live_bidi_normalize_realtime_event(Value event, Value state, Value ai_name, Value model);
   static Value _gemini_service_tier_impl(Value request, Value options, Value vertex, Value live);
   static Value _gemini_build_chat_request(Value request, Value options, Value is_vertex);
+  static Value _gemini4_generation_family_impl(Value model);
   static Value _gemini_clamp_thinking_level_impl(Value model, Value level);
   static Value _gemini_apply_thinking_config_impl(Value payload, Value model, Value model_config);
   static Value _gemini_apply_model_config_impl(Value payload, Value model, Value model_config, Value server_managed_sampling, Value strict_flash_parameters, Value is_vertex, Value explicit_keys);
