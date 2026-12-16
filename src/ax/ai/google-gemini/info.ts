@@ -2,10 +2,86 @@ import type { AxModelInfo } from '../types.js';
 
 import { AxAIGoogleGeminiEmbedModel, AxAIGoogleGeminiModel } from './types.js';
 
+// https://aistudio.google.com/docs/pricing#gemini-4-carbon
+const gemini4CarbonInfo: AxModelInfo = {
+  name: AxAIGoogleGeminiModel.Gemini4Carbon,
+  currency: 'usd',
+  characterIsToken: false,
+  promptTokenCostPer1M: 4,
+  completionTokenCostPer1M: 20,
+  cacheReadTokenCostPer1M: 0.2,
+  serviceTierPricing: {
+    flex: {
+      promptTokenCostPer1M: 2,
+      completionTokenCostPer1M: 10,
+      cacheReadTokenCostPer1M: 0.1,
+    },
+    priority: {
+      promptTokenCostPer1M: 7.2,
+      completionTokenCostPer1M: 36,
+      cacheReadTokenCostPer1M: 0.36,
+    },
+  },
+  contextWindow: 1_048_576,
+  maxTokens: 65_536,
+  audio: { input: true },
+  modalities: {
+    input: ['text', 'image', 'audio', 'video', 'pdf'],
+    output: ['text'],
+  },
+  supported: {
+    thinkingBudget: true,
+    showThoughts: true,
+    structuredOutputs: true,
+  },
+  notSupported: { temperature: true, topP: true, topK: true },
+};
+
 /**
  * AxAIGoogleGemini: Model information
  */
 export const axModelInfoGoogleGemini: AxModelInfo[] = [
+  {
+    // https://aistudio.google.com/docs/pricing#gemini-4-neon
+    name: AxAIGoogleGeminiModel.Gemini4Neon,
+    currency: 'usd',
+    characterIsToken: false,
+    promptTokenCostPer1M: 3,
+    completionTokenCostPer1M: 15,
+    cacheReadTokenCostPer1M: 0.15,
+    serviceTierPricing: {
+      flex: {
+        promptTokenCostPer1M: 1.5,
+        completionTokenCostPer1M: 7.5,
+        cacheReadTokenCostPer1M: 0.075,
+      },
+      priority: {
+        promptTokenCostPer1M: 5.4,
+        completionTokenCostPer1M: 27,
+        cacheReadTokenCostPer1M: 0.27,
+      },
+    },
+    // Unified input + output limit. Ax currently supports one output segment.
+    contextWindow: 1_048_576,
+    maxTokens: 65_536,
+    audio: { input: true },
+    modalities: {
+      input: ['text', 'image', 'audio', 'video', 'pdf'],
+      output: ['text'],
+    },
+    supported: {
+      thinkingBudget: true,
+      showThoughts: true,
+      structuredOutputs: true,
+    },
+    notSupported: { temperature: true, topP: true, topK: true },
+  },
+  gemini4CarbonInfo,
+  {
+    ...gemini4CarbonInfo,
+    name: AxAIGoogleGeminiModel.Gemini4Argon,
+    isDeprecated: true,
+  },
   {
     // https://aistudio.google.com/docs/pricing#gemini-4-hydrogen
     name: AxAIGoogleGeminiModel.Gemini4Hydrogen,

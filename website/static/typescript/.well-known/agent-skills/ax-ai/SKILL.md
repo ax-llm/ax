@@ -741,31 +741,34 @@ Gemini 3 and newer receive those attachments in the function response, with a
 reference from the structured result to each attachment. Gemini 2.x receives
 media as adjacent content parts.
 
-### Gemini 4 Hydrogen
+### Gemini 4
 
-Select `AxAIGoogleGeminiModel.Gemini4Hydrogen` (`gemini-4-hydrogen`) with
-`name: 'google-gemini'`. Hydrogen supports native structured output, tools,
-streaming, and multimodal input. Logical `thinkingTokenBudget` values `low`,
-`medium`, `high`, and `highest` map to `low`, `medium`, `high`, and `xhigh`.
-`none` and `minimal` map to `low`; `none` also hides returned thoughts.
-Omitting the level preserves Google's `high` default. Numeric thinking budgets
-are rejected. Native `config.thinking.thinkingLevel: 'xhigh'` is also supported;
-Gemini 3 models clamp `xhigh` to `high`.
+Use `name: 'google-gemini'` with one of the `AxAIGoogleGeminiModel` values
+`Gemini4Hydrogen`, `Gemini4Neon`, and `Gemini4Carbon`. The deprecated
+`Gemini4Argon` value keeps the original model ID for existing integrations.
+Google routes existing Developer API Argon requests to Carbon. New Developer
+API projects use Carbon. [Google's Argon notice](https://aistudio.google.com/docs/models/gemini-4-argon)
 
-Hydrogen accepts `maxTokens` alongside a thinking level. Ax supports a single
-response segment of up to 65,536 output tokens and rejects larger output caps;
-automatic continuation for longer decodes is not implemented. The 1,048,576-token
-context limit includes both input and output. Sampling parameters are omitted,
-penalties and multiple candidates are not sent, and explicit `contextCache`
-is unsupported. Google's implicit caching still applies automatically.
+The models accept multimodal input and support structured output, tools, and
+streaming. For `thinkingTokenBudget`, use `low`, `medium`, `high`, or
+`highest`. `highest` selects `xhigh` on Hydrogen and Neon, and `high` on
+Carbon and Argon. The same limit applies to `config.thinking.thinkingLevel`.
+`none` and `minimal` map to `low`. `none` also hides returned thoughts.
+Omit the setting to use Google's default of `high` for Hydrogen and Neon, or
+`medium` for Carbon and Argon. Numeric budgets fail locally.
 
-Run `npm run tsx src/examples/typescript/generation/gemini-hydrogen.ts` with
-`GOOGLE_APIKEY`. Python, Java, C++, Go, and Rust also support Hydrogen through
-the shared Core implementation and include runnable generation examples. Use
-`model: "gemini-4-hydrogen"` and the native package
-`thinkingTokenBudget` / `thinking_token_budget` option.
-See Google's [Hydrogen guide](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/guides/gemini-4-hydrogen)
-and [pricing](https://aistudio.google.com/docs/pricing#gemini-4-hydrogen).
+`maxTokens` can accompany a thinking level. Ax supports up to 65,536 output
+tokens in one response, with a 32,768-token limit for non-streaming Carbon and
+Argon on Vertex. The 1,048,576-token context includes input and output. Ax omits
+sampling controls, penalties, and multiple candidates. Google handles implicit
+caching. Explicit `contextCache` is unsupported. The model catalog includes
+Standard, Flex, Priority, and cached-input rates.
+
+Run `npm run tsx src/examples/typescript/generation/gemini-neon.ts` with a paid
+`GOOGLE_APIKEY` or `GOOGLE_API_KEY`. Set `AX_GEMINI_MODEL=gemini-4-carbon` to
+run the same prompt on Carbon. The Python, Java, C++, Go, and Rust generation
+directories have equivalent examples. Their request shapes use
+`thinking_token_budget` and `model_config.max_tokens`.
 
 ### Budget Levels
 

@@ -6,14 +6,14 @@
       "type": "archive",
       "description": "Use when writing Java code with `dev.axllm:ax` for using the generated Ax package, factory functions, package docs, examples, and API reference.",
       "url": "ax-java-llm/skill.tar.gz",
-      "digest": "sha256:01bd534029007f0079deddd30066c13889a4f3449f79140bfac689a6a5729958"
+      "digest": "sha256:a93be2ef79ee44bed182ab445a847ea02fbeb91fe444b571ac3baf6c3f3049a9"
     },
     {
       "name": "ax-java-ai",
       "type": "skill-md",
       "description": "Use when writing Java code with `dev.axllm:ax` for named deployment profiles, generic provider clients, model selection, OpenAI-compatible calls, Responses, Gemini, Anthropic, routers, and balancers.",
       "url": "ax-java-ai/SKILL.md",
-      "digest": "sha256:e074623871a7b281850fab69e838b2f84690320ce4e8f8974f3c3a41833b9122"
+      "digest": "sha256:a4280515af8d7dafaf6f97cc66941ad7b95dac69857873a5088908550710f37c"
     },
     {
       "name": "ax-java-typesafe",

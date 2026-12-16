@@ -6,14 +6,14 @@
       "type": "archive",
       "description": "Build or debug TypeScript LLM applications with @ax-llm/ax. Use for Ax providers, structured generation, signatures, agents and tools, memory, MCP, workflows, audio, and optimization.",
       "url": "ax-llm/skill.tar.gz",
-      "digest": "sha256:67b7652d004f4d718937d338d249a833ba3dfdebf26f5fd8239a7a10d85cca26"
+      "digest": "sha256:97661e5bc04dcb37cc000467b58034330c0796e28aa4617a9379f885cadf5da0"
     },
     {
       "name": "ax-ai",
       "type": "archive",
       "description": "This skill helps an LLM generate correct AI provider setup and configuration code using @ax-llm/ax. Use when the user asks about ai(), providers, models, routing, adaptive balancing, presets, embeddings, batch audio with ai.transcribe() or ai.speak(), extended thinking, context caching, or mentions OpenAI/Anthropic/Google/Azure/DeepSeek/Baseten/Meta/Mistral/Cohere/Reka/Grok/Typesafe/Jev with @ax-llm/ax.",
       "url": "ax-ai/skill.tar.gz",
-      "digest": "sha256:10eae300cb050c631ac2eed9212df2888172fffc4600878fb660bd2c2ba8025f"
+      "digest": "sha256:ab8dfb16b21b090739ad4b89be22ff3cd5a097c7677fb55efbb041596883d975"
     },
     {
       "name": "ax-typesafe",

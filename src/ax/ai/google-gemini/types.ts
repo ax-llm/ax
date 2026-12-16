@@ -2,6 +2,10 @@ import type { AxModelConfig, AxServiceTier } from '../types.js';
 
 export enum AxAIGoogleGeminiModel {
   Gemini4Hydrogen = 'gemini-4-hydrogen',
+  Gemini4Neon = 'gemini-4-neon',
+  Gemini4Carbon = 'gemini-4-carbon',
+  /** @deprecated Use Gemini4Carbon. Google routes existing Developer API projects to Carbon. */
+  Gemini4Argon = 'gemini-4-argon',
   Gemini38Flash = 'gemini-3.8-flash',
   Gemini37Flash = 'gemini-3.7-flash',
   Gemini36Flash = 'gemini-3.6-flash',

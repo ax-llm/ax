@@ -18106,9 +18106,9 @@ for (const [id, assistant] of [
     );
   }
 }
-// Hydrogen fixtures record the TypeScript request and cost oracle. Core owns
+// Gemini 4 fixtures record the TypeScript request and cost oracle. Core owns
 // the behavior once, and each generated language executes the same fixtures.
-const normalizeHydrogenResponse = (response: any) => ({
+const normalizeGemini4Response = (response: any) => ({
   results: response.results.map((entry: any) => ({
     index: entry.index,
     content: entry.content,
@@ -18129,7 +18129,7 @@ const normalizeHydrogenResponse = (response: any) => ({
     : null,
 });
 const hydrogenModel = AxAIGoogleGeminiModel.Gemini4Hydrogen;
-const hydrogenCases: {
+type Gemini4FixtureCase = {
   name: string;
   vertex?: boolean;
   model?: AxAIGoogleGeminiModel;
@@ -18138,7 +18138,9 @@ const hydrogenCases: {
   options?: Record<string, any>;
   stream?: boolean;
   error?: string;
-}[] = [
+  expectedLevel?: string | null;
+};
+const hydrogenCases: Gemini4FixtureCase[] = [
   { name: 'default' },
   {
     name: 'model-key',
@@ -18232,20 +18234,128 @@ const hydrogenCases: {
     error: 'Context caching is not supported',
   },
 ];
-for (const scenario of hydrogenCases) {
-  const selectedModel = scenario.model ?? hydrogenModel;
+const gemini4Models = [
+  {
+    alias: 'hydrogen',
+    label: 'Hydrogen',
+    model: hydrogenModel,
+    vertexLimit: 65_536,
+    highest: 'xhigh',
+  },
+  {
+    alias: 'neon',
+    label: 'Neon',
+    model: AxAIGoogleGeminiModel.Gemini4Neon,
+    vertexLimit: 65_536,
+    highest: 'xhigh',
+  },
+  {
+    alias: 'carbon',
+    label: 'Carbon',
+    model: AxAIGoogleGeminiModel.Gemini4Carbon,
+    vertexLimit: 32_768,
+    highest: 'high',
+  },
+  {
+    alias: 'argon',
+    label: 'Argon',
+    model: AxAIGoogleGeminiModel.Gemini4Argon,
+    vertexLimit: 32_768,
+    highest: 'high',
+  },
+];
+const gemini4Cases = (
+  family: (typeof gemini4Models)[number]
+): Gemini4FixtureCase[] => [
+  { name: 'default', expectedLevel: null },
+  {
+    name: 'model-key',
+    preset: true,
+    options: { thinkingTokenBudget: 'highest' },
+    expectedLevel: family.highest,
+  },
+  {
+    name: 'no-thoughts',
+    options: { thinkingTokenBudget: 'none', showThoughts: true },
+    expectedLevel: 'low',
+  },
+  {
+    name: 'native-minimal',
+    config: { thinkingLevel: 'minimal' },
+    expectedLevel: 'low',
+  },
+  ...(['standard', 'flex', 'priority'] as const).map((serviceTier) => ({
+    name: `service-tier-${serviceTier}`,
+    options: { serviceTier },
+  })),
+  {
+    name: 'numeric-budget-error',
+    options: { thinkingTokenBudget: 1024 },
+    error: 'not support numeric thinkingTokenBudget',
+  },
+  {
+    name: 'explicit-cache-error',
+    options: { contextCache: { name: 'cachedContents/unsupported' } },
+    error: 'Context caching is not supported',
+  },
+  {
+    name: 'max-output-boundary',
+    config: { maxTokens: 65_536 },
+  },
+  {
+    name: 'max-output-error',
+    config: { maxTokens: 65_537 },
+    error: 'maxTokens cannot exceed 65536',
+  },
+  {
+    name: 'vertex-native-level-and-sampling',
+    vertex: true,
+    config: {
+      thinkingLevel: 'xhigh',
+      maxTokens: family.vertexLimit,
+      temperature: 0.2,
+      topP: 0.8,
+      topK: 20,
+      presencePenalty: 0.4,
+      frequencyPenalty: 0.2,
+      n: 3,
+    },
+    expectedLevel: family.highest,
+  },
+  {
+    name: 'vertex-max-output-error',
+    vertex: true,
+    config: { maxTokens: family.vertexLimit + 1 },
+    error: `maxTokens cannot exceed ${family.vertexLimit}`,
+  },
+  {
+    name: 'vertex-stream-output-boundary',
+    vertex: true,
+    stream: true,
+    config: { maxTokens: 65_536 },
+    options: { thinkingTokenBudget: 'highest' },
+    expectedLevel: family.highest,
+  },
+];
+const gemini4Scenarios = gemini4Models.flatMap((family) =>
+  (family.model === hydrogenModel ? hydrogenCases : gemini4Cases(family)).map(
+    (scenario) => ({ family, scenario })
+  )
+);
+for (const { family, scenario } of gemini4Scenarios) {
+  const selectedModel = scenario.model ?? family.model;
   const defaultModel = scenario.preset
     ? AxAIGoogleGeminiModel.Gemini38Flash
     : selectedModel;
   const models = scenario.preset
-    ? [{ key: 'hydrogen', model: selectedModel, description: 'Hydrogen' }]
+    ? [{ key: family.alias, model: selectedModel, description: family.label }]
     : undefined;
   const calls: { url: string; json: any }[] = [];
   const { thinkingLevel, ...modelConfig } = scenario.config ?? {};
   const response = {
     candidates: [
       {
-        content: { parts: [{ text: 'Hydrogen ready.' }] },
+        content: { parts: [{ text: `${family.label} ready.` }] },
         finishReason: 'STOP',
       },
     ],
@@ -18295,8 +18405,8 @@ for (const scenario of hydrogenCases) {
   try {
     result = await client.chat(
       {
-        ...(scenario.preset ? { model: 'hydrogen' } : {}),
-        chatPrompt: [{ role: 'user', content: 'Hello Hydrogen.' }],
+        ...(scenario.preset ? { model: family.alias } : {}),
+        chatPrompt: [{ role: 'user', content: `Hello ${family.label}.` }],
       },
       { ...scenario.options, stream: scenario.stream ?? false }
     );
@@ -18311,23 +18421,32 @@ for (const scenario of hydrogenCases) {
   if (scenario.error) {
     if (!errorMessage.includes(scenario.error) || calls.length !== 0) {
       throw new Error(
-        `Hydrogen ${scenario.name}: expected a local error, got ${errorMessage} and ${calls.length} requests`
+        `${family.label} ${scenario.name}: expected a local error, got ${errorMessage} and ${calls.length} requests`
       );
     }
   } else if (errorMessage || calls.length !== 1) {
     throw new Error(
-      `Hydrogen ${scenario.name}: ${errorMessage || 'missing request'}`
+      `${family.label} ${scenario.name}: ${errorMessage || 'missing request'}`
     );
   }
   const wire = calls[0];
+  if (scenario.expectedLevel !== undefined) {
+    const actualLevel =
+      wire?.json.generationConfig.thinkingConfig?.thinkingLevel ?? null;
+    if (actualLevel !== scenario.expectedLevel) {
+      throw new Error(
+        `${family.label} ${scenario.name}: expected thinking level ${scenario.expectedLevel}, got ${actualLevel}`
+      );
+    }
+  }
   const fixture: Fixture = {
     kind: scenario.stream ? 'ai_stream' : 'ai_chat',
     provider: 'google-gemini',
     model: defaultModel,
     service_options: { ...vertexOptions, ...(models ? { models } : {}) },
     request: {
-      ...(scenario.preset ? { model: 'hydrogen' } : {}),
-      chat_prompt: [{ role: 'user', content: 'Hello Hydrogen.' }],
+      ...(scenario.preset ? { model: family.alias } : {}),
+      chat_prompt: [{ role: 'user', content: `Hello ${family.label}.` }],
       model_config: { ...scenario.config, stream: scenario.stream ?? false },
     },
     options: scenario.options ?? {},
@@ -18356,7 +18475,7 @@ for (const scenario of hydrogenCases) {
             'generationConfig.topK',
             'generationConfig.frequencyPenalty',
             'generationConfig.presencePenalty',
-            ...(selectedModel === hydrogenModel
+            ...(selectedModel === family.model
               ? ['generationConfig.candidateCount']
               : []),
             'generationConfig.thinkingConfig.thinkingBudget',
@@ -18366,8 +18485,8 @@ for (const scenario of hydrogenCases) {
             'cachedContent',
           ],
           expected_output: scenario.stream
-            ? result.map(normalizeHydrogenResponse)
-            : normalizeHydrogenResponse(result),
+            ? result.map(normalizeGemini4Response)
+            : normalizeGemini4Response(result),
           ...(!scenario.stream
             ? {
                 expected_estimated_cost: client.getEstimatedCost(
@@ -18377,25 +18496,27 @@ for (const scenario of hydrogenCases) {
             : {}),
         }),
   };
-  writeFixture(`gemini-hydrogen-${scenario.name}`, fixture);
+  writeFixture(`gemini-${family.alias}-${scenario.name}`, fixture);
 }
-const hydrogenFeatures = ai({
-  name: 'google-gemini',
-  apiKey: 'test-key',
-  config: { model: hydrogenModel },
-}).getFeatures();
-writeFixture('gemini-hydrogen-features', {
-  kind: 'ai_provider_features',
-  provider: 'google-gemini',
-  model: hydrogenModel,
-  expected_output: {
-    functions: hydrogenFeatures.functions,
-    streaming: hydrogenFeatures.streaming,
-    thinking: hydrogenFeatures.thinking,
-    structured_outputs: hydrogenFeatures.structuredOutputs,
-    caching: hydrogenFeatures.caching as Json,
-  },
-});
+for (const family of gemini4Models) {
+  const features = ai({
+    name: 'google-gemini',
+    apiKey: 'test-key',
+    config: { model: family.model },
+  }).getFeatures();
+  writeFixture(`gemini-${family.alias}-features`, {
+    kind: 'ai_provider_features',
+    provider: 'google-gemini',
+    model: family.model,
+    expected_output: {
+      functions: features.functions,
+      streaming: features.streaming,
+      thinking: features.thinking,
+      structured_outputs: features.structuredOutputs,
+      caching: features.caching as Json,
+    },
+  });
+}
 
 // Preserve Anthropic's source locations and the output blocks they support.
 // Expected results come from the TypeScript provider for both transport modes.
