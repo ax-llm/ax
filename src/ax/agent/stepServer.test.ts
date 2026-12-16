@@ -94,8 +94,8 @@ describe('AxStepServer', () => {
       { split: 'train', seed: 3, difficulty: 1 },
     ]) {
       expect(await reset(invalid)).toMatchObject({
-        status: 500,
-        body: { error: 'episode_failed' },
+        status: 400,
+        body: { error: 'invalid_example' },
       });
     }
     const first = await reset(env.scenarios()[0]);
@@ -424,7 +424,7 @@ describe('AxStepServer', () => {
     });
     expect(response.status).toBe(500);
     expect(response.body.error).toBe('episode_failed');
-    expect(response.body.message).toContain('the responder model is down');
+    expect(response.body.message).not.toContain('the responder model is down');
   });
 
   it('answers 503, 409, 410 and 504 as the protocol says', async () => {
@@ -578,5 +578,66 @@ describe('AxStepServer', () => {
         })
       ).status
     ).toBe(410);
+  });
+});
+
+describe('Step server admission and teardown', () => {
+  it('cancels waiters, times out and joins the active callback before reuse', async () => {
+    let start!: () => void;
+    let finish!: () => void;
+    const started = new Promise<void>((resolve) => {
+      start = resolve;
+    });
+    const teardown = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    let calls = 0;
+    const host = server({
+      capacity: 1,
+      queueSize: 1,
+      queueTimeoutMs: 30,
+      run: async () => {
+        calls++;
+        start();
+        await teardown;
+        return { prediction: null, score: 1 };
+      },
+    });
+    const reset = (signal?: AbortSignal) =>
+      host.handle({
+        method: 'POST',
+        path: '/step/reset',
+        body: { example: EXAMPLE },
+        signal,
+      });
+    const active = new AbortController();
+    const first = reset(active.signal);
+    await started;
+    const cancel = new AbortController();
+    const queued = reset(cancel.signal);
+    expect((await reset()).status).toBe(503);
+    cancel.abort();
+    expect((await queued).status).toBe(503);
+    active.abort();
+    expect((await first).status).toBe(410);
+    expect((await reset()).status).toBe(503);
+    const pending = reset();
+    const stop = new AbortController();
+    const draining = host.shutdown(stop.signal);
+    stop.abort();
+    await expect(draining).rejects.toThrow();
+    expect((await pending).status).toBe(503);
+    expect((await reset()).status).toBe(503);
+    finish();
+    await host.shutdown();
+    expect(calls).toBe(1);
+  });
+  it('advertises a pool without adding a second gate', async () => {
+    const host = server({ physicalCapacity: 3 });
+    expect(
+      (await host.handle({ method: 'GET', path: '/step/info' })).body.capacity
+    ).toBe(3);
+    expect(() => server({ capacity: 1, physicalCapacity: 2 })).toThrow();
+    await host.shutdown();
   });
 });

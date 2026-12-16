@@ -242,6 +242,8 @@ Rules:
 
 Describe the first request, the next request and the end condition in the tool contract. Declare input and return fields with `.arg(...)` and `.returnsField(...)` when you own the tool. For an existing tool, read its actual schema and description. Never assume a field named `cursor`, a fixed page size, or that a short response means the sequence is complete.
 
+Adaptive context keeps the start and end of long observation previews and marks the omitted middle. Put a compact continuation cursor and recovery action at the end of a tool result. Keep the original page or cursor in runtime state. Avoid printing the full payload again. Checkpoint summaries can drop older details.
+
 Test one short run and a run long enough to cross a checkpoint. Interrupt a read halfway through. Assert the exact inputs sent, the accumulated result and the number of committed writes. A correct Boolean answer can hide a skipped page or a duplicate order.
 
 ## Grouped Function Modules

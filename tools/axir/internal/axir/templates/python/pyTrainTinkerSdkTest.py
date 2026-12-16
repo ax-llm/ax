@@ -445,6 +445,13 @@ class TinkerSdkTest(unittest.TestCase):
         self.assertEqual(levels, [1, 1, 2, 2])
         self.assertEqual([s["groups_skipped"] for s in result.steps], [1, 0])
         self.assertEqual(result.steps[1]["groups_mixed"], 1)
+        report = result.report(rates=(1, 2))
+        self.assertEqual((report["groups_flat"], report["effective_groups"], report["useful_trajectories"]), (1, 1, 2))
+        self.assertEqual((report["optimizer_updates"], report["signal_updates"]), (1, 1))
+        self.assertEqual(report["cost_per_useful_trajectory"], report["sampling_cost"] / 2)
+        self.assertGreater(report["token_coverage"], 0)
+        self.assertLess(report["token_coverage"], 1)
+        self.assertIsNone(result.report()["sampling_cost"])
         self.assertEqual(len(trainer.called("optim_step")), 1)
         env.train(trainer, algorithm="sft", renderer=self.renderer, teacher=lambda obs: "Answer: 5",
                   batch_size=1, epochs=1)
@@ -488,6 +495,21 @@ class TinkerSdkTest(unittest.TestCase):
         self.assertEqual(len(sampler.requests), 12)
         self.assertEqual(result.checkpoint, "tinker://scripted-run/sampler_weights/grpo-final")
         self.assertEqual(len(trainer.wire), 1)
+
+    def test_grpo_report_includes_short_batches_and_a_partial_second_epoch(self):
+        from axllm.train.tinker_sdk import grpo_train
+        answers = iter(["5", "4"] * 5)
+        trainer = ScriptedTrainer(self.sampler(agent_script(self.program, lambda _: next(answers))))
+        result = grpo_train(trainer, make_agent, [EXAMPLE] * 3, metric=exact, renderer=self.renderer,
+                            steps=3, groups_per_step=2, group_size=2, concurrency=1)
+        report = result.report(rates=(1, 2))
+        self.assertEqual([step["groups"] for step in result.steps], [2, 1, 2])
+        self.assertEqual(report["groups_mixed"], 5)
+        self.assertEqual(report["useful_trajectories"], 10)
+        self.assertEqual(report["optimizer_updates"], len(trainer.called("optim_step")))
+        self.assertEqual(report["signal_updates"], 3)
+        self.assertEqual(report["cost_per_useful_trajectory"], report["sampling_cost"] / 10)
+        self.assertIsNone(result.report()["sampling_cost"])
 
     def test_grpo_named_stages_win_over_the_agents_default(self):
         from axllm.train.tinker_sdk import grpo_train
@@ -599,6 +621,10 @@ class TinkerSdkTest(unittest.TestCase):
         result = grpo_train(trainer, make_agent, [EXAMPLE], metric=exact, renderer=self.renderer, group_size=2,
                             steps=2, support=Support(), concurrency=1)
         self.assertEqual([step["groups_skipped"] for step in result.steps], [1, 1])
+        report = result.report()
+        self.assertEqual((report["optimizer_updates"], report["signal_updates"]), (0, 0))
+        self.assertEqual(report["groups_identical"], 2)
+        self.assertEqual(report["status"], "zero meaningful updates")
         self.assertEqual(trainer.called("forward_backward"), [])
         self.assertEqual(len(trainer.called("save_weights_and_get_sampling_client")), 2)
 

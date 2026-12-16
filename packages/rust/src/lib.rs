@@ -121717,6 +121717,44 @@ fn _agent_entry_is_error(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     unreachable_code,
     clippy::all
 )]
+fn _agent_observation_preview(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    axir_coverage_mark("_agent_observation_preview");
+    let mut v_text = core_arg(args, 0);
+    let mut v_budget = core_arg(args, 1);
+    let mut v_tail_chars = core_arg(args, 2);
+    let mut v_available = CoreValue::Null;
+    let mut v_head = CoreValue::Null;
+    let mut v_head_end = CoreValue::Null;
+    let mut v_length = CoreValue::Null;
+    let mut v_preview = CoreValue::Null;
+    let mut v_tail = CoreValue::Null;
+    let mut v_tail_start = CoreValue::Null;
+    let mut v_too_long = CoreValue::Null;
+    v_length = core_len(&[v_text.clone()])?;
+    v_too_long = core_gt(&[v_length.clone(), v_budget.clone()])?;
+    if core_truthy(&v_too_long) {
+        v_available = core_add(&[v_budget.clone(), CoreValue::Num(-26f64)])?;
+        v_head_end = core_add(&[v_available.clone(), v_tail_chars.clone()])?;
+        v_tail_start = core_add(&[v_length.clone(), v_tail_chars.clone()])?;
+        v_head = core_string_slice(&[v_text.clone(), CoreValue::Num(0f64), v_head_end.clone()])?;
+        v_tail = core_string_slice(&[v_text.clone(), v_tail_start.clone(), v_length.clone()])?;
+        v_preview = core_string_format(&[
+            CoreValue::from("{} [... middle omitted ...] {}"),
+            v_head.clone(),
+            v_tail.clone(),
+        ])?;
+        return Ok(v_preview.clone());
+    }
+    return Ok(v_text.clone());
+}
+
+#[allow(
+    unused_variables,
+    unused_assignments,
+    unused_mut,
+    unreachable_code,
+    clippy::all
+)]
 fn _agent_entry_summary(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     axir_coverage_mark("_agent_entry_summary");
     let mut v_entry = core_arg(args, 0);
@@ -121758,10 +121796,10 @@ fn _agent_entry_summary(args: &[CoreValue]) -> Result<CoreValue, AxError> {
         CoreValue::from("result"),
     );
     v_output = core_get(&v_entry, &CoreValue::from("output"), CoreValue::from(""));
-    v_preview = core_string_slice(&[
+    v_preview = _agent_observation_preview(&[
         v_output.clone(),
-        CoreValue::Num(0f64),
         CoreValue::Num(180f64),
+        CoreValue::Num(-77f64),
     ])?;
     v_text = core_string_format(&[
         CoreValue::from("{} turn result: {}"),
@@ -121963,10 +122001,10 @@ fn _agent_distill_structured_action_output(args: &[CoreValue]) -> Result<CoreVal
     v_long_output = core_gt(&[v_output_len.clone(), CoreValue::Num(220f64)])?;
     v_json_distill = core_and(&[v_looks_json_array.clone(), v_long_output.clone()])?;
     if core_truthy(&v_json_distill) {
-        v_preview = core_string_slice(&[
+        v_preview = _agent_observation_preview(&[
             v_output.clone(),
-            CoreValue::Num(0f64),
             CoreValue::Num(180f64),
+            CoreValue::Num(-77f64),
         ])?;
         v_out_json = core_string_format(&[
             CoreValue::from("[DISTILLED:json]: array\nPreview: {}"),
@@ -122266,10 +122304,10 @@ fn _agent_render_compact_action_entry(args: &[CoreValue]) -> Result<CoreValue, A
     v_callables = _agent_entry_callables_text(&[v_entry.clone()])?;
     v_distilled = _agent_distill_structured_action_output(&[v_output.clone()])?;
     v_has_distilled = core_ne(&[v_distilled.clone(), CoreValue::from("")])?;
-    v_preview = core_string_slice(&[
+    v_preview = _agent_observation_preview(&[
         v_output.clone(),
-        CoreValue::Num(0f64),
         CoreValue::Num(180f64),
+        CoreValue::Num(-77f64),
     ])?;
     if core_truthy(&v_has_distilled) {
         v_preview = v_distilled.clone();
@@ -122352,10 +122390,10 @@ fn _agent_fallback_checkpoint_summary(args: &[CoreValue]) -> Result<CoreValue, A
             );
             v_objective = v_kind.clone();
             v_output = core_get(&v_entry, &CoreValue::from("output"), CoreValue::from(""));
-            v_preview = core_string_slice(&[
+            v_preview = _agent_observation_preview(&[
                 v_output.clone(),
-                CoreValue::Num(0f64),
                 CoreValue::Num(200f64),
+                CoreValue::Num(-87f64),
             ])?;
             v_line = core_string_format(&[
                 CoreValue::from("Turn {}: {}"),
@@ -123103,10 +123141,10 @@ fn _agent_working_code_state(args: &[CoreValue]) -> Result<CoreValue, AxError> {
                     &CoreValue::from("output"),
                     CoreValue::from("(no output)"),
                 );
-                v_output_preview = core_string_slice(&[
+                v_output_preview = _agent_observation_preview(&[
                     v_output.clone(),
-                    CoreValue::Num(0f64),
                     CoreValue::Num(800f64),
+                    CoreValue::Num(-300f64),
                 ])?;
                 v_block_head = core_string_format(&[
                     CoreValue::from("Code:\n{}\nProduced: {}\nRead: {}"),
@@ -163723,7 +163761,7 @@ fn mcp_tool_call_outcome(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     return Ok(v_out.clone());
 }
 
-// END AXIR CORE EMITTED FUNCTIONS (1237 of 1237 core functions)
+// END AXIR CORE EMITTED FUNCTIONS (1238 of 1238 core functions)
 
 fn run_ai_session_events_fixture(fixture: &Value) -> AxResult<()> {
     let state = core_value_from_json(&json!({}));

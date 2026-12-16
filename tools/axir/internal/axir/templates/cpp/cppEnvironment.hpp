@@ -1,4 +1,5 @@
 #include <cmath>
+#include <optional>
 #include <cstdint>
 #include <stdexcept>
 
@@ -38,6 +39,8 @@ inline Objective maximize(double v, double scale = 1) { return {true,v,scale}; }
 struct Verdict {
   std::map<std::string,bool> checks;
   std::map<std::string,Objective> objectives;
+  std::optional<double> reward = std::nullopt;
+  Object info = {};
   StepResult grade(Value prediction) const {
     if (checks.empty()) throw std::invalid_argument("expected named checks");
     bool passed = true;
@@ -56,7 +59,11 @@ struct Verdict {
       details[key]=object({{"direction",o.maximize ? "max":"min"},{"value",o.value},{"scale",o.scale}});
     }
     double quality = objectives.empty() ? 1 : total/objectives.size();
-    return {prediction,passed ? 0.5+quality/2 : 0,object({{"passed",passed},{"checks",flags},{"objectives",details}})};
+    const double score = reward.value_or(passed ? 0.5+quality/2 : 0);
+    if (!std::isfinite(score)) throw std::invalid_argument("reward must be finite");
+    auto result = info;
+    result["passed"]=passed; result["checks"]=flags; result["objectives"]=details;
+    return {prediction,score,Value(result)};
   }
 };
 
@@ -78,6 +85,7 @@ class Environment {
   using References = std::map<uint32_t,std::string>;
   std::function<std::unique_ptr<World>(const Scenario&)> setup_;
   uint32_t seed_,count_,difficulty_;
+  std::map<std::string,uint32_t> counts_;
   std::unique_ptr<World> fresh(const Scenario& s) const {
     auto world=setup_(s);
     if (!world) throw std::runtime_error("setup returned no world");
@@ -109,7 +117,7 @@ class Environment {
     auto task=world->generate_task(s);
     if (refs && refs->at(s.seed)!=fingerprint(task)) throw std::runtime_error("non-reproducible environment task");
     auto agent=world->program();
-    if (refs) agent.apply_optimized_components(candidate);
+    if (!candidate.is_null()) agent.apply_optimized_components(candidate);
     Recorder recorder(options);
     Object forward=options.is_object() ? *std::get<std::shared_ptr<Object>>(options.data) : Object{};
     forward.erase("on_turn_record");
@@ -143,25 +151,48 @@ class Environment {
               uint32_t difficulty=1) : setup_(std::move(setup)),seed_(seed),count_(count),difficulty_(difficulty) {
     if (!count || !difficulty) throw std::invalid_argument("invalid scenario range");
   }
+  Environment with_count(const std::string& split,uint32_t count) const {
+    Scenario::offset(split);
+    if (!count) throw std::invalid_argument("empty split");
+    auto copy=*this;
+    if (split=="train") copy.count_=count;
+    else copy.counts_[split]=count;
+    return copy;
+  }
   Array examples(const std::string& split="train") const {
     auto off=Scenario::offset(split);
-    if ((uint64_t(seed_)+count_-1)*3+off>UINT32_MAX) throw std::invalid_argument("scenario seed overflow");
+    auto size=counts_.count(split)?counts_.at(split):count_;
+    if ((uint64_t(seed_)+size-1)*3+off>UINT32_MAX) throw std::invalid_argument("scenario seed overflow");
     Array out;
-    for (uint32_t i=0;i<count_;++i) out.push_back(Scenario{split,3*(seed_+i)+off,difficulty_}.example());
+    for (uint32_t i=0;i<size;++i) out.push_back(Scenario{split,3*(seed_+i)+off,difficulty_}.example());
     return out;
   }
   StepResult run(AIClient& client,const Value& example,Value options=Value::object()) const {
     return play(client,Scenario::parse(example),options,Value(),nullptr);
   }
-  StepServer step_server(StepOptions options,uint32_t max_difficulty) const {
-    if (max_difficulty<difficulty_) throw std::invalid_argument("invalid max difficulty");
-    options.examples=[env=*this]() {return Value(env.examples());};
-    options.run=[env=*this,max_difficulty](AIClient& c,const Value& example,Value opts){
-      auto s=Scenario::parse(example);
-      if (s.split!="train" || s.seed/3<env.seed_ || s.seed/3-env.seed_>=env.count_ || s.difficulty>max_difficulty)
-        throw std::invalid_argument("scenario outside training set");
-      return env.play(c,s,opts,Value(),nullptr);
+  StepServer step_server(StepOptions options,uint32_t max_difficulty,const std::string& split="train",
+                         const std::map<std::string,Value>& artifacts={}) const {
+    if (max_difficulty<difficulty_ || !options.candidates.empty()) throw std::invalid_argument("invalid environment options");
+    auto cases=examples(split);
+    options.examples=[cases]() {return Value(cases);};
+    options.prepare=[prepare=options.prepare,seed=seed_,difficulty=difficulty_,max_difficulty,split,count=cases.size()](const Value& raw) {
+      auto result=prepare ? prepare(raw) : std::make_pair(raw,Value::object());
+      auto s=Scenario::parse(result.first);
+      if (s.split!=split || s.seed/3<seed || s.seed/3-seed>=count || s.difficulty>max_difficulty ||
+          (split!="train" && s.difficulty!=difficulty)) throw std::invalid_argument("scenario outside served split");
+      return result;
     };
+    auto runner=[env=*this](Value candidate) {
+      return [env,candidate](AIClient& c,const Value& example,Value opts) {
+        return env.play(c,Scenario::parse(example),opts,candidate,nullptr);
+      };
+    };
+    options.run=runner(Value());
+    for (auto& [name,artifact] : artifacts) {
+      auto frozen=Core::json_parse(Value(stringify(artifact)));
+      options.program().apply_optimization(frozen);
+      options.candidates[name]=runner(Core::get(frozen,"componentMap"));
+    }
     return StepServer(std::move(options));
   }
   Value optimize(AxAgent& agent,OptimizerEngine& engine,AIClient& client,Value options=Value::object()) const {

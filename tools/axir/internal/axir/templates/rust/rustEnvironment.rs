@@ -57,6 +57,8 @@ pub fn maximize(value: f64, scale: f64) -> Objective {
 #[derive(Default)]
 pub struct Verdict {
     pub checks: BTreeMap<String, bool>,
+    pub reward: Option<f64>,
+    pub info: Map<String, Value>,
     pub objectives: BTreeMap<String, Objective>,
 }
 
@@ -82,12 +84,15 @@ impl Verdict {
             }));
         }
         let quality = if details.is_empty() { 1.0 } else { total / details.len() as f64 };
-        let info = Map::from_iter([
+        let mut info = self.info.clone();
+        info.extend([
             ("passed".into(), json!(passed)),
             ("checks".into(), json!(self.checks)),
             ("objectives".into(), Value::Object(details)),
         ]);
-        Ok(StepResult { prediction, score: if passed { 0.5 + quality / 2.0 } else { 0.0 }, info })
+        let score = self.reward.unwrap_or(if passed { 0.5 + quality / 2.0 } else { 0.0 });
+        if !score.is_finite() { return Err(AxError::runtime("reward must be finite")); }
+        Ok(StepResult { prediction, score, info })
     }
 }
 
@@ -119,6 +124,7 @@ pub struct Environment<W> {
     setup: Arc<dyn Fn(&Scenario) -> AxResult<W> + Send + Sync>,
     seed: u32,
     count: u32,
+    counts: BTreeMap<String,u32>,
     difficulty: u32,
 }
 
@@ -139,15 +145,24 @@ impl<W: World + 'static> Environment<W> {
         if count == 0 || difficulty == 0 {
             return Err(AxError::runtime("invalid scenario range"));
         }
-        Ok(Self { setup: Arc::new(setup), seed, count, difficulty })
+        Ok(Self { setup: Arc::new(setup), seed, count, difficulty, counts: BTreeMap::new() })
+    }
+
+    pub fn with_count(mut self, split: &str, count: u32) -> AxResult<Self> {
+        Scenario::offset(split)?;
+        if count == 0 { return Err(AxError::runtime("empty split")); }
+        if split == "train" { self.count = count; }
+        else { self.counts.insert(split.into(), count); }
+        Ok(self)
     }
 
     pub fn examples(&self, split: &str) -> AxResult<Vec<Value>> {
         let off = Scenario::offset(split)?;
-        if (u64::from(self.seed) + u64::from(self.count) - 1) * 3 + u64::from(off) > u64::from(u32::MAX) {
+        let size = *self.counts.get(split).unwrap_or(&self.count);
+        if (u64::from(self.seed) + u64::from(size) - 1) * 3 + u64::from(off) > u64::from(u32::MAX) {
             return Err(AxError::runtime("scenario seed overflow"));
         }
-        Ok((0..self.count).map(|i| Scenario {
+        Ok((0..size).map(|i| Scenario {
             split: split.into(),
             seed: 3 * (self.seed + i) + off,
             difficulty: self.difficulty,
@@ -169,12 +184,12 @@ impl<W: World + 'static> Environment<W> {
 
     fn play<C: AxAIClient>(
         &self, client: &mut C, s: &Scenario, mut options: Value, cancel: &AxCancellationToken,
-        optimization: Option<(&Value, &BTreeMap<u32, Task>)>,
+        optimization: Option<(&Value, Option<&BTreeMap<u32, Task>>)>,
     ) -> AxResult<StepResult> {
         let (mut world, task) = self.fresh(s)?;
         let mut agent = world.program()?;
         if let Some((candidate, refs)) = optimization {
-            if refs.get(&s.seed) != Some(&task) {
+            if refs.is_some_and(|r| r.get(&s.seed) != Some(&task)) {
                 return Err(AxError::runtime("non-reproducible environment task"));
             }
             agent.apply_optimized_components(candidate)?;
@@ -200,21 +215,47 @@ impl<W: World + 'static> Environment<W> {
         verdict.grade(p)
     }
 
-    pub fn step_server(self, mut options: StepOptions, max_difficulty: u32) -> AxResult<StepServer> {
-        if max_difficulty < self.difficulty {
-            return Err(AxError::runtime("invalid max difficulty"));
+    pub fn step_server(self, options: StepOptions, max_difficulty: u32) -> AxResult<StepServer> {
+        self.serve_split(options, max_difficulty, "train", BTreeMap::new())
+    }
+
+    pub fn serve_split(self, mut options: StepOptions, max_difficulty: u32, split: &str,
+                       artifacts: BTreeMap<String,Value>) -> AxResult<StepServer> {
+        if max_difficulty < self.difficulty || !options.candidates.is_empty() {
+            return Err(AxError::runtime("invalid environment options"));
         }
-        let train = self.examples("train")?;
-        options.examples = Some(Arc::new(move || Ok(train.clone())));
-        options.run = Some(Arc::new(move |client, example, opts, cancel| {
-            let s = Scenario::parse(example)?;
-            if s.split != "train" || s.seed / 3 < self.seed || s.seed / 3 - self.seed >= self.count
-                || s.difficulty > max_difficulty
+        let cases = self.examples(split)?;
+        let count = cases.len() as u32;
+        options.examples = Some(Arc::new(move || Ok(cases.clone())));
+        let env = Arc::new(self);
+        let prepare = options.prepare.take();
+        let split = split.to_owned();
+        let (seed, difficulty) = (env.seed, env.difficulty);
+        options.prepare = Some(Arc::new(move |raw| {
+            let pair = match &prepare {
+                Some(f) => f(raw)?,
+                None => (raw.clone(), json!({})),
+            };
+            let s = Scenario::parse(&pair.0)?;
+            if s.split != split || s.seed / 3 < seed || s.seed / 3 - seed >= count
+                || s.difficulty > max_difficulty || (split != "train" && s.difficulty != difficulty)
             {
-                return Err(AxError::runtime("scenario outside training set"));
+                return Err(AxError::runtime("scenario outside served split"));
             }
-            self.play(client, &s, opts, cancel, None)
+            Ok(pair)
         }));
+        let runner = |candidate: Option<Value>| -> StepRun {
+            let env = env.clone();
+            Arc::new(move |client, example, opts, cancel| {
+                let s = Scenario::parse(example)?;
+                env.play(client, &s, opts, cancel, candidate.as_ref().map(|c| (c, None)))
+            })
+        };
+        options.run = Some(runner(None));
+        for (name, artifact) in artifacts {
+            (options.program)()?.apply_optimization(&artifact)?;
+            options.candidates.insert(name, runner(Some(artifact["componentMap"].clone())));
+        }
         StepServer::new(options)
     }
 
@@ -247,7 +288,7 @@ impl<W: World + 'static> Environment<W> {
             for task in tasks {
                 let s = Scenario::parse(&task["metadata"])?;
                 let result = self.play(client, &s, forward.clone(), &AxCancellationToken::default(),
-                                       Some((candidate, &refs)))?;
+                                       Some((candidate, Some(&refs))))?;
                 rows.push(json!({
                     "input":task,"prediction":{"completionType":"final","output":result.prediction},
                     "scalar":result.score,"scores":{"score":result.score},"trace":{"checks":result.info["checks"]}

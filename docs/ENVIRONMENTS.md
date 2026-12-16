@@ -9,11 +9,11 @@ Consider a sales analyst asked which region earned the most after refunds. A cor
 From the repository root, after building Ax, both audits run without network access.
 
 ```sh
-npm run tsx -- src/examples/typescript/optimization/environment.ts --audit-only
+node --import=tsx src/examples/typescript/optimization/environment.ts --audit-only
 PYTHONPATH=packages/python python3 src/examples/python/optimization/environment.py --audit-only
 ```
 
-The [TypeScript example](../src/examples/typescript/optimization/environment.ts) runs agent GEPA and compares the resulting instructions against the original agent when given an OpenAI key and run without `--audit-only`. The [Python example](../src/examples/python/optimization/environment.py) verifies its teacher against private totals and exports supervised targets. Its default online mode evaluates a Tinker base model. With `axllm[tinker]` installed, `TINKER_API_KEY` set and an optional `AX_TINKER_MODEL`, `--train` runs a small benchmark. It uses hosted compute and can incur charges.
+The [TypeScript example](../src/examples/typescript/optimization/environment.ts) runs agent GEPA and compares the resulting instructions against the original agent when given an OpenAI key and run without `--audit-only`. The [Python example](../src/examples/python/optimization/environment.py) verifies its teacher against private totals and exports supervised targets. The offline run also interrupts a verifier, checks the GRPO advantages and compares a scripted near miss with a reference policy on fresh cases. Its default online mode evaluates a Tinker base model. With `axllm[tinker]` installed, `TINKER_API_KEY` set and an optional `AX_TINKER_MODEL`, `--train` runs a small benchmark. It uses hosted compute and can incur charges.
 
 | Benchmark arm | Instructions | Weights |
 | --- | --- | --- |
@@ -32,11 +32,11 @@ Each policy sees the same test seeds. Check the pass rate, Wilson interval, fail
 | `setup` | Allocate an isolated world for one attempt, such as a disposable database or simulated organization. |
 | `reset` | Restore the required snapshot, permissions, simulated clock and tool state. Optional for a fresh simulator. |
 | `generateTask` / `generate_task` | Derive public inputs and a private reference from the same world. Python returns `(inputs, expected)`. |
-| `verify` | Inspect the final state, response and recorded turns. Return a nonempty map of named boolean checks. |
+| `verify` | Inspect the final state, response and recorded turns. Return named boolean checks or a verdict with an explicit reward. |
 | `objectives` | Optionally rank valid solutions by work, cost or quality. |
 | `teardown` | Release the world even after a failed policy, verifier or reset. A failing setup must clean up resources it created before throwing. |
 
-A DeepOrg integration could snapshot invoices and permissions, attach read-only query tools to a sandbox, then check the final data and access log. The application knows which records should change. Ax schedules attempts, invokes these hooks and keeps the score and trajectory together. It cannot isolate a shared database or stop a tool from contacting a live service. Bind tools to the new world on each attempt. Never put private references into tool results, prompt fields or public metadata.
+A sales simulator could snapshot invoices and permissions, attach read-only query tools to a sandbox, then check the final data and access log. The application knows which records should change. Ax schedules attempts, invokes these hooks and keeps the score and trajectory together. It cannot isolate a shared database or stop a tool from contacting a live service. Bind tools to the new world on each attempt. Never put private references into tool results, prompt fields or public metadata.
 
 ```typescript
 import { environment, minimize } from '@ax-llm/ax';
@@ -64,7 +64,43 @@ Use `await agentProgram.optimize(totals, { maxMetricCalls: 100 })` with a matchi
 
 ## Grade outcomes first
 
-A failed required check scores zero. Without objectives a pass scores one. For a nonnegative value `v` and positive scale `s`, `minimize(v, s)` has utility `1 / (1 + v/s)` and `maximize` uses its complement. The passing reward is `0.5 + 0.5 * mean(utilities)`. A correct run spending exactly its token budget scores 0.75 with a single token objective. A cheaper wrong answer still scores zero. Meter real usage before comparing efficiency. An unreported token count contributes zero to TypeScript's total.
+By default a failed required check scores zero. Without objectives a pass scores one. For a nonnegative value `v` and positive scale `s`, `minimize(v, s)` has utility `1 / (1 + v/s)` and `maximize` uses its complement. The passing reward is `0.5 + 0.5 * mean(utilities)`. A correct run spending exactly its token budget scores 0.75 with a single token objective. A cheaper wrong answer still scores zero. Meter real usage before comparing efficiency. An unreported token count contributes zero to TypeScript's total.
+
+### Give partial credit without teaching a mistake
+
+A learner that finds the right region but misses one cent has made progress. A verifier can express that signal while keeping the exact amount mandatory.
+
+```python
+from axllm.train import Verdict
+
+def verify(prediction, expected, world, **_):
+    checks = {"region": prediction.get("region") == expected["region"],
+              "net": prediction.get("net") == expected["net"],
+              "readOnly": world["writes"] == 0}
+    if not checks["readOnly"]:
+        return Verdict(checks, reward=-1)
+    if checks["region"] and not checks["net"]:
+        return Verdict(checks, reward=0.3)
+    return Verdict(checks)
+```
+
+| Outcome | Checks pass | Reward | Eligible for verified SFT |
+| --- | --- | --- | --- |
+| Correct, at the efficiency budget | Yes | 0.75 | Yes |
+| Correct region, off by a cent | No | 0.3 | No |
+| Wrote to a read-only ledger | No | −1 | No |
+| Verifier lost its connection | Unknown | Unscored | No |
+
+Supply one finite reward per verdict to override the scalar used by GEPA, evaluation and RL. Zero is explicit. Objectives are still validated and recorded. Put public diagnostics in `info`. A field named `reward` there has no grading effect. Always keep checks mandatory, even for high rewards. An exception at any environment stage aborts grading. Propagate it so the simulator can be fixed and the attempt rerun.
+
+| Language | Explicit verdict for a near miss |
+| --- | --- |
+| TypeScript | `{ checks, reward: 0.3 }` or `axGrade(checks, objectives, 0.3)` |
+| Python | `Verdict(checks, reward=0.3)` or `grade(checks, objectives, reward=0.3)` |
+| Go | `reward := 0.3` then `train.Verdict{Checks: checks, Reward: &reward}` |
+| Java | `new AxEnvironment.Verdict(checks, objectives, 0.3)` |
+| C++ | `train::Verdict{checks, objectives, 0.3}` |
+| Rust | `Verdict { checks, objectives, reward: Some(0.3), ..Default::default() }` |
 
 Use probes that mutate one fact at a time, exercise forbidden side effects and include valid alternatives. The audit repeats inputs and private references on fresh validation worlds. Use serializable data and keep ordering stable. A successful probe suite only covers the supplied cases. For verifiers that inspect actual calls, add end-to-end tests too. Probe predictions have no model turns.
 
@@ -109,10 +145,47 @@ When the simulator runs in the host process, the native environment owns setup, 
 
 In Go and Java, pass a GEPA instance under `engine` and the policy client under `client` in the optimizer options. The engine's reflection client can be different. Set `apply` to false to inspect the artifact before changing the agent. The Go teardown callback, Java `close`, C++ destructor and Rust `Drop` release each successfully acquired world, including after a failed reset or verifier. Use the [Go tests](../packages/go/train/step_test.go), [Java tests](../packages/java/tests/AxStepServerTest.java), [C++ tests](../packages/cpp/tests/train_step_test.cpp) and [Rust tests](../packages/rust/src/train_environment_test.rs) as runnable examples.
 
-The environment server exposes only configured training seeds and accepts a bounded difficulty. Keep the reply-contract factory independent of the world. A Python trainer can call `RemoteAgent(url).examples()` and use those descriptors for rollout groups. Tinker, TRL and verl training stay in Python. For a host that already serves named tasks or has a custom scalar reward, use the lower-level step server with a custom run function and example list. Preserve the domain score and include both `passed` and a nonempty `checks` map of named booleans in the result metadata. Group reports read `passed`. The default SFT filter needs both fields to recognize a verified run below 1.0. For example, a score of 0.75 with `{"passed": true, "checks": {"correct": true, "read_only": true}}` qualifies. A false required check excludes the run even if its score is high.
+### Freeze the comparison set
+
+Set `count` for the default split size. Override individual sizes with `counts: { validation: 20, test: 40 }` in TypeScript, `counts={"validation": 20, "test": 40}` in Python, `Counts: map[string]uint32{"validation": 20, "test": 40}` in Go, the counts map in Java or `with_count` in C++ and Rust. Save the public descriptors together with a fixture version. Keep the private references and the seed-to-fixture lookup in the simulator. A version label cannot freeze a mutable data source.
+
+The environment server defaults to training seeds and accepts a bounded difficulty. Keep the reply-contract factory independent of the world. A Python trainer can call `RemoteAgent(url).examples()` and use those descriptors for rollout groups. Tinker, TRL and verl training stay in Python. For named tasks, use `prepare` to resolve a public name to a served descriptor. If tasks have no seed equivalent, use a custom run function and public example list. Preserve the domain score and include both `passed` and a nonempty `checks` map of named booleans in the result metadata. Group reports read `passed`. The default SFT filter needs both fields to recognize a verified run below 1.0. For example, a score of 0.75 with `{"passed": true, "checks": {"correct": true, "read_only": true}}` qualifies. A false required check excludes the run even if its score is high.
 
 A custom Go run returns `train.StepResult{Prediction: prediction, Score: reward, Info: info}`. Use `train.NewStepServer(train.StepOptions{Program: contractAgent, Run: run, Examples: examples})` for named tasks. Forward the supplied client and options into the agent to preserve stage routing, turn records and the run ID. Run `server.ReapUntil(ctx)` in a goroutine. Always release the world when the run ends. Custom run errors are infrastructure failures. Return an ordinary graded result for a wrong answer.
 
-`compare_checkpoints` requires distinct test descriptors. Evaluate on a separate, restricted test host or a local environment. Keep held-out tasks off the training server.
+### Compare weights and instructions on one host
+
+Register trusted artifacts once on a restricted test server. Supply a fresh contract agent for discovery and validation. Its optimizable components must match the world-bound agent. A reset selects a registered name or the original instructions. The host applies the candidate to a fresh program for that attempt. Keep the fixture version, scenarios and verifier fixed.
+
+```go
+server, err := env.StepServer(train.StepOptions{
+    Program: contractAgent, Split: "test",
+    Artifacts: map[string]any{"gepa": artifact},
+    Capacity: 4, QueueSize: 8, QueueTimeout: 30 * time.Second,
+    Metadata: map[string]any{"fixture": "invoices-v1"},
+}, 2)
+```
+
+For workers constructed inside a Go `Policy`, call `train.BindCandidate(ctx, worker)` and return its error before running the worker. Pass the policy context and a new worker each time. Only instruction components changed from the schema program are transferred. Runtime-specific tools, permissions and other defaults belong to the worker.
+
+TypeScript accepts `env.stepServer({ program, bind, split: 'test', artifacts: { gepa: { componentMap } } })`. Use the instruction keys of the matching agent. Python accepts `env.step_server(program, split="test", artifacts={"gepa": artifact})`. For Java, C++ and Rust use `stepOptions(program, limit, split, artifacts)`, `step_server(options, limit, split, artifacts)` and `serve_split(options, limit, split, artifacts)` respectively.
+
+```python
+from axllm.train import compare_checkpoints
+from axllm.train.remote import RemoteAgent
+
+remote = RemoteAgent(test_url)
+cases = remote.examples()
+scores = compare_checkpoints(
+    remote, {"base": base, "gepa": base, "sft": sft, "grpo": grpo, "both": grpo},
+    cases, artifacts={"gepa": "gepa", "both": "gepa"},
+    metrics={"turns": lambda run: len(run.turns)}, concurrency=4,
+)
+print(scores["both"]["improvements"], scores["both"]["regressions"])
+```
+
+For local Python evaluation pass the environment and artifact objects directly. The first policy is the baseline for every row. Use distinct test seeds. A missing grade or failed run stops the comparison, so no row uses an easier subset. `wins` counts higher rewards, `improvements` counts newly passing cases and `paired_cases` gives the denominator. A Wilson interval describes one pass rate. For stochastic models, repeat complete comparisons with recorded sampling seeds and summarize trial variation separately. Repeating one invoice does not create additional independent test cases.
+
+`mean_latency_ms` measures end-to-end rollout time. Policy token counts exclude support calls and are unavailable when usage was omitted. Use named metric callbacks for measured tool calls, cost or domain-specific outcomes. Each callback must return a finite value per run. Reported metrics are means.
 
 When Python owns the simulator, its environment can return `RemoteAgent(url)` from the program factory and send only the generated inputs to a standard step server. The Python verifier needs access to the relevant state. Ax does not copy world snapshots across processes.

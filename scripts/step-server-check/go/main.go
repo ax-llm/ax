@@ -119,10 +119,44 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
 	go steps.ReapUntil(ctx)
-	server := &http.Server{Handler: steps}
+	env := train.Environment[int]{
+		Count: 2,
+		Setup: func(context.Context, train.Scenario) (int, error) { return 0, nil },
+		GenerateTask: func(context.Context, int, train.Scenario) (train.Task, error) {
+			return train.Task{Input: map[string]any{"question": "Two plus three?"}, Expected: map[string]any{"answer": "5", "private": "oracle-only"}}, nil
+		},
+		Program: func(int) *ax.AxAgent { return newAgent() },
+		Verify: func(_ context.Context, w int, t train.Task, p any, turns []map[string]any) (train.Verdict, error) {
+			answer := plain(p).(map[string]any)["answer"] == t.Expected.(map[string]any)["answer"]
+			reward := 0.3
+			if answer {
+				reward = 0.75
+			}
+			return train.Verdict{Checks: map[string]bool{"answer": answer, "readOnly": w == 0}, Reward: &reward, Objectives: map[string]train.Objective{"calls": train.Minimize(float64(len(turns)), 1)}}, nil
+		},
+	}
+	artifact := map[string]any{"artifactVersion": "axir-optimized-artifact-v1", "optimizerName": "GEPA", "optimizerVersion": "test",
+		"metadata": map[string]any{}, "evidence": map[string]any{}, "provenance": map[string]any{},
+		"componentMap": map[string]any{"task.root::instruction": "CANDIDATE_ONLY. Compute the sum carefully."}}
+	fixture, err := env.StepServer(train.StepOptions{
+		Program: newAgent, Support: support{}, Split: "test", Capacity: 2, QueueSize: 2,
+		Metadata: map[string]any{"fixture": "audit-1"}, Artifacts: map[string]any{"gepa": artifact},
+		Prepare: func(ctx context.Context, ex map[string]any) (map[string]any, map[string]any, error) {
+			return ex, map[string]any{"task": "addition"}, nil
+		},
+	}, 1)
+	if err != nil {
+		panic(err)
+	}
+	go fixture.ReapUntil(ctx)
+	mux := http.NewServeMux()
+	mux.Handle("/env/", http.StripPrefix("/env", fixture))
+	mux.Handle("/", steps)
+	server := &http.Server{Handler: mux}
 	go func() { _ = server.Serve(listener) }()
 	fmt.Printf("AX_STEP_URL=http://%s\n", listener.Addr())
 	<-ctx.Done()
-	steps.Close()
+	_ = steps.Shutdown(context.Background())
+	_ = fixture.Shutdown(context.Background())
 	_ = server.Close()
 }

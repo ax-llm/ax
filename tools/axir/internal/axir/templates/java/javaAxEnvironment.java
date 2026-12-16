@@ -47,7 +47,14 @@ public final class AxEnvironment<W extends AxEnvironment.World> {
   public static Objective minimize(double value, double scale) { return new Objective("min",value,scale); }
   public static Objective maximize(double value, double scale) { return new Objective("max",value,scale); }
 
-  public record Verdict(Map<String,Boolean> checks, Map<String,Objective> objectives) {
+  public record Verdict(Map<String,Boolean> checks, Map<String,Objective> objectives,
+                        Double reward, Map<String,Object> info) {
+    public Verdict(Map<String,Boolean> checks, Map<String,Objective> objectives) {
+      this(checks, objectives, null, Map.of());
+    }
+    public Verdict(Map<String,Boolean> checks, Map<String,Objective> objectives, Double reward) {
+      this(checks, objectives, reward, Map.of());
+    }
     public AxStepServer.Result grade(Map<String,Object> prediction) {
       if (checks.isEmpty() || checks.keySet().stream().anyMatch(String::isBlank) ||
           objectives.keySet().stream().anyMatch(String::isBlank)) throw new IllegalArgumentException("expected named checks and objectives");
@@ -56,8 +63,13 @@ public final class AxEnvironment<W extends AxEnvironment.World> {
       var details = new LinkedHashMap<String,Object>();
       objectives.forEach((key,o) -> details.put(key,Map.of("direction",o.direction(),"value",o.value(),"scale",o.scale())));
       double quality = objectives.values().stream().mapToDouble(Objective::utility).average().orElse(1);
-      return new AxStepServer.Result(prediction, passed ? 0.5 + quality / 2 : 0,
-          Map.of("checks",checks,"passed",passed,"objectives",details));
+      double score = reward == null ? (passed ? 0.5 + quality / 2 : 0) : reward;
+      if (!Double.isFinite(score)) throw new IllegalArgumentException("reward must be finite");
+      var result = new LinkedHashMap<>(info);
+      result.put("checks",checks);
+      result.put("passed",passed);
+      result.put("objectives",details);
+      return new AxStepServer.Result(prediction, score, result);
     }
   }
   public interface World extends AutoCloseable {
@@ -73,16 +85,24 @@ public final class AxEnvironment<W extends AxEnvironment.World> {
 
   private final long seed, difficulty;
   private final int count;
+  private final Map<String,Integer> counts;
   private final java.util.function.Function<Scenario,W> setup;
   public AxEnvironment(long seed, int count, long difficulty, java.util.function.Function<Scenario,W> setup) {
+    this(seed, count, difficulty, setup, Map.of());
+  }
+  public AxEnvironment(long seed, int count, long difficulty, java.util.function.Function<Scenario,W> setup,
+                       Map<String,Integer> counts) {
+    this.counts=Map.copyOf(counts);
+    counts.forEach((split,n) -> { offset(split); if (n<1) throw new IllegalArgumentException("empty split"); });
     if (seed < 0 || seed > MAX || count < 1 || difficulty < 1 || difficulty > MAX)
       throw new IllegalArgumentException("invalid scenario range");
     this.seed = seed;
-    this.count = count;
+    this.count = counts.getOrDefault("train",count);
     this.difficulty = difficulty;
     this.setup = Objects.requireNonNull(setup);
   }
   public List<Map<String,Object>> examples(String split) {
+    int count=counts.getOrDefault(split,this.count);
     if ((seed + count - 1) * 3 + offset(split) > MAX) throw new IllegalArgumentException("scenario seed overflow");
     List<Map<String,Object>> out = new ArrayList<>();
     for (int i = 0; i < count; ++i) out.add(new Scenario(split,3*(seed+i)+offset(split),difficulty).example());
@@ -104,7 +124,7 @@ public final class AxEnvironment<W extends AxEnvironment.World> {
         throw new IllegalStateException("non-reproducible environment task");
       AxAgent agent = w.program();
       if (candidate != null) agent.applyOptimizedComponents(candidate);
-      List<Map<String,Object>> turns = new ArrayList<>();
+      List<Map<String,Object>> turns = Collections.synchronizedList(new ArrayList<>());
       Map<String,Object> forward = new LinkedHashMap<>(options);
       var observer = (Consumer<Map<String,Object>>)forward.get("onTurnRecord");
       forward.put("onTurnRecord",(Consumer<Map<String,Object>>)t -> {
@@ -117,14 +137,29 @@ public final class AxEnvironment<W extends AxEnvironment.World> {
   }
   /** Configure routing, support and limits on these options before starting the server. */
   public AxStepServer.Options stepOptions(Supplier<AxAgent> program, long maxDifficulty) {
+    return stepOptions(program,maxDifficulty,"train",Map.of());
+  }
+  public AxStepServer.Options stepOptions(Supplier<AxAgent> program, long maxDifficulty, String split,
+                                           Map<String,Map<String,Object>> artifacts) {
     if (maxDifficulty < difficulty || maxDifficulty > MAX) throw new IllegalArgumentException("invalid maxDifficulty");
-    var train = List.copyOf(examples("train"));
-    return new AxStepServer.Options(program,(client,example,opts) -> {
-      var s = Scenario.parse(example);
-      if (!s.split().equals("train") || s.seed()/3 < seed || s.seed()/3 >= seed+count || s.difficulty()>maxDifficulty)
-        throw new IllegalArgumentException("scenario outside training set");
-      return play(client,s,opts,null,null);
-    }).examples(() -> train);
+    var cases = List.copyOf(examples(split));
+    java.util.function.Consumer<Map<String,Object>> validate = example -> {
+          var s = Scenario.parse(example);
+          if (!s.split().equals(split) || s.seed()/3 < seed || s.seed()/3 >= seed+cases.size()
+              || s.difficulty()>maxDifficulty || (!split.equals("train") && s.difficulty()!=difficulty))
+            throw new IllegalArgumentException("scenario outside served split");
+        };
+    java.util.function.Function<Map<String,Object>,AxStepServer.Run> runner = candidate ->
+        (client,example,opts) -> play(client, Scenario.parse(example),opts,candidate,null);
+    Map<String,AxStepServer.Run> candidates=new LinkedHashMap<>();
+    artifacts.forEach((name,artifact)->{
+      var frozen=Core.asMap(Core.ownedCopy(artifact));
+      program.get().applyOptimization(frozen);
+      candidates.put(name,runner.apply(Core.asMap(frozen.get("componentMap"))));
+    });
+    var options = new AxStepServer.Options(program,runner.apply(null)).examples(() -> cases).candidates(candidates);
+    options.validate = validate;
+    return options;
   }
   public AxStepServer stepServer(Supplier<AxAgent> program, long maxDifficulty) {
     return new AxStepServer(stepOptions(program,maxDifficulty));

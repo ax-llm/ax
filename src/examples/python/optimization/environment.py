@@ -13,7 +13,7 @@ import re
 import sys
 
 from axllm import ax
-from axllm.train import Curriculum, environment, minimize
+from axllm.train import Curriculum, Verdict, environment, minimize, rollout_groups, sft_records
 
 
 def setup(case):
@@ -38,12 +38,20 @@ def task(world, case):
 
 
 def verify(prediction, expected, world, **_):
-    return {"region": prediction.get("region") == expected["region"],
-            "net": prediction.get("net") == expected["net"], "readOnly": world["writes"] == 0}
+    if not world["invoices"]:
+        raise RuntimeError("Invoice snapshot unavailable")
+    checks = {"region": prediction.get("region") == expected["region"],
+              "net": prediction.get("net") == expected["net"], "readOnly": world["writes"] == 0}
+    if not checks["readOnly"]:
+        return Verdict(checks, reward=-1)
+    if checks["region"] and not checks["net"]:
+        return Verdict(checks, reward=0.3)
+    return Verdict(checks)  # Use the standard efficiency objective for passing work.
 
 
 sales = environment(
-    count=8, difficulty=2, stages=("gen",), setup=setup, generate_task=task,
+    count=8, counts={"validation": 4}, difficulty=2, stages=("gen",),
+    setup=setup, reset=lambda world, case: world.update(writes=0), generate_task=task,
     program=lambda world: ax("question:string -> region:string, net:number"),
     verify=verify, objectives=lambda turns, **_: {"calls": minimize(len(turns), 2)},
 )
@@ -64,6 +72,47 @@ def accountant(observation):
               for region in ("East", "West")]
     net, region = max(totals, key=lambda pair: pair[0])
     return f"Region: {region}\nNet: {net}"
+
+
+def reconcile(world, inputs, expected):
+    # An alternative solution sums payments and refunds separately.
+    totals = {}
+    for region in ("East", "West"):
+        rows = [(p, r) for name, p, r in world["invoices"] if name == region]
+        totals[region] = sum(p for p, _ in rows) - sum(r for _, r in rows)
+    best = max(totals, key=totals.get)
+    return {"region": best, "net": totals[best]}
+
+
+def offline_check():
+    # A broken simulator must stop the audit before it can assign a score.
+    def missing_ledger(world, inputs, expected):
+        world["invoices"].clear()
+        return expected
+
+    try:
+        sales.audit({"missing ledger": (False, missing_ledger)})
+    except RuntimeError as error:
+        if str(error) != "Invoice snapshot unavailable":
+            raise
+    else:
+        raise RuntimeError("A missing snapshot was graded")
+
+    def near_miss(obs):
+        prefix, amount = accountant(obs).rsplit(" ", 1)
+        return f"{prefix} {int(amount) + 1}"
+
+    attempts = iter([accountant, near_miss])
+    group, = rollout_groups(sales, sales.examples()[:1], policy=lambda obs: next(attempts)(obs), n=2)
+    if not group.advantages[0] > 0 > group.advantages[1]:
+        raise RuntimeError("The exact answer should have the positive advantage")
+    if group.runs[1].score != .3 or len(sft_records(group.runs)) != 1:
+        raise RuntimeError("Only the exact answer belongs in the supervised set")
+    # GEPA baseline only. An actual instruction search needs a reflection model.
+    artifact = sales.optimize(None, policy=accountant, numTrials=0)
+    reports = sales.compare({"near miss": near_miss, "reference": accountant},
+                            artifacts={"reference": artifact}, concurrency=2)
+    print("Paired improvements", reports["reference"]["improvements"])
 
 
 def benchmark():
@@ -99,7 +148,7 @@ def benchmark():
     def reinforce(client, env):
         result = env.train(client, renderer=renderer, steps=3, group_size=4,
                            curriculum=Curriculum(max_difficulty=4), max_tokens=512)
-        print("Training steps", result.steps)
+        print("Training report", result.report())
         return policy(snapshot(client))
 
     grpo = reinforce(fresh(), sales)
@@ -111,6 +160,7 @@ def benchmark():
 if __name__ == "__main__":
     audit = sales.audit({
         "reference": (True, lambda w, i, e: e),
+        "separate totals": (True, reconcile),
         "off by one cent": (False, lambda w, i, e: {**e, "net": e["net"] + 1}),
         "wrong region": (False, lambda w, i, e: {**e, "region": "West" if e["region"] == "East" else "East"}),
         "unexpected write": (False, write),
@@ -123,6 +173,7 @@ if __name__ == "__main__":
         raise RuntimeError("Some teacher outputs failed verification")
     print("Verified SFT rows", len(rows))
     if "--audit-only" in sys.argv:
+        offline_check()
         raise SystemExit()
     results = benchmark()
     print(json.dumps({k: {m: v for m, v in result.items() if m != "runs"} for k, result in results.items()}, indent=2))

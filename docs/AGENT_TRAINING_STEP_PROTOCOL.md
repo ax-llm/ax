@@ -39,26 +39,32 @@ working for a client of an earlier revision: every addition is optional.
 | :--- | :--- |
 | 1 | The original protocol. `GET /step/info` has no `revision`. |
 | 2 | `finish_reason` on `POST /step` and on each result turn; a result's extra fields (run info); `GET /step/examples`; `revision` in `GET /step/info`. |
+| 3 | Registered candidates, public metadata, advertised features and support, and validation errors. Earlier requests still select the baseline. |
 
 Every body is JSON. Every error body is `{"error": "<code>", "message": "..."}`.
 
 ## `GET /step/info`
 
 ```json
-{"protocol": "ax-step/1", "revision": 2, "stages": ["executor"], "capacity": 8,
+{"protocol": "ax-step/1", "revision": 3, "candidates": ["gepa"], "metadata": {"fixture": "v1"}, "stages": ["executor"], "capacity": 8,
  "reply_contracts": {"executor": {...}, "distiller": {...}}}
 ```
 
 - `revision`: the protocol revision (missing means 1).
 
 - `stages`: the stages the trainer trains.
-- `capacity`: how many episodes can be open at once (0 means no limit).
+- `capacity` is the physical concurrency limit, including a pool managed by the application. Zero means no advertised limit.
+- `candidates` lists allowed optimization names. An absent or empty list means baseline only.
+- `metadata` carries public server information such as a fixture version.
+- `support` indicates whether a support model is configured. `features` describes the model interface used to render prompts. It does not promise that a trained policy can handle every feature of the support model.
 - `reply_contracts`: what `getReplyContract` returns for each code-writing
   stage, so the trainer can write valid replies.
 
 ## `POST /step/reset`
 
-Request: `{"example": {...}, "run_id": "optional"}`.
+Send `{"example": {...}, "run_id": "optional", "candidate": "gepa"}`. Omit `candidate` for the baseline. Only send registered names discovered on this host. Inline artifacts and unknown names are rejected. The server assigns an independent `episode_id`. Use that ID on step and delete requests. A run ID is a label, never an episode handle.
+
+The host can validate and normalize an example before admission with `prepare`. It returns a canonical example and public metadata. Only the canonical input fields go to the policy. Read public task identifiers from `observation.metadata` and the terminal `metadata` field, available as `run.info["metadata"]` in Python. Keep private references out of metadata, examples, turn records and tool responses. Raw message parts are preserved. Use Python `chat_messages` for text-only templates. It rejects unsupported media rather than silently dropping it.
 
 This starts a run on the example. The server passes the example's input fields
 to the agent and keeps the whole example for the metric. If you give a
@@ -81,8 +87,8 @@ such a run as one with no trained turns: it keeps its place and score in its
 group and carries no gradient. The Ax servers return one when their run
 function returns before calling the model.
 
-When every slot is in use, a server answers 503 `no_capacity` at once (the
-Ax servers do). A server may instead hold the reset until a slot frees, and
+By default a full server answers 503 `no_capacity` immediately. A configured
+bounded queue may instead hold the reset until a slot frees and
 answer 503 if none frees within its timeout. Either way a client should keep
 at most `capacity` episodes open at once: a client that opens a batch of
 episodes before stepping any of them would otherwise wait on a slot it holds
@@ -91,7 +97,7 @@ itself. Ax's `lockstep_rollouts` keeps its waves within the capacity.
 ## `GET /step/examples` (revision 2, optional)
 
 ```json
-{"examples": [{"question": "...", "answer": "..."}]}
+{"examples": [{"task": "invoice-12"}]}
 ```
 
 The examples the server offers to train on, each one a valid `example` for
@@ -100,12 +106,11 @@ does a revision-1 server. In Python, `RemoteAgent.examples()` returns them.
 
 ## Seeded environment hosts
 
-[Environment hosts](ENVIRONMENTS.md) use revision 2 without changing the wire format.
+[Environment hosts](ENVIRONMENTS.md) serve one split at a time. The default is training.
 The examples endpoint lists training descriptors such as
 `{"split":"train","seed":0,"difficulty":1}`. Reset accepts only configured
-training seeds and bounded positive difficulty. A request outside this set
-fails the episode before the world is allocated. Validation and test
-descriptors stay with the evaluator. The host creates the reference privately.
+seeds and bounded positive difficulty. A request outside this set fails before allocation.
+Use a separate, access-controlled evaluation host for validation or test. These splits require the exact configured difficulty. The host creates the reference privately.
 
 A completed result includes finite `score`, boolean `passed`, named boolean
 `checks` and `objectives` with direction, value and scale. Only the prediction
@@ -204,6 +209,8 @@ A result:
 
 | Code | Error | Meaning | What a trainer does |
 | :--- | :--- | :--- | :--- |
+| 400 | `invalid_example` | The host rejected the example or split. | Choose an advertised descriptor. |
+| 400 | `invalid_candidate` | The candidate is unknown or malformed. | Consult `/step/info`. |
 | 400 | `invalid_body` | The body is not the JSON this call takes. | Fix the request. |
 | 404 | `not_found` | There is no such path. | Fix the URL. |
 | 409 | `nothing_awaiting` | The episode exists but is not waiting for a completion, for example because of a duplicate or late step. | Do not resend. The response to the earlier step is the one that counts. |
@@ -241,6 +248,23 @@ Rust as `StepOptions::with_run_fn`:
 | `features` | The client features prompts are rendered for. Default: no native functions, no streaming. |
 | `examples` | What `GET /step/examples` serves. |
 | `capacity`, `timeout`, `error_score`, `forward_options` | As above. |
+
+## Admission and shutdown
+
+Use one admission controller. For a server-owned pool set a positive capacity. Add a finite queue size to wait in arrival order. A full queue or expired wait returns `503 no_capacity`. If a separate pool already provides bounded, cancelable waiting, leave the local capacity and queue at zero and set only physical capacity. The external pool must enforce that limit. Admission lasts through teardown, so DELETE may return before the next slot opens.
+
+| Host | Queue bound and wait limit | External pool size | Cancel and join callbacks |
+| --- | --- | --- | --- |
+| Go | `QueueSize`, `QueueTimeout` | `PhysicalCapacity` | `Shutdown(ctx)` |
+| TypeScript | `queueSize`, `queueTimeoutMs` | `physicalCapacity` | `await shutdown(signal)` |
+| Python | `queue_size`, `queue_timeout` in seconds | `physical_capacity` | `shutdown(timeout)` |
+| Java | `queue(size, duration)` | `physicalCapacity(size)` | `shutdown(duration)` |
+| C++ | `queue_size`, `queue_timeout` | `physical_capacity` | `shutdown(milliseconds)` |
+| Rust | `queue_size`, `queue_timeout` | `physical_capacity` | `shutdown(duration)` |
+
+In Go a canceled HTTP request interrupts a pending reset or step. After a successful observation, the episode lives across requests until completion, DELETE, idle reaping or shutdown. TypeScript hosts can pass a request `signal` that aborts on premature disconnect. For portable cancellation use DELETE once the ID is known and run the idle reaper. A transport without disconnect notification relies on timeouts before the first observation.
+
+Stop accepting requests and call the joining shutdown method **before** closing a shared pool. If it times out, leave the pool alive and wait again. Shutdown cannot forcibly stop user code. Go `Close` requests cancellation without waiting. A Go teardown receives a context independent of the canceled episode, so give blocking cleanup its own deadline. Stop the HTTP listener separately when your host owns it.
 
 ## Keep the prompts the same
 

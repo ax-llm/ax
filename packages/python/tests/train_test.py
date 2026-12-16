@@ -757,6 +757,54 @@ class EnvironmentTest(unittest.TestCase):
                       objectives=lambda turns, **_: {"turns": minimize(len(turns))})
         return environment(**{**kwargs, **options})
 
+    def test_reward_is_independent_of_sft_and_gepa(self):
+        from axllm.train import Verdict, grade
+        for value in [False, float("nan"), float("inf"), -float("inf")]:
+            with self.assertRaises(ValueError):
+                grade({"ok": True}, reward=value)
+        for value in [0, -2, .3, .75, 2]:
+            env = self.make(verify=lambda prediction, **_: Verdict({"ok": prediction["answer"] == 5},
+                            reward=value, info={"kind": "test"}), counts={"validation": 1})
+            self.assertEqual(len(env.examples("validation")), 1)
+            def wrong(obs):
+                return "Answer: 4"
+            run = rollout(env, env.examples()[0], policy=wrong)
+            self.assertEqual((run.score, run.info["passed"], run.info["kind"]), (value, False, "test"))
+            self.assertFalse(sft_records([run], min_score=None))
+            self.assertEqual(len(env.collect(lambda obs: "Answer: 5")), 3)
+            self.assertAlmostEqual(env.optimize(None, policy=wrong, numTrials=0)["baselineScore"], value)
+
+    def test_unscored_lifecycle_failures_stop_all_evaluation_paths(self):
+        def broken(*args, **kwargs):
+            raise RuntimeError("unavailable")
+
+        for stage in ["setup", "reset", "generate_task", "program", "verify", "objectives", "teardown"]:
+            env = self.make(**{stage: broken})
+            answer = lambda obs: "Answer: 5"
+            for operation in [lambda: env.compare({"base": answer}), lambda: env.collect(answer),
+                              lambda: env.optimize(None, policy=answer, numTrials=0),
+                              lambda: rollout_groups(env, env.examples(), policy=answer, n=2)]:
+                with self.subTest(stage=stage), self.assertRaisesRegex(RuntimeError, "unavailable"):
+                    operation()
+
+    def test_custom_reward_in_groups_and_checkpoint_pairs(self):
+        from axllm.train import Verdict
+        def verify(prediction, expected, world, **_):
+            exact = prediction["answer"] == expected
+            return Verdict({"amount": exact, "clean": world["writes"] == 0}, .75 if exact else .3)
+
+        env = self.make(verify=verify)
+        answers = iter(["Answer: 5", "Answer: 4"])
+        group, = rollout_groups(env, env.examples()[:1], policy=lambda obs: next(answers), n=2)
+        self.assertAlmostEqual(group.advantages[0], .225)
+        self.assertAlmostEqual(group.advantages[1], -.225)
+        self.assertEqual(len(sft_records(group.runs)), 1)
+        report = env.compare({"base": lambda o: "Answer: 4", "fixed": lambda o: "Answer: 5"},
+                             metrics={"turns": lambda run: len(run.turns)}, concurrency=2)["fixed"]
+        self.assertEqual(report["metrics"]["turns"], 1)
+        self.assertEqual((report["paired_cases"], report["improvements"], report["wins"]), (3, 3, 3))
+        self.assertIsNone(report["prompt_tokens"])
+
     def test_parallel_worlds_and_seeded_paired_comparisons(self):
         closed = []
         env = self.make(teardown=closed.append)

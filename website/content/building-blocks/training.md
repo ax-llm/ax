@@ -60,6 +60,8 @@ guide:
 ---
 Start with [instruction optimization](/building-blocks/optimization/). GEPA can improve the instructions while keeping the model fixed. If mistakes persist, use the same grader to test a change to the model’s weights.
 
+An agent can get part of a job right. Give it credit for spotting a damaged item while still requiring the correct refund before you teach another model to copy its work. If every attempt earns the same score, GRPO has no reason to prefer one over another.
+
 A larger model can also demonstrate the task for a smaller one. This is a form of [distillation](https://arxiv.org/abs/1503.02531). Check those demonstrations against reviewed answers before teaching from them.
 
 Follow the [Python training walkthrough](/python/training/tinker/) to set up Tinker, or [compare training engines](/python/training/engines/) for local and hosted runs.

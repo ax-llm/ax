@@ -33,7 +33,7 @@ namespace axllm::train {
 // The protocol StepServer speaks.
 inline constexpr const char* PROTOCOL = "ax-step/1";
 // The protocol revision StepServer speaks (revision in GET /step/info).
-inline constexpr int REVISION = 2;
+inline constexpr int REVISION = 3;
 
 // What a run function returns.
 struct StepResult {
@@ -83,6 +83,12 @@ struct StepOptions {
   std::chrono::milliseconds timeout{std::chrono::minutes(5)};
   // Caps open episodes; 0 for no limit.
   int capacity = 0;
+  int physical_capacity = 0;
+  std::size_t queue_size = 0;
+  std::chrono::milliseconds queue_timeout{0};
+  Value metadata = Value::object();
+  std::function<std::pair<Value,Value>(const Value&)> prepare;
+  std::map<std::string,decltype(run)> candidates;
 };
 
 // A response: the HTTP status and the JSON body.
@@ -108,6 +114,7 @@ class StepServer {
   int reap();
   // Abandons every open episode.
   void close();
+  bool shutdown(std::chrono::milliseconds timeout);
   // Serves this server at host:port (port 0 picks one) with a thread per
   // connection, and reaps idle episodes every second. Returns the base URL.
   std::string start(const std::string& host, int port);

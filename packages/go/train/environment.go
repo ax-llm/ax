@@ -5,10 +5,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"math"
 	"slices"
 	"strings"
+	"sync"
 
 	ax "github.com/ax-llm/ax/packages/go"
 )
@@ -57,6 +59,8 @@ func Minimize(value, scale float64) Objective { return Objective{"min", value, s
 func Maximize(value, scale float64) Objective { return Objective{"max", value, scale} }
 
 type Verdict struct {
+	// Reward overrides the default scalar only. Nil keeps correctness-gated utility.
+	Reward     *float64
 	Checks     map[string]bool
 	Objectives map[string]Objective
 	// Info carries optional domain metadata alongside the checks.
@@ -94,6 +98,12 @@ func Grade(prediction ax.Value, v Verdict) (StepResult, error) {
 	if !pass {
 		score = 0
 	}
+	if v.Reward != nil {
+		score = *v.Reward
+		if math.IsNaN(score) || math.IsInf(score, 0) {
+			return StepResult{}, errors.New("reward must be finite")
+		}
+	}
 	info := map[string]any{}
 	maps.Copy(info, v.Info)
 	info["passed"] = pass
@@ -112,13 +122,15 @@ type Task struct {
 // Program binds an agent to it. Policy optionally replaces forward for custom harnesses.
 type Environment[W any] struct {
 	Seed, Count, Difficulty uint32
-	Setup                  func(context.Context, Scenario) (W, error)
-	Reset                  func(context.Context, W, Scenario) error
-	GenerateTask           func(context.Context, W, Scenario) (Task, error)
-	Program                func(W) *ax.AxAgent
-	Policy                 func(context.Context, W, *ax.AxAgent, ax.AIClient, map[string]ax.Value, map[string]ax.Value) (ax.Value, error)
-	Verify                 func(context.Context, W, Task, ax.Value, []map[string]ax.Value) (Verdict, error)
-	Teardown               func(context.Context, W) error
+	// Counts overrides Count for individual splits.
+	Counts       map[string]uint32
+	Setup        func(context.Context, Scenario) (W, error)
+	Reset        func(context.Context, W, Scenario) error
+	GenerateTask func(context.Context, W, Scenario) (Task, error)
+	Program      func(W) *ax.AxAgent
+	Policy       func(context.Context, W, *ax.AxAgent, ax.AIClient, map[string]ax.Value, map[string]ax.Value) (ax.Value, error)
+	Verify       func(context.Context, W, Task, ax.Value, []map[string]ax.Value) (Verdict, error)
+	Teardown     func(context.Context, W) error
 }
 
 func (e Environment[W]) bounds(split string) (uint32, uint32, uint32, error) {
@@ -126,6 +138,12 @@ func (e Environment[W]) bounds(split string) (uint32, uint32, uint32, error) {
 	count, d := e.Count, e.Difficulty
 	if count == 0 {
 		count = 8
+	}
+	if n, ok := e.Counts[split]; ok {
+		if n == 0 {
+			return 0, 0, 0, errors.New("split count must be positive")
+		}
+		count = n
 	}
 	if d == 0 {
 		d = 1
@@ -168,6 +186,9 @@ func (e Environment[W]) withTask(ctx context.Context, s Scenario, fn func(W, Tas
 	if err != nil {
 		return err
 	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	return fn(w, task)
 }
 
@@ -189,9 +210,12 @@ func (e Environment[W]) play(ctx context.Context, client ax.AIClient, example, o
 		}
 		opts := map[string]ax.Value{}
 		maps.Copy(opts, options)
+		var recordMu sync.Mutex
 		turns := []map[string]ax.Value{}
 		record, _ := opts["onTurnRecord"].(ax.AxTurnRecordFn)
 		opts["onTurnRecord"] = ax.AxTurnRecordFn(func(turn map[string]ax.Value) error {
+			recordMu.Lock()
+			defer recordMu.Unlock()
 			turns = append(turns, turn)
 			if record != nil {
 				return record(turn)
@@ -206,7 +230,17 @@ func (e Environment[W]) play(ctx context.Context, client ax.AIClient, example, o
 			if a == nil {
 				return errors.New("optimization requires a fresh program")
 			}
-			a.ApplyOptimizedComponents(candidate)
+			before := instructions(a)
+			if err := apply(a, candidate); err != nil {
+				return err
+			}
+			changed := instructions(a)
+			for key, value := range changed {
+				if before[key] == value {
+					delete(changed, key)
+				}
+			}
+			ctx = context.WithValue(ctx, instructionKey{}, changed)
 		}
 		var pred ax.Value
 		var err error
@@ -220,7 +254,13 @@ func (e Environment[W]) play(ctx context.Context, client ax.AIClient, example, o
 		if err != nil {
 			return err
 		}
-		v, err := e.Verify(ctx, w, t, pred, turns)
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		recordMu.Lock()
+		snapshot := slices.Clone(turns)
+		recordMu.Unlock()
+		v, err := e.Verify(ctx, w, t, pred, snapshot)
 		if err != nil {
 			return err
 		}
@@ -230,12 +270,77 @@ func (e Environment[W]) play(ctx context.Context, client ax.AIClient, example, o
 	if err != nil {
 		return StepResult{}, err
 	}
+	if err := ctx.Err(); err != nil {
+		return StepResult{}, err
+	}
 	return result, nil
 }
 
-// StepServer publishes only the configured training seeds. A zero limit uses the initial difficulty.
+type instructionKey struct{}
+
+// BindCandidate applies only changed instructions to a freshly built worker
+// inside a custom Policy. Its tools, permissions and other defaults stay local.
+func BindCandidate(ctx context.Context, worker *ax.AxAgent) error {
+	changes, _ := ctx.Value(instructionKey{}).(map[string]any)
+	if len(changes) == 0 {
+		return nil
+	}
+	return apply(worker, maps.Clone(changes))
+}
+
+func instructions(agent *ax.AxAgent) map[string]any {
+	out := map[string]any{}
+	items, _ := plain(agent.GetOptimizableComponents()).([]any)
+	for _, raw := range items {
+		m, _ := raw.(map[string]any)
+		if m["kind"] == "instruction" {
+			out[m["id"].(string)] = m["current"]
+		}
+	}
+	return out
+}
+
+// The AxAgent API raises incompatible artifact errors as panics.
+func apply(agent *ax.AxAgent, components map[string]any) (err error) {
+	defer func() {
+		if problem := recover(); problem != nil {
+			err = fmt.Errorf("invalid candidate: %v", problem)
+		}
+	}()
+	agent.ApplyOptimizedComponents(components)
+	return nil
+}
+
+func componentsFor(agent *ax.AxAgent, artifact ax.Value) (components map[string]any, err error) {
+	defer func() {
+		if problem := recover(); problem != nil {
+			err = fmt.Errorf("invalid artifact: %v", problem)
+		}
+	}()
+	var data []byte
+	if text, ok := artifact.(string); ok {
+		data = []byte(text)
+	} else if data, err = json.Marshal(artifact); err != nil {
+		return nil, err
+	}
+	agent.ApplyOptimization(string(data))
+	var parsed struct {
+		ComponentMap map[string]any `json:"componentMap"`
+	}
+	if err = json.Unmarshal(data, &parsed); err != nil {
+		return nil, err
+	}
+	return parsed.ComponentMap, nil
+}
+
+// StepServer serves one split, defaulting to train. Use a separate test host
+// for evaluation. Only names of registered artifacts cross the wire.
 func (e Environment[W]) StepServer(options StepOptions, maxDifficulty uint32) (*StepServer, error) {
-	first, count, d, err := e.bounds("train")
+	split := options.Split
+	if split == "" {
+		split = "train"
+	}
+	first, count, d, err := e.bounds(split)
 	if err != nil {
 		return nil, err
 	}
@@ -245,14 +350,50 @@ func (e Environment[W]) StepServer(options StepOptions, maxDifficulty uint32) (*
 	if maxDifficulty < d {
 		return nil, errors.New("maxDifficulty below initial difficulty")
 	}
-	options.Examples = func() ([]map[string]any, error) { return e.Examples("train") }
-	options.Run = func(ctx context.Context, client ax.AIClient, example, opts map[string]ax.Value) (StepResult, error) {
-		s, err := ParseScenario(example)
-		if err != nil || s.Split != "train" || s.Seed < first || (s.Seed-first)/3 >= count || s.Difficulty > maxDifficulty {
-			return StepResult{}, errors.New("scenario outside training set")
-		}
-		return e.Run(ctx, client, example, opts)
+	if len(options.Candidates) != 0 {
+		return nil, errors.New("environment candidates must be registered as artifacts")
 	}
+	validate := func(example map[string]any) error {
+		s, err := ParseScenario(example)
+		if err != nil || s.Split != split || s.Seed < first || (s.Seed-first)/3 >= count || s.Difficulty > maxDifficulty || (split != "train" && s.Difficulty != d) {
+			return errors.New("scenario outside served split")
+		}
+		return nil
+	}
+	prepare := options.Prepare
+	options.Prepare = func(ctx context.Context, ex map[string]any) (map[string]any, map[string]any, error) {
+		var meta map[string]any
+		if prepare != nil {
+			var err error
+			ex, meta, err = prepare(ctx, ex)
+			if err != nil {
+				return nil, nil, err
+			}
+		}
+		return ex, meta, validate(ex)
+	}
+	options.Examples = func() ([]map[string]any, error) { return e.Examples(split) }
+	runner := func(candidate map[string]any) RunFunc {
+		return func(ctx context.Context, client ax.AIClient, example, opts map[string]any) (StepResult, error) {
+			if err := validate(example); err != nil {
+				return StepResult{}, err
+			}
+			return e.play(ctx, client, example, opts, candidate, nil)
+		}
+	}
+	options.Run = runner(nil)
+	options.Candidates = map[string]RunFunc{}
+	for name, artifact := range options.Artifacts {
+		if options.Program == nil || e.Program == nil {
+			return nil, errors.New("artifacts require fresh contract and world programs")
+		}
+		m, err := componentsFor(options.Program(), artifact)
+		if err != nil {
+			return nil, err
+		}
+		options.Candidates[name] = runner(m)
+	}
+	options.Split, options.Artifacts = "", nil
 	return NewStepServer(options)
 }
 

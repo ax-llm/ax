@@ -16,6 +16,7 @@ import {
   AxEnvironmentError,
   type AxGrade,
   type AxObjective,
+  type AxVerdict,
   axGrade,
 } from './reward.js';
 
@@ -39,13 +40,16 @@ export type AxEnvironmentOptions<W, I, E, P> = {
   name: string;
   seed?: number;
   count?: number;
+  counts?: Partial<Record<AxScenario['split'], number>>;
   difficulty?: number;
   setup: (scenario: Readonly<AxScenario>) => MaybePromise<W>;
   reset?: (ctx: World<W>) => MaybePromise<void>;
   /** Bind already-constructed agent tools to this attempt, e.g. via async local storage. */
   withWorld?: (world: W, run: () => MaybePromise<P>) => MaybePromise<P>;
   generateTask: (ctx: World<W>) => MaybePromise<Task<I, E>>;
-  verify: (ctx: Outcome<W, I, E, P>) => MaybePromise<Record<string, boolean>>;
+  verify: (
+    ctx: Outcome<W, I, E, P>
+  ) => MaybePromise<Record<string, boolean> | AxVerdict>;
   objectives?: (
     ctx: Outcome<W, I, E, P>
   ) => MaybePromise<Record<string, AxObjective>>;
@@ -159,10 +163,16 @@ async function parallel<T, R>(
 
 /** Run the same task generator and verifier across evaluation, GEPA and training. */
 export class AxEnvironment<W, I, E, P> implements AxAgentEnvironment<I, P> {
+  // Scoped to each optimization dataset, invisible to policies and reflection.
+  private readonly references = new WeakMap<AxScenario, string | undefined>();
+
   constructor(private readonly config: AxEnvironmentOptions<W, I, E, P>) {}
 
   scenarios(split: AxScenario['split'] = 'train') {
-    return axScenarios(split, this.config);
+    return axScenarios(split, {
+      ...this.config,
+      count: this.config.counts?.[split] ?? this.config.count,
+    });
   }
 
   private async withTask<R>(
@@ -220,10 +230,15 @@ export class AxEnvironment<W, I, E, P> implements AxAgentEnvironment<I, P> {
       ),
     };
     const outcome = { ...ctx, prediction, turns, usage };
-    const checks = await this.config.verify(outcome);
+    const verified = await this.config.verify(outcome);
+    const verdict: AxVerdict =
+      typeof verified?.checks === 'object'
+        ? (verified as AxVerdict)
+        : { checks: verified as Record<string, boolean> };
     const objectives = await this.config.objectives?.(outcome);
     return {
-      ...axGrade(checks, objectives),
+      ...(verdict.info && { info: structuredClone(verdict.info) }),
+      ...axGrade(verdict.checks, objectives, verdict.reward),
       scenario: { seed, split, difficulty },
       prediction,
       turns,
@@ -275,6 +290,10 @@ export class AxEnvironment<W, I, E, P> implements AxAgentEnvironment<I, P> {
           Math.max(0, centre - margin),
           Math.min(1, centre + margin),
         ] as const,
+        pairedCases: runs.length,
+        improvements: runs.filter((r, i) => r.passed && !base[i]!.passed)
+          .length,
+        regressions: runs.filter((r, i) => !r.passed && base[i]!.passed).length,
         meanScore: runs.reduce((s, r) => s + r.score, 0) / runs.length,
         wins: deltas.filter((d) => d > 0).length,
         ties: deltas.filter((d) => d === 0).length,
@@ -347,12 +366,15 @@ export class AxEnvironment<W, I, E, P> implements AxAgentEnvironment<I, P> {
   async optimizationTasks() {
     const tasks = (split: AxScenario['split']) =>
       parallel(this.scenarios(split), 1, (scenario) =>
-        this.withTask(scenario, ({ input }) => ({
-          id: `${this.config.name}-${scenario.seed}`,
-          input,
-          criteria: this.config.name,
-          metadata: scenario,
-        }))
+        this.withTask(scenario, ({ input, expected }) => {
+          this.references.set(scenario, JSON.stringify(expected));
+          return {
+            id: `${this.config.name}-${scenario.seed}`,
+            input,
+            criteria: this.config.name,
+            metadata: scenario,
+          };
+        })
       );
     return {
       train: await tasks('train'),
@@ -369,16 +391,20 @@ export class AxEnvironment<W, I, E, P> implements AxAgentEnvironment<I, P> {
   ) {
     let prediction: AxAgentEvalPrediction<P> | undefined;
     try {
-      const result = await this.run(
-        task.metadata as AxScenario,
-        async ({ input, onTurnRecord }) => {
-          if (JSON.stringify(task.input) !== JSON.stringify(input))
-            throw new AxEnvironmentError('Non-reproducible task');
+      const scenario = task.metadata as AxScenario;
+      const result = await this.withTask(scenario, (ctx) => {
+        if (
+          !this.references.has(scenario) ||
+          this.references.get(scenario) !== JSON.stringify(ctx.expected) ||
+          JSON.stringify(task.input) !== JSON.stringify(ctx.input)
+        )
+          throw new AxEnvironmentError('Non-reproducible task');
+        return this.play(ctx, async ({ input, onTurnRecord }) => {
           prediction = await forward(input, onTurnRecord);
           if (prediction.completionType !== 'final') throw new Clarification();
           return prediction.output;
-        }
-      );
+        });
+      });
       return { prediction: prediction!, score: result.score };
     } catch (error) {
       if (error instanceof Clarification && prediction)
@@ -389,14 +415,23 @@ export class AxEnvironment<W, I, E, P> implements AxAgentEnvironment<I, P> {
     }
   }
 
-  /** Serve training descriptors only. Held-out seeds and answers stay on the host. */
+  /** Serve one split, defaulting to training. Private references stay on the host. */
   stepServer(
-    options: Omit<AxStepServerOptions, 'metric' | 'run' | 'examples'> & {
+    options: Omit<
+      AxStepServerOptions,
+      'metric' | 'run' | 'examples' | 'candidates'
+    > & {
       bind?: (world: W) => AxStepServerAgent;
       maxDifficulty?: number;
+      split?: AxScenario['split'];
+      artifacts?: Record<
+        string,
+        { componentMap: Readonly<Record<string, string>> }
+      >;
     }
   ) {
-    const examples = this.scenarios();
+    const split = options.split ?? 'train';
+    const examples = this.scenarios(split);
     const allowed = new Set(examples.map((ex) => ex.seed));
     const limit = count(
       options.maxDifficulty ?? this.config.difficulty ?? 1,
@@ -404,58 +439,100 @@ export class AxEnvironment<W, I, E, P> implements AxAgentEnvironment<I, P> {
     );
     if (limit < examples[0]!.difficulty)
       throw new RangeError('maxDifficulty below starting level');
+    const prepare = (raw: Record<string, unknown>) => {
+      const { example, metadata } = options.prepare?.(raw) ?? { example: raw };
+      const scenario = validate(example);
+      if (
+        !allowed.has(scenario.seed) ||
+        scenario.difficulty > limit ||
+        (split !== 'train' && scenario.difficulty !== examples[0]!.difficulty)
+      )
+        throw new AxEnvironmentError('Scenario outside served split');
+      return { example: scenario, metadata };
+    };
+    const runner =
+      (
+        updates?: Readonly<Record<string, string>>
+      ): NonNullable<AxStepServerOptions['run']> =>
+      async (ai: AxAIService, example, forwardOptions) => {
+        const result = await this.run(
+          validate(example),
+          async ({ world, input, onTurnRecord }) => {
+            const agent = options.bind?.(world) ?? options.program();
+            if (updates) applyCandidate(agent, updates);
+            return (await agent.forward(ai, input as Record<string, unknown>, {
+              ...forwardOptions,
+              onTurnRecord: async (turn: AxTurnRecord) => {
+                await onTurnRecord(turn);
+                await (forwardOptions.onTurnRecord as AxTurnRecordCallback)(
+                  turn
+                );
+              },
+            })) as P;
+          }
+        );
+        const { prediction, score, passed, checks, objectives } = result;
+        return {
+          prediction,
+          score,
+          info: { ...result.info, passed, checks, objectives },
+        };
+      };
+    const candidates = Object.fromEntries(
+      Object.entries(options.artifacts ?? {}).map(([name, artifact]) => {
+        const updates = structuredClone(artifact.componentMap);
+        applyCandidate(options.program(), updates);
+        return [name, runner(updates)];
+      })
+    );
     return new AxStepServer({
       ...options,
       examples,
-      run: async (ai: AxAIService, example, forwardOptions) => {
-        const scenario = validate(example);
-        if (!allowed.has(scenario.seed) || scenario.difficulty > limit)
-          throw new AxEnvironmentError('Scenario outside training set');
-        try {
-          const result = await this.run(
-            scenario,
-            async ({ world, input, onTurnRecord }) => {
-              const agent = options.bind?.(world) ?? options.program();
-              try {
-                return (await agent.forward(
-                  ai,
-                  input as Record<string, unknown>,
-                  {
-                    ...forwardOptions,
-                    onTurnRecord: async (turn: AxTurnRecord) => {
-                      await onTurnRecord(turn);
-                      await (
-                        forwardOptions.onTurnRecord as AxTurnRecordCallback
-                      )(turn);
-                    },
-                  }
-                )) as P;
-              } catch (cause) {
-                throw new FailedForward(
-                  cause instanceof Error ? cause.message : String(cause),
-                  { cause }
-                );
-              }
-            }
-          );
-          const { prediction, score, passed, checks, objectives } = result;
-          return { prediction, score, info: { passed, checks, objectives } };
-        } catch (error) {
-          if (error instanceof FailedForward)
-            return {
-              prediction: null,
-              score: 0,
-              error: error.message || 'Agent failed',
-            };
-          throw error;
-        }
-      },
+      prepare,
+      candidates,
+      run: runner(),
     });
   }
 }
 
+function applyCandidate(
+  agent: AxStepServerAgent,
+  updates: Readonly<Record<string, string>>
+) {
+  const program = agent as AxStepServerAgent & {
+    getOptimizableComponents?: () => readonly {
+      key: string;
+      validate?: (value: string) => true | string;
+    }[];
+    applyOptimizedComponents?: (
+      components: Readonly<Record<string, string>>
+    ) => void;
+  };
+  const available = new Map(
+    program.getOptimizableComponents?.().map((c) => [c.key, c])
+  );
+  if (
+    !updates ||
+    typeof updates !== 'object' ||
+    Array.isArray(updates) ||
+    !program.applyOptimizedComponents
+  )
+    throw new AxEnvironmentError(
+      'Expected an optimizable program and component map'
+    );
+  for (const [key, value] of Object.entries(updates)) {
+    const component = available.get(key);
+    if (
+      !component ||
+      typeof value !== 'string' ||
+      (component.validate && component.validate(value) !== true)
+    )
+      throw new AxEnvironmentError('Incompatible optimization component');
+  }
+  program.applyOptimizedComponents({ ...updates });
+}
+
 class Clarification extends Error {}
-class FailedForward extends Error {}
 
 export function environment<W, I, E, P = E>(
   config: AxEnvironmentOptions<W, I, E, P>

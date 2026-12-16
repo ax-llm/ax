@@ -187,7 +187,7 @@ _default_reply_of = reply_of
 
 @dataclass
 class TrainResult:
-    """What a training loop did: one metrics dict per optimizer step.
+    """What a training loop did: one metrics dict per completed batch.
 
     ``checkpoint`` is the ``tinker://`` path of the weights saved at the end
     when the loop was given ``save_as``; pass it to :func:`ai_from_checkpoint`.
@@ -195,6 +195,27 @@ class TrainResult:
 
     steps: list[dict[str, Any]] = field(default_factory=list)
     checkpoint: str | None = None
+
+    def report(self, *, rates: tuple[float, float] | None = None) -> dict:
+        """Sum completed batches, including partial epochs. Rates are per million sampled tokens."""
+        keys = ("groups", "groups_solved", "groups_mixed", "groups_unsolved", "groups_error",
+                "groups_flat", "groups_identical", "groups_skipped", "effective_groups", "runs",
+                "run_errors", "invalid_trajectories", "useful_trajectories", "trained_turns",
+                "signal_turns", "datums", "tokens", "prompt_tokens", "sampled_tokens", "loss_tokens",
+                "optimizer_updates", "signal_updates")
+        totals = {key: sum(step.get(key, 0) for step in self.steps) for key in keys}
+        sampled = totals["sampled_tokens"]
+        cost = None
+        if rates is not None:
+            if len(rates) != 2 or any(type(x) not in (int, float) or not math.isfinite(x) or x < 0 for x in rates):
+                raise ValueError("provide nonnegative prompt and completion rates per million tokens")
+            if any("sampled_tokens" in step for step in self.steps):
+                cost = (rates[0] * totals["prompt_tokens"] + rates[1] * sampled) / 1_000_000
+        useful = totals["useful_trajectories"]
+        return {**totals, "sampling_cost": cost,
+                "cost_per_useful_trajectory": cost / useful if cost is not None and useful else None,
+                "token_coverage": totals["loss_tokens"] / sampled if sampled else None,
+                "status": "updated" if totals["signal_updates"] else "zero meaningful updates"}
 
 
 class TinkerPolicy:
@@ -507,7 +528,8 @@ def sft_train(training_client: Any, rows: Sequence[Mapping[str, Any]], renderer:
                 "learning_rate": learning_rate,
                 "train_mean_nll": compute_mean_nll(logprobs, weights),
             }
-            metrics.update(_engine_metrics(backward, optim))
+            metrics = {**_engine_metrics(backward, optim), **metrics,
+                       "optimizer_updates": 1, "signal_updates": int(metrics["loss_tokens"] > 0)}
             result.steps.append(metrics)
             if on_step is not None:
                 on_step(metrics)
@@ -699,15 +721,25 @@ def grpo_train(training_client: Any, program: Any, examples: Sequence[Mapping[st
         data: list[tinker.Datum] = []
         skipped = trained_turns = signal_turns = 0
         runs = [run for group in groups for run in group.runs]
-        for group in groups:
+        useful = effective = loss_tokens = 0
+        for group, report in zip(groups, reports):
             trained_turns += sum(len(run.trained_turns) for run in group.runs)
-            if len(set(group.scores)) == 1:
+            if report["flat"] or report["errors"]:
                 skipped += 1
                 continue
+            before = useful
             for run, advantage in zip(group.runs, group.advantages):
-                if advantage != 0:
+                if not advantage:
+                    continue
+                datums = run_datums(run, advantage)
+                weighted = sum(sum(v != 0 for v in d.loss_fn_inputs["advantages"].tolist()) for d in datums)
+                if weighted:
+                    useful += 1
+                    loss_tokens += weighted
                     signal_turns += len(run.trained_turns)
-                data.extend(run_datums(run, advantage))
+                    data.extend(datums)
+            effective += int(useful > before)
+            skipped += int(useful == before)
         # Every stage call the policy sampled, trained or not.
         completions = [turn.completion for run in runs for turn in run.turns if turn.completion]
         metrics: dict[str, Any] = {
@@ -717,6 +749,11 @@ def grpo_train(training_client: Any, program: Any, examples: Sequence[Mapping[st
             "mean_score": sum(run.score for run in runs) / len(runs),
             "run_errors": sum(1 for run in runs if run.error is not None),
             "groups_skipped": skipped,
+            "groups_flat": sum(r["flat"] for r in reports),
+            "invalid_trajectories": sum(r.error is not None or not r.trained_turns for r in runs),
+            "effective_groups": effective, "useful_trajectories": useful,
+            "signal_turns": signal_turns, "loss_tokens": loss_tokens,
+            "optimizer_updates": 0, "signal_updates": 0,
             "groups_identical": sum(r["identical"] for r in reports),
             **{f"groups_{status}": sum(r["status"] == status for r in reports)
                for status in ("solved", "unsolved", "mixed", "error")},
@@ -731,7 +768,8 @@ def grpo_train(training_client: Any, program: Any, examples: Sequence[Mapping[st
         if data:
             backward, optim = _step(client, [_without_mask(datum) for datum in data], loss_fn, learning_rate,
                                     loss_fn_config, timeout)
-            metrics.update(_engine_metrics(backward, optim))
+            metrics = {**_engine_metrics(backward, optim), **metrics,
+                       "optimizer_updates": 1, "signal_updates": int(loss_tokens > 0)}
         result.steps.append(metrics)
         if on_step is not None:
             on_step(metrics)

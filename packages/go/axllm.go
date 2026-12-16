@@ -84765,6 +84765,49 @@ func _agent_entry_is_error(args ...Value) (Value, error) {
 	return v_is_error, nil
 }
 
+func _agent_observation_preview(args ...Value) (Value, error) {
+	axirCoverageMark("_agent_observation_preview")
+	var v_text Value
+	var v_budget Value
+	var v_tail_chars Value
+	var v_available Value
+	var v_head Value
+	var v_head_end Value
+	var v_length Value
+	var v_preview Value
+	var v_tail Value
+	var v_tail_start Value
+	var v_too_long Value
+	if len(args) > 0 { v_text = args[0] }
+	_ = v_text
+	if len(args) > 1 { v_budget = args[1] }
+	_ = v_budget
+	if len(args) > 2 { v_tail_chars = args[2] }
+	_ = v_tail_chars
+	_ = v_available
+	_ = v_head
+	_ = v_head_end
+	_ = v_length
+	_ = v_preview
+	_ = v_tail
+	_ = v_tail_start
+	_ = v_too_long
+	v_length = _core_len(v_text)
+	v_too_long = _core_gt(v_length, v_budget)
+	if coreTruthy(v_too_long) {
+		v_available = _core_add(v_budget, -26)
+		v_head_end = _core_add(v_available, v_tail_chars)
+		v_tail_start = _core_add(v_length, v_tail_chars)
+		v_head = _core_string_slice(v_text, 0, v_head_end)
+		v_tail = _core_string_slice(v_text, v_tail_start, v_length)
+		v_preview = _core_string_format("{} [... middle omitted ...] {}", v_head, v_tail)
+		return v_preview, nil
+	} else {
+	// empty
+	}
+	return v_text, nil
+}
+
 func _agent_entry_summary(args ...Value) (Value, error) {
 	axirCoverageMark("_agent_entry_summary")
 	var v_entry Value
@@ -84824,7 +84867,7 @@ func _agent_entry_summary(args ...Value) (Value, error) {
 	}
 	v_kind = coreGet(v_entry, "kind", "result")
 	v_output = coreGet(v_entry, "output", "")
-	v_preview = _core_string_slice(v_output, 0, 180)
+	{ v, err := _agent_observation_preview(v_output, 180, -77); if err != nil { return nil, err }; v_preview = v }
 	v_text = _core_string_format("{} turn result: {}", v_kind, v_preview)
 	{ v, err := _agent_entry_is_error(v_entry); if err != nil { return nil, err }; v_is_error = v }
 	if coreTruthy(v_is_error) {
@@ -85026,7 +85069,7 @@ func _agent_distill_structured_action_output(args ...Value) (Value, error) {
 	v_long_output = _core_gt(v_output_len, 220)
 	v_json_distill = _core_and(v_looks_json_array, v_long_output)
 	if coreTruthy(v_json_distill) {
-		v_preview = _core_string_slice(v_output, 0, 180)
+		{ v, err := _agent_observation_preview(v_output, 180, -77); if err != nil { return nil, err }; v_preview = v }
 		v_out_json = _core_string_format("[DISTILLED:json]: array\nPreview: {}", v_preview)
 		return v_out_json, nil
 	} else {
@@ -85329,7 +85372,7 @@ func _agent_render_compact_action_entry(args ...Value) (Value, error) {
 	{ v, err := _agent_entry_callables_text(v_entry); if err != nil { return nil, err }; v_callables = v }
 	{ v, err := _agent_distill_structured_action_output(v_output); if err != nil { return nil, err }; v_distilled = v }
 	v_has_distilled = _core_ne(v_distilled, "")
-	v_preview = _core_string_slice(v_output, 0, 180)
+	{ v, err := _agent_observation_preview(v_output, 180, -77); if err != nil { return nil, err }; v_preview = v }
 	if coreTruthy(v_has_distilled) {
 		v_preview = v_distilled
 	} else {
@@ -85428,7 +85471,7 @@ func _agent_fallback_checkpoint_summary(args ...Value) (Value, error) {
 			v_kind = coreGet(v_entry, "kind", "result")
 			v_objective = v_kind
 			v_output = coreGet(v_entry, "output", "")
-			v_preview = _core_string_slice(v_output, 0, 200)
+			{ v, err := _agent_observation_preview(v_output, 200, -87); if err != nil { return nil, err }; v_preview = v }
 			v_line = _core_string_format("Turn {}: {}", v_turn, v_preview)
 			v_evidence = coreAppend(v_evidence, v_line)
 			v_state_delta = coreGet(v_entry, "stateDelta", "")
@@ -86182,7 +86225,7 @@ func _agent_working_code_state(args ...Value) (Value, error) {
 				{ v, err := _agent_entry_callables_text(v_entry2); if err != nil { return nil, err }; v_callables = v }
 				v_state_delta = coreGet(v_entry2, "stateDelta", "none")
 				v_output = coreGet(v_entry2, "output", "(no output)")
-				v_output_preview = _core_string_slice(v_output, 0, 800)
+				{ v, err := _agent_observation_preview(v_output, 800, -300); if err != nil { return nil, err }; v_output_preview = v }
 				v_block_head = _core_string_format("Code:\n{}\nProduced: {}\nRead: {}", v_code, v_produced_text, v_read_text)
 				v_block_tail = _core_string_format("\nDirect callables: {}\nState delta: {}\nOutput: {}", v_callables, v_state_delta, v_output_preview)
 				v_block = _core_add(v_block_head, v_block_tail)

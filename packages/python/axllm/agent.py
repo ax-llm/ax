@@ -5598,6 +5598,23 @@ def _agent_entry_is_error(entry: Any) -> bool:
     return is_error
 
 
+def _agent_observation_preview(text: str, budget: int, tail_chars: int) -> str:
+    _core_coverage_mark("_agent_observation_preview")
+    length = _core_len(text)
+    too_long = _core_gt(length, budget)
+    if too_long:
+        available = _core_add(budget, -26)
+        head_end = _core_add(available, tail_chars)
+        tail_start = _core_add(length, tail_chars)
+        head = _core_string_slice(text, 0, head_end)
+        tail = _core_string_slice(text, tail_start, length)
+        preview = _core_string_format("{} [... middle omitted ...] {}", head, tail)
+        return preview
+    else:
+        pass
+    return text
+
+
 def _agent_entry_summary(entry: Any, fallback_turn: Any) -> str:
     _core_coverage_mark("_agent_entry_summary")
     tombstone = _core_get(entry, "tombstone", "")
@@ -5622,7 +5639,7 @@ def _agent_entry_summary(entry: Any, fallback_turn: Any) -> str:
         pass
     kind = _core_get(entry, "kind", "result")
     output = _core_get(entry, "output", "")
-    preview = _core_string_slice(output, 0, 180)
+    preview = _agent_observation_preview(output, 180, -77)
     text = _core_string_format("{} turn result: {}", kind, preview)
     is_error = _agent_entry_is_error(entry)
     if is_error:
@@ -5720,7 +5737,7 @@ def _agent_distill_structured_action_output(output: str) -> str:
     long_output = _core_gt(output_len, 220)
     json_distill = _core_and(looks_json_array, long_output)
     if json_distill:
-        preview = _core_string_slice(output, 0, 180)
+        preview = _agent_observation_preview(output, 180, -77)
         out_json = _core_string_format("[DISTILLED:json]: array\nPreview: {}", preview)
         return out_json
     else:
@@ -5862,7 +5879,7 @@ def _agent_render_compact_action_entry(entry: Any, turn: Any, reason: str) -> st
     callables = _agent_entry_callables_text(entry)
     distilled = _agent_distill_structured_action_output(output)
     has_distilled = _core_ne(distilled, "")
-    preview = _core_string_slice(output, 0, 180)
+    preview = _agent_observation_preview(output, 180, -77)
     if has_distilled:
         preview = distilled
     else:
@@ -5888,7 +5905,7 @@ def _agent_fallback_checkpoint_summary(entries: Any, turns: Any) -> str:
             kind = _core_get(entry, "kind", "result")
             objective = kind
             output = _core_get(entry, "output", "")
-            preview = _core_string_slice(output, 0, 200)
+            preview = _agent_observation_preview(output, 200, -87)
             line = _core_string_format("Turn {}: {}", turn, preview)
             evidence.append(line)
             state_delta = _core_get(entry, "stateDelta", "")
@@ -6250,7 +6267,7 @@ def _agent_working_code_state(entries: Any, turns: Any) -> Any:
                 callables = _agent_entry_callables_text(entry2)
                 state_delta = _core_get(entry2, "stateDelta", "none")
                 output = _core_get(entry2, "output", "(no output)")
-                output_preview = _core_string_slice(output, 0, 800)
+                output_preview = _agent_observation_preview(output, 800, -300)
                 block_head = _core_string_format("Code:\n{}\nProduced: {}\nRead: {}", code, produced_text, read_text)
                 block_tail = _core_string_format("\nDirect callables: {}\nState delta: {}\nOutput: {}", callables, state_delta, output_preview)
                 block = _core_add(block_head, block_tail)

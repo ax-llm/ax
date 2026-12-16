@@ -30,6 +30,12 @@ The *policy* is the model being trained: a function from an observation (the
 exact prompt, the stage, the turn) to a reply. A *support* model answers the
 stages you do not train — for an agent, often the distiller and responder.
 
+## Did the model have anything to learn?
+
+Imagine four attempts at the same invoice. If every answer earns 0.3, the trainer has no better attempt to favor. Check the verifier and try easier cases if the model never succeeds. If every attempt earns full credit, try harder ones.
+
+With the Tinker SDK, call `result.report()`. Look at `groups_flat`, `useful_trajectories` and `signal_updates`. These tell you how often the model had a choice between better and worse answers and whether useful training data reached the optimizer. Compare checkpoints on fresh cases to find out whether the model improved.
+
 ## Tinker
 
 The [Tinker walkthrough](/{{languageId}}/training/tinker/) covers the SDK loops

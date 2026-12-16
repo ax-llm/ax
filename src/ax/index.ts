@@ -1476,6 +1476,7 @@ import {
   AxEnvironmentError,
   type AxGrade,
   type AxObjective,
+  type AxVerdict,
   axGrade,
   maximize,
   minimize,
@@ -2497,6 +2498,7 @@ export type {
   AxUsageContext,
   AxUsageEvent,
   AxUsageObserver,
+  AxVerdict,
   AxWorkerRuntimeConfig,
 };
 // Value exports

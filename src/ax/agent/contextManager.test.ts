@@ -1924,3 +1924,22 @@ Initialized binding: chosen`,
     buildActionLogWithPolicy([oldest, recent], { actionReplay: 'full' })
   ).toContain(oldest.output);
 });
+
+it('preserves the recovery tail within the working output budget', () => {
+  const output = JSON.stringify({
+    page: { items: ['a'.repeat(20000)], nextCursor: 'page-9842' },
+    notice: 'Read another page',
+  });
+  const show = (value: string) =>
+    extractWorkingCodeState([
+      makeSuccessEntry(1, 'const page = await search()', value),
+    ]).split('Output: ')[1]!;
+  const first = show(output);
+  for (const preview of [first, show('x'.repeat(20000) + first)]) {
+    expect(preview.length).toBeLessThanOrEqual(800);
+    expect(preview).toContain('omitted');
+    expect(preview).toContain('page-9842');
+    expect(preview).toContain('Read another page');
+  }
+  expect(show('ok')).toBe('ok');
+});

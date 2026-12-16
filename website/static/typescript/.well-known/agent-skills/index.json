@@ -6,7 +6,7 @@
       "type": "archive",
       "description": "Build or debug TypeScript LLM applications with @ax-llm/ax. Use for Ax providers, structured generation, signatures, agents and tools, memory, MCP, workflows, audio, and optimization.",
       "url": "ax-llm/skill.tar.gz",
-      "digest": "sha256:12c1473a8abd28c0aa43135fcf1c0499e746e8995d002dae65a5fd18054d38f7"
+      "digest": "sha256:70cfcf95302e0817499418c7576d98d8d87dd17e19f98e36f0b3575e5896c23e"
     },
     {
       "name": "ax-ai",
@@ -62,7 +62,7 @@
       "type": "skill-md",
       "description": "This skill helps an LLM generate correct core AxAgent code using @ax-llm/ax. Use when the user asks about agent(), child agents, namespaced functions, discovery mode, clarification, bubbleErrors, host-side final/clarification protocol, or ordinary agent runtime behavior. For MCP clients, native runtime modules, subscriptions, tasks, or authentication use ax-mcp alongside this skill. For RLM/code-runtime work use ax-agent-rlm; for callbacks and telemetry use ax-agent-observability; for recall/memory/skill loading use ax-agent-memory-skills; for agent.optimize(...) use ax-agent-optimize.",
       "url": "ax-agent/SKILL.md",
-      "digest": "sha256:b87cccaf2c994d323116a40f74c29a9663d246a933f33e2509ecd883782f1336"
+      "digest": "sha256:477be69fa28a1e860471f68ec41acb691efca7e84fdcb7937fe759ae92ddf554"
     },
     {
       "name": "ax-agent-rlm",
@@ -111,7 +111,7 @@
       "type": "skill-md",
       "description": "This skill helps an LLM generate correct AxGEPA optimization code using @ax-llm/ax. Use when the user asks about AxGEPA, GEPA, Pareto optimization, multi-objective prompt tuning, reflective prompt evolution, validationExamples, maxMetricCalls, or optimizing a generator, flow, or agent tree.",
       "url": "ax-gepa/SKILL.md",
-      "digest": "sha256:14c1212e88af058edc49f2acc6c80074c40aa595b98b463094b24c2d83ad4ce7"
+      "digest": "sha256:18deefdce5eacf4bb7fb6a7bff27f53ec42f6d4c860f95372385babae87f6b50"
     },
     {
       "name": "ax-refine",
@@ -132,7 +132,7 @@
       "type": "skill-md",
       "description": "This skill helps an LLM generate correct model-training code around @ax-llm/ax programs. Use when the user asks about training or fine-tuning the model behind an agent, AxGen or AxFlow, reinforcement learning (RL, GRPO), SFT datasets, onTurnRecord / AxTurnRecord, getReplyContract, AxStepServer / ax-step/1 step servers, promptLayout 'append', the Python axllm.train package, Tinker, Tinker Serving, Inkling, TRL, or verl.",
       "url": "ax-train/SKILL.md",
-      "digest": "sha256:e4c1ca0c8e4c8b159ef4d09c4f184c0aea14123c8b850006c0a0b8ac66f612ad"
+      "digest": "sha256:0cccb90d1bae076865968c8c85a55e109073aba62a7042626cb2e145c7db3ad9"
     }
   ]
 }

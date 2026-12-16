@@ -19,6 +19,7 @@ The TypeScript and Go packages ship their own step servers.
 from __future__ import annotations
 
 import json
+import copy
 import threading
 import time
 import urllib.error
@@ -47,7 +48,7 @@ PROTOCOL = "ax-step/1"
 # The protocol's revision. 2 added finish_reason, extra result fields (run
 # info), GET /step/examples and the info's revision; a revision-1 client
 # still works against a revision-2 server.
-REVISION = 2
+REVISION = 3
 # The result fields a client reads; a result's other fields are run info.
 RESULT_FIELDS = frozenset(("episode_id", "done", "status", "score", "error", "prediction", "turns"))
 # How a completion ended: "length" when the engine cut it off at its token limit.
@@ -90,6 +91,16 @@ class RemoteAgent:
         self.url = url.rstrip("/")
         self.timeout = timeout
         self._info: dict[str, Any] | None = None
+
+    _candidate: str | None = None
+
+    def with_optimization(self, name: str) -> RemoteAgent:
+        """Return an independent view of a server-registered instruction candidate."""
+        if not isinstance(name, str) or not name or name not in (self.info().get("candidates") or []):
+            raise ValueError("expected an advertised step server candidate name")
+        view = copy.copy(self)
+        view._candidate = name
+        return view
 
     def _call(self, method: str, path: str, body: Mapping[str, Any] | None = None) -> dict[str, Any]:
         data = json.dumps(body).encode() if body is not None else None
@@ -165,7 +176,7 @@ class RemoteEpisode:
             self._observation = Observation(
                 identity=dict(raw.get("identity") or {}), messages=list(raw.get("messages") or []),
                 functions=raw.get("functions"), response_format=raw.get("response_format"),
-                episode_id=self.episode_id)
+                episode_id=self.episode_id, metadata=dict(raw.get("metadata") or {}))
             return self._observation
         self._finished = True
         sent = iter([completion for staged, completion in self._completions if staged])
@@ -186,6 +197,8 @@ class RemoteEpisode:
         if self.episode_id is not None:
             raise RuntimeError("an episode runs once; make a new one for another run")
         body: dict[str, Any] = {"example": self.example}
+        if self.agent._candidate is not None:
+            body["candidate"] = self.agent._candidate
         if self.run_id:
             body["run_id"] = self.run_id
         return self._handle(self.agent._call("POST", "/step/reset", body))
@@ -240,7 +253,8 @@ class StepServer:
                  stages: Iterable[str] | None = None, features: Mapping[str, Any] | None = None,
                  forward_options: Mapping[str, Any] | None = None, error_score: float = 0.0,
                  timeout: float = 300.0, capacity: int = 0, routes: Mapping[str, str] | None = None,
-                 run: RunFn | None = None, examples: Any = None):
+                 run: RunFn | None = None, examples: Any = None, candidates=None,
+                 prepare=None, metadata=None, physical_capacity=0, queue_size=0, queue_timeout=None):
         if hasattr(program, "forward"):
             raise TypeError("StepServer needs a function that returns a fresh agent: episodes run at once")
         if metric is None and run is None:
@@ -251,7 +265,19 @@ class StepServer:
         self.timeout, self.capacity = float(timeout), int(capacity)
         self.routes, self.run, self.examples = routes, run, examples
         self._open: dict[str, _Open] = {}
-        self._lock = threading.Lock()
+        self._lock = threading.Condition()
+        self._queue = []
+        self._running = set()
+        self._queue_size = int(queue_size)
+        self._queue_timeout = finite(queue_timeout if queue_timeout is not None else timeout)
+        if (min(capacity, queue_size, physical_capacity) < 0 or self._queue_timeout <= 0
+                or (physical_capacity and capacity) or (queue_size and not capacity)):
+            raise ValueError("invalid capacity or queue bounds")
+        self.physical_capacity = physical_capacity or capacity
+        self.prepare, self.metadata = prepare, copy.deepcopy(metadata or {})
+        self.candidates = dict(candidates or {})
+        if any(not isinstance(k, str) or not k.strip() or not callable(v) for k, v in self.candidates.items()):
+            raise ValueError("invalid step candidate")
         self._next = 0
         self._contracts: dict[str, Any] | None = None
         self._http: ThreadingHTTPServer | None = None
@@ -265,7 +291,9 @@ class StepServer:
             agent = self.program()
             self._contracts = {stage: agent.get_reply_contract(stage) for stage in ("executor", "distiller")}
         return 200, {"protocol": PROTOCOL, "revision": REVISION, "stages": list(self.stages),
-                     "capacity": self.capacity, "reply_contracts": self._contracts}
+                     "capacity": self.physical_capacity, "reply_contracts": self._contracts,
+                     "candidates": sorted(self.candidates), "metadata": self.metadata,
+                     "support": self.support is not None, "features": self.features or {"functions": False, "streaming": False}}
 
     def list_examples(self) -> tuple[int, dict[str, Any]]:
         examples = self.examples() if callable(self.examples) else self.examples
@@ -277,18 +305,47 @@ class StepServer:
         example = body.get("example")
         if not isinstance(example, Mapping):
             return 400, {"error": "invalid_body", "message": "reset takes {\"example\": {...}}"}
+        run = self.run
+        if "candidate" in body:
+            name = body["candidate"]
+            if not isinstance(name, str) or name not in self.candidates:
+                return 400, {"error": "invalid_candidate", "message": "unknown candidate"}
+            run = self.candidates[name]
+        try:
+            example, metadata = self.prepare(example) if self.prepare else (example, {})
+            if not isinstance(example, Mapping) or not isinstance(metadata, Mapping):
+                raise ValueError()
+        except (ValueError, TypeError, KeyError):
+            return 400, {"error": "invalid_example", "message": "example rejected"}
+        except Exception:
+            return 500, {"error": "episode_failed", "message": "could not prepare example"}
         options = dict(self.forward_options or {})
         if body.get("run_id"):
             options["usageContext"] = {**dict(options.get("usageContext") or {}), "runId": str(body["run_id"])}
         with self._lock:
-            if self.capacity and len(self._open) >= self.capacity:
-                return 503, {"error": "no_capacity", "message": f"all {self.capacity} episode slots are in use"}
+            if self.capacity and (self._queue or len(self._running) >= self.capacity):
+                if len(self._queue) >= self._queue_size:
+                    return 503, {"error": "no_capacity", "message": "queue full"}
+                ticket = object()
+                self._queue.append(ticket)
+                try:
+                    if not self._lock.wait_for(lambda: self._stopped.is_set() or
+                            (self._queue[0] is ticket and len(self._running) < self.capacity), self._queue_timeout):
+                        return 503, {"error": "no_capacity", "message": "queue timed out"}
+                finally:
+                    self._queue.remove(ticket)
+                    self._lock.notify_all()
+            if self._stopped.is_set():
+                return 503, {"error": "server_closed", "message": "server shutting down"}
             self._next += 1
             episode_id = f"step-{self._next}"
             episode = Episode(self.program, example, metric=self.metric, support=self.support, stages=self.stages,
                               features=self.features, forward_options=options, error_score=self.error_score,
-                              timeout=self.timeout, routes=self.routes, run=self.run)
+                              timeout=self.timeout, routes=self.routes, run=run)
             entry = self._open[episode_id] = _Open(episode, self.timeout)
+            entry.metadata = dict(metadata)
+            self._running.add(episode)
+            episode._on_finish = self._release
         with entry.lock:
             return self._advance(episode_id, entry, episode.reset)
 
@@ -327,6 +384,11 @@ class StepServer:
         entry.episode.abandon(wait=False)
         return 200, {"episode_id": episode_id, "done": True, "status": "abandoned"}
 
+    def _release(self, episode):
+        with self._lock:
+            self._running.discard(episode)
+            self._lock.notify_all()
+
     def _close(self, episode_id: str) -> _Open | None:
         with self._lock:
             return self._open.pop(episode_id, None)
@@ -341,14 +403,15 @@ class StepServer:
         except Exception as error:  # noqa: BLE001 - reported to the trainer
             self._close(episode_id)
             entry.episode.abandon(wait=False)
-            return 500, {"error": "episode_failed", "message": f"{type(error).__name__}: {error}"}
+            return 500, {"error": "episode_failed", "message": "episode could not be graded"}
         if episode_id not in self._open:
             # Abandoned (DELETE, reap or stop) while this request was in flight.
             return 410, {"error": "episode_gone", "message": "That episode has ended or was reclaimed."}
         entry.deadline = time.monotonic() + self.timeout
+        public = {"metadata": entry.metadata} if entry.metadata else {}
         if observation is not None:
-            return 200, {"episode_id": episode_id, "done": False, "observation": {
-                "identity": observation.identity, "messages": observation.messages,
+            return 200, {**public, "episode_id": episode_id, "done": False, "observation": {
+                **public, "identity": observation.identity, "messages": observation.messages,
                 "functions": observation.functions, "response_format": observation.response_format}}
         self._close(episode_id)
         run = entry.episode.run
@@ -356,7 +419,7 @@ class StepServer:
             return 410, {"error": "episode_gone", "message": "That episode has ended or was reclaimed."}
         info = {key: _plain(value) for key, value in run.info.items() if key not in RESULT_FIELDS}
         return 200, {
-            **info,
+            **info, **public,
             "episode_id": episode_id, "done": True, "status": "failed" if run.error else "completed",
             "score": run.score, "error": run.error, "prediction": _plain(run.prediction),
             "turns": [{"trained": turn.trained, "from_trainer": turn.completion is not None,
@@ -441,17 +504,24 @@ class StepServer:
         while not self._stopped.wait(1.0):
             self.reap()
 
-    def stop(self) -> None:
-        """Stop serving and abandon every open episode."""
+    def shutdown(self, timeout=None) -> bool:
+        """Stop admission, abandon open episodes and join callbacks within the timeout."""
         self._stopped.set()
-        if self._http is not None:
-            self._http.shutdown()
-            self._http.server_close()
         with self._lock:
+            self._lock.notify_all()
             entries = list(self._open.values())
             self._open.clear()
         for entry in entries:
             entry.episode.abandon(wait=False)
+        with self._lock:
+            return self._lock.wait_for(lambda: not self._running, timeout)
+
+    def stop(self) -> None:
+        """Stop serving and abandon every open episode."""
+        self.shutdown(0)
+        if self._http is not None:
+            self._http.shutdown()
+            self._http.server_close()
 
 
 def _plain(value: Any) -> Any:

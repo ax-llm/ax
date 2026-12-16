@@ -13,7 +13,7 @@ import type { AxAgentReplyContract } from './agentInternal/turnRecords.js';
 /** The protocol this server speaks; see docs/AGENT_TRAINING_STEP_PROTOCOL.md. */
 export const AX_STEP_PROTOCOL = 'ax-step/1';
 /** The protocol revision this server speaks (`revision` in `GET /step/info`). */
-const AX_STEP_REVISION = 2;
+const AX_STEP_REVISION = 3;
 /** The result fields a client reads; a run's info may not use these names. */
 const RESULT_FIELDS = new Set([
   'episode_id',
@@ -98,10 +98,28 @@ export type AxStepServerOptions = {
   timeoutMs?: number;
   /** How many episodes may be open at once; 0 for no limit. */
   capacity?: number;
+  /** Use instead of capacity when admission is owned by an external pool. */
+  physicalCapacity?: number;
+  queueSize?: number;
+  queueTimeoutMs?: number;
+  metadata?: Record<string, unknown>;
+  prepare?: (example: Record<string, unknown>) => {
+    example: Record<string, unknown>;
+    metadata?: Record<string, unknown>;
+  };
+  /** Trusted server-side run functions selected by name. */
+  candidates?: Readonly<
+    Record<string, NonNullable<AxStepServerOptions['run']>>
+  >;
 };
 
 /** One request, independent of the HTTP server carrying it. */
-export type AxStepRequest = { method: string; path: string; body?: unknown };
+export type AxStepRequest = {
+  method: string;
+  path: string;
+  body?: unknown;
+  signal?: AbortSignal;
+};
 export type AxStepResponse = { status: number; body: Record<string, unknown> };
 
 type FinishReason = 'stop' | 'length';
@@ -143,6 +161,7 @@ class StepEpisode {
   info: Record<string, unknown> = {};
   error?: string;
   infrastructureError?: string;
+  metadata?: Record<string, unknown>;
   private events: Event[] = [];
   private waiter?: (event: Event) => void;
 
@@ -188,7 +207,11 @@ class StepEpisode {
     const parked = this.parked;
     this.parked = undefined;
     parked?.fail(new EpisodeAbandonedError());
+    for (const event of this.events)
+      if (event.kind === 'ask') event.parked.fail(new EpisodeAbandonedError());
+    this.events = [];
     this.abort.abort(new EpisodeAbandonedError());
+    this.push({ kind: 'done' });
   }
 }
 
@@ -231,12 +254,39 @@ export class AxStepServer {
   private readonly capacity: number;
   private readonly open = new Map<string, StepEpisode>();
   private next = 0;
+  private closed = false;
+  private active = 0;
+  private readonly runs = new Set<Promise<void>>();
+  private readonly queue: ((admitted: boolean) => void)[] = [];
+  private readonly candidates: Map<
+    string,
+    NonNullable<AxStepServerOptions['run']>
+  >;
   private contracts?: Record<string, AxAgentReplyContract>;
 
   constructor(private readonly options: Readonly<AxStepServerOptions>) {
     this.stages = new Set(options.stages ?? ['executor']);
     this.timeoutMs = options.timeoutMs ?? 5 * 60_000;
     this.capacity = options.capacity ?? 0;
+    this.candidates = new Map(Object.entries(options.candidates ?? {}));
+    if (
+      [...this.candidates].some(
+        ([key, run]) => !key.trim() || typeof run !== 'function'
+      )
+    )
+      throw new Error('Invalid step candidate');
+    if (
+      [
+        this.capacity,
+        options.physicalCapacity ?? 0,
+        options.queueSize ?? 0,
+      ].some((n) => !Number.isSafeInteger(n) || n < 0) ||
+      (options.physicalCapacity && this.capacity) ||
+      (options.queueSize && !this.capacity) ||
+      !Number.isFinite(options.queueTimeoutMs ?? this.timeoutMs) ||
+      (options.queueTimeoutMs ?? this.timeoutMs) <= 0
+    )
+      throw new Error('Invalid queue or capacity bounds');
     if (!options.metric && !options.run) {
       throw new Error('a step server needs a metric or a run function');
     }
@@ -281,8 +331,8 @@ export class AxStepServer {
         return fail(400, 'invalid_body', 'the body must be a JSON object');
       }
       return path === '/step/reset'
-        ? this.reset(body as Record<string, unknown>)
-        : this.step(body as Record<string, unknown>);
+        ? this.reset(body as Record<string, unknown>, request.signal)
+        : this.step(body as Record<string, unknown>, request.signal);
     }
     if (request.method === 'DELETE' && path.startsWith('/step/')) {
       const id = path.slice('/step/'.length);
@@ -306,8 +356,33 @@ export class AxStepServer {
     return reaped;
   }
 
+  /** Close admission and join active callbacks. Cancellation of the wait never frees an active slot. */
+  async shutdown(signal?: AbortSignal): Promise<void> {
+    this.close();
+    const done = Promise.allSettled([...this.runs]);
+    if (!signal) {
+      await done;
+      return;
+    }
+    signal.throwIfAborted();
+    let abort!: () => void;
+    try {
+      await Promise.race([
+        done,
+        new Promise<never>((_, reject) => {
+          abort = () => reject(signal.reason);
+          signal.addEventListener('abort', abort, { once: true });
+        }),
+      ]);
+    } finally {
+      signal.removeEventListener('abort', abort);
+    }
+  }
+
   /** Abandons every open episode. */
   close(): void {
+    this.closed = true;
+    for (const waiter of this.queue.splice(0)) waiter(false);
     for (const episode of [...this.open.values()]) {
       this.finish(episode);
     }
@@ -327,7 +402,14 @@ export class AxStepServer {
         protocol: AX_STEP_PROTOCOL,
         revision: AX_STEP_REVISION,
         stages: [...this.stages],
-        capacity: this.capacity,
+        capacity: this.options.physicalCapacity || this.capacity,
+        candidates: [...this.candidates.keys()].sort(),
+        metadata: this.options.metadata ?? {},
+        features: this.options.features ?? {
+          functions: false,
+          streaming: false,
+        },
+        support: Boolean(this.options.support),
         reply_contracts: plain(this.contracts),
       },
     };
@@ -342,35 +424,100 @@ export class AxStepServer {
     return { status: 200, body: { examples: plain(examples) } };
   }
 
-  private async reset(body: Record<string, unknown>): Promise<AxStepResponse> {
-    const example = body.example;
-    if (
-      typeof example !== 'object' ||
-      example === null ||
-      Array.isArray(example)
-    ) {
-      return fail(400, 'invalid_body', 'reset takes {"example": {...}}');
+  private acquire(signal?: AbortSignal): boolean | Promise<boolean> {
+    if (signal?.aborted || this.closed) return false;
+    if (!this.capacity || this.active < this.capacity) {
+      this.active++;
+      return true;
     }
-    if (this.capacity > 0 && this.open.size >= this.capacity) {
-      return fail(
-        503,
-        'no_capacity',
-        `all ${this.capacity} episode slots are in use`
+    if (this.queue.length >= (this.options.queueSize ?? 0)) return false;
+    return new Promise((resolve) => {
+      const finish = (admitted: boolean) => {
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', cancel);
+        resolve(admitted);
+      };
+      const cancel = () => {
+        const index = this.queue.indexOf(finish);
+        if (index >= 0) this.queue.splice(index, 1);
+        finish(false);
+      };
+      const timer = setTimeout(
+        cancel,
+        this.options.queueTimeoutMs ?? this.timeoutMs
       );
+      signal?.addEventListener('abort', cancel, { once: true });
+      this.queue.push(finish);
+    });
+  }
+
+  private release() {
+    const next = this.queue.shift();
+    if (next) next(true);
+    else this.active--;
+  }
+
+  private async reset(
+    body: Record<string, unknown>,
+    signal?: AbortSignal
+  ): Promise<AxStepResponse> {
+    if (this.closed) return fail(503, 'server_closed', 'Server shutting down');
+    if (
+      !body.example ||
+      typeof body.example !== 'object' ||
+      Array.isArray(body.example)
+    )
+      return fail(400, 'invalid_body', 'reset takes {"example": {...}}');
+    let run = this.options.run;
+    if (Object.hasOwn(body, 'candidate')) {
+      run =
+        typeof body.candidate === 'string'
+          ? this.candidates.get(body.candidate)
+          : undefined;
+      if (!run) return fail(400, 'invalid_candidate', 'Unknown candidate');
     }
-    this.next++;
-    const episode = new StepEpisode(`step-${this.next}`, this.timeoutMs);
+    let example = body.example as Record<string, unknown>;
+    let metadata: Record<string, unknown> | undefined;
+    try {
+      if (this.options.prepare)
+        ({ example, metadata } = this.options.prepare(example));
+    } catch {
+      return fail(400, 'invalid_example', 'Example rejected');
+    }
+    if (!(await this.acquire(signal)))
+      return fail(503, 'no_capacity', 'Episode capacity unavailable');
+    if (this.closed || signal?.aborted) {
+      this.release();
+      return gone();
+    }
+    const episode = new StepEpisode(`step-${++this.next}`, this.timeoutMs);
+    episode.metadata = metadata;
     this.open.set(episode.id, episode);
     episode.busy = true;
-    void this.play(episode, example as Record<string, unknown>, body.run_id);
+    const task = this.play(episode, example, body.run_id, run).finally(() => {
+      this.runs.delete(task);
+      this.release();
+    });
+    this.runs.add(task);
+    return this.waitForObservation(episode, signal);
+  }
+
+  private async waitForObservation(episode: StepEpisode, signal?: AbortSignal) {
+    const cancel = () => this.finish(episode);
+    if (signal?.aborted) cancel();
+    signal?.addEventListener('abort', cancel, { once: true });
     try {
       return await this.advance(episode);
     } finally {
+      signal?.removeEventListener('abort', cancel);
       episode.busy = false;
     }
   }
 
-  private async step(body: Record<string, unknown>): Promise<AxStepResponse> {
+  private async step(
+    body: Record<string, unknown>,
+    signal?: AbortSignal
+  ): Promise<AxStepResponse> {
     const id = String(body.episode_id ?? '');
     if (typeof body.completion !== 'string') {
       return fail(
@@ -397,17 +544,13 @@ export class AxStepServer {
     }
     episode.busy = true;
     episode.parked = undefined;
-    try {
-      parked.answer({
-        text: body.completion,
-        finishReason,
-        promptTokens: Number(body.prompt_tokens ?? 0) || 0,
-        completionTokens: Number(body.completion_tokens ?? 0) || 0,
-      });
-      return await this.advance(episode);
-    } finally {
-      episode.busy = false;
-    }
+    parked.answer({
+      text: body.completion,
+      finishReason,
+      promptTokens: Number(body.prompt_tokens ?? 0) || 0,
+      completionTokens: Number(body.completion_tokens ?? 0) || 0,
+    });
+    return this.waitForObservation(episode, signal);
   }
 
   private abandon(id: string): AxStepResponse {
@@ -431,6 +574,10 @@ export class AxStepServer {
   private async advance(episode: StepEpisode): Promise<AxStepResponse> {
     const event = await episode.next();
     if (episode.closed) {
+      // A pending ask may already have left the queue when cancellation wins.
+      if (event !== 'timeout' && event.kind === 'ask') {
+        event.parked.fail(new EpisodeAbandonedError());
+      }
       return gone();
     }
     episode.deadline = Date.now() + this.timeoutMs;
@@ -449,31 +596,22 @@ export class AxStepServer {
         body: {
           episode_id: episode.id,
           done: false,
-          observation: event.parked.observation,
+          ...(episode.metadata && { metadata: episode.metadata }),
+          observation: {
+            ...event.parked.observation,
+            ...(episode.metadata && { metadata: episode.metadata }),
+          },
         },
       };
     }
     this.finish(episode);
     if (episode.infrastructureError !== undefined) {
-      return fail(500, 'episode_failed', episode.infrastructureError);
+      return fail(500, 'episode_failed', 'Episode could not be graded');
     }
     const failed = episode.error !== undefined;
     let score = this.options.errorScore ?? 0;
     if (!failed && episode.score !== undefined) {
       score = episode.score;
-    } else if (!failed && this.options.metric) {
-      try {
-        score = await this.options.metric({
-          prediction: episode.prediction,
-          example: episode.example as never,
-        });
-      } catch (error) {
-        return fail(
-          500,
-          'episode_failed',
-          `the metric failed: ${errorText(error)}`
-        );
-      }
     }
     if (!Number.isFinite(score))
       return fail(500, 'episode_failed', 'score must be finite');
@@ -484,6 +622,7 @@ export class AxStepServer {
       status: 200,
       body: {
         ...(plain(info) as Record<string, unknown>),
+        ...(episode.metadata && { metadata: episode.metadata }),
         episode_id: episode.id,
         done: true,
         status: failed ? 'failed' : 'completed',
@@ -514,7 +653,8 @@ export class AxStepServer {
   private async play(
     episode: StepEpisode,
     example: Record<string, unknown>,
-    runId: unknown
+    runId: unknown,
+    run: AxStepServerOptions['run']
   ): Promise<void> {
     episode.example = example;
     const { support } = this.options;
@@ -589,8 +729,8 @@ export class AxStepServer {
           episode.records.push(record as AxTurnRecord);
         },
       };
-      if (this.options.run) {
-        const result = await this.options.run(ai, example, runOptions);
+      if (run) {
+        const result = await run(ai, example, runOptions);
         episode.prediction = result.prediction;
         if (!Number.isFinite(result.score))
           throw new Error('score must be finite');
@@ -609,10 +749,23 @@ export class AxStepServer {
           Object.entries(example).filter(([name]) => names.has(name))
         );
         episode.prediction = await agent.forward(ai, values, runOptions);
+        if (!episode.closed && this.options.metric) {
+          try {
+            episode.score = await this.options.metric({
+              prediction: episode.prediction,
+              example: example as never,
+            });
+            if (!Number.isFinite(episode.score))
+              throw new Error('score must be finite');
+          } catch {
+            episode.infrastructureError = 'metric failed';
+          }
+        }
       }
     } catch (error) {
       if (!episode.closed) {
-        if (this.options.run) episode.infrastructureError = errorText(error);
+        if (run || episode.prediction !== undefined)
+          episode.infrastructureError = errorText(error);
         else episode.error = errorText(error);
       }
     } finally {
