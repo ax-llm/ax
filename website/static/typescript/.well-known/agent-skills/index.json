@@ -6,7 +6,7 @@
       "type": "archive",
       "description": "Build or debug TypeScript LLM applications with @ax-llm/ax. Use for Ax providers, structured generation, signatures, agents and tools, memory, MCP, workflows, audio, and optimization.",
       "url": "ax-llm/skill.tar.gz",
-      "digest": "sha256:ed77ee5851050faa7e82157551bb2f50e3d2ef7bec8c4b2289ec4f058c0f9d21"
+      "digest": "sha256:b645eae77675abc69499872349247c61fba22a7a72d6bfe07a8e0f45908ed0f1"
     },
     {
       "name": "ax-ai",
@@ -41,7 +41,7 @@
       "type": "archive",
       "description": "This skill helps an LLM generate correct AxGen code using @ax-llm/ax. Use when the user asks about ax(), AxGen, generators, forward(), streamingForward(), validation, assertions, streaming assertions, field processors, step hooks, self-tuning, or structured outputs. For MCP clients, transports, prompts, resources, tasks, subscriptions, or authentication use ax-mcp alongside this skill.",
       "url": "ax-gen/skill.tar.gz",
-      "digest": "sha256:4af62316bfdb6e18c26b11138f3f8f9e90830496e2ae1ca67944a2129356d0e4"
+      "digest": "sha256:4a675020cdc793e3e58cd12ec86f0a32ed8eea797a81508605386e52d5dd676f"
     },
     {
       "name": "ax-mcp",

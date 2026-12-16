@@ -72,6 +72,54 @@ describe('tool dispatch', () => {
     expect(handler).toHaveBeenCalledWith({ key: 'abc' });
   });
 
+  it('runs the second scroll when the first exceeds the limit in the same turn', async () => {
+    const handler = vi.fn(() => 'scrolled');
+    const scroll = fn('scroll')
+      .description('Scroll a document')
+      .arg('pixels', f.number().max(10_000))
+      .handler(handler)
+      .build();
+    const functionCalls = [12_000, 10_000].map((pixels, index) => ({
+      id: `scroll-${index}`,
+      type: 'function' as const,
+      function: { name: 'scroll', params: JSON.stringify({ pixels }) },
+    }));
+    let turns = 0;
+    const ai = new AxMockAIService<string>({
+      features: { functions: true, streaming: false },
+      chatResponse: async ({ chatPrompt }) => {
+        if (++turns === 1) {
+          return {
+            results: [
+              { index: 0, functionCalls, finishReason: 'stop' as const },
+            ],
+          };
+        }
+        expect(chatPrompt.filter((m) => m.role === 'function')).toMatchObject([
+          { isError: true, result: expect.stringContaining('above maximum') },
+          { result: 'scrolled' },
+        ]);
+        return {
+          results: [
+            {
+              index: 0,
+              content: 'Answer: done',
+              finishReason: 'stop' as const,
+            },
+          ],
+        };
+      },
+    });
+
+    const result = await ax('task -> answer', { functions: [scroll] }).forward(
+      ai,
+      { task: 'Scroll the document' }
+    );
+    expect(result.answer).toBe('done');
+    expect(turns).toBe(2);
+    expect(handler).toHaveBeenCalledExactlyOnceWith({ pixels: 10_000 });
+  });
+
   it.each([
     '{',
     'null',
