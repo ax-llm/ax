@@ -1,7 +1,7 @@
 ---
 aliases: ["/products/optimization/"]
 title: Optimization
-weight: 6
+weight: 8
 primitive: optimize()
 responsibility: Improve a program against measured outcomes.
 headline: Find out which change helped.

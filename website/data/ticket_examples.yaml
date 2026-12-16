@@ -129,3 +129,42 @@ axir:
     # Check the reference fixtures and compiler.
     npm run axir:conformance:check
     npm run test:axir
+mcp:
+  - |
+    // mcp is the connected inventory client.
+    const catalog = await mcp.inspectCatalog();
+    console.log(catalog.tools.map(tool => tool.name));
+  - |
+    // Use a concrete URI discovered in this server's catalog.
+    const inventory = await mcp.readResource('demo://inventory');
+  - |
+    // The tool name and its arguments come from the catalog.
+    const result = await mcp.callTool('check_stock', {
+      sku: 'headphones-blue', warehouse: 'east'
+    });
+events:
+  - |
+    // target maps the event's stock data to the agent's signature.
+    const route = eventRoute('stock-changed')
+      .types('inventory.stock.changed')
+      .authenticated()
+      .wake(target)
+      .build();
+  - |
+    const route = eventRoute('catalog-changed')
+      .types('mcp.catalog.changed')
+      .invalidate({ invalidate: refreshCatalog })
+      .build();
+  - |
+    const route = eventRoute('job-progress')
+      .types('inventory.export.progress')
+      .observe(recordProgress)
+      .build();
+  - |
+    // The waiting target already registered this job correlation.
+    const route = eventRoute('export-completed')
+      .types('inventory.export.completed')
+      .authenticated()
+      .correlate('job', eventPath.data('jobId'))
+      .resume(target)
+      .build();

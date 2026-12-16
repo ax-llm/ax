@@ -1,7 +1,7 @@
 ---
 aliases: ["/products/training/"]
 title: Training
-weight: 7
+weight: 9
 primitive: Training
 responsibility: Specialize a model for one task and test it in Ax.
 headline: Train for the task you repeat.

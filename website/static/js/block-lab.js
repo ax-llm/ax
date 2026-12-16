@@ -178,6 +178,41 @@
         ? `${overlaps} orders appear in both sets. Neither test message comes from an unseen order.`
         : 'No overlap. Both test messages belong to order #513, which the model never saw during training.';
     },
+    mcp() {
+      const placingOrder = input.value === 'place-order';
+      find('[data-tool]').textContent = placingOrder
+        ? 'place_order'
+        : input.value === 'delivery'
+          ? 'get_delivery_date'
+          : 'check_stock';
+      find('[data-policy]').textContent = placingOrder
+        ? 'Customer has not confirmed'
+        : 'Read-only access allowed';
+      find('[data-dispatch]').textContent = placingOrder ? 'Blocked' : 'Called';
+      return placingOrder
+        ? 'No order was placed. Ask for confirmation before allowing a purchase.'
+        : 'The store allows the lookup. The agent can use the result without changing an order.';
+    },
+    events() {
+      const anonymous = input.value === 'anonymous';
+      const duplicate = input.value === 'duplicate';
+      find('[data-identity]').textContent = anonymous
+        ? 'Unknown sender'
+        : 'Authenticated';
+      find('[data-delivery]').textContent = duplicate
+        ? 'Already accepted'
+        : 'New event';
+      find('[data-route]').textContent = anonymous
+        ? 'No matching authorized route'
+        : duplicate
+          ? 'Already delivered'
+          : 'Wake inventory agent';
+      return anonymous
+        ? 'The authenticated route does not match. No model call.'
+        : duplicate
+          ? 'The store recognizes this event identity. The existing delivery is not repeated.'
+          : 'The event matches the configured wake route. Start one inventory investigation.';
+    },
     axir() {
       const retry = input.value === 'retry';
       const accept = input.value === 'accept';

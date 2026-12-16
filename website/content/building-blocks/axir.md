@@ -2,7 +2,7 @@
 aliases: ["/products/axir/"]
 title: AxIR
 supporting: true
-weight: 8
+weight: 10
 primitive: AxIR
 responsibility: Bring the same programming model to six native languages.
 headline: One framework. Six native languages.

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 244" role="img" aria-labelledby="title desc">
   <title id="title">MCP tool bridge</title>
-  <desc id="desc">MCP servers expose tools, resources, and prompts that Ax can adapt into functions for ax generation and agents.</desc>
+  <desc id="desc">MCP servers expose tools, resources, and prompts through a native connection that Ax programs can use.</desc>
   <style>
     text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-size: 17px; font-weight: 600; text-anchor: middle; fill: #203444; }
     .note { font-size: 16px; font-weight: 500; fill: #536477; }

@@ -1,5 +1,7 @@
 # Event Runtime
 
+New to this? Try the illustrated [Events building block](/building-blocks/events/) before reading the protocol and runtime details.
+
 Things happen while your program is not running: an MCP resource changes, a
 webhook arrives, a timer fires, or a queue delivers a message. `AxEventRuntime`
 lets those events start or continue an Ax program without putting model calls

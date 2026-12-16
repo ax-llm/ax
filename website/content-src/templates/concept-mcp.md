@@ -1,5 +1,7 @@
 # MCP
 
+New to this? Try the illustrated [MCP & Tools building block](/building-blocks/mcp/) before reading the protocol and runtime details.
+
 MCP is a native Ax execution surface. Attach a live `AxMCPClient` with `mcp`; AxGen, AxAgent, and AxFlow retain the owning protocol state, qualified tool identity, structured content, tasks, cancellation, and tracing. The compatibility-only function adapter is lossy and is not used by native execution.
 
 {{< svg "mcp-bridge" "MCP bridge" >}}
