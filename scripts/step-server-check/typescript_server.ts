@@ -4,6 +4,7 @@
 // step-server-check.mjs for what that agent is. No model is called: a
 // scripted support model answers the distiller and the responder, and the
 // agent's own JavaScript runtime runs the executor's code.
+
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { agent } from '../../src/ax/agent/index.js';
@@ -13,6 +14,7 @@ import type {
   AxAIServiceOptions,
   AxChatResponse,
 } from '../../src/ax/ai/types.js';
+import { environment, minimize } from '../../src/ax/index.js';
 
 const reply = (content: string): AxChatResponse => ({
   results: [{ index: 0, content, finishReason: 'stop' }],
@@ -76,6 +78,39 @@ const steps = new AxStepServer({
   timeoutMs: 60_000,
 });
 
+const fixture = environment({
+  name: 'Refund audit',
+  count: 2,
+  setup: () => ({ writes: 0 }),
+  generateTask: () => ({
+    input: { question: 'Two plus three?' },
+    expected: { answer: '5', private: 'oracle-only' },
+  }),
+  verify: ({ prediction, expected, world }) => {
+    const answer = prediction.answer === expected.answer;
+    return {
+      checks: { answer, readOnly: world.writes === 0 },
+      reward: answer ? 0.75 : 0.3,
+    };
+  },
+  objectives: ({ turns }) => ({ calls: minimize(turns.length) }),
+}).stepServer({
+  program: makeAgent,
+  support,
+  split: 'test',
+  capacity: 2,
+  queueSize: 2,
+  metadata: { fixture: 'audit-1' },
+  prepare: (example) => ({ example, metadata: { task: 'addition' } }),
+  artifacts: {
+    gepa: {
+      componentMap: {
+        'task.root::instruction': 'CANDIDATE_ONLY. Compute the sum carefully.',
+      },
+    },
+  },
+});
+
 const server = createServer(async (req, res) => {
   let text = '';
   for await (const chunk of req) text += chunk;
@@ -86,15 +121,24 @@ const server = createServer(async (req, res) => {
     // Not JSON: handle() answers 400 invalid_body.
     body = text;
   }
-  const { status, body: out } = await steps.handle({
+  const controller = new AbortController();
+  res.once('close', () => {
+    if (!res.writableFinished) controller.abort();
+  });
+  const host = req.url?.startsWith('/env/') ? fixture : steps;
+  const { status, body: out } = await host.handle({
+    signal: controller.signal,
     method: req.method ?? 'GET',
-    path: req.url ?? '/',
+    path: req.url?.replace(/^\/env\//, '/') ?? '/',
     body,
   });
   res.writeHead(status, { 'content-type': 'application/json' });
   res.end(JSON.stringify(out));
 });
-const reaper = setInterval(() => steps.reap(), 1000);
+const reaper = setInterval(() => {
+  steps.reap();
+  fixture.reap();
+}, 1000);
 server.listen(0, '127.0.0.1', () => {
   const { port } = server.address() as AddressInfo;
   console.log(`AX_STEP_URL=http://127.0.0.1:${port}`);
@@ -102,6 +146,8 @@ server.listen(0, '127.0.0.1', () => {
 const stop = () => {
   clearInterval(reaper);
   server.close();
+  steps.close();
+  fixture.close();
   process.exit(0);
 };
 process.on('SIGTERM', stop);

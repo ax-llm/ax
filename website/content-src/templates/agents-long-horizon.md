@@ -50,6 +50,8 @@ Within one run, the action log would grow without bound. The context policy deci
 
 Context maps are the complement for **repeated** runs: a persistent orientation cache over the same corpus (a repo, a document set, a system), so every new task starts oriented instead of exploring from scratch. Use a policy for one long run, a map for many runs over the same material.
 
+A stock lookup might return 10,000 rows. Save the result in a variable, inspect a small slice and keep the next cursor with the running total. Ax marks an omitted middle in long observation previews and keeps both ends, where tools often put a next-page link or a recovery hint. A preview is only a sample. Use the saved data for calculations and ask the tool for another page when needed.
+
 ## Memory And Skills
 
 Memory and skill search let the actor load only what a task needs: memories are facts from an external store, recalled with `await recall([...])`; skills are procedural guides and runbooks, loaded with `await discover({ skills: [...] })`. Loaded/used callbacks tell you what the agent pulled in and what it claims it relied on.

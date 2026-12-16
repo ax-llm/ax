@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import copy
 import math
+import time
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -44,8 +46,16 @@ def maximize(value: float, scale: float = 1.0) -> Objective:
     return Objective("max", value, scale)
 
 
-def grade(checks: Mapping[str, bool], objectives: Mapping[str, Objective] | None = None) -> dict:
-    """Every check gates the reward. Objectives only rank verified runs."""
+@dataclass(frozen=True)
+class Verdict:
+    checks: Mapping[str, bool]
+    reward: float | None = None
+    info: Mapping[str, Any] | None = None
+
+
+def grade(checks: Mapping[str, bool], objectives: Mapping[str, Objective] | None = None,
+          *, reward: float | None = None) -> dict:
+    """Checks determine success independently of an optional scalar reward."""
     if not isinstance(checks, Mapping) or not checks or any(
         not isinstance(k, str) or not k.strip() or type(v) is not bool for k, v in checks.items()
     ):
@@ -58,7 +68,8 @@ def grade(checks: Mapping[str, bool], objectives: Mapping[str, Objective] | None
         raise ValueError("objectives must be named minimize/maximize values")
     utilities = [item.utility() for item in objectives.values()]
     quality = sum(utilities) / len(utilities) if utilities else 1.0
-    return {"score": 0.5 + quality / 2 if passed else 0.0, "passed": passed,
+    score = (0.5 + quality / 2 if passed else 0.0) if reward is None else finite(reward, "reward")
+    return {"score": score, "passed": passed,
             "checks": dict(checks), "objectives": {k: vars(v).copy() for k, v in objectives.items()}}
 
 
@@ -133,32 +144,57 @@ def _parallel(fn, items, concurrency):
 
 
 def compare_checkpoints(program, policies: Mapping[str, Callable], examples: Sequence[Mapping],
-                        *, concurrency: int = 1, artifacts: Mapping | None = None, **kwargs) -> dict:
-    """Paired evaluation. The first checkpoint is the baseline. Every policy sees identical cases."""
-    from . import pass_rate_interval, rollout
+                        *, concurrency: int = 1, artifacts: Mapping | None = None,
+                        metrics: Mapping[str, Callable] | None = None, **kwargs) -> dict:
+    """Fail fast on incomplete pairs. Use distinct test seeds per independent comparison.
+
+    Artifacts are local optimization results or names registered by the remote host.
+    Metrics map a name to a function of a Run. Report their means over exactly these pairs.
+    """
+    from . import pass_rate_interval, rollout, _is_remote
 
     cases = [validate_scenario(ex) for ex in examples]
     if not cases or not policies or any(c["split"] != "test" for c in cases):
         raise ValueError("checkpoint comparison requires policies and held-out test scenarios")
     if len({c["seed"] for c in cases}) != len(cases):
         raise ValueError("use distinct test seeds")
-    if artifacts and (not isinstance(program, Environment) or set(artifacts) - set(policies)):
-        raise ValueError("artifacts must name policies for a local environment")
+    if artifacts and (not (isinstance(program, Environment) or _is_remote(program))
+                      or set(artifacts) - set(policies)):
+        raise ValueError("artifacts must name policies for an environment or step server")
+    candidates = {name: program.with_optimization(artifacts[name]) if artifacts and name in artifacts
+                  else program for name in policies}
     results = {}
     baseline = None
     for name, policy in policies.items():
-        candidate = program.with_optimization(artifacts[name]) if artifacts and name in artifacts else program
-        runs = _parallel(lambda c: rollout(candidate, dict(c), policy=policy, **kwargs), cases, concurrency)
-        passed = sum(map(_passed, runs))
+        def evaluate(case):
+            start = time.perf_counter()
+            run = rollout(candidates[name], dict(case), policy=policy, **kwargs)
+            if run.error is not None:
+                raise RuntimeError(f"checkpoint {name} has an incomplete pair for seed {case['seed']}")
+            return run, time.perf_counter() - start
+
+        pairs = _parallel(evaluate, cases, concurrency)
+        runs = [r for r, _ in pairs]
         if baseline is None:
             baseline = runs
+        passed = sum(map(_passed, runs))
         changes = [a.score - b.score for a, b in zip(runs, baseline)]
-        results[name] = {"passed": passed, "total": len(runs), "pass_rate": passed / len(runs),
-                         "interval": pass_rate_interval(passed, len(runs)),
-                         "mean_score": sum(r.score for r in runs) / len(runs),
-                         "wins": sum(d > 0 for d in changes), "losses": sum(d < 0 for d in changes),
-                         "ties": changes.count(0), "errors": sum(r.error is not None for r in runs),
-                         "runs": runs}
+        flips = [int(_passed(a)) - int(_passed(b)) for a, b in zip(runs, baseline)]
+        completions = [t.completion for r in runs for t in r.turns if t.completion is not None]
+        measured = all(c.prompt_tokens or c.completion_tokens for c in completions)
+        results[name] = {
+            "passed": passed, "total": len(runs), "paired_cases": len(runs),
+            "pass_rate": passed / len(runs), "interval": pass_rate_interval(passed, len(runs)),
+            "mean_score": math.fsum(r.score / len(runs) for r in runs),
+            "wins": sum(d > 0 for d in changes), "losses": sum(d < 0 for d in changes),
+            "ties": changes.count(0), "improvements": flips.count(1), "regressions": flips.count(-1),
+            "prompt_tokens": sum(c.prompt_tokens for c in completions) if measured else None,
+            "completion_tokens": sum(c.completion_tokens for c in completions) if measured else None,
+            "mean_latency_ms": 1000 * sum(elapsed for _, elapsed in pairs) / len(runs),
+            "metrics": {key: math.fsum(finite(fn(r), key) / len(runs) for r in runs)
+                        for key, fn in (metrics or {}).items()},
+            "errors": 0, "runs": runs,
+        }
     return results
 
 
@@ -168,16 +204,20 @@ class Environment:
     def __init__(self, *, setup: Callable, generate_task: Callable, program: Callable, verify: Callable,
                  stages: Sequence[str] = ("executor",), reset: Callable | None = None,
                  teardown: Callable | None = None, objectives: Callable | None = None,
-                 seed: int = 0, count: int = 8, difficulty: int = 1):
+                 seed: int = 0, count: int = 8, difficulty: int = 1,
+                 counts: Mapping[str, int] | None = None):
         self.setup, self.reset, self.teardown = setup, reset, teardown
         self.generate_task, self.program, self.verify, self.objectives = generate_task, program, verify, objectives
         self.stages = tuple(stages)
         if not self.stages or isinstance(stages, str):
             raise ValueError("specify one or more trained stages")
         self.seed, self.count, self.difficulty = seed, count, difficulty
+        self.counts = dict(counts or {})
+        if self.counts.keys() - {"train", "validation", "test"}:
+            raise ValueError("unknown environment split")
 
     def examples(self, split="train"):
-        return scenarios(split, seed=self.seed, count=self.count, difficulty=self.difficulty)
+        return scenarios(split, seed=self.seed, count=self.counts.get(split, self.count), difficulty=self.difficulty)
 
     @contextmanager
     def _world(self, example):
@@ -196,17 +236,20 @@ class Environment:
         ctx = dict(world=world, inputs=inputs, prediction=prediction, expected=expected, turns=turns)
         checks = self.verify(**ctx)
         objectives = self.objectives(**ctx) if self.objectives else None
-        return grade(checks, objectives)
+        verdict = checks if isinstance(checks, Verdict) else Verdict(checks)
+        return {**(verdict.info or {}), **grade(verdict.checks, objectives, reward=verdict.reward)}
 
     def run(self, client, example, options):
         with self._world(example) as (world, inputs, expected):
             records = []
+            lock = threading.RLock()
 
             def record(turn):
-                records.append(turn)
-                options["on_turn_record"](turn)
+                with lock:
+                    records.append(turn)
+                    options["on_turn_record"](turn)
 
-            from . import EpisodeAbandoned, _is_remote, _remote_rollout
+            from . import _is_remote, _remote_rollout
 
             agent = self.program(world)
             if _is_remote(agent):
@@ -218,15 +261,10 @@ class Environment:
                     client.calls.append((turn.identity, turn.trained, turn.completion))
                     record(turn.record)
                 if remote.error is not None:
-                    return {"prediction": None, "error": remote.error}
+                    raise RuntimeError("remote environment program failed")
                 prediction = remote.prediction
             else:
-                try:
-                    prediction = agent.forward(client, copy.deepcopy(inputs), {**options, "on_turn_record": record})
-                except Exception as error:
-                    if isinstance(error, EpisodeAbandoned) or client.failure is not None:
-                        raise
-                    return {"prediction": None, "error": f"{type(error).__name__}: {error}"}
+                prediction = agent.forward(client, copy.deepcopy(inputs), {**options, "on_turn_record": record})
             if not records:
                 raise RuntimeError("environment program finished without a turn record")
             result = self._grade(world, inputs, prediction, expected, records)
@@ -261,33 +299,42 @@ class Environment:
                     result = self._grade(world, inputs, prediction, expected, [])
                     if result["passed"] is not should_pass:
                         failures.append({"name": name, "case": case, **result})
-        return {"tested": self.count * len(probes), "failures": failures}
+        return {"tested": len(self.examples(split)) * len(probes), "failures": failures}
 
-    def step_server(self, program, *, max_difficulty=None, **kwargs):
-        """A training-only server. program supplies contracts, self.program(world) runs episodes."""
+    def step_server(self, program, *, max_difficulty=None, split="train", artifacts=None, **kwargs):
+        """Serve a single split. Use a separate restricted test host for held-out cases."""
         from .remote import StepServer
 
         limit = self.difficulty if max_difficulty is None else _count(max_difficulty, "max_difficulty")
         if limit < self.difficulty:
             raise ValueError("max_difficulty below starting level")
-        cases = self.examples()
+        cases = self.examples(split)
         seeds = {c["seed"] for c in cases}
+        normalize = kwargs.pop("prepare", None)
 
-        def play(client, example, options):
+        def prepare(example):
+            example, public = normalize(example) if normalize else (example, {})
             case = validate_scenario(example)
-            if case["seed"] not in seeds or case["difficulty"] > limit:
-                raise ValueError("scenario outside training set")
-            return self.run(client, case, options)
+            if (case["seed"] not in seeds or case["difficulty"] > limit
+                    or (split != "train" and case["difficulty"] != self.difficulty)):
+                raise ValueError("scenario outside served split")
+            return case, public
 
-        return StepServer(program, run=play, stages=self.stages, examples=cases, **kwargs)
+        candidates = {}
+        for name, artifact in (artifacts or {}).items():
+            program().apply_optimization(copy.deepcopy(artifact))
+            candidates[name] = self.with_optimization(artifact).run
+        return StepServer(program, run=self.run, stages=self.stages, examples=cases,
+                          prepare=prepare, candidates=candidates, **kwargs)
 
     def with_optimization(self, artifact):
         """Apply an artifact to new programs without changing the baseline."""
         updated = copy.copy(self)
+        artifact = copy.deepcopy(artifact)
 
         def make(world):
             agent = self.program(world)
-            agent.apply_optimization(artifact)
+            agent.apply_optimization(copy.deepcopy(artifact))
             return agent
 
         updated.program = make
@@ -332,7 +379,9 @@ class Environment:
                 rows = []
                 for task in opts["dataset"]["train"]:
                     run = rollout(candidate, task["metadata"], policy=policy, support=support)
-                    prediction = {"completionType": "error" if run.error else "final",
+                    if run.error is not None:
+                        raise RuntimeError("unscored environment attempt during optimization")
+                    prediction = {"completionType": "final",
                                   "output": run.prediction, "error": run.error}
                     rows.append({"input": task, "prediction": prediction, "scalar": run.score,
                                  "scores": {"score": run.score},
@@ -344,7 +393,7 @@ class Environment:
 
         return AxGEPA(teacher, seed=self.seed).optimize({
             "programKind": program_kind, "components": components, "dataset": dataset,
-            "options": {"maxMetricCalls": self.count * 8, **options},
+            "options": {"maxMetricCalls": len(dataset["train"]) * 8, **options},
         }, Evaluator())
 
     def train(self, training_client, *, algorithm="grpo", teacher=None, collect_options=None, **kwargs):

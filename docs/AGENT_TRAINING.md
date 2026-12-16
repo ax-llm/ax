@@ -21,6 +21,16 @@ third is a Python package, because the training engines are Python. An agent
 in another process or language is trained through a step server (section 4).
 AxGen and AxFlow programs are covered in section 5.
 
+## Choose the learning signal
+
+One environment can supply a different answer to each of three questions.
+
+- **Did the attempt pass?** All mandatory checks must pass. Only verified, accepted replies can become demonstrations. A correct attempt worth 0.75 qualifies.
+- **How much progress did it make?** GEPA and GRPO use the scalar. Return `Verdict(checks, reward=0.3)` for a near miss or omit the reward for the standard correctness and efficiency grade.
+- **Was the attempt measurable?** Raise on broken fixtures, provider failures, invalid rewards and verification failures. The environment propagates the error through evaluation, collection and training. A scored policy failure on an ordinary program is a separate application choice. Never translate a failed verifier into a scored policy failure.
+
+Compare baseline and candidate instructions against the same held-out scenarios with [registered remote candidates](ENVIRONMENTS.md#compare-weights-and-instructions-on-one-host). A complete paired comparison is required. Keep training and evaluation endpoints separate.
+
 ## 1. Turn records (every language)
 
 An agent run is several model calls: the distiller, one or more executor turns,
@@ -330,6 +340,20 @@ trains nothing. Each step reports
 `mean_score`, `runs`, `run_errors`, `groups_skipped`, `datums`, `tokens`,
 `trained_turns`, `coverage` (the share of trained turns that carried a
 gradient), `sampled_tokens`, `prompt_tokens` and Tinker's own metrics.
+
+### Check whether the optimizer received a signal
+
+```python
+report = result.report()
+print(report["status"], report["optimizer_updates"], report["signal_updates"])
+print(report["groups_flat"], report["effective_groups"], report["useful_trajectories"])
+```
+
+`TrainResult.report()` adds the batches the SDK completed, including short batches and unfinished passes through the dataset. The GRPO loop skips flat groups and groups with an errored run. A mixed group has both passing and failing attempts. Even an unsolved group can carry useful signal when partial rewards differ. Identical predictions and flat rewards are separate counts. `invalid_trajectories` counts errored or turnless attempts. Review `groups_error` and `groups_skipped` alongside it.
+
+A useful GRPO trajectory contributes a nonzero advantage on at least one loss token. `trained_turns` counts selected turns, `signal_turns` counts turns from useful trajectories, and `token_coverage` divides weighted loss tokens by sampled completion tokens. `optimizer_updates` requires a completed SDK optimizer call. `signal_updates` also requires nonzero training weights or advantages. A signal is evidence that training data reached the optimizer. Measure quality on held-out tasks.
+
+Pass `rates=(input_rate, output_rate)` in currency units per million policy tokens for sampling cost and cost per useful trajectory. Support calls and training charges are separate. Missing rates or a missing denominator give `None`. The SDK counts supervised loss tokens for SFT. Rollout group counters apply to GRPO. Use the native engine logs for optimizer steps in TRL, verl and cookbook jobs. Ax cannot infer them from rollouts.
 
 The loops wait on each Tinker call (`.result()`), so call them from ordinary
 code rather than inside a running event loop. Every wait gives up after

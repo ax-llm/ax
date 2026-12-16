@@ -3,7 +3,14 @@ export type AxObjective = {
   value: number;
   scale: number;
 };
+export type AxVerdict = {
+  checks: Record<string, boolean>;
+  reward?: number;
+  info?: Record<string, unknown>;
+};
+
 export type AxGrade = {
+  info?: Record<string, unknown>;
   passed: boolean;
   score: number;
   checks: Record<string, boolean>;
@@ -22,10 +29,11 @@ export function maximize(value: number, scale = 1): AxObjective {
   return { direction: 'max', value, scale };
 }
 
-/** A failed check always scores zero. Efficiency only ranks successful attempts. */
+/** By default, efficiency only ranks verified attempts. Reward never changes the checks. */
 export function axGrade(
   checks: Record<string, boolean>,
-  objectives: Record<string, AxObjective> = {}
+  objectives: Record<string, AxObjective> = {},
+  reward?: number
 ): AxGrade {
   if (
     !checks ||
@@ -51,6 +59,8 @@ export function axGrade(
       'objectives must be named minimize/maximize values'
     );
   }
+  if (reward !== undefined && !Number.isFinite(reward))
+    throw new AxEnvironmentError('reward must be finite');
   const passed = Object.values(checks).every(Boolean);
   const utilities = Object.values(objectives).map(
     ({ direction, value, scale }) => {
@@ -74,7 +84,7 @@ export function axGrade(
     : 1;
   return {
     passed,
-    score: passed ? 0.5 + quality / 2 : 0,
+    score: reward ?? (passed ? 0.5 + quality / 2 : 0),
     checks: { ...checks },
     objectives: structuredClone(objectives),
   };

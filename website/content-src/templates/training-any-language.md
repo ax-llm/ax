@@ -82,6 +82,12 @@ Step servers serve agents. An AxGen or AxFlow in another process has no step
 server yet; train those from Python, or record their turns and train on the
 records.
 
+## One simulator, several instruction sets
+
+Use a training host to collect demonstrations and a separate test host for evaluation. Register trusted instructions on the test host under a name such as `gepa`. A Python trainer can try the original weights and the new weights with each instruction set on the same test cases. The server creates a fresh agent each time. [Compare the four combinations](https://github.com/ax-llm/ax/blob/main/docs/ENVIRONMENTS.md#compare-weights-and-instructions-on-one-host).
+
+If you have four simulators, advertise a capacity of four. Add a bounded queue if the next request should wait. When a simulator pool already handles waiting, use physical capacity alone so the trainer still knows how many attempts can run together.
+
 ## Using The Trained Model From {{language}}
 
 When training is done, Tinker Serving puts the checkpoint behind an

@@ -104,6 +104,10 @@ Optimization output is model-adjacent configuration. Save it, version it, record
 
 {{optimizeArtifactExample}}
 
+## When a good answer depends on a world
+
+Suppose a sales agent finds the winning region but misses a refund. Give it partial reward for the region while the amount check still fails. GEPA can use the progress signal. The failed example stays out of verified demonstrations. Use the same [environment and verifier](https://github.com/ax-llm/ax/blob/main/docs/ENVIRONMENTS.md) for the original and optimized programs. Use training and validation cases for search and save new invoices for the final comparison.
+
 ## Budget Discipline
 
 - Always set `maxMetricCalls` in docs and examples.

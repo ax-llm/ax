@@ -172,7 +172,7 @@ fn info_carries_the_reply_contracts() {
     let contract = make_agent().unwrap().reply_contract("executor").unwrap();
     assert_eq!(status, 200, "{body}");
     assert_eq!(body["protocol"], PROTOCOL);
-    assert_eq!(body["revision"], 2);
+    assert_eq!(body["revision"], 3);
     assert_eq!(body["stages"], json!(["executor"]));
     assert_eq!(body["reply_contracts"]["executor"], contract);
     assert_eq!(

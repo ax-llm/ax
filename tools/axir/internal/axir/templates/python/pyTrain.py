@@ -43,11 +43,11 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable, Mapping, Sequence
 
 from ..ai import AxBaseAI, AxUnsupportedCapabilityError
-from .environment import (Curriculum, Environment, Objective, compare_checkpoints, environment,
+from .environment import (Curriculum, Environment, Objective, Verdict, compare_checkpoints, environment,
                           finite, grade, group_report, maximize, minimize, scenarios)
 
 __all__ = [
-    "Curriculum", "Environment", "Objective", "compare_checkpoints", "environment",
+    "Curriculum", "Environment", "Objective", "Verdict", "compare_checkpoints", "environment",
     "grade", "group_report", "maximize", "minimize", "scenarios",
     "Completion",
     "Episode",
@@ -133,6 +133,7 @@ class Observation:
     functions: Any = None
     response_format: Any = None
     episode_id: str | None = None
+    metadata: dict[str, Any] = field(default_factory=dict)
 
     @property
     def stage(self) -> str:
@@ -888,8 +889,10 @@ def sft_records(
                 continue
             # A structured grade gates SFT independently of its efficiency objectives.
             finite(run.score)
+            if run.info.get("passed") is False or ("checks" in run.info and not grade(run.info["checks"])["passed"]):
+                continue
             structured = "checks" in run.info and "passed" in run.info
-            if structured and (run.info["passed"] is not True or not grade(run.info["checks"])["passed"]):
+            if structured and run.info["passed"] is not True:
                 continue
             threshold = (None if structured else 1.0) if min_score is _DEFAULT_THRESHOLD else min_score
             if threshold is not None and run.score < threshold:
@@ -1068,6 +1071,7 @@ class Episode:
         self._answers: queue.Queue = queue.Queue()
         self._thread: threading.Thread | None = None
         self._abandoned = threading.Event()
+        self._on_finish = None
         self._waiting = False
         self.run: Run | None = None
         self.error: BaseException | None = None
@@ -1096,6 +1100,8 @@ class Episode:
         except BaseException as error:
             self.error = error
         finally:
+            if self._on_finish is not None:
+                self._on_finish(self)
             self._asks.put(_DONE)
 
     def _next(self) -> Observation | None:
@@ -1148,9 +1154,10 @@ class Episode:
             self._remote.abandon()
             return
         self._abandoned.set()
-        if self._waiting:
-            self._waiting = False
-            self._answers.put(_DONE)
+        # Cancellation can race the first ask before _next sets _waiting.
+        self._waiting = False
+        self._answers.put(_DONE)
+        self._asks.put(_DONE)
         if wait and self._thread is not None:
             self._thread.join(timeout=self._timeout)
 

@@ -42481,6 +42481,22 @@ Value Core::_agent_entry_is_error(Value entry) {
   return is_error;
 }
 
+Value Core::_agent_observation_preview(Value text, Value budget, Value tail_chars) {
+  axir_coverage_mark("_agent_observation_preview");
+  Value length = Core::len(text);
+  Value too_long = Core::gt(length, budget);
+  if (Core::truthy(too_long)) {
+    Value available = Core::add(budget, Value(-26));
+    Value head_end = Core::add(available, tail_chars);
+    Value tail_start = Core::add(length, tail_chars);
+    Value head = Core::string_slice(text, Value(0), head_end);
+    Value tail = Core::string_slice(text, tail_start, length);
+    Value preview = Core::string_format(Value("{} [... middle omitted ...] {}"), head, tail);
+    return preview;
+  }
+  return text;
+}
+
 Value Core::_agent_entry_summary(Value entry, Value fallback_turn) {
   axir_coverage_mark("_agent_entry_summary");
   Value tombstone = Core::get(entry, Value("tombstone"), Value(""));
@@ -42502,7 +42518,7 @@ Value Core::_agent_entry_summary(Value entry, Value fallback_turn) {
   }
   Value kind = Core::get(entry, Value("kind"), Value("result"));
   Value output = Core::get(entry, Value("output"), Value(""));
-  Value preview = Core::string_slice(output, Value(0), Value(180));
+  Value preview = Core::_agent_observation_preview(output, Value(180), Value(-77));
   Value text = Core::string_format(Value("{} turn result: {}"), kind, preview);
   Value is_error = Core::_agent_entry_is_error(entry);
   if (Core::truthy(is_error)) {
@@ -42592,7 +42608,7 @@ Value Core::_agent_distill_structured_action_output(Value output) {
   Value long_output = Core::gt(output_len, Value(220));
   Value json_distill = Core::and_(looks_json_array, long_output);
   if (Core::truthy(json_distill)) {
-    Value preview = Core::string_slice(output, Value(0), Value(180));
+    Value preview = Core::_agent_observation_preview(output, Value(180), Value(-77));
     Value out_json = Core::string_format(Value("[DISTILLED:json]: array\nPreview: {}"), preview);
     return out_json;
   }
@@ -42722,7 +42738,7 @@ Value Core::_agent_render_compact_action_entry(Value entry, Value turn, Value re
   Value callables = Core::_agent_entry_callables_text(entry);
   Value distilled = Core::_agent_distill_structured_action_output(output);
   Value has_distilled = Core::ne(distilled, Value(""));
-  Value preview = Core::string_slice(output, Value(0), Value(180));
+  Value preview = Core::_agent_observation_preview(output, Value(180), Value(-77));
   if (Core::truthy(has_distilled)) {
     preview = distilled;
   }
@@ -42747,7 +42763,7 @@ Value Core::_agent_fallback_checkpoint_summary(Value entries, Value turns) {
       Value kind = Core::get(entry, Value("kind"), Value("result"));
       objective = kind;
       Value output = Core::get(entry, Value("output"), Value(""));
-      Value preview = Core::string_slice(output, Value(0), Value(200));
+      Value preview = Core::_agent_observation_preview(output, Value(200), Value(-87));
       Value line = Core::string_format(Value("Turn {}: {}"), turn, preview);
       Core::append(evidence, line);
       Value state_delta = Core::get(entry, Value("stateDelta"), Value(""));
@@ -43099,7 +43115,7 @@ Value Core::_agent_working_code_state(Value entries, Value turns) {
         Value callables = Core::_agent_entry_callables_text(entry2);
         Value state_delta = Core::get(entry2, Value("stateDelta"), Value("none"));
         Value output = Core::get(entry2, Value("output"), Value("(no output)"));
-        Value output_preview = Core::string_slice(output, Value(0), Value(800));
+        Value output_preview = Core::_agent_observation_preview(output, Value(800), Value(-300));
         Value block_head = Core::string_format(Value("Code:\n{}\nProduced: {}\nRead: {}"), code, produced_text, read_text);
         Value block_tail = Core::string_format(Value("\nDirect callables: {}\nState delta: {}\nOutput: {}"), callables, state_delta, output_preview);
         Value block = Core::add(block_head, block_tail);

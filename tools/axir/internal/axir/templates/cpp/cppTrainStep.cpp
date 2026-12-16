@@ -1,6 +1,7 @@
 #include "axllm/train.hpp"
 
 #include <atomic>
+#include <algorithm>
 #include <cctype>
 #include <cerrno>
 #include <cmath>
@@ -61,6 +62,8 @@ struct Answer {
 };
 
 struct Episode {
+  decltype(StepOptions::run) run;
+  Value metadata;
   std::string id;
   Value example;
   AxCancellationToken cancellation;
@@ -206,6 +209,15 @@ struct StepServer::Shared : std::enable_shared_from_this<StepServer::Shared> {
   std::mutex mutex;
   std::map<std::string, std::shared_ptr<Episode>> open;
   std::uint64_t next = 0;
+  int active = 0;
+  bool closed = false;
+  std::condition_variable available;
+  std::vector<const Episode*> waiting;
+  void release() {
+    std::lock_guard<std::mutex> lock(mutex);
+    --active;
+    available.notify_all();
+  }
   Value contracts;
   // Serving: the listening socket, the loops and their stop signal.
   std::mutex serving_mutex;
@@ -350,7 +362,7 @@ StepResponse StepServer::Shared::examples() {
     Value examples = options.examples();
     return StepResponse{200, object({{"examples", examples.is_array() ? plain(examples) : Value::array()}})};
   } catch (...) {
-    return failure(500, "episode_failed", error_text(std::current_exception()));
+    return failure(500, "episode_failed", "episode could not be graded");
   }
 }
 
@@ -374,18 +386,24 @@ StepResponse StepServer::Shared::info() {
       AxAgent agent = options.program();
       cached = object({{"executor", plain(agent.get_reply_contract("executor"))}, {"distiller", plain(agent.get_reply_contract("distiller"))}});
     } catch (...) {
-      return failure(500, "episode_failed", error_text(std::current_exception()));
+      return failure(500, "episode_failed", "episode could not be graded");
     }
     std::lock_guard<std::mutex> lock(mutex);
     contracts = cached;
   }
+  Value candidates = Value::array();
+  for (const auto& item : options.candidates) Core::append(candidates,Value(item.first));
   Value stage_list = Value::array();
   for (const auto& stage : options.stages) Core::append(stage_list, Value(stage));
   return StepResponse{200, object({
     {"protocol", PROTOCOL},
     {"revision", REVISION},
     {"stages", stage_list},
-    {"capacity", options.capacity},
+    {"capacity", std::max(options.capacity,options.physical_capacity)},
+    {"support",static_cast<bool>(options.support)},
+    {"features",options.features.is_null()?object({{"functions",false},{"streaming",false}}):options.features},
+    {"metadata",options.metadata},
+    {"candidates",candidates},
     {"reply_contracts", cached},
   })};
 }
@@ -394,11 +412,35 @@ StepResponse StepServer::Shared::reset(const Value& request) {
   Value example = Core::get(request, "example");
   if (!example.is_object()) return failure(400, "invalid_body", "reset takes {\"example\": {...}}");
   auto episode = std::make_shared<Episode>();
+  episode->run=options.run;
+  if (Core::truthy(Core::map_contains(request,Value("candidate")))) {
+    auto key=Core::get(request,"candidate");
+    if (!key.is_string() || !options.candidates.count(std::get<std::string>(key.data)))
+      return failure(400,"invalid_candidate","unknown candidate");
+    episode->run=options.candidates.at(std::get<std::string>(key.data));
+  }
+  if (options.prepare) {
+    try {
+      auto prepared=options.prepare(example);
+      example=prepared.first;
+      episode->metadata=prepared.second;
+      if (!example.is_object() || !episode->metadata.is_object()) throw std::invalid_argument("invalid example");
+    } catch (...) { return failure(400,"invalid_example","example rejected"); }
+  }
   {
-    std::lock_guard<std::mutex> lock(mutex);
-    if (options.capacity > 0 && static_cast<int>(open.size()) >= options.capacity) {
-      return failure(503, "no_capacity", "all " + std::to_string(options.capacity) + " episode slots are in use");
+    std::unique_lock<std::mutex> lock(mutex);
+    if (!closed && options.capacity>0 && (active>=options.capacity || !waiting.empty())) {
+      if (waiting.size()>=options.queue_size) return failure(503,"no_capacity","queue full");
+      waiting.push_back(episode.get());
+      bool ok=available.wait_for(lock,options.queue_timeout,[&]{
+        return closed || (waiting.front()==episode.get() && active<options.capacity);
+      });
+      waiting.erase(std::find(waiting.begin(),waiting.end(),episode.get()));
+      available.notify_all();
+      if (!ok) return failure(503,"no_capacity","queue timed out");
     }
+    if (closed) return failure(503,"server_closed","server shutting down");
+    ++active;
     episode->id = "step-" + std::to_string(++next);
     episode->example = plain(example);
     episode->deadline = Clock::now() + options.timeout;
@@ -410,8 +452,9 @@ StepResponse StepServer::Shared::reset(const Value& request) {
   try {
     spawn([self, episode, run] { self->play(episode, run); });
   } catch (...) {
+    release();
     finish(episode);
-    return failure(500, "episode_failed", error_text(std::current_exception()));
+    return failure(500, "episode_failed", "episode could not be graded");
   }
   StepResponse response = advance(episode);
   std::lock_guard<std::mutex> lock(episode->mutex);
@@ -474,6 +517,7 @@ void StepServer::Shared::close() {
   std::vector<std::shared_ptr<Episode>> episodes;
   {
     std::lock_guard<std::mutex> lock(mutex);
+    closed=true;available.notify_all();
     for (const auto& entry : open) episodes.push_back(entry.second);
   }
   for (const auto& episode : episodes) finish(episode);
@@ -513,6 +557,7 @@ StepResponse StepServer::Shared::advance(const std::shared_ptr<Episode>& episode
       if (episode->closed) return gone();
       if (episode->has_pending) {
         Value observation = episode->pending;
+        if (!episode->metadata.is_null()) Core::set(observation,"metadata",episode->metadata);
         episode->pending = Value();
         episode->has_pending = false;
         episode->parked = true;
@@ -555,8 +600,8 @@ StepResponse StepServer::Shared::completed(const std::shared_ptr<Episode>& episo
     info = episode->info;
   }
   finish(episode);
-  if (support_error) return failure(500, "episode_failed", error_text(support_error));
-  if (failed && options.run) return failure(500, "episode_failed", run_error);
+  if (support_error) return failure(500, "episode_failed", "episode could not be graded");
+  if (failed && episode->run) return failure(500, "episode_failed", "episode could not be graded");
   double score = options.error_score;
   if (!failed && graded) {
     score = graded_score;
@@ -564,10 +609,10 @@ StepResponse StepServer::Shared::completed(const std::shared_ptr<Episode>& episo
     try {
       score = options.metric(prediction, episode->example);
     } catch (...) {
-      return failure(500, "episode_failed", "the metric failed: " + error_text(std::current_exception()));
+      return failure(500, "episode_failed", "episode could not be graded");
     }
   }
-  if (!std::isfinite(score)) return failure(500, "episode_failed", "score must be finite");
+  if (!std::isfinite(score)) return failure(500, "episode_failed", "episode could not be graded");
   Value turns = Value::array();
   std::size_t answered = 0;
   for (const auto& record : records) {
@@ -586,6 +631,7 @@ StepResponse StepServer::Shared::completed(const std::shared_ptr<Episode>& episo
   }
   Core::set(body, "episode_id", Value(episode->id));
   Core::set(body, "done", Value(true));
+  if (!episode->metadata.is_null()) Core::set(body,"metadata",episode->metadata);
   Core::set(body, "status", Value(failed ? "failed" : "completed"));
   Core::set(body, "score", Value(score));
   Core::set(body, "error", failed ? Value(run_error) : Value());
@@ -621,10 +667,10 @@ void StepServer::Shared::play(std::shared_ptr<Episode> episode, std::string run_
       }
       Core::set(forward, "onTurnRecord", turn_record_observer());
       StepClient client(shared_from_this(), episode);
-      if (options.run) {
+      if (episode->run) {
         episode->cancellation.throw_if_cancelled();
         AxCancellationScope scope(&episode->cancellation);
-        result = options.run(client, episode->example, forward);
+        result = episode->run(client, episode->example, forward);
         prediction = result.prediction;
         graded = true;
       } else {
@@ -643,6 +689,7 @@ void StepServer::Shared::play(std::shared_ptr<Episode> episode, std::string run_
     current_episode = nullptr;
     agent_hold = nullptr;
   }
+  release();
   std::lock_guard<std::mutex> lock(episode->mutex);
   episode->prediction = prediction;
   episode->graded = graded;
@@ -657,6 +704,10 @@ void StepServer::Shared::play(std::shared_ptr<Episode> episode, std::string run_
 }
 
 StepServer::StepServer(StepOptions options) : shared_(std::make_shared<Shared>()) {
+  if (options.physical_capacity<0 || options.capacity<0 || (options.physical_capacity && options.capacity)
+      || (options.queue_size && !options.capacity)) throw std::invalid_argument("invalid capacity");
+  if (options.queue_timeout.count()<=0) options.queue_timeout=options.timeout;
+  for (const auto& item : options.candidates) if (item.first.empty() || !item.second) throw std::invalid_argument("invalid candidate");
   if (!options.program || (!options.metric && !options.run)) {
     throw std::invalid_argument("a step server needs a program, and a metric or a run function");
   }
@@ -688,6 +739,11 @@ StepResponse StepServer::handle(const std::string& method, const std::string& pa
 int StepServer::reap() { return shared_->reap(); }
 
 void StepServer::close() { shared_->close(); }
+bool StepServer::shutdown(std::chrono::milliseconds timeout) {
+  close();
+  std::unique_lock<std::mutex> lock(shared_->mutex);
+  return shared_->available.wait_for(lock,timeout,[&] { return shared_->active==0; });
+}
 
 std::string StepServer::start(const std::string& host, int port) {
   std::weak_ptr<Shared> weak = shared_;
@@ -825,7 +881,7 @@ void serve_connection(int fd, const StepHandler& handler) {
     try {
       response = handler(method, path, body);
     } catch (...) {
-      response = failure(500, "episode_failed", error_text(std::current_exception()));
+      response = failure(500, "episode_failed", "episode could not be graded");
     }
   } else {
     response = failure(400, "invalid_body", problem);

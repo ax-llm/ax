@@ -12,6 +12,7 @@ import { agent, ai, environment, minimize } from '@ax-llm/ax';
 const sales = environment({
   name: 'Find the region with the largest net revenue in cents',
   count: 4,
+  counts: { validation: 2, test: 6 },
   difficulty: 2,
   setup: ({ seed, difficulty }) => {
     let state = seed;
@@ -43,11 +44,16 @@ const sales = environment({
       expected: { region, net },
     };
   },
-  verify: ({ world, expected, prediction }) => ({
-    region: prediction.region === expected.region,
-    net: prediction.net === expected.net,
-    readOnly: world.writes === 0,
-  }),
+  verify: ({ world, expected, prediction }) => {
+    const checks = {
+      region: prediction.region === expected.region,
+      net: prediction.net === expected.net,
+      readOnly: world.writes === 0,
+    };
+    if (!checks.readOnly) return { checks, reward: -1 };
+    if (checks.region && !checks.net) return { checks, reward: 0.3 };
+    return { checks };
+  },
   objectives: ({ usage }) => ({ tokens: minimize(usage.totalTokens, 2000) }),
 });
 

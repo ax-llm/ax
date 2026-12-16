@@ -20,6 +20,11 @@ the `AxStepServer`.
 - Forward `onTurnRecord` from the policy callback for usage accounting and `env.collect`. Export training descriptors with `env.stepServer({ program, support, bind })`. The optional `bind(world)` builds an agent with tools bound to the current sandbox.
 - In Python, use `axllm.train.environment` and `env.train(client, renderer=renderer, curriculum=Curriculum())`. `sft_records` now keeps verified passes or scalar scores of at least 1 by default. Explicit `min_score=None` removes the scalar cutoff.
 
+- Return `{ checks, reward, info }` for custom credit. Omit `reward` for the standard grade. Zero and negative values are valid. Non-finite grades and infrastructure failures must abort the attempt. A failed mandatory check always blocks verified SFT.
+- Use `counts` for unequal split sizes. On a restricted evaluation host set `split: 'test'` and register `artifacts` by name. Pass those names to Python `compare_checkpoints` with the baseline first. Compare paired pass changes as well as reward wins.
+- Set `capacity` alone for immediate rejection, or add `queueSize` and `queueTimeoutMs` for bounded waiting. Use `physicalCapacity` alone when an external pool already manages admission. Pass an HTTP abort signal to `handle` and await `shutdown()` before closing resources.
+- Inspect the Tinker SDK result with `result.report()`. Check effective groups, weighted tokens and confirmed optimizer updates before comparing checkpoints.
+
 ## Use These Defaults
 
 - Record calls with the `onTurnRecord` forward option. It works on `agent()`,

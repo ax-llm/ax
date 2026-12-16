@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -401,7 +402,9 @@ func TestEnvironment(t *testing.T) {
 	if examples[0]["seed"] != uint32(21) {
 		t.Fatal(examples)
 	}
-	run := func(x map[string]any) (StepResult, error) { return server.options.Run(context.Background(), nil, x, nil) }
+	run := func(x map[string]any) (StepResult, error) {
+		return server.options.Run(context.Background(), nil, x, nil)
+	}
 	result, err := run(examples[0])
 	if err != nil || result.Score != 0.75 {
 		t.Fatal(result, err)
@@ -457,5 +460,271 @@ func TestEnvironmentStepWithRealAgent(t *testing.T) {
 	status, last := call(t, "POST", host.URL+"/step", map[string]any{"episode_id": first["episode_id"], "completion": passing})
 	if status != 200 || last["passed"] != true || last["task_id"] != "addition" || last["score"] != 1.0 || len(last["turns"].([]any)) == 0 {
 		t.Fatal(last)
+	}
+}
+
+func TestIndependentReward(t *testing.T) {
+	for _, n := range []float64{0, 0.3, 0.75, -2, math.NaN(), math.Inf(1), math.Inf(-1)} {
+		pass := n == 0 || n == 0.75
+		r, err := Grade(nil, Verdict{Reward: &n, Checks: map[string]bool{"safe": pass}, Info: map[string]any{"method": "read", "passed": !pass}, Objectives: map[string]Objective{"calls": Minimize(2, 4)}})
+		if math.IsNaN(n) || math.IsInf(n, 0) {
+			if err == nil {
+				t.Fatal("invalid reward")
+			}
+			continue
+		}
+		if err != nil || r.Score != n || r.Info["passed"] != pass || r.Info["method"] != "read" {
+			t.Fatal(r, err)
+		}
+	}
+}
+
+func resetAsync(s *StepServer, ctx context.Context, example string) <-chan int {
+	result := make(chan int, 1)
+	go func() {
+		req := httptest.NewRequest("POST", "/step/reset", bytes.NewBufferString(example)).WithContext(ctx)
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, req)
+		result <- w.Code
+	}()
+	return result
+}
+
+func awaitQueue(t *testing.T, s *StepServer, n int) {
+	t.Helper()
+	until := time.Now().Add(3 * time.Second)
+	for time.Now().Before(until) {
+		s.mu.Lock()
+		length := len(s.queue)
+		s.mu.Unlock()
+		if length == n {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatal("admission queue did not reach expected size", n)
+}
+
+func TestQueueIsBoundedAndCancelledWaitersLeave(t *testing.T) {
+	started := make(chan string, 8)
+	release := make(chan struct{})
+	s, err := NewStepServer(StepOptions{Program: makeAgent, Capacity: 1, QueueSize: 2,
+		Run: func(ctx context.Context, _ ax.AIClient, ex, opts map[string]any) (StepResult, error) {
+			started <- ex["id"].(string)
+			select {
+			case <-ctx.Done():
+				return StepResult{}, ctx.Err()
+			case <-release:
+				return StepResult{}, nil
+			}
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	ctx := context.Background()
+	start := func(ctx context.Context, id string) <-chan int {
+		return resetAsync(s, ctx, fmt.Sprintf(`{"example":{"id":"%s"}}`, id))
+	}
+	a := start(ctx, "a")
+	<-started
+	cancelled, cancel := context.WithCancel(ctx)
+	b := start(cancelled, "b")
+	awaitQueue(t, s, 1)
+	c := start(ctx, "c")
+	awaitQueue(t, s, 2)
+	if <-start(ctx, "d") != 503 {
+		t.Fatal("queue overflow")
+	}
+	cancel()
+	if <-b != 503 {
+		t.Fatal("cancelled waiter admitted")
+	}
+	e := start(ctx, "e")
+	awaitQueue(t, s, 2)
+	close(release)
+	if <-a != 200 || <-c != 200 || <-e != 200 || <-started != "c" || <-started != "e" {
+		t.Fatal("FIFO handoff")
+	}
+}
+
+func TestShutdownJoinsTeardownAndCancelsQueue(t *testing.T) {
+	started, unwind, release := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	s, _ := NewStepServer(StepOptions{Program: makeAgent, Capacity: 1, QueueSize: 1, Run: func(ctx context.Context, c ax.AIClient, ex, opts map[string]any) (StepResult, error) {
+		close(started)
+		<-ctx.Done()
+		close(unwind)
+		<-release
+		return StepResult{}, ctx.Err()
+	}})
+	ctx := context.Background()
+	first := resetAsync(s, ctx, `{"example":{}}`)
+	<-started
+	second := resetAsync(s, ctx, `{"example":{}}`)
+	awaitQueue(t, s, 1)
+	timeout, cancel := context.WithTimeout(ctx, 20*time.Millisecond)
+	defer cancel()
+	if s.Shutdown(timeout) != context.DeadlineExceeded {
+		t.Fatal("premature shutdown")
+	}
+	<-unwind
+	if <-first != 410 || <-second != 503 || <-resetAsync(s, ctx, `{"example":{}}`) != 503 {
+		t.Fatal("unblocked requests")
+	}
+	close(release)
+	for range 2 {
+		if err := s.Shutdown(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestDisconnectAtEveryStage(t *testing.T) {
+	for _, stage := range []string{"setup", "reset", "task", "policy", "verify", "teardown"} {
+		t.Run(stage, func(t *testing.T) {
+			started, release := make(chan struct{}), make(chan struct{})
+			cleaned := make(chan struct{}, 2)
+			pause := func(ctx context.Context, where string) error {
+				if stage != where {
+					return nil
+				}
+				close(started)
+				if where == "teardown" {
+					<-release
+					return ctx.Err()
+				}
+				<-ctx.Done()
+				return ctx.Err()
+			}
+			env := Environment[int]{
+				Setup:        func(ctx context.Context, _ Scenario) (int, error) { return 1, pause(ctx, "setup") },
+				Reset:        func(ctx context.Context, _ int, _ Scenario) error { return pause(ctx, "reset") },
+				GenerateTask: func(ctx context.Context, _ int, _ Scenario) (Task, error) { return Task{}, pause(ctx, "task") },
+				Policy: func(ctx context.Context, _ int, _ *ax.AxAgent, _ ax.AIClient, _, _ map[string]any) (any, error) {
+					return nil, pause(ctx, "policy")
+				},
+				Verify: func(ctx context.Context, _ int, _ Task, _ any, _ []map[string]any) (Verdict, error) {
+					return Verdict{Checks: map[string]bool{"a": true}}, pause(ctx, "verify")
+				},
+				Teardown: func(ctx context.Context, _ int) error { cleaned <- struct{}{}; return pause(ctx, "teardown") },
+			}
+			s, err := env.StepServer(StepOptions{Program: makeAgent, Capacity: 1}, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			result := resetAsync(s, ctx, `{"example":{"split":"train","seed":0,"difficulty":1}}`)
+			<-started
+			cancel()
+			if <-result != 410 {
+				t.Fatal("disconnected request")
+			}
+			close(release)
+			if err := s.Shutdown(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			if (stage == "setup" && len(cleaned) != 0) || (stage != "setup" && len(cleaned) != 1) {
+				t.Fatal("incorrect teardown", len(cleaned))
+			}
+		})
+	}
+}
+
+func TestAbandonHoldsCapacityUntilCallbackExits(t *testing.T) {
+	release := make(chan struct{})
+	first := true
+	s, _ := NewStepServer(StepOptions{Program: makeAgent, Capacity: 1, QueueSize: 1, QueueTimeout: 25 * time.Millisecond,
+		Run: func(ctx context.Context, c ax.AIClient, _, _ map[string]any) (StepResult, error) {
+			if first {
+				first = false
+				_, _ = c.Chat(ctx, nil, nil)
+				<-release
+			}
+			return StepResult{Score: 1}, nil
+		}})
+	defer s.Close()
+	url := httptest.NewServer(s)
+	defer url.Close()
+	_, obs := call(t, "POST", url.URL+"/step/reset", map[string]any{"example": example})
+	path := url.URL + "/step/" + obs["episode_id"].(string)
+	if status, _ := call(t, "DELETE", path, nil); status != 200 {
+		t.Fatal(status)
+	}
+	if status, _ := call(t, "DELETE", path, nil); status != 410 {
+		t.Fatal(status)
+	}
+	if status, _ := call(t, "POST", url.URL+"/step/reset", map[string]any{"example": example}); status != 503 {
+		t.Fatal(status)
+	}
+	close(release)
+	if status, _ := call(t, "POST", url.URL+"/step/reset", map[string]any{"example": example}); status != 200 {
+		t.Fatal(status)
+	}
+}
+
+func TestPreparePrecedesCapacityAndMasksErrors(t *testing.T) {
+	s, _ := NewStepServer(StepOptions{Program: makeAgent, PhysicalCapacity: 3, Prepare: func(ctx context.Context, m map[string]any) (map[string]any, map[string]any, error) {
+		if m["slug"] != "addition" {
+			return nil, nil, fmt.Errorf("private")
+		}
+		return example, map[string]any{"task": "public"}, nil
+	}, Run: func(ctx context.Context, c ax.AIClient, ex, opts map[string]any) (StepResult, error) {
+		if ex["answer"] != "5" {
+			t.Error("missing canonical example")
+		}
+		return StepResult{}, fmt.Errorf("private")
+	}})
+	defer s.Close()
+	_, info := s.info()
+	if info["capacity"] != 3 {
+		t.Fatal(info)
+	}
+	for _, slug := range []string{"invalid", "addition"} {
+		status, body := s.reset(context.Background(), map[string]any{"example": map[string]any{"slug": slug}})
+		if (slug == "invalid" && status != 400) || (slug == "addition" && status != 500) || bytes.Contains([]byte(fmt.Sprint(body)), []byte("private")) {
+			t.Fatal(status, body)
+		}
+	}
+}
+
+func TestBindCandidateToDynamicWorker(t *testing.T) {
+	const key = "task.root::instruction"
+	baseline := instructions(makeAgent())[key]
+	if baseline == nil {
+		t.Fatal("missing baseline instruction")
+	}
+	var seen []any
+	env := Environment[int]{
+		Count: 2, Counts: map[string]uint32{"test": 1},
+		Setup: func(context.Context, Scenario) (int, error) { return 1, nil },
+		GenerateTask: func(context.Context, int, Scenario) (Task, error) {
+			return Task{map[string]any{"question": "public"}, 42}, nil
+		},
+		Program: func(int) *ax.AxAgent { return makeAgent() },
+		Policy: func(ctx context.Context, _ int, _ *ax.AxAgent, _ ax.AIClient, _, _ map[string]any) (any, error) {
+			worker := makeAgent()
+			if err := BindCandidate(ctx, worker); err != nil {
+				return nil, err
+			}
+			seen = append(seen, instructions(worker)[key])
+			return 41, nil
+		},
+		Verify: func(context.Context, int, Task, any, []map[string]any) (Verdict, error) {
+			reward := 0.3
+			return Verdict{Checks: map[string]bool{"exact": false}, Reward: &reward}, nil
+		},
+	}
+	cases, err := env.Examples("test")
+	if err != nil || len(cases) != 1 {
+		t.Fatal(cases, err)
+	}
+	for _, m := range []map[string]any{nil, {key: "changed instructions"}, nil} {
+		res, err := env.play(context.Background(), nil, cases[0], nil, m, nil)
+		if err != nil || res.Score != 0.3 || res.Info["passed"] != false {
+			t.Fatal(res, err)
+		}
+	}
+	if seen[0] != baseline || seen[1] != "changed instructions" || seen[2] != baseline {
+		t.Fatal(seen)
 	}
 }

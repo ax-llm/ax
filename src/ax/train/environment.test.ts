@@ -120,6 +120,12 @@ describe('environment', () => {
         { name: 'gold', passes: true, predict: ({ expected }) => expected },
       ])
     ).rejects.toThrow('did not reproduce');
+    const tasks = await env.optimizationTasks();
+    const forward = vi.fn();
+    await expect(
+      env.evaluateAgentTask(tasks.train[0]!, forward)
+    ).rejects.toThrow('Environment evaluation failed');
+    expect(forward).not.toHaveBeenCalled();
   });
   it('exports verified AxGen targets only', async () => {
     const { env } = fixture();
@@ -139,8 +145,11 @@ describe('environment', () => {
   });
   it('uses the verifier with a real agent GEPA baseline without exposing expected values', async () => {
     const verify = vi.fn(({ prediction, expected, turns }) => ({
-      trajectory: turns.length === 3,
-      answer: prediction.answer === expected.answer,
+      checks: {
+        trajectory: turns.length === 3,
+        answer: prediction.answer === expected.answer,
+      },
+      reward: 0.75,
     }));
     const env = environment({
       name: 'answer',
@@ -185,7 +194,7 @@ describe('environment', () => {
       apply: false,
       bootstrap: false,
     });
-    expect(result.baselineScore).toBe(1);
+    expect(result.baselineScore).toBe(0.75);
     expect(verify).toHaveBeenCalled();
     expect(verify.mock.calls[0]?.[0].world.bound).toBe(false);
     verify.mockImplementation(() => {
@@ -199,4 +208,37 @@ describe('environment', () => {
       })
     ).rejects.toThrow('Environment evaluation failed');
   });
+});
+
+it('keeps custom rewards independent of verification and private targets', async () => {
+  const env = environment({
+    name: 'Returns',
+    count: 2,
+    counts: { test: 1 },
+    setup: () => ({}),
+    generateTask: () => ({ input: {}, expected: 5 }),
+    verify: ({ prediction }) => ({
+      checks: { amount: prediction === 5 },
+      reward: prediction === 5 ? 0 : 0.3,
+      info: { method: 'refund' },
+    }),
+  });
+  const [run] = await env.evaluate(() => 4);
+  expect(run).toMatchObject({
+    score: 0.3,
+    passed: false,
+    info: { method: 'refund' },
+  });
+  expect(env.scenarios('test')).toHaveLength(1);
+  expect((await env.evaluate(() => 5))[0]).toMatchObject({
+    score: 0,
+    passed: true,
+  });
+  for (const reward of [
+    Number.NaN,
+    Number.POSITIVE_INFINITY,
+    Number.NEGATIVE_INFINITY,
+  ])
+    expect(() => axGrade({ amount: true }, {}, reward)).toThrow();
+  expect(axGrade({ amount: false }, {}, -2).score).toBe(-2);
 });

@@ -40683,6 +40683,22 @@ final class Core {
     return is_error;
   }
 
+  static Object _agent_observation_preview(Object text, Object budget, Object tail_chars) {
+    axirCoverageMark("_agent_observation_preview");
+    Object length = Core.len(text);
+    Object too_long = Core.gt(length, budget);
+    if (Core.truthy(too_long)) {
+      Object available = Core.add(budget, -26);
+      Object head_end = Core.add(available, tail_chars);
+      Object tail_start = Core.add(length, tail_chars);
+      Object head = Core.stringSlice(text, 0, head_end);
+      Object tail = Core.stringSlice(text, tail_start, length);
+      Object preview = Core.stringFormat("{} [... middle omitted ...] {}", head, tail);
+      return preview;
+    }
+    return text;
+  }
+
   static Object _agent_entry_summary(Object entry, Object fallback_turn) {
     axirCoverageMark("_agent_entry_summary");
     Object tombstone = Core.get(entry, "tombstone", "");
@@ -40704,7 +40720,7 @@ final class Core {
     }
     Object kind = Core.get(entry, "kind", "result");
     Object output = Core.get(entry, "output", "");
-    Object preview = Core.stringSlice(output, 0, 180);
+    Object preview = Core._agent_observation_preview(output, 180, -77);
     Object text = Core.stringFormat("{} turn result: {}", kind, preview);
     Object is_error = Core._agent_entry_is_error(entry);
     if (Core.truthy(is_error)) {
@@ -40794,7 +40810,7 @@ final class Core {
     Object long_output = Core.gt(output_len, 220);
     Object json_distill = Core.and(looks_json_array, long_output);
     if (Core.truthy(json_distill)) {
-      Object preview = Core.stringSlice(output, 0, 180);
+      Object preview = Core._agent_observation_preview(output, 180, -77);
       Object out_json = Core.stringFormat("[DISTILLED:json]: array\nPreview: {}", preview);
       return out_json;
     }
@@ -40924,7 +40940,7 @@ final class Core {
     Object callables = Core._agent_entry_callables_text(entry);
     Object distilled = Core._agent_distill_structured_action_output(output);
     Object has_distilled = Core.ne(distilled, "");
-    Object preview = Core.stringSlice(output, 0, 180);
+    Object preview = Core._agent_observation_preview(output, 180, -77);
     if (Core.truthy(has_distilled)) {
       preview = distilled;
     }
@@ -40949,7 +40965,7 @@ final class Core {
         Object kind = Core.get(entry, "kind", "result");
         objective = kind;
         Object output = Core.get(entry, "output", "");
-        Object preview = Core.stringSlice(output, 0, 200);
+        Object preview = Core._agent_observation_preview(output, 200, -87);
         Object line = Core.stringFormat("Turn {}: {}", turn, preview);
         Core.append(evidence, line);
         Object state_delta = Core.get(entry, "stateDelta", "");
@@ -41301,7 +41317,7 @@ final class Core {
           Object callables = Core._agent_entry_callables_text(entry2);
           Object state_delta = Core.get(entry2, "stateDelta", "none");
           Object output = Core.get(entry2, "output", "(no output)");
-          Object output_preview = Core.stringSlice(output, 0, 800);
+          Object output_preview = Core._agent_observation_preview(output, 800, -300);
           Object block_head = Core.stringFormat("Code:\n{}\nProduced: {}\nRead: {}", code, produced_text, read_text);
           Object block_tail = Core.stringFormat("\nDirect callables: {}\nState delta: {}\nOutput: {}", callables, state_delta, output_preview);
           Object block = Core.add(block_head, block_tail);

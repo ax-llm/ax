@@ -9,6 +9,7 @@ policy is scripted too: no model is called.
 import json
 import os
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.request
@@ -50,10 +51,89 @@ class StepServerContract(unittest.TestCase):
         self.code = f"await {final}" if self.contract["language"] == "JavaScript" else final
         self.passing = json.dumps({self.contract["codeFieldName"]: self.code})
 
+    def test_environment_checkpoint_pairs(self):
+        backend = os.getenv("AX_STEP_BACKEND")
+        if backend not in {"typescript", "go", "python"}:
+            self.skipTest("this host runs the shared step contract without an environment fixture")
+        from axllm.train import compare_checkpoints, sft_records, lockstep_rollouts
+        url = URL + "/env"
+        if backend == "python":
+            from python_server import make_agent, Support
+            from axllm.train import environment, Verdict
+
+            def verify(prediction, expected, **_):
+                passed = prediction["answer"] == expected["answer"]
+                return Verdict({"answer": passed}, reward=.75 if passed else .3)
+
+            env = environment(
+                count=1, counts={"test": 2}, setup=lambda case: {}, program=lambda w: make_agent(),
+                generate_task=lambda w, case: ({"question": EXAMPLE["question"]},
+                                               {"answer": "5", "private": "oracle-only"}),
+                verify=verify, stages=("executor",))
+            artifact = {"artifactVersion": "axir-optimized-artifact-v1", "optimizerName": "GEPA",
+                        "optimizerVersion": "test", "metadata": {}, "evidence": {}, "provenance": {},
+                        "componentMap": {"task.root::instruction": "CANDIDATE_ONLY. Compute the sum carefully."}}
+            server = env.step_server(make_agent, split="test", artifacts={"gepa": artifact},
+                                     support=Support(), capacity=2, queue_size=2,
+                                     metadata={"fixture": "audit-1"},
+                                     prepare=lambda case: (case, {"task": "addition"}))
+            self.addCleanup(server.stop)
+            url = server.start()
+            artifact["componentMap"].clear()  # Registration must own its copy.
+        remote = RemoteAgent(url, timeout=15)
+        self.assertEqual(remote.info()["metadata"]["fixture"], "audit-1")
+        self.assertEqual(remote.info()["candidates"], ["gepa"])
+        cases = remote.examples()
+        self.assertTrue(all(c["split"] == "test" for c in cases))
+
+        def play(obs):
+            self.assertEqual(obs.metadata["task"], "addition")
+            prompt = json.dumps(obs.messages)
+            self.assertNotIn("oracle-only", prompt)
+            code = self.code if "CANDIDATE_ONLY" in prompt else self.code.replace('"5"', '"4"')
+            return Completion(json.dumps({self.contract["codeFieldName"]: code}),
+                              prompt_tokens=20, completion_tokens=3)
+
+        scores = compare_checkpoints(remote, {"base": play, "candidate": play, "repeat": play}, cases,
+                                     concurrency=2, artifacts={"candidate": "gepa"},
+                                     metrics={"turns": lambda run: len(run.turns)})
+        self.assertEqual(scores["base"]["mean_score"], .3)
+        for outcome in scores.values():
+            for run in outcome["runs"]:
+                self.assertEqual(run.info["metadata"]["task"], "addition")
+                self.assertNotIn("oracle-only", json.dumps(run.info))
+        self.assertEqual(scores["candidate"]["mean_score"], .75)
+        self.assertEqual(scores["candidate"]["improvements"], len(cases))
+        self.assertEqual(scores["candidate"]["paired_cases"], len(cases))
+        self.assertEqual(scores["repeat"]["ties"], len(cases))
+        self.assertEqual(len(sft_records(scores["candidate"]["runs"])), len(cases))
+        self.assertEqual(sft_records(scores["base"]["runs"]), [])
+        a, b = RemoteEpisode(remote, cases[0], run_id="base"), RemoteEpisode(
+            remote.with_optimization("gepa"), cases[0], run_id="changed")
+        try:
+            original, changed = a.reset(), b.reset()
+            self.assertEqual((original.run_id, changed.run_id), ("base", "changed"))
+            self.assertNotIn("CANDIDATE_ONLY", json.dumps(original.messages))
+            self.assertIn("CANDIDATE_ONLY", json.dumps(changed.messages))
+        finally:
+            a.abandon()
+            b.abandon()
+        runs = lockstep_rollouts(remote, cases * 2, wave=8, policy=lambda batch: [play(o) for o in batch])
+        self.assertEqual([r.score for r in runs], [.3] * 4)
+        for bad in [{"candidate": {"componentMap": {}}}, {"candidate": "unknown"},
+                    {"example": {"seed": 0, "split": "train", "difficulty": 1}}]:
+            with self.assertRaises(StepError) as caught:
+                remote._call("POST", "/step/reset", {"example": cases[0], **bad})
+            self.assertEqual(caught.exception.code, 400)
+
     def test_info_names_the_protocol_stages_capacity_and_contracts(self):
         info = self.remote.info()
         self.assertEqual(info["protocol"], "ax-step/1")
-        self.assertEqual(info["revision"], 2)
+        self.assertGreaterEqual(info["revision"], 3)
+        self.assertTrue(info["support"])
+        self.assertFalse(info["features"]["functions"])
+        self.assertFalse(info["features"]["streaming"])
+        self.assertFalse(info["candidates"])
         self.assertEqual(info["stages"], ["executor"])
         self.assertEqual(info["capacity"], 2)
         for stage in ("executor", "distiller"):
@@ -233,7 +313,16 @@ class StepServerContract(unittest.TestCase):
             for episode in episodes:
                 episode.abandon()
         later = RemoteEpisode(self.remote, EXAMPLE)
-        self.assertIsNotNone(later.reset())
+        # Abandonment cancels work. Admission resumes once teardown returns.
+        deadline = time.monotonic() + 3
+        while True:
+            try:
+                self.assertIsNotNone(later.reset())
+                break
+            except NoCapacity:
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(.01)
         later.abandon()
 
     def test_one_of_two_answers_to_one_call_is_taken(self):

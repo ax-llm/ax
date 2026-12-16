@@ -1446,6 +1446,7 @@ struct Core {
   static Value _agent_record_context_event(Value state, Value event);
   static Value _agent_entry_turn(Value entry, Value fallback);
   static Value _agent_entry_is_error(Value entry);
+  static Value _agent_observation_preview(Value text, Value budget, Value tail_chars);
   static Value _agent_entry_summary(Value entry, Value fallback_turn);
   static Value _agent_entry_callables_text(Value entry);
   static Value _agent_distill_structured_action_output(Value output);

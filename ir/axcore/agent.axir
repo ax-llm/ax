@@ -2523,6 +2523,28 @@ module @ax.agent version "0.1" {
     }
   }
 
+  op ax.agent.semantic @agent_observation_preview {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    tag "source:src/ax/agent/contextManager.ts#observationPreview"
+    type signature = "(string, i64, i64) -> string"
+    body @entry(%text: string, %budget: i64, %tail_chars: i64) {
+      %length = core.call intrinsic.len(%text)
+      %too_long = core.call intrinsic.gt(%length, %budget)
+      core.if %too_long {
+        %available = core.call intrinsic.add(%budget, -26)
+        %head_end = core.call intrinsic.add(%available, %tail_chars)
+        %tail_start = core.call intrinsic.add(%length, %tail_chars)
+        %head = core.call intrinsic.string.slice(%text, 0, %head_end)
+        %tail = core.call intrinsic.string.slice(%text, %tail_start, %length)
+        %preview = core.call intrinsic.string.format("{} [... middle omitted ...] {}", %head, %tail)
+        core.return %preview
+      }
+      core.return %text
+    }
+  }
+
   op ax.agent.semantic @agent_entry_summary {
     attr core_kind = "func"
     attr emit_module = "agent"
@@ -2548,7 +2570,7 @@ module @ax.agent version "0.1" {
       }
       %kind = core.get %entry["kind"] default "result"
       %output = core.get %entry["output"] default ""
-      %preview = core.call intrinsic.string.slice(%output, 0, 180)
+      %preview = core.call @agent_observation_preview(%output, 180, -77)
       %text = core.call intrinsic.string.format("{} turn result: {}", %kind, %preview)
       %is_error = core.call @agent_entry_is_error(%entry)
       core.if %is_error {
@@ -2648,7 +2670,7 @@ module @ax.agent version "0.1" {
       %long_output = core.call intrinsic.gt(%output_len, 220)
       %json_distill = core.call intrinsic.and(%looks_json_array, %long_output)
       core.if %json_distill {
-        %preview = core.call intrinsic.string.slice(%output, 0, 180)
+        %preview = core.call @agent_observation_preview(%output, 180, -77)
         %out_json = core.call intrinsic.string.format("[DISTILLED:json]: array\nPreview: {}", %preview)
         core.return %out_json
       }
@@ -2801,7 +2823,7 @@ module @ax.agent version "0.1" {
       %callables = core.call @agent_entry_callables_text(%entry)
       %distilled = core.call @agent_distill_structured_action_output(%output)
       %has_distilled = core.call intrinsic.ne(%distilled, "")
-      %preview = core.call intrinsic.string.slice(%output, 0, 180)
+      %preview = core.call @agent_observation_preview(%output, 180, -77)
       core.if %has_distilled {
         %preview = core.let %distilled
       }
@@ -2831,7 +2853,7 @@ module @ax.agent version "0.1" {
           %kind = core.get %entry["kind"] default "result"
           %objective = core.let %kind
           %output = core.get %entry["output"] default ""
-          %preview = core.call intrinsic.string.slice(%output, 0, 200)
+          %preview = core.call @agent_observation_preview(%output, 200, -87)
           %line = core.call intrinsic.string.format("Turn {}: {}", %turn, %preview)
           core.append %evidence, %line
           %state_delta = core.get %entry["stateDelta"] default ""
@@ -3184,7 +3206,7 @@ module @ax.agent version "0.1" {
             %callables = core.call @agent_entry_callables_text(%entry2)
             %state_delta = core.get %entry2["stateDelta"] default "none"
             %output = core.get %entry2["output"] default "(no output)"
-            %output_preview = core.call intrinsic.string.slice(%output, 0, 800)
+            %output_preview = core.call @agent_observation_preview(%output, 800, -300)
             %block_head = core.call intrinsic.string.format("Code:\n{}\nProduced: {}\nRead: {}", %code, %produced_text, %read_text)
             %block_tail = core.call intrinsic.string.format("\nDirect callables: {}\nState delta: {}\nOutput: {}", %callables, %state_delta, %output_preview)
             %block = core.call intrinsic.add(%block_head, %block_tail)

@@ -43,6 +43,8 @@ For stateful agent tasks, use `await assistant.optimize(env, options)` with an
 Do not supply an additional metric. Compare the original and optimized policies
 on held-out seeds with `env.compare`. A verifier exception should stop the search.
 
+The verifier may return `{ checks, reward }` for graded progress. GEPA optimizes that scalar, including zero or negative values. Report pass rate separately. Keep private references out of task metadata and rebuild each world from its seed. Register trusted instruction candidates on a test host for paired evaluation against the original program.
+
 ## Metric Selection
 
 Choose the evaluation path deliberately:

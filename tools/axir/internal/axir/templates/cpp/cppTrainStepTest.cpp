@@ -194,7 +194,7 @@ void info_carries_the_reply_contracts() {
   Value executor = Core::get(Core::get(reply.body, "reply_contracts"), "executor");
   check(stringify(executor) == stringify(make_agent().get_reply_contract("executor")), "executor contract " + stringify(executor));
   check(text(Core::get(executor, "language")) == "JavaScript", "language " + stringify(executor));
-  check(equal(Core::get(reply.body, "revision"), 2), "revision " + stringify(reply.body));
+  check(equal(Core::get(reply.body, "revision"), 3), "revision " + stringify(reply.body));
   check(stringify(Core::get(reply.body, "stages")) == "[\"executor\"]", "stages " + stringify(reply.body));
 }
 
@@ -497,6 +497,14 @@ void a_step_waiting_when_its_episode_is_abandoned_gets_410() {
 }
 
 void environment_test() {
+  for (double reward : {0., -1., .3, .75}) {
+    auto result = train::Verdict{{{"exact",false}}, {}, reward}.grade(Value());
+    check(result.score==reward && equal(Core::get(result.info,"passed"), false),"custom reward");
+  }
+  try {
+    train::Verdict{{{"exact",true}}, {}, std::numeric_limits<double>::infinity()}.grade(Value());
+    check(false,"accepted infinite reward");
+  } catch (const std::invalid_argument&) {}
   int opened=0, closed=0;
   bool fail=false;
   struct TestWorld : train::World {
@@ -524,7 +532,7 @@ void environment_test() {
   auto server=env.step_server(options,2);
   for (auto s : {train::Scenario{"test",23,1},train::Scenario{"train",24,1},train::Scenario{"train",21,3}}) {
     auto response=server.handle("POST","/step/reset",stringify(object({{"example",s.example()}})));
-    check(response.status==500,"accepted invalid training case");
+    check(response.status==400,"accepted invalid training case");
   }
   check(opened==1,"reached setup for rejected request");
   auto opts=object({{"numTrials",0},{"apply",false},{"bootstrap",true}});

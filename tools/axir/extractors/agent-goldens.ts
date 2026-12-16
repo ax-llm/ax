@@ -73,6 +73,7 @@ function writeFixture(name: string, fixture: Fixture): void {
     !runtimeCodeNormalizationFixtures.has(name) &&
     name !== 'context-tombstone-resolved-error-adaptive' &&
     name !== 'context-restored-binding-overwritten' &&
+    name !== 'context-checkpoint-recovery-tail' &&
     name !== 'runtime-session-closed-after-dispatch' &&
     !name.startsWith('context-smart-stringify-') &&
     typeof fixture.parity_contract_id !== 'string' &&
@@ -2642,6 +2643,27 @@ writeFixture('context-checkpoint-working-state-summary', {
   checkpoint_turns: [1, 2],
   expected_context_result: {
     summary: extractWorkingCodeState(checkpointWorkingEntries),
+  },
+});
+
+const recoveryEntries = [
+  {
+    ...checkpointWorkingEntries[0]!,
+    output: `header${'x'.repeat(1200)} (log a smaller slice)`,
+  },
+  {
+    ...checkpointWorkingEntries[1]!,
+    output: JSON.stringify({ data: ['x'.repeat(1000)], nextCursor: 'p-42' }),
+  },
+];
+writeFixture('context-checkpoint-recovery-tail', {
+  kind: 'agent_runtime_policy',
+  signature: 'question:string -> answer:string',
+  context_operation: 'checkpoint_summary',
+  checkpoint_entries: recoveryEntries as unknown as Json[],
+  checkpoint_turns: [1, 2],
+  expected_context_result: {
+    summary: extractWorkingCodeState(recoveryEntries),
   },
 });
 

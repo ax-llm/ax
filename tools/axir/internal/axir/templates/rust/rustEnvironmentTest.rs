@@ -1,4 +1,23 @@
 #[test]
+fn explicit_rewards_do_not_override_checks() -> AxResult<()> {
+    for reward in [0.0, -1.0, 0.3, 0.75, f64::NAN, f64::INFINITY] {
+        let grade = Verdict {
+            checks: BTreeMap::from([("ok".into(), false)]),
+            reward: Some(reward),
+            ..Verdict::default()
+        }.grade(json!({}));
+        if reward.is_finite() {
+            let result = grade?;
+            assert_eq!(result.score, reward);
+            assert_eq!(result.info["passed"], false);
+        } else {
+            assert!(grade.is_err());
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn environment_grades_fresh_worlds_and_propagates_failures() -> AxResult<()> {
     use std::sync::atomic::AtomicUsize;
 
@@ -36,6 +55,7 @@ fn environment_grades_fresh_worlds_and_propagates_failures() -> AxResult<()> {
             Ok(Verdict {
                 checks: BTreeMap::from([("exact".into(), *p == t.expected)]),
                 objectives: BTreeMap::from([("tokens".into(), minimize(5.0, 5.0))]),
+                ..Verdict::default()
             })
         }
     }
@@ -61,7 +81,7 @@ fn environment_grades_fresh_worlds_and_propagates_failures() -> AxResult<()> {
     let server = env.step_server(StepOptions::new(make_agent, exact), 2)?;
     for (split, seed, difficulty) in [("test",23,1), ("train",24,1), ("train",21,3)] {
         let body = json!({"example":{"split":split,"seed":seed,"difficulty":difficulty}});
-        assert_eq!(server.handle("POST", "/step/reset", body.to_string().as_bytes()).0, 500);
+        assert_eq!(server.handle("POST", "/step/reset", body.to_string().as_bytes()).0, 400);
     }
     assert_eq!(stats.open.load(Ordering::SeqCst), opened);
     Ok(())

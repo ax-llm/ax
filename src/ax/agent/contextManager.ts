@@ -217,6 +217,19 @@ const HINDSIGHT_TAGS = new Set<ActionLogTag>([
   'superseded',
 ]);
 
+/** Keep recovery instructions, cursors and error details at the end of a result. */
+function observationPreview(text: string, budget = 120): string {
+  if (text.length <= budget) return text;
+  const marker = ' [... middle omitted ...] ';
+  const tail = Math.min(300, Math.floor((budget - marker.length) / 2));
+  const head = budget - marker.length - tail;
+  return (
+    text.slice(0, head).replace(/[\uD800-\uDBFF]$/, '') +
+    marker +
+    text.slice(-tail).replace(/^[\uDC00-\uDFFF]/, '')
+  );
+}
+
 function truncateInline(text: string, maxChars = 120): string {
   const normalized = text.replace(/\s+/g, ' ').trim();
   if (normalized.length <= maxChars) return normalized;
@@ -321,7 +334,7 @@ function buildEntrySummary(entry: Readonly<ActionLogEntry>): string {
           : entry.stepKind === 'finalize'
             ? 'Finalize step'
             : 'Explore step';
-  const observation = truncateInline(entry.output || '(no output)');
+  const observation = observationPreview(entry.output || '(no output)');
   const stateDelta = entry.stateDelta ?? 'No durable runtime state update';
 
   return `[SUMMARY]: ${label}. ${stateDelta}. Result: ${observation}.`;
@@ -634,13 +647,8 @@ function extractJsonSummary(output: string): string | undefined {
     return undefined;
   }
 
-  const previewValue = Array.isArray(parsed)
-    ? parsed.slice(0, 2)
-    : Object.fromEntries(
-        Object.entries(parsed as Record<string, unknown>).slice(0, 6)
-      );
-  return `[DISTILLED:json]: ${summarizeJsonShape(parsed)}\nPreview: ${truncateInline(
-    JSON.stringify(previewValue),
+  return `[DISTILLED:json]: ${summarizeJsonShape(parsed)}\nPreview: ${observationPreview(
+    trimmed,
     180
   )}`;
 }
@@ -1095,7 +1103,7 @@ export async function generateTombstoneAsync(
       ai,
       {
         errorCode: errorEntry.code.slice(0, 500),
-        errorOutput: errorEntry.output.slice(0, 300),
+        errorOutput: observationPreview(errorEntry.output, 300),
         resolutionCode: resolutionEntry.code.slice(0, 500),
       },
       call.options
@@ -1180,7 +1188,7 @@ export function extractWorkingCodeState(
           : entry.code
         : '(no code)';
     const output = entry.output
-      ? truncateInline(entry.output, WORKING_STATE_OUTPUT_CAP)
+      ? observationPreview(entry.output, WORKING_STATE_OUTPUT_CAP)
       : '(no output)';
     const directCallables =
       getQualifiedCallableUsages(entry).join(', ') || 'none';
@@ -1243,7 +1251,7 @@ export function serializeTrajectoryEntries(
         }`,
         `Direct callables: ${directCallables}`,
         `State delta: ${entry.stateDelta ?? 'none'}`,
-        `Observed result: ${truncateInline(entry.output || '(no output)', 200)}`,
+        `Observed result: ${observationPreview(entry.output || '(no output)', 200)}`,
         `Failure cues: ${failureCues}`,
         `Code excerpt: ${truncateInline(observedCode(entry), 180)}`,
       ].join('\n');
@@ -1275,7 +1283,7 @@ function _serializeCheckpointEntries(
         `Durable values written: ${(entry.producedVars ?? []).join(', ') || 'none'}`,
         `Direct callables: ${directCallables}`,
         `State delta: ${entry.stateDelta ?? 'none'}`,
-        `Observed result: ${truncateInline(entry.output || '(no output)', 360)}`,
+        `Observed result: ${observationPreview(entry.output || '(no output)', 360)}`,
         `Failure cues: ${failureCues}`,
         `Code excerpt: ${truncateInline(observedCode(entry), 360)}`,
       ].join('\n');
@@ -1314,7 +1322,7 @@ function buildFallbackTrajectorySummary(
     if (entry.stateDelta && entry.stateDelta !== 'none') {
       currentStateAndArtifacts.push(`Turn ${entry.turn}: ${entry.stateDelta}`);
     }
-    const observation = truncateInline(entry.output || '(no output)', 200);
+    const observation = observationPreview(entry.output || '(no output)', 200);
     evidence.push(`Turn ${entry.turn}: ${observation}`);
     for (const hazard of getFailureHazards(entry)) {
       failuresToAvoid.push(
@@ -1757,7 +1765,7 @@ function buildCompactActionReplayEntry(
   const callables = getQualifiedCallableUsages(entry).join(', ') || 'none';
   const result =
     distillStructuredActionOutput(entry.output) ??
-    truncateInline(entry.output || '(no output)', 180);
+    observationPreview(entry.output || '(no output)', 180);
   return [
     `[COMPACT:${reason}]: Turn ${entry.turn}. ${entry.stepKind ?? 'explore'} step.`,
     `State: ${entry.stateDelta ?? 'No durable runtime state update'}.`,

@@ -15,8 +15,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -28,7 +30,7 @@ import (
 const Protocol = "ax-step/1"
 
 // Revision is the protocol revision StepServer speaks (revision in GET /step/info).
-const Revision = 2
+const Revision = 3
 
 // resultFields are the result fields a client reads; a run's Info may not use them.
 var resultFields = map[string]bool{
@@ -87,6 +89,22 @@ type StepOptions struct {
 	Timeout time.Duration
 	// Capacity caps open episodes; 0 for no limit.
 	Capacity int
+	// QueueSize > 0 permits bounded FIFO waiting when Capacity is full.
+	QueueSize int
+	// QueueTimeout defaults to Timeout.
+	QueueTimeout time.Duration
+	// PhysicalCapacity reports a pool's size when the pool itself admits work.
+	PhysicalCapacity int
+	// Metadata is public host information, e.g. a fixture version.
+	Metadata map[string]any
+	// Prepare validates and normalizes an example before admission, returning
+	// the example to run and public metadata repeated on every response.
+	Prepare func(context.Context, map[string]any) (map[string]any, map[string]any, error)
+	// Candidates are trusted, server-side alternatives to Run, selected by name.
+	Candidates map[string]RunFunc
+	// Environment.StepServer alone consumes Split and Artifacts.
+	Split     string
+	Artifacts map[string]ax.Value
 }
 
 // StepServer serves ax-step/1. It is an http.Handler; call Reap now and then
@@ -95,10 +113,20 @@ type StepServer struct {
 	options StepOptions
 	stages  map[string]bool
 
-	mu        sync.Mutex
-	open      map[string]*stepEpisode
-	next      int64
-	contracts map[string]ax.Value
+	mu         sync.Mutex
+	open       map[string]*stepEpisode
+	next       int64
+	contractMu sync.Mutex
+	contracts  map[string]ax.Value
+	active     int
+	queue      []*admission
+	stopping   bool
+	drained    chan struct{}
+}
+
+type admission struct {
+	ready   chan struct{}
+	granted bool
 }
 
 type stepAnswer struct {
@@ -114,11 +142,14 @@ type stepParked struct {
 }
 
 type stepEpisode struct {
-	id      string
-	example map[string]ax.Value
-	cancel  context.CancelFunc
-	asks    chan *stepParked
-	done    chan struct{}
+	id       string
+	run      RunFunc
+	metadata map[string]any
+	stopped  <-chan struct{}
+	example  map[string]ax.Value
+	cancel   context.CancelFunc
+	asks     chan *stepParked
+	done     chan struct{}
 
 	mu       sync.Mutex
 	parked   *stepParked
@@ -141,11 +172,27 @@ var errAbandoned = errors.New("the episode was abandoned")
 
 // NewStepServer returns a server for options.
 func NewStepServer(options StepOptions) (*StepServer, error) {
+	if options.Split != "" || len(options.Artifacts) != 0 {
+		return nil, errors.New("use Environment.StepServer for Split and Artifacts")
+	}
 	if options.Program == nil || (options.Metric == nil && options.Run == nil) {
 		return nil, fmt.Errorf("a step server needs Program, and Metric or Run")
 	}
+	if options.Capacity < 0 || options.QueueSize < 0 || options.QueueTimeout < 0 || options.PhysicalCapacity < 0 ||
+		(options.QueueSize > 0 && options.Capacity == 0) || (options.PhysicalCapacity > 0 && options.Capacity > 0) {
+		return nil, errors.New("choose a nonnegative internal capacity or external physical capacity; queueing needs internal capacity")
+	}
+	options.Candidates = maps.Clone(options.Candidates)
+	for name, run := range options.Candidates {
+		if strings.TrimSpace(name) == "" || run == nil {
+			return nil, errors.New("invalid candidate")
+		}
+	}
 	if options.Timeout <= 0 {
 		options.Timeout = 5 * time.Minute
+	}
+	if options.QueueTimeout == 0 {
+		options.QueueTimeout = options.Timeout
 	}
 	if len(options.Stages) == 0 {
 		options.Stages = []string{"executor"}
@@ -164,7 +211,7 @@ func NewStepServer(options StepOptions) (*StepServer, error) {
 			return nil, fmt.Errorf("%s goes to support, but there is no Support", stage)
 		}
 	}
-	return &StepServer{options: options, stages: stages, open: map[string]*stepEpisode{}}, nil
+	return &StepServer{options: options, stages: stages, drained: make(chan struct{}), open: map[string]*stepEpisode{}}, nil
 }
 
 // routeOf says who answers a model call from stage ("" for a helper call).
@@ -193,7 +240,12 @@ func (s *StepServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	_, _ = w.Write(data)
+	_, writeErr := w.Write(data)
+	if body["done"] == false && (err != nil || writeErr != nil || r.Context().Err() != nil) {
+		if id, ok := body["episode_id"].(string); ok {
+			s.abandon(id)
+		}
+	}
 }
 
 func (s *StepServer) route(r *http.Request) (int, map[string]any) {
@@ -207,7 +259,7 @@ func (s *StepServer) route(r *http.Request) (int, map[string]any) {
 		}
 		examples, err := s.options.Examples()
 		if err != nil {
-			return failure(http.StatusInternalServerError, "episode_failed", err.Error())
+			return failure(http.StatusInternalServerError, "episode_failed", "episode could not be graded")
 		}
 		if examples == nil {
 			examples = []map[string]any{}
@@ -223,9 +275,9 @@ func (s *StepServer) route(r *http.Request) (int, map[string]any) {
 			return failure(http.StatusBadRequest, "invalid_body", "the body must be a JSON object")
 		}
 		if path == "/step/reset" {
-			return s.reset(request)
+			return s.reset(r.Context(), request)
 		}
-		return s.step(request)
+		return s.step(r.Context(), request)
 	case r.Method == http.MethodDelete && strings.HasPrefix(path, "/step/"):
 		id := strings.TrimPrefix(path, "/step/")
 		if id != "" && !strings.Contains(id, "/") {
@@ -236,54 +288,135 @@ func (s *StepServer) route(r *http.Request) (int, map[string]any) {
 }
 
 func (s *StepServer) info() (int, map[string]any) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.contractMu.Lock()
+	defer s.contractMu.Unlock()
 	if s.contracts == nil {
 		agent := s.options.Program()
 		contracts := map[string]ax.Value{}
 		for _, stage := range []string{"executor", "distiller"} {
 			contract, err := agent.GetReplyContract(stage)
 			if err != nil {
-				return failure(http.StatusInternalServerError, "episode_failed", err.Error())
+				return failure(http.StatusInternalServerError, "episode_failed", "episode could not be graded")
 			}
 			contracts[stage] = contract
 		}
 		s.contracts = contracts
 	}
 	return http.StatusOK, map[string]any{
-		"protocol": Protocol, "revision": Revision, "stages": s.options.Stages, "capacity": s.options.Capacity,
+		"protocol": Protocol, "revision": Revision, "stages": s.options.Stages, "capacity": max(s.options.Capacity, s.options.PhysicalCapacity),
+		"metadata": s.options.Metadata, "candidates": slices.Sorted(maps.Keys(s.options.Candidates)),
+		"features": plain((&stepClient{server: s}).GetFeatures("")), "support": s.options.Support != nil,
 		"reply_contracts": plain(s.contracts),
 	}
 }
 
-func (s *StepServer) reset(request map[string]any) (int, map[string]any) {
-	example, ok := request["example"].(map[string]any)
-	if !ok {
-		return failure(http.StatusBadRequest, "invalid_body", `reset takes {"example": {...}}`)
+// acquire reserves one slot. A hand-off keeps active unchanged until the
+// receiving waiter either starts or gives the slot back. All queue edits
+// and transfers are serialized with shutdown.
+func (s *StepServer) acquire(ctx context.Context) bool {
+	s.mu.Lock()
+	if s.stopping || ctx.Err() != nil {
+		s.mu.Unlock()
+		return false
+	}
+	if s.options.Capacity == 0 || s.active < s.options.Capacity {
+		s.active++
+		s.mu.Unlock()
+		return true
+	}
+	if len(s.queue) >= s.options.QueueSize {
+		s.mu.Unlock()
+		return false
+	}
+	ready := &admission{ready: make(chan struct{})}
+	s.queue = append(s.queue, ready)
+	s.mu.Unlock()
+	wait, cancel := context.WithTimeout(ctx, s.options.QueueTimeout)
+	defer cancel()
+	select {
+	case <-ready.ready:
+	case <-wait.Done():
 	}
 	s.mu.Lock()
-	if s.options.Capacity > 0 && len(s.open) >= s.options.Capacity {
+	defer s.mu.Unlock()
+	if i := slices.Index(s.queue, ready); i >= 0 {
+		s.queue = slices.Delete(s.queue, i, i+1)
+		return false
+	}
+	// Shutdown closes pending channels without granting a slot.
+	if !ready.granted {
+		return false
+	}
+	if s.stopping || wait.Err() != nil {
+		s.releaseLocked()
+		return false
+	}
+	return true
+}
+
+func (s *StepServer) releaseLocked() {
+	if len(s.queue) > 0 && !s.stopping {
+		next := s.queue[0]
+		s.queue = slices.Delete(s.queue, 0, 1)
+		next.granted = true
+		close(next.ready)
+		return
+	}
+	s.active--
+	if s.stopping && s.active == 0 {
+		close(s.drained)
+	}
+}
+
+func (s *StepServer) reset(requestCtx context.Context, request map[string]any) (int, map[string]any) {
+	example, ok := request["example"].(map[string]any)
+	if !ok {
+		return failure(400, "invalid_body", `reset takes {"example": {...}}`)
+	}
+	run := s.options.Run
+	if raw, present := request["candidate"]; present {
+		name, _ := raw.(string)
+		run = s.options.Candidates[name]
+		if run == nil {
+			return failure(400, "invalid_candidate", "unknown candidate")
+		}
+	}
+	var metadata map[string]any
+	s.mu.Lock()
+	stopping := s.stopping
+	s.mu.Unlock()
+	if stopping {
+		return failure(503, "server_closed", "server shutting down")
+	}
+	if s.options.Prepare != nil {
+		var err error
+		example, metadata, err = s.options.Prepare(requestCtx, example)
+		if err != nil || example == nil {
+			return failure(400, "invalid_example", "example rejected")
+		}
+	}
+	if !s.acquire(requestCtx) {
+		return failure(503, "no_capacity", "episode capacity unavailable")
+	}
+	s.mu.Lock()
+	if s.stopping || requestCtx.Err() != nil {
+		s.releaseLocked()
 		s.mu.Unlock()
-		return failure(http.StatusServiceUnavailable, "no_capacity",
-			fmt.Sprintf("all %d episode slots are in use", s.options.Capacity))
+		return gone()
 	}
 	s.next++
-	ctx, cancel := context.WithCancel(context.Background())
-	episode := &stepEpisode{
-		id: fmt.Sprintf("step-%d", s.next), example: toValues(example), cancel: cancel,
-		asks: make(chan *stepParked), done: make(chan struct{}),
-		busy: true, deadline: time.Now().Add(s.options.Timeout),
-	}
+	ctx, cancel := context.WithCancel(context.WithoutCancel(requestCtx))
+	episode := &stepEpisode{id: fmt.Sprintf("step-%d", s.next), example: toValues(example), cancel: cancel, stopped: ctx.Done(), run: run, metadata: metadata,
+		asks: make(chan *stepParked), done: make(chan struct{}), busy: true, deadline: time.Now().Add(s.options.Timeout)}
 	s.open[episode.id] = episode
 	s.mu.Unlock()
-
 	runID, _ := request["run_id"].(string)
 	go s.play(ctx, episode, runID)
 	defer episode.setBusy(false)
-	return s.advance(episode)
+	return s.advance(requestCtx, episode)
 }
 
-func (s *StepServer) step(request map[string]any) (int, map[string]any) {
+func (s *StepServer) step(requestCtx context.Context, request map[string]any) (int, map[string]any) {
 	id, _ := request["episode_id"].(string)
 	completion, ok := request["completion"].(string)
 	if !ok {
@@ -316,7 +449,7 @@ func (s *StepServer) step(request map[string]any) (int, map[string]any) {
 	defer episode.setBusy(false)
 	parked.reply <- stepAnswer{text: completion, finishReason: finishReason, promptTokens: number(request["prompt_tokens"]),
 		completionTokens: number(request["completion_tokens"])}
-	return s.advance(episode)
+	return s.advance(requestCtx, episode)
 }
 
 func (s *StepServer) abandon(id string) (int, map[string]any) {
@@ -362,9 +495,31 @@ func (s *StepServer) ReapUntil(ctx context.Context) {
 	}
 }
 
-// Close abandons every open episode.
+// Shutdown stops admission and waits for every run, including teardown.
+// Deadline expiration does not release a still-running world. Call again to join.
+func (s *StepServer) Shutdown(ctx context.Context) error {
+	s.Close()
+	select {
+	case <-s.drained:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// Close stops admission and cancels all runs without waiting for callbacks.
 func (s *StepServer) Close() {
 	s.mu.Lock()
+	if !s.stopping {
+		s.stopping = true
+		for _, w := range s.queue {
+			close(w.ready)
+		}
+		s.queue = nil
+		if s.active == 0 {
+			close(s.drained)
+		}
+	}
 	episodes := make([]*stepEpisode, 0, len(s.open))
 	for _, episode := range s.open {
 		episodes = append(episodes, episode)
@@ -411,14 +566,28 @@ func (e *stepEpisode) setBusy(busy bool) {
 }
 
 // advance waits for the agent's next call or the end of the run.
-func (s *StepServer) advance(episode *stepEpisode) (int, map[string]any) {
+func (s *StepServer) advance(ctx context.Context, episode *stepEpisode) (int, map[string]any) {
 	select {
+	case <-ctx.Done():
+		s.finish(episode)
+		return gone()
+	case <-episode.stopped:
+		return gone()
 	case parked := <-episode.asks:
 		episode.mu.Lock()
+		if episode.closed {
+			episode.mu.Unlock()
+			return gone()
+		}
 		episode.parked = parked
 		episode.deadline = time.Now().Add(s.options.Timeout)
 		episode.mu.Unlock()
-		return http.StatusOK, map[string]any{"episode_id": episode.id, "done": false, "observation": parked.observation}
+		body := map[string]any{"episode_id": episode.id, "done": false, "observation": parked.observation}
+		if episode.metadata != nil {
+			body["metadata"] = episode.metadata
+			parked.observation["metadata"] = episode.metadata
+		}
+		return http.StatusOK, body
 	case <-episode.done:
 		return s.completed(episode)
 	case <-time.After(s.options.Timeout):
@@ -442,22 +611,16 @@ func (s *StepServer) completed(episode *stepEpisode) (int, map[string]any) {
 	}
 	s.finish(episode)
 	if supportErr != nil {
-		return failure(http.StatusInternalServerError, "episode_failed", supportErr.Error())
+		return failure(http.StatusInternalServerError, "episode_failed", "episode could not be graded")
 	}
-	if runErr != nil && s.options.Run != nil {
-		return failure(http.StatusInternalServerError, "episode_failed", runErr.Error())
+	if runErr != nil && (episode.run != nil || scored) {
+		return failure(http.StatusInternalServerError, "episode_failed", "episode could not be graded")
 	}
 	status, score, errorText := "completed", s.options.ErrorScore, any(nil)
 	if runErr != nil {
-		status, errorText = "failed", runErr.Error()
-	} else if scored {
-		score = runScore
+		status, errorText = "failed", "agent failed"
 	} else {
-		value, err := s.options.Metric(prediction, episode.example)
-		if err != nil {
-			return failure(http.StatusInternalServerError, "episode_failed", "the metric failed: "+err.Error())
-		}
-		score = value
+		score = runScore
 	}
 	if math.IsNaN(score) || math.IsInf(score, 0) {
 		return failure(http.StatusInternalServerError, "episode_failed", "score must be finite")
@@ -487,12 +650,20 @@ func (s *StepServer) completed(episode *stepEpisode) (int, map[string]any) {
 	} {
 		body[key] = value
 	}
+	if episode.metadata != nil {
+		body["metadata"] = episode.metadata
+	}
 	return http.StatusOK, body
 }
 
 // play runs the agent; trained-stage calls are parked for the trainer.
 func (s *StepServer) play(ctx context.Context, episode *stepEpisode, runID string) {
-	defer close(episode.done)
+	defer func() {
+		s.mu.Lock()
+		s.releaseLocked()
+		s.mu.Unlock()
+		close(episode.done)
+	}()
 	options := map[string]ax.Value{}
 	for key, value := range s.options.ForwardOptions {
 		options[key] = value
@@ -514,8 +685,8 @@ func (s *StepServer) play(ctx context.Context, episode *stepEpisode, runID strin
 		return nil
 	})
 	client := &stepClient{server: s, episode: episode}
-	if s.options.Run != nil {
-		result, err := s.options.Run(ctx, client, episode.example, options)
+	if episode.run != nil {
+		result, err := episode.run(ctx, client, episode.example, options)
 		episode.mu.Lock()
 		episode.prediction, episode.scored, episode.score, episode.info = result.Prediction, err == nil, result.Score, result.Info
 		if err != nil && !episode.closed {
@@ -532,7 +703,13 @@ func (s *StepServer) play(ctx context.Context, episode *stepEpisode, runID strin
 		}
 	}
 	prediction, err := agent.Forward(ctx, client, values, options)
+	var score float64
+	graded := err == nil && ctx.Err() == nil
+	if graded {
+		score, err = s.options.Metric(prediction, episode.example)
+	}
 	episode.mu.Lock()
+	episode.scored, episode.score = graded, score
 	episode.prediction = prediction
 	if err != nil && !episode.closed {
 		episode.runErr = err
@@ -566,11 +743,15 @@ func (c *stepClient) Chat(ctx context.Context, values map[string]ax.Value, optio
 		reply: make(chan stepAnswer, 1),
 	}
 	select {
+	case <-c.episode.stopped:
+		return nil, errAbandoned
 	case c.episode.asks <- parked:
 	case <-ctx.Done():
 		return nil, errAbandoned
 	}
 	select {
+	case <-c.episode.stopped:
+		return nil, errAbandoned
 	case answer, ok := <-parked.reply:
 		if !ok {
 			return nil, errAbandoned

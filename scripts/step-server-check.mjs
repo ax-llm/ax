@@ -119,7 +119,7 @@ function start(entry) {
   return { url, stop, log: () => log };
 }
 
-function runClient(url, python) {
+function runClient(url, python, backend) {
   const result = spawnSync(
     python,
     [path.join(checkDir, 'client_test.py'), '-v'],
@@ -128,6 +128,7 @@ function runClient(url, python) {
       env: {
         ...process.env,
         AX_STEP_URL: url,
+        AX_STEP_BACKEND: backend,
         PYTHONPATH: path.join(repoRoot, 'packages', 'python'),
       },
       encoding: 'utf8',
@@ -144,7 +145,7 @@ async function check(entry, python) {
   const server = start(entry);
   try {
     const url = await server.url;
-    return { ...runClient(url, python), serverLog: server.log() };
+    return { ...runClient(url, python, entry.name), serverLog: server.log() };
   } catch (error) {
     return {
       passed: false,

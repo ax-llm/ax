@@ -57,4 +57,6 @@ AxAgent lets the AI write and run small pieces of code as it goes. It can keep t
 
 If your store already exposes an MCP server, [connect it instead of writing every tool by hand](/building-blocks/mcp/). To react to a notification without waiting for another customer message, use [Events](/building-blocks/events/).
 
+A warehouse may return a long list of stock and a link to the next page. Ax keeps the beginning and end of a long preview and marks the gap. The agent can use the saved list to count stock and follow the link to keep looking.
+
 An agent can keep track of earlier results with a context map, look up a saved preference in memory, or load a skill that explains your store’s return policy. [See how it handles longer tasks](/typescript/agents/long-horizon/).

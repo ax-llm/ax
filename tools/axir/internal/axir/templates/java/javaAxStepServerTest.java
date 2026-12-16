@@ -160,7 +160,7 @@ public final class AxStepServerTest {
     serve(options(), (server, url) -> {
       Reply reply = call("GET", url + "/step/info", null);
       check(reply.status() == 200 && AxStepServer.PROTOCOL.equals(reply.body().get("protocol")), "info: " + reply);
-      check(((Number) reply.body().get("revision")).intValue() == 2, "revision " + reply.body());
+      check(((Number) reply.body().get("revision")).intValue() == 3, "revision " + reply.body());
       Map<String, Object> executor = map(map(reply.body().get("reply_contracts")).get("executor"));
       check(executor.equals(Json.parse(Json.stringify(makeAgent().getReplyContract("executor")))), "executor contract " + executor);
       check("JavaScript".equals(executor.get("language")), "language " + executor);
@@ -436,6 +436,14 @@ public final class AxStepServerTest {
   }
 
   static void environment() throws Exception {
+    for (double reward : new double[]{0, -1, .3, .75}) {
+      var result = new AxEnvironment.Verdict(Map.of("exact",false),Map.of(),reward).grade(Map.of());
+      check(result.score() == reward && Boolean.FALSE.equals(result.info().get("passed")), "custom reward");
+    }
+    try {
+      new AxEnvironment.Verdict(Map.of("exact",true),Map.of(),Double.NaN).grade(Map.of());
+      throw new AssertionError("accepted NaN");
+    } catch (IllegalArgumentException expected) {}
     int[] calls = {0,0};
     boolean[] fail = {false};
     class TestWorld implements AxEnvironment.World {
@@ -459,7 +467,7 @@ public final class AxStepServerTest {
     try (var server = env.stepServer(AxStepServerTest::makeAgent,2)) {
       for (var s : List.of(new AxEnvironment.Scenario("test",23,1),new AxEnvironment.Scenario("train",24,1),new AxEnvironment.Scenario("train",21,3))) {
         var response = server.handle("POST","/step/reset",Json.stringify(Map.of("example",s.example())));
-        check(response.status()==500,"accepted invalid training case");
+        check(response.status()==400,"accepted invalid training case");
       }
     }
     check(calls[0]==1,"rejected case reached setup");

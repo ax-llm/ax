@@ -29,7 +29,7 @@ use std::time::{Duration, Instant};
 pub const PROTOCOL: &str = "ax-step/1";
 
 /// The protocol revision [`StepServer`] speaks (`revision` in `GET /step/info`).
-pub const REVISION: u32 = 2;
+pub const REVISION: u32 = 3;
 
 // The result fields a client reads; a run's info may not use them.
 const RESULT_FIELDS: [&str; 7] = [
@@ -108,6 +108,12 @@ pub struct StepOptions {
     pub timeout: Duration,
     /// Caps open episodes; 0 for no limit.
     pub capacity: usize,
+    pub physical_capacity: usize,
+    pub queue_size: usize,
+    pub queue_timeout: Option<Duration>,
+    pub metadata: Value,
+    pub prepare: Option<Arc<dyn Fn(&Value) -> AxResult<(Value, Value)> + Send + Sync>>,
+    pub candidates: BTreeMap<String, StepRun>,
 }
 
 impl StepOptions {
@@ -129,6 +135,12 @@ impl StepOptions {
             error_score: 0.0,
             timeout: Duration::from_secs(300),
             capacity: 0,
+            physical_capacity: 0,
+            queue_size: 0,
+            queue_timeout: None,
+            metadata: json!({}),
+            prepare: None,
+            candidates: BTreeMap::new(),
         }
     }
 
@@ -208,6 +220,8 @@ struct EpisodeState {
 }
 
 struct Episode {
+    run: Option<StepRun>,
+    metadata: Value,
     id: String,
     example: Value,
     cancellation: AxCancellationToken,
@@ -215,7 +229,16 @@ struct Episode {
     changed: Condvar,
 }
 
+#[derive(Default)]
+struct Admission {
+    closed: bool,
+    active: usize,
+    queue: std::collections::VecDeque<Arc<()>>,
+}
+
 struct Inner {
+    admission: Mutex<Admission>,
+    available: Condvar,
     options: StepOptions,
     stages: BTreeSet<String>,
     open: Mutex<BTreeMap<String, Arc<Episode>>>,
@@ -235,6 +258,12 @@ pub struct StepServer {
 
 impl StepServer {
     pub fn new(mut options: StepOptions) -> AxResult<Self> {
+        if (options.capacity > 0 && options.physical_capacity > 0)
+            || (options.capacity == 0 && options.queue_size > 0)
+            || options.candidates.keys().any(|key| key.trim().is_empty())
+        {
+            return Err(AxError::runtime("invalid step configuration"));
+        }
         if options.timeout.is_zero() {
             options.timeout = Duration::from_secs(300);
         }
@@ -268,6 +297,8 @@ impl StepServer {
             inner: Arc::new(Inner {
                 options,
                 stages,
+                admission: Mutex::new(Admission::default()),
+                available: Condvar::new(),
                 open: Mutex::new(BTreeMap::new()),
                 next: Mutex::new(0),
                 contracts: Mutex::new(None),
@@ -286,7 +317,7 @@ impl StepServer {
                 None => failure(404, "not_found", "this server offers no examples"),
                 Some(examples) => match examples() {
                     Ok(examples) => (200, json!({ "examples": examples })),
-                    Err(error) => failure(500, "episode_failed", &error.to_string()),
+                    Err(_) => failure(500, "episode_failed", "examples unavailable"),
                 },
             },
             ("POST", "/step/reset") | ("POST", "/step") => {
@@ -323,7 +354,7 @@ impl StepServer {
         if contracts.is_none() {
             let agent = match (self.inner.options.program)() {
                 Ok(agent) => agent,
-                Err(error) => return failure(500, "episode_failed", &error.to_string()),
+                Err(_) => return failure(500, "episode_failed", "contract unavailable"),
             };
             let mut out = Map::new();
             for stage in ["executor", "distiller"] {
@@ -331,7 +362,7 @@ impl StepServer {
                     Ok(contract) => {
                         out.insert(stage.to_string(), contract);
                     }
-                    Err(error) => return failure(500, "episode_failed", &error.to_string()),
+                    Err(_) => return failure(500, "episode_failed", "contract unavailable"),
                 }
             }
             *contracts = Some(Value::Object(out));
@@ -342,7 +373,11 @@ impl StepServer {
                 "protocol": PROTOCOL,
                 "revision": REVISION,
                 "stages": self.inner.options.stages,
-                "capacity": self.inner.options.capacity,
+                "capacity": self.inner.options.capacity.max(self.inner.options.physical_capacity),
+                "metadata": self.inner.options.metadata,
+                "support": self.inner.options.support.is_some(),
+                "features": self.inner.options.features.clone().unwrap_or_else(|| json!({"functions":false,"streaming":false})),
+                "candidates": self.inner.options.candidates.keys().collect::<Vec<_>>(),
                 "reply_contracts": contracts.clone().unwrap_or(Value::Null),
             }),
         )
@@ -352,21 +387,61 @@ impl StepServer {
         let Some(example) = request.get("example").filter(|value| value.is_object()) else {
             return failure(400, "invalid_body", r#"reset takes {"example": {...}}"#);
         };
-        let episode = {
-            let mut open = self.inner.open.lock().unwrap();
-            let capacity = self.inner.options.capacity;
-            if capacity > 0 && open.len() >= capacity {
-                return failure(
-                    503,
-                    "no_capacity",
-                    &format!("all {capacity} episode slots are in use"),
-                );
+        let opts = &self.inner.options;
+        let run = match request.get("candidate") {
+            None => opts.run.clone(),
+            Some(name) => match name.as_str().and_then(|n| opts.candidates.get(n)) {
+                Some(run) => Some(run.clone()),
+                None => return failure(400, "invalid_candidate", "unknown candidate"),
+            },
+        };
+        let (example, metadata) = if let Some(prepare) = &opts.prepare {
+            match prepare(example) {
+                Ok((ex, public)) if ex.is_object() && public.is_object() => (ex, public),
+                _ => return failure(400, "invalid_example", "example rejected"),
             }
+        } else {
+            (example.clone(), Value::Null)
+        };
+        let episode = {
+            let mut slots = self.inner.admission.lock().unwrap();
+            if !slots.closed
+                && opts.capacity > 0
+                && (slots.active >= opts.capacity || !slots.queue.is_empty())
+            {
+                if slots.queue.len() >= opts.queue_size {
+                    return failure(503, "no_capacity", "queue full");
+                }
+                let ticket = Arc::new(());
+                slots.queue.push_back(ticket.clone());
+                let (mut state, status) = self
+                    .inner
+                    .available
+                    .wait_timeout_while(slots, opts.queue_timeout.unwrap_or(opts.timeout), |s| {
+                        !s.closed
+                            && (s.active >= opts.capacity
+                                || !Arc::ptr_eq(s.queue.front().unwrap(), &ticket))
+                    })
+                    .unwrap();
+                state.queue.retain(|item| !Arc::ptr_eq(item, &ticket));
+                self.inner.available.notify_all();
+                if status.timed_out() {
+                    return failure(503, "no_capacity", "queue timed out");
+                }
+                slots = state;
+            }
+            if slots.closed {
+                return failure(503, "server_closed", "server shutting down");
+            }
+            slots.active += 1;
+            let mut open = self.inner.open.lock().unwrap();
             let mut next = self.inner.next.lock().unwrap();
             *next += 1;
             let episode = Arc::new(Episode {
                 id: format!("step-{}", *next),
-                example: example.clone(),
+                example,
+                run,
+                metadata,
                 cancellation: AxCancellationToken::default(),
                 state: Mutex::new(EpisodeState {
                     pending: None,
@@ -398,9 +473,10 @@ impl StepServer {
         let spawned = std::thread::Builder::new()
             .name("axllm-step-episode".into())
             .spawn(move || play(inner, playing, run_id));
-        if let Err(error) = spawned {
+        if spawned.is_err() {
+            release(&self.inner);
             self.finish(&episode);
-            return failure(500, "episode_failed", &error.to_string());
+            return failure(500, "episode_failed", "could not start episode");
         }
         let out = self.advance(&episode);
         episode.state.lock().unwrap().busy = false;
@@ -497,11 +573,25 @@ impl StepServer {
 
     /// Abandons every open episode.
     pub fn close(&self) {
+        self.inner.admission.lock().unwrap().closed = true;
+        self.inner.available.notify_all();
         let episodes: Vec<Arc<Episode>> =
             self.inner.open.lock().unwrap().values().cloned().collect();
         for episode in &episodes {
             self.finish(episode);
         }
+    }
+
+    /// Cancel episodes and wait for callbacks, including world destruction.
+    pub fn shutdown(&self, timeout: Duration) -> bool {
+        self.close();
+        let state = self.inner.admission.lock().unwrap();
+        let (state, _) = self
+            .inner
+            .available
+            .wait_timeout_while(state, timeout, |s| s.active > 0)
+            .unwrap();
+        state.active == 0
     }
 
     /// Serves HTTP on `address` (for example `127.0.0.1:0`) on background
@@ -605,7 +695,10 @@ impl StepServer {
                 // Abandoned (DELETE, reap or close) while this request was in flight.
                 return gone();
             }
-            if let Some(observation) = state.pending.take() {
+            if let Some(mut observation) = state.pending.take() {
+                if !episode.metadata.is_null() {
+                    observation["metadata"] = episode.metadata.clone();
+                }
                 state.parked = true;
                 state.deadline = Instant::now() + timeout;
                 return (
@@ -648,11 +741,8 @@ impl StepServer {
         };
         self.finish(episode);
         let options = &self.inner.options;
-        if let Some(error) = support_error
-            .as_ref()
-            .or_else(|| run_error.as_ref().filter(|_| options.run.is_some()))
-        {
-            return failure(500, "episode_failed", error);
+        if support_error.is_some() || (run_error.is_some() && episode.run.is_some()) {
+            return failure(500, "episode_failed", "episode could not be graded");
         }
         let mut info = Map::new();
         let (status, score, error) = match (run_error, graded, &options.metric) {
@@ -663,13 +753,7 @@ impl StepServer {
             }
             (None, None, Some(metric)) => match metric(&prediction, &episode.example) {
                 Ok(score) => ("completed", score, Value::Null),
-                Err(error) => {
-                    return failure(
-                        500,
-                        "episode_failed",
-                        &format!("the metric failed: {error}"),
-                    )
-                }
+                Err(_) => return failure(500, "episode_failed", "the metric failed"),
             },
             (None, None, None) => ("completed", options.error_score, Value::Null),
         };
@@ -703,6 +787,9 @@ impl StepServer {
             .into_iter()
             .filter(|(key, _)| !RESULT_FIELDS.contains(&key.as_str()))
             .collect();
+        if !episode.metadata.is_null() {
+            body.insert("metadata".into(), episode.metadata.clone());
+        }
         for (key, value) in [
             ("episode_id", Value::String(episode.id.clone())),
             ("done", Value::Bool(true)),
@@ -737,7 +824,11 @@ fn route_of<'a>(inner: &'a Inner, stage: &str) -> &'a str {
 // play runs the agent on its own thread; trained-stage calls are parked for
 // the trainer.
 fn play(inner: Arc<Inner>, episode: Arc<Episode>, run_id: String) {
-    let outcome = run_episode(&inner, &episode, &run_id);
+    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        run_episode(&inner, &episode, &run_id)
+    }))
+    .unwrap_or_else(|_| Err(AxError::runtime("episode failed")));
+    release(&inner);
     let mut state = episode.state.lock().unwrap();
     match outcome {
         Ok((prediction, graded)) => {
@@ -752,6 +843,11 @@ fn play(inner: Arc<Inner>, episode: Arc<Episode>, run_id: String) {
     }
     state.done = true;
     episode.changed.notify_all();
+}
+
+fn release(inner: &Inner) {
+    inner.admission.lock().unwrap().active -= 1;
+    inner.available.notify_all();
 }
 
 type Graded = Option<(f64, Map<String, Value>)>;
@@ -786,7 +882,7 @@ fn run_episode(
         episode: episode.clone(),
         support: inner.options.support.as_ref().map(|make| make()),
     };
-    if let Some(run) = &inner.options.run {
+    if let Some(run) = &episode.run {
         let result = run(
             &mut client,
             &episode.example,

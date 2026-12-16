@@ -43,7 +43,7 @@ public final class AxStepServer implements HttpHandler, AutoCloseable {
   /** The protocol AxStepServer speaks. */
   public static final String PROTOCOL = "ax-step/1";
   /** The protocol revision AxStepServer speaks ({@code revision} in GET /step/info). */
-  public static final int REVISION = 2;
+  public static final int REVISION = 3;
   private static final int MAX_BODY = 4 << 20;
   // The result fields a client reads; a run's info may not use them.
   private static final Set<String> RESULT_FIELDS = Set.of("episode_id", "done", "status", "score", "error", "prediction", "turns");
@@ -81,7 +81,17 @@ public final class AxStepServer implements HttpHandler, AutoCloseable {
     Map<String, Object> forwardOptions = Map.of();
     double errorScore;
     Duration timeout = Duration.ofMinutes(5);
-    int capacity;
+    int capacity, physicalCapacity, queueSize;
+    Duration queueTimeout;
+    Map<String,Run> candidates = Map.of();
+    Map<String,Object> metadata = Map.of();
+    java.util.function.Consumer<Map<String,Object>> validate;
+    java.util.function.Function<Map<String,Object>,Prepared> prepare;
+    public Options queue(int size, Duration timeout) { queueSize=size; queueTimeout=timeout; return this; }
+    public Options physicalCapacity(int size) { physicalCapacity=size; return this; }
+    public Options candidates(Map<String,Run> runs) { candidates=Map.copyOf(runs); return this; }
+    public Options metadata(Map<String,Object> values) { metadata=Map.copyOf(values); return this; }
+    public Options prepare(java.util.function.Function<Map<String,Object>,Prepared> fn) { prepare=fn; return this; }
 
     /** {@code program} returns a fresh agent: every episode runs its own. */
     public Options(Supplier<AxAgent> program, Metric metric) {
@@ -129,6 +139,10 @@ public final class AxStepServer implements HttpHandler, AutoCloseable {
   private final Options options;
   private final Set<String> stages;
   private final Map<String, Episode> open = new LinkedHashMap<>();
+  public record Prepared(Map<String,Object> example, Map<String,Object> metadata) {}
+  private final List<Object> waiting = new ArrayList<>();
+  private boolean closed;
+  private int active;
   private long next;
   private Map<String, Object> contracts;
   private HttpServer http;
@@ -142,6 +156,11 @@ public final class AxStepServer implements HttpHandler, AutoCloseable {
     if (options.timeout == null || options.timeout.isZero() || options.timeout.isNegative()) options.timeout = Duration.ofMinutes(5);
     if (options.stages == null || options.stages.isEmpty()) options.stages = List.of("executor");
     if (options.routes == null) options.routes = Map.of();
+    if (options.queueTimeout==null) options.queueTimeout=options.timeout;
+    if (options.capacity<0 || options.physicalCapacity<0 || options.queueSize<0 ||
+        (options.capacity>0 && options.physicalCapacity>0) || (options.capacity==0 && options.queueSize>0) ||
+        options.queueTimeout.isNegative() || options.queueTimeout.isZero() || options.candidates.keySet().stream().anyMatch(String::isBlank))
+      throw new IllegalArgumentException("invalid step configuration");
     this.options = options;
     this.stages = new HashSet<>(options.stages);
     for (Map.Entry<String, String> entry : options.routes.entrySet()) {
@@ -220,7 +239,7 @@ public final class AxStepServer implements HttpHandler, AutoCloseable {
       body.put("examples", examples == null ? List.of() : plain(examples));
       return new Response(200, body);
     } catch (RuntimeException error) {
-      return failure(500, "episode_failed", String.valueOf(error.getMessage()));
+      return failure(500, "episode_failed", "episode could not be graded");
     }
   }
 
@@ -232,32 +251,66 @@ public final class AxStepServer implements HttpHandler, AutoCloseable {
         for (String stage : List.of("executor", "distiller")) out.put(stage, agent.getReplyContract(stage));
         contracts = out;
       } catch (RuntimeException error) {
-        return failure(500, "episode_failed", String.valueOf(error.getMessage()));
+        return failure(500, "episode_failed", "episode could not be graded");
       }
     }
     Map<String, Object> body = new LinkedHashMap<>();
     body.put("protocol", PROTOCOL);
     body.put("revision", REVISION);
     body.put("stages", options.stages);
-    body.put("capacity", options.capacity);
+    body.put("capacity", Math.max(options.capacity,options.physicalCapacity));
+    body.put("candidates", options.candidates.keySet().stream().sorted().toList());
+    body.put("support",options.support!=null);
+    body.put("features",options.features==null ? Map.of("functions",false,"streaming",false) : options.features);
+    body.put("metadata",options.metadata);
     body.put("reply_contracts", contracts);
     return new Response(200, body);
   }
 
   private Response reset(Map<String, Object> request) {
     if (!(request.get("example") instanceof Map<?, ?> example)) return failure(400, "invalid_body", "reset takes {\"example\": {...}}");
+    Run run=options.run;
+    if (request.containsKey("candidate")) {
+      if (!(request.get("candidate") instanceof String name) || !options.candidates.containsKey(name))
+        return failure(400,"invalid_candidate","unknown candidate");
+      run=options.candidates.get(name);
+    }
+    Prepared prepared=new Prepared(Core.asMap(Core.ownedCopy(example)), Map.of());
+    try {
+      if (options.prepare != null) prepared = options.prepare.apply(prepared.example());
+      if (options.validate != null) options.validate.accept(prepared.example());
+    } catch (IllegalArgumentException e) { return failure(400,"invalid_example","example rejected"); }
+      catch (RuntimeException e) { return failure(500,"episode_failed","could not prepare example"); }
     Episode episode;
     synchronized (this) {
-      if (options.capacity > 0 && open.size() >= options.capacity) {
-        return failure(503, "no_capacity", "all " + options.capacity + " episode slots are in use");
+      if (!closed && options.capacity>0 && (active>=options.capacity || !waiting.isEmpty())) {
+        if (waiting.size()>=options.queueSize) return failure(503,"no_capacity","queue full");
+        Object ticket=new Object();
+        waiting.add(ticket);
+        long deadline=System.nanoTime()+options.queueTimeout.toNanos();
+        try {
+          while (!closed && (waiting.get(0)!=ticket || active>=options.capacity)) {
+            long left=deadline-System.nanoTime();
+            if (left<=0) return failure(503,"no_capacity","queue timed out");
+            TimeUnit.NANOSECONDS.timedWait(this,left);
+          }
+        } catch (InterruptedException e) {
+          Thread.currentThread().interrupt();
+          return failure(503,"no_capacity","interrupted");
+        } finally { waiting.remove(ticket); notifyAll(); }
       }
-      episode = new Episode("step-" + (++next), Core.asMap(Core.ownedCopy(example)), System.nanoTime() + options.timeout.toNanos());
+      if (closed) return failure(503,"server_closed","server shutting down");
+      episode = new Episode("step-" + (++next), prepared.example(), System.nanoTime() + options.timeout.toNanos());
+      episode.run=run;
+      episode.metadata=prepared.metadata();
       open.put(episode.id, episode);
+      active++;
     }
     Object runId = request.get("run_id");
     Thread playing = new Thread(() -> play(episode, runId instanceof String text ? text : ""), "axllm-step-episode");
     playing.setDaemon(true);
-    playing.start();
+    try { playing.start(); }
+    catch (RuntimeException | Error e) { release(); finish(episode); throw e; }
     try {
       return advance(episode);
     } finally {
@@ -317,10 +370,25 @@ public final class AxStepServer implements HttpHandler, AutoCloseable {
   }
 
   /** Abandons every open episode. */
+  private synchronized void release() { active--; notifyAll(); }
+
+  public boolean shutdown(Duration timeout) throws InterruptedException {
+    close();
+    long deadline=System.nanoTime()+timeout.toNanos();
+    synchronized(this) {
+      while(active>0) {
+        long left=deadline-System.nanoTime();
+        if(left<=0) return false;
+        TimeUnit.NANOSECONDS.timedWait(this,left);
+      }
+      return true;
+    }
+  }
+
   @Override
   public void close() {
     List<Episode> episodes;
-    synchronized (this) { episodes = new ArrayList<>(open.values()); }
+    synchronized (this) { closed=true; notifyAll(); episodes = new ArrayList<>(open.values()); }
     for (Episode episode : episodes) finish(episode);
   }
 
@@ -406,6 +474,10 @@ public final class AxStepServer implements HttpHandler, AutoCloseable {
           Map<String, Object> body = new LinkedHashMap<>();
           body.put("episode_id", episode.id);
           body.put("done", false);
+          if (!episode.metadata.isEmpty()) {
+            observation.put("metadata",episode.metadata);
+            body.put("metadata",episode.metadata);
+          }
           body.put("observation", observation);
           return new Response(200, body);
         }
@@ -443,8 +515,8 @@ public final class AxStepServer implements HttpHandler, AutoCloseable {
       graded = episode.graded;
     }
     finish(episode);
-    if (supportError != null) return failure(500, "episode_failed", supportError);
-    if (runError != null && options.run != null) return failure(500, "episode_failed", runError);
+    if (supportError != null) return failure(500, "episode_failed", "episode could not be graded");
+    if (runError != null && episode.run != null) return failure(500, "episode_failed", "episode could not be graded");
     String status = "completed";
     double score = options.errorScore;
     Map<String, Object> info = Map.of();
@@ -457,10 +529,10 @@ public final class AxStepServer implements HttpHandler, AutoCloseable {
       try {
         score = options.metric.score(prediction, episode.example);
       } catch (Exception error) {
-        return failure(500, "episode_failed", "the metric failed: " + error.getMessage());
+        return failure(500, "episode_failed", "episode could not be graded");
       }
     }
-    if (!Double.isFinite(score)) return failure(500, "episode_failed", "score must be finite");
+    if (!Double.isFinite(score)) return failure(500, "episode_failed", "episode could not be graded");
     List<Object> turns = new ArrayList<>();
     int answered = 0;
     for (Map<String, Object> record : records) {
@@ -479,6 +551,7 @@ public final class AxStepServer implements HttpHandler, AutoCloseable {
       if (!RESULT_FIELDS.contains(entry.getKey())) body.put(entry.getKey(), plain(entry.getValue()));
     }
     body.put("episode_id", episode.id);
+    if (!episode.metadata.isEmpty()) body.put("metadata",episode.metadata);
     body.put("done", true);
     body.put("status", status);
     body.put("score", score);
@@ -504,9 +577,9 @@ public final class AxStepServer implements HttpHandler, AutoCloseable {
         synchronized (episode) { episode.records.add(record); }
       });
       StepClient client = new StepClient(episode);
-      if (options.run != null) {
+      if (episode.run != null) {
         forward.put("cancellation", episode.cancellation);
-        graded = options.run.run(client, episode.example, forward);
+        graded = episode.run.run(client, episode.example, forward);
         if (graded == null) throw new IllegalStateException("the run function returned no result");
         prediction = graded.prediction();
       } else {
@@ -521,6 +594,7 @@ public final class AxStepServer implements HttpHandler, AutoCloseable {
       graded = null;
       runError = error.getMessage() == null ? error.toString() : error.getMessage();
     }
+    release();
     synchronized (episode) {
       episode.prediction = prediction;
       episode.graded = graded;
@@ -697,6 +771,8 @@ public final class AxStepServer implements HttpHandler, AutoCloseable {
   private record Answer(String text, String finishReason, long promptTokens, long completionTokens) {}
 
   private static final class Episode {
+    Run run;
+    Map<String,Object> metadata;
     final String id;
     final Map<String, Object> example;
     final AxCancellationToken cancellation = new AxCancellationToken();
