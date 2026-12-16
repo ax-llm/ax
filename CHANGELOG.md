@@ -1,5 +1,11 @@
 # Changelog
 
+## [25.6.13](https://github.com/ax-llm/ax/compare/25.6.12...25.6.13) (2026-12-16)
+
+### Bug Fixes
+
+* **train:** isolate held-out cases, pair accepted replies and drain graders ([#1049](https://github.com/ax-llm/ax/issues/1049)) ([a01ba66](https://github.com/ax-llm/ax/commit/a01ba66702dc92f160a0a4bec13c4b364c99cb27))
+
 ## [25.6.12](https://github.com/ax-llm/ax/compare/25.6.11...25.6.12) (2026-12-16)
 
 ### Features
