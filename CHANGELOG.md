@@ -1,5 +1,11 @@
 # Changelog
 
+## [25.6.14](https://github.com/ax-llm/ax/compare/25.6.13...25.6.14) (2026-12-16)
+
+### Features
+
+* Add Gemini 4 Neon and Carbon in TypeScript, Python, Java, C++, Go, and Rust. Keep Argon as a deprecated model ID for existing integrations. Update the model catalog, docs, and runnable examples. ([#1052](https://github.com/ax-llm/ax/pull/1052))
+
 ## [25.6.13](https://github.com/ax-llm/ax/compare/25.6.12...25.6.13) (2026-12-16)
 
 ### Bug Fixes
