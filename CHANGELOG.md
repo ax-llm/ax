@@ -1,5 +1,11 @@
 # Changelog
 
+## [25.6.12](https://github.com/ax-llm/ax/compare/25.6.11...25.6.12) (2026-12-16)
+
+### Features
+
+* **train:** unify environment rewards, isolate candidates and drain step hosts ([#1047](https://github.com/ax-llm/ax/issues/1047)) ([6c15691](https://github.com/ax-llm/ax/commit/6c156914f88474482417265215cabf61304ada29))
+
 ## [25.6.11](https://github.com/ax-llm/ax/compare/25.6.10...25.6.11) (2026-12-16)
 
 ## [25.6.10](https://github.com/ax-llm/ax/compare/25.6.9...25.6.10) (2026-12-15)
