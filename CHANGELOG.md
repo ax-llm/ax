@@ -1,5 +1,7 @@
 # Changelog
 
+## [25.6.14](https://github.com/ax-llm/ax/compare/25.6.13...25.6.14) (2026-12-16)
+
 ## [25.6.13](https://github.com/ax-llm/ax/compare/25.6.12...25.6.13) (2026-12-16)
 
 ### Bug Fixes
