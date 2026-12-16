@@ -141,7 +141,7 @@ observation or the result.
 
 ## `DELETE /step/{episode_id}`
 
-This stops the run and frees its slot. The response is
+This closes the episode ID and requests cancellation. The slot stays occupied through grading and cleanup. The response is
 `{"episode_id": "...", "done": true, "status": "abandoned"}`.
 
 ## Observations and results
@@ -224,10 +224,15 @@ timeout, so a trainer that crashes does not hold slots forever. The Python
 server does this on its own. The TypeScript and Go servers do it when their
 host calls `reap()` (`Reap`, or `ReapUntil(ctx)` in Go) now and then.
 
-Abandoning an episode, a timeout, and reclaiming do not wait for the agent to
-stop. The agent stops at its next model call; one stuck in a tool or in code
-keeps running in the background until that returns, but its slot is already
-free.
+Abandoning, timing out or reclaiming an episode invalidates its ID immediately.
+A running tool, grader or teardown may still own resources. The server releases
+capacity when that work finishes. A callback that raises a timeout exception
+is a grading failure (500). Only expiry of the server's own wait yields 504.
+
+After a 400 response, correct the rejected request before recording the completion.
+Pair each accepted stage completion with exactly one `from_trainer` turn. Helpers
+have no stage and take no position in this sequence. If the connection fails and
+delivery is uncertain, abandon the episode and start a fresh one.
 
 ## Server options
 

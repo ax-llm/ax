@@ -9774,7 +9774,7 @@ func (b *AxBootstrapFewShot) Optimize(request map[string]Value, evaluator Optimi
 						continue
 					}
 					row := asMap(rows[0])
-					if num(coreGet(row, "scalar", 0)) >= threshold {
+					if coreGet(row, "demoEligible", true) != false && num(coreGet(row, "scalar", 0)) >= threshold {
 						accepted[exampleKey] = true
 						demos = append(demos, mustCore(_optimization_bootstrap_demo(row)))
 					}
@@ -10154,7 +10154,7 @@ func (g *AxGEPA) gepaBootstrap(evaluator OptimizerEvaluator, cfg map[string]Valu
 			continue
 		}
 		row := asMap(rows[0])
-		if num(coreGet(row, "scalar", 0)) >= threshold {
+		if coreGet(row, "demoEligible", true) != false && num(coreGet(row, "scalar", 0)) >= threshold {
 			demos = append(demos, mustCore(_optimization_bootstrap_demo(row)))
 		}
 	}

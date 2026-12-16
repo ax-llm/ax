@@ -469,6 +469,18 @@ describe('optimize', () => {
 });
 
 describe('AxBootstrapFewShot', () => {
+  it('excludes ineligible demos above the score threshold', async () => {
+    const { program } = createProgram();
+    const optimizer = new AxBootstrapFewShot({
+      studentAI: mockAI,
+      options: { maxRounds: 1, verboseMode: false },
+    });
+    const guarded = Object.assign(program, { isDemoEligible: () => false });
+    await expect(
+      optimizer.compile(guarded, examples, () => 0.95)
+    ).rejects.toThrow('No demonstrations found');
+  });
+
   it('honors qualityThreshold while remaining directly usable', async () => {
     const rejected = createProgram();
     const accepted = createProgram();

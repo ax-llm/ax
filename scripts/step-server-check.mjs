@@ -119,7 +119,7 @@ function start(entry) {
   return { url, stop, log: () => log };
 }
 
-function runClient(url, python, backend) {
+function runClient(url, python, backend, envUrl) {
   const result = spawnSync(
     python,
     [path.join(checkDir, 'client_test.py'), '-v'],
@@ -128,6 +128,7 @@ function runClient(url, python, backend) {
       env: {
         ...process.env,
         AX_STEP_URL: url,
+        AX_STEP_ENV_URL: envUrl ?? '',
         AX_STEP_BACKEND: backend,
         PYTHONPATH: path.join(repoRoot, 'packages', 'python'),
       },
@@ -145,7 +146,12 @@ async function check(entry, python) {
   const server = start(entry);
   try {
     const url = await server.url;
-    return { ...runClient(url, python, entry.name), serverLog: server.log() };
+    // Hosts without a path router start a second loopback listener before the main one.
+    const envUrl = server.log().match(/^AX_STEP_ENV_URL=(\S+)$/m)?.[1];
+    return {
+      ...runClient(url, python, entry.name, envUrl),
+      serverLog: server.log(),
+    };
   } catch (error) {
     return {
       passed: false,

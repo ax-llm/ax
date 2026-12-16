@@ -54,6 +54,17 @@ AxAgent make_agent() {
   return agent("question:string -> answer:string", object({{"directResponse", "off"}, {"functionDiscovery", false}}));
 }
 
+struct Addition : train::World {
+  train::Task generate_task(const train::Scenario&) override {
+    return {object({{"question", "What is 2 + 3?"}}), "oracle-only"};
+  }
+  AxAgent program() override { return make_agent(); }
+  train::Verdict verify(const train::Task&, Value prediction, const Array&) override {
+    bool passed = equal(Core::get(prediction, "answer"), "5");
+    return {{{"answer", passed}}, {}, passed ? .75 : .3};
+  }
+};
+
 int main() {
   static runtime::quickjs::QuickJsCodeRuntime quickjs;
   train::StepOptions options;
@@ -82,6 +93,15 @@ int main() {
   options.forward_options = object({{"runtime", Core::code_runtime_ref(quickjs)}});
   options.capacity = 2;
   options.timeout = std::chrono::minutes(1);
+  train::Environment env([](const train::Scenario&) { return std::make_unique<Addition>(); }, 0, 2);
+  auto artifact = Core::json_parse(Value(R"({"artifactVersion":"axir-optimized-artifact-v1","optimizerName":"GEPA",
+    "optimizerVersion":"test","metadata":{},"provenance":{},"evidence":{},
+    "componentMap":{"task.root::instruction":"CANDIDATE_ONLY. Compute the sum carefully."}})"));
+  auto held = options;
+  held.metadata = object({{"fixture", "audit-1"}});
+  held.prepare = [](const Value& raw) { return std::make_pair(raw, object({{"task", "addition"}})); };
+  auto test = env.with_count("train", 1).step_server(std::move(held), 1, "test", {{"gepa", artifact}});
+  std::cout << "AX_STEP_ENV_URL=" << test.start("127.0.0.1", 0) << std::endl;
   train::StepServer server(std::move(options));
   std::cout << "AX_STEP_URL=" << server.start("127.0.0.1", 0) << std::endl;
   // The process ends on SIGTERM; nothing needs closing first.

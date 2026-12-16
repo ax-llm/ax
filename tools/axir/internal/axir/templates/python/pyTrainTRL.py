@@ -199,7 +199,9 @@ class HFPolicy:
         finally:
             if was_training:
                 self.model.train()
-        eos = set(_eos_ids(tokenizer))
+        configured = getattr(getattr(self.model, "generation_config", None), "eos_token_id", None)
+        eos = set(_eos_ids(tokenizer) if configured is None else
+                  configured if isinstance(configured, (list, tuple)) else [configured])
         completions = []
         for row, prompt_ids in enumerate(prompts):
             generated = output.sequences[row, width:].tolist()
@@ -209,8 +211,10 @@ class HFPolicy:
                 ids.append(token)
                 if token in eos:
                     break
+            cut = len(ids) >= self.max_new_tokens and ids[-1] not in eos
             completions.append(Completion(
-                text=tokenizer.decode(ids, skip_special_tokens=True),
+                text="" if cut else tokenizer.decode(ids, skip_special_tokens=True),
+                finish_reason="length" if cut else "stop",
                 prompt_ids=prompt_ids, completion_ids=ids,
                 logprobs=[float(value) for value in logprobs[: len(ids)]],
                 prompt_tokens=len(prompt_ids), completion_tokens=len(ids),

@@ -51,12 +51,23 @@ class StepServerContract(unittest.TestCase):
         self.code = f"await {final}" if self.contract["language"] == "JavaScript" else final
         self.passing = json.dumps({self.contract["codeFieldName"]: self.code})
 
+    def test_rejected_completion_cannot_claim_a_later_reward(self):
+        episode = RemoteEpisode(self.remote, EXAMPLE)
+        self.addCleanup(episode.abandon)
+        episode.reset()
+        with self.assertRaises(StepError) as rejected:
+            episode.step(Completion("rejected", completion_ids=[111], finish_reason="invalid"))
+        self.assertEqual(rejected.exception.code, 400)
+        self.assertIsNone(episode.step(Completion(self.passing, completion_ids=[222])))
+        self.assertEqual(episode.run.score, 1)
+        self.assertEqual(episode.run.trained_turns[0].completion_ids, [222])
+
     def test_environment_checkpoint_pairs(self):
         backend = os.getenv("AX_STEP_BACKEND")
-        if backend not in {"typescript", "go", "python"}:
+        if backend not in {"typescript", "go", "python", "java", "cpp", "rust"}:
             self.skipTest("this host runs the shared step contract without an environment fixture")
         from axllm.train import compare_checkpoints, sft_records, lockstep_rollouts
-        url = URL + "/env"
+        url = os.getenv("AX_STEP_ENV_URL") or URL + "/env"
         if backend == "python":
             from python_server import make_agent, Support
             from axllm.train import environment, Verdict
@@ -84,6 +95,7 @@ class StepServerContract(unittest.TestCase):
         self.assertEqual(remote.info()["metadata"]["fixture"], "audit-1")
         self.assertEqual(remote.info()["candidates"], ["gepa"])
         cases = remote.examples()
+        self.assertEqual(len(cases), 2)
         self.assertTrue(all(c["split"] == "test" for c in cases))
 
         def play(obs):
@@ -115,6 +127,9 @@ class StepServerContract(unittest.TestCase):
             self.assertEqual((original.run_id, changed.run_id), ("base", "changed"))
             self.assertNotIn("CANDIDATE_ONLY", json.dumps(original.messages))
             self.assertIn("CANDIDATE_ONLY", json.dumps(changed.messages))
+            self.assertIsNone(a.step(play(original)))
+            self.assertIsNone(b.step(play(changed)))
+            self.assertEqual((a.run.score, b.run.score), (.3, .75))
         finally:
             a.abandon()
             b.abandon()

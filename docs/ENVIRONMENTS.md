@@ -186,6 +186,18 @@ print(scores["both"]["improvements"], scores["both"]["regressions"])
 
 For local Python evaluation pass the environment and artifact objects directly. The first policy is the baseline for every row. Use distinct test seeds. A missing grade or failed run stops the comparison, so no row uses an easier subset. `wins` counts higher rewards, `improvements` counts newly passing cases and `paired_cases` gives the denominator. A Wilson interval describes one pass rate. For stochastic models, repeat complete comparisons with recorded sampling seeds and summarize trial variation separately. Repeating one invoice does not create additional independent test cases.
 
-`mean_latency_ms` measures end-to-end rollout time. Policy token counts exclude support calls and are unavailable when usage was omitted. Use named metric callbacks for measured tool calls, cost or domain-specific outcomes. Each callback must return a finite value per run. Reported metrics are means.
+Set `verify_pairs=True` to catch a simulator that changes a task between checkpoints. A local Python environment compares its inputs and private reference before each attempt. The snapshots stay inside the comparison. A remote host instead supplies a nonempty, opaque string in `metadata.task_id` through `prepare`. That ID must identify the exact task version. Keep the reference and how you derived it private.
+
+For a held-out collection of named cases without seeds or splits, the application must designate the set explicitly. Keys must be unique, nonempty strings. Seeded comparisons still require distinct test seeds.
+
+```python
+scores = compare_checkpoints(
+    remote, {"base": base, "candidate": candidate},
+    [{"task": "invoice-12"}, {"task": "invoice-13"}],
+    case_key=lambda case: case["task"], held_out=True, verify_pairs=True,
+)
+```
+
+`mean_latency_ms` measures end-to-end rollout time. Use `policy_prompt_tokens` and `policy_completion_tokens` for all policy calls, including helpers and retries. They exclude support calls. Missing prompt or completion usage makes only that total unavailable. The shorter `prompt_tokens` and `completion_tokens` fields cover recorded stage replies. Use named metric callbacks for measured tool calls, cost or domain-specific outcomes. Each callback must return a finite value per run. Reported metrics are means.
 
 When Python owns the simulator, its environment can return `RemoteAgent(url)` from the program factory and send only the generated inputs to a standard step server. The Python verifier needs access to the relevant state. Ax does not copy world snapshots across processes.

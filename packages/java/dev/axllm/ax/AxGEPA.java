@@ -386,7 +386,8 @@ public final class AxGEPA implements OptimizerEngine {
         bootCalls++;
         if (bootEval == null) break;
         List<Object> rows = Core.asList(bootEval.getOrDefault("rows", List.of()));
-        if (!rows.isEmpty() && num(Core.asMap(rows.get(0)).get("scalar"), 0) >= threshold) {
+        if (!rows.isEmpty() && !Boolean.FALSE.equals(Core.asMap(rows.get(0)).get("demoEligible"))
+            && num(Core.asMap(rows.get(0)).get("scalar"), 0) >= threshold) {
           demos.add(Core._optimization_bootstrap_demo(rows.get(0)));
         }
       }

@@ -526,11 +526,7 @@ public final class AxStepServer implements HttpHandler, AutoCloseable {
       score = graded.score();
       if (graded.info() != null) info = graded.info();
     } else {
-      try {
-        score = options.metric.score(prediction, episode.example);
-      } catch (Exception error) {
-        return failure(500, "episode_failed", "episode could not be graded");
-      }
+      return failure(500, "episode_failed", "episode could not be graded");
     }
     if (!Double.isFinite(score)) return failure(500, "episode_failed", "episode could not be graded");
     List<Object> turns = new ArrayList<>();
@@ -594,7 +590,18 @@ public final class AxStepServer implements HttpHandler, AutoCloseable {
       graded = null;
       runError = error.getMessage() == null ? error.toString() : error.getMessage();
     }
-    release();
+    // Grading owns the same slot as forward. Never call user code under a lock.
+    boolean grade;
+    synchronized (episode) {
+      grade = !episode.closed && episode.supportError == null && runError == null && episode.run == null;
+    }
+    try {
+      if (grade) graded = new Result(prediction, options.metric.score(prediction, episode.example), Map.of());
+    } catch (Throwable error) {
+      graded = null; // A successful forward without a grade is a server error.
+    } finally {
+      release();
+    }
     synchronized (episode) {
       episode.prediction = prediction;
       episode.graded = graded;

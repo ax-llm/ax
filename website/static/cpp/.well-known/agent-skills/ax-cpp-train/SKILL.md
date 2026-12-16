@@ -44,6 +44,12 @@ std::string url = steps.start("127.0.0.1", 8090);
 
 Training engines (Tinker, TRL, verl) run in Python, in the `axllm.train` package. A C++ program gives a trainer two things: turn records of real runs, and a step server that lets a Python trainer play the model behind a C++ agent.
 
+## Seeded environments
+
+Implement `train::World` and construct `train::Environment(setup, seed, count, difficulty)`. Keep the copy returned by `with_count(split, size)`. Register named artifacts through `step_server(options, max_difficulty, split, artifacts)`. Wait for `shutdown(milliseconds)` to return true.
+
+Use fresh worlds per attempt. Only the configured split changes size. Keep the test endpoint separate and select trusted candidate names with `RemoteAgent.with_optimization(name)`. Required checks gate demonstrations independently of partial rewards.
+
 ## Turn Records
 
 - Set `"onTurnRecord"` (the value `register_agent_observer([](Value record) { ... })` returns) in a forward's options to get one record for every model call of the run, in call order. A record holds `identity` (the stage identity: `agentId`, `stage`, `componentId`, `turn`, `runId`), `messages` (the prompt exactly as sent), `reply`, `accepted`, `correction` (what Ax sent back when it refused the reply), `usage`, and for code stages `execution` (`code`, `output`, `isError`).
@@ -61,7 +67,7 @@ A step server speaks `ax-step/1`: it runs the agent, parks every call from a tra
 - `axllm::train::StepServer` in `axllm/train.hpp` takes a `StepOptions` with `program`, `metric` or `run`, `support` (a `std::shared_ptr<AIClient>`), `stages`, `routes`, `features`, `forward_options` (a code runtime goes under `"runtime"`), `error_score`, `timeout`, `capacity` and `examples`. `handle(method, path, body)` answers one request without an HTTP stack; `start(host, port)` serves it over a built-in HTTP/1.1 server (POSIX sockets; on Windows it throws, so serve `handle` yourself), reaps idle episodes every second and returns the base URL. `stop()` stops serving. Agents run one at a time under a process-wide lock; episodes waiting for the trainer do not block each other.
 - The program is a factory: every episode runs a fresh agent. The server needs a metric or a run function, which runs and grades an episode itself (more than one forward, or a task that grades itself) and returns the prediction, the score and info fields.
 - Stages default to `executor`. A trained stage cannot be routed to `support`; without a support model the trainer answers the other stages too, recorded as not trained. Routes map a stage, or `helper` for calls without a stage, to `policy` or `support`.
-- Capacity 0 means no limit; a reset beyond the capacity is answered 503. The timeout (5 minutes by default) is how long the server waits for the agent's next call and how long an idle episode lives before it is reaped.
+- Admission lasts through grading and teardown. Set capacity for the server pool, adding a bounded queue if needed. With an external pool, set physical capacity alone. A full queue returns 503. The timeout (5 minutes by default) is how long the server waits for the agent's next call and how long an idle episode lives before it is reaped.
 - Step servers serve agents only. Train an AxGen or AxFlow from Python.
 
 ## The Python Trainer

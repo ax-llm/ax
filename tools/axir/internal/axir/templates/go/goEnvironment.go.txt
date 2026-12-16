@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -107,8 +108,8 @@ func Grade(prediction ax.Value, v Verdict) (StepResult, error) {
 	info := map[string]any{}
 	maps.Copy(info, v.Info)
 	info["passed"] = pass
-	info["checks"] = v.Checks
-	info["objectives"] = v.Objectives
+	info["checks"] = maps.Clone(v.Checks)
+	info["objectives"] = maps.Clone(v.Objectives)
 	return StepResult{Prediction: prediction, Score: score, Info: info}, nil
 }
 
@@ -116,6 +117,37 @@ func Grade(prediction ax.Value, v Verdict) (StepResult, error) {
 type Task struct {
 	Input    map[string]ax.Value
 	Expected ax.Value
+}
+
+// Copy JSON containers without converting typed slices or integer IDs to float64.
+func snapshotInput(input map[string]ax.Value) map[string]ax.Value {
+	return snapshotValue(reflect.ValueOf(input)).Interface().(map[string]ax.Value)
+}
+
+func snapshotValue(v reflect.Value) reflect.Value {
+	switch v.Kind() {
+	case reflect.Interface:
+		if !v.IsNil() {
+			return snapshotValue(v.Elem())
+		}
+	case reflect.Map:
+		if !v.IsNil() {
+			out := reflect.MakeMapWithSize(v.Type(), v.Len())
+			for it := v.MapRange(); it.Next(); {
+				out.SetMapIndex(it.Key(), snapshotValue(it.Value()))
+			}
+			return out
+		}
+	case reflect.Slice:
+		if !v.IsNil() {
+			out := reflect.MakeSlice(v.Type(), v.Len(), v.Len())
+			for i := 0; i < v.Len(); i++ {
+				out.Index(i).Set(snapshotValue(v.Index(i)))
+			}
+			return out
+		}
+	}
+	return v
 }
 
 // Environment allocates a new world for every attempt, including GEPA bootstrap.
@@ -242,12 +274,13 @@ func (e Environment[W]) play(ctx context.Context, client ax.AIClient, example, o
 			}
 			ctx = context.WithValue(ctx, instructionKey{}, changed)
 		}
+		input := snapshotInput(t.Input)
 		var pred ax.Value
 		var err error
 		if e.Policy != nil {
-			pred, err = e.Policy(ctx, w, a, client, t.Input, opts)
+			pred, err = e.Policy(ctx, w, a, client, input, opts)
 		} else if a != nil && client != nil {
-			pred, err = a.Forward(ctx, client, t.Input, opts)
+			pred, err = a.Forward(ctx, client, input, opts)
 		} else {
 			return errors.New("environment needs a program and client or a policy")
 		}
@@ -426,7 +459,7 @@ func (ev environmentEvaluator[W]) Evaluate(candidate, options map[string]ax.Valu
 			return nil, err
 		}
 		rows = append(rows, ax.Object("input", task, "prediction", ax.Object("completionType", "final", "output", r.Prediction),
-			"scores", ax.Object("score", r.Score), "scalar", r.Score, "trace", ax.Object("checks", r.Info["checks"])))
+			"scores", ax.Object("score", r.Score), "scalar", r.Score, "demoEligible", r.Info["passed"], "trace", ax.Object("checks", r.Info["checks"])))
 		sum += r.Score
 	}
 	return ax.Object("rows", rows, "count", len(rows), "avg", sum/float64(max(1, len(rows))), "sum", sum, "candidateMap", candidate, "phase", options["phase"]), nil
@@ -459,7 +492,7 @@ func (e Environment[W]) OptimizeAgent(a *ax.AxAgent, engine ax.OptimizerEngine, 
 					return err
 				}
 				ev.refs[s.Seed] = string(b)
-				tasks = append(tasks, ax.Object("input", t.Input, "metadata", example))
+				tasks = append(tasks, ax.Object("input", snapshotInput(t.Input), "metadata", example))
 				return nil
 			})
 			if err != nil {

@@ -550,3 +550,40 @@ fn a_step_waiting_when_its_episode_is_abandoned_gets_410() {
 }
 
 include!("train_environment_test.rs");
+
+#[test]
+fn metric_holds_capacity() -> AxResult<()> {
+    let (signal, entered) = std::sync::mpsc::channel();
+    let (resume, wait) = std::sync::mpsc::channel::<()>();
+    let gate = std::sync::Mutex::new(wait);
+    let mut opts = StepOptions::new(make_agent, move |_, _| {
+        signal.send(()).unwrap();
+        gate.lock()
+            .unwrap()
+            .recv_timeout(Duration::from_secs(10))
+            .unwrap();
+        Ok(1.0)
+    })
+    .with_support(Support::default);
+    opts.capacity = 1;
+    let server = StepServer::new(opts)?;
+    let body = json!({"example":example()}).to_string();
+    let (_, first) = server.handle("POST", "/step/reset", body.as_bytes());
+    let s = server.clone();
+    let result = std::thread::spawn(move || {
+        s.handle(
+            "POST",
+            "/step",
+            json!({"episode_id": first["episode_id"],"completion":PASSING})
+                .to_string()
+                .as_bytes(),
+        )
+    });
+    entered.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert_eq!(server.handle("POST", "/step/reset", body.as_bytes()).0, 503);
+    assert!(!server.shutdown(Duration::from_millis(50)));
+    resume.send(()).unwrap();
+    result.join().unwrap();
+    assert!(server.shutdown(Duration::from_secs(5)));
+    Ok(())
+}

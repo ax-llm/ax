@@ -425,6 +425,45 @@ class TinkerSdkTest(unittest.TestCase):
         # Provenance from the sampled sequence ids, as the cookbook records it.
         self.assertIsNotNone(merged.loss_fn_input_spans)
 
+    def test_sampling_cost_includes_helpers_outside_the_loss(self):
+        from axllm import ax
+        from axllm.train.tinker_sdk import grpo_train
+        class WithHelper:
+            def forward(self, client, values, options):
+                client.chat({"chat_prompt": [{"role": "user", "content": "helper"}]}, {})
+                return ax("question:string -> answer:number").forward(client, values, options)
+
+        sampler = self.sampler(lambda _: ("Answer: 5", "stop"))
+        result = grpo_train(ScriptedTrainer(sampler), lambda: WithHelper(), [{"question": "Count?"}],
+                            metric=lambda _: 1, renderer=self.renderer, group_size=2,
+                            concurrency=1, stages=("gen",))
+        actual = sum(prompt.length for prompt, _, _ in sampler.requests)
+        report = result.report(rates=(1, 0))
+        self.assertEqual(report["policy_calls"], 4)
+        self.assertLess(report["prompt_tokens"], actual)
+        self.assertEqual(report["policy_prompt_tokens"], actual)
+        self.assertEqual(report["sampling_cost"], actual / 1_000_000)
+
+    def test_remote_held_out_cases_never_reach_the_sampler(self):
+        from axllm.train import scenarios
+        from axllm.train.remote import RemoteAgent, StepServer
+        from axllm.train.tinker_sdk import grpo_train
+
+        host = StepServer(make_agent, metric=exact, support=Support(), capacity=1)
+        self.addCleanup(host.stop)
+        remote = RemoteAgent(host.start())
+        sampler = self.sampler(agent_script(self.program))
+        trainer = ScriptedTrainer(sampler)
+        for split in ("validation", "test"):
+            with self.assertRaisesRegex(ValueError, "train split"):
+                grpo_train(trainer, remote, scenarios(split, count=1), metric=None,
+                           renderer=self.renderer, group_size=2, steps=1)
+        self.assertEqual(sampler.requests, [])
+        self.assertFalse(trainer.called("optim_step"))
+        # Generic mappings still train. One advertised slot serializes the group.
+        result = grpo_train(trainer, remote, [EXAMPLE], renderer=self.renderer, group_size=2, steps=1)
+        self.assertEqual(result.steps[0]["policy_calls"], 2)
+
     def test_environment_training_uses_the_next_difficulty_and_only_verified_sft(self):
         from axllm.train import environment, Curriculum
         from axllm import ax

@@ -506,24 +506,28 @@ void environment_test() {
     check(false,"accepted infinite reward");
   } catch (const std::invalid_argument&) {}
   int opened=0, closed=0;
-  bool fail=false;
+  bool fail=false, partial=false;
   struct TestWorld : train::World {
     int& closed;
     bool& fail;
-    TestWorld(int& c, bool& f) : closed(c), fail(f) {}
+    bool& partial;
+    TestWorld(int& c, bool& f, bool& p) : closed(c), fail(f), partial(p) {}
     ~TestWorld() override { ++closed; }
     train::Task generate_task(const train::Scenario& s) override { return {object({{"question",double(s.seed)}}),42}; }
     AxAgent program() override { return make_agent(); }
     Value policy(AxAgent&, AIClient&, Value input, Value options) override {
       check(Core::get(input,"expected").is_null() && !Core::get(options,"onTurnRecord").is_null(),"private label or recorder");
-      return 42;
+      Core::set(input,"question",Value(-1));
+      return partial ? 41 : 42;
     }
     train::Verdict verify(const train::Task& t, Value p, const Array&) override {
+      check(!equal(Core::get(t.input,"question"),-1),"policy mutated verifier input");
+      if (partial) return {{{"exact",false}},{},.95};
       if (fail && equal(Core::get(t.input,"question"),21)) throw std::runtime_error("verifier unavailable");
       return {{{"exact",equal(t.expected,p)}},{{"tokens",train::minimize(5,5)}}};
     }
   };
-  train::Environment env([&](const train::Scenario&){ ++opened; return std::make_unique<TestWorld>(closed,fail); },7,1);
+  train::Environment env([&](const train::Scenario&){ ++opened; return std::make_unique<TestWorld>(closed,fail,partial); },7,1);
   auto example=env.examples().at(0);
   Support client;
   check(equal(Core::get(example,"seed"),21) && env.run(client,example).score==0.75,"environment grade");
@@ -535,9 +539,14 @@ void environment_test() {
     check(response.status==400,"accepted invalid training case");
   }
   check(opened==1,"reached setup for rejected request");
-  auto opts=object({{"numTrials",0},{"apply",false},{"bootstrap",true}});
+  auto opts=object({{"numTrials",0},{"apply",false},{"bootstrap",object({{"scoreThreshold",.7}})}});
   AxGEPA engine;
-  make_agent().optimize(engine,client,env,opts);
+  auto good = make_agent().optimize(engine,client,env,opts);
+  check(!Core::iter(Core::get(good,"demos")).empty(),"missing passing demo");
+  partial=true;
+  auto bad = make_agent().optimize(engine,client,env,opts);
+  check(Core::iter(Core::get(bad,"demos")).empty(),"copied failed check");
+  partial=false;
   fail=true;
   try {
     make_agent().optimize(engine,client,env,opts);
@@ -548,10 +557,38 @@ void environment_test() {
   check(opened==closed,"world leaked");
 }
 
+void metric_holds_capacity() {
+  train::Environment env([](const train::Scenario&){ return std::unique_ptr<train::World>{}; },0,8);
+  auto sized = env.with_count("train",2);
+  check(sized.examples("train").size()==2 && sized.examples("validation").size()==8 &&
+        sized.examples("test").size()==8, "independent split sizes");
+  auto opts = options();
+  opts.capacity = 1;
+  std::promise<void> entered, resume;
+  opts.metric = [&](const Value&, const Value&) {
+    entered.set_value();
+    resume.get_future().wait_for(std::chrono::seconds(10));
+    return 1.0;
+  };
+  StepServer server(std::move(opts));
+  auto body = stringify(object({{"example",example()}}));
+  auto init = server.handle("POST","/step/reset",body);
+  auto reply = stringify(object({{"episode_id",Core::get(init.body,"episode_id")},{"completion",PASSING}}));
+  auto pending = std::async(std::launch::async,[&]{return server.handle("POST","/step",reply);});
+  check(entered.get_future().wait_for(std::chrono::seconds(5)) == std::future_status::ready, "metric never entered");
+  auto status = server.handle("POST","/step/reset",body).status;
+  bool drained = server.shutdown(std::chrono::milliseconds(50));
+  resume.set_value();
+  pending.get();
+  check(status == 503 && !drained, "admission must include grading");
+  check(server.shutdown(std::chrono::seconds(5)), "grader did not drain");
+}
+
 }  // namespace
 
 int main() {
   try {
+    metric_holds_capacity();
     environment_test();
     info_carries_the_reply_contracts();
     a_run_is_parked_answered_and_scored();

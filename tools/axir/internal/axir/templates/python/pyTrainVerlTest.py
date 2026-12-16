@@ -88,6 +88,22 @@ class VerlAgentLoopTest(unittest.TestCase):
     def sample(example):
         return {"raw_prompt": [{"role": "user", "content": "unused"}], "extra_info": {"example": example, "index": 0}}
 
+    def test_length_retries_and_abort_interrupts_the_attempt(self):
+        loop, manager = self.loop([])
+        reasons = iter(["length", "completed", "aborted"])
+
+        async def generate(**kwargs):
+            manager.calls.append(kwargs["prompt_ids"])
+            ids = self.tokenizer(reply(self.program, PASSING), add_special_tokens=False)["input_ids"]
+            return TokenOutput(token_ids=ids, log_probs=[-0.5] * len(ids), stop_reason=next(reasons))
+
+        manager.generate = generate
+        output = asyncio.run(loop.run({}, **self.sample(EXAMPLE)))
+        self.assertEqual(len(manager.calls), 2)
+        self.assertEqual(output.reward_score, 1)
+        with self.assertRaises(InterruptedError):
+            asyncio.run(loop.run({}, **self.sample(EXAMPLE)))
+
     def test_a_refused_reply_and_its_retry_become_one_masked_sequence(self):
         loop, manager = self.loop([REFUSED, reply(self.program, PASSING)])
         output = asyncio.run(loop.run({"temperature": 1.0}, **self.sample(EXAMPLE)))

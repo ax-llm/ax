@@ -29,7 +29,7 @@ One environment can supply a different answer to each of three questions.
 - **How much progress did it make?** GEPA and GRPO use the scalar. Return `Verdict(checks, reward=0.3)` for a near miss or omit the reward for the standard correctness and efficiency grade.
 - **Was the attempt measurable?** Raise on broken fixtures, provider failures, invalid rewards and verification failures. The environment propagates the error through evaluation, collection and training. A scored policy failure on an ordinary program is a separate application choice. Never translate a failed verifier into a scored policy failure.
 
-Compare baseline and candidate instructions against the same held-out scenarios with [registered remote candidates](ENVIRONMENTS.md#compare-weights-and-instructions-on-one-host). A complete paired comparison is required. Keep training and evaluation endpoints separate.
+Compare baseline and candidate instructions against the same held-out scenarios with [registered remote candidates](ENVIRONMENTS.md#compare-weights-and-instructions-on-one-host). `grpo_train` rejects held-out Ax scenarios before sampling. A remote host supplies the metric, so omit it. By default GRPO uses at most eight workers and respects a smaller advertised capacity. Override `concurrency` when needed. Set `retries` to restart lost or timed-out episodes or retry when the host is full. A complete paired comparison is required. Keep training and evaluation endpoints separate.
 
 ## 1. Turn records (every language)
 
@@ -91,7 +91,7 @@ program counts as that program.
 | :--- | :--- |
 | `rollout(program, example, policy=, metric=, support=)` | One scored `Run`, with every call as a `Turn` |
 | `rollout_groups(program, examples, n=8, ...)` | GRPO groups: `n` runs of each example, with `scores` and `advantages` |
-| `sft_records(runs, min_score=1.0)` | Chat SFT rows from passing runs; the target is the reply exactly as the agent accepted it |
+| `sft_records(runs)` | Chat SFT rows from passing runs; the target is the reply exactly as the agent accepted it |
 | `training_sequence(run.turns)` | The one token sequence a run supports, for engines that train one sequence per attempt |
 | `Episode(program, example, ...)` | A run driven one model call at a time: `reset()`, `step(completion)`, `abandon()` |
 | `lockstep_rollouts(make_agent, examples, policy=batch_policy)` | Many runs at once, with the policy asked for completions in batches |
@@ -124,9 +124,10 @@ the other direction: the JSON reply the stage's prompt asks for, carrying
 `code`, for building a training target from a recorded program.
 
 `pass_rate_interval(passed, total)` is a 95% Wilson interval on a pass rate.
-Report it beside the rate when comparing checkpoints: runs of the same model
-vary, and two checkpoints whose intervals overlap have not been shown to
-differ.
+Report it beside each rate. When both checkpoints see the same cases, count
+improvements and regressions on those pairs. For uncertainty about the change,
+use an interval for the paired difference. Overlap of two marginal intervals
+alone cannot settle the comparison.
 
 The metric is the one the optimizers use: it gets
 `{"prediction": ..., "example": ...}` and returns a number. A run the agent
@@ -141,13 +142,21 @@ every agent forward; they carry `on_turn_record`), and returns
 `{"prediction": ..., "score": ..., "info": {...}}`. The `info` lands in
 `run.info`, as do a step server's extra result fields.
 
+A custom run may grade a case immediately at reset. It contributes a score and
+zero training tokens. A plain local program must record a model call through
+the supplied client. A Python verifier wrapping a remote program owns the grade
+and reads public host metadata from `run.info["remote_metadata"]`.
+
 Run `examples/agent_training_no_key.py` in the Python package to see all of it
 with a scripted policy and no key.
 
 ### Which turns get trained
 
 By default `sft_records` requires a structured pass or a scalar score of at least one.
-Set `min_score` for a different scale. An explicit `None` disables the scalar cutoff.
+A verified pass with reward `0.75` qualifies by default. Setting `min_score=1.0`
+adds a scalar cutoff and discards that example. An explicit `None` disables the cutoff.
+GEPA bootstrap requires passing checks as well as its configured score threshold.
+A failed run can still earn partial credit for search and RL.
 Failed checks and errored runs are excluded even with no cutoff.
 
 `sft_records` keeps the accepted turns of the runs you select. It leaves out
@@ -352,6 +361,14 @@ print(report["groups_flat"], report["effective_groups"], report["useful_trajecto
 `TrainResult.report()` adds the batches the SDK completed, including short batches and unfinished passes through the dataset. The GRPO loop skips flat groups and groups with an errored run. A mixed group has both passing and failing attempts. Even an unsolved group can carry useful signal when partial rewards differ. Identical predictions and flat rewards are separate counts. `invalid_trajectories` counts errored or turnless attempts. Review `groups_error` and `groups_skipped` alongside it.
 
 A useful GRPO trajectory contributes a nonzero advantage on at least one loss token. `trained_turns` counts selected turns, `signal_turns` counts turns from useful trajectories, and `token_coverage` divides weighted loss tokens by sampled completion tokens. `optimizer_updates` requires a completed SDK optimizer call. `signal_updates` also requires nonzero training weights or advantages. A signal is evidence that training data reached the optimizer. Measure quality on held-out tasks.
+
+In checkpoint comparisons and SDK GRPO, `policy_prompt_tokens` and
+`policy_completion_tokens` include every policy response, including helpers
+and retries. `policy_calls` counts responses. Compare it with
+`policy_prompt_observations` and `policy_completion_observations`. A missing
+count makes that column `None`. Explicit zero counts are measured. The older
+`prompt_tokens` and `completion_tokens` (`sampled_tokens` in the SDK) count
+staged turns only.
 
 Pass `rates=(input_rate, output_rate)` in currency units per million policy tokens for sampling cost and cost per useful trajectory. Support calls and training charges are separate. Missing rates or a missing denominator give `None`. The SDK counts supervised loss tokens for SFT. Rollout group counters apply to GRPO. Use the native engine logs for optimizer steps in TRL, verl and cookbook jobs. Ax cannot infer them from rollouts.
 

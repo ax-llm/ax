@@ -28,7 +28,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Iterable, Mapping
 
 from .environment import finite
-from . import Completion, Episode, Metric, Observation, Run, RunFn, Turn, default_stages
+from . import Completion, Episode, _EpisodeWaitTimeout, Metric, Observation, Run, RunFn, Turn, default_stages
 
 __all__ = [
     "PROTOCOL",
@@ -171,22 +171,33 @@ class RemoteEpisode:
 
     def _handle(self, response: dict[str, Any]) -> Observation | None:
         self.episode_id = response.get("episode_id", self.episode_id)
-        if not response.get("done"):
-            raw = response.get("observation") or {}
+        if type(response.get("done")) is not bool or (
+                not response["done"] and not isinstance(response.get("observation"), Mapping)):
+            self._discard()
+            raise StepError(0, "protocol", "expected an observation or a terminal result")
+        if not response["done"]:
+            raw = response["observation"]
             self._observation = Observation(
                 identity=dict(raw.get("identity") or {}), messages=list(raw.get("messages") or []),
                 functions=raw.get("functions"), response_format=raw.get("response_format"),
                 episode_id=self.episode_id, metadata=dict(raw.get("metadata") or {}))
             return self._observation
         self._finished = True
-        sent = iter([completion for staged, completion in self._completions if staged])
+        status = response.get("status")
+        if status is not None and status != ("failed" if response.get("error") is not None else "completed"):
+            raise StepError(0, "protocol", "terminal status contradicts error")
+        entries = response.get("turns") or []
+        staged = [completion for is_stage, completion in self._completions if is_stage]
+        if len(staged) != sum(bool(entry.get("from_trainer")) for entry in entries):
+            raise StepError(0, "protocol", "trainer turn count does not match accepted stage completions")
+        sent = iter(staged)
         turns = []
-        for index, entry in enumerate(response.get("turns") or []):
+        for index, entry in enumerate(entries):
             # The server hands out the calls the trainer answers, in order, so
             # the n-th such turn is the n-th completion sent for a stage call.
             asked = bool(entry.get("from_trainer"))
             turns.append(Turn(index=index, record=dict(entry.get("record") or {}),
-                              trained=bool(entry.get("trained")), completion=next(sent, None) if asked else None))
+                              trained=bool(entry.get("trained")), completion=next(sent) if asked else None))
         info = {key: value for key, value in response.items() if key not in RESULT_FIELDS}
         self.run = Run(example=self.example, prediction=response.get("prediction"),
                        score=finite(response.get("score")), turns=turns, error=response.get("error"),
@@ -207,11 +218,28 @@ class RemoteEpisode:
         if self.episode_id is None or self._finished:
             raise RuntimeError("the episode is not waiting for a completion")
         completion = Completion.coerce(completion)
+        try:
+            response = self.agent._call("POST", "/step", {
+                "episode_id": self.episode_id, "completion": completion.text,
+                "finish_reason": completion.finish_reason or "stop",
+                "prompt_tokens": completion.prompt_tokens or 0, "completion_tokens": completion.completion_tokens or 0})
+        except StepError as error:
+            # A bad request is rejected before the server consumes the observation.
+            if error.code != 400:
+                self._discard()
+            raise
+        except Exception:
+            # Delivery may have succeeded. Never send another answer for this observation.
+            self._discard()
+            raise
         self._completions.append((bool(self._observation and self._observation.stage), completion))
-        return self._handle(self.agent._call("POST", "/step", {
-            "episode_id": self.episode_id, "completion": completion.text,
-            "finish_reason": getattr(completion, "finish_reason", None) or "stop",
-            "prompt_tokens": completion.prompt_tokens, "completion_tokens": completion.completion_tokens}))
+        return self._handle(response)
+
+    def _discard(self):
+        try:
+            self.abandon()
+        except Exception:
+            pass  # Preserve the original transport or protocol error.
 
     def abandon(self) -> None:
         if self.episode_id is None or self._finished:
@@ -396,7 +424,7 @@ class StepServer:
     def _advance(self, episode_id: str, entry: _Open, move: Any) -> tuple[int, dict[str, Any]]:
         try:
             observation = move()
-        except TimeoutError:
+        except _EpisodeWaitTimeout:
             self._close(episode_id)
             return 504, {"error": "episode_timeout",
                          "message": "The agent neither asked for a completion nor finished in time."}
@@ -420,7 +448,7 @@ class StepServer:
         info = {key: _plain(value) for key, value in run.info.items() if key not in RESULT_FIELDS}
         return 200, {
             **info, **public,
-            "episode_id": episode_id, "done": True, "status": "failed" if run.error else "completed",
+            "episode_id": episode_id, "done": True, "status": "failed" if run.error is not None else "completed",
             "score": run.score, "error": run.error, "prediction": _plain(run.prediction),
             "turns": [{"trained": turn.trained, "from_trainer": turn.completion is not None,
                        "finish_reason": turn.completion.finish_reason if turn.completion else None,

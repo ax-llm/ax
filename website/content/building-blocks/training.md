@@ -62,6 +62,8 @@ Start with [instruction optimization](/building-blocks/optimization/). GEPA can 
 
 An agent can get part of a job right. Give it credit for spotting a damaged item while still requiring the correct refund before you teach another model to copy its work. If every attempt earns the same score, GRPO has no reason to prefer one over another.
 
+A refund agent might earn 0.95 for finding the right order and still pay the wrong customer. Ax keeps that score for learning, but a failed check keeps the answer out of verified examples and GEPA demonstrations. Compare two instruction sets on [the same held-out orders](/python/training/any-language/) before changing the model.
+
 A larger model can also demonstrate the task for a smaller one. This is a form of [distillation](https://arxiv.org/abs/1503.02531). Check those demonstrations against reviewed answers before teaching from them.
 
 Follow the [Python training walkthrough](/python/training/tinker/) to set up Tinker, or [compare training engines](/python/training/engines/) for local and hosted runs.

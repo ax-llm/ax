@@ -602,16 +602,8 @@ StepResponse StepServer::Shared::completed(const std::shared_ptr<Episode>& episo
   finish(episode);
   if (support_error) return failure(500, "episode_failed", "episode could not be graded");
   if (failed && episode->run) return failure(500, "episode_failed", "episode could not be graded");
-  double score = options.error_score;
-  if (!failed && graded) {
-    score = graded_score;
-  } else if (!failed) {
-    try {
-      score = options.metric(prediction, episode->example);
-    } catch (...) {
-      return failure(500, "episode_failed", "episode could not be graded");
-    }
-  }
+  if (!failed && !graded) return failure(500, "episode_failed", "episode could not be graded");
+  double score = failed ? options.error_score : graded_score;
   if (!std::isfinite(score)) return failure(500, "episode_failed", "episode could not be graded");
   Value turns = Value::array();
   std::size_t answered = 0;
@@ -688,6 +680,20 @@ void StepServer::Shared::play(std::shared_ptr<Episode> episode, std::string run_
     }
     current_episode = nullptr;
     agent_hold = nullptr;
+  }
+  // Keep admission through grading, outside both the agent and episode locks.
+  bool grade;
+  {
+    std::lock_guard<std::mutex> lock(episode->mutex);
+    grade = !episode->closed && !episode->support_error && !failed && !episode->run;
+  }
+  if (grade) {
+    try {
+      result.score = options.metric(prediction, episode->example);
+      graded = true;
+    } catch (...) {
+      graded = false;
+    }
   }
   release();
   std::lock_guard<std::mutex> lock(episode->mutex);

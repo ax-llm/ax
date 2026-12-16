@@ -445,6 +445,8 @@ export interface AxProgrammable<IN, OUT, TModelKey = string>
   extends AxForwardable<IN, OUT, TModelKey>,
     AxTunable<IN, OUT>,
     AxUsable {
+  /** A failed environment check can exclude a bootstrap demo without changing its reward. */
+  isDemoEligible?(prediction: OUT): boolean;
   getSignature(): AxSignature;
 }
 

@@ -43,28 +43,47 @@ const steps = new AxStepServer({
   capacity: 8,
 });
 
-createServer(async (req, res) => {
-  let text = '';
-  for await (const chunk of req) text += chunk;
+const server = createServer(async (req, res) => {
+  const disconnect = new AbortController();
+  res.once('close', () => {
+    if (!res.writableFinished) disconnect.abort();
+  });
+
   let body: unknown;
   try {
+    let text = '';
+    req.setEncoding('utf8');
+    for await (const chunk of req) text += chunk;
     body = text ? JSON.parse(text) : undefined;
   } catch {
+    if (res.destroyed) return;
     body = null;
   }
   const { status, body: out } = await steps.handle({
     method: req.method ?? 'GET',
     path: req.url ?? '/',
     body,
+    signal: disconnect.signal,
   });
+  if (res.destroyed) return;
   res.writeHead(status, { 'content-type': 'application/json' });
   res.end(JSON.stringify(out));
-}).listen(8090, () => {
+});
+
+server.listen(8090, '127.0.0.1', () => {
   console.log('ax-step/1 on http://127.0.0.1:8090');
   console.log(
     'From Python: rollout(RemoteAgent("http://127.0.0.1:8090"), example, policy=...)'
   );
 });
 
-// Reclaim episodes a crashed trainer left behind.
-setInterval(() => steps.reap(), 1000).unref();
+const reaper = setInterval(() => steps.reap(), 1000).unref();
+
+async function shutdown() {
+  server.close();
+  clearInterval(reaper);
+  await steps.shutdown();
+  // Shared simulator and grading resources can close here.
+}
+process.once('SIGINT', shutdown);
+process.once('SIGTERM', shutdown);

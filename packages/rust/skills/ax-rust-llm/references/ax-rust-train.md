@@ -35,6 +35,12 @@ let url = steps.start("127.0.0.1:8090")?;
 
 Training engines (Tinker, TRL, verl) run in Python, in the `axllm.train` package. A Rust program gives a trainer two things: turn records of real runs, and a step server that lets a Python trainer play the model behind a Rust agent.
 
+## Seeded environments
+
+Implement `World` and use `Environment::new(seed, count, difficulty, setup)?.with_count(split, size)?`. Register named artifacts through `serve_split(options, max_difficulty, split, artifacts)`. Wait for `shutdown(duration)` to return true.
+
+Use fresh worlds per attempt. Only the configured split changes size. Keep the test endpoint separate and select trusted candidate names with `RemoteAgent.with_optimization(name)`. Required checks gate demonstrations independently of partial rewards.
+
 ## Turn Records
 
 - Set `"onTurnRecord"` (the value `agent_turn_record_observer(|record| { ...; Ok(()) })` returns) in a forward's options to get one record for every model call of the run, in call order. A record holds `identity` (the stage identity: `agentId`, `stage`, `componentId`, `turn`, `runId`), `messages` (the prompt exactly as sent), `reply`, `accepted`, `correction` (what Ax sent back when it refused the reply), `usage`, and for code stages `execution` (`code`, `output`, `isError`).
@@ -52,7 +58,7 @@ A step server speaks `ax-step/1`: it runs the agent, parks every call from a tra
 - `axllm::train::StepOptions::new(program, metric)` (or `StepOptions::with_run_fn(program, run)`), with `.with_support(|| client)` (one support client per episode), `.with_route(stage, route)`, `.with_features(...)`, `.with_examples(...)` and the public fields `stages`, `forward_options`, `error_score`, `timeout` and `capacity`. `StepServer::new(options)?`; `handle(method, path, body)` answers one request without an HTTP stack, `start("127.0.0.1:0")` serves HTTP on background threads, reaps idle episodes every second and returns the base URL, and `start_handler` serves a wrapped handler. `stop()` stops serving; `reap()` and `close()` are there for a host that serves it itself.
 - The program is a factory: every episode runs a fresh agent. The server needs a metric or a run function, which runs and grades an episode itself (more than one forward, or a task that grades itself) and returns the prediction, the score and info fields.
 - Stages default to `executor`. A trained stage cannot be routed to `support`; without a support model the trainer answers the other stages too, recorded as not trained. Routes map a stage, or `helper` for calls without a stage, to `policy` or `support`.
-- Capacity 0 means no limit; a reset beyond the capacity is answered 503. The timeout (5 minutes by default) is how long the server waits for the agent's next call and how long an idle episode lives before it is reaped.
+- Admission lasts through grading and teardown. Set capacity for the server pool, adding a bounded queue if needed. With an external pool, set physical capacity alone. A full queue returns 503. The timeout (5 minutes by default) is how long the server waits for the agent's next call and how long an idle episode lives before it is reaped.
 - Step servers serve agents only. Train an AxGen or AxFlow from Python.
 
 ## The Python Trainer

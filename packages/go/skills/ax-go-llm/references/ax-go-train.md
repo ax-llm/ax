@@ -48,6 +48,12 @@ return http.ListenAndServe("127.0.0.1:8090", steps)
 
 Training engines (Tinker, TRL, verl) run in Python, in the `axllm.train` package. A Go program gives a trainer two things: turn records of real runs, and a step server that lets a Python trainer play the model behind a Go agent.
 
+## Seeded environments
+
+Create `train.Environment[World]` with `Setup`, `GenerateTask`, `Program` and `Verify`. Set `Counts` per split and register named `Artifacts` on `StepOptions`. Use `train.BindCandidate(ctx, worker)` for fresh workers created inside a custom policy. Call `Shutdown(ctx)` before closing the pool.
+
+Use fresh worlds per attempt. Only the configured split changes size. Keep the test endpoint separate and select trusted candidate names with `RemoteAgent.with_optimization(name)`. Required checks gate demonstrations independently of partial rewards.
+
 ## Turn Records
 
 - Set `"onTurnRecord"` (an `AxTurnRecordFn`, `func(record map[string]Value) error`) in a forward's options to get one record for every model call of the run, in call order. A record holds `identity` (the stage identity: `agentId`, `stage`, `componentId`, `turn`, `runId`), `messages` (the prompt exactly as sent), `reply`, `accepted`, `correction` (what Ax sent back when it refused the reply), `usage`, and for code stages `execution` (`code`, `output`, `isError`).
@@ -65,7 +71,7 @@ A step server speaks `ax-step/1`: it runs the agent, parks every call from a tra
 - `train.NewStepServer(train.StepOptions{...})` in `github.com/ax-llm/ax/packages/go/train` returns an `http.Handler`. Serve it with `net/http` and run `go steps.ReapUntil(ctx)` (or call `Reap()` on an interval); `Close()` abandons open episodes. Options: `Program` (`func() *ax.AxAgent`), `Metric` or `Run`, `Support` (an `ax.AIClient`), `Stages`, `Routes`, `Features`, `ForwardOptions`, `ErrorScore`, `Timeout`, `Capacity` and `Examples` (served at `GET /step/examples`).
 - The program is a factory: every episode runs a fresh agent. The server needs a metric or a run function, which runs and grades an episode itself (more than one forward, or a task that grades itself) and returns the prediction, the score and info fields.
 - Stages default to `executor`. A trained stage cannot be routed to `support`; without a support model the trainer answers the other stages too, recorded as not trained. Routes map a stage, or `helper` for calls without a stage, to `policy` or `support`.
-- Capacity 0 means no limit; a reset beyond the capacity is answered 503. The timeout (5 minutes by default) is how long the server waits for the agent's next call and how long an idle episode lives before it is reaped.
+- Admission lasts through grading and teardown. Set capacity for the server pool, adding a bounded queue if needed. With an external pool, set physical capacity alone. A full queue returns 503. The timeout (5 minutes by default) is how long the server waits for the agent's next call and how long an idle episode lives before it is reaped.
 - Step servers serve agents only. Train an AxGen or AxFlow from Python.
 
 ## The Python Trainer

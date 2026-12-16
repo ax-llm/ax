@@ -555,7 +555,9 @@ class AxDatasetBuilder(types.RLDatasetBuilder):
                              groups_per_batch=self.groups_per_batch, group_size=group_size, renderer=renderer,
                              epochs=epochs, group_builder_cls=group_builder_cls, **options)
 
+        from .environment import _training_cases
         train = build(self.examples, self.group_size, self.epochs)
+        _training_cases(train.examples)
         test = build(self.test_examples, self.test_group_size, 1) if self.test_examples else None
         return train, test
 

@@ -73,6 +73,63 @@ class RemoteTest(unittest.TestCase):
         self.program = make_agent()
         return RemoteAgent(url)
 
+    def test_rejected_step_does_not_claim_the_accepted_turn(self):
+        from axllm.train import Completion
+        episode = RemoteEpisode(self.serve(), EXAMPLE)
+        episode.reset()
+        with self.assertRaises(StepError) as error:
+            episode.step(Completion("rejected", finish_reason="invalid", completion_ids=[111]))
+        self.assertEqual(error.exception.code, 400)
+        episode.step(Completion(reply(self.program, PASSING), completion_ids=[222]))
+        self.assertEqual(episode.run.score, 1)
+        self.assertEqual(episode.run.trained_turns[0].completion_ids, [222])
+
+    def test_unpaired_or_inconsistent_terminal_is_rejected(self):
+        for extra in ({"status": "failed", "error": None}, {"turns": [{"from_trainer": True}]}):
+            with self.assertRaisesRegex(StepError, "protocol"):
+                RemoteEpisode(self.serve(), EXAMPLE)._handle({"done": True, "score": 1, **extra})
+        episode = RemoteEpisode(self.serve(), EXAMPLE)
+        episode.reset()
+        episode.agent._call = lambda *_: {"done": True, "score": 1, "turns": []}
+        with self.assertRaisesRegex(StepError, "protocol"):
+            episode.step("unpaired")
+
+    def test_malformed_response_cannot_claim_another_reply(self):
+        episode = RemoteEpisode(self.serve(), EXAMPLE)
+        episode.reset()
+        call = episode.agent._call
+        episode.agent._call = lambda method, path, body=None: {} if path == "/step" else call(method, path, body)
+        with self.assertRaisesRegex(StepError, "protocol"):
+            episode.step("sent")
+        with self.assertRaises(RuntimeError):
+            episode.step("second")
+        self.assertFalse(self.server._open)
+
+    def test_ambiguous_delivery_discards_episode(self):
+        episode = RemoteEpisode(self.serve(), EXAMPLE)
+        episode.reset()
+        call = episode.agent._call
+        def lost(method, path, body=None):
+            if path == "/step":
+                raise ConnectionError("lost response")
+            return call(method, path, body)
+        episode.agent._call = lost
+        with self.assertRaises(ConnectionError):
+            episode.step("sent")
+        with self.assertRaises(RuntimeError):
+            episode.step("do not replay")
+        self.assertFalse(self.server._open)
+
+    def test_callback_timeout_is_not_an_episode_deadline(self):
+        def upstream(*args):
+            raise TimeoutError("private upstream message")
+
+        remote = self.serve(run=upstream, metric=None, timeout=5)
+        with self.assertRaises(StepError) as error:
+            RemoteEpisode(remote, EXAMPLE).reset()
+        self.assertEqual((error.exception.code, error.exception.error), (500, "episode_failed"))
+        self.assertNotIn("private", str(error.exception))
+
     def test_a_remote_run_matches_the_in_process_run(self):
         remote = self.serve()
         answers = [REFUSED, reply(self.program, PASSING)]

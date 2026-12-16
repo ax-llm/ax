@@ -56,6 +56,41 @@ fn text(value: &Value) -> String {
     }
 }
 
+fn environment_server() -> AxResult<StepServer> {
+    use axllm::train::{Environment, Scenario, Task, Verdict, World};
+    use std::{collections::BTreeMap, sync::Arc};
+
+    struct Addition;
+    impl World for Addition {
+        fn generate_task(&mut self, _: &Scenario) -> AxResult<Task> {
+            Ok(Task {
+                input: json!({"question": "What is 2 + 3?"}),
+                expected: json!("oracle-only"),
+            })
+        }
+        fn program(&mut self) -> AxResult<axllm::AxAgent> {
+            make_agent()
+        }
+        fn verify(&mut self, _: &Task, p: &Value, _: &[Value]) -> AxResult<Verdict> {
+            let passed = p["answer"] == "5";
+            Ok(Verdict {
+                checks: BTreeMap::from([("answer".into(), passed)]),
+                reward: Some(if passed { 0.75 } else { 0.3 }),
+                ..Default::default()
+            })
+        }
+    }
+    let env = Environment::new(0, 2, 1, |_| Ok(Addition))?.with_count("train", 1)?;
+    let artifact = json!({"artifactVersion":"axir-optimized-artifact-v1","optimizerName":"GEPA",
+        "optimizerVersion":"test","metadata":{},"provenance":{},"evidence":{},
+        "componentMap":{"task.root::instruction":"CANDIDATE_ONLY. Compute the sum carefully."}});
+    let mut options = StepOptions::new(make_agent, |_, _| unreachable!()).with_support(|| Support);
+    options.capacity = 2;
+    options.metadata = json!({"fixture": "audit-1"});
+    options.prepare = Some(Arc::new(|raw| Ok((raw.clone(), json!({"task":"addition"})))));
+    env.serve_split(options, 1, "test", BTreeMap::from([("gepa".into(), artifact)]))
+}
+
 fn main() -> AxResult<()> {
     // The run function: the agent's forward, graded here, with the grade as
     // run info beside the score. An example marked "decide" is graded at
@@ -90,6 +125,9 @@ fn main() -> AxResult<()> {
         timeout: Duration::from_secs(60),
         ..options
     })?;
+    let test = environment_server()?;
+    let test_url = test.start("127.0.0.1:0")?;
+    println!("AX_STEP_ENV_URL={test_url}");
     let url = server.start("127.0.0.1:0")?;
     println!("AX_STEP_URL={url}");
     // The process ends on SIGTERM; nothing needs closing first.

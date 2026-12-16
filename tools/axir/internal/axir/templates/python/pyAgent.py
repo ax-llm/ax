@@ -335,7 +335,7 @@ class AxBootstrapFewShot(OptimizerEngine):
                     if not rows:
                         continue
                     row = rows[0]
-                    if _gepa_num(row.get("scalar"), 0) >= threshold:
+                    if row.get("demoEligible", True) and _gepa_num(row.get("scalar"), 0) >= threshold:
                         accepted.add(example_key)
                         demos.append(_optimization_bootstrap_demo(row))
         return {
@@ -557,7 +557,7 @@ class AxGEPA(OptimizerEngine):
             if not result or not result["rows"]:
                 continue
             row = result["rows"][0]
-            if _gepa_num(row.get("scalar"), 0) >= threshold:
+            if row.get("demoEligible", True) and _gepa_num(row.get("scalar"), 0) >= threshold:
                 demos.append(_optimization_bootstrap_demo(row))
         return demos, total_calls
 

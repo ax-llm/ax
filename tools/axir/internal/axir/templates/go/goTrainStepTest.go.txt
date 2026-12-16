@@ -370,6 +370,37 @@ func TestAStepWaitingWhenItsEpisodeIsAbandonedGets410(t *testing.T) {
 	}
 }
 
+func TestEnvironmentSnapshots(t *testing.T) {
+	checks := map[string]bool{"ok": true}
+	objectives := map[string]Objective{"latency": Minimize(1, 1)}
+	env := Environment[int]{
+		Setup: func(context.Context, Scenario) (int, error) { return 0, nil },
+		GenerateTask: func(context.Context, int, Scenario) (Task, error) {
+			return Task{Input: map[string]any{"items": []map[string]int{{"id": 7}}, "empty": nil}}, nil
+		},
+		Policy: func(_ context.Context, _ int, _ *ax.AxAgent, _ ax.AIClient, in, _ map[string]any) (any, error) {
+			in["items"].([]map[string]int)[0]["id"] = 9
+			return 42, nil
+		},
+		Verify: func(_ context.Context, _ int, task Task, _ any, _ []map[string]any) (Verdict, error) {
+			if task.Input["items"].([]map[string]int)[0]["id"] != 7 {
+				t.Fatal("policy changed the verifier input")
+			}
+			return Verdict{Checks: checks, Objectives: objectives}, nil
+		},
+		Teardown: func(context.Context, int) error {
+			clear(checks)
+			clear(objectives)
+			return nil
+		},
+	}
+	cases, _ := env.Examples("test")
+	result, err := env.Run(context.Background(), nil, cases[0], nil)
+	if err != nil || !result.Info["checks"].(map[string]bool)["ok"] || len(result.Info["objectives"].(map[string]Objective)) != 1 {
+		t.Fatal(result, err)
+	}
+}
+
 func TestEnvironment(t *testing.T) {
 	opened, closed := 0, 0
 	fail := false
@@ -726,5 +757,29 @@ func TestBindCandidateToDynamicWorker(t *testing.T) {
 	}
 	if seen[0] != baseline || seen[1] != "changed instructions" || seen[2] != baseline {
 		t.Fatal(seen)
+	}
+}
+
+func TestGEPAExcludesFailedChecks(t *testing.T) {
+	reward := .95
+	env := Environment[int]{
+		Count: 1, Setup: func(context.Context, Scenario) (int, error) { return 1, nil },
+		Program: func(int) *ax.AxAgent { return makeAgent() },
+		GenerateTask: func(context.Context, int, Scenario) (Task, error) {
+			return Task{Input: map[string]any{"question": "Two plus three?"}, Expected: "5"}, nil
+		},
+		Policy: func(context.Context, int, *ax.AxAgent, ax.AIClient, map[string]any, map[string]any) (any, error) {
+			return map[string]any{"answer": "4"}, nil
+		},
+		Verify: func(context.Context, int, Task, any, []map[string]any) (Verdict, error) {
+			return Verdict{Checks: map[string]bool{"required": false}, Reward: &reward}, nil
+		},
+	}
+	artifact, err := makeAgent().Optimize(env, map[string]any{"engine": ax.NewGEPA(nil, nil), "numTrials": 0, "apply": false, "bootstrap": true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if demos, _ := plain(artifact).(map[string]any)["demos"].([]any); len(demos) != 0 {
+		t.Fatal("bootstrapped failed checks", demos)
 	}
 }

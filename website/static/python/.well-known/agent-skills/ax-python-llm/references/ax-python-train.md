@@ -43,7 +43,7 @@ low, high = pass_rate_interval(sum(run.score == 1.0 for run in runs), len(runs))
 
 Use `environment(setup=..., program=..., generate_task=..., verify=..., stages=...)` for seeded, isolated tasks. Return (inputs, expected) from generate_task and named boolean checks from verify. Use `objectives` to rank passing attempts. Run `env.audit(probes)` on validation scenarios, `env.optimize(teacher, policy=...)` for GEPA, `env.collect(teacher_policy)` for verified SFT, `env.train(client, renderer=renderer, curriculum=Curriculum())` for GRPO, and `env.compare(policies)` for paired held-out evaluation.
 
-By default `sft_records` requires a verified pass or a scalar score of at least one. An explicit `min_score=None` removes the scalar threshold. Errors and failed environment checks remain excluded.
+By default `sft_records` requires a verified pass or a scalar score of at least one. An explicit `min_score=None` removes the scalar threshold. A verified 0.75 pass qualifies by default. An explicit `min_score=1.0` adds a scalar cutoff and excludes it. Failed checks block both SFT and GEPA demos. A custom run may return a grade at reset without any turns. A plain local program must record its calls.
 
 `axllm.train` needs no extra dependency. The engine adapters need `pip install "axllm[tinker]"`, `"axllm[trl]"` or `"axllm[verl]"` (Linux GPUs with vLLM or SGLang).
 
@@ -52,9 +52,10 @@ By default `sft_records` requires a verified pass or a scalar score of at least 
 - `program` is an agent, an AxGen, an AxFlow, a function returning a fresh one, or a `RemoteAgent`. `stages=None` means `default_stages(program)`: an agent's `executor`, an AxGen's `stage` option (`gen` when unset), every node of an AxFlow, a step server's own stages.
 - The metric has the optimizers' shape: it gets `{"prediction": ..., "example": ...}` and returns a number, ideally 0 to 1. A run the agent cannot finish keeps its error on `run.error` and scores `error_score` (0); an error the policy or the metric raises ends the rollout. `run=` replaces the forward and the metric: `run(client, example, options)` returns `{"prediction", "score", "info"}`; pass `options` to every forward, since it carries `on_turn_record`. A run that makes no model call is refused.
 - `support` answers the stages you do not train; without it the policy answers them, recorded as not trained. `routes` maps a stage, or `"helper"` for calls without a stage, to `"policy"` or `"support"`; a trained stage cannot go to support.
-- `sft_records(runs, min_score=1.0, prompt_completion=True)` turns the accepted turns of passing runs into SFT rows, the target being the reply exactly as Ax accepted it; the prompt/completion form keeps the loss on the reply only. `training_sequence(run.turns)` is the one token sequence a run supports, for engines that train one sequence per attempt.
+- `sft_records(runs, prompt_completion=True)` turns the accepted turns of passing runs into SFT rows, the target being the reply exactly as Ax accepted it; the prompt/completion form keeps the loss on the reply only. `training_sequence(run.turns)` is the one token sequence a run supports, for engines that train one sequence per attempt.
 - `check_reply(contract, text)` returns the code a distiller or executor stage would run for a reply, or raises `ValueError` saying why the agent would refuse it; `code_reply(contract, code)` builds the JSON reply a stage asks for. The contract comes from `agent.get_reply_contract("executor")`, `AxAgent.reply_contract_for(signature, options, "executor")` or a `RemoteAgent`'s `get_reply_contract()`.
-- `pass_rate_interval(passed, total)` is a 95% Wilson interval. Report it beside every pass rate: two checkpoints whose intervals overlap have not been shown to differ, so never claim a model got better without a held-out comparison.
+- `compare_checkpoints` defaults to distinct test seeds. For named cases supply `case_key=lambda case: case['task']` and `held_out=True`. Enable `verify_pairs=True` to compare local inputs and references privately or check an opaque `metadata.task_id` from the host. Never publish the private answer as an ID.
+- `pass_rate_interval(passed, total)` is a 95% Wilson interval. Report it beside each rate. For paired comparisons, count improvements and regressions and estimate uncertainty on their difference. Overlap of separate intervals cannot settle that comparison.
 - Records come from the agent's `on_turn_record` forward option, and `"prompt_layout": "append"` makes each executor turn extend the previous prompt for engines that train one sequence per run; the agent-observability skill describes both.
 
 ## Tinker: axllm.train.tinker_sdk
@@ -102,6 +103,7 @@ groups = rollout_groups(remote, examples, policy=policy, n=8)
 ```
 
 - `StepServer(program, metric=, support=, stages=, capacity=0, timeout=300.0, routes=, run=, examples=)`: `program` must be a function returning a fresh agent, and a metric or `run` is required. `stages` defaults to `default_stages(program)`. Capacity 0 means no limit; an idle episode is reaped after `timeout` seconds.
+- Use separate train and test hosts. `grpo_train` rejects held-out scenarios before sampling and respects advertised capacity by default. Its `policy_prompt_tokens` and `policy_completion_tokens` include helpers and retries. Use `policy_calls` and both observation counts to check coverage.
 - `RemoteAgent(url)` goes wherever `axllm.train` takes a program: `rollout`, `rollout_groups`, `Episode`, `grpo_train`, the TRL rollout function, the verl loop and the Tinker dataset builder. Its `stages`, `capacity`, `get_reply_contract()` and `examples()` come from the server. With a remote program, `retries=` on `rollout`, `rollout_groups` and the adapters plays a run again when the server lost it (410), timed it out (504) or had no free slot (503).
 - Step servers serve agents only. An AxGen or AxFlow trains in-process.
 

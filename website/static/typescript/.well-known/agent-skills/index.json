@@ -6,7 +6,7 @@
       "type": "archive",
       "description": "Build or debug TypeScript LLM applications with @ax-llm/ax. Use for Ax providers, structured generation, signatures, agents and tools, memory, MCP, workflows, audio, and optimization.",
       "url": "ax-llm/skill.tar.gz",
-      "digest": "sha256:1e1a7b105bdabfcbfaade12df4706d26bfaf410acafcbd448eb02603cbefc010"
+      "digest": "sha256:d0fdec86254e9796b78c236ba4b5fd92fc5407468bc5ece9837bcd7b94e710a8"
     },
     {
       "name": "ax-ai",
@@ -111,7 +111,7 @@
       "type": "skill-md",
       "description": "This skill helps an LLM generate correct AxGEPA optimization code using @ax-llm/ax. Use when the user asks about AxGEPA, GEPA, Pareto optimization, multi-objective prompt tuning, reflective prompt evolution, validationExamples, maxMetricCalls, or optimizing a generator, flow, or agent tree.",
       "url": "ax-gepa/SKILL.md",
-      "digest": "sha256:6cf7826f79e0257de78d18f7174f9edb2e9ebc582a7f5c8beddcdc2b855ff878"
+      "digest": "sha256:b6f942f18061e2e790b3ebf3cf09fdd6722bbfe9cf6ee2ed3a3f1f90501e97c1"
     },
     {
       "name": "ax-refine",
@@ -132,7 +132,7 @@
       "type": "skill-md",
       "description": "This skill helps an LLM generate correct model-training code around @ax-llm/ax programs. Use when the user asks about training or fine-tuning the model behind an agent, AxGen or AxFlow, reinforcement learning (RL, GRPO), SFT datasets, onTurnRecord / AxTurnRecord, getReplyContract, AxStepServer / ax-step/1 step servers, promptLayout 'append', the Python axllm.train package, Tinker, Tinker Serving, Inkling, TRL, or verl.",
       "url": "ax-train/SKILL.md",
-      "digest": "sha256:e87475d6831f72823d9af5ec54407de23d1ed900c61bcebb26fd17b4232ba3f5"
+      "digest": "sha256:05d37b42b116ae19ec90c8228875eac189da1fb3708ac2701dc7bfb11543503f"
     }
   ]
 }
