@@ -3,7 +3,7 @@
 {{ $p := .Params }}
 {{ $guide := $p.guide }}
 {{ $samples := index hugo.Data.ticket_examples $id }}
-<article class="home product-page" data-product="{{ $id }}" data-home-language-root data-active-language="typescript">
+<article class="home product-page" data-product="{{ $id }}"{{ if $p.choices }} data-story{{ end }} data-home-language-root data-active-language="typescript">
   <header class="product-hero">
     <div>
       <p class="product-kicker"><a href="/building-blocks/">Building blocks</a> / {{ .Title }}{{ if ne .Title $p.primitive }} <code>{{ $p.primitive }}</code>{{ end }}</p>
@@ -37,71 +37,80 @@
     </section>
   {{ end }}
   <section id="demo" class="product-demo" aria-labelledby="demo-title">
-    <p class="product-kicker">Try it with sample data</p>
+    <p class="product-kicker">
+      {{ if $p.sequence }}Follow the steps{{ else if eq $id "decisions" }}Pick a sample message{{ else if eq $id "optimization" }}Compare two rules{{ else }}Pick a sample{{ end }}
+    </p>
     <h2 id="demo-title">{{ $p.question }}</h2>
     {{ if eq $id "workflows" }}
-      <p>Pick a message and follow the steps. Try the older order, then change the return policy to 60 days.</p>
       {{ partial "flow-story.html" (dict "page" . "home" false) }}
     {{ else if eq $id "agents" }}
-      <p>Try “Both in stock” to see who’s faster. Which step can the agent skip when you choose “Sold out”?</p>
       {{ partial "agent-story.html" (dict "page" . "home" false) }}
     {{ else if eq $id "optimization" }}
       {{ partial "score-replies.html" . }}
-      <div class="ticket-pair">
-        <div><h3>What does the metric check?</h3><p>A correct reply earns one point. The strict comparison matters because Friday itself is too late.</p></div>
-        {{ partial "product-example.html" (dict "code" $samples "literal" "Offer the earliest available day") }}
-      </div>
     {{ else if eq $id "decisions" }}
       {{ partial "decision-story.html" . }}
     {{ else }}
-      <div data-story>
-        <div class="product-choices" role="group" aria-label="{{ $p.question }}">
-          {{ range $i, $choice := $p.choices }}
-            <button type="button" id="case-{{ index $choice 0 | urlize }}" data-choice="{{ $i }}" aria-pressed="{{ eq $i 0 }}">{{ index $choice 0 }}</button>
-          {{ end }}
-        </div>
-        <div class="product-outcomes" aria-live="polite">
-          {{ range $i, $choice := $p.choices }}
-            <div class="ticket-pair" data-stage="{{ $i }}"{{ if $i }} hidden{{ end }}>
-              <div>
-                <h3>{{ index $choice 1 }}</h3>
-                {{ if eq $id "generation" }}
-                  <p class="product-kicker">Sample result</p>
-                  <code>{{ index $choice 2 }}</code>
-                {{ else }}<p>{{ index $choice 2 }}</p>{{ end }}
-              </div>
-              {{ $lang := "typescript" }}
-              {{ if eq $id "training" }}{{ $lang = "python" }}{{ end }}
-              {{ if and (eq $id "axir") (gt $i 0) }}{{ $lang = "bash" }}{{ end }}
-              {{ $code := "" }}
-              {{ if eq $id "generation" }}
-                {{ $code = replace $samples "MESSAGE" (jsonify (strings.Trim (index $choice 1) "“”")) }}
-              {{ else }}
-                {{ $code = index $samples $i }}
-              {{ end }}
-              {{ partial "product-example.html" (dict "code" $code "language" $lang) }}
-            </div>
-          {{ end }}
-        </div>
+      <div class="product-choices" role="group" aria-label="{{ if $p.sequence }}Choose a step{{ else }}Choose a sample{{ end }}">
+        {{ range $i, $choice := $p.choices }}
+          <button type="button" id="case-{{ .label | urlize }}" data-choice="{{ $i }}" aria-pressed="{{ eq $i 0 }}">
+            {{ if $p.sequence }}<span>{{ add $i 1 }}</span>{{ end }}{{ .label }}
+          </button>
+        {{ end }}
       </div>
+      <div aria-live="polite" aria-atomic="true">
+        {{ range $i, $choice := $p.choices }}
+          <div class="demo-pair" data-stage="{{ $i }}"{{ if $i }} hidden{{ end }}>
+            <div>
+              <span class="demo-label">{{ $p.inputlabel }}</span>
+              <p>{{ if eq $id "generation" }}“{{ .input }}”{{ else }}{{ .input }}{{ end }}</p>
+            </div>
+            <div>
+              <span class="demo-label">{{ $p.resultlabel }}</span>
+              {{ if eq $id "generation" }}
+                {{ $fields := transform.Unmarshal .result }}
+                <dl>
+                  <div><dt>Order number</dt><dd>{{ $fields.orderId | default "Not provided" }}</dd></div>
+                  <div><dt>Issue</dt><dd>{{ $fields.issue | humanize }}</dd></div>
+                </dl>
+              {{ else }}
+                <strong>{{ .result }}</strong>
+                <p>{{ .why }}</p>
+              {{ end }}
+            </div>
+          </div>
+        {{ end }}
+      </div>
+    {{ end }}
+    {{ if eq $id "workflows" }}
+      <a href="#code">See the diagram ↓</a>
+    {{ else if eq $id "agents" }}
+      <a href="#code">See the code ↓</a>
+    {{ else if eq $id "decisions" }}
+      <a href="#connect">See the code ↓</a>
+    {{ else }}
+      <a href="#example-code">See the code ↓</a>
     {{ end }}
   </section>
   {{ if eq $id "decisions" }}
     {{ partial "decision-setup.html" . }}
     <section class="decision-cutoff" id="cutoff-demo" aria-labelledby="cutoff-title">
-      <p class="product-kicker">Try a rule in code · Sample data</p>
+      <p class="product-kicker">Move the slider</p>
       <h2 id="cutoff-title">Which reports need a second look?</h2>
-      <p>Suppose the warehouse tracks damage to <strong>either the box or its contents</strong>. Move the cutoff to change the rule in the code. A flag alerts the warehouse. It never orders a replacement.</p>
-      <div class="ticket-pair" data-evidence>
-        <div class="evidence">
+      <p>A flag alerts the warehouse about damage to the box or its contents.</p>
+      <div class="demo-pair" data-evidence>
+        <div>
+          <span class="demo-label">Customer message</span>
           <p>“The box is crushed. I haven’t opened it yet.”</p>
-          <label for="cutoff">Flag damage at or above </label><output for="cutoff">0.70</output>
+          <label for="cutoff">Flag damage at <output for="cutoff">70%</output> or higher</label>
           <input type="range" id="cutoff" min="0" max="100" value="70">
-          <p aria-live="polite">Sample probability <strong data-score>0.72</strong> → <strong data-verdict>Flag damage</strong></p>
-          <small>Raise the threshold above 0.72 to request a review.</small>
         </div>
-        {{ partial "product-example.html" (dict "code" $samples "literal" "0.70") }}
+        <div aria-live="polite" aria-atomic="true">
+          <span class="demo-label">Damage score · <span data-score>72</span>%</span>
+          <strong data-verdict>Flag damage</strong>
+          <p data-reason>72% meets your 70% cutoff.</p>
+        </div>
       </div>
+      <a href="#example-code">See the rule in code ↓</a>
     </section>
   {{ end }}
   {{ if ne $id "workflows" }}
@@ -128,6 +137,35 @@
   {{ if eq $id "training" }}
     {{ partial "lessons/training-rewards.html" . }}
     {{ partial "lessons/training-environment.html" . }}
+  {{ end }}
+  {{ if and (ne $id "workflows") (ne $id "agents") }}
+  <section class="sample-code" id="example-code" aria-labelledby="example-title">
+    <div>
+      <p class="product-kicker">Example code</p>
+      <h2 id="example-title">{{ if eq $id "decisions" }}How the cutoff works{{ else }}{{ $p.question }}{{ end }}</h2>
+      <a href="{{ if eq $id "decisions" }}#cutoff-demo{{ else }}#demo{{ end }}">↑ Back to the example</a>
+    </div>
+    {{ if eq $id "optimization" }}
+      {{ partial "product-example.html" (dict "code" $samples "literal" "Offer the earliest available day") }}
+    {{ else if eq $id "decisions" }}
+      {{ partial "product-example.html" (dict "code" $samples "literal" "0.70") }}
+    {{ else }}
+      {{ range $i, $choice := $p.choices }}
+        {{ $lang := "typescript" }}
+        {{ if eq $id "training" }}{{ $lang = "python" }}{{ end }}
+        {{ if and (eq $id "axir") (gt $i 0) }}{{ $lang = "bash" }}{{ end }}
+        {{ $code := "" }}
+        {{ if eq $id "generation" }}
+          {{ $code = replace $samples "MESSAGE" (jsonify .input) }}
+        {{ else }}
+          {{ $code = index $samples $i }}
+        {{ end }}
+        <div data-case-code="{{ $i }}"{{ if $i }} hidden{{ end }}>
+          {{ partial "product-example.html" (dict "code" $code "language" $lang "label" .label) }}
+        </div>
+      {{ end }}
+    {{ end }}
+  </section>
   {{ end }}
   {{ $replyDiagram := "" }}
   {{ if eq $id "workflows" }}{{ $replyDiagram = strings.TrimSpace (readFile "static/workflows/reply.mmd") }}{{ end }}

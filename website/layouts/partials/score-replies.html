@@ -1,17 +1,20 @@
-<div class="world-eval" data-eval hidden>
+<div class="demo-pair" data-eval>
   <div>
-    <h3>Score three sample replies</h3>
-    <p>Offer delivery if it arrives <strong>before Friday</strong>. Otherwise, decline.</p>
-    <label>Sample instruction
-    <select data-rule><option value="first">Offer the earliest available day</option><option value="deadline">Check the deadline before offering a day</option></select></label>
-    <p class="home-inline-note">Sample replies scored in your browser.</p>
+    <fieldset>
+      <legend class="demo-label">Choose an instruction</legend>
+      <label><input type="radio" name="reply-rule" data-rule value="first" checked>Offer the earliest available day</label>
+      <label><input type="radio" name="reply-rule" data-rule value="deadline">Only offer delivery before Friday</label>
+    </fieldset>
   </div>
   <div>
-    <table aria-label="Sample delivery results"><thead><tr><th>Earliest date</th><th>Reply</th><th>Check</th></tr></thead>
-      <tbody><tr data-day="4"><td>Thursday</td><td></td><td></td></tr>
-      <tr data-day="5"><td>Friday</td><td></td><td></td></tr>
-      <tr data-day="6"><td>Saturday</td><td></td><td></td></tr></tbody>
+    <output aria-live="polite">1 of 3 correct</output>
+    <table aria-label="Sample delivery replies">
+      <thead><tr><th>Arrival</th><th>Reply</th><th>Result</th></tr></thead>
+      <tbody>
+        <tr data-day="4" data-passed="true"><th scope="row">Thursday</th><td>Offer</td><td>Pass</td></tr>
+        <tr data-day="5" data-passed="false"><th scope="row">Friday</th><td>Offer</td><td>Too late</td></tr>
+        <tr data-day="6" data-passed="false"><th scope="row">Saturday</th><td>Offer</td><td>Too late</td></tr>
+      </tbody>
     </table>
-    <output aria-live="polite"></output>
   </div>
 </div>

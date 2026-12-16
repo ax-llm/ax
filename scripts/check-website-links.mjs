@@ -853,6 +853,30 @@ function collectQualityFailures(rel, html, failures) {
     ) {
       failures.push(`${rel}: missing interactive lesson or menu chevron`);
     }
+    const demo =
+      html.match(
+        /<section\b[^>]*\bid=["']?demo["'\s>][\s\S]*?<\/section>/i
+      )?.[0] ?? '';
+    const sharedCode = product === 'workflows' || product === 'agents';
+    const target = sharedCode
+      ? 'code'
+      : product === 'decisions'
+        ? 'connect'
+        : 'example-code';
+    if (
+      !hasClass(
+        demo,
+        'div',
+        product === 'agents' ? 'stock-journey' : 'demo-pair'
+      ) ||
+      demo.includes('ticket-example') ||
+      !hasAttributeValue(demo, 'a', 'href', `#${target}`) ||
+      !hasAttributeValue(html, 'section', 'id', target)
+    ) {
+      failures.push(
+        `${rel}: keep the interactive example and linked code separate`
+      );
+    }
     const control =
       product === 'decisions'
         ? 'data-evidence'
@@ -929,6 +953,16 @@ function collectQualityFailures(rel, html, failures) {
       if (
         choices.length < 2 ||
         choices.length !== stages.length ||
+        (!sharedCode &&
+          choices.some(
+            ([button]) =>
+              !hasAttributeValue(
+                html,
+                'div',
+                'data-case-code',
+                attrValue(button, 'data-choice')
+              )
+          )) ||
         choices.length !==
           countOccurrences(html, story[1]) +
             (product === 'workflows'

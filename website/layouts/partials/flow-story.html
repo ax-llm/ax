@@ -8,16 +8,36 @@
       {{ end }}
     </div>
     {{ if $home }}<span>Sample store · 30-day returns</span>{{ else }}
-      <label for="return-window">Return policy
-        <select id="return-window" data-return-window>
-          <option value="30" selected>30 days</option>
-          <option value="60">60 days</option>
-        </select>
-      </label>
+      <fieldset data-return-window>
+        <legend>Return policy</legend>
+        <label><input type="radio" name="window" value="30" checked>30 days</label>
+        <label><input type="radio" name="window" value="60">60 days</label>
+      </fieldset>
     {{ end }}
   </div>
   <div aria-live="polite" aria-atomic="true">
     {{ range $i, $request := $requests }}
+      {{ if not $home }}
+        <div class="demo-pair" data-stage="{{ $i }}"{{ if $i }} hidden{{ end }}>
+          <div>
+            <span class="demo-label">Customer message</span>
+            <p>“{{ $request.message }}”</p>
+          </div>
+          <div data-return-steps>
+            {{ if $request.order }}
+              <span class="demo-label">Order #{{ $request.order }} · Delivered {{ $request.days }} days ago</span>
+              <strong data-return-days="{{ $request.days }}">{{ if le $request.days 30 }}Within{{ else }}Past{{ end }} the 30-day limit</strong>
+              <p data-return-offer{{ if gt $request.days 30 }} hidden{{ end }}>“We can replace the headphones. Would you like a new pair?”</p>
+              <p data-return-review{{ if le $request.days 30 }} hidden{{ end }}>“The return window has closed. I can ask our team to review it.”</p>
+            {{ else }}
+              <span class="demo-label">No order number</span>
+              <strong>Skip the lookup</strong>
+              <p>“Could you send your order number so I can check?”</p>
+            {{ end }}
+          </div>
+        </div>
+        {{ continue }}
+      {{ end }}
       <div data-stage="{{ $i }}"{{ if $i }} hidden{{ end }}>
         <p class="return-quote">“{{ $request.message }}”</p>
         <ol class="return-steps" data-return-steps>
@@ -48,11 +68,7 @@
             {{ end }}
           </div>
         </div>
-        {{ if $home }}
-          <a class="return-link" href="/building-blocks/workflows/#case-{{ $request.anchor }}">See how to build this workflow →</a>
-        {{ else }}
-          <p class="return-note">{{ if $request.order }}Changing the policy reuses the delivery date. The AI only needs to read the message once.{{ else }}The policy can wait. The next step is to get the missing order number.{{ end }}</p>
-        {{ end }}
+        <a class="return-link" href="/building-blocks/workflows/#case-{{ $request.anchor }}">See how to build this workflow →</a>
       </div>
     {{ end }}
   </div>
