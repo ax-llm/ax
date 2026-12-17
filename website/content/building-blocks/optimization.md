@@ -9,31 +9,31 @@ description: “Before Friday” rules out a Friday delivery. A fluent reply can
 question: Which rule respects “before Friday”?
 diagram: pareto-frontier
 alt: Candidate instructions trade cost against quality along a Pareto frontier.
-lesson: Learn from failed runs with GEPA
+lesson: How does Ax improve a prompt?
 snippet: optimize
-codeHeading: Score candidate programs
+codeHeading: Try a new set of instructions
 api: optimize
 examples: optimization
-test: Freeze a test set before tuning. Run the original and selected programs on those same tickets. Report correct replies, cost and latency together, including cases where both failed.
+test: Save some orders for the final test. Try both versions on each one. Which mistakes disappeared? Did either version introduce a new mistake or make the customer wait longer?
 reading: GEPA
 reference: https://arxiv.org/abs/2507.19457
 next: training
 guide:
-  why: "When a prompt change fixes one customer’s problem, how do you know what else it broke? A metric turns that question into a repeatable experiment. Ax can search for better instructions while you decide which mistakes matter."
-  build: "Make a prompt change earn its place"
+  why: "Suppose you add “Never promise Friday delivery.” That fixes “before Friday” but turns away a customer who said “by Friday.” Give Ax both requests so it can catch that mistake."
+  build: "Teach Ax what a good reply looks like"
   steps:
-    - title: "Write a score before tuning."
-      body: "For a promise to arrive before Friday, check `arrivalDay < 5` when Monday is day one. Include Thursday, Friday and Saturday. In a real app, use a calendar and the customer’s time zone."
-    - title: "Give the optimizer a budget."
-      body: "Pass the program, training examples and metric to `optimize()`. Supply separate `validationExamples` for selection and set `maxMetricCalls` high enough to score the validation set. Count model calls separately."
-    - title: "Inspect the cases that changed."
-      body: "Compare the candidate with the original on untouched orders. Look at wins, losses and ties. Save the chosen program with its evaluation results so you can reproduce the decision or roll it back."
+    - title: "Show the difference."
+      body: "A Thursday delivery works for both customers. A Friday delivery works only for the second. Give each correct decision one point."
+    - title: "Let Ax try again."
+      body: "Ax looks at the mistakes and tries new wording. Set a limit on how many answers it can score so you control how long the experiment runs."
+    - title: "Read the replies."
+      body: "Try a new request like “I fly Friday morning.” Read what each version promises before you pick one."
   experiment: "A better average can hide a costly mistake"
   setup: "Two prompts answer the same six tickets. How much should a late promise cost compared with declining a delivery the team could have made? Change that penalty and see which prompt you would ship."
-  insight: "A single score encodes a business decision. Inspect regressions separately, especially when a broken promise has consequences you cannot trade for a few more correct replies."
+  insight: "Look at the replies that changed. One broken promise might matter more to your store than several missed sales."
   related: "training"
   link: "Decide when to train a specialist"
 ---
-Start with [a test you trust](/building-blocks/evaluation/). Give Ax a program, labeled examples and a scoring function. GEPA examines traces of failures, proposes revised instructions and evaluates the candidates. The signature stays the same.
+A prompt is what you ask the model to do. Ax uses a method called **GEPA** to try new instructions and [score the replies](/building-blocks/evaluation/). You decide which version to keep.
 
-A candidate may fix deadline handling while making returns worse. GEPA can keep several promising candidates so you can compare them. Set a budget for evaluations and test the winner on cases the optimizer never saw.
+Already happy with the instructions? [Model search](/building-blocks/workflows/#search) tries different models at each step of a TypeScript flow or agent while keeping your quality target in place.

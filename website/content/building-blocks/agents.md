@@ -60,3 +60,5 @@ If your store already exposes an MCP server, [connect it instead of writing ever
 A warehouse may return a long list of stock and a link to the next page. Ax keeps the beginning and end of a long preview and marks the gap. The agent can use the saved list to count stock and follow the link to keep looking.
 
 An agent can keep track of earlier results with a context map, look up a saved preference in memory, or load a skill that explains your store’s return policy. [See how it handles longer tasks](/typescript/agents/long-horizon/).
+
+Could a smaller model read the results while a stronger one plans the work? [See how Ax tested different models at each stage](/building-blocks/workflows/benchmark/) and what happened to cost and speed.

@@ -797,11 +797,27 @@ function collectQualityFailures(rel, html, failures) {
         failures.push(`${rel}: missing sample return ${id}`);
     }
   }
+  if (rel === 'building-blocks/workflows/examples/index.html') {
+    const choice =
+      html.match(
+        /<div\b[^>]*class=["']?model-choice\b[\s\S]*?<\/small>/i
+      )?.[0] ?? '';
+    if (
+      countOccurrences(choice, 'data-choice=') !== 3 ||
+      countOccurrences(choice, 'data-stage=') !== 3 ||
+      !choice.includes('data-story') ||
+      !choice.includes('Simulated replies')
+    ) {
+      failures.push(`${rel}: missing interactive model search example`);
+    }
+  }
   if (rel === 'building-blocks/workflows/benchmark/index.html') {
     for (const hook of [
       'data-plan-chart',
       '/flow-measurements.json',
-      'root/executor',
+      '/typescript/subsystems/flow/#apply-the-same-search-to-an-agent',
+      'plan-pair',
+      'plan-tools',
       'Luna + Jev',
       'Luna + OpenAI Decisions',
     ]) {

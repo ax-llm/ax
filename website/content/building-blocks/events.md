@@ -4,7 +4,7 @@ weight: 6
 primitive: eventRuntime()
 responsibility: Start or resume work when something changes.
 headline: Let your AI notice when things happen.
-description: "A warehouse runs out of headphones while customers are waiting. Rather than asking an AI to check stock every minute, give your app a way to respond when the inventory actually changes."
+description: "A warehouse runs out of headphones while customers are waiting. Have the warehouse tell your app when stock changes. That saves the AI from checking every minute."
 question: A notification arrives. What should Ax do?
 inputLabel: Incoming event
 resultLabel: What the configured route does
@@ -24,7 +24,7 @@ choices:
   - label: Task finishes
     input: "Warehouse export job #42 is complete."
     result: "Resume · continue the waiting program"
-    why: "If the task is correlated to an owned continuation, resume it with the result instead of starting over."
+    why: "Check that job #42 belongs to this account. Give the result to the agent waiting for it so the agent can pick up where it left off."
 diagram: event-pipeline
 alt: An event passes through an inbox and explicit route; observe and invalidate do not invoke a model, while wake and resume run a typed program.
 lesson: Run AI only when it needs to work
@@ -40,14 +40,14 @@ guide:
   build: Connect an event to an AI program
   steps:
     - title: Receive the signal
-      body: "Publish application events, a verified webhook, a queue delivery, a timer, or a subscribed MCP notification. Supply identity from your authenticated application state."
+      body: "Have the warehouse send a message when stock changes. Check who sent it and which account it belongs to."
     - title: Choose a route
-      body: "Match the event type, source and identity. Map its data to the signature of your AxGen, AxAgent or AxFlow. Only wake and resume invoke a model."
+      body: "A progress report can update a screen. An empty shelf might need an agent to check which orders are affected."
     - title: Save and continue
-      body: "Use a suitable event store to persist work. Correlate a returning job to its original run. Save the output before delivering it to a sink like a database or queue."
+      body: "Save the job number and where the agent stopped. When a result comes back, match it to the right account and job before continuing."
   experiment: Should the inventory agent wake up?
   setup: "A stock-change rule requires authentication and a new stock event. Try a valid notification, a duplicate delivery, or a notification from an unknown sender."
-  insight: "Routes control when models run. Durable store and authenticated identity policies are application choices; don’t assume a notification alone authorizes work."
+  insight: "Your app decides who can send a stock update. Save the events you’ve handled so the same alert can’t start a second investigation."
   related: mcp
   link: Connect the inventory server with MCP
 ---

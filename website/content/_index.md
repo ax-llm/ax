@@ -302,7 +302,7 @@ description: "Build AI features and agents in your app with typed model calls, w
   <p>A workflow connects an AI task to the rest of your app. AI finds the order number in a message. Your store checks the delivery date. Your code checks what the return policy allows.</p>
 </div>
 {{< flow-result >}}
-<p id="flows-as-diagrams" class="return-more">You can also <a href="/building-blocks/workflows/#code">write a workflow as a Mermaid diagram</a>. Try a bigger example that <a href="/building-blocks/workflows/#delivery">checks stock and delivery at the same time →</a></p>
+<p id="flows-as-diagrams" class="return-more">You can also <a href="/building-blocks/workflows/#code">write a workflow as a Mermaid diagram</a> or <a href="/building-blocks/workflows/#delivery">check stock and delivery at the same time</a>.</p>
 </section>
 
 <section class="home-section" aria-labelledby="connect-your-apps">
@@ -435,7 +435,7 @@ description: "Build AI features and agents in your app with typed model calls, w
 <div class="home-resource-row home-resource-row-tight">
   <div>
     <h3>Compare accuracy, latency and cost.</h3>
-    <p>Compare accuracy, cost and latency on held-out cases, then test the winner on fresh examples. Save the version you want to ship. Tuning happens separately from production requests.</p>
+    <p>Set aside some customer messages before you start. Try both versions on those messages. Did the new one keep more promises? Did customers wait longer? You choose when to switch.</p>
     <p><a href="/typescript/concepts/optimization/" data-home-lang-href="concepts/optimization/">Read optimization docs</a> or <a href="/typescript/api/optimize/" data-home-lang-href="api/optimize/">open the optimize API</a>.</p>
   </div>
   <div>

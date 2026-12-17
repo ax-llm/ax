@@ -4,7 +4,7 @@ weight: 4
 primitive: MCP
 responsibility: Give AI access to the tools and data in your existing apps.
 headline: Give your AI a way into your apps.
-description: "Your store already knows what’s on the shelf. Instead of rebuilding an integration for each AI feature, connect an MCP server and let Ax discover what the store can do."
+description: "Your store already knows what’s on the shelf. Connect it to Ax through MCP, a common way for apps to tell AI what information and actions they offer."
 question: What can this inventory server do?
 inputLabel: What you ask for
 resultLabel: Sample server response
@@ -12,7 +12,7 @@ choices:
   - label: Discover tools
     input: "What can this store do?"
     result: "check_stock · get_delivery_date"
-    why: "The server supplies the names, descriptions and input schemas. Ax can discover them without a hand-written tool list."
+    why: "The server tells Ax which tools are available and what each one needs."
   - label: Read a resource
     input: "Read the latest inventory snapshot."
     result: "Blue headphones: East 3 · West 0"
@@ -20,7 +20,7 @@ choices:
   - label: Call a tool
     input: "Check stock for the blue headphones in East."
     result: "3 pairs available"
-    why: "Ax calls the selected tool through the live MCP client and preserves its structured result."
+    why: "Ax asks the store to run the stock check and passes the result back to your app."
 diagram: mcp-bridge
 alt: An MCP connection exposes tools, resources and prompts from a server to an Ax program.
 lesson: One connection, many capabilities
@@ -36,14 +36,14 @@ guide:
   build: Connect a server in three steps
   steps:
     - title: Connect
-      body: "Use Streamable HTTP for a remote server, stdio for a local process where supported, or another supported transport. Authenticate the connection for the user or service that owns it."
+      body: "Connect Ax to the warehouse’s MCP server. Sign in with the account that should have access to this store."
     - title: Discover
-      body: "Inspect tools, resource URIs, prompts and schemas. Give each connected client a distinct namespace so two tools with the same name can’t be confused."
+      body: "Ask the server what it offers. If two warehouses both offer a stock check, give them distinct names so the agent knows which one to ask."
     - title: Give the program access
-      body: "Pass the live client through `mcp` to AxGen, AxAgent or AxFlow. Keep authorization in your app: discovery is not permission to execute."
+      body: "Choose which tools your agent can use. Your store still needs to check permissions before carrying out any request."
   experiment: Can the agent change the store?
   setup: "The customer has not confirmed a purchase. The server exposes both read-only and order-placing tools. Pick a requested operation and see what the store’s authorization rule allows."
-  insight: "Your app makes the authorization decision before a tool executes. Tool annotations can inform that decision, but are not proof of access or safety."
+  insight: "Check the customer’s permission before placing an order, even if the tool description says the action is safe."
   related: events
   link: React when the inventory changes
 ---

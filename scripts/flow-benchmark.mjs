@@ -12,17 +12,13 @@ export function summarizeFlowBenchmark({ selection, runs }) {
     [
       'all',
       'All tasks',
-      'Two single-entry and two seven-entry accounts. Each configuration had to read 16 ledger entries.',
+      'Two customers had one entry each. The other two had seven each.',
     ],
-    [
-      'short',
-      'One entry',
-      'Two accounts with one entry each. Discovery can take more calls than reading the ledger.',
-    ],
+    ['short', 'One entry', 'Two customers had just one entry to check.'],
     [
       'long',
       'Seven entries',
-      'Two accounts with seven entries each. Every lookup returns the reference needed for the next one.',
+      'Two customers had seven entries each. Each entry pointed to the next one.',
     ],
   ];
   if (!selection?.validation || runs.length !== 20)
@@ -43,6 +39,7 @@ export function summarizeFlowBenchmark({ selection, runs }) {
         throw new Error(`Unverified benchmark rows for ${mode}`);
       const total = (key) => group.reduce((n, r) => n + r[key], 0);
       return {
+        mode,
         label,
         passed: group.filter((r) => r.pass).length,
         tools: total('tools'),
@@ -53,7 +50,11 @@ export function summarizeFlowBenchmark({ selection, runs }) {
           : 'Unavailable',
       };
     });
-    const max = Math.max(...rows.map((r) => r.tools));
+    const max = Math.max(
+      ...rows
+        .filter((r) => ['luna', 'jev', 'openai-decisions'].includes(r.mode))
+        .map((r) => r.tools)
+    );
     return {
       label,
       description,
@@ -67,21 +68,11 @@ export function summarizeFlowBenchmark({ selection, runs }) {
   const models = selection.plan?.physical.default.models ?? {};
   const stages = [
     ['distiller', 'Identify the task'],
-    ['executor', 'Read the ledger'],
+    ['executor', 'Check the entries'],
     ['responder', 'Return the total'],
   ].map(([name, action]) => ({
-    name: name[0].toUpperCase() + name.slice(1),
     action,
     model: models[`root/${name}`] === 'luna' ? 'Luna' : 'Astra',
   }));
-  const { baseline, selected } = selection.validation;
-  const money = (x) => `$${x.toFixed(4)}`;
-  const promoted = selection.status === 'recommended';
-  const outcome = promoted
-    ? `The selected plan passed both cases. Estimated cost per task went from ${money(baseline.cost)} to ${money(selected.cost)}.`
-    : 'The candidate did not clear validation, so the original ran on the test tasks.';
-  const summary = promoted
-    ? `Ax recommended ${new Set(stages.map((r) => r.model)).size === 1 ? `${stages[0].model} for all three stages` : 'a combination of Astra and Luna'} for this workload. The ledger check stayed mandatory.`
-    : 'Ax kept the original three-stage assignment.';
-  return { views, stages, outcome, summary, trials: selection.trials.length };
+  return { views, stages, trials: selection.trials.length };
 }

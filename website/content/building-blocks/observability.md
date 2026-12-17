@@ -46,6 +46,6 @@ guide:
   related: evaluation
   link: Check the quality of a faster reply
 ---
-Ax provides tracing, metrics and rate limiting hooks across six languages. In TypeScript you can connect OpenTelemetry and use `axGlobals.onUsage` to group reported token usage by feature or customer account.
+Ax can show how much time and money went into each step. Give each request an ID so you can follow it through the store without saving private customer messages in your reports.
 
-Use opaque request IDs. Leave private messages out of trace labels. A usage callback reports calls that have already happened. Put any decision to block a call in the limiter.
+Counting calls tells you what you already spent. To keep the next request within budget, check the limit before you send it to a model.

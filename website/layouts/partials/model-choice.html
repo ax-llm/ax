@@ -1,0 +1,26 @@
+{{ $demo := transform.Unmarshal (readFile ".generated/flow-execution.json") }}
+<div class="model-choice" data-story>
+  <h3>Who should handle this message?</h3>
+  <p>Pick a customer message to see which AI model Ax would use to send it to the right team.</p>
+  <div class="product-choices" role="group" aria-label="Choose a customer message">
+    {{ range $i, $ticket := $demo.tickets }}
+      <button type="button" data-choice="{{ $i }}" aria-pressed="{{ eq $i 0 }}">{{ if eq .queue "specialist" }}Missing transfer{{ else }}{{ .ticket }}{{ end }}</button>
+    {{ end }}
+  </div>
+  <div aria-live="polite" aria-atomic="true">
+    {{ range $i, $ticket := $demo.tickets }}
+      <div data-stage="{{ $i }}"{{ if $i }} hidden{{ end }}>
+        <p class="model-message">“{{ .ticket }}”</p>
+        <p><strong>{{ if eq .model "small" }}Small model{{ else }}Original model{{ end }} → {{ if eq .queue "support" }}Customer support{{ else }}Transfer specialist{{ end }}</strong></p>
+        {{ if eq .model "small" }}
+          <p>The small model got similar requests right. It uses {{ .tokens }} tokens here, compared with {{ $demo.baseline }} for the original. Tokens measure how much text the AI processes.</p>
+        {{ else if lt .length $demo.min }}
+          <p>Why use the original for just four letters? Ax never tested a message this short. It sticks with the model you started with.</p>
+        {{ else }}
+          <p>The small model sent both practice investigations to the wrong team. Your original model got them right.</p>
+        {{ end }}
+      </div>
+    {{ end }}
+  </div>
+  <small>Simulated replies · No live AI calls</small>
+</div>

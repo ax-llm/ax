@@ -38,7 +38,7 @@ guide:
     - title: Start with one job
       body: "Attach a playbook to the program that drafts delivery replies. Keep unrelated tasks separate so a shipping rule stays out of your refund policy."
     - title: Add a lesson
-      body: "Give Ax a specific correction with `update()`, or use `evolve()` to learn from a batch of scored examples. Inspect the resulting guidance before sharing it."
+      body: "Write down a correction like “Before Monday means Sunday or earlier.” Ax can also suggest lessons from a set of replies you’ve scored."
     - title: Check it on fresh cases
       body: "Save a copy of the old playbook. Test the new one on orders it hasn’t seen. Restore the previous version if it makes other answers worse."
   experiment: Which lesson would you keep?
@@ -49,4 +49,4 @@ guide:
 ---
 Use a playbook for lessons that apply across cases. Keep a customer’s address in their own account and look up changing facts like stock when you need them.
 
-Ax uses **Agentic Context Engineering (ACE)** to turn feedback into guidance. With verified agent evolution, Ax tests proposed lessons against separate examples and can roll back a change that hurts results. A single feedback update skips that verification.
+When you ask Ax to learn from a group of examples, it can test a proposed lesson on other cases and undo changes that make answers worse. If you add a tip by hand, test it yourself.

@@ -5,7 +5,7 @@ weight: 13
 primitive: AxIR
 responsibility: See how Ax keeps six language libraries in sync.
 headline: One framework. Six native languages.
-description: A TypeScript app and a Go service can use the same typed signature. AxIR lets Ax maintainers bring shared behavior to native packages you can call directly.
+description: Imagine your website uses TypeScript and your order system uses Go. If a reply is missing the order number, both should catch it. AxIR helps us keep those checks consistent.
 question: Will Go catch the same error as TypeScript?
 sequence: true
 inputLabel: Example
@@ -25,31 +25,31 @@ choices:
     why: If Go accepts it, the test fails.
 diagram: axir-compiler
 alt: Shared runtime definitions produce five native packages checked against TypeScript fixtures.
-lesson: Share behavior across language boundaries
+lesson: Why should the language matter?
 snippet: quickStart
 codeHeading: Compare native quick starts
 api: ax
 examples: generation
-test: From the repository root, run npm run axir:conformance:check to check fixtures and npm run test:axir for the compiler suite. Compare the supported capabilities before choosing a package.
+test: Give both versions of your app the same message with a missing order number. Do they both ask for the missing detail? Check how many times each one calls the model.
 reading: AxIR compiler design
 reference: https://github.com/ax-llm/ax/blob/main/docs/COMPILER.md
 next: models
 guide:
-  why: "Imagine a Go service and a Python evaluation job reading the same class field. If one accepts an unknown label while the other retries, their reports disagree. AxIR gives maintainers a way to test that behavior across native libraries."
-  build: "Follow a change from reference to release"
+  why: "If one app accepts a missing order number and another rejects it, your customer might see an order confirmation for a request the warehouse never received."
+  build: "How we keep the libraries in sync"
   steps:
-    - title: "Specify a behavior that users can observe."
-      body: "Record the signature, input, scripted model replies and expected result in a conformance fixture. Include the number of requests. A correct value after an unnecessary retry still changes cost."
-    - title: "Change the shared definition."
-      body: "For a portable runtime change, edit the relevant definitions under `ir/axcore/` and regenerate with `npm run axir:generate-packages`. Keep host-specific integrations in their adapters."
-    - title: "Compare the native result."
-      body: "Run `npm run axir:verify:dev -- --targets python` for a focused check. Inspect mismatches in the output and call trace, then verify every affected target before release. Application developers can simply install their native package."
+    - title: "Save an example."
+      body: "We record what the model said and what Ax should do next. For a missing order number, that might mean asking for a correction."
+    - title: "Write the rule once."
+      body: "We describe the check in AxIR. The Ax compiler turns that description into code for five other languages."
+    - title: "Run the same check."
+      body: "We feed every library the same recorded replies. Each one must produce the expected result in the same number of attempts."
   experiment: "Would this implementation pass?"
-  setup: "A real Ax fixture asks for positive or negative sentiment on “I like it.” The scripted replies are neutral, then positive. One validation retry is allowed. Inspect the expected trace against three possible implementations."
-  insight: "Matching the final label alone misses a shortcut that guesses the result after one request. The fixture checks both the output and the request count without calling a live model."
+  setup: "An app asks whether “I like it” sounds positive or negative. The AI replies “neutral,” which isn’t a choice. Try three ways to handle that mistake."
+  insight: "Guessing positive happens to work here. Checking that the app asked for a correction catches the shortcut."
   related: "generation"
   link: "See how validation works in a program"
 ---
-TypeScript supplies the reference behavior. The Ax compiler reads shared runtime definitions written in AxIR and generates native libraries for the other five languages. You install the library for your language and use its own types, functions and tooling.
+AxIR is the language we use to describe rules that Ax libraries share. We check the results against TypeScript. You install the library for your language and write your app as usual.
 
-The compiler builds Ax itself. Your application stays in its original language. Coverage can differ across packages, so check the examples and API for your target.
+Some features arrive in one language first. Check the [examples for your language](/typescript/examples/) when choosing a library.
