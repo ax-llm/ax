@@ -1990,11 +1990,6 @@ pre.mermaid {
   [data-home-language-root] .home-output-panel {
     view-transition-name: home-output-panel;
   }
-
-  [data-home-language-root] .home-deeporg .home-install,
-  [data-home-language-root] .home-deeporg .home-output-panel {
-    view-transition-name: none;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -3694,183 +3689,85 @@ pre.mermaid {
   font-size: 0.78rem;
 }
 
-.home-deeporg-header {
+.home-deeporg {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: var(--home-space-5);
-  align-items: end;
-  margin-bottom: var(--home-space-4);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: center;
+  gap: 2rem clamp(2rem, 6vw, 6rem);
+  scroll-margin-top: 6rem;
 }
 
-.home-deeporg-heading {
-  max-width: 52rem;
-}
-
-.home-deeporg-heading .home-section-label {
-  color: var(--accent-2);
-  margin-bottom: 0.55rem;
-}
-
-.home-deeporg-heading > p:last-child {
-  max-width: 54ch;
-  margin: 0.85rem 0 0;
+.home-deeporg-story > p:not(.product-kicker) {
   color: var(--muted);
-  font-size: 1.08rem;
-  line-height: 1.5;
+  font-size: 1.1rem;
+  line-height: 1.55;
+  margin: 0.9rem 0;
 }
 
-.home-deeporg-actions {
-  justify-content: flex-end;
-  margin: 0 0 0.15rem;
+.home-deeporg-story .world-actions {
+  margin-top: 1.5rem;
 }
 
-.home-deeporg-demo {
-  overflow: hidden;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--home-card-radius);
-  background: var(--code-bg);
+.home-deeporg-quote {
+  margin: 0;
+  padding: clamp(1.5rem, 3.5vw, 3.5rem);
+  background: color-mix(in srgb, var(--accent) 7%, var(--bg));
+  border-radius: 1.5rem;
 }
 
-.home-deeporg-command-row {
-  display: grid;
-  grid-template-columns: minmax(15rem, 0.72fr) minmax(24rem, 1.28fr);
-  border-bottom: 1px solid var(--install-border);
-  background: var(--install-bg);
+.home-deeporg-quote blockquote {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--heading);
+  font-size: clamp(1.25rem, 1.8vw, 1.65rem);
+  line-height: 1.4;
+  letter-spacing: -0.02em;
+  text-wrap: pretty;
 }
 
-.home-deeporg-command {
+.home-deeporg-quote blockquote strong {
+  color: var(--accent);
+  white-space: nowrap;
+}
+
+.home-deeporg-quote figcaption {
   display: flex;
   align-items: center;
-  gap: 0.62rem;
-  min-width: 0;
-  padding: 0.95rem 1.25rem;
-  color: var(--install-ink);
+  gap: 1rem;
+  margin-top: 1.5rem;
+  color: var(--muted);
+  font-size: 0.92rem;
 }
 
-.home-deeporg-command + .home-deeporg-command {
-  border-left: 1px solid var(--install-border);
+.home-deeporg-quote img {
+  flex: none;
+  border-radius: 50%;
 }
 
-.home-deeporg-command-wide {
+.home-deeporg-quote figcaption strong {
+  display: block;
+  color: var(--heading);
+  font-size: 1.05rem;
+}
+
+.home-deeporg-training {
   grid-column: 1 / -1;
-  border-top: 1px solid var(--install-border);
-}
-
-.home-deeporg-command + .home-deeporg-command-wide {
-  border-left: 0;
-}
-
-.home-deeporg-command > span {
-  color: var(--install-prompt);
-  font-family: var(--font-mono);
-}
-
-.home-deeporg-command code {
-  overflow-x: auto;
-  border: 0;
-  background: transparent;
-  color: var(--install-ink);
-  padding: 0;
-  white-space: nowrap;
-}
-
-.home-deeporg-terminal {
-  min-height: 15rem;
-  padding: 1.65rem 1.5rem 1.75rem;
-}
-
-.home-deeporg-terminal .home-panel-title {
-  color: var(--syntax-comment);
-  margin-bottom: 1.15rem;
-}
-
-.home-deeporg-terminal pre {
-  overflow-x: auto;
-  margin: 0;
-  border: 0;
-  background: transparent;
-  color: var(--code-ink);
-  font-size: 0.94rem;
-  line-height: 1.62;
-  padding: 0;
-}
-
-.home-deeporg-terminal code {
-  border: 0;
-  background: transparent;
-  color: inherit;
-  padding: 0;
-}
-
-.home-deeporg-status {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  border-bottom: 1px solid var(--line);
-  color: var(--muted);
-  padding: 1rem 0.15rem;
-}
-
-.home-deeporg-status > span {
-  flex: 0 0 auto;
-  width: 0.52rem;
-  height: 0.52rem;
-  border-radius: 999px;
-  background: var(--green);
-}
-
-.home-deeporg-status p {
-  margin: 0;
-  font-size: 0.94rem;
-  line-height: 1.45;
-}
-
-.home-deeporg-status a {
-  margin-left: auto;
-  font-size: 0.9rem;
-  white-space: nowrap;
-}
-
-.home-deeporg-proof {
   display: grid;
-  grid-template-columns: minmax(12rem, 0.78fr) minmax(0, 4fr);
-  gap: var(--home-space-4);
-  align-items: stretch;
-  padding-top: var(--home-space-5);
+  grid-template-columns: 1fr 3fr;
+  gap: 2rem;
+  border-top: 1px solid var(--line);
+  padding-top: 1.5rem;
 }
 
-.home-deeporg-proof-heading {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: center;
-  padding-right: var(--home-space-3);
-}
-
-.home-deeporg-proof-heading h3 {
-  margin: 0 0 0.55rem;
-}
-
-.home-deeporg-proof-heading a {
-  font-size: 0.9rem;
-}
-
-.home-deeporg .home-stats {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 0;
+.home-deeporg-training p {
   margin: 0;
+  color: var(--muted);
 }
 
-.home-deeporg .home-stats div {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  border-left: 1px solid var(--line);
-  padding: 0.75rem 1rem;
-}
-
-.home-deeporg .home-stats strong {
-  font-size: clamp(2rem, 3.35vw, 3rem);
+.home-deeporg-training strong {
+  color: var(--heading);
 }
 
 @media (max-width: 1180px) {
@@ -4101,45 +3998,13 @@ pre.mermaid {
     gap: 0.72rem;
   }
 
-  .home-deeporg-header {
-    grid-template-columns: 1fr;
-    gap: var(--home-space-3);
-    align-items: start;
-  }
-
-  .home-deeporg-actions {
-    justify-content: flex-start;
-  }
-
-  .home-deeporg-command-row {
+  .home-deeporg,
+  .home-deeporg-training {
     grid-template-columns: 1fr;
   }
 
-  .home-deeporg-command + .home-deeporg-command {
-    border-top: 1px solid var(--install-border);
-    border-left: 0;
-  }
-
-  .home-deeporg-proof {
-    grid-template-columns: 1fr;
-    gap: var(--home-space-3);
-  }
-
-  .home-deeporg-proof-heading {
-    padding-right: 0;
-  }
-
-  .home-deeporg .home-stats {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    border-top: 1px solid var(--line);
-  }
-
-  .home-deeporg .home-stats div:nth-child(odd) {
-    border-left: 0;
-  }
-
-  .home-deeporg .home-stats div:nth-child(n + 3) {
-    border-top: 1px solid var(--line);
+  .home-deeporg-training {
+    gap: 0.25rem;
   }
 
   .paper-item-meta {
@@ -4211,50 +4076,6 @@ pre.mermaid {
   .production-grid,
   .home-provider-grid {
     grid-template-columns: 1fr;
-  }
-
-  .home-deeporg-status {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    align-items: start;
-  }
-
-  .home-deeporg-status a {
-    grid-column: 2;
-    margin-left: 0;
-    white-space: normal;
-  }
-
-  .home-deeporg-terminal {
-    min-height: 0;
-    padding: 1.25rem 1rem 1.35rem;
-  }
-
-  .home-deeporg-terminal pre {
-    font-size: 0.82rem;
-    overflow-x: visible;
-    overflow-wrap: anywhere;
-    white-space: pre-wrap;
-  }
-
-  .home-deeporg-command code {
-    overflow-x: visible;
-    overflow-wrap: anywhere;
-    white-space: normal;
-  }
-
-  .home-deeporg-command .home-install-command {
-    overflow-x: visible;
-    overflow-wrap: anywhere;
-    white-space: normal;
-  }
-
-  .home-deeporg .home-stats div {
-    padding: 1rem 0.45rem;
-  }
-
-  .home-deeporg .home-stats strong {
-    font-size: 2rem;
   }
 
   .paper-title-row {

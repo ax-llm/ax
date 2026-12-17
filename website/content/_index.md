@@ -498,32 +498,25 @@ description: "Build AI features and agents in your app with typed model calls, w
 </section>
 
 <section id="deeporg" class="home-section home-deeporg" aria-labelledby="deeporg-title">
-<div class="home-deeporg-header">
-  <div class="home-deeporg-heading">
-    <p class="home-section-label">AI for your company's data</p>
-    <h2 id="deeporg-title">Connect your databases, APIs, and files to AI with DeepORG.</h2>
-    <p>Ask questions across your data in plain English. DeepORG (formerly GraphJin) enforces your access rules, and its agent runs on Ax.</p>
-  </div>
-  <div class="home-actions home-deeporg-actions">
-    <a href="https://deeporg.io/start/quick-start/">Try DeepORG with sample data</a>
-    <a class="home-button-secondary" href="https://deeporg.io/agentic/server-agent/">How DeepORG uses Ax</a>
-    <a class="home-button-secondary" href="https://github.com/dosco/deeporg">Source code</a>
+<div class="home-deeporg-story">
+  <p class="product-kicker">Built with Ax · DeepORG</p>
+  <h2 id="deeporg-title">Which customers might cancel, and why?</h2>
+  <p>DeepORG’s AI agent can flag accounts with falling usage in Snowflake, failed payments in Postgres and unresolved tickets in Zendesk.</p>
+  <p>See the queries behind the answer. Then ask, “Alert me when another account shows the same signs.”</p>
+  <div class="world-actions">
+    <a href="https://deeporg.io/?utm_source=axllm.dev&amp;utm_medium=referral&amp;utm_campaign=homepage">See DeepORG in action <span aria-hidden="true">→</span></a>
   </div>
 </div>
-<div class="home-deeporg-demo">
-  <div class="home-deeporg-command-row" aria-label="DeepORG setup commands">
-    <div class="home-deeporg-command" aria-label="Install DeepORG"><span>$</span><code><span class="home-install-command">npm install -g deeporg</span></code></div>
-    <div class="home-deeporg-command" aria-label="Start DeepORG and open its setup page"><span>$</span><code><span class="home-install-command">deeporg</span></code></div>
-    <div class="home-deeporg-command home-deeporg-command-wide" aria-label="Add DeepORG to Claude Code as an MCP server"><span>$</span><code><span class="home-install-command">claude mcp add --transport http --scope user deeporg http://127.0.0.1:8080/api/v1/mcp</span></code></div>
-  </div>
-  <div class="home-deeporg-terminal" aria-label="DeepORG example conversation">
-    <div class="home-panel-title">Example question and answer</div>
-<pre><code>Q: which customers churned last month,
-   and what did they have in common?&#10;
-A: 9 of 12 churned accounts were on the Starter plan.
-   7 opened a support ticket in their final 30 days.
-   Median tenure: 4 months.</code></pre>
-  </div>
+<figure class="home-deeporg-quote">
+  <blockquote cite="https://deeporg.io/#deployment-proof">“I deployed DeepORG at a large Silicon Valley company, where it works across Snowflake, Postgres, and other databases spanning <strong>5,000+ tables</strong> and <strong>100 billion rows</strong>.”</blockquote>
+  <figcaption>
+    <img src="/people/amit-deshmukh.webp" width="64" height="64" loading="lazy" decoding="async" alt="">
+    <div><strong>Amit Deshmukh</strong>Forward Deployed Engineer, OpenNeko</div>
+  </figcaption>
+</figure>
+<div class="home-deeporg-training">
+  <h3>Train a smaller model on your team’s questions</h3>
+  <p><strong>Ax Go</strong> runs DeepORG’s agent and its reinforcement learning environment. Your database scores each practice answer. <strong>Ax Python</strong> uses those scores to train the model. <a href="https://deeporg.io/train/?utm_source=axllm.dev&amp;utm_medium=referral&amp;utm_campaign=homepage">Explore DeepORG training →</a></p>
 </div>
 </section>
 
