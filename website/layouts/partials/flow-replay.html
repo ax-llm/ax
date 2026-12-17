@@ -1,70 +1,71 @@
 {{ $demo := transform.Unmarshal (readFile ".generated/flow-replay.json") }}
 <section class="flow-replay" id="replay" aria-labelledby="replay-title">
-  <p class="product-kicker">TypeScript · Synthetic checkout tickets</p>
-  <h2 id="replay-title">Which tickets still need a person?</h2>
-  <p>Eight customers report checkout problems. Your app knows how many payments failed in the last five minutes. A model has already scored each report. Try changing the escalation rule while keeping those scores fixed.</p>
+  <p class="product-kicker">Try a rule · Sample checkout reports</p>
+  <h2 id="replay-title">When should you wake up an engineer?</h2>
+  <p>Eight customers report trouble paying. The AI gave each report a score from 0 to 1. A higher score means it looks more like an outage. Raise the alert threshold and watch what happens to report D.</p>
   <div class="flow-experiment" data-replay>
     <fieldset>
-      <legend>Escalate at or above</legend>
+      <legend>Alert the engineer at this score or higher</legend>
       {{ range $i, $policy := $demo.policies }}
         <label><input type="radio" name="threshold" value="{{ $i }}"{{ if eq $i 0 }} checked{{ end }}> {{ printf "%.2f" $policy.threshold }}</label>
       {{ end }}
     </fieldset>
-    <p>Fewer than five failures or a score below 0.60 keeps a ticket in the routine queue. Send the remaining tickets below your cutoff to a reviewer. Each card shows the model score and the number of failed payments.</p>
+    <p>If fewer than five payments failed in five minutes or the score is below 0.60, support handles it. A person reviews anything else that falls below your alert threshold.</p>
     <div aria-live="polite" aria-atomic="true">
       {{ range $i, $policy := $demo.policies }}
         <div data-policy="{{ $i }}"{{ if $i }} hidden{{ end }}>
           <ul class="flow-tickets">
             {{ range $policy.tickets }}
               <li data-route="{{ .route }}">
-                <strong>Ticket {{ .id }}</strong>
+                <strong>Report {{ .id }}</strong>
                 <span>{{ printf "%.2f" .probability }} · {{ .failures }} {{ if eq (int .failures) 1 }}failure{{ else }}failures{{ end }}</span>
-                <b>{{ .route | humanize }}</b>
-                <small>{{ if .incident }}Incident{{ else }}No incident{{ end }}</small>
+                <b>{{ if eq .route "escalate" }}Alert{{ else if eq .route "review" }}Review{{ else }}Support{{ end }}</b>
+                <small>{{ if .incident }}Real outage{{ else }}No outage{{ end }}</small>
               </li>
             {{ end }}
           </ul>
-          <p><strong>{{ $policy.escalate }} escalated · {{ $policy.review }} for review · {{ $policy.routine }} routine</strong></p>
-          <p>{{ $policy.falseEscalations }} false {{ if eq (int $policy.falseEscalations) 1 }}escalation{{ else }}escalations{{ end }}. {{ if $policy.changed }}{{ if eq (len $policy.changed) 1 }}Ticket{{ else }}Tickets{{ end }} {{ delimit $policy.changed ", " }} moved from escalation to review compared with 0.60.{{ else }}This is the original rule.{{ end }}</p>
+          <p><strong>{{ $policy.escalate }} {{ if eq (int $policy.escalate) 1 }}alert{{ else }}alerts{{ end }} · {{ $policy.review }} for review · {{ $policy.routine }} for support</strong></p>
+          <p>{{ $policy.falseEscalations }} false {{ if eq (int $policy.falseEscalations) 1 }}alarm{{ else }}alarms{{ end }}. {{ if $policy.changed }}{{ if eq (len $policy.changed) 1 }}Report{{ else }}Reports{{ end }} {{ delimit $policy.changed ", " }} moved from alert to review compared with 0.60.{{ else }}This is the original rule.{{ end }}</p>
         </div>
       {{ end }}
     </div>
-    <p class="flow-note">{{ $demo.replayCalls }} new model calls during replay. The labels tell us which reports were incidents. We still need to find out how a reviewer would have responded.</p>
+    <p class="flow-note">Raising the threshold cuts false alarms, but a real outage can wait longer. Ax reuses the same scores each time you change the rule.</p>
   </div>
 
   <h3>Would a cheaper model work?</h3>
-  <p>Now freeze the cutoff at 0.90 and run three simulated models on the same five fresh tickets. Reject any model that misses an incident, escalates a false alarm or needs more than one review.</p>
+  <p>Try three models on five new reports with the alert threshold set to 0.90. Each model can ask for one human review. Missing an outage or raising a false alarm rules it out.</p>
   <div class="flow-comparison" tabindex="0" role="region" aria-label="Synthetic model comparison">
     <table>
-      <caption>Five held-out tickets · Illustrative prices</caption>
-      <thead><tr><th scope="col">Model</th><th scope="col">Correct automatic routes</th><th scope="col">Reviews</th><th scope="col">Missed incidents</th><th scope="col">Cost per resolution</th><th scope="col">Quality check</th></tr></thead>
+      <caption>Five simulated reports · Example prices</caption>
+      <thead><tr><th scope="col">Model</th><th scope="col">Reviews</th><th scope="col">Missed outages</th><th scope="col">Cost per resolution</th><th scope="col">Result</th></tr></thead>
       <tbody>
         {{ range $demo.comparisons }}
-          <tr><th scope="row">{{ .candidate | humanize }}</th><td>{{ .correct }} / {{ .cases }}</td><td>{{ .reviews }}</td><td>{{ .missedIncidents }}</td><td>{{ .costPerResolved }}¢</td><td>{{ if .eligible }}Pass{{ else }}Fail{{ end }}</td></tr>
+          <tr><th scope="row">{{ if eq .candidate "baseline" }}Original{{ else }}{{ .candidate | humanize }}{{ end }}</th><td>{{ .reviews }}</td><td>{{ .missedIncidents }}</td><td>{{ .costPerResolved }}¢</td><td>{{ if .eligible }}Pass{{ else }}Fail{{ end }}</td></tr>
         {{ end }}
       </tbody>
     </table>
   </div>
-  <p>The smaller model costs half as much per correct automatic route but sends ticket L to review. The smallest misses that incident. A review adds work, so include its cost before choosing a model.</p>
-  <p class="flow-note">This example counts a correct automatic route as a resolution. Prices exclude review time. All scores and costs are synthetic.</p>
+  <p>The smallest model looks cheapest, but it misses an outage. The smaller model catches it with a person’s help. Would that review cost more than you saved?</p>
+  <p class="flow-note">Cost per resolution means the model’s total cost divided by the reports it sent to the right team on its own. It excludes review time.</p>
   <a href="/typescript/subsystems/flow/#compare-rules-and-models">Run the comparison in TypeScript →</a>
 </section>
 
 {{ $execution := transform.Unmarshal (readFile ".generated/flow-execution.json") }}
 <section class="flow-replay" id="execution" aria-labelledby="execution-title">
-  <h2 id="execution-title">Can Ax learn when the small model is enough?</h2>
-  <p>Give Ax four labeled support tickets, two models and a rule. Keep every answer correct while minimizing tokens. The smaller model gets the long investigations wrong. Ax tries both models and learns a cutoff from the examples.</p>
-  <p>On {{ $execution.cases }} separate validation tickets, both the original and the learned plan chose the right queue. Average simulated usage fell from <strong>{{ $execution.baseline }} to {{ $execution.selected }} tokens</strong>. Here’s what the saved plan does on three more requests.</p>
-  <div class="flow-comparison" tabindex="0" role="region" aria-label="Learned ticket routing">
-    <table>
-      <caption>Saved plan · Scripted responses</caption>
-      <thead><tr><th scope="col">Ticket</th><th scope="col">Characters</th><th scope="col">Model</th><th scope="col">Queue</th><th scope="col">Tokens</th></tr></thead>
-      <tbody>{{ range $execution.tickets }}
-        <tr><th scope="row">{{ .ticket }}</th><td>{{ .length }}</td><td>{{ .model | humanize }}</td><td>{{ .queue | humanize }}</td><td>{{ .tokens }}</td></tr>
-      {{ end }}</tbody>
-    </table>
+  <p class="product-kicker">Model search · Sample messages</p>
+  <h2 id="execution-title">When is a smaller model enough?</h2>
+  <div class="model-story">
+    <div>
+      <p>“Refund” goes to support. A missing bank transfer needs a specialist. Your current AI can sort both, but could a smaller model take the easy cases?</p>
+      <p><strong>Give Ax four practice messages.</strong> Tell it where each one belongs. The small model gets both simple requests right and both investigations wrong.</p>
+      <p><strong>Let Ax try a rule.</strong> In this example we asked Ax to look at message length. It chose the small model for messages from {{ $execution.min }} to {{ $execution.threshold }} characters long. Everything else stays with the original model.</p>
+      <p><strong>Check two new messages.</strong> Both went to the right team. The average amount of text the models processed fell from {{ $execution.baseline }} to {{ $execution.selected }} tokens per message. A token is a small piece of text.</p>
+      <p>Length works for these made-up examples. A real customer could write “Fraud” in five letters. Include cases like that in your tests before you decide to use a rule.</p>
+    </div>
+    {{ partial "model-choice.html" . }}
   </div>
-  <p>Why send “Help” to the primary model? The small model won for tickets from {{ $execution.min }} through {{ $execution.threshold }} characters. A shorter request falls outside the training range, so the original route applies.</p>
-  <p class="flow-note">Ticket length makes the lesson easy to see. For a real queue, test meaningful features and enough examples of rare failures. The developer decides whether to apply the plan.</p>
-  <a href="/typescript/subsystems/flow/#search-for-an-execution-plan">Train and inspect a plan in TypeScript →</a>
+  <div class="return-links">
+    <a href="/building-blocks/workflows/benchmark/">See a test with real models →</a>
+    <a href="/typescript/subsystems/flow/#search-for-an-execution-plan">Try it in TypeScript →</a>
+  </div>
 </section>

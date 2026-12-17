@@ -1,13 +1,11 @@
 <section class="block-lab" aria-labelledby="environment-title">
   <div class="lab-intro">
-    <p class="product-kicker">Reproducible environments</p>
+    <p class="product-kicker">Practice with sample invoices</p>
     <h2 id="environment-title">Can the grader catch a one-cent mistake?</h2>
-    <p>Suppose a sales agent must find the region with the highest net revenue. It could name the right region, forget a refund and still pass a label check.</p>
-    <p>With <code>environment()</code>, each attempt starts with fresh invoices. The agent sees the invoice rows. The verifier keeps the expected totals private and checks the region, the amount in cents and whether the agent changed any records.</p>
-    <p>Suppose West earned $120.00. “West, $120.01” earns 0.3 for finding the region and fails the amount check. Changing an invoice earns −1, even with the right answer.</p>
-    <p>GEPA can try clearer instructions. Supervised training can copy the verified answers. Reinforcement learning can favor the better attempts. Use fresh invoices to check whether any of those changes helped.</p>
-    <p>Keep the simulator and verifier in Go, Java, C++ or Rust. Run GEPA there, or connect a Python trainer to the same environment through <code>ax-step/1</code>. <a href="https://github.com/ax-llm/ax/blob/main/docs/ENVIRONMENTS.md#train-across-languages">See the native APIs →</a></p>
-    <p>Run the sales example in <a href="https://github.com/ax-llm/ax/blob/main/src/examples/python/optimization/environment.py">Python</a> or <a href="https://github.com/ax-llm/ax/blob/main/src/examples/typescript/optimization/environment.ts">TypeScript</a> with <code>--audit-only</code> to check the grader offline.</p>
+    <p>Which region earned the most after refunds? The answer is West, with $120.00. Your assistant says “West, $120.01.” Should that count as a good example?</p>
+    <p>Ax can give partial credit for finding the right region while still rejecting the answer for being a cent off. Only answers that pass every check should become examples to copy.</p>
+    <p>Give each attempt a fresh copy of the invoices. Keep the answer key private and check whether the assistant changed any records. Here, changing an invoice earns −1 even if the total is right.</p>
+    <p>Try the example in <a href="https://github.com/ax-llm/ax/blob/main/src/examples/python/optimization/environment.py">Python</a> or <a href="https://github.com/ax-llm/ax/blob/main/src/examples/typescript/optimization/environment.ts">TypeScript</a>, or <a href="https://github.com/ax-llm/ax/blob/main/docs/ENVIRONMENTS.md#train-across-languages">use another language</a>.</p>
   </div>
   {{ $example := `from axllm.train import Verdict, grade
 

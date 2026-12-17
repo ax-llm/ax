@@ -1,0 +1,26 @@
+<section class="home-section model-search" aria-labelledby="model-search">
+  <div class="home-section-heading">
+    <p class="home-section-label">Model search</p>
+    <h2 id="model-search">What does a correct answer cost?</h2>
+  </div>
+  <div class="model-story">
+    <div>
+      <blockquote cite="https://x.com/praveenTweets/status/2133273980627046601">
+        <p>“There is no single best model. At comparable quality, cost per task can vary by more than 5x.”</p>
+        <footer>
+          <img src="/people/praveen-neppalli-naga.jpg" width="72" height="72" loading="lazy" alt="">
+          <div><a href="https://x.com/praveenTweets/status/2133273980627046601">Praveen Neppalli Naga</a><br>CTO, Uber · <a href="https://www.uber.com/gb/en/about/leadership/praveen-neppalli-naga/">Photo by Uber</a></div>
+        </footer>
+      </blockquote>
+      <p>Uber tested 19 models on <a href="https://www.uber.com/us/en/blog/uber-swe-benchmark/">1,075 real coding tasks in UberBench</a>. One model charged twice as much per token, a small piece of text. Yet it cost less per task because it read about half as much text and did the job just as well.</p>
+      <h3>Try the same idea with Ax</h3>
+      <p>Which messages can a smaller model handle? Give Ax past support requests and tell it which team should get each one.</p>
+      <p>Ax finds the cheapest combination that gets every example right. Then it tests that choice on messages you set aside. You decide whether to switch. Automatic search is available in TypeScript.</p>
+    </div>
+    {{ partial "model-choice.html" . }}
+  </div>
+  <div class="return-links">
+    <a href="/building-blocks/workflows/examples/#execution">See how Ax chose the model →</a>
+    <a href="/building-blocks/workflows/benchmark/">See what we saved on four tasks →</a>
+  </div>
+</section>

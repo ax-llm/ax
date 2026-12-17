@@ -165,6 +165,33 @@ The TypeScript agent runs its distiller, executor and responder through AxFlow f
 
 Start with `paths: ['root/distiller']` and score the final answer. A shorter context can drop the one fact the executor needs. Provide `createProgram` to construct a fresh agent with isolated tools, memory and sessions for each evaluation. The same search can try `root/executor` and `root/responder`. Use `agent.optimize()` to tune instructions.
 
+The [account balance benchmark](/building-blocks/workflows/benchmark/) keeps the executor mandatory. This sketch assumes you provide the two model services, a fresh agent factory, the example sets, a grading function and a price calculator.
+
+```typescript
+const bindings = { revision: 'ledger-v1', models: { luna } }
+const result = await optimize(ledgerAgent, {
+  ...bindings,
+  ai: astra,
+  createProgram: createIsolatedLedgerAgent,
+  replaySafe: true,
+  examples, validationExamples,
+  metric: gradeSettlement,
+  objective: 'cost',
+  price: costInUSD,
+  constraints: {
+    requiredPaths: ['root/executor'],
+    minQuality: 1,
+  },
+  budget: { maxEvaluations: 20 },
+})
+
+// Inspect the result. Applying a plan leaves the original intact.
+console.table(result.validation)
+const candidate = result.plan
+  ? axApplyExecutionPlan(ledgerAgent, result.plan, bindings)
+  : ledgerAgent
+```
+
 For a stateless, read-only task, `specialize: { stateless: true }` and separate `specializationExamples` let Ax try a single generator with demonstrations from a recurring successful stage sequence. Supply an escalation predicate that can reject the shortcut and call the original agent. Keep the private `result.demos` separate from the plan and pass them back in the bindings. A task that must perform an action should keep that path required.
 
 For context-heavy tasks, supply one `decisionModel` in the search bindings and `contextModes: ['rank', 'preload']`. The first strategy suggests relevant items. The second loads the chosen tool documentation, skills and memories. Leave `decisionOptions` unset on the agent to compare these candidates with manual discovery. Keep credentials and tool permissions in your application.

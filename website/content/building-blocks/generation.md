@@ -34,20 +34,20 @@ guide:
   why: "Use a signature when another part of your app needs to act on the answer. A shipping form can read `orderId` directly, and a missing value can trigger a follow-up question. Both paths are explicit in the same function."
   build: "Build an extractor you can trust"
   steps:
-    - title: "Start from the next line of code."
-      body: "If your router switches on `issue`, list exactly the cases it handles. Include `other` so a billing complaint has somewhere to go."
-    - title: "Represent missing information."
+    - title: "Name the problems your store handles."
+      body: "If you have teams for damage and delays, ask the model to pick one of those labels. Include “other” so it can handle a billing question too."
+    - title: "Allow for missing details."
       body: "The `?` in `orderId?:number` lets the field be absent. Check for that before calling the order service. A made-up default like zero would look like a real number."
     - title: "Check the business rule separately."
-      body: "Use `addAssert()` when the model can repair a mistake with feedback. Check account ownership against your database in application code before returning any order details."
+      body: "If a reply says the order number is 2, ask the model to check the message again. Before showing any details, check that the order belongs to the signed-in customer."
   experiment: "A valid number can still be wrong"
   setup: "“I bought 2 pairs of headphones on order #481. Both arrived cracked.” Compare possible replies from a model. Which errors can a signature catch?"
   insight: "The signature catches an unsupported label. The application can also check the order reference against the message and the signed-in customer’s records. A retry is only useful when the model has enough information to correct itself."
   related: "decisions"
-  link: "Use evidence for a bounded choice"
+  link: "Decide when to ask a follow-up question"
 ---
 A **signature** describes what goes in and what comes back. For this ticket, use `message:string -> orderId?:number, issue:class "damage, delay, other"`. An optional field lets the app ask for missing information.
 
-Ax extends DSPy signatures with types and constraints. AxGen builds the prompt, parses the response and can send validation feedback to the model for a retry. Your code receives fields it can use directly.
+Ax turns that description into instructions for the model. If the model gives an answer in the wrong format, Ax can explain the mistake and ask it to try again.
 
 If two valid replies differ in quality, you can [score several drafts or refine one with feedback](https://github.com/ax-llm/ax/blob/main/docs/REFINE.md). Use [evaluation](/building-blocks/evaluation/) to check that the extra calls improve the answer.

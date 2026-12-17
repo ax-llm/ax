@@ -1,8 +1,10 @@
 <section class="return-next" aria-labelledby="search">
-  <p class="product-kicker">Lower the cost</p>
+  <p class="product-kicker">Model search · TypeScript</p>
   <h2 id="search">Can a smaller model do the same job?</h2>
-  <p>Imagine a customer writes “I ordered on May 4. My order is #481.” If a smaller model reads 4 as the order number, your app will look up the wrong order.</p>
-  <p>Give AxFlow examples with the right answers. In TypeScript, it can try different models for the reading step and test the best option on messages it hasn’t seen. You decide whether to use it. Your return policy stays the same.</p>
+  <p>“I ordered on May 4. My order is #481.” If a model picks 4 instead of 481, your app looks up the wrong order. How often does each model get it right, and what does each lookup cost?</p>
+  <p>Try this with past returns. Mark the right order number on each message, including a few with no order number at all. Tell Ax that every answer must match.</p>
+  <p>Ax tries different models for each step of a workflow or agent. It checks the cheapest passing plan on fresh messages you set aside. You can also ask it to prioritize speed. Your store keeps using the original until you decide to switch.</p>
+  <p><a href="/typescript/examples/flows/#search-for-an-execution-plan">Try automatic model search in TypeScript</a>. In Python, Go, Java, C++ and Rust, you can <a href="/typescript/subsystems/flow/#compare-measured-assignments-in-six-languages">compare plans using your own measurements</a>.</p>
   <div class="return-links">
     <a id="execution" href="/building-blocks/workflows/examples/#execution">See how Ax picks a model →</a>
     <a id="replay" href="/building-blocks/workflows/examples/#replay">Try a new rule on past requests →</a>

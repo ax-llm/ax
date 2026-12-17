@@ -797,11 +797,41 @@ function collectQualityFailures(rel, html, failures) {
         failures.push(`${rel}: missing sample return ${id}`);
     }
   }
+  if (
+    rel === 'index.html' ||
+    rel === 'building-blocks/workflows/examples/index.html'
+  ) {
+    const choice =
+      html.match(
+        /<div\b[^>]*class=["']?model-choice\b[\s\S]*?<\/small>/i
+      )?.[0] ?? '';
+    if (
+      countOccurrences(choice, 'data-choice=') !== 3 ||
+      countOccurrences(choice, 'data-stage=') !== 3 ||
+      !choice.includes('data-story') ||
+      !choice.includes('Simulated replies')
+    ) {
+      failures.push(`${rel}: missing interactive model search example`);
+    }
+  }
+  if (
+    rel === 'index.html' &&
+    (!html.includes('https://x.com/praveenTweets/status/2133273980627046601') ||
+      !html.includes('https://www.uber.com/us/en/blog/uber-swe-benchmark/') ||
+      !html.includes('/people/praveen-neppalli-naga.jpg') ||
+      !html.includes('/building-blocks/workflows/examples/#execution'))
+  ) {
+    failures.push(
+      'Homepage missing UberBench attribution or model search example'
+    );
+  }
   if (rel === 'building-blocks/workflows/benchmark/index.html') {
     for (const hook of [
       'data-plan-chart',
       '/flow-measurements.json',
-      'root/executor',
+      '/typescript/subsystems/flow/#apply-the-same-search-to-an-agent',
+      'plan-pair',
+      'plan-tools',
       'Luna + Jev',
       'Luna + OpenAI Decisions',
     ]) {
