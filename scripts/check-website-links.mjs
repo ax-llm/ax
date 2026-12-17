@@ -816,10 +816,30 @@ function collectQualityFailures(rel, html, failures) {
   }
   if (
     rel === 'index.html' &&
-    (!html.includes('https://x.com/praveenTweets/status/2133273980627046601') ||
-      !html.includes('https://www.uber.com/us/en/blog/uber-swe-benchmark/') ||
-      !html.includes('/people/praveen-neppalli-naga.jpg') ||
-      !html.includes('/building-blocks/workflows/examples/#execution'))
+    (!hasAttributeValue(
+      html,
+      'a',
+      'href',
+      'https://x.com/praveenTweets/status/2133273980627046601'
+    ) ||
+      !hasAttributeValue(
+        html,
+        'a',
+        'href',
+        'https://www.uber.com/us/en/blog/uber-swe-benchmark/'
+      ) ||
+      !hasAttributeValue(
+        html,
+        'img',
+        'src',
+        '/people/praveen-neppalli-naga.jpg'
+      ) ||
+      !hasAttributeValue(
+        html,
+        'a',
+        'href',
+        '/building-blocks/workflows/examples/#execution'
+      ))
   ) {
     failures.push(
       'Homepage missing UberBench attribution or model search example'
