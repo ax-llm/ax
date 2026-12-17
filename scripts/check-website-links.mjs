@@ -797,10 +797,7 @@ function collectQualityFailures(rel, html, failures) {
         failures.push(`${rel}: missing sample return ${id}`);
     }
   }
-  if (
-    rel === 'index.html' ||
-    rel === 'building-blocks/workflows/examples/index.html'
-  ) {
+  if (rel === 'building-blocks/workflows/examples/index.html') {
     const choice =
       html.match(
         /<div\b[^>]*class=["']?model-choice\b[\s\S]*?<\/small>/i
@@ -813,37 +810,6 @@ function collectQualityFailures(rel, html, failures) {
     ) {
       failures.push(`${rel}: missing interactive model search example`);
     }
-  }
-  if (
-    rel === 'index.html' &&
-    (!hasAttributeValue(
-      html,
-      'a',
-      'href',
-      'https://x.com/praveenTweets/status/2133273980627046601'
-    ) ||
-      !hasAttributeValue(
-        html,
-        'a',
-        'href',
-        'https://www.uber.com/us/en/blog/uber-swe-benchmark/'
-      ) ||
-      !hasAttributeValue(
-        html,
-        'img',
-        'src',
-        '/people/praveen-neppalli-naga.jpg'
-      ) ||
-      !hasAttributeValue(
-        html,
-        'a',
-        'href',
-        '/building-blocks/workflows/examples/#execution'
-      ))
-  ) {
-    failures.push(
-      'Homepage missing UberBench attribution or model search example'
-    );
   }
   if (rel === 'building-blocks/workflows/benchmark/index.html') {
     for (const hook of [

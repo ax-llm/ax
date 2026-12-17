@@ -2384,8 +2384,7 @@ section.product-index {
 
 .product-code a[data-home-lang-text][data-home-active="false"] { display: none; }
 
-/* Model search on the homepage and the support example. */
-.model-search { --accent: light-dark(#694099, #d4afff); }
+/* Workflow support example. */
 .model-story {
   display: grid;
   grid-template-columns: repeat(2,minmax(0,1fr));
@@ -2394,15 +2393,7 @@ section.product-index {
   line-height: 1.6;
   margin-block: 1.75rem;
 }
-.model-search blockquote {
-  margin: 0 0 1.5rem;
-  padding: 0 0 1.5rem;
-  border: none;
-  border-bottom: 1px solid var(--line);
-  border-radius: 0;
-  background: none;
-}
-.model-search blockquote p, .model-choice p.model-message {
+.model-choice p.model-message {
   font-size: clamp(1.35rem, 2.25vw, 1.9rem);
   font-weight: 620;
   letter-spacing: -.035em;
@@ -2410,14 +2401,6 @@ section.product-index {
   line-height: 1.25;
   margin: 0 0 1.2rem;
 }
-.model-search footer {
-  display: flex;
-  gap: 1rem;
-  align-items: center;
-  font-size: .94rem;
-}
-.model-search footer img {border-radius: 50%;flex: none;}
-.model-search footer a:first-child {font-weight: 650;}
 .model-story h3 {font-size: 1.3rem; margin: 1.6rem 0 .5rem;}
 .model-story p:last-child {margin-bottom: 0;}
 .model-choice {

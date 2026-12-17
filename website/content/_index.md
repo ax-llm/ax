@@ -424,8 +424,6 @@ description: "Build AI features and agents in your app with typed model calls, w
 </div>
 </section>
 
-{{< model-search >}}
-
 <section class="home-section home-optimization-section" aria-labelledby="optimize-frontiers">
 <div class="home-section-heading">
   <p class="home-section-label">Optimization · GEPA</p>
