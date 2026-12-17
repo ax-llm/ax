@@ -1497,23 +1497,29 @@ function collectQualityFailures(rel, html, failures) {
         }
       }
     }
-    if (
-      !html.includes(
-        'Connect your databases, APIs, and files to AI with DeepORG'
-      )
-    ) {
-      failures.push(`${rel}: homepage missing database benefit heading`);
-    }
+    const deeporg =
+      sections.find(([section]) =>
+        hasClass(section, 'section', 'home-deeporg')
+      )?.[0] ?? '';
     for (const deeporgTerm of [
-      'npm install -g deeporg',
-      'claude mcp add --transport http --scope user deeporg',
-      'https://github.com/dosco/deeporg',
+      'Amit Deshmukh',
+      '/people/amit-deshmukh.webp',
+      'Ax Go',
+      'reinforcement learning',
+      'Ax Python',
     ]) {
-      if (!html.includes(deeporgTerm)) {
+      if (!deeporg.includes(deeporgTerm)) {
         failures.push(
           `${rel}: homepage DeepORG section missing ${deeporgTerm}`
         );
       }
+    }
+    for (const path of ['/', '/train/']) {
+      const linked = [...deeporg.matchAll(/<a\b[^>]*>/gi)].some(
+        ([tag]) =>
+          attrValue(tag, 'href').split('?')[0] === `https://deeporg.io${path}`
+      );
+      if (!linked) failures.push(`${rel}: missing DeepORG link to ${path}`);
     }
     if (/graphjin\.com|claude mcp add graphjin/i.test(html)) {
       failures.push(`${rel}: homepage still links the old GraphJin setup`);
