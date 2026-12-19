@@ -58,6 +58,73 @@ Agents transcribe top-level audio input fields before the distiller, executor, a
 
 Native audio understanding remains available through direct `ax()` and `.chat()` calls when you intentionally want the model to receive the audio bytes.
 
+## Continuous Gemini Live sessions
+
+The existing Gemini 3.8 Live audio preset remains the default. Set
+`config.model` to `AxAIGoogleGeminiModel.GeminiLive1` to opt into Live 1
+with the existing one-turn audio chat configuration.
+
+For ongoing conversations with Live 1 and Live Duplex 1, use
+`llm.openRealtimeSession()` in TypeScript. The session stays connected across
+speech, camera frames, and asynchronous tool calls.
+
+```ts
+import { ai, AxAIGoogleGeminiModel } from '@ax-llm/ax';
+
+const llm = ai({
+  name: 'google-gemini',
+  apiKey: process.env.GOOGLE_API_KEY!,
+  config: { model: AxAIGoogleGeminiModel.GeminiLive1 },
+});
+
+const session = await llm.openRealtimeSession({
+  systemInstruction: 'Help the user with short spoken answers.',
+  thinkingLevel: 'minimal',
+});
+
+session.sendText('What can you help me with?');
+
+// Concurrently, send base64 PCM microphone chunks with session.sendAudio()
+// and JPEG camera or screen frames with session.sendVideo().
+for await (const event of session.events()) {
+  if (event.type === 'audio') {
+    // Play 24 kHz PCM data using your application's audio player.
+  }
+  if (event.type === 'status' && event.status === 'idle') {
+    await session.complete();
+  }
+}
+```
+
+Select `AxAIGoogleGeminiModel.GeminiLiveDuplex1` for overlapping speech and
+continuous visual input. It requires an audio stream at 16 kHz mono PCM, one
+JPEG frame per second when using video, and low, medium, or high thinking.
+It accepts text as `initialContext` before the conversation. Live 1 also
+accepts text during a conversation. The session automatically sends zero-PCM
+silence during pauses on a Duplex WebSocket connection. Applications should
+continuously consume audio and transcripts, keep playback buffering short,
+and call `complete()` to receive final usage and release the connection.
+
+For browser WebRTC, create the temporary credentials on your server with
+`llm.createRealtimeSessionToken(config)`, then pass the credentials and your
+local media stream to `openRealtimeSession({ credentials, webRTC })` in the
+browser. Its `webRTC.onTrack` callback receives remote audio tracks. Initialize
+the browser's Ax client with the returned short-lived `credentials.authToken`
+as its API key. Browser media capture and playback remain application-owned.
+
+Realtime tool calls appear as `tool.call` events. Execute the corresponding
+function asynchronously and call `submitToolResult(call.id, result)`.
+Live 1 usage events contain incremental token counts. Duplex usage events are
+cumulative and include duration counters, which should be used for its
+per-second billing. A `reconnect` event indicates that the app should attach
+to the same interaction again using its saved credentials after the connection
+ends. The new Live Interactions transport uses the Gemini Developer API.
+
+See the [Live Interactions guide](https://aistudio.google.com/docs/live-api/live-interactions)
+for the realtime protocol and
+[Duplex guide](https://aistudio.google.com/docs/live-api/duplex) for continuous
+audio and video behavior.
+
 ## Generated Packages
 
 All three audio paths work in the five generated ports (Python, Go, Rust, Java, C++), not just TypeScript:
