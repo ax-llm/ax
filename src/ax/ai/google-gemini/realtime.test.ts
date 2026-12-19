@@ -20,7 +20,9 @@ class FakeSocket extends EventTarget {
     const event = JSON.parse(data);
     this.sent.push(event);
     if (event.event_type === 'interaction.connect') {
-      queueMicrotask(() => this.receive({ event_type: 'interaction.connected' }));
+      queueMicrotask(() =>
+        this.receive({ event_type: 'interaction.connected' })
+      );
     }
     if (event.event_type === 'interaction.complete') {
       queueMicrotask(() =>
@@ -41,6 +43,65 @@ class FakeSocket extends EventTarget {
   close(): void {
     this.closed = true;
     this.dispatchEvent(new Event('close'));
+  }
+}
+
+class FakeDataChannel extends EventTarget {
+  binaryType = 'arraybuffer';
+  sent: string[] = [];
+
+  send(data: string): void {
+    this.sent.push(data);
+  }
+
+  receive(event: Record<string, unknown>): void {
+    this.dispatchEvent(
+      new MessageEvent('message', { data: JSON.stringify(event) })
+    );
+  }
+}
+
+class FakePeerConnection {
+  static latest: FakePeerConnection;
+  readonly channel = new FakeDataChannel();
+  readonly tracks: MediaStreamTrack[] = [];
+  iceGatheringState = 'complete';
+  localDescription?: RTCSessionDescriptionInit;
+  remoteDescription?: RTCSessionDescriptionInit;
+  ontrack?: (event: RTCTrackEvent) => void;
+  closed = false;
+
+  constructor() {
+    FakePeerConnection.latest = this;
+  }
+
+  addTrack(track: MediaStreamTrack): void {
+    this.tracks.push(track);
+  }
+
+  createDataChannel(label: string): FakeDataChannel {
+    expect(label).toBe('events');
+    return this.channel;
+  }
+
+  async createOffer(): Promise<RTCSessionDescriptionInit> {
+    return { type: 'offer', sdp: 'local-sdp' };
+  }
+
+  async setLocalDescription(description: RTCSessionDescriptionInit): Promise<void> {
+    this.localDescription = description;
+  }
+
+  async setRemoteDescription(description: RTCSessionDescriptionInit): Promise<void> {
+    this.remoteDescription = description;
+    queueMicrotask(() =>
+      this.channel.receive({ event_type: 'interaction.connected' })
+    );
+  }
+
+  close(): void {
+    this.closed = true;
+    this.channel.dispatchEvent(new Event('close'));
   }
 }
 
@@ -76,7 +137,9 @@ describe('Gemini Live Interactions', () => {
     const fetch = vi
       .fn<typeof globalThis.fetch>()
       .mockResolvedValueOnce(Response.json({ id: 'interaction-1' }))
-      .mockResolvedValueOnce(Response.json({ auth_token: 'auth_tokens/token' }));
+      .mockResolvedValueOnce(
+        Response.json({ auth_token: 'auth_tokens/token' })
+      );
 
     const result = await provider('gemini-live-1').createRealtimeSessionToken(
       {
@@ -145,7 +208,11 @@ describe('Gemini Live Interactions', () => {
     expect(() => session.submitToolResult('call-1', {})).toThrow('completed');
     expect(socket.sent.slice(1)).toEqual([
       { event_type: 'input.audio.append', data: 'AQI=' },
-      { event_type: 'input.video.append', mime_type: 'image/jpeg', data: 'ABCD' },
+      {
+        event_type: 'input.video.append',
+        mime_type: 'image/jpeg',
+        data: 'ABCD',
+      },
       {
         event_type: 'function_result',
         call_id: 'call-1',
@@ -183,16 +250,66 @@ describe('Gemini Live Interactions', () => {
     socket.receive({ event_type: 'output.interrupted' });
     expect((await reader.next()).value).toEqual({ type: 'interrupted' });
     socket.receive({ event_type: 'interaction.status_update', status: 'idle' });
-    expect((await reader.next()).value).toEqual({ type: 'status', status: 'idle' });
+    expect((await reader.next()).value).toEqual({
+      type: 'status',
+      status: 'idle',
+    });
     expect(socket.closed).toBe(false);
     session.close();
     expect((await reader.next()).done).toBe(true);
   });
 
+  it('negotiates native WebRTC using the scoped token and exchanges events', async () => {
+    vi.stubGlobal('RTCPeerConnection', FakePeerConnection);
+    try {
+      const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+        Response.json({ answer_sdp: 'server-sdp' })
+      );
+      const track = {} as MediaStreamTrack;
+      const mediaStream = {
+        getTracks: () => [track],
+        getAudioTracks: () => [track],
+      } as unknown as MediaStream;
+      const onTrack = vi.fn();
+      const session = await provider('gemini-live-1').openRealtimeSession(
+        {
+          credentials: credentials('gemini-live-1'),
+          webRTC: { mediaStream, onTrack },
+        },
+        { fetch }
+      );
+      const peer = FakePeerConnection.latest;
+      expect(peer.tracks).toEqual([track]);
+      expect(peer.ontrack).toBe(onTrack);
+      expect(peer.remoteDescription).toEqual({
+        type: 'answer',
+        sdp: 'server-sdp',
+      });
+      expect(fetch.mock.calls[0]![0]).toBe(
+        'https://generativelanguage.googleapis.com/v1beta/interactions/interaction-1:webrtc?auth_token=auth_tokens%2Ftoken'
+      );
+      expect(JSON.parse(String(fetch.mock.calls[0]![1]?.body))).toEqual({
+        offer_sdp: 'local-sdp',
+      });
+      expect(() => session.sendAudio('AQI=')).toThrow('media track');
+      session.sendText('hello');
+      expect(JSON.parse(peer.channel.sent[0]!)).toEqual({
+        event_type: 'input',
+        content: [{ type: 'text', text: 'hello' }],
+      });
+      session.close();
+      expect(peer.closed).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('inserts PCM silence for Duplex during pauses and stops on close', async () => {
     vi.useFakeTimers();
     try {
-      const session = await provider('gemini-live-duplex-1').openRealtimeSession({
+      const session = await provider(
+        'gemini-live-duplex-1'
+      ).openRealtimeSession({
         credentials: credentials('gemini-live-duplex-1'),
       });
       const socket = FakeSocket.latest;

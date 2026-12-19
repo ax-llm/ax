@@ -156,6 +156,7 @@ const geminiSamplingConfig = ({
   return out;
 };
 
+import { axCheckExecution } from '../executionGuard.js';
 import {
   axNormalizeRequestedServiceTier,
   axResolveServiceTier,
@@ -182,7 +183,6 @@ import type {
   AxTranscriptionRequest,
   AxTranscriptionResponse,
 } from '../types.js';
-import { axCheckExecution } from '../executionGuard.js';
 import { axMergeUsageContexts } from '../usage.js';
 import { axModelInfoGoogleGemini } from './info.js';
 import {
@@ -2869,7 +2869,9 @@ export class AxAIGoogleGemini<TModelKey = string> extends AxBaseAI<
       throw new Error('Gemini Live Interactions uses the Gemini Developer API');
     }
     const model = request.model ?? this.realtimeDefaults.model;
-    const alias = this.getModelList()?.find((entry) => String(entry.key) === model);
+    const alias = this.getModelList()?.find(
+      (entry) => String(entry.key) === model
+    );
     return {
       ...request,
       model: alias && 'model' in alias ? alias.model : model,
@@ -2912,7 +2914,9 @@ export class AxAIGoogleGemini<TModelKey = string> extends AxBaseAI<
       ),
     };
     if (request.credentials && request.credentials.model !== config.model) {
-      throw new Error('Gemini Live credentials do not match the selected model');
+      throw new Error(
+        'Gemini Live credentials do not match the selected model'
+      );
     }
     if (request.credentials) {
       await axCheckExecution({

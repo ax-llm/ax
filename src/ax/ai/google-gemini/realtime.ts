@@ -160,12 +160,14 @@ export async function createGeminiRealtimeCredentials(
         : {}),
       ...(request.functions?.length
         ? {
-            tools: request.functions.map(({ name, description, parameters }) => ({
-              type: 'function',
-              name,
-              description,
-              ...(parameters ? { parameters } : {}),
-            })),
+            tools: request.functions.map(
+              ({ name, description, parameters }) => ({
+                type: 'function',
+                name,
+                description,
+                ...(parameters ? { parameters } : {}),
+              })
+            ),
           }
         : {}),
       generation_config: {
@@ -236,7 +238,9 @@ function connectWebSocket(
       );
     } catch (error) {
       callbacks.error(
-        error instanceof Error ? error : new Error('Gemini Live connection failed')
+        error instanceof Error
+          ? error
+          : new Error('Gemini Live connection failed')
       );
     }
   });
@@ -393,9 +397,12 @@ export async function openGeminiRealtimeSession(
     }
   };
   const close = () =>
-    cleanup(completing ? new Error('Gemini Live completion interrupted') : undefined);
+    cleanup(
+      completing ? new Error('Gemini Live completion interrupted') : undefined
+    );
   const onAbort = () => cleanup(new Error('Gemini Live session aborted'));
-  const onTimeout = () => cleanup(new Error('Gemini Live connection timed out'));
+  const onTimeout = () =>
+    cleanup(new Error('Gemini Live connection timed out'));
   const emit = (event: AxRealtimeSessionEvent) => {
     if (ended) return;
     if ((controller.desiredSize ?? 0) <= 0) {
@@ -510,7 +517,8 @@ export async function openGeminiRealtimeSession(
         } else if (eventType === 'function_call') {
           const id = asString(event.call_id);
           const name = asString(event.name);
-          if (!id || !name) throw new Error('Invalid Gemini Live function call');
+          if (!id || !name)
+            throw new Error('Invalid Gemini Live function call');
           if (seenCalls.has(id)) return;
           seenCalls.add(id);
           calls.set(id, name);
@@ -575,7 +583,13 @@ export async function openGeminiRealtimeSession(
     if (options.abortSignal?.aborted) onAbort();
     setupSignal.throwIfAborted();
     transport = webRTC
-      ? await connectWebRTC(credentials, webRTC, options, callbacks, setupSignal)
+      ? await connectWebRTC(
+          credentials,
+          webRTC,
+          options,
+          callbacks,
+          setupSignal
+        )
       : connectWebSocket(credentials, options, callbacks);
     if (ended) {
       transport.close();
@@ -584,7 +598,9 @@ export async function openGeminiRealtimeSession(
     await ready;
   } catch (error) {
     cleanup(
-      error instanceof Error ? error : new Error('Gemini Live connection failed')
+      error instanceof Error
+        ? error
+        : new Error('Gemini Live connection failed')
     );
     throw error;
   }
@@ -592,7 +608,7 @@ export async function openGeminiRealtimeSession(
   if (duplex && !webRTC) {
     // Duplex needs continuous 16 kHz PCM including during pauses. Send 200 ms
     // of silence when the application has not sent audio recently.
-    const silence = 'A'.repeat(8534) + '==';
+    const silence = btoa('\0'.repeat(16_000 * 2 * 0.2));
     silenceTimer = setInterval(() => {
       if (ended || completing || Date.now() - lastAudio < 200) return;
       try {
@@ -600,7 +616,9 @@ export async function openGeminiRealtimeSession(
         lastAudio = Date.now();
       } catch (error) {
         cleanup(
-          error instanceof Error ? error : new Error('Gemini Live audio send failed')
+          error instanceof Error
+            ? error
+            : new Error('Gemini Live audio send failed')
         );
       }
     }, 200);
@@ -633,7 +651,9 @@ export async function openGeminiRealtimeSession(
     },
     sendText(text) {
       if (duplex) {
-        throw new Error('Gemini Live Duplex 1 accepts text only as initial context');
+        throw new Error(
+          'Gemini Live Duplex 1 accepts text only as initial context'
+        );
       }
       send({ event_type: 'input', content: [{ type: 'text', text }] });
     },

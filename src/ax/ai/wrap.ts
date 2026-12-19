@@ -1,3 +1,9 @@
+import type {
+  AxRealtimeSession,
+  AxRealtimeSessionConfig,
+  AxRealtimeSessionCredentials,
+  AxRealtimeSessionRequest,
+} from './google-gemini/realtime.js';
 import {
   AxAIGoogleGeminiDecisions,
   type AxAIGoogleGeminiDecisionsArgs,
@@ -13,12 +19,6 @@ import {
   AxAIOpenAIDecisions,
   type AxAIOpenAIDecisionsArgs,
 } from './openai-decisions/api.js';
-import type {
-  AxRealtimeSession,
-  AxRealtimeSessionConfig,
-  AxRealtimeSessionCredentials,
-  AxRealtimeSessionRequest,
-} from './google-gemini/realtime.js';
 import type { AxChatSession } from './session.js';
 import { AxAITypesafe, type AxAITypesafeArgs } from './typesafe/api.js';
 import { axMergeUsageContexts } from './usage.js';
@@ -463,7 +463,9 @@ export class AxAI<TModelKey = string>
     options?: Readonly<AxAIServiceOptions>
   ): Promise<AxRealtimeSessionCredentials> {
     if (!(this.ai instanceof AxAIGoogleGemini)) {
-      throw new Error('The selected provider does not support realtime sessions');
+      throw new Error(
+        'The selected provider does not support realtime sessions'
+      );
     }
     return this.ai.createRealtimeSessionToken(request, options);
   }
@@ -473,7 +475,9 @@ export class AxAI<TModelKey = string>
     options?: Readonly<AxAIServiceOptions>
   ): Promise<AxRealtimeSession> {
     if (!(this.ai instanceof AxAIGoogleGemini)) {
-      throw new Error('The selected provider does not support realtime sessions');
+      throw new Error(
+        'The selected provider does not support realtime sessions'
+      );
     }
     return this.ai.openRealtimeSession(request, options);
   }
