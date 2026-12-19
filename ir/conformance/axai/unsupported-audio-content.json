@@ -1,6 +1,7 @@
 {
   "name": "unsupported-audio-content",
   "kind": "ai_error",
+  "model": "gpt-audio-1.5",
   "request": {
     "chat_prompt": [
       {

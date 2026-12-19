@@ -1,0 +1,25 @@
+{
+  "expected_error_contains": "maxTokens cannot exceed 65536",
+  "expected_transport_request_count": 0,
+  "kind": "ai_chat",
+  "model": "gemini-helium",
+  "name": "gemini-helium-vertex-max-output-error",
+  "options": {},
+  "provider": "google-gemini",
+  "request": {
+    "chat_prompt": [
+      {
+        "content": "Hello Helium.",
+        "role": "user"
+      }
+    ],
+    "model_config": {
+      "maxTokens": 65537,
+      "stream": false
+    }
+  },
+  "service_options": {
+    "projectId": "demo-project",
+    "region": "global"
+  }
+}

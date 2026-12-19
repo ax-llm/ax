@@ -1,0 +1,61 @@
+{
+  "expected_output": [
+    {
+      "model_usage": null,
+      "remote_id": "mistral-stream",
+      "results": [
+        {
+          "content": "",
+          "finish_reason": null,
+          "function_calls": [],
+          "id": "0",
+          "index": 0,
+          "thought": "reason",
+          "thought_blocks": [
+            {
+              "data": "{\"signature\":\"sig\",\"thinking\":[{\"text\":\"reason\",\"type\":\"text\"}],\"type\":\"thinking\"}",
+              "encrypted": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "model_usage": null,
+      "remote_id": "mistral-stream",
+      "results": [
+        {
+          "content": "ok",
+          "finish_reason": "stop",
+          "function_calls": [],
+          "id": "0",
+          "index": 0
+        }
+      ]
+    }
+  ],
+  "kind": "ai_stream",
+  "model": "mistral-large-4-0",
+  "name": "mistral-stream-reasoning-chunks",
+  "options": {
+    "stream": true
+  },
+  "provider": "mistral",
+  "request": {
+    "chat_prompt": [
+      {
+        "content": "think",
+        "role": "user"
+      }
+    ],
+    "model_config": {
+      "thinkingTokenBudget": "high"
+    }
+  },
+  "transport_responses": [
+    {
+      "body": "data: {\"id\":\"mistral-stream\",\"choices\":[{\"index\":0,\"delta\":{\"content\":[{\"signature\":\"sig\",\"thinking\":[{\"text\":\"reason\",\"type\":\"text\"}],\"type\":\"thinking\"}]},\"finish_reason\":null}]}\n\ndata: {\"id\":\"mistral-stream\",\"choices\":[{\"index\":0,\"delta\":{\"content\":[{\"type\":\"text\",\"text\":\"ok\"}]},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n",
+      "status": 200
+    }
+  ]
+}

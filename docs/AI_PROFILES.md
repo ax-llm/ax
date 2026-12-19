@@ -40,6 +40,29 @@ const fireworks = axGetAIProfile('fireworks');
 See the generated [deployment profile matrix](./AI_PROFILES_MATRIX.md) for all
 profiles and their official source links.
 
+## Current Model Catalog
+
+The December 2026 catalog includes the following additions and refreshed model
+IDs. Select a model with `config.model`. Dynamic gateway profiles continue to
+accept IDs from their own hosted catalogs.
+
+| Provider | Current model IDs |
+| --- | --- |
+| OpenAI | `gpt-6.1-terra`, `gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.3-astra` |
+| Anthropic | `claude-fable-5-2` |
+| Google Gemini | `gemini-4-carbon`, `gemini-4-neon`, `gemini-helium`, `gemini-4-hydrogen` |
+| DeepSeek | `deepseek-flash` (V4.1 Flash with vision), `deepseek-v4-pro` |
+| Mistral | `mistral-5-nano`, `mistral-5-flash` (public preview), `mistral-large-4-0`, `mistral-small-2603`, `zai-glm-5-4` |
+| Cohere | `command-a-plus-05-2026`, `command-a-reasoning-08-2025`, `command-a-vision-07-2025`, `command-a-translate-08-2025`, `command-r7b-12-2024`, `embed-v4.0` |
+| Meta | `muse-wonder-1.0`, `muse-ember-1.1`, `muse-ember-1.0` |
+| AWS Bedrock | `global.amazon.ergo-1.0`, `us.amazon.ergo-1.0`, `global.xai.grok-4.7`, `us.xai.grok-4.7` |
+| xAI | `grok-4.7` |
+| Reka | `reka-flash-3` |
+
+The built-in catalog includes model-specific context limits, reasoning,
+modalities, service tiers, and pricing where published. Use `axGetSupportedAIModels()`
+to populate model selectors from the same metadata.
+
 ## OpenAI And OpenAI-Compatible Endpoints
 
 `openai` means the official OpenAI Chat Completions deployment and carries
@@ -57,6 +80,36 @@ const custom = ai({
 
 Unknown profile names fail with the known profile IDs instead of silently
 falling back to the compatibility profile.
+
+## Amazon Bedrock, xAI and Reka
+
+Use `amazon-bedrock` for Chat Completions or `amazon-bedrock-responses` for
+Responses with Bedrock Runtime's `/openai/v1` endpoint and a Bedrock bearer
+token. Both profiles include Amazon Ergo 1.0 and Grok 4.7 regional and global
+inference profile IDs, with model-specific reasoning and tier rules. The HTTP
+profiles require no AWS SDK dependency. The native Bedrock Converse integration
+remains available for models and credentials that use that API.
+
+```ts
+const bedrock = ai({
+  name: 'amazon-bedrock-responses',
+  apiURL: 'https://bedrock-runtime.us-west-2.amazonaws.com/openai/v1',
+  apiKey: process.env.AWS_BEARER_TOKEN_BEDROCK,
+  config: { model: 'global.amazon.ergo-1.0' },
+});
+
+const grok = ai({
+  name: 'grok',
+  apiKey: process.env.XAI_API_KEY,
+  config: { model: 'grok-4.7' },
+});
+```
+
+Ax routes current Grok text models through `grok-responses` and requests
+encrypted reasoning for stateless multi-turn chats. Use `grok-chat` to explicitly
+select Chat Completions, including the legacy search parameters. Reka uses its
+existing `reka` profile, with native structured output and reasoning support for
+`reka-flash-3` and model-specific capabilities for its hosted catalog.
 
 ## Meta Model API
 
@@ -180,7 +233,7 @@ models and maps it to the strongest effort documented by that deployment:
 | Profile | Verified model rule | Logical `max` wire value | Explicit `none` |
 |---|---|---|---|
 | `deepseek`, `together`, `fireworks`, `openrouter` | Deployment-specific DeepSeek rules | Deployment-specific | Supported only where documented |
-| `grok` | Grok 4.6 / 4.5 / 4.3 | `xhigh` / `high` / `high` | Rejected for 4.6 and 4.5 |
+| `grok`, `grok-chat`, `grok-responses` | Grok 4.7 / 4.6 / 4.5 / 4.3 | `xhigh` / `xhigh` / `high` / `high` | Rejected for 4.7, 4.6 and 4.5 |
 | `groq` | GPT-OSS 20B/120B; Qwen 3.6 27B | `high`; `default` (reasoning enabled) | Rejected for GPT-OSS; supported for Qwen |
 | `cerebras` | GPT-OSS 120B; Gemma 4 31B | `high` | Rejected for GPT-OSS; supported for Gemma |
 | `deepinfra` | DeepSeek R1 family | `high` | Supported |

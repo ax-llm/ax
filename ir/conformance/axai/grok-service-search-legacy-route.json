@@ -1,0 +1,80 @@
+{
+  "expected_output": {
+    "model_usage": {
+      "ai": "grok",
+      "model": "grok-4.7",
+      "tokens": {
+        "completion_tokens": 2,
+        "prompt_tokens": 1,
+        "total_tokens": 3
+      }
+    },
+    "remote_id": "grok-search-response",
+    "results": [
+      {
+        "content": "ok",
+        "finish_reason": "stop",
+        "function_calls": [],
+        "id": "0",
+        "index": 0
+      }
+    ]
+  },
+  "expected_transport_json_absent": ["input", "store"],
+  "expected_transport_request": {
+    "json": {
+      "reasoning_effort": "xhigh",
+      "search_parameters": {
+        "return_citations": true
+      }
+    },
+    "method": "POST",
+    "url": "https://api.x.ai/v1/chat/completions"
+  },
+  "kind": "ai_chat",
+  "model": "grok-4.7",
+  "name": "grok-service-search-legacy-route",
+  "provider": "grok",
+  "request": {
+    "chat_prompt": [
+      {
+        "content": "news",
+        "role": "user"
+      }
+    ],
+    "model_config": {
+      "stream": false
+    }
+  },
+  "service_options": {
+    "searchParameters": {
+      "returnCitations": true
+    }
+  },
+  "transport_responses": [
+    {
+      "json": {
+        "choices": [
+          {
+            "finish_reason": "stop",
+            "index": 0,
+            "message": {
+              "content": "ok",
+              "refusal": null,
+              "role": "assistant"
+            }
+          }
+        ],
+        "id": "grok-search-response",
+        "model": "grok-4.7",
+        "object": "chat.completion",
+        "usage": {
+          "completion_tokens": 2,
+          "prompt_tokens": 1,
+          "total_tokens": 3
+        }
+      },
+      "status": 200
+    }
+  ]
+}

@@ -197,6 +197,7 @@ const CLAUDE_OPUS_5 = familyPattern('claude-opus-5');
 const CLAUDE_OPUS_5_5 = versionPattern('claude-opus-5-5');
 const CLAUDE_FABLE_5 = familyPattern('claude-fable-5');
 const CLAUDE_FABLE_5_1 = versionPattern('claude-fable-5-1');
+const CLAUDE_FABLE_5_2 = versionPattern('claude-fable-5-2');
 const CLAUDE_SONNET_5 = familyPattern('claude-sonnet-5');
 const CLAUDE_SONNET_5_5 = versionPattern('claude-sonnet-5-5');
 const CLAUDE_HAIKU_5_5 = versionPattern('claude-haiku-5-5');
@@ -241,7 +242,8 @@ const rejectsTemperatureWithTopP = (model: string): boolean =>
 const isThinkingAlwaysOn = (model: string): boolean =>
   CLAUDE_OPUS_5_5.test(model) ||
   CLAUDE_FABLE_5.test(model) ||
-  CLAUDE_FABLE_5_1.test(model);
+  CLAUDE_FABLE_5_1.test(model) ||
+  CLAUDE_FABLE_5_2.test(model);
 
 /**
  * Models that think when `thinking` is omitted, so turning thinking off has to
@@ -382,7 +384,8 @@ const anthropicSampling = ({
 const rejectsForcedToolChoice = (model: string): boolean =>
   CLAUDE_OPUS_5_5.test(model) ||
   CLAUDE_SONNET_5_5.test(model) ||
-  CLAUDE_FABLE_5_1.test(model);
+  CLAUDE_FABLE_5_1.test(model) ||
+  CLAUDE_FABLE_5_2.test(model);
 
 /**
  * Models that keep a later `system` entry in place in the messages array
@@ -395,7 +398,8 @@ const keepsMidConversationSystem = (model: string): boolean =>
   CLAUDE_SONNET_5_5.test(model) ||
   CLAUDE_HAIKU_5_5.test(model) ||
   CLAUDE_FABLE_5.test(model) ||
-  CLAUDE_FABLE_5_1.test(model);
+  CLAUDE_FABLE_5_1.test(model) ||
+  CLAUDE_FABLE_5_2.test(model);
 
 const cleanSchemaForAnthropic = (schema: any): any => {
   if (!schema || typeof schema !== 'object') {
@@ -499,7 +503,7 @@ const cleanSchemaForAnthropic = (schema: any): any => {
 
 export const axAIAnthropicDefaultConfig = (): AxAIAnthropicConfig =>
   structuredClone({
-    model: AxAIAnthropicModel.Claude5Sonnet,
+    model: AxAIAnthropicModel.Claude55Haiku,
     maxTokens: 40000, // Ensure maxTokens is higher than highest thinking budget
     thinkingTokenBudgetLevels: {
       minimal: 1024,
@@ -520,7 +524,7 @@ export const axAIAnthropicDefaultConfig = (): AxAIAnthropicConfig =>
 
 export const axAIAnthropicVertexDefaultConfig = (): AxAIAnthropicConfig =>
   structuredClone({
-    model: AxAIAnthropicVertexModel.Claude5Sonnet,
+    model: AxAIAnthropicVertexModel.Claude55Haiku,
     maxTokens: 40000, // Ensure maxTokens is higher than highest thinking budget
     thinkingTokenBudgetLevels: {
       minimal: 1024,

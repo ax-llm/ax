@@ -12,6 +12,7 @@ type CapturedBody = {
   thinking?: { type?: string };
   tools?: unknown[];
   tool_choice?: unknown;
+  messages?: { content?: unknown }[];
 };
 
 const okResponse = {
@@ -68,6 +69,49 @@ describe('deepseek profile model defaults', () => {
     expect(axGetAIProfile('deepseek').defaultModel).toBe(
       AxAIDeepSeekModel.DeepSeekFlash
     );
+  });
+
+  it.each([
+    AxAIDeepSeekModel.DeepSeekFlash,
+    AxAIDeepSeekModel.DeepSeekV4Flash,
+    AxAIDeepSeekModel.DeepSeekV4FlashVisionExp,
+  ])('advertises vision support for %s', (model) => {
+    const ai = new AxAIOpenAIProfile({ name: 'deepseek', apiKey: 'key' });
+    expect(ai.getFeatures(model).media.images.supported).toBe(true);
+    expect(
+      ai.getFeatures(AxAIDeepSeekModel.DeepSeekV4Pro).media.images.supported
+    ).toBe(false);
+  });
+
+  it('sends a multimodal prompt to DeepSeek Flash', async () => {
+    const capture: { lastBody?: CapturedBody } = {};
+    const ai = new AxAIOpenAIProfile({
+      name: 'deepseek',
+      apiKey: 'key',
+      options: { fetch: createMockFetch(capture) },
+    });
+    await ai.chat(
+      {
+        chatPrompt: [
+          {
+            role: 'user',
+            content: [
+              { type: 'text', text: 'Describe the image' },
+              { type: 'image', mimeType: 'image/png', image: 'aW1hZ2U=' },
+            ],
+          },
+        ],
+      },
+      { stream: false }
+    );
+    expect(capture.lastBody?.model).toBe(AxAIDeepSeekModel.DeepSeekFlash);
+    expect(capture.lastBody?.messages?.[0]?.content).toEqual([
+      { type: 'text', text: 'Describe the image' },
+      {
+        type: 'image_url',
+        image_url: { url: 'data:image/png;base64,aW1hZ2U=', detail: 'auto' },
+      },
+    ]);
   });
 
   it('sends Flash with maximum thinking by default', async () => {

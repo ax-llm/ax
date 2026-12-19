@@ -1,0 +1,21 @@
+{
+  "base_url": "https://bedrock-mantle.us-west-2.api.aws/openai/v1",
+  "expected_error_contains": "does not support disabling reasoning",
+  "expected_transport_request_count": 0,
+  "kind": "ai_chat",
+  "model": "openai.gpt-6.2-astra",
+  "name": "bedrock-gpt-6-2-astra-responses-none-rejected",
+  "provider": "openai-responses",
+  "request": {
+    "chat_prompt": [
+      {
+        "content": "Look up record 7",
+        "role": "user"
+      }
+    ],
+    "model_config": {
+      "stream": false,
+      "thinkingTokenBudget": "none"
+    }
+  }
+}

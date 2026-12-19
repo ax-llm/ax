@@ -1,0 +1,75 @@
+{
+  "base_url": "https://bedrock-mantle.us-west-2.api.aws/openai/v1",
+  "expected_output": {
+    "model_usage": {
+      "ai": "amazon-bedrock",
+      "model": "openai.gpt-6.2-astra",
+      "tokens": {
+        "completion_tokens": 2,
+        "prompt_tokens": 1,
+        "total_tokens": 3
+      }
+    },
+    "remote_id": "chat_bedrock",
+    "results": [
+      {
+        "content": "ok",
+        "finish_reason": "stop",
+        "function_calls": [],
+        "id": "0",
+        "index": 0
+      }
+    ]
+  },
+  "expected_transport_json_absent": ["temperature", "top_p"],
+  "expected_transport_request": {
+    "json": {
+      "model": "openai.gpt-6.2-astra",
+      "reasoning_effort": "high"
+    },
+    "method": "POST",
+    "url": "https://bedrock-mantle.us-west-2.api.aws/openai/v1/chat/completions"
+  },
+  "kind": "ai_chat",
+  "model": "openai.gpt-6.2-astra",
+  "name": "bedrock-gpt-6-2-astra-chat",
+  "provider": "amazon-bedrock",
+  "request": {
+    "chat_prompt": [
+      {
+        "content": "Look up record 7",
+        "role": "user"
+      }
+    ],
+    "model_config": {
+      "stream": false,
+      "thinkingTokenBudget": "high"
+    }
+  },
+  "transport_responses": [
+    {
+      "json": {
+        "choices": [
+          {
+            "finish_reason": "stop",
+            "index": 0,
+            "message": {
+              "content": "ok",
+              "refusal": null,
+              "role": "assistant"
+            }
+          }
+        ],
+        "id": "chat_bedrock",
+        "model": "openai.gpt-6.2-astra",
+        "object": "chat.completion",
+        "usage": {
+          "completion_tokens": 2,
+          "prompt_tokens": 1,
+          "total_tokens": 3
+        }
+      },
+      "status": 200
+    }
+  ]
+}

@@ -4,6 +4,8 @@
 export enum AxAIDeepSeekModel {
   /** DeepSeek's current Flash model (DeepSeek-V4.1-Flash). Accepts text and images. */
   DeepSeekFlash = 'deepseek-flash',
+  /** @deprecated Use DeepSeekFlash. */
+  DeepSeekV4FlashVisionExp = 'deepseek-v4-flash-vision-exp',
   DeepSeekV4Pro = 'deepseek-v4-pro',
   /**
    * @deprecated Use DeepSeekFlash. DeepSeek retired V4-Flash on 2026-09-10; this

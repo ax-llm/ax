@@ -60,6 +60,10 @@ export enum AxAIOpenAIModel {
   GPT6Sol = 'gpt-6-sol',
   GPT6Luna = 'gpt-6-luna',
   GPT61Sol = 'gpt-6.1-sol',
+  GPT61Terra = 'gpt-6.1-terra',
+  GPT62Sol = 'gpt-6.2-sol',
+  GPT62Astra = 'gpt-6.2-astra',
+  GPT63Astra = 'gpt-6.3-astra',
   // Reasoning models
   O1 = 'o1',
   O1Mini = 'o1-mini',

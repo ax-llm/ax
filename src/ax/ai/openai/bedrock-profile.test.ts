@@ -8,6 +8,8 @@ const models = [
   'openai.gpt-6-luna',
   'global.openai.gpt-6-astra',
   'us.openai.gpt-6.1-sol',
+  'us.openai.gpt-6.2-sol',
+  'global.openai.gpt-6.2-astra',
   'us.openai.gpt-5.6-sol',
 ] as const;
 const tool = { name: 'lookup', description: 'Look up a record' };
@@ -111,7 +113,12 @@ describe('Bedrock OpenAI deployment model rules (#679)', () => {
     }
   );
 
-  it.each(['global.openai.gpt-6-astra', 'us.openai.gpt-6.1-sol'])(
+  it.each([
+    'global.openai.gpt-6-astra',
+    'us.openai.gpt-6.1-sol',
+    'us.openai.gpt-6.2-sol',
+    'openai.gpt-6.2-astra',
+  ])(
     'rejects function tools and disabled reasoning for %s before transport',
     async (model) => {
       const { provider, fetch } = setup(model);
@@ -122,6 +129,20 @@ describe('Bedrock OpenAI deployment model rules (#679)', () => {
         provider.chat({ chatPrompt }, { thinkingTokenBudget: 'none' })
       ).rejects.toThrow(/does not support disabling reasoning/);
       expect(fetch).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each(['us.openai.gpt-6.2-sol', 'global.openai.gpt-6.2-astra'])(
+    'omits default sampling parameters for plain Chat Completions on %s',
+    async (model) => {
+      const { provider, fetch, payload } = setup(model);
+      await provider.chat({ chatPrompt });
+      expect(String(fetch.mock.calls[0]?.[0])).toBe(
+        `${apiURL}/chat/completions`
+      );
+      expect(payload()).toMatchObject({ model });
+      expect(payload()).not.toHaveProperty('temperature');
+      expect(payload()).not.toHaveProperty('reasoning_effort');
     }
   );
 

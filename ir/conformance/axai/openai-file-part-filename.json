@@ -22,6 +22,7 @@
     }
   },
   "kind": "ai_chat",
+  "model": "gpt-5.4-mini",
   "name": "openai-file-part-filename",
   "provider": "openai",
   "request": {

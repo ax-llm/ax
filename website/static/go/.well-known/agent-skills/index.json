@@ -6,14 +6,14 @@
       "type": "archive",
       "description": "Use when writing Go code with `github.com/ax-llm/ax/packages/go` for using the generated Ax package, factory functions, package docs, examples, and API reference.",
       "url": "ax-go-llm/skill.tar.gz",
-      "digest": "sha256:9d73e9316f43d26d8bb1c6919a21fdb3e897aee2d2e63c30a058d28ddfbde285"
+      "digest": "sha256:2ca6a7beafac377ca6ddc4823e709c2ab127cc9d6c653841a005c72da6e40914"
     },
     {
       "name": "ax-go-ai",
       "type": "skill-md",
       "description": "Use when writing Go code with `github.com/ax-llm/ax/packages/go` for named deployment profiles, generic provider clients, model selection, OpenAI-compatible calls, Responses, Gemini, Anthropic, routers, and balancers.",
       "url": "ax-go-ai/SKILL.md",
-      "digest": "sha256:32dedcd5dde0d1fd6543a668ee404afd65b8e441f0a84eff8035d4892d824c06"
+      "digest": "sha256:9d51de22c18988713af3d2717e7d0c4c21606fa4e5270de629f221e6470ec5e7"
     },
     {
       "name": "ax-go-typesafe",

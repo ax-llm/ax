@@ -1,6 +1,7 @@
 {
   "name": "simple-chat",
   "kind": "ai_chat",
+  "model": "gpt-5.4-mini",
   "request": {
     "chat_prompt": [
       {

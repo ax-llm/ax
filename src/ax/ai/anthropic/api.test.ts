@@ -1749,12 +1749,12 @@ describe('AxAIAnthropic Claude 5.x models', () => {
     return capture.lastBody;
   };
 
-  it('uses Sonnet 5 as the default model', () => {
+  it('uses Haiku 5.5 as the default model', () => {
     expect(axAIAnthropicDefaultConfig().model).toBe(
-      AxAIAnthropicModel.Claude5Sonnet
+      AxAIAnthropicModel.Claude55Haiku
     );
     expect(axAIAnthropicVertexDefaultConfig().model).toBe(
-      AxAIAnthropicVertexModel.Claude5Sonnet
+      AxAIAnthropicVertexModel.Claude55Haiku
     );
   });
 
@@ -1762,6 +1762,7 @@ describe('AxAIAnthropic Claude 5.x models', () => {
     AxAIAnthropicModel.Claude55Opus,
     AxAIAnthropicModel.Claude55Sonnet,
     AxAIAnthropicModel.Claude51Fable,
+    AxAIAnthropicModel.Claude52Fable,
     AxAIAnthropicModel.Claude5Opus,
     AxAIAnthropicModel.Claude5Fable,
   ])(

@@ -1,7 +1,7 @@
 {
   "expected_output": {
     "baseUrl": "https://api.reka.ai/v1",
-    "defaultModel": "reka-core",
+    "defaultModel": "reka-edge-2603",
     "id": "reka",
     "name": "Reka",
     "operations": {

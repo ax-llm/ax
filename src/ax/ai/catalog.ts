@@ -1,6 +1,7 @@
 import { axModelInfoAnthropic } from './anthropic/info.js';
 import { AxAIAnthropicModel } from './anthropic/types.js';
 import { axModelInfoBaseten } from './baseten/info.js';
+import { axModelInfoBedrock } from './bedrock/info.js';
 // axir-nonportable:start chrome-ai
 import { axModelInfoChromeAI } from './chrome-ai/info.js';
 import { AxAIChromeAIModel } from './chrome-ai/types.js';
@@ -143,7 +144,7 @@ type AxAIModelCatalogProviderDefinition = Omit<
 const axKnownModelCatalogProviderDefinitions = {
   openai: {
     displayName: 'OpenAI',
-    defaultModel: AxAIOpenAIModel.GPT54Mini,
+    defaultModel: AxAIOpenAIModel.GPT6Luna,
     defaultEmbedModel: AxAIOpenAIEmbedModel.TextEmbedding3Small,
     isDynamic: false,
     modelInfo: axModelInfoOpenAI,
@@ -162,7 +163,7 @@ const axKnownModelCatalogProviderDefinitions = {
   },
   'openai-responses': {
     displayName: 'OpenAI Responses',
-    defaultModel: AxAIOpenAIResponsesModel.GPT4O,
+    defaultModel: AxAIOpenAIResponsesModel.GPT6Luna,
     defaultEmbedModel: AxAIOpenAIEmbedModel.TextEmbeddingAda002,
     isDynamic: false,
     modelInfo: axModelInfoOpenAIResponses,
@@ -172,9 +173,19 @@ const axKnownModelCatalogProviderDefinitions = {
     isDynamic: true,
     modelInfo: [],
   },
+  'amazon-bedrock': {
+    displayName: 'Amazon Bedrock',
+    isDynamic: true,
+    modelInfo: axModelInfoBedrock,
+  },
+  'amazon-bedrock-responses': {
+    displayName: 'Amazon Bedrock Responses',
+    isDynamic: true,
+    modelInfo: axModelInfoBedrock,
+  },
   anthropic: {
     displayName: 'Anthropic',
-    defaultModel: AxAIAnthropicModel.Claude5Sonnet,
+    defaultModel: AxAIAnthropicModel.Claude55Haiku,
     isDynamic: false,
     modelInfo: axModelInfoAnthropic,
   },
@@ -185,14 +196,14 @@ const axKnownModelCatalogProviderDefinitions = {
   },
   'google-gemini': {
     displayName: 'Google Gemini',
-    defaultModel: AxAIGoogleGeminiModel.Gemini36Flash,
+    defaultModel: AxAIGoogleGeminiModel.Gemini38Flash,
     defaultEmbedModel: AxAIGoogleGeminiEmbedModel.GeminiEmbedding2,
     isDynamic: false,
     modelInfo: axModelInfoGoogleGemini,
   },
   cohere: {
     displayName: 'Cohere',
-    defaultModel: AxAICohereModel.CommandRPlus,
+    defaultModel: AxAICohereModel.CommandA,
     isDynamic: false,
     modelInfo: axModelInfoCohere,
   },
@@ -234,15 +245,29 @@ const axKnownModelCatalogProviderDefinitions = {
   },
   reka: {
     displayName: 'Reka',
-    defaultModel: AxAIRekaModel.RekaCore,
-    isDynamic: false,
+    defaultModel: AxAIRekaModel.RekaEdge2603,
+    isDynamic: true,
     modelInfo: axModelInfoReka,
   },
   grok: {
     displayName: 'xAI Grok',
-    defaultModel: AxAIGrokModel.Grok46,
+    defaultModel: AxAIGrokModel.Grok47,
     isDynamic: false,
     modelInfo: axModelInfoGrok,
+  },
+  'grok-chat': {
+    displayName: 'xAI Grok Chat Completions',
+    defaultModel: AxAIGrokModel.Grok47,
+    isDynamic: false,
+    modelInfo: axModelInfoGrok,
+  },
+  'grok-responses': {
+    displayName: 'xAI Grok Responses',
+    defaultModel: AxAIGrokModel.Grok47,
+    isDynamic: true,
+    modelInfo: axModelInfoGrok.filter((model) =>
+      /^grok-4\.[3567]$/.test(model.name)
+    ),
   },
   // axir-nonportable:start webllm
   webllm: {
@@ -348,8 +373,14 @@ const axServiceTiersFor = (
     return [...model.supported.serviceTiers];
   }
 
+  const routedProfile =
+    provider === 'grok' &&
+    axProfileModelRule(axGetAIProfile('grok-responses'), model.name)
+      ? 'grok-responses'
+      : provider;
   return [
-    ...(axResolveAIProfileFeatures(provider, model.name).serviceTiers ?? []),
+    ...(axResolveAIProfileFeatures(routedProfile, model.name).serviceTiers ??
+      []),
   ];
 };
 
@@ -358,12 +389,17 @@ const axProviderCapabilities = (
   defaultModel: string | undefined
 ): AxAIModelCatalogProviderCapabilities => {
   const model = defaultModel ?? profile.defaultModel ?? '';
-  const features = axResolveAIProfileFeatures(profile.id, model);
+  const routedProfile =
+    profile.id === 'grok' &&
+    axProfileModelRule(axGetAIProfile('grok-responses'), model)
+      ? axGetAIProfile('grok-responses')
+      : profile;
+  const features = axResolveAIProfileFeatures(routedProfile.id, model);
 
   return {
     thinking: features.thinking,
     thinkingLevels: axThinkingLevelsFor(
-      profile,
+      routedProfile,
       model,
       features.hasThinkingBudget ?? false
     ),

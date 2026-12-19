@@ -40,6 +40,15 @@ Profile-only branded classes were removed in the major-version migration. Use
 Mistral, Reka, and Grok. Retained low-level classes represent genuine
 transports/runtimes only; legacy model enum and catalog exports remain usable.
 
+For Amazon Ergo 1.0 or hosted Grok 4.7, use `amazon-bedrock` (Chat Completions)
+or `amazon-bedrock-responses` with a regional Bedrock `/openai/v1` API URL and
+`AWS_BEARER_TOKEN_BEDROCK`. Example model IDs are `global.amazon.ergo-1.0` and
+`global.xai.grok-4.7`. These HTTP profiles work without the AWS SDK.
+For direct xAI, Ax automatically routes current text models such as
+`grok-4.7` to `grok-responses` with encrypted reasoning replay; use `grok-chat`
+for the legacy Chat Completions protocol. Reka uses the `reka` profile, including
+`reka-flash-3` for reasoning and native structured output.
+
 For Amazon Bedrock's OpenAI Chat Completions deployment profile, verified GPT-6
 Sol/Luna, GPT-6 Astra, GPT-6.1 Sol, and GPT-5.6 Sol IDs (including geographic
 prefixes) support native JSON Schema and mapped thinking budgets. These models
@@ -200,6 +209,13 @@ await gemini.chat({ model: 'tiny', chatPrompt: [{ role: 'user', content: 'Hi' }]
 `modelConfig`.
 
 ## Model Catalog
+
+Current model choices include GPT-6.3 Astra and GPT-6.1 Terra, Claude Fable 5.2,
+Gemini 4 Carbon and Neon, Gemini Helium, DeepSeek Flash, Mistral 5 Nano and
+Flash (public preview), Mistral Large 4 and Small 4, Cohere Command A Plus and
+Embed v4, Meta Muse Wonder and Ember, Amazon Ergo 1.0, Grok 4.7, and Reka Flash 3.
+Use the provider model enums or catalog helpers to obtain exact IDs and metadata.
+
 
 ```typescript
 import { axGetSupportedAIModels } from '@ax-llm/ax';

@@ -2,6 +2,7 @@
   "expected_error_contains": "OpenAI audio chat input supports only wav and mp3 audio, received unknown format",
   "kind": "ai_error",
   "method": "chat",
+  "model": "gpt-audio-1.5",
   "name": "openai-audio-part-unknown-format",
   "provider": "openai",
   "request": {

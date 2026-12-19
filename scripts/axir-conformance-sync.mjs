@@ -158,10 +158,16 @@ export function buildProviderModelIndex(catalog) {
           .filter((flag) => model.supported?.[flag] === true)
           .map((flag) => [flag, true])
       );
+      if (model.supported?.serviceTiers) {
+        supported.serviceTiers = model.supported.serviceTiers;
+      }
       return {
         name: model.name,
         ...(model.aliases?.length ? { aliases: model.aliases } : {}),
         ...(model.isExpensive ? { isExpensive: true } : {}),
+        ...(model.audio?.input !== undefined
+          ? { audio: { input: model.audio.input } }
+          : {}),
         ...(Object.keys(notSupported).length > 0 ? { notSupported } : {}),
         ...(Object.keys(supported).length > 0 ? { supported } : {}),
       };

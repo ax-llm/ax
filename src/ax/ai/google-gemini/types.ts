@@ -4,6 +4,7 @@ export enum AxAIGoogleGeminiModel {
   Gemini4Hydrogen = 'gemini-4-hydrogen',
   Gemini4Neon = 'gemini-4-neon',
   Gemini4Carbon = 'gemini-4-carbon',
+  GeminiHelium = 'gemini-helium',
   /** @deprecated Use Gemini4Carbon. Google routes existing Developer API projects to Carbon. */
   Gemini4Argon = 'gemini-4-argon',
   Gemini38Flash = 'gemini-3.8-flash',

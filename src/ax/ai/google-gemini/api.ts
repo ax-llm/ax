@@ -24,6 +24,7 @@ const gemini4ModelSettings = new Map([
   ['gemini-4-neon', { xhigh: true, vertexSyncMax: 65_536 }],
   ['gemini-4-carbon', { xhigh: false, vertexSyncMax: 32_768 }],
   ['gemini-4-argon', { xhigh: false, vertexSyncMax: 32_768 }],
+  ['gemini-helium', { xhigh: true, vertexSyncMax: 65_536 }],
 ]);
 
 const getGemini4ModelSettings = (model: string) =>
@@ -287,7 +288,9 @@ const clampGeminiThinkingLevel = (
       : requestedLevel;
   switch (family) {
     case 'gemini-4':
-      return level === 'minimal' ? 'low' : level;
+      return level === 'minimal' && model.toLowerCase() !== 'gemini-helium'
+        ? 'low'
+        : level;
     case 'image':
       return level === 'minimal' || level === 'low' ? 'minimal' : 'high';
     case 'legacy-pro':
@@ -608,7 +611,7 @@ const safetySettings: AxAIGoogleGeminiSafetySettings = [
  */
 export const axAIGoogleGeminiDefaultConfig = (): AxAIGoogleGeminiConfig =>
   structuredClone<AxAIGoogleGeminiConfig>({
-    model: AxAIGoogleGeminiModel.Gemini36Flash,
+    model: AxAIGoogleGeminiModel.Gemini38Flash,
     embedModel: AxAIGoogleGeminiEmbedModel.TextEmbedding005,
     safetySettings,
     thinkingTokenBudgetLevels: {
@@ -633,7 +636,7 @@ export const axAIGoogleGeminiDefaultConfig = (): AxAIGoogleGeminiConfig =>
 export const axAIGoogleGeminiDefaultCreativeConfig =
   (): AxAIGoogleGeminiConfig =>
     structuredClone<AxAIGoogleGeminiConfig>({
-      model: AxAIGoogleGeminiModel.Gemini36Flash,
+      model: AxAIGoogleGeminiModel.Gemini38Flash,
       embedModel: AxAIGoogleGeminiEmbedModel.TextEmbedding005,
       safetySettings,
       thinkingTokenBudgetLevels: {

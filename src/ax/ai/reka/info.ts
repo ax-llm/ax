@@ -6,6 +6,20 @@ import { AxAIRekaModel } from './types.js';
  */
 export const axModelInfoReka: AxModelInfo[] = [
   {
+    name: AxAIRekaModel.RekaFlash3,
+    contextWindow: 65_536,
+    supported: { structuredOutputs: true, showThoughts: true },
+    modalities: { input: ['text'], output: ['text'] },
+  },
+  {
+    name: AxAIRekaModel.RekaEdge2603,
+    currency: 'usd',
+    promptTokenCostPer1M: 0.1,
+    completionTokenCostPer1M: 0.1,
+    contextWindow: 16_384,
+    maxTokens: 16_384,
+  },
+  {
     name: AxAIRekaModel.RekaCore,
     currency: 'usd',
     promptTokenCostPer1M: 3,

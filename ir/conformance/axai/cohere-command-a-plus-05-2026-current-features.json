@@ -1,0 +1,22 @@
+{
+  "expected_output": {
+    "functions": true,
+    "has_show_thoughts": true,
+    "has_thinking_budget": true,
+    "media": {
+      "audio": {
+        "supported": false
+      },
+      "images": {
+        "supported": true
+      }
+    },
+    "service_tiers": [],
+    "structured_outputs": true,
+    "thinking": true
+  },
+  "kind": "ai_provider_features",
+  "model": "command-a-plus-05-2026",
+  "name": "cohere-command-a-plus-05-2026-current-features",
+  "provider": "cohere"
+}

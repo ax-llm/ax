@@ -60,6 +60,43 @@ client = ai(provider options)
 result = program.forward(client, inputs)
 ```
 
+These hosted profiles select a chat model when you omit it.
+
+| Provider | Default chat model |
+| --- | --- |
+| OpenAI and OpenAI Responses | `gpt-6-luna` |
+| Anthropic | `claude-haiku-5-5` |
+| Google Gemini | `gemini-3.8-flash` |
+| DeepSeek and DeepSeek Responses | `deepseek-flash` |
+| Cohere | `command-a-03-2025` |
+| Grok | `grok-4.7` |
+| Reka | `reka-edge-2603` |
+
+Ax routes OpenAI's Luna requests through Responses so function tools work
+with reasoning enabled. Set a model explicitly to pin it for your application.
+
+### December 2026 model catalog
+
+Pin a model with `config.model`. The latest catalog additions and refreshed IDs
+include the following models.
+
+| Provider | Current model IDs |
+| --- | --- |
+| OpenAI | `gpt-6.1-terra`, `gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.3-astra` |
+| Anthropic | `claude-fable-5-2` |
+| Google Gemini | `gemini-4-carbon`, `gemini-4-neon`, `gemini-helium`, `gemini-4-hydrogen` |
+| DeepSeek | `deepseek-flash` (V4.1 Flash with vision), `deepseek-v4-pro` |
+| Mistral | `mistral-5-nano`, `mistral-5-flash` (public preview), `mistral-large-4-0`, `mistral-small-2603`, `zai-glm-5-4` |
+| Cohere | `command-a-plus-05-2026`, `command-a-reasoning-08-2025`, `command-a-vision-07-2025`, `command-a-translate-08-2025`, `command-r7b-12-2024`, `embed-v4.0` |
+| Meta | `muse-wonder-1.0`, `muse-ember-1.1`, `muse-ember-1.0` |
+| AWS Bedrock | `global.amazon.ergo-1.0`, `us.amazon.ergo-1.0`, `global.xai.grok-4.7`, `us.xai.grok-4.7` |
+| xAI | `grok-4.7` |
+| Reka | `reka-flash-3` |
+
+Provider model selectors expose verified capabilities, service tiers, context
+limits, and published pricing from the catalog. Dynamic gateway profiles accept
+model IDs available on their respective deployments.
+
 ## Common Patterns
 
 Chrome Built-in AI (`chrome-ai`) is **TypeScript/JavaScript only** and requires
@@ -204,6 +241,31 @@ has runnable examples for configurable boolean conversion, native criteria/scori
 and an explicit hybrid flow that passes decisions to a second Ax program for prose.
 The generated language APIs use native typed maps, records, or enums for answers;
 TypeScript additionally infers literal question names and Choice-label unions.
+
+### Amazon Ergo and Grok on Bedrock
+
+The `amazon-bedrock` and `amazon-bedrock-responses` profiles support Bedrock's
+OpenAI-compatible HTTP APIs with bearer authentication. Set `apiURL` to the
+regional Bedrock Runtime `/openai/v1` endpoint, use `AWS_BEARER_TOKEN_BEDROCK`
+for the API key, and select `global.amazon.ergo-1.0` or `global.xai.grok-4.7`.
+These profiles require no AWS SDK dependency.
+
+### Direct xAI and Reka
+
+Use `grok-responses` for modern models such as `grok-4.7`; Ax also routes
+these models through Responses when `grok` is selected. All generated languages
+use the same routing and preserve encrypted reasoning for multi-turn requests. The `grok-chat` profile
+explicitly selects Chat Completions. Use the `reka` profile with `reka-flash-3`
+for text reasoning and structured output, or `reka-edge-2603` for image input.
+
+### GPT-6.2 on Amazon Bedrock
+
+The `amazon-bedrock` Chat Completions profile supports native JSON Schema and
+reasoning for GPT-6.2 Sol and Astra. Set `apiURL` to the Bedrock endpoint's
+`/openai/v1` base URL. Use the `us.openai.` or `global.openai.` model ID on
+Bedrock Runtime and the `openai.` model ID on Mantle. Use `openai-responses`
+with the same base URL and model to call function tools. Both models require
+reasoning.
 
 ### Meta Muse models
 

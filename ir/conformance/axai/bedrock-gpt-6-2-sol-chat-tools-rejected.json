@@ -1,0 +1,35 @@
+{
+  "base_url": "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1",
+  "expected_error_contains": "does not permit function tools",
+  "expected_transport_request_count": 0,
+  "kind": "ai_chat",
+  "model": "us.openai.gpt-6.2-sol",
+  "name": "bedrock-gpt-6-2-sol-chat-tools-rejected",
+  "provider": "amazon-bedrock",
+  "request": {
+    "chat_prompt": [
+      {
+        "content": "Look up record 7",
+        "role": "user"
+      }
+    ],
+    "functions": [
+      {
+        "description": "Look up a record",
+        "name": "lookup",
+        "parameters": {
+          "properties": {
+            "id": {
+              "type": "string"
+            }
+          },
+          "required": ["id"],
+          "type": "object"
+        }
+      }
+    ],
+    "model_config": {
+      "stream": false
+    }
+  }
+}
