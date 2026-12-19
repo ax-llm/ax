@@ -387,6 +387,14 @@ import {
   axShouldUseGeminiLiveAudio,
   axValidateGeminiLiveAudioInput,
 } from './ai/google-gemini/live_audio.js';
+import type {
+  AxRealtimeModel,
+  AxRealtimeSession,
+  AxRealtimeSessionConfig,
+  AxRealtimeSessionCredentials,
+  AxRealtimeSessionEvent,
+  AxRealtimeSessionRequest,
+} from './ai/google-gemini/realtime.js';
 import {
   type AxAIGoogleGeminiBatchEmbedRequest,
   type AxAIGoogleGeminiBatchEmbedResponse,
@@ -2385,6 +2393,12 @@ export type {
   AxRateLimiterFunction,
   AxRateLimiterTokenUsageOptions,
   AxRateLimitInfo,
+  AxRealtimeModel,
+  AxRealtimeSession,
+  AxRealtimeSessionConfig,
+  AxRealtimeSessionCredentials,
+  AxRealtimeSessionEvent,
+  AxRealtimeSessionRequest,
   AxRefineOptions,
   AxRefineStrategy,
   AxRelevanceHints,

@@ -1,3 +1,9 @@
+import type {
+  AxRealtimeSession,
+  AxRealtimeSessionConfig,
+  AxRealtimeSessionCredentials,
+  AxRealtimeSessionRequest,
+} from './google-gemini/realtime.js';
 import {
   AxAIGoogleGeminiDecisions,
   type AxAIGoogleGeminiDecisionsArgs,
@@ -450,6 +456,30 @@ export class AxAI<TModelKey = string>
       (entry) => String(entry.key) === name
     );
     return entry && 'model' in entry ? entry.model : name;
+  }
+
+  async createRealtimeSessionToken(
+    request: Readonly<AxRealtimeSessionConfig> = {},
+    options?: Readonly<AxAIServiceOptions>
+  ): Promise<AxRealtimeSessionCredentials> {
+    if (!(this.ai instanceof AxAIGoogleGemini)) {
+      throw new Error(
+        'The selected provider does not support realtime sessions'
+      );
+    }
+    return this.ai.createRealtimeSessionToken(request, options);
+  }
+
+  async openRealtimeSession(
+    request: Readonly<AxRealtimeSessionRequest> = {},
+    options?: Readonly<AxAIServiceOptions>
+  ): Promise<AxRealtimeSession> {
+    if (!(this.ai instanceof AxAIGoogleGemini)) {
+      throw new Error(
+        'The selected provider does not support realtime sessions'
+      );
+    }
+    return this.ai.openRealtimeSession(request, options);
   }
 
   async openChatSession(

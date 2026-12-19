@@ -23,6 +23,8 @@ export enum AxAIGoogleGeminiModel {
   Gemini31FlashImage = 'gemini-3.1-flash-image',
   Gemini31FlashLiteImage = 'gemini-3.1-flash-lite-image',
   Gemini38Live = 'gemini-3.8-live',
+  GeminiLive1 = 'gemini-live-1',
+  GeminiLiveDuplex1 = 'gemini-live-duplex-1',
   Gemini38LiveExtendedThinking = 'gemini-3.8-live-extended-thinking',
   Gemini31FlashLive = 'gemini-3.1-flash-live-preview',
   // Text-to-speech for `speak()`.

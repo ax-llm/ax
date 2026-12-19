@@ -346,6 +346,23 @@ console.log(res.results[0]?.content);
 console.log(res.results[0]?.audio?.data);
 ```
 
+Gemini Live 1 (`gemini-live-1`) is an opt-in model for this existing audio
+configuration. Keep the Gemini 3.8 Live default for existing apps.
+
+For continuous audio and video, TypeScript supports `llm.openRealtimeSession()`
+on `gemini-live-1` and `gemini-live-duplex-1`. Send base64 16 kHz mono PCM with
+`session.sendAudio()` and 1 FPS JPEG frames with `session.sendVideo()`. Read
+`session.events()` concurrently for 24 kHz PCM audio, transcripts, tool calls,
+usage, and connection status. Return asynchronous tool results with
+`session.submitToolResult(call.id, result)`. Live 1 supports `sendText()`;
+Duplex accepts text as `initialContext` at setup and uses low, medium, or
+high thinking. Call `await session.complete()` to receive final usage and
+end the interaction. For browser WebRTC, provision scoped credentials with
+`llm.createRealtimeSessionToken()` on the server, then pass the credentials
+and `webRTC: { mediaStream, onTrack }` to `openRealtimeSession()` on the
+client. Live 1 usage may be incremental or cumulative, as indicated by the
+event's `cumulative` flag. Duplex duration usage is cumulative.
+
 Gemini Live uses a one-turn WebSocket call under `.chat()`. It expects PCM input for native audio turns; use `format: 'pcm16'` or `mimeType: 'audio/pcm;rate=16000'`.
 
 `content` is the transcript of what the model said. Native audio models can also send thought summaries, even without `showThoughts`; those arrive in `thought`. When a model acknowledges the request before it thinks, `.chat()` waits for the answer, and `content` and `audio` hold both utterances.

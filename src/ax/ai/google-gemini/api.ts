@@ -156,6 +156,7 @@ const geminiSamplingConfig = ({
   return out;
 };
 
+import { axCheckExecution } from '../executionGuard.js';
 import {
   axNormalizeRequestedServiceTier,
   axResolveServiceTier,
@@ -182,6 +183,7 @@ import type {
   AxTranscriptionRequest,
   AxTranscriptionResponse,
 } from '../types.js';
+import { axMergeUsageContexts } from '../usage.js';
 import { axModelInfoGoogleGemini } from './info.js';
 import {
   axCreateGeminiLiveAudioApi,
@@ -189,6 +191,14 @@ import {
   axResolveGeminiLiveAudioConfig,
   axShouldUseGeminiLiveAudio,
 } from './live_audio.js';
+import {
+  type AxRealtimeSession,
+  type AxRealtimeSessionConfig,
+  type AxRealtimeSessionCredentials,
+  type AxRealtimeSessionRequest,
+  createGeminiRealtimeCredentials,
+  openGeminiRealtimeSession,
+} from './realtime.js';
 import {
   type AxAIGoogleGeminiBatchEmbedRequest,
   type AxAIGoogleGeminiBatchEmbedResponse,
@@ -247,6 +257,8 @@ const getGeminiThinkingFamily = (
   model: string
 ): AxGeminiThinkingFamily | undefined => {
   const normalized = model.toLowerCase();
+  if (normalized === 'gemini-live-1') return 'full';
+  if (normalized === 'gemini-live-duplex-1') return 'no-minimal';
   if (getGemini4ModelSettings(normalized)) return 'gemini-4';
   if (!isGemini3Model(normalized)) return undefined;
   // 3.8 Live rejects every thinking setting, including a thinking level.
@@ -1182,6 +1194,9 @@ class AxAIGoogleGeminiImpl
     config: Readonly<AxAIServiceOptions>
   ): Promise<[AxAPI, AxAIGoogleGeminiChatRequest]> => {
     const model = req.model;
+    if (model === AxAIGoogleGeminiModel.GeminiLiveDuplex1) {
+      throw new Error('Gemini Live Duplex 1 requires openRealtimeSession()');
+    }
     const stream = req.modelConfig?.stream ?? this.config.stream;
     const liveAudio = axResolveGeminiLiveAudioConfig(
       this.config.audio,
@@ -1192,6 +1207,11 @@ class AxAIGoogleGeminiImpl
       this.config.audio,
       req.modelConfig?.audio
     );
+    if (model === AxAIGoogleGeminiModel.GeminiLive1 && !useLiveAudio) {
+      throw new Error(
+        'Gemini Live 1 requires audio output or openRealtimeSession()'
+      );
+    }
     const serviceTier = this.resolveServiceTier(model, config, useLiveAudio);
 
     if (!req.chatPrompt || req.chatPrompt.length === 0) {
@@ -1450,6 +1470,7 @@ class AxAIGoogleGeminiImpl
     }
     if (
       !gemini4Settings &&
+      model !== AxAIGoogleGeminiModel.GeminiLive1 &&
       thinkingConfig.thinkingLevel &&
       effectiveMaxTokens !== undefined
     ) {
@@ -1461,7 +1482,12 @@ class AxAIGoogleGeminiImpl
     }
 
     const generationConfig: AxAIGoogleGeminiGenerationConfig = {
-      maxOutputTokens: effectiveMaxTokens,
+      maxOutputTokens:
+        model === AxAIGoogleGeminiModel.GeminiLive1 &&
+        thinkingConfig.thinkingLevel &&
+        thinkingConfig.thinkingLevel !== 'minimal'
+          ? undefined
+          : effectiveMaxTokens,
       ...geminiSamplingConfig({
         model: model as string,
         modelConfig: req.modelConfig,
@@ -2528,6 +2554,13 @@ export class AxAIGoogleGemini<TModelKey = string> extends AxBaseAI<
   | AxAIGoogleVertexEmbedContentResponse,
   TModelKey
 > {
+  private readonly realtimeDefaults: {
+    model: string;
+    voice?: string;
+    vertex: boolean;
+    headersFor: (url: string) => Promise<Record<string, string>>;
+  };
+
   // Static factory method for automatic type inference
   static create<const T extends AxAIGoogleGeminiArgs<any>>(
     options: T
@@ -2619,9 +2652,9 @@ export class AxAIGoogleGemini<TModelKey = string> extends AxBaseAI<
     modelInfo = [...axModelInfoGoogleGemini, ...(modelInfo ?? [])];
 
     const supportFor = (model: AxAIGoogleGeminiModel) => {
-      const isLiveAudioModel = axShouldUseGeminiLiveAudio(model, {
-        output: { enabled: true },
-      });
+      const isLiveAudioModel =
+        model === AxAIGoogleGeminiModel.GeminiLiveDuplex1 ||
+        axShouldUseGeminiLiveAudio(model, { output: { enabled: true } });
       const mi = getModelInfo<
         AxAIGoogleGeminiModel,
         AxAIGoogleGeminiEmbedModel,
@@ -2808,5 +2841,111 @@ export class AxAIGoogleGemini<TModelKey = string> extends AxBaseAI<
       models: normalizedModels ?? models,
     });
     this.setExplicitModelConfigKeys(config);
+    this.realtimeDefaults = {
+      model: Config.model,
+      voice:
+        typeof Config.audio?.output?.voice === 'string'
+          ? Config.audio.output.voice
+          : undefined,
+      vertex: Boolean(vertexConfig),
+      headersFor: async (url) => ({
+        ...(await headers()),
+        ...(credentialProvider
+          ? await credentialProvider({
+              profile: 'google-gemini',
+              operation: 'realtime',
+              method: 'POST',
+              url,
+            })
+          : {}),
+      }),
+    };
+  }
+
+  private resolveRealtimeConfig(
+    request: Readonly<AxRealtimeSessionConfig>
+  ): AxRealtimeSessionConfig {
+    if (this.realtimeDefaults.vertex) {
+      throw new Error('Gemini Live Interactions uses the Gemini Developer API');
+    }
+    const model = request.model ?? this.realtimeDefaults.model;
+    const alias = this.getModelList()?.find(
+      (entry) => String(entry.key) === model
+    );
+    return {
+      ...request,
+      model: alias && 'model' in alias ? alias.model : model,
+      voice: request.voice ?? this.realtimeDefaults.voice,
+    };
+  }
+
+  async createRealtimeSessionToken(
+    request: Readonly<AxRealtimeSessionConfig> = {},
+    options: Readonly<AxAIServiceOptions> = {}
+  ): Promise<AxRealtimeSessionCredentials> {
+    return createGeminiRealtimeCredentials(
+      this.resolveRealtimeConfig(request),
+      this.realtimeDefaults.headersFor,
+      {
+        ...this.getOptions(),
+        ...options,
+        usageContext: axMergeUsageContexts(
+          this.getOptions().usageContext,
+          options.usageContext
+        ),
+      }
+    );
+  }
+
+  async openRealtimeSession(
+    request: Readonly<AxRealtimeSessionRequest> = {},
+    options: Readonly<AxAIServiceOptions> = {}
+  ): Promise<AxRealtimeSession> {
+    const config = this.resolveRealtimeConfig({
+      ...request,
+      model: request.model ?? request.credentials?.model,
+    });
+    const merged = {
+      ...this.getOptions(),
+      ...options,
+      usageContext: axMergeUsageContexts(
+        this.getOptions().usageContext,
+        options.usageContext
+      ),
+    };
+    if (request.credentials && request.credentials.model !== config.model) {
+      throw new Error(
+        'Gemini Live credentials do not match the selected model'
+      );
+    }
+    if (request.webRTC) {
+      if (!globalThis.RTCPeerConnection) {
+        throw new Error('WebRTC is unavailable');
+      }
+      if (
+        config.model === AxAIGoogleGeminiModel.GeminiLiveDuplex1 &&
+        !request.webRTC.mediaStream.getAudioTracks().length
+      ) {
+        throw new Error('Gemini Live Duplex 1 requires a WebRTC audio track');
+      }
+    }
+    if (request.credentials) {
+      await axCheckExecution({
+        operation: 'chat',
+        provider: this.getName(),
+        model: request.credentials.model,
+        streaming: true,
+        context: merged.usageContext,
+        executionPath: merged.executionPath,
+      });
+    }
+    const credentials =
+      request.credentials ??
+      (await createGeminiRealtimeCredentials(
+        config,
+        this.realtimeDefaults.headersFor,
+        merged
+      ));
+    return openGeminiRealtimeSession(credentials, request.webRTC, merged);
   }
 }
