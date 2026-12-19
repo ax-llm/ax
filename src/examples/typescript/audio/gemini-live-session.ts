@@ -8,7 +8,7 @@
 // order: 25
 // ax-example:end
 import { writeFileSync } from 'node:fs';
-import { ai, AxAIGoogleGeminiModel } from '@ax-llm/ax';
+import { AxAIGoogleGeminiModel, ai } from '@ax-llm/ax';
 
 const apiKey = process.env.GOOGLE_API_KEY ?? process.env.GOOGLE_APIKEY;
 if (!apiKey) throw new Error('Set GOOGLE_API_KEY or GOOGLE_APIKEY.');
@@ -30,7 +30,11 @@ try {
   session.sendText('What is a neutron star?');
   for await (const event of session.events()) {
     if (event.type === 'audio') chunks.push(Buffer.from(event.data, 'base64'));
-    if (event.type === 'transcript' && event.phase === 'delta' && !event.interim) {
+    if (
+      event.type === 'transcript' &&
+      event.phase === 'delta' &&
+      !event.interim
+    ) {
       process.stdout.write(event.text ?? '');
     }
     if (event.type === 'status' && event.status === 'idle' && chunks.length) {

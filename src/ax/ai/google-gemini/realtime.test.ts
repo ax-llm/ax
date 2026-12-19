@@ -88,11 +88,15 @@ class FakePeerConnection {
     return { type: 'offer', sdp: 'local-sdp' };
   }
 
-  async setLocalDescription(description: RTCSessionDescriptionInit): Promise<void> {
+  async setLocalDescription(
+    description: RTCSessionDescriptionInit
+  ): Promise<void> {
     this.localDescription = description;
   }
 
-  async setRemoteDescription(description: RTCSessionDescriptionInit): Promise<void> {
+  async setRemoteDescription(
+    description: RTCSessionDescriptionInit
+  ): Promise<void> {
     this.remoteDescription = description;
     queueMicrotask(() =>
       this.channel.receive({ event_type: 'interaction.connected' })
@@ -262,9 +266,9 @@ describe('Gemini Live Interactions', () => {
   it('negotiates native WebRTC using the scoped token and exchanges events', async () => {
     vi.stubGlobal('RTCPeerConnection', FakePeerConnection);
     try {
-      const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
-        Response.json({ answer_sdp: 'server-sdp' })
-      );
+      const fetch = vi
+        .fn<typeof globalThis.fetch>()
+        .mockResolvedValue(Response.json({ answer_sdp: 'server-sdp' }));
       const track = {} as MediaStreamTrack;
       const mediaStream = {
         getTracks: () => [track],
