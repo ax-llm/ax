@@ -2918,6 +2918,17 @@ export class AxAIGoogleGemini<TModelKey = string> extends AxBaseAI<
         'Gemini Live credentials do not match the selected model'
       );
     }
+    if (request.webRTC) {
+      if (!globalThis.RTCPeerConnection) {
+        throw new Error('WebRTC is unavailable');
+      }
+      if (
+        config.model === AxAIGoogleGeminiModel.GeminiLiveDuplex1 &&
+        !request.webRTC.mediaStream.getAudioTracks().length
+      ) {
+        throw new Error('Gemini Live Duplex 1 requires a WebRTC audio track');
+      }
+    }
     if (request.credentials) {
       await axCheckExecution({
         operation: 'chat',

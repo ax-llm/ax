@@ -110,15 +110,20 @@ For browser WebRTC, create the temporary credentials on your server with
 local media stream to `openRealtimeSession({ credentials, webRTC })` in the
 browser. Its `webRTC.onTrack` callback receives remote audio tracks. Initialize
 the browser's Ax client with the returned short-lived `credentials.authToken`
-as its API key. Browser media capture and playback remain application-owned.
+as its API key. Duplex requires a local audio track even during silence.
+Browser media capture and playback remain application-owned.
 
 Realtime tool calls appear as `tool.call` events. Execute the corresponding
 function asynchronously and call `submitToolResult(call.id, result)`.
-Live 1 usage events contain incremental token counts. Duplex usage events are
-cumulative and include duration counters, which should be used for its
+Live 1 usage events can contain incremental token counts or cumulative
+connection totals. Use the event's `cumulative` flag to distinguish them.
+Ax reports token deltas to the global usage observer during each connection.
+Duplex usage events are cumulative and include duration counters for
 per-second billing. A `reconnect` event indicates that the app should attach
 to the same interaction again using its saved credentials after the connection
-ends. The new Live Interactions transport uses the Gemini Developer API.
+ends. Live 1 token totals can restart after reattaching. Reconcile Duplex
+duration snapshots by interaction ID. The new Live Interactions transport
+uses the Gemini Developer API.
 
 See the [Live Interactions guide](https://aistudio.google.com/docs/live-api/live-interactions)
 for the realtime protocol and

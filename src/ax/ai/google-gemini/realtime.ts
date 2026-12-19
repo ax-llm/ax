@@ -360,8 +360,7 @@ export async function openGeminiRealtimeSession(
   let readyToSend = false;
   let completing = false;
   let reconnecting = false;
-  let lastAudio = Date.now();
-  let silenceTimer: ReturnType<typeof setInterval> | undefined;
+  let silenceTimer: ReturnType<typeof setTimeout> | undefined;
   let completionTimer: ReturnType<typeof setTimeout> | undefined;
   const calls = new Map<string, string>();
   const seenCalls = new Set<string>();
@@ -376,10 +375,13 @@ export async function openGeminiRealtimeSession(
     { highWaterMark: 1024 }
   );
 
-  const cleanup = (error?: Error) => {
+  const cleanup = (
+    error?: Error,
+    outcome: 'completed' | 'closed' | 'cancelled' | 'reconnect' = 'closed'
+  ) => {
     if (ended) return;
     ended = true;
-    clearInterval(silenceTimer);
+    clearTimeout(silenceTimer);
     clearTimeout(completionTimer);
     options.abortSignal?.removeEventListener('abort', onAbort);
     setupTimeout.removeEventListener('abort', onTimeout);
@@ -387,20 +389,15 @@ export async function openGeminiRealtimeSession(
     try {
       transport?.close();
     } catch {}
-    if (error) {
-      connectionFailed(error);
-      failed(error);
-      controller.error(error);
-    } else {
-      connected();
-      finish();
-      controller.close();
-    }
+    const incomplete =
+      error ?? new Error(`Gemini Live interaction ended: ${outcome}`);
+    if (!readyToSend) connectionFailed(incomplete);
+    if (!error && outcome === 'completed') finish();
+    else failed(incomplete);
+    if (error) controller.error(error);
+    else controller.close();
   };
-  const close = () =>
-    cleanup(
-      completing ? new Error('Gemini Live completion interrupted') : undefined
-    );
+  const close = () => cleanup();
   const onAbort = () => cleanup(new Error('Gemini Live session aborted'));
   const onTimeout = () =>
     cleanup(new Error('Gemini Live connection timed out'));
@@ -416,8 +413,9 @@ export async function openGeminiRealtimeSession(
     if (ended || !readyToSend || completing || !transport) {
       throw new Error('Gemini Live session is not accepting input');
     }
+    const data = JSON.stringify(event);
     try {
-      transport.send(JSON.stringify(event));
+      transport.send(data);
     } catch (error) {
       cleanup(
         error instanceof Error ? error : new Error('Gemini Live send failed')
@@ -426,12 +424,19 @@ export async function openGeminiRealtimeSession(
     }
   };
 
+  const reportedTokens = {
+    promptTokens: 0,
+    cacheReadTokens: 0,
+    completionTokens: 0,
+    thoughtsTokens: 0,
+    totalTokens: 0,
+  };
+  let hasCumulativeUsage = false;
   const emitUsage = (usage: Record<string, unknown>, cumulative: boolean) => {
     emit({ type: 'usage', cumulative, usage });
-    // Live 1 usage messages are deltas; Duplex reports duration and reasoning
-    // totals. Preserve the latter in the event instead of treating them as
-    // per-turn token deltas.
-    if (cumulative) return;
+    // Duplex is duration-billed. Live 1 can report either incremental updates
+    // or running totals on status and terminal events.
+    if (duplex || ended || (!cumulative && hasCumulativeUsage)) return;
     const input = usage.total_input_tokens;
     const output = usage.total_output_tokens;
     if (typeof input !== 'number' || typeof output !== 'number') return;
@@ -443,25 +448,29 @@ export async function openGeminiRealtimeSession(
       typeof usage.total_thought_tokens === 'number'
         ? usage.total_thought_tokens
         : 0;
+    const tokens = {
+      promptTokens: input - cached,
+      cacheReadTokens: cached,
+      completionTokens: output,
+      thoughtsTokens: thoughts,
+      totalTokens:
+        typeof usage.total_tokens === 'number'
+          ? usage.total_tokens
+          : input + output + thoughts,
+    };
+    if (cumulative) hasCumulativeUsage = true;
+    for (const key of Object.keys(tokens) as (keyof typeof tokens)[]) {
+      if (cumulative)
+        tokens[key] = Math.max(0, tokens[key] - reportedTokens[key]);
+      reportedTokens[key] += tokens[key];
+    }
+    if (Object.values(tokens).every((value) => value === 0)) return;
     axEmitUsageEvent(
       'chat',
       {
         results: [],
         remoteSessionId: credentials.interactionId,
-        modelUsage: {
-          ai: 'GoogleGeminiAI',
-          model,
-          tokens: {
-            promptTokens: input - cached,
-            cacheReadTokens: cached,
-            completionTokens: output,
-            thoughtsTokens: thoughts,
-            totalTokens:
-              typeof usage.total_tokens === 'number'
-                ? usage.total_tokens
-                : input + output + thoughts,
-          },
-        },
+        modelUsage: { ai: 'GoogleGeminiAI', model, tokens },
       },
       options.usageContext,
       true
@@ -537,7 +546,7 @@ export async function openGeminiRealtimeSession(
           if (usage) emitUsage(usage, false);
         } else if (eventType === 'interaction.status_update') {
           const usage = asRecord(event.usage);
-          if (usage && duplex) emitUsage(usage, true);
+          if (usage) emitUsage(usage, true);
           if (typeof event.status === 'string') {
             emit({ type: 'status', status: event.status });
           }
@@ -549,13 +558,16 @@ export async function openGeminiRealtimeSession(
           eventType === 'interaction.cancelled'
         ) {
           const usage = asRecord(event.usage);
-          if (usage && duplex) emitUsage(usage, true);
+          if (usage) emitUsage(usage, true);
           emit({
             type: 'status',
             status:
               eventType === 'interaction.completed' ? 'completed' : 'cancelled',
           });
-          cleanup();
+          cleanup(
+            undefined,
+            eventType === 'interaction.completed' ? 'completed' : 'cancelled'
+          );
         } else if (eventType === 'error') {
           // Provider error messages may contain input data; return the code.
           const code = asString(asRecord(event.error)?.code);
@@ -571,7 +583,7 @@ export async function openGeminiRealtimeSession(
     },
     error: cleanup,
     close: () => {
-      if (reconnecting && !completing) cleanup();
+      if (reconnecting) cleanup(undefined, 'reconnect');
       else if (!ended) {
         cleanup(new Error('Gemini Live transport closed before completion'));
       }
@@ -606,15 +618,17 @@ export async function openGeminiRealtimeSession(
     throw error;
   }
 
-  if (duplex && !webRTC) {
-    // Duplex needs continuous 16 kHz PCM including during pauses. Send 200 ms
-    // of silence when the application has not sent audio recently.
-    const silence = btoa('\0'.repeat(16_000 * 2 * 0.2));
-    silenceTimer = setInterval(() => {
-      if (ended || completing || Date.now() - lastAudio < 200) return;
+  // Duplex needs continuous 16 kHz PCM including during pauses. Reset
+  // the silence timer on microphone input so normal 200 ms frames do not
+  // alternate with unnecessary zero-PCM frames due to timer jitter.
+  const silence = duplex && !webRTC ? btoa('\0'.repeat(6400)) : undefined;
+  const scheduleSilence = (delay: number) => {
+    if (!silence || ended || completing) return;
+    clearTimeout(silenceTimer);
+    silenceTimer = setTimeout(() => {
       try {
         send({ event_type: 'input.audio.append', data: silence });
-        lastAudio = Date.now();
+        scheduleSilence(200);
       } catch (error) {
         cleanup(
           error instanceof Error
@@ -622,8 +636,9 @@ export async function openGeminiRealtimeSession(
             : new Error('Gemini Live audio send failed')
         );
       }
-    }, 200);
-  }
+    }, delay);
+  };
+  scheduleSilence(200);
 
   return {
     model,
@@ -645,7 +660,7 @@ export async function openGeminiRealtimeSession(
     sendAudio(data) {
       if (webRTC) throw new Error('WebRTC audio is carried by the media track');
       send({ event_type: 'input.audio.append', data });
-      lastAudio = Date.now();
+      scheduleSilence(300);
     },
     sendVideo(data) {
       send({ event_type: 'input.video.append', mime_type: 'image/jpeg', data });
@@ -674,6 +689,7 @@ export async function openGeminiRealtimeSession(
       if (!ended && !completing) {
         send({ event_type: 'interaction.complete' });
         completing = true;
+        clearTimeout(silenceTimer);
         if (!ended) {
           completionTimer = setTimeout(
             () => cleanup(new Error('Gemini Live completion timed out')),

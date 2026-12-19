@@ -4977,11 +4977,11 @@
         "src/ax/ai/wrap.ts"
       ],
       "portableSurface": "axai",
-      "impact": "Add the Live 1 BidiGenerateContent model and persistent Live Interactions session, including Duplex 1, media streaming, tool calls, per-turn token usage and cumulative duration usage. Preserve the Gemini 3.8 Live default.",
+      "impact": "Add the Live 1 BidiGenerateContent model and persistent Live Interactions session, including Duplex 1, media streaming, tool calls, incremental and cumulative token usage, and cumulative duration usage. Preserve the Gemini 3.8 Live default.",
       "suggestedAxirWork": [
         "Add both model IDs and route Duplex exclusively to Live Interactions.",
         "Move the wire grammar, usage and session lifecycle into Core and implement persistent WebSocket sessions in all generated languages.",
-        "Add scripted transport fixtures for audio, video, text restrictions, asynchronous tools, reconnection, completion and duration usage."
+        "Add scripted transport fixtures for audio, video, text restrictions, asynchronous tools, reconnection, terminal completion versus cancellation, silence pacing, and deduplicated token and duration usage."
       ],
       "completedAt": null,
       "completedByCommit": null,

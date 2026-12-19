@@ -1,5 +1,7 @@
 // cspell:words Fola
 import { describe, expect, it, vi } from 'vitest';
+import { axGlobals } from '../../dsp/globals.js';
+import type { AxUsageEvent } from '../types.js';
 import { ai } from '../wrap.js';
 import { axAIGoogleGeminiLiveAudioDefaultConfig } from './live_audio.js';
 import type { AxRealtimeSessionCredentials } from './realtime.js';
@@ -10,6 +12,7 @@ class FakeSocket extends EventTarget {
   readonly sent: Record<string, unknown>[] = [];
   binaryType = 'arraybuffer';
   closed = false;
+  autoComplete = true;
 
   constructor(readonly url: string) {
     super();
@@ -25,7 +28,7 @@ class FakeSocket extends EventTarget {
         this.receive({ event_type: 'interaction.connected' })
       );
     }
-    if (event.event_type === 'interaction.complete') {
+    if (this.autoComplete && event.event_type === 'interaction.complete') {
       queueMicrotask(() =>
         this.receive({
           event_type: 'interaction.completed',
@@ -264,7 +267,152 @@ describe('Gemini Live Interactions', () => {
     expect(socket.closed).toBe(false);
     session.close();
     expect((await reader.next()).done).toBe(true);
+    await expect(session.complete()).rejects.toThrow('closed');
   });
+
+  it('reports cumulative Live 1 usage as observer deltas exactly once', async () => {
+    const observed: Readonly<AxUsageEvent>[] = [];
+    const previous = axGlobals.onUsage;
+    axGlobals.onUsage = (event) => {
+      observed.push(event);
+    };
+    const session = await provider('gemini-live-1').openRealtimeSession(
+      { credentials: credentials('gemini-live-1') },
+      { usageContext: { attributes: { source: 'test' } } }
+    );
+    try {
+      const socket = FakeSocket.latest;
+      const first = {
+        total_input_tokens: 113,
+        total_output_tokens: 10,
+        total_thought_tokens: 32,
+        total_tokens: 155,
+      };
+      const final = {
+        total_input_tokens: 250,
+        total_output_tokens: 52,
+        total_thought_tokens: 74,
+        total_tokens: 376,
+      };
+      socket.receive({
+        event_type: 'interaction.status_update',
+        status: 'in_progress',
+        usage: first,
+      });
+      socket.receive({
+        event_type: 'interaction.status_update',
+        status: 'idle',
+        usage: final,
+      });
+      socket.receive({ event_type: 'interaction.completed', usage: final });
+      await session.complete();
+      const events = [];
+      for await (const event of session.events()) {
+        if (event.type === 'usage') events.push(event);
+      }
+      expect(events).toEqual(
+        [first, final, final].map((usage) => ({
+          type: 'usage',
+          cumulative: true,
+          usage,
+        }))
+      );
+      expect(observed.map((event) => event.tokens)).toEqual([
+        {
+          promptTokens: 113,
+          cacheReadTokens: 0,
+          completionTokens: 10,
+          thoughtsTokens: 32,
+          totalTokens: 155,
+        },
+        {
+          promptTokens: 137,
+          cacheReadTokens: 0,
+          completionTokens: 42,
+          thoughtsTokens: 42,
+          totalTokens: 221,
+        },
+      ]);
+      expect(observed[0]).toMatchObject({
+        model: 'gemini-live-1',
+        remoteSessionId: 'interaction-1',
+        streaming: true,
+        context: { attributes: { source: 'test' } },
+      });
+    } finally {
+      session.close();
+      axGlobals.onUsage = previous;
+    }
+  });
+
+  it('retains incremental Live 1 usage without double-counting final totals', async () => {
+    const observed: Readonly<AxUsageEvent>[] = [];
+    const previous = axGlobals.onUsage;
+    axGlobals.onUsage = (event) => {
+      observed.push(event);
+    };
+    const session = await provider('gemini-live-1').openRealtimeSession({
+      credentials: credentials('gemini-live-1'),
+    });
+    try {
+      const socket = FakeSocket.latest;
+      const first = {
+        total_input_tokens: 10,
+        total_cached_tokens: 2,
+        total_output_tokens: 5,
+      };
+      socket.receive({ event_type: 'usage_update', usage: first });
+      socket.receive({ event_type: 'usage_update', usage: first });
+      socket.receive({
+        event_type: 'interaction.completed',
+        usage: {
+          total_input_tokens: 20,
+          total_cached_tokens: 4,
+          total_output_tokens: 10,
+        },
+      });
+      await session.complete();
+      expect(observed.map((event) => event.tokens)).toEqual(
+        Array.from({ length: 2 }, () => ({
+          promptTokens: 8,
+          cacheReadTokens: 2,
+          completionTokens: 5,
+          thoughtsTokens: 0,
+          totalTokens: 15,
+        }))
+      );
+    } finally {
+      session.close();
+      axGlobals.onUsage = previous;
+    }
+  });
+
+  it.each(['cancelled', 'reconnect'] as const)(
+    'rejects pending completion when the interaction ends with %s',
+    async (outcome) => {
+      const session = await provider('gemini-live-1').openRealtimeSession({
+        credentials: credentials('gemini-live-1'),
+      });
+      const socket = FakeSocket.latest;
+      socket.autoComplete = false;
+      const completion = session.complete();
+      const rejected = expect(completion).rejects.toThrow(outcome);
+      if (outcome === 'cancelled') {
+        socket.receive({ event_type: 'interaction.cancelled' });
+      } else {
+        socket.receive({ event_type: 'interaction.requires_reconnection' });
+        socket.close();
+      }
+      await rejected;
+      const events = [];
+      for await (const event of session.events()) events.push(event);
+      expect(events).toEqual(
+        outcome === 'cancelled'
+          ? [{ type: 'status', status: 'cancelled' }]
+          : [{ type: 'reconnect' }]
+      );
+    }
+  );
 
   it('negotiates native WebRTC using the scoped token and exchanges events', async () => {
     vi.stubGlobal('RTCPeerConnection', FakePeerConnection);
@@ -311,6 +459,26 @@ describe('Gemini Live Interactions', () => {
     }
   });
 
+  it('rejects Duplex WebRTC without an audio track before provisioning', async () => {
+    vi.stubGlobal('RTCPeerConnection', FakePeerConnection);
+    try {
+      const fetch = vi.fn<typeof globalThis.fetch>();
+      const mediaStream = {
+        getTracks: () => [],
+        getAudioTracks: () => [],
+      } as unknown as MediaStream;
+      await expect(
+        provider('gemini-live-duplex-1').openRealtimeSession(
+          { webRTC: { mediaStream, onTrack: vi.fn() } },
+          { fetch }
+        )
+      ).rejects.toThrow('requires a WebRTC audio track');
+      expect(fetch).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('inserts PCM silence for Duplex during pauses and stops on close', async () => {
     vi.useFakeTimers();
     try {
@@ -326,6 +494,22 @@ describe('Gemini Live Interactions', () => {
       expect(Buffer.from(String(silence?.data), 'base64')).toEqual(
         Buffer.alloc(6400)
       );
+      // Microphone frames arrive every 200 ms, so no silence should be
+      // inserted before them even when a capture callback is slightly late.
+      session.sendAudio('AQI=');
+      const before = socket.sent.length;
+      for (let frame = 0; frame < 5; frame++) {
+        await vi.advanceTimersByTimeAsync(205);
+        session.sendAudio('AQI=');
+      }
+      expect(socket.sent.slice(before)).toEqual(
+        Array.from({ length: 5 }, () => ({
+          event_type: 'input.audio.append',
+          data: 'AQI=',
+        }))
+      );
+      await vi.advanceTimersByTimeAsync(300);
+      expect(socket.sent.at(-1)).toEqual(silence);
       session.close();
       const count = socket.sent.length;
       await vi.advanceTimersByTimeAsync(1000);

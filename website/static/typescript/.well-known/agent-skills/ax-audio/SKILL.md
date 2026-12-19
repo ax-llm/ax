@@ -366,7 +366,8 @@ high thinking. Call `await session.complete()` to receive final usage and
 end the interaction. For browser WebRTC, provision scoped credentials with
 `llm.createRealtimeSessionToken()` on the server, then pass the credentials
 and `webRTC: { mediaStream, onTrack }` to `openRealtimeSession()` on the
-client. Duplex duration usage is cumulative.
+client. Live 1 usage may be incremental or cumulative, as indicated by the
+event's `cumulative` flag. Duplex duration usage is cumulative.
 
 Gemini Live uses a one-turn WebSocket call under `.chat()`. It expects PCM input for native audio turns; use `format: 'pcm16'` or `mimeType: 'audio/pcm;rate=16000'`.
 
