@@ -1,3 +1,4 @@
+// cspell:words Fola webrtc
 import { parseWebSocketMessage } from '../../util/websocket.js';
 import { axCheckExecution } from '../executionGuard.js';
 import type { AxAIServiceOptions, AxChatRequest } from '../types.js';

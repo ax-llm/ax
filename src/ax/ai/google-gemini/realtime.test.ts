@@ -1,3 +1,4 @@
+// cspell:words Fola
 import { describe, expect, it, vi } from 'vitest';
 import { ai } from '../wrap.js';
 import { axAIGoogleGeminiLiveAudioDefaultConfig } from './live_audio.js';
@@ -180,7 +181,9 @@ describe('Gemini Live Interactions', () => {
     });
     const socket = FakeSocket.latest;
     const reader = session.events()[Symbol.asyncIterator]();
-    expect(socket.url).toContain('auth_token=auth_tokens%2Ftoken');
+    expect(socket.url).toContain(
+      `auth_token=${encodeURIComponent('auth_tokens/token')}`
+    );
     expect(socket.sent).toEqual([
       { event_type: 'interaction.connect', id: 'interaction-1' },
     ]);
