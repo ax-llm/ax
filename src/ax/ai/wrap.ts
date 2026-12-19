@@ -462,7 +462,7 @@ export class AxAI<TModelKey = string>
     request: Readonly<AxRealtimeSessionConfig> = {},
     options?: Readonly<AxAIServiceOptions>
   ): Promise<AxRealtimeSessionCredentials> {
-    if (!this.ai.createRealtimeSessionToken) {
+    if (!(this.ai instanceof AxAIGoogleGemini)) {
       throw new Error('The selected provider does not support realtime sessions');
     }
     return this.ai.createRealtimeSessionToken(request, options);
@@ -472,7 +472,7 @@ export class AxAI<TModelKey = string>
     request: Readonly<AxRealtimeSessionRequest> = {},
     options?: Readonly<AxAIServiceOptions>
   ): Promise<AxRealtimeSession> {
-    if (!this.ai.openRealtimeSession) {
+    if (!(this.ai instanceof AxAIGoogleGemini)) {
       throw new Error('The selected provider does not support realtime sessions');
     }
     return this.ai.openRealtimeSession(request, options);

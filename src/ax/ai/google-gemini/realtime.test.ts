@@ -189,6 +189,28 @@ describe('Gemini Live Interactions', () => {
     expect((await reader.next()).done).toBe(true);
   });
 
+  it('inserts PCM silence for Duplex during pauses and stops on close', async () => {
+    vi.useFakeTimers();
+    try {
+      const session = await provider('gemini-live-duplex-1').openRealtimeSession({
+        credentials: credentials('gemini-live-duplex-1'),
+      });
+      const socket = FakeSocket.latest;
+      await vi.advanceTimersByTimeAsync(200);
+      const silence = socket.sent.at(-1);
+      expect(silence?.event_type).toBe('input.audio.append');
+      expect(Buffer.from(String(silence?.data), 'base64')).toEqual(
+        Buffer.alloc(6400)
+      );
+      session.close();
+      const count = socket.sent.length;
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(socket.sent).toHaveLength(count);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('rejects Duplex one-turn chat before making a network request', async () => {
     const fetch = vi.fn<typeof globalThis.fetch>();
     await expect(

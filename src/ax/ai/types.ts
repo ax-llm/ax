@@ -1508,18 +1508,6 @@ export interface AxAIService<
     model?: string;
   }>;
 
-  /** Provision a short-lived credential for a realtime media interaction. */
-  createRealtimeSessionToken?(
-    request?: Readonly<import('./google-gemini/realtime.js').AxRealtimeSessionConfig>,
-    options?: Readonly<AxAIServiceOptions>
-  ): Promise<import('./google-gemini/realtime.js').AxRealtimeSessionCredentials>;
-
-  /** Open a continuous audio/video interaction. */
-  openRealtimeSession?(
-    request?: Readonly<import('./google-gemini/realtime.js').AxRealtimeSessionRequest>,
-    options?: Readonly<AxAIServiceOptions>
-  ): Promise<import('./google-gemini/realtime.js').AxRealtimeSession>;
-
   openChatSession?(
     req: Readonly<AxChatRequest<TModel | TModelKey>>,
     options?: Readonly<AxAIServiceOptions>

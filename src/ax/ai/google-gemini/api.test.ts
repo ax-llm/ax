@@ -3557,6 +3557,10 @@ describe('AxAIGoogleGemini Live audio chat', () => {
 
   it.each([
     {
+      model: AxAIGoogleGeminiModel.GeminiLive1,
+      expected: { thinkingLevel: 'high', includeThoughts: true },
+    },
+    {
       model: AxAIGoogleGeminiModel.Gemini31FlashLive,
       expected: { thinkingLevel: 'high', includeThoughts: true },
     },

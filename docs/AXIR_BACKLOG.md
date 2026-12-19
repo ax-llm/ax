@@ -88,7 +88,7 @@ This ledger tracks portable TypeScript behavior that should be migrated into AxI
 - `axir-2026-12-18-gemini-live-interactions` [axai] Port Gemini Live 1 and Duplex 1 realtime sessions
   - Status: open
   - Source commit: `ec70d9bb19c4101e06a3bf525cfec99d6d4d06fb`
-  - TS paths: `src/ax/ai/google-gemini/api.ts`, `src/ax/ai/google-gemini/info.ts`, `src/ax/ai/google-gemini/live_audio.ts`, `src/ax/ai/google-gemini/realtime.ts`, `src/ax/ai/google-gemini/realtime.test.ts`, `src/ax/ai/google-gemini/types.ts`, `src/ax/ai/types.ts`, `src/ax/ai/wrap.ts`
+  - TS paths: `src/ax/ai/google-gemini/api.test.ts`, `src/ax/ai/google-gemini/api.ts`, `src/ax/ai/google-gemini/info.ts`, `src/ax/ai/google-gemini/live_audio.ts`, `src/ax/ai/google-gemini/realtime.test.ts`, `src/ax/ai/google-gemini/realtime.ts`, `src/ax/ai/google-gemini/types.ts`, `src/ax/ai/wrap.ts`
   - Impact: Add the Live 1 BidiGenerateContent model and persistent Live Interactions session, including Duplex 1, media streaming, tool calls, per-turn token usage and cumulative duration usage. Preserve the Gemini 3.8 Live default.
   - Suggested AxIR work: Add both model IDs and route Duplex exclusively to Live Interactions.; Move the wire grammar, usage and session lifecycle into Core and implement persistent WebSocket sessions in all generated languages.; Add scripted transport fixtures for audio, video, text restrictions, asynchronous tools, reconnection, completion and duration usage.
 

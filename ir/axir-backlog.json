@@ -4967,13 +4967,13 @@
       "sourcePR": null,
       "sourceCommit": "ec70d9bb19c4101e06a3bf525cfec99d6d4d06fb",
       "tsPaths": [
+        "src/ax/ai/google-gemini/api.test.ts",
         "src/ax/ai/google-gemini/api.ts",
         "src/ax/ai/google-gemini/info.ts",
         "src/ax/ai/google-gemini/live_audio.ts",
-        "src/ax/ai/google-gemini/realtime.ts",
         "src/ax/ai/google-gemini/realtime.test.ts",
+        "src/ax/ai/google-gemini/realtime.ts",
         "src/ax/ai/google-gemini/types.ts",
-        "src/ax/ai/types.ts",
         "src/ax/ai/wrap.ts"
       ],
       "portableSurface": "axai",

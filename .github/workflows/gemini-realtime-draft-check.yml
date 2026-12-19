@@ -1,0 +1,27 @@
+name: Gemini realtime draft regeneration
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  regenerate:
+    if: github.head_ref == 'codex/gemini-live-interactions'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: '.node-version'
+      - run: npm ci
+      - name: Regenerate and print the exact patch
+        run: |
+          npm run axir:option-schema
+          npm run build:index --workspace=@ax-llm/ax
+          npx biome check --write --max-diagnostics=100 src/ax/ai/google-gemini/realtime.ts src/ax/ai/google-gemini/realtime.test.ts src/ax/ai/google-gemini/api.ts src/ax/ai/google-gemini/api.test.ts src/ax/ai/google-gemini/live_audio.ts src/ax/ai/google-gemini/info.ts src/ax/ai/google-gemini/types.ts src/ax/ai/wrap.ts tools/axir/extractors/portable-ai-catalog.ts || true
+          echo 'AX_REALTIME_PATCH_BEGIN'
+          git diff --no-ext-diff
+          echo 'AX_REALTIME_PATCH_END'
+      - name: Targeted lint
+        run: npx biome lint --max-diagnostics=100 src/ax/ai/google-gemini/realtime.ts src/ax/ai/google-gemini/realtime.test.ts src/ax/ai/google-gemini/api.ts src/ax/ai/wrap.ts

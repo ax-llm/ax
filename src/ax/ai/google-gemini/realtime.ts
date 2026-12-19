@@ -323,8 +323,8 @@ function deferred() {
   let resolve!: () => void;
   let reject!: (error: Error) => void;
   const promise = new Promise<void>((res, rej) => {
-    resolve = res;
-    reject = rej;
+    resolve = () => res();
+    reject = (error) => rej(error);
   });
   return { promise, resolve, reject };
 }
