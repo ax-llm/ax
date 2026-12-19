@@ -330,6 +330,30 @@ export const axModelInfoGoogleGemini: AxModelInfo[] = [
     maxTokens: 65_536,
   },
   {
+    name: AxAIGoogleGeminiModel.GeminiLive1,
+    characterIsToken: false,
+    supported: {
+      thinkingBudget: true,
+      structuredOutputs: false,
+      serviceTiers: [],
+    },
+    audio: { input: true, output: true },
+    contextWindow: 131_072,
+    maxTokens: 65_536,
+  },
+  {
+    name: AxAIGoogleGeminiModel.GeminiLiveDuplex1,
+    characterIsToken: false,
+    supported: {
+      thinkingBudget: true,
+      structuredOutputs: false,
+      serviceTiers: [],
+    },
+    audio: { input: true, output: true },
+    contextWindow: 65_536,
+    maxTokens: 65_536,
+  },
+  {
     name: AxAIGoogleGeminiModel.Gemini31FlashLive,
     characterIsToken: false,
     supported: {

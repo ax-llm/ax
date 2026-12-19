@@ -23,9 +23,13 @@ import {
   AxAIGoogleGeminiModel,
 } from './types.js';
 
-const geminiLiveWsUrl = (audio: Readonly<AxChatAudioConfig>): string => {
+const geminiLiveWsUrl = (
+  model: AxAIGoogleGeminiModel,
+  audio: Readonly<AxChatAudioConfig>
+): string => {
   const version =
-    audio.live?.enableAffectiveDialog || audio.live?.proactiveAudio
+    model !== AxAIGoogleGeminiModel.GeminiLive1 &&
+    (audio.live?.enableAffectiveDialog || audio.live?.proactiveAudio)
       ? 'v1alpha'
       : 'v1beta';
   return `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.${version}.GenerativeService.BidiGenerateContent`;
@@ -104,6 +108,7 @@ export const axShouldUseGeminiLiveAudio = (
   providerAudio?: Readonly<AxChatAudioConfig>,
   requestAudio?: Readonly<AxChatAudioConfig>
 ): boolean =>
+  model !== AxAIGoogleGeminiModel.GeminiLiveDuplex1 &&
   axIsGeminiLiveAudioModel(model) &&
   axIsAudioOutputEnabled(
     axResolveGeminiLiveAudioConfig(providerAudio, requestAudio)
@@ -170,7 +175,8 @@ const createSetupMessage = ({
   audio,
 }: Readonly<GeminiLiveRequest>): object => {
   const output = audio.output;
-  const live = audio.live;
+  const live =
+    model === AxAIGoogleGeminiModel.GeminiLive1 ? undefined : audio.live;
   const speechConfig =
     typeof output?.voice === 'string'
       ? {
@@ -403,7 +409,7 @@ const axRunGeminiLiveAudioTurn = async (
   };
 
   const socket = new WebSocketCtor(
-    `${geminiLiveWsUrl(audio)}?key=${encodeURIComponent(liveRequest.apiKey)}`
+    `${geminiLiveWsUrl(liveRequest.model, audio)}?key=${encodeURIComponent(liveRequest.apiKey)}`
   ) as unknown as WebSocketLike;
   // Live sends every message, setupComplete included, as a binary frame.
   socket.binaryType = 'arraybuffer';
