@@ -22,6 +22,7 @@
     }
   },
   "kind": "ai_chat",
+  "model": "gpt-audio-1.5",
   "name": "openai-audio-part-format-from-mime-type",
   "provider": "openai",
   "request": {

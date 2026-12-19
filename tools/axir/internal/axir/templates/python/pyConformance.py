@@ -16,6 +16,7 @@ from typing import Any
 from .ai import AnthropicClient, AxAIRefusalError, AxAIServiceAbortedError, AxAIServiceAuthenticationError, AxAIServiceError, AxAIServiceNetworkError, AxAIServiceResponseError, AxAIServiceStatusError, AxAIServiceStreamTerminatedError, AxAIServiceTimeoutError, AxBaseAI, AxBalancer, AxCancellationToken, AxRuntimeHooks, GoogleGeminiClient, MultiServiceRouter, OpenAICompatibleClient, OpenAIResponsesClient, ProviderRouter, _effective_runtime_hooks, _runtime_hook_scope, ai, get_supported_ai_models, provider_descriptor, provider_model_catalog_summary, provider_normalize_profile, provider_profile_registry, provider_resolve_descriptor, set_meter, set_rate_limiter, set_tracer, set_usage_observer
 from .ai import build_chat_request, build_embed_request, normalize_chat_response, normalize_embed_response, normalize_stream_delta, provider_resolve_profile, _gemini_build_speak_request, _gemini_build_transcribe_request, _gemini_normalize_speak_response, _gemini_normalize_transcribe_response, _grok_build_speak_request, _grok_build_transcribe_request, _openai_tool_call_to_provider_impl, ai_context_cache_expiry, ai_context_cache_plan, ai_context_cache_recovery, ai_context_cache_rejection, ai_gemini_cache_ops
 from .ai import openai_responses_transport_cursor, openai_responses_session_event, openai_responses_validate_session_request, _wire_json_body
+from .ai import AxExecutionDeniedError, set_before_execution
 from .ai import _snapshot_global_caching_function, set_caching_function
 from .ai import _snapshot_global_function_result_formatter, set_function_result_formatter
 
@@ -493,6 +494,8 @@ class ScriptedCodeSession(AxCodeSession):
             raise RuntimeError(f"expected code {expected!r}, got {code!r}")
         if "expected_options_subset" in step:
             _assert_subset(options or {}, step["expected_options_subset"], "runtime execute options")
+        if "expected_bindings" in step:
+            _assert_subset(self.globals, step["expected_bindings"], "runtime execute bindings")
         self.runtime.executed.append(code)
         self.runtime.execute_options.append(copy.deepcopy(options or {}))
         self.globals.update(step.get("bindings_patch") or {})
@@ -524,8 +527,12 @@ class ScriptedCodeSession(AxCodeSession):
         if not self.runtime.capabilities.get("patch", True):
             raise RuntimeError("AxCodeSession.patch_globals() is required to restore AxAgent state")
         snap = copy.deepcopy(snapshot or {})
-        self.globals = dict(snap.get("bindings") or snap.get("globals") or {})
-        self.closed = bool(snap.get("closed", False))
+        bindings = dict(snap.get("bindings") or snap.get("globals") or {})
+        if snap.get("merge"):
+            self.globals.update(bindings)
+        else:
+            self.globals = bindings
+            self.closed = bool(snap.get("closed", False))
         return self.snapshot_globals(options or {})
 
     def export_state(self, options: dict[str, Any] | None = None) -> Any:
@@ -846,6 +853,8 @@ def _run_fixture_kind(fixture: dict[str, Any], *, source: str | None = None):
             _run_ai_stream(fixture)
         elif kind == "ai_cancellation":
             _run_ai_cancellation(fixture)
+        elif kind == "ai_before_execution":
+            _run_ai_before_execution(fixture)
         elif kind == "ai_usage_observer":
             _run_ai_usage_observer(fixture)
         elif kind == "ai_runtime_hooks":
@@ -949,6 +958,27 @@ def _run_ai_context_cache(fixture):
 
 def _run_event(fixture):
     operation = fixture.get("operation")
+    if operation == "identity_validation":
+        for case in fixture["cases"]:
+            event = case["event"]
+            runtime = AxEventRuntime([])
+            runtime.start()
+            native = AxEventEnvelope(id=event.get("id"), source=event.get("source"), type=event.get("type"))
+            for invoke in [
+                lambda: event_route_commands(event, [], "anonymous", "untrusted"),
+                lambda: runtime.plan(event),
+                lambda: runtime.publish(event),
+                lambda: runtime.publish(native),
+            ]:
+                error = None
+                try:
+                    invoke()
+                except Exception as exc:
+                    error = str(exc)
+                _assert_equal(error, case["expected_error"], "event identity validation")
+            _assert_equal(len(runtime.store.deliveries), 0, "invalid events do not enqueue")
+            runtime.close()
+        return
     if operation == "routing":
         actual = event_route_commands(fixture["event"], fixture["routes"], fixture["identity_scope"], fixture["trust"])
         _assert_equal(actual, fixture["expected"], "event routing")
@@ -1042,9 +1072,11 @@ def _run_event(fixture):
         strict_target = AxEventTarget("strict-target", strict_invoke, retrySafety="idempotent")
         strict_runtime = AxEventRuntime(
             [AxEventRoute("strict-route", "wake", {"types": ["event.strict"]}, "strict-target")],
-            {"targets": [strict_target], "clock": strict_clock, "retryBackoffMs": 500})
+            {"targets": [strict_target], "clock": strict_clock, "retryBackoffMs": 500,
+             "coalesceLatestRoutes": ["strict-route"]})
         strict_runtime.start(); strict_runtime.publish(envelope("strict-1", "event.strict", {"name": "first"})); strict_runtime.publish(envelope("strict-2", "event.strict", {"name": "second"}))
         _assert_equal(strict_calls, ["first"], "event strict ordering while retry waits")
+        _assert_equal(strict_runtime.next_due_at(), 1_500, "event strict retry deadline")
         strict_clock.advance(500); strict_runtime.run_due()
         _assert_equal(strict_calls, ["first", "first", "second"], "event strict retry release ordering")
 
@@ -1052,11 +1084,32 @@ def _run_event(fixture):
         debounce_target = AxEventTarget("debounce-target", lambda value, _context: debounce_values.append(value) or value)
         debounce_runtime = AxEventRuntime(
             [AxEventRoute("debounce-route", "wake", {"types": ["event.debounce"]}, "debounce-target", debounceMs=250)],
-            {"targets": [debounce_target], "clock": debounce_clock})
+            {"targets": [debounce_target], "clock": debounce_clock, "coalesceLatestRoutes": ["debounce-route"]})
         debounce_runtime.start(); debounce_runtime.publish(envelope("debounce-1", "event.debounce", {"revision": 1})); debounce_runtime.publish(envelope("debounce-2", "event.debounce", {"revision": 2}))
+        debounce_runtime.publish(envelope("debounce-2", "event.debounce", {"revision": 3}))
         _assert_equal([debounce_values, debounce_runtime.next_due_at()], [[], 2_250], "event debounce scheduling")
         debounce_clock.advance(250); debounce_runtime.run_due()
         _assert_equal(debounce_values, [{"revision": 2}], "event latest-value coalescing")
+        debounce_runtime.publish(envelope("due", "event.debounce", {"revision": 4}))
+        debounce_clock.advance(250)
+        debounce_runtime.publish(envelope("new", "event.debounce", {"revision": 5}))
+        _assert_equal(debounce_values[-1], {"revision": 4}, "event deadline closes replacement window")
+        debounce_clock.advance(250)
+        debounce_runtime.run_due()
+        _assert_equal(debounce_values, [{"revision": n} for n in (2, 4, 5)], "event delivery after boundary")
+        delayed = AxEventRuntime(
+            [AxEventRoute("delay", "observe", {}, debounceMs=100)], {"clock": debounce_clock}).start()
+        original = envelope("same", "event.delay", {})
+        delayed.publish(original)
+        debounce_clock.advance(50)
+        _assert_equal(delayed.publish(original).duplicate, True, "event duplicate receipt")
+        delayed.publish(envelope("distinct", "event.delay", {}))
+        delayed.publish(original, identity_scope="other")
+        delayed.publish(AxEventEnvelope("same", "test://other", "event.delay", {}))
+        debounce_clock.advance(50)
+        _assert_equal(delayed.run_due(), 1, "event original deadline")
+        debounce_clock.advance(50)
+        _assert_equal(delayed.run_due(), 3, "event delay and identity isolation")
 
         capacity_clock = AxManualEventClock(3_000)
         capacity_runtime = AxEventRuntime(
@@ -1806,15 +1859,19 @@ def _run_flow_cache_sequence(fixture):
 
     cache_in = fixture.get("cache_in", "call")
     fl = _build_flow(fixture)
-    client = ConformanceScriptedAI(fixture.get("responses") or [], [], [])
+    primary = ConformanceScriptedAI(fixture.get("responses") or [], [], [])
+    alternate = ConformanceScriptedAI(fixture.get("alternate_responses") or [], [], [])
     previous_global = _snapshot_global_caching_function()
     if cache_in == "global":
         set_caching_function(caching_function)
     outputs, deltas_per_call, requests, errors = [], [], [], []
     try:
         for call in fixture.get("calls") or []:
+            client = alternate if call.get("alternate") else primary
             before = len(client.requests)
             call_options = {}
+            if "model" in call:
+                call_options["model"] = call["model"]
             if cache_in == "call":
                 call_options["caching_function"] = caching_function
             if call.get("control"):
@@ -1843,8 +1900,9 @@ def _run_flow_cache_sequence(fixture):
     _assert_equal(outputs, fixture.get("expected_outputs"), "flow cache sequence outputs")
     _assert_equal(deltas_per_call, fixture.get("expected_deltas"), "flow cache sequence deltas")
     _assert_equal(requests, fixture.get("expected_requests"), "flow cache sequence requests per call")
-    if len(client.requests) != fixture.get("expected_request_count"):
-        raise FixtureError(f"expected {fixture.get('expected_request_count')} requests, got {len(client.requests)}")
+    total = len(primary.requests) + len(alternate.requests)
+    if total != fixture.get("expected_request_count"):
+        raise FixtureError(f"expected {fixture.get('expected_request_count')} requests, got {total}")
     if len(reads) != fixture.get("expected_cache_gets"):
         raise FixtureError(f"expected {fixture.get('expected_cache_gets')} cache reads, got {len(reads)}")
     _assert_equal(writes, fixture.get("expected_cache_sets"), "flow cache writes")
@@ -1960,6 +2018,8 @@ def _flow_build_step_from_fixture(step, fixture):
         options["condition"] = _flow_condition_from_spec(condition_spec)
         options["steps"] = [_flow_build_step_from_fixture(child, fixture) for child in step.get("steps", options.get("steps") or [])]
         return _flow_step(kind, name, None, options)
+    if kind == "parallel":
+        options["steps"] = [_flow_build_step_from_fixture(child, fixture) for child in step.get("steps", [])]
     if kind == "parallel" or kind == "parallelMerge":
         return _flow_step(kind, name, None, options)
     step_options = {**(step.get("forward_options") or {}), **options}
@@ -1975,6 +2035,9 @@ def _flow_build_step_from_fixture(step, fixture):
         program = agent(step.get("signature", fixture.get("signature", "question:string -> answer:string")), step.get("options") or {})
     else:
         signature = step.get("extended_signature") or step.get("extendedSignature") or step.get("signature", fixture.get("signature", "question:string -> answer:string"))
+        if "extensions" in step:
+            from .signature import flow_extended_signature
+            signature = flow_extended_signature(signature, step["extensions"])
         program_options = dict(step.get("options") or {})
         if step.get("constructor_control"):
             # The node's own run control, a constructor default.
@@ -2091,10 +2154,19 @@ def _run_flow_mermaid(fixture):
         _assert_equal(str(fl), fixture["expected_rendered"], "flow mermaid builder render")
         return
     first = flow(fixture["document"], bindings)
+    if "expected_direction" in fixture:
+        from .flow import _flow_mermaid_parse
+        _assert_equal(_flow_mermaid_parse(fixture["document"])["direction"], fixture["expected_direction"], "flow mermaid direction")
     expected = fixture.get("expected_rerendered") or fixture["expected_rendered"]
-    _assert_equal(str(first), expected, "flow mermaid render")
+    _assert_equal(str(first), fixture["expected_rendered"], "flow mermaid render")
     second = flow(str(first), bindings)
     _assert_equal(str(second), expected, "flow mermaid canonical roundtrip")
+    if operation == "forward":
+        client = ConformanceScriptedAI(fixture.get("responses") or [], [], [])
+        output = first.forward(client, fixture.get("input") or {}, {})
+        _assert_equal(output, fixture["expected_output"], "flow mermaid forward output")
+        if "expected_request_count" in fixture and len(client.requests) != fixture["expected_request_count"]:
+            raise FixtureError(f"expected {fixture['expected_request_count']} requests, got {len(client.requests)}")
 
 
 def _run_optimize(fixture):
@@ -2898,6 +2970,8 @@ def _run_agent_forward(fixture):
         if expected and expected in str(exc):
             if "expected_clarification" in fixture:
                 _assert_subset(exc.clarification, fixture["expected_clarification"], "clarification")
+            if "expected_clarification_state" in fixture:
+                _assert_subset(exc.state, fixture["expected_clarification_state"], "clarification state")
             if ag is not None:
                 _assert_agent_trace(ag, fixture)
             _assert_agent_run_projections(fixture, ag, client, stream_deltas, control_events, observer_calls, observer_marks)
@@ -3726,6 +3800,71 @@ def _run_ai_cancellation(fixture):
         raise FixtureError("provider stream cancellation custom transport mismatch")
 
 
+def _run_ai_before_execution(fixture):
+    from . import agent, ax, flow
+
+    client, transport = _openai_fixture_client(fixture)
+    request = fixture["request"]
+    options = fixture["call_options"]
+    values = {"question": "Say hello."}
+    spec = "question -> answer"
+    expected = fixture["expected_event"]
+    seen = []
+    usage = []
+    phase = "deny"
+    cause = ValueError(fixture["callback_error"])
+
+    def guard(event):
+        seen.append(copy.deepcopy(event))
+        event["context"]["attributes"]["tier"] = -1
+        if event["operation"] == "embed":
+            raise cause
+        if phase == "nested":
+            return event["operation"] != "chat"
+        return phase == "allow"
+
+    def deny(operation, call):
+        start = len(seen)
+        try:
+            call()
+        except AxExecutionDeniedError as error:
+            _assert_equal(type(error).__name__, fixture["expected_denial"], "denial type")
+            if operation == "embed" and error.__cause__ is not cause:
+                raise FixtureError("guard exception was not retained")
+        else:
+            raise FixtureError(f"{operation} ignored execution guard")
+        _assert_equal(seen[start]["operation"], operation, "guard operation")
+        _assert_equal(seen[start]["context"], expected["context"], "guard context")
+        _assert_equal(len(transport.requests), 0, "denied transport calls")
+
+    set_before_execution(guard)
+    set_usage_observer(usage.append)
+    try:
+        deny("chat", lambda: client.chat(request, options))
+        _assert_equal({**seen[0], "provider": seen[0]["provider"].lower()},
+                      {**expected, "provider": expected["provider"].lower()}, "direct guard metadata")
+        deny("embed", lambda: client.embed({"texts": ["hello"]}, options))
+        deny("chat", lambda: list(client.stream(request, options)))
+        _assert_equal(seen[-1]["streaming"], True, "streaming guard flag")
+        deny("speak", lambda: client.speak({"text": "hello"}, options))
+        deny("transcribe", lambda: client.transcribe({"audio": {}}, options))
+        deny("gen", lambda: ax(spec).forward(client, values, options))
+        deny("agent", lambda: agent(spec).forward(client, values, options))
+        deny("flow", lambda: flow().forward(client, values, options))
+        phase = "nested"
+        deny("flow", lambda: flow().execute("qa", ax(spec)).forward(client, values, options))
+        _assert_equal([event["operation"] for event in seen[-3:]], ["flow", "gen", "chat"], "nested checks")
+        _assert_equal(seen[-1]["executionPath"], "root/qa", "nested path")
+        _assert_equal(seen[-1]["context"], expected["context"], "nested attribution")
+        phase = "allow"
+        client.chat(request, options)
+        _assert_equal(len(transport.requests), 1, "allowed transport calls")
+        _assert_equal([event["context"] for event in usage], [expected["context"]], "allowed usage attribution")
+    finally:
+        set_before_execution(None)
+        set_usage_observer(None)
+
+
 def _run_ai_usage_observer(fixture):
     client, _ = _openai_fixture_client(fixture)
     request = fixture["request"]
@@ -4425,6 +4564,9 @@ def _assert_transport_request(fixture, transport):
             raise FixtureError("missing provider transport request")
         _assert_subset(transport.requests[index], expected, f"provider request {index}")
     wire_fragments = fixture.get("expected_transport_wire_json_contains") or []
+    for key in fixture.get("expected_transport_absent") or []:
+        if not transport.requests or _json_path_exists(transport.requests[0], key):
+            raise FixtureError(f"expected transport request without {key}")
     if "expected_transport_request" not in fixture and "expected_transport_json_absent" not in fixture and not wire_fragments:
         return
     if not transport.requests:
@@ -4591,7 +4733,7 @@ def _build_tools(specs):
 
 
 def _assert_equal(actual, expected, label):
-    if actual != expected:
+    if not _wire_json_equal(actual, expected):
         raise FixtureError(
             f"{label} mismatch\nactual: {json.dumps(actual, sort_keys=True)}\nexpected: {json.dumps(expected, sort_keys=True)}"
         )
@@ -4631,7 +4773,7 @@ def _assert_subset(actual, expected, label):
     if isinstance(expected, list):
         _assert_equal(actual, expected, label)
         return
-    if actual != expected:
+    if not _wire_json_equal(actual, expected):
         raise FixtureError(f"{label} expected {expected!r}, got {actual!r}")
 
 

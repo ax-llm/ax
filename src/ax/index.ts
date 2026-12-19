@@ -76,6 +76,7 @@ import {
   type AxAgentStructuredClarification,
   type AxAgentTestCompletionPayload,
   type AxAgentTestResult,
+  AxAgentTurnLimitError,
   type AxAnyAgentic,
   type AxContextFieldInput,
   type AxContextFieldPromptConfig,
@@ -350,6 +351,7 @@ import { axModelInfoCohere } from './ai/cohere/info.js';
 import { AxAICohereEmbedModel, AxAICohereModel } from './ai/cohere/types.js';
 import { axModelInfoDeepSeek } from './ai/deepseek/info.js';
 import { AxAIDeepSeekModel } from './ai/deepseek/types.js';
+import { AxExecutionDeniedError } from './ai/executionGuard.js';
 import {
   AxAIGoogleGemini,
   type AxAIGoogleGeminiArgs,
@@ -491,6 +493,7 @@ import {
   axModelInfoOpenAI,
   axModelInfoOpenAIResponses,
 } from './ai/openai/info.js';
+import { axIsBedrockGPT62 } from './ai/openai/model_family.js';
 import {
   axCreateOpenAIRealtimeApi,
   axIsOpenAIRealtimeModel,
@@ -672,6 +675,8 @@ import type {
   AxAIServiceMetrics,
   AxAIServiceOptions,
   AxAppliedServiceTier,
+  AxBeforeExecution,
+  AxBeforeExecutionEvent,
   AxChatImageOutput,
   AxChatRequest,
   AxChatResponse,
@@ -808,6 +813,7 @@ import {
   type AxDecisionResult,
   type AxEvidenceOptions,
   type AxScoreEvidence,
+  axIsDecisionModelField,
 } from './dsp/decision.js';
 import { AxEvalUtil } from './dsp/eval.js';
 import { type AxEvaluateArgs, AxTestPrompt } from './dsp/evaluate.js';
@@ -1127,6 +1133,13 @@ import {
   axValidateEventEnvelope,
 } from './event/util.js';
 import type { AxFlowStateDependencyAnalysis } from './flow/dependencyAnalyzer.js';
+import {
+  type AxFlowAssessment,
+  type AxFlowComparison,
+  type AxFlowPolicyRecord,
+  axCompareFlowModels,
+  axFlowPolicy,
+} from './flow/evaluation.js';
 import { AxFlow, flow } from './flow/flow.js';
 import {
   type AxFlowBranchEvaluationData,
@@ -1153,12 +1166,16 @@ import {
 import type { AxFlowMetricsInstruments } from './flow/metrics.js';
 import type {
   AxFlowable,
+  AxFlowBindings,
   AxFlowDynamicContext,
   AxFlowExecutionPlan,
   AxFlowExecutionPlanGroup,
   AxFlowExecutionPlanStep,
   AxFlowForwardOptions,
+  AxFlowOperation,
   AxFlowOptions,
+  AxFlowProgress,
+  AxFlowRunReport,
   AxFlowState,
   AxFlowTypedParallelBranch,
   AxFlowTypedSubContext,
@@ -1866,6 +1883,8 @@ export type {
   AxBalancerStatsObservation,
   AxBalancerStatsStore,
   AxBaseAIArgs,
+  AxBeforeExecution,
+  AxBeforeExecutionEvent,
   AxBestOfNOptions,
   AxBooleanEvidence,
   AxBootstrapOptimizerOptions,
@@ -1983,8 +2002,11 @@ export type {
   AxFieldTemplateFn,
   AxFieldType,
   AxFieldValue,
+  AxFlowAssessment,
   AxFlowable,
+  AxFlowBindings,
   AxFlowBranchEvaluationData,
+  AxFlowComparison,
   AxFlowCompleteData,
   AxFlowDynamicContext,
   AxFlowErrorData,
@@ -1999,9 +2021,13 @@ export type {
   AxFlowMermaidNodeBinding,
   AxFlowMermaidRenderOptions,
   AxFlowMetricsInstruments,
+  AxFlowOperation,
   AxFlowOptions,
   AxFlowParallelGroupCompleteData,
   AxFlowParallelGroupStartData,
+  AxFlowPolicyRecord,
+  AxFlowProgress,
+  AxFlowRunReport,
   AxFlowStartData,
   AxFlowState,
   AxFlowStateDependencyAnalysis,
@@ -2367,6 +2393,7 @@ export {
   AxAgentPlaybook,
   AxAgentProtocolCompletionSignal,
   AxAgentSharedRuntimeSession,
+  AxAgentTurnLimitError,
   AxAI,
   AxAIAnthropic,
   AxAIAnthropicModel,
@@ -2437,6 +2464,7 @@ export {
   AxEventRouteBuilder,
   AxEventRuntime,
   AxEventTargetBuilder,
+  AxExecutionDeniedError,
   AxFlow,
   AxFlowMermaidError,
   AxFluentFieldType,
@@ -2541,6 +2569,7 @@ export {
   axBuildExecutorDefinition,
   axBuildResponderDefinition,
   axCheckMetricsHealth,
+  axCompareFlowModels,
   axConcatBase64,
   axCreateDefaultColorLogger,
   axCreateDefaultOptimizerColorLogger,
@@ -2568,6 +2597,7 @@ export {
   axFailOpenSpan,
   axFetchJsonSpeech,
   axFetchMultipartTranscription,
+  axFlowPolicy,
   axGetAIProfile,
   axGetCompatibilityReport,
   axGetFormatCompatibility,
@@ -2579,6 +2609,8 @@ export {
   axGlobals,
   axGoogleGeminiLiveAudioDefaults,
   axIsAudioOutputEnabled,
+  axIsBedrockGPT62,
+  axIsDecisionModelField,
   axIsGeminiLiveAudioModel,
   axIsGrokVoiceModel,
   axIsOpenAIChatAudioModel,

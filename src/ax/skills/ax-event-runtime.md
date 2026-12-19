@@ -45,6 +45,10 @@ await source.publish({ event, identity, trust: 'authenticated' });
 ## Rules
 
 - Supply identity from authenticated adapter state, never from event data.
+- Event envelope `id`, `source`, and `type` must be strings with at least one
+  non-whitespace character. Generated runtimes reject invalid values before
+  routing or enqueueing, with field-specific validation errors; Python dictionary
+  inputs are validated without converting their identity fields to strings.
 - Treat events without verified identity as anonymous and untrusted.
 - Map event data into signature inputs; do not synthesize a user message.
 - Use `eventPath.data('field')` and other segment-safe selectors. Do not use
@@ -66,10 +70,15 @@ await source.publish({ event, identity, trust: 'authenticated' });
 - Declare `retrySafety: 'idempotent'` only when stable delivery keys protect
   every possible side effect.
 - Persist outputs before final sink delivery; redrive sink failures separately.
-- Use `debounceMs` and `coalesce: 'latest'` only when replacing intermediate
-  events is part of the route's declared policy.
+- `debounceMs` delays each delivery. To replace pending events, use
+  `coalesce: 'latest'` on a TypeScript route or list the route ID in the
+  generated runtime's `coalesceLatestRoutes` option. Replacement applies
+  within one identity scope, route, target and instance, before the first
+  delivery deadline. Already due events and scheduled retries retain their
+  payloads. Publishing a duplicate preserves the original deadline.
 - Observe source failures with `onSourceError`.
-- The in-memory store is volatile and single-process.
+- The in-memory store is volatile and single-process. Its workers wake for
+  earlier work on other instances while a debounce or retry timer is pending.
 - For cooperating Node processes on one local disk, use
   `AxSQLiteEventStore` from `@ax-llm/ax-tools/event/sqlite` with explicit
   retention and `coordination: 'multi-worker'`. Never recommend SQLite on a

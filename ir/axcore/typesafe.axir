@@ -926,26 +926,25 @@ module @ax.typesafe version "0.1" {
               %p = core.get %answer["noul"]
               core.set %raw_evidence["probability"] = %p
             } else {
-            %ps = core.map
             %value = core.let 0
             %distribution = core.get %answer["probabilities"]
             %score = core.call intrinsic.eq(%kind, "score")
             core.if %score {
               %labels = core.get %decision["options"]
-              %ps = core.list
+              %ordered = core.list
               %index = core.let 0
               core.for %label in %labels {
                 %key = core.call intrinsic.string.format("{}", %index)
                 %p = core.get %distribution[%key]
-                core.append %ps, %p
+                core.append %ordered, %p
                 %index = core.call intrinsic.add(%index, 1)
               }
+              core.set %raw_evidence["probabilities"] = %ordered
               %value = core.get %answer["score"]
             } else {
-              %ps = core.let %distribution
+              core.set %raw_evidence["probabilities"] = %distribution
               %value = core.get %answer["choice"]
             }
-              core.set %raw_evidence["probabilities"] = %ps
               core.set %native_evidence["value"] = %value
               %confidence = core.get %answer["confidence"]
               %has_confidence = core.call intrinsic.is_not_none(%confidence)

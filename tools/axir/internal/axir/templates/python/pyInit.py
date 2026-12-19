@@ -43,6 +43,9 @@ from .ai import (
     AxRuntimeHooks,
     AxSpan,
     AxTracer,
+    AxBeforeExecution,
+    AxBeforeExecutionEvent,
+    AxExecutionDeniedError,
     AxUsageContext,
     AxUsageEvent,
     AxUsageObserver,
@@ -56,6 +59,7 @@ from .ai import (
     create_balancer_route_stats,
     get_supported_ai_models,
     sample_balancer_route_health,
+    set_before_execution,
     set_caching_function,
     set_function_result_formatter,
     set_meter,
@@ -67,7 +71,7 @@ from .ai import (
 from .gen import AxDecisionRefusalError, AxGenerateError, AxGen, AxMemory, ax
 from .session import AxChatSession, AxRunControl, run_control
 from .agent import AxAgent, AxAgentClarificationError, AxBootstrapFewShot, AxCodeRuntime, AxCodeSession, AxGEPA, AxPlaybook, OptimizerEngine, OptimizerEvaluator, agent, optimize, playbook
-from .flow import AxFlow, AxProgram, flow
+from .flow import AxFlow, AxProgram, flow, set_decision_model
 from .mcp import AxEventCancellationToken, AxEventClock, AxEventCommand, AxEventContinuation, AxEventDeadLetter, AxEventEnvelope, AxEventInputBuilder, AxEventInputError, AxEventInputPlan, AxEventPath, AxEventPublishReceipt, AxEventRoute, AxEventRouteBuilder, AxEventRun, AxEventRuntime, AxEventSink, AxEventSource, AxEventStore, AxEventTarget, AxEventTargetBuilder, AxExecutionContext, AxInMemoryEventStore, AxManualEventClock, AxMCPClient, AxMCPContinuationState, AxMCPEventSource, AxMCPOAuthOptions, AxMCPScriptedTransport, AxMCPStdioTransport, AxMCPWebSocketTransport, AxMCPStreamableHTTPTransport, AxMCPTokenSet, AxMCPTransport, AxPushEventSource, AxSystemEventClock, AxUCPBinding, AxUCPClient, event_input, event_path, event_route, event_target
 from .prompt import AxPromptTemplate, TemplateError, render_template_content, validate_prompt_template_syntax
 from .runtime import ProcessCodeRuntime, ProcessCodeSession, RuntimeCapabilities, RuntimeEnvelope
@@ -193,6 +197,9 @@ __all__ = [
     "AxRuntimeHooks",
     "AxSpan",
     "AxTracer",
+    "AxBeforeExecution",
+    "AxBeforeExecutionEvent",
+    "AxExecutionDeniedError",
     "AxUsageContext",
     "AxUsageEvent",
     "AxUsageObserver",
@@ -223,6 +230,8 @@ __all__ = [
     "event_target",
     "get_supported_ai_models",
     "sample_balancer_route_health",
+    "set_before_execution",
+    "set_decision_model",
     "set_caching_function",
     "set_function_result_formatter",
     "set_meter",

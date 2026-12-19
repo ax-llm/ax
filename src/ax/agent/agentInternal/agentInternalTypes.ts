@@ -138,7 +138,7 @@ export type AxPreparedRestoredState = {
   discoveryPromptState?: AxAgentDiscoveryPromptState;
   skillsPromptState?: AxAgentSkillsPromptState;
   checkpointState?: AxAgentStateCheckpointState;
-  provenance: Record<string, RuntimeStateVariableProvenance>;
+  provenance: ReadonlyMap<string, RuntimeStateVariableProvenance>;
   actorModelState?: AxAgentStateExecutorModelState;
 };
 
@@ -147,6 +147,7 @@ export type AxAgentGuidanceState = {
 };
 
 export type AxAgentRuntimeExecutionContext = {
+  beginActorTurn?: () => void;
   consumeNativeToolActivity?: () => readonly string[];
   getNativeFunctions?: (
     options: import('../../dsp/types.js').AxProgramForwardOptions<string>

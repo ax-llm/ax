@@ -1,6 +1,9 @@
 import type { AxModelConfig, AxServiceTier } from '../types.js';
 
 export enum AxAIGoogleGeminiModel {
+  Gemini4Carbon = 'gemini-4-carbon',
+  Gemini4Neon = 'gemini-4-neon',
+  GeminiHelium = 'gemini-helium',
   Gemini4Hydrogen = 'gemini-4-hydrogen',
   Gemini38Flash = 'gemini-3.8-flash',
   Gemini37Flash = 'gemini-3.7-flash',
@@ -224,6 +227,7 @@ export type AxAIGoogleGeminiChatResponse = {
   responseId?: string;
   modelVersion?: string;
   candidates: {
+    index?: number;
     content: AxAIGoogleGeminiContent;
 
     finishReason:

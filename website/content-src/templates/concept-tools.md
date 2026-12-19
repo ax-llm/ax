@@ -44,6 +44,10 @@ Tool schemas use the same field vocabulary as signatures. In TypeScript, argumen
 
 Use fluent fields when you want the Ax-native vocabulary. Use Standard Schema when your application already owns a zod, valibot, or arktype contract and you want the handler argument type inferred from that schema.
 
+In TypeScript, AxGen and AxAgent check arguments against the tool's declared JSON parameter schema before running the handler. For example, a numeric invoice reference passed to a string field or a non-finite total produces a field error. The model can correct the call without writing a bad record. A valid string can still identify the wrong invoice. Check ownership, amounts and duplicate submissions in the handler.
+
+For AxAgent this also applies to positional calls and tools marked `resultPolicy('data')`. Each `batch(...)` member is checked independently. Inspect the individual results before retrying because valid calls may already have completed.
+
 ## Namespaces
 
 Namespaces keep the runtime surface readable. Instead of exposing one flat list of names, the actor can call `kb.findPolicy(...)`, `billing.lookupInvoice(...)`, or `team.writer(...)`.
@@ -57,6 +61,12 @@ The default namespace is `utils` when no namespace is set. Avoid reserved agent 
 Use direct `ax()` generation when the task is one structured request and the model only needs a small, obvious tool set.
 
 {{toolsAxExample}}
+
+A tool handler can return a non-empty list of Ax chat content parts, such as an
+image with `type: "image"`, `mimeType`, and base64 `image` data. Ax keeps the
+parts with the tool call in chat history and translates them for the model.
+Provide text alternatives such as `altText` for text-only providers. See the
+multimodal tool result in the [generation examples]({{langRoot}}/examples/generation/).
 
 Direct generation can call tools across multiple steps, validate tool outputs against the declared schema, retry malformed model output, and record usage/traces. It is not the right surface for a large changing tool catalog or a task that needs planning, memory, clarification, or delegation.
 

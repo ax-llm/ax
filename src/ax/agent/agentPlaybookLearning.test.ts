@@ -434,10 +434,9 @@ describe('end-to-end failure learning through forward()', () => {
     const state = learn.mock.calls[0]?.[0] as any;
     expect(state.executorResult.failureReport?.signals).toEqual([
       expect.objectContaining({
-        kind: 'resolved_error',
+        kind: 'error_turn',
         turn: 1,
         signature: BROKEN_HELPER,
-        resolvedByTurn: 2,
         code: 'console.log(brokenHelper())',
       }),
     ]);
@@ -470,10 +469,9 @@ describe('end-to-end failure learning through forward()', () => {
         signature: BROKEN_HELPER,
       }),
       expect.objectContaining({
-        kind: 'resolved_error',
+        kind: 'error_turn',
         turn: 2,
         signature: BROKEN_HELPER,
-        resolvedByTurn: 3,
       }),
     ]);
   });
@@ -493,7 +491,7 @@ describe('end-to-end failure learning through forward()', () => {
     expect(prediction.completionType).toBe('final');
     expect(prediction.failureSignals).toEqual([
       expect.objectContaining({
-        kind: 'resolved_error',
+        kind: 'error_turn',
         signature: BROKEN_HELPER,
       }),
     ]);

@@ -1,0 +1,89 @@
+{
+  "base_url": "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1",
+  "expected_transport_json_absent": ["temperature", "top_p"],
+  "expected_transport_request": {
+    "json": {
+      "model": "us.openai.gpt-6.2-sol",
+      "reasoning": {
+        "effort": "max"
+      },
+      "tools": [
+        {
+          "description": "Look up a record",
+          "name": "lookup",
+          "parameters": {
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": ["id"],
+            "type": "object"
+          },
+          "strict": false,
+          "type": "function"
+        }
+      ]
+    },
+    "method": "POST",
+    "url": "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1/responses"
+  },
+  "kind": "ai_chat",
+  "model": "us.openai.gpt-6.2-sol",
+  "name": "bedrock-gpt-6-2-sol-responses-tools",
+  "provider": "openai-responses",
+  "request": {
+    "chat_prompt": [
+      {
+        "content": "Look up record 7",
+        "role": "user"
+      }
+    ],
+    "functions": [
+      {
+        "description": "Look up a record",
+        "name": "lookup",
+        "parameters": {
+          "properties": {
+            "id": {
+              "type": "string"
+            }
+          },
+          "required": ["id"],
+          "type": "object"
+        }
+      }
+    ],
+    "model_config": {
+      "stream": false,
+      "thinkingTokenBudget": "highest"
+    }
+  },
+  "transport_responses": [
+    {
+      "json": {
+        "id": "resp_bedrock",
+        "model": "us.openai.gpt-6.2-sol",
+        "output": [
+          {
+            "content": [
+              {
+                "annotations": [],
+                "text": "ok",
+                "type": "output_text"
+              }
+            ],
+            "id": "msg_bedrock",
+            "type": "message"
+          }
+        ],
+        "usage": {
+          "input_tokens": 1,
+          "output_tokens": 1,
+          "total_tokens": 2
+        }
+      },
+      "status": 200
+    }
+  ]
+}

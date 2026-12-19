@@ -1,6 +1,6 @@
 import { getEventListeners } from 'node:events';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { AxInMemoryEventStore } from './memoryStore.js';
 import { type AxEventIngress, AxManualEventClock } from './types.js';
@@ -27,6 +27,69 @@ function descriptor(instanceKey: string) {
 }
 
 describe('AxInMemoryEventStore.enqueue', () => {
+  it('keeps latest-only replacement and strict ordering within one identity scope', async () => {
+    const store = new AxInMemoryEventStore({ maxPendingDeliveries: 2 });
+    const publish = (tenantId: string, id: string, availableAt: number) =>
+      store.enqueue({
+        ingress: { ...ingress(id, 'work'), identity: { tenantId } },
+        deliveries: [
+          { ...descriptor('shared'), availableAt, coalesce: 'latest' },
+        ],
+        acceptedAt: 0,
+        publishTimeoutMs: 0,
+      });
+
+    const first = await publish('a', 'first', 200);
+    const other = await publish('b', 'second', 100);
+    expect(other.deliveryIds).not.toEqual(first.deliveryIds);
+    await expect(publish('c', 'full', 100)).rejects.toThrow();
+    const replacement = await publish('a', 'replacement', 200);
+    expect(replacement.deliveryIds).toEqual(first.deliveryIds);
+    expect((await store.claim('one', 100))?.ingress.event.id).toBe('second');
+    expect((await store.claim('two', 200))?.ingress.event.id).toBe(
+      'replacement'
+    );
+    await store.close();
+  });
+
+  it('never replaces a queued retry or an event that is already due', async () => {
+    const store = new AxInMemoryEventStore();
+    const publish = (id: string, acceptedAt: number) =>
+      store.enqueue({
+        ingress: ingress(id, 'work'),
+        deliveries: [
+          {
+            ...descriptor('shared'),
+            availableAt: acceptedAt + 100,
+            coalesce: 'latest',
+          },
+        ],
+        acceptedAt,
+        publishTimeoutMs: 0,
+      });
+    const first = await publish('first', 0);
+    const second = await publish('second', 100);
+    expect(second.deliveryIds).not.toEqual(first.deliveryIds);
+    const claimed = await store.claim('worker', 100);
+    await store.saveDelivery({
+      ...claimed!,
+      status: 'queued',
+      attempt: 1,
+      availableAt: 300,
+    });
+    const third = await publish('third', 150);
+    expect(third.deliveryIds).toEqual(second.deliveryIds);
+    expect(await store.nextAvailableAt(150)).toBe(300);
+    const retry = await store.claim('worker', 300);
+    expect(retry?.ingress.event.id).toBe('first');
+    expect(await store.nextAvailableAt(300)).toBeUndefined();
+    const waiting = store.waitForWork();
+    await store.saveDelivery({ ...retry!, status: 'succeeded' });
+    await waiting;
+    expect((await store.claim('worker', 300))?.ingress.event.id).toBe('third');
+    await store.close();
+  });
+
   it.each([
     {
       maxPendingDeliveries: 1,
@@ -149,6 +212,33 @@ describe('AxInMemoryEventStore.enqueue', () => {
 });
 
 describe('AxInMemoryEventStore.waitForWork', () => {
+  it('cancels the deadline timer and removes listeners on wake or shutdown', async () => {
+    const clock = new AxManualEventClock();
+    const sleep = vi.spyOn(clock, 'sleep');
+    const store = new AxInMemoryEventStore({ clock });
+    const controller = new AbortController();
+    const publish = (id: string) =>
+      store.enqueue({
+        ingress: ingress(id, 'work'),
+        deliveries: [{ ...descriptor(id), availableAt: 100 }],
+        acceptedAt: 0,
+        publishTimeoutMs: 0,
+      });
+    await publish('first');
+    const waiting = store.waitForWork(controller.signal, clock);
+    await publish('second');
+    await waiting;
+    expect(sleep.mock.calls[0]?.[1]?.aborted).toBe(true);
+    expect(getEventListeners(controller.signal, 'abort')).toHaveLength(0);
+
+    const stopped = store.waitForWork(controller.signal, clock);
+    controller.abort(new Error('stop'));
+    await expect(stopped).rejects.toThrow('stop');
+    expect(sleep.mock.calls[1]?.[1]?.aborted).toBe(true);
+    expect(getEventListeners(controller.signal, 'abort')).toHaveLength(0);
+    await store.close();
+  });
+
   it('does not leak abort listeners on a reused signal', async () => {
     const store = new AxInMemoryEventStore();
     const controller = new AbortController();

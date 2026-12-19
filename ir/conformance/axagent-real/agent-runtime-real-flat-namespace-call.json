@@ -24,7 +24,8 @@
             }
           },
           "required": ["id"]
-        }
+        },
+        "resultPolicy": "data"
       }
     ],
     "callable_results": {

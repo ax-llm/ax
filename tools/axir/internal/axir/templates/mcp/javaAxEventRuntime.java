@@ -52,7 +52,7 @@ public final class AxEventRuntime {
     final Map<String,Delivery> deliveries=new LinkedHashMap<>();final Map<String,Run> runs=new LinkedHashMap<>();final Map<String,DeadLetter> deadLetters=new LinkedHashMap<>();final Map<String,Continuation> continuations=new LinkedHashMap<>();final Map<String,Object> programState=new LinkedHashMap<>();
     long queuedBytes,sequence;int maxPending=10_000;long maxQueuedBytes=64L*1024*1024,maxEnvelopeBytes=1024L*1024,publishTimeoutMs=5_000;AxEventClock clock;
     InMemoryStore(AxEventClock clock,Map<String,Object> options){this.clock=clock;maxPending=((Number)options.getOrDefault("maxPending",maxPending)).intValue();maxQueuedBytes=((Number)options.getOrDefault("maxQueuedBytes",maxQueuedBytes)).longValue();maxEnvelopeBytes=((Number)options.getOrDefault("maxEnvelopeBytes",maxEnvelopeBytes)).longValue();publishTimeoutMs=((Number)options.getOrDefault("publishTimeoutMs",publishTimeoutMs)).longValue();}
-    synchronized void enqueue(AxEventEnvelope event,List<AxEventCommand> commands,long availableAt){long size=String.valueOf(event.toMap()).getBytes(StandardCharsets.UTF_8).length;if(size>maxEnvelopeBytes)throw new IllegalArgumentException("event envelope exceeds "+maxEnvelopeBytes+" bytes");List<AxEventCommand> fresh=new ArrayList<>();for(AxEventCommand command:commands)if(!deliveries.containsKey(command.routeId()+":"+event.id()))fresh.add(command);long deadline=clock.now()+publishTimeoutMs;while(!fresh.isEmpty()&&(pending()+fresh.size()>maxPending||queuedBytes+size*fresh.size()>maxQueuedBytes)){long remaining=deadline-clock.now();if(remaining<=0)throw new IllegalStateException("AxEventBackpressureError: event inbox capacity timed out");try{clock.sleep(Math.min(remaining,50));}catch(InterruptedException error){Thread.currentThread().interrupt();throw new IllegalStateException("event publication interrupted",error);}}for(AxEventCommand command:fresh){deliveries.put(command.routeId()+":"+event.id(),new Delivery(event,command,availableAt,++sequence,size));queuedBytes+=size;}}
+    synchronized void enqueue(AxEventEnvelope event,List<AxEventCommand> commands,long availableAt){long size=String.valueOf(event.toMap()).getBytes(StandardCharsets.UTF_8).length;if(size>maxEnvelopeBytes)throw new IllegalArgumentException("event envelope exceeds "+maxEnvelopeBytes+" bytes");List<AxEventCommand> fresh=new ArrayList<>();for(AxEventCommand command:commands)if(!deliveries.containsKey(command.idempotencyKey()))fresh.add(command);long deadline=clock.now()+publishTimeoutMs;while(!fresh.isEmpty()&&(pending()+fresh.size()>maxPending||queuedBytes+size*fresh.size()>maxQueuedBytes)){long remaining=deadline-clock.now();if(remaining<=0)throw new IllegalStateException("AxEventBackpressureError: event inbox capacity timed out");try{clock.sleep(Math.min(remaining,50));}catch(InterruptedException error){Thread.currentThread().interrupt();throw new IllegalStateException("event publication interrupted",error);}}for(AxEventCommand command:fresh){deliveries.put(command.idempotencyKey(),new Delivery(event,command,availableAt,++sequence,size));queuedBytes+=size;}}
     private int pending(){int count=0;for(Delivery value:deliveries.values())if(value.status.equals("queued"))count++;return count;}
     synchronized void release(Delivery delivery){queuedBytes=Math.max(0,queuedBytes-delivery.size);delivery.size=0;notifyAll();}
     synchronized void requeue(Delivery delivery,long availableAt){delivery.status="queued";delivery.availableAt=availableAt;delivery.size=String.valueOf(delivery.event.toMap()).getBytes(StandardCharsets.UTF_8).length;queuedBytes+=delivery.size;notifyAll();}
@@ -80,18 +80,73 @@ public final class AxEventRuntime {
   public AxEventRuntime start(){if(started)return this;started=true;for(AxEventSource source:sources)source.start(event->publish(event,source.identityScope(),source.trust()));return this;}
   @SuppressWarnings("unchecked")
   public List<AxEventCommand> plan(AxEventEnvelope event,String identityScope,String trust){List<Map<String,Object>> values=(List<Map<String,Object>>)Core.event_route_commands(event.toMap(),routeMaps(),identityScope,trust);Map<String,AxEventRoute> byId=new LinkedHashMap<>();for(AxEventRoute route:routes)byId.put(route.id(),route);List<AxEventCommand> out=new ArrayList<>();for(Map<String,Object> value:values){String routeId=String.valueOf(value.get("routeId"));String instanceKey=String.valueOf(value.get("instanceKey"));AxEventRoute route=byId.get(routeId);if(route.instanceKey()!=null){Object resolved=Core.event_resolve_path(Map.of("event",event.toMap(),"identity",Map.of("scope",identityScope),"trust",trust,"correlation",event.correlation()),route.instanceKey(),null);if(resolved==null)throw new IllegalArgumentException("Route "+routeId+" instance key was not present");instanceKey=String.valueOf(resolved);}out.add(new AxEventCommand(routeId,String.valueOf(value.get("action")),value.get("targetId")==null?null:String.valueOf(value.get("targetId")),instanceKey,String.valueOf(value.get("idempotencyKey"))));}return out;}
-  public PublishReceipt publish(AxEventEnvelope event,String identityScope,String trust){if(!started)throw new IllegalStateException("AxEventRuntime must be started first");List<AxEventCommand> commands=plan(event,identityScope,trust);List<String> ids=new ArrayList<>();boolean duplicate=!commands.isEmpty();Map<String,AxEventRoute> byId=new LinkedHashMap<>();for(AxEventRoute route:routes)byId.put(route.id(),route);for(AxEventCommand command:commands){String id=command.routeId()+":"+event.id();ids.add(id);if(!store.deliveries.containsKey(id))duplicate=false;AxEventRoute route=byId.get(command.routeId());if(route.debounceMs()>0)for(Delivery old:store.deliveries.values())if(old.status.equals("queued")&&old.command.routeId().equals(command.routeId())&&java.util.Objects.equals(old.command.targetId(),command.targetId())&&old.command.instanceKey().equals(command.instanceKey())){old.status="coalesced";store.release(old);}store.enqueue(event,List.of(command),clock.now()+route.debounceMs());}for(String id:ids){store.deliveries.get(id).identityScope=identityScope;store.deliveries.get(id).trust=trust;}if(!duplicate)runDue();return new PublishReceipt(event.id(),true,duplicate,"volatile",List.copyOf(ids));}
-  public Long nextDueAt(){Long out=null;for(Delivery value:store.deliveries.values())if(value.status.equals("queued")&&(out==null||value.availableAt<out))out=value.availableAt;return out;}
-  public int runDue(){int processed=0;while(true){Delivery due=null;for(Delivery value:store.deliveries.values())if(value.status.equals("queued")&&value.availableAt<=clock.now()&&strictDeliveryEligible(value)&&(due==null||value.availableAt<due.availableAt||value.availableAt==due.availableAt&&value.sequence<due.sequence))due=value;if(due==null)return processed;due.status="running";store.release(due);dispatch(due.event,due.command,due.identityScope,due.trust);processed++;}}
+  public PublishReceipt publish(AxEventEnvelope event, String identityScope, String trust) {
+    if (!started) throw new IllegalStateException("AxEventRuntime must be started first");
+    List<AxEventCommand> commands = plan(event, identityScope, trust);
+    List<String> ids = commands.stream().map(AxEventCommand::idempotencyKey).toList();
+    Map<String, Long> delays = new LinkedHashMap<>();
+    for (var route : routes) delays.put(route.id(), route.debounceMs());
+    long now = clock.now(), deadline = now + store.publishTimeoutMs;
+    long size = String.valueOf(event.toMap()).getBytes(StandardCharsets.UTF_8).length;
+    boolean duplicate = !ids.isEmpty();
+    while (true) {
+      synchronized (store) {
+        List<Object> requests = new ArrayList<>(), queued = new ArrayList<>();
+        for (var c : commands) requests.add(Map.of("id", c.idempotencyKey(), "route", c.routeId(),
+            "scope", identityScope, "instance", c.instanceKey(), "delay", delays.get(c.routeId()),
+            "target", java.util.Objects.toString(c.targetId(), ""),
+            "duplicate", store.deliveries.containsKey(c.idempotencyKey())));
+        for (var old : store.deliveries.values()) {
+          if (!old.status.equals("queued")) continue;
+          queued.add(Map.of("id", old.command.idempotencyKey(), "route", old.command.routeId(),
+              "scope", old.identityScope, "instance", old.command.instanceKey(), "size", old.size,
+              "target", java.util.Objects.toString(old.command.targetId(), ""),
+              "availableAt", old.availableAt, "attempt", old.attempt));
+        }
+        var limits = Map.of("size", size, "queuedBytes", store.queuedBytes, "maxPending", store.maxPending,
+            "maxQueuedBytes", store.maxQueuedBytes, "maxEnvelopeBytes", store.maxEnvelopeBytes,
+            "coalesceLatestRoutes", options.getOrDefault("coalesceLatestRoutes", List.of()));
+        var plan = Core.asMap(Core._event_publish_plan(requests, queued, limits, now));
+        if (Core.truthy(plan.get("accepted"))) {
+          for (Object key : Core.asList(plan.get("replaced"))) {
+            Delivery old = store.deliveries.get(key);
+            old.status = "coalesced";
+            store.release(old);
+          }
+          var schedule = Core.asMap(plan.get("schedule"));
+          for (var c : commands) {
+            Object at = schedule.get(c.idempotencyKey());
+            if (at == null) continue;
+            duplicate = false;
+            store.enqueue(event, List.of(c), ((Number) at).longValue());
+            Delivery d = store.deliveries.get(c.idempotencyKey());
+            d.identityScope = identityScope;
+            d.trust = trust;
+          }
+          break;
+        }
+        if ("envelope_too_large".equals(plan.get("reason")))
+          throw new IllegalArgumentException("event envelope exceeds "+store.maxEnvelopeBytes+" bytes");
+      }
+      long remaining = deadline - clock.now();
+      if (remaining <= 0) throw new IllegalStateException("AxEventBackpressureError: event inbox capacity timed out");
+      try { clock.sleep(Math.min(remaining, 50)); }
+      catch (InterruptedException ex) { Thread.currentThread().interrupt(); throw new IllegalStateException(ex); }
+    }
+    if (!duplicate) runDue();
+    return new PublishReceipt(event.id(), true, duplicate, "volatile", ids);
+  }
+  public Long nextDueAt(){Long out=null;for(Delivery value:store.deliveries.values())if(value.status.equals("queued")&&(out==null||value.availableAt<out)&&strictDeliveryEligible(value))out=value.availableAt;return out;}
+  public int runDue(){int processed=0;while(true){Delivery due=null;for(Delivery value:store.deliveries.values())if(Core.truthy(Core.event_delivery_due(value.status,value.availableAt,clock.now()))&&strictDeliveryEligible(value)&&(due==null||value.availableAt<due.availableAt||value.availableAt==due.availableAt&&value.sequence<due.sequence))due=value;if(due==null)return processed;due.status="running";store.release(due);dispatch(due.event,due.command,due.identityScope,due.trust);processed++;}}
   private boolean strictDeliveryEligible(Delivery candidate){List<Map<String,Object>> deliveries=new ArrayList<>();for(Delivery value:store.deliveries.values())deliveries.add(deliveryDescriptor(value));return Boolean.TRUE.equals(Core.event_strict_delivery_eligible(deliveryDescriptor(candidate),deliveries));}
-  private Map<String,Object> deliveryDescriptor(Delivery value){String ordering="strict";for(AxEventRoute route:routes)if(route.id().equals(value.command.routeId())){ordering=route.ordering();break;}return Map.of("sequence",value.sequence,"targetId",value.command.targetId()==null?"":value.command.targetId(),"instanceKey",value.command.instanceKey(),"status",value.status,"ordering",ordering);}
+  private Map<String,Object> deliveryDescriptor(Delivery value){String ordering="strict";for(AxEventRoute route:routes)if(route.id().equals(value.command.routeId())){ordering=route.ordering();break;}return Map.of("scope",value.identityScope,"sequence",value.sequence,"targetId",value.command.targetId()==null?"":value.command.targetId(),"instanceKey",value.command.instanceKey(),"status",value.status,"ordering",ordering);}
   private Object mapTargetInput(Target target,AxEventEnvelope event,Continuation continuation,String action,String identityScope,String trust)throws Exception{InputPlan plan=action.equals("resume")?target.resumeInput:target.wakeInput;if(plan==null)plan=target.input;Object input;if(plan==null)input=target.mapInput==null?event.data():target.mapInput.map(event,continuation);else{if(target.signature==null)throw new IllegalArgumentException("Target "+target.id+" requires a signature for declarative input mapping");List<Map<String,Object>> fields=new ArrayList<>();for(Field field:target.signature.inputs)fields.add(Map.of("name",field.name,"optional",field.optional));Map<String,Object> continuationMap=continuation==null?null:Map.of("metadata",continuation.metadata);Map<String,Object> result=Core.asMap(Core.event_map_input(Map.of("event",event.toMap(),"identity",Map.of("scope",identityScope),"trust",trust,"correlation",event.correlation()),plan.toMap(),fields,continuationMap));if(!Boolean.TRUE.equals(result.get("ok")))throw new IllegalArgumentException(String.valueOf(result.get("error")));input=result.get("value");}if(target.signature!=null){List<Map<String,Object>> fields=new ArrayList<>();for(Field field:target.signature.inputs)fields.add(Map.of("name",field.name,"optional",field.optional));Map<String,Object> normalized=Core.asMap(Core.event_normalize_input(input,fields));if(!Boolean.TRUE.equals(normalized.get("ok")))throw new IllegalArgumentException(String.valueOf(normalized.get("error")));input=normalized.get("value");Core.validate_fields(target.signature.inputs,input,"input");}return input;}
   private void dispatch(AxEventEnvelope event,AxEventCommand command,String identityScope,String trust){
-    String deliveryId=command.routeId()+":"+event.id();Delivery delivery=store.deliveries.get(deliveryId);Continuation continuation=null;String targetId=command.targetId();
+    String deliveryId=command.idempotencyKey();Delivery delivery=store.deliveries.get(deliveryId);Continuation continuation=null;String targetId=command.targetId();
     if(command.action().equals("resume")){continuation=findContinuation(event.correlation(),identityScope);if(continuation==null){deadLetter(deliveryId,null,null,"continuation_not_found");return;}targetId=continuation.targetId;}
     if(command.action().equals("observe")||command.action().equals("invalidate")){delivery.status="succeeded";return;}
     Target target=targets.get(targetId);if(target==null){deadLetter(deliveryId,null,null,"unknown_target:"+targetId);return;}
-    String runId=delivery.runId==null?"run:"+deliveryId+":"+(store.runs.size()+1):delivery.runId;Run run=store.runs.get(runId);if(run==null){run=new Run(runId,deliveryId,command.routeId(),target.id,command.instanceKey());store.runs.put(runId,run);delivery.runId=runId;}
+    String runId=delivery.runId==null?"run:"+command.routeId()+":"+event.id()+":"+(store.runs.size()+1):delivery.runId;Run run=store.runs.get(runId);if(run==null){run=new Run(runId,deliveryId,command.routeId(),target.id,command.instanceKey());store.runs.put(runId,run);delivery.runId=runId;}
     CancellationToken token=new CancellationToken();active.put(runId,token);String stateKey=target.id+"\n"+identityScope+"\n"+command.instanceKey();if(target.restoreState!=null&&store.programState.containsKey(stateKey))target.restoreState.accept(store.programState.get(stateKey));
     Object input;try{input=mapTargetInput(target,event,continuation,command.action(),identityScope,trust);}catch(Exception error){run.status="failed";run.error="event_input_invalid:"+error.getMessage();deadLetter(deliveryId,runId,null,run.error);active.remove(runId);return;}
     int attempt=++delivery.attempt;run.attempt=attempt;run.status="running";

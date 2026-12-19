@@ -38,7 +38,7 @@ const createMockFetch = (capture: Capture) =>
 describe('named AI deployment profiles', () => {
   it('publishes the fixed profile catalog with unique aliases and sources', () => {
     const profiles = axAIProfiles();
-    expect(profiles).toHaveLength(52);
+    expect(profiles).toHaveLength(55);
     expect(new Set(profiles.map((profile) => profile.id)).size).toBe(
       profiles.length
     );
@@ -74,6 +74,8 @@ describe('named AI deployment profiles', () => {
       ['deepinfra', ['standard', 'priority']],
       ['cerebras', ['standard', 'flex', 'priority']],
       ['grok', ['standard', 'priority']],
+      ['grok-chat', ['standard', 'priority']],
+      ['grok-responses', ['standard']],
       ['databricks', ['standard', 'priority']],
       ['fireworks', ['standard', 'priority']],
     ]);
@@ -96,7 +98,8 @@ describe('named AI deployment profiles', () => {
       ['openrouter', undefined],
       ['deepinfra', undefined],
       ['cerebras', 'default'],
-      ['grok', 'default'],
+      ['grok', undefined],
+      ['grok-chat', 'default'],
       ['databricks', 'default'],
       ['fireworks', 'default'],
     ] as const;
@@ -905,8 +908,8 @@ describe('named AI deployment profiles', () => {
 
   it('defaults verified top-provider reasoning models to their strongest effort', async () => {
     const cases = [
-      { name: 'grok', model: 'grok-4.6', expectedEffort: 'xhigh' },
-      { name: 'grok', model: 'grok-4.5', expectedEffort: 'high' },
+      { name: 'grok-chat', model: 'grok-4.6', expectedEffort: 'xhigh' },
+      { name: 'grok-chat', model: 'grok-4.5', expectedEffort: 'high' },
       { name: 'groq', model: 'openai/gpt-oss-120b', expectedEffort: 'high' },
       { name: 'groq', model: 'qwen/qwen3.6-27b', expectedEffort: 'default' },
       { name: 'cerebras', model: 'gpt-oss-120b', expectedEffort: 'high' },
@@ -931,6 +934,178 @@ describe('named AI deployment profiles', () => {
 
       expect(capture.body?.reasoning_effort).toBe(testCase.expectedEffort);
     }
+  });
+
+  it('routes current Grok to Responses and replays encrypted reasoning', async () => {
+    const capture: Capture = {};
+    const fetch = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+      capture.url = String(url);
+      capture.body = JSON.parse(String(init?.body));
+      return new Response(
+        JSON.stringify({
+          id: 'resp-grok',
+          object: 'response',
+          created: 1,
+          model: 'grok-4.7',
+          output: [
+            {
+              type: 'reasoning',
+              id: 'rs1',
+              encrypted_content: 'opaque',
+              summary: [],
+            },
+            {
+              type: 'message',
+              id: 'msg1',
+              role: 'assistant',
+              status: 'completed',
+              content: [{ type: 'output_text', text: 'ok', annotations: [] }],
+            },
+          ],
+          usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 },
+        }),
+        { headers: { 'Content-Type': 'application/json' } }
+      );
+    });
+    const service = ai({
+      name: 'grok',
+      apiKey: 'key',
+      config: { model: 'grok-4.7', stream: false },
+      options: { fetch },
+    });
+    const result = await service.chat({
+      chatPrompt: [{ role: 'user', content: 'think' }],
+    });
+    expect(capture.url).toBe('https://api.grok.com/v1/responses');
+    expect(capture.body).toMatchObject({
+      store: false,
+      include: ['reasoning.encrypted_content'],
+      reasoning: { effort: 'xhigh' },
+    });
+    expect(capture.body?.reasoning_effort).toBeUndefined();
+    if (result instanceof ReadableStream)
+      throw new Error('Expected non-streaming response');
+    const thoughtBlocks = result.results.flatMap(
+      (item) => item.thoughtBlocks ?? []
+    );
+    expect(thoughtBlocks).toEqual([
+      expect.objectContaining({ encryptedContent: 'opaque' }),
+    ]);
+    await service.chat({
+      chatPrompt: [
+        { role: 'user', content: 'think' },
+        { role: 'assistant', content: 'ok', thoughtBlocks },
+        { role: 'user', content: 'continue' },
+      ],
+    });
+    expect(capture.body?.input).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: 'reasoning',
+          encrypted_content: 'opaque',
+        }),
+      ])
+    );
+  });
+
+  it('uses the Bedrock HTTP profile for Ergo and Grok', async () => {
+    const capture: Capture = {};
+    const service = ai({
+      name: 'amazon-bedrock',
+      apiKey: 'key',
+      apiURL: 'https://bedrock-runtime.us-west-2.amazonaws.com/openai/v1',
+      config: { model: 'global.amazon.ergo-1.0', stream: false },
+      options: { fetch: createMockFetch(capture) },
+    });
+    const chatPrompt = [{ role: 'user' as const, content: 'think' }];
+    await service.chat({ chatPrompt });
+    expect(capture.url).toBe(
+      'https://bedrock-runtime.us-west-2.amazonaws.com/openai/v1/chat/completions'
+    );
+    expect(capture.body).toMatchObject({ model: 'global.amazon.ergo-1.0' });
+    await service.chat(
+      { model: 'global.xai.grok-4.7', chatPrompt },
+      { serviceTier: 'flex', thinkingTokenBudget: 'max' }
+    );
+    expect(capture.body).toMatchObject({
+      model: 'global.xai.grok-4.7',
+      service_tier: 'flex',
+      reasoning_effort: 'xhigh',
+    });
+  });
+
+  it('preserves Mistral reasoning chunks when replaying assistant messages', async () => {
+    const capture: Capture = {};
+    const thinking = {
+      type: 'thinking',
+      thinking: [{ type: 'text', text: 'reason' }],
+      signature: 'sig',
+    };
+    const fetch = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      capture.body = JSON.parse(String(init?.body));
+      return new Response(
+        JSON.stringify({
+          id: 'mistral-result',
+          model: 'mistral-large-4-0',
+          choices: [
+            {
+              index: 0,
+              message: {
+                role: 'assistant',
+                content: [thinking, { type: 'text', text: 'ok' }],
+              },
+              finish_reason: 'stop',
+            },
+          ],
+          usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+        }),
+        { headers: { 'Content-Type': 'application/json' } }
+      );
+    });
+    const service = ai({
+      name: 'mistral',
+      apiKey: 'key',
+      config: { model: 'mistral-large-4-0', stream: false },
+      options: { fetch },
+    });
+    const result = await service.chat(
+      { chatPrompt: [{ role: 'user', content: 'think' }] },
+      { thinkingTokenBudget: 'medium' }
+    );
+    expect(capture.body?.reasoning_effort).toBe('medium');
+    if (result instanceof ReadableStream)
+      throw new Error('Expected non-streaming response');
+    expect(result.results[0]).toMatchObject({
+      content: 'ok',
+      thought: 'reason',
+    });
+    await service.chat({
+      chatPrompt: [
+        { role: 'user', content: 'think' },
+        {
+          role: 'assistant',
+          content: 'ok',
+          thoughtBlocks: result.results[0]?.thoughtBlocks,
+        },
+        { role: 'user', content: 'continue' },
+      ],
+    });
+    expect(capture.body?.messages).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          role: 'assistant',
+          content: [thinking, { type: 'text', text: 'ok' }],
+        }),
+      ])
+    );
+  });
+
+  it('reports Reka Flash 3 structured output without native function tools', () => {
+    const features = axResolveAIProfileFeatures('reka', 'reka-flash-3');
+    expect(features.structuredOutputs).toBe(true);
+    expect(features.functions).toBe(false);
+    expect(features.thinking).toBe(true);
+    expect(features.hasThinkingBudget).toBe(false);
   });
 
   it('maps Grok 3 Mini reasoning to its low and high effort levels', async () => {
@@ -1082,13 +1257,19 @@ describe('named AI deployment profiles', () => {
         name: profile.id,
         ...(profile.authentication.required ? { apiKey: 'profile-key' } : {}),
         ...(apiURL ? { apiURL } : {}),
-        config: { model: profile.defaultModel ?? 'test-model', stream: false },
+        config: {
+          model:
+            profile.id === 'openai'
+              ? 'gpt-5.4-mini'
+              : (profile.defaultModel ?? 'test-model'),
+          stream: false,
+        },
         options: { fetch: createMockFetch(capture) },
       });
       await service.chat({ chatPrompt: [{ role: 'user', content: 'ping' }] });
 
       expect(capture.url).toBe(
-        `${apiURL!.replace(/\/$/, '')}${profile.operations.chat!.path}`
+        `${apiURL!.replace(/\/$/, '')}${profile.id === 'grok' ? '/responses' : profile.operations.chat!.path}`
       );
       if (profile.authentication.required) {
         const expectedHeader =

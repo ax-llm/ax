@@ -80,6 +80,8 @@ def _core_len(value): return len(value or [])
 def _core_contains(container, item): return False if container is None else item in container
 def _core_truthy(value): return bool(value)
 def _core_none(): return None
+def _core_crypto_sha256_hex(text): return hashlib.sha256(text.encode("utf-8")).hexdigest()
+def _core_json_stable_stringify(value): return _js_json_dumps(value, sort_keys=True)
 def _core_json_stringify(value): return _js_json_dumps(value)  # TS JSON.stringify: insertion order
 def _core_json_parse(value): return json.loads(value)
 def _core_math_abs(value): return abs(value)
@@ -542,7 +544,7 @@ class AxInMemoryEventStore(AxEventStore):
         if envelope_size > self.maxEnvelopeBytes:
             raise AxEventInputError(f"Event envelope exceeds {self.maxEnvelopeBytes} bytes")
         new_commands = [command for command in commands
-                        if f"{command.routeId}:{event.id}" not in self.deliveries]
+                        if command.idempotencyKey not in self.deliveries]
         required = envelope_size * len(new_commands)
         deadline = self.clock.now() + self.publishTimeoutMs
         while new_commands:
@@ -555,10 +557,11 @@ class AxInMemoryEventStore(AxEventStore):
             self.clock.sleep(min(remaining, 50) / 1000)
         with self._capacity:
             for command in new_commands:
-                delivery_id = f"{command.routeId}:{event.id}"
+                delivery_id = command.idempotencyKey
                 self._sequence += 1
                 self.deliveries[delivery_id] = {"event": event, "command": command,
                     "status": "queued", "availableAt": self.clock.now() if available_at is None else available_at,
+                    "identityScope": "anonymous", "trust": "untrusted",
                     "sequence": self._sequence, "size": envelope_size, "attempt": 0}
                 self.queuedBytes += envelope_size
 
@@ -653,40 +656,68 @@ class AxEventRuntime:
     ) -> AxEventPublishReceipt:
         if not self.started: raise RuntimeError("AxEventRuntime must be started first")
         envelope = event if isinstance(event, AxEventEnvelope) else AxEventEnvelope(
-            str(event.get("id", "")), str(event.get("source", "")), str(event.get("type", "")),
+            event.get("id"), event.get("source"), event.get("type"),
             event.get("data"), event.get("subject"), str(event.get("specversion", "1.0")),
             dict(event.get("extensions") or {}), list(event.get("correlation") or []))
         commands = self.plan(envelope, identity_scope=identity_scope, trust=trust)
-        delivery_ids = [f"{command.routeId}:{envelope.id}" for command in commands]
-        duplicate = bool(delivery_ids) and all(delivery_id in self.store.deliveries for delivery_id in delivery_ids)
-        routes = {route.id: route for route in self.routes}
+        ids = [c.idempotencyKey for c in commands]
+        delays = {r.id: r.debounceMs for r in self.routes}
+        store = self.store
+        size = len(json.dumps(envelope.to_dict(), separators=(",", ":"), default=str).encode("utf-8"))
         now = self.clock.now()
-        for command in commands:
-            route = routes[command.routeId]
-            if route.debounceMs > 0:
-                for existing in self.store.deliveries.values():
-                    old = existing["command"]
-                    if (existing["status"] == "queued" and old.routeId == command.routeId and
-                            old.targetId == command.targetId and old.instanceKey == command.instanceKey):
-                        existing["status"] = "coalesced"; self.store.release(existing)
-        for command in commands:
-            self.store.enqueue(envelope, [command], now + routes[command.routeId].debounceMs)
-        for delivery_id in delivery_ids:
-            self.store.deliveries[delivery_id]["identityScope"] = identity_scope
-            self.store.deliveries[delivery_id]["trust"] = trust
+        deadline = now + store.publishTimeoutMs
+        while True:
+            with store._capacity:
+                requests = [{"id": c.idempotencyKey, "route": c.routeId,
+                             "instance": c.instanceKey, "scope": identity_scope, "target": c.targetId,
+                             "duplicate": c.idempotencyKey in store.deliveries,
+                             "delay": delays[c.routeId]} for c in commands]
+                queued = [{"id": key, "route": v["command"].routeId,
+                           "instance": v["command"].instanceKey, "scope": v["identityScope"],
+                           "size": v["size"], "target": v["command"].targetId,
+                           "availableAt": v["availableAt"], "attempt": v["attempt"]}
+                          for key, v in store.deliveries.items()
+                          if v["status"] == "queued"]
+                limits = {"size": size, "queuedBytes": store.queuedBytes,
+                          "maxPending": store.maxPending, "maxQueuedBytes": store.maxQueuedBytes,
+                          "maxEnvelopeBytes": store.maxEnvelopeBytes,
+                          "coalesceLatestRoutes": self.options.get("coalesceLatestRoutes", [])}
+                plan = _event_publish_plan(requests, queued, limits, now)
+                if plan["accepted"]:
+                    for key in plan["replaced"]:
+                        old = store.deliveries[key]
+                        old["status"] = "coalesced"
+                        store.release(old)
+                    for command in commands:
+                        key = command.idempotencyKey
+                        if key not in plan["schedule"]: continue
+                        store.enqueue(envelope, [command], plan["schedule"][key])
+                        store.deliveries[key].update(identityScope=identity_scope, trust=trust)
+                    break
+                if plan["reason"] == "envelope_too_large":
+                    raise AxEventInputError(f"Event envelope exceeds {store.maxEnvelopeBytes} bytes")
+            remaining = deadline - self.clock.now()
+            if remaining <= 0: raise RuntimeError("AxEventBackpressureError: event inbox capacity timed out")
+            self.clock.sleep(min(remaining, 50) / 1000)
+        duplicate = bool(ids) and not plan["schedule"]
         if not duplicate: self.run_due()
-        return AxEventPublishReceipt(envelope.id, True, duplicate, "volatile", delivery_ids)
+        return AxEventPublishReceipt(envelope.id, True, duplicate, "volatile", ids)
 
     def next_due_at(self):
-        values = [value.get("availableAt", 0) for value in self.store.deliveries.values()
-                  if value["status"] == "queued"]
-        return min(values) if values else None
+        next_due = None
+        for delivery in self.store.deliveries.values():
+            if delivery["status"] != "queued":
+                continue
+            at = delivery["availableAt"]
+            if (next_due is None or at < next_due) and self._strict_delivery_eligible(delivery):
+                next_due = at
+        return next_due
 
     def run_due(self):
         processed = 0
         while True:
             due = [(key, value) for key, value in self.store.deliveries.items()
-                   if value["status"] == "queued" and value.get("availableAt", 0) <= self.clock.now()
+                   if event_delivery_due(value["status"], value.get("availableAt", 0), self.clock.now())
                    and self._strict_delivery_eligible(value)]
             if not due: return processed
             due.sort(key=lambda item: (item[1].get("availableAt", 0), item[1].get("sequence", 0)))
@@ -701,7 +732,7 @@ class AxEventRuntime:
         def descriptor(delivery):
             command = delivery["command"]
             route = routes.get(command.routeId)
-            return {"sequence": delivery.get("sequence", 0),
+            return {"scope": delivery.get("identityScope", "anonymous"), "sequence": delivery.get("sequence", 0),
                     "targetId": command.targetId or "", "instanceKey": command.instanceKey,
                     "status": delivery.get("status", "queued"),
                     "ordering": route.ordering if route is not None else "strict"}
@@ -709,7 +740,7 @@ class AxEventRuntime:
             descriptor(candidate), [descriptor(value) for value in self.store.deliveries.values()]))
 
     def _dispatch(self, event, command, identity_scope, trust="untrusted"):
-        delivery_id = f"{command.routeId}:{event.id}"
+        delivery_id = command.idempotencyKey
         delivery = self.store.deliveries[delivery_id]
         continuation = None
         target_id = command.targetId
@@ -726,7 +757,7 @@ class AxEventRuntime:
         if target is None:
             self._dead_letter(delivery_id, None, f"unknown_target:{target_id}")
             return
-        run_id = delivery.get("runId") or f"run:{delivery_id}:{len(self.store.runs)+1}"
+        run_id = delivery.get("runId") or f"run:{command.routeId}:{event.id}:{len(self.store.runs)+1}"
         run = self.store.runs.get(run_id) or AxEventRun(run_id, delivery_id, command.routeId, target.id, command.instanceKey)
         self.store.runs[run_id] = run; delivery["runId"] = run_id
         token = AxEventCancellationToken()
@@ -2573,19 +2604,7 @@ def ax_mcp_stdio_decode(line: str) -> dict[str, Any]:
 
 
 def _ax_mcp_parse_sse(text: str) -> list[dict[str, Any]]:
-    # Extract JSON-RPC messages from the `data:` frames of an SSE body. Mirrors
-    # the AI module's streaming SSE reader but stays self-contained so the MCP
-    # module keeps no cross-module dependency (TestPythonModulesSelfContained).
-    messages: list[dict[str, Any]] = []
-    for raw in text.splitlines():
-        line = raw.strip()
-        if not line.startswith("data:"):
-            continue
-        data = line[5:].strip()
-        if not data or data == "[DONE]":
-            continue
-        messages.append(json.loads(data))
-    return messages
+    return [json.loads(payload) for payload in _mcp_sse_data_frames(text)]
 
 
 def ax_mcp_pkce_verifier() -> str:
@@ -2719,6 +2738,10 @@ def run_mcp_conformance_fixture(fixture: dict[str, Any]) -> None:
     operation = fixture.get("operation", "initialize")
     expected_error = fixture.get("expected_error_contains")
     try:
+        if operation == "sse_response_framing":
+            for case in fixture["cases"]:
+                assert _ax_mcp_parse_sse("".join(case["chunks"])) == [case["expected"]], case["name"]
+            return
         if operation in ("inheritance_context", "inheritance_agent_context"):
             for case in fixture["cases"]:
                 clients, transports = [], {}

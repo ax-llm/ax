@@ -140,9 +140,6 @@ try {
   if (!css.includes('.home-research-list')) {
     qualityFailures.push('homepage research list styles missing');
   }
-  if (!css.includes('.home-research-compact')) {
-    qualityFailures.push('homepage compact research density styles missing');
-  }
   if (!css.includes('.home-paper-item')) {
     qualityFailures.push('homepage research paper item styles missing');
   }
@@ -315,7 +312,9 @@ try {
   for (const asset of [
     'css/world.css',
     'js/world.js',
+    'js/block-lab.js',
     ...products.map((id) => `products/${id}.webp`),
+    ...products.map((id) => `lessons/${id}.webp`),
   ]) {
     if (!(await exists(path.join(destination, asset)))) {
       qualityFailures.push(`homepage missing walkthrough asset ${asset}`);
@@ -504,6 +503,12 @@ function resolveRef(fromFile, ref) {
 }
 
 function collectQualityFailures(rel, html, failures) {
+  const main = html.match(/<main\b[\s\S]*?<\/main>/i)?.[0] ?? '';
+  if (/<details\b/i.test(main)) {
+    failures.push(
+      `${rel}: page content must be visible without expanding sections`
+    );
+  }
   if (html.includes('livereload.js')) {
     failures.push(`${rel}: production build must not include Hugo livereload`);
   }
@@ -708,10 +713,8 @@ function collectQualityFailures(rel, html, failures) {
         `${rel}: Academy dashboard must render 11 progressive units`
       );
     }
-    if (countOccurrences(html, '<details class=academy-unit') !== 11) {
-      failures.push(
-        `${rel}: Academy roadmap units must be collapsible details`
-      );
+    if (countOccurrences(html, '<section class=academy-unit') !== 11) {
+      failures.push(`${rel}: Academy roadmap must display all 11 units`);
     }
     for (const term of [
       'DSPy',
@@ -769,6 +772,27 @@ function collectQualityFailures(rel, html, failures) {
     (id) => rel === `building-blocks/${id}/index.html`
   );
   if (product) {
+    if (
+      !hasAttributeValue(html, 'section', 'data-lab', product) ||
+      !hasClass(html, 'svg', 'block-chevron') ||
+      !html.includes('data-lab-input')
+    ) {
+      failures.push(`${rel}: missing interactive lesson or menu chevron`);
+    }
+    const demo =
+      html.match(
+        /<section\b[^>]*\bid=["']?demo["'\s>][\s\S]*?<\/section>/i
+      )?.[0] ?? '';
+    if (
+      !hasClass(demo, 'div', 'demo-pair') ||
+      demo.includes('ticket-example') ||
+      !hasAttributeValue(demo, 'a', 'href', '#example-code') ||
+      !hasAttributeValue(html, 'section', 'id', 'example-code')
+    ) {
+      failures.push(
+        `${rel}: keep the interactive example and linked code separate`
+      );
+    }
     const control =
       product === 'decisions'
         ? 'data-evidence'
@@ -777,6 +801,13 @@ function collectQualityFailures(rel, html, failures) {
           : 'data-choice';
     for (const item of [
       'data-product-menu',
+      'block-chevron',
+      'block-method',
+      '/js/block-lab.js',
+      'block-lab',
+      'lab-figure',
+      `/lessons/${product}.webp`,
+      'data-lab-result',
       control,
       `/products/${product}.webp`,
       '/svg/',
@@ -788,15 +819,35 @@ function collectQualityFailures(rel, html, failures) {
     ]) {
       if (!html.includes(item)) failures.push(`${rel}: missing ${item}`);
     }
+    if (product === 'workflows') {
+      for (const i of ['0', '1', '2']) {
+        if (
+          !hasAttributeValue(html, 'input', 'value', i) ||
+          !hasAttributeValue(html, 'div', 'data-policy', i)
+        ) {
+          failures.push(`${rel}: missing rule or results for replay ${i}`);
+        }
+      }
+      if (
+        countOccurrences(html, 'data-route=') !== 24 ||
+        !html.includes('Cost per resolution') ||
+        !html.includes('/typescript/subsystems/flow/#compare-rules-and-models')
+      ) {
+        failures.push(`${rel}: incomplete AxFlow replay or model comparison`);
+      }
+    }
     if (control === 'data-choice') {
       const choices = [
-        ...html.matchAll(/<button\b[^>]*\bdata-choice=[^>]*>/gi),
+        ...demo.matchAll(/<button\b[^>]*\bdata-choice=[^>]*>/gi),
       ];
-      const stages = [...html.matchAll(/<div\b[^>]*\bdata-stage=[^>]*>/gi)];
+      const stages = [...demo.matchAll(/<div\b[^>]*\bdata-stage=[^>]*>/gi)];
       if (
         choices.length < 2 ||
         choices.length !== stages.length ||
         choices.length !== countOccurrences(html, 'ticket-example') ||
+        choices.some(
+          (_, i) => !hasAttributeValue(html, 'div', 'data-case-code', String(i))
+        ) ||
         choices.some(
           ([tag], i) =>
             attrValue(tag, 'data-choice') !==
@@ -979,19 +1030,16 @@ function collectQualityFailures(rel, html, failures) {
     if (!hasClass(html, 'section', 'home-research-section')) {
       failures.push(`${rel}: homepage missing research section`);
     }
-    if (!html.includes('From research to production.')) {
-      failures.push(`${rel}: homepage missing new research title`);
+    if (!html.includes('The papers behind Ax')) {
+      failures.push(`${rel}: homepage missing research title`);
     }
     if (!hasClass(html, 'div', 'home-research-list')) {
       failures.push(`${rel}: homepage research must use vertical list`);
     }
-    if (!hasClass(html, 'div', 'home-research-compact')) {
-      failures.push(`${rel}: homepage research must use compact density class`);
-    }
     if (html.includes('home-research-grid')) {
       failures.push(`${rel}: homepage research must not use grid cards`);
     }
-    if (countOccurrences(html, 'home-paper-item') < 5) {
+    if (countOccurrences(main, 'home-paper-item') < 6) {
       failures.push(`${rel}: homepage research missing vertical paper items`);
     }
     for (const logoClass of [
@@ -1010,6 +1058,7 @@ function collectQualityFailures(rel, html, failures) {
       'https://arxiv.org/abs/2310.03714',
       'https://arxiv.org/abs/2312.13382',
       'https://arxiv.org/abs/2507.19457',
+      'https://arxiv.org/abs/2510.04618',
       'https://arxiv.org/abs/2512.24601',
       'https://arxiv.org/abs/2605.19932',
     ]) {
@@ -1021,6 +1070,7 @@ function collectQualityFailures(rel, html, failures) {
       'arXiv 2310.03714',
       'arXiv 2312.13382',
       'arXiv 2507.19457',
+      'arXiv 2510.04618',
       'arXiv 2512.24601',
       'arXiv 2605.19932',
     ]) {
@@ -1230,8 +1280,8 @@ function collectQualityFailures(rel, html, failures) {
         );
       }
     }
-    if (!hasClass(html, 'section', 'home-graphjin')) {
-      failures.push(`${rel}: homepage missing GraphJin cross-promo`);
+    if (!hasClass(html, 'section', 'home-deeporg')) {
+      failures.push(`${rel}: homepage missing DeepORG cross-promo`);
     }
     const sections = [
       ...html.matchAll(/<section\b[^>]*>[\s\S]*?<\/section>/gi),
@@ -1239,6 +1289,8 @@ function collectQualityFailures(rel, html, failures) {
     let previousSectionIndex = -1;
     for (const sectionClass of [
       'home-hero',
+      'home-research-section',
+      'product-index',
       'home-quick-install',
       'home-foundations',
       'home-model-section',
@@ -1248,9 +1300,8 @@ function collectQualityFailures(rel, html, failures) {
       'home-agent-section',
       'home-optimization-section',
       'home-production-section',
-      'home-graphjin',
+      'home-deeporg',
       'home-compiler-section',
-      'home-research-section',
       'home-use-cases',
       'home-academy-cta',
       'home-final-cta',
@@ -1282,11 +1333,35 @@ function collectQualityFailures(rel, html, failures) {
         }
       }
     }
-    if (!html.includes('Connect your databases to AI with GraphJin')) {
-      failures.push(`${rel}: homepage missing database benefit heading`);
+    const deeporg =
+      sections.find(([section]) =>
+        hasClass(section, 'section', 'home-deeporg')
+      )?.[0] ?? '';
+    for (const deeporgTerm of [
+      'Amit Deshmukh',
+      '/people/amit-deshmukh.webp',
+      'Ax Go',
+      'reinforcement learning',
+      'Ax Python',
+    ]) {
+      if (!deeporg.includes(deeporgTerm)) {
+        failures.push(
+          `${rel}: homepage DeepORG section missing ${deeporgTerm}`
+        );
+      }
+    }
+    for (const path of ['/', '/train/']) {
+      const linked = [...deeporg.matchAll(/<a\b[^>]*>/gi)].some(
+        ([tag]) =>
+          attrValue(tag, 'href').split('?')[0] === `https://deeporg.io${path}`
+      );
+      if (!linked) failures.push(`${rel}: missing DeepORG link to ${path}`);
+    }
+    if (/graphjin\.com|claude mcp add graphjin/i.test(html)) {
+      failures.push(`${rel}: homepage still links the old GraphJin setup`);
     }
     if (html.includes('Also checkout')) {
-      failures.push(`${rel}: homepage still uses the old GraphJin cross-promo`);
+      failures.push(`${rel}: homepage still uses the old cross-promo`);
     }
     if (countOccurrences(html, 'language-mark-') < 6) {
       failures.push(`${rel}: homepage missing language logo marks`);

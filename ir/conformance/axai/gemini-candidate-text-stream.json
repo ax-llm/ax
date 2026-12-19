@@ -1,0 +1,54 @@
+{
+  "expected_output": [
+    {
+      "model_usage": null,
+      "results": [
+        {
+          "content": "first sample",
+          "finish_reason": "stop",
+          "function_calls": [],
+          "index": 0
+        },
+        {
+          "content": "third sample",
+          "finish_reason": "stop",
+          "function_calls": [],
+          "index": 2
+        }
+      ]
+    },
+    {
+      "model_usage": null,
+      "results": [
+        {
+          "content": " more text",
+          "finish_reason": "stop",
+          "function_calls": [],
+          "index": 2
+        }
+      ]
+    }
+  ],
+  "kind": "ai_stream",
+  "name": "gemini-candidate-text-stream",
+  "provider": "google-gemini",
+  "request": {
+    "chat_prompt": [
+      {
+        "content": "give me multiple answers",
+        "role": "user"
+      }
+    ],
+    "model": "gemini-2.5-flash",
+    "model_config": {
+      "n": 3,
+      "stream": true
+    }
+  },
+  "transport_responses": [
+    {
+      "body": "data: {\"candidates\":[{\"finishReason\":\"STOP\",\"content\":{\"parts\":[{\"text\":\"first \"},{\"text\":\"sample\"}]}},{\"finishReason\":\"STOP\",\"content\":{\"parts\":[{\"text\":\"third \"},{\"text\":\"sample\"}]},\"index\":2}]}\n\ndata: {\"candidates\":[{\"finishReason\":\"STOP\",\"content\":{\"parts\":[{\"text\":\" more \"},{\"text\":\"text\"}]},\"index\":2}]}\n\n",
+      "status": 200
+    }
+  ]
+}

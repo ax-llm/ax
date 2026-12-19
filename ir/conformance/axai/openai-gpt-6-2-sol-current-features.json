@@ -1,0 +1,22 @@
+{
+  "expected_output": {
+    "functions": true,
+    "has_show_thoughts": true,
+    "has_thinking_budget": true,
+    "media": {
+      "audio": {
+        "supported": false
+      },
+      "images": {
+        "supported": true
+      }
+    },
+    "service_tiers": ["standard", "priority"],
+    "structured_outputs": true,
+    "thinking": true
+  },
+  "kind": "ai_provider_features",
+  "model": "gpt-6.2-sol",
+  "name": "openai-gpt-6-2-sol-current-features",
+  "provider": "openai"
+}

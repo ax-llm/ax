@@ -3,16 +3,12 @@ import { runInNewContext } from 'node:vm';
 import * as ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
-import { getWorkerSource } from './worker.js';
+import { FUNCTION_REF_KEY, getWorkerSource } from './worker.js';
 import { axWorkerRuntime } from './worker.runtime.js';
 
 describe('axWorkerRuntime bootstrap', () => {
   it('throws when no postMessage transport is available', () => {
-    const runtimeConfig = {
-      functionRefKey: '__ax_fn_ref__',
-      maxErrorCauseDepth: 4,
-    } as const;
-    const source = `(${axWorkerRuntime.toString()})(${JSON.stringify(runtimeConfig)});`;
+    const source = getWorkerSource();
 
     const sandbox: Record<string, unknown> = {};
     sandbox.globalThis = sandbox;
@@ -68,11 +64,7 @@ describe('axWorkerRuntime bootstrap', () => {
   });
 
   it('detects Node runtime via globalThis.require in isolated sandbox', () => {
-    const runtimeConfig = {
-      functionRefKey: '__ax_fn_ref__',
-      maxErrorCauseDepth: 4,
-    } as const;
-    const source = `(${axWorkerRuntime.toString()})(${JSON.stringify(runtimeConfig)});`;
+    const source = getWorkerSource();
 
     // Simulate a Node worker_threads environment with require on globalThis
     // but WITHOUT any module-scope bundler polyfills.
@@ -94,11 +86,7 @@ describe('axWorkerRuntime bootstrap', () => {
   });
 
   it('detects Node runtime via process.getBuiltinModule when require is unavailable (ESM worker)', () => {
-    const runtimeConfig = {
-      functionRefKey: '__ax_fn_ref__',
-      maxErrorCauseDepth: 4,
-    } as const;
-    const source = `(${axWorkerRuntime.toString()})(${JSON.stringify(runtimeConfig)});`;
+    const source = getWorkerSource();
 
     // Simulate an ESM worker context where `require` is NOT available
     // but `process.getBuiltinModule` is (Node 22.3+).
@@ -128,11 +116,7 @@ describe('axWorkerRuntime bootstrap', () => {
   });
 
   it('treats Bun workers as Web Worker transport even when Node compatibility is present', () => {
-    const runtimeConfig = {
-      functionRefKey: '__ax_fn_ref__',
-      maxErrorCauseDepth: 4,
-    } as const;
-    const source = `(${axWorkerRuntime.toString()})(${JSON.stringify(runtimeConfig)});`;
+    const source = getWorkerSource();
 
     const builtinCalls: string[] = [];
     const messages: unknown[] = [];
@@ -166,11 +150,7 @@ describe('axWorkerRuntime bootstrap', () => {
   });
 
   it('prefers process.getBuiltinModule over new Function require', () => {
-    const runtimeConfig = {
-      functionRefKey: '__ax_fn_ref__',
-      maxErrorCauseDepth: 4,
-    } as const;
-    const source = `(${axWorkerRuntime.toString()})(${JSON.stringify(runtimeConfig)});`;
+    const source = getWorkerSource();
 
     let getBuiltinModuleCalled = false;
 
@@ -293,14 +273,6 @@ describe('getWorkerSource() output', () => {
 // ---------------------------------------------------------------------------
 
 describe('axWorkerRuntime in browser-like sandbox', () => {
-  const runtimeConfig = {
-    functionRefKey: '__ax_fn_ref__',
-    maxErrorCauseDepth: 4,
-  } as const;
-
-  const makeSource = () =>
-    `(${axWorkerRuntime.toString()})(${JSON.stringify(runtimeConfig)});`;
-
   it('bootstraps with postMessage transport (Web Worker environment)', () => {
     const messages: unknown[] = [];
     const sandbox: Record<string, unknown> = {
@@ -312,7 +284,7 @@ describe('axWorkerRuntime in browser-like sandbox', () => {
     sandbox.globalThis = sandbox;
 
     // Should NOT throw — postMessage is available.
-    expect(() => runInNewContext(makeSource(), sandbox)).not.toThrow();
+    expect(() => runInNewContext(getWorkerSource(), sandbox)).not.toThrow();
     // onmessage should have been wired up by _setOnMessage.
     expect(typeof sandbox.onmessage).toBe('function');
   });
@@ -327,7 +299,7 @@ describe('axWorkerRuntime in browser-like sandbox', () => {
     sandbox.self = sandbox;
     sandbox.globalThis = sandbox;
 
-    runInNewContext(makeSource(), sandbox);
+    runInNewContext(getWorkerSource(), sandbox);
     const onmessage = sandbox.onmessage as (event: { data: unknown }) => void;
 
     // Send init
@@ -359,7 +331,7 @@ describe('axWorkerRuntime in browser-like sandbox', () => {
     sandbox.self = sandbox;
     sandbox.globalThis = sandbox;
 
-    runInNewContext(makeSource(), sandbox);
+    runInNewContext(getWorkerSource(), sandbox);
     const onmessage = sandbox.onmessage as (event: { data: unknown }) => void;
 
     onmessage({ data: { type: 'init', outputMode: 'return' } });
@@ -389,7 +361,7 @@ describe('axWorkerRuntime in browser-like sandbox', () => {
     sandbox.self = sandbox;
     sandbox.globalThis = sandbox;
 
-    runInNewContext(makeSource(), sandbox);
+    runInNewContext(getWorkerSource(), sandbox);
     const onmessage = sandbox.onmessage as (event: { data: unknown }) => void;
 
     onmessage({ data: { type: 'init', outputMode: 'return' } });
@@ -424,7 +396,7 @@ describe('axWorkerRuntime in browser-like sandbox', () => {
     sandbox.self = sandbox;
     sandbox.globalThis = sandbox;
 
-    runInNewContext(makeSource(), sandbox);
+    runInNewContext(getWorkerSource(), sandbox);
     const onmessage = sandbox.onmessage as (event: { data: unknown }) => void;
 
     onmessage({ data: { type: 'init', outputMode: 'return' } });
@@ -461,7 +433,7 @@ describe('axWorkerRuntime in browser-like sandbox', () => {
     sandbox.self = sandbox;
     sandbox.globalThis = sandbox;
 
-    runInNewContext(makeSource(), sandbox);
+    runInNewContext(getWorkerSource(), sandbox);
     const onmessage = sandbox.onmessage as (event: { data: unknown }) => void;
 
     // These should be silently ignored — no crashes, no responses.
@@ -485,7 +457,7 @@ describe('axWorkerRuntime in browser-like sandbox', () => {
     sandbox.self = sandbox;
     sandbox.globalThis = sandbox;
 
-    runInNewContext(makeSource(), sandbox);
+    runInNewContext(getWorkerSource(), sandbox);
     const onmessage = sandbox.onmessage as (event: { data: unknown }) => void;
 
     onmessage({ data: { type: 'execute', code: '1+1' } }); // missing id
@@ -502,14 +474,6 @@ describe('axWorkerRuntime in browser-like sandbox', () => {
 // ---------------------------------------------------------------------------
 
 describe('axWorkerRuntime permission lockdown', () => {
-  const runtimeConfig = {
-    functionRefKey: '__ax_fn_ref__',
-    maxErrorCauseDepth: 4,
-  } as const;
-
-  const makeSource = () =>
-    `(${axWorkerRuntime.toString()})(${JSON.stringify(runtimeConfig)});`;
-
   it('locks down network globals (fetch, WebSocket, etc.) when not granted', async () => {
     const messages: unknown[] = [];
     const sandbox: Record<string, unknown> = {
@@ -524,7 +488,7 @@ describe('axWorkerRuntime permission lockdown', () => {
     sandbox.self = sandbox;
     sandbox.globalThis = sandbox;
 
-    runInNewContext(makeSource(), sandbox);
+    runInNewContext(getWorkerSource(), sandbox);
     const onmessage = sandbox.onmessage as (event: { data: unknown }) => void;
 
     // Init WITHOUT network permission.
@@ -556,7 +520,7 @@ describe('axWorkerRuntime permission lockdown', () => {
     sandbox.self = sandbox;
     sandbox.globalThis = sandbox;
 
-    runInNewContext(makeSource(), sandbox);
+    runInNewContext(getWorkerSource(), sandbox);
     const onmessage = sandbox.onmessage as (event: { data: unknown }) => void;
 
     // Init WITH network permission.
@@ -590,7 +554,7 @@ describe('axWorkerRuntime permission lockdown', () => {
     sandbox.Promise = Promise;
     sandbox.console = console;
 
-    runInNewContext(makeSource(), sandbox);
+    runInNewContext(getWorkerSource(), sandbox);
     const onmessage = sandbox.onmessage as (event: { data: unknown }) => void;
 
     const getResult = async (id: number): Promise<Record<string, unknown>> => {
@@ -651,14 +615,6 @@ describe('axWorkerRuntime permission lockdown', () => {
 // ---------------------------------------------------------------------------
 
 describe('axWorkerRuntime with Node parentPort', () => {
-  const runtimeConfig = {
-    functionRefKey: '__ax_fn_ref__',
-    maxErrorCauseDepth: 4,
-  } as const;
-
-  const makeSource = () =>
-    `(${axWorkerRuntime.toString()})(${JSON.stringify(runtimeConfig)});`;
-
   it('uses parentPort.postMessage and .on("message") for Node workers', async () => {
     const messages: unknown[] = [];
     let messageHandler: ((data: unknown) => void) | null = null;
@@ -686,7 +642,7 @@ describe('axWorkerRuntime with Node parentPort', () => {
     };
     sandbox.globalThis = sandbox;
 
-    runInNewContext(makeSource(), sandbox);
+    runInNewContext(getWorkerSource(), sandbox);
 
     // The runtime should have registered a handler via parentPort.on('message').
     expect(messageHandler).not.toBeNull();
@@ -717,14 +673,6 @@ describe('axWorkerRuntime with Node parentPort', () => {
 // ---------------------------------------------------------------------------
 
 describe('axWorkerRuntime stdout output mode', () => {
-  const runtimeConfig = {
-    functionRefKey: '__ax_fn_ref__',
-    maxErrorCauseDepth: 4,
-  } as const;
-
-  const makeSource = () =>
-    `(${axWorkerRuntime.toString()})(${JSON.stringify(runtimeConfig)});`;
-
   it('captures console.log output in stdout mode', async () => {
     const messages: unknown[] = [];
     const sandbox: Record<string, unknown> = {
@@ -740,7 +688,7 @@ describe('axWorkerRuntime stdout output mode', () => {
     sandbox.self = sandbox;
     sandbox.globalThis = sandbox;
 
-    runInNewContext(makeSource(), sandbox);
+    runInNewContext(getWorkerSource(), sandbox);
     const onmessage = sandbox.onmessage as (event: { data: unknown }) => void;
 
     onmessage({
@@ -770,14 +718,6 @@ describe('axWorkerRuntime stdout output mode', () => {
 // ---------------------------------------------------------------------------
 
 describe('axWorkerRuntime fn-call proxy', () => {
-  const runtimeConfig = {
-    functionRefKey: '__ax_fn_ref__',
-    maxErrorCauseDepth: 4,
-  } as const;
-
-  const makeSource = () =>
-    `(${axWorkerRuntime.toString()})(${JSON.stringify(runtimeConfig)});`;
-
   it('sends fn-call message for function ref proxies and resolves on fn-result', async () => {
     const messages: unknown[] = [];
     const sandbox: Record<string, unknown> = {
@@ -789,7 +729,7 @@ describe('axWorkerRuntime fn-call proxy', () => {
     sandbox.self = sandbox;
     sandbox.globalThis = sandbox;
 
-    runInNewContext(makeSource(), sandbox);
+    runInNewContext(getWorkerSource(), sandbox);
     const onmessage = sandbox.onmessage as (event: { data: unknown }) => void;
 
     // Init with a function ref in globals.
@@ -798,7 +738,7 @@ describe('axWorkerRuntime fn-call proxy', () => {
         type: 'init',
         outputMode: 'return',
         globals: {
-          myFunc: { __ax_fn_ref__: 'myFunc' },
+          myFunc: { [FUNCTION_REF_KEY]: 'myFunc' },
         },
       },
     });
@@ -845,7 +785,7 @@ describe('axWorkerRuntime fn-call proxy', () => {
     sandbox.self = sandbox;
     sandbox.globalThis = sandbox;
 
-    runInNewContext(makeSource(), sandbox);
+    runInNewContext(getWorkerSource(), sandbox);
     const onmessage = sandbox.onmessage as (event: { data: unknown }) => void;
 
     onmessage({
@@ -853,7 +793,7 @@ describe('axWorkerRuntime fn-call proxy', () => {
         type: 'init',
         outputMode: 'return',
         globals: {
-          askClarification: { __ax_fn_ref__: 'askClarification' },
+          askClarification: { [FUNCTION_REF_KEY]: 'askClarification' },
         },
       },
     });
@@ -895,7 +835,7 @@ describe('axWorkerRuntime fn-call proxy', () => {
     sandbox.self = sandbox;
     sandbox.globalThis = sandbox;
 
-    runInNewContext(makeSource(), sandbox);
+    runInNewContext(getWorkerSource(), sandbox);
     const onmessage = sandbox.onmessage as (event: { data: unknown }) => void;
 
     onmessage({
@@ -903,7 +843,7 @@ describe('axWorkerRuntime fn-call proxy', () => {
         type: 'init',
         outputMode: 'return',
         globals: {
-          askClarification: { __ax_fn_ref__: 'askClarification' },
+          askClarification: { [FUNCTION_REF_KEY]: 'askClarification' },
         },
       },
     });
@@ -943,14 +883,6 @@ describe('axWorkerRuntime fn-call proxy', () => {
 // ---------------------------------------------------------------------------
 
 describe('axWorkerRuntime variable persistence', () => {
-  const runtimeConfig = {
-    functionRefKey: '__ax_fn_ref__',
-    maxErrorCauseDepth: 4,
-  } as const;
-
-  const makeSource = () =>
-    `(${axWorkerRuntime.toString()})(${JSON.stringify(runtimeConfig)});`;
-
   const setupSandbox = () => {
     const messages: unknown[] = [];
     const sandbox: Record<string, unknown> = {
@@ -962,7 +894,7 @@ describe('axWorkerRuntime variable persistence', () => {
     sandbox.self = sandbox;
     sandbox.globalThis = sandbox;
 
-    runInNewContext(makeSource(), sandbox);
+    runInNewContext(getWorkerSource(), sandbox);
     const onmessage = sandbox.onmessage as (event: { data: unknown }) => void;
     onmessage({ data: { type: 'init', outputMode: 'return' } });
     return { messages, onmessage };

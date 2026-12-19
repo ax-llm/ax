@@ -243,6 +243,29 @@ export type AxUsageObserver = (
   event: Readonly<AxUsageEvent>
 ) => void | Promise<void>;
 
+/** Metadata available to the global guard before an Ax operation starts. */
+export type AxBeforeExecutionEvent = Readonly<{
+  operation:
+    | 'gen'
+    | 'agent'
+    | 'flow'
+    | 'chat'
+    | 'embed'
+    | 'speak'
+    | 'transcribe';
+  context: Readonly<AxUsageContext>;
+  executionPath?: string;
+  programId?: string;
+  provider?: string;
+  model?: string;
+  streaming?: boolean;
+}>;
+
+/** Return false, throw, or reject to deny the operation. */
+export type AxBeforeExecution = (
+  event: AxBeforeExecutionEvent
+) => boolean | void | Promise<boolean | void>;
+
 /**
  * Configuration options for AI model behavior.
  *
@@ -401,6 +424,7 @@ export type AxFunctionHandler = (
     ai?: AxAIService;
     control?: import('../dsp/runControl.js').AxRunControl;
     executionPath?: string;
+    usageContext?: AxUsageContext;
     step?: import('../dsp/types.js').AxStepContext;
     abortSignal?: AbortSignal;
     protocol?: AxAgentCompletionProtocol;
@@ -420,6 +444,7 @@ export type AxAgentCompletionProtocol = Readonly<{
 }>;
 
 export type AxFunctionJSONSchema = {
+  description?: string;
   type: string | string[];
   properties?: Record<
     string,
@@ -436,6 +461,12 @@ export type AxFunctionJSONSchema = {
 };
 
 export type AxFunction = {
+  /**
+   * AxAgent pauses for model interpretation after results by default.
+   * Use `data` only for results whose documented contract permits deterministic
+   * processing and chaining without a new model decision. Does not affect AxGen.
+   */
+  resultPolicy?: 'inspect' | 'data';
   /** Background tools permit independent model work while they execute. */
   execution?: 'blocking' | 'background';
   name: string;

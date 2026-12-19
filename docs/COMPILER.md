@@ -11,11 +11,10 @@ fixtures and specs under `ir/spec/`.
 
 ## Astra Session Implementation Status
 
-Astra and automatic sessions are partially implemented in the five generated
+Astra and automatic sessions are implemented in the five generated
 languages. Applications use their existing generation, agent, and flow APIs;
 the Responses transport stays internal. Existing chat-only services remain
-supported. Both Astra backlog entries stay open until the full behavioral scope
-is implemented and verified.
+supported.
 
 Completed raw arguments now pass a shared validator in every target before a
 handler starts. Its TypeScript-derived fixtures cover references, unions, nested
@@ -45,12 +44,9 @@ control events, deltas and output in all five targets.
 
 Coordinated native tests prove overlap and failure isolation in all five
 languages. Provider-backed generation, agent, dependent-flow, concurrent-flow,
-and cancellation examples have also run successfully against Astra. These are
-behavior-specific evidence, not a blanket parity claim. Remaining agent
-invocation/targeting, advanced-pattern compatibility, and final acceptance gates
-are tracked in [the session contract](../ir/axcore/session.md) and
-[the AxIR backlog](AXIR_BACKLOG.md). The two Astra entries remain open until their
-complete acceptance criteria pass.
+and cancellation examples have also run successfully against Astra. The [session contract](../ir/axcore/session.md) defines the scope of these
+checks. Both Astra entries are marked done in the
+[AxIR backlog](AXIR_BACKLOG.md).
 
 ## Pipeline
 
@@ -279,7 +275,9 @@ npm run axir:verify:dev -- --targets python
 `axir:verify:dev` keeps a stable temp workdir and build caches, runs target
 verification in parallel, and skips downstream package-consumer smoke tests.
 Use `npm run axir:verify:release` before release or when package metadata and
-consumer wiring are part of the change.
+consumer wiring are part of the change. Release verification fails if a
+selected target lacks its toolchain, skips a required package step or runs
+zero fixtures. Optional runtime profiles are reported separately.
 
 See [`docs/RELEASE.md`](./RELEASE.md) for the publishable package names,
 versioning rule, and local release smoke workflow.

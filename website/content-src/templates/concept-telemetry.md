@@ -50,6 +50,14 @@ Metrics should answer whether production is healthy: request counts, latency his
 
 Usage is not just a provider response field. It becomes a program-level signal when a workflow retries, streams, calls tools, uses agents, or optimizes across examples. Track usage at the Ax layer so application owners see the full workflow cost instead of isolated model calls.
 
+### Global execution guard
+
+Register a process-wide guard to apply an application policy to generators, agents, flows, and standard AI service calls. Each event includes the operation and the same `usageContext` attribution used for usage events. Model calls include the provider and model when available. Ax waits for the callback's decision before running the operation. A `false` decision or callback error blocks the call with `AxExecutionDeniedError`.
+
+Use `axGlobals.beforeExecution` in TypeScript, `set_before_execution` in Python, C++, and Rust, `AxGlobals.setBeforeExecution` in Java, and `SetBeforeExecution` in Go. The [centralized usage observer example]({{langRoot}}/examples/generation/) shows the callback signature and how to register it for this language.
+
+A flow or agent can produce multiple checks as it starts nested programs and makes model calls. For a model-call quota, check the `chat` and `embed` operations. An empty context lets the callback decide how to handle missing attribution.
+
 ### Centralized usage observer
 
 Install one process-wide observer at application startup, then attach `usageContext` to service defaults and individual calls. Per-call fields override service defaults; custom `attributes` are shallow-merged. This lets a large API attribute the same normalized stream by tenant, user, request, run, parent run, feature, and low-cardinality application labels without maintaining counters on every program or agent.

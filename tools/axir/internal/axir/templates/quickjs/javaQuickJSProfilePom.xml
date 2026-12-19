@@ -5,9 +5,14 @@
   <version>0.1.0</version>
   <dependencies>
     <dependency>
-      <groupId>io.roastedroot</groupId>
-      <artifactId>quickjs4j</artifactId>
-      <version>0.0.18</version>
+      <groupId>com.dylibso.chicory</groupId>
+      <artifactId>compiler</artifactId>
+      <version>1.7.5</version>
+    </dependency>
+    <dependency>
+      <groupId>com.dylibso.chicory</groupId>
+      <artifactId>wasi</artifactId>
+      <version>1.7.5</version>
     </dependency>
   </dependencies>
 </project>

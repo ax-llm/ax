@@ -75,6 +75,9 @@ class ResponsesChatSession final:public AxChatSession {
   bool last_was_update_=false;
   std::shared_ptr<SessionTransportCursor> transport_cursor_=std::make_shared<SessionTransportCursor>();
   std::shared_ptr<RealtimeTransport> socket_;
+  void check_execution() const {
+    axllm::check_execution("chat", options_, object({{"provider", "openai-responses"}, {"model", model_}, {"streaming", true}}));
+  }
   void send(Value payload) {
     payload = Core::openai_responses_validate_session_request(payload);
     const auto& input=array_ref(Core::get(payload,"input",Value::array()));
@@ -105,6 +108,7 @@ class ResponsesChatSession final:public AxChatSession {
   ResponsesChatSession(OpenAICompatibleClient& client,Value request,Value options):transport_(client.owned_transport_) {
     model_=display(Core::coalesce(Core::get(request,"model"),client.model_));
     options_=merge_usage_options(client.options_,options);
+    check_execution();
     Value config=Core::merge_model_config(client.model_config_,Core::get(request,"model_config"),options_);Core::set(config,"stream",true);
     Core::set(request,"model",model_);Core::set(request,"model_config",config);Core::set(request,"session_enabled",true);
     base_=Core::provider_build_chat_request(client.profile_,request,options_);
@@ -125,13 +129,17 @@ class ResponsesChatSession final:public AxChatSession {
     throw AxError("runtime","Session closed");
   }
   void submit(Value results) override {
-    Value input=parse_json(stringify(updates_));for(const auto& result:array_ref(results))Core::append(input,object({{"type","function_call_output"},{"call_id",Core::get(result,"function_id")},{"output",Core::get(result,"result","")}}));
+    try { check_execution(); } catch (const AxExecutionDeniedError&) { close(); throw; }
+    Value input=parse_json(stringify(updates_));
+    for (const auto& result : array_ref(results)) {
+      Core::append(input, Core::_openai_responses_tool_output_impl(result));
+    }
     Value payload=parse_json(stringify(base_));Core::set(payload,"previous_response_id",previous_);Core::set(payload,"input",input);send(payload);updates_=Value::array();
   }
   std::string update(Value update) override {
-    {std::lock_guard<std::mutex> lock(transport_cursor_->mutex);Value active_id=Core::get(transport_cursor_->state,"active_id");
-    if(display(Core::get(update,"type"))=="steer" && socket_ && !active_id.is_null()) {socket_->send(object({{"type","response.steer"},{"previous_response_id",active_id},{"input",Value(Array{object({{"role","user"},{"content",Value(Array{object({{"type","input_text"},{"text",Core::get(update,"text")}})})}})})}}));return "native";}
-    }
+    Value active_id;
+    {std::lock_guard<std::mutex> lock(transport_cursor_->mutex); active_id=Core::get(transport_cursor_->state,"active_id");}
+    if(display(Core::get(update,"type"))=="steer" && socket_ && !active_id.is_null()) {check_execution();socket_->send(object({{"type","response.steer"},{"previous_response_id",active_id},{"input",Value(Array{object({{"role","user"},{"content",Value(Array{object({{"type","input_text"},{"text",Core::get(update,"text")}})})}})})}}));return "native";}
     if(display(Core::get(update,"type"))=="steer")Core::append(updates_,object({{"role","user"},{"content",Value(Array{object({{"type","input_text"},{"text",Core::get(update,"text")}})})}}));
     else{if(!array_ref(updates_).empty()&&display(Core::get(array_ref(updates_).back(),"type"))=="configuration_update")throw AxError("validation","Adjacent configuration_update items are not supported");Core::append(updates_,object({{"type","configuration_update"},{"reasoning",object({{"effort",Core::openai_reasoning_effort(model_,Core::get(update,"level"))}})}}));}
     return "next-response";

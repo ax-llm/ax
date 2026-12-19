@@ -41,6 +41,7 @@ import {
   axMapOpenAIChatAudioDelta,
   axMapOpenAIChatAudioResponse,
   axMapOpenAIInputAudioPart,
+  axResolveOpenAIOutputAudioFormat,
 } from './audio.js';
 import {
   axApplyOpenAIPromptCacheBreakpoints,
@@ -71,8 +72,10 @@ import {
   axCreateOpenAIRealtimeApi,
   axIsOpenAIRealtimeModel,
   axIsOpenAIRealtimeTranscriptionModel,
+  axOpenAISpeechMessages,
   axResolveOpenAIRealtimeAudioConfig,
   axShouldUseOpenAIRealtime,
+  axSpeakOpenAIRealtime,
   type OpenAIRealtimeRequest,
 } from './realtime.js';
 import { axNormalizeOpenAIUsage } from './usage.js';
@@ -88,7 +91,7 @@ export const axAIOpenAIDefaultConfig = (): AxAIOpenAIConfig<
   AxAIOpenAIEmbedModel
 > =>
   structuredClone({
-    model: AxAIOpenAIModel.GPT5Mini,
+    model: AxAIOpenAIModel.GPT6Luna,
     embedModel: AxAIOpenAIEmbedModel.TextEmbedding3Small,
     ...axBaseAIDefaultConfig(),
   });
@@ -173,6 +176,7 @@ type AxOpenAIBatchAudioConfig = {
 export type AxOpenAIReasoningContentMode =
   | 'none'
   | 'deepseek'
+  | 'mistral'
   | {
       assistantField?: string;
       responseFields: readonly string[];
@@ -188,7 +192,7 @@ const resolveReasoningAdapter = (
   assistantDetailsField?: string;
   responseDetailsFields: readonly string[];
 } => {
-  if (mode === 'none') {
+  if (mode === 'none' || mode === 'mistral') {
     return { responseFields: [], responseDetailsFields: [] };
   }
   if (mode === 'deepseek') {
@@ -201,6 +205,17 @@ const resolveReasoningAdapter = (
   return { responseDetailsFields: [], ...mode };
 };
 
+// Mistral reasoning models return ordered thinking/text chunks, including
+// on the streaming endpoint. Preserve the thinking text for subsequent turns.
+const readChatContent = (value: unknown): string | undefined => {
+  if (typeof value === 'string') return value;
+  if (!Array.isArray(value)) return;
+  return value
+    .filter((part) => part?.type === 'text')
+    .map((part) => part.text)
+    .join('');
+};
+
 const readReasoning = (
   value: unknown,
   mode: AxOpenAIReasoningContentMode
@@ -210,6 +225,20 @@ const readReasoning = (
 } => {
   if (!value || typeof value !== 'object') return {};
   const record = value as Record<string, unknown>;
+  if (mode === 'mistral' && Array.isArray(record.content)) {
+    const chunks = record.content.filter((part) => part?.type === 'thinking');
+    if (chunks.length) {
+      return {
+        thought: chunks
+          .map((part) => readChatContent(part.thinking) ?? '')
+          .join(''),
+        thoughtBlocks: chunks.map((part) => ({
+          data: JSON.stringify(part),
+          encrypted: false,
+        })),
+      };
+    }
+  }
   const adapter = resolveReasoningAdapter(mode);
   let thought: string | undefined;
   for (const field of adapter.responseFields) {
@@ -738,7 +767,10 @@ class AxAIOpenAIImpl<
       return {
         index: choice.index,
         id: `${choice.index}`,
-        content: choice.message.content ?? audio?.transcript ?? undefined,
+        content:
+          readChatContent(choice.message.content) ??
+          audio?.transcript ??
+          undefined,
         audio,
         thought: reasoning.thought,
         thoughtBlocks: reasoning.thoughtBlocks,
@@ -821,7 +853,7 @@ class AxAIOpenAIImpl<
 
         return {
           index,
-          content: content ?? audio?.transcript ?? undefined,
+          content: readChatContent(content) ?? audio?.transcript ?? undefined,
           role,
           audio,
           thought: reasoning.thought,
@@ -961,6 +993,23 @@ function createMessages<TModel>(
       }
 
       case 'assistant': {
+        const mistralThinking =
+          reasoningContentMode === 'mistral'
+            ? (msg.thoughtBlocks?.flatMap((block) => {
+                try {
+                  const chunk = JSON.parse(block.data);
+                  return chunk?.type === 'thinking' ? [chunk] : [];
+                } catch {
+                  return [];
+                }
+              }) ?? [])
+            : [];
+        const assistantContent = mistralThinking.length
+          ? [
+              ...mistralThinking,
+              ...(msg.content ? [{ type: 'text', text: msg.content }] : []),
+            ]
+          : msg.content;
         const reasoningAdapter = resolveReasoningAdapter(reasoningContentMode);
         const reasoningContent = reasoningAdapter.assistantField
           ? (msg.thought ??
@@ -999,9 +1048,9 @@ function createMessages<TModel>(
           return {
             role: 'assistant' as const,
             ...(reasoningAdapter.assistantField
-              ? { content: msg.content ?? '' }
-              : msg.content
-                ? { content: msg.content }
+              ? { content: assistantContent ?? '' }
+              : assistantContent
+                ? { content: assistantContent }
                 : {}),
             ...(reasoningContent && reasoningAdapter.assistantField
               ? { [reasoningAdapter.assistantField]: reasoningContent }
@@ -1013,7 +1062,7 @@ function createMessages<TModel>(
         }
 
         if (
-          msg.content === undefined &&
+          assistantContent === undefined &&
           !msg.audio &&
           !reasoningContent &&
           !reasoningDetails?.length
@@ -1025,7 +1074,9 @@ function createMessages<TModel>(
 
         return {
           role: 'assistant' as const,
-          ...(msg.content !== undefined ? { content: msg.content } : {}),
+          ...(assistantContent !== undefined
+            ? { content: assistantContent }
+            : {}),
           ...(reasoningContent && reasoningAdapter.assistantField
             ? { [reasoningAdapter.assistantField]: reasoningContent }
             : {}),
@@ -1091,10 +1142,8 @@ export class AxAIOpenAIBase<
   TModelKey
 > {
   protected batchAudioConfig: AxOpenAIBatchAudioConfig = {
-    transcriptionModel: 'gpt-4o-mini-transcribe',
-    speechModel: 'gpt-4o-mini-tts',
+    transcriptionModel: AxAIOpenAIModel.GPTTranscribe,
     speechVoice: 'alloy',
-    speechFormat: 'mp3',
   };
   protected readonly openAICompatibleApiKey: string;
   protected readonly openAICompatibleApiURL: string;
@@ -1206,38 +1255,82 @@ export class AxAIOpenAIBase<
     req: Readonly<AxSpeechRequest<TModel | TModelKey>>,
     options?: Readonly<AxAIServiceOptions>
   ): Promise<AxSpeechResponse> {
-    const format = req.format ?? this.batchAudioConfig.speechFormat ?? 'mp3';
-    const model =
+    const requestedFormat = req.format ?? this.batchAudioConfig.speechFormat;
+    const requestedModel =
       typeof req.model === 'string'
         ? req.model
         : this.batchAudioConfig.speechModel;
-    const voice =
-      typeof req.voice === 'object'
-        ? req.voice.id
-        : (req.voice ?? this.batchAudioConfig.speechVoice ?? 'alloy');
+    const voice = req.voice ?? this.batchAudioConfig.speechVoice ?? 'alloy';
+    const chatOnlyVoice =
+      voice === 'fable' || voice === 'nova' || voice === 'onyx';
+    const compressed =
+      requestedFormat === 'mp3' ||
+      requestedFormat === 'aac' ||
+      requestedFormat === 'flac' ||
+      requestedFormat === 'opus';
+    const model =
+      requestedModel ??
+      (compressed || chatOnlyVoice
+        ? AxAIOpenAIModel.GPTAudio15
+        : AxAIOpenAIModel.GPTRealtime21Mini);
     const serviceOptions = this.getOptions();
+    const abortSignal = options?.abortSignal ?? serviceOptions.abortSignal;
+    const baseURL = this.openAICompatibleApiURL.replace(/\/$/, '');
+    if (
+      axIsOpenAIRealtimeModel(model) &&
+      !axIsOpenAIRealtimeTranscriptionModel(model)
+    ) {
+      const url = new URL(`${baseURL}/realtime`);
+      url.protocol = url.protocol === 'http:' ? 'ws:' : 'wss:';
+      url.searchParams.set('model', model);
+      const wsURL = url.toString();
+      abortSignal?.throwIfAborted();
+      return await axSpeakOpenAIRealtime({
+        ...req,
+        model,
+        voice,
+        format: requestedFormat,
+        url: wsURL,
+        headers: await this.buildHeaders(
+          {},
+          { operation: 'speak', method: 'GET', url: wsURL }
+        ),
+        webSocket: options?.webSocket ?? serviceOptions.webSocket,
+        timeout: options?.timeout ?? serviceOptions.timeout,
+        abortSignal,
+      });
+    }
+
+    const chatAudio = axIsOpenAIChatAudioModel(model);
+    const format =
+      requestedFormat ?? (!requestedModel && chatOnlyVoice ? 'wav' : 'mp3');
+    const url = `${baseURL}${chatAudio ? '/chat/completions' : '/audio/speech'}`;
     return await axFetchJsonSpeech({
-      url: `${this.openAICompatibleApiURL}/audio/speech`,
+      url,
       headers: await this.buildHeaders(
         {},
-        {
-          operation: 'speak',
-          method: 'POST',
-          url: `${this.openAICompatibleApiURL}/audio/speech`,
-        }
+        { operation: 'speak', method: 'POST', url }
       ),
-      body: {
-        model,
-        input: req.text,
-        voice,
-        // OpenAI's `pcm` is 16-bit PCM; it rejects `pcm16`.
-        response_format: format === 'pcm16' ? 'pcm' : format,
-        ...(req.speed !== undefined ? { speed: req.speed } : {}),
-      },
+      body: chatAudio
+        ? {
+            model,
+            modalities: ['text', 'audio'],
+            temperature: 0,
+            audio: { format: axResolveOpenAIOutputAudioFormat(format), voice },
+            messages: axOpenAISpeechMessages(req.text, req.speed),
+          }
+        : {
+            model,
+            input: req.text,
+            voice: typeof voice === 'object' ? voice.id : voice,
+            // OpenAI's `pcm` is 16-bit PCM; it rejects `pcm16`.
+            response_format: format === 'pcm16' ? 'pcm' : format,
+            ...(req.speed !== undefined ? { speed: req.speed } : {}),
+          },
       format,
       transcript: req.text,
       fetch: options?.fetch ?? serviceOptions.fetch,
-      abortSignal: options?.abortSignal ?? serviceOptions.abortSignal,
+      abortSignal,
     });
   }
 }
@@ -1447,6 +1540,9 @@ export class AxAIOpenAI<TModelKey = string> extends AxAIOpenAIBase<
       apiURL,
       config: {
         ...axAIOpenAIDefaultConfig(),
+        // The low-level client always uses Chat Completions, where Luna
+        // needs reasoning disabled for function tools.
+        ...(config?.model === undefined ? { reasoningEffort: 'none' } : {}),
         ...config,
       },
       options,

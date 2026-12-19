@@ -451,10 +451,50 @@ export async function loadOrPrepareRunners(
   return runners;
 }
 
+// These expectations can be silently ignored even if the first mutation
+// in a suite is rejected. Exercise each independently on every backend.
+const regressionProbes = [
+  [
+    'axai',
+    'typesafe-native-model-catalog',
+    'expected_transport_absent',
+    ['url'],
+  ],
+  ['axflow', 'mermaid-chain-roundtrip', 'expected_direction', 'INVALID'],
+  ['axflow', 'decision-route-default', 'expected_output.urgent', 1],
+  [
+    'axai',
+    'meta-ax-output-tool-choice',
+    'expected_transport_request.json.tools.0.strict',
+    undefined,
+  ],
+].map(([suite, name, field, replacement]) => ({
+  suite,
+  file: `${name}.json`,
+  field,
+  replacement,
+}));
+
+export function perturbField(fixture, field, replacement) {
+  const parts = field.split('.');
+  const key = parts.pop();
+  const parent = parts.reduce((node, part) => node?.[part], fixture);
+  if (!parent || !Object.hasOwn(parent, key)) {
+    throw new Error(`Missing regression probe field ${field}`);
+  }
+  const before = JSON.stringify(parent[key]);
+  if (replacement === undefined) delete parent[key];
+  else parent[key] = replacement;
+  const after = JSON.stringify(parent[key]);
+  if (after === before)
+    throw new Error(`Unchanged regression probe field ${field}`);
+  return { key: field, before, after };
+}
+
 async function main() {
   const targets = process.argv.slice(2).filter((arg) => !arg.startsWith('--'));
   const selected = targets.length > 0 ? targets : DEFAULT_TARGETS;
-  const sample = sampleFixtures();
+  const sample = [...sampleFixtures(), ...regressionProbes];
   console.log(
     `Perturbation check: ${sample.length} fixtures x ${selected.length} targets`
   );
@@ -472,7 +512,7 @@ async function main() {
     );
     const results = await mapConformanceCases(
       cases,
-      async ({ suite, file, target }) => {
+      async ({ suite, file, target, field, replacement }) => {
         const fixture = JSON.parse(
           readFileSync(path.join(conformanceRoot, suite, file), 'utf8')
         );
@@ -487,7 +527,9 @@ async function main() {
             `SELF-TEST FAILED: ${target} fails pristine ${suite}/${file}\n${pristine.stdout}${pristine.stderr}`
           );
         }
-        const mutation = perturbFixture(fixture);
+        const mutation = field
+          ? perturbField(fixture, field, replacement)
+          : perturbFixture(fixture);
         if (!mutation)
           throw new Error(`No expectation to mutate in ${suite}/${file}`);
         const result = await runIsolatedFixture(

@@ -108,14 +108,10 @@ public final class AxMCPStreamableHTTPTransport implements AxMCPTransport {
   }
 
   // Extract JSON-RPC messages from the `data:` frames of an SSE body.
-  private static List<Map<String, Object>> parseSse(String body) {
+  static List<Map<String, Object>> parseSse(String body) {
     List<Map<String, Object>> messages = new ArrayList<>();
-    for (String raw : body.split("\n")) {
-      String line = raw.trim();
-      if (!line.startsWith("data:")) continue;
-      String data = line.substring(5).trim();
-      if (data.isEmpty() || data.equals("[DONE]")) continue;
-      messages.add(Core.asMap(Json.parse(data)));
+    for (Object data : Core.asList(Core._mcp_sse_data_frames(body))) {
+      messages.add(Core.asMap(Json.parse((String) data)));
     }
     return messages;
   }

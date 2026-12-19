@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Map;
 
 public final class Field {
+  public boolean isDecisionModelCompatible() { return Core.truthy(Core.decision_field_compatible(this)); }
   public final String name;
   public final FieldType type;
   public final String description;

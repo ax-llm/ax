@@ -9,22 +9,15 @@
     }
   ],
   "expected_exported_state_subset": {
-    "discovered_tool_docs": [
-      {
-        "description": "Search docs",
-        "kind": "tool",
-        "name": "search",
-        "namespace": "docs",
-        "qualified_name": "docs.search"
-      }
-    ],
+    "discovered_tool_docs": [],
     "loaded_skill_docs": [
       {
         "content": "Use parameterized SQL.",
         "id": "sql",
         "name": "sql"
       }
-    ]
+    ],
+    "discovered_modules": ["docs"]
   },
   "kind": "agent_runtime_session",
   "name": "runtime-discover-effect-next-prompt-state",

@@ -2,12 +2,9 @@
 // Generates the JavaScript every port's JS code runtime loads next to its
 // bootstrap (tools/axir/internal/axir/templates/runtime/runtimeSupport.js):
 //
-// - __ax_analyze_code(code): TypeScript's action-log code analysis
-//   (src/ax/util/jsAnalysis.ts, transpiled, plus the helpers
-//   src/ax/agent/contextManager.ts builds on it): the top-level variables a
-//   turn writes, the ones it reads, and the qualified calls it makes. The
-//   agent derives each live variable's provenance from them, as TS's
-//   buildRuntimeStateProvenance does.
+// - __ax_analyze_code(code): share the action log's read and write analysis
+//   from src/ax/util/jsAnalysis.ts. Keep static call hints separate from
+//   runtime receipts.
 // - __ax_inspect_entries(skipNames): TypeScript's AxJSRuntime snapshot
 //   entries (src/ax/funcs/worker.runtime.ts _buildStructuredGlobalsSnapshot):
 //   each user global's type, constructor, size, preview and restorability.
@@ -18,7 +15,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { transformSync } from 'esbuild';
+import { buildSync, transformSync } from 'esbuild';
 
 const repoRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -29,37 +26,8 @@ const outPath = path.join(
   'tools/axir/internal/axir/templates/runtime/runtimeSupport.js'
 );
 
-// src/ax/agent/contextManager.ts: JS_KEYWORDS, extractReferencedIdentifiers,
-// extractReadIdentifiers and extractDirectQualifiedCallableUsages.
-const CONTEXT_MANAGER_HELPERS = `
-const JS_KEYWORDS = new Set([
-  'var', 'let', 'const', 'function', 'return', 'if', 'else', 'for', 'while',
-  'do', 'switch', 'case', 'break', 'continue', 'try', 'catch', 'finally',
-  'throw', 'new', 'delete', 'typeof', 'void', 'in', 'of', 'instanceof',
-  'this', 'class', 'extends', 'super', 'import', 'export', 'default', 'from',
-  'as', 'async', 'await', 'yield', 'true', 'false', 'null', 'undefined',
-  'console', 'log'
-]);
-function extractReferencedIdentifiers(code) {
-  const sanitized = stripJsStringsAndComments(code);
-  const identRegex = /\\b([a-zA-Z_$][a-zA-Z0-9_$]*)\\b/g;
-  const ids = new Set();
-  let match = identRegex.exec(sanitized);
-  while (match !== null) {
-    if (match[1] && !JS_KEYWORDS.has(match[1])) {
-      ids.add(match[1]);
-    }
-    match = identRegex.exec(sanitized);
-  }
-  return ids;
-}
-function extractReadIdentifiers(code) {
-  const reads = extractReferencedIdentifiers(code);
-  for (const declared of extractTopLevelDeclaredNames(code)) {
-    reads.delete(declared);
-  }
-  return reads;
-}
+// Static call hints for the ports. TypeScript uses the execution log.
+const CALL_HINTS = `
 function extractDirectQualifiedCallableUsages(code) {
   const sanitized = stripJsStringsAndComments(code);
   const usages = new Set();
@@ -236,6 +204,171 @@ const canCloneValue = (value, seen) => {
 };
 `;
 
+const TURN_HELPERS = String.raw`
+let activeTurn;
+const AsyncFunction = (async function () {}).constructor;
+const rejectedPromises = new Map();
+const NativePromise = Promise;
+const nativeThen = NativePromise.prototype.then;
+
+// A resolver retained in the session cannot wake continuations from a prior
+// turn. Function values remain reusable when called by the next turn itself.
+globalThis.Promise = new Proxy(NativePromise, {
+  construct(target, args, newTarget) {
+    const executor = args[0];
+    const owner = activeTurn;
+    if (!owner || typeof executor !== 'function') return Reflect.construct(target, args, newTarget);
+    return Reflect.construct(target, [function (resolve, reject) {
+      executor(
+        value => { if (activeTurn === owner) resolve(value); },
+        error => { if (activeTurn === owner) reject(error); }
+      );
+    }], newTarget);
+  }
+});
+NativePromise.prototype.then = function (onFulfilled, onRejected) {
+  const owner = activeTurn;
+  const own = callback => typeof callback === 'function' && owner
+    ? function (value) { if (activeTurn === owner) return callback(value); }
+    : callback;
+  return nativeThen.call(this, own(onFulfilled), own(onRejected));
+};
+
+globalThis.__ax_track_rejection = function (promise, reason, handled) {
+  if (handled) rejectedPromises.delete(promise);
+  else rejectedPromises.set(promise, reason);
+};
+globalThis.__ax_clear_rejections = function () { rejectedPromises.clear(); };
+globalThis.__ax_detached_error = function () {
+  const first = rejectedPromises.values().next();
+  rejectedPromises.clear();
+  if (first.done) return null;
+  const reason = first.value;
+  return String(reason);
+};
+
+globalThis.__ax_before_action = function (name) {
+  if (!activeTurn || activeTurn.finished) {
+    throw new Error('Host calls require an active runtime execution');
+  }
+  activeTurn.observations.assertCanAct(name);
+  activeTurn.callables.add(name);
+};
+globalThis.__ax_pause_discovery = function () {
+  activeTurn.observations.finishDiscovery();
+};
+globalThis.__ax_complete_action = function (value) {
+  const name = value.type || value.kind;
+  __ax_before_action(name);
+  globalThis.__ax_completion = value;
+  if (name === 'discover' || name === 'recall') __ax_pause_discovery();
+  return value;
+};
+globalThis.__ax_pause_metadata = function () {
+  if (!activeTurn || !activeTurn.observations.wasBlocked()) return null;
+  return {
+    callables: Array.from(activeTurn.callables),
+    initializedBindings: Array.from(activeTurn.initialized),
+  };
+};
+globalThis.__ax_host_arguments = function (name, args) {
+  if (!activeTurn.agentCallables.has(name)) return args;
+  return { __axAgentInvocation: true, args };
+};
+globalThis.__ax_host_result = function (name, outcome) {
+  if (!activeTurn.agentCallables.has(name) || !outcome || outcome.__axAgentOutcome !== true) {
+    return outcome;
+  }
+  if (outcome.discover) {
+    activeTurn.callables.delete(name);
+    activeTurn.callables.add('discover');
+    globalThis.__ax_completion = { kind: 'discover', discover: outcome.discover };
+    activeTurn.observations.finishDiscovery();
+  }
+  for (const callable of outcome.callables || []) {
+    activeTurn.callables.add(callable);
+  }
+  for (const observation of outcome.observations || []) {
+    activeTurn.observations.recordResult(observation.name, observation.value);
+  }
+  if (outcome.error !== undefined) throw new Error(outcome.error);
+  return outcome.value;
+};
+globalThis.__ax_turn_output = function (stdout, isError) {
+  if (!activeTurn || activeTurn.outputLimit === undefined) return stdout;
+  return activeTurn.observations.render(activeTurn.outputLimit, stdout, isError);
+};
+globalThis.__ax_finish_payload = function (payload, logs) {
+  const completed = globalThis.__ax_completion;
+  const result = completed && completed.kind === 'discover' && !(payload && payload.is_error)
+    ? completed
+    : payload === undefined ? { kind: 'result', result: null } : payload;
+  const pause = __ax_pause_metadata();
+  if (pause) result.pause = pause;
+  const failed = result.is_error === true;
+  if (!failed && logs && logs.length) result.logs = logs;
+  const printed = (result.logs || []).join('\n');
+  const output = __ax_turn_output(printed, failed);
+  if (output !== printed) {
+    result.output = output;
+    if (!output) delete result.logs;
+  }
+  return result;
+};
+globalThis.__ax_run_turn = async function (source, options) {
+  const settings = options || {};
+  const turn = {
+    callables: new Set(),
+    initialized: new Set(),
+    observations: new AxObservationSupport.TurnObservations(),
+    agentCallables: new Set(settings.agentCallables || []),
+    outputLimit: typeof settings.observationChars === 'number' ? settings.observationChars : undefined,
+    finished: false,
+  };
+  activeTurn = turn;
+  const declared = extractTopLevelDeclaredNames(source)
+    .filter(function (name) { return !name.startsWith('__ax_'); });
+  const globalWrites = extractTopLevelDurableWriteTargets(source)
+    .filter(function (name) {
+      return !name.startsWith('__ax_') && !declared.includes(name);
+    });
+  const previousGlobals = new Map(globalWrites.map(function (name) {
+    return [name, Object.getOwnPropertyDescriptor(globalThis, name)];
+  }));
+  let persist = '__axSaveTurn';
+  while (source.includes(persist)) persist += '_';
+  const writes = declared.map(function (name) {
+    return 'try { ' + persist + '(' + JSON.stringify(name) + ', ' +
+      name + '); } catch (_) {}';
+  }).join('\n');
+  const body = 'with (globalThis) { let ' + persist + '_save; try { ' + persist +
+    '_save = () => { ' + writes + ' };\n' + source +
+    '\n} finally { ' + persist + '(); ' + persist + '_save(); } }';
+  const save = function (name, value) {
+    if (name === undefined) {
+      turn.finished = true;
+    } else if (value !== undefined && declared.includes(name)) {
+      globalThis[name] = value;
+      turn.initialized.add(name);
+    }
+  };
+  try {
+    return await new AsyncFunction(persist, body)(save);
+  } catch (error) {
+    if (!turn.observations.isPause(error)) throw error;
+  } finally {
+    turn.finished = true;
+    for (const name of globalWrites) {
+      const after = Object.getOwnPropertyDescriptor(globalThis, name);
+      const before = previousGlobals.get(name);
+      if (after && 'value' in after && (!before || !Object.is(before.value, after.value))) {
+        turn.initialized.add(name);
+      }
+    }
+  }
+};
+`;
+
 function buildSupport() {
   const source = readFileSync(
     path.join(repoRoot, 'src/ax/util/jsAnalysis.ts'),
@@ -250,19 +383,32 @@ function buildSupport() {
   if (analysis.includes('export ')) {
     throw new Error('jsAnalysis.ts transpiled with an unexpected export form');
   }
+  const observationSupport = buildSync({
+    absWorkingDir: repoRoot,
+    entryPoints: ['src/ax/agent/agentInternal/turnObservations.ts'],
+    bundle: true,
+    write: false,
+    format: 'iife',
+    globalName: 'AxObservationSupport',
+    platform: 'neutral',
+    target: 'es2015',
+    charset: 'ascii',
+  }).outputFiles[0].text.trimEnd();
   const body = [
     '// Generated by scripts/axir-runtime-support.mjs from',
-    '// src/ax/util/jsAnalysis.ts, src/ax/agent/contextManager.ts and',
+    '// src/ax/util/jsAnalysis.ts, src/ax/agent/agentInternal/turnObservations.ts and',
     '// src/ax/funcs/worker.runtime.ts. Do not edit by hand.',
     '(function () {',
     analysis,
-    CONTEXT_MANAGER_HELPERS.trim(),
+    CALL_HINTS.trim(),
     INSPECT_HELPERS.trim(),
+    observationSupport,
+    TURN_HELPERS.trim(),
     `globalThis.__ax_analyze_code = function (code) {
   const text = typeof code === 'string' ? code : '';
   return JSON.stringify({
     producedVars: extractTopLevelDurableWriteTargets(text),
-    readVars: [...extractReadIdentifiers(text)],
+    readVars: [...analyzeIdentifiers(text).reads],
     callables: extractDirectQualifiedCallableUsages(text),
   });
 };

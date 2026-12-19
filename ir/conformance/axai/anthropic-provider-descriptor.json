@@ -2,13 +2,11 @@
   "expected_output": {
     "auth": "x-api-key",
     "baseUrl": "https://api.anthropic.com",
-    "defaultModel": "claude-sonnet-5",
+    "defaultModel": "claude-haiku-5-5",
     "features": {
       "caching": {
         "supported": true,
-        "types": [
-          "ephemeral"
-        ]
+        "types": ["ephemeral"]
       },
       "media": {
         "audio": {

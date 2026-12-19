@@ -232,6 +232,7 @@ export function buildSplitPrograms(self: any): void {
     description: fn.description,
     parameters: fn.parameters!,
     returns: fn.returns,
+    resultPolicy: fn.resultPolicy,
     namespace: fn.namespace ?? 'utils',
     alwaysInclude: fn._alwaysInclude === true,
   }));
@@ -250,13 +251,10 @@ export function buildSplitPrograms(self: any): void {
       selectionCriteria:
         s.agentFunctionModuleMetadata.get(namespace)?.selectionCriteria,
     }));
-  // The base description composes the stage's optimizable instruction
-  // (`stageInstruction`, the live backing of the `::instruction` component),
-  // the user/playbook-owned `executorDescription`, and any standing
-  // instruction addenda (an additive channel; see addActorInstruction).
   const actorBaseParts = [
     s.stageInstruction,
     s.executorDescription,
+    s.playbookAddendum,
     ...((s.instructionAddenda as string[] | undefined) ?? []),
   ].filter(
     (part: unknown): part is string =>
@@ -277,7 +275,6 @@ export function buildSplitPrograms(self: any): void {
     runtimeCodeFenceLanguage,
     isJavaScriptRuntime,
     formatCallable: s.runtime.formatCallable?.bind(s.runtime),
-    promptLevel: s.rlmConfig.promptLevel,
     hasInspectRuntime: effectiveContextPolicy.stateInspection.enabled,
     hasLiveRuntimeState: liveRuntimeStateEnabled,
     hasCompressedActionReplay,

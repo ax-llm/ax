@@ -55,7 +55,7 @@ int main() {
     axllm::object({{"content", "{\"javascriptCode\":\"counter = 41; discover({tools:['search']})\"}"}}),
     axllm::object({{"content", "{\"javascriptCode\":\"recall('prefs')\"}"}}),
     axllm::object({{"content", "{\"javascriptCode\":\"const hit = search({query: inputs.question}); final('Answer', {answer: hit.title})\"}"}}),
-    axllm::object({{"content", "{\"answer\":\"Docs\"}"}}),
+    axllm::object({{"content", "Docs"}}),
   });
   axllm::Value forward_out = forward_agent.forward(
     forward_client,
@@ -79,7 +79,7 @@ int main() {
     axllm::object({{"content", "{\"javascriptCode\":\"final('Guide', {})\"}"}}),
     axllm::object({{"content", "{\"javascriptCode\":\"guideAgent('Prefer concise final.')\"}"}}),
     axllm::object({{"content", "{\"javascriptCode\":\"final('Answer', {answer: 'Concise'})\"}"}}),
-    axllm::object({{"content", "{\"answer\":\"Concise\"}"}}),
+    axllm::object({{"content", "Concise"}}),
   });
   axllm::Value guide_out = guide_agent.forward(
     guide_client,

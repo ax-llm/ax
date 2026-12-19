@@ -158,6 +158,8 @@ function scriptedAI(
 // scripted runtime returns the error envelope, and TypeScript's throws it.
 type ScriptStep = {
   expected_code: string;
+  bindings_patch?: JsonMap;
+  expected_bindings?: JsonMap;
   result:
     | { type: 'final' | 'respond' | 'askClarification'; args: Json[] }
     | { is_error: true; kind: 'error'; error_category: string; error: string };
@@ -168,6 +170,7 @@ function scriptedRuntime(script: ScriptStep[]): AxCodeRuntime {
   return {
     getUsageInstructions: () => '',
     createSession(globals) {
+      const bindings: JsonMap = {};
       return {
         async execute(code: string) {
           if (code.startsWith(AX_HOST_SNIPPET_MARKER)) return 'host-snippet';
@@ -178,6 +181,15 @@ function scriptedRuntime(script: ScriptStep[]): AxCodeRuntime {
               `expected code ${JSON.stringify(step.expected_code)}, got ${JSON.stringify(code)}`
             );
           }
+          for (const [name, value] of Object.entries(
+            step.expected_bindings ?? {}
+          )) {
+            if (JSON.stringify(globals?.[name]) !== JSON.stringify(value)) {
+              throw new Error(`missing or incorrect restored binding ${name}`);
+            }
+          }
+          Object.assign(bindings, step.bindings_patch);
+          Object.assign(globals ?? {}, step.bindings_patch);
           const result = step.result;
           if ('is_error' in result) throw new Error(result.error);
           const complete = globals?.[result.type] as
@@ -203,7 +215,7 @@ function scriptedRuntime(script: ScriptStep[]): AxCodeRuntime {
           return JSON.stringify({ entries: [] });
         },
         snapshotGlobals() {
-          return { version: 1, entries: [], bindings: {} };
+          return { version: 1, entries: [], bindings: clone(bindings) };
         },
         close() {},
       };
@@ -247,6 +259,8 @@ type Case = {
   chat_log_shape?: boolean;
   // Pin the clarification the run's AxAgentClarificationError carries.
   pin_clarification?: boolean;
+  pin_clarification_state?: boolean;
+  set_state?: JsonMap;
   // Substrings every port's request JSON must contain (ASCII only).
   request_contains?: string[];
   // Port-only: the ports keep the model's text for date fields without
@@ -254,6 +268,10 @@ type Case = {
   // date fields typed as strings, which gives that text; the fixture keeps the
   // date-typed signature and says why in its description.
   keeps_date_text?: string;
+  apply_components?: Record<string, string>;
+  add_actor_instruction?: string;
+  stage_prompt_markers?: string[][];
+  stage_prompt_omits?: string[];
   // The ports' agent gets no runtime on the constructor and the scripted
   // runtime on the forward call, as the ports' examples pass one. TS's
   // agent(sig, {}) runs with its default JavaScript runtime; the extractor
@@ -287,7 +305,7 @@ const RETRY_MEMORY_GAP =
 
 const DATE_TYPES = /:(datetimeRange|dateRange|datetime|date)\b/g;
 
-async function record(name: string, spec: Case): Promise<void> {
+async function record(name: string, spec: Case): Promise<JsonMap | undefined> {
   const kind = spec.kind ?? 'agent_streaming_forward';
   const signature = spec.signature ?? 'question:string -> answer:string';
   const input = spec.input ?? { question: 'How long do refunds take?' };
@@ -369,6 +387,10 @@ async function record(name: string, spec: Case): Promise<void> {
       ? new AxJSRuntime()
       : scriptedRuntime(spec.runtime_script),
   } as never);
+  if (spec.set_state) ag.setState({ version: 1, ...spec.set_state } as never);
+  if (spec.add_actor_instruction)
+    ag.addActorInstruction(spec.add_actor_instruction);
+  if (spec.apply_components) ag.applyOptimizedComponents(spec.apply_components);
 
   const forwardOptions: Record<string, unknown> = clone(
     spec.forward_options ?? {}
@@ -393,6 +415,7 @@ async function record(name: string, spec: Case): Promise<void> {
   let output: Json | undefined;
   let error: string | undefined;
   let clarification: Json | undefined;
+  let clarificationState: JsonMap | undefined;
   try {
     if (kind === 'agent_forward' && spec.forward_runs !== undefined) {
       // Several forwards on the one agent; the output is each run's.
@@ -430,7 +453,17 @@ async function record(name: string, spec: Case): Promise<void> {
       if (!(e instanceof AxAgentClarificationError)) throw e;
       clarification = clone(e.clarification) as Json;
     }
+    if (spec.pin_clarification_state) {
+      if (!(e instanceof AxAgentClarificationError)) throw e;
+      const runtimeBindings = e.getState()?.runtimeBindings;
+      if (!runtimeBindings)
+        throw new Error(`${name}: no clarification bindings`);
+      clarificationState = {
+        runtimeBindings: clone(runtimeBindings) as JsonMap,
+      };
+    }
   }
+  if (spec.set_state && error) throw new Error(`${name}: ${error}`);
   // Fire-and-forget observers settle before the fixture is written.
   await new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -480,6 +513,8 @@ async function record(name: string, spec: Case): Promise<void> {
       ? (['forward_options'] as const)
       : []),
     'observers',
+    'apply_components',
+    'add_actor_instruction',
     'control',
     'control_steer',
     'runtime_on_forward',
@@ -514,6 +549,28 @@ async function record(name: string, spec: Case): Promise<void> {
   }
   if (spec.request_contains) {
     fixture.expected_request_contains = spec.request_contains;
+  }
+  if (spec.stage_prompt_markers) {
+    const allMarkers = spec.stage_prompt_markers.flat();
+    fixture.expected_request_contains = allMarkers;
+    fixture.expected_stage_request_not_contains = spec.stage_prompt_markers.map(
+      (markers, index) => {
+        const text = JSON.stringify(prompts()[index]);
+        const absent = [
+          ...allMarkers.filter((marker) => !markers.includes(marker)),
+          ...(spec.stage_prompt_omits ?? []),
+        ];
+        if (
+          markers.some((marker) => !text.includes(marker)) ||
+          absent.some((marker) => text.includes(marker))
+        ) {
+          throw new Error(
+            `${name}: scoped prompt marker mismatch at request ${index}`
+          );
+        }
+        return { index, absent };
+      }
+    );
   }
   // Every request's message roles, in order: a steer lands where TS puts it.
   if (spec.no_request_roles === undefined) {
@@ -573,7 +630,11 @@ async function record(name: string, spec: Case): Promise<void> {
   if (clarification !== undefined) {
     fixture.expected_clarification = clarification;
   }
+  if (clarificationState)
+    fixture.expected_clarification_state = clarificationState;
+  if (spec.set_state) fixture.set_state = spec.set_state;
   writeFixture(name, fixture, spec.real_runtime ? realOutDir : outDir);
+  return clarificationState;
 }
 
 // ----- scripted helpers -----
@@ -1088,6 +1149,95 @@ const cases: Record<string, Case> = {
     runtime_script: baseRuntime(),
     first_requests: true,
   },
+  'agent-stage-scoped-optimized-instructions': legacyCompletionFixture({
+    kind: 'agent_forward',
+    options: {
+      directResponse: 'off',
+      contextOptions: { description: 'Distiller fixture guidance.' },
+      executorOptions: { description: 'Executor fixture guidance.' },
+    },
+    features: { functions: false, streaming: false, structured_outputs: false },
+    responses: [...baseActors(), { content: 'Answer: Refunds take 30 days.' }],
+    runtime_script: baseRuntime(),
+    apply_components: {
+      'ctx.root.actor::instruction': 'Distiller fixture optimization.',
+      'task.root.actor::instruction': 'Executor fixture optimization.',
+    },
+    add_actor_instruction: 'Executor fixture addendum.',
+    stage_prompt_markers: [
+      ['Distiller fixture guidance.', 'Distiller fixture optimization.'],
+      [
+        'Executor fixture guidance.',
+        'Executor fixture optimization.',
+        'Executor fixture addendum.',
+      ],
+      [],
+    ],
+  }),
+  'agent-stage-scoped-optimized-descriptions': legacyCompletionFixture({
+    kind: 'agent_forward',
+    options: {
+      directResponse: 'off',
+      contextOptions: { description: 'Original distiller guidance.' },
+      executorOptions: { description: 'Original executor guidance.' },
+    },
+    features: { functions: false, streaming: false, structured_outputs: false },
+    responses: [...baseActors(), { content: 'Answer: Refunds take 30 days.' }],
+    runtime_script: baseRuntime(),
+    apply_components: {
+      'ctx.root.actor::description': 'Optimized distiller guidance.',
+      'task.root.actor::description': 'Optimized executor guidance.',
+    },
+    add_actor_instruction: 'Executor fixture addendum.',
+    stage_prompt_markers: [
+      ['Optimized distiller guidance.'],
+      ['Optimized executor guidance.', 'Executor fixture addendum.'],
+      [],
+    ],
+    stage_prompt_omits: [
+      'Original distiller guidance.',
+      'Original executor guidance.',
+    ],
+  }),
+  // An ordinary payload may itself look like Ax's internal shape summary.
+  // Check both the summary in the executor prompt and the value in the REPL.
+  'agent-runtime-real-ts-evidence-fields': legacyCompletionFixture({
+    kind: 'agent_forward',
+    options: { directResponse: 'off' },
+    features: { functions: false, streaming: false, structured_outputs: false },
+    responses: [
+      actor(
+        'final("Read the value", { entries: [], kind: "axEvidenceDescriptor", totalChars: 0, value: 42 })'
+      ),
+      actor(
+        'final("Report the value", { value: inputs.distilledContext.value })'
+      ),
+      { content: 'Answer: 42' },
+    ],
+    runtime_script: [],
+    real_runtime: true,
+    first_requests: true,
+    pin_stage_requests: ['executor', 'responder'],
+  }),
+  'agent-runtime-real-ts-guarded-var': legacyCompletionFixture({
+    kind: 'agent_forward',
+    options: { directResponse: 'off' },
+    features: { functions: false, streaming: false, structured_outputs: false },
+    responses: [
+      actor('final("Read the entries", {})'),
+      actor(
+        'if (typeof entries === "undefined") { var entries = [], offset = 0; } while (offset < 2) { const value = await Promise.resolve(offset); entries.push(value); offset++; } console.log(entries.length)'
+      ),
+      actor(
+        'final("Report the entries", { entries, local: typeof value, offset })'
+      ),
+      { content: 'Answer: 0 and 1' },
+    ],
+    runtime_script: [],
+    real_runtime: true,
+    first_requests: true,
+    pin_stage_requests: ['responder'],
+  }),
   'agent-runtime-real-ts-live-state': legacyCompletionFixture({
     kind: 'agent_forward',
     options: { directResponse: 'off' },
@@ -1649,3 +1799,64 @@ for (const [name, option, message] of [
     })
   );
 }
+
+const selectedRecord = { id: 'replacement', revision: 7 };
+const savedBindings = { selectedRecord };
+const clarificationQuestion = 'Confirm the replacement?';
+const selectAndClarify =
+  'var selectedRecord = {id:"replacement", revision:7}; askClarification("Confirm the replacement?")';
+const clarificationOptions: JsonMap = {
+  directResponse: 'off',
+  contextPolicy: { preset: 'full' },
+};
+let continuationState: JsonMap | undefined;
+for (const [name, kind] of [
+  ['agent-forward-clarification-state', 'agent_forward'],
+  ['agent-streaming-forward-clarification-state', 'agent_streaming_forward'],
+] as const) {
+  continuationState = await record(name, {
+    kind,
+    options: clarificationOptions,
+    responses: [actor(selectAndClarify)],
+    runtime_script: [
+      {
+        ...step(selectAndClarify, 'askClarification', clarificationQuestion),
+        bindings_patch: savedBindings,
+      },
+    ],
+    pin_clarification: true,
+    pin_clarification_state: true,
+  });
+  if (
+    JSON.stringify(continuationState?.runtimeBindings) !==
+    JSON.stringify(savedBindings)
+  ) {
+    throw new Error(
+      `${name}: clarification did not retain the selected record`
+    );
+  }
+}
+
+const resumeCode = 'final("Update the confirmed record", {selectedRecord})';
+await record('agent-forward-resume-clarification-state', {
+  kind: 'agent_forward',
+  options: clarificationOptions,
+  set_state: continuationState,
+  responses: [
+    actor(resumeCode),
+    actor(EXECUTE),
+    { content: 'Answer: Confirmed.' },
+  ],
+  runtime_script: [
+    {
+      ...step(
+        resumeCode,
+        'final',
+        'Update the confirmed record',
+        savedBindings
+      ),
+      expected_bindings: savedBindings,
+    },
+    { ...baseRuntime()[1]!, expected_bindings: savedBindings },
+  ],
+});

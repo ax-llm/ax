@@ -1,6 +1,7 @@
 {
   "name": "refusal-mapping",
   "kind": "ai_error",
+  "model": "gpt-5.4-mini",
   "request": {
     "chat_prompt": [
       {
@@ -14,7 +15,7 @@
       "status": 200,
       "json": {
         "id": "chatcmpl_refusal",
-        "model": "gpt-4.1-mini",
+        "model": "gpt-5.4-mini",
         "choices": [
           {
             "index": 0,

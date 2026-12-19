@@ -1,80 +1,132 @@
 {{ define "main" }}
 {{ $id := .File.ContentBaseName }}
 {{ $p := .Params }}
+{{ $guide := $p.guide }}
 {{ $samples := index hugo.Data.ticket_examples $id }}
-<article class="home product-page" data-product="{{ $id }}" data-home-language-root data-active-language="typescript">
+<article class="home product-page" data-product="{{ $id }}"{{ if $p.choices }} data-story{{ end }} data-home-language-root data-active-language="typescript">
   <header class="product-hero">
     <div>
       <p class="product-kicker"><a href="/building-blocks/">Building blocks</a> / {{ .Title }}{{ if ne .Title $p.primitive }} <code>{{ $p.primitive }}</code>{{ end }}</p>
       <h1>{{ $p.headline }}</h1>
       <p>{{ .Description }}</p>
       <div class="world-actions">
-        <a href="#demo">Try the example ↓</a>
-        <a href="#code">Code in your language</a>
+        {{ if eq $id "models" }}
+          <a href="#providers-and-models">Browse providers and models ↓</a>
+          <a href="#media-recipes">Image, video, and audio examples</a>
+        {{ else }}
+          <a href="#demo">Try the example ↓</a>
+          <a href="#code">Code in your language</a>
+        {{ end }}
       </div>
     </div>
     <img width="512" height="512" fetchpriority="high" src="/products/{{ $id }}.webp" alt="">
   </header>
+  {{ if eq $id "models" }}
+    <section class="models-guide" aria-labelledby="providers-and-models">
+      {{ .Content }}
+    </section>
+  {{ end }}
   <section id="demo" class="product-demo" aria-labelledby="demo-title">
-    <p class="product-kicker">Try it with sample data</p>
+    <p class="product-kicker">
+      {{ if $p.sequence }}Follow the steps{{ else if eq $id "decisions" }}Move the slider{{ else if eq $id "optimization" }}Compare two rules{{ else }}Pick a sample{{ end }}
+    </p>
     <h2 id="demo-title">{{ $p.question }}</h2>
     {{ if eq $id "optimization" }}
       {{ partial "score-replies.html" . }}
-      <div class="ticket-pair">
-        <div><h3>What does the metric check?</h3><p>A correct reply earns one point. The strict comparison matters because Friday itself is too late.</p></div>
-        {{ partial "product-example.html" (dict "code" $samples "literal" "Offer the earliest available day") }}
-      </div>
     {{ else if eq $id "decisions" }}
-      <div class="ticket-pair" data-evidence>
-        <div class="evidence">
+      <div class="demo-pair" data-evidence>
+        <div>
+          <span class="demo-label">Customer message</span>
           <p>“The box is crushed. I haven’t opened it yet.”</p>
-          <label for="cutoff">Flag damage at or above </label><output for="cutoff">0.70</output>
+          <label for="cutoff">Flag damage at <output for="cutoff">70%</output> or higher</label>
           <input type="range" id="cutoff" min="0" max="100" value="70">
-          <p aria-live="polite">Sample probability <strong data-score>0.72</strong> → <strong data-verdict>Flag damage</strong></p>
-          <small>Raise the threshold above 0.72 to request a review.</small>
         </div>
-        {{ partial "product-example.html" (dict "code" $samples "literal" "0.70") }}
+        <div aria-live="polite" aria-atomic="true">
+          <span class="demo-label">Damage score · <span data-score>72</span>%</span>
+          <strong data-verdict>Flag damage</strong>
+          <p data-reason>72% meets your 70% cutoff.</p>
+        </div>
       </div>
     {{ else }}
-      <div data-story>
-        <div class="product-choices" role="group" aria-label="{{ $p.question }}">
-          {{ range $i, $choice := $p.choices }}
-            <button type="button" id="case-{{ index $choice 0 | urlize }}" data-choice="{{ $i }}" aria-pressed="{{ eq $i 0 }}">{{ index $choice 0 }}</button>
-          {{ end }}
-        </div>
-        <div class="product-outcomes" aria-live="polite">
-          {{ range $i, $choice := $p.choices }}
-            <div class="ticket-pair" data-stage="{{ $i }}"{{ if $i }} hidden{{ end }}>
-              <div>
-                <h3>{{ index $choice 1 }}</h3>
-                {{ if eq $id "generation" }}
-                  <p class="product-kicker">Sample result</p>
-                  <code>{{ index $choice 2 }}</code>
-                {{ else }}<p>{{ index $choice 2 }}</p>{{ end }}
-              </div>
-              {{ $lang := "typescript" }}
-              {{ if eq $id "training" }}{{ $lang = "python" }}{{ end }}
-              {{ if and (eq $id "axir") (gt $i 0) }}{{ $lang = "bash" }}{{ end }}
-              {{ $code := "" }}
-              {{ if eq $id "generation" }}
-                {{ $code = replace $samples "MESSAGE" (jsonify (strings.Trim (index $choice 1) "“”")) }}
-              {{ else }}
-                {{ $code = index $samples $i }}
-              {{ end }}
-              {{ partial "product-example.html" (dict "code" $code "language" $lang) }}
+      <div class="product-choices" role="group" aria-label="{{ if $p.sequence }}Choose a step{{ else }}Choose a sample{{ end }}">
+        {{ range $i, $choice := $p.choices }}
+          <button type="button" id="case-{{ .label | urlize }}" data-choice="{{ $i }}" aria-pressed="{{ eq $i 0 }}">
+            {{ if $p.sequence }}<span>{{ add $i 1 }}</span>{{ end }}{{ .label }}
+          </button>
+        {{ end }}
+      </div>
+      <div aria-live="polite" aria-atomic="true">
+        {{ range $i, $choice := $p.choices }}
+          <div class="demo-pair" data-stage="{{ $i }}"{{ if $i }} hidden{{ end }}>
+            <div>
+              <span class="demo-label">{{ $p.inputlabel }}</span>
+              <p>{{ if eq $id "generation" }}“{{ .input }}”{{ else }}{{ .input }}{{ end }}</p>
             </div>
-          {{ end }}
-        </div>
+            <div>
+              <span class="demo-label">{{ $p.resultlabel }}</span>
+              {{ if eq $id "generation" }}
+                {{ $fields := transform.Unmarshal .result }}
+                <dl>
+                  <div><dt>Order number</dt><dd>{{ $fields.orderId | default "Not provided" }}</dd></div>
+                  <div><dt>Issue</dt><dd>{{ $fields.issue | humanize }}</dd></div>
+                </dl>
+              {{ else }}
+                <strong>{{ .result }}</strong>
+                <p>{{ .why }}</p>
+              {{ end }}
+            </div>
+          </div>
+        {{ end }}
       </div>
     {{ end }}
+    <a href="#example-code">See the code ↓</a>
   </section>
   <section class="product-split">
     <div>
+      <p class="product-kicker">When to use it</p>
       <h2>{{ $p.lesson }}</h2>
-      {{ .Content }}
+      <p>{{ $guide.why | markdownify }}</p>
+      {{ if ne $id "models" }}{{ .Content }}{{ end }}
       <a href="{{ $p.reference }}"{{ if hasPrefix $p.reference "/typescript/" }} data-home-lang-href="{{ strings.TrimPrefix "/typescript/" $p.reference }}"{{ end }}>Read {{ $p.reading }} →</a>
     </div>
     <img loading="lazy" src="/svg/{{ $p.diagram }}.svg" alt="{{ $p.alt }}">
+  </section>
+  {{ if eq $id "workflows" }}{{ partial "flow-replay.html" . }}{{ end }}
+  <section class="block-method" aria-labelledby="build-title">
+    <p class="product-kicker">How to use it</p>
+    <h2 id="build-title">{{ $guide.build }}</h2>
+    <ol>
+      {{ range $guide.steps }}
+        <li><h3>{{ .title }}</h3><p>{{ .body | markdownify }}</p></li>
+      {{ end }}
+    </ol>
+  </section>
+  <section class="sample-code" id="example-code" aria-labelledby="example-title">
+    <div>
+      <p class="product-kicker">Example code</p>
+      <h2 id="example-title">{{ $p.question }}</h2>
+      <a href="#demo">↑ Back to the example</a>
+    </div>
+    {{ if eq $id "optimization" }}
+      {{ partial "product-example.html" (dict "code" $samples "literal" "Offer the earliest available day") }}
+    {{ else if eq $id "decisions" }}
+      {{ partial "product-example.html" (dict "code" $samples "literal" "0.70") }}
+    {{ else }}
+      {{ range $i, $choice := $p.choices }}
+        {{ $lang := "typescript" }}
+        {{ if eq $id "training" }}{{ $lang = "python" }}{{ end }}
+        {{ if and (eq $id "axir") (gt $i 0) }}{{ $lang = "bash" }}{{ end }}
+        {{ $code := "" }}
+        {{ if eq $id "generation" }}
+          {{ $code = replace $samples "MESSAGE" (jsonify .input) }}
+        {{ else }}
+          {{ $code = index $samples $i }}
+        {{ end }}
+        <div data-case-code="{{ $i }}"{{ if $i }} hidden{{ end }}>
+          {{ partial "product-example.html" (dict "code" $code "language" $lang "label" .label) }}
+        </div>
+      {{ end }}
+    {{ end }}
   </section>
   <section class="product-code" id="code">
     <h2>{{ $p.codeheading }}</h2>
@@ -100,9 +152,26 @@
       {{ end }}
     </div>
   </section>
+  <section class="block-lab" data-lab="{{ $id }}" aria-labelledby="lab-title">
+    <div class="lab-intro">
+      <img src="/lessons/{{ $id }}.webp" alt="" width="442" height="442" loading="lazy" decoding="async">
+      <div>
+        <p class="product-kicker">Experiment · Sample data</p>
+        <h2 id="lab-title">{{ $guide.experiment }}</h2>
+        <p>{{ $guide.setup | markdownify }}</p>
+      </div>
+    </div>
+    <figure class="lab-figure">
+      {{ partial (printf "lessons/%s.html" $id) . }}
+      <figcaption>{{ $guide.insight | markdownify }}</figcaption>
+    </figure>
+  </section>
   <section class="product-split product-check">
     <div><h2>How to test it</h2><p>{{ $p.test }}</p></div>
     <nav aria-label="Learn more">
+      {{ with site.GetPage (printf "/building-blocks/%s" $guide.related) }}
+        <a href="{{ .RelPermalink }}">{{ $guide.link }} →</a>
+      {{ end }}
       <a href="/typescript/subsystems/{{ $p.api }}/" data-home-lang-href="subsystems/{{ $p.api }}/">Developer guide →</a>
       <a href="/typescript/api/{{ $p.api }}/" data-home-lang-href="api/{{ $p.api }}/">API reference →</a>
       <a href="/typescript/academy/" data-home-lang-href="academy/">Practice in Ax Academy →</a>
@@ -116,4 +185,5 @@
     </a>
   {{ end }}
 </article>
+<script defer src="/js/block-lab.js?v={{ substr (md5 (readFile "static/js/block-lab.js")) 0 10 }}"></script>
 {{ end }}

@@ -182,12 +182,39 @@ export function prepareRestoredState(
     (entry) => !skippedNames.has(entry.name)
   );
 
+  const actionLogEntries = deserializeAgentStateActionLogEntries(
+    state.actionLogEntries
+  );
+  const byTurn = new Map(actionLogEntries.map((entry) => [entry.turn, entry]));
+  const saved = Object.entries(state.provenance ?? {});
+  for (const [, meta] of saved) {
+    const entry = byTurn.get(meta.createdTurn);
+    const calls = entry?._functionCalls;
+    if (
+      entry &&
+      meta.source &&
+      calls?.length === 1 &&
+      calls[0]?.qualifiedName === meta.source
+    ) {
+      entry._restoredSource = meta.source;
+    }
+  }
+  // A retained turn supersedes its old, possibly inferred metadata. Preserve
+  // independent origins from turns that have already left the log.
+  const provenance = buildRuntimeStateProvenance(actionLogEntries);
+  for (const [name, meta] of saved) {
+    if (
+      !byTurn.has(meta.createdTurn) &&
+      meta.createdTurn > (provenance.get(name)?.createdTurn ?? -1) &&
+      meta.stepKind !== 'error'
+    )
+      provenance.set(name, { ...meta });
+  }
+
   return {
     runtimeBindings,
     runtimeEntries,
-    actionLogEntries: deserializeAgentStateActionLogEntries(
-      state.actionLogEntries
-    ),
+    actionLogEntries,
     guidanceLogEntries: (state.guidanceLogEntries ?? []).map((entry) => ({
       turn: entry.turn,
       guidance: entry.guidance,
@@ -196,7 +223,7 @@ export function prepareRestoredState(
     checkpointState: state.checkpointState,
     discoveryPromptState: state.discoveryPromptState,
     skillsPromptState: state.skillsPromptState,
-    provenance: { ...(state.provenance ?? {}) },
+    provenance,
     actorModelState: normalizeRestoredActorModelState(state.actorModelState),
   };
 }

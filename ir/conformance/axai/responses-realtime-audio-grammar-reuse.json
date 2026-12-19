@@ -16,9 +16,7 @@
     },
     {
       "response": {
-        "output_modalities": [
-          "audio"
-        ]
+        "output_modalities": ["audio"]
       },
       "type": "response.create"
     }
@@ -42,10 +40,8 @@
         }
       },
       "instructions": "Speak briefly.",
-      "model": "gpt-5-mini",
-      "output_modalities": [
-        "audio"
-      ],
+      "model": "gpt-6-luna",
+      "output_modalities": ["audio"],
       "type": "realtime"
     },
     "type": "session.update"
@@ -73,6 +69,6 @@
         "role": "user"
       }
     ],
-    "model": "gpt-5-mini"
+    "model": "gpt-6-luna"
   }
 }

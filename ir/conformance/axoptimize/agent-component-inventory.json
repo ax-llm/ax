@@ -1,6 +1,16 @@
 {
   "expected_components_subset": [
     {
+      "current": "Distiller guidance",
+      "id": "ctx.root.actor::description",
+      "kind": "description"
+    },
+    {
+      "current": "Executor guidance",
+      "id": "task.root.actor::description",
+      "kind": "description"
+    },
+    {
       "id": "task.root.responder::instruction",
       "kind": "instruction"
     },
@@ -21,9 +31,15 @@
   "kind": "optimize",
   "name": "agent-component-inventory",
   "operation": "components",
-  "program": "agent",
-  "signature": "question:string -> answer:string",
   "options": {
-    "actorMode": "completion"
-  }
+    "actorMode": "completion",
+    "contextOptions": {
+      "description": "Distiller guidance"
+    },
+    "executorOptions": {
+      "description": "Executor guidance"
+    }
+  },
+  "program": "agent",
+  "signature": "question:string -> answer:string"
 }

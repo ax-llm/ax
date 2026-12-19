@@ -365,16 +365,21 @@ export function serializeError(
   return out;
 }
 
+// A "result" from the worker reports a failure inside the running program.
+// Even when its message resembles a host timeout or a closed session, the
+// worker answered. Keep the origin local and independent of the wire payload.
+export class WorkerReportedError extends Error {}
+
 export function deserializeError(payload: string | SerializedError): Error {
   if (typeof payload === 'string') {
-    return new Error(payload);
+    return new WorkerReportedError(payload);
   }
   if (!payload || typeof payload !== 'object') {
-    return new Error(String(payload));
+    return new WorkerReportedError(String(payload));
   }
   const message =
     payload.message != null ? String(payload.message) : 'Unknown error';
-  const err = new Error(message);
+  const err = new WorkerReportedError(message);
   err.name = payload.name != null ? String(payload.name) : 'Error';
   if (typeof payload.stack === 'string') {
     err.stack = payload.stack;

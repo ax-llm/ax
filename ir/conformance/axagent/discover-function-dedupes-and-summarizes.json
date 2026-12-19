@@ -1,19 +1,11 @@
 {
   "discover": {
-    "tools": [
-      "docs.search",
-      "search",
-      "docs"
-    ]
+    "tools": ["docs.search", "search", "docs", "docs.read"]
   },
   "expected_action_log_subset": [
     {
       "skills": [],
-      "tools": [
-        "docs.search",
-        "search",
-        "docs"
-      ],
+      "tools": ["docs.search", "search", "docs", "docs.read"],
       "type": "discover"
     }
   ],
@@ -37,11 +29,7 @@
   "expected_policy_trace_subset": [
     {
       "skills": [],
-      "tools": [
-        "docs.search",
-        "search",
-        "docs"
-      ],
+      "tools": ["docs.search", "search", "docs", "docs.read"],
       "type": "discover"
     }
   ],

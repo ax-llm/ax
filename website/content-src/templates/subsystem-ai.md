@@ -43,6 +43,43 @@ client = ai(provider options)
 result = program.forward(client, inputs)
 ```
 
+These hosted profiles select a chat model when you omit it.
+
+| Provider | Default chat model |
+| --- | --- |
+| OpenAI and OpenAI Responses | `gpt-6-luna` |
+| Anthropic | `claude-haiku-5-5` |
+| Google Gemini | `gemini-3.8-flash` |
+| DeepSeek and DeepSeek Responses | `deepseek-flash` |
+| Cohere | `command-a-03-2025` |
+| Grok | `grok-4.7` |
+| Reka | `reka-edge-2603` |
+
+Ax routes OpenAI's Luna requests through Responses so function tools work
+with reasoning enabled. Set a model explicitly to pin it for your application.
+
+### December 2026 model catalog
+
+Pin a model with `config.model`. The latest catalog additions and refreshed IDs
+include the following models.
+
+| Provider | Newly cataloged model IDs |
+| --- | --- |
+| OpenAI | `gpt-6.1-terra`, `gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.3-astra` |
+| Anthropic | `claude-fable-5-2` |
+| Google Gemini | `gemini-4-carbon`, `gemini-4-neon`, `gemini-helium`, `gemini-4-hydrogen` |
+| DeepSeek | `deepseek-flash` (V4.1 Flash with vision), `deepseek-v4-pro` |
+| Mistral | `mistral-5-nano`, `mistral-5-flash` (public preview), `mistral-large-4-0`, `mistral-small-2603`, `zai-glm-5-4` |
+| Cohere | `command-a-plus-05-2026`, `command-a-reasoning-08-2025`, `command-a-vision-07-2025`, `command-a-translate-08-2025`, `command-r7b-12-2024`, `embed-v4.0` |
+| Meta | `muse-wonder-1.0`, `muse-ember-1.1`, `muse-ember-1.0` |
+| AWS Bedrock | `global.amazon.ergo-1.0`, `us.amazon.ergo-1.0`, `global.xai.grok-4.7`, `us.xai.grok-4.7` |
+| xAI | `grok-4.7` |
+| Reka | `reka-flash-3` |
+
+Provider model selectors expose verified capabilities, service tiers, context
+limits, and published pricing from the catalog. Dynamic gateway profiles accept
+model IDs available on their respective deployments.
+
 ## Common Patterns
 
 Chrome Built-in AI (`chrome-ai`) is **TypeScript/JavaScript only** and requires
@@ -71,22 +108,47 @@ remains the compatibility alias for native JSON Schema support, not for every
 JSON response format. The selected rung is recorded with the chat log so runs
 remain comparable and debuggable.
 
-### Gemini 4 Hydrogen {#gemini-hydrogen}
+### Gemini Helium and Gemini 4 Carbon {#gemini-helium}
+
+All six languages support `gemini-helium` and `gemini-4-carbon` with the
+`google-gemini` profile. TypeScript exposes `AxAIGoogleGeminiModel.GeminiHelium` (`gemini-helium`) and
+`AxAIGoogleGeminiModel.Gemini4Carbon` (`gemini-4-carbon`). Helium supports five
+thinking levels, including `minimal` and `xhigh` (Ax's `highest`). Carbon supports
+`low`, `medium`, and `high`; Ax maps `highest` to `high`. Both support native
+structured outputs, multimodal input, and implicit caching with a 1M-token
+shared context window. Carbon requires a paid API key on the Gemini Developer API.
+Ax supports up to 65,536 output tokens per segment, or 32,768 for non-streaming
+Carbon requests.
+See the [runnable TypeScript Helium example](https://github.com/ax-llm/ax/blob/main/src/examples/typescript/generation/gemini-helium.ts).
+Python, Java, C++, Go, and Rust have equivalent examples in their generation
+directories.
+
+### Gemini 4 Neon {#gemini-neon}
+
+All six languages support `gemini-4-neon` with the `google-gemini` profile.
+TypeScript also exposes `AxAIGoogleGeminiModel.Gemini4Neon`. Neon requires a
+paid key on the Gemini Developer API and shares the request settings below
+with Hydrogen. See the [runnable TypeScript example](https://github.com/ax-llm/ax/blob/main/src/examples/typescript/generation/gemini-neon.ts).
+Python, Java, C++, Go, and Rust have equivalent examples in their generation
+directories. The model catalog includes Standard, Flex, Priority, and cached
+input pricing. See [Google's pricing](https://aistudio.google.com/docs/pricing#gemini-4-neon).
+
+### Gemini 4 Hydrogen and shared request settings {#gemini-hydrogen}
 
 All six languages support `gemini-4-hydrogen` with the `google-gemini` profile.
-TypeScript also exposes `AxAIGoogleGeminiModel.Gemini4Hydrogen`. Set `thinkingTokenBudget` to `low`, `medium`, `high`,
-or `highest` (Google's `xhigh`). `none` and `minimal` use `low`; `none` also
-hides thoughts. Omitting the level preserves Google's default. Numeric budgets
-are rejected. `maxTokens` may be combined with a thinking level, up to 65,536
-output tokens per response; automatic continuation for longer decodes is not
-implemented. The model's 1,048,576-token context includes input and output.
+TypeScript also exposes `AxAIGoogleGeminiModel.Gemini4Hydrogen`. Set
+`thinkingTokenBudget` to `low`, `medium`, `high`, or `highest` (Google's `xhigh`).
+Both `none` and `minimal` use `low`. Choose `none` to hide returned thoughts.
+Omitting the level preserves Google's default. Ax accepts a thinking level
+alongside a `maxTokens` cap of up to 65,536 output tokens for one response
+segment. Both models share a 1,048,576-token limit across input and output.
 
-Hydrogen supports structured output and tools, ignores sampling controls, and
-uses implicit caching only. Explicit `contextCache` is unsupported.
+Hydrogen and Neon support structured output and tools, ignore sampling controls,
+and use implicit caching only. Explicit `contextCache` is unsupported.
 See the [runnable TypeScript example](https://github.com/ax-llm/ax/blob/main/src/examples/typescript/generation/gemini-hydrogen.ts).
 Python, Java, C++, Go, and Rust have equivalent runnable Hydrogen examples in
 their generation directories. Their request options accept `thinking_token_budget`
-and `model_config.max_tokens`; the native model config can also select
+and `model_config.max_tokens`. The native model config also accepts
 `thinking_level: "xhigh"`.
 
 ### OpenAI Decisions {#openai-decisions}
@@ -116,8 +178,15 @@ for native question and image formats.
 
 ### Typesafe / Jev typed inference {#typesafe-jev}
 
-The `typesafe` profile supports ordinary Ax signatures with required boolean
-and class outputs. Booleans use Noul with provider-level `trueThreshold` (default
+TypeSafe founder Diogo Almeida describes Jev’s interface as
+“unstructured state in, typed probabilistic decisions out” in
+[Introducing System One Models & Jev](https://typesafe.ai/blog/introducing-system-one-models-and-jev).
+In Ax, each output field names a question. The application chooses how to use
+the answer. See [judgments as programming primitives]({{langRoot}}/subsystems/flow/#judgments-as-programming-primitives)
+for an example that combines a model’s judgment with a counter from the application.
+
+The `typesafe` profile supports required scalar boolean, class and rubric score
+outputs. Booleans use Noul with provider-level `trueThreshold` (default
 `0.5`, inclusive comparison); classes retain the native Choice label. Field names
 and descriptions define the questions. Signature syntax and return types stay the same.
 
@@ -174,7 +243,7 @@ use `MODEL_API_KEY` bearer authentication and default to `muse-spark-1.3`.
 Ax maps logical `highest` reasoning to `xhigh`; unsupported reasoning and
 forced named-tool choices fail locally.
 
-Muse Spark uses the normal chat API. Muse Image (`muse-image-1.0`) also uses
+Muse Spark, Muse Wonder 1.0, and Muse Ember 1.0/1.1 use the normal chat API. Muse Image (`muse-image-1.0`) also uses
 chat through `meta`: prompts and reference images go in the existing content
 array, and generated images come back in `results[].images` with their MIME
 type. Preserve the result in chat memory to edit the image on a later turn.
@@ -212,6 +281,11 @@ explicit base URL takes precedence. Generated packages accept a renewable
 credential callback, leaving ADC acquisition and refresh to the host
 application.
 
+Gemini on Vertex defaults to OAuth bearer authentication. To use a Google Cloud
+API key with the same project and location, set `vertexAuth` (or `vertex_auth`
+in generated SDKs) to `api-key` and pass the key as `apiKey` or `api_key`.
+Ax sends the credential in `x-goog-api-key`.
+
 The OpenAI-compatible `vertex-ai` profile keeps unknown models conservative.
 Documented Gemini MaaS IDs prefer native schema. The exact
 `google/gemma-4-26b-a4b-it-maas` rule prefers JSON-object output, excludes native
@@ -228,6 +302,31 @@ TypeScript reads it as `timeout`. Until the next major version, the other
 languages read it as `timeoutMs` and warn once when a call gives `timeout`
 alone. A request whose response has not started in time fails with
 `AxAIServiceTimeoutError`.
+
+### Amazon Ergo and Grok on Bedrock
+
+The `amazon-bedrock` and `amazon-bedrock-responses` profiles support Bedrock's
+OpenAI-compatible HTTP APIs with bearer authentication. Set `apiURL` to the
+regional Bedrock Runtime `/openai/v1` endpoint, use `AWS_BEARER_TOKEN_BEDROCK`
+for the API key, and select `global.amazon.ergo-1.0` or `global.xai.grok-4.7`.
+These profiles require no AWS SDK dependency.
+
+### Direct xAI and Reka
+
+Use `grok-responses` for modern models such as `grok-4.7`; Ax also routes
+these models through Responses when `grok` is selected. All generated languages
+use the same routing and preserve encrypted reasoning for multi-turn requests. The `grok-chat` profile
+explicitly selects Chat Completions. Use the `reka` profile with `reka-flash-3`
+for text reasoning and structured output, or `reka-edge-2603` for image input.
+
+### GPT-6.2 on Amazon Bedrock
+
+The `amazon-bedrock` Chat Completions profile supports native JSON Schema and
+reasoning for GPT-6.2 Sol and Astra. Set `apiURL` to the Bedrock endpoint's
+`/openai/v1` base URL. Use the `us.openai.` or `global.openai.` model ID on
+Bedrock Runtime and the `openai.` model ID on Mantle. Use `openai-responses`
+with the same base URL and model to call function tools. Both models require
+reasoning.
 
 ### GPT-6.1 Sol
 
@@ -247,7 +346,7 @@ inherit the matching model's sampling restrictions when profile metadata is abse
 
 Select `ai({ name: 'openai', config: { model: AxAIOpenAIModel.GPT6Astra }, apiKey })`.
 Import `ai` and `AxAIOpenAIModel` from `@ax-llm/ax`. Ax automatically routes
-Astra through Responses. Existing defaults are unchanged.
+Astra through Responses.
 Use `thinkingTokenBudget: 'low'` and `serviceTier: 'standard'`. Astra requires
 reasoning; `minimal` maps to `low` and `none` throws. Unsupported sampling and
 log-probability options are removed. EU residency does not support priority processing.

@@ -1,4 +1,5 @@
-import type { AxAIService } from '../../ai/types.js';
+import type { AxPromptMetrics } from '../../ai/promptMetrics.js';
+import { createHash } from '../../util/crypto.js';
 import {
   computeEffectiveChatBudget,
   resetActorModelErrorTurns,
@@ -6,11 +7,7 @@ import {
   updateActorModelMatchedNamespaces,
 } from '../config.js';
 import { emitContextEvent } from '../contextEvents.js';
-import type {
-  ActionLogEntry,
-  ActionLogHygieneMode,
-  ActionLogParts,
-} from '../contextManager.js';
+import type { ActionLogHygieneMode } from '../contextManager.js';
 import {
   buildActionLogParts,
   buildActionLogReplayPlan,
@@ -18,83 +15,17 @@ import {
   buildCheckpointSupersessionNotes,
   type CheckpointSummaryState,
   generateCheckpointSummaryAsync,
-  getPromptFacingActionLogEntries,
+  getQualifiedCallableUsages,
 } from '../contextManager.js';
+import type { ActorLoopInputs } from './actorLoopContext.js';
 import { renderDiscoveryPromptMarkdown } from './discoveryHelpers.js';
 import { renderGuidanceLog } from './guidanceHelpers.js';
 import { renderMemoriesPromptMarkdown } from './memoriesHelpers.js';
 import { renderRelevanceHintsMarkdown } from './relevanceRanker.js';
 import { renderSkillsPromptMarkdown } from './skillsHelpers.js';
-import type {
-  AxAgentContextStage,
-  AxAgentGuidanceState,
-  AxAgentStateExecutorModelState,
-  AxResolvedContextPolicy,
-} from './types.js';
+import type { AxResolvedContextPolicy } from './types.js';
 
-export interface ActorLoopSetupDeps {
-  s: any;
-  ai: AxAIService;
-  runtimeContext: any;
-  inputState: any;
-  guidanceState: AxAgentGuidanceState;
-  actionLogEntries: ActionLogEntry[];
-  actorMergedOptions: Readonly<Record<string, unknown>>;
-  summaryForwardOptions: Readonly<Record<string, unknown>> | undefined;
-  delegatedContextSummary: string | undefined;
-  checkpointReplayMode: AxResolvedContextPolicy['actionReplay'];
-  checkpointThresholdReplayMode: AxResolvedContextPolicy['actionReplay'];
-  contextStage: AxAgentContextStage;
-  // Mutable refs
-  getCheckpointState: () => CheckpointSummaryState | undefined;
-  setCheckpointState: (state: CheckpointSummaryState | undefined) => void;
-  getActorModelState: () => AxAgentStateExecutorModelState | undefined;
-  setActorModelState: (
-    state: AxAgentStateExecutorModelState | undefined
-  ) => void;
-  getRestoreNotice: () => string | undefined;
-  getRuntimeStateSummary: () => string | undefined;
-}
-
-export interface ActorLoopSetupHelpers {
-  refreshActorInstruction: () => string;
-  buildActorPromptValues: (
-    actionLog: string,
-    guidanceLog: string | undefined,
-    liveRuntimeState?: string,
-    summarizedActorLog?: string,
-    contextPressure?: string
-  ) => Record<string, unknown>;
-  measureActorPromptChars: (
-    actionLog: string,
-    guidanceLog?: string,
-    liveRuntimeState?: string,
-    summarizedActorLog?: string
-  ) => Promise<any>;
-  renderActionLogWithReplayMode: (
-    actionReplay: AxResolvedContextPolicy['actionReplay'],
-    checkpointSummary?: string,
-    checkpointTurns?: readonly number[],
-    hygieneMode?: ActionLogHygieneMode
-  ) => string;
-  renderActionLog: () => string;
-  renderActionLogPartsWithReplayMode: (
-    actionReplay: AxResolvedContextPolicy['actionReplay'],
-    checkpointSummary?: string,
-    checkpointTurns?: readonly number[],
-    hygieneMode?: ActionLogHygieneMode
-  ) => ActionLogParts;
-  renderActionLogParts: () => ActionLogParts;
-  resetActorModelErrorState: () => void;
-  noteActorTurnErrorState: (isError: boolean) => void;
-  syncDiscoveredActorModelNamespaces: () => void;
-  refreshCheckpointSummary: (turnForEvent: number) => Promise<boolean>;
-  getPromptFacingEntries: () => ActionLogEntry[];
-}
-
-export function buildActorLoopSetup(
-  deps: ActorLoopSetupDeps
-): ActorLoopSetupHelpers {
+export function buildActorLoopSetup(deps: ActorLoopInputs) {
   const {
     s,
     ai,
@@ -104,20 +35,18 @@ export function buildActorLoopSetup(
     actionLogEntries,
     actorMergedOptions,
     summaryForwardOptions,
-    delegatedContextSummary,
-    checkpointReplayMode,
-    checkpointThresholdReplayMode,
     contextStage,
-    getCheckpointState,
-    setCheckpointState,
-    getActorModelState,
-    setActorModelState,
-    getRestoreNotice,
-    getRuntimeStateSummary,
+    mutableState,
   } = deps;
+  const { actionReplay, stateSummary } = runtimeContext.effectiveContextConfig;
+  const delegatedContextSummary = stateSummary.enabled
+    ? undefined
+    : runtimeContext.bootstrapContextSummary;
+  const checkpointReplayMode =
+    actionReplay === 'checkpointed' ? 'minimal' : actionReplay;
+  const checkpointThresholdReplayMode =
+    actionReplay === 'checkpointed' ? 'full' : actionReplay;
 
-  const getPromptFacingEntries = () =>
-    getPromptFacingActionLogEntries(actionLogEntries);
   const defaultHygieneMode =
     runtimeContext.effectiveContextConfig.contextHygiene?.defaultMode ?? 'none';
   const pressureHygieneMode =
@@ -204,7 +133,7 @@ export function buildActorLoopSetup(
     guidanceLog?: string,
     liveRuntimeState?: string,
     summarizedActorLog?: string
-  ) => {
+  ): Promise<AxPromptMetrics> => {
     refreshActorInstruction();
     return s.actorProgram._measurePromptCharsForInternalUse(
       ai,
@@ -218,76 +147,60 @@ export function buildActorLoopSetup(
     );
   };
 
-  const renderActionLogWithReplayMode = (
-    actionReplay: AxResolvedContextPolicy['actionReplay'],
+  const replayPolicy = (
+    mode: AxResolvedContextPolicy['actionReplay'],
     checkpointSummary?: string,
     checkpointTurns?: readonly number[],
     hygieneMode: ActionLogHygieneMode = defaultHygieneMode
+  ) => ({
+    actionReplay: mode,
+    recentFullActions: runtimeContext.effectiveContextConfig.recentFullActions,
+    hygieneMode,
+    hygieneGraceTurns:
+      runtimeContext.effectiveContextConfig.rankPruneGraceTurns,
+    restoreNotice: mutableState.restoreNotice,
+    delegatedContextSummary,
+    checkpointSummary,
+    checkpointTurns,
+  });
+
+  const renderActionLogWithReplayMode = (
+    ...args: Parameters<typeof replayPolicy>
   ) =>
-    buildActionLogWithPolicy(getPromptFacingEntries(), {
-      actionReplay,
-      recentFullActions:
-        runtimeContext.effectiveContextConfig.recentFullActions,
-      hygieneMode,
-      hygieneGraceTurns:
-        runtimeContext.effectiveContextConfig.rankPruneGraceTurns,
-      restoreNotice: getRestoreNotice(),
-      delegatedContextSummary,
-      checkpointSummary,
-      checkpointTurns,
-    }) || '(no actions yet)';
+    buildActionLogWithPolicy(actionLogEntries, replayPolicy(...args)) ||
+    '(no actions yet)';
 
   const renderActionLog = () => {
-    const cps = getCheckpointState();
+    const cps = mutableState.checkpointState;
     return renderActionLogWithReplayMode(
-      runtimeContext.effectiveContextConfig.actionReplay,
+      actionReplay,
       cps?.summary,
       cps?.turns
     );
   };
 
-  const renderActionLogPartsWithReplayMode = (
-    actionReplay: AxResolvedContextPolicy['actionReplay'],
-    checkpointSummary?: string,
-    checkpointTurns?: readonly number[],
-    hygieneMode: ActionLogHygieneMode = defaultHygieneMode
-  ) =>
-    buildActionLogParts(getPromptFacingEntries(), {
-      actionReplay,
-      recentFullActions:
-        runtimeContext.effectiveContextConfig.recentFullActions,
-      hygieneMode,
-      hygieneGraceTurns:
-        runtimeContext.effectiveContextConfig.rankPruneGraceTurns,
-      restoreNotice: getRestoreNotice(),
-      delegatedContextSummary,
-      checkpointSummary,
-      checkpointTurns,
-    });
-
-  const renderActionLogParts = () => {
-    const cps = getCheckpointState();
-    return renderActionLogPartsWithReplayMode(
-      runtimeContext.effectiveContextConfig.actionReplay,
-      cps?.summary,
-      cps?.turns
+  const renderActionLogParts = (hygieneMode?: ActionLogHygieneMode) => {
+    const cps = mutableState.checkpointState;
+    return buildActionLogParts(
+      actionLogEntries,
+      replayPolicy(actionReplay, cps?.summary, cps?.turns, hygieneMode)
     );
   };
 
   const resetActorModelErrorState = () => {
-    const current = getActorModelState();
+    const current = mutableState.actorModelState;
     if (!s.executorModelPolicy && !current) {
       return;
     }
-    setActorModelState(resetActorModelErrorTurns(current));
+    mutableState.actorModelState = resetActorModelErrorTurns(current);
   };
 
   const noteActorTurnErrorState = (isError: boolean) => {
-    const current = getActorModelState();
+    const current = mutableState.actorModelState;
     if (!s.executorModelPolicy && !current) {
       return;
     }
-    setActorModelState(updateActorModelErrorTurns(current, isError));
+    mutableState.actorModelState = updateActorModelErrorTurns(current, isError);
   };
 
   const syncDiscoveredActorModelNamespaces = () => {
@@ -295,8 +208,9 @@ export function buildActorLoopSetup(
     if (matchedNamespaces.length === 0) {
       return;
     }
-    setActorModelState(
-      updateActorModelMatchedNamespaces(getActorModelState(), matchedNamespaces)
+    mutableState.actorModelState = updateActorModelMatchedNamespaces(
+      mutableState.actorModelState,
+      matchedNamespaces
     );
   };
 
@@ -307,10 +221,10 @@ export function buildActorLoopSetup(
       nextState: CheckpointSummaryState | undefined,
       reason: 'over_budget' | 'under_budget' | 'disabled'
     ) => {
-      const current = getCheckpointState();
+      const current = mutableState.checkpointState;
       const changed =
         (current?.fingerprint ?? null) !== (nextState?.fingerprint ?? null);
-      setCheckpointState(nextState);
+      mutableState.checkpointState = nextState;
       if (changed) {
         if (nextState) {
           await emitContextEvent(s.onContextEvent, {
@@ -340,61 +254,37 @@ export function buildActorLoopSetup(
 
     const triggerChars =
       runtimeContext.effectiveContextConfig.checkpoints.triggerChars;
-    const thresholdActionLogText = renderActionLogWithReplayMode(
-      checkpointThresholdReplayMode,
-      undefined,
-      undefined,
-      defaultHygieneMode
-    );
-    const thresholdMetrics = await measureActorPromptChars(
-      thresholdActionLogText,
-      renderGuidanceLog(guidanceState.entries),
-      getRuntimeStateSummary()
-    );
-    const thresholdFixedOverhead =
-      thresholdMetrics.systemPromptCharacters +
-      thresholdMetrics.exampleChatContextCharacters;
-    if (!triggerChars) {
-      return applyNext(undefined, 'under_budget');
-    }
+    if (!triggerChars) return applyNext(undefined, 'under_budget');
+
+    const fitsBudget = async (
+      mode: AxResolvedContextPolicy['actionReplay'],
+      hygiene?: ActionLogHygieneMode
+    ) => {
+      const metrics = await measureActorPromptChars(
+        renderActionLogWithReplayMode(mode, undefined, undefined, hygiene),
+        renderGuidanceLog(guidanceState.entries),
+        mutableState.runtimeStateSummary
+      );
+      const overhead =
+        metrics.systemPromptCharacters + metrics.exampleChatContextCharacters;
+      return (
+        metrics.mutableChatContextCharacters <=
+        computeEffectiveChatBudget(triggerChars, overhead)
+      );
+    };
     if (
-      thresholdMetrics.mutableChatContextCharacters <=
-      computeEffectiveChatBudget(triggerChars, thresholdFixedOverhead)
+      (await fitsBudget(checkpointThresholdReplayMode)) ||
+      (pressureHygieneMode &&
+        pressureHygieneMode !== defaultHygieneMode &&
+        (await fitsBudget(actionReplay, pressureHygieneMode)))
     ) {
       return applyNext(undefined, 'under_budget');
     }
-    if (pressureHygieneMode && pressureHygieneMode !== defaultHygieneMode) {
-      const pressureActionLogText = renderActionLogWithReplayMode(
-        runtimeContext.effectiveContextConfig.actionReplay,
-        undefined,
-        undefined,
-        pressureHygieneMode
-      );
-      const pressureMetrics = await measureActorPromptChars(
-        pressureActionLogText,
-        renderGuidanceLog(guidanceState.entries),
-        getRuntimeStateSummary()
-      );
-      const pressureFixedOverhead =
-        pressureMetrics.systemPromptCharacters +
-        pressureMetrics.exampleChatContextCharacters;
-      const pressureBudget = computeEffectiveChatBudget(
-        triggerChars,
-        pressureFixedOverhead
-      );
-      if (pressureMetrics.mutableChatContextCharacters <= pressureBudget) {
-        return applyNext(undefined, 'under_budget');
-      }
-    }
 
-    const checkpointReplayPlan = buildActionLogReplayPlan(actionLogEntries, {
-      actionReplay: checkpointReplayMode,
-      recentFullActions:
-        runtimeContext.effectiveContextConfig.recentFullActions,
-      hygieneMode: defaultHygieneMode,
-      hygieneGraceTurns:
-        runtimeContext.effectiveContextConfig.rankPruneGraceTurns,
-    });
+    const checkpointReplayPlan = buildActionLogReplayPlan(
+      actionLogEntries,
+      replayPolicy(checkpointReplayMode)
+    );
     const checkpointEntries = checkpointReplayPlan.checkpointEntries;
     if (checkpointEntries.length === 0) {
       return applyNext(undefined, 'under_budget');
@@ -404,20 +294,26 @@ export function buildActorLoopSetup(
       actionLogEntries
     );
 
-    const fingerprint = JSON.stringify({
-      checkpointEntries: checkpointEntries.map((entry) => ({
-        turn: entry.turn,
-        code: entry.code,
-        output: entry.output,
-        tags: entry.tags,
-        tombstone: entry.tombstone,
-        functionCalls: entry._functionCalls,
-        stateDelta: entry.stateDelta,
-      })),
-      supersessionNotes,
-    });
+    // The fingerprint is persisted. Hash only replay inputs, never the raw
+    // call ledger (which can contain large arguments and unreplayed results).
+    const fingerprint = createHash('sha256')
+      .update(
+        JSON.stringify({
+          checkpointEntries: checkpointEntries.map((entry) => ({
+            turn: entry.turn,
+            code: entry.code,
+            output: entry.output,
+            tags: entry.tags,
+            tombstone: entry.tombstone,
+            functionCalls: getQualifiedCallableUsages(entry),
+            stateDelta: entry.stateDelta,
+          })),
+          supersessionNotes,
+        })
+      )
+      .digest('hex');
 
-    const current = getCheckpointState();
+    const current = mutableState.checkpointState;
     if (current?.fingerprint === fingerprint) {
       return false;
     }
@@ -445,14 +341,11 @@ export function buildActorLoopSetup(
     refreshActorInstruction,
     buildActorPromptValues,
     measureActorPromptChars,
-    renderActionLogWithReplayMode,
     renderActionLog,
-    renderActionLogPartsWithReplayMode,
     renderActionLogParts,
     resetActorModelErrorState,
     noteActorTurnErrorState,
     syncDiscoveredActorModelNamespaces,
     refreshCheckpointSummary,
-    getPromptFacingEntries,
   };
 }

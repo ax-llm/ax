@@ -7,7 +7,6 @@ import {
 } from './decision.js';
 import { processSessionPartialResult } from './response/streaming.js';
 import { createStructuredDelta } from './response/structuredDelta.js';
-import { axValidateToolArguments } from './toolArguments.js';
 import type { DeltaOut } from './types.js';
 import { outputValueDescriptions } from './valueDescriptions.js';
 // ReadableStream is available globally in modern browsers and Node.js 16+
@@ -23,6 +22,10 @@ import {
 } from '@opentelemetry/api';
 
 import { logResultPickerUsed } from '../ai/debug.js';
+import {
+  AxExecutionDeniedError,
+  axCheckExecution,
+} from '../ai/executionGuard.js';
 import {
   type AxPromptMetrics,
   countChatPromptContentChars,
@@ -82,6 +85,7 @@ import {
   createFunctionConfig,
   parseFunctions,
   processFunctions,
+  structuredOutputHandler,
 } from './functions.js';
 import { axGlobals } from './globals.js';
 import { toJsonSchema } from './jsonSchema.js';
@@ -216,6 +220,25 @@ const assertNoReservedStructuredOutputFunctions = (
     );
   }
 };
+
+function nativeResponseFormat(
+  outputFields: readonly AxIField[]
+): AxChatRequest['responseFormat'] {
+  const fieldDescriptions = outputValueDescriptions(outputFields);
+  return {
+    type: 'json_schema',
+    decisionFields: decisionFields(outputFields),
+    ...(fieldDescriptions ? { fieldDescriptions } : {}),
+    schema: {
+      name: 'output',
+      strict: true,
+      schema: toJsonSchema(outputFields, 'Schema', {
+        flexibleJsonFieldsAsString: true,
+        strictStructuredOutputs: true,
+      }),
+    },
+  };
+}
 
 const selectStructuredOutputRung = (
   signature: Readonly<AxSignature>,
@@ -364,6 +387,30 @@ export class AxGen<IN = any, OUT extends AxGenOut = any>
     cloned.streamingFieldProcessors = [...this.streamingFieldProcessors];
     return cloned;
   };
+  /** @internal Include changes made through a retained generator reference. */
+  public _flowRevision() {
+    return [
+      this.signature.hash(),
+      this.getInstruction(),
+      this.examples,
+      this.demos,
+      this.functions.map((fn) => [fn.name, fn.description]),
+    ];
+  }
+
+  /** @internal Isolate the mutable execution state of a flow invocation. */
+  public _forkForFlow(): AxGen<IN, OUT> {
+    const child = this.clone();
+    child.setId(this.getId());
+    child.demos = this.demos;
+    child.examples = this.examples;
+    child.examplesOptions = this.examplesOptions;
+    child.functions = this.functions;
+    const instruction = this.getInstruction();
+    if (instruction !== undefined) child.setInstruction(instruction);
+    return child;
+  }
+
   private promptTemplate: AxPromptTemplate;
   private asserts: AxAssertion<OUT>[];
   private streamingAsserts: AxStreamingAssertion[];
@@ -658,7 +705,7 @@ export class AxGen<IN = any, OUT extends AxGenOut = any>
         description:
           'Emit the complete structured program output using the declared argument shape.',
         parameters: toJsonSchema(signature.getOutputFields()),
-        func: async () => 'done',
+        func: structuredOutputHandler,
       };
       mutableFunctions.push(syntheticFunction);
     }
@@ -778,6 +825,59 @@ export class AxGen<IN = any, OUT extends AxGenOut = any>
     ).prompt;
   }
 
+  /** @internal Preflight an automatic flow route without sending a request. */
+  public async _canUseDecisionModel(
+    ai: Readonly<AxAIService>,
+    values: IN,
+    callOptions: Readonly<AxProgramForwardOptions<string>>
+  ): Promise<boolean> {
+    if (!this.signature.isDecisionModelCompatible()) return false;
+    const options = this.withConstructorDefaults(callOptions);
+    const mode =
+      options.structuredOutputMode ?? this.options?.structuredOutputMode;
+    const functionCall = options.functionCall ?? this.options?.functionCall;
+    if (
+      options.model !== undefined ||
+      this.functions.length ||
+      options.functions?.length ||
+      (functionCall && functionCall !== 'none') ||
+      options.selfTuning ||
+      options.mcp ||
+      options.ucp ||
+      this.options?.mcp ||
+      this.options?.ucp ||
+      options._mcpExecutionContext?.getToolBindings().length ||
+      (options.sampleCount ?? 1) !== 1 ||
+      (mode && mode !== 'auto' && mode !== 'native') ||
+      options.thinkingTokenBudget !== undefined ||
+      options.showThoughts ||
+      options.serviceTier
+    )
+      return false;
+
+    // Let the adapter enforce its own limits (e.g. image assets for Box,
+    // choice counts and media formats). Never retry a failed call on a second AI.
+    if (ai.validateChatRequest) {
+      const chatPrompt = await this.renderPromptForInternalUse(
+        ai,
+        values,
+        callOptions
+      );
+      const responseFormat = nativeResponseFormat(
+        this.signature.getOutputFields()
+      );
+      try {
+        ai.validateChatRequest(
+          { chatPrompt, responseFormat, modelConfig: options.modelConfig },
+          options
+        );
+      } catch {
+        return false;
+      }
+    }
+    return true;
+  }
+
   /** @internal */
   public async _measurePromptCharsForInternalUse(
     ai: Readonly<AxAIService>,
@@ -813,6 +913,13 @@ export class AxGen<IN = any, OUT extends AxGenOut = any>
           ...(call[key] as object | undefined),
         };
       }
+    }
+    if (this.options?.usageContext) {
+      merged ??= { ...call };
+      merged.usageContext = axMergeUsageContexts(
+        this.options.usageContext,
+        (callOptions as AxAIServiceOptions | undefined)?.usageContext
+      );
     }
     return (merged ?? callOptions) as O;
   }
@@ -1308,23 +1415,7 @@ export class AxGen<IN = any, OUT extends AxGenOut = any>
 
     const outputFields = this.signature.getOutputFields();
     if (this.structuredOutputRung === 'native') {
-      // Use the signature-to-schema converter we implemented
-      const schema = toJsonSchema(outputFields, 'Schema', {
-        flexibleJsonFieldsAsString: true,
-        strictStructuredOutputs: true,
-      });
-      const fieldDescriptions = outputValueDescriptions(outputFields);
-
-      responseFormat = {
-        type: 'json_schema',
-        decisionFields: decisionFields(outputFields),
-        ...(fieldDescriptions ? { fieldDescriptions } : {}),
-        schema: {
-          name: 'output',
-          strict: true,
-          schema,
-        },
-      };
+      responseFormat = nativeResponseFormat(outputFields);
     } else if (this.structuredOutputRung === 'json_object') {
       responseFormat = { type: 'json_object' };
     }
@@ -1412,10 +1503,7 @@ export class AxGen<IN = any, OUT extends AxGenOut = any>
         includeRequestBodyInErrors: options?.includeRequestBodyInErrors,
         promptCacheRetention: options?.promptCacheRetention,
         excludeContentFromTrace: options?.excludeContentFromTrace,
-        usageContext: axMergeUsageContexts(
-          this.options?.usageContext,
-          options?.usageContext
-        ),
+        usageContext: options?.usageContext,
       } as AxAIServiceOptions & AxRuntimeHookFramedOptions
     );
 
@@ -1694,7 +1782,6 @@ export class AxGen<IN = any, OUT extends AxGenOut = any>
                           properties: {},
                         },
                         func: (args, extra) => {
-                          axValidateToolArguments(fn.parameters, args);
                           options.control?.emit({
                             type: 'tool.started',
                             path: options.executionPath ?? 'root',
@@ -2088,7 +2175,7 @@ export class AxGen<IN = any, OUT extends AxGenOut = any>
         description:
           'Emit the complete structured program output using the declared argument shape.',
         parameters,
-        func: async () => 'done',
+        func: structuredOutputHandler,
       };
       const legacyReplayFunction: AxFunction = {
         ...syntheticFunction,
@@ -2190,27 +2277,9 @@ export class AxGen<IN = any, OUT extends AxGenOut = any>
           functions: mutableFunctions,
           ...(this.structuredOutputRung === 'native'
             ? {
-                responseFormat: {
-                  type: 'json_schema' as const,
-                  decisionFields: decisionFields(
-                    this.signature.getOutputFields()
-                  ),
-                  fieldDescriptions: outputValueDescriptions(
-                    this.signature.getOutputFields()
-                  ),
-                  schema: {
-                    name: 'output',
-                    strict: true,
-                    schema: toJsonSchema(
-                      this.signature.getOutputFields(),
-                      'Schema',
-                      {
-                        flexibleJsonFieldsAsString: true,
-                        strictStructuredOutputs: true,
-                      }
-                    ),
-                  },
-                },
+                responseFormat: nativeResponseFormat(
+                  this.signature.getOutputFields()
+                ),
               }
             : {}),
         },
@@ -3628,6 +3697,9 @@ export class AxGen<IN = any, OUT extends AxGenOut = any>
     callOptions?: Readonly<AxProgramForwardOptionsWithModels<T>>
   ): Promise<OUT> {
     const options = this.withConstructorDefaults(callOptions);
+    if (axGlobals.beforeExecution) {
+      await this.checkExecution(ai, options, options?.stream ?? false);
+    }
     // Caching pre-check: if cachingFunction provided and returns a value, short-circuit
     const cachingFunction =
       options?.cachingFunction ??
@@ -3809,6 +3881,9 @@ export class AxGen<IN = any, OUT extends AxGenOut = any>
     callOptions?: Readonly<AxProgramStreamingForwardOptionsWithModels<T>>
   ): AxGenStreamingOut<OUT> {
     const options = this.withConstructorDefaults(callOptions);
+    if (axGlobals.beforeExecution) {
+      await this.checkExecution(ai, options, true);
+    }
     // Caching pre-check for streaming
     const cachingFunction =
       options?.cachingFunction ??
@@ -3931,6 +4006,23 @@ export class AxGen<IN = any, OUT extends AxGenOut = any>
     // No need to update prompt template - all fields can be missing in examples
   }
 
+  private checkExecution(
+    ai: Readonly<AxAIService>,
+    options: Readonly<AxAIServiceOptions> | undefined,
+    streaming: boolean
+  ): Promise<void> {
+    return axCheckExecution({
+      operation: 'gen',
+      programId: this.getId(),
+      executionPath: options?.executionPath,
+      context: axMergeUsageContexts(
+        ai.getOptions().usageContext,
+        options?.usageContext
+      ),
+      streaming,
+    });
+  }
+
   private isDebug(
     ai: Readonly<AxAIService>,
     options?: Readonly<AxProgramForwardOptions<any>>
@@ -4009,6 +4101,7 @@ export class AxGen<IN = any, OUT extends AxGenOut = any>
       hasher.update(String(v));
     };
 
+    updateWithValue(this._flowRevision());
     if (hasDecisionFields(this.signature.getOutputFields())) {
       hasher.update('decision-evidence-v1');
       updateWithValue({
@@ -4091,8 +4184,10 @@ function enhanceError(
 ): Error {
   const originalError = e instanceof Error ? e : new Error(String(e));
 
-  // Never wrap abort errors — preserve the specific error type
-  if (originalError instanceof AxAIServiceAbortedError) {
+  if (
+    originalError instanceof AxAIServiceAbortedError ||
+    originalError instanceof AxExecutionDeniedError
+  ) {
     return originalError;
   }
 

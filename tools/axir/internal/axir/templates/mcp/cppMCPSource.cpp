@@ -479,23 +479,9 @@ AxMCPStreamableHTTPTransport::AxMCPStreamableHTTPTransport(std::string endpoint,
       options_(std::move(options)), headers_(Core::get(options_, "headers", Value::object())), era_cache_key_(ax_mcp_origin(endpoint_)) {}
 
 static std::vector<Value> ax_mcp_parse_sse(const std::string& body) {
-  // Extract JSON-RPC messages from the `data:` frames of an SSE body.
   std::vector<Value> messages;
-  std::size_t pos = 0;
-  while (pos <= body.size()) {
-    std::size_t eol = body.find('\n', pos);
-    std::string line = body.substr(pos, eol == std::string::npos ? std::string::npos : eol - pos);
-    std::size_t begin = line.find_first_not_of(" \t\r");
-    std::size_t end = line.find_last_not_of(" \t\r");
-    line = (begin == std::string::npos) ? std::string() : line.substr(begin, end - begin + 1);
-    if (line.rfind("data:", 0) == 0) {
-      std::string data = line.substr(5);
-      std::size_t data_begin = data.find_first_not_of(" \t");
-      data = (data_begin == std::string::npos) ? std::string() : data.substr(data_begin);
-      if (!data.empty() && data != "[DONE]") messages.push_back(Core::json_parse(data));
-    }
-    if (eol == std::string::npos) break;
-    pos = eol + 1;
+  for (const auto& payload : as_array_local(Core::_mcp_sse_data_frames(body))) {
+    messages.push_back(Core::json_parse(display(payload)));
   }
   return messages;
 }
@@ -570,7 +556,7 @@ void AxMCPStreamableHTTPTransport::start_listening(){
 
 void AxMCPStreamableHTTPTransport::open_request_stream(Value message){
   if(!modern_era())throw AxError("mcp","Request streams are only available for modern MCP");
-  close_request_stream();std::lock_guard<std::mutex> lock(listen_mutex_);listen_stop_=false;sse_buffer_.clear();listen_thread_=std::thread([this,message=std::move(message)]()mutable{request_stream_loop(std::move(message));});
+  close_request_stream();std::lock_guard<std::mutex> lock(listen_mutex_);listen_stop_=false;sse_buffer_.clear();sse_after_cr_=false;listen_thread_=std::thread([this,message=std::move(message)]()mutable{request_stream_loop(std::move(message));});
 }
 
 void AxMCPStreamableHTTPTransport::close_request_stream(){
@@ -583,7 +569,12 @@ void AxMCPStreamableHTTPTransport::close(){
 }
 
 void AxMCPStreamableHTTPTransport::consume_sse_chunk(const char* data,std::size_t size){
-  for(std::size_t i=0;i<size;++i)if(data[i]!='\r')sse_buffer_.push_back(data[i]);
+  for (std::size_t i = 0; i < size; ++i) {
+    const char ch = data[i];
+    const bool completes_crlf = sse_after_cr_ && ch == '\n';
+    sse_after_cr_ = ch == '\r';
+    if (!completes_crlf) sse_buffer_.push_back(sse_after_cr_ ? '\n' : ch);
+  }
   while(true){
     auto end=sse_buffer_.find("\n\n");
     if(end==std::string::npos)break;
@@ -609,6 +600,8 @@ void AxMCPStreamableHTTPTransport::listen_loop(){
   bool connected_once=false;
   auto delay=static_cast<long>(Core::number(Core::get(options_,"reconnectDelayMs",100)));
   while(!listen_stop_){
+    sse_buffer_.clear();
+    sse_after_cr_ = false;
     CURL* curl=curl_easy_init();if(!curl)break;
     struct ListenContext{AxMCPStreamableHTTPTransport* self;bool* connected_once;bool announced=false;} context{this,&connected_once,false};
     auto header_values=build_headers(object({{"Accept","text/event-stream"}}),true);
@@ -778,6 +771,18 @@ class FixtureUCPBinding final : public AxUCPBinding {
 
 void run_mcp_conformance_fixture(Value fixture) {
   std::string op = display(Core::get(fixture, "operation", "initialize"));
+  if (op == "sse_response_framing") {
+    for (const auto& test : Core::iter(Core::get(fixture, "cases"))) {
+      std::string body;
+      for (const auto& chunk : Core::iter(Core::get(test, "chunks"))) body += display(chunk);
+      auto actual = ax_mcp_parse_sse(body);
+      Array expected{Core::get(test, "expected")};
+      if (stringify(Value(Array(actual.begin(), actual.end()))) != stringify(Value(expected))) {
+        throw AxError("fixture", display(Core::get(test, "name")));
+      }
+    }
+    return;
+  }
   if(op=="inheritance_context"||op=="inheritance_agent_context"){
     for(auto test:Core::iter(Core::get(fixture,"cases"))){std::vector<std::shared_ptr<AxMCPClient>> clients;std::map<std::string,std::shared_ptr<AxMCPScriptedTransport>> transports;
       for(auto spec:Core::iter(Core::get(fixture,"clients"))){std::string name=display(Core::get(spec,"namespace"));auto transport=std::make_shared<AxMCPScriptedTransport>(Core::get(spec,"responses"));transports[name]=transport;clients.push_back(std::make_shared<AxMCPClient>(transport,object({{"namespace",name},{"era","modern"}})));}

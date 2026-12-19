@@ -18,25 +18,32 @@ import { resolveVertexAIHost } from '../vertex.js';
  */
 const isGemini3Model = (model: string): boolean => model.includes('gemini-3');
 
-const isGeminiHydrogen = (model: string): boolean =>
-  model.toLowerCase() === 'gemini-4-hydrogen';
+const usesGemini4GenerationSettings = (model: string): boolean => {
+  const normalized = model.toLowerCase();
+  return [
+    'gemini-4-carbon',
+    'gemini-4-neon',
+    'gemini-helium',
+    'gemini-4-hydrogen',
+  ].includes(normalized);
+};
 
 /**
- * Hydrogen, Gemini 3.8 Flash, 3.7 Flash, 3.6 Flash, and 3.5 Flash-Lite use
+ * Supported Gemini 4 models and recent Gemini Flash models use
  * server-managed sampling and ignore temperature, topP, and topK.
  */
 const usesServerManagedSampling = (model: string): boolean =>
-  isGeminiHydrogen(model) ||
+  usesGemini4GenerationSettings(model) ||
   model === 'gemini-3.8-flash' ||
   model === 'gemini-3.7-flash' ||
   model === 'gemini-3.6-flash' ||
   model === 'gemini-3.5-flash-lite';
 
 /**
- * Hydrogen and current Gemini Flash models reject multiple candidates and penalties.
+ * Supported Gemini 4 models and current Gemini Flash models omit candidate count and penalties.
  */
 const usesStrictFlashParameters = (model: string): boolean =>
-  isGeminiHydrogen(model) ||
+  usesGemini4GenerationSettings(model) ||
   model === 'gemini-3.8-flash' ||
   model === 'gemini-3.7-flash' ||
   model === 'gemini-3.6-flash';
@@ -219,7 +226,8 @@ type AxGeminiLogicalThinkingLevel =
   | 'highest';
 
 type AxGeminiThinkingFamily =
-  | 'hydrogen'
+  | 'gemini-4'
+  | 'gemini-helium'
   | 'full'
   | 'no-minimal'
   | 'image'
@@ -239,7 +247,9 @@ const getGeminiThinkingFamily = (
   model: string
 ): AxGeminiThinkingFamily | undefined => {
   const normalized = model.toLowerCase();
-  if (isGeminiHydrogen(normalized)) return 'hydrogen';
+  if (normalized === 'gemini-helium') return 'gemini-helium';
+  if (normalized === 'gemini-4-carbon') return 'no-minimal';
+  if (usesGemini4GenerationSettings(normalized)) return 'gemini-4';
   if (!isGemini3Model(normalized)) return undefined;
   // 3.8 Live rejects every thinking setting, including a thinking level.
   if (normalized === 'gemini-3.8-live') return 'unsupported';
@@ -262,11 +272,13 @@ const clampGeminiThinkingLevel = (
 ): AxAIGoogleGeminiThinkingLevel => {
   const family = getGeminiThinkingFamily(model);
   const level =
-    requestedLevel === 'xhigh' && family !== 'hydrogen'
+    requestedLevel === 'xhigh' &&
+    family !== 'gemini-4' &&
+    family !== 'gemini-helium'
       ? 'high'
       : requestedLevel;
   switch (family) {
-    case 'hydrogen':
+    case 'gemini-4':
       return level === 'minimal' ? 'low' : level;
     case 'image':
       return level === 'minimal' || level === 'low' ? 'minimal' : 'high';
@@ -275,6 +287,7 @@ const clampGeminiThinkingLevel = (
     case 'no-minimal':
       return level === 'minimal' ? 'low' : level;
     case 'full':
+    case 'gemini-helium':
     case 'unsupported':
     case undefined:
       return level;
@@ -583,7 +596,7 @@ const safetySettings: AxAIGoogleGeminiSafetySettings = [
  */
 export const axAIGoogleGeminiDefaultConfig = (): AxAIGoogleGeminiConfig =>
   structuredClone<AxAIGoogleGeminiConfig>({
-    model: AxAIGoogleGeminiModel.Gemini36Flash,
+    model: AxAIGoogleGeminiModel.Gemini38Flash,
     embedModel: AxAIGoogleGeminiEmbedModel.TextEmbedding005,
     safetySettings,
     thinkingTokenBudgetLevels: {
@@ -608,7 +621,7 @@ export const axAIGoogleGeminiDefaultConfig = (): AxAIGoogleGeminiConfig =>
 export const axAIGoogleGeminiDefaultCreativeConfig =
   (): AxAIGoogleGeminiConfig =>
     structuredClone<AxAIGoogleGeminiConfig>({
-      model: AxAIGoogleGeminiModel.Gemini36Flash,
+      model: AxAIGoogleGeminiModel.Gemini38Flash,
       embedModel: AxAIGoogleGeminiEmbedModel.TextEmbedding005,
       safetySettings,
       thinkingTokenBudgetLevels: {
@@ -648,6 +661,8 @@ export interface AxAIGoogleGeminiArgs<TModelKey> {
   credentialProvider?: AxAICredentialProvider;
   projectId?: string;
   region?: string;
+  /** Credential type for Vertex AI. Defaults to an OAuth bearer token. */
+  vertexAuth?: 'api-key' | 'bearer';
   endpointId?: string;
   config?: Readonly<Partial<AxAIGoogleGeminiConfig>>;
   options?: Readonly<AxAIServiceOptions & AxAIGoogleGeminiOptionsTools>;
@@ -658,6 +673,19 @@ export interface AxAIGoogleGeminiArgs<TModelKey> {
   >;
   modelInfo?: AxModelInfo[];
 }
+
+const geminiCredentialHeaders =
+  (
+    apiKey: AxAIGoogleGeminiArgs<unknown>['apiKey'],
+    auth: 'api-key' | 'bearer'
+  ): (() => Promise<Record<string, string>>) =>
+  async (): Promise<Record<string, string>> => {
+    const key = typeof apiKey === 'function' ? await apiKey() : apiKey;
+    if (!key) return {};
+    return auth === 'bearer'
+      ? { Authorization: `Bearer ${key}` }
+      : { 'x-goog-api-key': key };
+  };
 
 class AxAIGoogleGeminiImpl
   implements
@@ -688,8 +716,8 @@ class AxAIGoogleGeminiImpl
   constructor(
     private config: AxAIGoogleGeminiConfig,
     private vertexConfig: { projectId: string; region: string } | undefined,
+    private getCredentialHeaders: () => Promise<Record<string, string>>,
     private endpointId?: string,
-    private apiKey?: string | (() => Promise<string>),
     private credentialProvider?: AxAICredentialProvider,
     private options?: AxAIGoogleGeminiArgs<any>['options'],
     private vertexApiURLForModel?: (model: string, beta?: boolean) => string
@@ -807,8 +835,6 @@ class AxAIGoogleGeminiImpl
     options?: Readonly<AxAIServiceOptions>
   ): Promise<AxTranscriptionResponse> {
     const model = req.model ?? AxAIGoogleGeminiModel.Gemini35Transcribe;
-    const keyValue =
-      typeof this.apiKey === 'function' ? await this.apiKey() : this.apiKey;
     const url = this.isVertex
       ? `${this.getVertexApiURL(model as string, options?.beta)}/models/${model}:generateContent`
       : `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
@@ -837,11 +863,7 @@ class AxAIGoogleGeminiImpl
 
     const staticHeaders = {
       'Content-Type': 'application/json',
-      ...(this.isVertex && keyValue
-        ? { Authorization: `Bearer ${keyValue}` }
-        : !this.isVertex && keyValue
-          ? { 'x-goog-api-key': keyValue }
-          : {}),
+      ...(await this.getCredentialHeaders()),
     };
     const response = await (options?.fetch ?? globalThis.fetch)(url, {
       method: 'POST',
@@ -886,8 +908,6 @@ class AxAIGoogleGeminiImpl
     options?: Readonly<AxAIServiceOptions>
   ): Promise<AxSpeechResponse> {
     const model = req.model ?? AxAIGoogleGeminiModel.Gemini38FlashTTS;
-    const keyValue =
-      typeof this.apiKey === 'function' ? await this.apiKey() : this.apiKey;
     const url = this.isVertex
       ? `${this.getVertexApiURL(model as string, options?.beta)}/models/${model}:generateContent`
       : `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
@@ -896,11 +916,7 @@ class AxAIGoogleGeminiImpl
     return await axFetchJsonSpeech({
       url,
       headers: {
-        ...(this.isVertex && keyValue
-          ? { Authorization: `Bearer ${keyValue}` }
-          : !this.isVertex && keyValue
-            ? { 'x-goog-api-key': keyValue }
-            : {}),
+        ...(await this.getCredentialHeaders()),
         ...(this.credentialProvider
           ? await this.credentialProvider({
               profile: 'google-gemini',
@@ -1415,21 +1431,31 @@ class AxAIGoogleGeminiImpl
       ...effectiveMappings,
     });
 
-    // Keep the existing Gemini 3 restriction; Hydrogen accepts an output cap.
-    // Long decodes need a continuation loop, which this adapter does not implement.
+    // Gemini 4 accepts an output cap alongside thinking for a single segment.
+    const usesGemini4Settings = usesGemini4GenerationSettings(model);
     const effectiveMaxTokens =
       req.modelConfig?.maxTokens ?? this.config.maxTokens;
+    const segmentLimit =
+      model.toLowerCase() === AxAIGoogleGeminiModel.Gemini4Carbon && !stream
+        ? 32_768
+        : 65_536;
     if (
-      isGeminiHydrogen(model) &&
+      usesGemini4Settings &&
       effectiveMaxTokens !== undefined &&
-      effectiveMaxTokens > 65_536
+      effectiveMaxTokens > segmentLimit
     ) {
+      const modelLabels: Record<string, string> = {
+        [AxAIGoogleGeminiModel.Gemini4Carbon]: 'Gemini 4 Carbon',
+        [AxAIGoogleGeminiModel.Gemini4Neon]: 'Gemini 4 Neon',
+        [AxAIGoogleGeminiModel.GeminiHelium]: 'Gemini Helium',
+        [AxAIGoogleGeminiModel.Gemini4Hydrogen]: 'Gemini 4 Hydrogen',
+      };
       throw new Error(
-        'Gemini 4 Hydrogen maxTokens cannot exceed 65536: long decodes require continuation support.'
+        `${modelLabels[model.toLowerCase()]} maxTokens cannot exceed ${segmentLimit}: long decodes require continuation support.`
       );
     }
     if (
-      !isGeminiHydrogen(model) &&
+      !usesGemini4Settings &&
       thinkingConfig.thinkingLevel &&
       effectiveMaxTokens !== undefined
     ) {
@@ -1497,8 +1523,7 @@ class AxAIGoogleGeminiImpl
     };
 
     if (useLiveAudio) {
-      const keyValue =
-        typeof this.apiKey === 'function' ? await this.apiKey() : this.apiKey;
+      const keyValue = (await this.getCredentialHeaders())['x-goog-api-key'];
       if (!keyValue) {
         throw new Error('GoogleGemini AI API key not set');
       }
@@ -1615,8 +1640,9 @@ class AxAIGoogleGeminiImpl
   ): AxChatResponse => {
     let mapsWidgetToken: string | undefined;
     const results: AxChatResponseResult[] = resp.candidates?.map(
-      (candidate) => {
-        const result: AxChatResponseResult = { index: 0 };
+      (candidate, i) => {
+        // The API omits index 0 (proto3 default) and numbers the rest.
+        const result: AxChatResponseResult = { index: candidate.index ?? i };
 
         switch (candidate.finishReason) {
           case 'MAX_TOKENS':
@@ -1705,7 +1731,7 @@ class AxAIGoogleGeminiImpl
                 ...(thoughtSignature ? { signature: thoughtSignature } : {}),
               });
             } else {
-              result.content = part.text;
+              result.content = (result.content ?? '') + part.text;
             }
             continue;
           }
@@ -2519,6 +2545,7 @@ export class AxAIGoogleGemini<TModelKey = string> extends AxBaseAI<
     credentialProvider,
     projectId,
     region,
+    vertexAuth = 'bearer',
     endpointId,
     config,
     options,
@@ -2541,7 +2568,10 @@ export class AxAIGoogleGemini<TModelKey = string> extends AxBaseAI<
     }
 
     let apiURL: string;
-    let headers: () => Promise<Record<string, string>>;
+    const headers = geminiCredentialHeaders(
+      apiKey,
+      vertexConfig ? vertexAuth : 'api-key'
+    );
     let buildVertexApiURL:
       | ((model: string, beta?: boolean) => string)
       | undefined;
@@ -2553,7 +2583,7 @@ export class AxAIGoogleGemini<TModelKey = string> extends AxBaseAI<
           'GoogleGemini Vertex API key or credential provider not set'
         );
       }
-      if (apiKey && typeof apiKey !== 'function') {
+      if (vertexAuth === 'bearer' && apiKey && typeof apiKey !== 'function') {
         throw new Error(
           'GoogleGemini Vertex API key must be a function for token-based authentication'
         );
@@ -2570,15 +2600,6 @@ export class AxAIGoogleGemini<TModelKey = string> extends AxBaseAI<
       buildVertexApiURL = (model: string, beta?: boolean) =>
         `https://${host}/${getVertexGeminiAPIVersion(model, beta)}/projects/${projectId}/locations/${region}/${path}`;
       apiURL = buildVertexApiURL(Config.model);
-      headers = async () => ({
-        ...(apiKey
-          ? {
-              Authorization: `Bearer ${
-                typeof apiKey === 'function' ? await apiKey() : apiKey
-              }`,
-            }
-          : {}),
-      });
     } else {
       if (!apiKey && !credentialProvider) {
         throw new Error(
@@ -2586,21 +2607,13 @@ export class AxAIGoogleGemini<TModelKey = string> extends AxBaseAI<
         );
       }
       apiURL = 'https://generativelanguage.googleapis.com/v1beta';
-      headers = async () => ({
-        ...(apiKey
-          ? {
-              'x-goog-api-key':
-                typeof apiKey === 'function' ? await apiKey() : apiKey,
-            }
-          : {}),
-      });
     }
 
     const aiImpl = new AxAIGoogleGeminiImpl(
       Config,
       vertexConfig,
+      headers,
       endpointId,
-      apiKey,
       credentialProvider,
       options,
       buildVertexApiURL

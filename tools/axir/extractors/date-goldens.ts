@@ -20,10 +20,8 @@
 // - ir/conformance/axgen/date-*.json: AxGen forward and streamingForward
 //   through AxMockAIService, with parsing enabled by default and explicitly disabled.
 //
-// The goldens pin TS's Intl.DateTimeFormat path: Node 22 and 26 have no
-// globalThis.Temporal, so TS never takes its Temporal branch there. The
-// extractor refuses to run on a Node that has Temporal, because that branch
-// answers some inputs (year 0000 in a named zone) differently.
+// The portable corpus pins the Intl branch. New Node versions expose Temporal
+// by default. Only the standalone extractor process selects this branch.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -42,9 +40,15 @@ import { mergeDeltas } from '../../../src/ax/dsp/util.js';
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 type JsonMap = { [key: string]: Json };
 
-if ((globalThis as { Temporal?: unknown }).Temporal !== undefined) {
+if (process.env.AXIR_DATE_REFERENCE === 'intl') {
+  Reflect.deleteProperty(globalThis, 'Temporal');
+}
+if (
+  'Temporal' in globalThis &&
+  Reflect.get(globalThis, 'Temporal') !== undefined
+) {
   throw new Error(
-    'date-goldens: globalThis.Temporal exists on this Node, so TS would take its Temporal branch. The goldens pin the Intl.DateTimeFormat branch; regenerate them on a Node without Temporal (Node 22-26) or update the ports first.'
+    'Use axir:conformance:check or set AXIR_DATE_REFERENCE=intl for the portable date corpus.'
   );
 }
 
@@ -754,7 +758,7 @@ function tsResult(result: JsonMap): AxChatResponse['results'][number] {
 function scriptedAI(responses: ResponseSpec[], features: JsonMap | undefined) {
   const queue = clone(responses);
   const requests: unknown[] = [];
-  const ai = new AxMockAIService({
+  const ai = new AxMockAIService<string>({
     features: {
       functions: true,
       streaming: true,

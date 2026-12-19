@@ -9,14 +9,14 @@
         {
           "description": "Emit output",
           "input_schema": {
+            "additionalProperties": false,
             "properties": {
               "answer": {
+                "description": "The answer",
                 "type": "string"
               }
             },
-            "required": [
-              "answer"
-            ],
+            "required": ["answer"],
             "type": "object"
           },
           "name": "__axOutput"
@@ -59,12 +59,11 @@
         "parameters": {
           "properties": {
             "answer": {
+              "description": "The answer",
               "type": "string"
             }
           },
-          "required": [
-            "answer"
-          ],
+          "required": ["answer"],
           "type": "object"
         }
       }

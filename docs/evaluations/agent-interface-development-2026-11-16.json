@@ -1,0 +1,3903 @@
+{
+  "date": "2026-11-16",
+  "developmentOnly": true,
+  "heldoutContentInspected": false,
+  "primaryEpisodes": 48,
+  "benchmarkProvenance": {
+    "suite": "appworld",
+    "sourceCommit": "42b5bcf3cd334fee33f0c37c02070a9f5807add5",
+    "packageVersion": "0.2.0.dev0",
+    "dataVersion": "0.2.0",
+    "bridgeVersion": 1,
+    "pythonVersion": "3.11.18",
+    "toolCatalogHash": "10df56344a628d76422cb9d53e75d54057f359636d1d2169f0dd5be182a213e7"
+  },
+  "budgets": {
+    "modelRequests": 64,
+    "toolCalls": 256,
+    "outputTokens": 8192,
+    "timeoutMs": 600000,
+    "settleTimeoutMs": 5000,
+    "evaluationTimeoutMs": 60000,
+    "dialogueTurns": 24,
+    "concurrency": 1,
+    "simulatorRequests": 32
+  },
+  "maxObservationChars": 3000,
+  "selection": [
+    {
+      "taskId": "d4e9306_2",
+      "split": "prior_dev"
+    },
+    {
+      "taskId": "530b157_2",
+      "split": "prior_dev"
+    },
+    {
+      "taskId": "afc0fce_3",
+      "scenarioId": "afc0fce",
+      "split": "train"
+    },
+    {
+      "taskId": "302c169_1",
+      "scenarioId": "302c169",
+      "split": "train"
+    },
+    {
+      "taskId": "ce359b5_2",
+      "scenarioId": "ce359b5",
+      "split": "train"
+    },
+    {
+      "taskId": "2a163ab_2",
+      "scenarioId": "2a163ab",
+      "split": "train"
+    }
+  ],
+  "productionCohort": {
+    "path": "/private/tmp/ax-heldout/interface-v2/run",
+    "manifestHash": "47edb3cf38148eebb975c88368580f87d43f731119931c3dd30b08ee4572afc6",
+    "sourceHashesByArm": {
+      "single-loop-control": "d6ae32eadd654290f3676a075cb7f1b2b39018983927948a5d40c95038ae1409",
+      "single-loop-code": "944ca3183cd6b181bdd803cb64d705f5f5d6de151ba61090d553cdcc07a5c8de",
+      "interface-code": "944ca3183cd6b181bdd803cb64d705f5f5d6de151ba61090d553cdcc07a5c8de",
+      "interface-native": "944ca3183cd6b181bdd803cb64d705f5f5d6de151ba61090d553cdcc07a5c8de"
+    },
+    "totalEpisodesIncludingDiagnostics": 48
+  },
+  "formatCohort": {
+    "path": "/private/tmp/ax-heldout/interface-v3/run",
+    "manifestHash": "a507a3437b74daebf2f14b27b4c86315bca50300635efb442f0e28b52d1cefca",
+    "sourceHashesByArm": {
+      "interface-code": "88488b32cae9b65b7ad8bb12e639c118c47ac36196f7b9cfccb4b4d81866a137",
+      "interface-native": "88488b32cae9b65b7ad8bb12e639c118c47ac36196f7b9cfccb4b4d81866a137"
+    },
+    "totalEpisodes": 24
+  },
+  "audits": {
+    "sourceUnchanged": true,
+    "identicalCorrectedProductionCoreAcrossCohorts": true,
+    "catalogHashCountByTask": {
+      "530b157_2": 1,
+      "afc0fce_3": 1,
+      "ce359b5_2": 1,
+      "d4e9306_2": 1,
+      "302c169_1": 1,
+      "2a163ab_2": 1
+    },
+    "maxMatchedObservationChars": 3000,
+    "protocolViolations": [],
+    "workerFailures": 0,
+    "evaluatorFailures": 0,
+    "cleanupFailures": 0
+  },
+  "groups": [
+    {
+      "model": "google-gemini:gemini-3.5-flash-lite",
+      "arm": "single-loop-control",
+      "episodes": 6,
+      "successes": 0,
+      "meanGoalFraction": 0.0,
+      "goalPassed": 0,
+      "goalTotal": 38,
+      "preservationFailures": 0,
+      "failuresByType": {
+        "budget": 4
+      },
+      "meanRequests": 60.166666666666664,
+      "medianRequests": 64.0,
+      "meanActorSeconds": 74.79666666666667,
+      "medianActorSeconds": 75.924,
+      "meanToolCalls": 53.5,
+      "knownTotalTokens": 3360047,
+      "unknownUsageRequests": 0,
+      "unresolvedRequests": 0
+    },
+    {
+      "model": "google-gemini:gemini-3.5-flash-lite",
+      "arm": "single-loop-code",
+      "episodes": 6,
+      "successes": 0,
+      "meanGoalFraction": 0.20529100529100527,
+      "goalPassed": 10,
+      "goalTotal": 38,
+      "preservationFailures": 0,
+      "failuresByType": {
+        "budget": 2
+      },
+      "meanRequests": 49,
+      "medianRequests": 48.5,
+      "meanActorSeconds": 90.756,
+      "medianActorSeconds": 79.473,
+      "meanToolCalls": 46.666666666666664,
+      "knownTotalTokens": 4271523,
+      "unknownUsageRequests": 0,
+      "unresolvedRequests": 0
+    },
+    {
+      "model": "google-gemini:gemini-3.5-flash-lite",
+      "arm": "interface-code",
+      "episodes": 6,
+      "successes": 0,
+      "meanGoalFraction": 0.07936507936507936,
+      "goalPassed": 4,
+      "goalTotal": 38,
+      "preservationFailures": 0,
+      "failuresByType": {
+        "budget": 5
+      },
+      "meanRequests": 61.5,
+      "medianRequests": 64.0,
+      "meanActorSeconds": 89.48316666666666,
+      "medianActorSeconds": 85.7225,
+      "meanToolCalls": 39.666666666666664,
+      "knownTotalTokens": 3049266,
+      "unknownUsageRequests": 0,
+      "unresolvedRequests": 0
+    },
+    {
+      "model": "google-gemini:gemini-3.5-flash-lite",
+      "arm": "interface-native",
+      "episodes": 6,
+      "successes": 1,
+      "meanGoalFraction": 0.42962962962962964,
+      "goalPassed": 18,
+      "goalTotal": 38,
+      "preservationFailures": 0,
+      "failuresByType": {
+        "budget": 3
+      },
+      "meanRequests": 52.666666666666664,
+      "medianRequests": 60.5,
+      "meanActorSeconds": 68.07416666666667,
+      "medianActorSeconds": 77.92599999999999,
+      "meanToolCalls": 37.166666666666664,
+      "knownTotalTokens": 3227830,
+      "unknownUsageRequests": 0,
+      "unresolvedRequests": 0
+    },
+    {
+      "model": "google-gemini:gemini-4-hydrogen",
+      "arm": "single-loop-control",
+      "episodes": 6,
+      "successes": 4,
+      "meanGoalFraction": 0.8,
+      "goalPassed": 28,
+      "goalTotal": 38,
+      "preservationFailures": 0,
+      "failuresByType": {
+        "budget": 1,
+        "agent": 1
+      },
+      "meanRequests": 33.166666666666664,
+      "medianRequests": 28.5,
+      "meanActorSeconds": 157.92666666666668,
+      "medianActorSeconds": 119.7505,
+      "meanToolCalls": 67.33333333333333,
+      "knownTotalTokens": 2456676,
+      "unknownUsageRequests": 0,
+      "unresolvedRequests": 0
+    },
+    {
+      "model": "google-gemini:gemini-4-hydrogen",
+      "arm": "single-loop-code",
+      "episodes": 6,
+      "successes": 6,
+      "meanGoalFraction": 1.0,
+      "goalPassed": 38,
+      "goalTotal": 38,
+      "preservationFailures": 0,
+      "failuresByType": {},
+      "meanRequests": 16.333333333333332,
+      "medianRequests": 15.5,
+      "meanActorSeconds": 100.57733333333334,
+      "medianActorSeconds": 94.56200000000001,
+      "meanToolCalls": 52.5,
+      "knownTotalTokens": 1047236,
+      "unknownUsageRequests": 0,
+      "unresolvedRequests": 0
+    },
+    {
+      "model": "google-gemini:gemini-4-hydrogen",
+      "arm": "interface-code",
+      "episodes": 6,
+      "successes": 6,
+      "meanGoalFraction": 1.0,
+      "goalPassed": 38,
+      "goalTotal": 38,
+      "preservationFailures": 0,
+      "failuresByType": {},
+      "meanRequests": 16.5,
+      "medianRequests": 17.0,
+      "meanActorSeconds": 89.10766666666666,
+      "medianActorSeconds": 92.28999999999999,
+      "meanToolCalls": 50,
+      "knownTotalTokens": 763720,
+      "unknownUsageRequests": 0,
+      "unresolvedRequests": 0
+    },
+    {
+      "model": "google-gemini:gemini-4-hydrogen",
+      "arm": "interface-native",
+      "episodes": 6,
+      "successes": 6,
+      "meanGoalFraction": 1.0,
+      "goalPassed": 38,
+      "goalTotal": 38,
+      "preservationFailures": 0,
+      "failuresByType": {},
+      "meanRequests": 22.666666666666668,
+      "medianRequests": 22.5,
+      "meanActorSeconds": 136.37283333333332,
+      "medianActorSeconds": 137.562,
+      "meanToolCalls": 54.666666666666664,
+      "knownTotalTokens": 1927371,
+      "unknownUsageRequests": 0,
+      "unresolvedRequests": 0
+    }
+  ],
+  "pairedContrasts": [
+    {
+      "model": "google-gemini:gemini-3.5-flash-lite",
+      "contrast": "actual Ax correction",
+      "pairs": 6,
+      "bothFailure": 6
+    },
+    {
+      "model": "google-gemini:gemini-3.5-flash-lite",
+      "contrast": "native minus structured code",
+      "pairs": 6,
+      "bothFailure": 5,
+      "gain": 1
+    },
+    {
+      "model": "google-gemini:gemini-4-hydrogen",
+      "contrast": "actual Ax correction",
+      "pairs": 6,
+      "bothSuccess": 4,
+      "gain": 2
+    },
+    {
+      "model": "google-gemini:gemini-4-hydrogen",
+      "contrast": "native minus structured code",
+      "pairs": 6,
+      "bothSuccess": 6
+    }
+  ],
+  "episodes": [
+    {
+      "cohort": "matched-format",
+      "runId": "episode-752d19e05249febe0a0bfc97",
+      "taskId": "2a163ab_2",
+      "model": "google-gemini:gemini-3.5-flash-lite",
+      "arm": "interface-code",
+      "seed": 501,
+      "attempt": 1,
+      "completed": false,
+      "failureType": "budget",
+      "evaluation": {
+        "metrics": {
+          "success": false,
+          "numTests": 6,
+          "passedTests": 1,
+          "failedTests": 5,
+          "preservationPassed": 1,
+          "preservationFailed": 0,
+          "preservationTotal": 1,
+          "goalPassed": 0,
+          "goalFailed": 5,
+          "goalTotal": 5
+        }
+      },
+      "metrics": {
+        "actorFinishedMs": 113840,
+        "elapsedMs": 114099,
+        "actor": {
+          "modelRequests": 64,
+          "modelRequestsByPurpose": {
+            "interface-code": 64
+          },
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 64,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 179973,
+            "completion": 22318,
+            "total": 959237,
+            "cacheRead": 756946,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "simulator": {
+          "modelRequests": 0,
+          "modelRequestsByPurpose": {},
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 0,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 0,
+            "completion": 0,
+            "total": 0,
+            "cacheRead": 0,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "toolCalls": 56,
+        "failedToolCalls": 0,
+        "codeCalls": 64,
+        "dialogueTurns": 0
+      }
+    },
+    {
+      "cohort": "matched-format",
+      "runId": "episode-418763b023acc1595f9a0e7a",
+      "taskId": "2a163ab_2",
+      "model": "google-gemini:gemini-3.5-flash-lite",
+      "arm": "interface-native",
+      "seed": 501,
+      "attempt": 1,
+      "completed": false,
+      "failureType": "budget",
+      "evaluation": {
+        "metrics": {
+          "success": false,
+          "numTests": 6,
+          "passedTests": 1,
+          "failedTests": 5,
+          "preservationPassed": 1,
+          "preservationFailed": 0,
+          "preservationTotal": 1,
+          "goalPassed": 0,
+          "goalFailed": 5,
+          "goalTotal": 5
+        }
+      },
+      "metrics": {
+        "actorFinishedMs": 88425,
+        "elapsedMs": 88767,
+        "actor": {
+          "modelRequests": 64,
+          "modelRequestsByPurpose": {
+            "interface-native": 64
+          },
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 64,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 186890,
+            "completion": 7793,
+            "total": 865238,
+            "cacheRead": 670555,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "simulator": {
+          "modelRequests": 0,
+          "modelRequestsByPurpose": {},
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 0,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 0,
+            "completion": 0,
+            "total": 0,
+            "cacheRead": 0,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "toolCalls": 45,
+        "failedToolCalls": 0,
+        "codeCalls": 16,
+        "dialogueTurns": 0
+      }
+    },
+    {
+      "cohort": "production-old-new",
+      "runId": "episode-1d0dae392631a917e5b3fa2a",
+      "taskId": "2a163ab_2",
+      "model": "google-gemini:gemini-3.5-flash-lite",
+      "arm": "single-loop-code",
+      "seed": 501,
+      "attempt": 1,
+      "completed": false,
+      "failureType": "budget",
+      "evaluation": {
+        "metrics": {
+          "success": false,
+          "numTests": 6,
+          "passedTests": 1,
+          "failedTests": 5,
+          "preservationPassed": 1,
+          "preservationFailed": 0,
+          "preservationTotal": 1,
+          "goalPassed": 0,
+          "goalFailed": 5,
+          "goalTotal": 5
+        }
+      },
+      "metrics": {
+        "actorFinishedMs": 139320,
+        "elapsedMs": 139676,
+        "actor": {
+          "modelRequests": 64,
+          "modelRequestsByPurpose": {
+            "single-loop": 64
+          },
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 64,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 1480504,
+            "completion": 31563,
+            "total": 1512067,
+            "cacheRead": 0,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "simulator": {
+          "modelRequests": 0,
+          "modelRequestsByPurpose": {},
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 0,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 0,
+            "completion": 0,
+            "total": 0,
+            "cacheRead": 0,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "toolCalls": 68,
+        "failedToolCalls": 0,
+        "codeCalls": 64,
+        "dialogueTurns": 0
+      }
+    },
+    {
+      "cohort": "production-old-new",
+      "runId": "episode-70809d6d05ccc9e99cda5950",
+      "taskId": "2a163ab_2",
+      "model": "google-gemini:gemini-3.5-flash-lite",
+      "arm": "single-loop-control",
+      "seed": 501,
+      "attempt": 1,
+      "completed": false,
+      "failureType": "budget",
+      "evaluation": {
+        "metrics": {
+          "success": false,
+          "numTests": 6,
+          "passedTests": 1,
+          "failedTests": 5,
+          "preservationPassed": 1,
+          "preservationFailed": 0,
+          "preservationTotal": 1,
+          "goalPassed": 0,
+          "goalFailed": 5,
+          "goalTotal": 5
+        }
+      },
+      "metrics": {
+        "actorFinishedMs": 90345,
+        "elapsedMs": 90729,
+        "actor": {
+          "modelRequests": 64,
+          "modelRequestsByPurpose": {
+            "single-loop": 64
+          },
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 64,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 587251,
+            "completion": 5142,
+            "total": 622580,
+            "cacheRead": 30187,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "simulator": {
+          "modelRequests": 0,
+          "modelRequestsByPurpose": {},
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 0,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 0,
+            "completion": 0,
+            "total": 0,
+            "cacheRead": 0,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "toolCalls": 65,
+        "failedToolCalls": 0,
+        "codeCalls": 64,
+        "dialogueTurns": 0
+      }
+    },
+    {
+      "cohort": "matched-format",
+      "runId": "episode-82ce432da26ef6748197457f",
+      "taskId": "302c169_1",
+      "model": "google-gemini:gemini-3.5-flash-lite",
+      "arm": "interface-code",
+      "seed": 501,
+      "attempt": 1,
+      "completed": true,
+      "failureType": null,
+      "evaluation": {
+        "metrics": {
+          "success": false,
+          "numTests": 8,
+          "passedTests": 2,
+          "failedTests": 6,
+          "preservationPassed": 1,
+          "preservationFailed": 0,
+          "preservationTotal": 1,
+          "goalPassed": 1,
+          "goalFailed": 6,
+          "goalTotal": 7
+        }
+      },
+      "metrics": {
+        "actorFinishedMs": 83615,
+        "elapsedMs": 83791,
+        "actor": {
+          "modelRequests": 49,
+          "modelRequestsByPurpose": {
+            "interface-code": 49
+          },
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 49,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 134343,
+            "completion": 14829,
+            "total": 593963,
+            "cacheRead": 444791,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "simulator": {
+          "modelRequests": 0,
+          "modelRequestsByPurpose": {},
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 0,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 0,
+            "completion": 0,
+            "total": 0,
+            "cacheRead": 0,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "toolCalls": 32,
+        "failedToolCalls": 0,
+        "codeCalls": 49,
+        "dialogueTurns": 1
+      }
+    },
+    {
+      "cohort": "matched-format",
+      "runId": "episode-5383e0c90826ad8a374cc026",
+      "taskId": "302c169_1",
+      "model": "google-gemini:gemini-3.5-flash-lite",
+      "arm": "interface-native",
+      "seed": 501,
+      "attempt": 1,
+      "completed": true,
+      "failureType": null,
+      "evaluation": {
+        "metrics": {
+          "success": true,
+          "numTests": 8,
+          "passedTests": 8,
+          "failedTests": 0,
+          "preservationPassed": 1,
+          "preservationFailed": 0,
+          "preservationTotal": 1,
+          "goalPassed": 7,
+          "goalFailed": 0,
+          "goalTotal": 7
+        }
+      },
+      "metrics": {
+        "actorFinishedMs": 22215,
+        "elapsedMs": 22472,
+        "actor": {
+          "modelRequests": 22,
+          "modelRequestsByPurpose": {
+            "interface-native": 22
+          },
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 22,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 56687,
+            "completion": 1300,
+            "total": 99665,
+            "cacheRead": 41678,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "simulator": {
+          "modelRequests": 0,
+          "modelRequestsByPurpose": {},
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 0,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 0,
+            "completion": 0,
+            "total": 0,
+            "cacheRead": 0,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "toolCalls": 16,
+        "failedToolCalls": 0,
+        "codeCalls": 2,
+        "dialogueTurns": 1
+      }
+    },
+    {
+      "cohort": "production-old-new",
+      "runId": "episode-58a7f5e17174232b75fe3ab1",
+      "taskId": "302c169_1",
+      "model": "google-gemini:gemini-3.5-flash-lite",
+      "arm": "single-loop-code",
+      "seed": 501,
+      "attempt": 1,
+      "completed": true,
+      "failureType": null,
+      "evaluation": {
+        "metrics": {
+          "success": false,
+          "numTests": 8,
+          "passedTests": 2,
+          "failedTests": 6,
+          "preservationPassed": 1,
+          "preservationFailed": 0,
+          "preservationTotal": 1,
+          "goalPassed": 1,
+          "goalFailed": 6,
+          "goalTotal": 7
+        }
+      },
+      "metrics": {
+        "actorFinishedMs": 38589,
+        "elapsedMs": 38792,
+        "actor": {
+          "modelRequests": 33,
+          "modelRequestsByPurpose": {
+            "single-loop": 33
+          },
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 33,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 246666,
+            "completion": 3693,
+            "total": 250359,
+            "cacheRead": 0,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "simulator": {
+          "modelRequests": 0,
+          "modelRequestsByPurpose": {},
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 0,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 0,
+            "completion": 0,
+            "total": 0,
+            "cacheRead": 0,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "toolCalls": 22,
+        "failedToolCalls": 0,
+        "codeCalls": 33,
+        "dialogueTurns": 1
+      }
+    },
+    {
+      "cohort": "production-old-new",
+      "runId": "episode-f86417683727191ce9d0544f",
+      "taskId": "302c169_1",
+      "model": "google-gemini:gemini-3.5-flash-lite",
+      "arm": "single-loop-control",
+      "seed": 501,
+      "attempt": 1,
+      "completed": true,
+      "failureType": null,
+      "evaluation": {
+        "metrics": {
+          "success": false,
+          "numTests": 8,
+          "passedTests": 1,
+          "failedTests": 7,
+          "preservationPassed": 1,
+          "preservationFailed": 0,
+          "preservationTotal": 1,
+          "goalPassed": 0,
+          "goalFailed": 7,
+          "goalTotal": 7
+        }
+      },
+      "metrics": {
+        "actorFinishedMs": 59054,
+        "elapsedMs": 59287,
+        "actor": {
+          "modelRequests": 55,
+          "modelRequestsByPurpose": {
+            "single-loop": 55
+          },
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 55,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 450357,
+            "completion": 4143,
+            "total": 462522,
+            "cacheRead": 8022,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "simulator": {
+          "modelRequests": 0,
+          "modelRequestsByPurpose": {},
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 0,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 0,
+            "completion": 0,
+            "total": 0,
+            "cacheRead": 0,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "toolCalls": 48,
+        "failedToolCalls": 0,
+        "codeCalls": 55,
+        "dialogueTurns": 1
+      }
+    },
+    {
+      "cohort": "matched-format",
+      "runId": "episode-40c5f65baa6846ddbcf9e147",
+      "taskId": "530b157_2",
+      "model": "google-gemini:gemini-3.5-flash-lite",
+      "arm": "interface-code",
+      "seed": 501,
+      "attempt": 1,
+      "completed": false,
+      "failureType": "budget",
+      "evaluation": {
+        "metrics": {
+          "success": false,
+          "numTests": 10,
+          "passedTests": 4,
+          "failedTests": 6,
+          "preservationPassed": 1,
+          "preservationFailed": 0,
+          "preservationTotal": 1,
+          "goalPassed": 3,
+          "goalFailed": 6,
+          "goalTotal": 9
+        }
+      },
+      "metrics": {
+        "actorFinishedMs": 95255,
+        "elapsedMs": 95842,
+        "actor": {
+          "modelRequests": 64,
+          "modelRequestsByPurpose": {
+            "interface-code": 64
+          },
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 64,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 176370,
+            "completion": 3957,
+            "total": 569861,
+            "cacheRead": 389534,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "simulator": {
+          "modelRequests": 0,
+          "modelRequestsByPurpose": {},
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 0,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 0,
+            "completion": 0,
+            "total": 0,
+            "cacheRead": 0,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "toolCalls": 31,
+        "failedToolCalls": 0,
+        "codeCalls": 64,
+        "dialogueTurns": 0
+      }
+    },
+    {
+      "cohort": "matched-format",
+      "runId": "episode-58de488adf58197c93ac6f50",
+      "taskId": "530b157_2",
+      "model": "google-gemini:gemini-3.5-flash-lite",
+      "arm": "interface-native",
+      "seed": 501,
+      "attempt": 1,
+      "completed": true,
+      "failureType": null,
+      "evaluation": {
+        "metrics": {
+          "success": false,
+          "numTests": 10,
+          "passedTests": 8,
+          "failedTests": 2,
+          "preservationPassed": 1,
+          "preservationFailed": 0,
+          "preservationTotal": 1,
+          "goalPassed": 7,
+          "goalFailed": 2,
+          "goalTotal": 9
+        }
+      },
+      "metrics": {
+        "actorFinishedMs": 49967,
+        "elapsedMs": 50315,
+        "actor": {
+          "modelRequests": 45,
+          "modelRequestsByPurpose": {
+            "interface-native": 45
+          },
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 45,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 133465,
+            "completion": 2202,
+            "total": 361558,
+            "cacheRead": 225891,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "simulator": {
+          "modelRequests": 0,
+          "modelRequestsByPurpose": {},
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 0,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 0,
+            "completion": 0,
+            "total": 0,
+            "cacheRead": 0,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "toolCalls": 29,
+        "failedToolCalls": 0,
+        "codeCalls": 8,
+        "dialogueTurns": 1
+      }
+    },
+    {
+      "cohort": "production-old-new",
+      "runId": "episode-b1e315466f53ef8d73b80022",
+      "taskId": "530b157_2",
+      "model": "google-gemini:gemini-3.5-flash-lite",
+      "arm": "single-loop-code",
+      "seed": 501,
+      "attempt": 1,
+      "completed": true,
+      "failureType": null,
+      "evaluation": {
+        "metrics": {
+          "success": false,
+          "numTests": 10,
+          "passedTests": 9,
+          "failedTests": 1,
+          "preservationPassed": 1,
+          "preservationFailed": 0,
+          "preservationTotal": 1,
+          "goalPassed": 8,
+          "goalFailed": 1,
+          "goalTotal": 9
+        }
+      },
+      "metrics": {
+        "actorFinishedMs": 46514,
+        "elapsedMs": 46800,
+        "actor": {
+          "modelRequests": 36,
+          "modelRequestsByPurpose": {
+            "single-loop": 36
+          },
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 36,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 444935,
+            "completion": 5268,
+            "total": 450203,
+            "cacheRead": 0,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "simulator": {
+          "modelRequests": 0,
+          "modelRequestsByPurpose": {},
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 0,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 0,
+            "completion": 0,
+            "total": 0,
+            "cacheRead": 0,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "toolCalls": 44,
+        "failedToolCalls": 0,
+        "codeCalls": 36,
+        "dialogueTurns": 1
+      }
+    },
+    {
+      "cohort": "production-old-new",
+      "runId": "episode-1fc99c894182d5d38661bf7d",
+      "taskId": "530b157_2",
+      "model": "google-gemini:gemini-3.5-flash-lite",
+      "arm": "single-loop-control",
+      "seed": 501,
+      "attempt": 1,
+      "completed": false,
+      "failureType": "budget",
+      "evaluation": {
+        "metrics": {
+          "success": false,
+          "numTests": 10,
+          "passedTests": 1,
+          "failedTests": 9,
+          "preservationPassed": 1,
+          "preservationFailed": 0,
+          "preservationTotal": 1,
+          "goalPassed": 0,
+          "goalFailed": 9,
+          "goalTotal": 9
+        }
+      },
+      "metrics": {
+        "actorFinishedMs": 79819,
+        "elapsedMs": 80240,
+        "actor": {
+          "modelRequests": 64,
+          "modelRequestsByPurpose": {
+            "single-loop": 64
+          },
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 64,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 658379,
+            "completion": 7472,
+            "total": 677917,
+            "cacheRead": 12066,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "simulator": {
+          "modelRequests": 0,
+          "modelRequestsByPurpose": {},
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 0,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 0,
+            "completion": 0,
+            "total": 0,
+            "cacheRead": 0,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "toolCalls": 62,
+        "failedToolCalls": 0,
+        "codeCalls": 64,
+        "dialogueTurns": 0
+      }
+    },
+    {
+      "cohort": "matched-format",
+      "runId": "episode-15f0160dd41ec12baa64de4d",
+      "taskId": "afc0fce_3",
+      "model": "google-gemini:gemini-3.5-flash-lite",
+      "arm": "interface-code",
+      "seed": 501,
+      "attempt": 1,
+      "completed": false,
+      "failureType": "budget",
+      "evaluation": {
+        "metrics": {
+          "success": false,
+          "numTests": 9,
+          "passedTests": 3,
+          "failedTests": 6,
+          "preservationPassed": 3,
+          "preservationFailed": 0,
+          "preservationTotal": 3,
+          "goalPassed": 0,
+          "goalFailed": 6,
+          "goalTotal": 6
+        }
+      },
+      "metrics": {
+        "actorFinishedMs": 87830,
+        "elapsedMs": 88162,
+        "actor": {
+          "modelRequests": 64,
+          "modelRequestsByPurpose": {
+            "interface-code": 64
+          },
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 64,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 169581,
+            "completion": 1894,
+            "total": 372425,
+            "cacheRead": 200950,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "simulator": {
+          "modelRequests": 0,
+          "modelRequestsByPurpose": {},
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 0,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 0,
+            "completion": 0,
+            "total": 0,
+            "cacheRead": 0,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "toolCalls": 56,
+        "failedToolCalls": 0,
+        "codeCalls": 64,
+        "dialogueTurns": 0
+      }
+    },
+    {
+      "cohort": "matched-format",
+      "runId": "episode-98b897fc744083fff0edd39f",
+      "taskId": "afc0fce_3",
+      "model": "google-gemini:gemini-3.5-flash-lite",
+      "arm": "interface-native",
+      "seed": 501,
+      "attempt": 1,
+      "completed": false,
+      "failureType": "budget",
+      "evaluation": {
+        "metrics": {
+          "success": false,
+          "numTests": 9,
+          "passedTests": 3,
+          "failedTests": 6,
+          "preservationPassed": 3,
+          "preservationFailed": 0,
+          "preservationTotal": 3,
+          "goalPassed": 0,
+          "goalFailed": 6,
+          "goalTotal": 6
+        }
+      },
+      "metrics": {
+        "actorFinishedMs": 80636,
+        "elapsedMs": 81362,
+        "actor": {
+          "modelRequests": 64,
+          "modelRequestsByPurpose": {
+            "interface-native": 64
+          },
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 64,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 183068,
+            "completion": 3857,
+            "total": 728831,
+            "cacheRead": 541906,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "simulator": {
+          "modelRequests": 0,
+          "modelRequestsByPurpose": {},
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 0,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 0,
+            "completion": 0,
+            "total": 0,
+            "cacheRead": 0,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "toolCalls": 53,
+        "failedToolCalls": 0,
+        "codeCalls": 8,
+        "dialogueTurns": 0
+      }
+    },
+    {
+      "cohort": "production-old-new",
+      "runId": "episode-171abe050324fec85ec4a70e",
+      "taskId": "afc0fce_3",
+      "model": "google-gemini:gemini-3.5-flash-lite",
+      "arm": "single-loop-code",
+      "seed": 501,
+      "attempt": 1,
+      "completed": true,
+      "failureType": null,
+      "evaluation": {
+        "metrics": {
+          "success": false,
+          "numTests": 9,
+          "passedTests": 3,
+          "failedTests": 6,
+          "preservationPassed": 3,
+          "preservationFailed": 0,
+          "preservationTotal": 3,
+          "goalPassed": 0,
+          "goalFailed": 6,
+          "goalTotal": 6
+        }
+      },
+      "metrics": {
+        "actorFinishedMs": 95550,
+        "elapsedMs": 95843,
+        "actor": {
+          "modelRequests": 59,
+          "modelRequestsByPurpose": {
+            "single-loop": 59
+          },
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 59,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 748352,
+            "completion": 19605,
+            "total": 796288,
+            "cacheRead": 28331,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "simulator": {
+          "modelRequests": 0,
+          "modelRequestsByPurpose": {},
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 0,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 0,
+            "completion": 0,
+            "total": 0,
+            "cacheRead": 0,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "toolCalls": 57,
+        "failedToolCalls": 0,
+        "codeCalls": 59,
+        "dialogueTurns": 1
+      }
+    },
+    {
+      "cohort": "production-old-new",
+      "runId": "episode-e2689d0917db7a05addf342a",
+      "taskId": "afc0fce_3",
+      "model": "google-gemini:gemini-3.5-flash-lite",
+      "arm": "single-loop-control",
+      "seed": 501,
+      "attempt": 1,
+      "completed": false,
+      "failureType": "budget",
+      "evaluation": {
+        "metrics": {
+          "success": false,
+          "numTests": 9,
+          "passedTests": 3,
+          "failedTests": 6,
+          "preservationPassed": 3,
+          "preservationFailed": 0,
+          "preservationTotal": 3,
+          "goalPassed": 0,
+          "goalFailed": 6,
+          "goalTotal": 6
+        }
+      },
+      "metrics": {
+        "actorFinishedMs": 72029,
+        "elapsedMs": 72336,
+        "actor": {
+          "modelRequests": 64,
+          "modelRequestsByPurpose": {
+            "single-loop": 64
+          },
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 64,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 583133,
+            "completion": 3899,
+            "total": 587032,
+            "cacheRead": 0,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "simulator": {
+          "modelRequests": 0,
+          "modelRequestsByPurpose": {},
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 0,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 0,
+            "completion": 0,
+            "total": 0,
+            "cacheRead": 0,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "toolCalls": 59,
+        "failedToolCalls": 0,
+        "codeCalls": 64,
+        "dialogueTurns": 0
+      }
+    },
+    {
+      "cohort": "matched-format",
+      "runId": "episode-0d46c86cb1a5b7a0f51ec473",
+      "taskId": "ce359b5_2",
+      "model": "google-gemini:gemini-3.5-flash-lite",
+      "arm": "interface-code",
+      "seed": 501,
+      "attempt": 1,
+      "completed": false,
+      "failureType": "budget",
+      "evaluation": {
+        "metrics": {
+          "success": false,
+          "numTests": 8,
+          "passedTests": 2,
+          "failedTests": 6,
+          "preservationPassed": 2,
+          "preservationFailed": 0,
+          "preservationTotal": 2,
+          "goalPassed": 0,
+          "goalFailed": 6,
+          "goalTotal": 6
+        }
+      },
+      "metrics": {
+        "actorFinishedMs": 73965,
+        "elapsedMs": 74324,
+        "actor": {
+          "modelRequests": 64,
+          "modelRequestsByPurpose": {
+            "interface-code": 64
+          },
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 64,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 164266,
+            "completion": 1222,
+            "total": 193536,
+            "cacheRead": 28048,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "simulator": {
+          "modelRequests": 0,
+          "modelRequestsByPurpose": {},
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 0,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 0,
+            "completion": 0,
+            "total": 0,
+            "cacheRead": 0,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "toolCalls": 11,
+        "failedToolCalls": 0,
+        "codeCalls": 64,
+        "dialogueTurns": 0
+      }
+    },
+    {
+      "cohort": "matched-format",
+      "runId": "episode-8b50b8bf7ff56722d4c9150b",
+      "taskId": "ce359b5_2",
+      "model": "google-gemini:gemini-3.5-flash-lite",
+      "arm": "interface-native",
+      "seed": 501,
+      "attempt": 1,
+      "completed": false,
+      "failureType": "budget",
+      "evaluation": {
+        "metrics": {
+          "success": false,
+          "numTests": 8,
+          "passedTests": 2,
+          "failedTests": 6,
+          "preservationPassed": 2,
+          "preservationFailed": 0,
+          "preservationTotal": 2,
+          "goalPassed": 0,
+          "goalFailed": 6,
+          "goalTotal": 6
+        }
+      },
+      "metrics": {
+        "actorFinishedMs": 75216,
+        "elapsedMs": 75395,
+        "actor": {
+          "modelRequests": 64,
+          "modelRequestsByPurpose": {
+            "interface-native": 64
+          },
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 64,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 183623,
+            "completion": 7170,
+            "total": 651823,
+            "cacheRead": 461030,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "simulator": {
+          "modelRequests": 0,
+          "modelRequestsByPurpose": {},
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 0,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 0,
+            "completion": 0,
+            "total": 0,
+            "cacheRead": 0,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "toolCalls": 38,
+        "failedToolCalls": 0,
+        "codeCalls": 24,
+        "dialogueTurns": 0
+      }
+    },
+    {
+      "cohort": "production-old-new",
+      "runId": "episode-6cdfde854c6d4bedbbb78f21",
+      "taskId": "ce359b5_2",
+      "model": "google-gemini:gemini-3.5-flash-lite",
+      "arm": "single-loop-code",
+      "seed": 501,
+      "attempt": 1,
+      "completed": false,
+      "failureType": "budget",
+      "evaluation": {
+        "metrics": {
+          "success": false,
+          "numTests": 8,
+          "passedTests": 2,
+          "failedTests": 6,
+          "preservationPassed": 2,
+          "preservationFailed": 0,
+          "preservationTotal": 2,
+          "goalPassed": 0,
+          "goalFailed": 6,
+          "goalTotal": 6
+        }
+      },
+      "metrics": {
+        "actorFinishedMs": 161167,
+        "elapsedMs": 161612,
+        "actor": {
+          "modelRequests": 64,
+          "modelRequestsByPurpose": {
+            "single-loop": 64
+          },
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 64,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 808687,
+            "completion": 43283,
+            "total": 851970,
+            "cacheRead": 0,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "simulator": {
+          "modelRequests": 0,
+          "modelRequestsByPurpose": {},
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 0,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 0,
+            "completion": 0,
+            "total": 0,
+            "cacheRead": 0,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "toolCalls": 59,
+        "failedToolCalls": 0,
+        "codeCalls": 64,
+        "dialogueTurns": 0
+      }
+    },
+    {
+      "cohort": "production-old-new",
+      "runId": "episode-72ba5c029a46c6673d454b4b",
+      "taskId": "ce359b5_2",
+      "model": "google-gemini:gemini-3.5-flash-lite",
+      "arm": "single-loop-control",
+      "seed": 501,
+      "attempt": 1,
+      "completed": true,
+      "failureType": null,
+      "evaluation": {
+        "metrics": {
+          "success": false,
+          "numTests": 8,
+          "passedTests": 2,
+          "failedTests": 6,
+          "preservationPassed": 2,
+          "preservationFailed": 0,
+          "preservationTotal": 2,
+          "goalPassed": 0,
+          "goalFailed": 6,
+          "goalTotal": 6
+        }
+      },
+      "metrics": {
+        "actorFinishedMs": 83787,
+        "elapsedMs": 84294,
+        "actor": {
+          "modelRequests": 50,
+          "modelRequestsByPurpose": {
+            "single-loop": 50
+          },
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 50,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 559172,
+            "completion": 17511,
+            "total": 584773,
+            "cacheRead": 8090,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "simulator": {
+          "modelRequests": 0,
+          "modelRequestsByPurpose": {},
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 0,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 0,
+            "completion": 0,
+            "total": 0,
+            "cacheRead": 0,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "toolCalls": 46,
+        "failedToolCalls": 0,
+        "codeCalls": 50,
+        "dialogueTurns": 1
+      }
+    },
+    {
+      "cohort": "matched-format",
+      "runId": "episode-78224f29ca4c7ad27c68af4d",
+      "taskId": "d4e9306_2",
+      "model": "google-gemini:gemini-3.5-flash-lite",
+      "arm": "interface-code",
+      "seed": 501,
+      "attempt": 1,
+      "completed": false,
+      "failureType": "budget",
+      "evaluation": {
+        "metrics": {
+          "success": false,
+          "numTests": 6,
+          "passedTests": 1,
+          "failedTests": 5,
+          "preservationPassed": 1,
+          "preservationFailed": 0,
+          "preservationTotal": 1,
+          "goalPassed": 0,
+          "goalFailed": 5,
+          "goalTotal": 5
+        }
+      },
+      "metrics": {
+        "actorFinishedMs": 82394,
+        "elapsedMs": 82617,
+        "actor": {
+          "modelRequests": 64,
+          "modelRequestsByPurpose": {
+            "interface-code": 64
+          },
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 64,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 172744,
+            "completion": 4105,
+            "total": 360244,
+            "cacheRead": 183395,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "simulator": {
+          "modelRequests": 0,
+          "modelRequestsByPurpose": {},
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 0,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 0,
+            "completion": 0,
+            "total": 0,
+            "cacheRead": 0,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "toolCalls": 52,
+        "failedToolCalls": 0,
+        "codeCalls": 64,
+        "dialogueTurns": 0
+      }
+    },
+    {
+      "cohort": "matched-format",
+      "runId": "episode-d0acf6603ed10d51b4a37d89",
+      "taskId": "d4e9306_2",
+      "model": "google-gemini:gemini-3.5-flash-lite",
+      "arm": "interface-native",
+      "seed": 501,
+      "attempt": 1,
+      "completed": true,
+      "failureType": null,
+      "evaluation": {
+        "metrics": {
+          "success": false,
+          "numTests": 6,
+          "passedTests": 5,
+          "failedTests": 1,
+          "preservationPassed": 1,
+          "preservationFailed": 0,
+          "preservationTotal": 1,
+          "goalPassed": 4,
+          "goalFailed": 1,
+          "goalTotal": 5
+        }
+      },
+      "metrics": {
+        "actorFinishedMs": 91986,
+        "elapsedMs": 92246,
+        "actor": {
+          "modelRequests": 57,
+          "modelRequestsByPurpose": {
+            "interface-native": 57
+          },
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 57,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 156941,
+            "completion": 5837,
+            "total": 520715,
+            "cacheRead": 357937,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "simulator": {
+          "modelRequests": 0,
+          "modelRequestsByPurpose": {},
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 0,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 0,
+            "completion": 0,
+            "total": 0,
+            "cacheRead": 0,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "toolCalls": 42,
+        "failedToolCalls": 0,
+        "codeCalls": 12,
+        "dialogueTurns": 1
+      }
+    },
+    {
+      "cohort": "production-old-new",
+      "runId": "episode-7d404d0a91ffd4526d7b81fe",
+      "taskId": "d4e9306_2",
+      "model": "google-gemini:gemini-3.5-flash-lite",
+      "arm": "single-loop-code",
+      "seed": 501,
+      "attempt": 1,
+      "completed": true,
+      "failureType": null,
+      "evaluation": {
+        "metrics": {
+          "success": false,
+          "numTests": 6,
+          "passedTests": 2,
+          "failedTests": 4,
+          "preservationPassed": 1,
+          "preservationFailed": 0,
+          "preservationTotal": 1,
+          "goalPassed": 1,
+          "goalFailed": 4,
+          "goalTotal": 5
+        }
+      },
+      "metrics": {
+        "actorFinishedMs": 63396,
+        "elapsedMs": 63575,
+        "actor": {
+          "modelRequests": 38,
+          "modelRequestsByPurpose": {
+            "single-loop": 38
+          },
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 38,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 404529,
+            "completion": 6107,
+            "total": 410636,
+            "cacheRead": 0,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "simulator": {
+          "modelRequests": 0,
+          "modelRequestsByPurpose": {},
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 0,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 0,
+            "completion": 0,
+            "total": 0,
+            "cacheRead": 0,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "toolCalls": 30,
+        "failedToolCalls": 0,
+        "codeCalls": 38,
+        "dialogueTurns": 1
+      }
+    },
+    {
+      "cohort": "production-old-new",
+      "runId": "episode-ef0213d69e3b5eb9f158822a",
+      "taskId": "d4e9306_2",
+      "model": "google-gemini:gemini-3.5-flash-lite",
+      "arm": "single-loop-control",
+      "seed": 501,
+      "attempt": 1,
+      "completed": false,
+      "failureType": "budget",
+      "evaluation": {
+        "metrics": {
+          "success": false,
+          "numTests": 6,
+          "passedTests": 1,
+          "failedTests": 5,
+          "preservationPassed": 1,
+          "preservationFailed": 0,
+          "preservationTotal": 1,
+          "goalPassed": 0,
+          "goalFailed": 5,
+          "goalTotal": 5
+        }
+      },
+      "metrics": {
+        "actorFinishedMs": 63746,
+        "elapsedMs": 64028,
+        "actor": {
+          "modelRequests": 64,
+          "modelRequestsByPurpose": {
+            "single-loop": 64
+          },
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 64,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 415069,
+            "completion": 2150,
+            "total": 425223,
+            "cacheRead": 8004,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "simulator": {
+          "modelRequests": 0,
+          "modelRequestsByPurpose": {},
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 0,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 0,
+            "completion": 0,
+            "total": 0,
+            "cacheRead": 0,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "toolCalls": 41,
+        "failedToolCalls": 0,
+        "codeCalls": 64,
+        "dialogueTurns": 0
+      }
+    },
+    {
+      "cohort": "matched-format",
+      "runId": "episode-90bc3c0433c7304331afe839",
+      "taskId": "2a163ab_2",
+      "model": "google-gemini:gemini-4-hydrogen",
+      "arm": "interface-code",
+      "seed": 501,
+      "attempt": 1,
+      "completed": true,
+      "failureType": null,
+      "evaluation": {
+        "metrics": {
+          "success": true,
+          "numTests": 6,
+          "passedTests": 6,
+          "failedTests": 0,
+          "preservationPassed": 1,
+          "preservationFailed": 0,
+          "preservationTotal": 1,
+          "goalPassed": 5,
+          "goalFailed": 0,
+          "goalTotal": 5
+        }
+      },
+      "metrics": {
+        "actorFinishedMs": 91120,
+        "elapsedMs": 91392,
+        "actor": {
+          "modelRequests": 19,
+          "modelRequestsByPurpose": {
+            "interface-code": 19
+          },
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 19,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 48967,
+            "completion": 3145,
+            "total": 161558,
+            "cacheRead": 105309,
+            "cacheCreation": 0,
+            "thoughts": 4137,
+            "reasoning": 0
+          }
+        },
+        "simulator": {
+          "modelRequests": 0,
+          "modelRequestsByPurpose": {},
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 0,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 0,
+            "completion": 0,
+            "total": 0,
+            "cacheRead": 0,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "toolCalls": 32,
+        "failedToolCalls": 0,
+        "codeCalls": 19,
+        "dialogueTurns": 1
+      }
+    },
+    {
+      "cohort": "matched-format",
+      "runId": "episode-2708fd3a3dab22194cfb4748",
+      "taskId": "2a163ab_2",
+      "model": "google-gemini:gemini-4-hydrogen",
+      "arm": "interface-native",
+      "seed": 501,
+      "attempt": 1,
+      "completed": true,
+      "failureType": null,
+      "evaluation": {
+        "metrics": {
+          "success": true,
+          "numTests": 6,
+          "passedTests": 6,
+          "failedTests": 0,
+          "preservationPassed": 1,
+          "preservationFailed": 0,
+          "preservationTotal": 1,
+          "goalPassed": 5,
+          "goalFailed": 0,
+          "goalTotal": 5
+        }
+      },
+      "metrics": {
+        "actorFinishedMs": 170572,
+        "elapsedMs": 170895,
+        "actor": {
+          "modelRequests": 23,
+          "modelRequestsByPurpose": {
+            "interface-native": 23
+          },
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 23,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 57360,
+            "completion": 5691,
+            "total": 241057,
+            "cacheRead": 175238,
+            "cacheCreation": 0,
+            "thoughts": 2768,
+            "reasoning": 0
+          }
+        },
+        "simulator": {
+          "modelRequests": 0,
+          "modelRequestsByPurpose": {},
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 0,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 0,
+            "completion": 0,
+            "total": 0,
+            "cacheRead": 0,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "toolCalls": 42,
+        "failedToolCalls": 0,
+        "codeCalls": 9,
+        "dialogueTurns": 1
+      }
+    },
+    {
+      "cohort": "production-old-new",
+      "runId": "episode-06a906093c89621b4e4d61bc",
+      "taskId": "2a163ab_2",
+      "model": "google-gemini:gemini-4-hydrogen",
+      "arm": "single-loop-code",
+      "seed": 501,
+      "attempt": 1,
+      "completed": true,
+      "failureType": null,
+      "evaluation": {
+        "metrics": {
+          "success": true,
+          "numTests": 6,
+          "passedTests": 6,
+          "failedTests": 0,
+          "preservationPassed": 1,
+          "preservationFailed": 0,
+          "preservationTotal": 1,
+          "goalPassed": 5,
+          "goalFailed": 0,
+          "goalTotal": 5
+        }
+      },
+      "metrics": {
+        "actorFinishedMs": 99632,
+        "elapsedMs": 100051,
+        "actor": {
+          "modelRequests": 16,
+          "modelRequestsByPurpose": {
+            "single-loop": 16
+          },
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 16,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 134026,
+            "completion": 3032,
+            "total": 140876,
+            "cacheRead": 0,
+            "cacheCreation": 0,
+            "thoughts": 3818,
+            "reasoning": 0
+          }
+        },
+        "simulator": {
+          "modelRequests": 0,
+          "modelRequestsByPurpose": {},
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 0,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 0,
+            "completion": 0,
+            "total": 0,
+            "cacheRead": 0,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "toolCalls": 31,
+        "failedToolCalls": 0,
+        "codeCalls": 16,
+        "dialogueTurns": 1
+      }
+    },
+    {
+      "cohort": "production-old-new",
+      "runId": "episode-b52eca89289431d5bea7c00c",
+      "taskId": "2a163ab_2",
+      "model": "google-gemini:gemini-4-hydrogen",
+      "arm": "single-loop-control",
+      "seed": 501,
+      "attempt": 1,
+      "completed": true,
+      "failureType": null,
+      "evaluation": {
+        "metrics": {
+          "success": true,
+          "numTests": 6,
+          "passedTests": 6,
+          "failedTests": 0,
+          "preservationPassed": 1,
+          "preservationFailed": 0,
+          "preservationTotal": 1,
+          "goalPassed": 5,
+          "goalFailed": 0,
+          "goalTotal": 5
+        }
+      },
+      "metrics": {
+        "actorFinishedMs": 132496,
+        "elapsedMs": 132806,
+        "actor": {
+          "modelRequests": 31,
+          "modelRequestsByPurpose": {
+            "single-loop": 31
+          },
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 31,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 277065,
+            "completion": 6243,
+            "total": 292679,
+            "cacheRead": 0,
+            "cacheCreation": 0,
+            "thoughts": 9371,
+            "reasoning": 0
+          }
+        },
+        "simulator": {
+          "modelRequests": 0,
+          "modelRequestsByPurpose": {},
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 0,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 0,
+            "completion": 0,
+            "total": 0,
+            "cacheRead": 0,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "toolCalls": 32,
+        "failedToolCalls": 0,
+        "codeCalls": 31,
+        "dialogueTurns": 1
+      }
+    },
+    {
+      "cohort": "matched-format",
+      "runId": "episode-db015e6854bf55d0724dc5c4",
+      "taskId": "302c169_1",
+      "model": "google-gemini:gemini-4-hydrogen",
+      "arm": "interface-code",
+      "seed": 501,
+      "attempt": 1,
+      "completed": true,
+      "failureType": null,
+      "evaluation": {
+        "metrics": {
+          "success": true,
+          "numTests": 8,
+          "passedTests": 8,
+          "failedTests": 0,
+          "preservationPassed": 1,
+          "preservationFailed": 0,
+          "preservationTotal": 1,
+          "goalPassed": 7,
+          "goalFailed": 0,
+          "goalTotal": 7
+        }
+      },
+      "metrics": {
+        "actorFinishedMs": 46125,
+        "elapsedMs": 46280,
+        "actor": {
+          "modelRequests": 13,
+          "modelRequestsByPurpose": {
+            "interface-code": 13
+          },
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 13,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 29822,
+            "completion": 1363,
+            "total": 65421,
+            "cacheRead": 32791,
+            "cacheCreation": 0,
+            "thoughts": 1445,
+            "reasoning": 0
+          }
+        },
+        "simulator": {
+          "modelRequests": 0,
+          "modelRequestsByPurpose": {},
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 0,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 0,
+            "completion": 0,
+            "total": 0,
+            "cacheRead": 0,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "toolCalls": 17,
+        "failedToolCalls": 0,
+        "codeCalls": 13,
+        "dialogueTurns": 1
+      }
+    },
+    {
+      "cohort": "matched-format",
+      "runId": "episode-2f57ab007e8ada363843cadb",
+      "taskId": "302c169_1",
+      "model": "google-gemini:gemini-4-hydrogen",
+      "arm": "interface-native",
+      "seed": 501,
+      "attempt": 1,
+      "completed": true,
+      "failureType": null,
+      "evaluation": {
+        "metrics": {
+          "success": true,
+          "numTests": 8,
+          "passedTests": 8,
+          "failedTests": 0,
+          "preservationPassed": 1,
+          "preservationFailed": 0,
+          "preservationTotal": 1,
+          "goalPassed": 7,
+          "goalFailed": 0,
+          "goalTotal": 7
+        }
+      },
+      "metrics": {
+        "actorFinishedMs": 58007,
+        "elapsedMs": 58228,
+        "actor": {
+          "modelRequests": 12,
+          "modelRequestsByPurpose": {
+            "interface-native": 12
+          },
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 12,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 25841,
+            "completion": 1530,
+            "total": 57797,
+            "cacheRead": 29257,
+            "cacheCreation": 0,
+            "thoughts": 1169,
+            "reasoning": 0
+          }
+        },
+        "simulator": {
+          "modelRequests": 0,
+          "modelRequestsByPurpose": {},
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 0,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 0,
+            "completion": 0,
+            "total": 0,
+            "cacheRead": 0,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "toolCalls": 16,
+        "failedToolCalls": 0,
+        "codeCalls": 2,
+        "dialogueTurns": 1
+      }
+    },
+    {
+      "cohort": "production-old-new",
+      "runId": "episode-092263d164de40eb1df1cbaf",
+      "taskId": "302c169_1",
+      "model": "google-gemini:gemini-4-hydrogen",
+      "arm": "single-loop-code",
+      "seed": 501,
+      "attempt": 1,
+      "completed": true,
+      "failureType": null,
+      "evaluation": {
+        "metrics": {
+          "success": true,
+          "numTests": 8,
+          "passedTests": 8,
+          "failedTests": 0,
+          "preservationPassed": 1,
+          "preservationFailed": 0,
+          "preservationTotal": 1,
+          "goalPassed": 7,
+          "goalFailed": 0,
+          "goalTotal": 7
+        }
+      },
+      "metrics": {
+        "actorFinishedMs": 46206,
+        "elapsedMs": 46339,
+        "actor": {
+          "modelRequests": 10,
+          "modelRequestsByPurpose": {
+            "single-loop": 10
+          },
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 10,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 54004,
+            "completion": 1195,
+            "total": 58085,
+            "cacheRead": 929,
+            "cacheCreation": 0,
+            "thoughts": 1957,
+            "reasoning": 0
+          }
+        },
+        "simulator": {
+          "modelRequests": 0,
+          "modelRequestsByPurpose": {},
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 0,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 0,
+            "completion": 0,
+            "total": 0,
+            "cacheRead": 0,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "toolCalls": 16,
+        "failedToolCalls": 0,
+        "codeCalls": 10,
+        "dialogueTurns": 1
+      }
+    },
+    {
+      "cohort": "production-old-new",
+      "runId": "episode-fb6bde9d06f96ab9a0748099",
+      "taskId": "302c169_1",
+      "model": "google-gemini:gemini-4-hydrogen",
+      "arm": "single-loop-control",
+      "seed": 501,
+      "attempt": 1,
+      "completed": true,
+      "failureType": null,
+      "evaluation": {
+        "metrics": {
+          "success": true,
+          "numTests": 8,
+          "passedTests": 8,
+          "failedTests": 0,
+          "preservationPassed": 1,
+          "preservationFailed": 0,
+          "preservationTotal": 1,
+          "goalPassed": 7,
+          "goalFailed": 0,
+          "goalTotal": 7
+        }
+      },
+      "metrics": {
+        "actorFinishedMs": 71187,
+        "elapsedMs": 71616,
+        "actor": {
+          "modelRequests": 25,
+          "modelRequestsByPurpose": {
+            "single-loop": 25
+          },
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 25,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 182873,
+            "completion": 2849,
+            "total": 189339,
+            "cacheRead": 579,
+            "cacheCreation": 0,
+            "thoughts": 3038,
+            "reasoning": 0
+          }
+        },
+        "simulator": {
+          "modelRequests": 0,
+          "modelRequestsByPurpose": {},
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 0,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 0,
+            "completion": 0,
+            "total": 0,
+            "cacheRead": 0,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "toolCalls": 16,
+        "failedToolCalls": 0,
+        "codeCalls": 25,
+        "dialogueTurns": 1
+      }
+    },
+    {
+      "cohort": "matched-format",
+      "runId": "episode-bb2e953b33492738f8e45fc6",
+      "taskId": "530b157_2",
+      "model": "google-gemini:gemini-4-hydrogen",
+      "arm": "interface-code",
+      "seed": 501,
+      "attempt": 1,
+      "completed": true,
+      "failureType": null,
+      "evaluation": {
+        "metrics": {
+          "success": true,
+          "numTests": 10,
+          "passedTests": 10,
+          "failedTests": 0,
+          "preservationPassed": 1,
+          "preservationFailed": 0,
+          "preservationTotal": 1,
+          "goalPassed": 9,
+          "goalFailed": 0,
+          "goalTotal": 9
+        }
+      },
+      "metrics": {
+        "actorFinishedMs": 136688,
+        "elapsedMs": 137132,
+        "actor": {
+          "modelRequests": 19,
+          "modelRequestsByPurpose": {
+            "interface-code": 19
+          },
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 19,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 49805,
+            "completion": 2609,
+            "total": 164730,
+            "cacheRead": 108231,
+            "cacheCreation": 0,
+            "thoughts": 4085,
+            "reasoning": 0
+          }
+        },
+        "simulator": {
+          "modelRequests": 0,
+          "modelRequestsByPurpose": {},
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 0,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 0,
+            "completion": 0,
+            "total": 0,
+            "cacheRead": 0,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "toolCalls": 35,
+        "failedToolCalls": 0,
+        "codeCalls": 19,
+        "dialogueTurns": 1
+      }
+    },
+    {
+      "cohort": "matched-format",
+      "runId": "episode-386c5f70cc4f1da74261e873",
+      "taskId": "530b157_2",
+      "model": "google-gemini:gemini-4-hydrogen",
+      "arm": "interface-native",
+      "seed": 501,
+      "attempt": 1,
+      "completed": true,
+      "failureType": null,
+      "evaluation": {
+        "metrics": {
+          "success": true,
+          "numTests": 10,
+          "passedTests": 10,
+          "failedTests": 0,
+          "preservationPassed": 1,
+          "preservationFailed": 0,
+          "preservationTotal": 1,
+          "goalPassed": 9,
+          "goalFailed": 0,
+          "goalTotal": 9
+        }
+      },
+      "metrics": {
+        "actorFinishedMs": 105064,
+        "elapsedMs": 105521,
+        "actor": {
+          "modelRequests": 22,
+          "modelRequestsByPurpose": {
+            "interface-native": 22
+          },
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 22,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 55582,
+            "completion": 3614,
+            "total": 290731,
+            "cacheRead": 227795,
+            "cacheCreation": 0,
+            "thoughts": 3740,
+            "reasoning": 0
+          }
+        },
+        "simulator": {
+          "modelRequests": 0,
+          "modelRequestsByPurpose": {},
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 0,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 0,
+            "completion": 0,
+            "total": 0,
+            "cacheRead": 0,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "toolCalls": 31,
+        "failedToolCalls": 0,
+        "codeCalls": 10,
+        "dialogueTurns": 1
+      }
+    },
+    {
+      "cohort": "production-old-new",
+      "runId": "episode-ad7238fb42cc7600fa598702",
+      "taskId": "530b157_2",
+      "model": "google-gemini:gemini-4-hydrogen",
+      "arm": "single-loop-code",
+      "seed": 501,
+      "attempt": 1,
+      "completed": true,
+      "failureType": null,
+      "evaluation": {
+        "metrics": {
+          "success": true,
+          "numTests": 10,
+          "passedTests": 10,
+          "failedTests": 0,
+          "preservationPassed": 1,
+          "preservationFailed": 0,
+          "preservationTotal": 1,
+          "goalPassed": 9,
+          "goalFailed": 0,
+          "goalTotal": 9
+        }
+      },
+      "metrics": {
+        "actorFinishedMs": 89492,
+        "elapsedMs": 89780,
+        "actor": {
+          "modelRequests": 20,
+          "modelRequestsByPurpose": {
+            "single-loop": 20
+          },
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 20,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 208880,
+            "completion": 3181,
+            "total": 218241,
+            "cacheRead": 0,
+            "cacheCreation": 0,
+            "thoughts": 6180,
+            "reasoning": 0
+          }
+        },
+        "simulator": {
+          "modelRequests": 0,
+          "modelRequestsByPurpose": {},
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 0,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 0,
+            "completion": 0,
+            "total": 0,
+            "cacheRead": 0,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "toolCalls": 36,
+        "failedToolCalls": 0,
+        "codeCalls": 20,
+        "dialogueTurns": 1
+      }
+    },
+    {
+      "cohort": "production-old-new",
+      "runId": "episode-a3fa494a7d66db1346801448",
+      "taskId": "530b157_2",
+      "model": "google-gemini:gemini-4-hydrogen",
+      "arm": "single-loop-control",
+      "seed": 501,
+      "attempt": 1,
+      "completed": false,
+      "failureType": "agent",
+      "evaluation": {
+        "metrics": {
+          "success": false,
+          "numTests": 10,
+          "passedTests": 1,
+          "failedTests": 9,
+          "preservationPassed": 1,
+          "preservationFailed": 0,
+          "preservationTotal": 1,
+          "goalPassed": 0,
+          "goalFailed": 9,
+          "goalTotal": 9
+        }
+      },
+      "metrics": {
+        "actorFinishedMs": 12682,
+        "elapsedMs": 12984,
+        "actor": {
+          "modelRequests": 4,
+          "modelRequestsByPurpose": {
+            "single-loop": 4
+          },
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 4,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 12075,
+            "completion": 232,
+            "total": 13001,
+            "cacheRead": 0,
+            "cacheCreation": 0,
+            "thoughts": 694,
+            "reasoning": 0
+          }
+        },
+        "simulator": {
+          "modelRequests": 0,
+          "modelRequestsByPurpose": {},
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 0,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 0,
+            "completion": 0,
+            "total": 0,
+            "cacheRead": 0,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "toolCalls": 4,
+        "failedToolCalls": 0,
+        "codeCalls": 3,
+        "dialogueTurns": 0
+      }
+    },
+    {
+      "cohort": "matched-format",
+      "runId": "episode-b79a8a971377db297f5913f2",
+      "taskId": "afc0fce_3",
+      "model": "google-gemini:gemini-4-hydrogen",
+      "arm": "interface-code",
+      "seed": 501,
+      "attempt": 1,
+      "completed": true,
+      "failureType": null,
+      "evaluation": {
+        "metrics": {
+          "success": true,
+          "numTests": 9,
+          "passedTests": 9,
+          "failedTests": 0,
+          "preservationPassed": 3,
+          "preservationFailed": 0,
+          "preservationTotal": 3,
+          "goalPassed": 6,
+          "goalFailed": 0,
+          "goalTotal": 6
+        }
+      },
+      "metrics": {
+        "actorFinishedMs": 96264,
+        "elapsedMs": 96833,
+        "actor": {
+          "modelRequests": 18,
+          "modelRequestsByPurpose": {
+            "interface-code": 18
+          },
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 18,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 49276,
+            "completion": 3995,
+            "total": 170642,
+            "cacheRead": 112072,
+            "cacheCreation": 0,
+            "thoughts": 5299,
+            "reasoning": 0
+          }
+        },
+        "simulator": {
+          "modelRequests": 0,
+          "modelRequestsByPurpose": {},
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 0,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 0,
+            "completion": 0,
+            "total": 0,
+            "cacheRead": 0,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "toolCalls": 44,
+        "failedToolCalls": 0,
+        "codeCalls": 18,
+        "dialogueTurns": 1
+      }
+    },
+    {
+      "cohort": "matched-format",
+      "runId": "episode-16e897114ec0bb67ff850964",
+      "taskId": "afc0fce_3",
+      "model": "google-gemini:gemini-4-hydrogen",
+      "arm": "interface-native",
+      "seed": 501,
+      "attempt": 1,
+      "completed": true,
+      "failureType": null,
+      "evaluation": {
+        "metrics": {
+          "success": true,
+          "numTests": 9,
+          "passedTests": 9,
+          "failedTests": 0,
+          "preservationPassed": 3,
+          "preservationFailed": 0,
+          "preservationTotal": 3,
+          "goalPassed": 6,
+          "goalFailed": 0,
+          "goalTotal": 6
+        }
+      },
+      "metrics": {
+        "actorFinishedMs": 214856,
+        "elapsedMs": 215425,
+        "actor": {
+          "modelRequests": 35,
+          "modelRequestsByPurpose": {
+            "interface-native": 35
+          },
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 35,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 152771,
+            "completion": 10587,
+            "total": 722912,
+            "cacheRead": 553244,
+            "cacheCreation": 0,
+            "thoughts": 6310,
+            "reasoning": 0
+          }
+        },
+        "simulator": {
+          "modelRequests": 0,
+          "modelRequestsByPurpose": {},
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 0,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 0,
+            "completion": 0,
+            "total": 0,
+            "cacheRead": 0,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "toolCalls": 70,
+        "failedToolCalls": 0,
+        "codeCalls": 18,
+        "dialogueTurns": 1
+      }
+    },
+    {
+      "cohort": "production-old-new",
+      "runId": "episode-42b050912177c12f3759abe4",
+      "taskId": "afc0fce_3",
+      "model": "google-gemini:gemini-4-hydrogen",
+      "arm": "single-loop-code",
+      "seed": 501,
+      "attempt": 1,
+      "completed": true,
+      "failureType": null,
+      "evaluation": {
+        "metrics": {
+          "success": true,
+          "numTests": 9,
+          "passedTests": 9,
+          "failedTests": 0,
+          "preservationPassed": 3,
+          "preservationFailed": 0,
+          "preservationTotal": 3,
+          "goalPassed": 6,
+          "goalFailed": 0,
+          "goalTotal": 6
+        }
+      },
+      "metrics": {
+        "actorFinishedMs": 187044,
+        "elapsedMs": 187858,
+        "actor": {
+          "modelRequests": 25,
+          "modelRequestsByPurpose": {
+            "single-loop": 25
+          },
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 25,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 388880,
+            "completion": 7360,
+            "total": 410877,
+            "cacheRead": 0,
+            "cacheCreation": 0,
+            "thoughts": 14637,
+            "reasoning": 0
+          }
+        },
+        "simulator": {
+          "modelRequests": 0,
+          "modelRequestsByPurpose": {},
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 0,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 0,
+            "completion": 0,
+            "total": 0,
+            "cacheRead": 0,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "toolCalls": 73,
+        "failedToolCalls": 0,
+        "codeCalls": 25,
+        "dialogueTurns": 1
+      }
+    },
+    {
+      "cohort": "production-old-new",
+      "runId": "episode-ba5f4779e0522e22b222c8a1",
+      "taskId": "afc0fce_3",
+      "model": "google-gemini:gemini-4-hydrogen",
+      "arm": "single-loop-control",
+      "seed": 501,
+      "attempt": 1,
+      "completed": true,
+      "failureType": null,
+      "evaluation": {
+        "metrics": {
+          "success": true,
+          "numTests": 9,
+          "passedTests": 9,
+          "failedTests": 0,
+          "preservationPassed": 3,
+          "preservationFailed": 0,
+          "preservationTotal": 3,
+          "goalPassed": 6,
+          "goalFailed": 0,
+          "goalTotal": 6
+        }
+      },
+      "metrics": {
+        "actorFinishedMs": 297473,
+        "elapsedMs": 297925,
+        "actor": {
+          "modelRequests": 49,
+          "modelRequestsByPurpose": {
+            "single-loop": 49
+          },
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 49,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 646532,
+            "completion": 10557,
+            "total": 683040,
+            "cacheRead": 0,
+            "cacheCreation": 0,
+            "thoughts": 25951,
+            "reasoning": 0
+          }
+        },
+        "simulator": {
+          "modelRequests": 0,
+          "modelRequestsByPurpose": {},
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 0,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 0,
+            "completion": 0,
+            "total": 0,
+            "cacheRead": 0,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "toolCalls": 55,
+        "failedToolCalls": 0,
+        "codeCalls": 49,
+        "dialogueTurns": 1
+      }
+    },
+    {
+      "cohort": "matched-format",
+      "runId": "episode-5965b34c8f6a9612582edf16",
+      "taskId": "ce359b5_2",
+      "model": "google-gemini:gemini-4-hydrogen",
+      "arm": "interface-code",
+      "seed": 501,
+      "attempt": 1,
+      "completed": true,
+      "failureType": null,
+      "evaluation": {
+        "metrics": {
+          "success": true,
+          "numTests": 8,
+          "passedTests": 8,
+          "failedTests": 0,
+          "preservationPassed": 2,
+          "preservationFailed": 0,
+          "preservationTotal": 2,
+          "goalPassed": 6,
+          "goalFailed": 0,
+          "goalTotal": 6
+        }
+      },
+      "metrics": {
+        "actorFinishedMs": 70989,
+        "elapsedMs": 71209,
+        "actor": {
+          "modelRequests": 14,
+          "modelRequestsByPurpose": {
+            "interface-code": 14
+          },
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 14,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 38807,
+            "completion": 3261,
+            "total": 101761,
+            "cacheRead": 57840,
+            "cacheCreation": 0,
+            "thoughts": 1853,
+            "reasoning": 0
+          }
+        },
+        "simulator": {
+          "modelRequests": 0,
+          "modelRequestsByPurpose": {},
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 0,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 0,
+            "completion": 0,
+            "total": 0,
+            "cacheRead": 0,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "toolCalls": 124,
+        "failedToolCalls": 0,
+        "codeCalls": 14,
+        "dialogueTurns": 1
+      }
+    },
+    {
+      "cohort": "matched-format",
+      "runId": "episode-36fe70c12bddafeb6d1c5bee",
+      "taskId": "ce359b5_2",
+      "model": "google-gemini:gemini-4-hydrogen",
+      "arm": "interface-native",
+      "seed": 501,
+      "attempt": 1,
+      "completed": true,
+      "failureType": null,
+      "evaluation": {
+        "metrics": {
+          "success": true,
+          "numTests": 8,
+          "passedTests": 8,
+          "failedTests": 0,
+          "preservationPassed": 2,
+          "preservationFailed": 0,
+          "preservationTotal": 2,
+          "goalPassed": 6,
+          "goalFailed": 0,
+          "goalTotal": 6
+        }
+      },
+      "metrics": {
+        "actorFinishedMs": 170060,
+        "elapsedMs": 170239,
+        "actor": {
+          "modelRequests": 24,
+          "modelRequestsByPurpose": {
+            "interface-native": 24
+          },
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 24,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 59550,
+            "completion": 11718,
+            "total": 407539,
+            "cacheRead": 332337,
+            "cacheCreation": 0,
+            "thoughts": 3934,
+            "reasoning": 0
+          }
+        },
+        "simulator": {
+          "modelRequests": 0,
+          "modelRequestsByPurpose": {},
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 0,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 0,
+            "completion": 0,
+            "total": 0,
+            "cacheRead": 0,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "toolCalls": 124,
+        "failedToolCalls": 0,
+        "codeCalls": 12,
+        "dialogueTurns": 1
+      }
+    },
+    {
+      "cohort": "production-old-new",
+      "runId": "episode-108a5769127557085d90e03a",
+      "taskId": "ce359b5_2",
+      "model": "google-gemini:gemini-4-hydrogen",
+      "arm": "single-loop-code",
+      "seed": 501,
+      "attempt": 1,
+      "completed": true,
+      "failureType": null,
+      "evaluation": {
+        "metrics": {
+          "success": true,
+          "numTests": 8,
+          "passedTests": 8,
+          "failedTests": 0,
+          "preservationPassed": 2,
+          "preservationFailed": 0,
+          "preservationTotal": 2,
+          "goalPassed": 6,
+          "goalFailed": 0,
+          "goalTotal": 6
+        }
+      },
+      "metrics": {
+        "actorFinishedMs": 79397,
+        "elapsedMs": 79729,
+        "actor": {
+          "modelRequests": 15,
+          "modelRequestsByPurpose": {
+            "single-loop": 15
+          },
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 15,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 130896,
+            "completion": 2854,
+            "total": 136651,
+            "cacheRead": 0,
+            "cacheCreation": 0,
+            "thoughts": 2901,
+            "reasoning": 0
+          }
+        },
+        "simulator": {
+          "modelRequests": 0,
+          "modelRequestsByPurpose": {},
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 0,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 0,
+            "completion": 0,
+            "total": 0,
+            "cacheRead": 0,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "toolCalls": 122,
+        "failedToolCalls": 0,
+        "codeCalls": 15,
+        "dialogueTurns": 1
+      }
+    },
+    {
+      "cohort": "production-old-new",
+      "runId": "episode-baeeeb4110bca2f7b1b6a118",
+      "taskId": "ce359b5_2",
+      "model": "google-gemini:gemini-4-hydrogen",
+      "arm": "single-loop-control",
+      "seed": 501,
+      "attempt": 1,
+      "completed": true,
+      "failureType": null,
+      "evaluation": {
+        "metrics": {
+          "success": true,
+          "numTests": 8,
+          "passedTests": 8,
+          "failedTests": 0,
+          "preservationPassed": 2,
+          "preservationFailed": 0,
+          "preservationTotal": 2,
+          "goalPassed": 6,
+          "goalFailed": 0,
+          "goalTotal": 6
+        }
+      },
+      "metrics": {
+        "actorFinishedMs": 107005,
+        "elapsedMs": 107227,
+        "actor": {
+          "modelRequests": 26,
+          "modelRequestsByPurpose": {
+            "single-loop": 26
+          },
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 26,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 213517,
+            "completion": 5495,
+            "total": 226053,
+            "cacheRead": 0,
+            "cacheCreation": 0,
+            "thoughts": 7041,
+            "reasoning": 0
+          }
+        },
+        "simulator": {
+          "modelRequests": 0,
+          "modelRequestsByPurpose": {},
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 0,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 0,
+            "completion": 0,
+            "total": 0,
+            "cacheRead": 0,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "toolCalls": 144,
+        "failedToolCalls": 0,
+        "codeCalls": 26,
+        "dialogueTurns": 1
+      }
+    },
+    {
+      "cohort": "matched-format",
+      "runId": "episode-7c76bbbb7dc1d98525c2993e",
+      "taskId": "d4e9306_2",
+      "model": "google-gemini:gemini-4-hydrogen",
+      "arm": "interface-code",
+      "seed": 501,
+      "attempt": 1,
+      "completed": true,
+      "failureType": null,
+      "evaluation": {
+        "metrics": {
+          "success": true,
+          "numTests": 6,
+          "passedTests": 6,
+          "failedTests": 0,
+          "preservationPassed": 1,
+          "preservationFailed": 0,
+          "preservationTotal": 1,
+          "goalPassed": 5,
+          "goalFailed": 0,
+          "goalTotal": 5
+        }
+      },
+      "metrics": {
+        "actorFinishedMs": 93460,
+        "elapsedMs": 93707,
+        "actor": {
+          "modelRequests": 16,
+          "modelRequestsByPurpose": {
+            "interface-code": 16
+          },
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 16,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 37088,
+            "completion": 2084,
+            "total": 99608,
+            "cacheRead": 57193,
+            "cacheCreation": 0,
+            "thoughts": 3243,
+            "reasoning": 0
+          }
+        },
+        "simulator": {
+          "modelRequests": 0,
+          "modelRequestsByPurpose": {},
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 0,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 0,
+            "completion": 0,
+            "total": 0,
+            "cacheRead": 0,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "toolCalls": 48,
+        "failedToolCalls": 0,
+        "codeCalls": 16,
+        "dialogueTurns": 1
+      }
+    },
+    {
+      "cohort": "matched-format",
+      "runId": "episode-ddd7da85515324787e917329",
+      "taskId": "d4e9306_2",
+      "model": "google-gemini:gemini-4-hydrogen",
+      "arm": "interface-native",
+      "seed": 501,
+      "attempt": 1,
+      "completed": true,
+      "failureType": null,
+      "evaluation": {
+        "metrics": {
+          "success": true,
+          "numTests": 6,
+          "passedTests": 6,
+          "failedTests": 0,
+          "preservationPassed": 1,
+          "preservationFailed": 0,
+          "preservationTotal": 1,
+          "goalPassed": 5,
+          "goalFailed": 0,
+          "goalTotal": 5
+        }
+      },
+      "metrics": {
+        "actorFinishedMs": 99678,
+        "elapsedMs": 99886,
+        "actor": {
+          "modelRequests": 20,
+          "modelRequestsByPurpose": {
+            "interface-native": 20
+          },
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 20,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 49342,
+            "completion": 5484,
+            "total": 207335,
+            "cacheRead": 149641,
+            "cacheCreation": 0,
+            "thoughts": 2868,
+            "reasoning": 0
+          }
+        },
+        "simulator": {
+          "modelRequests": 0,
+          "modelRequestsByPurpose": {},
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 0,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 0,
+            "completion": 0,
+            "total": 0,
+            "cacheRead": 0,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "toolCalls": 45,
+        "failedToolCalls": 0,
+        "codeCalls": 8,
+        "dialogueTurns": 1
+      }
+    },
+    {
+      "cohort": "production-old-new",
+      "runId": "episode-5704b9e9b4f496486009f4ec",
+      "taskId": "d4e9306_2",
+      "model": "google-gemini:gemini-4-hydrogen",
+      "arm": "single-loop-code",
+      "seed": 501,
+      "attempt": 1,
+      "completed": true,
+      "failureType": null,
+      "evaluation": {
+        "metrics": {
+          "success": true,
+          "numTests": 6,
+          "passedTests": 6,
+          "failedTests": 0,
+          "preservationPassed": 1,
+          "preservationFailed": 0,
+          "preservationTotal": 1,
+          "goalPassed": 5,
+          "goalFailed": 0,
+          "goalTotal": 5
+        }
+      },
+      "metrics": {
+        "actorFinishedMs": 101693,
+        "elapsedMs": 101857,
+        "actor": {
+          "modelRequests": 12,
+          "modelRequestsByPurpose": {
+            "single-loop": 12
+          },
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 12,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 76766,
+            "completion": 1924,
+            "total": 82506,
+            "cacheRead": 0,
+            "cacheCreation": 0,
+            "thoughts": 3816,
+            "reasoning": 0
+          }
+        },
+        "simulator": {
+          "modelRequests": 0,
+          "modelRequestsByPurpose": {},
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 0,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 0,
+            "completion": 0,
+            "total": 0,
+            "cacheRead": 0,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "toolCalls": 37,
+        "failedToolCalls": 0,
+        "codeCalls": 12,
+        "dialogueTurns": 1
+      }
+    },
+    {
+      "cohort": "production-old-new",
+      "runId": "episode-93cde73132853ca857db0f5d",
+      "taskId": "d4e9306_2",
+      "model": "google-gemini:gemini-4-hydrogen",
+      "arm": "single-loop-control",
+      "seed": 501,
+      "attempt": 1,
+      "completed": false,
+      "failureType": "budget",
+      "evaluation": {
+        "metrics": {
+          "success": false,
+          "numTests": 6,
+          "passedTests": 5,
+          "failedTests": 1,
+          "preservationPassed": 1,
+          "preservationFailed": 0,
+          "preservationTotal": 1,
+          "goalPassed": 4,
+          "goalFailed": 1,
+          "goalTotal": 5
+        }
+      },
+      "metrics": {
+        "actorFinishedMs": 326717,
+        "elapsedMs": 326855,
+        "actor": {
+          "modelRequests": 64,
+          "modelRequestsByPurpose": {
+            "single-loop": 64
+          },
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 64,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 986919,
+            "completion": 17013,
+            "total": 1052564,
+            "cacheRead": 27548,
+            "cacheCreation": 0,
+            "thoughts": 21084,
+            "reasoning": 0
+          }
+        },
+        "simulator": {
+          "modelRequests": 0,
+          "modelRequestsByPurpose": {},
+          "usageMissingRequests": 0,
+          "usageIncompleteRequests": 0,
+          "usageUnknownRequests": 0,
+          "unresolvedModelRequests": 0,
+          "unresolvedRequestIndices": [],
+          "settledRequests": 0,
+          "cancellationRequested": 0,
+          "tokens": {
+            "prompt": 0,
+            "completion": 0,
+            "total": 0,
+            "cacheRead": 0,
+            "cacheCreation": 0,
+            "thoughts": 0,
+            "reasoning": 0
+          }
+        },
+        "toolCalls": 153,
+        "failedToolCalls": 0,
+        "codeCalls": 64,
+        "dialogueTurns": 0
+      }
+    }
+  ],
+  "diagnosticRawCode": [
+    {
+      "model": "google-gemini:gemini-3.5-flash-lite",
+      "episodes": 6,
+      "successes": 0,
+      "providerFailures": 1
+    },
+    {
+      "model": "google-gemini:gemini-4-hydrogen",
+      "episodes": 6,
+      "successes": 0,
+      "providerFailures": 6
+    }
+  ]
+}

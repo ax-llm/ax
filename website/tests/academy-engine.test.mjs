@@ -118,9 +118,7 @@ test('every supported language generates a native, complete Academy', async () =
     const firstLesson = pages.find((page) =>
       page.relPath.includes('/topics/programs-not-prompts/')
     );
-    assert.ok(
-      firstLesson.page.body.includes(`\"language\":\"${language.id}\"`)
-    );
+    assert.ok(firstLesson.page.body.includes(`"language":"${language.id}"`));
     if (language.id !== 'typescript') {
       assert.ok(!firstLesson.page.body.includes('const classify ='));
     }
@@ -142,11 +140,10 @@ test('every supported language generates a native, complete Academy', async () =
     );
     assert.ok(dashboard.includes('~6 hours · saved in this browser'));
     assert.ok(dashboard.includes('academy-api-chip">ax()'));
-    assert.equal((dashboard.match(/<details/g) ?? []).length, 11);
+    assert.doesNotMatch(dashboard, /<details\b/);
     assert.equal(
-      (dashboard.match(/<details class="academy-unit"[^>]* open/g) ?? [])
-        .length,
-      1
+      (dashboard.match(/<section class="academy-unit"/g) ?? []).length,
+      11
     );
     const diagnostic = pages.find((page) =>
       page.relPath.includes('/academy/diagnostic/')

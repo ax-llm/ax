@@ -1,10 +1,16 @@
+import {
+  AxExecutionDeniedError,
+  axCheckExecution,
+} from '../ai/executionGuard.js';
 import type {
   AxAgentCompletionProtocol,
   AxAIService,
   AxFunction,
   AxFunctionJSONSchema,
 } from '../ai/types.js';
+import { axMergeUsageContexts } from '../ai/usage.js';
 import type { AxGen } from '../dsp/generate.js';
+import { axGlobals } from '../dsp/globals.js';
 import {
   type AxOptimizableComponent,
   axOptimizableValidators,
@@ -164,6 +170,7 @@ export class ActorAgentRLM<
   private rlmConfig!: AxRLMConfig;
   private runtime!: AxCodeRuntime;
   private executorDescription?: string;
+  private playbookAddendum?: string;
   /**
    * Stage-owned optimizable instruction, rendered at the top of the actor
    * definition. This is the live backing for the stage's `::instruction`
@@ -175,9 +182,8 @@ export class ActorAgentRLM<
   /**
    * Standing instruction addenda appended after `executorDescription` in the
    * actor definition (set via `agent.addActorInstruction(...)`). A separate
-   * additive channel so manual standing rules and the playbook apply-hook
-   * (which recomposes `executorDescription` from a captured base) never
-   * clobber each other. Process-local: not serialized into `AxAgentState`.
+   * additive channel alongside the stage description and playbook.
+   * Process-local: not serialized into `AxAgentState`.
    */
   private instructionAddenda?: string[];
   private executorModelPolicy?: AxResolvedExecutorModelPolicy;
@@ -276,6 +282,13 @@ export class ActorAgentRLM<
       description:
         'High-level instruction rendered at the top of the actor definition. Use for strategy and standing rules; survives actor rebuilds.',
     });
+    out.push({
+      key: `${this.actorProgram.getId()}::description`,
+      kind: 'description',
+      current: this.executorDescription ?? '',
+      description:
+        'Stage-specific guidance added to the actor prompt. Use for task and role guidance.',
+    });
 
     const actorTplId = this._actorTemplateId();
     const current =
@@ -331,20 +344,30 @@ export class ActorAgentRLM<
     const tplPrefix = `${id}::actor-tpl:`;
     const primPrefix = `${id}::primitive:`;
     const instructionKey = `${id}::instruction`;
+    const actorId = this.actorProgram.getId();
+    const actorInstructionKey = `${actorId}::instruction`;
+    const descriptionKey = `${actorId}::description`;
+    const instruction = updates[actorInstructionKey] ?? updates[instructionKey];
+    const description = updates[descriptionKey];
     let changed = false;
+
+    if (typeof instruction === 'string') {
+      const next = instruction.trim() || undefined;
+      if (next !== this.stageInstruction) {
+        this.stageInstruction = next;
+        changed = true;
+      }
+    }
+    if (typeof description === 'string') {
+      const next = description.trim() || undefined;
+      if (next !== this.executorDescription) {
+        this.executorDescription = next;
+        changed = true;
+      }
+    }
 
     for (const [key, value] of Object.entries(updates)) {
       if (typeof value !== 'string') continue;
-
-      if (key === instructionKey) {
-        const trimmed = value.trim();
-        const next = trimmed.length > 0 ? trimmed : undefined;
-        if (next !== this.stageInstruction) {
-          this.stageInstruction = next;
-          changed = true;
-        }
-        continue;
-      }
 
       if (key.startsWith(tplPrefix)) {
         const tplId = key.slice(tplPrefix.length) as TemplateId;
@@ -385,6 +408,7 @@ export class ActorAgentRLM<
   }
 
   private shouldBubbleUserError(err: unknown): boolean {
+    if (err instanceof AxExecutionDeniedError) return true;
     if (!this.bubbleErrors || this.bubbleErrors.length === 0) return false;
     return this.bubbleErrors.some((ErrorClass) => err instanceof ErrorClass);
   }
@@ -609,27 +633,14 @@ export class ActorAgentRLM<
     }
   }
 
-  public getOptimizableComponents(): readonly any[] {
-    const out: any[] = [];
-    // The inner split programs are recreated by `_buildSplitPrograms()`, so
-    // instruction values set on them are silently wiped and never render in
-    // the actor loop — drop those dead knobs and expose the stage-owned
-    // `::instruction` component (in `_localOptimizableComponents`) instead.
-    const isSplitProgramInstruction = (c: any) =>
-      c?.kind === 'instruction' &&
-      (c?.key === `${this.program?.getId()}::instruction` ||
-        c?.key === `${this.actorProgram?.getId()}::instruction`);
+  public getOptimizableComponents(): readonly AxOptimizableComponent[] {
+    const out: AxOptimizableComponent[] = [];
+    const ownPromptKeys = this._stagePromptComponentKeys();
     if (this.program)
       out.push(
         ...this.program
           .getOptimizableComponents()
-          .filter((c: any) => !isSplitProgramInstruction(c))
-      );
-    if (this.actorProgram)
-      out.push(
-        ...this.actorProgram
-          .getOptimizableComponents()
-          .filter((c: any) => !isSplitProgramInstruction(c))
+          .filter((component) => !ownPromptKeys.has(component.key))
       );
     if (this.agents) {
       for (const a of this.agents) {
@@ -644,18 +655,30 @@ export class ActorAgentRLM<
   public applyOptimizedComponents(
     updates: Readonly<Record<string, string>>
   ): void {
-    if (this.program) this.program.applyOptimizedComponents(updates);
-    if (this.actorProgram) this.actorProgram.applyOptimizedComponents(updates);
+    const ownPromptKeys = this._stagePromptComponentKeys();
+    const delegated = Object.fromEntries(
+      Object.entries(updates).filter(([key]) => !ownPromptKeys.has(key))
+    );
+    this.program.applyOptimizedComponents(delegated);
     if (this.agents) {
       for (const a of this.agents) {
         const fn = (a as any).applyOptimizedComponents;
-        if (typeof fn === 'function') fn.call(a, updates);
+        if (typeof fn === 'function') fn.call(a, delegated);
       }
     }
     const ownChanged = this._applyLocalOptimizedComponents(updates);
     if (ownChanged) {
       this._buildSplitPrograms();
     }
+  }
+
+  private _stagePromptComponentKeys(): ReadonlySet<string> {
+    const actorId = this.actorProgram.getId();
+    return new Set([
+      `${this.getId()}::instruction`,
+      `${actorId}::instruction`,
+      `${actorId}::description`,
+    ]);
   }
 
   // ----- Actor loop -----
@@ -777,6 +800,22 @@ export class ActorAgentRLM<
     guidanceLog: string | undefined;
     actionLog: string;
   }> {
+    const usageContext = axMergeUsageContexts(
+      this.options?.usageContext,
+      options?.usageContext
+    );
+    if (axGlobals.beforeExecution) {
+      await axCheckExecution({
+        operation: 'agent',
+        programId: this.getId(),
+        context: axMergeUsageContexts(
+          (this.ai ?? parentAi).getOptions().usageContext,
+          usageContext
+        ),
+        executionPath: options?.executionPath,
+        streaming: false,
+      });
+    }
     const { mergeAbortSignals } = await import('../util/abort.js');
     const abortController = new AbortController();
     if (this._stopRequested) {
@@ -792,7 +831,7 @@ export class ActorAgentRLM<
       return await this._runActorLoop(
         parentAi,
         values,
-        options,
+        usageContext ? { ...options, usageContext } : options,
         effectiveAbortSignal
       );
     } finally {
@@ -835,8 +874,9 @@ export class ActorAgentRLM<
     getCurrentMemories?: () => readonly import('./agentInternal/memoriesTypes.js').AxAgentMemoryResult[],
     runOptions?: Pick<
       import('../ai/types.js').AxAIServiceOptions,
-      'control' | 'executionPath'
-    >
+      'control' | 'executionPath' | 'usageContext'
+    >,
+    observations?: import('./agentInternal/turnObservations.js').TurnObservations
   ): Record<string, unknown> {
     return buildRuntimeGlobals(
       this,
@@ -852,7 +892,8 @@ export class ActorAgentRLM<
       onUsed,
       onFunctionCall,
       getCurrentMemories,
-      runOptions
+      runOptions,
+      observations
     );
   }
 

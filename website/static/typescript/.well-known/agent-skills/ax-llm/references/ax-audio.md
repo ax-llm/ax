@@ -25,16 +25,13 @@ const llm = ai({ name: 'openai', apiKey: process.env.OPENAI_APIKEY! });
 
 const transcript = await llm.transcribe({
   audio: { data: base64Wav, format: 'wav' },
-  model: 'gpt-4o-mini-transcribe',
   language: 'en',
   prompt: 'Product support call',
 });
 
 const speech = await llm.speak({
   text: transcript.text,
-  model: 'gpt-4o-mini-tts',
   voice: 'alloy',
-  format: 'mp3',
 });
 
 console.log(transcript.text);
@@ -44,13 +41,21 @@ console.log(speech.transcript);
 
 Providers without the requested batch audio capability throw `AxMediaNotSupportedError`.
 
-OpenAI's `speak()` defaults to `gpt-4o-mini-tts` with the `alloy` voice and `mp3`.
-`format: 'pcm'` (or `'pcm16'`) asks OpenAI for its `pcm` output, 16-bit PCM at
-24 kHz. Mistral's `speak()` defaults to `voxtral-mini-tts-2603` and sends the
-voice as `voice_id`.
+TypeScript's OpenAI `speak()` uses `gpt-realtime-2.1-mini` with the `alloy`
+voice and returns mono 24 kHz WAV by default. Use `format: 'pcm16'` (or
+`'pcm'`) for raw samples. The Realtime path takes a WebSocket constructor with
+header support. Pass `options.webSocket` if the runtime does not supply one.
+When you request MP3, AAC, FLAC, Opus, or the `fable`, `nova`, or `onyx` voices
+without a model override, Ax uses `gpt-audio-1.5` through Chat Completions.
+Generated SDKs use that HTTP path
+with MP3 by default. Explicit legacy TTS models use `/audio/speech` until
+their January 6, 2027 shutdown. Realtime supports speed values from 0.25 to
+1.5. The Chat Completions path passes speech speed as a model instruction.
 
-OpenAI also offers `gpt-transcribe` (`AxAIOpenAIModel.GPTTranscribe`), billed
-per minute of audio; it accepts `responseFormat: 'json'` or `'text'` only.
+OpenAI `transcribe()` defaults to `gpt-transcribe`
+(`AxAIOpenAIModel.GPTTranscribe`). Use `responseFormat: 'json'` or `'text'`.
+Mistral's `speak()` defaults to `voxtral-mini-tts-2603` and sends the voice as
+`voice_id`.
 
 ### Gemini Batch Audio
 
@@ -135,7 +140,7 @@ const result = await voiceAgent.forward(
   },
   {
     speech: {
-      transcribe: { model: 'gpt-4o-mini-transcribe' },
+      transcribe: { model: 'gpt-transcribe' },
       speak: { voice: 'alloy', format: 'mp3' },
     },
   }

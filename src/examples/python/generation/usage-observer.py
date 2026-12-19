@@ -1,7 +1,7 @@
 # ax-example:start
 # title: Centralized Usage Observer
 # group: generation
-# description: Attributes every completed model call to a tenant, user, and request from one global observer.
+# description: Applies one execution policy and attributes completed model calls to a tenant, user, and request.
 # provider: openai
 # env: OPENAI_API_KEY, OPENAI_APIKEY
 # level: intermediate
@@ -11,13 +11,14 @@ import json
 import os
 import uuid
 
-from axllm import ai, set_usage_observer
+from axllm import ai, set_before_execution, set_usage_observer
 
 
 api_key = os.getenv("OPENAI_API_KEY") or os.getenv("OPENAI_APIKEY")
 if not api_key:
     raise SystemExit("Set OPENAI_API_KEY or OPENAI_APIKEY to run this example.")
 
+set_before_execution(lambda event: event["context"].get("userId") != "suspended-user")
 events = []
 set_usage_observer(events.append)
 client = ai(
@@ -38,4 +39,5 @@ try:
     )
     print(json.dumps(events, indent=2, sort_keys=True))
 finally:
+    set_before_execution(None)
     set_usage_observer(None)

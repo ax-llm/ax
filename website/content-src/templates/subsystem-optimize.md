@@ -62,6 +62,12 @@ For Rust, use `optimize_with_client(&mut program, Rc<RefCell<Client>>, examples,
 
 ### Agent
 
+In TypeScript, an actor optimization can tune the distiller and executor
+independently. Saved component maps use `ctx.root.actor::instruction` and
+`ctx.root.actor::description` for the distiller, and `task.root.actor::instruction`
+and `task.root.actor::description` for the executor. The description contributes
+stage-specific guidance alongside the runtime template.
+
 {{optimizeAgentExample}}
 
 ### Artifact

@@ -8,7 +8,10 @@ const makeModelUsage = () => ({
   tokens: { promptTokens: 10, completionTokens: 5, totalTokens: 15 },
 });
 
-function scriptedAI(capture: { executorSystemPrompts: string[] }) {
+function scriptedAI(capture: {
+  executorSystemPrompts: string[];
+  distillerSystemPrompts?: string[];
+}) {
   return new AxMockAIService({
     features: { functions: false, streaming: false },
     chatResponse: async (req) => {
@@ -18,6 +21,7 @@ function scriptedAI(capture: { executorSystemPrompts: string[] }) {
         modelUsage: makeModelUsage() as any,
       });
       if (systemPrompt.includes('You (`distiller`)')) {
+        capture.distillerSystemPrompts?.push(systemPrompt);
         return reply('Javascript Code: await final("Answer the question", {})');
       }
       if (systemPrompt.includes('You (`executor`)')) {
@@ -92,6 +96,57 @@ describe('agent stage instruction component', () => {
     ).toBe(true);
   });
 
+  it('applies scoped edits to distinct live actor prompts and keeps the runtime templates', async () => {
+    const capture = {
+      distillerSystemPrompts: [] as string[],
+      executorSystemPrompts: [] as string[],
+    };
+    const ai = scriptedAI(capture);
+    const ag = agent('question:string -> answer:string', {
+      ai,
+      directResponse: 'off',
+      contextOptions: { description: 'ORIGINAL_DISTILLER_GUIDANCE' },
+      executorOptions: { description: 'ORIGINAL_EXECUTOR_GUIDANCE' },
+    });
+    const components = ag.getOptimizableComponents();
+    expect(new Set(components.map((entry) => entry.key)).size).toBe(
+      components.length
+    );
+    expect(
+      components.find((entry) => entry.key === 'ctx.root.actor::description')
+        ?.current
+    ).toBe('ORIGINAL_DISTILLER_GUIDANCE');
+    expect(
+      components.find((entry) => entry.key === 'task.root.actor::description')
+        ?.current
+    ).toBe('ORIGINAL_EXECUTOR_GUIDANCE');
+
+    ag.applyOptimizedComponents({
+      'root.actor::instruction': 'LEGACY_SHARED_INSTRUCTION',
+      'ctx.root.actor::description': 'NEW_DISTILLER_GUIDANCE',
+      'task.root.actor::description': 'NEW_EXECUTOR_GUIDANCE',
+    });
+    const executorTarget = (ag as any)
+      ._listOptimizationTargetDescriptors()
+      .find((entry: { id: string }) => entry.id === 'task.root.actor');
+    executorTarget.program.setInstruction('NEW_EXECUTOR_INSTRUCTION');
+
+    await ag.forward(ai, { question: 'q' });
+    const distiller = capture.distillerSystemPrompts.join('\n');
+    const executor = capture.executorSystemPrompts.join('\n');
+    expect(distiller).toContain('LEGACY_SHARED_INSTRUCTION');
+    expect(distiller).toContain('NEW_DISTILLER_GUIDANCE');
+    expect(distiller).not.toContain('NEW_EXECUTOR_');
+    expect(distiller).not.toContain('ORIGINAL_DISTILLER_GUIDANCE');
+    expect(distiller).toContain('### Output Contract');
+    expect(executor).toContain('NEW_EXECUTOR_INSTRUCTION');
+    expect(executor).toContain('NEW_EXECUTOR_GUIDANCE');
+    expect(executor).not.toContain('LEGACY_SHARED_INSTRUCTION');
+    expect(executor).not.toContain('NEW_DISTILLER_GUIDANCE');
+    expect(executor).not.toContain('ORIGINAL_EXECUTOR_GUIDANCE');
+    expect(executor).toContain('### Output Contract');
+  });
+
   it('clears with an empty value and composes alongside playbook injection', () => {
     const capture = { executorSystemPrompts: [] as string[] };
     const ag = agent('question:string -> answer:string', {
@@ -131,8 +186,12 @@ describe('agent stage instruction component', () => {
     expect(prompt).toContain('MARKER_A');
     expect(prompt).toContain('MARKER_PB');
 
+    ag.applyOptimizedComponents({
+      'task.root.actor::description': 'MARKER_DESCRIPTION',
+    });
     stage.setInstruction('   ');
     expect(actorPrompt(ag)).not.toContain('MARKER_A');
     expect(actorPrompt(ag)).toContain('MARKER_PB');
+    expect(actorPrompt(ag)).toContain('MARKER_DESCRIPTION');
   });
 });

@@ -2,13 +2,14 @@
 (() => {
   for (const story of document.querySelectorAll('[data-story]')) {
     const buttons = [...story.querySelectorAll('[data-choice]')];
-    const stages = story.querySelectorAll('[data-stage]');
+    const stages = story.querySelectorAll('[data-stage], [data-case-code]');
     const select = (button) => {
       for (const choice of buttons) {
         choice.setAttribute('aria-pressed', String(choice === button));
       }
       for (const stage of stages) {
-        stage.hidden = stage.dataset.stage !== button.dataset.choice;
+        const index = stage.dataset.stage ?? stage.dataset.caseCode;
+        stage.hidden = index !== button.dataset.choice;
       }
     };
     for (const [i, button] of buttons.entries()) {
@@ -32,18 +33,36 @@
     window.addEventListener('hashchange', showLinkedCase);
   }
 
+  const replay = document.querySelector('[data-replay]');
+  if (replay) {
+    const showPolicy = () => {
+      const index = replay.querySelector('input:checked').value;
+      for (const panel of replay.querySelectorAll('[data-policy]')) {
+        panel.hidden = panel.dataset.policy !== index;
+      }
+    };
+    replay.addEventListener('change', showPolicy);
+    showPolicy();
+  }
+
+  const literal = document.querySelector(
+    '#example-code [data-example-literal]'
+  );
   const evidence = document.querySelector('[data-evidence]');
   if (evidence) {
     const cutoff = evidence.querySelector('input');
     const score = Number(evidence.querySelector('[data-score]').textContent);
     const update = () => {
-      const value = cutoff.valueAsNumber / 100;
-      evidence.querySelector('output').value = value.toFixed(2);
-      cutoff.setAttribute('aria-valuetext', value.toFixed(2));
-      evidence.querySelector('[data-example-literal]').textContent =
-        value.toFixed(2);
-      evidence.querySelector('[data-verdict]').textContent =
-        value <= score ? 'Flag damage' : 'Request review';
+      const value = cutoff.valueAsNumber;
+      const flag = score >= value;
+      evidence.querySelector('output').value = `${value}%`;
+      cutoff.setAttribute('aria-valuetext', `${value}%`);
+      literal.textContent = (value / 100).toFixed(2);
+      evidence.querySelector('[data-verdict]').textContent = flag
+        ? 'Flag damage'
+        : 'Send to a person';
+      evidence.querySelector('[data-reason]').textContent =
+        `${score}% ${flag ? 'meets' : 'is below'} your ${value}% cutoff.`;
     };
     cutoff.addEventListener('input', update);
     update();
@@ -136,27 +155,23 @@
 
   const exercise = document.querySelector('[data-eval]');
   if (!exercise) return;
-  const rule = exercise.querySelector('[data-rule]');
   const rows = exercise.querySelectorAll('[data-day]');
   function score() {
-    const instruction = document.querySelector('[data-example-literal]');
-    if (instruction) instruction.textContent = rule.selectedOptions[0].text;
+    const rule = exercise.querySelector('[data-rule]:checked');
+    if (literal) literal.textContent = rule.labels[0].textContent.trim();
     let correct = 0;
     for (const row of rows) {
       const meetsDeadline = Number(row.dataset.day) < 5;
       const offer = rule.value === 'first' || meetsDeadline;
       const passed = offer === meetsDeadline;
-      row.cells[1].textContent = offer
-        ? `Offer ${row.cells[0].textContent}`
-        : 'Decline';
-      row.cells[2].textContent = passed ? 'Pass' : 'Miss';
+      row.cells[1].textContent = offer ? 'Offer' : 'Decline';
+      row.cells[2].textContent = passed ? 'Pass' : 'Too late';
       row.dataset.passed = String(passed);
       if (passed) correct++;
     }
     exercise.querySelector('output').textContent =
       `${correct} of ${rows.length} correct`;
   }
-  rule.addEventListener('change', score);
+  exercise.addEventListener('change', score);
   score();
-  exercise.hidden = false;
 })();

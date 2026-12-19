@@ -1,0 +1,22 @@
+{
+  "expected_output": {
+    "functions": true,
+    "has_show_thoughts": true,
+    "has_thinking_budget": true,
+    "media": {
+      "audio": {
+        "supported": true
+      },
+      "images": {
+        "supported": true
+      }
+    },
+    "service_tiers": ["standard", "priority"],
+    "structured_outputs": true,
+    "thinking": true
+  },
+  "kind": "ai_provider_features",
+  "model": "gpt-6.3-astra",
+  "name": "openai-gpt-6-3-astra-current-features",
+  "provider": "openai"
+}

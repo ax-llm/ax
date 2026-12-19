@@ -271,7 +271,7 @@ public class OpenAICompatibleClient extends AxBaseAI implements AxChatSession.Pr
     }
     Object modelName = request.getOrDefault("model", payload.getOrDefault("model", model));
     Object raw = contextCacheChat(request, options, payload, modelName);
-    if (raw == null) raw = requestJsonRetried(operationPath("chat", modelName), payload, operationMethod("chat"), "openai-responses".equals(descriptor.get("transport")) ? "responses" : "chat", activeCancellation(), options);
+    if (raw == null) raw = requestJsonRetried(chatOperationPath("chat", modelName, payload), payload, operationMethod("chat"), "openai-responses".equals(descriptor.get("transport")) ? "responses" : "chat", activeCancellation(), options);
     return Core.asMap(Core.provider_normalize_chat_response(profile, raw, name, modelName, profile.equals("google-gemini-decisions") ? Core.google_decisions_response_context(payload, options, request) : profile.equals("openai-decisions") ? Core.decisions_response_context(payload, options, request) : profile.equals("typesafe") ? Core.typesafe_response_context(payload, options, request) : Core.provider_response_context(payload, request.getOrDefault("model_config", Map.of()), options)));
   }
 
@@ -300,7 +300,7 @@ public class OpenAICompatibleClient extends AxBaseAI implements AxChatSession.Pr
     if (!explicit.isBlank()) {
       Map<String,Object> cached = new LinkedHashMap<>(payload);
       cached.put("cachedContent", explicit);
-      return requestJsonRetried(operationPath("chat", modelName), cached, operationMethod("chat"), "chat", activeCancellation(), options);
+      return requestJsonRetried(chatOperationPath("chat", modelName, cached), cached, operationMethod("chat"), "chat", activeCancellation(), options);
     }
     List<Object> prompts = Core.asList(request.getOrDefault("chat_prompt", request.getOrDefault("chatPrompt", request.getOrDefault("messages", List.of()))));
     int nonSystem = 0, cachedCount = 0;
@@ -370,10 +370,10 @@ public class OpenAICompatibleClient extends AxBaseAI implements AxChatSession.Pr
         if (expiresAt == 0) throw new AxAIServiceResponseError("Gemini cache refresh omitted a future expireTime", refreshed);
         setEntry.accept(new LinkedHashMap<>(Map.of("cacheName", cacheName[0], "expiresAt", expiresAt)));
       } catch (AxAIServiceError error) {
-        if (!create.getAsBoolean()) return requestJsonRetried(operationPath("chat", modelName), payload, operationMethod("chat"), "chat", activeCancellation(), options);
+        if (!create.getAsBoolean()) return requestJsonRetried(chatOperationPath("chat", modelName, payload), payload, operationMethod("chat"), "chat", activeCancellation(), options);
       }
     } else if ("create".equals(action)) {
-      if (!create.getAsBoolean()) return requestJsonRetried(operationPath("chat", modelName), payload, operationMethod("chat"), "chat", activeCancellation(), options);
+      if (!create.getAsBoolean()) return requestJsonRetried(chatOperationPath("chat", modelName, payload), payload, operationMethod("chat"), "chat", activeCancellation(), options);
     } else if ("none".equals(action)) return null;
     if (cacheName[0].isBlank()) return null;
     Map<String,Object> cached = new LinkedHashMap<>(payload);
@@ -381,7 +381,7 @@ public class OpenAICompatibleClient extends AxBaseAI implements AxChatSession.Pr
     cached.put("contents", new ArrayList<>(contents.subList(Math.min(cachedCount, contents.size()), contents.size())));
     cached.put("cachedContent", cacheName[0]);
     try {
-      return requestJsonRetried(operationPath("chat", modelName), cached, operationMethod("chat"), "chat", activeCancellation(), options);
+      return requestJsonRetried(chatOperationPath("chat", modelName, cached), cached, operationMethod("chat"), "chat", activeCancellation(), options);
     } catch (AxAIServiceError error) {
       if (!Core.truthy(Core.ai_context_cache_rejection(error.status == null ? 0 : error.status, error.responseBody))) throw error;
       Map<String,Object> recovery = Core.asMap(Core.ai_context_cache_recovery(getEntry.get(), cacheName[0], registry != null));
@@ -389,7 +389,7 @@ public class OpenAICompatibleClient extends AxBaseAI implements AxChatSession.Pr
         if (registry != null) registry.set(namespace, cacheKey, Core.asMap(recovery.get("externalEntry")));
         else if (Core.truthy(recovery.get("deleteInMemory"))) contextCacheEntries.remove(cacheKey);
       }
-      return requestJsonRetried(operationPath("chat", modelName), payload, operationMethod("chat"), "chat", activeCancellation(), options);
+      return requestJsonRetried(chatOperationPath("chat", modelName, payload), payload, operationMethod("chat"), "chat", activeCancellation(), options);
     }
   }
 
@@ -432,7 +432,7 @@ public class OpenAICompatibleClient extends AxBaseAI implements AxChatSession.Pr
       // The stream's request goes through apiCall's request-layer retry; its
       // first event is read once, as TS reads it after apiCall returns, and a
       // failure to read it surfaces.
-      RawSseStream raw = requestSseRetried(operationPath("stream_chat", modelName), payload, modelName, cancellation, errorOptions, retryCfg);
+      RawSseStream raw = requestSseRetried(chatOperationPath("stream_chat", modelName, payload), payload, modelName, cancellation, errorOptions, retryCfg);
       Object first;
       try {
         first = raw.nextEvent();
@@ -535,6 +535,7 @@ public class OpenAICompatibleClient extends AxBaseAI implements AxChatSession.Pr
     Map<String, Object> payload = Core.asMap(Core.provider_build_chat_request(profile, req, streamOptions));
     Object modelName = req.getOrDefault("model", payload.getOrDefault("model", model));
     String selectedModel = String.valueOf(modelName);
+    AxGlobals.checkExecution("chat", streamOptions, Map.of("provider", name, "model", selectedModel, "streaming", true));
     lastUsedChatModel = selectedModel;
     lastUsedModelConfig = new LinkedHashMap<>(modelConfig);
     Map<String, Object> spanAttributes = Map.of("ax.operation", "chat", "ax.ai", name, "ax.model", selectedModel, "ax.streaming", true);
@@ -594,9 +595,10 @@ public class OpenAICompatibleClient extends AxBaseAI implements AxChatSession.Pr
 
   @Override public Map<String,Object> transcribe(Map<String,Object> request,Map<String,Object> options)throws Exception{
     AxCancellationToken cancellation=cancellation(options);if(cancellation!=null)cancellation.throwIfCancelled();
-    Map<String, Object> payload = Core.asMap(Core.provider_build_transcribe_request(profile, request));
     Map<String, Object> descriptor = Core.asMap(Core.provider_operation_descriptor(profile, "transcribe"));
     Object modelName = request.getOrDefault("model", descriptor.getOrDefault("defaultModel", model));
+    AxGlobals.checkExecution("transcribe", mergedOptions(options), Map.of("provider", name, "model", String.valueOf(modelName)));
+    Map<String, Object> payload = Core.asMap(Core.provider_build_transcribe_request(profile, request));
     String bodyKey = "multipart".equals(String.valueOf(descriptor.getOrDefault("body", "json"))) ? "data" : "json";
     Map<String, Object> query = Core.asMap(payload.remove("query"));
     String endpoint = operationPath("transcribe", modelName);
@@ -622,12 +624,14 @@ public class OpenAICompatibleClient extends AxBaseAI implements AxChatSession.Pr
 
   @Override public Map<String,Object> speak(Map<String,Object> request,Map<String,Object> options)throws Exception{
     AxCancellationToken cancellation=cancellation(options);if(cancellation!=null)cancellation.throwIfCancelled();
-    Map<String, Object> payload = Core.asMap(Core.provider_build_speak_request(profile, request));
-    Map<String, Object> descriptor = Core.asMap(Core.provider_operation_descriptor(profile, "speak"));
+    Map<String, Object> callOptions = mergedOptions(options);
+    Map<String, Object> descriptor = Core.asMap(Core.provider_resolve_speak_operation(profile, request, callOptions));
     Object modelName = request.getOrDefault("model", descriptor.getOrDefault("defaultModel", model));
+    AxGlobals.checkExecution("speak", callOptions, Map.of("provider", name, "model", String.valueOf(modelName)));
+    Map<String, Object> payload = Core.asMap(Core.provider_build_speak_request(profile, request));
     String bodyKey = "multipart".equals(String.valueOf(descriptor.getOrDefault("body", "json"))) ? "data" : "json";
     boolean binary = "binary".equals(String.valueOf(descriptor.get("response")));
-    Object raw = requestJson(operationPath("speak", modelName), payload, false, bodyKey, binary, operationMethod("speak"), "speak",cancellation, mergedOptions(options));
+    Object raw = requestJson(operationPath("speak", modelName, descriptor), payload, false, bodyKey, binary, String.valueOf(descriptor.getOrDefault("method", "POST")), "speak", cancellation, callOptions);
     // As TS's axFetchJsonSpeech: a JSON body arrives parsed, and a binary one
     // as base64 with its Content-Type, which names its mime type.
     Object contentType = null;
@@ -1015,7 +1019,8 @@ public class OpenAICompatibleClient extends AxBaseAI implements AxChatSession.Pr
     Map<String, Object> call = new LinkedHashMap<>();
     method = method == null || method.isBlank() ? "POST" : method.toUpperCase(Locale.ROOT);
     call.put("method", method);
-    String requestUrl = endpoint.startsWith("http://") || endpoint.startsWith("https://") ? endpoint : callBaseUrl(errorOptions) + endpoint;
+    String routedBase = String.valueOf(Core.provider_chat_base_url(profile, payload, callBaseUrl(errorOptions), Core.mapMerge(options, errorOptions == null ? Map.of() : errorOptions)));
+    String requestUrl = endpoint.startsWith("http://") || endpoint.startsWith("https://") ? endpoint : routedBase + endpoint;
     // TS applies the call's timeout to chat, embed and cache requests, not to
     // speech or transcription.
     Object timeoutMs = "transcribe".equals(operation) || "speak".equals(operation) ? null : Core.provider_call_timeout_ms(errorOptions == null ? Map.of() : errorOptions);
@@ -1024,8 +1029,9 @@ public class OpenAICompatibleClient extends AxBaseAI implements AxChatSession.Pr
     if ("typesafe".equals(profile)) resolvedHeaders = Core.asMap(Core.provider_merge_headers(resolvedHeaders, Core.typesafe_image_headers(payload)));
     if ("meta".equals(profile) && "transcribe".equals(operation)) resolvedHeaders.put("Accept", "text/event-stream");
     if (credentialProvider != null) {
+      Map<String, Object> credentialContext = Core.asMap(Core.provider_chat_credential_context(profile, payload, operation));
       Map<String, String> fresh = credentialProvider.credentials(
-        new CredentialRequest(profile, operation, method, requestUrl)
+        new CredentialRequest(String.valueOf(credentialContext.get("profile")), String.valueOf(credentialContext.get("operation")), method, requestUrl)
       );
       if (fresh == null) throw new AxAIServiceAuthenticationError("credential_provider returned null headers", null, null, null, null);
       resolvedHeaders = Core.asMap(Core.provider_merge_headers(resolvedHeaders, fresh));
@@ -1105,11 +1111,13 @@ public class OpenAICompatibleClient extends AxBaseAI implements AxChatSession.Pr
     if(cancellation!=null)cancellation.throwIfCancelled();
     Map<String, Object> call = new LinkedHashMap<>();
     String method = operationMethod("stream_chat").toUpperCase(Locale.ROOT);
-    String requestUrl = endpoint.startsWith("http://") || endpoint.startsWith("https://") ? endpoint : callBaseUrl(errorOptions) + endpoint;
+    String routedBase = String.valueOf(Core.provider_chat_base_url(profile, payload, callBaseUrl(errorOptions), Core.mapMerge(options, errorOptions == null ? Map.of() : errorOptions)));
+    String requestUrl = endpoint.startsWith("http://") || endpoint.startsWith("https://") ? endpoint : routedBase + endpoint;
     Object timeoutMs = Core.provider_call_timeout_ms(errorOptions == null ? Map.of() : errorOptions);
     Map<String, Object> resolvedHeaders = headers();
     if (credentialProvider != null) {
-      Map<String, String> fresh = credentialProvider.credentials(new CredentialRequest(profile, "stream_chat", method, requestUrl));
+      Map<String, Object> credentialContext = Core.asMap(Core.provider_chat_credential_context(profile, payload, "stream_chat"));
+      Map<String, String> fresh = credentialProvider.credentials(new CredentialRequest(String.valueOf(credentialContext.get("profile")), String.valueOf(credentialContext.get("operation")), method, requestUrl));
       if (fresh == null) throw new AxAIServiceAuthenticationError("credential_provider returned null headers", null, null, null, null);
       resolvedHeaders = Core.asMap(Core.provider_merge_headers(resolvedHeaders, fresh));
     }
@@ -1427,7 +1435,20 @@ public class OpenAICompatibleClient extends AxBaseAI implements AxChatSession.Pr
 
   String operationPath(String operation, Object modelName) {
     Map<String, Object> desc = Core.asMap(Core.asMap(descriptor.get("operations")).get(operation));
-    String path = String.valueOf(Core.provider_chat_operation_path(profile, String.valueOf(modelName), operation, String.valueOf(desc.getOrDefault("path", "/" + operation))));
+    return operationPath(operation, modelName, desc);
+  }
+
+  private String chatOperationPath(String operation, Object modelName, Map<String, Object> payload) {
+    Map<String, Object> desc = Core.asMap(Core.asMap(descriptor.get("operations")).get(operation));
+    return operationPath(operation, modelName, desc, payload);
+  }
+
+  private String operationPath(String operation, Object modelName, Map<String, Object> desc) {
+    return operationPath(operation, modelName, desc, Map.of());
+  }
+
+  private String operationPath(String operation, Object modelName, Map<String, Object> desc, Map<String, Object> payload) {
+    String path = String.valueOf(Core.provider_chat_operation_path(profile, String.valueOf(modelName), operation, String.valueOf(desc.getOrDefault("path", "/" + operation)), payload));
     if (modelName != null) {
       path = path.replace("{model}", URLEncoder.encode(String.valueOf(modelName), StandardCharsets.UTF_8));
     }

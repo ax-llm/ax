@@ -1,12 +1,15 @@
 import type { AxAIService } from '../ai/types.js';
+import { AxGen } from '../dsp/generate.js';
 import type {
   AxChatLogEntry,
+  AxGenDeltaOut,
   AxGenOut,
   AxProgramForwardOptions,
   AxProgrammable,
   AxProgramTrace,
   AxProgramUsage,
 } from '../dsp/types.js';
+import { mergeDeltas } from '../dsp/util.js';
 import { mergeAbortSignals } from '../util/abort.js';
 import { AxAIServiceAbortedError } from '../util/apicall.js';
 import { processBatches } from './batchUtil.js';
@@ -17,9 +20,20 @@ import type {
   AxFlowStep,
   AxFlowStepKind,
 } from './steps.js';
-import type { AxFlowState } from './types.js';
+import type {
+  AxFlowForwardOptions,
+  AxFlowProgress,
+  AxFlowState,
+} from './types.js';
+
+/**
+ * @internal Run option under which a flow counts each node's runs, so a node
+ * that runs more than once (in a loop) reports turn 0, 1, 2, ...
+ */
+export const flowNodeTurnsKey = Symbol('ax.flowNodeTurns');
 
 export interface AxFlowNodeExecutionRecorder {
+  emit?(event: AxFlowProgress): void;
   recordUsage(nodeName: string, usage: AxProgramUsage[]): void;
   recordTraces(nodeName: string, traces: AxProgramTrace<any, any>[]): void;
   recordChatLog(nodeName: string, entries: AxChatLogEntry[]): void;
@@ -32,6 +46,8 @@ export interface AxFlowNodeExecutionArgs {
   inputs: AxFlowState;
   options?: AxProgramForwardOptions<string>;
   recorder?: AxFlowNodeExecutionRecorder;
+  route?: AxFlowProgress['route'];
+  streamDelta?: (delta: AxGenDeltaOut<any>) => Promise<void>;
 }
 
 function flattenUsage(usage: unknown): AxProgramUsage[] {
@@ -55,6 +71,8 @@ export async function executeNodeProgram({
   inputs,
   options,
   recorder,
+  route,
+  streamDelta,
 }: AxFlowNodeExecutionArgs): Promise<AxGenOut> {
   if (
     !('forward' in nodeProgram) ||
@@ -69,52 +87,116 @@ export async function executeNodeProgram({
     ? `Node:${nodeName} (${options.traceLabel})`
     : `Node:${nodeName}`;
 
-  const result = await nodeProgram.forward(ai, inputs, {
-    ...options,
-    executionPath: `${options?.executionPath ?? 'root'}/${nodeName}`,
+  const { [flowNodeTurnsKey]: turns, ...nodeOptions } = (options ??
+    {}) as AxProgramForwardOptions<string> & {
+    [flowNodeTurnsKey]?: Map<string, number>;
+  };
+  const parent = options?.executionPath ?? 'root';
+  const path = `${parent}/${nodeName}`;
+  const turn = turns?.get(nodeName) ?? 0;
+  turns?.set(nodeName, turn + 1);
+  if (
+    nodeProgram instanceof AxGen &&
+    nodeProgram.forward === AxGen.prototype.forward
+  ) {
+    nodeProgram = nodeProgram._forkForFlow();
+  }
+  const start = Date.now();
+  let cached = false;
+  let nestedUsage: readonly AxProgramUsage[] | undefined;
+  const forwardOptions: AxFlowForwardOptions<AxAIService> = {
+    ...nodeOptions,
+    executionPath: path,
     abortSignal: mergeAbortSignals(
       options?.abortSignal,
       options?.control?.signal
     ),
     traceLabel,
-  });
-
-  if (recorder && 'getUsage' in nodeProgram) {
-    const getUsage = nodeProgram.getUsage;
-    if (typeof getUsage === 'function') {
-      const flatUsage = flattenUsage(getUsage.call(nodeProgram));
-      if (flatUsage.length > 0) {
-        recorder.recordUsage(nodeName, flatUsage);
+  };
+  const cache = forwardOptions.cachingFunction;
+  if (cache)
+    forwardOptions.cachingFunction = async (key, ...args: [AxGenOut?]) => {
+      const value = await cache(key, ...args);
+      if (!args.length && value !== undefined) cached = true;
+      return value;
+    };
+  if (route === 'nested') {
+    forwardOptions.onRun = (report) => {
+      nestedUsage = report.usage;
+      cached = report.status === 'cached';
+    };
+  }
+  const info = { path, turn, route };
+  recorder?.emit?.({ ...info, status: 'started' });
+  let succeeded = false;
+  let result: unknown;
+  try {
+    if (streamDelta && nodeProgram instanceof AxGen) {
+      let buffer: AxGenDeltaOut<AxGenOut>[] = [];
+      for await (const chunk of nodeProgram.streamingForward(
+        ai,
+        inputs,
+        forwardOptions
+      )) {
+        if (buffer[0]?.version !== chunk.version) buffer = [];
+        mergeDeltas(buffer, { ...chunk, delta: { ...chunk.delta } });
+        await streamDelta(chunk);
+      }
+      result = buffer[0]?.delta ?? {};
+    } else {
+      result = await nodeProgram.forward(ai, inputs, forwardOptions);
+    }
+    succeeded = true;
+  } finally {
+    let usage: AxProgramUsage[] = [];
+    if (recorder && 'getUsage' in nodeProgram) {
+      const getUsage = nodeProgram.getUsage;
+      if (typeof getUsage === 'function') {
+        const flatUsage = nestedUsage
+          ? [...nestedUsage]
+          : flattenUsage(getUsage.call(nodeProgram));
+        usage = flatUsage;
+        if (flatUsage.length > 0) {
+          recorder.recordUsage(nodeName, flatUsage);
+        }
       }
     }
-  }
 
-  if (recorder && 'getTraces' in nodeProgram) {
-    const getTraces = nodeProgram.getTraces;
-    if (typeof getTraces === 'function') {
-      const traces = getTraces.call(nodeProgram);
-      if (Array.isArray(traces) && traces.length > 0) {
-        recorder.recordTraces(nodeName, traces);
+    if (recorder && 'getTraces' in nodeProgram) {
+      const getTraces = nodeProgram.getTraces;
+      if (typeof getTraces === 'function') {
+        const traces = getTraces.call(nodeProgram);
+        if (Array.isArray(traces) && traces.length > 0) {
+          recorder.recordTraces(nodeName, traces);
+        }
       }
     }
-  }
 
-  if (recorder && 'getChatLog' in nodeProgram) {
-    const getChatLog = nodeProgram.getChatLog;
-    if (typeof getChatLog === 'function') {
-      const entries = getChatLog.call(nodeProgram);
-      if (Array.isArray(entries) && entries.length > 0) {
-        recorder.recordChatLog(
-          nodeName,
-          entries.map((entry: AxChatLogEntry) => ({
-            ...entry,
-            name: entry.name ? `${nodeName}.${entry.name}` : nodeName,
-          }))
-        );
+    if (recorder && 'getChatLog' in nodeProgram) {
+      const getChatLog = nodeProgram.getChatLog;
+      if (typeof getChatLog === 'function') {
+        const entries = getChatLog.call(nodeProgram);
+        if (Array.isArray(entries) && entries.length > 0) {
+          recorder.recordChatLog(
+            nodeName,
+            entries.map((entry: AxChatLogEntry) => ({
+              ...entry,
+              name: entry.name ? `${nodeName}.${entry.name}` : nodeName,
+            }))
+          );
+        }
       }
     }
-  }
 
+    const model = usage[0]?.model ?? forwardOptions.model;
+    recorder?.emit?.({
+      ...info,
+      status: !succeeded ? 'failed' : cached ? 'cached' : 'completed',
+      durationMs: Date.now() - start,
+      tokens: usage.reduce((n, u) => n + (u.tokens?.totalTokens ?? 0), 0),
+      ...(model ? { model: String(model) } : {}),
+    });
+  }
   return result as AxGenOut;
 }
 
@@ -173,7 +255,10 @@ function logStepComplete(
 // step changed. Merging whole states let a later step undo an earlier one's
 // update; merging each step's changes (a new key, or a value that is no longer
 // the same one) in step order ends as running the steps one after another.
-function changedEntries(start: AxFlowState, result: AxFlowState): AxFlowState {
+export function changedEntries(
+  start: AxFlowState,
+  result: AxFlowState
+): AxFlowState {
   const changes: AxFlowState = {};
   for (const [key, value] of Object.entries(result)) {
     if (!(key in start) || !Object.is(start[key], value)) {

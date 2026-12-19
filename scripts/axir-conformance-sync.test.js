@@ -145,6 +145,7 @@ describe('axir-conformance-sync helpers', () => {
             {
               name: 'gpt-5.4-mini',
               aliases: ['mini'],
+              audio: { input: true, output: true },
               isExpensive: false,
               notSupported: { temperature: false },
               supported: {
@@ -152,6 +153,7 @@ describe('axir-conformance-sync helpers', () => {
                 samplingWithoutReasoning: true,
                 temperatureOne: true,
                 reasoningOffByDefault: false,
+                serviceTiers: ['standard', 'priority'],
               },
             },
           ],
@@ -172,7 +174,12 @@ describe('axir-conformance-sync helpers', () => {
         {
           name: 'gpt-5.4-mini',
           aliases: ['mini'],
-          supported: { samplingWithoutReasoning: true, temperatureOne: true },
+          audio: { input: true },
+          supported: {
+            samplingWithoutReasoning: true,
+            temperatureOne: true,
+            serviceTiers: ['standard', 'priority'],
+          },
         },
       ],
     });

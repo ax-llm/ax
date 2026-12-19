@@ -1,5 +1,6 @@
 import type { AxIField } from '../dsp/sig.js';
 import type { AxProgramForwardOptions } from '../dsp/types.js';
+import { WorkerReportedError } from '../funcs/jsRuntimeSession.js';
 import {
   type AxAIServiceAbortedError,
   AxAIServiceNetworkError,
@@ -16,7 +17,9 @@ import type {
   RuntimeStateSnapshotEntry,
   RuntimeStateVariableProvenance,
 } from './contextManager.js';
-import { smartStringify } from './truncate.js';
+import { truncateText } from './truncate.js';
+
+export { formatInterpreterOutput, truncateText } from './truncate.js';
 
 const SAFE_BOOTSTRAP_GLOBAL_IDENTIFIER = /^[$A-Z_a-z][$0-9A-Z_a-z]*$/;
 const UNSAFE_BOOTSTRAP_GLOBAL_NAMES = new Set([
@@ -155,6 +158,7 @@ export function buildInternalSummaryRequestOptions(
     contextCache: options?.contextCache,
     customLabels: options?.customLabels,
     usageContext: options?.usageContext,
+    executionPath: options?.executionPath,
   };
 }
 
@@ -458,13 +462,6 @@ export function isTransientError(error: unknown): boolean {
   );
 }
 
-export function truncateText(text: string, maxChars: number): string {
-  if (text.length <= maxChars) {
-    return text;
-  }
-  return `${text.slice(0, maxChars)}\n...[truncated ${text.length - maxChars} chars]`;
-}
-
 function truncateToCharBudget(text: string, maxChars: number): string {
   if (maxChars <= 0) {
     return '';
@@ -591,7 +588,9 @@ function getRuntimeStateSalience(
     }
   }
 
-  if (entry.type === 'accessor') {
+  if (entry.type === 'undefined') {
+    score -= 200;
+  } else if (entry.type === 'accessor') {
     score -= 100;
   } else if (entry.type === 'function') {
     score -= 10;
@@ -643,23 +642,23 @@ export function formatStructuredRuntimeState(
   provenance: ReadonlyMap<string, RuntimeStateVariableProvenance>,
   options?: Readonly<{ maxEntries?: number; maxChars?: number }>
 ): string {
+  // A failed assignment can leave an uninitialized variable or the old value.
+  // Only rank and label a surviving value with a known origin.
+  const origin = (entry: RuntimeStateSnapshotEntry) => {
+    const previous = provenance.get(entry.name);
+    return entry.type === 'undefined' || previous?.stepKind === 'error'
+      ? undefined
+      : previous;
+  };
   const lines = [...entries]
     .sort((left, right) => {
-      const leftScore = getRuntimeStateSalience(
-        left,
-        provenance.get(left.name)
-      );
-      const rightScore = getRuntimeStateSalience(
-        right,
-        provenance.get(right.name)
-      );
+      const leftScore = getRuntimeStateSalience(left, origin(left));
+      const rightScore = getRuntimeStateSalience(right, origin(right));
       return rightScore - leftScore || left.name.localeCompare(right.name);
     })
     .map((entry) => {
       const preview = entry.preview ? ` = ${entry.preview}` : '';
-      const provenanceSuffix = formatRuntimeStateProvenance(
-        provenance.get(entry.name)
-      );
+      const provenanceSuffix = formatRuntimeStateProvenance(origin(entry));
       const restoreSuffix =
         'restorable' in entry && entry.restorable === false
           ? ' [snapshot only]'
@@ -673,26 +672,6 @@ export function formatStructuredRuntimeState(
   }
 
   return formatRuntimeStateLines(lines, options);
-}
-
-export function formatInterpreterOutput(
-  result: unknown,
-  maxRuntimeChars: number
-): string {
-  if (result === undefined) {
-    return '(no output)';
-  }
-  if (typeof result === 'string') {
-    return truncateText(result || '(no output)', maxRuntimeChars);
-  }
-  try {
-    return truncateText(
-      smartStringify(result, maxRuntimeChars),
-      maxRuntimeChars
-    );
-  } catch {
-    return truncateText(String(result), maxRuntimeChars);
-  }
 }
 
 export function formatInterpreterError(
@@ -766,11 +745,19 @@ export function looksLikePromisePlaceholder(result: unknown): boolean {
 }
 
 export function isSessionClosedError(err: unknown): boolean {
-  return err instanceof Error && err.message === 'Session is closed';
+  return (
+    err instanceof Error &&
+    !(err instanceof WorkerReportedError) &&
+    err.message === 'Session is closed'
+  );
 }
 
 export function isExecutionTimedOutError(err: unknown): boolean {
-  return err instanceof Error && err.message === 'Execution timed out';
+  return (
+    err instanceof Error &&
+    !(err instanceof WorkerReportedError) &&
+    err.message === 'Execution timed out'
+  );
 }
 
 export function isLikelyRuntimeErrorOutput(output: string): boolean {
@@ -1069,14 +1056,18 @@ export function shouldEnforceIncrementalConsoleTurns(
 
 export type ActorTurnCodePolicyResult = {
   violation?: string;
-  /** Discovery code to run first when auto-splitting a mixed discovery+code turn. */
-  autoSplitDiscoveryCode?: string;
 };
 
 export function validateActorTurnCodePolicy(
   code: string
 ): ActorTurnCodePolicyResult | undefined {
   const sanitized = stripJsStringsAndComments(code);
+  if (/^\s*(?:task|evidence)\s*:/.test(sanitized)) {
+    return {
+      violation:
+        '[POLICY] Javascript Code must contain runnable JavaScript, not plain task:/evidence: fields. No code from the previous turn was executed.',
+    };
+  }
   const statements = splitTopLevelStatements(sanitized);
   const completionStatementIndex = statements.findIndex((statement) =>
     hasCompletionSignalCall(statement)
@@ -1086,49 +1077,13 @@ export function validateActorTurnCodePolicy(
       ? statements.slice(0, completionStatementIndex + 1)
       : statements;
   const reachableCode = reachableStatements.join(';\n');
-  const hasConsoleLog = /\bconsole\s*\.\s*log\s*\(/.test(reachableCode);
-  const originalStatements = splitTopLevelStatements(code);
-  const discoveryCode =
-    completionStatementIndex >= 0
-      ? statements.slice(0, completionStatementIndex).join(';\n')
-      : sanitized;
-  const originalDiscoveryCode =
-    completionStatementIndex >= 0
-      ? originalStatements.slice(0, completionStatementIndex).join(';\n')
-      : code;
-  const discoveryAnalysis = analyzeDiscoveryTurnPolicy(
-    discoveryCode,
-    originalDiscoveryCode
-  );
-
+  const discoveryAnalysis = analyzeDiscoveryTurnPolicy(reachableCode);
   if (discoveryAnalysis.violation) {
     return { violation: discoveryAnalysis.violation };
   }
-
-  // Auto-split: discovery mixed with other code — run discovery first,
-  // but still validate the remaining code against turn discipline policies.
-  const autoSplitDiscoveryCode =
-    discoveryAnalysis.autoSplitDiscoveryCode ?? undefined;
-
-  if (completionStatementIndex >= 0) {
-    // Completion turn with auto-split: run discovery, then execute the code
-    return autoSplitDiscoveryCode ? { autoSplitDiscoveryCode } : undefined;
-  }
-
-  if (discoveryAnalysis.isDiscoveryOnly && !hasConsoleLog) {
-    return undefined;
-  }
-
-  if (!hasConsoleLog) {
-    return {
-      autoSplitDiscoveryCode,
-      violation:
-        '[POLICY] Non-final turns must include at least one console.log(...) so the next turn can reason from its output. If you called a tool or function, capture its return value first, e.g. `const result = await tool.call(args)`, then either `console.log(result)` to inspect it or `await final("...", { result })` if the task is complete.',
-    };
-  }
-
-  // Auto-split with valid console.log: run discovery first, then the full code
-  return autoSplitDiscoveryCode ? { autoSplitDiscoveryCode } : undefined;
+  // Host results are observable without logging. Runtime observation boundaries
+  // decide when another model turn is needed; code shape does not.
+  return undefined;
 }
 
 type NamedCallMatch = {
@@ -1139,15 +1094,12 @@ type NamedCallMatch = {
 };
 
 type DiscoveryTurnPolicyAnalysis = {
-  isDiscoveryOnly: boolean;
+  hasDiscovery: boolean;
   violation?: string;
-  /** When discovery is mixed with other code, the discovery-only portion. */
-  autoSplitDiscoveryCode?: string;
 };
 
 function analyzeDiscoveryTurnPolicy(
-  sanitizedCode: string,
-  originalCode?: string
+  sanitizedCode: string
 ): DiscoveryTurnPolicyAnalysis {
   const discoverCalls = findNamedCalls(sanitizedCode, [
     DISCOVERY_DISCOVER_NAME,
@@ -1158,7 +1110,7 @@ function analyzeDiscoveryTurnPolicy(
   );
 
   if (discoveryCalls.length === 0) {
-    return { isDiscoveryOnly: false };
+    return { hasDiscovery: false };
   }
 
   const promiseAllCalls = findNamedCalls(sanitizedCode, ['Promise.all']);
@@ -1172,14 +1124,14 @@ function analyzeDiscoveryTurnPolicy(
     );
     if (promiseAllBody.includes(DISCOVERY_DISCOVER_NAME)) {
       return {
-        isDiscoveryOnly: false,
+        hasDiscovery: false,
         violation:
           "[POLICY] Batch tool/skill discovery into one call: use `await discover(['tasks', 'contact.lookup'])` or `await discover({ tools: ['tasks'], skills: ['release checklist'] })`, not repeated `discover(...)` calls or `Promise.all(...)`.",
       };
     }
     if (promiseAllBody.includes(MEMORIES_LOAD_NAME)) {
       return {
-        isDiscoveryOnly: false,
+        hasDiscovery: false,
         violation:
           "[POLICY] Batch memory loading into one array call: use `await recall(['queryA', 'queryB'])`, not repeated `recall(...)` calls or `Promise.all(...)`.",
       };
@@ -1188,7 +1140,7 @@ function analyzeDiscoveryTurnPolicy(
 
   if (discoverCalls.length > 1) {
     return {
-      isDiscoveryOnly: false,
+      hasDiscovery: false,
       violation:
         "[POLICY] Batch tool/skill discovery into one call: use `await discover(['tasks', 'contact.lookup'])` or `await discover({ tools: ['tasks'], skills: ['release checklist'] })`, not repeated `discover(...)` calls or `Promise.all(...)`.",
     };
@@ -1196,48 +1148,13 @@ function analyzeDiscoveryTurnPolicy(
 
   if (memoriesCalls.length > 1) {
     return {
-      isDiscoveryOnly: false,
+      hasDiscovery: false,
       violation:
         "[POLICY] Batch memory loading into one array call: use `await recall(['queryA', 'queryB'])`, not repeated `recall(...)` calls or `Promise.all(...)`.",
     };
   }
 
-  const statements = splitTopLevelStatements(sanitizedCode);
-  if (
-    statements.length === 0 ||
-    !statements.every((statement) => isAllowedDiscoveryOnlyStatement(statement))
-  ) {
-    // Auto-split: extract discovery statements so the caller can run them
-    // first, then execute the full code block. Use the original (unsanitized)
-    // code so that string arguments (e.g. module names) are preserved.
-    const originalStatements = originalCode
-      ? splitTopLevelStatements(originalCode)
-      : statements;
-    const discoveryIndices: number[] = [];
-    for (let i = 0; i < statements.length; i++) {
-      if (isAllowedDiscoveryOnlyStatement(statements[i]!)) {
-        discoveryIndices.push(i);
-      }
-    }
-    if (discoveryIndices.length > 0) {
-      const originalDiscoveryStatements = discoveryIndices
-        .map((idx) => originalStatements[idx])
-        .filter((s): s is string => s !== undefined);
-      if (originalDiscoveryStatements.length > 0) {
-        return {
-          isDiscoveryOnly: false,
-          autoSplitDiscoveryCode: originalDiscoveryStatements.join(';\n'),
-        };
-      }
-    }
-    return {
-      isDiscoveryOnly: false,
-      violation:
-        '[POLICY] Discovery calls (discover/recall) must be in their own turn — do not combine them with other code. Run discovery first, then use the results in the next turn.',
-    };
-  }
-
-  return { isDiscoveryOnly: true };
+  return { hasDiscovery: true };
 }
 
 function findNamedCalls(
@@ -1325,15 +1242,6 @@ function splitTopLevelStatements(code: string): string[] {
   }
 
   return statements;
-}
-
-function isAllowedDiscoveryOnlyStatement(statement: string): boolean {
-  return (
-    /^(?:await\s+)?(?:discover|recall)\s*\([\s\S]*\)$/.test(statement) ||
-    /^(?:const|let|var)\s+[\s\S]+?=\s*(?:await\s+)?(?:discover|recall)\s*\([\s\S]*\)$/.test(
-      statement
-    )
-  );
 }
 
 function _findConsoleLogCalls(

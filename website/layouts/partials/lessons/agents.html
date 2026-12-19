@@ -1,0 +1,12 @@
+<label for="stock">Stock for the requested model</label>
+<select id="stock" data-lab-input>
+  <option value="east">West empty · East in stock</option>
+  <option value="both">Both in stock</option>
+  <option value="none">Both empty</option>
+</select>
+<ol class="lab-trace">
+  <li><code>findOrder(481)</code><strong>Blue headphones</strong></li>
+  <li><code>stock(sku)</code><strong data-available>East only</strong></li>
+  <li>Delivery quotes<strong data-quotes>East · Thursday</strong></li>
+</ol>
+<output for="stock" data-lab-result>3 tool calls. Offer Thursday and wait for confirmation.</output>

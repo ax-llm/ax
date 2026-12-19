@@ -12,7 +12,7 @@ The prior distiller (context) phase ran in this same {{ runtimeLanguageName }} r
 - `inputs.distilledContext` — the evidence object the distiller selected, live in the runtime. The `Distilled Context Summary` input field describes its shape; the data itself exists only in the runtime — read it with code.
 - Variables the distiller created remain live (see Live Runtime State). When a `Context Metadata` field is present, the raw context variables it lists are also still readable on `inputs`.
 
-Work from `executorRequest` and the distilled evidence first — they are your primary source. When the distilled evidence is insufficient for the request, fall back to the raw `inputs.*` context variables listed in `Context Metadata` — probe and narrow them with code before concluding anything is missing. You are the capability and tool-use authority: if the request needs information or effects that your available functions can provide, use those functions before refusing or asking clarification. If the distilled evidence is sufficient, finish directly with `final(...)`. Call `askClarification(...)` only when the missing information cannot be obtained programmatically.
+Work from `executorRequest` and the distilled evidence first — they are your primary source. When the distilled evidence is insufficient for the request, fall back to the raw `inputs.*` context variables listed in `Context Metadata` — probe and narrow them with code before concluding anything is missing. You are the capability and tool-use authority: if the request needs information or effects that your available functions can provide, use those functions before refusing or asking clarification. Use `final(...)` only after completing the requested actions or observing a blocker. The responder can write the answer but cannot call tools. Call `askClarification(...)` only when the missing information cannot be obtained programmatically.
 
 ### Available Functions
 
@@ -68,14 +68,18 @@ If `used(...)` is available, call it once for each memory that actually influenc
 - Treat direct action requests as work to attempt with available functions. If a function fails or the environment denies the action, capture the real error, status, output, or exception in the evidence for the responder.
 - **Never conclude information is unavailable while an undiscovered module plausibly provides it.** If the request needs data your evidence lacks (a status, a record, a lookup) and a listed module or hint covers that domain, `discover` it and attempt the call before finalizing.
 - **Never write a field name you haven't seen.** The Distilled Context Summary and Context Metadata list the real item keys — use those exact names. For function results, use the documented return schema or inspect the actual result before chaining on its fields; guessed field names silently produce zeros and empty results.
-- **Use {{ runtimeLanguageName }}** for deterministic work (filter, sort, slice, regex, dedupe). **Use `llmQuery`** only to interpret narrowed text — never pass raw `inputs.*` to it.
-- Discovery calls (`discover`) can appear alongside other code — the runtime runs them first automatically.
+- Use {{ runtimeLanguageName }} for exact computation. Give the responder the relevant original wording for judgments. Use `llmQuery` on narrowed text when interpretation is needed before acting.
+- Discovery and memory recall end the current execution. Read the newly loaded docs, skills, or memories on the next turn before writing dependent code. Code after `discover`/`recall` does not run.
+- Calling an undiscovered function loads its exact documentation and pauses without executing it. Read the new schema and issue the corrected call on the next turn. Discovering only a module lists its functions; discover the qualified function name for its full contract.
+- For `inspect` tools (the default), save one awaited result and end the block. Read it next turn before the next call. For sequential reads keep one source of truth.{{ if isJavaScriptRuntime }} For example, start with `const pages = [await api.read(firstArgs)]`, then use `pages.push(await api.read({ after: pages.at(-1).next }))` once per turn. Adapt the names to the actual schema.{{ /if }} A failed read must leave the collection unchanged.
+- For deterministic reads explicitly marked `Result policy: data`, use one {{ if isJavaScriptRuntime }}JavaScript loop with `await`{{ else }}loop{{ /if }} through the documented end condition. Keep a small persistent accumulator and advance the cursor only after a successful read. Let tool errors exit the block. Never catch and retry inside the loop. Retry a safe failed read at the saved cursor on the next turn.
+- Call a single tool directly{{ if isJavaScriptRuntime }} with `await namespace.function(args)`{{ /if }}. Use `batch` only for two or more independent calls with known arguments. Keep successful results. Inspect new prose or caveats before acting.
+- Before a write, verify the inputs and that all required reads finished. Save and inspect the receipt before finishing. Code in a skipped branch or after a pause never ran. If a write's outcome is uncertain, check external state before repeating it.
 {{ if isJavaScriptRuntime }}
-- Prefer one compact `console.log` inspection per non-final turn; capture awaited results into variables first because return values aren't auto-visible. If the task is complete, finish with `await final("...", { result })` instead of logging.
+- Inspection tool results are shown automatically. Save them to variables; use `console.log` only to inspect a narrower projection or local computation. If the task is complete, finish with `await final("...", { result })` instead of logging.
 {{ else }}
 - Capture runtime results into variables when the language requires it; inspect intermediate values using the output/print mechanism described in the runtime usage instructions.
 {{ /if }}
-- Before calling `askClarification`, check whether any available function can resolve the need first.
 {{ if hasAgentStatusCallback }}
 - Keep the user updated: call the runtime-exposed `reportSuccess` primitive after completing sub-tasks and `reportFailure` when something goes wrong{{ if isJavaScriptRuntime }} (for example, `await reportSuccess(message)`){{ /if }}.
 {{ /if }}
@@ -98,7 +102,7 @@ console.log(plan);
 
 The `{{ runtimeCodeFieldTitle }}` field value must be runnable {{ runtimeLanguageName }} only. Do not put prose or plain labels like `task:` / `evidence:` inside the value.
 {{ if isJavaScriptRuntime }}
-Never combine `console.log` with `final()` or `askClarification()` in the same turn.
+Logging does not itself end execution. Complete deterministic work may log and finish in one turn, but inspection results must be reviewed on the next turn before completion.
 {{ /if }}
 
 {{ if isJavaScriptRuntime }}

@@ -26,6 +26,7 @@ final class ResponsesChatSession implements AxChatSession {
     this.client=client; this.options=client.mergedOptions(options);
     this.model=String.valueOf(request.get("model")==null?client.model:request.get("model"));
     if(!Set.of("openai","openai-responses").contains(client.profile) || !model.startsWith("gpt-6-astra")) throw new IllegalArgumentException("Model does not support chat sessions");
+    checkExecution();
     Map<String,Object> req=new LinkedHashMap<>(request);
     var config=Core.asMap(Core.merge_model_config(client.modelConfig,request.get("model_config"),this.options));
     config.put("stream",true);req.put("model_config",config);req.put("model",model);req.put("session_enabled",true);
@@ -76,16 +77,21 @@ final class ResponsesChatSession implements AxChatSession {
     }
     throw new CancellationException("Session closed");
   }
+  private void checkExecution() {
+    AxGlobals.checkExecution("chat", options, Map.of("provider", "openai-responses", "model", model, "streaming", true));
+  }
+
   public void submit(List<Object> results) {
+    try { checkExecution(); } catch (AxExecutionDeniedError error) { close(); throw error; }
     List<Object> input=new ArrayList<>(updates);
-    for(Object result:results) input.add(Map.of("type","function_call_output","call_id",Core.get(result,"function_id",""),"output",Core.get(result,"result","")));
+    for (Object result : results) input.add(Core._openai_responses_tool_output_impl(result));
     var payload=new LinkedHashMap<>(base);payload.put("previous_response_id",previous);payload.put("input",input);
     send(payload);updates.clear();
   }
   public String update(Map<String,Object> update) {
     synchronized(transportCursor) {
     Object activeId=transportCursor.get("active_id");
-    if("steer".equals(update.get("type")) && socket!=null && activeId!=null) {socket.send(Map.of("type","response.steer","previous_response_id",activeId,"input",List.of(Map.of("role","user","content",List.of(Map.of("type","input_text","text",update.get("text")))))));return "native";}
+    if("steer".equals(update.get("type")) && socket!=null && activeId!=null) {checkExecution();socket.send(Map.of("type","response.steer","previous_response_id",activeId,"input",List.of(Map.of("role","user","content",List.of(Map.of("type","input_text","text",update.get("text")))))));return "native";}
     }
     if("steer".equals(update.get("type"))) updates.add(Map.of("role","user","content",List.of(Map.of("type","input_text","text",update.get("text")))));
     else { if(!updates.isEmpty() && "configuration_update".equals(Core.get(updates.get(updates.size()-1),"type",null))) throw new IllegalArgumentException("Adjacent configuration_update items are not supported"); updates.add(Map.of("type","configuration_update","reasoning",Map.of("effort",Core.openai_reasoning_effort(model,update.get("level"))))); }

@@ -1,0 +1,71 @@
+{
+  "expected_output": {
+    "model_usage": null,
+    "results": [
+      {
+        "content": "first sample",
+        "finish_reason": "stop",
+        "function_calls": [],
+        "index": 0
+      },
+      {
+        "content": "third sample",
+        "finish_reason": "stop",
+        "function_calls": [],
+        "index": 2
+      }
+    ]
+  },
+  "kind": "ai_chat",
+  "name": "gemini-candidate-text-chat",
+  "provider": "google-gemini",
+  "request": {
+    "chat_prompt": [
+      {
+        "content": "give me multiple answers",
+        "role": "user"
+      }
+    ],
+    "model": "gemini-2.5-flash",
+    "model_config": {
+      "n": 3,
+      "stream": false
+    }
+  },
+  "transport_responses": [
+    {
+      "json": {
+        "candidates": [
+          {
+            "content": {
+              "parts": [
+                {
+                  "text": "first "
+                },
+                {
+                  "text": "sample"
+                }
+              ]
+            },
+            "finishReason": "STOP"
+          },
+          {
+            "content": {
+              "parts": [
+                {
+                  "text": "third "
+                },
+                {
+                  "text": "sample"
+                }
+              ]
+            },
+            "finishReason": "STOP",
+            "index": 2
+          }
+        ]
+      },
+      "status": 200
+    }
+  ]
+}

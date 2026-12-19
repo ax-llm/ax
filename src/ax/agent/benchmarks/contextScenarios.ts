@@ -42,7 +42,7 @@ export const AX_CONTEXT_PRESETS: readonly AxContextPolicyPreset[] = [
 
 type AxScriptedTurn =
   | { kind: 'log'; chars: number }
-  | { kind: 'error'; message: string }
+  | { kind: 'retry'; message: string }
   | { kind: 'final'; answer: string };
 
 export type AxContextScenario = {
@@ -99,8 +99,8 @@ export const AX_CONTEXT_SCENARIOS: readonly AxContextScenario[] = [
     input: { notes: 'Task notes.', query: 'Recover from the failure.' },
     maxTurns: 10,
     executorTurns: [
-      { kind: 'error', message: 'SimulatedError: transient failure' },
-      { kind: 'log', chars: 400 },
+      { kind: 'retry', message: 'SimulatedError: transient failure' },
+      { kind: 'retry', message: 'SimulatedError: transient failure' },
       { kind: 'final', answer: 'recovered' },
     ],
   },
@@ -136,8 +136,8 @@ function renderExecutorTurn(turn: AxScriptedTurn): string {
   switch (turn.kind) {
     case 'log':
       return `Javascript Code: console.log(${JSON.stringify('x'.repeat(turn.chars))})`;
-    case 'error':
-      return `Javascript Code: throwError(${JSON.stringify(turn.message)})`;
+    case 'retry':
+      return `Javascript Code: retryOperation(${JSON.stringify(turn.message)})`;
     case 'final':
       return `Javascript Code: final("done", ${JSON.stringify({ answer: turn.answer })})`;
   }
@@ -147,11 +147,14 @@ function renderExecutorTurn(turn: AxScriptedTurn): string {
 const makeRuntime = (): AxCodeRuntime => ({
   getUsageInstructions: () => '',
   createSession(globals) {
+    let failedOnce = false;
     return {
       execute: async (code: string) => {
         if (code.startsWith(AX_HOST_SNIPPET_MARKER)) return 'host-snippet';
-        if (code.includes('throwError(')) {
-          const match = code.match(/throwError\((".*")\)/s);
+        if (code.includes('retryOperation(')) {
+          if (failedOnce) return 'recovered';
+          failedOnce = true;
+          const match = code.match(/retryOperation\((".*")\)/s);
           const message = match
             ? JSON.parse(match[1])
             : 'SimulatedError: failure';

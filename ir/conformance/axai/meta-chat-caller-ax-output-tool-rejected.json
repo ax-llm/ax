@@ -24,12 +24,11 @@
         "parameters": {
           "properties": {
             "answer": {
+              "description": "The answer",
               "type": "string"
             }
           },
-          "required": [
-            "answer"
-          ],
+          "required": ["answer"],
           "type": "object"
         }
       }

@@ -214,6 +214,15 @@ var javaAxGauge string
 //go:embed templates/java/javaAxMeter.java
 var javaAxMeter string
 
+//go:embed templates/java/javaAxBeforeExecution.java
+var javaAxBeforeExecution string
+
+//go:embed templates/java/javaAxBeforeExecutionEvent.java
+var javaAxBeforeExecutionEvent string
+
+//go:embed templates/java/javaAxExecutionDeniedError.java
+var javaAxExecutionDeniedError string
+
 //go:embed templates/java/javaAxUsageEvent.java
 var javaAxUsageEvent string
 
@@ -580,6 +589,12 @@ var pySignature string
 var pyTool string
 
 // templates/quickjs
+
+//go:embed templates/quickjs/wasm/quickjs.wasm.gz
+var quickJSWasm string
+
+//go:embed templates/quickjs/wasm/LICENSE
+var quickJSWasmLicense string
 
 //go:embed templates/quickjs/cppJavaScriptQuickJSProfileExample.cpp
 var cppJavaScriptQuickJSProfileExample string

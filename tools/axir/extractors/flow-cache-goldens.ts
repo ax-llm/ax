@@ -11,6 +11,7 @@ import { AxMockAIService } from '../../../src/ax/ai/mock/api.js';
 import type { AxChatResponse } from '../../../src/ax/ai/types.js';
 import { axGlobals } from '../../../src/ax/dsp/globals.js';
 import { runControl } from '../../../src/ax/dsp/runControl.js';
+import type { AxGenOut } from '../../../src/ax/dsp/types.js';
 import { flow } from '../../../src/ax/flow/flow.js';
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
@@ -70,7 +71,7 @@ type ResponseSpec = { results: JsonMap[] };
 function scriptedAI(responses: ResponseSpec[]) {
   const queue = clone(responses);
   let calls = 0;
-  const ai = new AxMockAIService({
+  const ai = new AxMockAIService<string>({
     features: { functions: true, streaming: false },
     chatResponse: async () => {
       calls++;
@@ -125,6 +126,8 @@ type CallSpec = {
   input: JsonMap;
   // Attach a run control to this call.
   control?: boolean;
+  model?: string;
+  alternate?: boolean;
   // Pass the input with its keys in reverse order. Fixture JSON sorts its
   // keys, so the order is a flag every runner applies.
   reverse_input_keys?: boolean;
@@ -140,19 +143,22 @@ type Case = {
   cache_read_error?: string;
   cache_write_error?: string;
   responses: ResponseSpec[];
+  alternate_responses?: ResponseSpec[];
   calls: CallSpec[];
 };
 
 async function record(name: string, spec: Case): Promise<void> {
-  const { ai, calls: requestCount } = scriptedAI(spec.responses);
-  const store = new Map<string, unknown>();
+  const primary = scriptedAI(spec.responses);
+  const alternate = scriptedAI(spec.alternate_responses ?? []);
+  const requestCount = () => primary.calls() + alternate.calls();
+  const store = new Map<string, AxGenOut>();
   let cacheGets = 0;
   const cacheSets: Json[] = [];
   const outputs: Json[] = [];
   const deltas: Json[] = [];
   const requests: number[] = [];
   const errors: (string | null)[] = [];
-  const cachingFunction = async (key: string, value?: unknown) => {
+  const cachingFunction = async (key: string, value?: AxGenOut) => {
     if (value !== undefined) {
       if (spec.cache_write_error) throw new Error(spec.cache_write_error);
       cacheSets.push(clone(value) as Json);
@@ -170,9 +176,11 @@ async function record(name: string, spec: Case): Promise<void> {
   try {
     const program = flows[spec.flow].build();
     for (const call of spec.calls) {
+      const ai = call.alternate ? alternate.ai : primary.ai;
       const before = requestCount();
       const options: Record<string, unknown> = {};
       if (cacheIn === 'call') options.cachingFunction = cachingFunction;
+      if (call.model) options.model = call.model;
       if (call.control) options.control = runControl();
       const input = call.reverse_input_keys
         ? Object.fromEntries(Object.entries(call.input).reverse())
@@ -223,6 +231,7 @@ async function record(name: string, spec: Case): Promise<void> {
   };
   if (errors.some((error) => error !== null)) fixture.expected_errors = errors;
   for (const key of [
+    'alternate_responses',
     'cache_in',
     'cache_read_error',
     'cache_write_error',
@@ -249,6 +258,25 @@ const france = { question: 'Capital of France?' };
 const ada = { firstName: 'Ada', lastName: 'Lovelace' };
 
 const cases: Record<string, Case> = {
+  'flow-cache-primary-client-isolation': {
+    flow: 'qa',
+    responses: [answer('Answer: first')],
+    alternate_responses: [answer('Answer: second')],
+    calls: [
+      forward(france),
+      forward(france, { alternate: true }),
+      forward(france),
+    ],
+  },
+  'flow-cache-primary-model-isolation': {
+    flow: 'qa',
+    responses: [answer('Answer: first'), answer('Answer: second')],
+    calls: [
+      forward(france, { model: 'primary' }),
+      forward(france, { model: 'alternate' }),
+      forward(france, { model: 'primary' }),
+    ],
+  },
   // A miss runs the flow, and the node's forward caches its own output too;
   // the second call is a flow hit that runs nothing.
   'flow-cache-forward-miss-then-hit': {

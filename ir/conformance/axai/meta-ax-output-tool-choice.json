@@ -10,14 +10,14 @@
           "parameters": {
             "properties": {
               "answer": {
+                "description": "The answer",
                 "type": "string"
               }
             },
-            "required": [
-              "answer"
-            ],
+            "required": ["answer"],
             "type": "object"
           },
+          "strict": false,
           "type": "function"
         }
       ]
@@ -58,12 +58,11 @@
         "parameters": {
           "properties": {
             "answer": {
+              "description": "The answer",
               "type": "string"
             }
           },
-          "required": [
-            "answer"
-          ],
+          "required": ["answer"],
           "type": "object"
         }
       }

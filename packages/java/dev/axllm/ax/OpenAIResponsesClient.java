@@ -8,7 +8,7 @@ public final class OpenAIResponsesClient extends OpenAICompatibleClient {
   }
 
   public OpenAIResponsesClient(Map<String, Object> options) {
-    super("openai-responses", "openai-responses", options == null ? Map.of() : options, "gpt-4o", "text-embedding-ada-002");
+    super("openai-responses", "openai-responses", options == null ? Map.of() : options, "gpt-6-luna", "text-embedding-ada-002");
   }
 
   public OpenAIResponsesClient(String profile, Map<String, Object> options) {

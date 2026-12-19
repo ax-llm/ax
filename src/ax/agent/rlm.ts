@@ -11,6 +11,7 @@ import type { AxIField } from '../dsp/sig.js';
 import type { AxProgramForwardOptions } from '../dsp/types.js';
 import type { AxAgentActorTurnCallback } from './agentInternal/agentStateTypes.js';
 import type { AxAgentOnContextEvent } from './contextEvents.js';
+import { renderCallableSchemaDocs } from './runtimeDiscovery.js';
 import {
   axRuntimePrimitives,
   renderPrimitivesList,
@@ -294,7 +295,13 @@ function renderJavaScriptCallableBlock(args: AxRuntimeCallableFormatArgs) {
     : '';
   const signature = `\`${args.qualifiedName}(args: ${paramType})${returnType}\``;
   const description = args.description?.trim();
-  return description ? `${description}\n${signature}` : signature;
+  return [
+    description,
+    signature,
+    renderCallableSchemaDocs(args.parameters, args.returns),
+  ]
+    .filter(Boolean)
+    .join('\n');
 }
 
 function renderGenericCallableBlock(
@@ -315,6 +322,8 @@ function renderGenericCallableBlock(
   if (args.returns) {
     parts.push(`Returns: \`${renderReturnsSummary(args.returns)}\``);
   }
+  const schemaDocs = renderCallableSchemaDocs(args.parameters, args.returns);
+  if (schemaDocs) parts.push(schemaDocs);
   parts.push(
     `Use the ${languageName} runtime's tool-call syntax for this callable.`
   );
@@ -490,15 +499,13 @@ export interface AxContextPolicyConfig {
 export interface AxRLMConfig {
   /** Input fields holding long context (will be removed from the LLM prompt). */
   contextFields: string[];
-  /** Actor prompt verbosity and scaffolding level (default: 'default'). */
-  promptLevel?: 'default' | 'detailed';
   /** Code runtime for the REPL loop (default: AxJSRuntime). */
   runtime?: AxCodeRuntime;
   /** Global cap on recursive sub-agent calls across all descendants (default: 100). */
   maxSubAgentCalls?: number;
   /** Maximum parallel llmQuery calls in batched mode (default: 8). */
   maxBatchedLlmQueryConcurrency?: number;
-  /** Maximum Actor turns before forcing Responder (default: 10). */
+  /** Turn cap per stage (default: 8). An unfinished executor throws AxAgentTurnLimitError. */
   maxTurns?: number;
   /** Maximum characters to keep from runtime output and console/log replay (default: 3000). */
   maxRuntimeChars?: number;
@@ -550,7 +557,6 @@ export function axBuildDistillerDefinition(
     runtimeCodeFenceLanguage?: string;
     isJavaScriptRuntime?: boolean;
     formatCallable?: AxCodeRuntime['formatCallable'];
-    promptLevel?: 'default' | 'detailed';
     hasInspectRuntime?: boolean;
     hasLiveRuntimeState?: boolean;
     hasCompressedActionReplay?: boolean;
@@ -606,6 +612,7 @@ export function axBuildDistillerDefinition(
       description?: string;
       parameters?: AxFunctionJSONSchema;
       returns?: AxFunctionJSONSchema;
+      resultPolicy?: 'inspect' | 'data';
       namespace: string;
       alwaysInclude?: boolean;
     }>;
@@ -655,7 +662,6 @@ export function axBuildDistillerDefinition(
     'rlm/distiller.md',
     {
       contextVarList,
-      promptLevel: options.promptLevel ?? 'default',
       hasInspectRuntime: Boolean(options.hasInspectRuntime),
       hasLiveRuntimeState: Boolean(options.hasLiveRuntimeState),
       hasCompressedActionReplay: Boolean(options.hasCompressedActionReplay),
@@ -683,7 +689,14 @@ export function axBuildDistillerDefinition(
               .map((fn) =>
                 renderCallableBlock({
                   qualifiedName: `${fn.namespace}.${fn.name}`,
-                  description: fn.description,
+                  description: [
+                    fn.description,
+                    fn.resultPolicy === 'data'
+                      ? 'Result policy: data (deterministic chaining allowed).'
+                      : 'Result policy: inspect (review on the next model turn before another action or final).',
+                  ]
+                    .filter(Boolean)
+                    .join('\n'),
                   parameters: fn.parameters,
                   returns: fn.returns,
                   languageName: runtimeInfo.languageName,
@@ -751,7 +764,6 @@ export function axBuildExecutorDefinition(
     runtimeCodeFenceLanguage?: string;
     isJavaScriptRuntime?: boolean;
     formatCallable?: AxCodeRuntime['formatCallable'];
-    promptLevel?: 'default' | 'detailed';
     hasInspectRuntime?: boolean;
     hasLiveRuntimeState?: boolean;
     hasCompressedActionReplay?: boolean;
@@ -810,6 +822,7 @@ export function axBuildExecutorDefinition(
       description?: string;
       parameters?: AxFunctionJSONSchema;
       returns?: AxFunctionJSONSchema;
+      resultPolicy?: 'inspect' | 'data';
       namespace: string;
       alwaysInclude?: boolean;
     }>;
@@ -863,7 +876,6 @@ export function axBuildExecutorDefinition(
     {
       contextVarList,
       responderOutputFieldTitles,
-      promptLevel: options.promptLevel ?? 'default',
       llmQueryPromptMode: options.llmQueryPromptMode ?? 'simple',
       discoveryMode,
       hasInspectRuntime: Boolean(options.hasInspectRuntime),
@@ -887,7 +899,14 @@ export function axBuildExecutorDefinition(
               .map((fn) =>
                 renderCallableBlock({
                   qualifiedName: `${fn.namespace}.${fn.name}`,
-                  description: fn.description,
+                  description: [
+                    fn.description,
+                    fn.resultPolicy === 'data'
+                      ? 'Result policy: data (deterministic chaining allowed).'
+                      : 'Result policy: inspect (review on the next model turn before another action or final).',
+                  ]
+                    .filter(Boolean)
+                    .join('\n'),
                   parameters: fn.parameters,
                   returns: fn.returns,
                   languageName: runtimeInfo.languageName,

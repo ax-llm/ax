@@ -1,0 +1,57 @@
+{
+  "kind": "flow",
+  "name": "decision-route-typesafe",
+  "source": {
+    "tsDerived": true,
+    "extractor": "tools/axir/extractors/flow-goldens.ts",
+    "reference": [
+      "src/ax/flow/flow.ts",
+      "src/ax/flow/steps.ts",
+      "src/ax/flow/executor.ts",
+      "src/ax/flow/executionPlanner.ts",
+      "src/ax/flow/mermaid.ts",
+      "src/ax/flow/dependencyAnalyzer.ts",
+      "src/ax/dsp/program.ts"
+    ],
+    "name": "decision-route-typesafe",
+    "observed": {
+      "called": ["decision-service"],
+      "output": {
+        "urgent": true
+      }
+    }
+  },
+  "input": {
+    "ticket": "Checkout failed"
+  },
+  "flow_options": {
+    "decisionModel": {
+      "model": "decision-service",
+      "provider": "typesafe"
+    }
+  },
+  "forward_options": {
+    "model": "primary-service"
+  },
+  "steps": [
+    {
+      "kind": "execute",
+      "name": "triage",
+      "signature": "ticket:string -> urgent:boolean",
+      "forward_options": {}
+    }
+  ],
+  "responses": [
+    {
+      "content": "Urgent: true"
+    }
+  ],
+  "returns": {
+    "urgent": "urgent"
+  },
+  "expected_output": {
+    "urgent": true
+  },
+  "expected_request_count": 1,
+  "expected_request_contains": ["decision-service"]
+}

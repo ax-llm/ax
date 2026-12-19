@@ -242,7 +242,7 @@ export class AxAIOpenAIResponsesImpl<
     return mappedParts as ReadonlyArray<AxAIOpenAIResponsesInputContentPart>;
   }
 
-  private mapFunctionResultContent(
+  mapFunctionResultContent(
     content: AxFunctionResultContent | undefined,
     fallback: string
   ): string | ReadonlyArray<AxAIOpenAIResponsesInputContentPart> {
@@ -551,6 +551,9 @@ export class AxAIOpenAIResponsesImpl<
         name: v.name,
         description: v.description,
         parameters: v.parameters ?? {},
+        // Responses otherwise normalizes compatible schemas to strict mode,
+        // making omitted optional arguments required. Preserve Ax's schema.
+        strict: false,
       })
     );
     const imageTool: AxAIOpenAIResponsesDefineImageGenerationTool | undefined =

@@ -7,25 +7,19 @@ import {
 } from '../config.js';
 import { emitContextEvent, normalizeContextStage } from '../contextEvents.js';
 import type { ActionLogEntry } from '../contextManager.js';
-import {
-  buildActionEvidenceSummary,
-  buildRuntimeStateProvenance,
-} from '../contextManager.js';
+import { buildActionEvidenceSummary } from '../contextManager.js';
 import {
   buildInternalSummaryRequestOptions,
   formatStructuredRuntimeState,
 } from '../runtime.js';
-import {
-  buildRuntimeRestoreNotice,
-  mergeRuntimeStateProvenance,
-  runtimeStateProvenanceFromRecord,
-} from '../state.js';
+import { buildRuntimeRestoreNotice } from '../state.js';
 import type {
-  ActorLoopContext,
+  ActorLoopInputs,
   MutableActorLoopState,
 } from './actorLoopContext.js';
 import { buildActorLoopSetup } from './actorLoopSetup.js';
 import { runActorTurn } from './actorLoopTurn.js';
+import { AxAgentTurnLimitError } from './agentStateTypes.js';
 import type { AxAgentFailureReport } from './failureReport.js';
 import { buildFailureReport } from './failureReport.js';
 import { renderGuidanceLog } from './guidanceHelpers.js';
@@ -46,6 +40,8 @@ import type {
   AxAgentExecutorResultPayload,
   AxAgentGuidanceState,
   AxAgentRuntimeCompletionState,
+  AxAgentRuntimeExecutionContext,
+  AxAgentRuntimeInputState,
   AxAgentUsedMemory,
   AxAgentUsedSkill,
 } from './types.js';
@@ -98,7 +94,8 @@ export async function runActorLoop<IN extends AxGenIn>(
   const debug = options?.debug ?? s.debug ?? ai?.getOptions()?.debug ?? false;
   const maxTurns = rlm.maxTurns ?? DEFAULT_RLM_MAX_TURNS;
 
-  const inputState = s._createRuntimeInputState(values);
+  const inputState: AxAgentRuntimeInputState =
+    s._createRuntimeInputState(values);
   inputState.recomputeTurnInputs(false);
 
   const contextStage = normalizeContextStage(s.options?.stageVariant);
@@ -236,43 +233,39 @@ export async function runActorLoop<IN extends AxGenIn>(
     usedSkills: [],
   };
   const internalFunctionCallRecords: AxAgentEvalFunctionCall[] = [];
-  const runtimeContext = s._createRuntimeExecutionContext({
-    ai,
-    inputState,
-    options,
-    effectiveAbortSignal,
-    debug,
-    completionState,
-    guidanceState,
-    completionBindings,
-    actionLogEntries,
-    functionCallRecorder: (call: AxAgentEvalFunctionCall) => {
-      internalFunctionCallRecords.push(call);
-      functionCallRecords?.push(call);
-    },
-    onFunctionCall: s.onFunctionCall,
-    onUsedMemories: (usedMemories: readonly AxAgentUsedMemory[]) => {
-      mutableState.usedMemories = mergeUsedMemoryResults(
-        mutableState.usedMemories,
-        usedMemories
-      );
-    },
-    onUsedSkills: (usedSkills: readonly AxAgentUsedSkill[]) => {
-      mutableState.usedSkills = mergeUsedSkillResults(
-        mutableState.usedSkills,
-        usedSkills
-      );
-    },
-  });
+  const runtimeContext: AxAgentRuntimeExecutionContext =
+    s._createRuntimeExecutionContext({
+      ai,
+      inputState,
+      options,
+      effectiveAbortSignal,
+      debug,
+      completionState,
+      guidanceState,
+      completionBindings,
+      actionLogEntries,
+      functionCallRecorder: (call: AxAgentEvalFunctionCall) => {
+        internalFunctionCallRecords.push(call);
+        functionCallRecords?.push(call);
+      },
+      onFunctionCall: s.onFunctionCall,
+      onUsedMemories: (usedMemories: readonly AxAgentUsedMemory[]) => {
+        mutableState.usedMemories = mergeUsedMemoryResults(
+          mutableState.usedMemories,
+          usedMemories
+        );
+      },
+      onUsedSkills: (usedSkills: readonly AxAgentUsedSkill[]) => {
+        mutableState.usedSkills = mergeUsedSkillResults(
+          mutableState.usedSkills,
+          usedSkills
+        );
+      },
+    });
   const sharedSession = s._sharedSession as
     | AxAgentSharedRuntimeSession
     | undefined;
   const sharedActive = Boolean(sharedSession?.isShared);
-
-  const delegatedContextSummary = runtimeContext.effectiveContextConfig
-    .stateSummary.enabled
-    ? undefined
-    : runtimeContext.bootstrapContextSummary;
 
   const applyInputUpdateCallback = async () => {
     if (!s.inputUpdateCallback) {
@@ -323,48 +316,7 @@ export async function runActorLoop<IN extends AxGenIn>(
     debug,
     effectiveAbortSignal
   );
-  const checkpointReplayMode =
-    runtimeContext.effectiveContextConfig.actionReplay === 'checkpointed'
-      ? 'minimal'
-      : runtimeContext.effectiveContextConfig.actionReplay;
-  const checkpointThresholdReplayMode =
-    runtimeContext.effectiveContextConfig.actionReplay === 'checkpointed'
-      ? 'full'
-      : runtimeContext.effectiveContextConfig.actionReplay;
-
-  const helpers = buildActorLoopSetup({
-    s,
-    ai,
-    runtimeContext,
-    inputState,
-    guidanceState,
-    actionLogEntries,
-    actorMergedOptions,
-    summaryForwardOptions,
-    delegatedContextSummary,
-    checkpointReplayMode,
-    checkpointThresholdReplayMode,
-    contextStage,
-    getCheckpointState: () => mutableState.checkpointState,
-    setCheckpointState: (state) => {
-      mutableState.checkpointState = state;
-    },
-    getActorModelState: () => mutableState.actorModelState,
-    setActorModelState: (state) => {
-      mutableState.actorModelState = state;
-    },
-    getRestoreNotice: () => mutableState.restoreNotice,
-    getRuntimeStateSummary: () => mutableState.runtimeStateSummary,
-  });
-
-  const {
-    renderActionLog,
-    resetActorModelErrorState,
-    syncDiscoveredActorModelNamespaces,
-    refreshCheckpointSummary,
-  } = helpers;
-
-  const ctx: ActorLoopContext = {
+  const inputs: ActorLoopInputs = {
     s,
     ai,
     rlm,
@@ -379,11 +331,18 @@ export async function runActorLoop<IN extends AxGenIn>(
     explicitActorDebugHideSystemPrompt,
     contextStage,
     contextThreshold,
-    delegatedContextSummary,
     mutableState,
-    helpers,
   };
+  const helpers = buildActorLoopSetup(inputs);
+  const ctx = { ...inputs, helpers };
+  const {
+    renderActionLog,
+    resetActorModelErrorState,
+    syncDiscoveredActorModelNamespaces,
+    refreshCheckpointSummary,
+  } = helpers;
 
+  let turnCount = 0;
   try {
     if (runtimeContext.prepareSharedSession) {
       await runtimeContext.prepareSharedSession();
@@ -426,14 +385,10 @@ export async function runActorLoop<IN extends AxGenIn>(
           ...(entry.triggeredBy ? { triggeredBy: entry.triggeredBy } : {}),
         })
       );
-      const restoredProvenance = mergeRuntimeStateProvenance(
-        buildRuntimeStateProvenance(actionLogEntries),
-        runtimeStateProvenanceFromRecord(restoredState.provenance)
-      );
       mutableState.runtimeStateSummary = shouldRenderRestoredRuntimeState
         ? formatStructuredRuntimeState(
             restoredState.runtimeEntries,
-            restoredProvenance,
+            restoredState.provenance,
             {
               maxEntries:
                 runtimeContext.effectiveContextConfig.stateSummary.maxEntries &&
@@ -497,23 +452,20 @@ export async function runActorLoop<IN extends AxGenIn>(
       }
     }
 
-    for (let turn = 0; turn < maxTurns; turn++) {
-      const { shouldBreak, shouldContinue } = await runActorTurn(
+    const firstTurn = (actionLogEntries.at(-1)?.turn ?? 0) + 1;
+    // Count model attempts, including empty replies, independently of
+    // restored history and entries removed by context pruning.
+    while (turnCount < maxTurns) {
+      const outcome = await runActorTurn(
         ctx,
-        turn,
-        options,
-        effectiveAbortSignal,
-        applyInputUpdateCallback,
-        maxTurns
+        firstTurn + turnCount,
+        turnCount === 0,
+        applyInputUpdateCallback
       );
-      if (shouldContinue) {
-        continue;
-      }
-      if (shouldBreak) {
-        break;
-      }
+      turnCount++;
+      if (outcome === 'stop') break;
     }
-    if (await refreshCheckpointSummary(actionLogEntries.length)) {
+    if (await refreshCheckpointSummary(actionLogEntries.at(-1)?.turn ?? 0)) {
       resetActorModelErrorState();
     }
 
@@ -521,12 +473,14 @@ export async function runActorLoop<IN extends AxGenIn>(
       syncDiscoveredActorModelNamespaces();
       // The shared-mode phase-1 stage's variables live on in the session;
       // only the stage owning canonical cross-run state exports bindings.
-      // Exception: a run ending in respond() skips the executor entirely, so
+      // Exceptions: respond() and askClarification() skip the executor, so
       // this stage's export IS the run's canonical state — include bindings
       // (the pipeline copies them onto the executor's cross-run slot).
-      const endedInRespond = completionState.payload?.type === 'respond';
+      const ownsFinalState =
+        completionState.payload?.type === 'respond' ||
+        completionState.payload?.type === 'askClarification';
       const nextState = await runtimeContext.exportRuntimeState(
-        sharedActive && !stagePolicy.exportsSharedBindings && !endedInRespond
+        sharedActive && !stagePolicy.exportsSharedBindings && !ownsFinalState
           ? { includeBindings: false }
           : undefined
       );
@@ -561,6 +515,11 @@ export async function runActorLoop<IN extends AxGenIn>(
           ? err.message
           : `Failed to export AxAgent state: ${String(err)}`;
     }
+    // Export state before reporting exhaustion. A responder cannot infer
+    // whether required side effects happened from a partial action log.
+    if (contextStage === 'executor' && !completionState.payload) {
+      throw new AxAgentTurnLimitError(contextStage, maxTurns);
+    }
   } finally {
     try {
       runtimeContext.close();
@@ -592,7 +551,7 @@ export async function runActorLoop<IN extends AxGenIn>(
     actorFieldValues: mutableState.actorFieldValues,
     usedMemories: mutableState.usedMemories,
     usedSkills: mutableState.usedSkills,
-    turnCount: actionLogEntries.length,
+    turnCount,
     failureReport: buildFailureReport(actionLogEntries, contextStage),
   };
 }

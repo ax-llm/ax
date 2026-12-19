@@ -140,6 +140,7 @@ var packageSkillSpecs = []packageSkillSpec{
 		UseWhen: []string{
 			"Inspect agent traces, runtime envelopes, usage, or action logs.",
 			"Register the process-wide usage observer and attribute model calls by tenant, user, request, run, or feature.",
+			"Install a process-wide execution guard to apply policy to generators, agents, flows, and standard AI calls. Guard events use the same attribution as usage events. A false decision or callback error fails the operation before execution.",
 			"Attach callbacks for model/tool activity and runtime progress.",
 			"Debug agent loops through generated package state and examples.",
 		},
@@ -179,6 +180,10 @@ var packageSkillSpecs = []packageSkillSpec{
 			"Compose generators, agents, and nested flows into a workflow graph.",
 			"Reason about flow state, node inputs, returns, caching, and errors.",
 			"Use generated package examples for flow graphs and provider-backed flows.",
+			"Set `decisionModel` to a model key or router alias, or pass a descriptor with `model` and `provider` for adapter preflight. The per-run setting overrides the flow, then the global default. Use false to opt out. Rust uses `with_decision_model` on the flow.",
+			"Route only required scalar boolean, class, score and box outputs. Mixed outputs, tools and pinned models stay on their original service. A dispatch error does not trigger fallback.",
+			"Reuse the flow instance for cache hits. Each instance and routing policy has its own cache namespace. Explicit parallel branches read the same state and merge their results in declaration order.",
+			"Use `prependInputs`, `appendInputs`, `prependOutputs` and `appendOutputs` with arrays of field signature strings in extended nodes.",
 		},
 		Sections: []string{"flow"},
 	},
@@ -304,12 +309,17 @@ func renderSkill(spec packageSkillSpec, model AxRuntimeModel, target string) str
 			"- `openai` is the official OpenAI deployment. `openai-compatible` is the conservative custom-endpoint profile and requires an explicit base URL. Unknown profile names are errors.",
 			"- A Together-hosted DeepSeek model uses the `together` profile's URL, authentication, reasoning fields, and effort mapping. Native DeepSeek `thinking` fields apply only to the `deepseek` profile.",
 			"- Verified DeepSeek, Grok, Groq, Cerebras, and DeepInfra model rules default an omitted thinking level to logical `max`, mapped to the strongest documented deployment effort.",
+			"- Current Grok text models such as grok-4.7 automatically use the Responses API under the `grok` profile, with stateless encrypted reasoning replay. Use `grok-responses` to select that API explicitly or `grok-chat` for Chat Completions. Legacy searchParameters on `grok` select Chat Completions for that request. A caller-provided base URL remains authoritative.",
+			"- Amazon Ergo 1.0 and Grok 4.7 hosted by Bedrock use `amazon-bedrock` or `amazon-bedrock-responses` with the regional Bedrock Runtime `/openai/v1` base URL and `AWS_BEARER_TOKEN_BEDROCK`. Select `global.amazon.ergo-1.0` or `global.xai.grok-4.7` (or their `us.` variants). These HTTP profiles require no AWS SDK.",
+			"- Mistral reasoning chunks are normalized into thoughts and replayable thought blocks, including during streaming. Use `reka` for Reka Flash 3 reasoning and native structured output or Reka Edge 2603 image input.",
+			"- GPT-6.1 Terra, GPT-6.2 Sol and Astra, and GPT-6.3 Astra use the same automatic Responses routing and model-specific tier metadata. GPT-6.3 Astra accepts audio input.",
 			"- Send `none` only where the selected deployment and model document reasoning disablement. Unsupported levels fail before network I/O; dynamic Hugging Face Router routes remain conservative.",
 			"- Structured output is an ordered model-aware capability: `native`, `function`, and `json_object`. Exact caller model metadata overrides the first matching profile rule, which overrides the profile default.",
 			"- An explicit unsupported structured-output mode fails before transport. `structuredOutputs` / `structured_outputs` remains the compatibility alias for native JSON Schema only.",
 			"- The exact Vertex `google/gemma-4-26b-a4b-it-maas` rule prefers `json_object`, excludes native schema, defaults thinking to `max`, writes nested `enable_thinking`, and extracts/replays `reasoning_content`. Unknown Vertex models stay conservative.",
 			"- Use named factories for Azure OpenAI, Cohere, DeepSeek, DeepSeek Responses, Mistral, Reka, Grok, routers, hosted inference, and configurable runtimes. Profile-only branded client constructors were removed.",
 			"- Retained client classes are transport/runtime boundaries: OpenAI-compatible Chat Completions, OpenAI Responses, Anthropic Messages, and Gemini GenerateContent. Build ordinary applications through the named factory.",
+			"- Responses function tools use `strict: false` to preserve optional properties in the declared schema. Supply an optional argument only when needed. JSON Schema response formats keep their own strict setting.",
 			"- A profile without a base URL of its own (`openai-compatible`, `databricks`, `amazon-bedrock`, `vertex-ai`, ...) needs one from the caller: `ai(...)` fails with TypeScript's `<Name> requires apiURL` instead of sending the key to another host. Built directly without a base URL, the OpenAI-compatible client class talks to `https://api.openai.com/v1` with the conservative `openai-compatible` profile. For OpenAI itself use the `openai` factory, which applies OpenAI's model catalog.",
 			"- Environment credentials stay with their own provider: `OPENAI_API_KEY` and `OPENAI_BASE_URL` are read only for `openai`, `openai-responses` and `openai-compatible`; `ANTHROPIC_API_KEY` and `ANTHROPIC_BASE_URL` only for `anthropic`; the Google key variables only for `google-gemini`. Any other provider needs an explicit API key or a credential provider.",
 			"- Sampling follows TypeScript. A client starts from its provider's defaults: temperature 0, or temperature 0.7 and top-p 1 for `openai-responses`, and none for the other Responses profiles. The client's model config, a model key's config and then the request's merge over them. The catalog marks the sampling parameters a model rejects (temperature, top-p, top-k and the presence/frequency penalties): a default for one is never sent; an explicit value is sent when the model accepts it for that request's reasoning effort (GPT-5.1-5.4 while reasoning is off, their default; GPT-5.5 and 5.6 with effort `none`) and otherwise dropped with a one-time warning naming the setting and the model. A model the catalog marks `temperatureOne` still takes an explicit temperature of 1. The o-series still get the token limit and `n`; a profile without model info uses OpenAI's for an exact o-series name or a fixed Bedrock OpenAI ID. Unknown IDs stay unchanged.",
@@ -317,7 +327,8 @@ func renderSkill(spec packageSkillSpec, model AxRuntimeModel, target string) str
 			"- Claude Haiku 5.5 (claude-haiku-5-5): adaptive thinking defaults to medium effort. thinkingTokenBudget none sends thinking.type disabled, rejecting xhigh/max effort. Other levels use adaptive thinking and effort. Forced tool choice, native JSON Schema, and function-based structured output are supported. Keep signed and opaque thinking blocks for replay and history append-only, including later system messages on Vertex. Context is 1M tokens with up to 128K output. Input/output cost per million is $0.10/$0.50 through 100K total input (including cache reads and writes), and $0.50/$2.50 above it.",
 			"- Claude Sonnet 5.5 (claude-sonnet-5-5): thinkingTokenBudget none sends thinking.type between_tools; it hides the updates but retains signed and redacted blocks for replay. Empty visible text adds no text block; cache markers attach only to text or tool-use blocks. Explicit xhigh/max effort with thinking off is rejected; high or below is accepted. The default effort is left to the provider. Native structured output is supported, explicitly forced tool choices are rejected, and later system messages stay in place (including on Vertex).",
 			"- Anthropic: Opus 4.7 and later, Opus 5, Fable 5 and Sonnet 5 take only temperature 1 (no top-p or top-k); the other Claude models take every value with thinking off, and while thinking only temperature 1, top-p of 0.95 or above, and no top-k, and never temperature with top-p (an explicit top-p goes alone in place of the default temperature; an explicit temperature wins over it with a warning). The default temperature 0 is sent only without thinking. Gemini: the server-managed Flash models ignore temperature, top-p and top-k; the Gemini API rejects the penalties; Gemini 3 raises a temperature below 1 to 1, warning once for an explicit value. Vertex keeps its request shape for both and warns about a value it drops.",
-			"- Gemini 4 Hydrogen (gemini-4-hydrogen) uses thinkingTokenBudget / thinking_token_budget low, medium, high, and highest, mapped to low, medium, high, and xhigh. none/minimal clamp to low; none also hides thoughts. An omitted level preserves Google's high default. Native model_config thinkingLevel / thinking_level accepts xhigh, and per-call logical levels override it. Numeric budgets fail locally. maxTokens / max_tokens may accompany thinking, up to 65,536 output tokens; longer decodes require continuation support that Ax does not implement. The 1,048,576-token context is shared by input and output. Sampling controls, penalties, and multiple candidates are omitted on both the native Gemini API and Vertex. Explicit contextCache is rejected; implicit caching remains automatic. Catalog pricing includes Standard, Flex, Priority, and cached input.",
+			"- Gemini 4 Neon (gemini-4-neon) and Hydrogen (gemini-4-hydrogen) use thinkingTokenBudget / thinking_token_budget low, medium, high, and highest, mapped to low, medium, high, and xhigh. none/minimal clamp to low; none also hides thoughts. An omitted level preserves Google's high default. Native model_config thinkingLevel / thinking_level accepts xhigh, and per-call logical levels override it. Numeric budgets fail locally. maxTokens / max_tokens may accompany thinking, up to 65,536 output tokens; longer decodes require continuation support that Ax does not implement. The 1,048,576-token context is shared by input and output. Sampling controls, penalties, and multiple candidates are omitted on both the native Gemini API and Vertex. Explicit contextCache is rejected; implicit caching remains automatic. Catalog pricing includes Standard, Flex, Priority, and cached input.",
+			"- Gemini Helium (gemini-helium) accepts minimal and xhigh; logical none uses minimal and hides thoughts. Gemini 4 Carbon (gemini-4-carbon) accepts low, medium, and high; minimal maps to low and highest maps to high. Both use the Gemini 4 generation settings above, with Carbon limited to 32,768 output tokens for non-streaming requests. Helium defaults to high and Carbon to medium. DeepSeek Flash (deepseek-flash) serves V4.1 Flash 1214 and accepts image inputs in Chat Completions and Responses.",
 			"- Provider descriptors and conformance fixtures are generated from the shared profile manifest. Do not add provider-name switches or cross-profile model normalization in a generated package.",
 			"",
 		) + "\n"
@@ -326,6 +337,7 @@ func renderSkill(spec packageSkillSpec, model AxRuntimeModel, target string) str
 			"",
 			"- Configure Gemini or Anthropic Vertex mode with `projectId` / `project_id` and `region`; optionally select a Vertex endpoint with `endpointId` / `endpoint_id`.",
 			"- Use `credentialProvider` / `credential_provider` for expiring Vertex and cloud tokens. It receives profile, operation, method, and URL on every attempt; its headers override static authentication.",
+			"- For a Google Cloud API key on Gemini Vertex, set `vertexAuth` / `vertex_auth` to `api-key` and supply `apiKey` / `api_key` with the project and region. Ax sends `x-goog-api-key`. OAuth bearer authentication is the default.",
 			"- Credential callbacks cover chat, stream, embeddings, Responses, transcription, speech, and retries. Callback errors stop before transport, and completed 401/403 generation responses are not replayed automatically.",
 			"- Keep ADC and cloud SDK dependencies host-owned: obtain or refresh the token inside the callback. A required-auth profile accepts either a static key or the callback.",
 			"- Core resolves `global`, `us`, `eu`, and regional Vertex hosts. An explicit `baseUrl` / `base_url` takes precedence.",
@@ -464,12 +476,14 @@ func renderSkill(spec packageSkillSpec, model AxRuntimeModel, target string) str
 	}
 	agentStreamingGuide := ""
 	if spec.ID == "agent" {
+		getState, setState, _, _ := skillAgentStateMethods(target)
 		agentStreamingGuide = readmeLines(
 			"## Where The Runtime Goes",
 			"",
 			skillAgentRuntimeText(target),
 			"",
 			"- A run with a runtime runs the RLM stages, as TypeScript's agent always does with its default JavaScript runtime: the distiller and the executor write code in the runtime's language and run it in the runtime.",
+			"- When the distiller asks for clarification in a shared JavaScript session, `"+getState+"` captures its runtime bindings. Pass that state to `"+setState+"` before the follow-up to reuse saved values.",
 			"- JavaScript actor stages are the default. Engines remain optional dependencies: forward requires an executable runtime and fails before any model request if none is supplied. Set `actorMode: 'completion'` or `actor_mode` on the constructor or a call for legacy completion-payload stages; that mode rejects a runtime.",
 			"- Calls can switch modes explicitly; runtime stage sets follow the supplied language and usage guidance. Both stage sets are kept, and each keeps the standing instruction, actor addenda and optimized components; `set_signature` rebuilds them.",
 			"",
@@ -526,8 +540,8 @@ func renderSkill(spec packageSkillSpec, model AxRuntimeModel, target string) str
 			"## Speech And Audio Fields",
 			"",
 			"- `speak()` returns TypeScript's speech result keys: `data` (base64 audio), `format`, `mimeType`, `transcript` (the spoken text), and `sampleRate` / `channels` when the mime type gives them. The older keys `audio`, `mime_type`, and `sample_rate` are removed.",
-			"- As in TypeScript, a binary speech body's Content-Type is its `mimeType` (else the format's mime type), and a JSON body (by its Content-Type) is read from `audio_data`, `audioData`, `data`, `audio.data`, `output.audio.data`, or a Gemini part's inline data. A JSON body with a bare string under `audio`, or without an audio data field, raises TypeScript's error.",
-			"- Speak requests match TypeScript: OpenAI defaults to `gpt-4o-mini-tts` with the `alloy` voice, sends a `{ id }` voice by its id, sends `speed` when set, and asks for `pcm` when the format is `pcm16`; Mistral defaults to `voxtral-mini-tts-2603` and sends the voice as `voice_id`; Grok sends `speed` when set.",
+			"- A binary speech body's Content-Type supplies its `mimeType`. JSON audio can arrive in `choices[0].message.audio.data`, `audio_data`, `audioData`, `data`, `audio.data`, `output.audio.data`, or a Gemini part's inline data. A JSON body without an audio data field raises an error.",
+			"- OpenAI `transcribe()` defaults to `gpt-transcribe`. The generated `speak()` defaults to `gpt-audio-1.5` through Chat Completions with the `alloy` voice and MP3 output. An explicit legacy TTS model still uses `/audio/speech` until its January 6, 2027 shutdown. Mistral defaults to `voxtral-mini-tts-2603` and sends the voice as `voice_id`. Grok forwards `speed` when set.",
 			"- "+skillAudioSpeakSurface(target)+"",
 			"- An AxGen `audio` output field becomes speech with the `renderAudio` / `render_audio` option (see the gen skill): the field then holds the `speak()` result, with the spoken text as its `transcript`.",
 			"- An agent's `audio` output fields render the same way when `renderAudio` / `render_audio` is set on the agent, its `responderOptions`, or the forward call (the call's wins); as in TypeScript, the responder's `speak()` request takes the forward call's `speech` or `responderOptions.speech`, not a top-level `speech` option.",
@@ -821,7 +835,7 @@ func skillAudioOutputText(target string) string {
 }
 
 func skillFunctionResultFormatterText(target string) string {
-	shared := "An unregistered tool name produces an error result for that call alone, with the available names; other calls in the batch still run. Its plain error text bypasses the formatter, in both forward and streaming forward. Each successful tool result goes back to the model as TypeScript's default `functionResultFormatter` writes it: a string as it is, a missing result as `done`, and any other value as `JSON.stringify(result, null, 2)`, pretty JSON in the value's own key order. "
+	shared := "An unregistered tool name produces an error result for that call alone, with the available names; other calls in the batch still run. Its plain error text bypasses the formatter, in both forward and streaming forward. To attach media to the tool result, return a non-empty list of Ax chat content parts, for example `[{type: 'image', mimeType: 'image/png', image: base64, altText: 'Product photo'}]`. Ax retains the parts with the tool call ID, and the provider uses native content or a text fallback. Ordinary results follow TypeScript's default `functionResultFormatter`: strings pass through, missing results become `done`, and other values become pretty JSON in their own key order. "
 	var surface string
 	switch target {
 	case "python":
@@ -837,7 +851,7 @@ func skillFunctionResultFormatterText(target string) string {
 	default:
 		return shared + "A custom formatter is not available in this language yet."
 	}
-	return shared + surface + " (`Generate failed: ...`) without a retry, as a TypeScript formatter that throws does: the call is traced as an error, and nothing reaches the model or the memory. A formatter writes every tool result instead of the default, as TypeScript's `functionResultFormatter` option does: the call's formatter comes first, then the program's, then the process-wide one, and an empty text goes as `done`. " + skillFunctionResultMemoryText(target)
+	return shared + surface + " (`Generate failed: ...`) without a retry. The call is traced as an error, and its result reaches neither the model nor memory. A formatter writes ordinary tool results. The call's formatter comes first, then the program's, then the process-wide one, and empty text goes as `done`. " + skillFunctionResultMemoryText(target)
 }
 
 func skillFunctionResultMemoryText(target string) string {
@@ -845,7 +859,7 @@ func skillFunctionResultMemoryText(target string) string {
 	if target == "go" {
 		entry = "results are `[call, result, ok, result_text]`: `result` and `result_text` both hold the text the model got"
 	}
-	return "In a memory item for a tool result, " + entry + ". This matches TypeScript's `result`. The function-call traces keep the raw result, as in TypeScript."
+	return "In a memory item for a tool result, " + entry + ". The item also retains typed parts in `content`. The function-call traces keep the raw result, as in TypeScript."
 }
 
 func skillResultPickerSurface(target string) string {

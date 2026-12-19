@@ -7,6 +7,17 @@ import type {
   AxUsageEvent,
 } from './types.js';
 
+export function axFreezeUsageContext(
+  context: Readonly<AxUsageContext>
+): Readonly<AxUsageContext> {
+  return Object.freeze({
+    ...context,
+    ...(context.attributes
+      ? { attributes: Object.freeze({ ...context.attributes }) }
+      : {}),
+  });
+}
+
 export function axMergeUsageContexts(
   defaults?: Readonly<AxUsageContext>,
   overrides?: Readonly<AxUsageContext>
@@ -33,12 +44,7 @@ export function axMergeUsageContexts(
 function freezeUsageEvent(event: AxUsageEvent): Readonly<AxUsageEvent> {
   const tokens = Object.freeze({ ...event.tokens }) as AxTokenUsage;
   const context = event.context
-    ? Object.freeze({
-        ...event.context,
-        ...(event.context.attributes
-          ? { attributes: Object.freeze({ ...event.context.attributes }) }
-          : {}),
-      })
+    ? axFreezeUsageContext(event.context)
     : undefined;
 
   return Object.freeze({

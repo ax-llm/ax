@@ -38,6 +38,15 @@ type Value = any
 type AxUsageContext = map[string]Value
 type AxUsageEvent = map[string]Value
 type AxUsageObserver func(AxUsageEvent)
+type AxBeforeExecutionEvent = map[string]Value
+type AxBeforeExecution func(context.Context, AxBeforeExecutionEvent) (bool, error)
+
+// AxExecutionDeniedError reports a policy denial and preserves a callback error as its cause.
+type AxExecutionDeniedError struct { AxError }
+
+func executionDenied(operation string, cause error) AxExecutionDeniedError {
+    return AxExecutionDeniedError{AxError{Category: "execution-denied", Type: "AxExecutionDeniedError", Message: "Ax execution denied for " + operation, cause: cause}}
+}
 
 type AxRateLimitInfo struct {
 	Operation          string
@@ -445,6 +454,55 @@ func beginLabeledRuntimeScope(ctx context.Context, callHooks, programHooks AxRun
 var usageObserverState struct {
 	sync.RWMutex
 	observer AxUsageObserver
+    guard AxBeforeExecution
+}
+
+// SetBeforeExecution installs a process-wide guard. Pass nil to clear it.
+func SetBeforeExecution(guard AxBeforeExecution) {
+    usageObserverState.Lock()
+    usageObserverState.guard = guard
+    usageObserverState.Unlock()
+}
+
+func beforeExecutionGuard() AxBeforeExecution {
+    usageObserverState.RLock()
+    defer usageObserverState.RUnlock()
+    return usageObserverState.guard
+}
+
+func checkExecution(ctx context.Context, operation string, options, metadata map[string]Value) error {
+    guard := beforeExecutionGuard()
+    if guard == nil { return nil }
+    return runExecutionGuard(ctx, guard, operation, options, metadata)
+}
+
+func runExecutionGuard(ctx context.Context, guard AxBeforeExecution, operation string, options, metadata map[string]Value) (err error) {
+    defer func() {
+        if failure := recover(); failure != nil {
+            cause, ok := failure.(error)
+            if !ok { cause = fmt.Errorf("%v", failure) }
+            err = executionDenied(operation, cause)
+        }
+    }()
+    event := publicValue(mustCore(build_before_execution_event(operation, options, metadata)))
+    allowed, cause := guard(ctx, asMap(event))
+    if cause != nil || !allowed { return executionDenied(operation, cause) }
+    return nil
+}
+
+func checkProgramExecution(ctx context.Context, operation string, client AIClient, defaults, options map[string]Value, id string, streaming bool) error {
+    guard := beforeExecutionGuard()
+    if guard == nil { return nil }
+    for {
+        bound, ok := client.(contextBoundAIClient)
+        if !ok { break }
+        client = bound.inner
+    }
+    var serviceOptions map[string]Value
+    if known, ok := client.(interface { GetOptions() map[string]Value }); ok { serviceOptions = known.GetOptions() }
+    attributed := mustCore(inherit_usage_context(defaults, options))
+    attributed = mustCore(inherit_usage_context(serviceOptions, attributed))
+    return runExecutionGuard(contextForAIClient(client, ctx), guard, operation, asMap(attributed), Object("programId", id, "streaming", streaming))
 }
 
 func SetUsageObserver(observer AxUsageObserver) {
@@ -562,6 +620,8 @@ func IsRetryable(err error) bool {
 	if err == nil {
 		return false
 	}
+    var denied AxExecutionDeniedError
+    if errors.As(err, &denied) { return false }
 	var serviceErr AIServiceError
 	if errors.As(err, &serviceErr) {
 		switch serviceErr.Type {
@@ -1547,6 +1607,8 @@ func outermostAxError(err error) (AxError, bool) {
 		case AxError:
 			return e, true
         case AxDecisionRefusalError: return e.AxError, true
+		case AxExecutionDeniedError:
+			return e.AxError, true
 		case AxGenerateError:
 			return e.AxError, true
 		case AxAIServiceAbortedError:
@@ -1605,6 +1667,9 @@ func _core_decision_refusal_error(path Value, provenance Value) Value {
 func asError(value Value) error {
 	if err, ok := value.(error); ok { return err }
 	axErr := asAxError(value)
+	if axErr.Type == "AxExecutionDeniedError" {
+		return AxExecutionDeniedError{axErr}
+	}
 	if axErr.Type == "AxGenerateError" {
 		return AxGenerateError{axErr}
 	}
@@ -1971,18 +2036,7 @@ func _core_map_merge(left Value, right Value) Value {
 }
 
 func mergeAIOptions(defaults map[string]Value, overrides map[string]Value) map[string]Value {
-	merged := cloneMap(defaults)
-	for _, key := range orderedKeys(overrides) {
-		coreSet(merged, key, coreGet(overrides, key, nil))
-	}
-	defaultContext := coreGet(defaults, "usage_context", coreGet(defaults, "usageContext", nil))
-	overrideContext := coreGet(overrides, "usage_context", coreGet(overrides, "usageContext", nil))
-	context, err := merge_usage_context(defaultContext, overrideContext)
-	if err == nil && coreTruthy(context) {
-		coreSet(merged, "usage_context", context)
-		coreSet(merged, "usageContext", context)
-	}
-	return merged
+    return asMap(mustCore(merge_attributed_options(defaults, overrides)))
 }
 func _core_map_contains(values Value, key Value) Value {
 	m := asMap(values)
@@ -2050,6 +2104,17 @@ func _core_program_apply_components(program Value, componentMap Value) Value {
 		p.ApplyOptimizedComponents(asMap(componentMap))
 	}
 	return Object()
+}
+
+func _core_flow_generator_options(program Value) Value {
+	gen, ok := program.(*AxGen)
+	if !ok || gen == nil || len(gen.Functions) != 0 || gen.ExecutionContext != nil {
+		return nil
+	}
+	if gen.Options == nil {
+		return Object()
+	}
+	return gen.Options
 }
 
 // _core_program_signature is an AxGen's or AxAgent's signature text. Any other
@@ -2243,6 +2308,8 @@ func _core_exception_message(err Value) Value { return display(coreGet(err, "mes
 type AxGenerateError struct { AxError }
 
 func _core_exception_generate(err Value, message Value) Value {
+    var denied AxExecutionDeniedError
+    if errors.As(asError(err), &denied) { return denied }
     return AxGenerateError{AxError{Category: "generate", Type: "AxGenerateError", Message: display(message), cause: asError(err)}}
 }
 
@@ -3217,6 +3284,13 @@ type AxSignature struct {
 	Description string
 	Inputs      []Field
 	Outputs     []Field
+}
+
+func (s AxSignature) IsDecisionModelCompatible() bool {
+	return coreTruthy(mustCore(decision_signature_compatible(s)))
+}
+func (f Field) IsDecisionModelCompatible() bool {
+	return coreTruthy(mustCore(decision_field_compatible(f)))
 }
 
 func S(signature string) AxSignature { return NewSignature(signature) }
@@ -4699,6 +4773,7 @@ func (c *OpenAICompatibleClient) Chat(ctx context.Context, request map[string]Va
 		return nil, err
 	}
 	streaming := coreTruthy(coreGet(coreGet(request, "model_config", Object()), "stream", coreGet(mergedOptions, "stream", false)))
+    if err := checkExecution(ctx, "chat", mergedOptions, Object("provider", c.Name, "model", modelName, "streaming", streaming)); err != nil { return nil, err }
 	attributes, span, started := beginAIOperation(ctx, hooks, "chat", c.Name, modelName, streaming, clientOptions, options)
 	next := func() (Value, error) {
 		return safeValue(func() Value {
@@ -4959,6 +5034,7 @@ func (c *OpenAICompatibleClient) Embed(ctx context.Context, request map[string]V
 	hooks = effectiveRuntimeHooks(ctx, options, hooks)
 	mergedOptions := mergeAIOptions(c.optionsSnapshot(), stripRuntimeHooks(options))
 	modelName := display(coreGet(request, "embed_model", coreGet(request, "embedModel", coreGet(c.optionsSnapshot(), "embed_model", ""))))
+    if err := checkExecution(ctx, "embed", mergedOptions, Object("provider", c.Name, "model", modelName, "streaming", false)); err != nil { return nil, err }
 	attributes, span, started := beginAIOperation(ctx, hooks, "embed", c.Name, modelName, false, c.optionsSnapshot(), options)
 	next := func() (Value, error) {
 		return safeValue(func() Value {
@@ -5109,7 +5185,8 @@ func (c *OpenAICompatibleClient) StreamEvents(ctx context.Context, request map[s
 	prepared, prepareErr := safeValue(func() Value { return c.prepareChatRequest(request, streamConfigOptions) })
 	if prepareErr != nil { return nil, prepareErr }
 	realtimeRequest := asMap(prepared)
-	realtimeOptions := mergeAIOptions(c.optionsSnapshot(), stripRuntimeHooks(options))
+    if err := checkExecution(ctx, "chat", streamConfigOptions, Object("provider", c.Name, "model", display(coreGet(realtimeRequest, "model", "")), "streaming", true)); err != nil { return nil, err }
+	realtimeOptions := streamConfigOptions
 	useRealtime, routeErr := provider_should_use_realtime(c.Profile, display(coreGet(realtimeRequest, "model", "")), realtimeRequest, realtimeOptions)
 	if routeErr != nil { return nil, routeErr }
 	if useRealtime == true {
@@ -5354,9 +5431,11 @@ func (c *OpenAICompatibleClient) requestJSON(ctx context.Context, operation stri
 	// operation endpoint and reject an extra body field.
 	var operationDescriptor Value
 	if c.Profile=="typesafe" && operation=="models" { operationDescriptor=Object("path","/v1/models","method","GET") } else {operationDescriptor=mustCore(provider_resolve_operation_descriptor(c.Profile,operation,opts))}
-	path := display(mustCore(provider_chat_operation_path(c.Profile, coreGet(request, "model", ""), operation, coreGet(operationDescriptor, "path", "/chat/completions"))))
+	if operation == "speak" { operationDescriptor = mustCore(provider_resolve_speak_operation(c.Profile, request, opts)) }
+	path := display(mustCore(provider_chat_operation_path(c.Profile, coreGet(request, "model", ""), operation, coreGet(operationDescriptor, "path", "/chat/completions"), payload)))
 	descriptor := mustCore(provider_resolve_descriptor(c.Profile, opts))
 	base := display(coreGet(opts, "base_url", coreGet(opts, "baseUrl", coreGet(descriptor, "baseUrl", "https://api.openai.com/v1"))))
+	base = display(mustCore(provider_chat_base_url(c.Profile, payload, strings.TrimRight(base, "/"), opts)))
 	headers := Object("Content-Type", "application/json")
 	defaultKey:=goOpenAIEnvKey(c.Profile)
 	apiKey := display(coreGet(opts, "api_key", coreGet(opts, "apiKey", defaultKey)))
@@ -5409,7 +5488,8 @@ func (c *OpenAICompatibleClient) requestJSON(ctx context.Context, operation stri
 		if !ok {
 			panic(AxError{Category: "authentication", Message: "credential_provider must implement AxCredentialProvider"})
 		}
-		fresh, err := provider.Credentials(ctx, AxCredentialRequest{Profile: c.Profile, Operation: operation, Method: method, URL: requestURL})
+		credentialContext := mustCore(provider_chat_credential_context(c.Profile, payload, operation))
+		fresh, err := provider.Credentials(ctx, AxCredentialRequest{Profile: display(coreGet(credentialContext, "profile", c.Profile)), Operation: display(coreGet(credentialContext, "operation", operation)), Method: method, URL: requestURL})
 		if err != nil {
 			panic(AxError{Category: "authentication", Message: err.Error()})
 		}
@@ -5495,8 +5575,9 @@ func normalizeTransportPayload(raw Value, call Value, options map[string]Value) 
 func (c *OpenAICompatibleClient) Transcribe(ctx context.Context, request map[string]Value, options map[string]Value) (Value, error) {
 	if err := contextCancellationError(ctx); err != nil { return nil, err }
 	value, err := safeValue(func() Value {
+        errorOptions := mergeAIOptions(c.optionsSnapshot(), options)
+        if err := checkExecution(ctx, "transcribe", errorOptions, Object("provider", c.Name, "model", coreGet(request,"model",nil))); err != nil { panic(err) }
 		transportReq := c.requestJSON(ctx, "transcribe", request, false, options)
-		errorOptions := mergeAIOptions(c.optionsSnapshot(), options)
 		raw, err := c.Transport.Call(ctx, transportReq)
 		if err != nil {
 			panic(providerNetworkError(err, transportReq, errorOptions))
@@ -5512,8 +5593,9 @@ func (c *OpenAICompatibleClient) Transcribe(ctx context.Context, request map[str
 func (c *OpenAICompatibleClient) Speak(ctx context.Context, request map[string]Value, options map[string]Value) (Value, error) {
 	if err := contextCancellationError(ctx); err != nil { return nil, err }
 	value, err := safeValue(func() Value {
+        errorOptions := mergeAIOptions(c.optionsSnapshot(), options)
+        if err := checkExecution(ctx, "speak", errorOptions, Object("provider", c.Name, "model", coreGet(request,"model",nil))); err != nil { panic(err) }
 		transportReq := c.requestJSON(ctx, "speak", request, false, options)
-		errorOptions := mergeAIOptions(c.optionsSnapshot(), options)
 		raw, err := c.Transport.Call(ctx, transportReq)
 		if err != nil {
 			panic(providerNetworkError(err, transportReq, errorOptions))
@@ -7747,11 +7829,7 @@ func (g *AxGen) runCancellation(ctx context.Context, options map[string]Value) (
 // runOptions are the constructor's options with the call's over them, as
 // TypeScript merges them for every forward: the call wins.
 func (g *AxGen) runOptions(options map[string]Value) map[string]Value {
-	merged := cloneMap(g.Options)
-	for _, key := range orderedKeys(options) {
-		coreSet(merged, key, options[key])
-	}
-	return merged
+    return mergeAIOptions(g.Options, options)
 }
 
 // cacheLookupFirst reads the cache for a forward before the run opens its
@@ -7795,6 +7873,9 @@ func (g *AxGen) forwardWithHooks(ctx context.Context, client AIClient, values ma
 	options = stripRuntimeHooks(options)
 	ctx, stopCancellation := g.runCancellation(ctx, options)
 	defer stopCancellation()
+    streaming := coreTruthy(coreGet(options, "stream", coreGet(g.Options, "stream", false)))
+    if err := checkProgramExecution(ctx, "gen", client, g.Options, options, g.ProgramID, streaming); err != nil { return nil, err }
+    options = asMap(mustCore(inherit_usage_context(g.Options, options)))
 	// As in TypeScript, the cache is read before the run's span and metrics:
 	// a hit, or a read error, records neither.
 	options, cached, hit, err := g.cacheLookupFirst(client, values, options, false)
@@ -8114,6 +8195,8 @@ func (g *AxGen) streamingForwardWith(ctx context.Context, client AIClient, value
 	options = stripRuntimeHooks(options)
 	ctx, stopCancellation := g.runCancellation(ctx, options)
 	defer stopCancellation()
+    if err := checkProgramExecution(ctx, "gen", client, g.Options, options, g.ProgramID, true); err != nil { return nil, err }
+    options = asMap(mustCore(inherit_usage_context(g.Options, options)))
 	if sink != nil {
 		// As in TypeScript, the cache is read before the run's span and
 		// metrics and a read error is ignored: a hit is one delta and records
@@ -8564,13 +8647,14 @@ func (a *AxAgent) StreamingForward(ctx context.Context, client AIClient, values 
 
 // run is forward, and with a sink the streaming forward.
 func (a *AxAgent) run(ctx context.Context, client AIClient, values map[string]Value, options map[string]Value, hooks AxRuntimeHooks, sink axGenDeltaSink) (output Value, forwardErr error) {
+    if err := checkProgramExecution(ctx, "agent", client, a.Options, options, "root.agent", sink != nil); err != nil { return nil, err }
 	attributes := Object("ax.program.id", "root.agent", "ax.program.type", "AxAgent")
 	if sink != nil {
 		coreSet(attributes, "ax.streaming", true)
 	}
 	ctx, _, finish := beginRuntimeScope(ctx, hooks, a.RuntimeHooks, "ax_gen_agent_forward", "ax_gen_agent", attributes)
 	defer func() { finish(forwardErr) }()
-	options = stripRuntimeHooks(options)
+	options = asMap(mustCore(inherit_usage_context(a.Options, stripRuntimeHooks(options))))
 	if a.PlaybookConfigError != nil {
 		return nil, a.PlaybookConfigError
 	}
@@ -8762,14 +8846,16 @@ func (a *AxAgent) ApplyOptimizedComponents(m map[string]Value) {
 	if a.optimizedComponents == nil {
 		a.optimizedComponents = map[string]Value{}
 	}
-	for key, value := range m {
+	childUpdates := asMap(mustCore(_agent_stage_program_component_updates(m)))
+	for key, value := range childUpdates {
 		a.optimizedComponents[key] = value
 	}
-	a.Distiller.ApplyOptimizedComponents(m)
-	a.Executor.ApplyOptimizedComponents(m)
-	a.Responder.ApplyOptimizedComponents(m)
+	a.Distiller.ApplyOptimizedComponents(childUpdates)
+	a.Executor.ApplyOptimizedComponents(childUpdates)
+	a.Responder.ApplyOptimizedComponents(childUpdates)
 	composed := mustCore(_agent_apply_optimized_components(a.State, m))
 	a.Options = asMap(coreGet(a.State, "options", a.Options))
+	a.setStageInstruction(a.Distiller, display(coreGet(a.State, "distiller_description", "")))
 	a.setStageInstruction(a.Executor, display(composed))
 }
 func (a *AxAgent) ApplyOptimization(artifact Value) {
@@ -9175,7 +9261,20 @@ func (g *AxGen) EvaluateOptimization(client AIClient, dataset Value, candidateMa
 	return mustCore(_build_optimization_eval_result(rows, candidate, phase))
 }
 
+var flowDecision struct {
+	sync.RWMutex
+	key string
+}
+
+// SetDecisionModel selects a default decision service key. An empty key resets it.
+func SetDecisionModel(key string) {
+	flowDecision.Lock()
+	defer flowDecision.Unlock()
+	flowDecision.key = key
+}
+
 type AxFlow struct {
+	cacheClients sync.Map
 	State                 map[string]Value
 	Steps                 Value
 	Options               map[string]Value
@@ -9195,7 +9294,8 @@ func NewFlow(source Value, bindings ...map[string]Value) *AxFlow {
 		options = stripRuntimeHooks(options)
 		resolved["options"] = options
 		state := asMap(mustCore(_flow_from_mermaid(text, resolved)))
-		state["mermaidPercent"] = "%"
+		state["cache_namespace"] = fmt.Sprintf("%016x%016x",rand.Uint64(),rand.Uint64())
+    state["mermaidPercent"] = "%"
 		state["mermaidOpenBrace"] = "{"
 		state["mermaidCloseBrace"] = "}"
 		state["steps"] = hydrateMermaidSteps(coreGet(state, "steps", Array()), resolved)
@@ -9209,7 +9309,8 @@ func NewFlow(source Value, bindings ...map[string]Value) *AxFlow {
 	hooks := runtimeHooksFromOptions(options)
 	options = stripRuntimeHooks(options)
 	state := asMap(mustCore(_flow_factory(options)))
-	state["mermaidPercent"] = "%"
+	state["cache_namespace"] = fmt.Sprintf("%016x%016x",rand.Uint64(),rand.Uint64())
+    state["mermaidPercent"] = "%"
 	state["mermaidOpenBrace"] = "{"
 	state["mermaidCloseBrace"] = "}"
 	executionContext, contextErr := ResolveAxExecutionContext(options, nil)
@@ -9226,6 +9327,65 @@ func (f *AxFlow) SetRateLimiter(limiter AxRateLimiter) *AxFlow {
 }
 func (f *AxFlow) SetTracer(tracer AxTracer) *AxFlow { f.RuntimeHooks.Tracer = tracer; return f }
 func (f *AxFlow) SetMeter(meter AxMeter) *AxFlow    { f.RuntimeHooks.Meter = meter; return f }
+func (f *AxFlow) addFlowStep(kind, name string, program Value, options map[string]Value) *AxFlow {
+	step := mustCore(_flow_step(kind, name, program, options))
+	mustCore(_flow_add_step(f.State, step))
+	f.Steps = coreGet(f.State, "steps", Array())
+	return f
+}
+
+func (f *AxFlow) Map(name string, mapper func(map[string]Value) Value) *AxFlow {
+	return f.addFlowStep("map", name, mapper, Object())
+}
+
+func (f *AxFlow) Derive(name, input string, transform func(Value) Value) *AxFlow {
+	mapper := func(state map[string]Value) Value { return Object("__derived", transform(state["__item"])) }
+	return f.addFlowStep("derive", name, mapper, Object("reads", Array(input)))
+}
+
+func (f *AxFlow) Branch(name string, predicate func(map[string]Value) Value, cases ...FlowCase) *AxFlow {
+	branches := MutableArray()
+	for _, c := range cases {
+		branches = coreAppend(branches, Object("when", c.When, "steps", c.Body.Steps)).(*AxArray)
+	}
+	return f.addFlowStep("branch", name, nil, Object("predicate", predicate, "branches", branches))
+}
+
+type FlowCase struct {
+	When Value
+	Body *AxFlow
+}
+
+func (f *AxFlow) While(name string, condition func(map[string]Value) bool, body *AxFlow, limit int) *AxFlow {
+	return f.addFlowStep("while", name, nil, Object("condition", condition, "steps", body.Steps, "maxIterations", limit))
+}
+
+func (f *AxFlow) Feedback(name string, condition func(map[string]Value) bool, body *AxFlow, limit int) *AxFlow {
+	return f.addFlowStep("feedback", name, nil, Object("condition", condition, "steps", body.Steps, "maxIterations", limit))
+}
+
+func (f *AxFlow) Parallel(branches ...*AxFlow) *AxFlow {
+	steps := MutableArray()
+	for i, branch := range branches {
+		step := mustCore(_flow_step("execute", fmt.Sprintf("branch%d", i), branch, Object()))
+		steps = coreAppend(steps, step).(*AxArray)
+	}
+	return f.addFlowStep("parallel", fmt.Sprintf("_parallel%d", len(asSlice(f.Steps))), nil, Object("steps", steps))
+}
+
+func (f *AxFlow) Merge(name string, combine func([]Value) Value) *AxFlow {
+	mapper := func(state map[string]Value) Value { return combine(asSlice(state["_parallelResults"])) }
+	return f.addFlowStep("parallelMerge", name, mapper, Object())
+}
+
+func (f *AxFlow) NodeExtended(name, base string, extensions, options map[string]Value) *AxFlow {
+	signature := display(mustCore(flow_extended_signature(base, extensions)))
+	return f.Execute(name, NewAx(signature, options), options)
+}
+func (f *AxFlow) Nx(name, base string, extensions, options map[string]Value) *AxFlow {
+	return f.NodeExtended(name, base, extensions, options)
+}
+
 func (f *AxFlow) Execute(name string, program AxProgram, options map[string]Value) *AxFlow {
 	if options == nil {
 		options = Object()
@@ -9316,11 +9476,27 @@ func (f *AxFlow) forward(ctx context.Context, client AIClient, values map[string
 }
 func (f *AxFlow) forwardWithHooks(ctx context.Context, client AIClient, values map[string]Value, options map[string]Value, hooks AxRuntimeHooks) (out Value, err error) {
 	options = stripRuntimeHooks(options)
+	flowDecision.RLock()
+	if flowDecision.key != "" {
+		options["_ax_global_decision"] = flowDecision.key
+	}
+	flowDecision.RUnlock()
+    if err := checkProgramExecution(ctx, "flow", client, f.Options, options, display(coreGet(f.State,"program_id","root.flow")), false); err != nil { return nil, err }
 	// As in TypeScript, the flow reads its cache before its span and metrics,
 	// so a hit runs no node and records neither (@flow_cache_lookup_impl). On
 	// a miss the lookup goes to the forward as _ax_flow_cache_lookup, which
 	// then only stores.
-	if _, looked := options["_ax_flow_cache_lookup"]; !looked {
+	if _core_flow_caching_function(options) != nil && client != nil {
+        // Keep the pointer live for the cache namespace's lifetime. A value
+        // client without stable identity must never share another's answer.
+        token := fmt.Sprintf("%016x%016x", rand.Uint64(), rand.Uint64())
+        if reflect.TypeOf(client).Kind() == reflect.Ptr {
+            options["_ax_flow_client"], _ = f.cacheClients.LoadOrStore(client, token)
+        } else {
+            options["_ax_flow_client"] = token
+        }
+    }
+    if _, looked := options["_ax_flow_cache_lookup"]; !looked {
 		lookup, lookupErr := safeValue(func() Value {
 			return mustCore(_flow_cache_lookup_impl(f.State, values, options))
 		})
@@ -11584,6 +11760,9 @@ func (s *conformanceScriptedCodeSession) Execute(code string, options map[string
 	if expected := display(coreGet(step, "expected_code", "")); expected != "" && expected != code {
 		return Object("kind", "error", "error", Object("category", "runtime", "message", "expected code "+expected+", got "+code))
 	}
+	if expected := coreGet(step, "expected_bindings", nil); expected != nil {
+		assertSubset(s.Globals, expected, "runtime execute bindings")
+	}
 	for key, value := range asMap(coreGet(step, "bindings_patch", Object())) {
 		if key != "__order" {
 			coreSet(s.Globals, key, cloneValue(value))
@@ -11676,7 +11855,10 @@ func objectCallMethod(target Value, method string, arg Value, rest ...Value) (Va
 		}
 	}
 	if method == "call" {
-		if fn, ok := target.(func(map[string]Value) Value); ok {
+		if condition, ok := target.(func(map[string]Value) bool); ok {
+            return condition(asMap(arg)), nil
+        }
+        if fn, ok := target.(func(map[string]Value) Value); ok {
 			return fn(asMap(arg)), nil
 		}
 		if picker, ok := target.(AxResultPicker); ok {
@@ -12310,7 +12492,15 @@ func _core_axgen_memory_add_response(target Value, values ...Value) Value {
 }
 func _core_axgen_memory_add_function_result(target Value, values ...Value) Value {
 	memory := coreGet(target, "memory", Array())
+	var content Value
+	if len(values) > 4 {
+		content = values[4]
+		values = values[:4]
+	}
 	entry := Object("role", "function", "results", values, "tags", Array())
+	if content != nil {
+		coreSet(entry, "content", content)
+	}
 	memory = coreAppend(memory, entry)
 	if g, ok := target.(*AxGen); ok {
 		g.Memory = memory
@@ -12510,6 +12700,13 @@ func _core_agent_clarification_error(values ...Value) Value {
 		}
 	} else {
 		message = display(clarification)
+	}
+	if len(values) > 1 {
+		state := coreGet(values[1], "runtime_state", nil)
+		if coreGet(state, "runtimeBindings", nil) != nil {
+			payload = cloneValue(payload)
+			coreSet(payload, "state", cloneValue(state))
+		}
 	}
 	return Object("__error", "clarification", "message", message, "payload", payload)
 }
@@ -12897,6 +13094,68 @@ func _core_agent_callable_invoke(values ...Value) Value {
 		return Object("status", "ok", "value", copied)
 	}
 	return Object("status", "error", "error", "unknown callable: "+qualified)
+}
+
+func _core_agent_callable_invoke_group(state, requests, options Value) (Value, error) {
+	calls := asSlice(requests)
+	results := make([]Value, len(calls))
+	failures := make([]error, len(calls))
+	ctx, _ := coreGet(options, "context", nil).(context.Context)
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if deadline := num(coreGet(options, "runtime_turn_deadline_ms", 0)); deadline > 0 {
+		var stop context.CancelFunc
+		ctx, stop = context.WithDeadline(ctx, time.UnixMilli(int64(deadline)))
+		defer stop()
+	}
+	callOptions := cloneMap(asMap(options))
+	callOptions["context"] = ctx
+	control := coreGet(options, "control", nil)
+	invoke := func(index int) {
+		if err := contextCancellationError(ctx); err != nil {
+			failures[index] = err
+			return
+		}
+		if coreTruthy(_core_run_control_aborted(control)) {
+			failures[index] = AxError{Category: "aborted", Message: "Runtime execution ended before tool dispatch"}
+			return
+		}
+		result, err := safeValue(func() Value {
+			return _core_agent_callable_invoke(state, calls[index], callOptions)
+		})
+		if err != nil {
+			var axError AxError
+			if errors.As(err, &axError) && (axError.Category == "abort" || axError.Category == "aborted" || axError.Category == "user_error") {
+				failures[index] = err
+				return
+			}
+			result = Object("status", "error", "error", err.Error())
+		}
+		results[index] = result
+	}
+	if len(calls) == 1 {
+		invoke(0)
+	} else {
+		var workers sync.WaitGroup
+		for index := range calls {
+			workers.Add(1)
+			go func(index int) {
+				defer workers.Done()
+				invoke(index)
+			}(index)
+		}
+		workers.Wait()
+	}
+	for _, err := range failures {
+		if err != nil {
+			return nil, err
+		}
+	}
+	if err := contextCancellationError(ctx); err != nil {
+		return nil, err
+	}
+	return Array(results...), nil
 }
 
 // Generated conformance harness. It lives in the library package so it can
@@ -13570,6 +13829,8 @@ func runConformanceFixtureKind(fixture map[string]Value) {
 		runConformanceAIStream(fixture)
 	case "ai_cancellation":
 		runConformanceAICancellation(fixture)
+    case "ai_before_execution":
+        runConformanceAIBeforeExecution(fixture)
 	case "ai_usage_observer":
 		runConformanceAIUsageObserver(fixture)
 	case "ai_runtime_hooks":
@@ -13702,6 +13963,27 @@ func (s *conformanceEventSink) Write(output Value, context map[string]Value) err
 func runConformanceEvent(fixture map[string]Value) {
 	operation := display(coreGet(fixture, "operation", ""))
 	switch operation {
+	case "identity_validation":
+		for _, item := range asSlice(fixture["cases"]) {
+			c := asMap(item)
+			event := asMap(c["event"])
+			_, err := event_route_commands(event, Array(), "anonymous", "untrusted")
+			var message Value
+			if err != nil { message = err.Error() }
+			assertEqual(message, c["expected_error"], "event identity validation")
+			id, idOK := event["id"].(string)
+			source, sourceOK := event["source"].(string)
+			eventType, typeOK := event["type"].(string)
+			if idOK && sourceOK && typeOK {
+				runtime, runtimeErr := NewAxEventRuntime(nil, nil)
+				if runtimeErr != nil { panic(runtimeErr) }
+				if startErr := runtime.Start(); startErr != nil { panic(startErr) }
+				_, publishErr := runtime.Publish(AxEventEnvelope{SpecVersion:"1.0", ID:id, Source:source, Type:eventType}, "anonymous", "untrusted")
+				message = nil
+				if publishErr != nil { message = publishErr.Error() }
+				assertEqual(message, c["expected_error"], "native event identity validation")
+			}
+		}
 	case "routing":
 		actual := mustCore(event_route_commands(coreGet(fixture, "event", Object()), coreGet(fixture, "routes", Array()), coreGet(fixture, "identity_scope", ""), coreGet(fixture, "trust", "untrusted")))
 		assertEqual(actual, coreGet(fixture, "expected", Array()), "event routing")
@@ -13827,7 +14109,7 @@ func runConformanceEvent(fixture map[string]Value) {
 		assertEqual([]Value{retryRun.Attempt, retryRun.Status}, []Value{2, "succeeded"}, "event retry dispatch")
 		strictCalls := []string{}
 		strictClock := NewAxManualEventClock(1_000)
-		strictRuntime, _ := NewAxEventRuntime([]AxEventRoute{{ID: "strict-route", Action: "wake", Match: map[string]Value{"types": []Value{"event.strict"}}, TargetID: "strict-target", Ordering: "strict"}}, map[string]Value{"clock": strictClock, "retryBackoffMs": int64(500)})
+		strictRuntime, _ := NewAxEventRuntime([]AxEventRoute{{ID: "strict-route", Action: "wake", Match: map[string]Value{"types": []Value{"event.strict"}}, TargetID: "strict-target", Ordering: "strict"}}, map[string]Value{"clock": strictClock, "retryBackoffMs": int64(500), "coalesceLatestRoutes": []Value{"strict-route"}})
 		strictRuntime.RegisterTarget(AxEventTarget{ID: "strict-target", RetrySafety: "idempotent", Invoke: func(value Value, _ map[string]Value) (Value, error) {
 			name := display(coreGet(value, "name", ""))
 			strictCalls = append(strictCalls, name)
@@ -13840,12 +14122,13 @@ func runConformanceEvent(fixture map[string]Value) {
 		_, _ = strictRuntime.Publish(makeEvent("strict-1", "event.strict", map[string]Value{"name": "first"}, nil), "anonymous", "untrusted")
 		_, _ = strictRuntime.Publish(makeEvent("strict-2", "event.strict", map[string]Value{"name": "second"}, nil), "anonymous", "untrusted")
 		assertEqual(strictCalls, []string{"first"}, "event strict ordering while retry waits")
+		assertEqual(*strictRuntime.NextDueAt(), int64(1_500), "event strict retry deadline")
 		strictClock.Advance(500)
 		strictRuntime.RunDue()
 		assertEqual(strictCalls, []string{"first", "first", "second"}, "event strict retry release ordering")
 		debounceClock := NewAxManualEventClock(2_000)
 		debounceValues := []Value{}
-		debounceRuntime, _ := NewAxEventRuntime([]AxEventRoute{{ID: "debounce-route", Action: "wake", Match: map[string]Value{"types": []Value{"event.debounce"}}, TargetID: "debounce-target", Ordering: "strict", DebounceMs: 250}}, map[string]Value{"clock": debounceClock})
+		debounceRuntime, _ := NewAxEventRuntime([]AxEventRoute{{ID: "debounce-route", Action: "wake", Match: map[string]Value{"types": []Value{"event.debounce"}}, TargetID: "debounce-target", Ordering: "strict", DebounceMs: 250}}, map[string]Value{"clock": debounceClock, "coalesceLatestRoutes": []Value{"debounce-route"}})
 		debounceRuntime.RegisterTarget(AxEventTarget{ID: "debounce-target", Invoke: func(value Value, _ map[string]Value) (Value, error) {
 			debounceValues = append(debounceValues, value)
 			return value, nil
@@ -13853,10 +14136,38 @@ func runConformanceEvent(fixture map[string]Value) {
 		_ = debounceRuntime.Start()
 		_, _ = debounceRuntime.Publish(makeEvent("debounce-1", "event.debounce", map[string]Value{"revision": 1}, nil), "anonymous", "untrusted")
 		_, _ = debounceRuntime.Publish(makeEvent("debounce-2", "event.debounce", map[string]Value{"revision": 2}, nil), "anonymous", "untrusted")
+		_, _ = debounceRuntime.Publish(makeEvent("debounce-2", "event.debounce", map[string]Value{"revision": 3}, nil), "anonymous", "untrusted")
 		assertEqual([]Value{debounceValues, *debounceRuntime.NextDueAt()}, []Value{[]Value{}, int64(2_250)}, "event debounce scheduling")
 		debounceClock.Advance(250)
 		debounceRuntime.RunDue()
 		assertEqual(debounceValues, []Value{map[string]Value{"revision": 2}}, "event latest-value coalescing")
+		_, _ = debounceRuntime.Publish(makeEvent("due", "event.debounce", map[string]Value{"revision": 4}, nil), "anonymous", "untrusted")
+		debounceClock.Advance(250)
+		_, _ = debounceRuntime.Publish(makeEvent("new", "event.debounce", map[string]Value{"revision": 5}, nil), "anonymous", "untrusted")
+		assertEqual(len(debounceValues), 2, "event deadline closes replacement window")
+		debounceClock.Advance(250)
+		debounceRuntime.RunDue()
+		assertEqual(debounceValues, []Value{map[string]Value{"revision":2}, map[string]Value{"revision":4}, map[string]Value{"revision":5}}, "event delivery after boundary")
+		delayed, err := NewAxEventRuntime([]AxEventRoute{{ID:"delay", Action:"observe", Ordering:"strict", DebounceMs:100}}, map[string]Value{"clock":debounceClock})
+		if err != nil { panic(err) }
+		if err := delayed.Start(); err != nil { panic(err) }
+		publishDelayed := func(event AxEventEnvelope, scope string) bool {
+			receipt, err := delayed.Publish(event, scope, "untrusted")
+			if err != nil { panic(err) }
+			return receipt.Duplicate
+		}
+		original := makeEvent("same", "event.delay", Object(), nil)
+		publishDelayed(original, "anonymous")
+		debounceClock.Advance(50)
+		assertEqual(publishDelayed(original, "anonymous"), true, "event duplicate receipt")
+		publishDelayed(makeEvent("distinct", "event.delay", Object(), nil), "anonymous")
+		publishDelayed(original, "other")
+		original.Source = "test://other"
+		publishDelayed(original, "anonymous")
+		debounceClock.Advance(50)
+		assertEqual(delayed.RunDue(), 1, "event original deadline")
+		debounceClock.Advance(50)
+		assertEqual(delayed.RunDue(), 3, "event delay and identity isolation")
 		capacityRuntime, _ := NewAxEventRuntime([]AxEventRoute{{ID: "capacity-route", Action: "wake", Match: map[string]Value{"types": []Value{"event.capacity"}}, TargetID: "debounce-target", Ordering: "strict"}}, map[string]Value{"maxEnvelopeBytes": int64(16)})
 		capacityRuntime.RegisterTarget(AxEventTarget{ID: "debounce-target", Invoke: func(value Value, _ map[string]Value) (Value, error) { return value, nil }})
 		_ = capacityRuntime.Start()
@@ -15349,7 +15660,8 @@ func runConformanceFlowCacheSequence(fixture map[string]Value) {
 	cache, cachingFunction := newConformanceCache(fixture)
 	cacheIn := display(coreGet(fixture, "cache_in", "call"))
 	flow := conformanceBuildFlow(fixture)
-	client := &conformanceScriptedAI{Responses: asSlice(coreGet(fixture, "responses", Array()))}
+	alternate := &conformanceScriptedAI{Responses: asSlice(coreGet(fixture, "alternate_responses", Array()))}
+	primary := &conformanceScriptedAI{Responses: asSlice(coreGet(fixture, "responses", Array()))}
 	defer SetCachingFunction(snapshotGlobalCachingFunction())
 	if cacheIn == "global" {
 		SetCachingFunction(cachingFunction)
@@ -15357,8 +15669,11 @@ func runConformanceFlowCacheSequence(fixture map[string]Value) {
 	outputs, deltasPerCall, requests, callErrors := Array(), Array(), Array(), Array()
 	for _, raw := range asSlice(coreGet(fixture, "calls", Array())) {
 		call := asMap(raw)
+		client := primary
+		if coreTruthy(call["alternate"]) { client = alternate }
 		before := len(client.Requests)
 		callOptions := Object()
+		if model, ok := call["model"]; ok { callOptions["model"] = model }
 		if cacheIn == "call" {
 			callOptions["cachingFunction"] = cachingFunction
 		}
@@ -15393,7 +15708,7 @@ func runConformanceFlowCacheSequence(fixture map[string]Value) {
 		callErrors = append(callErrors, callError)
 		requests = append(requests, len(client.Requests)-before)
 	}
-	assertConformanceCacheSequence(fixture, "flow cache sequence", outputs, deltasPerCall, requests, callErrors, len(client.Requests), cache)
+	assertConformanceCacheSequence(fixture, "flow cache sequence", outputs, deltasPerCall, requests, callErrors, len(primary.Requests)+len(alternate.Requests), cache)
 }
 
 func runConformanceStream(fixture map[string]Value) {
@@ -15638,6 +15953,57 @@ func runConformanceAICredentialWrapper(fixture map[string]Value) {
 		panic(err)
 	}
 	assertTransportRequest(fixture, transport)
+}
+
+func runConformanceAIBeforeExecution(fixture map[string]Value) {
+    ctx := context.Background()
+    client, transport := conformanceAIClient(fixture)
+    request, options := asMap(fixture["request"]), asMap(fixture["call_options"])
+    expected := asMap(fixture["expected_event"])
+    input := Object("question", "Say hello.")
+    const spec = "question -> answer"
+    seen, usage := []Value{}, []Value{}
+    phase := "deny"
+    cause := fmt.Errorf("%s", display(fixture["callback_error"]))
+    SetBeforeExecution(func(_ context.Context, event AxBeforeExecutionEvent) (bool, error) {
+        seen = append(seen, publicValue(event))
+        coreSet(coreGet(event["context"], "attributes", Object()), "tier", -1)
+        if event["operation"] == "embed" { return false, cause }
+        return phase == "allow" || phase == "nested" && event["operation"] != "chat", nil
+    })
+    SetUsageObserver(func(event AxUsageEvent) { usage = append(usage, event) })
+    defer SetBeforeExecution(nil)
+    defer SetUsageObserver(nil)
+    deny := func(operation string, call func() error) {
+        start := len(seen)
+        err := call()
+        var denied AxExecutionDeniedError
+        if !errors.As(err, &denied) || denied.Type != fixture["expected_denial"] {
+            panic(fmt.Errorf("%s did not preserve the execution denial: %v", operation, err))
+        }
+        if operation == "embed" && !errors.Is(err, cause) { panic("lost guard error cause") }
+        assertSubset(seen[start], Object("operation", operation, "context", expected["context"]), "guard metadata")
+        if len(transport.Requests) != 0 { panic("denied call reached transport") }
+    }
+    deny("chat", func() error { _, err := client.Chat(ctx, request, options); return err })
+    direct := asMap(seen[0])
+    if !strings.EqualFold(display(direct["provider"]), display(expected["provider"])) { panic("incorrect provider in guard event") }
+    assertSubset(direct, Object("model", expected["model"], "streaming", false), "direct guard metadata")
+    deny("embed", func() error { _, err := client.Embed(ctx, Object("texts", Array("hello")), options); return err })
+    deny("chat", func() error { _, err := client.StreamEvents(ctx, request, options); return err })
+    assertSubset(seen[len(seen)-1], Object("streaming", true), "streaming guard metadata")
+    deny("speak", func() error { _, err := client.Speak(ctx, Object("text", "hello"), options); return err })
+    deny("transcribe", func() error { _, err := client.Transcribe(ctx, Object(), options); return err })
+    deny("gen", func() error { _, err := NewAx(spec,nil).Forward(ctx, client, input, options); return err })
+    deny("agent", func() error { _, err := NewAgent(spec,nil).Forward(ctx, client, input, options); return err })
+    deny("flow", func() error { _, err := NewFlow(nil).Forward(ctx, client, input, options); return err })
+    phase = "nested"
+    deny("flow", func() error { _, err := NewFlow(nil).Execute("qa",NewAx(spec,nil),nil).Forward(ctx,client,input,options); return err })
+    assertListSubset(seen[len(seen)-3:], Array(Object("operation","flow"),Object("operation","gen"),Object("operation","chat","executionPath","root/qa","context",expected["context"])), "nested guards")
+    phase = "allow"
+    if _, err := client.Chat(ctx,request,options); err != nil { panic(err) }
+    if len(transport.Requests) != 1 || len(usage) != 1 { panic("allowed call or usage observer count differs") }
+    assertSubset(usage[0], Object("context", expected["context"]), "allowed usage attribution")
 }
 
 func runConformanceAIUsageObserver(fixture map[string]Value) {
@@ -15915,6 +16281,11 @@ func jsonPathExists(value Value, path string) bool {
 
 func assertTransportRequest(fixture map[string]Value, transport *ScriptedTransport) {
 	expected := coreGet(fixture, "expected_transport_request", nil)
+	for _, key := range coreIter(coreGet(fixture, "expected_transport_absent", Array())) {
+		if len(transport.Requests) == 0 || jsonPathExists(transport.Requests[0], display(key)) {
+			panic(AxError{Category: "fixture", Message: "expected transport request without " + display(key)})
+		}
+	}
 	expectedAbsent := coreIter(coreGet(fixture, "expected_transport_json_absent", Array()))
 	expectedRequests := asSlice(coreGet(fixture, "expected_transport_requests", Array()))
 	expectedCredentialRequests := coreGet(fixture, "expected_credential_requests", nil)
@@ -15933,7 +16304,7 @@ func assertTransportRequest(fixture map[string]Value, transport *ScriptedTranspo
 		if index >= len(transport.Requests) {
 			panic(AxError{Category: "fixture", Message: "missing provider transport request"})
 		}
-		assertSubset(transport.Requests[index], expectedRequest, fmt.Sprintf("transport request %d", index))
+		assertTransportSubset(transport.Requests[index], expectedRequest, fmt.Sprintf("transport request %d", index))
 	}
 	if expected == nil && len(expectedAbsent) == 0 && len(expectedWire) == 0 {
 		return
@@ -15942,7 +16313,7 @@ func assertTransportRequest(fixture map[string]Value, transport *ScriptedTranspo
 		panic(AxError{Category: "fixture", Message: "expected provider transport request but none were sent"})
 	}
 	if expected != nil {
-		assertSubset(transport.Requests[0], expected, "transport request")
+		assertTransportSubset(transport.Requests[0], expected, "transport request")
 	}
 	requestJSON := asMap(coreGet(asMap(transport.Requests[0]), "json", Object()))
 	for _, rawKey := range expectedAbsent {
@@ -16559,10 +16930,24 @@ func runConformanceFlowMermaid(fixture map[string]Value) {
 		return
 	}
 	first := NewFlow(display(coreGet(fixture, "document", "")), bindings)
+	if dir, ok := fixture["expected_direction"]; ok {
+		assertEqual(coreGet(mustCore(_flow_mermaid_parse(fixture["document"])), "direction", nil), dir, "flow mermaid direction")
+	}
 	expected := coreGet(fixture, "expected_rerendered", coreGet(fixture, "expected_rendered", ""))
-	assertEqual(first.String(), expected, "flow mermaid render")
+	assertEqual(first.String(), fixture["expected_rendered"], "flow mermaid render")
 	second := NewFlow(first.String(), bindings)
 	assertEqual(second.String(), expected, "flow mermaid canonical roundtrip")
+	if operation == "forward" {
+		client := &conformanceScriptedAI{Responses: asSlice(coreGet(fixture, "responses", Array()))}
+		output, err := first.Forward(context.Background(), client, asMap(coreGet(fixture, "input", Object())), Object())
+		if err != nil {
+			panic(err)
+		}
+		assertEqual(output, coreGet(fixture, "expected_output", nil), "flow mermaid forward output")
+		if expectedCount := coreGet(fixture, "expected_request_count", nil); expectedCount != nil && len(client.Requests) != int(num(expectedCount)) {
+			panic(AxError{Category: "fixture", Message: fmt.Sprintf("expected %d requests, got %d", int(num(expectedCount)), len(client.Requests))})
+		}
+	}
 }
 
 func conformanceValidateFlowDemos(fixture map[string]Value) {
@@ -17352,7 +17737,7 @@ func conformanceBuildFlowStep(spec map[string]Value, fixture map[string]Value) V
 	if condition := coreGet(spec, "condition", nil); condition != nil {
 		coreSet(options, "condition", conformanceFlowConditionFromSpec(condition))
 	}
-	if kind == "branch" || kind == "while" || kind == "feedback" {
+	if kind == "branch" || kind == "while" || kind == "feedback" || kind == "parallel" {
 		if branches := coreGet(spec, "branches", nil); branches != nil {
 			outBranches := MutableArray()
 			for _, rawBranch := range asSlice(branches) {
@@ -17383,7 +17768,7 @@ func conformanceBuildFlowStep(spec map[string]Value, fixture map[string]Value) V
 		}
 		return mustCore(_flow_step(kind, name, mapper, options))
 	}
-	if kind == "parallel" || kind == "parallelMerge" {
+	if kind == "parallelMerge" {
 		return mustCore(_flow_step(kind, name, nil, options))
 	}
 	stepOptions := cloneMap(asMap(coreGet(spec, "forward_options", Object())))
@@ -17412,6 +17797,7 @@ func conformanceBuildFlowStep(spec map[string]Value, fixture map[string]Value) V
 			// The node's own run control, a constructor default.
 			coreSet(options, "control", conformanceNodeControl)
 		}
+		if ext:=spec["extensions"];ext!=nil {signature=display(mustCore(flow_extended_signature(signature,ext)))}
 		child = NewAx(signature, options)
 	}
 	return mustCore(_flow_step(kind, name, child, stepOptions))
@@ -18154,6 +18540,10 @@ func runConformanceAgentForward(fixture map[string]Value) {
 				panic(AxError{Category: "fixture", Message: "expected a clarification error, got " + err.Error()})
 			}
 			assertSubset(clarification, expected, "clarification")
+		}
+		if expected := coreGet(fixture, "expected_clarification_state", nil); expected != nil {
+			envelope := asAxError(err)
+			assertSubset(coreGet(envelope.Payload, "state", nil), expected, "clarification state")
 		}
 		if ag != nil {
 			assertAgentTrace(ag, fixture)
@@ -19072,6 +19462,11 @@ func assertWallClockTimestamps(values []Value, start time.Time, end time.Time, l
 		}
 	}
 }
+func assertTransportSubset(actual Value, expected Value, label string) {
+	if !matchesSubset(actual, expected, true) {
+		panic(AxError{Category: "fixture", Message: label + " subset mismatch\nactual: " + stableStringify(actual) + "\nexpected: " + stableStringify(expected)})
+	}
+}
 func assertSubset(actual Value, expected Value, label string) {
 	if !valueContains(actual, expected) {
 		panic(AxError{Category: "fixture", Message: label + " subset mismatch\nactual: " + stableStringify(actual) + "\nexpected: " + stableStringify(expected)})
@@ -19095,25 +19490,28 @@ func assertListSubset(actual Value, expected Value, label string) {
 		}
 	}
 }
+// MCP resource fixtures select fields inside each element. Transport
+// arrays are complete wire values, including all tool parameters.
 func valueContains(actual Value, expected Value) bool {
+	return matchesSubset(actual, expected, false)
+}
+
+func matchesSubset(actual Value, expected Value, wire bool) bool {
 	switch e := expected.(type) {
 	case map[string]Value:
 		a := asMap(actual)
 		for _, key := range orderedKeys(e) {
-			if key != "__order" && !valueContains(coreGet(a, key, nil), e[key]) {
+			if value, present := a[key]; key != "__order" && (!present || !matchesSubset(value, e[key], wire)) {
 				return false
 			}
 		}
 		return true
 	case []Value:
+		if wire { return equal(actual, expected) }
 		a := asSlice(actual)
-		if len(e) > len(a) {
-			return false
-		}
+		if len(a) != len(e) { return false }
 		for i := range e {
-			if !valueContains(a[i], e[i]) {
-				return false
-			}
+			if !matchesSubset(a[i], e[i], false) { return false }
 		}
 		return true
 	default:

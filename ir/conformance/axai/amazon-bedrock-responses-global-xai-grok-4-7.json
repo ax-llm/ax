@@ -1,0 +1,68 @@
+{
+  "base_url": "https://bedrock-runtime.us-west-2.amazonaws.com/openai/v1",
+  "expected_output": {
+    "model_usage": null,
+    "remote_id": "resp-bedrock",
+    "results": [
+      {
+        "content": "ok",
+        "finish_reason": "stop",
+        "function_calls": [],
+        "id": "msg-bedrock",
+        "index": 0
+      }
+    ]
+  },
+  "expected_transport_json_absent": ["reasoning_effort"],
+  "expected_transport_request": {
+    "json": {
+      "model": "global.xai.grok-4.7",
+      "reasoning": {
+        "effort": "xhigh"
+      },
+      "service_tier": "priority"
+    },
+    "url": "https://bedrock-runtime.us-west-2.amazonaws.com/openai/v1/responses"
+  },
+  "kind": "ai_chat",
+  "model": "global.xai.grok-4.7",
+  "name": "amazon-bedrock-responses-global-xai-grok-4-7",
+  "provider": "amazon-bedrock-responses",
+  "request": {
+    "chat_prompt": [
+      {
+        "content": "reason",
+        "role": "user"
+      }
+    ],
+    "model_config": {
+      "stream": false,
+      "thinkingTokenBudget": "highest"
+    }
+  },
+  "service_options": {
+    "serviceTier": "priority"
+  },
+  "transport_responses": [
+    {
+      "json": {
+        "id": "resp-bedrock",
+        "model": "global.xai.grok-4.7",
+        "output": [
+          {
+            "content": [
+              {
+                "text": "ok",
+                "type": "output_text"
+              }
+            ],
+            "id": "msg-bedrock",
+            "role": "assistant",
+            "type": "message"
+          }
+        ]
+      },
+      "status": 200
+    }
+  ]
+}

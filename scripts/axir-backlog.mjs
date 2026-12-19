@@ -15,6 +15,7 @@ export const PORTABLE_SURFACES = new Set([
   'axagent',
   'axflow',
   'axmcp',
+  'axevent',
   'axmem',
   'axoptimize',
   'axprogram',
@@ -37,6 +38,7 @@ const portableRoots = [
   ['src/ax/agent/', 'axagent'],
   ['src/ax/flow/', 'axflow'],
   ['src/ax/mcp/', 'axmcp'],
+  ['src/ax/event/', 'axevent'],
   ['src/ax/mem/', 'axmem'],
 ];
 
@@ -71,17 +73,30 @@ const portableRootIrModules = new Map([
   ],
   ['src/ax/flow/', ['ir/axcore/flow.axir', 'ir/axcore/program.axir']],
   ['src/ax/mcp/', ['ir/axcore/mcp.axir', 'ir/axcore/tool.axir']],
+  ['src/ax/event/', ['ir/axcore/event.axir']],
   ['src/ax/mem/', ['ir/axcore/api.axir']],
 ]);
 
-// Cross-cutting AxIR work counts for every surface.
-const axirGlobalRoots = ['ir/axcore/data/', 'ir/conformance/', 'tools/axir/'];
-
-const axirGlobalFiles = new Set([
-  'ir/axcore/root.axir',
-  'ir/axcore/core.axir',
-  'scripts/axir-conformance-sync.mjs',
-  'scripts/test-axir.mjs',
+// A compiler edit or documentation update supplies no evidence of which
+// portable behavior changed. Match fixtures and catalogs to their owners.
+const portableRootSuites = new Map([
+  ['src/ax/ai/', ['axai']],
+  [
+    'src/ax/dsp/',
+    [
+      'axgen',
+      'signature',
+      'schema',
+      'prompt',
+      'validation',
+      'axoptimize',
+      'axprogram',
+    ],
+  ],
+  ['src/ax/agent/', ['axagent', 'axagent-real', 'axoptimize', 'axprogram']],
+  ['src/ax/flow/', ['axflow']],
+  ['src/ax/mcp/', ['axmcp']],
+  ['src/ax/event/', ['axevent']],
 ]);
 
 const axirSemanticRoots = ['ir/axcore/', 'ir/conformance/', 'tools/axir/'];
@@ -103,8 +118,8 @@ function usage(code = 0) {
   npm run axir:backlog -- validate
 
 check-pr passes a changed portable TS path when the same range touches the
-IR modules for its surface (see portableRootIrModules), conformance
-fixtures, tools/axir, or an open backlog entry covering it.
+IR modules or conformance fixtures for its surface, the provider catalog
+for AI changes, or an open backlog entry covering it.
 Non-portable browser/host-specific paths can be tracked with an exemption.
 CI escape hatch for TS-only changes: add the PR label or commit marker '${noImpactMarker}'.`);
   process.exit(code);
@@ -903,21 +918,25 @@ function portableRootOf(filePath) {
   return null;
 }
 
-function isAxirGlobalPath(filePath) {
-  const normalized = normalizePath(filePath);
-  if (axirGlobalFiles.has(normalized)) return true;
-  return axirGlobalRoots.some((root) => normalized.startsWith(root));
-}
-
 export function surfaceIrModulesFor(filePath) {
   const root = portableRootOf(filePath);
   return root ? (portableRootIrModules.get(root) ?? []) : [];
 }
 
 function coveredByAxirChange(changedPath, changedFiles) {
-  if (changedFiles.some(isAxirGlobalPath)) return true;
+  const root = portableRootOf(changedPath);
+  const suites = portableRootSuites.get(root) ?? [];
   const modules = surfaceIrModulesFor(changedPath);
-  return changedFiles.some((file) => modules.includes(normalizePath(file)));
+  return changedFiles.some((file) => {
+    const normalized = normalizePath(file);
+    if (modules.includes(normalized)) return true;
+    const fixture = /^ir\/conformance\/([^/]+)\/[^/]+\.json$/.exec(normalized);
+    if (fixture) return suites.includes(fixture[1]);
+    return (
+      root === 'src/ax/ai/' &&
+      /^ir\/axcore\/data\/provider-[^/]+\.json$/.test(normalized)
+    );
+  });
 }
 
 export function evaluatePrCheck({
@@ -1057,7 +1076,7 @@ function checkPr(root, flags) {
 Uncovered portable TypeScript paths:
 ${result.uncovered.map((item) => `- ${item}`).join('\n')}
 
-These paths can affect generated Python/Java/C++/Go/Rust behavior. The check passes when the same change also touches the IR modules for their surface (${moduleHints.join(', ') || 'see portableRootIrModules'}), conformance fixtures, tools/axir, a matching open backlog entry, or a scoped non-portable exemption. Otherwise add a tracked backlog item:
+These paths can affect generated Python/Java/C++/Go/Rust behavior. The check passes when the same change also touches the IR modules for their surface (${moduleHints.join(', ') || 'see portableRootIrModules'}), fixtures for that surface, the provider catalog for AI changes, a matching open backlog entry, or a scoped non-portable exemption. Otherwise add a tracked backlog item:
 
   ${command}
 

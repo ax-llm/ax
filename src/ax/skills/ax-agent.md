@@ -20,11 +20,23 @@ Your job is to choose the smallest correct `AxAgent` shape for the user's needs:
 
 ## Use These Defaults
 
-For Typesafe/Jev decisions inside an agent, keep a generative model for the
-actor's tools/code/prose and call Typesafe in a separate decision step. See the
+A single generative model can run every stage. Jev is optional. If a tool action
+depends on a typed decision, an application can expose a decision function that
+calls its chosen provider on the relevant evidence. See the
 [ax-typesafe skill](https://github.com/ax-llm/ax/blob/main/src/ax/skills/ax-typesafe.md)
-for supported signatures and native questions; Jev cannot supply a general
-tool-using actor's output contract.
+for supported signatures and native questions. Keep the executor on a generative
+model that can produce code and use tools.
+
+In TypeScript, a compatible final decision can run on Jev through
+`responderOptions: { ai: decisionModel }`. Forward-time model settings stay with
+the primary service. Configure overrides for a pinned service on its stage.
+A pinned responder receives evidence after the executor finishes. It cannot
+change actions that have already run. In TypeScript, an enabled context map
+receives the completed answer for both ordinary and streamed calls. Ending
+the stream early skips that update.
+
+If the executor exhausts `maxTurns`, catch `AxAgentTurnLimitError` and inspect
+any side effects before deciding whether to resume.
 
 - Use `agent(...)`, not `new AxAgent(...)`.
 - Prefer string signatures or `f()` signatures over hand-written signature objects.
@@ -117,7 +129,7 @@ const result = await voiceAgent.forward(
   },
   {
     speech: {
-      transcribe: { model: 'gpt-4o-mini-transcribe' },
+      transcribe: { model: 'gpt-transcribe' },
       speak: { voice: 'alloy', format: 'mp3' },
     },
   }
@@ -219,6 +231,9 @@ Rules:
 - Prefer namespaced functions.
 - Default function namespace is `utils` when no namespace is set.
 - With `AxJSRuntime`, use the runtime call shape `await <namespace>.<name>({...})`. Custom runtimes should expose equivalent namespaced calls through their own `formatCallable()` guidance.
+- In TypeScript, AxAgent checks tool arguments against the declared parameter schema before calling the handler. A rejected call reports the tool and field so the actor can fix its input. This applies to positional arguments, `data` tools and individual `batch` calls. Other batch members can still run. Check domain rules and duplicate writes inside the handler.
+- Tool results default to `resultPolicy: 'inspect'` in the TypeScript agent: the actor must read them on the next model turn before dependent actions or completion. Independent calls can use `batch([{ name: 'namespace.function', args: { ... } }, ...])`, which returns ordered fulfilled/rejected outcomes. Use `.resultPolicy('data')` only for tools with a deterministic result contract that permits chaining in the same turn. Discovery always pauses; see `ax-agent-rlm` for the full boundary contract.
+- Tool observations are logged automatically; a literal `console.log(...)` is not required. Initialized values survive observation pauses, and code after a pause is never replayed automatically. In `AxJSRuntime`, pending calls and their continuations stay within the originating execution and its timeout.
 - `.arg()` and `.returns()` can use Ax field helpers or any Standard Schema v1 validator directly.
 
 ## Grouped Function Modules
@@ -417,7 +432,10 @@ State notes:
 - Resume does not create a fake rehydration action-log turn; provenance still points to the original actor code that set the value.
 - Only serializable/structured-clone-friendly values are guaranteed to round-trip through `getState()` / `setState(...)`.
 - Reserved runtime globals such as `inputs`, tools, and protocol helpers are rebuilt fresh and are not part of saved state.
-- Treat one agent instance as conversation-scoped when using `setState(...)`; do not share one mutable resumed instance across unrelated concurrent conversations.
+- Use a separate TypeScript agent instance per concurrent conversation. Overlapping calls to `forward()`, `streamingForward()`, evaluation, or `test()` on the same instance fail before the second run starts. Finish or close a streaming iterator before reuse.
+- `stop()` cancels the active run. When idle it cancels only the next run. Wait for cancellation to settle before restoring state or starting another call. Check any external writes before retrying.
+- `setState(undefined)` clears both actor stages. Installing a snapshot replaces the executor state and clears the previous distiller's local history. State replacement during a run is rejected. Manage external tool state and independently owned child conversations separately.
+- When either actor pauses for clarification, `agent.getState()` and the error's `getState()` provide the same continuation. Check the recorded calls on the paused turn before inferring which branches ran.
 
 ## Bubble Errors
 
@@ -497,7 +515,7 @@ Discovery API:
 - `await discover(items: string[]): void`
 - `await discover({ tools?: string | string[], skills?: string | string[] }): void` when `onSkillsSearch` is configured
 
-Discovery returns `void`; fetched docs render in the next executor prompt.
+Discovery returns `void` and ends the current execution; fetched docs render in the next executor prompt. No dependent calls from the original block execute automatically.
 
 Rules:
 
@@ -508,6 +526,7 @@ Rules:
 - Call one batched `discover(...)` with every module, callable, and skill you need.
 - Do not split discovery into separate calls or wrap discovery in `Promise.all(...)`.
 - Read the next prompt's "Discovered Tool Docs" and "Loaded Skills" sections.
+- In TypeScript, a call to a known function whose full contract is still undiscovered loads its docs and pauses without invoking it. A declarative `batch(...)` loads every missing contract before running any member.
 - If a guessed call fails, stop guessing nearby names. Run `discover(...)` for that module or function and call only the exact discovered qualified name.
 
 ## Threading Parent Fields Into Child Agents
@@ -698,8 +717,8 @@ its own authorization, instance serialization, retry policy, and run record.
 - Do not use `new AxAgent(...)` for new code unless explicitly required.
 - Do not assume child agents are always under `agents.*`.
 - Do not guess function names in discovery mode.
-- Do not write a full multi-step RLM actor program in one turn; use `ax-agent-rlm`.
-- Do not combine `console.log(...)` with `final(...)`.
+- Do not prewrite actions that depend on interpreting new results; deterministic multi-step work and independent batches remain supported. See `ax-agent-rlm`.
+- Do not finalize before pending inspection results have reached a new model turn. Logging and deterministic completion may share a turn.
 - Do not add `bubbleErrors` for ordinary recoverable tool errors.
 - Do not call `discover()` from the distiller or responder stages.
 - Do not assign or inspect the return value of `await discover(...)`; read the next prompt instead.

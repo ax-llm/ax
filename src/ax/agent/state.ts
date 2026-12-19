@@ -18,45 +18,56 @@ export function cloneAgentState(state: Readonly<AxAgentState>): AxAgentState {
   return cloneStructured(state);
 }
 
-export function serializeAgentStateActionLogEntries(
-  entries: readonly ActionLogEntry[]
-): AxAgentStateActionLogEntry[] {
-  return entries.map((entry) => ({
+// Only stable facts cross both ways. Rebuild summaries and dependencies on
+// restore, since older versions inferred tool calls and writes from source.
+function copyAction(
+  entry: AxAgentStateActionLogEntry
+): AxAgentStateActionLogEntry {
+  return {
     turn: entry.turn,
     code: entry.code,
     output: entry.output,
     tags: [...entry.tags],
-    ...(entry.summary ? { summary: entry.summary } : {}),
-    ...(entry.producedVars ? { producedVars: [...entry.producedVars] } : {}),
-    ...(entry.referencedVars
-      ? { referencedVars: [...entry.referencedVars] }
+    ...(entry.stepKind === 'finalize' &&
+    !entry.tags.includes('error') &&
+    !entry.tags.includes('paused')
+      ? { stepKind: entry.stepKind }
       : {}),
-    ...(entry.stateDelta ? { stateDelta: entry.stateDelta } : {}),
-    ...(entry.stepKind ? { stepKind: entry.stepKind } : {}),
-    ...(entry.replayMode ? { replayMode: entry.replayMode } : {}),
     ...(entry.rank !== undefined ? { rank: entry.rank } : {}),
     ...(entry.tombstone ? { tombstone: entry.tombstone } : {}),
-  }));
+  };
+}
+
+export function serializeAgentStateActionLogEntries(
+  entries: readonly ActionLogEntry[]
+): AxAgentStateActionLogEntry[] {
+  return entries.map((entry) => {
+    const saved = copyAction(entry);
+    if (entry.summary) saved.summary = entry.summary;
+    if (entry.stateDelta) saved.stateDelta = entry.stateDelta;
+    if (entry.producedVars) saved.producedVars = [...entry.producedVars];
+    if (entry.referencedVars) saved.referencedVars = [...entry.referencedVars];
+    if (entry.stepKind) saved.stepKind = entry.stepKind;
+    if (entry.replayMode) saved.replayMode = entry.replayMode;
+    if (entry._functionCalls?.length) {
+      saved.recordedCallNames = [
+        ...new Set(entry._functionCalls.map((call) => call.qualifiedName)),
+      ];
+    }
+    return saved;
+  });
 }
 
 export function deserializeAgentStateActionLogEntries(
   entries: readonly AxAgentStateActionLogEntry[] | undefined
 ): ActionLogEntry[] {
   return (entries ?? []).map((entry) => ({
-    turn: entry.turn,
-    code: entry.code,
-    output: entry.output,
-    tags: [...entry.tags],
-    ...(entry.summary ? { summary: entry.summary } : {}),
-    ...(entry.producedVars ? { producedVars: [...entry.producedVars] } : {}),
-    ...(entry.referencedVars
-      ? { referencedVars: [...entry.referencedVars] }
-      : {}),
-    ...(entry.stateDelta ? { stateDelta: entry.stateDelta } : {}),
-    ...(entry.stepKind ? { stepKind: entry.stepKind } : {}),
-    ...(entry.replayMode ? { replayMode: entry.replayMode } : {}),
-    ...(entry.rank !== undefined ? { rank: entry.rank } : {}),
-    ...(entry.tombstone ? { tombstone: entry.tombstone } : {}),
+    ...copyAction(entry),
+    // A name alone cannot confirm a successful retry. Older snapshots have
+    // no recorded names, so never reconstruct them from submitted branches.
+    _functionCalls: (entry.recordedCallNames ?? []).map((qualifiedName) => ({
+      qualifiedName,
+    })),
   }));
 }
 
@@ -100,31 +111,4 @@ export function buildRuntimeRestoreNotice(
     );
   }
   return lines.join('\n');
-}
-
-export function runtimeStateProvenanceFromRecord(
-  provenance:
-    | Readonly<Record<string, RuntimeStateVariableProvenance>>
-    | undefined
-): Map<string, RuntimeStateVariableProvenance> {
-  return new Map(
-    Object.entries(provenance ?? {}).map(([name, meta]) => [name, { ...meta }])
-  );
-}
-
-export function mergeRuntimeStateProvenance(
-  base: ReadonlyMap<string, RuntimeStateVariableProvenance>,
-  incoming: ReadonlyMap<string, RuntimeStateVariableProvenance>
-): Map<string, RuntimeStateVariableProvenance> {
-  const merged = new Map<string, RuntimeStateVariableProvenance>();
-
-  for (const [name, meta] of base.entries()) {
-    merged.set(name, { ...meta });
-  }
-
-  for (const [name, meta] of incoming.entries()) {
-    merged.set(name, { ...meta });
-  }
-
-  return merged;
 }

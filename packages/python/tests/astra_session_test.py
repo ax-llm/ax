@@ -617,7 +617,7 @@ def native_mcp_agent_discovery():
     client=ai('openai',model='gpt-6-astra',api_key='test',transport=transport)
     assert program.forward(client,{'question':'Find reference'})=={'answer':'not discovered'}
     assert not calls and len(requests)==3
-    program.discover({'tools':['orders']});hidden=False;requests.clear()
+    program.discover({'tools':['orders.lookup']});hidden=False;requests.clear()
     assert program.forward(client,{'question':'Find reference'})=={'answer':'REF-42'}
     assert len(calls)==1 and len(requests)==5
     activity=[entry for entry in program.state['action_log'] if entry.get('type')=='function_call']

@@ -12,6 +12,7 @@ Your job is to help the model choose a good optimization setup for the user's ac
 ## Use These Defaults
 
 - Use `agent.optimize(...)` only after the agent is already configured and runnable.
+- TypeScript evaluations run the global agent execution guard. Each example gets fresh actor state, including its delegated AxAgent conversations. Calls to the same child within an example share history. The existing conversation is restored on success or failure. Provide independent fixtures for tools with external effects and score the resulting state as well as the answer.
 - Prefer the built-in judge path first for normal agent tuning. Most users should start with tasks that include `input` and `criteria`, then let `agent.optimize(...)` use its default actor target and judge-based metric.
 - Keep top-level `optimize(program, train, metric, options)` for non-agent generators and flows; do not rewrite normal agent task-record examples to the generic helper.
 - Prefer a deterministic custom `metric` only when success is easy to score from the prediction and task record.
@@ -28,6 +29,7 @@ Your job is to help the model choose a good optimization setup for the user's ac
 - For first examples, pass a plain task array instead of splitting into `train` and `validation` unless the user already has a holdout set.
 - GEPA-backed `agent.optimize(...)` now optimizes generic components exposed by the selected target programs; `target: 'actor'` only tunes actor components, `target: 'responder'` only tunes responder components, and `target: 'all'` broadens the component set.
 - `result.optimizedProgram.componentMap` is the canonical saved artifact for agent GEPA runs. It may include actor instructions, descriptions, tool descriptions/names, templates, or runtime primitives depending on what the selected target exposes.
+- Actor artifacts use `ctx.root.actor::instruction` and `ctx.root.actor::description` for the distiller, and the corresponding `task.root.actor::...` keys for the executor. The description is stage guidance rendered alongside the runtime template. In TypeScript, legacy unscoped actor edits apply to both stages, and a scoped edit takes precedence for its stage.
 - When child-agent delegation matters, expose the child agents as named functions and tune against realistic call/no-call tasks.
 
 ## Decision Guide

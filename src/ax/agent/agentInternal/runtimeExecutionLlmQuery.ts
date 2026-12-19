@@ -1,7 +1,9 @@
 import type { AxAIService } from '../../ai/types.js';
+import { axMergeUsageContexts } from '../../ai/usage.js';
 import { AxGen, withoutRunScopedOptions } from '../../dsp/generate.js';
 import type { AxSignature } from '../../dsp/sig.js';
 import type { AxFieldValue, AxProgramForwardOptions } from '../../dsp/types.js';
+import { withoutPrimaryModelOptions } from '../../flow/modelOptions.js';
 import { axMCPChildExecutionOptions } from '../../mcp/execution.js';
 import { mergeAbortSignals } from '../../util/abort.js';
 import { AxAIServiceAbortedError } from '../../util/apicall.js';
@@ -145,7 +147,16 @@ export function buildLlmQueryBindings(
       llmQueryBudgetState.localUsed++;
       const queryPath = `${parentForwardOptions.executionPath ?? 'root'}/llmQuery/${llmQueryBudgetState.localUsed}`;
 
-      const maxAttempts = ai?.getFeatures(parentForwardOptions.model).asyncTools
+      const { ai: recursionAi = ai, ...local } = recursionForwardOptions;
+      // A distinct service can have incompatible model keys and generation
+      // settings. Keep execution controls and apply explicit overrides last.
+      const inherited =
+        recursionAi === ai
+          ? parentForwardOptions
+          : withoutPrimaryModelOptions(parentForwardOptions);
+      const maxAttempts = recursionAi.getFeatures(
+        local.model ?? inherited.model
+      ).asyncTools
         ? 1
         : 3;
       let lastError: unknown;
@@ -155,19 +166,13 @@ export function buildLlmQueryBindings(
       for (let attempt = 0; attempt < maxAttempts; attempt++) {
         try {
           const simpleSubAgent = createSimpleSubAgent();
-          const { ai: recursionAiOverride, ...recursionRestOptions } =
-            recursionForwardOptions as {
-              ai?: Readonly<AxAIService>;
-              [k: string]: unknown;
-            };
-          const recursionAi = recursionAiOverride ?? ai;
           const childOptions = axMCPChildExecutionOptions({
-            ...(parentForwardOptions as Partial<
-              Omit<AxProgramForwardOptions<string>, 'functions'>
-            >),
-            ...(recursionRestOptions as Partial<
-              Omit<AxProgramForwardOptions<string>, 'functions'>
-            >),
+            ...inherited,
+            ...local,
+            usageContext: axMergeUsageContexts(
+              parentForwardOptions.usageContext,
+              recursionForwardOptions.usageContext
+            ),
             executionPath: queryPath,
             abortSignal,
             debug,

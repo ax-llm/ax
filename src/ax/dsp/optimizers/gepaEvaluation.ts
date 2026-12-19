@@ -199,6 +199,8 @@ export async function evaluateGEPABatch<IN, OUT extends AxGenOut>(args: {
         ex as IN,
         {
           sampleCount: args.sampleCount,
+          // A candidate may change any prompt or demo in a nested program.
+          cachingFunction: () => undefined,
           onFunctionCall: args.captureTraces
             ? (call: Readonly<AxFunctionCallTrace>) => {
                 calls.push({ ...call });

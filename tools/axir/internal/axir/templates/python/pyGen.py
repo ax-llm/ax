@@ -16,6 +16,10 @@ from .ai import (
     _core_math_floor,
     AIClient,
     AxAIRefusalError,
+    AxExecutionDeniedError,
+    _check_program_execution,
+    inherit_usage_context,
+    merge_attributed_options,
     AxAIServiceAbortedError,
     AxAIServiceNetworkError,
     AxAIServiceStatusError,
@@ -576,7 +580,9 @@ class AxGen:
     ):
         # As in TS, the cache is read before the run's span and metrics, so a
         # stored output records neither.
-        run_options = _strip_runtime_hooks(options) or {}
+        run_options = inherit_usage_context(self.options, _strip_runtime_hooks(options))
+        _check_program_execution("gen", client, self.options, run_options, self.program_id,
+            bool(run_options.get("stream", self.options.get("stream", False))))
         run_options["_evidence_cache_identity"] = {"instance": id(client), "provider": getattr(client, "name", type(client).__name__), "model": getattr(client, "model", None), "config": getattr(client, "model_config", None)}
         lookup = _cache_lookup_impl(self, values, run_options, False)
         if lookup.get("hit"):
@@ -608,7 +614,7 @@ class AxGen:
             if self.instruction:
                 call_gen.prompt_template.set_instruction(self.instruction)
             return call_gen._forward_unscoped(client, values, options)
-        run_options = {**self.options, **(options or {})}
+        run_options = merge_attributed_options(self.options, options)
         model = str(run_options.get("model") or getattr(client, "model", ""))
         session_enabled = (chat_session_mode_enabled(run_options)
             and (callable(getattr(client, "_pin_chat_run", None)) or
@@ -664,6 +670,7 @@ class AxGen:
         hooks: AxRuntimeHooks | None = None,
     ):
         """Yield the raw provider events of one streamed request."""
+        _check_program_execution("gen", client, self.options, options, self.program_id, True)
         call_hooks = _merge_runtime_hooks(_coerce_runtime_hooks(hooks), _runtime_hooks_from_options(options))
         with _runtime_hook_scope(
             call_hooks,
@@ -724,7 +731,8 @@ class AxGen:
         # sink, and returns the merged output of the picked sample. As in TS,
         # the cache is read before the run's span and metrics, a read error
         # is ignored, and a stored output arrives as one delta.
-        run_options = _strip_runtime_hooks(options) or {}
+        run_options = inherit_usage_context(self.options, _strip_runtime_hooks(options))
+        _check_program_execution("gen", client, self.options, run_options, self.program_id, True)
         run_options["_evidence_cache_identity"] = {"instance": id(client), "provider": getattr(client, "name", type(client).__name__), "model": getattr(client, "model", None), "config": getattr(client, "model_config", None)}
         lookup = _cache_lookup_impl(self, values, run_options, True)
         if lookup.get("hit"):
@@ -743,7 +751,7 @@ class AxGen:
             return self._streaming_forward_unscoped_with(client, values, {**run_options, "_ax_cache_lookup": lookup}, sink)
 
     def _streaming_forward_unscoped_with(self, client, values, options, sink):
-        run_options = {**self.options, **(options or {})}
+        run_options = merge_attributed_options(self.options, options)
         session_enabled = (chat_session_mode_enabled(run_options)
             and (callable(getattr(client, "_pin_chat_run", None)) or
                  (callable(getattr(client, "open_chat_session", None)) and
@@ -788,7 +796,7 @@ class AxGen:
         return _streaming_forward_impl(self, client, values, options, sink)
 
     def _streaming_forward_unscoped(self, client: AIClient, values: dict[str, Any], options: dict[str, Any] | None = None):
-        run_options = {**self.options, **(options or {})}
+        run_options = merge_attributed_options(self.options, options)
         model = str(run_options.get("model") or getattr(client, "model", ""))
         session_enabled = (chat_session_mode_enabled(run_options)
             and (callable(getattr(client, "_pin_chat_run", None)) or
@@ -838,7 +846,7 @@ class AxGen:
             yield from call_gen._streaming_forward_unscoped(client, values, {**(options or {}), "executionContext": call_context})
             return
         validate_fields(self.signature.get_input_fields(), values, "input")
-        stream_options = {**self.options, **(options or {}), "stream": True}
+        stream_options = {**merge_attributed_options(self.options, options), "stream": True}
         req = self._request(self.prompt_template.render(values), stream_options, client)
         chunks = []
         for event in client.stream(req, stream_options):
@@ -1324,6 +1332,8 @@ class AxGenerateError(RuntimeError):
 
 
 def _core_exception_generate(error, message):
+    if isinstance(error, AxExecutionDeniedError):
+        return error
     return AxGenerateError(message, error)
 
 
@@ -1673,13 +1683,15 @@ def _core_axgen_memory_add_response(gen, request, response):
     return None
 
 
-def _core_axgen_memory_add_function_result(gen, call, result, ok, result_text=None):
+def _core_axgen_memory_add_function_result(gen, call, result, ok, result_text=None, content=None):
     # `result` and `result_text` both keep the text the model got.
     memory = _core_get(gen, "memory")
     if memory is not None and hasattr(memory, "add_function_results"):
         entry = {"call": call, "result": result, "ok": bool(ok)}
         if result_text is not None:
             entry["result_text"] = result_text
+        if content is not None:
+            entry["content"] = content
         memory.add_function_results(entry)
     return None
 

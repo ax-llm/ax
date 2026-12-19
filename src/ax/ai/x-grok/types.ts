@@ -1,6 +1,8 @@
 // cspell:ignore grok
 
 export enum AxAIGrokModel {
+  Grok47 = 'grok-4.7',
+  Grok47Latest = 'grok-4.7-latest',
   Grok46 = 'grok-4.6',
   Grok45 = 'grok-4.5',
   Grok45Latest = 'grok-4.5-latest',

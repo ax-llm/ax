@@ -98,6 +98,27 @@ const lookupProduct = fn('lookupProduct')
 const result = await gen.forward(llm, { ... }, { functions: [lookupProduct] });
 ```
 
+TypeScript AxGen checks completed tool calls against the declared JSON parameter schema in ordinary generation and chat sessions. Invalid arguments produce a tool error with field feedback before the handler runs. Use application checks for business rules and custom refinements that the JSON schema cannot express.
+
+### Returning media from a tool
+
+Return a non-empty `AxFunctionResultContent` array from the handler to attach
+text, image, audio, file, or URL parts to the tool result in chat history.
+AxGen supplies the call ID and the provider adapter handles the wire format.
+Provide descriptions such as `altText` or `transcription` for text fallbacks.
+Ordinary tool results continue to use `functionResultFormatter`.
+
+```typescript
+import { fn, type AxFunctionResultContent } from '@ax-llm/ax';
+
+const getPhoto = fn('getPhoto')
+  .description('Return the product photo')
+  .handler(async () => [
+    { type: 'image', mimeType: 'image/png', image: await loadPhotoBase64() },
+  ] satisfies AxFunctionResultContent)
+  .build();
+```
+
 ## Running AxGen
 
 ### `forward()`

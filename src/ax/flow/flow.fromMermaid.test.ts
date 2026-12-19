@@ -44,7 +44,7 @@ describe('flow(mermaid)', () => {
       SPEC_DOC
     );
     // 3 iterations of (summarize, check) — verdict stays "fail" so the cap
-    // stops the loop — then format runs once.
+    // stops the loop — the guarded format step must stay skipped.
     const { ai, calls } = sequencedAI([
       'Summary Text: draft one',
       'Verdict: fail',
@@ -56,8 +56,8 @@ describe('flow(mermaid)', () => {
     ]);
 
     const result = await wf.forward(ai as any, { documentText: 'long text' });
-    expect(result.finalReport).toBe('shipped');
-    expect(calls()).toBe(7);
+    expect(result).toEqual({});
+    expect(calls()).toBe(6);
   });
 
   it('exits the feedback loop as soon as the verdict passes', async () => {

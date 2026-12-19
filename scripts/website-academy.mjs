@@ -669,14 +669,14 @@ function renderDashboard(course, manifest) {
 function renderUnitRoadmap(course, unit) {
   const languageRoot = academyRoot(course.language);
   return `
-    <details class="academy-unit" data-academy-unit="${unit.id}"${unit.number === 1 ? ' open' : ''}>
-      <summary class="academy-unit-summary">
+    <section class="academy-unit" data-academy-unit="${unit.id}" aria-labelledby="unit-${unit.id}">
+      <div class="academy-unit-summary">
         <span class="academy-unit-number" aria-hidden="true">${String(unit.number).padStart(2, '0')}</span>
         <span class="academy-unit-heading">
-          <span><span class="academy-unit-kicker">Unit ${unit.number} · ${unitSurfaceLabels[unit.id]}</span><strong>${escapeHtml(unit.title)}</strong><small>${escapeHtml(unit.description)}</small></span>
+          <span><span class="academy-unit-kicker">Unit ${unit.number} · ${unitSurfaceLabels[unit.id]}</span><strong id="unit-${unit.id}">${escapeHtml(unit.title)}</strong><small>${escapeHtml(unit.description)}</small></span>
           <span class="academy-unit-progress-wrap"><span class="academy-unit-progress-ring" data-academy-unit-ring aria-label="0 of ${unit.topics.length} lessons learned"><svg viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="15.5"></circle><circle data-academy-unit-ring-value cx="18" cy="18" r="15.5" pathLength="100"></circle></svg></span><span data-academy-unit-progress>0 of ${unit.topics.length}</span></span>
         </span>
-      </summary>
+      </div>
       <div class="academy-unit-main">
         <div class="academy-topic-grid">
           ${unit.topics
@@ -697,7 +697,7 @@ function renderUnitRoadmap(course, unit) {
           <a data-academy-unit-review-link href="${languageRoot}/checkpoints/${unit.id}/" aria-label="Check your understanding of ${escapeHtml(unit.title)}" aria-disabled="true" tabindex="-1">Finish lessons to unlock</a>
         </div>
       </div>
-    </details>`;
+    </section>`;
 }
 
 const unitSurfaceLabels = {

@@ -2,7 +2,7 @@
   "expected_output": {
     "model_usage": {
       "ai": "openai",
-      "model": "gpt-5-mini",
+      "model": "gpt-5.4-mini",
       "tokens": {
         "completion_tokens": 2,
         "prompt_tokens": 1,
@@ -28,7 +28,7 @@
     "url": "https://api.openai.com/v1/chat/completions"
   },
   "kind": "ai_chat",
-  "model": "gpt-5-mini",
+  "model": "gpt-5.4-mini",
   "name": "profile-service-tier-openai-standard",
   "provider": "openai",
   "request": {
@@ -60,7 +60,7 @@
           }
         ],
         "id": "chatcmpl_openai_tier",
-        "model": "gpt-5-mini",
+        "model": "gpt-5.4-mini",
         "object": "chat.completion",
         "usage": {
           "completion_tokens": 2,

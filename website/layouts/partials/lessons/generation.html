@@ -1,0 +1,13 @@
+<label for="reply">Model reply</label>
+<select id="reply" data-lab-input>
+  <option value="2" data-issue="damage">orderId = 2, issue = damage</option>
+  <option value="481" data-issue="broken">orderId = 481, issue = broken</option>
+  <option value="481" data-issue="damage">orderId = 481, issue = damage</option>
+  <option value="" data-issue="damage">issue = damage (no order ID)</option>
+</select>
+<ol class="lab-trace">
+  <li>Order ID type<strong data-field>Number accepted</strong></li>
+  <li>Allowed class<strong data-class>damage accepted</strong></li>
+  <li>Order in message<strong data-match>2 ≠ 481</strong></li>
+</ol>
+<output for="reply" data-lab-result>The type checks pass, but 2 is the quantity. Stop before the order lookup.</output>

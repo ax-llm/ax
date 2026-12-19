@@ -52,6 +52,58 @@ describe('axir runtime support JavaScript', () => {
     }
   });
 
+  it('distinguishes overwrites from read-modify-write operations', () => {
+    const runtime = loadSupport();
+    const reads = (code) =>
+      JSON.parse(runtime.__ax_analyze_code(code)).readVars;
+    expect(reads('cursor = next')).toEqual(['next']);
+    expect(reads('globalThis.cursor = next')).not.toContain('cursor');
+    expect(reads('cursor = cursor + 1')).toEqual(['cursor']);
+    expect(reads('var cursor = await advance(cursor)')).toContain('cursor');
+    expect(reads('var cursor = "new"; log(cursor)')).not.toContain('cursor');
+    expect(reads('cursor += 1')).toEqual(['cursor']);
+    expect(reads('cursor === next')).toEqual(['cursor', 'next']);
+  });
+
+  it('retains the prior page through awaited var redeclarations and failed reads', async () => {
+    const context = loadSupport();
+    await context.__ax_run_turn(
+      'var page = await Promise.resolve({ next: "a" })'
+    );
+    await context.__ax_run_turn(
+      'var page = await Promise.resolve({ next: page.next + "b" })'
+    );
+    expect(context.page.next).toBe('ab');
+    await expect(
+      context.__ax_run_turn(
+        'var page = await Promise.reject(new Error("offline"))'
+      )
+    ).rejects.toThrow('offline');
+    expect(context.page.next).toBe('ab');
+  });
+
+  it('retains guarded var initializers across a failed turn', async () => {
+    const context = loadSupport();
+    const init =
+      'if (typeof rows === "undefined") { var rows = [], cursor = 0; }';
+    await expect(
+      context.__ax_run_turn(
+        `${init}
+      while (cursor < 2) {
+        const item = await Promise.resolve(cursor);
+        rows.push(item);
+        cursor++;
+      }
+      await Promise.reject(new Error("offline"));
+    `
+      )
+    ).rejects.toThrow('offline');
+    await context.__ax_run_turn(`${init}rows.push(cursor);`);
+    expect(context.rows).toEqual([0, 1, 2]);
+    expect(context.cursor).toBe(2);
+    expect(context.item).toBeUndefined();
+  });
+
   it("describes globals as TypeScript's AxJSRuntime snapshot does", () => {
     const context = loadSupport();
     const baseline = vm.runInContext(
@@ -95,5 +147,64 @@ describe('axir runtime support JavaScript', () => {
         restorable: true,
       },
     ]);
+  });
+
+  it('retains only initialized bindings and pauses before the next host action', async () => {
+    const context = loadSupport();
+    const requests = [];
+    context.dispatch = (name, args) => {
+      requests.push([name, args]);
+      return {
+        __axAgentOutcome: true,
+        value: { id: 4 },
+        observations: [{ name, value: { id: 4 } }],
+      };
+    };
+    vm.runInContext(
+      `function tool(args) {
+        __ax_before_action('tools.read');
+        return __ax_host_result('tools.read', dispatch('tools.read', __ax_host_arguments('tools.read', args)));
+      }
+      function final() { __ax_complete_action({ type: 'final' }); }`,
+      context
+    );
+    await context.__ax_run_turn(
+      'const info = await tool({id: 4}); final(); const neverCreated = 1;',
+      { agentCallables: ['tools.read'], observationChars: 500 }
+    );
+    expect(requests).toEqual([
+      ['tools.read', { __axAgentInvocation: true, args: { id: 4 } }],
+    ]);
+    expect(context.__ax_pause_metadata()).toEqual({
+      callables: ['tools.read'],
+      initializedBindings: ['info'],
+    });
+    expect(context.info).toEqual({ id: 4 });
+    expect(context.neverCreated).toBeUndefined();
+    expect(context.__ax_completion).toBeUndefined();
+    expect(context.__ax_turn_output('')).toContain('"id": 4');
+  });
+
+  it('allocates nested batch previews without cutting off shorter siblings', async () => {
+    const context = loadSupport();
+    const value = { nested: { large: 'x'.repeat(600), tail: 42 }, ready: true };
+    context.invoke = () => ({
+      __axAgentOutcome: true,
+      value: [value, { ok: true }],
+      observations: [
+        { name: 'batch[0] tools.search', value },
+        { name: 'batch[1] tools.read', value: { ok: true } },
+      ],
+    });
+    await context.__ax_run_turn(
+      "const results = __ax_host_result('batch', invoke());",
+      { agentCallables: ['batch'], observationChars: 320 }
+    );
+    const output = context.__ax_turn_output('');
+    expect(output.length).toBeLessThanOrEqual(320);
+    expect(output).toContain('"tail":42');
+    expect(output).toContain('"ready":true');
+    expect(output).toContain('batch[1] tools.read: {"ok":true}');
+    expect(context.results[0].nested.large).toHaveLength(600);
   });
 });

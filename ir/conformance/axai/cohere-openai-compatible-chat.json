@@ -2,7 +2,7 @@
   "expected_output": {
     "model_usage": {
       "ai": "cohere",
-      "model": "command-r-plus",
+      "model": "command-a-03-2025",
       "tokens": {
         "completion_tokens": 2,
         "prompt_tokens": 1,
@@ -28,13 +28,13 @@
           "role": "user"
         }
       ],
-      "model": "command-r-plus"
+      "model": "command-a-03-2025"
     },
     "method": "POST",
     "url": "https://api.cohere.ai/compatibility/v1/chat/completions"
   },
   "kind": "ai_chat",
-  "model": "command-r-plus",
+  "model": "command-a-03-2025",
   "name": "cohere-openai-compatible-chat",
   "provider": "cohere",
   "request": {
@@ -63,7 +63,7 @@
           }
         ],
         "id": "chatcmpl_cohere",
-        "model": "command-r-plus",
+        "model": "command-a-03-2025",
         "object": "chat.completion",
         "usage": {
           "completion_tokens": 2,

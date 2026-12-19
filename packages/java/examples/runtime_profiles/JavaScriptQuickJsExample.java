@@ -51,7 +51,7 @@ public final class JavaScriptQuickJsExample {
         Map.of("content", "{\"javascriptCode\":\"counter = 41; discover({tools:['search']})\"}"),
         Map.of("content", "{\"javascriptCode\":\"recall('prefs')\"}"),
         Map.of("content", "{\"javascriptCode\":\"const hit = search({query: inputs.question}); final('Answer', {answer: hit.title})\"}"),
-        Map.of("content", "{\"answer\":\"Docs\"}")
+        Map.of("content", "Docs")
       ));
       Map<String, Object> forwardOut = forwardAgent.forward(
         forwardClient,
@@ -78,7 +78,7 @@ public final class JavaScriptQuickJsExample {
         Map.of("content", "{\"javascriptCode\":\"final('Guide', {})\"}"),
         Map.of("content", "{\"javascriptCode\":\"guideAgent('Prefer concise final.')\"}"),
         Map.of("content", "{\"javascriptCode\":\"final('Answer', {answer: 'Concise'})\"}"),
-        Map.of("content", "{\"answer\":\"Concise\"}")
+        Map.of("content", "Concise")
       ));
       Map<String, Object> guideOut = guideAgent.forward(
         guideClient,
@@ -110,7 +110,7 @@ public final class JavaScriptQuickJsExample {
       Map<String, Object> step2 = asMap(session.execute("counter = counter + 1; final({counter})", Map.of()));
       if (!"final".equals(step1.get("type")) || !"final".equals(step2.get("type"))) throw new RuntimeException("bad persistent final: " + step2);
       Map<String, Object> step2First = asMap(((List<?>) step2.get("args")).get(0));
-      if (!Double.valueOf(2).equals(step2First.get("counter")) && !Integer.valueOf(2).equals(step2First.get("counter"))) {
+      if (!(step2First.get("counter") instanceof Number counter) || counter.doubleValue() != 2) {
         throw new RuntimeException("binding did not persist: " + step2);
       }
       Map<String, Object> step3 = asMap(session.execute("final({answer: inputs.question, counter})", Map.of()));
@@ -154,7 +154,7 @@ public final class JavaScriptQuickJsExample {
       if (asMap(snapshot.get("bindings")).containsKey("inputs")) throw new RuntimeException("reserved input leaked into snapshot: " + snapshot);
       session.patchGlobals(Map.of("bindings", Map.of("safe", 9)), Map.of());
       Map<String, Object> inspected = asMap(session.inspectGlobals(Map.of()));
-      if (!Double.valueOf(9).equals(inspected.get("safe")) && !Integer.valueOf(9).equals(inspected.get("safe"))) {
+      if (!(inspected.get("safe") instanceof Number safe) || safe.doubleValue() != 9) {
         throw new RuntimeException("patch/inspect failed: " + inspected);
       }
       if (!"runtime".equals(asMap(session.execute("throw new Error('boom')", Map.of())).get("error_category"))) throw new RuntimeException("runtime error normalization failed");

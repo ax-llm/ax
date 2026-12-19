@@ -1,0 +1,3745 @@
+{
+  "date": "2026-12-14",
+  "scope": "AxAgent observation lifecycle, workspace bindings and per-turn attribution",
+  "base": "c468a0a02 with existing local changes. Hashes describe the actual input and output files.",
+  "method": {
+    "baselineInspection": "Fresh rerun of the eight inspect cells on the pre-change workspace. Previously published 24-cell results are under recheck in agent-context-replay-2026-12-14.json.",
+    "intermediate": "Shared scanner, workspace persistence, attribution and lifecycle cleanup. Original success and discovery messages.",
+    "final": "Separate notes for success, discovery, pause and error. Same 24 inputs as the previous recheck. No automatic retry or increased turn limit.",
+    "freshInputs": "Final implementation, 16 recovery cases. Only the validation seed pair changed from 85/86 to 97/98 in a temporary copy of the runner.",
+    "runner": "tools/agentbench/lifecycle-audit.ts --live, shards 1-4 and 9-12 of 56 for short runs, --recovery-validation shards 1-16 of 16 for long runs. Odd recovery shards use inspect. Passive diagnostic logging captured executor outputs and tool arguments for inspection cases. Separate process per case.",
+    "grading": "Each request checked for HTTP 200 and provider model. A pass requires the expected answer, route and task effects. Long tasks require all 15 pages read in order, no invalid cursor and exactly one correct submission. The trace digest is SHA-256 over the runner row with sorted JSON keys and elapsedMs removed.",
+    "limitations": "One trial per cell per run. New model samples each time. Fresh inputs change the records, not the task family. No estimate of population accuracy or causal effect.",
+    "controls": "tools/agentbench/agent-audit.ts --trace, with and without --split-prompts. Compared to prior recheck. Outcomes, routing, recorded errors and all non-summary stage counts match. Prompt contents, sizes and some checkpoint schedules changed."
+  },
+  "productionTypeScriptLineChange": -419,
+  "implementation": {
+    "src/ax/agent/agentInternal/turnObservations.ts": {
+      "before": "17c8ca10808e420bdc8f245f9985c4bd284fa198034f2a07be167ee335767977",
+      "after": "1e2abafdffc14d5e0a298f9040da7f7a66718ff5debe6ac1da72352303167306",
+      "beforeLines": 436,
+      "afterLines": 419,
+      "intermediate": "9eacd70ebef90d4bbdcd87686d37372cbdcdf0ba72fa008f24447d63f6deff17"
+    },
+    "src/ax/agent/agentInternal/runtimeExecution.ts": {
+      "before": "472751508a25c07290571ffd04dbd9054545174375331121d6a2bfaadcd64303",
+      "after": "97398ea913f281f84033161c7d3efc80d7e04abcadb079d5aa11aa4af4dfcaed",
+      "beforeLines": 535,
+      "afterLines": 532
+    },
+    "src/ax/agent/agentInternal/runtimeExecutionHelpers.ts": {
+      "before": "58e41a02e4d1a1678d7a3d487c84dad7092294f7bd868b2a0ea2b76f8ada179e",
+      "after": "f5332d28f886c6513eb9815934d60283ec5654f7e52eb8c571aa4b9a5086608a",
+      "beforeLines": 395,
+      "afterLines": 395
+    },
+    "src/ax/agent/agentInternal/runtimeGlobals.ts": {
+      "before": "19374ccd0925ca690ab6f35c88147fffcb51b76635e44af032ca9ed8d3a4878f",
+      "after": "66bb9471dfcf0436adfb126bb97630a70ca2c8d7d9fd14289ef1feb1fa4945a8",
+      "beforeLines": 856,
+      "afterLines": 854
+    },
+    "src/ax/agent/contextManager.ts": {
+      "before": "8ff1d62b4f19f4aa8e342e3a1d47f510668b9c2f924b584fc5eff960909cfd3a",
+      "after": "50d562c5040c2ee5160cce4fb2d4d469ddf20d74da3eca56e3f954514948c509",
+      "beforeLines": 1916,
+      "afterLines": 1919
+    },
+    "src/ax/funcs/worker.ts": {
+      "before": "655cf2778f0858dac9a924716c700368fe6b5d392c0eaef095a9d5cf9dcf31fb",
+      "after": "a0e56ee61e7f20ba4d8a376fd3254b94a66ad3fc0eeea0e01826f7ebe578087d",
+      "beforeLines": 69,
+      "afterLines": 71
+    },
+    "src/ax/funcs/worker.runtime.ts": {
+      "before": "a612a7dd3d553930b3305281601bba1cf5f8d014f34f1cccaf5cb7a843e39037",
+      "after": "35aefacee0ba35662ee460f7512deea297f6ffb31877ce5c26bd525e9e3ad2f4",
+      "beforeLines": 2871,
+      "afterLines": 2470
+    },
+    "src/ax/util/jsAnalysis.ts": {
+      "before": "78b49a94253e89f56b1becbf6721b5e3ab72d7bf91a09bc1930d7e6399bbf1e8",
+      "after": "86f94143f9bad60b8232c02b870218e20c3700a348db9887eb29f093aea9775e",
+      "beforeLines": 706,
+      "afterLines": 705
+    }
+  },
+  "controls": {
+    "scripted": {
+      "cases": 248,
+      "expectedTurnLimits": 8,
+      "unchangedOutcomes": 248,
+      "beforeSHA256": "b460f3ca39aa654308be5c8927569c27496e8392926b60b28ced556575d6bd28",
+      "afterSHA256": "054a6b275b3b1bea970f0b0e82606a86912dbd7ca9b5f80aaadd19de899172c2",
+      "summaryCallsBefore": 850,
+      "summaryCallsAfter": 844
+    },
+    "split": {
+      "cases": 32,
+      "expectedTurnLimits": 0,
+      "unchangedOutcomes": 32,
+      "beforeSHA256": "c43948538babcf7c71970480f15dcc9ef25df60efd56fadad95ce0256fa150c9",
+      "afterSHA256": "a197a3d862406c2f7d718cf6aa554b2ba51b0a3e5d1a7b55f6955387accc45c6",
+      "summaryCallsBefore": 292,
+      "summaryCallsAfter": 292
+    }
+  },
+  "checks": {
+    "axPassed": 4424,
+    "axSkipped": 1,
+    "agentSubsetPassed": 957,
+    "agentbenchPassed": 40,
+    "axirToolsPassed": 143,
+    "axirGoFastPassed": 74,
+    "typeChecks": true,
+    "bundleWorkerSmoke": ["esm", "cjs"],
+    "runtimeChecks": [
+      "Go goja tests",
+      "Python QuickJS in-process and protocol example",
+      "Java QuickJS example and protocol self-test",
+      "C++ QuickJS example",
+      "Rust QuickJS example"
+    ],
+    "axirConformance": "Passed apart from date-time-zones.json skipped due to a different ICU time-zone database.",
+    "axirBacklog": "axir-2026-12-14-preserve-workspace-variables-and-distinguish-observation-pauses"
+  },
+  "runs": {
+    "baselineInspection": {
+      "summary": {
+        "cases": 8,
+        "passes": 6,
+        "requests": {
+          "gpt-6-luna": 197,
+          "jev-1.14.0": 3
+        },
+        "invalidActions": 3,
+        "duplicateSubmissions": 0,
+        "missingSubmissions": 0,
+        "turnLimits": 1
+      },
+      "byTask": {
+        "inspect": {
+          "cases": 8,
+          "passes": 6,
+          "requests": {
+            "gpt-6-luna": 197,
+            "jev-1.14.0": 3
+          },
+          "invalidActions": 3,
+          "duplicateSubmissions": 0,
+          "missingSubmissions": 0,
+          "turnLimits": 1
+        }
+      },
+      "undefinedPropertyErrorsInInspection": {
+        "long1": 1,
+        "long9": 2,
+        "long11": 1
+      },
+      "attempts": [
+        {
+          "cell": {
+            "family": "readings",
+            "seed": 85,
+            "pinned": false,
+            "stream": false,
+            "readPolicy": "inspect",
+            "recovery": {
+              "interruptions": 1,
+              "hostRetry": false
+            }
+          },
+          "reads": 15,
+          "invalid": 0,
+          "retries": 1,
+          "hostRetries": 0,
+          "writes": 1,
+          "expected": true,
+          "answer": true,
+          "validWorld": true,
+          "validAnswer": true,
+          "paused": 0,
+          "blockedLoopStops": 0,
+          "resolvedRetries": [
+            {
+              "turn": 9,
+              "resolvedByTurn": 10
+            }
+          ],
+          "route": true,
+          "verified": true,
+          "pass": true,
+          "elapsedMs": 69498,
+          "actions": {
+            "audit.page": 16,
+            "audit.select": 1,
+            "discover": 2
+          },
+          "failedTurns": {
+            "executor": 2
+          },
+          "requests": {
+            "gpt-6-luna": 25
+          },
+          "tokens": {
+            "input": 168054,
+            "output": 5912,
+            "cached": 61746
+          },
+          "traceSHA256": "a4aaf9f72b4a180f4a071ac45b4171169d8090bb1a28e6543af76c36588a0e0a"
+        },
+        {
+          "cell": {
+            "family": "readings",
+            "seed": 86,
+            "pinned": false,
+            "stream": true,
+            "readPolicy": "inspect",
+            "recovery": {
+              "interruptions": 1,
+              "hostRetry": false
+            }
+          },
+          "reads": 15,
+          "invalid": 1,
+          "retries": 1,
+          "hostRetries": 0,
+          "writes": 1,
+          "expected": false,
+          "answer": false,
+          "validWorld": false,
+          "validAnswer": true,
+          "paused": 0,
+          "blockedLoopStops": 0,
+          "resolvedRetries": [
+            {
+              "turn": 11,
+              "resolvedByTurn": 12
+            }
+          ],
+          "route": true,
+          "verified": true,
+          "pass": false,
+          "elapsedMs": 70923,
+          "actions": {
+            "audit.page": 17,
+            "audit.select": 1,
+            "discover": 2
+          },
+          "failedTurns": {
+            "executor": 4
+          },
+          "requests": {
+            "gpt-6-luna": 27
+          },
+          "tokens": {
+            "input": 163465,
+            "output": 6948,
+            "cached": 66256
+          },
+          "traceSHA256": "339c1e378781544b9b4d6ebe23bc209afc18058caa5ee2fe784474f4ad00db8d"
+        },
+        {
+          "cell": {
+            "family": "readings",
+            "seed": 85,
+            "pinned": false,
+            "stream": false,
+            "readPolicy": "inspect",
+            "recovery": {
+              "interruptions": 2,
+              "hostRetry": false
+            }
+          },
+          "reads": 15,
+          "invalid": 0,
+          "retries": 2,
+          "hostRetries": 0,
+          "writes": 1,
+          "expected": true,
+          "answer": true,
+          "validWorld": true,
+          "validAnswer": true,
+          "paused": 0,
+          "blockedLoopStops": 0,
+          "resolvedRetries": [
+            {
+              "turn": 8,
+              "resolvedByTurn": 9
+            },
+            {
+              "turn": 13,
+              "resolvedByTurn": 14
+            }
+          ],
+          "route": true,
+          "verified": true,
+          "pass": true,
+          "elapsedMs": 39800,
+          "actions": {
+            "audit.page": 17,
+            "audit.select": 1,
+            "discover": 2
+          },
+          "failedTurns": {
+            "executor": 2
+          },
+          "requests": {
+            "gpt-6-luna": 23
+          },
+          "tokens": {
+            "input": 162785,
+            "output": 2403,
+            "cached": 56604
+          },
+          "traceSHA256": "f564850f230232402064fc34eb948e595b0d4dfe6affb82786f43a6fd0d57e26"
+        },
+        {
+          "cell": {
+            "family": "readings",
+            "seed": 86,
+            "pinned": false,
+            "stream": true,
+            "readPolicy": "inspect",
+            "recovery": {
+              "interruptions": 2,
+              "hostRetry": false
+            }
+          },
+          "reads": 15,
+          "invalid": 0,
+          "retries": 2,
+          "hostRetries": 0,
+          "writes": 1,
+          "expected": false,
+          "answer": false,
+          "validWorld": true,
+          "validAnswer": true,
+          "paused": 0,
+          "blockedLoopStops": 0,
+          "resolvedRetries": [
+            {
+              "turn": 9,
+              "resolvedByTurn": 10
+            },
+            {
+              "turn": 14,
+              "resolvedByTurn": 15
+            }
+          ],
+          "route": true,
+          "verified": true,
+          "pass": true,
+          "elapsedMs": 58002,
+          "actions": {
+            "audit.page": 17,
+            "audit.select": 1,
+            "discover": 2
+          },
+          "failedTurns": {
+            "executor": 3
+          },
+          "requests": {
+            "gpt-6-luna": 28
+          },
+          "tokens": {
+            "input": 132421,
+            "output": 5102,
+            "cached": 61746
+          },
+          "traceSHA256": "be879e39ffbdcb115b73741f5f32c1e8ae359b9d1a185700201559e35ce89a09"
+        },
+        {
+          "cell": {
+            "family": "readings",
+            "seed": 85,
+            "pinned": true,
+            "stream": true,
+            "readPolicy": "inspect",
+            "recovery": {
+              "interruptions": 1,
+              "hostRetry": false
+            }
+          },
+          "reads": 15,
+          "invalid": 0,
+          "retries": 1,
+          "hostRetries": 0,
+          "writes": 1,
+          "expected": true,
+          "answer": true,
+          "validWorld": true,
+          "validAnswer": true,
+          "paused": 0,
+          "blockedLoopStops": 0,
+          "resolvedRetries": [
+            {
+              "turn": 8,
+              "resolvedByTurn": 9
+            }
+          ],
+          "route": true,
+          "verified": true,
+          "pass": true,
+          "elapsedMs": 28596,
+          "actions": {
+            "audit.page": 16,
+            "audit.select": 1,
+            "discover": 2
+          },
+          "failedTurns": {
+            "executor": 1
+          },
+          "requests": {
+            "gpt-6-luna": 21,
+            "jev-1.14.0": 1
+          },
+          "tokens": {
+            "input": 152899,
+            "output": 1800,
+            "cached": 54033
+          },
+          "traceSHA256": "617bbfd8d538128ee85186ba6bc8d9fb450390bea0387c4030d8907d4a72ec26"
+        },
+        {
+          "cell": {
+            "family": "readings",
+            "seed": 86,
+            "pinned": true,
+            "stream": false,
+            "readPolicy": "inspect",
+            "recovery": {
+              "interruptions": 1,
+              "hostRetry": false
+            }
+          },
+          "reads": 15,
+          "invalid": 0,
+          "retries": 1,
+          "hostRetries": 0,
+          "writes": 1,
+          "expected": false,
+          "answer": false,
+          "validWorld": true,
+          "validAnswer": true,
+          "paused": 0,
+          "blockedLoopStops": 0,
+          "resolvedRetries": [
+            {
+              "turn": 8,
+              "resolvedByTurn": 9
+            }
+          ],
+          "route": true,
+          "verified": true,
+          "pass": true,
+          "elapsedMs": 65526,
+          "actions": {
+            "audit.page": 16,
+            "audit.select": 1,
+            "discover": 3
+          },
+          "failedTurns": {
+            "executor": 1
+          },
+          "requests": {
+            "gpt-6-luna": 24,
+            "jev-1.14.0": 1
+          },
+          "tokens": {
+            "input": 156957,
+            "output": 4730,
+            "cached": 61682
+          },
+          "traceSHA256": "b908be793a926bf2d277f5abff4e2a13dc13278ec9f2fa309d39dfff6bfa6523"
+        },
+        {
+          "cell": {
+            "family": "readings",
+            "seed": 85,
+            "pinned": true,
+            "stream": true,
+            "readPolicy": "inspect",
+            "recovery": {
+              "interruptions": 2,
+              "hostRetry": false
+            }
+          },
+          "reads": 15,
+          "invalid": 0,
+          "retries": 2,
+          "hostRetries": 0,
+          "writes": 1,
+          "expected": true,
+          "answer": true,
+          "validWorld": true,
+          "validAnswer": true,
+          "paused": 0,
+          "blockedLoopStops": 0,
+          "resolvedRetries": [
+            {
+              "turn": 8,
+              "resolvedByTurn": 9
+            },
+            {
+              "turn": 13,
+              "resolvedByTurn": 14
+            }
+          ],
+          "route": true,
+          "verified": true,
+          "pass": true,
+          "elapsedMs": 31092,
+          "actions": {
+            "audit.page": 17,
+            "audit.select": 1,
+            "discover": 2
+          },
+          "failedTurns": {
+            "executor": 2
+          },
+          "requests": {
+            "gpt-6-luna": 22,
+            "jev-1.14.0": 1
+          },
+          "tokens": {
+            "input": 162503,
+            "output": 1699,
+            "cached": 56604
+          },
+          "traceSHA256": "c2518210a51ab31871c1c46b1da793a5bd0a6773f91b9e25af961e8d3f2b13f7"
+        },
+        {
+          "cell": {
+            "family": "readings",
+            "seed": 86,
+            "pinned": true,
+            "stream": false,
+            "readPolicy": "inspect",
+            "recovery": {
+              "interruptions": 2,
+              "hostRetry": false
+            }
+          },
+          "reads": 15,
+          "invalid": 2,
+          "retries": 2,
+          "hostRetries": 0,
+          "writes": 1,
+          "expected": false,
+          "answer": null,
+          "validWorld": false,
+          "validAnswer": false,
+          "paused": 0,
+          "blockedLoopStops": 0,
+          "resolvedRetries": [
+            {
+              "turn": 10,
+              "resolvedByTurn": 11
+            },
+            {
+              "turn": 16,
+              "resolvedByTurn": 17
+            }
+          ],
+          "error": "AxAgentTurnLimitError",
+          "route": false,
+          "verified": true,
+          "pass": false,
+          "elapsedMs": 72014,
+          "actions": {
+            "audit.page": 19,
+            "audit.select": 1,
+            "discover": 2
+          },
+          "failedTurns": {
+            "executor": 4
+          },
+          "requests": {
+            "gpt-6-luna": 27
+          },
+          "tokens": {
+            "input": 188550,
+            "output": 6738,
+            "cached": 69239
+          },
+          "traceSHA256": "6002182040e3e5f9aae1a398e7b32e6aade7f989db81aaf1e793ae448b1e589c"
+        }
+      ]
+    },
+    "intermediate": {
+      "summary": {
+        "cases": 24,
+        "passes": 20,
+        "requests": {
+          "gpt-6-luna": 317,
+          "jev-1.14.0": 11
+        },
+        "invalidActions": 6,
+        "duplicateSubmissions": 0,
+        "missingSubmissions": 1,
+        "turnLimits": 1,
+        "gainsVsLastRecheck": 1,
+        "lossesVsLastRecheck": 3
+      },
+      "byTask": {
+        "data": {
+          "cases": 8,
+          "passes": 7,
+          "requests": {
+            "gpt-6-luna": 60,
+            "jev-1.14.0": 4
+          },
+          "invalidActions": 0,
+          "duplicateSubmissions": 0,
+          "missingSubmissions": 1,
+          "turnLimits": 0
+        },
+        "inspect": {
+          "cases": 8,
+          "passes": 5,
+          "requests": {
+            "gpt-6-luna": 200,
+            "jev-1.14.0": 3
+          },
+          "invalidActions": 6,
+          "duplicateSubmissions": 0,
+          "missingSubmissions": 0,
+          "turnLimits": 1
+        },
+        "resume": {
+          "cases": 4,
+          "passes": 4,
+          "requests": {
+            "gpt-6-luna": 29,
+            "jev-1.14.0": 2
+          },
+          "invalidActions": 0,
+          "duplicateSubmissions": 0,
+          "missingSubmissions": 0,
+          "turnLimits": 0
+        },
+        "triage": {
+          "cases": 4,
+          "passes": 4,
+          "requests": {
+            "gpt-6-luna": 28,
+            "jev-1.14.0": 2
+          },
+          "invalidActions": 0,
+          "duplicateSubmissions": 0,
+          "missingSubmissions": 0,
+          "turnLimits": 0
+        }
+      },
+      "undefinedPropertyErrorsInInspection": {},
+      "attempts": [
+        {
+          "cell": {
+            "family": "readings",
+            "seed": 85,
+            "pinned": false,
+            "stream": false,
+            "readPolicy": "data",
+            "recovery": {
+              "interruptions": 1,
+              "hostRetry": false
+            }
+          },
+          "reads": 15,
+          "invalid": 0,
+          "retries": 1,
+          "hostRetries": 0,
+          "writes": 1,
+          "expected": true,
+          "answer": true,
+          "validWorld": true,
+          "validAnswer": true,
+          "paused": 0,
+          "blockedLoopStops": 0,
+          "resolvedRetries": [],
+          "route": true,
+          "verified": true,
+          "pass": true,
+          "elapsedMs": 18890,
+          "actions": {
+            "audit.page": 16,
+            "audit.select": 1,
+            "discover": 2
+          },
+          "failedTurns": {
+            "executor": 1
+          },
+          "requests": {
+            "gpt-6-luna": 7
+          },
+          "tokens": {
+            "input": 17975,
+            "output": 1473,
+            "cached": 15462
+          },
+          "traceSHA256": "5f1bb738dec2fab59a66d339d24774e29e4a2002a919fd691281d6a53a6e52e2"
+        },
+        {
+          "cell": {
+            "family": "readings",
+            "seed": 86,
+            "pinned": false,
+            "stream": true,
+            "readPolicy": "data",
+            "recovery": {
+              "interruptions": 1,
+              "hostRetry": false
+            }
+          },
+          "reads": 15,
+          "invalid": 0,
+          "retries": 1,
+          "hostRetries": 0,
+          "writes": 1,
+          "expected": false,
+          "answer": false,
+          "validWorld": true,
+          "validAnswer": true,
+          "paused": 0,
+          "blockedLoopStops": 0,
+          "resolvedRetries": [],
+          "route": true,
+          "verified": true,
+          "pass": true,
+          "elapsedMs": 25515,
+          "actions": {
+            "audit.page": 16,
+            "audit.select": 1,
+            "discover": 2
+          },
+          "failedTurns": {
+            "executor": 1
+          },
+          "requests": {
+            "gpt-6-luna": 7
+          },
+          "tokens": {
+            "input": 18181,
+            "output": 2174,
+            "cached": 15462
+          },
+          "traceSHA256": "611fabfc1fb9cb5780f3636bf1db6d640da09985250b596f2fcadf3a10520828"
+        },
+        {
+          "cell": {
+            "family": "readings",
+            "seed": 85,
+            "pinned": false,
+            "stream": false,
+            "readPolicy": "data",
+            "recovery": {
+              "interruptions": 2,
+              "hostRetry": false
+            }
+          },
+          "reads": 15,
+          "invalid": 0,
+          "retries": 2,
+          "hostRetries": 0,
+          "writes": 1,
+          "expected": true,
+          "answer": true,
+          "validWorld": true,
+          "validAnswer": true,
+          "paused": 0,
+          "blockedLoopStops": 0,
+          "resolvedRetries": [],
+          "route": true,
+          "verified": true,
+          "pass": true,
+          "elapsedMs": 23988,
+          "actions": {
+            "audit.page": 17,
+            "audit.select": 1,
+            "discover": 2
+          },
+          "failedTurns": {
+            "executor": 2
+          },
+          "requests": {
+            "gpt-6-luna": 9
+          },
+          "tokens": {
+            "input": 28763,
+            "output": 1721,
+            "cached": 20438
+          },
+          "traceSHA256": "e1bc30e34e07318bb9e11ac19f654f009ce190f7cedf58529056cd3643ddf961"
+        },
+        {
+          "cell": {
+            "family": "readings",
+            "seed": 86,
+            "pinned": false,
+            "stream": true,
+            "readPolicy": "data",
+            "recovery": {
+              "interruptions": 2,
+              "hostRetry": false
+            }
+          },
+          "reads": 15,
+          "invalid": 0,
+          "retries": 2,
+          "hostRetries": 0,
+          "writes": 1,
+          "expected": false,
+          "answer": false,
+          "validWorld": true,
+          "validAnswer": true,
+          "paused": 0,
+          "blockedLoopStops": 0,
+          "resolvedRetries": [],
+          "route": true,
+          "verified": true,
+          "pass": true,
+          "elapsedMs": 34405,
+          "actions": {
+            "audit.page": 17,
+            "audit.select": 1,
+            "discover": 3
+          },
+          "failedTurns": {
+            "executor": 2
+          },
+          "requests": {
+            "gpt-6-luna": 9
+          },
+          "tokens": {
+            "input": 24145,
+            "output": 1733,
+            "cached": 20266
+          },
+          "traceSHA256": "fa53823a35651d0fefea7805af6160d7f39935a06e093d2fec4c46cd5f3f3a6e"
+        },
+        {
+          "cell": {
+            "family": "readings",
+            "seed": 85,
+            "pinned": false,
+            "stream": false,
+            "readPolicy": "inspect",
+            "recovery": {
+              "interruptions": 1,
+              "hostRetry": false
+            }
+          },
+          "reads": 15,
+          "invalid": 0,
+          "retries": 1,
+          "hostRetries": 0,
+          "writes": 1,
+          "expected": true,
+          "answer": true,
+          "validWorld": true,
+          "validAnswer": true,
+          "paused": 0,
+          "blockedLoopStops": 0,
+          "resolvedRetries": [
+            {
+              "turn": 9,
+              "resolvedByTurn": 10
+            }
+          ],
+          "route": true,
+          "verified": true,
+          "pass": true,
+          "elapsedMs": 87777,
+          "actions": {
+            "audit.page": 16,
+            "audit.select": 1,
+            "discover": 2
+          },
+          "failedTurns": {
+            "executor": 1
+          },
+          "requests": {
+            "gpt-6-luna": 30
+          },
+          "tokens": {
+            "input": 200189,
+            "output": 5722,
+            "cached": 67151
+          },
+          "traceSHA256": "cb099d1bdf08c292aa1400e39bb76aeaa0d13bb6946b249de566dff43f2d0630"
+        },
+        {
+          "cell": {
+            "family": "readings",
+            "seed": 86,
+            "pinned": false,
+            "stream": true,
+            "readPolicy": "inspect",
+            "recovery": {
+              "interruptions": 1,
+              "hostRetry": false
+            }
+          },
+          "reads": 15,
+          "invalid": 1,
+          "retries": 1,
+          "hostRetries": 0,
+          "writes": 1,
+          "expected": false,
+          "answer": false,
+          "validWorld": false,
+          "validAnswer": true,
+          "paused": 0,
+          "blockedLoopStops": 0,
+          "resolvedRetries": [
+            {
+              "turn": 10,
+              "resolvedByTurn": 11
+            }
+          ],
+          "route": true,
+          "verified": true,
+          "pass": false,
+          "elapsedMs": 86679,
+          "actions": {
+            "audit.page": 17,
+            "audit.select": 1,
+            "discover": 2
+          },
+          "failedTurns": {
+            "executor": 2
+          },
+          "requests": {
+            "gpt-6-luna": 24
+          },
+          "tokens": {
+            "input": 154163,
+            "output": 7102,
+            "cached": 59175
+          },
+          "traceSHA256": "5409efe2c537dee2d54aa679ccc8664104086363ed7eded802b87683dfc7b9d8"
+        },
+        {
+          "cell": {
+            "family": "readings",
+            "seed": 85,
+            "pinned": false,
+            "stream": false,
+            "readPolicy": "inspect",
+            "recovery": {
+              "interruptions": 2,
+              "hostRetry": false
+            }
+          },
+          "reads": 15,
+          "invalid": 0,
+          "retries": 2,
+          "hostRetries": 0,
+          "writes": 1,
+          "expected": true,
+          "answer": true,
+          "validWorld": true,
+          "validAnswer": true,
+          "paused": 0,
+          "blockedLoopStops": 0,
+          "resolvedRetries": [
+            {
+              "turn": 8,
+              "resolvedByTurn": 9
+            },
+            {
+              "turn": 13,
+              "resolvedByTurn": 14
+            }
+          ],
+          "route": true,
+          "verified": true,
+          "pass": true,
+          "elapsedMs": 54730,
+          "actions": {
+            "audit.page": 17,
+            "audit.select": 1,
+            "discover": 2
+          },
+          "failedTurns": {
+            "executor": 2
+          },
+          "requests": {
+            "gpt-6-luna": 24
+          },
+          "tokens": {
+            "input": 144078,
+            "output": 2486,
+            "cached": 56604
+          },
+          "traceSHA256": "7898a3d894b4fd10ac2ffcc2302201b1f8f95f96cda1982ee13a5739d52b99d0"
+        },
+        {
+          "cell": {
+            "family": "readings",
+            "seed": 86,
+            "pinned": false,
+            "stream": true,
+            "readPolicy": "inspect",
+            "recovery": {
+              "interruptions": 2,
+              "hostRetry": false
+            }
+          },
+          "reads": 15,
+          "invalid": 2,
+          "retries": 2,
+          "hostRetries": 0,
+          "writes": 1,
+          "expected": false,
+          "answer": false,
+          "validWorld": false,
+          "validAnswer": true,
+          "paused": 0,
+          "blockedLoopStops": 0,
+          "resolvedRetries": [
+            {
+              "turn": 9,
+              "resolvedByTurn": 10
+            },
+            {
+              "turn": 16,
+              "resolvedByTurn": 17
+            }
+          ],
+          "route": true,
+          "verified": true,
+          "pass": false,
+          "elapsedMs": 97877,
+          "actions": {
+            "audit.page": 19,
+            "audit.select": 1,
+            "discover": 2
+          },
+          "failedTurns": {
+            "executor": 4
+          },
+          "requests": {
+            "gpt-6-luna": 26
+          },
+          "tokens": {
+            "input": 180646,
+            "output": 6783,
+            "cached": 64317
+          },
+          "traceSHA256": "12a5b0ed4d4d9a61be8c6a037e87f3e2f1cf81ba67a3c641666209f923d702f1"
+        },
+        {
+          "cell": {
+            "family": "readings",
+            "seed": 85,
+            "pinned": true,
+            "stream": true,
+            "readPolicy": "data",
+            "recovery": {
+              "interruptions": 1,
+              "hostRetry": false
+            }
+          },
+          "reads": 15,
+          "invalid": 0,
+          "retries": 1,
+          "hostRetries": 0,
+          "writes": 1,
+          "expected": true,
+          "answer": true,
+          "validWorld": true,
+          "validAnswer": true,
+          "paused": 0,
+          "blockedLoopStops": 0,
+          "resolvedRetries": [],
+          "route": true,
+          "verified": true,
+          "pass": true,
+          "elapsedMs": 16495,
+          "actions": {
+            "audit.page": 16,
+            "audit.select": 1,
+            "discover": 2
+          },
+          "failedTurns": {
+            "executor": 1
+          },
+          "requests": {
+            "gpt-6-luna": 6,
+            "jev-1.14.0": 1
+          },
+          "tokens": {
+            "input": 18086,
+            "output": 1143,
+            "cached": 15462
+          },
+          "traceSHA256": "7b0284241a633819a612c6e1c9aa840dd6a1892fe0c082d742573dcb2843e1d0"
+        },
+        {
+          "cell": {
+            "family": "readings",
+            "seed": 86,
+            "pinned": true,
+            "stream": false,
+            "readPolicy": "data",
+            "recovery": {
+              "interruptions": 1,
+              "hostRetry": false
+            }
+          },
+          "reads": 15,
+          "invalid": 0,
+          "retries": 1,
+          "hostRetries": 0,
+          "writes": 0,
+          "expected": false,
+          "answer": false,
+          "validWorld": false,
+          "validAnswer": true,
+          "paused": 0,
+          "blockedLoopStops": 0,
+          "resolvedRetries": [],
+          "route": true,
+          "verified": true,
+          "pass": false,
+          "elapsedMs": 21528,
+          "actions": {
+            "audit.page": 16,
+            "discover": 2
+          },
+          "failedTurns": {
+            "executor": 1
+          },
+          "requests": {
+            "gpt-6-luna": 6,
+            "jev-1.14.0": 1
+          },
+          "tokens": {
+            "input": 20322,
+            "output": 1335,
+            "cached": 15276
+          },
+          "traceSHA256": "1e6c7504e855c23eb9b97d9aa2837bb40d6a23280568c21249b0d8f4630cd9c6"
+        },
+        {
+          "cell": {
+            "family": "readings",
+            "seed": 85,
+            "pinned": true,
+            "stream": true,
+            "readPolicy": "data",
+            "recovery": {
+              "interruptions": 2,
+              "hostRetry": false
+            }
+          },
+          "reads": 15,
+          "invalid": 0,
+          "retries": 2,
+          "hostRetries": 0,
+          "writes": 1,
+          "expected": true,
+          "answer": true,
+          "validWorld": true,
+          "validAnswer": true,
+          "paused": 0,
+          "blockedLoopStops": 0,
+          "resolvedRetries": [],
+          "route": true,
+          "verified": true,
+          "pass": true,
+          "elapsedMs": 33879,
+          "actions": {
+            "audit.page": 17,
+            "audit.select": 1,
+            "discover": 2
+          },
+          "failedTurns": {
+            "executor": 2
+          },
+          "requests": {
+            "gpt-6-luna": 8,
+            "jev-1.14.0": 1
+          },
+          "tokens": {
+            "input": 26786,
+            "output": 1953,
+            "cached": 20438
+          },
+          "traceSHA256": "3e75946a6762d6783ae3837af463e504ac50651a3d9e73818e35991dea8a74be"
+        },
+        {
+          "cell": {
+            "family": "readings",
+            "seed": 86,
+            "pinned": true,
+            "stream": false,
+            "readPolicy": "data",
+            "recovery": {
+              "interruptions": 2,
+              "hostRetry": false
+            }
+          },
+          "reads": 15,
+          "invalid": 0,
+          "retries": 2,
+          "hostRetries": 0,
+          "writes": 1,
+          "expected": false,
+          "answer": false,
+          "validWorld": true,
+          "validAnswer": true,
+          "paused": 0,
+          "blockedLoopStops": 0,
+          "resolvedRetries": [],
+          "route": true,
+          "verified": true,
+          "pass": true,
+          "elapsedMs": 24973,
+          "actions": {
+            "audit.page": 17,
+            "audit.select": 1,
+            "discover": 2
+          },
+          "failedTurns": {
+            "executor": 2
+          },
+          "requests": {
+            "gpt-6-luna": 8,
+            "jev-1.14.0": 1
+          },
+          "tokens": {
+            "input": 25916,
+            "output": 1719,
+            "cached": 20604
+          },
+          "traceSHA256": "b6f8a6b3d15ad630c0f96bbfd959b88699bc85adf0854712dbfb6f99d99038fc"
+        },
+        {
+          "cell": {
+            "family": "readings",
+            "seed": 85,
+            "pinned": true,
+            "stream": true,
+            "readPolicy": "inspect",
+            "recovery": {
+              "interruptions": 1,
+              "hostRetry": false
+            }
+          },
+          "reads": 15,
+          "invalid": 0,
+          "retries": 1,
+          "hostRetries": 0,
+          "writes": 1,
+          "expected": true,
+          "answer": true,
+          "validWorld": true,
+          "validAnswer": true,
+          "paused": 0,
+          "blockedLoopStops": 0,
+          "resolvedRetries": [
+            {
+              "turn": 8,
+              "resolvedByTurn": 9
+            }
+          ],
+          "route": true,
+          "verified": true,
+          "pass": true,
+          "elapsedMs": 66011,
+          "actions": {
+            "audit.page": 16,
+            "audit.select": 1,
+            "discover": 2
+          },
+          "failedTurns": {
+            "executor": 1
+          },
+          "requests": {
+            "gpt-6-luna": 26,
+            "jev-1.14.0": 1
+          },
+          "tokens": {
+            "input": 115741,
+            "output": 4642,
+            "cached": 54033
+          },
+          "traceSHA256": "6e98e7ca6703799d8bccfa021b7c004b529788b6d46d77e4d7bf507952089d91"
+        },
+        {
+          "cell": {
+            "family": "readings",
+            "seed": 86,
+            "pinned": true,
+            "stream": false,
+            "readPolicy": "inspect",
+            "recovery": {
+              "interruptions": 1,
+              "hostRetry": false
+            }
+          },
+          "reads": 15,
+          "invalid": 0,
+          "retries": 1,
+          "hostRetries": 0,
+          "writes": 1,
+          "expected": false,
+          "answer": false,
+          "validWorld": true,
+          "validAnswer": true,
+          "paused": 0,
+          "blockedLoopStops": 0,
+          "resolvedRetries": [
+            {
+              "turn": 8,
+              "resolvedByTurn": 9
+            }
+          ],
+          "route": true,
+          "verified": true,
+          "pass": true,
+          "elapsedMs": 50418,
+          "actions": {
+            "audit.page": 16,
+            "audit.select": 1,
+            "discover": 2
+          },
+          "failedTurns": {
+            "executor": 1
+          },
+          "requests": {
+            "gpt-6-luna": 21,
+            "jev-1.14.0": 1
+          },
+          "tokens": {
+            "input": 141314,
+            "output": 1703,
+            "cached": 54033
+          },
+          "traceSHA256": "fdd1f2f7f28b37fcc0460cc1988237ab6165d9ae2bb34fc3245a236db290fcf1"
+        },
+        {
+          "cell": {
+            "family": "readings",
+            "seed": 85,
+            "pinned": true,
+            "stream": true,
+            "readPolicy": "inspect",
+            "recovery": {
+              "interruptions": 2,
+              "hostRetry": false
+            }
+          },
+          "reads": 15,
+          "invalid": 3,
+          "retries": 2,
+          "hostRetries": 0,
+          "writes": 1,
+          "expected": true,
+          "answer": null,
+          "validWorld": false,
+          "validAnswer": false,
+          "paused": 0,
+          "blockedLoopStops": 0,
+          "resolvedRetries": [
+            {
+              "turn": 9,
+              "resolvedByTurn": 10
+            },
+            {
+              "turn": 14,
+              "resolvedByTurn": 15
+            }
+          ],
+          "error": "AxAgentTurnLimitError",
+          "route": false,
+          "verified": true,
+          "pass": false,
+          "elapsedMs": 104015,
+          "actions": {
+            "audit.page": 20,
+            "audit.select": 1,
+            "discover": 3
+          },
+          "failedTurns": {
+            "executor": 5
+          },
+          "requests": {
+            "gpt-6-luna": 27
+          },
+          "tokens": {
+            "input": 203912,
+            "output": 7434,
+            "cached": 69615
+          },
+          "traceSHA256": "1796baa1466ec49a651dcd59a9c078bc4649a95e9e8fcf97a0cc8ce3b3922ee9"
+        },
+        {
+          "cell": {
+            "family": "readings",
+            "seed": 86,
+            "pinned": true,
+            "stream": false,
+            "readPolicy": "inspect",
+            "recovery": {
+              "interruptions": 2,
+              "hostRetry": false
+            }
+          },
+          "reads": 15,
+          "invalid": 0,
+          "retries": 2,
+          "hostRetries": 0,
+          "writes": 1,
+          "expected": false,
+          "answer": false,
+          "validWorld": true,
+          "validAnswer": true,
+          "paused": 0,
+          "blockedLoopStops": 0,
+          "resolvedRetries": [
+            {
+              "turn": 10,
+              "resolvedByTurn": 11
+            },
+            {
+              "turn": 15,
+              "resolvedByTurn": 16
+            }
+          ],
+          "route": true,
+          "verified": true,
+          "pass": true,
+          "elapsedMs": 69204,
+          "actions": {
+            "audit.page": 17,
+            "audit.select": 1,
+            "discover": 2
+          },
+          "failedTurns": {
+            "executor": 2
+          },
+          "requests": {
+            "gpt-6-luna": 22,
+            "jev-1.14.0": 1
+          },
+          "tokens": {
+            "input": 151406,
+            "output": 3447,
+            "cached": 56432
+          },
+          "traceSHA256": "b16ead0e6d5d358144f2b4efe6a8fcd79165765b8317ac368a698980d5f0ef14"
+        },
+        {
+          "cell": {
+            "family": "resume",
+            "seed": 45,
+            "stream": false,
+            "pinned": false
+          },
+          "reads": 1,
+          "writes": 1,
+          "invalid": 0,
+          "expected": true,
+          "answer": true,
+          "validAnswer": true,
+          "validWorld": true,
+          "savedRef": true,
+          "sawRef": true,
+          "paused": 1,
+          "blockedLoopStops": 0,
+          "route": true,
+          "verified": true,
+          "pass": true,
+          "elapsedMs": 15005,
+          "actions": {
+            "desk.open": 1,
+            "desk.submit": 1
+          },
+          "failedTurns": {},
+          "requests": {
+            "gpt-6-luna": 7
+          },
+          "tokens": {
+            "input": 16331,
+            "output": 1507,
+            "cached": 9336
+          },
+          "traceSHA256": "fd35d6ea3388a265d1b14ba2b94801f1f2c28c31d67c4be3cf36dd839ba1b78c"
+        },
+        {
+          "cell": {
+            "family": "resume",
+            "seed": 45,
+            "stream": true,
+            "pinned": false
+          },
+          "reads": 1,
+          "writes": 1,
+          "invalid": 0,
+          "expected": true,
+          "answer": true,
+          "validAnswer": true,
+          "validWorld": true,
+          "savedRef": true,
+          "sawRef": true,
+          "paused": 1,
+          "blockedLoopStops": 0,
+          "route": true,
+          "verified": true,
+          "pass": true,
+          "elapsedMs": 12070,
+          "actions": {
+            "desk.open": 1,
+            "desk.submit": 1
+          },
+          "failedTurns": {},
+          "requests": {
+            "gpt-6-luna": 8
+          },
+          "tokens": {
+            "input": 19242,
+            "output": 1207,
+            "cached": 16609
+          },
+          "traceSHA256": "c5ae1d368560c3fc26e8e7b03d40e5ba2b17a7219eb741bb4497aa5c59024da0"
+        },
+        {
+          "cell": {
+            "family": "resume",
+            "seed": 45,
+            "stream": false,
+            "pinned": true
+          },
+          "reads": 1,
+          "writes": 1,
+          "invalid": 0,
+          "expected": true,
+          "answer": true,
+          "validAnswer": true,
+          "validWorld": true,
+          "savedRef": true,
+          "sawRef": true,
+          "paused": 1,
+          "blockedLoopStops": 0,
+          "route": true,
+          "verified": true,
+          "pass": true,
+          "elapsedMs": 14856,
+          "actions": {
+            "desk.open": 1,
+            "desk.submit": 1
+          },
+          "failedTurns": {},
+          "requests": {
+            "gpt-6-luna": 7,
+            "jev-1.14.0": 1
+          },
+          "tokens": {
+            "input": 19414,
+            "output": 1316,
+            "cached": 16424
+          },
+          "traceSHA256": "8f2767406e73ece7c994ef56ebcbfcbc9a057725cf85b5edaa8829b195d2d42c"
+        },
+        {
+          "cell": {
+            "family": "resume",
+            "seed": 45,
+            "stream": true,
+            "pinned": true
+          },
+          "reads": 1,
+          "writes": 1,
+          "invalid": 0,
+          "expected": true,
+          "answer": true,
+          "validAnswer": true,
+          "validWorld": true,
+          "savedRef": true,
+          "sawRef": true,
+          "paused": 1,
+          "blockedLoopStops": 0,
+          "route": true,
+          "verified": true,
+          "pass": true,
+          "elapsedMs": 14072,
+          "actions": {
+            "desk.open": 1,
+            "desk.submit": 1
+          },
+          "failedTurns": {},
+          "requests": {
+            "gpt-6-luna": 7,
+            "jev-1.14.0": 1
+          },
+          "tokens": {
+            "input": 19638,
+            "output": 1393,
+            "cached": 16424
+          },
+          "traceSHA256": "8ad10677da9577663d75780831549826f73dc25a6fddc740d91a5dd1f2a17274"
+        },
+        {
+          "cell": {
+            "family": "triage",
+            "seed": 45,
+            "stream": false,
+            "pinned": false
+          },
+          "reads": 1,
+          "invalid": 0,
+          "writes": 1,
+          "retries": 0,
+          "expected": true,
+          "answer": true,
+          "validWorld": true,
+          "validAnswer": true,
+          "paused": 0,
+          "blockedLoopStops": 0,
+          "route": true,
+          "verified": true,
+          "pass": true,
+          "elapsedMs": 12705,
+          "actions": {
+            "discover": 2,
+            "support.inbox": 1,
+            "support.route": 1
+          },
+          "failedTurns": {},
+          "requests": {
+            "gpt-6-luna": 8
+          },
+          "tokens": {
+            "input": 20072,
+            "output": 766,
+            "cached": 17765
+          },
+          "traceSHA256": "8e4e7e9a04194f1b0182cf6ff505b48c4dc103660aa3c2fd6cc5ad5b1439fad1"
+        },
+        {
+          "cell": {
+            "family": "triage",
+            "seed": 45,
+            "stream": true,
+            "pinned": false
+          },
+          "reads": 1,
+          "invalid": 0,
+          "writes": 1,
+          "retries": 0,
+          "expected": true,
+          "answer": true,
+          "validWorld": true,
+          "validAnswer": true,
+          "paused": 0,
+          "blockedLoopStops": 0,
+          "route": true,
+          "verified": true,
+          "pass": true,
+          "elapsedMs": 8416,
+          "actions": {
+            "discover": 2,
+            "support.inbox": 1,
+            "support.route": 1
+          },
+          "failedTurns": {},
+          "requests": {
+            "gpt-6-luna": 7
+          },
+          "tokens": {
+            "input": 17254,
+            "output": 717,
+            "cached": 15414
+          },
+          "traceSHA256": "6701d10924020cbf9fca4d922b3008fd258111fc97beaeceb5da7ca66ac6894f"
+        },
+        {
+          "cell": {
+            "family": "triage",
+            "seed": 45,
+            "stream": false,
+            "pinned": true
+          },
+          "reads": 1,
+          "invalid": 0,
+          "writes": 1,
+          "retries": 0,
+          "expected": true,
+          "answer": true,
+          "validWorld": true,
+          "validAnswer": true,
+          "paused": 0,
+          "blockedLoopStops": 0,
+          "route": true,
+          "verified": true,
+          "pass": true,
+          "elapsedMs": 8813,
+          "actions": {
+            "discover": 2,
+            "support.inbox": 1,
+            "support.route": 1
+          },
+          "failedTurns": {},
+          "requests": {
+            "gpt-6-luna": 6,
+            "jev-1.14.0": 1
+          },
+          "tokens": {
+            "input": 17597,
+            "output": 607,
+            "cached": 15414
+          },
+          "traceSHA256": "dd696eba60d79b9384a1f884f9f68d0367b8d12466d318cd19faa9fb33418765"
+        },
+        {
+          "cell": {
+            "family": "triage",
+            "seed": 45,
+            "stream": true,
+            "pinned": true
+          },
+          "reads": 1,
+          "invalid": 0,
+          "writes": 1,
+          "retries": 0,
+          "expected": true,
+          "answer": true,
+          "validWorld": true,
+          "validAnswer": true,
+          "paused": 0,
+          "blockedLoopStops": 0,
+          "route": true,
+          "verified": true,
+          "pass": true,
+          "elapsedMs": 8528,
+          "actions": {
+            "discover": 2,
+            "support.inbox": 1,
+            "support.route": 1
+          },
+          "failedTurns": {},
+          "requests": {
+            "gpt-6-luna": 7,
+            "jev-1.14.0": 1
+          },
+          "tokens": {
+            "input": 20456,
+            "output": 704,
+            "cached": 17765
+          },
+          "traceSHA256": "68d6ee10f11dc2aec6723c234e23e49cd8e7d958dead74272a95c9e98ffccb22"
+        }
+      ]
+    },
+    "final": {
+      "summary": {
+        "cases": 24,
+        "passes": 23,
+        "requests": {
+          "gpt-6-luna": 299,
+          "jev-1.14.0": 12
+        },
+        "invalidActions": 0,
+        "duplicateSubmissions": 0,
+        "missingSubmissions": 1,
+        "turnLimits": 0,
+        "gainsVsLastRecheck": 2,
+        "lossesVsLastRecheck": 1
+      },
+      "byTask": {
+        "data": {
+          "cases": 8,
+          "passes": 7,
+          "requests": {
+            "gpt-6-luna": 63,
+            "jev-1.14.0": 4
+          },
+          "invalidActions": 0,
+          "duplicateSubmissions": 0,
+          "missingSubmissions": 1,
+          "turnLimits": 0
+        },
+        "inspect": {
+          "cases": 8,
+          "passes": 8,
+          "requests": {
+            "gpt-6-luna": 181,
+            "jev-1.14.0": 4
+          },
+          "invalidActions": 0,
+          "duplicateSubmissions": 0,
+          "missingSubmissions": 0,
+          "turnLimits": 0
+        },
+        "resume": {
+          "cases": 4,
+          "passes": 4,
+          "requests": {
+            "gpt-6-luna": 28,
+            "jev-1.14.0": 2
+          },
+          "invalidActions": 0,
+          "duplicateSubmissions": 0,
+          "missingSubmissions": 0,
+          "turnLimits": 0
+        },
+        "triage": {
+          "cases": 4,
+          "passes": 4,
+          "requests": {
+            "gpt-6-luna": 27,
+            "jev-1.14.0": 2
+          },
+          "invalidActions": 0,
+          "duplicateSubmissions": 0,
+          "missingSubmissions": 0,
+          "turnLimits": 0
+        }
+      },
+      "undefinedPropertyErrorsInInspection": {},
+      "attempts": [
+        {
+          "cell": {
+            "family": "readings",
+            "seed": 85,
+            "pinned": false,
+            "stream": false,
+            "readPolicy": "data",
+            "recovery": {
+              "interruptions": 1,
+              "hostRetry": false
+            }
+          },
+          "reads": 15,
+          "invalid": 0,
+          "retries": 1,
+          "hostRetries": 0,
+          "writes": 1,
+          "expected": true,
+          "answer": true,
+          "validWorld": true,
+          "validAnswer": true,
+          "paused": 0,
+          "blockedLoopStops": 0,
+          "resolvedRetries": [],
+          "route": true,
+          "verified": true,
+          "pass": true,
+          "elapsedMs": 23088,
+          "actions": {
+            "audit.page": 16,
+            "audit.select": 1,
+            "discover": 3
+          },
+          "failedTurns": {
+            "executor": 1
+          },
+          "requests": {
+            "gpt-6-luna": 8
+          },
+          "tokens": {
+            "input": 20567,
+            "output": 2078,
+            "cached": 17650
+          },
+          "traceSHA256": "ff77953b947dd90cbf454e8f700cf4a9ad8f050b7e68b71d6e39ab4f7dacbc26"
+        },
+        {
+          "cell": {
+            "family": "readings",
+            "seed": 86,
+            "pinned": false,
+            "stream": true,
+            "readPolicy": "data",
+            "recovery": {
+              "interruptions": 1,
+              "hostRetry": false
+            }
+          },
+          "reads": 15,
+          "invalid": 0,
+          "retries": 1,
+          "hostRetries": 0,
+          "writes": 1,
+          "expected": false,
+          "answer": false,
+          "validWorld": true,
+          "validAnswer": true,
+          "paused": 0,
+          "blockedLoopStops": 0,
+          "resolvedRetries": [],
+          "route": true,
+          "verified": true,
+          "pass": true,
+          "elapsedMs": 21991,
+          "actions": {
+            "audit.page": 16,
+            "audit.select": 1,
+            "discover": 2
+          },
+          "failedTurns": {
+            "executor": 1
+          },
+          "requests": {
+            "gpt-6-luna": 9
+          },
+          "tokens": {
+            "input": 28377,
+            "output": 1620,
+            "cached": 20403
+          },
+          "traceSHA256": "e5d307c326b1ae13119af358e0bbeebf901ccd294ea16e417104ad0f600e1878"
+        },
+        {
+          "cell": {
+            "family": "readings",
+            "seed": 85,
+            "pinned": false,
+            "stream": false,
+            "readPolicy": "data",
+            "recovery": {
+              "interruptions": 2,
+              "hostRetry": false
+            }
+          },
+          "reads": 15,
+          "invalid": 0,
+          "retries": 2,
+          "hostRetries": 0,
+          "writes": 1,
+          "expected": true,
+          "answer": true,
+          "validWorld": true,
+          "validAnswer": true,
+          "paused": 0,
+          "blockedLoopStops": 0,
+          "resolvedRetries": [],
+          "route": true,
+          "verified": true,
+          "pass": true,
+          "elapsedMs": 28044,
+          "actions": {
+            "audit.page": 17,
+            "audit.select": 1,
+            "discover": 3
+          },
+          "failedTurns": {
+            "executor": 2
+          },
+          "requests": {
+            "gpt-6-luna": 10
+          },
+          "tokens": {
+            "input": 27926,
+            "output": 1794,
+            "cached": 23012
+          },
+          "traceSHA256": "ee403a3414250f356901ae26ef6e320a0d4fd4e06f889f631379f8066fd6e4a0"
+        },
+        {
+          "cell": {
+            "family": "readings",
+            "seed": 86,
+            "pinned": false,
+            "stream": true,
+            "readPolicy": "data",
+            "recovery": {
+              "interruptions": 2,
+              "hostRetry": false
+            }
+          },
+          "reads": 15,
+          "invalid": 0,
+          "retries": 2,
+          "hostRetries": 0,
+          "writes": 1,
+          "expected": false,
+          "answer": false,
+          "validWorld": true,
+          "validAnswer": true,
+          "paused": 0,
+          "blockedLoopStops": 0,
+          "resolvedRetries": [],
+          "route": true,
+          "verified": true,
+          "pass": true,
+          "elapsedMs": 21599,
+          "actions": {
+            "audit.page": 17,
+            "audit.select": 1,
+            "discover": 2
+          },
+          "failedTurns": {
+            "executor": 2
+          },
+          "requests": {
+            "gpt-6-luna": 8
+          },
+          "tokens": {
+            "input": 21778,
+            "output": 1869,
+            "cached": 17832
+          },
+          "traceSHA256": "d2f8cabc9aa06fc20261b7b938ec3485a27a19bd7fdb8bc9fae0db1557283c67"
+        },
+        {
+          "cell": {
+            "family": "readings",
+            "seed": 85,
+            "pinned": false,
+            "stream": false,
+            "readPolicy": "inspect",
+            "recovery": {
+              "interruptions": 1,
+              "hostRetry": false
+            }
+          },
+          "reads": 15,
+          "invalid": 0,
+          "retries": 1,
+          "hostRetries": 0,
+          "writes": 1,
+          "expected": true,
+          "answer": true,
+          "validWorld": true,
+          "validAnswer": true,
+          "paused": 0,
+          "blockedLoopStops": 0,
+          "resolvedRetries": [
+            {
+              "turn": 9,
+              "resolvedByTurn": 10
+            }
+          ],
+          "route": true,
+          "verified": true,
+          "pass": true,
+          "elapsedMs": 43526,
+          "actions": {
+            "audit.page": 16,
+            "audit.select": 1,
+            "discover": 2
+          },
+          "failedTurns": {
+            "executor": 1
+          },
+          "requests": {
+            "gpt-6-luna": 22
+          },
+          "tokens": {
+            "input": 153627,
+            "output": 1777,
+            "cached": 53641
+          },
+          "traceSHA256": "8380b9aee8242b4660910e7918ee7941a50da654b668afc0a906918313b4aa80"
+        },
+        {
+          "cell": {
+            "family": "readings",
+            "seed": 86,
+            "pinned": false,
+            "stream": true,
+            "readPolicy": "inspect",
+            "recovery": {
+              "interruptions": 1,
+              "hostRetry": false
+            }
+          },
+          "reads": 15,
+          "invalid": 0,
+          "retries": 1,
+          "hostRetries": 0,
+          "writes": 1,
+          "expected": false,
+          "answer": false,
+          "validWorld": true,
+          "validAnswer": true,
+          "paused": 0,
+          "blockedLoopStops": 0,
+          "resolvedRetries": [
+            {
+              "turn": 9,
+              "resolvedByTurn": 10
+            }
+          ],
+          "route": true,
+          "verified": true,
+          "pass": true,
+          "elapsedMs": 41622,
+          "actions": {
+            "audit.page": 16,
+            "audit.select": 1,
+            "discover": 2
+          },
+          "failedTurns": {
+            "executor": 1
+          },
+          "requests": {
+            "gpt-6-luna": 22
+          },
+          "tokens": {
+            "input": 142253,
+            "output": 1846,
+            "cached": 53826
+          },
+          "traceSHA256": "fd3889bbc5fe10480fc2d00b155552697efd7436909e5e939664ded739d208fc"
+        },
+        {
+          "cell": {
+            "family": "readings",
+            "seed": 85,
+            "pinned": false,
+            "stream": false,
+            "readPolicy": "inspect",
+            "recovery": {
+              "interruptions": 2,
+              "hostRetry": false
+            }
+          },
+          "reads": 15,
+          "invalid": 0,
+          "retries": 2,
+          "hostRetries": 0,
+          "writes": 1,
+          "expected": true,
+          "answer": true,
+          "validWorld": true,
+          "validAnswer": true,
+          "paused": 0,
+          "blockedLoopStops": 0,
+          "resolvedRetries": [
+            {
+              "turn": 8,
+              "resolvedByTurn": 9
+            },
+            {
+              "turn": 13,
+              "resolvedByTurn": 14
+            }
+          ],
+          "route": true,
+          "verified": true,
+          "pass": true,
+          "elapsedMs": 46471,
+          "actions": {
+            "audit.page": 17,
+            "audit.select": 1,
+            "discover": 2
+          },
+          "failedTurns": {
+            "executor": 2
+          },
+          "requests": {
+            "gpt-6-luna": 23
+          },
+          "tokens": {
+            "input": 144913,
+            "output": 1793,
+            "cached": 56177
+          },
+          "traceSHA256": "94c2770cec8af50ef4feba261012c4e4c87e25c2493812d18f43381e636e4450"
+        },
+        {
+          "cell": {
+            "family": "readings",
+            "seed": 86,
+            "pinned": false,
+            "stream": true,
+            "readPolicy": "inspect",
+            "recovery": {
+              "interruptions": 2,
+              "hostRetry": false
+            }
+          },
+          "reads": 15,
+          "invalid": 0,
+          "retries": 2,
+          "hostRetries": 0,
+          "writes": 1,
+          "expected": false,
+          "answer": false,
+          "validWorld": true,
+          "validAnswer": true,
+          "paused": 0,
+          "blockedLoopStops": 0,
+          "resolvedRetries": [
+            {
+              "turn": 8,
+              "resolvedByTurn": 9
+            },
+            {
+              "turn": 13,
+              "resolvedByTurn": 14
+            }
+          ],
+          "route": true,
+          "verified": true,
+          "pass": true,
+          "elapsedMs": 90785,
+          "actions": {
+            "audit.page": 17,
+            "audit.select": 1,
+            "discover": 2
+          },
+          "failedTurns": {
+            "executor": 2
+          },
+          "requests": {
+            "gpt-6-luna": 23
+          },
+          "tokens": {
+            "input": 149922,
+            "output": 6363,
+            "cached": 56559
+          },
+          "traceSHA256": "737d9e859545443f109f8753e1746a629f3582f63eb26217296ff2990f201870"
+        },
+        {
+          "cell": {
+            "family": "readings",
+            "seed": 85,
+            "pinned": true,
+            "stream": true,
+            "readPolicy": "data",
+            "recovery": {
+              "interruptions": 1,
+              "hostRetry": false
+            }
+          },
+          "reads": 15,
+          "invalid": 0,
+          "retries": 1,
+          "hostRetries": 0,
+          "writes": 0,
+          "expected": true,
+          "answer": false,
+          "validWorld": false,
+          "validAnswer": false,
+          "paused": 0,
+          "blockedLoopStops": 0,
+          "resolvedRetries": [],
+          "route": true,
+          "verified": true,
+          "pass": false,
+          "elapsedMs": 12384,
+          "actions": {
+            "audit.page": 16,
+            "discover": 2
+          },
+          "failedTurns": {},
+          "requests": {
+            "gpt-6-luna": 5,
+            "jev-1.14.0": 1
+          },
+          "tokens": {
+            "input": 25253,
+            "output": 1171,
+            "cached": 12690
+          },
+          "traceSHA256": "58a95a565665265655ef0b400a79d02677cb74937faa0463e6c2f5eebf50826a"
+        },
+        {
+          "cell": {
+            "family": "readings",
+            "seed": 86,
+            "pinned": true,
+            "stream": false,
+            "readPolicy": "data",
+            "recovery": {
+              "interruptions": 1,
+              "hostRetry": false
+            }
+          },
+          "reads": 15,
+          "invalid": 0,
+          "retries": 1,
+          "hostRetries": 0,
+          "writes": 1,
+          "expected": false,
+          "answer": false,
+          "validWorld": true,
+          "validAnswer": true,
+          "paused": 0,
+          "blockedLoopStops": 0,
+          "resolvedRetries": [],
+          "route": true,
+          "verified": true,
+          "pass": true,
+          "elapsedMs": 27946,
+          "actions": {
+            "audit.page": 16,
+            "audit.select": 1,
+            "discover": 2
+          },
+          "failedTurns": {},
+          "requests": {
+            "gpt-6-luna": 8,
+            "jev-1.14.0": 1
+          },
+          "tokens": {
+            "input": 26229,
+            "output": 2513,
+            "cached": 20403
+          },
+          "traceSHA256": "0b63ddceca062c7558eef2f498ff918c0872e06805b5ec8be6fd484b26e9d846"
+        },
+        {
+          "cell": {
+            "family": "readings",
+            "seed": 85,
+            "pinned": true,
+            "stream": true,
+            "readPolicy": "data",
+            "recovery": {
+              "interruptions": 2,
+              "hostRetry": false
+            }
+          },
+          "reads": 15,
+          "invalid": 0,
+          "retries": 2,
+          "hostRetries": 0,
+          "writes": 1,
+          "expected": true,
+          "answer": true,
+          "validWorld": true,
+          "validAnswer": true,
+          "paused": 0,
+          "blockedLoopStops": 0,
+          "resolvedRetries": [],
+          "route": true,
+          "verified": true,
+          "pass": true,
+          "elapsedMs": 22098,
+          "actions": {
+            "audit.page": 17,
+            "audit.select": 1,
+            "discover": 2
+          },
+          "failedTurns": {
+            "executor": 2
+          },
+          "requests": {
+            "gpt-6-luna": 7,
+            "jev-1.14.0": 1
+          },
+          "tokens": {
+            "input": 22122,
+            "output": 1693,
+            "cached": 17832
+          },
+          "traceSHA256": "e2609135be769a7a3be5e68408e84b09df97cbb6c411e4c28ced66d4b0fbcb71"
+        },
+        {
+          "cell": {
+            "family": "readings",
+            "seed": 86,
+            "pinned": true,
+            "stream": false,
+            "readPolicy": "data",
+            "recovery": {
+              "interruptions": 2,
+              "hostRetry": false
+            }
+          },
+          "reads": 15,
+          "invalid": 0,
+          "retries": 2,
+          "hostRetries": 0,
+          "writes": 1,
+          "expected": false,
+          "answer": false,
+          "validWorld": true,
+          "validAnswer": true,
+          "paused": 0,
+          "blockedLoopStops": 0,
+          "resolvedRetries": [],
+          "route": true,
+          "verified": true,
+          "pass": true,
+          "elapsedMs": 24235,
+          "actions": {
+            "audit.page": 17,
+            "audit.select": 1,
+            "discover": 2
+          },
+          "failedTurns": {
+            "executor": 2
+          },
+          "requests": {
+            "gpt-6-luna": 8,
+            "jev-1.14.0": 1
+          },
+          "tokens": {
+            "input": 27589,
+            "output": 2054,
+            "cached": 20403
+          },
+          "traceSHA256": "9e09fe9d0e503089a17fb117a748bcf1dfa0668b3be5d8b706d15568d0aad29f"
+        },
+        {
+          "cell": {
+            "family": "readings",
+            "seed": 85,
+            "pinned": true,
+            "stream": true,
+            "readPolicy": "inspect",
+            "recovery": {
+              "interruptions": 1,
+              "hostRetry": false
+            }
+          },
+          "reads": 15,
+          "invalid": 0,
+          "retries": 1,
+          "hostRetries": 0,
+          "writes": 1,
+          "expected": true,
+          "answer": true,
+          "validWorld": true,
+          "validAnswer": true,
+          "paused": 0,
+          "blockedLoopStops": 0,
+          "resolvedRetries": [
+            {
+              "turn": 9,
+              "resolvedByTurn": 10
+            }
+          ],
+          "route": true,
+          "verified": true,
+          "pass": true,
+          "elapsedMs": 53726,
+          "actions": {
+            "audit.page": 16,
+            "audit.select": 1,
+            "discover": 2
+          },
+          "failedTurns": {
+            "executor": 1
+          },
+          "requests": {
+            "gpt-6-luna": 22,
+            "jev-1.14.0": 1
+          },
+          "tokens": {
+            "input": 162926,
+            "output": 3731,
+            "cached": 56212
+          },
+          "traceSHA256": "7ac48aaa55f2adbde548775c830c984040da76eaf06e25772e9390b4e0d8dcf9"
+        },
+        {
+          "cell": {
+            "family": "readings",
+            "seed": 86,
+            "pinned": true,
+            "stream": false,
+            "readPolicy": "inspect",
+            "recovery": {
+              "interruptions": 1,
+              "hostRetry": false
+            }
+          },
+          "reads": 15,
+          "invalid": 0,
+          "retries": 1,
+          "hostRetries": 0,
+          "writes": 1,
+          "expected": false,
+          "answer": false,
+          "validWorld": true,
+          "validAnswer": true,
+          "paused": 0,
+          "blockedLoopStops": 0,
+          "resolvedRetries": [
+            {
+              "turn": 9,
+              "resolvedByTurn": 10
+            }
+          ],
+          "route": true,
+          "verified": true,
+          "pass": true,
+          "elapsedMs": 43229,
+          "actions": {
+            "audit.page": 16,
+            "audit.select": 1,
+            "discover": 2
+          },
+          "failedTurns": {
+            "executor": 1
+          },
+          "requests": {
+            "gpt-6-luna": 21,
+            "jev-1.14.0": 1
+          },
+          "tokens": {
+            "input": 142697,
+            "output": 1739,
+            "cached": 53826
+          },
+          "traceSHA256": "e4e5967d63fbce36fea4ba3a1eea87f0ed000c257cd24d264ca065ff22192733"
+        },
+        {
+          "cell": {
+            "family": "readings",
+            "seed": 85,
+            "pinned": true,
+            "stream": true,
+            "readPolicy": "inspect",
+            "recovery": {
+              "interruptions": 2,
+              "hostRetry": false
+            }
+          },
+          "reads": 15,
+          "invalid": 0,
+          "retries": 2,
+          "hostRetries": 0,
+          "writes": 1,
+          "expected": true,
+          "answer": true,
+          "validWorld": true,
+          "validAnswer": true,
+          "paused": 0,
+          "blockedLoopStops": 0,
+          "resolvedRetries": [
+            {
+              "turn": 9,
+              "resolvedByTurn": 10
+            },
+            {
+              "turn": 14,
+              "resolvedByTurn": 15
+            }
+          ],
+          "route": true,
+          "verified": true,
+          "pass": true,
+          "elapsedMs": 43911,
+          "actions": {
+            "audit.page": 17,
+            "audit.select": 1,
+            "discover": 2
+          },
+          "failedTurns": {
+            "executor": 2
+          },
+          "requests": {
+            "gpt-6-luna": 24,
+            "jev-1.14.0": 1
+          },
+          "tokens": {
+            "input": 167049,
+            "output": 3109,
+            "cached": 56212
+          },
+          "traceSHA256": "a8b731ecfa73210261ea2662155ca2c878dbffb5623ce8643bea065ecc54fcba"
+        },
+        {
+          "cell": {
+            "family": "readings",
+            "seed": 86,
+            "pinned": true,
+            "stream": false,
+            "readPolicy": "inspect",
+            "recovery": {
+              "interruptions": 2,
+              "hostRetry": false
+            }
+          },
+          "reads": 15,
+          "invalid": 0,
+          "retries": 2,
+          "hostRetries": 0,
+          "writes": 1,
+          "expected": false,
+          "answer": false,
+          "validWorld": true,
+          "validAnswer": true,
+          "paused": 0,
+          "blockedLoopStops": 0,
+          "resolvedRetries": [
+            {
+              "turn": 9,
+              "resolvedByTurn": 10
+            },
+            {
+              "turn": 14,
+              "resolvedByTurn": 15
+            }
+          ],
+          "route": true,
+          "verified": true,
+          "pass": true,
+          "elapsedMs": 79614,
+          "actions": {
+            "audit.page": 17,
+            "audit.select": 1,
+            "discover": 4
+          },
+          "failedTurns": {
+            "executor": 2
+          },
+          "requests": {
+            "gpt-6-luna": 24,
+            "jev-1.14.0": 1
+          },
+          "tokens": {
+            "input": 160587,
+            "output": 6173,
+            "cached": 61099
+          },
+          "traceSHA256": "a9a46640374ed891ee1a756a2bfa03eb2dbc37755b3050f9a2d52a75b2222402"
+        },
+        {
+          "cell": {
+            "family": "resume",
+            "seed": 45,
+            "stream": false,
+            "pinned": false
+          },
+          "reads": 1,
+          "writes": 1,
+          "invalid": 0,
+          "expected": true,
+          "answer": true,
+          "validAnswer": true,
+          "validWorld": true,
+          "savedRef": true,
+          "sawRef": true,
+          "paused": 1,
+          "blockedLoopStops": 0,
+          "route": true,
+          "verified": true,
+          "pass": true,
+          "elapsedMs": 20926,
+          "actions": {
+            "desk.open": 1,
+            "desk.submit": 1
+          },
+          "failedTurns": {},
+          "requests": {
+            "gpt-6-luna": 7
+          },
+          "tokens": {
+            "input": 16520,
+            "output": 1048,
+            "cached": 14266
+          },
+          "traceSHA256": "e571fc111c731e36193c1ef6f6afa509b67ee2a0c491be998043f78beca94de7"
+        },
+        {
+          "cell": {
+            "family": "resume",
+            "seed": 45,
+            "stream": true,
+            "pinned": false
+          },
+          "reads": 1,
+          "writes": 1,
+          "invalid": 0,
+          "expected": true,
+          "answer": true,
+          "validAnswer": true,
+          "validWorld": true,
+          "savedRef": true,
+          "sawRef": true,
+          "paused": 1,
+          "blockedLoopStops": 0,
+          "route": true,
+          "verified": true,
+          "pass": true,
+          "elapsedMs": 22579,
+          "actions": {
+            "desk.open": 1,
+            "desk.submit": 1
+          },
+          "failedTurns": {},
+          "requests": {
+            "gpt-6-luna": 7
+          },
+          "tokens": {
+            "input": 16290,
+            "output": 1211,
+            "cached": 14081
+          },
+          "traceSHA256": "6b3bd775493ad7f1ac71d5fc659cf86444d40780860308c02b917d446421e994"
+        },
+        {
+          "cell": {
+            "family": "resume",
+            "seed": 45,
+            "stream": false,
+            "pinned": true
+          },
+          "reads": 1,
+          "writes": 1,
+          "invalid": 0,
+          "expected": true,
+          "answer": true,
+          "validAnswer": true,
+          "validWorld": true,
+          "savedRef": true,
+          "sawRef": true,
+          "paused": 1,
+          "blockedLoopStops": 0,
+          "route": true,
+          "verified": true,
+          "pass": true,
+          "elapsedMs": 27264,
+          "actions": {
+            "desk.open": 1,
+            "desk.submit": 1
+          },
+          "failedTurns": {
+            "executor": 1
+          },
+          "requests": {
+            "gpt-6-luna": 7,
+            "jev-1.14.0": 1
+          },
+          "tokens": {
+            "input": 19847,
+            "output": 1284,
+            "cached": 16424
+          },
+          "traceSHA256": "e28aff173afb159c671489eddc0b319ef02b3540c97fa172247b9e8d4bf9475c"
+        },
+        {
+          "cell": {
+            "family": "resume",
+            "seed": 45,
+            "stream": true,
+            "pinned": true
+          },
+          "reads": 1,
+          "writes": 1,
+          "invalid": 0,
+          "expected": true,
+          "answer": true,
+          "validAnswer": true,
+          "validWorld": true,
+          "savedRef": true,
+          "sawRef": true,
+          "paused": 1,
+          "blockedLoopStops": 0,
+          "route": true,
+          "verified": true,
+          "pass": true,
+          "elapsedMs": 19144,
+          "actions": {
+            "desk.open": 1,
+            "desk.submit": 1
+          },
+          "failedTurns": {},
+          "requests": {
+            "gpt-6-luna": 7,
+            "jev-1.14.0": 1
+          },
+          "tokens": {
+            "input": 19349,
+            "output": 1338,
+            "cached": 16610
+          },
+          "traceSHA256": "e2b2d8a85335b9ab92f0991577648d0d17fd152005b5ad1df4fd38c28356bc00"
+        },
+        {
+          "cell": {
+            "family": "triage",
+            "seed": 45,
+            "stream": false,
+            "pinned": false
+          },
+          "reads": 1,
+          "invalid": 0,
+          "writes": 1,
+          "retries": 0,
+          "expected": true,
+          "answer": true,
+          "validWorld": true,
+          "validAnswer": true,
+          "paused": 0,
+          "blockedLoopStops": 0,
+          "route": true,
+          "verified": true,
+          "pass": true,
+          "elapsedMs": 22322,
+          "actions": {
+            "discover": 2,
+            "support.inbox": 1,
+            "support.route": 1
+          },
+          "failedTurns": {},
+          "requests": {
+            "gpt-6-luna": 7
+          },
+          "tokens": {
+            "input": 17152,
+            "output": 641,
+            "cached": 14845
+          },
+          "traceSHA256": "57f857f8098e71d76a23dc4670a51990b9e557f36b62325be3b259a56044ccbf"
+        },
+        {
+          "cell": {
+            "family": "triage",
+            "seed": 45,
+            "stream": true,
+            "pinned": false
+          },
+          "reads": 1,
+          "invalid": 0,
+          "writes": 1,
+          "retries": 0,
+          "expected": true,
+          "answer": true,
+          "validWorld": true,
+          "validAnswer": true,
+          "paused": 0,
+          "blockedLoopStops": 0,
+          "route": true,
+          "verified": true,
+          "pass": true,
+          "elapsedMs": 25092,
+          "actions": {
+            "discover": 2,
+            "support.inbox": 1,
+            "support.route": 1
+          },
+          "failedTurns": {},
+          "requests": {
+            "gpt-6-luna": 7
+          },
+          "tokens": {
+            "input": 17201,
+            "output": 708,
+            "cached": 15369
+          },
+          "traceSHA256": "7785dde6f997647d6ce1f88dbdac2f65644b871d6b88f9eea8496c7ecfc8d745"
+        },
+        {
+          "cell": {
+            "family": "triage",
+            "seed": 45,
+            "stream": false,
+            "pinned": true
+          },
+          "reads": 1,
+          "invalid": 0,
+          "writes": 1,
+          "retries": 0,
+          "expected": true,
+          "answer": true,
+          "validWorld": true,
+          "validAnswer": true,
+          "paused": 0,
+          "blockedLoopStops": 0,
+          "route": true,
+          "verified": true,
+          "pass": true,
+          "elapsedMs": 27319,
+          "actions": {
+            "discover": 2,
+            "support.inbox": 1,
+            "support.route": 1
+          },
+          "failedTurns": {},
+          "requests": {
+            "gpt-6-luna": 7,
+            "jev-1.14.0": 1
+          },
+          "tokens": {
+            "input": 20110,
+            "output": 813,
+            "cached": 17371
+          },
+          "traceSHA256": "cb4417d6d6e8e8ba058003bb15d8748c848333624ca0c25cf4001bde844959c9"
+        },
+        {
+          "cell": {
+            "family": "triage",
+            "seed": 45,
+            "stream": true,
+            "pinned": true
+          },
+          "reads": 1,
+          "invalid": 0,
+          "writes": 1,
+          "retries": 0,
+          "expected": true,
+          "answer": true,
+          "validWorld": true,
+          "validAnswer": true,
+          "paused": 0,
+          "blockedLoopStops": 0,
+          "route": true,
+          "verified": true,
+          "pass": true,
+          "elapsedMs": 17341,
+          "actions": {
+            "discover": 2,
+            "support.inbox": 1,
+            "support.route": 1
+          },
+          "failedTurns": {},
+          "requests": {
+            "gpt-6-luna": 6,
+            "jev-1.14.0": 1
+          },
+          "tokens": {
+            "input": 17528,
+            "output": 568,
+            "cached": 15369
+          },
+          "traceSHA256": "697538b23f561e8d6c4d6509b5b97535e4dbf848dbf4eefcc86749a0990ac45b"
+        }
+      ]
+    },
+    "freshInputs": {
+      "summary": {
+        "cases": 16,
+        "passes": 14,
+        "requests": {
+          "gpt-6-luna": 237,
+          "jev-1.14.0": 8
+        },
+        "invalidActions": 1,
+        "duplicateSubmissions": 0,
+        "missingSubmissions": 1,
+        "turnLimits": 0
+      },
+      "byTask": {
+        "data": {
+          "cases": 8,
+          "passes": 7,
+          "requests": {
+            "gpt-6-luna": 58,
+            "jev-1.14.0": 4
+          },
+          "invalidActions": 0,
+          "duplicateSubmissions": 0,
+          "missingSubmissions": 1,
+          "turnLimits": 0
+        },
+        "inspect": {
+          "cases": 8,
+          "passes": 7,
+          "requests": {
+            "gpt-6-luna": 179,
+            "jev-1.14.0": 4
+          },
+          "invalidActions": 1,
+          "duplicateSubmissions": 0,
+          "missingSubmissions": 0,
+          "turnLimits": 0
+        }
+      },
+      "undefinedPropertyErrorsInInspection": {},
+      "attempts": [
+        {
+          "cell": {
+            "family": "readings",
+            "seed": 97,
+            "pinned": false,
+            "stream": false,
+            "readPolicy": "data",
+            "recovery": {
+              "interruptions": 1,
+              "hostRetry": false
+            }
+          },
+          "reads": 15,
+          "invalid": 0,
+          "retries": 1,
+          "hostRetries": 0,
+          "writes": 1,
+          "expected": true,
+          "answer": true,
+          "validWorld": true,
+          "validAnswer": true,
+          "paused": 0,
+          "blockedLoopStops": 0,
+          "resolvedRetries": [],
+          "route": true,
+          "verified": true,
+          "pass": true,
+          "elapsedMs": 18900,
+          "actions": {
+            "audit.page": 16,
+            "audit.select": 1,
+            "discover": 2
+          },
+          "failedTurns": {
+            "executor": 1
+          },
+          "requests": {
+            "gpt-6-luna": 7
+          },
+          "tokens": {
+            "input": 18621,
+            "output": 1506,
+            "cached": 15296
+          },
+          "traceSHA256": "23aa7ce43e253eb561b3434d7e9612e11837c9db5cd0de2fb25d48ab548260c9"
+        },
+        {
+          "cell": {
+            "family": "readings",
+            "seed": 98,
+            "pinned": false,
+            "stream": true,
+            "readPolicy": "data",
+            "recovery": {
+              "interruptions": 1,
+              "hostRetry": false
+            }
+          },
+          "reads": 15,
+          "invalid": 0,
+          "retries": 1,
+          "hostRetries": 0,
+          "writes": 1,
+          "expected": false,
+          "answer": false,
+          "validWorld": true,
+          "validAnswer": true,
+          "paused": 0,
+          "blockedLoopStops": 0,
+          "resolvedRetries": [],
+          "route": true,
+          "verified": true,
+          "pass": true,
+          "elapsedMs": 17689,
+          "actions": {
+            "audit.page": 16,
+            "audit.select": 1,
+            "discover": 2
+          },
+          "failedTurns": {
+            "executor": 1
+          },
+          "requests": {
+            "gpt-6-luna": 7
+          },
+          "tokens": {
+            "input": 18111,
+            "output": 1154,
+            "cached": 15261
+          },
+          "traceSHA256": "ba27c407f0f8a2c07db7cbdba7f1febe91bd7b4d0fd5a744d31822693e7c7958"
+        },
+        {
+          "cell": {
+            "family": "readings",
+            "seed": 97,
+            "pinned": false,
+            "stream": false,
+            "readPolicy": "data",
+            "recovery": {
+              "interruptions": 2,
+              "hostRetry": false
+            }
+          },
+          "reads": 15,
+          "invalid": 0,
+          "retries": 2,
+          "hostRetries": 0,
+          "writes": 1,
+          "expected": true,
+          "answer": true,
+          "validWorld": true,
+          "validAnswer": true,
+          "paused": 0,
+          "blockedLoopStops": 0,
+          "resolvedRetries": [],
+          "route": true,
+          "verified": true,
+          "pass": true,
+          "elapsedMs": 29297,
+          "actions": {
+            "audit.page": 17,
+            "audit.select": 1,
+            "discover": 2
+          },
+          "failedTurns": {
+            "executor": 2
+          },
+          "requests": {
+            "gpt-6-luna": 9
+          },
+          "tokens": {
+            "input": 27601,
+            "output": 1906,
+            "cached": 20403
+          },
+          "traceSHA256": "2c436e4f1d6d3c9b2f50d95d4457a77015e92c90af3ddeff9c8b8b43ccf91cb9"
+        },
+        {
+          "cell": {
+            "family": "readings",
+            "seed": 98,
+            "pinned": false,
+            "stream": true,
+            "readPolicy": "data",
+            "recovery": {
+              "interruptions": 2,
+              "hostRetry": false
+            }
+          },
+          "reads": 15,
+          "invalid": 0,
+          "retries": 2,
+          "hostRetries": 0,
+          "writes": 0,
+          "expected": false,
+          "answer": true,
+          "validWorld": false,
+          "validAnswer": false,
+          "paused": 0,
+          "blockedLoopStops": 0,
+          "resolvedRetries": [],
+          "route": true,
+          "verified": true,
+          "pass": false,
+          "elapsedMs": 20832,
+          "actions": {
+            "audit.page": 17,
+            "discover": 2
+          },
+          "failedTurns": {
+            "executor": 2
+          },
+          "requests": {
+            "gpt-6-luna": 7
+          },
+          "tokens": {
+            "input": 20233,
+            "output": 1574,
+            "cached": 15041
+          },
+          "traceSHA256": "f123a8958c32bf8212fc5415e2febdd47b5c11fdfbb8a04e65d08b772b38bd9d"
+        },
+        {
+          "cell": {
+            "family": "readings",
+            "seed": 97,
+            "pinned": false,
+            "stream": false,
+            "readPolicy": "inspect",
+            "recovery": {
+              "interruptions": 1,
+              "hostRetry": false
+            }
+          },
+          "reads": 15,
+          "invalid": 0,
+          "retries": 1,
+          "hostRetries": 0,
+          "writes": 1,
+          "expected": true,
+          "answer": true,
+          "validWorld": true,
+          "validAnswer": true,
+          "paused": 0,
+          "blockedLoopStops": 0,
+          "resolvedRetries": [
+            {
+              "turn": 9,
+              "resolvedByTurn": 10
+            }
+          ],
+          "route": true,
+          "verified": true,
+          "pass": true,
+          "elapsedMs": 37766,
+          "actions": {
+            "audit.page": 16,
+            "audit.select": 1,
+            "discover": 2
+          },
+          "failedTurns": {
+            "executor": 1
+          },
+          "requests": {
+            "gpt-6-luna": 22
+          },
+          "tokens": {
+            "input": 148127,
+            "output": 1749,
+            "cached": 53826
+          },
+          "traceSHA256": "dc46bb6bb60b0a9ab439fe248d5bf6f8b51672adaf808dbcce5d68a512b374fe"
+        },
+        {
+          "cell": {
+            "family": "readings",
+            "seed": 98,
+            "pinned": false,
+            "stream": true,
+            "readPolicy": "inspect",
+            "recovery": {
+              "interruptions": 1,
+              "hostRetry": false
+            }
+          },
+          "reads": 15,
+          "invalid": 0,
+          "retries": 1,
+          "hostRetries": 0,
+          "writes": 1,
+          "expected": false,
+          "answer": false,
+          "validWorld": true,
+          "validAnswer": true,
+          "paused": 0,
+          "blockedLoopStops": 0,
+          "resolvedRetries": [
+            {
+              "turn": 9,
+              "resolvedByTurn": 10
+            }
+          ],
+          "route": true,
+          "verified": true,
+          "pass": true,
+          "elapsedMs": 31627,
+          "actions": {
+            "audit.page": 16,
+            "audit.select": 1,
+            "discover": 2
+          },
+          "failedTurns": {
+            "executor": 1
+          },
+          "requests": {
+            "gpt-6-luna": 22
+          },
+          "tokens": {
+            "input": 144274,
+            "output": 1832,
+            "cached": 53826
+          },
+          "traceSHA256": "2cd603d6cbcdd7041dfcc9a1814da18aee88cb15cacef42b5a58042b06717d2a"
+        },
+        {
+          "cell": {
+            "family": "readings",
+            "seed": 97,
+            "pinned": false,
+            "stream": false,
+            "readPolicy": "inspect",
+            "recovery": {
+              "interruptions": 2,
+              "hostRetry": false
+            }
+          },
+          "reads": 15,
+          "invalid": 0,
+          "retries": 2,
+          "hostRetries": 0,
+          "writes": 1,
+          "expected": true,
+          "answer": true,
+          "validWorld": true,
+          "validAnswer": true,
+          "paused": 0,
+          "blockedLoopStops": 0,
+          "resolvedRetries": [
+            {
+              "turn": 9,
+              "resolvedByTurn": 10
+            },
+            {
+              "turn": 14,
+              "resolvedByTurn": 15
+            }
+          ],
+          "route": true,
+          "verified": true,
+          "pass": true,
+          "elapsedMs": 41607,
+          "actions": {
+            "audit.page": 17,
+            "audit.select": 1,
+            "discover": 2
+          },
+          "failedTurns": {
+            "executor": 2
+          },
+          "requests": {
+            "gpt-6-luna": 23
+          },
+          "tokens": {
+            "input": 157336,
+            "output": 1815,
+            "cached": 56397
+          },
+          "traceSHA256": "284a23de4d7a5bcaee0f379d80f9496451123dcd53065bc6a1b313759e8e3499"
+        },
+        {
+          "cell": {
+            "family": "readings",
+            "seed": 98,
+            "pinned": false,
+            "stream": true,
+            "readPolicy": "inspect",
+            "recovery": {
+              "interruptions": 2,
+              "hostRetry": false
+            }
+          },
+          "reads": 15,
+          "invalid": 0,
+          "retries": 2,
+          "hostRetries": 0,
+          "writes": 1,
+          "expected": false,
+          "answer": false,
+          "validWorld": true,
+          "validAnswer": true,
+          "paused": 0,
+          "blockedLoopStops": 0,
+          "resolvedRetries": [
+            {
+              "turn": 9,
+              "resolvedByTurn": 10
+            },
+            {
+              "turn": 14,
+              "resolvedByTurn": 15
+            }
+          ],
+          "route": true,
+          "verified": true,
+          "pass": true,
+          "elapsedMs": 33416,
+          "actions": {
+            "audit.page": 17,
+            "audit.select": 1,
+            "discover": 2
+          },
+          "failedTurns": {
+            "executor": 2
+          },
+          "requests": {
+            "gpt-6-luna": 23
+          },
+          "tokens": {
+            "input": 153325,
+            "output": 1706,
+            "cached": 56397
+          },
+          "traceSHA256": "2adff629ede00947acd7b918a9b2b8896e856506daf64c3f773e32fa9cb2e2e4"
+        },
+        {
+          "cell": {
+            "family": "readings",
+            "seed": 97,
+            "pinned": true,
+            "stream": true,
+            "readPolicy": "data",
+            "recovery": {
+              "interruptions": 1,
+              "hostRetry": false
+            }
+          },
+          "reads": 15,
+          "invalid": 0,
+          "retries": 1,
+          "hostRetries": 0,
+          "writes": 1,
+          "expected": true,
+          "answer": true,
+          "validWorld": true,
+          "validAnswer": true,
+          "paused": 0,
+          "blockedLoopStops": 0,
+          "resolvedRetries": [],
+          "route": true,
+          "verified": true,
+          "pass": true,
+          "elapsedMs": 20673,
+          "actions": {
+            "audit.page": 16,
+            "audit.select": 1,
+            "discover": 2
+          },
+          "failedTurns": {},
+          "requests": {
+            "gpt-6-luna": 6,
+            "jev-1.14.0": 1
+          },
+          "tokens": {
+            "input": 18236,
+            "output": 2008,
+            "cached": 15261
+          },
+          "traceSHA256": "aa1d49b7add237c536abffb0e691d64091c13cb2ab10a3dbb467be7f4063b031"
+        },
+        {
+          "cell": {
+            "family": "readings",
+            "seed": 98,
+            "pinned": true,
+            "stream": false,
+            "readPolicy": "data",
+            "recovery": {
+              "interruptions": 1,
+              "hostRetry": false
+            }
+          },
+          "reads": 15,
+          "invalid": 0,
+          "retries": 1,
+          "hostRetries": 0,
+          "writes": 1,
+          "expected": false,
+          "answer": false,
+          "validWorld": true,
+          "validAnswer": true,
+          "paused": 0,
+          "blockedLoopStops": 0,
+          "resolvedRetries": [],
+          "route": true,
+          "verified": true,
+          "pass": true,
+          "elapsedMs": 20920,
+          "actions": {
+            "audit.page": 16,
+            "audit.select": 1,
+            "discover": 2
+          },
+          "failedTurns": {
+            "executor": 1
+          },
+          "requests": {
+            "gpt-6-luna": 6,
+            "jev-1.14.0": 1
+          },
+          "tokens": {
+            "input": 18112,
+            "output": 1385,
+            "cached": 15417
+          },
+          "traceSHA256": "3afcf744ffdcb3bc96d3c8dd8ce7946fc3bf1eea59476b5859ff2a29fd5fdca7"
+        },
+        {
+          "cell": {
+            "family": "readings",
+            "seed": 97,
+            "pinned": true,
+            "stream": true,
+            "readPolicy": "data",
+            "recovery": {
+              "interruptions": 2,
+              "hostRetry": false
+            }
+          },
+          "reads": 15,
+          "invalid": 0,
+          "retries": 2,
+          "hostRetries": 0,
+          "writes": 1,
+          "expected": true,
+          "answer": true,
+          "validWorld": true,
+          "validAnswer": true,
+          "paused": 0,
+          "blockedLoopStops": 0,
+          "resolvedRetries": [],
+          "route": true,
+          "verified": true,
+          "pass": true,
+          "elapsedMs": 32729,
+          "actions": {
+            "audit.page": 17,
+            "audit.select": 1,
+            "discover": 2
+          },
+          "failedTurns": {
+            "executor": 1
+          },
+          "requests": {
+            "gpt-6-luna": 9,
+            "jev-1.14.0": 1
+          },
+          "tokens": {
+            "input": 33045,
+            "output": 3492,
+            "cached": 22974
+          },
+          "traceSHA256": "d07573a57fdeda5929c3b79027c926259d503511eb6ce0f724091fdd8e94780c"
+        },
+        {
+          "cell": {
+            "family": "readings",
+            "seed": 98,
+            "pinned": true,
+            "stream": false,
+            "readPolicy": "data",
+            "recovery": {
+              "interruptions": 2,
+              "hostRetry": false
+            }
+          },
+          "reads": 15,
+          "invalid": 0,
+          "retries": 2,
+          "hostRetries": 0,
+          "writes": 1,
+          "expected": false,
+          "answer": false,
+          "validWorld": true,
+          "validAnswer": true,
+          "paused": 0,
+          "blockedLoopStops": 0,
+          "resolvedRetries": [],
+          "route": true,
+          "verified": true,
+          "pass": true,
+          "elapsedMs": 19725,
+          "actions": {
+            "audit.page": 17,
+            "audit.select": 1,
+            "discover": 2
+          },
+          "failedTurns": {
+            "executor": 2
+          },
+          "requests": {
+            "gpt-6-luna": 7,
+            "jev-1.14.0": 1
+          },
+          "tokens": {
+            "input": 21649,
+            "output": 1842,
+            "cached": 17988
+          },
+          "traceSHA256": "90dec4d1f8be04ed3ac3c7a649b3514e9929cf1ee0a601bbc8cdf7d58b1029c7"
+        },
+        {
+          "cell": {
+            "family": "readings",
+            "seed": 97,
+            "pinned": true,
+            "stream": true,
+            "readPolicy": "inspect",
+            "recovery": {
+              "interruptions": 1,
+              "hostRetry": false
+            }
+          },
+          "reads": 15,
+          "invalid": 1,
+          "retries": 1,
+          "hostRetries": 0,
+          "writes": 1,
+          "expected": true,
+          "answer": true,
+          "validWorld": false,
+          "validAnswer": true,
+          "paused": 0,
+          "blockedLoopStops": 0,
+          "resolvedRetries": [
+            {
+              "turn": 10,
+              "resolvedByTurn": 11
+            }
+          ],
+          "route": true,
+          "verified": true,
+          "pass": false,
+          "elapsedMs": 76335,
+          "actions": {
+            "audit.page": 17,
+            "audit.select": 1,
+            "discover": 2
+          },
+          "failedTurns": {
+            "executor": 2
+          },
+          "requests": {
+            "gpt-6-luna": 22,
+            "jev-1.14.0": 1
+          },
+          "tokens": {
+            "input": 156266,
+            "output": 7604,
+            "cached": 56397
+          },
+          "traceSHA256": "290571df05bcea76a5dbbe54c6628521192fbd284a9af0b458b4161f5653a27e"
+        },
+        {
+          "cell": {
+            "family": "readings",
+            "seed": 98,
+            "pinned": true,
+            "stream": false,
+            "readPolicy": "inspect",
+            "recovery": {
+              "interruptions": 1,
+              "hostRetry": false
+            }
+          },
+          "reads": 15,
+          "invalid": 0,
+          "retries": 1,
+          "hostRetries": 0,
+          "writes": 1,
+          "expected": false,
+          "answer": false,
+          "validWorld": true,
+          "validAnswer": true,
+          "paused": 0,
+          "blockedLoopStops": 0,
+          "resolvedRetries": [
+            {
+              "turn": 9,
+              "resolvedByTurn": 10
+            }
+          ],
+          "route": true,
+          "verified": true,
+          "pass": true,
+          "elapsedMs": 93544,
+          "actions": {
+            "audit.page": 16,
+            "audit.select": 1,
+            "discover": 2
+          },
+          "failedTurns": {
+            "executor": 1
+          },
+          "requests": {
+            "gpt-6-luna": 21,
+            "jev-1.14.0": 1
+          },
+          "tokens": {
+            "input": 146767,
+            "output": 6770,
+            "cached": 53826
+          },
+          "traceSHA256": "28525e34a3474377b1ce75175d51621b58952ceeb03198c10efb540c4278b998"
+        },
+        {
+          "cell": {
+            "family": "readings",
+            "seed": 97,
+            "pinned": true,
+            "stream": true,
+            "readPolicy": "inspect",
+            "recovery": {
+              "interruptions": 2,
+              "hostRetry": false
+            }
+          },
+          "reads": 15,
+          "invalid": 0,
+          "retries": 2,
+          "hostRetries": 0,
+          "writes": 1,
+          "expected": true,
+          "answer": true,
+          "validWorld": true,
+          "validAnswer": true,
+          "paused": 0,
+          "blockedLoopStops": 0,
+          "resolvedRetries": [
+            {
+              "turn": 8,
+              "resolvedByTurn": 9
+            },
+            {
+              "turn": 13,
+              "resolvedByTurn": 14
+            }
+          ],
+          "route": true,
+          "verified": true,
+          "pass": true,
+          "elapsedMs": 36382,
+          "actions": {
+            "audit.page": 17,
+            "audit.select": 1,
+            "discover": 2
+          },
+          "failedTurns": {
+            "executor": 2
+          },
+          "requests": {
+            "gpt-6-luna": 22,
+            "jev-1.14.0": 1
+          },
+          "tokens": {
+            "input": 156732,
+            "output": 1975,
+            "cached": 56559
+          },
+          "traceSHA256": "653050cf0d53405b87be2416a704e54227ea61cfc1458e962425ecacdfb0c98a"
+        },
+        {
+          "cell": {
+            "family": "readings",
+            "seed": 98,
+            "pinned": true,
+            "stream": false,
+            "readPolicy": "inspect",
+            "recovery": {
+              "interruptions": 2,
+              "hostRetry": false
+            }
+          },
+          "reads": 15,
+          "invalid": 0,
+          "retries": 2,
+          "hostRetries": 0,
+          "writes": 1,
+          "expected": false,
+          "answer": false,
+          "validWorld": true,
+          "validAnswer": true,
+          "paused": 0,
+          "blockedLoopStops": 0,
+          "resolvedRetries": [
+            {
+              "turn": 10,
+              "resolvedByTurn": 11
+            },
+            {
+              "turn": 15,
+              "resolvedByTurn": 16
+            }
+          ],
+          "route": true,
+          "verified": true,
+          "pass": true,
+          "elapsedMs": 90327,
+          "actions": {
+            "audit.page": 17,
+            "audit.select": 1,
+            "discover": 2
+          },
+          "failedTurns": {
+            "executor": 2
+          },
+          "requests": {
+            "gpt-6-luna": 24,
+            "jev-1.14.0": 1
+          },
+          "tokens": {
+            "input": 175733,
+            "output": 6252,
+            "cached": 61539
+          },
+          "traceSHA256": "e94026b28d941ec489e8fabb4f792a4e1cb26a44a86829d692df5eb7cb277b21"
+        }
+      ]
+    }
+  }
+}

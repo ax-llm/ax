@@ -1,0 +1,149 @@
+{
+  "expected_transport_request": {
+    "json": {
+      "text": {
+        "format": {
+          "name": "answer",
+          "schema": {
+            "additionalProperties": false,
+            "properties": {
+              "answer": {
+                "type": "string"
+              }
+            },
+            "required": ["answer"],
+            "type": "object"
+          },
+          "strict": true,
+          "type": "json_schema"
+        }
+      },
+      "tools": [
+        {
+          "description": "Look up records with optional filters.",
+          "name": "lookup",
+          "parameters": {
+            "additionalProperties": false,
+            "properties": {
+              "account": {
+                "description": "Account identifier",
+                "type": "string"
+              },
+              "cursor": {
+                "description": "Next-page cursor",
+                "type": "string"
+              },
+              "filters": {
+                "additionalProperties": false,
+                "description": "Record filters",
+                "properties": {
+                  "owner": {
+                    "description": "Record owner",
+                    "type": "string"
+                  },
+                  "status": {
+                    "description": "Record status",
+                    "type": "string"
+                  }
+                },
+                "required": ["status"],
+                "type": "object"
+              }
+            },
+            "required": ["account"],
+            "type": "object"
+          },
+          "strict": false,
+          "type": "function"
+        }
+      ]
+    },
+    "method": "POST",
+    "url": "https://api.openai.com/v1/responses"
+  },
+  "kind": "ai_chat",
+  "model": "gpt-6.1-sol",
+  "name": "openai-responses-optional-tool-arguments",
+  "provider": "openai-responses",
+  "request": {
+    "chat_prompt": [
+      {
+        "content": "Look up this account.",
+        "role": "user"
+      }
+    ],
+    "functions": [
+      {
+        "description": "Look up records with optional filters.",
+        "name": "lookup",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "account": {
+              "description": "Account identifier",
+              "type": "string"
+            },
+            "cursor": {
+              "description": "Next-page cursor",
+              "type": "string"
+            },
+            "filters": {
+              "additionalProperties": false,
+              "description": "Record filters",
+              "properties": {
+                "owner": {
+                  "description": "Record owner",
+                  "type": "string"
+                },
+                "status": {
+                  "description": "Record status",
+                  "type": "string"
+                }
+              },
+              "required": ["status"],
+              "type": "object"
+            }
+          },
+          "required": ["account"],
+          "type": "object"
+        }
+      }
+    ],
+    "model_config": {
+      "stream": false
+    },
+    "response_format": {
+      "schema": {
+        "name": "answer",
+        "schema": {
+          "additionalProperties": false,
+          "properties": {
+            "answer": {
+              "type": "string"
+            }
+          },
+          "required": ["answer"],
+          "type": "object"
+        },
+        "strict": true
+      },
+      "type": "json_schema"
+    }
+  },
+  "transport_responses": [
+    {
+      "json": {
+        "id": "resp_optional_arguments",
+        "model": "gpt-6.1-sol",
+        "output": [],
+        "status": "completed",
+        "usage": {
+          "input_tokens": 1,
+          "output_tokens": 1,
+          "total_tokens": 2
+        }
+      },
+      "status": 200
+    }
+  ]
+}

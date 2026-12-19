@@ -94,8 +94,8 @@ function grokRealtimeWebSocket(messages: unknown[]) {
 }
 
 describe('grok profile models', () => {
-  it('defaults to Grok 4.6 and exposes current model capabilities', () => {
-    expect(axAIGrokDefaultConfig().model).toBe(AxAIGrokModel.Grok46);
+  it('defaults to Grok 4.7 and exposes current model capabilities', () => {
+    expect(axAIGrokDefaultConfig().model).toBe(AxAIGrokModel.Grok47);
 
     const ai = new AxAIOpenAIProfile({
       name: 'grok',

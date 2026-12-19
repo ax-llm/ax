@@ -34,6 +34,21 @@ const responseWithToolCall = {
 };
 
 describe('DeepSeek Responses compatibility', () => {
+  it.each([
+    AxAIDeepSeekModel.DeepSeekFlash,
+    AxAIDeepSeekModel.DeepSeekV4Flash,
+    AxAIDeepSeekModel.DeepSeekV4FlashVisionExp,
+  ])('advertises vision support for %s', (model) => {
+    const ai = new AxAIOpenAIResponsesProfile({
+      name: 'deepseek-responses',
+      apiKey: 'key',
+    });
+    expect(ai.getFeatures(model).media.images.supported).toBe(true);
+    expect(
+      ai.getFeatures(AxAIDeepSeekModel.DeepSeekV4Pro).media.images.supported
+    ).toBe(false);
+  });
+
   it('advertises native structured outputs as unsupported', () => {
     const ai = new AxAIOpenAIResponsesProfile({
       name: 'deepseek-responses',

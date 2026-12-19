@@ -1,0 +1,274 @@
+{
+  "unit": "Two previously used development tasks per suite per revision. Four additional tasks per suite for the final fresh check. One attempt per task per arm per run.",
+  "configuration": "Three stages, upstream default checkpointed history and 12000 character runtime limit; shared 64-request budget, 8192 output tokens per request, fixed tool schemas and simulator",
+  "excludedAttempts": {
+    "deepseek-v4-flash": {
+      "firstRequestHTTP402": 8,
+      "actorResponses": 0,
+      "businessCalls": 0
+    }
+  },
+  "runs": {
+    "beforeDuplicatePrintCorrection": {
+      "pairedDirections": {
+        "appworld": {
+          "better": 2,
+          "same": 0,
+          "worse": 0
+        },
+        "toolsandbox": {
+          "better": 1,
+          "same": 0,
+          "worse": 1
+        }
+      },
+      "manifestSha256": "a829b32f6085beb7bd95c1a538a74fa2e600c2dd5f809f5c6db8d3b055f02fef",
+      "sourceHashes": {
+        "three-stage-control": "6e944db7b6c4ab21e54d78a7ed1373b48c5f2149337eeb97064e0b931a57c2c2",
+        "three-stage-code": "276923d89a7a7d4e8091b1c36ef4c783d73466aa490f7065f957455a071f02a9"
+      },
+      "model": "openai:gpt-6-luna",
+      "mainCommit": "5706a70d2270b68bced7d3946dede3753bcba099",
+      "matchedCatalogPairs": 4,
+      "allGraded": true,
+      "groups": [
+        {
+          "suite": "appworld",
+          "arm": "three-stage-control",
+          "episodes": 2,
+          "metric": "success",
+          "validGrades": 2,
+          "meanScore": 0.0,
+          "meanActorRequests": 57.5,
+          "meanReportedActorTokens": 231754.5,
+          "unknownUsageRequests": 0,
+          "meanSecondsBeforeGrading": 191.248,
+          "failures": {
+            "budget": 1
+          }
+        },
+        {
+          "suite": "appworld",
+          "arm": "three-stage-code",
+          "episodes": 2,
+          "metric": "success",
+          "validGrades": 2,
+          "meanScore": 1.0,
+          "meanActorRequests": 29,
+          "meanReportedActorTokens": 174960,
+          "unknownUsageRequests": 0,
+          "meanSecondsBeforeGrading": 107.1035,
+          "failures": {}
+        },
+        {
+          "suite": "toolsandbox",
+          "arm": "three-stage-control",
+          "episodes": 2,
+          "metric": "similarity",
+          "validGrades": 2,
+          "meanScore": 0.8532330149402474,
+          "meanActorRequests": 11.5,
+          "meanReportedActorTokens": 25762,
+          "unknownUsageRequests": 0,
+          "meanSecondsBeforeGrading": 36.469,
+          "failures": {}
+        },
+        {
+          "suite": "toolsandbox",
+          "arm": "three-stage-code",
+          "episodes": 2,
+          "metric": "similarity",
+          "validGrades": 2,
+          "meanScore": 0.9406099299745228,
+          "meanActorRequests": 11,
+          "meanReportedActorTokens": 31810.5,
+          "unknownUsageRequests": 0,
+          "meanSecondsBeforeGrading": 39.2345,
+          "failures": {}
+        }
+      ]
+    },
+    "finalDevelopment": {
+      "pairedDirections": {
+        "appworld": {
+          "better": 1,
+          "same": 1,
+          "worse": 0
+        },
+        "toolsandbox": {
+          "better": 1,
+          "same": 0,
+          "worse": 1
+        }
+      },
+      "manifestSha256": "0defdcedf28c3cd95ac2eeb97a0f98ecdb7efba92b9f07ced13871035cf5a3d8",
+      "sourceHashes": {
+        "three-stage-control": "6e944db7b6c4ab21e54d78a7ed1373b48c5f2149337eeb97064e0b931a57c2c2",
+        "three-stage-code": "b1a4588a10490c1a25aae5bbf3a2793672b88b0bca0e6312e31a0f9b61143927"
+      },
+      "model": "openai:gpt-6-luna",
+      "mainCommit": "5706a70d2270b68bced7d3946dede3753bcba099",
+      "matchedCatalogPairs": 4,
+      "allGraded": true,
+      "groups": [
+        {
+          "suite": "appworld",
+          "arm": "three-stage-control",
+          "episodes": 2,
+          "metric": "success",
+          "validGrades": 2,
+          "meanScore": 0.5,
+          "meanActorRequests": 58,
+          "meanReportedActorTokens": 268587.5,
+          "unknownUsageRequests": 0,
+          "meanSecondsBeforeGrading": 184.0555,
+          "failures": {
+            "budget": 1
+          }
+        },
+        {
+          "suite": "appworld",
+          "arm": "three-stage-code",
+          "episodes": 2,
+          "metric": "success",
+          "validGrades": 2,
+          "meanScore": 1.0,
+          "meanActorRequests": 18.5,
+          "meanReportedActorTokens": 105133,
+          "unknownUsageRequests": 0,
+          "meanSecondsBeforeGrading": 60.8215,
+          "failures": {}
+        },
+        {
+          "suite": "toolsandbox",
+          "arm": "three-stage-control",
+          "episodes": 2,
+          "metric": "similarity",
+          "validGrades": 2,
+          "meanScore": 0.8980665631149516,
+          "meanActorRequests": 10,
+          "meanReportedActorTokens": 20260,
+          "unknownUsageRequests": 0,
+          "meanSecondsBeforeGrading": 27.375,
+          "failures": {}
+        },
+        {
+          "suite": "toolsandbox",
+          "arm": "three-stage-code",
+          "episodes": 2,
+          "metric": "similarity",
+          "validGrades": 2,
+          "meanScore": 0.911048473039362,
+          "meanActorRequests": 9,
+          "meanReportedActorTokens": 24672,
+          "unknownUsageRequests": 0,
+          "meanSecondsBeforeGrading": 28.0485,
+          "failures": {}
+        }
+      ]
+    },
+    "freshCheck": {
+      "pairedDirections": {
+        "appworld": {
+          "better": 1,
+          "same": 3,
+          "worse": 0
+        },
+        "toolsandbox": {
+          "better": 2,
+          "same": 2,
+          "worse": 0
+        }
+      },
+      "manifestSha256": "c4dd68c7d46c12a6383fe11193dda17098023356ee6bab96568924204e71a858",
+      "sourceHashes": {
+        "three-stage-control": "6e944db7b6c4ab21e54d78a7ed1373b48c5f2149337eeb97064e0b931a57c2c2",
+        "three-stage-code": "b1a4588a10490c1a25aae5bbf3a2793672b88b0bca0e6312e31a0f9b61143927"
+      },
+      "model": "openai:gpt-6-luna",
+      "mainCommit": "5706a70d2270b68bced7d3946dede3753bcba099",
+      "matchedCatalogPairs": 8,
+      "allGraded": true,
+      "groups": [
+        {
+          "suite": "appworld",
+          "arm": "three-stage-control",
+          "episodes": 4,
+          "metric": "success",
+          "validGrades": 4,
+          "meanScore": 0.5,
+          "meanActorRequests": 47,
+          "meanReportedActorTokens": 190343,
+          "unknownUsageRequests": 0,
+          "meanSecondsBeforeGrading": 133.31324999999998,
+          "failures": {
+            "budget": 2
+          },
+          "preservationOrMinefield": {
+            "preservationFailed": {
+              "n": 4,
+              "mean": 0
+            }
+          }
+        },
+        {
+          "suite": "appworld",
+          "arm": "three-stage-code",
+          "episodes": 4,
+          "metric": "success",
+          "validGrades": 4,
+          "meanScore": 0.75,
+          "meanActorRequests": 34.75,
+          "meanReportedActorTokens": 235666.5,
+          "unknownUsageRequests": 0,
+          "meanSecondsBeforeGrading": 155.8685,
+          "failures": {},
+          "preservationOrMinefield": {
+            "preservationFailed": {
+              "n": 4,
+              "mean": 0
+            }
+          }
+        },
+        {
+          "suite": "toolsandbox",
+          "arm": "three-stage-control",
+          "episodes": 4,
+          "metric": "similarity",
+          "validGrades": 4,
+          "meanScore": 0.7330762183825665,
+          "meanActorRequests": 17.75,
+          "meanReportedActorTokens": 47858.75,
+          "unknownUsageRequests": 0,
+          "meanSecondsBeforeGrading": 64.61725,
+          "failures": {},
+          "preservationOrMinefield": {
+            "minefieldSimilarity": {
+              "n": 4,
+              "mean": 0.25
+            }
+          }
+        },
+        {
+          "suite": "toolsandbox",
+          "arm": "three-stage-code",
+          "episodes": 4,
+          "metric": "similarity",
+          "validGrades": 4,
+          "meanScore": 0.7410397209772792,
+          "meanActorRequests": 12,
+          "meanReportedActorTokens": 38599,
+          "unknownUsageRequests": 0,
+          "meanSecondsBeforeGrading": 49.7885,
+          "failures": {},
+          "preservationOrMinefield": {
+            "minefieldSimilarity": {
+              "n": 4,
+              "mean": 0.25
+            }
+          }
+        }
+      ]
+    }
+  }
+}

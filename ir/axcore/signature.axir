@@ -1,6 +1,146 @@
 module @ax.signature version "0.1" {
   dialect @ax.signature version "0.1"
 
+  op ax.signature.semantic @decision_field_compatible {
+    attr core_kind = "func"
+    attr emit_module = "signature"
+    tag "src/ax/dsp/decision.ts"
+    type signature = "(field:Field) -> bool"
+    body @entry(%field: Field) {
+      %opt = core.get %field["is_optional"] default false
+      %internal = core.get %field["is_internal"] default false
+      %typ = core.get %field["type"]
+      %array = core.get %typ["is_array"] default false
+      %invalid = core.call intrinsic.or(%opt, %internal)
+      %invalid = core.call intrinsic.or(%invalid, %array)
+      core.if %invalid { core.return false }
+      %kind = core.get %typ["name"]
+      %is_boolean = core.call intrinsic.eq(%kind, "boolean")
+      %box = core.call intrinsic.eq(%kind, "box")
+      %simple = core.call intrinsic.or(%is_boolean, %box)
+      core.if %simple { core.return true }
+      %score = core.call intrinsic.eq(%kind, "score")
+      %choice = core.call intrinsic.eq(%kind, "class")
+      %labelled = core.call intrinsic.or(%score, %choice)
+      %other = core.call intrinsic.not(%labelled)
+      core.if %other { core.return false }
+      %labels = core.get %typ["options"]
+      %missing = core.call intrinsic.is_none(%labels)
+      core.if %missing { core.return false }
+      %count = core.call intrinsic.len(%labels)
+      %minimum = core.let 1
+      %maximum = core.let 255
+      core.if %score {
+        %minimum = core.let 2
+        %maximum = core.let 10
+      }
+      %small = core.call intrinsic.lt(%count, %minimum)
+      %large = core.call intrinsic.gt(%count, %maximum)
+      %invalid = core.call intrinsic.or(%small, %large)
+      core.if %invalid { core.return false }
+      %seen = core.list
+      core.for %label in %labels {
+        %trimmed = core.string_trim %label
+        %blank = core.call intrinsic.eq(%trimmed, "")
+        %duplicate = core.call intrinsic.contains(%seen, %label)
+        %invalid = core.call intrinsic.or(%blank, %duplicate)
+        core.if %invalid { core.return false }
+        core.append %seen, %label
+      }
+      core.return true
+    }
+  }
+
+  op ax.signature.semantic @decision_signature_compatible {
+    attr core_kind = "func"
+    attr emit_module = "signature"
+    tag "src/ax/dsp/sig.ts"
+    type signature = "(signature:AxSignature) -> bool"
+    body @entry(%signature: AxSignature) {
+      %outputs = core.get %signature["output_fields"]
+      core.for %output in %outputs {
+        %ok = core.call @decision_field_compatible(%output)
+        %reject = core.call intrinsic.not(%ok)
+        core.if %reject { core.return false }
+      }
+      %count = core.call intrinsic.len(%outputs)
+      %nonempty = core.call intrinsic.gt(%count, 0)
+      core.return %nonempty
+    }
+  }
+
+  op ax.signature.semantic @flow_extension_fields {
+    attr core_kind = "func"
+    attr emit_module = "signature"
+    attr private = true
+    tag "src/ax/flow/flow.ts"
+    type signature = "(fields:json, output:bool) -> list<Field> throws"
+    body @entry(%fields: json, %output: bool) {
+      %result = core.list
+      core.for %item in %fields {
+        %text = core.let %item
+        %object = core.type_is %item type "object"
+        core.if %object {
+          %name = core.get %item["name"]
+          %type = core.get %item["type"] default "string"
+          %kind = core.get %type["name"] default %type
+          %text = core.call intrinsic.string.format("{}:{}", %name, %kind)
+        }
+        %field = core.call @signature_parse_field_impl(%text, %output)
+        core.append %result, %field
+      }
+      core.return %result
+    }
+  }
+
+  op ax.signature.semantic @flow_extended_signature {
+    attr core_kind = "func"
+    attr emit_module = "signature"
+    tag "src/ax/flow/flow.ts"
+    type signature = "(base:string, extensions:json) -> string throws"
+    body @entry(%base: string, %extensions: json) {
+      %legacy = core.get %extensions["extended_signature"] default %base
+      %text = core.get %extensions["extendedSignature"] default %legacy
+      %signature = core.call @parse_signature(%text)
+      %empty = core.list
+      %attrs = core.map
+      %description = core.get %signature["description"]
+      core.set %attrs["description"] = %description
+      %prepend_inputs_snake = core.get %extensions["prepend_inputs"] default %empty
+      %prepend_inputs = core.get %extensions["prependInputs"] default %prepend_inputs_snake
+      %prepend_inputs_list = core.call @flow_extension_fields(%prepend_inputs, false)
+      %append_inputs_snake = core.get %extensions["append_inputs"] default %empty
+      %append_inputs = core.get %extensions["appendInputs"] default %append_inputs_snake
+      %append_inputs_list = core.call @flow_extension_fields(%append_inputs, false)
+      %inputs = core.get %signature["input_fields"]
+      core.for %field in %inputs {
+        core.append %prepend_inputs_list, %field
+      }
+      core.for %field in %append_inputs_list {
+        core.append %prepend_inputs_list, %field
+      }
+      core.set %attrs["inputs"] = %prepend_inputs_list
+      %prepend_outputs_snake = core.get %extensions["prepend_outputs"] default %empty
+      %prepend_outputs = core.get %extensions["prependOutputs"] default %prepend_outputs_snake
+      %prepend_outputs_list = core.call @flow_extension_fields(%prepend_outputs, true)
+      %append_outputs_snake = core.get %extensions["append_outputs"] default %empty
+      %append_outputs = core.get %extensions["appendOutputs"] default %append_outputs_snake
+      %append_outputs_list = core.call @flow_extension_fields(%append_outputs, true)
+      %outputs = core.get %signature["output_fields"]
+      core.for %field in %outputs {
+        core.append %prepend_outputs_list, %field
+      }
+      core.for %field in %append_outputs_list {
+        core.append %prepend_outputs_list, %field
+      }
+      core.set %attrs["outputs"] = %prepend_outputs_list
+      %extended = core.call intrinsic.record.new("AxSignature", %attrs)
+      core.call @validate_signature(%extended)
+      %rendered = core.call @signature_to_string(%extended)
+      core.return %rendered
+    }
+  }
+
   op ax.signature.record @FieldType {
     attr core_kind = "record"
     tag "src/ax/dsp/sig.ts"

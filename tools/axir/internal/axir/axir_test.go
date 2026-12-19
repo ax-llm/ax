@@ -2092,7 +2092,7 @@ func TestActorRuntimeSurfacesAsyncRejections(t *testing.T) {
 		rel     string
 		markers []string
 	}{
-		{"quickjs4j", "quickjs/javaQuickJSCodeSession.java", []string{"await (async function"}},
+		{"quickjs4j", "quickjs/javaQuickJSCodeSession.java", []string{"await __ax_run_turn(", "__ax_detached_error()"}},
 		{"libquickjs", "quickjs/cppQuickJSRuntimeSource.cpp", []string{"JS_ExecutePendingJob", "__ax_error"}},
 		{"py-quickjs", "runtime/pyRuntimeQuickjs.py", []string{"execute_pending_job", "__ax_error"}},
 		{"rquickjs", "rust_quickjs/rustQuickJSRuntime.rs", []string{"execute_pending_job", "__ax_error"}},
@@ -3449,7 +3449,7 @@ for provider_name in [
     'mistral',
     'reka',
     'cohere',
-    'grok',
+    'grok-chat',
 ]:
     provider_requests = []
     provider_options = {'resource_name': 'example', 'deployment_name': 'deployment'} if provider_name == 'azure-openai' else {}
@@ -3467,6 +3467,27 @@ for provider_name in [
     result = service.chat({'chat_prompt': [{'role': 'user', 'content': 'hello'}], 'model_config': {'stream': False}})
     assert result['results'][0]['content'] == 'ok', result
     assert provider_requests, provider_name
+for provider_name, model, base_url in [
+    ('grok', 'grok-4.7', 'https://api.grok.com/v1'),
+    ('grok-responses', 'grok-4.7', 'https://api.grok.com/v1'),
+    ('amazon-bedrock-responses', 'global.amazon.ergo-1.0', 'https://bedrock-runtime.us-west-2.amazonaws.com/openai/v1'),
+]:
+    provider_requests = []
+    provider_options = {'base_url': base_url} if provider_name == 'amazon-bedrock-responses' else {}
+    service = ai(provider_name, model=model, api_key='test', transport=lambda req: (
+        provider_requests.append(req) or {
+            'status': 200,
+            'json': {
+                'id': 'resp_provider',
+                'model': model,
+                'output': [{'id': 'msg_provider', 'type': 'message', 'status': 'completed', 'content': [{'type': 'output_text', 'text': 'ok'}]}],
+            },
+        }
+    ), **provider_options)
+    result = service.chat({'chat_prompt': [{'role': 'user', 'content': 'hello'}], 'model_config': {'stream': False}})
+    assert result['results'][0]['content'] == 'ok', result
+    assert provider_requests[0]['url'] == base_url + '/responses', provider_requests[0]
+    assert 'input' in provider_requests[0]['json'], provider_requests[0]
 responses_requests = []
 responses_service = ai('deepseek-responses', api_key='test', transport=lambda req: (
     responses_requests.append(req) or {

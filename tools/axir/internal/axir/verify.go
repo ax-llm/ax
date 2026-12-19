@@ -188,6 +188,9 @@ func verifyOneTarget(index int, target string, bundle Bundle, workDir string, co
 	default:
 		targetErr = fmt.Errorf("unknown verify target %q", target)
 	}
+	if targetErr == nil && targetReport.releaseMode() {
+		targetErr = targetReport.requireReleaseChecks()
+	}
 	if targetErr != nil {
 		return verifyTargetResult{index: index, report: targetReport, failure: fmt.Sprintf("%s: %v", target, targetErr)}
 	}
@@ -389,6 +392,36 @@ func (r *VerifyTargetReport) finishStep(name, status, message string, start time
 
 func (r *VerifyTargetReport) skipPackageSmoke(name string) {
 	r.finishStep(name, "skip", "dev mode; use --mode release to run package-consumer smoke tests", time.Time{})
+}
+
+// Optional runtime profiles and secondary build systems can be skipped.
+// The primary consumer smoke and actual conformance run cannot.
+func (r *VerifyTargetReport) requireReleaseChecks() error {
+	consumer := map[string]string{
+		"python": "package python example",
+		"java":   "package java example",
+		"cpp":    "package cpp example",
+		"go":     "package go consumer",
+		"rust":   "package rust consumer",
+	}
+	completed := make(map[string]bool)
+	for _, step := range r.Steps {
+		if step.Status == "ok" {
+			completed[step.Name] = true
+		}
+		if step.Status == "skip" {
+			switch step.Name {
+			case "python3", "go", "cargo", "java", "javac", "c++", "package python install", "package java jar", "package cpp static library", "provenance":
+				return fmt.Errorf("required release step %s skipped: %s", step.Name, step.Message)
+			}
+		}
+	}
+	for _, step := range []string{"provenance", "conformance fixtures", consumer[r.Target]} {
+		if !completed[step] {
+			return fmt.Errorf("release requires completed %s", step)
+		}
+	}
+	return nil
 }
 
 func (r *VerifyTargetReport) releaseMode() bool {
@@ -905,7 +938,7 @@ func verifyJavaTarget(report VerifyTargetReport, conformanceRoot string) (Verify
 	files = append(files, examples...)
 	files = append(files, filepath.Join(report.OutDir, "tests", "AstraSessionTest.java"), filepath.Join(report.OutDir, "tests", "TypesafeMCPTest.java"))
 	sort.Strings(files)
-	args := append([]string{"-cp", report.OutDir, "-d", report.OutDir}, files...)
+	args := append([]string{"--release", "17", "-cp", report.OutDir, "-d", report.OutDir}, files...)
 	env := runtimeProtocolEnv(conformanceRoot, scrubbedEnviron())
 	if err := runVerifyCommand(&report, "javac", "", env, javac, args...); err != nil {
 		return report, err

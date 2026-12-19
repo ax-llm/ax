@@ -92,6 +92,8 @@ struct Value {
 using AxUsageContext = Value;
 using AxUsageEvent = Value;
 using AxUsageObserver = std::function<void(AxUsageEvent)>;
+using AxBeforeExecutionEvent = Value;
+using AxBeforeExecution = std::function<bool(const AxBeforeExecutionEvent&)>;
 using AxStreamHandler = std::function<bool(const Value&)>;
 using AxTransportStreamHandler = std::function<bool(Value)>;
 
@@ -219,6 +221,11 @@ AxFunctionResultFormatterHandle function_result_formatter(AxFunctionResultFormat
 // the AxGen sets one. An empty function restores the default.
 void set_function_result_formatter(AxFunctionResultFormatter fn);
 
+// An empty function clears the process-wide execution guard.
+void set_before_execution(AxBeforeExecution guard);
+void set_decision_model(std::string key);
+bool is_decision_model_compatible(const Value& signature);
+bool is_decision_model_field(const Value& field);
 void set_usage_observer(AxUsageObserver observer);
 void set_rate_limiter(AxRateLimiter limiter);
 void set_tracer(std::shared_ptr<AxTracer> tracer);
@@ -265,6 +272,11 @@ class AxDecisionRefusalError : public AxError {
   Value provenance;
   AxDecisionRefusalError(std::string path, Value source) : AxError("decision", "Decision refused: " + path, "AxDecisionRefusalError"), field_path(std::move(path)), provenance(std::move(source)) {}
 };
+class AxExecutionDeniedError : public AxError {
+ public:
+  explicit AxExecutionDeniedError(const AxError& error) : AxError(error) {}
+};
+
 class AxGenerateError : public AxError {
  public:
   explicit AxGenerateError(const AxError& error) : AxError(error) {}
@@ -493,6 +505,7 @@ struct Core {
   static Value object_call_method(Value target, Value method_name, Value arg = Value(), Value options = Value());
   static Value program_components(Value program);
   static Value program_apply_components(Value program, Value component_map);
+  static Value flow_generator_options(Value program);
   static Value program_signature(Value program);
   static Value ai_complete_once(Value client, Value request, Value options);
   // The run control updates a run's request boundary holds for its path:
@@ -533,7 +546,7 @@ struct Core {
   static Value axgen_apply_context_cache(Value gen, Value messages, Value options);
   static Value axgen_memory_add_request(Value gen, Value messages);
   static Value axgen_memory_add_response(Value gen, Value request, Value response);
-  static Value axgen_memory_add_function_result(Value gen, Value call, Value result, Value ok, Value result_text = Value());
+  static Value axgen_memory_add_function_result(Value gen, Value call, Value result, Value ok, Value result_text = Value(), Value content = Value());
   static Value axgen_memory_add_correction(Value gen, Value response, Value error);
   static Value axgen_memory_cleanup_corrections(Value gen);
   static Value axgen_record_chat_log(Value gen, Value request, Value response);
@@ -562,6 +575,7 @@ struct Core {
   static Value agent_transcribe(Value client, Value request, Value options);
   static Value axgen_speak(Value client, Value request, Value options);
   static Value agent_callable_invoke(Value state, Value request, Value options);
+  static Value agent_callable_invoke_group(Value state, Value requests, Value options);
   static Value stream_event_content_parts(Value event);
   static Value openai_normalize_chat_response(Value raw);
   static Value openai_normalize_stream_delta(Value raw, Value state);
@@ -630,6 +644,14 @@ class AxChatSession {
 };
 
 class AIClient {
+  struct CacheIdentity {
+    inline static std::atomic<std::uint64_t> sequence{0};
+    std::uint64_t value = ++sequence;
+    CacheIdentity() = default;
+    CacheIdentity(const CacheIdentity&) {}
+    CacheIdentity& operator=(const CacheIdentity&) { value = ++sequence; return *this; }
+  } cache_identity_;
+  friend class AxFlow;
  public:
   virtual ~AIClient() = default;
   virtual std::function<std::shared_ptr<AIClient>()> owned_worker_factory() { return {}; }
@@ -1049,7 +1071,9 @@ class OpenAICompatibleClient : public AxBaseAI {
   void stream_each(Value request, AxStreamHandler handler) override;
   void stream_each(Value request, AxStreamHandler handler, Value options) override;
   Value transcribe(Value request) override;
+  Value transcribe(Value request, Value options) override;
   Value speak(Value request) override;
+  Value speak(Value request, Value options) override;
   std::vector<Value> realtime(Value events);
   Value realtime_audio_setup(Value request);
   Value realtime_audio_input(Value request);
@@ -1097,7 +1121,7 @@ class OpenAICompatibleClient : public AxBaseAI {
   void check_call_options(const Value& call_options) override;
   std::string operation_method(const std::string& operation) const;
   std::string operation_path(const std::string& operation) const;
-  std::string operation_path(const std::string& operation, Value model) const;
+  std::string operation_path(const std::string& operation, Value model, Value payload = Value::object()) const;
   Value headers() const;
   Value transport_result(Value result, Value request, Value options);
   std::string transport_content_type(Value result);
@@ -1420,6 +1444,8 @@ class AxFlow : public AxProgram {
   AxFlow& node_extended(std::string name, Value base_signature, Value extensions = Value::object(), Value options = Value::object());
   AxFlow& nx(std::string name, Value base_signature, Value extensions = Value::object(), Value options = Value::object());
   AxFlow& parallel(Value steps);
+  AxFlow& merge(std::string name, std::function<Value(Value)> combine);
+  AxFlow& derive(std::string name, std::string input, std::function<Value(Value)> transform);
   AxFlow& returns(Value spec);
   AxFlow& set_demos(Value demos);
   Value forward(AIClient& client, Value values, Value options = Value::object());

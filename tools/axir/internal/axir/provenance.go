@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 )
@@ -18,8 +17,7 @@ const (
 )
 
 // provenanceEnforced lists the targets whose generated packages must prove
-// that every Core-owned function is emitted from the IR. Rust stays
-// report-only until its real core emitter lands.
+// that every Core-owned function is emitted from the IR.
 var provenanceEnforced = map[string]bool{
 	"python": true,
 	"java":   true,
@@ -49,10 +47,9 @@ type ProvenanceReport struct {
 }
 
 type provenanceExpectation struct {
-	file    string
-	name    string
-	inside  string         // exact definition line expected inside the emitted region
-	outside *regexp.Regexp // shadow-definition pattern checked outside the region; nil disables
+	file   string
+	name   string
+	inside string // definition prefix expected inside the emitted region
 }
 
 // specArgList renders the argument list the emitters generate for a spec so
@@ -84,24 +81,21 @@ func provenanceExpectations(model AxRuntimeModel, target string, specs []CoreFun
 		switch target {
 		case "python":
 			out = append(out, provenanceExpectation{
-				file:    "axllm/" + pythonCoreModuleFile(spec.Module) + ".py",
-				name:    spec.Name,
-				inside:  "def " + spec.Name + "(",
-				outside: regexp.MustCompile(`(?m)^def ` + regexp.QuoteMeta(spec.Name) + `\(`),
+				file:   "axllm/" + pythonCoreModuleFile(spec.Module) + ".py",
+				name:   spec.Name,
+				inside: "def " + spec.Name + "(",
 			})
 		case "go":
 			out = append(out, provenanceExpectation{
-				file:    "axllm.go",
-				name:    spec.Name,
-				inside:  "func " + spec.Name + "(",
-				outside: regexp.MustCompile(`(?m)^func ` + regexp.QuoteMeta(spec.Name) + `\(`),
+				file:   "axllm.go",
+				name:   spec.Name,
+				inside: "func " + spec.Name + "(",
 			})
 		case "rust":
 			out = append(out, provenanceExpectation{
-				file:    "src/lib.rs",
-				name:    spec.Name,
-				inside:  "fn " + spec.Name + "(",
-				outside: regexp.MustCompile(`(?m)^fn ` + regexp.QuoteMeta(spec.Name) + `\(`),
+				file:   "src/lib.rs",
+				name:   spec.Name,
+				inside: "fn " + spec.Name + "(",
 			})
 		case "java":
 			args, err := specArgList(model, spec, "Object", javaName)
@@ -110,10 +104,9 @@ func provenanceExpectations(model AxRuntimeModel, target string, specs []CoreFun
 			}
 			definition := fmt.Sprintf("static Object %s(%s) {", spec.Name, args)
 			out = append(out, provenanceExpectation{
-				file:    "dev/axllm/ax/Core.java",
-				name:    spec.Name,
-				inside:  "  " + definition,
-				outside: regexp.MustCompile(`(?m)^[ \t]*` + regexp.QuoteMeta(definition)),
+				file:   "dev/axllm/ax/Core.java",
+				name:   spec.Name,
+				inside: "  " + definition,
 			})
 		case "cpp":
 			args, err := cppSpecArgs(model, spec)
@@ -122,10 +115,9 @@ func provenanceExpectations(model AxRuntimeModel, target string, specs []CoreFun
 			}
 			definition := fmt.Sprintf("Value Core::%s(%s) {", spec.Name, args)
 			out = append(out, provenanceExpectation{
-				file:    "axllm/axllm.cpp",
-				name:    spec.Name,
-				inside:  definition,
-				outside: regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(definition)),
+				file:   "axllm/axllm.cpp",
+				name:   spec.Name,
+				inside: definition,
 			})
 		default:
 			return nil, fmt.Errorf("no provenance expectations for target %q", target)
@@ -155,10 +147,36 @@ func splitProvenanceRegion(content, begin, end string) (provenanceRegion, error)
 	}, nil
 }
 
-func countDefinitionLines(text, definition string) int {
-	count := strings.Count(text, "\n"+definition)
-	if strings.HasPrefix(text, definition) {
-		count++
+// Index by the prefix through the function name. Compare the complete
+// declaration afterward so overloads in Java and C++ remain legal.
+type definitionIndex map[string][]string
+
+func indexDefinitions(text string) definitionIndex {
+	index := definitionIndex{}
+	for _, line := range strings.Split(text, "\n") {
+		prefix, _, ok := strings.Cut(line, "(")
+		if !ok {
+			continue
+		}
+		key := strings.TrimLeft(prefix, " \t")
+		index[key] = append(index[key], line)
+	}
+	return index
+}
+
+func (index definitionIndex) count(definition string, trimIndent bool) int {
+	prefix, _, _ := strings.Cut(definition, "(")
+	if trimIndent {
+		definition = strings.TrimLeft(definition, " \t")
+	}
+	count := 0
+	for _, line := range index[strings.TrimLeft(prefix, " \t")] {
+		if trimIndent {
+			line = strings.TrimLeft(line, " \t")
+		}
+		if strings.HasPrefix(line, definition) {
+			count++
+		}
 	}
 	return count
 }
@@ -213,27 +231,32 @@ func AuditProvenance(model AxRuntimeModel, target string, files map[string]strin
 		}
 	}
 	sort.Strings(sourceFiles)
+	full, inside, outside := map[string]definitionIndex{}, map[string]definitionIndex{}, map[string]definitionIndex{}
+	for _, name := range sourceFiles {
+		full[name] = indexDefinitions(files[name])
+		if region, ok := regions[name]; ok {
+			inside[name] = indexDefinitions(region.inside)
+			outside[name] = indexDefinitions(region.outside)
+		}
+	}
 
 	for _, exp := range expectations {
-		region, ok := regions[exp.file]
+		_, ok := regions[exp.file]
 		if !ok {
 			continue // file-level violation already recorded
 		}
-		if got := countDefinitionLines(region.inside, exp.inside); got != 1 {
+		if got := inside[exp.file].count(exp.inside, false); got != 1 {
 			report.Violations = append(report.Violations,
 				fmt.Sprintf("%s: %s defined %d times inside the emitted region, want exactly once", exp.file, exp.name, got))
 			continue
 		}
 		report.EmittedFunctions++
-		if exp.outside == nil {
-			continue
-		}
 		for _, name := range sourceFiles {
-			text := files[name]
+			index := full[name]
 			if name == exp.file {
-				text = region.outside
+				index = outside[name]
 			}
-			if loc := exp.outside.FindStringIndex(text); loc != nil {
+			if index.count(exp.inside, target == "java") != 0 {
 				report.Violations = append(report.Violations,
 					fmt.Sprintf("%s: %s is also defined outside the emitted region in %s (hand-written shadow of a Core-owned function)", exp.file, exp.name, name))
 			}
@@ -246,13 +269,14 @@ func AuditProvenance(model AxRuntimeModel, target string, files map[string]strin
 		} else if region, err := splitProvenanceRegion(content, provenanceBeginDeclarations, provenanceEndDeclarations); err != nil {
 			report.Violations = append(report.Violations, fmt.Sprintf("axllm/axllm.hpp: %v", err))
 		} else {
+			decls := indexDefinitions(region.inside)
 			for _, spec := range specs {
 				args, err := cppSpecArgs(model, spec)
 				if err != nil {
 					return report, err
 				}
 				decl := fmt.Sprintf("static Value %s(%s);", spec.Name, args)
-				if got := countDefinitionLines(strings.ReplaceAll(region.inside, "  static Value", "static Value"), decl); got != 1 {
+				if got := decls.count(decl, true); got != 1 {
 					report.Violations = append(report.Violations,
 						fmt.Sprintf("axllm/axllm.hpp: declaration for %s found %d times inside the declarations region, want exactly once", spec.Name, got))
 				}

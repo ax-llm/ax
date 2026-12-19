@@ -33,8 +33,8 @@ import {
 } from './jsRuntimeWorkers.js';
 import { getWorkerSource } from './worker.js';
 
-export { AxJSRuntimePermission };
 export type { AxJSRuntimeNodePermissionAllowlist, AxJSRuntimeResourceLimits };
+export { AxJSRuntimePermission };
 
 export type AxJSRuntimeOutputMode = 'return' | 'stdout';
 
@@ -305,9 +305,14 @@ export class AxJSRuntime implements AxCodeRuntime {
     };
     const queuedOperations: QueuedSessionOperation[] = [];
     let activeQueuedOperation: Promise<void> | null = null;
+    let invokingHostFunction = false;
 
     /** Dispatches worker messages for execution and host-function bridging. */
-    const handleWorkerMessage = (e: RLMMessageEvent) => {
+    const handleWorkerMessage = (
+      e: RLMMessageEvent,
+      sourceWorker: RLMWorker
+    ) => {
+      if (sourceWorker !== worker) return;
       const msg = e.data;
 
       if (
@@ -322,6 +327,7 @@ export class AxJSRuntime implements AxCodeRuntime {
       const typedMsg = msg as {
         type: string;
         id?: number;
+        executionId?: number;
         name?: string;
         args?: unknown[];
         value?: unknown;
@@ -363,27 +369,55 @@ export class AxJSRuntime implements AxCodeRuntime {
           return;
         }
 
+        if (
+          typeof typedMsg.executionId !== 'number' ||
+          !pendingRequests.has(typedMsg.executionId)
+        ) {
+          sourceWorker.postMessage({
+            type: 'fn-result',
+            id: typedMsg.id,
+            error: 'Host call belongs to an inactive runtime execution',
+          });
+          return;
+        }
+
         const fn = fnMap.get(typedMsg.name);
         if (!fn) {
-          worker?.postMessage({
+          sourceWorker.postMessage({
             type: 'fn-result',
             id: typedMsg.id,
             error: `Function "${typedMsg.name}" not found`,
           });
           return;
         }
+        const executionId = typedMsg.executionId;
         Promise.resolve()
-          .then(() => fn(...(typedMsg.args ?? [])))
-          .then((value) => {
+          .then(() => {
+            if (sourceWorker !== worker || !pendingRequests.has(executionId)) {
+              throw new Error(
+                'Host call belongs to an inactive runtime execution'
+              );
+            }
+            // Scope this to the synchronous call stack. External callers must
+            // stay queued even while the host function's promise is pending.
+            invokingHostFunction = true;
             try {
-              worker?.postMessage({
+              return fn(...(typedMsg.args ?? []));
+            } finally {
+              invokingHostFunction = false;
+            }
+          })
+          .then((value) => {
+            if (sourceWorker !== worker) return;
+            try {
+              sourceWorker.postMessage({
                 type: 'fn-result',
                 id: typedMsg.id,
                 value,
               });
             } catch {
               // Non-cloneable value (e.g. contains a Promise); fall back to string.
-              worker?.postMessage({
+              sourceWorker.postMessage({
                 type: 'fn-result',
                 id: typedMsg.id,
                 value: String(value),
@@ -391,10 +425,11 @@ export class AxJSRuntime implements AxCodeRuntime {
             }
           })
           .catch((err: Error) => {
+            if (sourceWorker !== worker) return;
             if (shouldBubbleError?.(err)) {
               bubbleError = err;
             }
-            worker?.postMessage({
+            sourceWorker.postMessage({
               type: 'fn-result',
               id: typedMsg.id,
               error: serializeError(err) as SerializedError,
@@ -471,7 +506,8 @@ export class AxJSRuntime implements AxCodeRuntime {
         this.allowDenoRemoteImport
       );
       workerRuntime = 'browser';
-      worker.onmessage = handleWorkerMessage;
+      const created = worker;
+      worker.onmessage = (event) => handleWorkerMessage(event, created);
       worker.onerror = handleWorkerError;
       try {
         postInitMessage(worker);
@@ -496,7 +532,8 @@ export class AxJSRuntime implements AxCodeRuntime {
           this.allowDenoRemoteImport
         );
         workerRuntime = 'browser';
-        worker.onmessage = handleWorkerMessage;
+        const created = worker;
+        worker.onmessage = (event) => handleWorkerMessage(event, created);
         worker.onerror = handleWorkerError;
         try {
           postInitMessage(worker);
@@ -528,7 +565,7 @@ export class AxJSRuntime implements AxCodeRuntime {
 
           worker = created;
           workerRuntime = 'node';
-          worker.onmessage = handleWorkerMessage;
+          worker.onmessage = (event) => handleWorkerMessage(event, created);
           worker.onerror = handleWorkerError;
           try {
             postInitMessage(worker);
@@ -835,7 +872,7 @@ export class AxJSRuntime implements AxCodeRuntime {
           return Promise.reject(new Error('Session is closed'));
         }
 
-        return enqueueSessionRequest(options?.signal, () =>
+        const inspect = () =>
           dispatchWorkerRequest(
             {
               type: 'inspect-globals',
@@ -851,8 +888,13 @@ export class AxJSRuntime implements AxCodeRuntime {
               : value === undefined
                 ? ''
                 : JSON.stringify(value)
-          )
-        );
+          );
+        // The worker can answer a read-only inspection while awaiting the
+        // host's inspectRuntime() result. Queueing it behind execute() would
+        // make both sides wait for each other.
+        return invokingHostFunction
+          ? inspect()
+          : enqueueSessionRequest(options?.signal, inspect);
       },
 
       snapshotGlobals(options?: {

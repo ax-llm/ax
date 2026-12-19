@@ -29,6 +29,13 @@ deployment. Never infer provider behavior from a model ID. For example,
 `name: 'together'` with a `deepseek-ai/...` model uses Together's profile rules,
 not DeepSeek's native request shape.
 
+For general chat, the defaults include `gpt-6-luna` on both OpenAI profiles,
+`claude-haiku-5-5` on Anthropic, `gemini-3.8-flash` on Gemini,
+`deepseek-flash` on both DeepSeek profiles, `command-a-03-2025` on Cohere,
+`grok-4.7` on Grok, and `reka-edge-2603` on Reka. Pass `config.model` to pin a
+model. The `openai` factory sends Luna requests through Responses for reasoning
+with function tools.
+
 Use `axAIProfiles()` to discover the complete named catalog and
 `axGetAIProfile(name)` to inspect endpoint requirements, authentication,
 operations, capabilities, model rules, sources, and review dates. Use
@@ -40,11 +47,20 @@ Profile-only branded classes were removed in the major-version migration. Use
 Mistral, Reka, and Grok. Retained low-level classes represent genuine
 transports/runtimes only; legacy model enum and catalog exports remain usable.
 
-For Amazon Bedrock's OpenAI Chat Completions deployment profile, verified GPT-6
-Sol/Luna, GPT-6 Astra, GPT-6.1 Sol, and GPT-5.6 Sol IDs (including geographic
-prefixes) support native JSON Schema and mapped thinking budgets. These models
-accept the Standard service tier; unsupported Flex/Priority requests fail locally.
-Astra and GPT-6.1 Sol require reasoning and reject function tools on this profile.
+For Amazon Ergo 1.0 or hosted Grok 4.7, use `amazon-bedrock` (Chat Completions)
+or `amazon-bedrock-responses` with a regional Bedrock `/openai/v1` API URL and
+`AWS_BEARER_TOKEN_BEDROCK`. Example model IDs are `global.amazon.ergo-1.0` and
+`global.xai.grok-4.7`. These HTTP profiles work without the AWS SDK.
+For direct xAI, Ax automatically routes current text models such as
+`grok-4.7` to `grok-responses` with encrypted reasoning replay; use `grok-chat`
+for the legacy Chat Completions protocol. Reka uses the `reka` profile, including
+`reka-flash-3` for reasoning and native structured output.
+
+For the `amazon-bedrock` Chat Completions profile, GPT-6.2 Sol and Astra,
+GPT-6.1 Sol, GPT-6 Astra/Sol/Luna, and GPT-5.6 Sol IDs support native JSON
+Schema and mapped thinking budgets, including on geographic inference
+profiles. Use the Standard service tier. GPT-6.2 Sol and Astra, GPT-6.1 Sol,
+and GPT-6 Astra require reasoning and reject function tools on this profile.
 Sol/Luna and GPT-5.6 Sol require explicit `thinkingTokenBudget: 'none'` (or
 `config.reasoningEffort: 'none'`) for function tools. Use `name: 'openai-responses'`
 with the same Bedrock base URL when reasoning and tools are both required.
@@ -200,6 +216,12 @@ await gemini.chat({ model: 'tiny', chatPrompt: [{ role: 'user', content: 'Hi' }]
 `modelConfig`.
 
 ## Model Catalog
+
+Current model choices include GPT-6.3 Astra and GPT-6.1 Terra, Claude Fable 5.2,
+Gemini 4 Carbon and Neon, Gemini Helium, DeepSeek Flash, Mistral 5 Nano and
+Flash (public preview), Mistral Large 4 and Small 4, Cohere Command A Plus and
+Embed v4, Meta Muse Wonder and Ember, Amazon Ergo 1.0, Grok 4.7, and Reka Flash 3.
+Use the provider model enums or catalog helpers to obtain exact IDs and metadata.
 
 ```typescript
 import { axGetSupportedAIModels } from '@ax-llm/ax';
@@ -409,15 +431,13 @@ Use `ai.transcribe(...)` for batch speech-to-text and `ai.speak(...)` for batch 
 ```typescript
 const transcript = await llm.transcribe({
   audio: { data: base64Wav, format: 'wav' },
-  model: 'gpt-4o-mini-transcribe',
+  model: 'gpt-transcribe',
   language: 'en',
 });
 
 const speech = await llm.speak({
   text: transcript.text,
-  model: 'gpt-4o-mini-tts',
   voice: 'alloy',
-  format: 'mp3',
 });
 
 console.log(transcript.text);
@@ -536,10 +556,28 @@ Rules:
 - `axGlobals.onUsage` receives one immutable normalized event for each completed chat or embedding call that reports token usage. A fully consumed stream emits once.
 - Usage observers are best-effort and fail-open. Ax does not await them; synchronously enqueue events and persist or aggregate them out of band.
 
+### Global execution guard
+
+Register `axGlobals.beforeExecution` once at application startup to enforce a policy across TypeScript generators, agents, flows, and the standard AI service methods. Ax awaits the guard before executing the operation. Return `false`, throw, or reject to stop it with `AxExecutionDeniedError`. If the guard throws or rejects, the error is available as `cause`.
+
+```typescript
+axGlobals.beforeExecution = async ({ operation, context }) => {
+  if (operation === 'chat' || operation === 'embed') {
+    return await accountPolicy.allowsModelCalls(context.tenantId, context.userId);
+  }
+};
+```
+
+- The guard receives the merged `usageContext` as `context`. When the caller supplies no attribution the context is empty, so the policy can decide whether to allow anonymous calls.
+- Check `gen`, `agent`, or `flow` to deny a run before it reads a cached result or runs a tool. Nested runs and model operations have their own checks. To count model calls, filter by `chat` or `embed`.
+- `chat` and `embed` include the resolved provider and model. Streaming chat is checked before opening the stream, and native chat sessions check each response request. The guard also covers standard `speak` and `transcribe` methods.
+- The guard receives metadata only. Read tenant and user IDs from your authenticated server context when setting `usageContext`. `onUsage` continues to report provider usage after execution.
+
 Clear process-wide hooks during shutdown or test teardown:
 
 ```typescript
 axGlobals.rateLimiter = undefined;
+axGlobals.beforeExecution = undefined;
 axGlobals.tracer = undefined;
 axGlobals.meter = undefined;
 ```
@@ -578,11 +616,15 @@ import { ai, AxAIDeepSeekModel } from '@ax-llm/ax';
 const deepseek = ai({
   name: 'deepseek',
   apiKey: process.env.DEEPSEEK_APIKEY!,
-  config: { model: AxAIDeepSeekModel.DeepSeekV4Flash },
+  config: { model: AxAIDeepSeekModel.DeepSeekFlash },
 });
 ```
 
-DeepSeek's current API models are `deepseek-v4-flash` and `deepseek-v4-pro`.
+DeepSeek's current API models are `deepseek-flash` (V4.1 Flash 1214) and
+`deepseek-v4-pro` (V4 Pro 0813). Flash accepts image and text inputs through
+both Chat Completions and Responses. Both models have a 1M-token context
+window and a 384K maximum output. The old `deepseek-v4-flash` and
+`deepseek-v4-flash-vision-exp` IDs route to the current Flash model.
 Legacy model enum/catalog values remain available for source compatibility, but
 profile rules are applied only to model IDs verified for the selected deployment.
 
@@ -594,7 +636,7 @@ Ax maps `minimal` and `low` to `low`, preserves `medium`, maps `high` to `high`,
 and maps `highest` to `max`. DeepSeek V4
 thinking models support tools, but reject the `tool_choice` request parameter,
 so Ax omits auto and Ax-generated `__axOutput` tool choices for `deepseek-v4-pro`,
-`deepseek-v4-flash`, and `deepseek-reasoner` while still sending tool
+`deepseek-flash`, its legacy V4 Flash aliases, and `deepseek-reasoner` while still sending tool
 definitions. An explicitly forced caller tool choice fails before the request.
 DeepSeek does not support native JSON
 schema structured outputs. Ax therefore uses validated `json_object` for a
@@ -647,31 +689,38 @@ console.log(res.results[0]?.thought);
 console.log(res.results[0]?.content);
 ```
 
-### Gemini 4 Hydrogen
+### Gemini Helium and Gemini 4 Carbon, Neon, and Hydrogen
 
-Select `AxAIGoogleGeminiModel.Gemini4Hydrogen` (`gemini-4-hydrogen`) with
-`name: 'google-gemini'`. Hydrogen supports native structured output, tools,
-streaming, and multimodal input. Logical `thinkingTokenBudget` values `low`,
-`medium`, `high`, and `highest` map to `low`, `medium`, `high`, and `xhigh`.
-`none` and `minimal` map to `low`; `none` also hides returned thoughts.
-Omitting the level preserves Google's `high` default. Numeric thinking budgets
-are rejected. Native `config.thinking.thinkingLevel: 'xhigh'` is also supported;
-Gemini 3 models clamp `xhigh` to `high`.
+With `name: 'google-gemini'`, select `AxAIGoogleGeminiModel.GeminiHelium`
+(`gemini-helium`), `AxAIGoogleGeminiModel.Gemini4Carbon` (`gemini-4-carbon`),
+`AxAIGoogleGeminiModel.Gemini4Neon`
+(`gemini-4-neon`) or `AxAIGoogleGeminiModel.Gemini4Hydrogen`
+(`gemini-4-hydrogen`). Carbon and Neon require a paid API key on the Gemini
+Developer API. All four support structured output, tools, streaming, and
+multimodal input. On Helium, logical `none` and `minimal` map to `minimal`.
+On Carbon, Neon, and Hydrogen, both map to `low`. Logical `highest` maps to
+`xhigh` on Helium, Neon, and Hydrogen, and `high` on Carbon. Choose `none` to
+hide returned thoughts. Omitting the level preserves Google's default (medium
+for Carbon, high for the other three). Numeric thinking budgets are rejected.
 
-Hydrogen accepts `maxTokens` alongside a thinking level. Ax supports a single
-response segment of up to 65,536 output tokens and rejects larger output caps;
-automatic continuation for longer decodes is not implemented. The 1,048,576-token
-context limit includes both input and output. Sampling parameters are omitted,
+These models accept `maxTokens` alongside a thinking level. In Ax, each request
+generates one segment of up to 65,536 output tokens (32,768 for non-streaming
+Carbon requests). The 1,048,576-token context
+limit includes both input and output. Sampling parameters are omitted,
 penalties and multiple candidates are not sent, and explicit `contextCache`
 is unsupported. Google's implicit caching still applies automatically.
 
-Run `npm run tsx src/examples/typescript/generation/gemini-hydrogen.ts` with
-`GOOGLE_APIKEY`. Python, Java, C++, Go, and Rust also support Hydrogen through
-the shared Core implementation and include runnable generation examples. Use
-`model: "gemini-4-hydrogen"` and the native package
+Run `npm run tsx src/examples/typescript/generation/gemini-helium.ts` with
+`GOOGLE_APIKEY` or `GOOGLE_API_KEY`. Python, Java, C++, Go, and Rust support all
+four models through the shared Core implementation and include runnable
+generation examples for Helium, Neon, and Hydrogen. Use
+the model ID and the native package
 `thinkingTokenBudget` / `thinking_token_budget` option.
-See Google's [Hydrogen guide](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/guides/gemini-4-hydrogen)
-and [pricing](https://aistudio.google.com/docs/pricing#gemini-4-hydrogen).
+See Google's [Neon guide](https://aistudio.google.com/docs/whats-new-gemini-4-neon),
+[Helium pricing](https://aistudio.google.com/docs/pricing#gemini-helium),
+[Carbon pricing](https://aistudio.google.com/docs/pricing#gemini-4-carbon),
+[Neon pricing](https://aistudio.google.com/docs/pricing#gemini-4-neon),
+and [Hydrogen pricing](https://aistudio.google.com/docs/pricing#gemini-4-hydrogen).
 
 ### Budget Levels
 
@@ -820,11 +869,17 @@ when `embedType` is configured, since Vertex ignores one for this model. Put
 task instructions in the text itself, e.g. `task: search result | query: {content}`. Other embedding models keep the
 regional `:predict` endpoint.
 
-The generated Python, Java, C++, Go, and Rust clients accept the same
-`projectId` / `project_id`, `region`, and optional `endpointId` / `endpoint_id`
-options. In generated clients, `apiKey` / `api_key` is a caller-supplied bearer
-access token (or `GOOGLE_VERTEX_ACCESS_TOKEN`); ADC discovery and automatic
-token refresh remain host-owned. An explicit `baseUrl` / `base_url` always wins.
+Gemini on Vertex defaults to OAuth bearer authentication. For a Google Cloud
+API key, set `vertexAuth: 'api-key'` and pass the key as `apiKey` with
+`projectId` and `region`. Ax sends it in `x-goog-api-key`. For OAuth in
+TypeScript, pass a token callback using `apiKey` or supply headers through
+`credentialProvider`.
+
+The generated Python, Java, C++, Go, and Rust clients also accept
+`projectId` / `project_id`, `region`, `endpointId` / `endpoint_id`, and
+`vertexAuth` / `vertex_auth`. Set `apiKey` / `api_key` to a Google Cloud API
+key when opting in. For OAuth, ADC acquisition and refresh remain host-owned.
+An explicit `baseUrl` / `base_url` takes precedence in generated clients.
 
 ## Context Caching
 
@@ -1091,7 +1146,12 @@ Fetch these for full working code:
 
 Select `ai({ name: 'openai', config: { model: AxAIOpenAIModel.GPT6Astra }, apiKey })`.
 Import `ai` and `AxAIOpenAIModel` from `@ax-llm/ax`. Ax automatically routes
-Astra through Responses. Existing defaults are unchanged.
+Astra through Responses.
+Ax sends function tools to Responses with `strict: false` so optional arguments
+retain their declared omission semantics. Without it, the provider may normalize
+optional properties into required fields. Omit an unused optional argument; do
+not substitute an empty string or `null` unless the tool explicitly accepts it.
+This does not change strict JSON Schema response formats.
 Use `thinkingTokenBudget: 'low'` and `serviceTier: 'standard'`. Astra requires
 reasoning; `minimal` maps to `low` and `none` throws. Unsupported sampling and
 log-probability options are removed. EU residency does not support priority processing.

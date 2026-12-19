@@ -15,6 +15,7 @@ import {
 } from './openai-decisions/api.js';
 import type { AxChatSession } from './session.js';
 import { AxAITypesafe, type AxAITypesafeArgs } from './typesafe/api.js';
+import { axMergeUsageContexts } from './usage.js';
 // ReadableStream is available globally in modern browsers and Node.js 16+
 
 import { AxAIAnthropic, type AxAIAnthropicArgs } from './anthropic/api.js';
@@ -79,11 +80,18 @@ import type { AxAIWebLLMModelId } from './webllm/types.js';
 // axir-nonportable:end webllm
 import type { AxAIGrokModel } from './x-grok/types.js';
 
+type AxBedrockOpenAIModelId = `openai.${string}` | `${string}.openai.${string}`;
+
 export type AxAIArgs<TModelKey> =
-  | AxAIOpenAIArgs<'openai', AxAIOpenAIModel, AxAIOpenAIEmbedModel, TModelKey>
+  | AxAIOpenAIArgs<
+      'openai',
+      AxAIOpenAIModel | AxBedrockOpenAIModelId,
+      AxAIOpenAIEmbedModel,
+      TModelKey
+    >
   | AxAIOpenAIResponsesArgs<
       'openai-responses',
-      AxAIOpenAIResponsesModel,
+      AxAIOpenAIResponsesModel | AxBedrockOpenAIModelId,
       AxAIOpenAIEmbedModel,
       TModelKey
     >
@@ -227,10 +235,13 @@ export class AxAI<TModelKey = string>
   private ai: AxAIService<any, any, TModelKey>;
   private responsesClient?: AxAIOpenAIResponsesClient;
   private responsesAI?: AxAIService<any, any, TModelKey>;
+  private grokResponses = false;
+  private grokLegacySearch = false;
   private sessionConfig?: AxAIOpenAIResponsesConfig<string, string>;
   private sessionModels?: AxAIInputModelList<string, string, TModelKey>;
   private defaultModel?: string;
   private lastSessionModel?: string;
+  private lastChatService?: AxAIService<any, any, TModelKey>;
 
   // Static factory method for automatic type inference
   static create<const T extends AxAIArgs<any>>(
@@ -241,7 +252,11 @@ export class AxAI<TModelKey = string>
 
   private constructor(options: Readonly<AxAIArgs<TModelKey>>) {
     const profile = axGetAIProfile(options.name);
-    this.defaultModel = options.config?.model as string | undefined;
+    this.defaultModel =
+      (options.config?.model as string | undefined) ??
+      (profile.id === 'openai' || profile.id === 'grok'
+        ? profile.defaultModel
+        : undefined);
     if (profile.id === 'openai-responses' || profile.id === 'openai') {
       this.sessionConfig = options.config as AxAIOpenAIResponsesConfig<
         string,
@@ -289,6 +304,17 @@ export class AxAI<TModelKey = string>
       this.responsesAI = new AxAIOpenAIResponses<TModelKey>({
         ...options,
         name: 'openai-responses',
+      } as any);
+    }
+    if (profile.id === 'grok') {
+      this.grokResponses = true;
+      const search = options.options as Record<string, unknown> | undefined;
+      this.grokLegacySearch = Boolean(
+        search?.searchParameters ?? search?.search_parameters
+      );
+      this.responsesAI = new AxAIOpenAIResponsesProfile<TModelKey>({
+        ...options,
+        name: 'grok-responses',
       } as any);
     }
     switch (profile.transport) {
@@ -356,9 +382,10 @@ export class AxAI<TModelKey = string>
   getFeatures(model?: string): AxAIFeatures {
     const resolved = this.resolveModel(model);
     const features =
-      (axIsGPT6Family(resolved) ? this.responsesAI : undefined)?.getFeatures(
-        resolved
-      ) ?? this.ai.getFeatures(resolved);
+      (this.usesResponses(resolved)
+        ? this.responsesAI
+        : undefined
+      )?.getFeatures(resolved) ?? this.ai.getFeatures(resolved);
     return this.responsesClient && axSupportsOpenAIChatSessions(resolved)
       ? {
           ...features,
@@ -377,8 +404,7 @@ export class AxAI<TModelKey = string>
   getLastUsedChatModel() {
     return (
       this.lastSessionModel ??
-      this.responsesAI?.getLastUsedChatModel() ??
-      this.ai.getLastUsedChatModel()
+      (this.lastChatService ?? this.ai).getLastUsedChatModel()
     );
   }
 
@@ -387,16 +413,25 @@ export class AxAI<TModelKey = string>
   }
 
   getLastUsedModelConfig() {
-    return this.ai.getLastUsedModelConfig();
+    return (this.lastChatService ?? this.ai).getLastUsedModelConfig();
   }
 
   getMetrics(): AxAIServiceMetrics {
-    return this.ai.getMetrics();
+    const metrics = this.ai.getMetrics();
+    if (this.lastChatService === this.responsesAI && this.responsesAI) {
+      const responses = this.responsesAI.getMetrics();
+      metrics.latency.chat = responses.latency.chat;
+      metrics.errors.chat = responses.errors.chat;
+    }
+    return metrics;
   }
 
   getEstimatedCost(modelUsage?: AxModelUsage): number {
     return modelUsage
-      ? this.ai.getEstimatedCost(modelUsage)
+      ? (this.usesResponses(modelUsage.model)
+          ? (this.responsesAI ?? this.ai)
+          : this.ai
+        ).getEstimatedCost(modelUsage)
       : this.ai.getEstimatedCost() +
           (this.responsesAI?.getEstimatedCost() ?? 0) +
           (this.responsesClient?.getEstimatedCost() ?? 0);
@@ -407,9 +442,7 @@ export class AxAI<TModelKey = string>
     options?: Readonly<AxAIServiceOptions>
   ): void {
     const resolved = this.resolveModel(req.model);
-    const service = axIsGPT6Family(resolved)
-      ? (this.responsesAI ?? this.ai)
-      : this.ai;
+    const service = this.selectChatService(resolved, options);
     service.validateChatRequest?.(req, options);
   }
 
@@ -420,9 +453,9 @@ export class AxAI<TModelKey = string>
     const resolved = this.resolveModel(req.model);
     // GPT-6 refuses function tools on Chat Completions while it reasons, so
     // the whole family runs on Responses when this provider has that sibling.
-    const service = axIsGPT6Family(resolved)
-      ? (this.responsesAI ?? this.ai)
-      : this.ai;
+    const service = this.selectChatService(resolved, options);
+    this.lastSessionModel = undefined;
+    this.lastChatService = service;
     return await service.chat(req, options);
   }
 
@@ -432,6 +465,34 @@ export class AxAI<TModelKey = string>
       (entry) => String(entry.key) === name
     );
     return entry && 'model' in entry ? entry.model : name;
+  }
+
+  private usesResponses(model: string | undefined): boolean {
+    if (this.grokResponses) {
+      return (
+        /^grok-4\.[3567](?:-latest)?$/.test(model ?? '') ||
+        model === 'grok-build-latest' ||
+        model === 'grok-latest'
+      );
+    }
+    return axIsGPT6Family(model);
+  }
+
+  private selectChatService(
+    model: string | undefined,
+    options?: Readonly<AxAIServiceOptions>
+  ) {
+    // Legacy Grok searchParameters are specific to Chat Completions.
+    const search = options as Record<string, unknown> | undefined;
+    if (
+      this.grokResponses &&
+      (this.grokLegacySearch ||
+        search?.searchParameters ||
+        search?.search_parameters)
+    ) {
+      return this.ai;
+    }
+    return this.usesResponses(model) ? (this.responsesAI ?? this.ai) : this.ai;
   }
 
   async openChatSession(
@@ -458,6 +519,7 @@ export class AxAI<TModelKey = string>
         }
       : undefined;
     this.lastSessionModel = model;
+    const serviceOptions = this.getOptions();
     return await new AxOpenAIChatSession(
       this.responsesClient,
       {
@@ -465,7 +527,15 @@ export class AxAI<TModelKey = string>
         model,
         modelConfig: { ...alias?.modelConfig, ...defined(req.modelConfig) },
       },
-      { ...this.getOptions(), ...defined(aliasOptions), ...defined(options) },
+      {
+        ...serviceOptions,
+        ...defined(aliasOptions),
+        ...defined(options),
+        usageContext: axMergeUsageContexts(
+          serviceOptions.usageContext,
+          options.usageContext
+        ),
+      },
       this.sessionConfig
     ).start();
   }

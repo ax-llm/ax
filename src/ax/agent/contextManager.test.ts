@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { AxMockAIService } from '../ai/mock/api.js';
+import { prepareRestoredState } from './agentInternal/runtimeSessionHelpers.js';
 import type { ActionLogEntry } from './contextManager.js';
 import {
   buildActionEvidenceSummary,
@@ -23,12 +24,17 @@ import {
   generateCheckpointSummaryAsync,
   generateTombstoneAsync,
   getQualifiedCallableUsages,
+  isSuccessfulRetry,
   manageContext,
   mergeCheckpointSummaryWithDeterministicFacts,
   serializeTrajectoryEntries,
   splitCheckpointEntries,
 } from './contextManager.js';
-import { serializeAgentStateActionLogEntries } from './state.js';
+import { formatStructuredRuntimeState } from './runtime.js';
+import {
+  deserializeAgentStateActionLogEntries,
+  serializeAgentStateActionLogEntries,
+} from './state.js';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -116,6 +122,22 @@ describe('extractDeclaredVariables', () => {
     ).toEqual(['topLevel']);
   });
 
+  it('tracks turn-scoped var inside control flow and skips nested function scopes', () => {
+    expect(
+      extractDeclaredVariables(`
+      if (ready(check({x: 1}))) {
+        var pages = [];
+        try { var {next: cursor} = data; } catch { let reason = 'offline'; }
+        function local() { if (ready) { var hidden = 1; } }
+        rows.map(() => { var nested = 2; });
+        class Helper { method() { var privateValue = 3; } }
+        const onlyHere = () => { var scoped = false; };
+      } else { var fallback = true; }
+      let visible = 1;
+    `)
+    ).toEqual(['pages', 'cursor', 'fallback', 'visible']);
+  });
+
   it('should extract top-level comma-separated and destructured bindings', () => {
     expect(
       extractDeclaredVariables(
@@ -197,13 +219,221 @@ describe('extractDurableWriteTargets', () => {
 });
 
 describe('buildRuntimeStateProvenance', () => {
+  it('rebuilds pre-upgrade replay metadata without invented writes or tool receipts', () => {
+    const restored = prepareRestoredState(
+      {
+        version: 1,
+        runtimeBindings: { cursor: 5 },
+        runtimeEntries: [],
+        actionLogEntries: [
+          makeSuccessEntry(1, 'const cursor = 5'),
+          {
+            ...makeErrorEntry(2),
+            code: 'cursor = await db.read(); const never = 5',
+            producedVars: ['never', 'cursor'],
+            referencedVars: ['cursor', 'never'],
+            stateDelta: 'callables: db.read',
+          },
+          {
+            ...makeSuccessEntry(
+              3,
+              'if (false) await db.send(); console.log(4)'
+            ),
+            stateDelta: 'callables: db.send, console.log',
+            summary:
+              '[SUMMARY]: Explore step. callables: db.send, console.log.',
+          },
+        ],
+        provenance: {
+          cursor: { createdTurn: 2, stepKind: 'error', source: 'db.read' },
+          never: { createdTurn: 2, stepKind: 'error', source: 'db.read' },
+        },
+      },
+      []
+    );
+    const entries = restored.actionLogEntries;
+    for (const origins of [
+      restored.provenance,
+      buildRuntimeStateProvenance(entries),
+    ]) {
+      expect(origins.get('cursor')?.createdTurn).toBe(1);
+      expect(origins.has('never')).toBe(false);
+    }
+    expect(serializeTrajectoryEntries(entries)).not.toContain('callables: db.');
+    expect(buildActionEvidenceSummary(entries)).not.toContain('callables: db.');
+  });
+
+  it('keeps the more recent origin when the saved log has gaps', () => {
+    const { provenance } = prepareRestoredState(
+      {
+        version: 1,
+        runtimeBindings: { cursor: 7, total: 2 },
+        runtimeEntries: [],
+        actionLogEntries: [
+          makeSuccessEntry(1, 'let cursor = 5'),
+          makeSuccessEntry(4, 'let total = 2'),
+        ],
+        provenance: { cursor: { createdTurn: 3 }, total: { createdTurn: 2 } },
+      },
+      []
+    );
+    expect(provenance.get('cursor')?.createdTurn).toBe(3);
+    expect(provenance.get('total')?.createdTurn).toBe(4);
+  });
+
+  it('does not label a fallback with a caught tool failure, including after restore', () => {
+    const items = [
+      makeEntry({
+        turn: 1,
+        code: 'const data = await db.load()',
+        _functionCalls: [{ qualifiedName: 'db.load', result: 42 }],
+      }),
+      makeEntry({
+        turn: 2,
+        code: 'let fallback = 0; try { fallback = await db.read() } catch {}',
+        _functionCalls: [{ qualifiedName: 'db.read', error: 'offline' }],
+      }),
+    ];
+    const live = buildRuntimeStateProvenance(items);
+    const restored = prepareRestoredState(
+      {
+        version: 1,
+        runtimeEntries: [],
+        runtimeBindings: { data: 42, fallback: 0 },
+        actionLogEntries: serializeAgentStateActionLogEntries(items),
+        provenance: Object.fromEntries(live),
+      },
+      []
+    );
+    for (const map of [
+      live,
+      restored.provenance,
+      buildRuntimeStateProvenance(restored.actionLogEntries),
+    ]) {
+      expect(map.get('data')?.source).toBe('db.load');
+      expect(map.get('fallback')?.source).toBeUndefined();
+    }
+    expect(getQualifiedCallableUsages(restored.actionLogEntries[1]!)).toEqual([
+      'db.read',
+    ]);
+  });
+
+  it('never uses a restored name as proof of a retry', () => {
+    const error = makeErrorEntry(1);
+    error._functionCalls = [
+      { qualifiedName: 'db.find', arguments: { id: 1 }, error: 'failed' },
+    ];
+    const next = makeSuccessEntry(2, error.code);
+    next._functionCalls = [
+      { qualifiedName: 'db.find', arguments: { id: 1 }, result: 'ok' },
+    ];
+    const [restoredError, restoredNext] = deserializeAgentStateActionLogEntries(
+      serializeAgentStateActionLogEntries([error, next])
+    );
+    expect(isSuccessfulRetry(error, next)).toBe(true);
+    expect(isSuccessfulRetry(restoredError!, next)).toBe(false);
+    expect(isSuccessfulRetry(error, restoredNext!)).toBe(false);
+    expect(isSuccessfulRetry(makeErrorEntry(3), next)).toBe(false);
+  });
+
+  it('does not convert legacy source into a tool receipt', () => {
+    const [restored] = deserializeAgentStateActionLogEntries([
+      {
+        turn: 1,
+        code: 'if (false) await ledger.post()',
+        output: 'ok',
+        tags: [],
+      },
+    ]);
+    expect(getQualifiedCallableUsages(restored!)).toEqual([]);
+  });
+
+  it('keeps a failed assignment and an unexecuted pause suffix out of provenance', () => {
+    const entries = [
+      makeSuccessEntry(1, 'const cursor = "page2"'),
+      makeEntry({
+        turn: 2,
+        code: 'cursor = await ledger.read(); const never = 3;',
+        tags: ['error'],
+        _functionCalls: [{ qualifiedName: 'ledger.read', error: 'try again' }],
+      }),
+      makeEntry({
+        turn: 3,
+        code: 'await inspect(); console.log(cursor);',
+        tags: ['paused'],
+      }),
+    ];
+    const provenance = buildRuntimeStateProvenance(entries);
+    expect(provenance.get('cursor')?.createdTurn).toBe(1);
+    expect(provenance.get('cursor')?.lastReadTurn).toBeUndefined();
+    expect(provenance.has('never')).toBe(false);
+    expect(serializeTrajectoryEntries(entries)).not.toContain(
+      'Durable values written: cursor, never'
+    );
+  });
+
+  it('does not label or prioritize an undefined value left after a failed read', () => {
+    const provenance = buildRuntimeStateProvenance([
+      makeEntry({
+        turn: 1,
+        code: 'var page = await audit.page()',
+        _functionCalls: [{ qualifiedName: 'audit.page', result: { next: 1 } }],
+      }),
+      makeEntry({
+        turn: 2,
+        code: 'var page = await audit.page({cursor: page.next})',
+        tags: ['error'],
+      }),
+    ]);
+    const live = [
+      { name: 'page', type: 'undefined', preview: 'undefined' },
+      { name: 'cursor', type: 'number', preview: '1' },
+    ];
+    expect(formatStructuredRuntimeState(live, provenance)).toBe(
+      'cursor: number = 1\npage: undefined = undefined'
+    );
+  });
+
+  it('retains only recorded tool names through JSON state round trips', () => {
+    const entries = [
+      makeEntry({
+        turn: 1,
+        code: 'if (false) await ledger.post(); rows.map(f)',
+        _functionCalls: [],
+      }),
+      makeEntry({
+        turn: 2,
+        code: 'await alias(); await ledger.post()',
+        tags: ['paused'],
+        _functionCalls: [
+          {
+            qualifiedName: 'ledger.lookup',
+            arguments: 'private-args',
+            result: 'private-result',
+          },
+        ],
+      }),
+    ];
+    const json = JSON.stringify(serializeAgentStateActionLogEntries(entries));
+    expect(json).not.toMatch(/private-args|private-result/);
+    const restored = deserializeAgentStateActionLogEntries(JSON.parse(json));
+    expect(restored.map(getQualifiedCallableUsages)).toEqual([
+      [],
+      ['ledger.lookup'],
+    ]);
+    expect(buildActionLog(restored)).toContain('Recorded calls: ledger.lookup');
+    expect(serializeTrajectoryEntries(restored)).toContain(
+      'Direct callables: ledger.lookup'
+    );
+  });
+
   it('should track the latest producing turn and callable source per variable', () => {
     const provenance = buildRuntimeStateProvenance([
-      makeSuccessEntry(
-        1,
-        'const rows = await db.search({ query: "widgets" })',
-        '[{"id":1}]'
-      ),
+      makeEntry({
+        turn: 1,
+        code: 'const rows = await db.search({ query: "widgets" })',
+        _functionCalls: [{ qualifiedName: 'db.search', result: [{ id: 1 }] }],
+      }),
       makeSuccessEntry(2, 'console.log(rows.length)', '1'),
       makeSuccessEntry(3, 'const draft = rows.map(row => row.id)', '[1]'),
     ]);
@@ -218,7 +448,7 @@ describe('buildRuntimeStateProvenance', () => {
     expect(provenance.get('draft')).toEqual({
       code: 'const draft = rows.map(row => row.id)',
       createdTurn: 3,
-      source: 'rows.map',
+      source: undefined,
       stepKind: 'transform',
     });
   });
@@ -234,7 +464,7 @@ describe('buildRuntimeStateProvenance', () => {
       code: 'const rows = await db.search({ query: "new" })',
       createdTurn: 2,
       lastReadTurn: 3,
-      source: 'db.search',
+      source: undefined,
       stepKind: 'transform',
     });
   });
@@ -250,7 +480,7 @@ describe('buildRuntimeStateProvenance', () => {
       code: 'rows = await db.search({ query: "widgets" })',
       createdTurn: 1,
       lastReadTurn: 2,
-      source: 'db.search',
+      source: undefined,
       stepKind: 'transform',
     });
     expect(provenance.get('bestRow')).toEqual({
@@ -261,13 +491,34 @@ describe('buildRuntimeStateProvenance', () => {
     });
   });
 
+  it('does not label a consumed input as a result of the same turn', () => {
+    const entries = [
+      makeEntry({
+        turn: 1,
+        code: 'cursor = page.next; page = await api.read({ cursor })',
+        _functionCalls: [
+          {
+            qualifiedName: 'api.read',
+            arguments: { cursor: 'old' },
+            result: { next: 'new' },
+          },
+        ],
+      }),
+    ];
+    const origins = buildRuntimeStateProvenance(entries);
+    expect(origins.get('cursor')).toMatchObject({ createdTurn: 1 });
+    expect(origins.get('cursor')?.source).toBeUndefined();
+    expect(origins.get('page')?.source).toBeUndefined();
+    expect(getQualifiedCallableUsages(entries[0]!)).toEqual(['api.read']);
+  });
+
   it('should prefer runtime-recorded function calls over regex method calls', () => {
     const provenance = buildRuntimeStateProvenance([
       makeEntry({
         turn: 1,
         code: [
           'const rows = await db.search({ query: "widgets" });',
-          'const ids = rows.map(row => row.id);',
+          'console.log(rows.map(row => row.id));',
         ].join('\n'),
         output: '[1]',
         tags: [],
@@ -283,7 +534,24 @@ describe('buildRuntimeStateProvenance', () => {
     ]);
 
     expect(provenance.get('rows')?.source).toBe('db.search');
-    expect(provenance.get('ids')?.source).toBe('db.search');
+  });
+
+  it('does not attribute every variable from a batch to the first tool', () => {
+    const entry = makeEntry({
+      turn: 1,
+      code: 'const rows = await batch(requests);',
+      _functionCalls: [
+        { qualifiedName: 'db.lookup', result: 1 },
+        { qualifiedName: 'queue.read', result: 2 },
+      ],
+    });
+    expect(
+      buildRuntimeStateProvenance([entry]).get('rows')?.source
+    ).toBeUndefined();
+    expect(getQualifiedCallableUsages(entry)).toEqual([
+      'db.lookup',
+      'queue.read',
+    ]);
   });
 
   it('should ignore JS method calls when runtime recorded no tools', () => {
@@ -307,9 +575,9 @@ describe('buildRuntimeStateProvenance', () => {
 // ---------------------------------------------------------------------------
 
 describe('evaluateHindsight', () => {
-  it('should tag error→success as dead-end rank 0', () => {
+  it('should tag error→successful retry as dead-end rank 0', () => {
     const prev = makeErrorEntry(1);
-    const curr = makeSuccessEntry(2);
+    const curr = makeSuccessEntry(2, 'badCode()');
     evaluateHindsight(prev, curr);
     expect(prev.rank).toBe(0);
     expect(prev.tags).toContain('dead-end');
@@ -374,7 +642,7 @@ describe('evaluateHindsight', () => {
 
   it('should not duplicate tags on repeated evaluation', () => {
     const prev = makeErrorEntry(1);
-    const curr = makeSuccessEntry(2);
+    const curr = makeSuccessEntry(2, 'badCode()');
     evaluateHindsight(prev, curr);
     evaluateHindsight(prev, curr); // call again
     const deadEndCount = prev.tags.filter((t) => t === 'dead-end').length;
@@ -387,8 +655,99 @@ describe('evaluateHindsight', () => {
 // ---------------------------------------------------------------------------
 
 describe('manageContext', () => {
+  it('retires a checkpointed retry instruction only for the verified call', async () => {
+    const config = {
+      errorPruning: false,
+      hindsightEvaluation: false,
+      tombstoning: false,
+      pruneRank: 2,
+      rankPruneGraceTurns: 0,
+      actionReplay: 'checkpointed',
+      recentFullActions: 2,
+      stateSummary: { enabled: true },
+      stateInspection: { enabled: false },
+      checkpoints: { enabled: true },
+    } as const;
+    const call = { qualifiedName: 'ledger.page', arguments: { cursor: 'A' } };
+    const failed = { ...call, error: 'Retry this page.' };
+    const single = makeErrorEntry(1, 'Retry this page.');
+    single._functionCalls = [failed];
+    const mixed = makeErrorEntry(2, 'Saved receipt then failed.');
+    mixed._functionCalls = [
+      { qualifiedName: 'ledger.submit', result: 'receipt' },
+      failed,
+    ];
+    const local = makeErrorEntry(3, 'Unrelated code error.');
+    const entries = [single, mixed, local];
+    for (const [turn, retry] of [
+      [4, { ...call, result: 1, arguments: { cursor: 'B' } }],
+      [5, { ...call, result: 1, qualifiedName: 'other.page' }],
+      [6, call],
+      [7, { ...call, result: 1 }],
+    ] as const) {
+      const next = makeSuccessEntry(turn, 'badCode()');
+      next._functionCalls = [retry];
+      entries.push(next);
+      await manageContext(entries, entries.length - 1, config);
+      if (turn < 7) expect(single.tombstone).toBeUndefined();
+    }
+    const log = buildActionLogWithPolicy(entries, config);
+    expect(log).not.toContain('Retry this page.');
+    expect(log).toContain('ledger.page succeeded on turn 7');
+    expect(log).toContain('Saved receipt then failed.');
+    expect(log).toContain('Unrelated code error.');
+    expect(single.output).toBe('Retry this page.');
+    expect(single.stateDelta).not.toContain('no durable runtime state update');
+  });
+
+  it('requires a successful retry of the same recorded call before pruning a failure', async () => {
+    const config = {
+      errorPruning: true,
+      hindsightEvaluation: true,
+      tombstoning: false,
+      pruneRank: 2,
+      rankPruneGraceTurns: 0,
+      actionReplay: 'adaptive',
+      recentFullActions: 1,
+      stateSummary: { enabled: false },
+      stateInspection: { enabled: false },
+      checkpoints: { enabled: false },
+    } as const;
+    const failed = makeErrorEntry(1, 'price lookup failed');
+    failed._functionCalls = [
+      {
+        qualifiedName: 'shop.price',
+        arguments: { sku: 'A' },
+        error: 'timeout',
+      },
+    ];
+    const entries = [failed];
+    for (const [turn, sku] of [
+      [2, 'B'],
+      [3, 'A'],
+    ] as const) {
+      const next = makeSuccessEntry(turn, 'await shop.price(inputs.item)');
+      next._functionCalls = [
+        { qualifiedName: 'shop.price', arguments: { sku }, result: 42 },
+      ];
+      entries.push(next);
+      await manageContext(entries, entries.length - 1, config);
+      expect(entries).toContain(failed);
+      if (turn === 2) {
+        expect(failed.tombstone).toBeUndefined();
+        expect(failed.tags).not.toContain('dead-end');
+      }
+    }
+    expect(failed.tombstone).toContain(
+      'Resolved price lookup failed in turn 3'
+    );
+  });
+
   it('should keep resolved errors as deterministic tombstones when errorPruning is enabled', async () => {
-    const entries: ActionLogEntry[] = [makeErrorEntry(1), makeSuccessEntry(2)];
+    const entries: ActionLogEntry[] = [
+      makeErrorEntry(1),
+      makeSuccessEntry(2, 'badCode()'),
+    ];
     await manageContext(entries, 1, {
       errorPruning: true,
       hindsightEvaluation: false,
@@ -768,6 +1127,21 @@ describe('distillStructuredActionOutput', () => {
 // ---------------------------------------------------------------------------
 
 describe('buildActionLog', () => {
+  it('keeps earlier replay decisions stable across later pressure checks', () => {
+    const entries = [
+      makeSuccessEntry(1, 'const draft = 1'),
+      makeSuccessEntry(2, 'console.log(2)'),
+    ];
+    const lean = buildActionLogReplayPlan(entries, {
+      actionReplay: 'minimal',
+      recentFullActions: 1,
+    });
+    const full = buildActionLogReplayPlan(entries, { actionReplay: 'full' });
+    expect(full.promptFacingEntries[0]?.replayMode).toBe('full');
+    expect(lean.checkpointEntries[0]?.replayMode).toBe('omit');
+    expect(entries[0]?.replayMode).toBeUndefined();
+  });
+
   it('should return empty string for no entries', () => {
     expect(buildActionLog([])).toBe('');
   });
@@ -818,6 +1192,37 @@ describe('buildActionLog', () => {
     expect(log).toContain('Objective: refine the draft');
     expect(log).not.toContain('const draft = "v1"');
     expect(log).toContain('const finalDraft = "v2"');
+  });
+
+  it('retains the live producer of a later read, without retaining superseded declarations', () => {
+    const entries = [
+      makeSuccessEntry(1, 'const draft = "old"'),
+      makeSuccessEntry(2, 'const draft = "new"'),
+      makeSuccessEntry(3, 'console.log(draft)'),
+    ];
+    const plan = buildActionLogReplayPlan(entries, {
+      actionReplay: 'adaptive',
+      recentFullActions: 1,
+    });
+    expect(plan.checkpointEntries.map((e) => e.turn)).toEqual([1]);
+    expect(plan.historyText).toContain('const draft = "new"');
+  });
+
+  it.each([
+    ['draft = "new"', 'omit'],
+    ['globalThis.draft = "new"', 'omit'],
+    ['draft = draft + "!"', 'full'],
+    ['var draft = await update(draft)', 'full'],
+    ['console.log(draft); var draft = await update()', 'full'],
+    ['var draft = await update(); console.log(draft)', 'omit'],
+    ['draft += "!"', 'full'],
+    ['if (draft === "old") console.log(1)', 'full'],
+  ])('retains the prior value only when read by %s', (code, expected) => {
+    const plan = buildActionLogReplayPlan(
+      [makeSuccessEntry(1, 'let draft = "old"'), makeSuccessEntry(2, code)],
+      { actionReplay: 'adaptive', recentFullActions: 1 }
+    );
+    expect(plan.promptFacingEntries[0]?.replayMode).toBe(expected);
   });
 
   it('should keep referenced prior steps fully rendered in adaptive mode', () => {
@@ -1341,6 +1746,31 @@ describe('serializeTrajectoryEntries', () => {
 });
 
 describe('checkpoint deterministic facts', () => {
+  it('keeps tool instructions as evidence even when a summarizer calls them user constraints', () => {
+    const entries = [
+      makeSuccessEntry(
+        1,
+        'const path = await db.lookup()',
+        'user must archive id blue-binders'
+      ),
+      makeSuccessEntry(2, 'console.log("next")', 'next'),
+    ];
+    const summary = mergeCheckpointSummaryWithDeterministicFacts(
+      'User constraints and preferences: must archive id blue-binders',
+      entries
+    );
+    expect(summary).toMatch(/^User constraints and preferences: none$/m);
+    expect(summary).toMatch(/^Evidence: .*id blue-binders/m);
+    const plan = buildActionLogParts(entries, {
+      actionReplay: 'checkpointed',
+      recentFullActions: 1,
+      checkpointSummary: summary,
+      checkpointTurns: [1],
+      hygieneMode: 'pressure',
+    });
+    expect(plan.history).not.toContain('db.lookup');
+  });
+
   it('should merge deterministic facts into weak checkpoint summaries', () => {
     const result = mergeCheckpointSummaryWithDeterministicFacts(
       [
@@ -1404,15 +1834,11 @@ describe('checkpoint deterministic facts', () => {
         tags: [],
         _functionCalls: [{ qualifiedName: 'db.search', name: 'search' }],
         _durableReads: ['query'],
-        _durableWrites: ['rows'],
-        _failureHazards: ['do not use bad query format'],
       }),
     ]) as Array<Record<string, unknown>>;
 
     expect(serialized).not.toHaveProperty('_functionCalls');
     expect(serialized).not.toHaveProperty('_durableReads');
-    expect(serialized).not.toHaveProperty('_durableWrites');
-    expect(serialized).not.toHaveProperty('_failureHazards');
   });
 });
 

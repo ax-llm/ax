@@ -14,6 +14,7 @@ import {
   type AxDecisionResult,
   type AxEvidenceOptions,
   type AxScoreEvidence,
+  axIsDecisionModelField,
   hasDecisionFields,
   validateDecisionField,
 } from './decision.js';
@@ -2105,6 +2106,13 @@ class AxFunctionBuilder<
   private fnHandler?: AxTypedFunctionHandler<TArgs, TReturn>;
   private fnExamples: AxFunctionBuilderExample[] = [];
   private executionMode: 'blocking' | 'background' = 'blocking';
+  private resultPolicyMode?: 'inspect' | 'data';
+
+  /** Permit deterministic AxAgent tool chaining, or require model inspection. */
+  public resultPolicy(policy: 'inspect' | 'data'): this {
+    this.resultPolicyMode = policy;
+    return this;
+  }
 
   public execution(mode: 'blocking' | 'background'): this {
     this.executionMode = mode;
@@ -2340,6 +2348,9 @@ class AxFunctionBuilder<
         description,
         ...(namespace ? { namespace } : {}),
         execution: this.executionMode,
+        ...(this.resultPolicyMode
+          ? { resultPolicy: this.resultPolicyMode }
+          : {}),
         parameters: buildFunctionObjectSchema(this.argFields),
         ...(this.returnMode === 'single' && this.returnJsonSchema
           ? { returns: this.returnJsonSchema }
@@ -2995,6 +3006,14 @@ export class AxSignature<
 
   private _forceComplexFields = false;
   private _hasComplexFields?: boolean;
+
+  /** All outputs are native decision questions. Individual providers may impose further limits. */
+  public isDecisionModelCompatible(): boolean {
+    return (
+      this.outputFields.length > 0 &&
+      this.outputFields.every(axIsDecisionModelField)
+    );
+  }
 
   public hasComplexFields = (): boolean => {
     // Return cached value if available

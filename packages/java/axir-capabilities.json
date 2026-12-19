@@ -294,6 +294,8 @@
     "AxBalancerStatsObservation",
     "AxBalancerStatsStore",
     "AxBaseAI",
+    "AxBeforeExecution",
+    "AxBeforeExecutionEvent",
     "AxBootstrapFewShot",
     "AxCancellationToken",
     "AxCodeRuntime",

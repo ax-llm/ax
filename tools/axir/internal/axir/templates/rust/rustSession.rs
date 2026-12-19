@@ -242,6 +242,7 @@ pub(crate) fn native_session_socket(url:&str,headers:&Value)->AxResult<Arc<dyn A
 pub(crate) struct SharedTransport(pub Arc<Mutex<Box<dyn AxTransport>>>);
 pub(crate) struct ResponsesSession {
     model: String,
+    options: Value,
     base: Value,
     call: Value,
     previous: Option<String>,
@@ -332,6 +333,7 @@ impl ResponsesSession {
             .unwrap_or(&client.model)
             .to_string();
         let merged = merge_ai_options(&client.options, &options)?;
+        check_execution("chat", &merged, json!({"provider":"openai-responses","model":model,"streaming":true}))?;
         let config = merge_model_config(&[
             core_value_from_json(&client.model_config),
             core_value_from_json(&request["model_config"]),
@@ -357,6 +359,7 @@ impl ResponsesSession {
         let (sender, receiver) = mpsc::channel();
         let mut session = Self {
             model,
+            options: merged,
             base: base.clone(),
             call,
             previous: None,
@@ -382,6 +385,9 @@ impl ResponsesSession {
         }
         session.send(base)?;
         Ok(session)
+    }
+    fn check_execution(&self) -> AxResult<()> {
+        check_execution("chat", &self.options, json!({"provider":"openai-responses","model":self.model,"streaming":true}))
     }
     fn send(&mut self, payload: Value) -> AxResult<()> {
         let payload = core_value_to_json(&openai_responses_validate_session_request(&[core_value_from_json(&payload)])?);
@@ -462,6 +468,7 @@ impl AxChatSession for ResponsesSession {
                 if event["type"] == "response.completed" {
 
                     self.previous = event["response_id"].as_str().map(str::to_string);
+                    emit_usage_event("chat", &event["response"], &self.options, true);
                 }
                 return Ok(Some(event));
             }
@@ -487,9 +494,11 @@ impl AxChatSession for ResponsesSession {
         }
     }
     fn submit(&mut self, results: Vec<Value>) -> AxResult<()> {
+        if let Err(error) = self.check_execution() { self.close(); return Err(error); }
         let mut input = self.updates.clone();
         for result in results {
-            input.push(json!({"type":"function_call_output","call_id":result["function_id"],"output":result["result"]}));
+            let item = _openai_responses_tool_output_impl(&[core_value_from_json(&result)])?;
+            input.push(core_value_to_json(&item));
         }
         let mut payload = self.base.clone();
         payload["previous_response_id"] = json!(self.previous);
@@ -499,10 +508,15 @@ impl AxChatSession for ResponsesSession {
         Ok(())
     }
     fn update(&mut self, update: &Value) -> AxResult<&'static str> {
-        {let cursor=self.transport_cursor.lock().map_err(|_|AxError::runtime("Session cursor poisoned"))?;
-        if update["type"] == "steer" && !cursor["active_id"].is_null() {
-            if let Some(socket)=&self.socket {socket.send(json!({"type":"response.steer","previous_response_id":cursor["active_id"],"input":[{"role":"user","content":[{"type":"input_text","text":update["text"]}]}]}))?;return Ok("native");}
-        }
+        if update["type"] == "steer" {
+            if let Some(socket) = &self.socket {
+                let active_id = self.transport_cursor.lock().map_err(|_|AxError::runtime("Session cursor poisoned"))?["active_id"].clone();
+                if !active_id.is_null() {
+                    self.check_execution()?;
+                    socket.send(json!({"type":"response.steer","previous_response_id":active_id,"input":[{"role":"user","content":[{"type":"input_text","text":update["text"]}]}]}))?;
+                    return Ok("native");
+                }
+            }
         }
         if update["type"] == "steer" {
             self.updates.push(
@@ -1737,7 +1751,7 @@ mod tests {
         let mut program=agent_with_options("question -> answer",json!({"actorMode":"completion","functionDiscovery":true,"directResponse":"off"}))?.with_tool_module("orders",vec![native])?;
         let hidden=Arc::new(AtomicBool::new(true));let requests=Arc::new(AtomicUsize::new(0));let mut client=ai("openai",json!({"api_key":"test","model":"gpt-6-astra"}))?.with_transport(MCPAgentModel{gate:gate.clone(),hidden:hidden.clone(),requests:requests.clone()});
         assert_eq!(program.forward(&mut client,json!({"question":"Find reference"}))?,json!({"answer":"not discovered"}));assert_eq!(gate.calls.load(Ordering::SeqCst),0);assert_eq!(requests.load(Ordering::SeqCst),3);
-        program.discover(json!({"tools":["orders"]}))?;hidden.store(false,Ordering::SeqCst);requests.store(0,Ordering::SeqCst);
+        program.discover(json!({"tools":["orders.lookup"]}))?;hidden.store(false,Ordering::SeqCst);requests.store(0,Ordering::SeqCst);
         assert_eq!(program.forward(&mut client,json!({"question":"Find reference"}))?,json!({"answer":"REF-42"}));assert_eq!(gate.calls.load(Ordering::SeqCst),1);assert_eq!(requests.load(Ordering::SeqCst),5);
         assert!(program.get_action_log().iter().any(|entry|entry["qualified_name"]=="orders.lookup"&&entry["call_id"]=="mcp-call"&&entry["status"]=="ok"));assert_eq!(program.invoke_callable("orders.lookup",json!({"query":"REF-42"}),json!({}))?["status"],"error");assert_eq!(gate.calls.load(Ordering::SeqCst),1);assert_eq!(authorizations.load(Ordering::SeqCst),2);Ok(())
     }

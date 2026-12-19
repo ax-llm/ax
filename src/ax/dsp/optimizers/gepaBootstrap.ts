@@ -98,6 +98,7 @@ export async function bootstrapGEPADemos<IN, OUT extends AxGenOut>(args: {
         args.ai,
         example as IN,
         {
+          cachingFunction: () => undefined,
           sampleCount: args.sampleCount,
         } as any
       );

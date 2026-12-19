@@ -24,6 +24,8 @@ pub type AxResult<T> = Result<T, AxError>;
 pub type AxUsageContext = Value;
 pub type AxUsageEvent = Value;
 pub type AxUsageObserver = Arc<dyn Fn(AxUsageEvent) + Send + Sync>;
+pub type AxBeforeExecutionEvent = Value;
+pub type AxBeforeExecution = Arc<dyn Fn(&AxBeforeExecutionEvent) -> AxResult<bool> + Send + Sync>;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct AxRateLimitInfo {
@@ -547,6 +549,47 @@ fn record_runtime_metrics(
 }
 
 static USAGE_OBSERVER: OnceLock<Mutex<Option<AxUsageObserver>>> = OnceLock::new();
+static BEFORE_EXECUTION: Mutex<Option<AxBeforeExecution>> = Mutex::new(None);
+
+/// Installs the process-wide execution guard. Pass `None` to clear it.
+pub fn set_before_execution(guard: Option<AxBeforeExecution>) {
+    *BEFORE_EXECUTION.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = guard;
+}
+
+fn execution_guard() -> Option<AxBeforeExecution> {
+    BEFORE_EXECUTION.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
+}
+
+fn run_execution_guard(guard: AxBeforeExecution, operation: &str, options: &Value, metadata: &Value) -> AxResult<()> {
+    let event = core_value_to_json(&build_before_execution_event(&[
+        CoreValue::from(operation), core_value_from_json(options), core_value_from_json(metadata),
+    ])?);
+    let cause = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| guard(&event))) {
+        Ok(Ok(true)) => return Ok(()),
+        Ok(Ok(false)) => None,
+        Ok(Err(error)) => Some(Arc::new(error)),
+        Err(_) => Some(Arc::new(AxError::runtime("Execution guard panicked"))),
+    };
+    Err(AxExecutionDeniedError { operation: operation.to_string(), cause }.into())
+}
+
+fn check_execution(operation: &str, options: &Value, metadata: Value) -> AxResult<()> {
+    if let Some(guard) = execution_guard() { run_execution_guard(guard, operation, options, &metadata)?; }
+    Ok(())
+}
+
+fn attributed_options(defaults: &Value, options: &Value) -> AxResult<Value> {
+    Ok(core_value_to_json(&inherit_usage_context(&[core_value_from_json(defaults), core_value_from_json(options)])?))
+}
+
+fn check_program_execution(operation: &str, client: &dyn AxAIClient, defaults: &Value, options: &Value, program_id: &str, streaming: bool) -> AxResult<()> {
+    if let Some(guard) = execution_guard() {
+        let attributed = attributed_options(defaults, options)?;
+        let options = attributed_options(&client.get_options(), &attributed)?;
+        run_execution_guard(guard, operation, &options, &json!({"programId": program_id, "streaming": streaming}))?;
+    }
+    Ok(())
+}
 
 pub fn set_usage_observer(observer: Option<AxUsageObserver>) {
     let state = USAGE_OBSERVER.get_or_init(|| Mutex::new(None));
@@ -581,31 +624,7 @@ fn emit_usage_event(operation: &str, response: &Value, options: &Value, streamin
 }
 
 fn merge_ai_options(defaults: &Value, overrides: &Value) -> AxResult<Value> {
-    let mut merged = defaults.as_object().cloned().unwrap_or_default();
-    if let Some(values) = overrides.as_object() {
-        for (key, value) in values {
-            merged.insert(key.clone(), value.clone());
-        }
-    }
-    let default_context = defaults
-        .get("usage_context")
-        .or_else(|| defaults.get("usageContext"))
-        .cloned()
-        .unwrap_or(Value::Null);
-    let override_context = overrides
-        .get("usage_context")
-        .or_else(|| overrides.get("usageContext"))
-        .cloned()
-        .unwrap_or(Value::Null);
-    let context = core_value_to_json(&merge_usage_context(&[
-        core_value_from_json(&default_context),
-        core_value_from_json(&override_context),
-    ])?);
-    if context.as_object().map(|value| !value.is_empty()).unwrap_or(false) {
-        merged.insert("usage_context".into(), context.clone());
-        merged.insert("usageContext".into(), context);
-    }
-    Ok(Value::Object(merged))
+    Ok(core_value_to_json(&merge_attributed_options(&[core_value_from_json(defaults), core_value_from_json(overrides)])?))
 }
 
 // The expensive-model gate for one chat call: `provider` is the model-catalog
@@ -693,6 +712,34 @@ pub struct AxError {
     pub request: Option<Value>,
     #[serde(skip)]
     pub cause: Option<Arc<dyn Error + Send + Sync>>,
+}
+
+/// A process-wide policy denied an Ax operation. The callback error remains the cause.
+#[derive(Debug, Clone)]
+pub struct AxExecutionDeniedError {
+    pub operation: String,
+    pub cause: Option<Arc<AxError>>,
+}
+impl fmt::Display for AxExecutionDeniedError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Ax execution denied for {}", self.operation)
+    }
+}
+impl Error for AxExecutionDeniedError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> { self.cause.as_deref().map(|cause| cause as &dyn Error) }
+}
+impl From<AxExecutionDeniedError> for AxError {
+    fn from(error: AxExecutionDeniedError) -> Self {
+        let mut out = AxError::new("execution-denied", error.to_string());
+        out.error_type = Some("AxExecutionDeniedError".to_owned());
+        out.cause = Some(Arc::new(error));
+        out
+    }
+}
+impl AxError {
+    pub fn as_execution_denied_error(&self) -> Option<&AxExecutionDeniedError> {
+        self.cause.as_ref()?.downcast_ref::<AxExecutionDeniedError>()
+    }
 }
 
 /// A typed generation failure retained by the common AxError envelope.
@@ -1077,6 +1124,9 @@ pub struct Field {
 }
 
 impl Field {
+    pub fn is_decision_model_compatible(&self) -> bool {
+        core_field_value(self).and_then(|field| decision_field_compatible(&[field])).is_ok_and(|v| core_truthy(&v))
+    }
     pub fn new(name: impl Into<String>, field_type: FieldType) -> Self {
         let name = name.into();
         Self {
@@ -1099,6 +1149,9 @@ pub struct AxSignature {
 }
 
 impl AxSignature {
+    pub fn is_decision_model_compatible(&self) -> bool {
+        core_signature_value(self).and_then(|sig| decision_signature_compatible(&[sig])).is_ok_and(|v| core_truthy(&v))
+    }
     pub fn parse(spec: &str) -> AxResult<Self> {
         let parsed = parse_signature(&[CoreValue::from(spec)])?;
         validate_signature(&[parsed.clone()])?;
@@ -1845,6 +1898,11 @@ pub type AxOwnedClientFactory = Box<dyn FnOnce() -> Box<dyn AxAIClient> + Send>;
 pub type AxOwnedTransportFactory = Box<dyn FnOnce() -> Box<dyn AxTransport> + Send>;
 
 pub trait AxAIClient {
+    /// Stable instance identifier for flow caches. Custom clients that can
+    /// move or reuse an address can supply their own opaque instance token.
+    fn flow_cache_identity(&self) -> String {
+        format!("{}:{}:{:p}", std::any::type_name::<Self>(), self.get_id(), self)
+    }
     fn validate_chat_request(&self, _request: &Value) -> AxResult<()> { Ok(()) }
     fn owned_worker_factory(&mut self) -> Option<AxOwnedClientFactory> { None }
     fn chat(&mut self, request: Value) -> AxResult<Value>;
@@ -1909,6 +1967,7 @@ pub trait AxAIClient {
     fn speak(&mut self, _request: Value) -> AxResult<Value> {
         Err(AxError::runtime("speech is not supported by this AI client"))
     }
+    fn speak_with_options(&mut self, request: Value, _options: Value) -> AxResult<Value> { self.speak(request) }
     fn speak_with_cancellation(&mut self,request:Value,cancellation:&AxCancellationToken)->AxResult<Value>{let _scope=AxCancellationScope::enter(cancellation)?;let result=self.speak(request);cancellation.throw_if_cancelled()?;result}
 
     fn get_id(&self) -> String { self.get_name() }
@@ -1924,6 +1983,7 @@ pub trait AxAIClient {
         let _ = request;
         Ok(json!({"text": ""}))
     }
+    fn transcribe_with_options(&mut self, request: Value, _options: Value) -> AxResult<Value> { self.transcribe(request) }
     fn transcribe_with_cancellation(&mut self,request:Value,cancellation:&AxCancellationToken)->AxResult<Value>{let _scope=AxCancellationScope::enter(cancellation)?;let result=self.transcribe(request);cancellation.throw_if_cancelled()?;result}
 
     fn complete(&mut self, request: Value) -> AxResult<Value> {
@@ -2357,6 +2417,7 @@ impl AxTransport for ScriptedTransport {
 }
 
 pub struct OpenAICompatibleClient {
+    flow_cache_id: u64,
     pub api_key: String,
     pub api_url: String,
     pub base_url_override: Option<String>,
@@ -2399,6 +2460,7 @@ impl OpenAICompatibleClient {
 
     pub fn new(api_key: impl Into<String>, model: impl Into<String>) -> Self {
         Self {
+            flow_cache_id: FLOW_SEQUENCE.fetch_add(1, Ordering::Relaxed),
             api_key: api_key.into(),
             api_url: "https://api.openai.com/v1".to_string(),
             base_url_override: None,
@@ -2545,6 +2607,7 @@ impl OpenAICompatibleClient {
             streaming: false,
             previous_model_usage: self.last_model_usage.clone(),
         };
+        check_execution("chat", &self.options, json!({"provider":info.provider,"model":info.model,"streaming":false}))?;
         // For TS's custom labels on this call's metrics.
         let (label_service, label_call) = self.label_options();
         let mut next = || -> AxResult<Value> {
@@ -2630,6 +2693,7 @@ impl OpenAICompatibleClient {
             streaming: true,
             previous_model_usage: self.last_model_usage.clone(),
         };
+        check_execution("chat", &self.options, json!({"provider":info.provider,"model":info.model,"streaming":true}))?;
         let mut attributes = BTreeMap::new();
         attributes.insert("ax.operation".to_string(), json!(info.operation));
         attributes.insert("ax.provider".to_string(), json!(info.provider));
@@ -2801,7 +2865,7 @@ impl OpenAICompatibleClient {
             .to_string();
         path = core_value_to_json(&provider_chat_operation_path(&[
             CoreValue::from(self.profile.as_str()), CoreValue::from(model),
-            CoreValue::from(operation), CoreValue::from(path.as_str()),
+            CoreValue::from(operation), CoreValue::from(path.as_str()), core_value_from_json(payload),
         ])?).as_str().unwrap_or("/chat/completions").to_string();
         path = path.replace("{model}", &url_component_escape(model));
         let auth = descriptor.get("auth").and_then(Value::as_str).unwrap_or("bearer");
@@ -2815,6 +2879,12 @@ impl OpenAICompatibleClient {
                     .unwrap_or("https://api.openai.com/v1")
                     .to_string()
             });
+        let base = if self.base_url_override.is_none() {
+            core_value_to_json(&provider_chat_base_url(&[
+                CoreValue::from(self.profile.as_str()), core_value_from_json(payload),
+                CoreValue::from(base.trim_end_matches('/')), core_value_from_json(&self.options),
+            ])?).as_str().unwrap_or(&base).to_string()
+        } else { base };
         let mut url = format!("{}{path}", base.trim_end_matches('/'));
         if operation == "embed" {
             let embed_url = core_value_to_json(&provider_embed_url(&[
@@ -2867,7 +2937,10 @@ impl OpenAICompatibleClient {
             return Err(AxError::new("authentication", message.as_str().unwrap_or_default().to_string()));
         }
         if let Some(provider) = self.credential_provider.as_ref() {
-            let fresh = provider.credentials(&AxCredentialRequest { profile: self.profile.clone(), operation: operation.to_string(), method: method.clone(), url: url.clone() })?;
+            let credential_context = core_value_to_json(&provider_chat_credential_context(&[
+                CoreValue::from(self.profile.as_str()), core_value_from_json(payload), CoreValue::from(operation),
+            ])?);
+            let fresh = provider.credentials(&AxCredentialRequest { profile: credential_context["profile"].as_str().unwrap_or(&self.profile).to_string(), operation: credential_context["operation"].as_str().unwrap_or(operation).to_string(), method: method.clone(), url: url.clone() })?;
             headers = core_value_to_json(&provider_merge_headers(&[core_value_from_json(&Value::Object(headers)),core_value_from_json(&json!(fresh))])?).as_object().cloned().unwrap_or_default();
         }
         let mut out = json!({"method": method, "url": url, "headers": Value::Object(headers), "stream": stream});
@@ -3407,6 +3480,7 @@ impl OpenAICompatibleClient {
             streaming: false,
             previous_model_usage: self.last_model_usage.clone(),
         };
+        check_execution("embed", &self.options, json!({"provider":info.provider,"model":info.model,"streaming":false}))?;
         // For TS's custom labels on this call's metrics.
         let (label_service, label_call) = self.label_options();
         let mut next = || -> AxResult<Value> {
@@ -3483,8 +3557,13 @@ impl OpenAICompatibleClient {
         result
     }
 
+    pub fn transcribe_with_options(&mut self, request: Value, options: Value) -> AxResult<Value> {
+        self.with_key_options(&options, |client| client.transcribe(request))
+    }
+
     pub fn transcribe(&mut self, request: Value) -> AxResult<Value> {
         let profile = self.profile.clone();
+        check_execution("transcribe", &self.options, json!({"provider":profile,"model":request.get("model")}))?;
         let mut body = core_value_to_json(&provider_build_transcribe_request(&[
             CoreValue::from(profile.as_str()),
             core_value_from_json(&request),
@@ -3537,8 +3616,13 @@ impl OpenAICompatibleClient {
         Ok(core_value_to_json(&normalized))
     }
 
+    pub fn speak_with_options(&mut self, request: Value, options: Value) -> AxResult<Value> {
+        self.with_key_options(&options, |client| client.speak(request))
+    }
+
     pub fn speak(&mut self, request: Value) -> AxResult<Value> {
         let profile = self.profile.clone();
+        check_execution("speak", &self.options, json!({"provider":profile,"model":request.get("model")}))?;
         let body = core_value_to_json(&provider_build_speak_request(&[
             CoreValue::from(profile.as_str()),
             core_value_from_json(&request),
@@ -3546,25 +3630,21 @@ impl OpenAICompatibleClient {
         // Some speak endpoints (e.g. OpenAI /audio/speech) return RAW binary audio
         // rather than JSON. The operation descriptor flags this with `response:
         // "binary"`; when set, the HTTP layer base64-encodes the response bytes.
-        let speak_descriptor = core_value_to_json(&provider_operation_descriptor(&[
+        let speak_descriptor = core_value_to_json(&provider_resolve_speak_operation(&[
             CoreValue::from(profile.as_str()),
-            CoreValue::from("speak"),
+            core_value_from_json(&request),
+            core_value_from_json(&self.options),
         ])?);
         let binary = speak_descriptor.get("response").and_then(Value::as_str) == Some("binary");
-        let raw = match profile.as_str() {
-            "google-gemini" => {
-                let model = string_at(&request, "model")
-                    .or_else(|| string_at(&speak_descriptor, "defaultModel"))
-                    .unwrap_or_else(|| self.model.clone());
-                let path = format!(
-                    "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-                );
-                self.post_json(&path, body, binary, "speak")?
-            }
-            "grok" => self.post_json("/tts", body, binary, "speak")?,
-            "mistral" => self.post_json("/audio/speech", body, binary, "speak")?,
-            _ => self.post_json("/audio/speech", body, binary, "speak")?,
+        let path = if profile == "google-gemini" {
+            let model = string_at(&request, "model")
+                .or_else(|| string_at(&speak_descriptor, "defaultModel"))
+                .unwrap_or_else(|| self.model.clone());
+            format!("https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent")
+        } else {
+            string_at(&speak_descriptor, "path").unwrap_or_else(|| "/audio/speech".to_string())
         };
+        let raw = self.post_json(&path, body, binary, "speak")?;
         // As TS's axFetchJsonSpeech: a JSON body (by its Content-Type) is read
         // as JSON, and a binary one as base64 with its Content-Type.
         let content_type = transport_content_type(&raw);
@@ -4174,6 +4254,7 @@ mod meta_duplex_tests {
 }
 
 impl AxAIClient for OpenAICompatibleClient {
+    fn flow_cache_identity(&self) -> String { format!("provider:{}", self.flow_cache_id) }
     fn validate_chat_request(&self, request: &Value) -> AxResult<()> {
         let (request, _) = self.resolve_model_key_request(request, &json!({}), false)?;
         let req = self.prepare_chat_request(&request)?;
@@ -4186,8 +4267,7 @@ impl AxAIClient for OpenAICompatibleClient {
     }
     fn observe_chat_session_response(&mut self, response: &Value, options: &Value) {
         self.last_model_usage = response.get("model_usage").cloned();
-        let mut merged=self.options.clone(); merge_object(&mut merged, options);
-        emit_usage_event("chat", response, &merged, true);
+        let _ = options; // The native session reports usage when it yields the response.
     }
     fn open_chat_session(&mut self, request: Value, options: Value) -> AxResult<Option<Box<dyn AxChatSession>>> {
         let (request, options) = self.resolve_model_key_request(&request, &options, false)?;
@@ -4223,6 +4303,8 @@ impl AxAIClient for OpenAICompatibleClient {
     fn embed(&mut self, request: Value) -> AxResult<Value> { OpenAICompatibleClient::embed(self, request) }
     fn transcribe(&mut self, request: Value) -> AxResult<Value> { OpenAICompatibleClient::transcribe(self, request) }
     fn speak(&mut self, request: Value) -> AxResult<Value> { OpenAICompatibleClient::speak(self, request) }
+    fn speak_with_options(&mut self, request: Value, options: Value) -> AxResult<Value> { OpenAICompatibleClient::speak_with_options(self, request, options) }
+    fn transcribe_with_options(&mut self, request: Value, options: Value) -> AxResult<Value> { OpenAICompatibleClient::transcribe_with_options(self, request, options) }
     fn chat_with_options(&mut self, request: Value, options: Value) -> AxResult<Value> {
         let (request, options) = self.resolve_model_key_request(&request, &options, false)?;
         let previous = self.options.clone();
@@ -4708,12 +4790,13 @@ pub struct AxToolContext {
     cancelled: Arc<std::sync::atomic::AtomicBool>,
     control: Option<AxRunControl>,
     cancellation: Option<AxCancellationToken>,
+    deadline: Option<Instant>,
     session_id: Option<String>,
     execution_path: Option<String>,
     event_context: Option<Value>,
 }
 impl AxToolContext {
-    pub fn is_cancelled(&self)->bool {self.cancelled.load(std::sync::atomic::Ordering::SeqCst) || self.control.as_ref().is_some_and(AxRunControl::is_aborted) || self.cancellation.as_ref().is_some_and(AxCancellationToken::is_cancelled)}
+    pub fn is_cancelled(&self)->bool {self.cancelled.load(std::sync::atomic::Ordering::SeqCst) || self.control.as_ref().is_some_and(AxRunControl::is_aborted) || self.cancellation.as_ref().is_some_and(AxCancellationToken::is_cancelled) || self.deadline.is_some_and(|deadline| Instant::now() >= deadline)}
     /// The run's sessionId, as TypeScript gives a tool, when set.
     pub fn session_id(&self) -> Option<&str> { self.session_id.as_deref() }
     /// Under a run control, the tool's executionPath, as TypeScript gives it:
@@ -5458,6 +5541,9 @@ impl AxGen {
         // The program's own control (with_control) runs a forward that has
         // none from its call or from a controlled run around it.
         session::with_program_control(options, self.control.clone(), |mut options| {
+        let streaming = sink.is_some() || options.get("stream").or_else(|| self.options.get("stream")).and_then(Value::as_bool) == Some(true);
+        check_program_execution("gen", client, &self.options, &options, self.options.get("id").and_then(Value::as_str).unwrap_or("root"), streaming)?;
+        options = attributed_options(&self.options, &options)?;
         // As in TS, the cache is read before the run's span and metrics. A
         // stored output comes back without them (to a sink as one delta),
         // and a forward's read error ends it before them. The forward op
@@ -5486,9 +5572,9 @@ impl AxGen {
             // renderer reaches the client only through speak().
             let stored = core_get(&lookup, &CoreValue::from("value"), CoreValue::Null);
             let render_options = core_forward_options(&options, caching_function.as_ref())?;
-            let mut speak = |method: &str, request: Value, _options: Value| -> AxResult<Value> {
+            let mut speak = |method: &str, request: Value, options: Value| -> AxResult<Value> {
                 if method == "speak" {
-                    client.speak(request)
+                    client.speak_with_options(request, options)
                 } else {
                     Err(AxError::runtime(format!("a stored output made a {method} call")))
                 }
@@ -5526,8 +5612,7 @@ impl AxGen {
         // As in TS, the constructor's options are defaults for every forward
         // and the call's win: the run's path, asyncMode and maxSteps come
         // from both.
-        let mut run_options = if self.options.is_object() { self.options.clone() } else { json!({}) };
-        merge_object(&mut run_options, &options);
+        let run_options = merge_ai_options(&self.options, &options)?;
         let mut session_run=session::SessionRun::new(state.clone(), self.tools.clone(), run_options);
         if let Some(formatter) = &call_formatter {
             // Keep the run's callable outside the JSON transport options.
@@ -5577,9 +5662,9 @@ impl AxGen {
                 return Ok(publish_open_chat_stream(stream));
             }
             if method == "transcribe" {
-                client.transcribe(request)
+                client.transcribe_with_options(request, options)
             } else if method == "speak" {
-                client.speak(request)
+                client.speak_with_options(request, options)
             } else if method == "features" {
                 Ok(client.get_features(request.as_str()))
             } else if method == "open_session" {
@@ -6112,6 +6197,8 @@ impl AxAIClient for ProgramClient<'_> {
     fn transcribe(&mut self,r:Value)->AxResult<Value>{self.0.transcribe(r)}
     fn embed(&mut self,r:Value)->AxResult<Value>{self.0.embed(r)}
     fn speak(&mut self,r:Value)->AxResult<Value>{self.0.speak(r)}
+    fn speak_with_options(&mut self,r:Value,o:Value)->AxResult<Value>{self.0.speak_with_options(r,o)}
+    fn transcribe_with_options(&mut self,r:Value,o:Value)->AxResult<Value>{self.0.transcribe_with_options(r,o)}
     fn complete(&mut self,r:Value)->AxResult<Value>{self.0.complete(r)}
     fn stream(&mut self,r:Value)->AxResult<Vec<Value>>{self.0.stream(r)}
     fn stream_iter(&mut self,r:Value)->AxResult<AxChatStream>{self.0.stream_iter(r)}
@@ -6754,6 +6841,9 @@ impl AxAgent {
         forward_runtime: Option<CoreValue>,
     ) -> AxResult<Value> {
         session::with_control(options, |options| {
+        let configured = core_value_to_json(&self.configured_options);
+        check_program_execution("agent", client, &configured, &options, "root.agent", sink.is_some())?;
+        let options = attributed_options(&configured, &options)?;
         let defaults = self.runtime_hooks.clone();
         let mut attributes = BTreeMap::new();
         attributes.insert("ax.program.kind".to_string(), json!("AxAgent"));
@@ -6783,9 +6873,9 @@ impl AxAgent {
             if method=="owned_worker" {return Ok(publish_owned_client_factory(client.owned_worker_factory()));}
             if method.starts_with("route_") {return session::dispatch_run_route(client,method,request,options);}
             if method == "transcribe" {
-                client.transcribe(request)
+                client.transcribe_with_options(request, options)
             } else if method == "speak" {
-                client.speak(request)
+                client.speak_with_options(request, options)
             } else if method == "features" {
                 Ok(client.get_features(request.as_str()))
             } else if method == "open_session" {
@@ -7037,9 +7127,9 @@ impl AxAgent {
             if method=="owned_worker" {return Ok(publish_owned_client_factory(client.owned_worker_factory()));}
             if method.starts_with("route_") {return session::dispatch_run_route(client,method,request,options);}
                 if method == "transcribe" {
-                client.transcribe(request)
+                client.transcribe_with_options(request, options)
             } else if method == "speak" {
-                client.speak(request)
+                client.speak_with_options(request, options)
             } else if method == "features" {
                 Ok(client.get_features(request.as_str()))
             } else if method == "open_session" {
@@ -7185,19 +7275,23 @@ impl AxAgent {
             core_value_from_json(component_map),
         ])?;
         // Kept for the other stage set, which gets them when a run switches to it.
-        if let (Some(kept), Some(updates)) = (self.optimized_components.as_object_mut(), component_map.as_object()) {
+        let component_core = core_value_from_json(component_map);
+        let child_updates = _agent_stage_program_component_updates(&[component_core.clone()])?;
+        let child_updates_json = core_value_to_json(&child_updates);
+        if let (Some(kept), Some(updates)) = (self.optimized_components.as_object_mut(), child_updates_json.as_object()) {
             for (key, value) in updates {
                 kept.insert(key.clone(), value.clone());
             }
         }
-        let component_core = core_value_from_json(component_map);
-        core_program_apply_components(&[self.distiller.clone(), component_core.clone()])?;
-        core_program_apply_components(&[self.executor.clone(), component_core.clone()])?;
-        core_program_apply_components(&[self.responder.clone(), component_core.clone()])?;
+        core_program_apply_components(&[self.distiller.clone(), child_updates.clone()])?;
+        core_program_apply_components(&[self.executor.clone(), child_updates.clone()])?;
+        core_program_apply_components(&[self.responder.clone(), child_updates])?;
         let composed = _agent_apply_optimized_components(&[
             self.state.clone(),
             component_core,
         ])?.text();
+        let distiller = core_get(&self.state, &CoreValue::from("distiller_description"), CoreValue::from("")).text();
+        self.set_stage_instruction("distiller", &distiller);
         self.set_stage_instruction("executor", &composed);
         Ok(())
     }
@@ -7634,6 +7728,36 @@ pub struct AxFlow {
     runtime_hooks: AxRuntimeHooks,
 }
 
+static FLOW_DECISION: Mutex<Option<String>> = Mutex::new(None);
+static FLOW_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+
+pub fn set_decision_model(key: Option<String>) {
+    *FLOW_DECISION.lock().unwrap() = key;
+}
+
+fn init_flow_namespace(state:&CoreValue) {
+    let id = format!("{:?}-{}",std::time::SystemTime::now(), FLOW_SEQUENCE.fetch_add(1,Ordering::Relaxed));
+    core_set(state,CoreValue::from("cache_namespace"),CoreValue::from(id.as_str())).unwrap();
+}
+
+struct FlowCallback(Box<dyn Fn(Value) -> Value>);
+impl CoreHost for FlowCallback {
+    fn host_type(&self) -> &'static str {
+        "FlowCallback"
+    }
+    fn call_method(&self, name: &str, args: &[CoreValue]) -> AxResult<CoreValue> {
+        if name != "call" {
+            return Err(AxError::runtime("invalid flow callback method"));
+        }
+        Ok(core_value_from_json(&(self.0)(core_value_to_json(
+            &core_arg(args, 0),
+        ))))
+    }
+}
+fn flow_callback(f: impl Fn(Value) -> Value + 'static) -> CoreValue {
+    CoreValue::Host(Rc::new(FlowCallback(Box::new(f))))
+}
+
 pub fn flow(source: &str) -> AxFlow {
     if source.trim_start().starts_with("flowchart ") || source.trim_start().starts_with("graph ") {
         return flow_with_bindings(source, Value::Object(serde_json::Map::new()));
@@ -7641,6 +7765,7 @@ pub fn flow(source: &str) -> AxFlow {
     let options = CoreValue::new_map();
     let _ = core_set(&options, CoreValue::from("id"), CoreValue::from(source));
     let state = _flow_factory(&[options]).unwrap_or_else(|_| CoreValue::new_map());
+    init_flow_namespace(&state);
     let _ = core_set(&state, CoreValue::from("mermaidPercent"), CoreValue::from("%"));
     let _ = core_set(&state, CoreValue::from("mermaidOpenBrace"), CoreValue::from("{"));
     let _ = core_set(&state, CoreValue::from("mermaidCloseBrace"), CoreValue::from("}"));
@@ -7655,6 +7780,7 @@ pub fn flow_with_bindings(source: &str, bindings: Value) -> AxFlow {
     let binding_core = core_value_from_json(&bindings);
     let state = _flow_from_mermaid(&[CoreValue::from(source), binding_core.clone()])
         .unwrap_or_else(|error| panic!("{}", error.message));
+    init_flow_namespace(&state);
     let _ = core_set(&state, CoreValue::from("mermaidPercent"), CoreValue::from("%"));
     let _ = core_set(&state, CoreValue::from("mermaidOpenBrace"), CoreValue::from("{"));
     let _ = core_set(&state, CoreValue::from("mermaidCloseBrace"), CoreValue::from("}"));
@@ -7709,6 +7835,147 @@ pub fn flow_with_execution_context(id: &str, context: AxExecutionContext) -> AxF
 }
 
 impl AxFlow {
+    pub fn with_decision_model(self, model: impl Into<Value>) -> Self {
+        let options = core_get(
+            &self.state,
+            &CoreValue::from("options"),
+            CoreValue::new_map(),
+        );
+        core_set(
+            &options,
+            CoreValue::from("decisionModel"),
+            core_value_from_json(&model.into()),
+        )
+        .unwrap();
+        self
+    }
+    fn steps(&self) -> CoreValue {
+        core_get(
+            &self.state,
+            &CoreValue::from("steps"),
+            CoreValue::new_list(),
+        )
+    }
+    fn add_step(self, kind: &str, name: &str, program: CoreValue, options: CoreValue) -> Self {
+        let step = _flow_step(&[
+            CoreValue::from(kind),
+            CoreValue::from(name),
+            program,
+            options,
+        ])
+        .expect("invalid flow step");
+        _flow_add_step(&[self.state.clone(), step]).expect("invalid flow graph");
+        self
+    }
+    pub fn map(self, name: &str, mapper: impl Fn(Value) -> Value + 'static) -> Self {
+        self.add_step("map", name, flow_callback(mapper), CoreValue::new_map())
+    }
+    pub fn derive(
+        self,
+        name: &str,
+        input: &str,
+        transform: impl Fn(Value) -> Value + 'static,
+    ) -> Self {
+        self.add_step(
+            "derive",
+            name,
+            flow_callback(move |s| json!({"__derived":transform(s["__item"].clone())})),
+            core_value_from_json(&json!({"reads":[input]})),
+        )
+    }
+    pub fn branch(
+        self,
+        name: &str,
+        predicate: impl Fn(Value) -> Value + 'static,
+        cases: Vec<(Value, AxFlow)>,
+    ) -> Self {
+        let branches = CoreValue::new_list();
+        for (value, body) in cases {
+            let case = core_value_from_json(&json!({"when":value}));
+            core_set(&case, CoreValue::from("steps"), body.steps()).unwrap();
+            core_append(&branches, case).unwrap();
+        }
+        let options = CoreValue::new_map();
+        core_set(&options, CoreValue::from("branches"), branches).unwrap();
+        core_set(
+            &options,
+            CoreValue::from("predicate"),
+            flow_callback(predicate),
+        )
+        .unwrap();
+        self.add_step("branch", name, CoreValue::Null, options)
+    }
+    fn loop_step(
+        self,
+        kind: &str,
+        name: &str,
+        condition: impl Fn(Value) -> bool + 'static,
+        body: AxFlow,
+        limit: usize,
+    ) -> Self {
+        let options = core_value_from_json(&json!({"maxIterations":limit}));
+        core_set(
+            &options,
+            CoreValue::from("condition"),
+            flow_callback(move |s| json!(condition(s))),
+        )
+        .unwrap();
+        core_set(&options, CoreValue::from("steps"), body.steps()).unwrap();
+        self.add_step(kind, name, CoreValue::Null, options)
+    }
+    pub fn while_loop(
+        self,
+        name: &str,
+        condition: impl Fn(Value) -> bool + 'static,
+        body: AxFlow,
+        limit: usize,
+    ) -> Self {
+        self.loop_step("while", name, condition, body, limit)
+    }
+    pub fn feedback(
+        self,
+        name: &str,
+        condition: impl Fn(Value) -> bool + 'static,
+        body: AxFlow,
+        limit: usize,
+    ) -> Self {
+        self.loop_step("feedback", name, condition, body, limit)
+    }
+    pub fn parallel(self, branches: Vec<AxFlow>) -> Self {
+        let steps = CoreValue::new_list();
+        for (i, branch) in branches.into_iter().enumerate() {
+            let step = _flow_step(&[
+                CoreValue::from("execute"),
+                CoreValue::from(format!("branch{i}").as_str()),
+                FlowHost::new(branch),
+                CoreValue::new_map(),
+            ])
+            .unwrap();
+            core_append(&steps, step).unwrap();
+        }
+        let options = CoreValue::new_map();
+        core_set(&options, CoreValue::from("steps"), steps).unwrap();
+        let name = format!("_parallel{}", core_iter(&self.steps()).unwrap().len());
+        self.add_step("parallel", &name, CoreValue::Null, options)
+    }
+    pub fn merge(self, name: &str, combine: impl Fn(Value) -> Value + 'static) -> Self {
+        self.add_step(
+            "parallelMerge",
+            name,
+            flow_callback(move |s| combine(s["_parallelResults"].clone())),
+            CoreValue::new_map(),
+        )
+    }
+    pub fn node_extended(self, name: &str, base: &str, extensions: Value) -> AxResult<Self> {
+        let sig =
+            flow_extended_signature(&[CoreValue::from(base), core_value_from_json(&extensions)])?
+                .text();
+        Ok(self.execute(name, ax(&sig)?))
+    }
+    pub fn nx(self, name: &str, base: &str, extensions: Value) -> AxResult<Self> {
+        self.node_extended(name, base, extensions)
+    }
+
     pub fn owned_worker_factory(&self)->Option<Box<dyn FnOnce()->AxFlow+Send>> {
         if self.execution_context.is_some(){return None;}
         let state=owned_core_factory(&self.state)?;let hooks=self.runtime_hooks.clone();
@@ -7788,11 +8055,20 @@ impl AxFlow {
         options: impl Into<AxForwardOptions>,
     ) -> AxResult<Value> {
         session::with_control(options.into(), |options| {
+        let mut options=options;
+        if let Some(key) = FLOW_DECISION.lock().unwrap().clone() {
+            if options.is_null() {options=json!({});}
+            options["_ax_global_decision"]=json!(key);
+        }
+        let configured = core_value_to_json(&core_get(&self.state, &CoreValue::from("options"), CoreValue::Null));
+        let id = core_get(&self.state, &CoreValue::from("program_id"), CoreValue::from("root.flow")).text();
+        check_program_execution("flow", client, &configured, &options, &id, false)?;
         // As in TS, the flow reads its cache before its span and metrics: a
         // stored output comes back without running a node, and records
         // neither. The flow op gets the lookup as its _ax_flow_cache_lookup
         // option, so it only stores.
         let values = core_value_from_json(&input);
+        options["_ax_flow_client"] = json!(client.flow_cache_identity());
         let lookup = _flow_cache_lookup_impl(&[self.state.clone(), values.clone(), core_value_from_json(&options)])?;
         if core_truthy(&core_get(&lookup, &CoreValue::from("hit"), CoreValue::Null)) {
             return Ok(core_value_to_json(&core_get(&lookup, &CoreValue::from("value"), CoreValue::Null)));
@@ -7812,9 +8088,9 @@ impl AxFlow {
             if method=="owned_worker" {return Ok(publish_owned_client_factory(client.owned_worker_factory()));}
             if method.starts_with("route_") {return session::dispatch_run_route(client,method,request,options);}
             if method == "transcribe" {
-                client.transcribe(request)
+                client.transcribe_with_options(request, options)
             } else if method == "speak" {
-                client.speak(request)
+                client.speak_with_options(request, options)
             } else if method == "features" {
                 Ok(client.get_features(request.as_str()))
             } else if method == "open_session" {
@@ -7969,9 +8245,9 @@ impl AxFlow {
             if method=="owned_worker" {return Ok(publish_owned_client_factory(client.owned_worker_factory()));}
             if method.starts_with("route_") {return session::dispatch_run_route(client,method,request,options);}
             if method == "transcribe" {
-                client.transcribe(request)
+                client.transcribe_with_options(request, options)
             } else if method == "speak" {
-                client.speak(request)
+                client.speak_with_options(request, options)
             } else if method == "features" {
                 Ok(client.get_features(request.as_str()))
             } else if method == "open_session" {
@@ -10451,6 +10727,8 @@ impl AxAIClient for AxBalancer {
     fn embed(&mut self,request:Value)->AxResult<Value>{AxBalancer::embed(self,request)}
     fn transcribe(&mut self,request:Value)->AxResult<Value>{AxBalancer::transcribe(self,request)}
     fn speak(&mut self,request:Value)->AxResult<Value>{AxBalancer::speak(self,request)}
+    fn speak_with_options(&mut self,request:Value,options:Value)->AxResult<Value>{self.current_service()?.speak_with_options(request,options)}
+    fn transcribe_with_options(&mut self,request:Value,options:Value)->AxResult<Value>{self.current_service()?.transcribe_with_options(request,options)}
     fn open_chat_session(&mut self,request:Value,options:Value)->AxResult<Option<Box<dyn AxChatSession>>>{
         let route=self.pin_chat_run(&request,&options)?.ok_or_else(||AxError::runtime("No service selected"))?;
         self.pinned_chat_run_client(&route)?.open_chat_session(request,options)
@@ -10594,7 +10872,7 @@ impl AxBalancer {
     /// [`chat`](Self::chat) with per-call options, passed to the chosen service
     /// (for example `useExpensiveModel` for a model marked expensive).
     pub fn chat_with_options(&mut self, request: Value, options: Value) -> AxResult<Value> {
-        if self.adaptive.is_none(){let candidates=self.candidate_indices(&request)?;for index in candidates.iter().copied(){self.current=index;let id=self.services[index].get_id();while self.failure_count(&id)<self.max_retries{match self.services[index].chat_with_options(request.clone(),options.clone()){Ok(response)=>{self.clear_failure(&id);return Ok(response)},Err(error)if is_retryable_ai_error(&error)=>{self.record_failure(&id)},Err(error)=>return Err(error)}}}return Err(AxError::runtime(format!("All candidate services exhausted (tried {} service(s))",candidates.len())))}let ranked=self.rank(&request)?;let mut last=None;for(attempt,candidate)in ranked.iter().enumerate(){self.current=candidate.index;let mut selected=Self::event_base("selected",&candidate.stats_key);selected.insert("routeKey".into(),json!(candidate.route_key));selected.insert("serviceName".into(),json!(self.services[candidate.index].get_name()));selected.insert("attempt".into(),json!(attempt+1));self.emit(Value::Object(selected));let started=Instant::now();match self.services[candidate.index].chat_with_options(request.clone(),options.clone()){Ok(response)=>{self.observe(candidate,AxBalancerStatsObservation{outcome:"success".into(),latency_ms:Some(started.elapsed().as_secs_f64()*1000.0)},false,None,None);return Ok(response)},Err(error)if is_retryable_ai_error(&error)=>{let reason=adaptive_failure_reason(&error);self.observe(candidate,AxBalancerStatsObservation{outcome:"failure".into(),latency_ms:None},false,Some(reason),error.status);let mut fallback=Self::event_base("fallback",&candidate.stats_key);fallback.insert("fromRouteKey".into(),json!(candidate.route_key));fallback.insert("toRouteKey".into(),ranked.get(attempt+1).map(|value|json!(value.route_key)).unwrap_or(Value::Null));fallback.insert("reason".into(),json!(reason));fallback.insert("status".into(),json!(error.status));self.emit(Value::Object(fallback));last=Some(error)},Err(error)=>return Err(error)}}Err(last.unwrap_or_else(||AxError::runtime(format!("All candidate services exhausted (tried {} service(s))",ranked.len()))))
+        if self.adaptive.is_none(){let candidates=self.candidate_indices(&request)?;for index in candidates.iter().copied(){self.current=index;let id=self.services[index].get_id();if self.failure_count(&id)<self.max_retries{match self.services[index].chat_with_options(request.clone(),options.clone()){Ok(response)=>{self.clear_failure(&id);return Ok(response)},Err(error)if is_retryable_ai_error(&error)=>{self.record_failure(&id)},Err(error)=>return Err(error)}}}return Err(AxError::runtime(format!("All candidate services exhausted (tried {} service(s))",candidates.len())))}let ranked=self.rank(&request)?;let mut last=None;for(attempt,candidate)in ranked.iter().enumerate(){self.current=candidate.index;let mut selected=Self::event_base("selected",&candidate.stats_key);selected.insert("routeKey".into(),json!(candidate.route_key));selected.insert("serviceName".into(),json!(self.services[candidate.index].get_name()));selected.insert("attempt".into(),json!(attempt+1));self.emit(Value::Object(selected));let started=Instant::now();match self.services[candidate.index].chat_with_options(request.clone(),options.clone()){Ok(response)=>{self.observe(candidate,AxBalancerStatsObservation{outcome:"success".into(),latency_ms:Some(started.elapsed().as_secs_f64()*1000.0)},false,None,None);return Ok(response)},Err(error)if is_retryable_ai_error(&error)=>{let reason=adaptive_failure_reason(&error);self.observe(candidate,AxBalancerStatsObservation{outcome:"failure".into(),latency_ms:None},false,Some(reason),error.status);let mut fallback=Self::event_base("fallback",&candidate.stats_key);fallback.insert("fromRouteKey".into(),json!(candidate.route_key));fallback.insert("toRouteKey".into(),ranked.get(attempt+1).map(|value|json!(value.route_key)).unwrap_or(Value::Null));fallback.insert("reason".into(),json!(reason));fallback.insert("status".into(),json!(error.status));self.emit(Value::Object(fallback));last=Some(error)},Err(error)=>return Err(error)}}Err(last.unwrap_or_else(||AxError::runtime(format!("All candidate services exhausted (tried {} service(s))",ranked.len()))))
     }
 
     pub fn stream_iter(&mut self, request: Value) -> AxResult<AxChatStream> {
@@ -10610,7 +10888,7 @@ impl AxBalancer {
             for index in candidates.iter().copied() {
                 self.current = index;
                 let id = self.services[index].get_id();
-                while self.failure_count(&id) < self.max_retries {
+                if self.failure_count(&id) < self.max_retries {
                     match self.services[index].stream_iter_with_options(request.clone(), options.clone()) {
                         Ok(stream) => { self.clear_failure(&id); return Ok(stream); }
                         Err(error) if is_retryable_ai_error(&error) => {
@@ -10700,6 +10978,17 @@ impl AxAIClient for MultiServiceRouter {
     }
 
     fn get_features(&self,model:Option<&str>)->Value {MultiServiceRouter::get_features(self,model)}
+    fn observe_chat_session_response(&mut self, _response: &Value, _options: &Value) {
+        // Each routed native session emits its own attributed usage.
+    }
+    fn transcribe_with_options(&mut self, request: Value, options: Value) -> AxResult<Value> {
+        let key = self.service_key(&request)?;
+        self.services.get_mut(&key).unwrap().transcribe_with_options(request, options)
+    }
+    fn speak_with_options(&mut self, request: Value, options: Value) -> AxResult<Value> {
+        let key = self.service_key(&request)?;
+        self.services.get_mut(&key).unwrap().speak_with_options(request, options)
+    }
     fn chat(&mut self,request:Value)->AxResult<Value> {self.chat_with_options(request,Value::Null)}
     fn chat_with_options(&mut self,request:Value,options:Value)->AxResult<Value> {
         let key=self.service_key(&request)?;
@@ -10958,6 +11247,8 @@ impl AxAIClient for ProviderRouter {
     fn embed(&mut self,request:Value)->AxResult<Value>{ProviderRouter::embed(self,request)}
     fn transcribe(&mut self,request:Value)->AxResult<Value>{ProviderRouter::transcribe(self,request)}
     fn speak(&mut self,request:Value)->AxResult<Value>{ProviderRouter::speak(self,request)}
+    fn speak_with_options(&mut self,request:Value,options:Value)->AxResult<Value>{self.provider_for(&request)?.speak_with_options(request,options)}
+    fn transcribe_with_options(&mut self,request:Value,options:Value)->AxResult<Value>{self.provider_for(&request)?.transcribe_with_options(request,options)}
     fn pin_chat_run(&mut self,request:&Value,_options:&Value)->AxResult<Option<String>>{self.provider_key(request).map(Some)}
     fn pinned_chat_run_client(&mut self,route:&str)->AxResult<&mut dyn AxAIClient>{match self.providers.get_mut(route){Some(provider)=>Ok(provider),None=>Err(AxError::validation("Invalid run route"))}}
     fn preprocess_pinned_chat_run(&self,route:&str,request:Value)->AxResult<Value>{self.preprocess_request(route,&request)}
@@ -11765,6 +12056,7 @@ fn run_conformance_fixture_kind(fixture: Value) -> AxResult<()> {
         "ai_stream" => run_ai_stream_fixture(&fixture)?,
         "ai_cancellation" => run_ai_cancellation_fixture(&fixture)?,
         "ai_embed" => run_ai_embed_fixture(&fixture)?,
+        "ai_before_execution" => run_ai_before_execution_fixture(&fixture)?,
         "ai_usage_observer" => run_ai_usage_observer_fixture(&fixture)?,
         "ai_runtime_hooks" => run_ai_runtime_hooks_fixture(&fixture)?,
         "ai_verbose" => run_ai_verbose_fixture(&fixture)?,
@@ -11835,6 +12127,22 @@ fn run_event_fixture(fixture:&Value)->AxResult<()>{
     let operation=fixture.get("operation").and_then(Value::as_str).unwrap_or_default();
     let call=|result:Result<CoreValue,AxError>,expected:&Value,label:&str|->AxResult<()>{let actual=core_value_to_json(&result?);if &actual!=expected{return Err(AxError::new("fixture",format!("{label} mismatch: expected {expected}, got {actual}")));}Ok(())};
     match operation {
+        "identity_validation"=>{
+            for case in fixture["cases"].as_array().ok_or_else(||AxError::new("fixture","missing identity cases"))? {
+                let event=&case["event"];
+                let result=event_route_commands(&[core_value_from_json(event),core_value_from_json(&json!([])),core_value_from_json(&json!("anonymous")),core_value_from_json(&json!("untrusted"))]);
+                let error=result.err().map(|e|json!(e.message)).unwrap_or(Value::Null);
+                if error!=case["expected_error"] {return Err(AxError::new("fixture",format!("event identity validation: expected {}, got {error}",case["expected_error"])))}
+                if let (Some(id),Some(source),Some(event_type))=(event["id"].as_str(),event["source"].as_str(),event["type"].as_str()) {
+                    let envelope=AxEventEnvelope{specversion:"1.0".into(),id:id.into(),source:source.into(),r#type:event_type.into(),subject:None,data:Value::Null,extensions:Map::new(),correlation:vec![]};
+                    let mut runtime=AxEventRuntime::new(vec![],json!({}))?;runtime.start()?;
+                    let error=runtime.publish(envelope,"anonymous","untrusted").err().map(|e|json!(e.message)).unwrap_or(Value::Null);
+                    if error!=case["expected_error"] {return Err(AxError::new("fixture",format!("native event identity validation: expected {}, got {error}",case["expected_error"])))}
+                    runtime.close()?;
+                }
+            }
+            Ok(())
+        },
         "routing"=>call(event_route_commands(&[core_value_from_json(&fixture["event"]),core_value_from_json(&fixture["routes"]),core_value_from_json(&fixture["identity_scope"]),core_value_from_json(&fixture["trust"])]),&fixture["expected"],"event routing"),
         "retry"=>{for case in fixture["cases"].as_array().cloned().unwrap_or_default(){call(event_retry_transition(&[core_value_from_json(&case["invocation_started"]),core_value_from_json(&case["retry_safety"]),core_value_from_json(&case["attempt"]),core_value_from_json(&case["max_attempts"])]),&case["expected"],"event retry")?;}Ok(())},
         "continuation"=>{let actual=core_value_to_json(&event_continuation_match(&[core_value_from_json(&fixture["continuations"]),core_value_from_json(&fixture["identity_scope"]),core_value_from_json(&fixture["correlation"]["kind"]),core_value_from_json(&fixture["correlation"]["value"]),core_value_from_json(&fixture["now"])])?);if actual.get("id")!=fixture.get("expected_id"){return Err(AxError::new("fixture","event continuation mismatch"));}Ok(())},
@@ -11859,9 +12167,36 @@ fn run_event_fixture(fixture:&Value)->AxResult<()>{
             let mut retry_target=AxEventTarget::new("retry-target",move|_,_|{let mut calls=retry_state.lock().unwrap();*calls+=1;if *calls==1{return Err(AxError::new("fixture","retry once"))}Ok(json!({"attempt":*calls}))});retry_target.retry_safety="idempotent".into();
             let retry_clock=std::sync::Arc::new(AxManualEventClock::new(1_000));let mut retry_runtime=AxEventRuntime::new(vec![AxEventRoute{id:"retry-route".into(),action:"wake".into(),r#match:json!({"types":["event.retry"]}),target_id:Some("retry-target".into()),require_authenticated:false,ordering:"strict".into(),debounce_ms:0,instance_key:None}],json!({}))?;retry_runtime.set_clock(retry_clock.clone());retry_runtime.register_target(retry_target);retry_runtime.start()?;retry_runtime.publish(make_event("retry-1","event.retry",json!({}),vec![]),"anonymous","untrusted")?;let retry_run=retry_runtime.get_run("run:retry-route:retry-1:1").unwrap();if retry_run.attempt!=1||retry_run.status!="queued"||retry_runtime.next_due_at()!=Some(2_000){return Err(AxError::new("fixture","event delayed retry mismatch"))}retry_clock.advance(1_000);retry_runtime.run_due();let retry_run=retry_runtime.get_run("run:retry-route:retry-1:1").unwrap();if retry_run.attempt!=2||retry_run.status!="succeeded"{return Err(AxError::new("fixture","event retry dispatch mismatch"))}
 
-            let strict_calls=std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));let strict_state=strict_calls.clone();let mut strict_target=AxEventTarget::new("strict-target",move|value,_|{let name=value["name"].as_str().unwrap_or_default().to_string();let mut calls=strict_state.lock().unwrap();calls.push(name.clone());if name=="first"&&calls.len()==1{return Err(AxError::new("fixture","retry first"))}Ok(value)});strict_target.retry_safety="idempotent".into();let strict_clock=std::sync::Arc::new(AxManualEventClock::new(1_000));let mut strict_runtime=AxEventRuntime::new(vec![AxEventRoute{id:"strict-route".into(),action:"wake".into(),r#match:json!({"types":["event.strict"]}),target_id:Some("strict-target".into()),require_authenticated:false,ordering:"strict".into(),debounce_ms:0,instance_key:None}],json!({}))?;strict_runtime.set_clock(strict_clock.clone());strict_runtime.register_target(strict_target);strict_runtime.start()?;strict_runtime.publish(make_event("strict-1","event.strict",json!({"name":"first"}),vec![]),"anonymous","untrusted")?;strict_runtime.publish(make_event("strict-2","event.strict",json!({"name":"second"}),vec![]),"anonymous","untrusted")?;if *strict_calls.lock().unwrap()!=vec!["first".to_string()]{return Err(AxError::new("fixture","event strict ordering while retry waits mismatch"))}strict_clock.advance(1_000);strict_runtime.run_due();if *strict_calls.lock().unwrap()!=vec!["first".to_string(),"first".to_string(),"second".to_string()]{return Err(AxError::new("fixture","event strict retry release ordering mismatch"))}
+            let strict_calls=std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));let strict_state=strict_calls.clone();let mut strict_target=AxEventTarget::new("strict-target",move|value,_|{let name=value["name"].as_str().unwrap_or_default().to_string();let mut calls=strict_state.lock().unwrap();calls.push(name.clone());if name=="first"&&calls.len()==1{return Err(AxError::new("fixture","retry first"))}Ok(value)});strict_target.retry_safety="idempotent".into();let strict_clock=std::sync::Arc::new(AxManualEventClock::new(1_000));let mut strict_runtime=AxEventRuntime::new(vec![AxEventRoute{id:"strict-route".into(),action:"wake".into(),r#match:json!({"types":["event.strict"]}),target_id:Some("strict-target".into()),require_authenticated:false,ordering:"strict".into(),debounce_ms:0,instance_key:None}],json!({"coalesceLatestRoutes":["strict-route"]}))?;strict_runtime.set_clock(strict_clock.clone());strict_runtime.register_target(strict_target);strict_runtime.start()?;strict_runtime.publish(make_event("strict-1","event.strict",json!({"name":"first"}),vec![]),"anonymous","untrusted")?;strict_runtime.publish(make_event("strict-2","event.strict",json!({"name":"second"}),vec![]),"anonymous","untrusted")?;if *strict_calls.lock().unwrap()!=vec!["first".to_string()]{return Err(AxError::new("fixture","event strict ordering while retry waits mismatch"))}expect_json_equal("event strict retry deadline", &json!(strict_runtime.next_due_at()), &json!(2000))?;strict_clock.advance(1_000);strict_runtime.run_due();if *strict_calls.lock().unwrap()!=vec!["first".to_string(),"first".to_string(),"second".to_string()]{return Err(AxError::new("fixture","event strict retry release ordering mismatch"))}
 
-            let debounce_clock=std::sync::Arc::new(AxManualEventClock::new(2_000));let debounce_values=std::sync::Arc::new(std::sync::Mutex::new(Vec::<Value>::new()));let debounce_state=debounce_values.clone();let debounce_target=AxEventTarget::new("debounce-target",move|value,_|{debounce_state.lock().unwrap().push(value.clone());Ok(value)});let mut debounce_runtime=AxEventRuntime::new(vec![AxEventRoute{id:"debounce-route".into(),action:"wake".into(),r#match:json!({"types":["event.debounce"]}),target_id:Some("debounce-target".into()),require_authenticated:false,ordering:"strict".into(),debounce_ms:250,instance_key:None}],json!({}))?;debounce_runtime.set_clock(debounce_clock.clone());debounce_runtime.register_target(debounce_target);debounce_runtime.start()?;debounce_runtime.publish(make_event("debounce-1","event.debounce",json!({"revision":1}),vec![]),"anonymous","untrusted")?;debounce_runtime.publish(make_event("debounce-2","event.debounce",json!({"revision":2}),vec![]),"anonymous","untrusted")?;if !debounce_values.lock().unwrap().is_empty()||debounce_runtime.next_due_at()!=Some(2_250){return Err(AxError::new("fixture","event debounce scheduling mismatch"))}debounce_clock.advance(250);debounce_runtime.run_due();if *debounce_values.lock().unwrap()!=vec![json!({"revision":2})]{return Err(AxError::new("fixture","event latest-value coalescing mismatch"))}
+            let debounce_clock=std::sync::Arc::new(AxManualEventClock::new(2_000));let debounce_values=std::sync::Arc::new(std::sync::Mutex::new(Vec::<Value>::new()));let debounce_state=debounce_values.clone();let debounce_target=AxEventTarget::new("debounce-target",move|value,_|{debounce_state.lock().unwrap().push(value.clone());Ok(value)});let mut debounce_runtime=AxEventRuntime::new(vec![AxEventRoute{id:"debounce-route".into(),action:"wake".into(),r#match:json!({"types":["event.debounce"]}),target_id:Some("debounce-target".into()),require_authenticated:false,ordering:"strict".into(),debounce_ms:250,instance_key:None}],json!({"coalesceLatestRoutes":["debounce-route"]}))?;debounce_runtime.set_clock(debounce_clock.clone());debounce_runtime.register_target(debounce_target);debounce_runtime.start()?;debounce_runtime.publish(make_event("debounce-1","event.debounce",json!({"revision":1}),vec![]),"anonymous","untrusted")?;debounce_runtime.publish(make_event("debounce-2","event.debounce",json!({"revision":2}),vec![]),"anonymous","untrusted")?;debounce_runtime.publish(make_event("debounce-2","event.debounce",json!({"revision":3}),vec![]),"anonymous","untrusted")?;if !debounce_values.lock().unwrap().is_empty()||debounce_runtime.next_due_at()!=Some(2_250){return Err(AxError::new("fixture","event debounce scheduling mismatch"))}debounce_clock.advance(250);debounce_runtime.run_due();if *debounce_values.lock().unwrap()!=vec![json!({"revision":2})]{return Err(AxError::new("fixture","event latest-value coalescing mismatch"))}
+            debounce_runtime.publish(make_event("due","event.debounce",json!({"revision":4}),vec![]),"anonymous","untrusted")?;
+            debounce_clock.advance(250);
+            debounce_runtime.publish(make_event("new","event.debounce",json!({"revision":5}),vec![]),"anonymous","untrusted")?;
+            expect_json_equal("event deadline closes replacement window", &json!(debounce_values.lock().unwrap().len()), &json!(2))?;
+            debounce_clock.advance(250);
+            debounce_runtime.run_due();
+            expect_json_equal("event delivery after boundary", &json!(*debounce_values.lock().unwrap()), &json!([{"revision":2},{"revision":4},{"revision":5}]))?;
+            let mut delayed = AxEventRuntime::new(vec![AxEventRoute {
+                id: "delay".into(), action: "observe".into(), r#match: json!({}), target_id: None,
+                require_authenticated: false, ordering: "strict".into(), debounce_ms: 100, instance_key: None
+            }], json!({}))?;
+            delayed.set_clock(debounce_clock.clone());
+            delayed.start()?;
+            let mut original = make_event("same","event.delay",json!({}),vec![]);
+            delayed.publish(original.clone(),"anonymous","untrusted")?;
+            debounce_clock.advance(50);
+            if !delayed.publish(original.clone(),"anonymous","untrusted")?.duplicate {
+                return Err(AxError::new("fixture","missing event duplicate receipt"));
+            }
+            delayed.publish(make_event("distinct","event.delay",json!({}),vec![]),"anonymous","untrusted")?;
+            delayed.publish(original.clone(),"other","untrusted")?;
+            original.source = "test://other".into();
+            delayed.publish(original,"anonymous","untrusted")?;
+            debounce_clock.advance(50);
+            expect_json_equal("event original deadline", &json!(delayed.run_due()), &json!(1))?;
+            debounce_clock.advance(50);
+            expect_json_equal("event delay and identity isolation", &json!(delayed.run_due()), &json!(3))?;
 
             let capacity_target=AxEventTarget::new("capacity-target",|value,_|Ok(value));let mut capacity_runtime=AxEventRuntime::new(vec![AxEventRoute{id:"capacity-route".into(),action:"wake".into(),r#match:json!({"types":["event.capacity"]}),target_id:Some("capacity-target".into()),require_authenticated:false,ordering:"strict".into(),debounce_ms:0,instance_key:None}],json!({"maxEnvelopeBytes":16}))?;capacity_runtime.register_target(capacity_target);capacity_runtime.start()?;if capacity_runtime.publish(make_event("capacity-1","event.capacity",json!({"payload":"too-large"}),vec![]),"anonymous","untrusted").is_ok(){return Err(AxError::new("fixture","event envelope backpressure mismatch"))}
 
@@ -12666,10 +13001,26 @@ fn run_flow_mermaid_fixture(fixture: &Value) -> AxResult<()> {
     }
     let document = fixture.get("document").and_then(Value::as_str).unwrap_or("");
     let first = flow_with_bindings(document, bindings.clone());
+    if let Some(dir) = fixture.get("expected_direction") {
+        let ast = core_value_to_json(&_flow_mermaid_parse(&[CoreValue::from(document)])?);
+        expect_json_equal("flow mermaid direction", &ast["direction"], dir)?;
+    }
     let expected = fixture.get("expected_rerendered").or_else(|| fixture.get("expected_rendered")).unwrap_or(&Value::Null);
-    expect_json_equal("flow mermaid render", &Value::String(first.to_string()), expected)?;
+    expect_json_equal("flow mermaid render", &Value::String(first.to_string()), &fixture["expected_rendered"])?;
     let second = flow_with_bindings(&first.to_string(), bindings);
-    expect_json_equal("flow mermaid canonical roundtrip", &Value::String(second.to_string()), expected)
+    expect_json_equal("flow mermaid canonical roundtrip", &Value::String(second.to_string()), expected)?;
+    if operation == "forward" {
+        let responses = fixture.get("responses").and_then(Value::as_array).cloned().unwrap_or_default();
+        let mut client = FixtureClient::scripted(responses, router_default_features());
+        let mut runnable = first;
+        let input = fixture.get("input").cloned().unwrap_or_else(|| json!({}));
+        let output = runnable.forward(&mut client, input)?;
+        expect_json_equal("flow mermaid forward output", &output, fixture.get("expected_output").unwrap_or(&Value::Null))?;
+        if let Some(expected) = fixture.get("expected_request_count") {
+            expect_json_equal("flow mermaid request count", &json!(client.requests.len()), expected)?;
+        }
+    }
+    Ok(())
 }
 
 fn run_optimize_fixture(fixture: &Value) -> AxResult<()> {
@@ -12691,7 +13042,7 @@ fn run_optimize_fixture(fixture: &Value) -> AxResult<()> {
 }
 
 fn run_program_contract_fixture(fixture: &Value) -> AxResult<()> {
-    let components = conformance_optimizable_components(fixture);
+    let components = conformance_optimizable_components(fixture)?;
     if let Some(expected) = fixture.get("expected_component_ids") {
         expect_json_equal("program component ids", &component_ids(&components), expected)?;
     }
@@ -14549,6 +14900,10 @@ fn run_agent_forward_contract_fixture(fixture: &Value) -> AxResult<()> {
                             expected_clarification,
                         )?;
                     }
+                    if let Some(expected_state) = fixture.get("expected_clarification_state") {
+                        let detail = core_agent_clarification_detail(&error).unwrap_or_else(|| json!({}));
+                        expect_json_subset("clarification state", &detail["state"], expected_state)?;
+                    }
                     assert_run_projections(&mut agent, &client)?;
                     return assert_agent_trace(&mut agent, fixture);
                 }
@@ -16058,9 +16413,9 @@ fn conformance_flow_result(fixture: &Value) -> AxResult<Value> {
             if method=="owned_worker" {return Ok(publish_owned_client_factory(client.owned_worker_factory()));}
             if method.starts_with("route_") {return session::dispatch_run_route(&mut client,method,request,options);}
             if method == "transcribe" {
-                client.transcribe(request)
+                client.transcribe_with_options(request, options)
             } else if method == "speak" {
-                client.speak(request)
+                client.speak_with_options(request, options)
             } else if method == "features" {
                 Ok(client.get_features(request.as_str()))
             } else if method == "open_session" {
@@ -16139,7 +16494,7 @@ fn conformance_build_flow_step(step: &Value, fixture: &Value) -> AxResult<CoreVa
         options = json!({});
     }
     match kind {
-        "branch" | "while" | "feedback" => {
+        "branch" | "while" | "feedback" | "parallel" => {
             let options_core = core_value_from_json(&options);
             if let Some(predicate) = step.get("predicate") {
                 core_set(
@@ -16196,7 +16551,7 @@ fn conformance_build_flow_step(step: &Value, fixture: &Value) -> AxResult<CoreVa
                 core_value_from_json(&options),
             ])
         }
-        "parallel" | "parallelMerge" => _flow_step(&[
+        "parallelMerge" => _flow_step(&[
             CoreValue::from(kind),
             CoreValue::from(name),
             CoreValue::Null,
@@ -16210,6 +16565,11 @@ fn conformance_build_flow_step(step: &Value, fixture: &Value) -> AxResult<CoreVa
                 .or_else(|| fixture.get("signature"))
                 .and_then(Value::as_str)
                 .unwrap_or("question:string -> answer:string");
+            let extended;
+            let signature = if let Some(ext) = step.get("extensions") {
+                extended = flow_extended_signature(&[CoreValue::from(signature), core_value_from_json(ext)])?.text();
+                extended.as_str()
+            } else { signature };
             let mut step_options = step
                 .get("forward_options")
                 .cloned()
@@ -16341,7 +16701,7 @@ fn run_optimize_fixture_inner(fixture: &Value) -> AxResult<()> {
             )?;
         }
         "components" => {
-            let components = conformance_optimizable_components(fixture);
+            let components = conformance_optimizable_components(fixture)?;
             if let Some(expected) = fixture.get("expected_component_ids") {
                 expect_json_equal("component ids", &component_ids(&components), expected)?;
             }
@@ -16350,7 +16710,7 @@ fn run_optimize_fixture_inner(fixture: &Value) -> AxResult<()> {
             }
         }
         "filter" => {
-            let components = conformance_optimizable_components(fixture);
+            let components = conformance_optimizable_components(fixture)?;
             let target = fixture.get("target").and_then(Value::as_str).unwrap_or("all");
             let filtered = filter_optimization_components(components, target);
             expect_json_equal(
@@ -16360,7 +16720,7 @@ fn run_optimize_fixture_inner(fixture: &Value) -> AxResult<()> {
             )?;
         }
         "apply" => {
-            let mut components = conformance_optimizable_components(fixture);
+            let mut components = conformance_optimizable_components(fixture)?;
             let before = components.clone();
             let component_map = fixture.get("component_map").cloned().unwrap_or_else(|| json!({}));
             validate_component_map(&component_map, &components)?;
@@ -16377,7 +16737,7 @@ fn run_optimize_fixture_inner(fixture: &Value) -> AxResult<()> {
             }
         }
         "artifact" => {
-            let components = conformance_optimizable_components(fixture);
+            let components = conformance_optimizable_components(fixture)?;
             let artifact = optimized_artifact_from_fixture(fixture, &components, "fixture")?;
             if let Some(expected) = fixture.get("expected_artifact_subset") {
                 expect_json_subset("optimized artifact", &artifact, expected)?;
@@ -16485,11 +16845,7 @@ fn run_optimize_fixture_inner(fixture: &Value) -> AxResult<()> {
             }
         }
         "evidence" => {
-            let components = fixture
-                .get("components")
-                .and_then(Value::as_array)
-                .cloned()
-                .unwrap_or_else(|| conformance_optimizable_components(fixture));
+            let components = conformance_optimizable_components(fixture)?;
             let evidence = build_optimizer_evidence_batch(
                 fixture.get("eval_result").unwrap_or(&json!({})),
                 &components,
@@ -16517,7 +16873,7 @@ fn run_optimize_fixture_inner(fixture: &Value) -> AxResult<()> {
             }
         }
         "engine" => {
-            let mut components = conformance_optimizable_components(fixture);
+            let mut components = conformance_optimizable_components(fixture)?;
             let request = optimizer_engine_request(fixture, &components);
             let artifact = optimizer_engine_artifact(fixture, &components)?;
             if fixture
@@ -16900,14 +17256,19 @@ fn exercise_optimizer_wrapper_paths(_fixture: &Value) -> AxResult<()> {
     Ok(())
 }
 
-fn conformance_optimizable_components(fixture: &Value) -> Vec<Value> {
+fn conformance_optimizable_components(fixture: &Value) -> AxResult<Vec<Value>> {
     if let Some(components) = fixture.get("components").and_then(Value::as_array) {
-        return components.clone();
+        return Ok(components.clone());
     }
     match fixture.get("program").and_then(Value::as_str).unwrap_or("agent") {
-        "axgen" => axgen_components_from_fixture(fixture),
-        "flow" => flow_components_from_fixture(fixture),
-        _ => agent_components_from_fixture(fixture),
+        "axgen" => Ok(axgen_components_from_fixture(fixture)),
+        "flow" => Ok(flow_components_from_fixture(fixture)),
+        _ => {
+            let signature = fixture.get("signature").and_then(Value::as_str)
+                .unwrap_or("question:string -> answer:string");
+            let options = fixture.get("options").cloned().unwrap_or_else(|| json!({}));
+            agent_with_options(signature, options)?.get_optimizable_components()
+        }
     }
 }
 
@@ -16958,15 +17319,6 @@ fn axgen_components_from_fixture(fixture: &Value) -> Vec<Value> {
         }));
     }
     components
-}
-
-fn agent_components_from_fixture(_fixture: &Value) -> Vec<Value> {
-    vec![
-        json!({"id": "task.root.responder::instruction", "kind": "instruction", "owner": "task.root.responder", "current": ""}),
-        json!({"id": "root::instruction", "kind": "instruction", "owner": "root", "current": ""}),
-        json!({"id": "root.agent.runtime", "kind": "runtime-policy", "owner": "root.agent", "current": {"language": "JavaScript"}}),
-        json!({"id": "root.agent.policy", "kind": "agent-policy", "owner": "root.agent", "current": {"version": "agent-runtime-decision-v1"}}),
-    ]
 }
 
 fn flow_components_from_fixture(fixture: &Value) -> Vec<Value> {
@@ -17566,11 +17918,7 @@ struct ConformanceGEPAResult {
 }
 
 fn conformance_gepa_result(fixture: &Value) -> AxResult<ConformanceGEPAResult> {
-    let components = fixture
-        .get("components")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_else(|| conformance_optimizable_components(fixture));
+    let components = conformance_optimizable_components(fixture)?;
     let request = json!({
         "contractVersion": "axir-optimize-contract-v1",
         "programKind": normalized_program_kind(fixture),
@@ -18785,7 +19133,11 @@ fn run_flow_cache_sequence_fixture(fixture: &Value) -> AxResult<()> {
     let caching_function = fixture_caching_function(fixture, &reads, &writes);
     let cache_in = fixture.get("cache_in").and_then(Value::as_str).unwrap_or("call");
     let mut program = AxFlow { state: conformance_build_flow_state(fixture)?, execution_context: None, runtime_hooks: AxRuntimeHooks::default() };
-    let mut client = FixtureClient::scripted(
+    let mut alternate = FixtureClient::scripted(
+        fixture.get("alternate_responses").and_then(Value::as_array).cloned().unwrap_or_default(),
+        fixture.get("features").cloned().unwrap_or_else(router_default_features),
+    );
+    let mut primary = FixtureClient::scripted(
         fixture.get("responses").and_then(Value::as_array).cloned().unwrap_or_default(),
         fixture.get("features").cloned().unwrap_or_else(router_default_features),
     );
@@ -18795,8 +19147,12 @@ fn run_flow_cache_sequence_fixture(fixture: &Value) -> AxResult<()> {
         set_caching_function(Some(caching_function.clone()));
     }
     for call in fixture.get("calls").and_then(Value::as_array).into_iter().flatten() {
+        let client = if call["alternate"] == true { &mut alternate } else { &mut primary };
         let before = client.requests.len();
-        let mut options = AxForwardOptions::from(json!({}));
+        let mut options = AxForwardOptions::from(match call.get("model") {
+            Some(model) => json!({"model": model}),
+            None => json!({}),
+        });
         if call.get("control").and_then(Value::as_bool).unwrap_or(false) {
             options = options.with_control(run_control());
         }
@@ -18810,8 +19166,8 @@ fn run_flow_cache_sequence_fixture(fixture: &Value) -> AxResult<()> {
         let call_function = (cache_in == "call").then(|| caching_function.clone());
         if call.get("kind").and_then(Value::as_str) == Some("streaming_forward") {
             let result = match call_function {
-                Some(call_function) => program.streaming_forward_with_caching_function(&mut client, input, options, call_function),
-                None => program.streaming_forward(&mut client, input, options),
+                Some(call_function) => program.streaming_forward_with_caching_function(client, input, options, call_function),
+                None => program.streaming_forward(client, input, options),
             };
             let (output, deltas) = match result {
                 Ok(deltas) => (
@@ -18823,8 +19179,8 @@ fn run_flow_cache_sequence_fixture(fixture: &Value) -> AxResult<()> {
             calls.record(output, deltas, client.requests.len() - before);
         } else {
             let result = match call_function {
-                Some(call_function) => program.forward_with_caching_function(&mut client, input, options, call_function),
-                None => program.forward_with_options(&mut client, input, options),
+                Some(call_function) => program.forward_with_caching_function(client, input, options, call_function),
+                None => program.forward_with_options(client, input, options),
             };
             calls.record(result, Value::Null, client.requests.len() - before);
         }
@@ -18832,7 +19188,7 @@ fn run_flow_cache_sequence_fixture(fixture: &Value) -> AxResult<()> {
     set_caching_function(previous_global);
     let reads = reads.lock().unwrap().len();
     let writes = writes.lock().unwrap().clone();
-    expect_cache_sequence(fixture, "flow cache sequence", calls, client.requests.len(), reads, writes)
+    expect_cache_sequence(fixture, "flow cache sequence", calls, primary.requests.len() + alternate.requests.len(), reads, writes)
 }
 
 fn run_simple_forward_fixture(fixture: &Value) -> AxResult<()> {
@@ -19320,6 +19676,74 @@ fn run_ai_embed_fixture(fixture: &Value) -> AxResult<()> {
     }
     expect_transport_request_subset(fixture, &requests, &credential_requests)?;
     Ok(())
+}
+
+fn run_ai_before_execution_fixture(fixture: &Value) -> AxResult<()> {
+    let (mut client, requests, _) = fixture_client(fixture)?;
+    let request = &fixture["request"];
+    let options = &fixture["call_options"];
+    let expected = &fixture["expected_event"];
+    let input = json!({"question": "Say hello."});
+    let spec = "question -> answer";
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let usage = Arc::new(Mutex::new(Vec::new()));
+    let phase = Arc::new(AtomicU64::new(0));
+    let callback_events = Arc::clone(&seen);
+    let callback_phase = Arc::clone(&phase);
+    let store_failure = fixture["callback_error"].as_str().unwrap_or_default().to_string();
+    let callback_failure = store_failure.clone();
+    set_before_execution(Some(Arc::new(move |event| {
+        callback_events.lock().unwrap().push(event.clone());
+        if event["operation"] == "embed" { return Err(AxError::runtime(callback_failure.clone())); }
+        let phase = callback_phase.load(Ordering::SeqCst);
+        Ok(phase == 2 || (phase == 1 && event["operation"] != "chat"))
+    })));
+    let usage_events = Arc::clone(&usage);
+    set_usage_observer(Some(Arc::new(move |event| usage_events.lock().unwrap().push(event))));
+    let result = (|| -> AxResult<()> {
+        let deny = |operation: &str, call: &mut dyn FnMut() -> AxResult<Value>| -> AxResult<()> {
+            let start = seen.lock().unwrap().len();
+            let error = call().err().ok_or_else(|| AxError::new("fixture", format!("{operation} ignored guard")))?;
+            if error.error_type.as_deref() != fixture["expected_denial"].as_str() || error.as_execution_denied_error().is_none() { return Err(error); }
+            if operation == "embed" && error.as_execution_denied_error().and_then(|error| error.cause.as_deref()).map(|cause| cause.message.as_str()) != Some(store_failure.as_str()) {
+                return Err(AxError::new("fixture", "lost callback error cause"));
+            }
+            expect_json_subset("guard metadata", &seen.lock().unwrap()[start], &json!({"operation":operation,"context":expected["context"]}))?;
+            if !requests.lock().unwrap().is_empty() { return Err(AxError::new("fixture", "denied call reached transport")); }
+            Ok(())
+        };
+        deny("chat", &mut || client.chat_with_options(request.clone(), options.clone()))?;
+        {
+            let seen = seen.lock().unwrap();
+            if !seen[0]["provider"].as_str().unwrap_or_default().eq_ignore_ascii_case(expected["provider"].as_str().unwrap_or_default()) { return Err(AxError::new("fixture", "incorrect provider in guard event")); }
+            expect_json_subset("direct guard event", &seen[0], &json!({"model":expected["model"],"streaming":false}))?;
+        }
+        deny("embed", &mut || client.embed_with_options(json!({"texts":["hello"]}), options.clone()))?;
+        deny("chat", &mut || client.stream_iter_with_options(request.clone(), options.clone()).map(|_| Value::Null))?;
+        expect_json_subset("streaming guard", seen.lock().unwrap().last().unwrap(), &json!({"streaming":true}))?;
+        deny("speak", &mut || client.speak_with_options(json!({"text":"hello"}), options.clone()))?;
+        deny("transcribe", &mut || client.transcribe_with_options(json!({}), options.clone()))?;
+        deny("gen", &mut || ax(spec)?.forward_with_options(&mut client,input.clone(),options.clone()))?;
+        deny("agent", &mut || agent(spec)?.forward_with_options(&mut client,input.clone(),options.clone()))?;
+        deny("flow", &mut || flow("root.flow").forward_with_options(&mut client,input.clone(),options.clone()))?;
+        phase.store(1, Ordering::SeqCst);
+        deny("flow", &mut || flow("root.flow").execute("qa", ax(spec)?).forward_with_options(&mut client, input.clone(), options.clone()))?;
+        {
+            let seen = seen.lock().unwrap();
+            let count = seen.len();
+            expect_json_subset("nested flow", &seen[count-3], &json!({"operation":"flow"}))?;
+            expect_json_subset("nested gen", &seen[count-2], &json!({"operation":"gen"}))?;
+            expect_json_subset("nested chat", &seen[count-1], &json!({"operation":"chat","executionPath":"root/qa","context":expected["context"]}))?;
+        }
+        phase.store(2, Ordering::SeqCst);
+        client.chat_with_options(request.clone(), options.clone())?;
+        let usage = usage.lock().unwrap();
+        if requests.lock().unwrap().len() != 1 || usage.len() != 1 { return Err(AxError::new("fixture", "allowed call or usage count differs")); }
+        expect_json_subset("allowed usage attribution", &usage[0], &json!({"context":expected["context"]}))
+    })();
+    set_before_execution(None);
+    set_usage_observer(None);
+    result
 }
 
 fn run_ai_usage_observer_fixture(fixture: &Value) -> AxResult<()> {
@@ -19820,6 +20244,12 @@ fn expect_transport_request_subset(
         expect_json_subset(&format!("transport request {index}"), actual, expected)?;
     }
     let expected = fixture.get("expected_transport_request");
+    for key in fixture.get("expected_transport_absent").and_then(Value::as_array).into_iter().flatten() {
+        let path = key.as_str().unwrap_or_default();
+        if requests.first().map_or(true, |r| json_path_exists(r, path)) {
+            return Err(AxError::new("fixture", format!("expected transport request without {path}")));
+        }
+    }
     let expected_absent = fixture.get("expected_transport_json_absent");
     let expected_wire = fixture
         .get("expected_transport_wire_json_contains")
@@ -20183,15 +20613,7 @@ fn json_contains(actual: &Value, expected: &Value) -> bool {
                 .map(|actual| json_contains(actual, value))
                 .unwrap_or(false)
         }),
-        (Value::Array(actual), Value::Array(expected)) => {
-            actual.len() >= expected.len()
-                && expected.iter().enumerate().all(|(index, value)| {
-                    actual
-                        .get(index)
-                        .map(|actual| json_contains(actual, value))
-                        .unwrap_or(false)
-                })
-        }
+        (Value::Array(_), Value::Array(_)) => wire_json_equal(actual, expected),
         (Value::Number(actual), Value::Number(expected)) => match (actual.as_f64(), expected.as_f64()) {
             (Some(actual), Some(expected)) => (actual - expected).abs() <= 1e-9,
             _ => actual == expected,
@@ -24330,7 +24752,9 @@ fn core_exception_message(args: &[CoreValue]) -> Result<CoreValue, AxError> {
 // original as its cause; Rust retains that cause through Error::source().
 #[allow(dead_code)]
 fn core_exception_generate(args: &[CoreValue]) -> Result<CoreValue, AxError> {
-    let error = AxGenerateError { message: core_arg(args, 1).text(), cause: Arc::new(core_as_error(&core_arg(args, 0))) };
+    let original = core_as_error(&core_arg(args, 0));
+    if original.error_type.as_deref() == Some("AxExecutionDeniedError") { return Ok(CoreValue::Error(Rc::new(original))); }
+    let error = AxGenerateError { message: core_arg(args, 1).text(), cause: Arc::new(original) };
     Ok(CoreValue::Error(Rc::new(error.into())))
 }
 
@@ -25530,6 +25954,7 @@ fn core_axgen_memory_add_function_result(args: &[CoreValue]) -> Result<CoreValue
     let result = core_arg(args, 2);
     let ok = core_arg(args, 3);
     let result_text = core_arg(args, 4);
+    let content = core_arg(args, 5);
     let memory = core_get(&gen, &CoreValue::from("memory"), CoreValue::Null);
     if let CoreValue::Host(host) = &memory {
         let payload = core_axgen_map_from(&[
@@ -25539,6 +25964,9 @@ fn core_axgen_memory_add_function_result(args: &[CoreValue]) -> Result<CoreValue
         ])?;
         if !result_text.is_null() {
             core_set(&payload, CoreValue::from("result_text"), result_text)?;
+        }
+        if !content.is_null() {
+            core_set(&payload, CoreValue::from("content"), content)?;
         }
         host.call_method("add_function_results", &[payload])?;
     }
@@ -26524,6 +26952,22 @@ fn core_program_components(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     }
 }
 
+fn core_flow_generator_options(args: &[CoreValue]) -> AxResult<CoreValue> {
+    if let CoreValue::Host(host) = core_arg(args, 0) {
+        if let Some(gen) = host.stage_gen_rc() {
+            let gen = gen.borrow();
+            if gen.tools.is_empty() && gen.execution_context.is_none() {
+                return Ok(if gen.options.is_object() {
+                    core_value_from_json(&gen.options)
+                } else {
+                    CoreValue::new_map()
+                });
+            }
+        }
+    }
+    Ok(CoreValue::Null)
+}
+
 // An AxGen's or AxAgent's signature text. Any other program (a nested flow, a
 // custom program) has none, and its undeclared step is a barrier.
 fn core_program_signature(args: &[CoreValue]) -> Result<CoreValue, AxError> {
@@ -27272,6 +27716,66 @@ fn core_agent_callable_invoke(args: &[CoreValue]) -> Result<CoreValue, AxError> 
     ])
 }
 
+fn core_agent_callable_invoke_group(args: &[CoreValue]) -> AxResult<CoreValue> {
+    let state = core_arg(args, 0);
+    let calls = core_iter(&core_arg(args, 1))?;
+    let options = core_arg(args, 2);
+    let control = session::current_control();
+    let cancellation = current_cancellation_token();
+    let deadline = core_value_to_json(&core_get(&options, &CoreValue::from("runtime_turn_deadline_ms"), CoreValue::Null))
+        .as_f64()
+        .map(|epoch| {
+            let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+            Instant::now() + Duration::from_millis((epoch - now.as_millis() as f64).max(0.0) as u64)
+        });
+    let context = AxToolContext { control, cancellation, deadline, ..Default::default() };
+    let classify = |error: AxError| {
+        match error.category.as_str() {
+            "abort" | "aborted" | "user_error" | "timeout" => Err(error),
+            _ => core_agent_map(&[("status", CoreValue::from("error")), ("error", CoreValue::from_string(error.message))]),
+        }
+    };
+    std::thread::scope(|scope| {
+        let mut workers = Vec::new();
+        let mut slots = Vec::new();
+        for request in calls {
+            if context.is_cancelled() {
+                return Err(AxError::new("aborted", "Runtime execution ended before tool dispatch"));
+            }
+            let qualified = core_get(&request, &CoreValue::from("qualified_name"), CoreValue::Null);
+            let implementation = _agent_callable_implementation(&[state.clone(), qualified])?;
+            if let CoreValue::Host(host) = implementation {
+                if let Some(tool) = host.native_tool() {
+                    let values = core_value_to_json(&core_get(&request, &CoreValue::from("args"), CoreValue::new_map()));
+                    let context = context.clone();
+                    let job = move || tool.call_with_context(values, context);
+                    let index = workers.len();
+                    workers.push(scope.spawn(job));
+                    slots.push((Some(index), None));
+                    continue;
+                }
+            }
+            let result = core_agent_callable_invoke(&[state.clone(), request, options.clone()]).or_else(&classify)?;
+            slots.push((None, Some(result)));
+        }
+        let mut completed = Vec::new();
+        for worker in workers {
+            let result = worker.join().unwrap_or_else(|_| Err(AxError::runtime("Agent tool panicked")));
+            completed.push(match result {
+                Ok(value) => core_agent_map(&[("status", CoreValue::from("ok")), ("value", core_value_from_json(&value))])?,
+                Err(error) => classify(error)?,
+            });
+        }
+        if context.is_cancelled() {
+            let category = if deadline.is_some_and(|deadline| Instant::now() >= deadline) { "timeout" } else { "aborted" };
+            return Err(AxError::new(category, "Runtime execution ended during tool dispatch"));
+        }
+        Ok(CoreValue::list_from(slots.into_iter().map(|(index, value)| {
+            index.map(|index| completed[index].clone()).or(value).unwrap_or(CoreValue::Null)
+        }).collect()))
+    })
+}
+
 // ----- string / regex / json intrinsics -----
 
 // Translates a python re.sub replacement template into the regex crate's
@@ -27621,6 +28125,9 @@ impl AxCodeSession for ScriptedCodeSession {
         if let Some(expected) = step.get("expected_options_subset") {
             expect_json_subset("runtime execute options", &options, expected)?;
         }
+        if let Some(expected) = step.get("expected_bindings") {
+            expect_json_subset("runtime execute bindings", &Value::Object(self.globals.clone()), expected)?;
+        }
         {
             let mut shared = self.shared.borrow_mut();
             shared.executed.push(code.to_string());
@@ -27679,14 +28186,19 @@ impl AxCodeSession for ScriptedCodeSession {
             ));
         }
         let snap = snapshot.as_object().cloned().unwrap_or_default();
-        self.globals = snap
+        let bindings = snap
             .get("bindings")
             .or_else(|| snap.get("globals"))
             .and_then(Value::as_object)
             .cloned()
             .unwrap_or_default();
-        let closed = snap.get("closed").map(core_json_truthy).unwrap_or(false);
-        self.set_closed(closed);
+        if snap.get("merge").map(core_json_truthy).unwrap_or(false) {
+            self.globals.extend(bindings);
+        } else {
+            self.globals = bindings;
+            let closed = snap.get("closed").map(core_json_truthy).unwrap_or(false);
+            self.set_closed(closed);
+        }
         self.snapshot_globals(options)
     }
     fn close(&mut self) -> AxResult<Value> {

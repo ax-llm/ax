@@ -1,7 +1,7 @@
 // ax-example:start
 // title: Centralized Usage Observer
 // group: generation
-// description: Attributes every completed model call to a tenant, user, and request from one global observer.
+// description: Applies one execution policy and attributes completed model calls to a tenant, user, and request.
 // provider: openai
 // env: OPENAI_API_KEY, OPENAI_APIKEY
 // level: intermediate
@@ -31,6 +31,12 @@ func main() {
 	if model == "" {
 		model = "gpt-5.4-mini"
 	}
+
+	ax.SetBeforeExecution(func(_ context.Context, event ax.AxBeforeExecutionEvent) (bool, error) {
+		attribution, _ := event["context"].(map[string]ax.Value)
+		return attribution["userId"] != "suspended-user", nil
+	})
+	defer ax.SetBeforeExecution(nil)
 
 	events := []ax.AxUsageEvent{}
 	ax.SetUsageObserver(func(event ax.AxUsageEvent) {

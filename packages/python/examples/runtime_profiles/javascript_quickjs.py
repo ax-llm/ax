@@ -46,7 +46,7 @@ try:
             {
                 "content": "{\"javascriptCode\":\"const hit = search({query: inputs.question}); final('Answer', {answer: hit.title})\"}"
             },
-            {"content": "{\"answer\":\"Docs\"}"},
+            {"content": "Docs"},
         ]
     )
     forward_out = forward_agent.forward(
@@ -73,7 +73,7 @@ try:
             {"content": "{\"javascriptCode\":\"final('Guide', {})\"}"},
             {"content": "{\"javascriptCode\":\"guideAgent('Prefer concise final.')\"}"},
             {"content": "{\"javascriptCode\":\"final('Answer', {answer: 'Concise'})\"}"},
-            {"content": "{\"answer\":\"Concise\"}"},
+            {"content": "Concise"},
         ]
     )
     guide_out = guide_agent.forward(

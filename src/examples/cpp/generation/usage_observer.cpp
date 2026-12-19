@@ -1,7 +1,7 @@
 // ax-example:start
 // title: Centralized Usage Observer
 // group: generation
-// description: Attributes every completed model call to a tenant, user, and request from one global observer.
+// description: Applies one execution policy and attributes completed model calls to a tenant, user, and request.
 // provider: openai
 // env: OPENAI_API_KEY, OPENAI_APIKEY
 // level: intermediate
@@ -28,6 +28,10 @@ int main() {
           ? "gpt-5.4-mini"
           : configured_model;
 
+  axllm::set_before_execution([](const axllm::AxBeforeExecutionEvent& event) {
+    auto user_id = axllm::Core::get(axllm::Core::get(event, "context"), "userId");
+    return !axllm::Core::truthy(axllm::Core::eq(user_id, "suspended-user"));
+  });
   std::vector<axllm::AxUsageEvent> events;
   axllm::set_usage_observer(
       [&events](axllm::AxUsageEvent event) { events.push_back(std::move(event)); });
@@ -58,6 +62,7 @@ int main() {
                         std::chrono::steady_clock::now().time_since_epoch().count())},
            })},
       }));
+  axllm::set_before_execution({});
   axllm::set_usage_observer({});
   std::cout << axllm::stringify(axllm::Value(axllm::Array(events.begin(), events.end())))
             << "\n";

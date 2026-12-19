@@ -79,6 +79,8 @@ def _core_len(value): return len(value or [])
 def _core_contains(container, item): return False if container is None else item in container
 def _core_truthy(value): return bool(value)
 def _core_none(): return None
+def _core_crypto_sha256_hex(text): return hashlib.sha256(text.encode("utf-8")).hexdigest()
+def _core_json_stable_stringify(value): return _js_json_dumps(value, sort_keys=True)
 def _core_json_stringify(value): return _js_json_dumps(value)  # TS JSON.stringify: insertion order
 def _core_json_parse(value): return json.loads(value)
 def _core_math_abs(value): return abs(value)
@@ -153,6 +155,50 @@ def ucp_normalize_outcome(operation: str, response: Any) -> Any:
     return out
 
 
+def _mcp_sse_data_frames(body: str) -> list[Any]:
+    _core_coverage_mark("_mcp_sse_data_frames")
+    normalized_crlf = _core_string_replace(body, "\r\n", "\n")
+    normalized = _core_string_replace(normalized_crlf, "\r", "\n")
+    lines = _core_string_split(normalized, "\n")
+    frames = []
+    data = []
+    for line in lines:
+        is_blank = _core_eq(line, "")
+        if is_blank:
+            _mcp_append_sse_data_frame(frames, data)
+            data = []
+        else:
+            field = _core_string_split_once(line, ":")
+            key = _core_get(field, "left", line)
+            is_data = _core_eq(key, "data")
+            if is_data:
+                value = _core_get(field, "right", "")
+                has_space = _core_string_starts_with(value, " ")
+                if has_space:
+                    value = _core_string_slice(value, 1)
+                else:
+                    pass
+                data.append(value)
+            else:
+                pass
+    _mcp_append_sse_data_frame(frames, data)
+    return frames
+
+
+def _mcp_append_sse_data_frame(frames: list[Any], data: list[Any]) -> None:
+    _core_coverage_mark("_mcp_append_sse_data_frame")
+    body = _core_string_join("\n", data)
+    trimmed = str(body).strip("\t\n\x0b\x0c\r \xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff")
+    empty = _core_eq(trimmed, "")
+    done = _core_eq(trimmed, "[DONE]")
+    skip = _core_or(empty, done)
+    if skip:
+        pass
+    else:
+        frames.append(body)
+    return None
+
+
 def event_runtime_descriptor(routes: list[Any], options: Any) -> Any:
     _core_coverage_mark("event_runtime_descriptor")
     empty = {}
@@ -171,22 +217,29 @@ def event_runtime_descriptor(routes: list[Any], options: Any) -> Any:
     return out
 
 
-def mcp_execution_context_descriptor(namespaces: list[Any], inheritance: Any) -> Any:
-    _core_coverage_mark("mcp_execution_context_descriptor")
-    out = {}
-    out["namespaces"] = namespaces
-    missing = _core_is_none(inheritance)
-    if missing:
-        out["inheritance"] = "all"
-    else:
-        out["inheritance"] = inheritance
-    out["native"] = True
-    out["lossyAdapter"] = False
-    return out
-
-
 def event_route_commands(event: Any, routes: list[Any], identity_scope: str, trust: str) -> list[Any]:
     _core_coverage_mark("event_route_commands")
+    identity_fields = []
+    identity_fields.append("id")
+    identity_fields.append("source")
+    identity_fields.append("type")
+    for field in identity_fields:
+        value = _core_get(event, field, None)
+        message = _core_string_format("AxEventEnvelope.{} must be a non-empty string", field)
+        is_string = _core_type_is(value, "string")
+        not_string = _core_not(is_string)
+        if not_string:
+            type_error = _core_validation_error(message)
+            raise type_error
+        else:
+            pass
+        trimmed = str(value).strip("\t\n\x0b\x0c\r \xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff")
+        empty = _core_eq(trimmed, "")
+        if empty:
+            empty_error = _core_validation_error(message)
+            raise empty_error
+        else:
+            pass
     commands = []
     event_type = _core_get(event, "type", "")
     event_source = _core_get(event, "source", "")
@@ -226,12 +279,32 @@ def event_route_commands(event: Any, routes: list[Any], identity_scope: str, tru
             command["targetId"] = target_id
             command["instanceKey"] = subject
             event_id = _core_get(event, "id", "")
-            key = _core_string_format("{}:{}", route_id, event_id)
+            parts = []
+            parts.append(identity_scope)
+            parts.append(event_source)
+            parts.append(event_id)
+            parts.append(route_id)
+            encoded = _core_json_stable_stringify(parts)
+            key = _core_crypto_sha256_hex(encoded)
             command["idempotencyKey"] = key
             commands.append(command)
         else:
             pass
     return commands
+
+
+def mcp_execution_context_descriptor(namespaces: list[Any], inheritance: Any) -> Any:
+    _core_coverage_mark("mcp_execution_context_descriptor")
+    out = {}
+    out["namespaces"] = namespaces
+    missing = _core_is_none(inheritance)
+    if missing:
+        out["inheritance"] = "all"
+    else:
+        out["inheritance"] = inheritance
+    out["native"] = True
+    out["lossyAdapter"] = False
+    return out
 
 
 def mcp_protocol_constants() -> Any:
@@ -263,6 +336,27 @@ def mcp_modern_request_headers(method: str, name: str, protocol_version: str) ->
         pass
     else:
         out["Mcp-Name"] = name
+    return out
+
+
+def event_retry_transition(invocation_started: bool, retry_safety: str, attempt: int, max_attempts: int) -> Any:
+    _core_coverage_mark("event_retry_transition")
+    out = {}
+    idempotent = _core_eq(retry_safety, "idempotent")
+    can_retry = _core_lt(attempt, max_attempts)
+    pre_invocation = _core_not(invocation_started)
+    safe = _core_or(pre_invocation, idempotent)
+    retry = _core_and(safe, can_retry)
+    out["retry"] = retry
+    out["status"] = "failed"
+    if invocation_started:
+        if idempotent:
+            pass
+        else:
+            out["status"] = "outcome_unknown"
+            out["retry"] = False
+    else:
+        pass
     return out
 
 
@@ -348,27 +442,6 @@ def mcp_classify_discovery_result(result: Any) -> Any:
     return out
 
 
-def event_retry_transition(invocation_started: bool, retry_safety: str, attempt: int, max_attempts: int) -> Any:
-    _core_coverage_mark("event_retry_transition")
-    out = {}
-    idempotent = _core_eq(retry_safety, "idempotent")
-    can_retry = _core_lt(attempt, max_attempts)
-    pre_invocation = _core_not(invocation_started)
-    safe = _core_or(pre_invocation, idempotent)
-    retry = _core_and(safe, can_retry)
-    out["retry"] = retry
-    out["status"] = "failed"
-    if invocation_started:
-        if idempotent:
-            pass
-        else:
-            out["status"] = "outcome_unknown"
-            out["retry"] = False
-    else:
-        pass
-    return out
-
-
 def event_resolve_path(ingress: Any, path: Any, continuation: Any) -> Any:
     _core_coverage_mark("event_resolve_path")
     none = _core_none()
@@ -437,50 +510,6 @@ def event_resolve_path(ingress: Any, path: Any, continuation: Any) -> Any:
     return current
 
 
-def mcp_resolve_known_era(configured: str, hint: str, cached: str, stored: str) -> Any:
-    _core_coverage_mark("mcp_resolve_known_era")
-    out = {}
-    configured_modern = _core_eq(configured, "modern")
-    configured_legacy = _core_eq(configured, "legacy")
-    configured_known = _core_or(configured_modern, configured_legacy)
-    if configured_known:
-        out["era"] = configured
-        out["probe"] = False
-        return out
-    else:
-        pass
-    hint_modern = _core_eq(hint, "modern")
-    hint_legacy = _core_eq(hint, "legacy")
-    hint_known = _core_or(hint_modern, hint_legacy)
-    if hint_known:
-        out["era"] = hint
-        out["probe"] = False
-        return out
-    else:
-        pass
-    cached_modern = _core_eq(cached, "modern")
-    cached_legacy = _core_eq(cached, "legacy")
-    cached_known = _core_or(cached_modern, cached_legacy)
-    if cached_known:
-        out["era"] = cached
-        out["probe"] = False
-        return out
-    else:
-        pass
-    stored_modern = _core_eq(stored, "modern")
-    stored_legacy = _core_eq(stored, "legacy")
-    stored_known = _core_or(stored_modern, stored_legacy)
-    if stored_known:
-        out["era"] = stored
-        out["probe"] = False
-        return out
-    else:
-        pass
-    out["era"] = "modern"
-    out["probe"] = True
-    return out
-
-
 def event_map_input(ingress: Any, plan: Any, signature_fields: list[Any], continuation: Any) -> Any:
     _core_coverage_mark("event_map_input")
     none = _core_none()
@@ -536,6 +565,50 @@ def event_map_input(ingress: Any, plan: Any, signature_fields: list[Any], contin
     return result
 
 
+def mcp_resolve_known_era(configured: str, hint: str, cached: str, stored: str) -> Any:
+    _core_coverage_mark("mcp_resolve_known_era")
+    out = {}
+    configured_modern = _core_eq(configured, "modern")
+    configured_legacy = _core_eq(configured, "legacy")
+    configured_known = _core_or(configured_modern, configured_legacy)
+    if configured_known:
+        out["era"] = configured
+        out["probe"] = False
+        return out
+    else:
+        pass
+    hint_modern = _core_eq(hint, "modern")
+    hint_legacy = _core_eq(hint, "legacy")
+    hint_known = _core_or(hint_modern, hint_legacy)
+    if hint_known:
+        out["era"] = hint
+        out["probe"] = False
+        return out
+    else:
+        pass
+    cached_modern = _core_eq(cached, "modern")
+    cached_legacy = _core_eq(cached, "legacy")
+    cached_known = _core_or(cached_modern, cached_legacy)
+    if cached_known:
+        out["era"] = cached
+        out["probe"] = False
+        return out
+    else:
+        pass
+    stored_modern = _core_eq(stored, "modern")
+    stored_legacy = _core_eq(stored, "legacy")
+    stored_known = _core_or(stored_modern, stored_legacy)
+    if stored_known:
+        out["era"] = stored
+        out["probe"] = False
+        return out
+    else:
+        pass
+    out["era"] = "modern"
+    out["probe"] = True
+    return out
+
+
 def mcp_select_mutual_version(error_data: Any, client_versions: list[Any]) -> str:
     _core_coverage_mark("mcp_select_mutual_version")
     is_object = _core_type_is(error_data, "object")
@@ -554,37 +627,6 @@ def mcp_select_mutual_version(error_data: Any, client_versions: list[Any]) -> st
     else:
         pass
     return ""
-
-
-def mcp_build_request_meta(existing: Any, protocol_version: str, client_capabilities: Any, client_info: Any, log_level: str, traceparent: str, tracestate: str) -> Any:
-    _core_coverage_mark("mcp_build_request_meta")
-    empty = {}
-    out = empty
-    existing_object = _core_type_is(existing, "object")
-    if existing_object:
-        out = _core_map_merge(empty, existing)
-    else:
-        pass
-    out["io.modelcontextprotocol/protocolVersion"] = protocol_version
-    out["io.modelcontextprotocol/clientCapabilities"] = client_capabilities
-    out["io.modelcontextprotocol/clientInfo"] = client_info
-    log_missing = _core_is_none(log_level)
-    has_log = _core_not(log_missing)
-    if has_log:
-        out["io.modelcontextprotocol/logLevel"] = log_level
-    else:
-        pass
-    has_traceparent = _core_truthy(traceparent)
-    if has_traceparent:
-        out["traceparent"] = traceparent
-    else:
-        pass
-    has_tracestate = _core_truthy(tracestate)
-    if has_tracestate:
-        out["tracestate"] = tracestate
-    else:
-        pass
-    return out
 
 
 def event_normalize_input(input: Any, signature_fields: list[Any]) -> Any:
@@ -620,6 +662,37 @@ def event_normalize_input(input: Any, signature_fields: list[Any]) -> Any:
     else:
         pass
     return result
+
+
+def mcp_build_request_meta(existing: Any, protocol_version: str, client_capabilities: Any, client_info: Any, log_level: str, traceparent: str, tracestate: str) -> Any:
+    _core_coverage_mark("mcp_build_request_meta")
+    empty = {}
+    out = empty
+    existing_object = _core_type_is(existing, "object")
+    if existing_object:
+        out = _core_map_merge(empty, existing)
+    else:
+        pass
+    out["io.modelcontextprotocol/protocolVersion"] = protocol_version
+    out["io.modelcontextprotocol/clientCapabilities"] = client_capabilities
+    out["io.modelcontextprotocol/clientInfo"] = client_info
+    log_missing = _core_is_none(log_level)
+    has_log = _core_not(log_missing)
+    if has_log:
+        out["io.modelcontextprotocol/logLevel"] = log_level
+    else:
+        pass
+    has_traceparent = _core_truthy(traceparent)
+    if has_traceparent:
+        out["traceparent"] = traceparent
+    else:
+        pass
+    has_tracestate = _core_truthy(tracestate)
+    if has_tracestate:
+        out["tracestate"] = tracestate
+    else:
+        pass
+    return out
 
 
 def mcp_client_capabilities(has_roots: bool, has_sampling: bool, has_elicitation: bool, era: str, tasks_extension: bool) -> Any:
@@ -691,6 +764,14 @@ def event_continuation_match(continuations: list[Any], identity_scope: str, kind
     return result
 
 
+def event_delivery_due(status: str, available_at: float, now: float) -> bool:
+    _core_coverage_mark("event_delivery_due")
+    queued = _core_eq(status, "queued")
+    ready = _core_lte(available_at, now)
+    due = _core_and(queued, ready)
+    return due
+
+
 def mcp_negotiate_extensions(client_ext: Any, server_ext: Any) -> Any:
     _core_coverage_mark("mcp_negotiate_extensions")
     out = {}
@@ -719,12 +800,48 @@ def mcp_negotiate_extensions(client_ext: Any, server_ext: Any) -> Any:
     return out
 
 
-def event_delivery_due(status: str, available_at: float, now: float) -> bool:
-    _core_coverage_mark("event_delivery_due")
-    queued = _core_eq(status, "queued")
-    ready = _core_lte(available_at, now)
-    due = _core_and(queued, ready)
-    return due
+def event_strict_delivery_eligible(candidate: Any, deliveries: list[Any]) -> bool:
+    _core_coverage_mark("event_strict_delivery_eligible")
+    ordering = _core_get(candidate, "ordering", "strict")
+    strict = _core_eq(ordering, "strict")
+    eligible = True
+    if strict:
+        candidate_scope = _core_get(candidate, "scope", "")
+        candidate_sequence = _core_get(candidate, "sequence", 0)
+        candidate_target = _core_get(candidate, "targetId", "")
+        candidate_instance = _core_get(candidate, "instanceKey", "")
+        terminal = []
+        terminal.append("succeeded")
+        terminal.append("failed")
+        terminal.append("cancelled")
+        terminal.append("dead_lettered")
+        terminal.append("output_persistence_failed")
+        terminal.append("outcome_unknown")
+        terminal.append("waiting_event")
+        terminal.append("coalesced")
+        for delivery in deliveries:
+            sequence = _core_get(delivery, "sequence", 0)
+            earlier = _core_lt(sequence, candidate_sequence)
+            target = _core_get(delivery, "targetId", "")
+            instance = _core_get(delivery, "instanceKey", "")
+            same_target = _core_eq(target, candidate_target)
+            same_instance = _core_eq(instance, candidate_instance)
+            scope = _core_get(delivery, "scope", "")
+            same_scope = _core_eq(scope, candidate_scope)
+            same_queue = _core_and(same_target, same_instance)
+            same_queue = _core_and(same_queue, same_scope)
+            status = _core_get(delivery, "status", "queued")
+            is_terminal = _core_contains(terminal, status)
+            nonterminal = _core_not(is_terminal)
+            predecessor = _core_and(earlier, same_queue)
+            blocking = _core_and(predecessor, nonterminal)
+            if blocking:
+                eligible = False
+            else:
+                pass
+    else:
+        pass
+    return eligible
 
 
 def mcp_request_name(method: str, params: Any) -> str:
@@ -758,63 +875,6 @@ def mcp_request_name(method: str, params: Any) -> str:
     return ""
 
 
-def event_strict_delivery_eligible(candidate: Any, deliveries: list[Any]) -> bool:
-    _core_coverage_mark("event_strict_delivery_eligible")
-    ordering = _core_get(candidate, "ordering", "strict")
-    strict = _core_eq(ordering, "strict")
-    eligible = True
-    if strict:
-        candidate_sequence = _core_get(candidate, "sequence", 0)
-        candidate_target = _core_get(candidate, "targetId", "")
-        candidate_instance = _core_get(candidate, "instanceKey", "")
-        terminal = []
-        terminal.append("succeeded")
-        terminal.append("failed")
-        terminal.append("cancelled")
-        terminal.append("dead_lettered")
-        terminal.append("output_persistence_failed")
-        terminal.append("outcome_unknown")
-        terminal.append("waiting_event")
-        terminal.append("coalesced")
-        for delivery in deliveries:
-            sequence = _core_get(delivery, "sequence", 0)
-            earlier = _core_lt(sequence, candidate_sequence)
-            target = _core_get(delivery, "targetId", "")
-            instance = _core_get(delivery, "instanceKey", "")
-            same_target = _core_eq(target, candidate_target)
-            same_instance = _core_eq(instance, candidate_instance)
-            same_queue = _core_and(same_target, same_instance)
-            status = _core_get(delivery, "status", "queued")
-            is_terminal = _core_contains(terminal, status)
-            nonterminal = _core_not(is_terminal)
-            predecessor = _core_and(earlier, same_queue)
-            blocking = _core_and(predecessor, nonterminal)
-            if blocking:
-                eligible = False
-            else:
-                pass
-    else:
-        pass
-    return eligible
-
-
-def mcp_header_value_plan(value: str) -> Any:
-    _core_coverage_mark("mcp_header_value_plan")
-    out = {}
-    edge_space = _core_regex_match("^[\\t ]|[\\t ]$", value)
-    sentinel_prefix = _core_string_starts_with(value, "=?base64?")
-    sentinel_suffix = _core_string_ends_with(value, "?=")
-    sentinel = _core_and(sentinel_prefix, sentinel_suffix)
-    unsafe_octet = _core_regex_match("[^\\t -~]", value)
-    edge_or_sentinel = _core_or(edge_space, sentinel)
-    encode = _core_or(edge_or_sentinel, unsafe_octet)
-    if encode:
-        out["mode"] = "encode"
-    else:
-        out["mode"] = "plain"
-    return out
-
-
 def event_capacity_transition(pending: int, queued_bytes: int, envelope_bytes: int, max_pending: int, max_queued_bytes: int, max_envelope_bytes: int) -> Any:
     _core_coverage_mark("event_capacity_transition")
     out = {}
@@ -833,6 +893,23 @@ def event_capacity_transition(pending: int, queued_bytes: int, envelope_bytes: i
         pass
     else:
         out["reason"] = "envelope_too_large"
+    return out
+
+
+def mcp_header_value_plan(value: str) -> Any:
+    _core_coverage_mark("mcp_header_value_plan")
+    out = {}
+    edge_space = _core_regex_match("^[\\t ]|[\\t ]$", value)
+    sentinel_prefix = _core_string_starts_with(value, "=?base64?")
+    sentinel_suffix = _core_string_ends_with(value, "?=")
+    sentinel = _core_and(sentinel_prefix, sentinel_suffix)
+    unsafe_octet = _core_regex_match("[^\\t -~]", value)
+    edge_or_sentinel = _core_or(edge_space, sentinel)
+    encode = _core_or(edge_or_sentinel, unsafe_octet)
+    if encode:
+        out["mode"] = "encode"
+    else:
+        out["mode"] = "plain"
     return out
 
 
@@ -992,6 +1069,91 @@ def event_debounce_transition(now: float, debounce_ms: float, has_queued_predece
     out["availableAt"] = available_at
     out["coalescePredecessor"] = has_queued_predecessor
     return out
+
+
+def _event_publish_plan(requests: list[Any], queued: list[Any], limits: Any, now: float) -> Any:
+    _core_coverage_mark("_event_publish_plan")
+    plan = {}
+    replaced = []
+    schedule = {}
+    plan["accepted"] = True
+    plan["replaced"] = replaced
+    plan["schedule"] = schedule
+    pending = _core_len(queued)
+    bytes = _core_get(limits, "queuedBytes", None)
+    size = _core_get(limits, "size", None)
+    max_pending = _core_get(limits, "maxPending", None)
+    max_bytes = _core_get(limits, "maxQueuedBytes", None)
+    max_size = _core_get(limits, "maxEnvelopeBytes", None)
+    for request in requests:
+        duplicate = _core_get(request, "duplicate", None)
+        fresh = _core_not(duplicate)
+        if fresh:
+            id = _core_get(request, "id", None)
+            delay = _core_get(request, "delay", None)
+            empty = []
+            latest_routes = _core_get(limits, "coalesceLatestRoutes", empty)
+            requested_route = _core_get(request, "route", None)
+            latest = _core_contains(latest_routes, requested_route)
+            replace = False
+            if latest:
+                target = _core_get(request, "target", None)
+                instance = _core_get(request, "instance", None)
+                scope = _core_get(request, "scope", None)
+                for old in queued:
+                    old_route = _core_get(old, "route", None)
+                    old_instance = _core_get(old, "instance", None)
+                    old_scope = _core_get(old, "scope", None)
+                    old_target = _core_get(old, "target", None)
+                    available_at = _core_get(old, "availableAt", None)
+                    attempt = _core_get(old, "attempt", None)
+                    unstarted = _core_eq(attempt, 0)
+                    in_window = _core_gt(available_at, now)
+                    pending_first_attempt = _core_and(unstarted, in_window)
+                    same_target = _core_eq(old_target, target)
+                    same_route = _core_eq(requested_route, old_route)
+                    same_instance = _core_eq(instance, old_instance)
+                    same_scope = _core_eq(scope, old_scope)
+                    same = _core_and(same_route, same_instance)
+                    same_delivery = _core_and(same, same_scope)
+                    same_destination = _core_and(same_delivery, same_target)
+                    matched = _core_and(same_destination, pending_first_attempt)
+                    if matched:
+                        old_id = _core_get(old, "id", None)
+                        old_size = _core_get(old, "size", None)
+                        replaced.append(old_id)
+                        pending = _core_add(pending, -1)
+                        credit = _core_mul(old_size, -1)
+                        bytes = _core_add(bytes, credit)
+                        replace = True
+                    else:
+                        pass
+            else:
+                pass
+            timing = event_debounce_transition(now, delay, replace)
+            at = _core_get(timing, "availableAt", None)
+            schedule[id] = at
+        else:
+            pass
+    for request in requests:
+        duplicate = _core_get(request, "duplicate", None)
+        fresh = _core_not(duplicate)
+        if fresh:
+            capacity = event_capacity_transition(pending, bytes, size, max_pending, max_bytes, max_size)
+            ok = _core_get(capacity, "accepted", None)
+            full = _core_not(ok)
+            if full:
+                reason = _core_get(capacity, "reason", None)
+                plan["accepted"] = False
+                plan["reason"] = reason
+                return plan
+            else:
+                pass
+            pending = _core_get(capacity, "nextPending", None)
+            bytes = _core_get(capacity, "nextQueuedBytes", None)
+        else:
+            pass
+    return plan
 
 
 def event_normalize_mcp(namespace: str, method: str, params: Any) -> Any:
@@ -2927,7 +3089,7 @@ class AxInMemoryEventStore(AxEventStore):
         if envelope_size > self.maxEnvelopeBytes:
             raise AxEventInputError(f"Event envelope exceeds {self.maxEnvelopeBytes} bytes")
         new_commands = [command for command in commands
-                        if f"{command.routeId}:{event.id}" not in self.deliveries]
+                        if command.idempotencyKey not in self.deliveries]
         required = envelope_size * len(new_commands)
         deadline = self.clock.now() + self.publishTimeoutMs
         while new_commands:
@@ -2940,10 +3102,11 @@ class AxInMemoryEventStore(AxEventStore):
             self.clock.sleep(min(remaining, 50) / 1000)
         with self._capacity:
             for command in new_commands:
-                delivery_id = f"{command.routeId}:{event.id}"
+                delivery_id = command.idempotencyKey
                 self._sequence += 1
                 self.deliveries[delivery_id] = {"event": event, "command": command,
                     "status": "queued", "availableAt": self.clock.now() if available_at is None else available_at,
+                    "identityScope": "anonymous", "trust": "untrusted",
                     "sequence": self._sequence, "size": envelope_size, "attempt": 0}
                 self.queuedBytes += envelope_size
 
@@ -3038,40 +3201,68 @@ class AxEventRuntime:
     ) -> AxEventPublishReceipt:
         if not self.started: raise RuntimeError("AxEventRuntime must be started first")
         envelope = event if isinstance(event, AxEventEnvelope) else AxEventEnvelope(
-            str(event.get("id", "")), str(event.get("source", "")), str(event.get("type", "")),
+            event.get("id"), event.get("source"), event.get("type"),
             event.get("data"), event.get("subject"), str(event.get("specversion", "1.0")),
             dict(event.get("extensions") or {}), list(event.get("correlation") or []))
         commands = self.plan(envelope, identity_scope=identity_scope, trust=trust)
-        delivery_ids = [f"{command.routeId}:{envelope.id}" for command in commands]
-        duplicate = bool(delivery_ids) and all(delivery_id in self.store.deliveries for delivery_id in delivery_ids)
-        routes = {route.id: route for route in self.routes}
+        ids = [c.idempotencyKey for c in commands]
+        delays = {r.id: r.debounceMs for r in self.routes}
+        store = self.store
+        size = len(json.dumps(envelope.to_dict(), separators=(",", ":"), default=str).encode("utf-8"))
         now = self.clock.now()
-        for command in commands:
-            route = routes[command.routeId]
-            if route.debounceMs > 0:
-                for existing in self.store.deliveries.values():
-                    old = existing["command"]
-                    if (existing["status"] == "queued" and old.routeId == command.routeId and
-                            old.targetId == command.targetId and old.instanceKey == command.instanceKey):
-                        existing["status"] = "coalesced"; self.store.release(existing)
-        for command in commands:
-            self.store.enqueue(envelope, [command], now + routes[command.routeId].debounceMs)
-        for delivery_id in delivery_ids:
-            self.store.deliveries[delivery_id]["identityScope"] = identity_scope
-            self.store.deliveries[delivery_id]["trust"] = trust
+        deadline = now + store.publishTimeoutMs
+        while True:
+            with store._capacity:
+                requests = [{"id": c.idempotencyKey, "route": c.routeId,
+                             "instance": c.instanceKey, "scope": identity_scope, "target": c.targetId,
+                             "duplicate": c.idempotencyKey in store.deliveries,
+                             "delay": delays[c.routeId]} for c in commands]
+                queued = [{"id": key, "route": v["command"].routeId,
+                           "instance": v["command"].instanceKey, "scope": v["identityScope"],
+                           "size": v["size"], "target": v["command"].targetId,
+                           "availableAt": v["availableAt"], "attempt": v["attempt"]}
+                          for key, v in store.deliveries.items()
+                          if v["status"] == "queued"]
+                limits = {"size": size, "queuedBytes": store.queuedBytes,
+                          "maxPending": store.maxPending, "maxQueuedBytes": store.maxQueuedBytes,
+                          "maxEnvelopeBytes": store.maxEnvelopeBytes,
+                          "coalesceLatestRoutes": self.options.get("coalesceLatestRoutes", [])}
+                plan = _event_publish_plan(requests, queued, limits, now)
+                if plan["accepted"]:
+                    for key in plan["replaced"]:
+                        old = store.deliveries[key]
+                        old["status"] = "coalesced"
+                        store.release(old)
+                    for command in commands:
+                        key = command.idempotencyKey
+                        if key not in plan["schedule"]: continue
+                        store.enqueue(envelope, [command], plan["schedule"][key])
+                        store.deliveries[key].update(identityScope=identity_scope, trust=trust)
+                    break
+                if plan["reason"] == "envelope_too_large":
+                    raise AxEventInputError(f"Event envelope exceeds {store.maxEnvelopeBytes} bytes")
+            remaining = deadline - self.clock.now()
+            if remaining <= 0: raise RuntimeError("AxEventBackpressureError: event inbox capacity timed out")
+            self.clock.sleep(min(remaining, 50) / 1000)
+        duplicate = bool(ids) and not plan["schedule"]
         if not duplicate: self.run_due()
-        return AxEventPublishReceipt(envelope.id, True, duplicate, "volatile", delivery_ids)
+        return AxEventPublishReceipt(envelope.id, True, duplicate, "volatile", ids)
 
     def next_due_at(self):
-        values = [value.get("availableAt", 0) for value in self.store.deliveries.values()
-                  if value["status"] == "queued"]
-        return min(values) if values else None
+        next_due = None
+        for delivery in self.store.deliveries.values():
+            if delivery["status"] != "queued":
+                continue
+            at = delivery["availableAt"]
+            if (next_due is None or at < next_due) and self._strict_delivery_eligible(delivery):
+                next_due = at
+        return next_due
 
     def run_due(self):
         processed = 0
         while True:
             due = [(key, value) for key, value in self.store.deliveries.items()
-                   if value["status"] == "queued" and value.get("availableAt", 0) <= self.clock.now()
+                   if event_delivery_due(value["status"], value.get("availableAt", 0), self.clock.now())
                    and self._strict_delivery_eligible(value)]
             if not due: return processed
             due.sort(key=lambda item: (item[1].get("availableAt", 0), item[1].get("sequence", 0)))
@@ -3086,7 +3277,7 @@ class AxEventRuntime:
         def descriptor(delivery):
             command = delivery["command"]
             route = routes.get(command.routeId)
-            return {"sequence": delivery.get("sequence", 0),
+            return {"scope": delivery.get("identityScope", "anonymous"), "sequence": delivery.get("sequence", 0),
                     "targetId": command.targetId or "", "instanceKey": command.instanceKey,
                     "status": delivery.get("status", "queued"),
                     "ordering": route.ordering if route is not None else "strict"}
@@ -3094,7 +3285,7 @@ class AxEventRuntime:
             descriptor(candidate), [descriptor(value) for value in self.store.deliveries.values()]))
 
     def _dispatch(self, event, command, identity_scope, trust="untrusted"):
-        delivery_id = f"{command.routeId}:{event.id}"
+        delivery_id = command.idempotencyKey
         delivery = self.store.deliveries[delivery_id]
         continuation = None
         target_id = command.targetId
@@ -3111,7 +3302,7 @@ class AxEventRuntime:
         if target is None:
             self._dead_letter(delivery_id, None, f"unknown_target:{target_id}")
             return
-        run_id = delivery.get("runId") or f"run:{delivery_id}:{len(self.store.runs)+1}"
+        run_id = delivery.get("runId") or f"run:{command.routeId}:{event.id}:{len(self.store.runs)+1}"
         run = self.store.runs.get(run_id) or AxEventRun(run_id, delivery_id, command.routeId, target.id, command.instanceKey)
         self.store.runs[run_id] = run; delivery["runId"] = run_id
         token = AxEventCancellationToken()
@@ -4958,19 +5149,7 @@ def ax_mcp_stdio_decode(line: str) -> dict[str, Any]:
 
 
 def _ax_mcp_parse_sse(text: str) -> list[dict[str, Any]]:
-    # Extract JSON-RPC messages from the `data:` frames of an SSE body. Mirrors
-    # the AI module's streaming SSE reader but stays self-contained so the MCP
-    # module keeps no cross-module dependency (TestPythonModulesSelfContained).
-    messages: list[dict[str, Any]] = []
-    for raw in text.splitlines():
-        line = raw.strip()
-        if not line.startswith("data:"):
-            continue
-        data = line[5:].strip()
-        if not data or data == "[DONE]":
-            continue
-        messages.append(json.loads(data))
-    return messages
+    return [json.loads(payload) for payload in _mcp_sse_data_frames(text)]
 
 
 def ax_mcp_pkce_verifier() -> str:
@@ -5104,6 +5283,10 @@ def run_mcp_conformance_fixture(fixture: dict[str, Any]) -> None:
     operation = fixture.get("operation", "initialize")
     expected_error = fixture.get("expected_error_contains")
     try:
+        if operation == "sse_response_framing":
+            for case in fixture["cases"]:
+                assert _ax_mcp_parse_sse("".join(case["chunks"])) == [case["expected"]], case["name"]
+            return
         if operation in ("inheritance_context", "inheritance_agent_context"):
             for case in fixture["cases"]:
                 clients, transports = [], {}

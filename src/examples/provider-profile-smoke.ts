@@ -18,7 +18,7 @@ if (!name || !model) {
 
 const profile = axGetAIProfile(name);
 if (
-  profile.transport !== 'openai-chat' ||
+  !['openai-chat', 'openai-responses'].includes(profile.transport) ||
   [
     'openai',
     'openai-responses',

@@ -1,6 +1,7 @@
 {
   "name": "simple-chat",
   "kind": "ai_chat",
+  "model": "gpt-5.4-mini",
   "request": {
     "chat_prompt": [
       {
@@ -21,7 +22,7 @@
       "status": 200,
       "json": {
         "id": "chatcmpl_1",
-        "model": "gpt-5-mini",
+        "model": "gpt-5.4-mini",
         "usage": {
           "prompt_tokens": 8,
           "completion_tokens": 4,
@@ -53,7 +54,7 @@
     "remote_id": "chatcmpl_1",
     "model_usage": {
       "ai": "openai",
-      "model": "gpt-5-mini",
+      "model": "gpt-5.4-mini",
       "tokens": {
         "prompt_tokens": 8,
         "completion_tokens": 4,
@@ -65,7 +66,7 @@
     "method": "POST",
     "url": "https://api.openai.com/v1/chat/completions",
     "json": {
-      "model": "gpt-5-mini",
+      "model": "gpt-5.4-mini",
       "messages": [
         {
           "role": "system",

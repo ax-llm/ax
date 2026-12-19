@@ -13,6 +13,18 @@ Use `name: 'typesafe'` for the Typesafe System One API. Jev is the model family;
 Ax. Python, Java, C++, Go, and Rust also support the adapter and native client.
 Use their generated `ax-<language>-typesafe` skills for native syntax and types.
 
+## Design the judgment
+
+Start with the operation that consumes the answer. A boolean feeds an `if`,
+a class supplies a `switch` label and a rubric score gives a sort key. TypeSafe
+co-founder Diogo Almeida explains this mapping on [Latent Space at 58:06](https://latent.space/p/jev/).
+
+Ask “Does the customer report that checkout is blocked?” Keep the failure
+count, escalation threshold and action in code. Use `(evidence)` to retain
+the probability so you can test different thresholds on recorded judgments.
+TypeSafe calls Jev a [System One model](https://typesafe.ai/blog/dont-call-it-a-decision-model).
+Ax uses `decisionModel` as the routing option across providers.
+
 ## Choose the Interface
 
 | Need | Interface | Result |
@@ -314,6 +326,13 @@ responses retain the same metadata. Native calls return usage and full answers
 directly. No separate generic metadata getter or alternate forward result is needed.
 
 ## Routing and Hybrid Workflows
+
+In TypeScript, `flow({ decisionModel: jev })` automatically sends compatible
+generator nodes to a Typesafe service created with `ai({ name: 'typesafe', apiKey })`.
+Pass the generative AI to `forward()`. Put a reply in a separate node so the
+decision step can run on Jev. Inspect `program.getSignature().isDecisionModelCompatible()`
+for output eligibility. The adapter also checks input media and requires an
+image for boxes. See [flow routing](references/ax-flow.md#automatic-decision-routing).
 
 Typesafe-only balancers preserve schema-required generation for scalar
 signatures. Mixed pools retain their normal prompting; Typesafe is eligible

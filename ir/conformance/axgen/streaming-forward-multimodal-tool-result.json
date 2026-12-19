@@ -1,0 +1,191 @@
+{
+  "expected_deltas": [
+    {
+      "delta": {
+        "answer": "gre"
+      },
+      "index": 0,
+      "version": 0
+    },
+    {
+      "delta": {
+        "answer": "en"
+      },
+      "index": 0,
+      "version": 0
+    }
+  ],
+  "expected_last_request_tail": [
+    {
+      "content": [
+        {
+          "text": "Product photo",
+          "type": "text"
+        },
+        {
+          "altText": "A red product",
+          "image": "aW1hZ2U=",
+          "mimeType": "image/png",
+          "type": "image"
+        },
+        {
+          "data": "YXVkaW8=",
+          "transcription": "Product narration",
+          "type": "audio"
+        },
+        {
+          "data": "ZmlsZQ==",
+          "filename": "spec.pdf",
+          "mimeType": "application/pdf",
+          "type": "file"
+        },
+        {
+          "title": "Product page",
+          "type": "url",
+          "url": "https://example.com/product"
+        }
+      ],
+      "function_id": "call_1",
+      "is_error": false,
+      "result": "Product photo\nA red product\nProduct narration\n[Tool file result: spec.pdf (application/pdf)]\nProduct page\nhttps://example.com/product",
+      "role": "function"
+    },
+    {
+      "function_id": "call_2",
+      "is_error": false,
+      "result": "[\n  {\n    \"text\": \"ordinary JSON\",\n    \"type\": \"image\"\n  }\n]",
+      "role": "function"
+    }
+  ],
+  "expected_output": {
+    "answer": "green"
+  },
+  "expected_request_count": 2,
+  "expected_tool_calls": [
+    {
+      "args": {
+        "key": "a"
+      },
+      "name": "lookup"
+    },
+    {
+      "args": {
+        "note": "n"
+      },
+      "name": "note"
+    }
+  ],
+  "input": {
+    "question": "Status?"
+  },
+  "kind": "streaming_forward",
+  "name": "streaming-forward-multimodal-tool-result",
+  "responses": [
+    {
+      "stream": [
+        {
+          "results": [
+            {
+              "finish_reason": "function_call",
+              "function_calls": [
+                {
+                  "function": {
+                    "name": "lookup",
+                    "params": "{\"key\":\"a\"}"
+                  },
+                  "id": "call_1",
+                  "type": "function"
+                },
+                {
+                  "function": {
+                    "name": "note",
+                    "params": "{\"note\":\"n\"}"
+                  },
+                  "id": "call_2",
+                  "type": "function"
+                }
+              ],
+              "index": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "stream": [
+        {
+          "results": [
+            {
+              "content": "Answer: gre",
+              "index": 0
+            }
+          ]
+        },
+        {
+          "results": [
+            {
+              "content": "en",
+              "finish_reason": "stop",
+              "index": 0
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "signature": "question:string -> answer:string",
+  "tools": [
+    {
+      "args": {
+        "key": {
+          "type": "string"
+        }
+      },
+      "description": "Look up a key",
+      "name": "lookup",
+      "result": [
+        {
+          "text": "Product photo",
+          "type": "text"
+        },
+        {
+          "altText": "A red product",
+          "image": "aW1hZ2U=",
+          "mimeType": "image/png",
+          "type": "image"
+        },
+        {
+          "data": "YXVkaW8=",
+          "transcription": "Product narration",
+          "type": "audio"
+        },
+        {
+          "data": "ZmlsZQ==",
+          "filename": "spec.pdf",
+          "mimeType": "application/pdf",
+          "type": "file"
+        },
+        {
+          "title": "Product page",
+          "type": "url",
+          "url": "https://example.com/product"
+        }
+      ]
+    },
+    {
+      "args": {
+        "note": {
+          "type": "string"
+        }
+      },
+      "description": "Finish the task",
+      "name": "note",
+      "result": [
+        {
+          "text": "ordinary JSON",
+          "type": "image"
+        }
+      ]
+    }
+  ]
+}

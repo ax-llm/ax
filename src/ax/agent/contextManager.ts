@@ -8,9 +8,11 @@
 
 import type { AxAIService } from '../ai/types.js';
 import { AxGen, withoutRunScopedOptions } from '../dsp/generate.js';
+import { areValuesEqual } from '../dsp/response/structuredDelta.js';
 import { f } from '../dsp/sig.js';
 import type { AxProgramForwardOptions } from '../dsp/types.js';
 import {
+  analyzeIdentifiers,
   extractTopLevelDeclaredNames,
   extractTopLevelDurableWriteTargets,
   stripJsStringsAndComments,
@@ -27,6 +29,7 @@ import { emitContextEvent } from './contextEvents.js';
 
 export type ActionLogTag =
   | 'error'
+  | 'paused'
   | 'dead-end'
   | 'foundational'
   | 'pivot'
@@ -89,16 +92,12 @@ export type ActionLogEntry = {
   tombstone?: string;
   /** @internal Pending tombstone generation. */
   _tombstonePromise?: Promise<string>;
-  /** @internal Direct qualified callable usages like `db.search(...)`. */
-  _directQualifiedCalls?: readonly string[];
   /** @internal Runtime-recorded function calls made during this turn. */
   _functionCalls?: readonly ActionLogFunctionCall[];
-  /** @internal Durable runtime values written during this turn. */
-  _durableWrites?: readonly string[];
+  /** @internal Saved origin confirmed against this turn's recorded tool name. */
+  _restoredSource?: string;
   /** @internal Runtime values read during this turn. */
   _durableReads?: readonly string[];
-  /** @internal Retry hazards inferred from errors in this turn. */
-  _failureHazards?: readonly string[];
 };
 
 /** Resolved config passed to `manageContext`. */
@@ -197,81 +196,12 @@ export function extractDurableWriteTargets(code: string): string[] {
   return extractTopLevelDurableWriteTargets(code);
 }
 
-const JS_KEYWORDS = new Set([
-  'var',
-  'let',
-  'const',
-  'function',
-  'return',
-  'if',
-  'else',
-  'for',
-  'while',
-  'do',
-  'switch',
-  'case',
-  'break',
-  'continue',
-  'try',
-  'catch',
-  'finally',
-  'throw',
-  'new',
-  'delete',
-  'typeof',
-  'void',
-  'in',
-  'of',
-  'instanceof',
-  'this',
-  'class',
-  'extends',
-  'super',
-  'import',
-  'export',
-  'default',
-  'from',
-  'as',
-  'async',
-  'await',
-  'yield',
-  'true',
-  'false',
-  'null',
-  'undefined',
-  'console',
-  'log',
-]);
-
-/**
- * Extracts all identifiers referenced in code (approximate).
- * Filters out JavaScript keywords.
- */
 export function extractReferencedIdentifiers(code: string): Set<string> {
-  const sanitized = stripJsStringsAndComments(code);
-  const identRegex = /\b([a-zA-Z_$][a-zA-Z0-9_$]*)\b/g;
-  const ids = new Set<string>();
-  let match: RegExpExecArray | null = identRegex.exec(sanitized);
-  while (match !== null) {
-    if (match[1] && !JS_KEYWORDS.has(match[1])) {
-      ids.add(match[1]);
-    }
-    match = identRegex.exec(sanitized);
-  }
-  return ids;
+  return analyzeIdentifiers(code).references;
 }
 
-/**
- * Extracts identifiers that are read from earlier runtime state.
- * Current-turn top-level declarations are excluded so replacements like
- * `const data = ...` do not look like reads of a prior `data`.
- */
 export function extractReadIdentifiers(code: string): Set<string> {
-  const reads = extractReferencedIdentifiers(code);
-  for (const declared of extractDeclaredVariables(code)) {
-    reads.delete(declared);
-  }
-  return reads;
+  return analyzeIdentifiers(code).reads;
 }
 
 const HINDSIGHT_TAGS = new Set<ActionLogTag>([
@@ -302,10 +232,6 @@ function formatCompactList(
   return shown.join(', ');
 }
 
-function hasCompletionSignal(code: string): boolean {
-  return /\b(final|askClarification)\s*\(/.test(code);
-}
-
 function uniqueNonEmpty(values: readonly (string | undefined)[]): string[] {
   return [
     ...new Set(
@@ -319,8 +245,17 @@ function uniqueNonEmpty(values: readonly (string | undefined)[]): string[] {
 
 function inferStepKind(entry: Readonly<ActionLogEntry>): ActionLogStepKind {
   if (entry.tags.includes('error')) return 'error';
-  if (hasCompletionSignal(entry.code)) return 'finalize';
-  if (/\b(llmQuery|discover)\s*\(/.test(entry.code)) {
+  if (entry.tags.includes('paused'))
+    return entry._functionCalls?.length ? 'query' : 'explore';
+  // Live turns set finalize from the accepted completion payload. Only
+  // uninstrumented entries need a source hint.
+  const source = stripJsStringsAndComments(entry.code);
+  if (
+    !entry._functionCalls &&
+    /\b(final|askClarification|respond)\s*\(/.test(source)
+  )
+    return 'finalize';
+  if (/\b(llmQuery|discover)\s*\(/.test(source)) {
     return 'query';
   }
   if ((entry.producedVars?.length ?? 0) > 0) return 'transform';
@@ -328,21 +263,23 @@ function inferStepKind(entry: Readonly<ActionLogEntry>): ActionLogStepKind {
 }
 
 function buildStateDelta(entry: Readonly<ActionLogEntry>): string {
-  const producedVars = entry._durableWrites ?? entry.producedVars ?? [];
-  const readVars = entry._durableReads ?? [
-    ...extractReadIdentifiers(entry.code),
-  ];
+  const producedVars = entry.producedVars ?? [];
+  const readVars = entry._durableReads ?? [];
   const callables = getQualifiedCallableUsages(entry);
 
   if (entry.tags.includes('error')) {
     const failure = getFailureHazards(entry)[0];
     return [
-      'Runtime error; no durable runtime state update',
+      'Execution failed. Earlier statements may have saved progress.',
       callables.length > 0 ? `callables: ${callables.join(', ')}` : undefined,
       failure ? `failure: ${failure}` : undefined,
     ]
       .filter((part): part is string => Boolean(part))
       .join('; ');
+  }
+
+  if (entry.tags.includes('paused')) {
+    return 'Execution paused; only initialized bindings persist. Later statements did not execute.';
   }
 
   const details = [
@@ -396,78 +333,29 @@ function clearHindsightEvaluation(entry: ActionLogEntry): void {
 }
 
 function ensureEntryMetadata(entry: ActionLogEntry): void {
-  if (!entry.producedVars) {
-    entry.producedVars = extractDurableWriteTargets(entry.code);
-  }
-  if (!entry.referencedVars) {
-    entry.referencedVars = [...extractReferencedIdentifiers(entry.code)];
-  }
-  if (!entry.stepKind) {
-    entry.stepKind = inferStepKind(entry);
-  }
-  if (!entry._durableWrites) {
-    entry._durableWrites = [...(entry.producedVars ?? [])];
-  }
+  // Partial execution cannot establish which declarations ran. The live
+  // snapshot and recorded calls carry the surviving evidence.
+  const partial = entry.tags.includes('paused') || entry.tags.includes('error');
+  entry.producedVars ??= partial ? [] : extractDurableWriteTargets(entry.code);
   if (!entry._durableReads) {
-    entry._durableReads = [...extractReadIdentifiers(entry.code)];
+    const ids = partial ? undefined : analyzeIdentifiers(entry.code);
+    entry.referencedVars ??= ids ? [...ids.references] : [];
+    entry._durableReads = ids ? [...ids.reads] : [];
   }
-  if (entry.tags.includes('error') && !entry._failureHazards) {
-    entry._failureHazards = [extractErrorSignature(entry.output)].filter(
-      Boolean
-    );
-  }
-  if (!entry.stateDelta) {
-    entry.stateDelta = buildStateDelta(entry);
-  }
-  if (!entry.summary) {
-    entry.summary = buildEntrySummary(entry);
-  }
-}
-
-function extractDirectQualifiedCallableUsages(code: string): string[] {
-  const sanitized = stripJsStringsAndComments(code);
-  const usages = new Set<string>();
-  const callPattern =
-    /\b([a-zA-Z_$][a-zA-Z0-9_$]*)\.([a-zA-Z_$][a-zA-Z0-9_$]*)\s*\(/g;
-  let match = callPattern.exec(sanitized);
-
-  while (match) {
-    const namespace = match[1];
-    const name = match[2];
-    if (namespace && name) {
-      usages.add(`${namespace}.${name}`);
-    }
-    match = callPattern.exec(sanitized);
-  }
-
-  return [...usages];
-}
-
-function ensureDiscoveryMetadata(entry: ActionLogEntry): void {
-  if (!entry._directQualifiedCalls) {
-    entry._directQualifiedCalls = extractDirectQualifiedCallableUsages(
-      entry.code
-    );
-  }
+  entry.stepKind ??= inferStepKind(entry);
+  entry.stateDelta ??= buildStateDelta(entry);
+  entry.summary ??= buildEntrySummary(entry);
 }
 
 export function getQualifiedCallableUsages(
   entry: Readonly<ActionLogEntry>
 ): string[] {
-  if (entry._functionCalls) {
-    return uniqueNonEmpty(
-      entry._functionCalls.map((call) => call.qualifiedName)
-    );
-  }
-
-  ensureDiscoveryMetadata(entry as ActionLogEntry);
-  return uniqueNonEmpty(entry._directQualifiedCalls ?? []);
+  return uniqueNonEmpty(
+    entry._functionCalls?.map((call) => call.qualifiedName) ?? []
+  );
 }
 
 function getFailureHazards(entry: Readonly<ActionLogEntry>): string[] {
-  if (entry._failureHazards) {
-    return uniqueNonEmpty(entry._failureHazards);
-  }
   if (!entry.tags.includes('error')) {
     return [];
   }
@@ -475,7 +363,17 @@ function getFailureHazards(entry: Readonly<ActionLogEntry>): string[] {
 }
 
 function getPrimaryActionSource(entry: ActionLogEntry): string | undefined {
-  return getQualifiedCallableUsages(entry)[0];
+  // Caught errors can leave a local fallback in a successful turn. A tool
+  // name alone (including a restored name) does not establish a result.
+  if (entry._restoredSource) return entry._restoredSource;
+  if (
+    entry._functionCalls?.some(
+      (call) => call.error !== undefined || !('result' in call)
+    )
+  )
+    return undefined;
+  const names = getQualifiedCallableUsages(entry);
+  return names.length === 1 ? names[0] : undefined;
 }
 
 export function buildRuntimeStateProvenance(
@@ -484,21 +382,24 @@ export function buildRuntimeStateProvenance(
   const provenance = new Map<string, RuntimeStateVariableProvenance>();
 
   for (const entry of entries) {
-    const mutableEntry = entry as ActionLogEntry;
-    ensureEntryMetadata(mutableEntry);
-    const source = getPrimaryActionSource(mutableEntry);
+    ensureEntryMetadata(entry);
+    // The call ledger is per turn. A turn that updates several bindings
+    // may write an input before dispatch and a result afterwards.
+    const source =
+      entry.producedVars?.length === 1
+        ? getPrimaryActionSource(entry)
+        : undefined;
 
-    for (const name of mutableEntry.producedVars ?? []) {
+    for (const name of entry.producedVars ?? []) {
       provenance.set(name, {
-        createdTurn: mutableEntry.turn,
-        stepKind: mutableEntry.stepKind,
+        createdTurn: entry.turn,
+        stepKind: entry.stepKind,
         source,
-        code: mutableEntry.code,
+        code: entry.code,
       });
     }
 
-    const readRefs = extractReadIdentifiers(mutableEntry.code);
-    for (const name of readRefs) {
+    for (const name of entry._durableReads ?? []) {
       const current = provenance.get(name);
       if (!current) {
         continue;
@@ -506,18 +407,12 @@ export function buildRuntimeStateProvenance(
 
       current.lastReadTurn = Math.max(
         current.lastReadTurn ?? current.createdTurn,
-        mutableEntry.turn
+        entry.turn
       );
     }
   }
 
   return provenance;
-}
-
-export function getPromptFacingActionLogEntries(
-  entries: readonly ActionLogEntry[]
-): ActionLogEntry[] {
-  return [...entries];
 }
 
 function extractTestOutputSummary(output: string): string | undefined {
@@ -711,12 +606,6 @@ export function distillStructuredActionOutput(
   );
 }
 
-function hasUserConstraintSignal(entry: Readonly<ActionLogEntry>): boolean {
-  return /\b(?:user|constraint|preference|prefer|must|should|only|never|exact|format|deadline|success criteria)\b/i.test(
-    `${entry.code}\n${entry.output}`
-  );
-}
-
 function getCompactionReason(
   entry: Readonly<ActionLogEntry>,
   hygieneMode: ActionLogHygieneMode
@@ -725,25 +614,6 @@ function getCompactionReason(
   if (hygieneMode === 'pressure') return 'pressure';
   if (hygieneMode === 'aggressive') return 'lean';
   return 'proactive';
-}
-
-function buildFutureReferenceSets(
-  entries: readonly ActionLogEntry[]
-): Array<Set<string>> {
-  const futureRefs: Array<Set<string>> = Array.from(
-    { length: entries.length },
-    () => new Set<string>()
-  );
-  const seen = new Set<string>();
-
-  for (let i = entries.length - 1; i >= 0; i--) {
-    futureRefs[i] = new Set(seen);
-    for (const ref of entries[i]?.referencedVars ?? []) {
-      seen.add(ref);
-    }
-  }
-
-  return futureRefs;
 }
 
 function assignReplayModes(
@@ -759,86 +629,58 @@ function assignReplayModes(
     ((policy.checkpointTurns?.length ?? 0) > 0 ||
       Boolean(policy.checkpointSummary));
 
-  for (const entry of entries) {
-    ensureEntryMetadata(entry);
-  }
-
-  const futureRefs = buildFutureReferenceSets(entries);
   const recentStart = Math.max(entries.length - recentFullActions, 0);
   const latestTurn = entries.at(-1)?.turn ?? 0;
-
-  entries.forEach((entry, index) => {
-    if (entry.tombstone) {
-      entry.replayMode = 'full';
-      return;
-    }
-
-    if (actionReplay === 'full') {
-      entry.replayMode = 'full';
-      return;
-    }
-
-    if (
-      actionReplay === 'checkpointed' &&
+  const keepHistory =
+    actionReplay === 'full' ||
+    (actionReplay === 'checkpointed' &&
       !checkpointReplayActive &&
-      hygieneMode === 'none'
-    ) {
-      entry.replayMode = 'full';
-      return;
-    }
+      hygieneMode === 'none');
 
-    const keepRecent = index >= recentStart;
-    const unresolvedError = entry.tags.includes('error');
-    const policyViolation = entry.output.startsWith('[POLICY]');
-    const finalizationPayload = entry.stepKind === 'finalize';
-    const userConstraintSignal = hasUserConstraintSignal(entry);
-    const inProactiveGraceWindow =
-      hygieneMode === 'proactive' &&
-      hygieneGraceTurns > 0 &&
-      latestTurn - entry.turn < hygieneGraceTurns;
-    const laterReferences = futureRefs[index] ?? new Set<string>();
-    const producedVars = entry.producedVars ?? [];
-    const referencedLater = producedVars.some((name) =>
-      laterReferences.has(name)
-    );
+  // Walk backwards once. Each later read needs the nearest preceding
+  // producer, not every overwritten version of the same name.
+  const needed = new Set<string>();
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const entry = entries[i]!;
+    entry.replayMode = 'full';
+    if (keepHistory) continue;
+
+    let referencedLater = false;
+    for (const name of entry.producedVars ?? []) {
+      if (needed.delete(name)) referencedLater = true;
+    }
+    for (const name of entry._durableReads ?? []) needed.add(name);
 
     if (
-      keepRecent ||
-      unresolvedError ||
-      policyViolation ||
-      finalizationPayload ||
-      userConstraintSignal ||
+      entry.tombstone ||
+      i >= recentStart ||
+      entry.tags.includes('error') ||
+      entry.output.startsWith('[POLICY]') ||
+      entry.stepKind === 'finalize' ||
       referencedLater ||
-      inProactiveGraceWindow
+      (hygieneMode === 'proactive' &&
+        latestTurn - entry.turn < hygieneGraceTurns)
     ) {
-      entry.replayMode = 'full';
-      return;
+      continue;
     }
 
     if (hygieneMode !== 'none') {
-      const distillation = distillStructuredActionOutput(entry.output);
-      if (distillation) {
+      if (distillStructuredActionOutput(entry.output)) {
         entry.replayMode = 'distill';
-        return;
+        continue;
       }
-
       if (
         entry.tags.includes('superseded') ||
         (hygieneMode === 'aggressive' && entry.output.length > 400) ||
         (hygieneMode === 'pressure' && entry.output.length > 1200)
       ) {
         entry.replayMode = 'compact';
-        return;
+        continue;
       }
     }
-
-    if (actionReplay === 'checkpointed' && !checkpointReplayActive) {
-      entry.replayMode = 'full';
-      return;
-    }
-
-    entry.replayMode = 'omit';
-  });
+    if (actionReplay !== 'checkpointed' || checkpointReplayActive)
+      entry.replayMode = 'omit';
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -851,7 +693,8 @@ function assignReplayModes(
  *
  * | prev    | curr                        | Tag          | Rank |
  * |---------|-----------------------------|--------------|------|
- * | error   | success                     | dead-end     | 0    |
+ * | error   | successful retry            | dead-end     | 0    |
+ * | error   | unrelated success           | (keep as-is) | —    |
  * | error   | error (same signature)      | dead-end     | 0    |
  * | error   | error (different signature) | pivot        | 3    |
  * | success | success (references prev)   | foundational | 5    |
@@ -870,7 +713,7 @@ export function evaluateHindsight(
   const currIsError = curr.tags.includes('error');
 
   if (prevIsError && !currIsError) {
-    // Dead-end: previous errored, current succeeded
+    if (!isSuccessfulRetry(prev, curr)) return;
     prev.rank = 0;
     addTag(prev, 'dead-end');
     return;
@@ -892,7 +735,7 @@ export function evaluateHindsight(
 
   if (!prevIsError && !currIsError) {
     // Both succeeded — check if curr clearly builds on prev.
-    const prevVars = prev.producedVars ?? extractDeclaredVariables(prev.code);
+    const prevVars = prev.producedVars ?? [];
     if (
       prevVars.length === 0 ||
       prev.stepKind === 'explore' ||
@@ -901,10 +744,8 @@ export function evaluateHindsight(
       return;
     }
 
-    const currRefs = extractReadIdentifiers(curr.code);
-    const overlap = prevVars.filter((v) => currRefs.has(v));
-
-    if (overlap.length > 0) {
+    const currRefs = new Set(curr._durableReads);
+    if (prevVars.some((v) => currRefs.has(v))) {
       prev.rank = 5;
       addTag(prev, 'foundational');
       return;
@@ -924,6 +765,40 @@ function addTag(entry: ActionLogEntry, tag: ActionLogTag): void {
   if (!entry.tags.includes(tag)) {
     entry.tags.push(tag);
   }
+}
+
+// A successful turn alone says nothing about an earlier failure. Prefer
+// recorded calls because paused programs can contain unexecuted statements.
+export function isSuccessfulRetry(
+  error: Readonly<ActionLogEntry>,
+  next: Readonly<ActionLogEntry>
+): boolean {
+  if (next.tags.includes('error')) return false;
+  if (error._functionCalls?.length) {
+    const failures = error._functionCalls.filter(
+      (call) => call.error !== undefined
+    );
+    return (
+      failures.length > 0 &&
+      failures.every((failed) =>
+        next._functionCalls?.some(
+          (call) =>
+            call.error === undefined &&
+            'result' in call &&
+            call.qualifiedName === failed.qualifiedName &&
+            areValuesEqual(call.arguments, failed.arguments)
+        )
+      )
+    );
+  }
+  // For local code we can verify an exact rerun, not an inferred repair.
+  return (
+    !next._functionCalls?.length &&
+    !error.tags.includes('paused') &&
+    !next.tags.includes('paused') &&
+    error.code.trim().length > 0 &&
+    error.code.trim() === next.code.trim()
+  );
 }
 
 function buildDeterministicResolvedErrorTombstone(
@@ -947,10 +822,6 @@ function buildDeterministicResolvedErrorTombstone(
     extractErrorSignature(errorEntry.output);
   const signature = truncateInline(informativeLine, 96);
   return `[TOMBSTONE]: Resolved ${signature} in turn ${resolutionEntry.turn}.`;
-}
-
-function isDeterministicResolvedErrorTombstone(text: string): boolean {
-  return text.startsWith('[TOMBSTONE]: Resolved ');
 }
 
 // ---------------------------------------------------------------------------
@@ -992,7 +863,7 @@ Rules:
 - Preserve current state, artifacts, and durable values needed to resume the task.
 - Preserve exact qualified function names, module names, ids, field names, enum literals, date/time strings, literals, and query formats when they matter.
 - Put those exact details under \`Exact callables and formats:\` when possible.
-- Put user-provided constraints, preferences, requested output shape, deadlines, paths, ids, and success criteria under \`User constraints and preferences:\`.
+- These turns contain actor code and observations only. Set \`User constraints and preferences:\` to \`none\`. Keep tool requirements and IDs under Evidence.
 - Keep enough evidence to avoid repeating invalid callable names, invalid query formats, rejected literals, or wrong assumptions.
 - Use \`Failures to avoid:\` for exact retry hazards. Use \`none\` if there are no important failure patterns in the provided turns.
 - Do not restate raw code or quote large outputs.
@@ -1080,9 +951,9 @@ export async function generateTombstoneAsync(
     const result = await summarizer.forward(
       ai,
       {
-        errorCode: errorEntry.code.slice(0, 500),
+        errorCode: observedCode(errorEntry).slice(0, 500),
         errorOutput: errorEntry.output.slice(0, 300),
-        resolutionCode: resolutionEntry.code.slice(0, 500),
+        resolutionCode: observedCode(resolutionEntry).slice(0, 500),
       },
       buildInternalSummaryCallOptions(requestForwardOptions)
     );
@@ -1154,14 +1025,15 @@ export function extractWorkingCodeState(
   if (entries.length === 0) return '';
 
   const blocks = entries.map((entry) => {
-    ensureEntryMetadata(entry as ActionLogEntry);
-    ensureDiscoveryMetadata(entry as ActionLogEntry);
+    ensureEntryMetadata(entry);
 
-    const code = entry.code
-      ? entry.code.length > WORKING_STATE_CODE_CAP
-        ? `${entry.code.slice(0, WORKING_STATE_CODE_CAP)}\n// ... (truncated)`
-        : entry.code
-      : '(no code)';
+    const code = entry.tags.includes('paused')
+      ? '(execution paused; submitted code omitted; consult observed results and initialized bindings)'
+      : entry.code
+        ? entry.code.length > WORKING_STATE_CODE_CAP
+          ? `${entry.code.slice(0, WORKING_STATE_CODE_CAP)}\n// ... (truncated)`
+          : entry.code
+        : '(no code)';
     const output = entry.output
       ? truncateInline(entry.output, WORKING_STATE_OUTPUT_CAP)
       : '(no output)';
@@ -1186,6 +1058,12 @@ export function extractWorkingCodeState(
   return `=== Working Code State (verbatim) ===\n${blocks.join('\n\n')}`;
 }
 
+function observedCode(entry: Readonly<ActionLogEntry>): string {
+  return entry.tags.includes('paused')
+    ? '(execution paused; submitted code omitted)'
+    : entry.code || '(no code)';
+}
+
 /**
  * Serialize trajectory entries (older entries) with aggressive compression.
  * These are sent to the LLM for summarization.
@@ -1201,7 +1079,7 @@ export function serializeTrajectoryEntries(
         return `Turn: ${entry.turn}\n${entry.tombstone}`;
       }
 
-      ensureEntryMetadata(entry as ActionLogEntry);
+      ensureEntryMetadata(entry);
       const directCallables =
         getQualifiedCallableUsages(entry).join(', ') || 'none';
       const failureCues =
@@ -1222,39 +1100,7 @@ export function serializeTrajectoryEntries(
         `State delta: ${entry.stateDelta ?? 'none'}`,
         `Observed result: ${truncateInline(entry.output || '(no output)', 200)}`,
         `Failure cues: ${failureCues}`,
-        `Code excerpt: ${truncateInline(entry.code || '(no code)', 180)}`,
-      ].join('\n');
-    })
-    .join('\n\n');
-}
-
-/**
- * Legacy full serialization — used only for backward-compatible contexts
- * where the split approach is not applicable.
- */
-function _serializeCheckpointEntries(
-  entries: readonly ActionLogEntry[]
-): string {
-  return entries
-    .map((entry) => {
-      ensureEntryMetadata(entry);
-      const directCallables =
-        getQualifiedCallableUsages(entry).join(', ') || 'none';
-      const failureCues =
-        getFailureHazards(entry)
-          .map((hazard) => truncateInline(hazard, 200))
-          .join(' | ') || 'none';
-
-      return [
-        `Turn: ${entry.turn}`,
-        `Step kind: ${entry.stepKind ?? 'explore'}`,
-        `Referenced inputs: ${(entry.referencedVars ?? []).join(', ') || 'none'}`,
-        `Durable values written: ${(entry.producedVars ?? []).join(', ') || 'none'}`,
-        `Direct callables: ${directCallables}`,
-        `State delta: ${entry.stateDelta ?? 'none'}`,
-        `Observed result: ${truncateInline(entry.output || '(no output)', 360)}`,
-        `Failure cues: ${failureCues}`,
-        `Code excerpt: ${truncateInline(entry.code || '(no code)', 360)}`,
+        `Code excerpt: ${truncateInline(observedCode(entry), 180)}`,
       ].join('\n');
     })
     .join('\n\n');
@@ -1272,7 +1118,6 @@ function buildFallbackTrajectorySummary(
   const exactCallablesAndFormats: string[] = [];
   const evidence: string[] = [];
   const currentStateAndArtifacts: string[] = [];
-  const userConstraintsAndPreferences: string[] = [];
   const failuresToAvoid: string[] = [];
   let nextStep = 'Continue from the latest live runtime state.';
 
@@ -1282,23 +1127,15 @@ function buildFallbackTrajectorySummary(
     const directCallables = getQualifiedCallableUsages(entry);
     if (directCallables.length > 0) {
       exactCallablesAndFormats.push(
-        `Turn ${entry.turn}: ${directCallables.join(', ')} via ${truncateInline(entry.code || '(no code)', 140)}`
+        `Turn ${entry.turn}: ${directCallables.join(', ')} via ${truncateInline(observedCode(entry), 140)}`
       );
-    } else if (/\bdiscover\s*\(/.test(entry.code)) {
+    } else if (/\bdiscover\s*\(/.test(observedCode(entry))) {
       exactCallablesAndFormats.push(
-        `Turn ${entry.turn}: ${truncateInline(entry.code || '(no code)', 140)}`
+        `Turn ${entry.turn}: ${truncateInline(observedCode(entry), 140)}`
       );
     }
     if (entry.stateDelta && entry.stateDelta !== 'none') {
       currentStateAndArtifacts.push(`Turn ${entry.turn}: ${entry.stateDelta}`);
-    }
-    const constraintMatches = [
-      ...`${entry.code}\n${entry.output}`.matchAll(
-        /\b(?:must|should|prefer|only|never|exact|format|deadline|path|id)\b[^.\n]{0,120}/gi
-      ),
-    ].map((match) => truncateInline(match[0], 140));
-    for (const match of constraintMatches.slice(0, 2)) {
-      userConstraintsAndPreferences.push(`Turn ${entry.turn}: ${match}`);
     }
     const observation = truncateInline(entry.output || '(no output)', 200);
     evidence.push(`Turn ${entry.turn}: ${observation}`);
@@ -1318,7 +1155,7 @@ function buildFallbackTrajectorySummary(
     `Current state and artifacts: ${currentStateAndArtifacts.join(' | ') || 'Continue from liveRuntimeState and recent full action replay.'}`,
     `Exact callables and formats: ${exactCallablesAndFormats.join(' | ') || 'none'}`,
     `Evidence: ${evidence.join(' | ') || 'none'}`,
-    `User constraints and preferences: ${userConstraintsAndPreferences.join(' | ') || 'none'}`,
+    'User constraints and preferences: none',
     `Failures to avoid: ${failuresToAvoid.join(' | ') || 'none'}`,
     `Next step: ${nextStep}`,
   ].join('\n');
@@ -1412,7 +1249,7 @@ export function buildCheckpointSupersessionNotes(
   const checkpointTurns = new Set(checkpointEntries.map((entry) => entry.turn));
 
   for (const checkpointEntry of checkpointEntries) {
-    ensureEntryMetadata(checkpointEntry as ActionLogEntry);
+    ensureEntryMetadata(checkpointEntry);
     for (const name of checkpointEntry.producedVars ?? []) {
       const overwriter = allEntries.find((entry) => {
         if (
@@ -1422,7 +1259,7 @@ export function buildCheckpointSupersessionNotes(
         ) {
           return false;
         }
-        ensureEntryMetadata(entry as ActionLogEntry);
+        ensureEntryMetadata(entry);
         return (entry.producedVars ?? []).includes(name);
       });
       if (overwriter) {
@@ -1448,7 +1285,11 @@ export function mergeCheckpointSummaryWithDeterministicFacts(
   const merged = Object.fromEntries(
     CHECKPOINT_SECTION_LABELS.map((label) => [
       label,
-      mergeSectionValue(modelSections[label], deterministicSections[label]),
+      // Action logs never carry authenticated user inputs. The task and
+      // host guidance are supplied separately on every turn.
+      label === 'User constraints and preferences'
+        ? 'none'
+        : mergeSectionValue(modelSections[label], deterministicSections[label]),
     ])
   ) as Record<CheckpointSectionLabel, string>;
 
@@ -1467,19 +1308,6 @@ export function mergeCheckpointSummaryWithDeterministicFacts(
   return CHECKPOINT_SECTION_LABELS.map(
     (label) => `${label}: ${normalizeSectionValue(merged[label])}`
   ).join('\n');
-}
-
-/**
- * Legacy fallback used when the full entry set is provided without splitting.
- * Kept for backward-compatible code paths.
- */
-function _buildFallbackCheckpointSummary(
-  entries: readonly ActionLogEntry[]
-): string {
-  const { working, trajectory } = splitCheckpointEntries(entries);
-  const workingBlock = extractWorkingCodeState(working);
-  const trajectoryBlock = buildFallbackTrajectorySummary(trajectory);
-  return [workingBlock, trajectoryBlock].filter(Boolean).join('\n\n');
 }
 
 /**
@@ -1572,11 +1400,10 @@ export async function generateCheckpointSummaryAsync(
 /**
  * Manages the action log after a new entry is pushed.
  *
- * Four phases run in order:
+ * Three phases run in order:
  * 1. Hindsight evaluation (tag + rank the previous entry)
  * 2. Tombstone generation (fire async for resolved errors)
- * 3. Error pruning (remove error entries, respecting tombstones)
- * 4. Rank-based pruning (remove low-rank entries)
+ * 3. Rank-based pruning (remove low-rank entries)
  *
  * Mutates `entries` in-place.
  */
@@ -1605,20 +1432,46 @@ export async function manageContext(
   }
 
   // --- Phase 2: Tombstone generation for resolved errors ---
-  if (config.errorPruning || config.tombstoning) {
+  const checkpointRetry =
+    config.actionReplay === 'checkpointed' &&
+    newEntry._functionCalls?.some(
+      (call) => call.error === undefined && 'result' in call
+    );
+  if (
+    !newEntryIsError &&
+    (config.errorPruning || config.tombstoning || checkpointRetry)
+  ) {
+    const next = newEntry;
     for (const entry of entries) {
-      if (!entry.tags.includes('error')) {
+      if (entry === next) break;
+      if (
+        !entry.tags.includes('error') ||
+        entry.tombstone ||
+        entry._tombstonePromise
+      )
         continue;
-      }
 
-      const idx = entries.indexOf(entry);
-      const next = entries[idx + 1];
-      if (!next || next.tags.includes('error')) {
+      // The default replay keeps errors verbatim. Retire a stale retry
+      // instruction only with recorded arguments and a matching success.
+      // Never discard a sibling's result or infer a retry from local code.
+      const onlyCall =
+        entry._functionCalls?.length === 1
+          ? entry._functionCalls[0]
+          : undefined;
+      const resolvedCall =
+        checkpointRetry &&
+        onlyCall?.error !== undefined &&
+        onlyCall.arguments !== undefined
+          ? onlyCall
+          : undefined;
+      if (!config.errorPruning && !config.tombstoning && !resolvedCall)
         continue;
-      }
+      if (!isSuccessfulRetry(entry, next)) continue;
 
-      if (config.errorPruning && !entry.tombstone) {
-        entry.tombstone = buildDeterministicResolvedErrorTombstone(entry, next);
+      if (config.errorPruning || resolvedCall) {
+        entry.tombstone = resolvedCall
+          ? `[TOMBSTONE]: ${resolvedCall.qualifiedName} succeeded on turn ${next.turn} with the same arguments that failed on turn ${entry.turn}.`
+          : buildDeterministicResolvedErrorTombstone(entry, next);
         await emitContextEvent(contextEvents?.onContextEvent, {
           kind: 'tombstone_created',
           stage: contextEvents?.stage ?? 'executor',
@@ -1629,15 +1482,7 @@ export async function manageContext(
         });
       }
 
-      const shouldGenerateModelTombstone =
-        Boolean(config.tombstoning) &&
-        Boolean(ai) &&
-        !entry._tombstonePromise &&
-        (!entry.tombstone ||
-          isDeterministicResolvedErrorTombstone(entry.tombstone));
-      if (!shouldGenerateModelTombstone || !ai) {
-        continue;
-      }
+      if (!config.tombstoning || !ai) continue;
 
       const forwardOptions =
         typeof config.tombstoning === 'object' ? config.tombstoning : undefined;
@@ -1669,27 +1514,15 @@ export async function manageContext(
     }
   }
 
-  // --- Phase 3: Error pruning (respects tombstones) ---
-  if (config.errorPruning && !newEntryIsError) {
-    const pruned = entries.filter(
-      (e) =>
-        !e.tags.includes('error') || // not an error → keep
-        e.tombstone != null || // has tombstone → keep (compact)
-        e._tombstonePromise != null // pending tombstone → keep (will be compact)
-    );
-    entries.length = 0;
-    entries.push(...pruned);
-  }
-
-  // --- Phase 4: Rank-based pruning ---
+  // --- Phase 3: Rank-based pruning. Keep unresolved failures visible. ---
   if (config.hindsightEvaluation) {
     const latestTurn = entries[entries.length - 1]?.turn ?? newEntry.turn;
     const pruned = entries.filter(
       (e, i) =>
         i === entries.length - 1 || // always keep last entry
         e.rank === undefined || // unscored → keep
-        (!e.tags.includes('error') &&
-          latestTurn - e.turn < config.rankPruneGraceTurns) || // keep successful entries for a short grace window
+        e.tags.includes('error') ||
+        latestTurn - e.turn < config.rankPruneGraceTurns || // keep successful entries for a short grace window
         e.rank >= config.pruneRank || // above threshold → keep
         e.tombstone != null || // tombstoned → keep (already compact)
         e._tombstonePromise != null // pending tombstone → keep
@@ -1713,15 +1546,22 @@ export function buildActionLog(entries: readonly ActionLogEntry[]): string {
   return buildActionLogWithPolicy(entries, {});
 }
 
-function renderFullActionReplayEntry(entry: Readonly<ActionLogEntry>): string {
-  return `\`\`\`javascript\n${entry.code}\n\`\`\`\nResult:\n${entry.output}`;
+function renderFullActionReplayEntry(
+  entry: Readonly<ActionLogEntry>,
+  output = entry.output
+): string {
+  if (entry.tags.includes('paused')) {
+    const calls = getQualifiedCallableUsages(entry);
+    return `Execution paused. Unexecuted code is omitted; continue from initialized bindings.\nRecorded calls: ${calls.join(', ') || '(see results)'}.\nResult:\n${output}`;
+  }
+  return `\`\`\`javascript\n${entry.code}\n\`\`\`\nResult:\n${output}`;
 }
 
 function buildCompactActionReplayEntry(
   entry: Readonly<ActionLogEntry>,
   hygieneMode: ActionLogHygieneMode
 ): string {
-  ensureEntryMetadata(entry as ActionLogEntry);
+  ensureEntryMetadata(entry);
   const reason = getCompactionReason(entry, hygieneMode);
   const callables = getQualifiedCallableUsages(entry).join(', ') || 'none';
   const result =
@@ -1759,7 +1599,7 @@ function renderActionReplayEntry(
       if (!distilled) {
         return { text: fullText };
       }
-      const text = `\`\`\`javascript\n${entry.code}\n\`\`\`\nResult:\n${distilled}`;
+      const text = renderFullActionReplayEntry(entry, distilled);
       if (text.length >= fullText.length) {
         return { text: fullText };
       }
@@ -1791,7 +1631,7 @@ function renderActionReplayEntry(
       };
     }
     case 'omit':
-      ensureEntryMetadata(entry as ActionLogEntry);
+      ensureEntryMetadata(entry);
       return { text: entry.summary ?? buildEntrySummary(entry) };
     default:
       return { text: fullText };
@@ -1802,37 +1642,29 @@ export function buildActionLogReplayPlan(
   entries: readonly ActionLogEntry[],
   policy: Readonly<ActionLogBuildPolicy>
 ): ActionLogReplayPlan {
-  const promptFacingEntries = getPromptFacingActionLogEntries(entries);
-
-  if (promptFacingEntries.length === 0) {
-    return {
-      promptFacingEntries,
-      checkpointEntries: [],
-      historyText: '',
-      historyChars: 0,
-      compactions: [],
-    };
-  }
-
+  // Replay policy belongs to this plan. A pressure check can immediately
+  // build a second plan from the same history with a different policy.
+  const promptFacingEntries = entries.map((entry) => {
+    ensureEntryMetadata(entry);
+    return { ...entry };
+  });
   assignReplayModes(promptFacingEntries, policy);
-
-  const checkpointEntries = promptFacingEntries.filter(
-    (entry) => !entry.tags.includes('error') && entry.replayMode !== 'full'
-  );
+  const checkpointEntries: ActionLogEntry[] = [];
   const checkpointTurns = new Set(policy.checkpointTurns ?? []);
-  const renderedEntries = promptFacingEntries
-    .map((entry) =>
-      renderActionReplayEntry(
-        entry,
-        checkpointTurns,
-        policy.hygieneMode ?? 'none'
-      )
-    )
-    .filter((entry) => Boolean(entry.text));
-  const historyText = renderedEntries.map((entry) => entry.text).join('\n\n');
-  const compactions = renderedEntries
-    .map((entry) => entry.compaction)
-    .filter((entry): entry is ActionLogCompaction => Boolean(entry));
+  const history: string[] = [];
+  const compactions: ActionLogCompaction[] = [];
+  for (const entry of promptFacingEntries) {
+    if (!entry.tags.includes('error') && entry.replayMode !== 'full')
+      checkpointEntries.push(entry);
+    const { text, compaction } = renderActionReplayEntry(
+      entry,
+      checkpointTurns,
+      policy.hygieneMode ?? 'none'
+    );
+    if (text) history.push(text);
+    if (compaction) compactions.push(compaction);
+  }
+  const historyText = history.join('\n\n');
 
   return {
     promptFacingEntries,
@@ -1857,23 +1689,23 @@ export function buildActionLogWithPolicy(
     return '';
   }
 
-  const parts: string[] = [];
-  if (policy.restoreNotice) {
-    parts.push(policy.restoreNotice);
-  }
-  if (policy.delegatedContextSummary) {
-    parts.push(
-      `Delegated Context (runtime-only — explore with code):\n${policy.delegatedContextSummary}`
-    );
-  }
-  if (replayPlan.historyText) {
-    parts.push(replayPlan.historyText);
-  }
-  if (policy.checkpointSummary) {
-    parts.push(`Checkpoint Summary:\n${policy.checkpointSummary}`);
-  }
+  return renderLogSections(policy, replayPlan.historyText);
+}
 
-  return parts.join('\n\n');
+function renderLogSections(
+  policy: Readonly<ActionLogBuildPolicy>,
+  history?: string
+): string {
+  return [
+    policy.restoreNotice,
+    policy.delegatedContextSummary &&
+      `Delegated Context (runtime-only — explore with code):\n${policy.delegatedContextSummary}`,
+    history,
+    policy.checkpointSummary &&
+      `Checkpoint Summary:\n${policy.checkpointSummary}`,
+  ]
+    .filter(Boolean)
+    .join('\n\n');
 }
 
 /**
@@ -1898,21 +1730,8 @@ export function buildActionLogParts(
 ): ActionLogParts {
   const replayPlan = buildActionLogReplayPlan(entries, policy);
 
-  const summaryParts: string[] = [];
-  if (policy.restoreNotice) {
-    summaryParts.push(policy.restoreNotice);
-  }
-  if (policy.delegatedContextSummary) {
-    summaryParts.push(
-      `Delegated Context (runtime-only — explore with code):\n${policy.delegatedContextSummary}`
-    );
-  }
-  if (policy.checkpointSummary) {
-    summaryParts.push(`Checkpoint Summary:\n${policy.checkpointSummary}`);
-  }
-
   return {
-    summary: summaryParts.join('\n\n'),
+    summary: renderLogSections(policy),
     history: replayPlan.historyText,
     compactions: replayPlan.compactions,
   };
@@ -1926,9 +1745,8 @@ export function buildActionEvidenceSummary(
     checkpointTurns?: readonly number[];
   }>
 ): string {
-  const promptFacingEntries = getPromptFacingActionLogEntries(entries);
   const checkpointTurns = new Set(options?.checkpointTurns ?? []);
-  const summaries = promptFacingEntries
+  const summaries = entries
     .map((entry) => {
       if (checkpointTurns.has(entry.turn) && !entry.tags.includes('error')) {
         return '';

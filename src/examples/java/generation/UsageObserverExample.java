@@ -1,7 +1,7 @@
 // ax-example:start
 // title: Centralized Usage Observer
 // group: generation
-// description: Attributes every completed model call to a tenant, user, and request from one global observer.
+// description: Applies one execution policy and attributes completed model calls to a tenant, user, and request.
 // provider: openai
 // env: OPENAI_API_KEY, OPENAI_APIKEY
 // level: intermediate
@@ -18,6 +18,7 @@ public final class UsageObserverExample {
       throw new IllegalStateException("Set OPENAI_API_KEY or OPENAI_APIKEY to run this example.");
     }
 
+    AxGlobals.setBeforeExecution(event -> !"suspended-user".equals(event.context().get("userId")));
     List<AxUsageEvent> events = new ArrayList<>();
     AxGlobals.setUsageObserver(events::add);
     AxAIService client =
@@ -40,6 +41,7 @@ public final class UsageObserverExample {
               Map.of("userId", "user-7", "requestId", UUID.randomUUID().toString())));
       System.out.println(Json.stringify(events.stream().map(AxUsageEvent::value).toList()));
     } finally {
+      AxGlobals.setBeforeExecution(null);
       AxGlobals.setUsageObserver(null);
     }
   }

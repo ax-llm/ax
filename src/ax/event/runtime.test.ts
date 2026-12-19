@@ -19,7 +19,7 @@ function program(
   id = 'test-program',
   signature = 'eventId?:string -> handled:boolean'
 ): AxProgrammable<any, any> {
-  const parsed = new AxSignature(signature);
+  const parsed = AxSignature.from(signature);
   return {
     getId: () => id,
     getSignature: () => parsed,
@@ -395,26 +395,23 @@ describe('AxEventRuntime', () => {
       ai,
       createProgram: () => {
         let count = 0;
-        const signature = new AxSignature(
-          'eventId?:string -> counterValue:number'
+        return Object.assign(
+          program(
+            async () => {
+              count++;
+              observed.push(count);
+              return { count };
+            },
+            'counter-v1',
+            'eventId?:string -> counterValue:number'
+          ),
+          {
+            getState: () => ({ count }),
+            setState: (state: unknown) => {
+              count = (state as { count: number }).count;
+            },
+          }
         );
-        return {
-          getId: () => 'counter-v1',
-          getSignature: () => signature,
-          getState: () => ({ count }),
-          setState: (state: unknown) => {
-            count = (state as { count: number }).count;
-          },
-          forward: async () => {
-            count++;
-            observed.push(count);
-            return { count };
-          },
-          streamingForward: async function* () {},
-        } as AxProgrammable<any, any> & {
-          getState(): unknown;
-          setState(state: unknown): void;
-        };
       },
       mapInput: (value) => value.event.data,
       retrySafety: 'idempotent',
@@ -452,7 +449,9 @@ describe('AxEventRuntime', () => {
           action: 'observe',
           debounceMs: 100,
           coalesce: 'latest',
-          observe: (value) => seen.push(value.event.data),
+          observe: (value) => {
+            seen.push(value.event.data);
+          },
         }),
       ],
     });
@@ -467,6 +466,39 @@ describe('AxEventRuntime', () => {
     for (let index = 0; index < 10; index++) await Promise.resolve();
     expect(seen).toEqual([{ value: 'search-2' }]);
     await runtime.close({ drain: false });
+  });
+
+  it('wakes a sleeping worker for an earlier delivery on another instance', async () => {
+    const clock = new AxManualEventClock();
+    const sleep = vi.spyOn(clock, 'sleep');
+    const seen: string[] = [];
+    const runtime = new AxEventRuntime({
+      clock,
+      workerConcurrency: 1,
+      routes: ['delayed', 'immediate'].map((id) =>
+        eventRoute({
+          id,
+          match: { types: [id] },
+          instanceKey: () => id,
+          action: 'observe',
+          debounceMs: id === 'delayed' ? 100 : undefined,
+          observe: () => {
+            seen.push(id);
+          },
+        })
+      ),
+    });
+    await runtime.start();
+    try {
+      await runtime.publish(ingress('one', 'delayed'));
+      await vi.waitFor(() => expect(sleep).toHaveBeenCalled());
+      await runtime.publish(ingress('two', 'immediate'));
+      await vi.waitFor(() => expect(seen).toEqual(['immediate']));
+      clock.advanceBy(100);
+      await vi.waitFor(() => expect(seen).toEqual(['immediate', 'delayed']));
+    } finally {
+      await runtime.close({ drain: false });
+    }
   });
 
   it('supervises timer source failures through onSourceError', async () => {

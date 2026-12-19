@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <ctime>
 #include <fstream>
+#include <future>
 #include <iostream>
 #include <mutex>
 #include <set>
@@ -2023,6 +2024,7 @@ Value Core::exception_message(Value error) {
 // its cause; anything else becomes a runtime error. The IR never rewraps an
 // aborted error.
 Value Core::exception_generate(Value error, Value message) {
+  if (str(get_key(error, "__type")) == "AxExecutionDeniedError") return error;
   return object({{"__error", "generate"}, {"__type", "AxGenerateError"}, {"message", message}, {"cause", error}});
 }
 Value Core::exception_rewrap(Value error, Value message) {
@@ -2131,6 +2133,7 @@ AxError Core::as_error(Value error) {
 }
 [[noreturn]] void Core::raise_error(Value error) {
   if (str(get_key(error,"__type")) == "AxDecisionRefusalError") { Value payload=get_key(error,"payload"); throw AxDecisionRefusalError(str(get_key(payload,"fieldPath")),get_key(payload,"provenance")); }
+  if (str(get_key(error, "__type")) == "AxExecutionDeniedError") throw AxExecutionDeniedError(as_error(error));
   if (str(get_key(error, "__type")) == "AxGenerateError") throw AxGenerateError(as_error(error));
   if (truthy(exception_is_aborted(error))) {
     std::string message = str(get_key(error, "message"));
@@ -2270,6 +2273,12 @@ Value Core::program_apply_components(Value program, Value component_map) {
   if (stage_ptr) stage_ptr->apply_optimized_components(std::move(component_map));
   return Value::object();
 }
+Value Core::flow_generator_options(Value program) {
+  auto* gen = dynamic_cast<AxGen*>(registered_stage(str(get_key(program, "__agent_stage_id"))));
+  if (!gen || truthy(get(gen->value(), "functions"))) return Value();
+  return get(gen->value(), "options", Value::object());
+}
+
 // An AxGen's or AxAgent's signature text. Any other program (a nested flow, a
 // custom program) has none, and its undeclared step is a barrier.
 Value Core::program_signature(Value program) {
@@ -2636,12 +2645,22 @@ Value Core::agent_observer_notify(Value state, Value forward_options, Value kind
   }
   return Value();
 }
+static bool agent_tool_deadline_exceeded(const Value& options) {
+  const auto deadline = Core::get(options, "runtime_turn_deadline_ms");
+  return deadline.is_number() && Core::number(deadline) <= std::chrono::duration_cast<std::chrono::milliseconds>(
+      std::chrono::system_clock::now().time_since_epoch()).count();
+}
+
 Value Core::agent_callable_invoke(Value state, Value request, Value options_arg) {
   Value options = get_key(state, "options", Value::object());
   std::string qualified = str(get_key(request, "qualified_name", get_key(request, "name", Value(""))));
   std::string name = str(get_key(request, "name", Value("")));
   Value implementation=_agent_callable_implementation(state,qualified);
-  AxToolContext context;context.call_id=str(get_key(request,"call_id",""));context.cancellation_requested=agent_cancellation_check(options_arg);
+  AxToolContext context;
+  context.call_id = str(get_key(request, "call_id", ""));
+  context.cancellation_requested = [options_arg, cancelled = agent_cancellation_check(options_arg)] {
+    return cancelled() || agent_tool_deadline_exceeded(options_arg);
+  };
   if(!get_key(implementation,"__tool_id",Value()).is_null())return object({{"status","ok"},{"value",tool_invoke(implementation,get_key(request,"args",Value::object()),context)}});
   Value scripted = get_key(options, "callable_results", get_key(options, "callableResults", Value::object()));
   if (scripted.is_object()) {
@@ -2650,7 +2669,7 @@ Value Core::agent_callable_invoke(Value state, Value request, Value options_arg)
     if (result.is_null()) result = get_key(scripted, "*", Value());
     if (!result.is_null()) {
       if (result.is_object()) {
-        Value out = result;
+        Value out = Value(object_ref(result));
         if (!get_key(out, "error", Value()).is_null()) {
           Value err = Value::object();
           set(err, "status", "error");
@@ -2664,6 +2683,41 @@ Value Core::agent_callable_invoke(Value state, Value request, Value options_arg)
     }
   }
   return object({{"status", "error"}, {"error", std::string("unknown callable: ") + qualified}});
+}
+
+Value Core::agent_callable_invoke_group(Value state, Value requests, Value options) {
+  const auto calls = iter(requests);
+  const auto token = current_cancellation_token();
+  const auto mcp_context = detail::MCPRunScope::current();
+  const auto cancelled = agent_cancellation_check(options);
+  auto check = [&] {
+    if (agent_tool_deadline_exceeded(options)) throw AxError("timeout", "Runtime execution timed out");
+    if (cancelled()) throw AxAIServiceAbortedError("Runtime execution ended before tool dispatch");
+  };
+  auto invoke = [&](const Value& request) {
+    AxCancellationScope cancellation_scope(token);
+    detail::MCPRunScope mcp_scope(mcp_context);
+    check();
+    try {
+      return agent_callable_invoke(state, request, options);
+    } catch (const AxError& error) {
+      if (error.category == "abort" || error.category == "aborted" || error.category == "user_error" || error.category == "timeout") throw;
+      return object({{"status", "error"}, {"error", error.what()}});
+    } catch (const std::exception& error) {
+      return object({{"status", "error"}, {"error", error.what()}});
+    }
+  };
+  if (calls.size() == 1) {
+    Value result = invoke(calls.front());
+    check();
+    return Value(Array{std::move(result)});
+  }
+  std::vector<std::future<Value>> pending;
+  for (const auto& call : calls) pending.push_back(std::async(std::launch::async, invoke, call));
+  Array results;
+  for (auto& future : pending) results.push_back(future.get());
+  check();
+  return Value(std::move(results));
 }
 
 // A field name's title as TS's toTitle writes it (src/ax/dsp/sig.ts):
@@ -3542,11 +3596,12 @@ Value Core::axgen_memory_add_response(Value gen, Value request, Value response) 
   return Value();
 }
 // `result` and `result_text` both keep the text the model got.
-Value Core::axgen_memory_add_function_result(Value gen, Value call, Value result, Value ok, Value result_text) {
+Value Core::axgen_memory_add_function_result(Value gen, Value call, Value result, Value ok, Value result_text, Value content) {
   Value memory = get(gen, "memory", Value::object());
   Value items = get_key(memory, "items", Value::array());
   Object entry{{"call", call}, {"result", result}, {"ok", Value(truthy(ok))}};
   if (!result_text.is_null()) entry["result_text"] = result_text;
+  if (!content.is_null()) entry["content"] = content;
   append(items, Value(Object{{"role", "function"}, {"results", Value(Array{Value(std::move(entry))})}, {"tags", Value::array()}}));
   set(memory, "items", items);
   set(gen, "memory", memory);
@@ -3671,9 +3726,13 @@ Value parse_json(const std::string& source) {
         expect(':');
         order.emplace_back(k);
         out[k] = value();
-        out["__order"] = order;
         skip();
-        if (match('}')) return Value(out);
+        if (match('}')) {
+          // Materialize key order once. Copying every prefix makes large
+          // provider and Unicode tables quadratic to parse.
+          out["__order"] = Value(std::move(order));
+          return Value(std::move(out));
+        }
         expect(',');
       }
     }
@@ -4087,6 +4146,7 @@ namespace {
 
 std::mutex usage_observer_mutex;
 AxUsageObserver usage_observer;
+AxBeforeExecution before_execution;
 std::mutex runtime_hooks_mutex;
 AxRuntimeHooks global_runtime_hooks;
 
@@ -4309,15 +4369,42 @@ Value clone_usage_value(const Value& value) {
 }
 
 Value merge_usage_options(const Value& defaults, const Value& overrides) {
-  Value merged = Core::map_merge(defaults, overrides);
-  Value default_context = Core::get(defaults, "usage_context", Core::get(defaults, "usageContext"));
-  Value override_context = Core::get(overrides, "usage_context", Core::get(overrides, "usageContext"));
-  Value context = Core::merge_usage_context(default_context, override_context);
-  if (Core::truthy(context)) {
-    Core::set(merged, "usage_context", context);
-    Core::set(merged, "usageContext", context);
+  return Core::merge_attributed_options(defaults, overrides);
+}
+
+AxBeforeExecution execution_guard() {
+  std::lock_guard<std::mutex> lock(usage_observer_mutex);
+  return before_execution;
+}
+
+void run_execution_guard(const AxBeforeExecution& guard, const std::string& operation,
+                         const Value& options, const Value& metadata) {
+  AxError denial("execution-denied", "Ax execution denied for " + operation, "AxExecutionDeniedError");
+  try {
+    if (guard(clone_usage_value(Core::build_before_execution_event(operation, options, metadata)))) return;
+  } catch (const AxError& cause) {
+    denial.set_cause(std::make_shared<AxError>(cause));
+  } catch (const std::exception& cause) {
+    denial.set_cause(std::make_shared<AxError>("runtime", cause.what()));
+  } catch (...) {
+    denial.set_cause(std::make_shared<AxError>("runtime", "Execution guard failed"));
   }
-  return merged;
+  throw AxExecutionDeniedError(denial);
+}
+
+void check_execution(const std::string& operation, const Value& options, const Value& metadata) {
+  if (auto guard = execution_guard()) run_execution_guard(guard, operation, options, metadata);
+}
+
+void check_program_execution(const std::string& operation, AIClient& client, const Value& defaults,
+                             const Value& options, const Value& program_id, bool streaming) {
+  auto guard = execution_guard();
+  if (!guard) return;
+  Value service_options;
+  if (auto* service = dynamic_cast<AxAIService*>(&client)) service_options = service->get_options();
+  Value attributed = Core::inherit_usage_context(defaults, options);
+  run_execution_guard(guard, operation, Core::inherit_usage_context(service_options, attributed),
+                      object({{"programId", program_id}, {"streaming", streaming}}));
 }
 
 void emit_usage_event(const std::string& operation, const Value& response,
@@ -4844,6 +4931,11 @@ void set_caching_function(AxCachingFunction fn) {
   registry.global.swap(next);
 }
 
+void set_before_execution(AxBeforeExecution guard) {
+  std::lock_guard<std::mutex> lock(usage_observer_mutex);
+  before_execution = std::move(guard);
+}
+
 void set_usage_observer(AxUsageObserver observer) {
   std::lock_guard<std::mutex> lock(usage_observer_mutex);
   usage_observer = std::move(observer);
@@ -4911,6 +5003,7 @@ Value AxBaseAI::chat(Value request, Value call_options, const AxRuntimeHooks& ca
   last_used_chat_model_ = selected_model;
   last_used_model_config_ = merged_config;
   bool streaming = Core::truthy(Core::get(merged_config, "stream", false));
+  check_execution("chat", merged_options, object({{"provider", name_}, {"model", display(selected_model)}, {"streaming", streaming}}));
   AxRuntimeHooks service_hooks = *std::atomic_load(&runtime_hooks_);
   AxRuntimeHooks hooks = effective_runtime_hooks(call_hooks, service_hooks);
   Value attributes = object({{"ax.operation", "chat"}, {"ax.ai", name_}, {"ax.model", display(selected_model)}, {"ax.streaming", streaming}});
@@ -4970,6 +5063,7 @@ Value AxBaseAI::embed(Value request, Value call_options, const AxRuntimeHooks& c
   Core::set(req, "embed_model", selected);
   last_used_embed_model_ = selected;
   Value merged_options = merge_usage_options(options_, call_options);
+  check_execution("embed", merged_options, object({{"provider", name_}, {"model", display(selected)}, {"streaming", false}}));
   AxRuntimeHooks service_hooks = *std::atomic_load(&runtime_hooks_);
   AxRuntimeHooks hooks = effective_runtime_hooks(call_hooks, service_hooks);
   Value attributes = object({{"ax.operation", "embed"}, {"ax.ai", name_}, {"ax.model", display(selected)}, {"ax.streaming", false}});
@@ -5149,7 +5243,7 @@ std::function<std::shared_ptr<AIClient>()> OpenAICompatibleClient::owned_worker_
 }
 
 OpenAIResponsesClient::OpenAIResponsesClient(Value options, Transport* transport)
-    : OpenAICompatibleClient("openai-responses", "openai-responses", std::move(options), transport, "gpt-4o", "text-embedding-ada-002") {}
+    : OpenAICompatibleClient("openai-responses", "openai-responses", std::move(options), transport, "gpt-6-luna", "text-embedding-ada-002") {}
 
 OpenAIResponsesClient::OpenAIResponsesClient(std::string profile, Value options, Transport* transport)
     : OpenAICompatibleClient(profile,
@@ -5396,7 +5490,7 @@ Value OpenAICompatibleClient::do_chat(Value request, Value options) {
     double backoff = num(Core::get(retry_cfg, "backoff_factor", 2));
     int start_attempt = 0;
     while (true) {
-      Value raw = request_json_retried(operation_path("stream_chat", model), payload, operation_method("stream_chat"), options, true);
+      Value raw = request_json_retried(operation_path("stream_chat", model, payload), payload, operation_method("stream_chat"), options, true);
       std::vector<Value> events = iter_sse_json(raw);
       if (!events.empty()) {
         Value status = Core::provider_classify_stream_error_status(profile_, events[0]);
@@ -5415,7 +5509,7 @@ Value OpenAICompatibleClient::do_chat(Value request, Value options) {
     }
   }
   Value model = Core::coalesce(Core::get(request, "model"), Core::coalesce(Core::get(payload, "model"), model_));
-  std::string endpoint = operation_path("chat", model);
+  std::string endpoint = operation_path("chat", model, payload);
   Value raw = context_cache_chat(request, options, payload, model, endpoint);
   if (raw.is_null()) raw = request_json_retried(endpoint, payload, operation_method("chat"), options);
   return Core::provider_normalize_chat_response(profile_, raw, name_, model, profile_ == "google-gemini-decisions" ? Core::google_decisions_response_context(payload, options, request) : profile_ == "openai-decisions" ? Core::decisions_response_context(payload, options, request) : profile_ == "typesafe" ? Core::typesafe_response_context(payload, options, request) : response_context);
@@ -5547,6 +5641,7 @@ void OpenAICompatibleClient::stream_each(Value request, AxStreamHandler handler,
   last_used_chat_model_ = model;
   last_used_model_config_ = config;
   Value merged_options = merge_usage_options(options_, stream_options);
+  check_execution("chat", merged_options, object({{"provider", name_}, {"model", display(model)}, {"streaming", true}}));
   AxRuntimeHooks hooks = effective_runtime_hooks({}, *std::atomic_load(&runtime_hooks_));
   Value attributes = object({{"ax.operation", "chat"}, {"ax.ai", name_}, {"ax.model", display(model)}, {"ax.streaming", true}});
   std::shared_ptr<AxSpan> parent = runtime_hook_frames.empty() ? nullptr : runtime_hook_frames.back().span;
@@ -5585,7 +5680,7 @@ void OpenAICompatibleClient::stream_each(Value request, AxStreamHandler handler,
         std::string retry_after;
         ax_transport_response_started = false;
         ax_transport_retry_after.clear();
-        Value call = build_request(operation_path("stream_chat", model), payload, true, "json", false, operation_method("stream_chat"));
+        Value call = build_request(operation_path("stream_chat", model, payload), payload, true, "json", false, operation_method("stream_chat"));
         IncrementalSSEDecoder decoder([&](Value event) {
           received_event = true;
           if (first_event) {
@@ -5713,9 +5808,14 @@ std::vector<Value> OpenAICompatibleClient::stream(Value request) {
 }
 
 Value OpenAICompatibleClient::transcribe(Value request) {
-  Value payload = Core::provider_build_transcribe_request(profile_, request);
+  return transcribe(std::move(request), Value::object());
+}
+
+Value OpenAICompatibleClient::transcribe(Value request, Value options) {
   Value descriptor = Core::provider_operation_descriptor(profile_, "transcribe");
   Value model = Core::get(request, "model", Core::get(descriptor, "defaultModel", model_));
+  check_execution("transcribe", merge_usage_options(options_, options), object({{"provider", name_}, {"model", model}}));
+  Value payload = Core::provider_build_transcribe_request(profile_, request);
   std::string body_key = str(Core::get(descriptor, "body", "json")) == "multipart" ? "data" : "json";
   std::string endpoint = operation_path("transcribe", model);
   Value query = Core::get(payload, "query");
@@ -5730,15 +5830,22 @@ Value OpenAICompatibleClient::transcribe(Value request) {
 }
 
 Value OpenAICompatibleClient::speak(Value request) {
-  Value payload = Core::provider_build_speak_request(profile_, request);
-  Value descriptor = Core::provider_operation_descriptor(profile_, "speak");
+  return speak(std::move(request), Value::object());
+}
+
+Value OpenAICompatibleClient::speak(Value request, Value options) {
+  Value descriptor = Core::provider_resolve_speak_operation(profile_, request, merge_usage_options(options_, options));
   Value model = Core::get(request, "model", Core::get(descriptor, "defaultModel", model_));
+  check_execution("speak", merge_usage_options(options_, options), object({{"provider", name_}, {"model", model}}));
+  Value payload = Core::provider_build_speak_request(profile_, request);
   std::string body_key = str(Core::get(descriptor, "body", "json")) == "multipart" ? "data" : "json";
   // OpenAI /audio/speech returns raw binary audio (mp3); the transport returns
   // it as base64 with its Content-Type, as TS's axFetchJsonSpeech reads it,
   // and a JSON body (by its Content-Type) parsed.
   bool binary = str(Core::get(descriptor, "response", Value(""))) == "binary";
-  Value call = build_request(operation_path("speak", model), payload, false, body_key, binary, operation_method("speak"));
+  bool chat_audio = str(Core::get(descriptor, "dialect", "")) == "openai-audio-chat-speech";
+  std::string path = chat_audio ? str(Core::get(descriptor, "path")) : operation_path("speak", model);
+  Value call = build_request(path, payload, false, body_key, binary, str(Core::get(descriptor, "method", "POST")));
   if (transport_ == nullptr) throw Core::as_error(Core::ai_error_unsupported("C++ HTTP transport is not available; build with AXLLM_ENABLE_CURL=ON or pass a custom Transport"));
   Value result;
   try {
@@ -6179,7 +6286,9 @@ Value OpenAICompatibleClient::build_request(const std::string& endpoint, Value p
   Value call = Value::object();
   Core::set(call, "method", method.empty() ? "POST" : method);
   bool absolute = endpoint.rfind("http://", 0) == 0 || endpoint.rfind("https://", 0) == 0;
-  Core::set(call, "url", absolute ? endpoint : ax_call_base_url(profile_, descriptor_, base_url_) + endpoint);
+  Value route_options = ax_current_call_options ? Core::map_merge(options_, *ax_current_call_options) : options_;
+  std::string base = str(Core::provider_chat_base_url(profile_, payload, ax_call_base_url(profile_, descriptor_, base_url_), route_options));
+  Core::set(call, "url", absolute ? endpoint : base + endpoint);
   Value resolved_headers = headers();
   if (profile_ == "typesafe") resolved_headers = Core::provider_merge_headers(resolved_headers, Core::typesafe_image_headers(payload));
   if (profile_ == "meta" && body_key == "data" && !binary_response) Core::set(resolved_headers, "Accept", "text/event-stream");
@@ -6191,7 +6300,8 @@ Value OpenAICompatibleClient::build_request(const std::string& endpoint, Value p
   if (profile_ == "typesafe" && endpoint == "/v1/models") operation = "models";
   if (credential_provider_) {
     Value fresh = Value::object();
-    for (const auto& [key, value] : credential_provider_(AxCredentialRequest{profile_, operation, method, request_url})) Core::set(fresh, key, value);
+    Value credential_context = Core::provider_chat_credential_context(profile_, payload, operation);
+    for (const auto& [key, value] : credential_provider_(AxCredentialRequest{str(Core::get(credential_context, "profile")), str(Core::get(credential_context, "operation")), method, request_url})) Core::set(fresh, key, value);
     resolved_headers = Core::provider_merge_headers(resolved_headers, fresh);
   }
   Core::set(call, "headers", resolved_headers);
@@ -6222,9 +6332,9 @@ std::string OpenAICompatibleClient::operation_path(const std::string& operation)
   return operation_path(operation, Value());
 }
 
-std::string OpenAICompatibleClient::operation_path(const std::string& operation, Value model) const {
+std::string OpenAICompatibleClient::operation_path(const std::string& operation, Value model, Value payload) const {
   Value operation_descriptor = Core::get(Core::get(descriptor_, "operations", Value::object()), operation, Value::object());
-  std::string path = str(Core::provider_chat_operation_path(profile_, model, operation, Core::get(operation_descriptor, "path", "/" + operation)));
+  std::string path = str(Core::provider_chat_operation_path(profile_, model, operation, Core::get(operation_descriptor, "path", "/" + operation), payload));
   if (!model.is_null()) {
     std::string token = "{model}";
     std::string::size_type pos = 0;
@@ -8430,6 +8540,10 @@ Value AxGen::forward(AIClient& client, Value values, Value options, const AxRunt
   // call or from a run around it.
   std::optional<AxCancellationScope> program_cancellation;
   if (cancellation_ && current_cancellation_token() == nullptr) program_cancellation.emplace(&*cancellation_);
+  Value defaults = Core::get(state_, "options", Value::object());
+  options = Core::inherit_usage_context(defaults, options);
+  check_program_execution("gen", client, defaults, options, Core::get(state_, "program_id", "root"),
+                          Core::truthy(Core::get(options, "stream", Core::get(defaults, "stream", false))));
   auto global_cache = global_caching_function();  // held for the run
   // As in TS, the cache is read before the run's span and metrics, so a hit
   // records neither; a read error propagates. A miss hands the lookup to the
@@ -8445,7 +8559,7 @@ Value AxGen::forward(AIClient& client, Value values, Value options, const AxRunt
   RuntimeHookScope scope(hooks, program_hooks, "ax_gen_forward", "ax_gen_generation",
                          object({{"ax.program.id", Core::get(state_, "program_id", "root")}, {"ax.program.type", "AxGen"}}),
                          gen_metric_labels(client, Core::get(state_, "options", Value::object()), options));
-  Value run_options = Core::map_merge(Core::get(state_, "options", Value::object()), options);
+  Value run_options = Core::merge_attributed_options(Core::get(state_, "options", Value::object()), options);
   if(axgen_runs_in_session(state_, run_options)) {
     SessionRun session(state_,client,run_options);
     Core::set(run_options,"infraRetries",0);
@@ -8519,6 +8633,9 @@ Value AxGen::streaming_forward(AIClient& client, Value values, Value options, Ax
   if (!handler) throw AxError("runtime", "AxGen::streaming_forward: handler must be callable");
   std::optional<AxCancellationScope> program_cancellation;
   if (cancellation_ && current_cancellation_token() == nullptr) program_cancellation.emplace(&*cancellation_);
+  Value defaults = Core::get(state_, "options", Value::object());
+  options = Core::inherit_usage_context(defaults, options);
+  check_program_execution("gen", client, defaults, options, Core::get(state_, "program_id", "root"), true);
   auto global_cache = global_caching_function();  // held for the run
   // As in TS, the cache is read before the run's span and metrics, and a
   // read error is ignored: a hit is one {version 0, index 0} delta with no
@@ -8542,7 +8659,7 @@ Value AxGen::streaming_forward(AIClient& client, Value values, Value options, Ax
                          gen_metric_labels(client, Core::get(state_, "options", Value::object()), options));
   AxGenDeltaConsumer consumer(std::move(handler));
   AxGenSinkRegistration registration([&consumer](Value envelope) { consumer.deliver(envelope); });
-  Value run_options = Core::map_merge(Core::get(state_, "options", Value::object()), options);
+  Value run_options = Core::merge_attributed_options(Core::get(state_, "options", Value::object()), options);
   try {
     if (axgen_runs_in_session(state_, run_options)) {
       SessionRun session(state_, client, run_options);
@@ -8601,10 +8718,21 @@ std::function<std::shared_ptr<AxProgram>()> AxFlow::owned_worker_factory() const
 }
 Value AxGen::value() const { return state_; }
 
+static std::mutex flow_decision_mutex;
+static std::string flow_decision_key;
+static std::atomic<unsigned long long> flow_cache_sequence{0};
+void set_decision_model(std::string key) {
+  std::lock_guard<std::mutex> lock(flow_decision_mutex);
+  flow_decision_key = std::move(key);
+}
+bool is_decision_model_compatible(const Value& signature) { return Core::truthy(Core::decision_signature_compatible(signature)); }
+bool is_decision_model_field(const Value& field) { return Core::truthy(Core::decision_field_compatible(field)); }
+
 AxFlow::AxFlow(Value options, AxRuntimeHooks hooks)
     : runtime_hooks_(std::make_shared<const AxRuntimeHooks>(std::move(hooks))) {
   state_ = Core::_flow_factory(std::move(options));
   register_owned_flow(state_,owned_programs_);
+  Core::set(state_, "cache_namespace", std::to_string(std::chrono::system_clock::now().time_since_epoch().count()) + "-" + std::to_string(++flow_cache_sequence));
   Core::set(state_, "mermaidPercent", "%");
   Core::set(state_, "mermaidOpenBrace", "{");
   Core::set(state_, "mermaidCloseBrace", "}");
@@ -8614,6 +8742,7 @@ AxFlow::AxFlow(std::string mermaid, Value bindings, AxRuntimeHooks hooks)
     : runtime_hooks_(std::make_shared<const AxRuntimeHooks>(std::move(hooks))) {
   state_ = Core::_flow_from_mermaid(Value(std::move(mermaid)), bindings);
   register_owned_flow(state_,owned_programs_);
+  Core::set(state_, "cache_namespace", std::to_string(std::chrono::system_clock::now().time_since_epoch().count()) + "-" + std::to_string(++flow_cache_sequence));
   Core::set(state_, "mermaidPercent", "%");
   Core::set(state_, "mermaidOpenBrace", "{");
   Core::set(state_, "mermaidCloseBrace", "}");
@@ -8692,8 +8821,9 @@ AxFlow& AxFlow::feedback(std::string name, std::function<Value(Value)> condition
 }
 
 AxFlow& AxFlow::node_extended(std::string name, Value base_signature, Value extensions, Value options) {
-  Value signature = Core::get(extensions, "extended_signature", Core::get(extensions, "extendedSignature", base_signature));
-  auto* gen = new AxGen(Core::parse_signature(signature), options);
+  Value signature = Core::flow_extended_signature(base_signature, extensions);
+  auto gen = std::make_shared<AxGen>(Core::parse_signature(signature), options);
+  mermaid_programs_.push_back(gen);
   return execute(std::move(name), *gen, std::move(options));
 }
 
@@ -8702,16 +8832,22 @@ AxFlow& AxFlow::nx(std::string name, Value base_signature, Value extensions, Val
 }
 
 AxFlow& AxFlow::parallel(Value steps) {
-  for (const auto& raw_step : array_ref(steps)) {
-    Value step = raw_step;
-    add_step(
-      Core::get(step, "kind", Value("execute")),
-      Core::get(step, "name", Value("parallel")),
-      Core::get(step, "program", Value()),
-      Core::get(step, "options", Value::object())
-    );
+  Value children = Value::array();
+  for (auto step : array_ref(steps)) {
+    Core::append(children, Core::_flow_step(Core::get(step,"kind","execute"), Core::get(step,"name"), Core::get(step,"program"), Core::get(step,"options",Value::object())));
   }
-  return *this;
+  auto name = "_parallel" + std::to_string(array_ref(Core::get(state_, "steps")).size());
+  return add_step("parallel", name, Value(), object({{"steps", children}}));
+}
+
+AxFlow& AxFlow::merge(std::string name, std::function<Value(Value)> combine) {
+  auto mapper = register_flow_mapper(pointer_id(this), [combine](Value state) { return combine(Core::get(state, "_parallelResults")); });
+  return add_step("parallelMerge", name, mapper, Value::object());
+}
+
+AxFlow& AxFlow::derive(std::string name, std::string input, std::function<Value(Value)> transform) {
+  auto mapper = register_flow_mapper(pointer_id(this), [transform](Value state) { return object({{"__derived", transform(Core::get(state, "__item"))}}); });
+  return add_step("derive", name, mapper, object({{"reads", array({input})}}));
 }
 
 AxFlow& AxFlow::returns(Value spec) {
@@ -8764,9 +8900,16 @@ Value AxFlow::forward(AIClient& client, Value values, Value options, const AxCan
 }
 
 Value AxFlow::forward(AIClient& client, Value values, Value options, const AxRuntimeHooks& hooks) {
+  check_program_execution("flow", client, Core::get(state_, "options"), options, Core::get(state_, "program_id", "root.flow"), false);
   // As in TS, the flow reads its cache before its span and metrics, so a hit
   // records neither (and streaming_forward sends it as its one delta). A miss
   // hands the lookup to the run, which then only stores.
+  options = Core::map_merge(Value::object(), options);
+  {
+    std::lock_guard<std::mutex> lock(flow_decision_mutex);
+    Core::set(options, "_ax_global_decision", flow_decision_key.empty() ? Value(false) : Value(flow_decision_key));
+  }
+  Core::set(options, "_ax_flow_client", std::to_string(client.cache_identity_.value));
   Value lookup = Core::_flow_cache_lookup_impl(state_, values, options);
   if (Core::truthy(Core::get(lookup, "hit", false))) return Core::get(lookup, "value");
   options = Core::map_merge(Value::object(), options);
@@ -8997,6 +9140,8 @@ Value AxAgent::streaming_forward(AIClient& client, Value values, Value options, 
 
 // forward, and with a sink the streaming forward.
 Value AxAgent::run(AIClient& client, Value values, Value options, const AxRuntimeHooks& hooks, Value sink, const bool* consumer_stopped) {
+  check_program_execution("agent", client, options_, options, Value("root.agent"), !sink.is_null());
+  options = Core::inherit_usage_context(options_, options);
   AxRuntimeHooks program_hooks = *std::atomic_load(&runtime_hooks_);
   Value attributes = object({{"ax.program.id", "root.agent"}, {"ax.program.type", "AxAgent"}});
   if (!sink.is_null()) Core::set(attributes, "ax.streaming", true);
@@ -9233,11 +9378,13 @@ Value AxAgent::get_optimizable_components() const {
 AxAgent& AxAgent::apply_optimized_components(Value component_map) {
   Core::_validate_optimization_component_map(get_optimizable_components(), component_map);
   // Kept for the other stage set, which gets them when a run switches to it.
-  optimized_components_ = Core::map_merge(optimized_components_, component_map);
-  distiller_->apply_optimized_components(component_map);
-  executor_->apply_optimized_components(component_map);
-  responder_->apply_optimized_components(component_map);
+  Value child_updates = Core::_agent_stage_program_component_updates(component_map);
+  optimized_components_ = Core::map_merge(optimized_components_, child_updates);
+  distiller_->apply_optimized_components(child_updates);
+  executor_->apply_optimized_components(child_updates);
+  responder_->apply_optimized_components(child_updates);
   Value composed = Core::_agent_apply_optimized_components(state_, component_map);
+  set_stage_instruction(*distiller_, Core::get(state_, "distiller_description", ""));
   set_stage_instruction(*executor_, composed);
   return *this;
 }

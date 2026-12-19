@@ -28,6 +28,17 @@ public final class AxFlow implements AxProgram {
     Object apply(Map<String, Object> state);
   }
 
+  private final Map<java.lang.ref.WeakReference<AiClient>, String> cacheClients = new LinkedHashMap<>();
+  private synchronized String cacheIdentity(AiClient client) {
+    cacheClients.keySet().removeIf(ref -> ref.get() == null);
+    for (var entry : cacheClients.entrySet()) {
+      if (entry.getKey().get() == client) return entry.getValue();
+    }
+    String id = java.util.UUID.randomUUID().toString();
+    cacheClients.put(new java.lang.ref.WeakReference<>(client), id);
+    return id;
+  }
+
   final Map<String, Object> state;
   final Map<String, Object> options;
   final AxExecutionContext executionContext;
@@ -46,6 +57,7 @@ public final class AxFlow implements AxProgram {
     this.options = AxRuntimeHooks.strip(options);
     this.executionContext = AxExecutionContext.resolve(this.options, null);
     this.state = Core.asMap(Core._flow_factory(this.options));
+    this.state.put("cache_namespace", java.util.UUID.randomUUID().toString());
     this.state.put("mermaidPercent", "%");
     this.state.put("mermaidOpenBrace", "{");
     this.state.put("mermaidCloseBrace", "}");
@@ -67,6 +79,7 @@ public final class AxFlow implements AxProgram {
     normalized.put("options", this.options);
     this.executionContext = AxExecutionContext.resolve(this.options, null);
     this.state = Core.asMap(Core._flow_from_mermaid(mermaid, normalized));
+    this.state.put("cache_namespace", java.util.UUID.randomUUID().toString());
     this.state.put("mermaidPercent", "%");
     this.state.put("mermaidOpenBrace", "{");
     this.state.put("mermaidCloseBrace", "}");
@@ -85,6 +98,11 @@ public final class AxFlow implements AxProgram {
     Map<String, Object> opts = new LinkedHashMap<>(options == null ? Map.of() : options);
     if (program instanceof AxGen gen) opts.putIfAbsent("signatureText", gen.signature.toString());
     return addStep("execute", name, program, opts);
+  }
+
+  public AxFlow derive(String name, String input, java.util.function.Function<Object,Object> transform) {
+    Mapper mapper = state -> java.util.Collections.singletonMap("__derived", transform.apply(state.get("__item")));
+    return addStep("derive", name, mapper, Map.of("reads", List.of(input)));
   }
 
   public AxFlow derive(String name, AxProgram program) {
@@ -132,7 +150,7 @@ public final class AxFlow implements AxProgram {
   }
 
   public AxFlow nodeExtended(String name, String baseSignature, Map<String, Object> extensions, Map<String, Object> options) {
-    String signature = String.valueOf((extensions == null ? Map.of() : extensions).getOrDefault("extended_signature", (extensions == null ? Map.of() : extensions).getOrDefault("extendedSignature", baseSignature)));
+    String signature = String.valueOf(Core.flow_extended_signature(baseSignature, extensions == null ? Map.of() : extensions));
     return execute(name, new AxGen(AxSignature.create(signature), options == null ? Map.of() : options), options == null ? Map.of() : options);
   }
 
@@ -141,10 +159,16 @@ public final class AxFlow implements AxProgram {
   }
 
   public AxFlow parallel(List<Map<String, Object>> steps) {
-    for (Map<String, Object> step : steps == null ? List.<Map<String, Object>>of() : steps) {
-      addStep(String.valueOf(step.getOrDefault("kind", "execute")), String.valueOf(step.get("name")), step.get("program"), Core.asMap(step.getOrDefault("options", Map.of())));
+    List<Object> children = new ArrayList<>();
+    for (var step : steps) {
+      children.add(Core._flow_step(step.getOrDefault("kind", "execute"), step.get("name"), step.get("program"), step.getOrDefault("options", Map.of())));
     }
-    return this;
+    return addStep("parallel", "_parallel" + Core.asList(state.get("steps")).size(), null, Map.of("steps", children));
+  }
+
+  public AxFlow merge(String name, java.util.function.Function<List<Object>, Object> merge) {
+    Mapper mapper = state -> merge.apply(Core.asList(state.get("_parallelResults")));
+    return addStep("parallelMerge", name, mapper, Map.of());
   }
 
   public AxFlow returns(Map<String, Object> spec) {
@@ -274,6 +298,9 @@ public final class AxFlow implements AxProgram {
     // As in TypeScript, the flow reads its cache before its span and metrics,
     // so a stored output runs no node and records neither.
     Map<String, Object> callOptions = AxRuntimeHooks.strip(options);
+    callOptions.put("_ax_global_decision", AxGlobals.decisionModel);
+    AxGlobals.checkProgramExecution("flow", client, this.options, callOptions, String.valueOf(state.getOrDefault("program_id", "root.flow")), false);
+    callOptions.put("_ax_flow_client", cacheIdentity(client));
     Map<String, Object> cached = readCacheFirst(values == null ? Map.of() : values, callOptions);
     if (cached != null) return cached;
     // As TypeScript's AxFlow.forward does, a run control hears the flow's own

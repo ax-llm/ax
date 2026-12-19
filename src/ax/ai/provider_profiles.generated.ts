@@ -15,7 +15,7 @@ export const axAIProviderProfiles = {
       "required": true
     },
     "defaults": {
-      "model": "gpt-5-mini",
+      "model": "gpt-6-luna",
       "embedModel": "text-embedding-3-small"
     },
     "capabilities": {
@@ -235,7 +235,7 @@ export const axAIProviderProfiles = {
       "required": true
     },
     "defaults": {
-      "model": "gpt-5-mini",
+      "model": "gpt-6-luna",
       "embedModel": "text-embedding-3-small"
     },
     "capabilities": {
@@ -364,6 +364,28 @@ export const axAIProviderProfiles = {
           "audio": false,
           "audioOutput": false
         }
+      },
+      {
+        "match": {
+          "contains": [
+            "openai.gpt-6.2-sol",
+            "openai.gpt-6.2-astra"
+          ]
+        },
+        "request": {
+          "unsupportedThinkingLevels": {
+            "none": "This Bedrock model does not support disabling reasoning; use low or higher"
+          }
+        },
+        "capabilities": {
+          "thinking": true,
+          "thinkingBudget": true,
+          "audio": false,
+          "audioOutput": false,
+          "serviceTiers": [
+            "standard"
+          ]
+        }
       }
     ],
     "sources": [
@@ -398,7 +420,7 @@ export const axAIProviderProfiles = {
       "anthropic-beta": "structured-outputs-2025-11-13, web-search-2025-03-05"
     },
     "defaults": {
-      "model": "claude-sonnet-5"
+      "model": "claude-haiku-5-5"
     },
     "capabilities": {
       "functions": true,
@@ -430,7 +452,8 @@ export const axAIProviderProfiles = {
           "contains": [
             "claude-opus-5-5",
             "claude-fable-5-1",
-            "claude-sonnet-5-5"
+            "claude-sonnet-5-5",
+            "claude-fable-5-2"
           ]
         },
         "request": {
@@ -466,7 +489,7 @@ export const axAIProviderProfiles = {
       "required": true
     },
     "defaults": {
-      "model": "gemini-3.6-flash",
+      "model": "gemini-3.8-flash",
       "embedModel": "gemini-embedding-2"
     },
     "capabilities": {
@@ -737,7 +760,7 @@ export const axAIProviderProfiles = {
       "required": true
     },
     "defaults": {
-      "model": "deepseek-v4-flash"
+      "model": "deepseek-flash"
     },
     "capabilities": {
       "functions": true,
@@ -761,7 +784,55 @@ export const axAIProviderProfiles = {
       {
         "match": {
           "exact": [
+            "deepseek-flash",
             "deepseek-v4-flash",
+            "deepseek-v4-flash-vision-exp"
+          ]
+        },
+        "capabilities": {
+          "thinking": true,
+          "thinkingBudget": true,
+          "showThoughts": true,
+          "structuredOutputs": false,
+          "structuredOutputModes": [
+            "function"
+          ],
+          "images": true
+        },
+        "request": {
+          "reasoning": "thinking-object",
+          "toolChoice": "unforced",
+          "effortMap": {
+            "none": null,
+            "minimal": "low",
+            "low": "low",
+            "medium": "medium",
+            "high": "high",
+            "highest": "max",
+            "xhigh": "max",
+            "max": "max"
+          },
+          "dropWhenThinking": [
+            "temperature",
+            "top_p",
+            "presence_penalty",
+            "frequency_penalty"
+          ],
+          "defaultThinkingLevel": "max"
+        },
+        "response": {
+          "reasoningFields": [
+            "reasoning_content",
+            "reasoning"
+          ]
+        },
+        "replay": {
+          "assistantReasoningField": "reasoning_content"
+        }
+      },
+      {
+        "match": {
+          "exact": [
             "deepseek-v4-pro"
           ]
         },
@@ -835,9 +906,11 @@ export const axAIProviderProfiles = {
       }
     ],
     "sources": [
-      "https://api-docs.deepseek.com/guides/thinking_mode/"
+      "https://api-docs.deepseek.com/guides/thinking_mode/",
+      "https://api-docs.deepseek.com/quick_start/pricing/",
+      "https://api-docs.deepseek.com/guides/vision/"
     ],
-    "reviewedAt": "2026-08-18"
+    "reviewedAt": "2026-12-18"
   },
   "deepseek-responses": {
     "id": "deepseek-responses",
@@ -854,7 +927,7 @@ export const axAIProviderProfiles = {
       "required": true
     },
     "defaults": {
-      "model": "deepseek-v4-flash"
+      "model": "deepseek-flash"
     },
     "capabilities": {
       "functions": true,
@@ -884,11 +957,26 @@ export const axAIProviderProfiles = {
         "effort"
       ]
     },
-    "modelRules": [],
-    "sources": [
-      "https://api-docs.deepseek.com/api/create-chat-completion"
+    "modelRules": [
+      {
+        "match": {
+          "exact": [
+            "deepseek-flash",
+            "deepseek-v4-flash",
+            "deepseek-v4-flash-vision-exp"
+          ]
+        },
+        "capabilities": {
+          "images": true
+        }
+      }
     ],
-    "reviewedAt": "2026-08-17"
+    "sources": [
+      "https://api-docs.deepseek.com/api/create-chat-completion",
+      "https://api-docs.deepseek.com/quick_start/pricing/",
+      "https://api-docs.deepseek.com/guides/vision/"
+    ],
+    "reviewedAt": "2026-12-18"
   },
   "meta": {
     "id": "meta",
@@ -1192,12 +1280,102 @@ export const axAIProviderProfiles = {
         "priority": "auto"
       }
     },
-    "modelRules": [],
+    "modelRules": [
+      {
+        "match": {
+          "exact": [
+            "mistral-large-4-0",
+            "mistral-large-4",
+            "mistral-large"
+          ]
+        },
+        "capabilities": {
+          "structuredOutputs": true,
+          "structuredOutputModes": [
+            "native",
+            "function"
+          ],
+          "thinking": true,
+          "thinkingBudget": true,
+          "showThoughts": true,
+          "images": true
+        },
+        "request": {
+          "reasoning": "effort",
+          "effortMap": {
+            "minimal": "low",
+            "low": "low",
+            "medium": "medium",
+            "high": "high",
+            "highest": "high",
+            "xhigh": "high",
+            "max": "high"
+          },
+          "unsupportedThinkingLevels": {
+            "none": "Mistral Large 4 requires reasoning; use low or higher"
+          }
+        }
+      },
+      {
+        "match": {
+          "exact": [
+            "mistral-small-2603",
+            "mistral-small-4-0-26-03",
+            "mistral-small-latest"
+          ]
+        },
+        "capabilities": {
+          "structuredOutputs": true,
+          "structuredOutputModes": [
+            "native",
+            "function"
+          ],
+          "thinking": true,
+          "thinkingBudget": true,
+          "showThoughts": true,
+          "images": true
+        },
+        "request": {
+          "reasoning": "effort",
+          "effortMap": {
+            "minimal": "high",
+            "low": "high",
+            "medium": "high",
+            "high": "high",
+            "highest": "high",
+            "xhigh": "high",
+            "max": "high",
+            "none": "none"
+          }
+        }
+      },
+      {
+        "match": {
+          "exact": [
+            "mistral-5-nano",
+            "mistral-5-0-nano",
+            "mistral-5-flash",
+            "mistral-5-0-flash",
+            "zai-glm-5-4"
+          ]
+        },
+        "capabilities": {
+          "structuredOutputs": true,
+          "structuredOutputModes": [
+            "native",
+            "function"
+          ],
+          "images": true
+        }
+      }
+    ],
     "sources": [
       "https://docs.mistral.ai/api/",
-      "https://docs.mistral.ai/inference/priority-tier"
+      "https://docs.mistral.ai/inference/priority-tier",
+      "https://docs.mistral.ai/inference/conversations/reasoning",
+      "https://docs.mistral.ai/resources/release-notes/2026-12-17-mistral-5-nano-and-flash-public-preview"
     ],
-    "reviewedAt": "2026-08-17"
+    "reviewedAt": "2026-12-18"
   },
   "cohere": {
     "id": "cohere",
@@ -1213,7 +1391,7 @@ export const axAIProviderProfiles = {
       "required": true
     },
     "defaults": {
-      "model": "command-r-plus",
+      "model": "command-a-03-2025",
       "embedModel": "embed-english-v3.0"
     },
     "capabilities": {
@@ -1237,11 +1415,97 @@ export const axAIProviderProfiles = {
         "dialect": "openai-embeddings"
       }
     },
-    "modelRules": [],
-    "sources": [
-      "https://docs.cohere.com/reference/compatibility-api"
+    "modelRules": [
+      {
+        "match": {
+          "exact": [
+            "command-a-plus-05-2026"
+          ]
+        },
+        "capabilities": {
+          "structuredOutputs": true,
+          "structuredOutputModes": [
+            "native",
+            "function"
+          ],
+          "thinking": true,
+          "thinkingBudget": true,
+          "showThoughts": true,
+          "images": true
+        },
+        "request": {
+          "reasoning": "effort",
+          "effortMap": {
+            "minimal": "high",
+            "low": "high",
+            "medium": "high",
+            "high": "high",
+            "highest": "high",
+            "xhigh": "high",
+            "max": "high",
+            "none": "none"
+          }
+        },
+        "response": {
+          "reasoningFields": [
+            "reasoning_content",
+            "reasoning"
+          ]
+        }
+      },
+      {
+        "match": {
+          "exact": [
+            "command-a-reasoning-08-2025"
+          ]
+        },
+        "capabilities": {
+          "structuredOutputs": true,
+          "structuredOutputModes": [
+            "native",
+            "function"
+          ],
+          "thinking": true,
+          "thinkingBudget": true,
+          "showThoughts": true
+        },
+        "request": {
+          "reasoning": "effort",
+          "effortMap": {
+            "minimal": "high",
+            "low": "high",
+            "medium": "high",
+            "high": "high",
+            "highest": "high",
+            "xhigh": "high",
+            "max": "high",
+            "none": "none"
+          }
+        },
+        "response": {
+          "reasoningFields": [
+            "reasoning_content",
+            "reasoning"
+          ]
+        }
+      },
+      {
+        "match": {
+          "exact": [
+            "command-a-vision-07-2025"
+          ]
+        },
+        "capabilities": {
+          "images": true
+        }
+      }
     ],
-    "reviewedAt": "2026-08-17"
+    "sources": [
+      "https://docs.cohere.com/reference/compatibility-api",
+      "https://docs.cohere.com/docs/command-a",
+      "https://docs.cohere.com/docs/compatibility-api"
+    ],
+    "reviewedAt": "2026-12-18"
   },
   "grok": {
     "id": "grok",
@@ -1260,7 +1524,7 @@ export const axAIProviderProfiles = {
       "required": true
     },
     "defaults": {
-      "model": "grok-4.6"
+      "model": "grok-4.7"
     },
     "capabilities": {
       "functions": true,
@@ -1343,6 +1607,45 @@ export const axAIProviderProfiles = {
       }
     },
     "modelRules": [
+      {
+        "match": {
+          "exact": [
+            "grok-4.7",
+            "grok-4.7-latest"
+          ]
+        },
+        "capabilities": {
+          "thinking": true,
+          "thinkingBudget": true,
+          "structuredOutputs": true,
+          "structuredOutputModes": [
+            "native",
+            "function"
+          ]
+        },
+        "request": {
+          "reasoning": "effort",
+          "defaultThinkingLevel": "max",
+          "effortMap": {
+            "none": null,
+            "minimal": "low",
+            "low": "low",
+            "medium": "medium",
+            "high": "high",
+            "highest": "xhigh",
+            "xhigh": "xhigh",
+            "max": "xhigh"
+          },
+          "unsupportedThinkingLevels": {
+            "none": "xAI Grok 4.7 reasoning cannot be disabled"
+          },
+          "dropFields": [
+            "presence_penalty",
+            "frequency_penalty",
+            "stop"
+          ]
+        }
+      },
       {
         "match": {
           "exact": [
@@ -1497,9 +1800,10 @@ export const axAIProviderProfiles = {
       "https://docs.x.ai/developers/model-capabilities/text/reasoning",
       "https://docs.x.ai/developers/rest-api-reference/management/auth",
       "https://docs.x.ai/developers/models/grok-4.5",
+      "https://docs.x.ai/developers/models/grok-4.7",
       "https://docs.x.ai/developers/advanced-api-usage/priority-processing"
     ],
-    "reviewedAt": "2026-08-30"
+    "reviewedAt": "2026-12-18"
   },
   "reka": {
     "id": "reka",
@@ -1515,7 +1819,7 @@ export const axAIProviderProfiles = {
       "required": true
     },
     "defaults": {
-      "model": "reka-core"
+      "model": "reka-edge-2603"
     },
     "capabilities": {
       "functions": true,
@@ -1534,11 +1838,123 @@ export const axAIProviderProfiles = {
         "dialect": "openai-chat"
       }
     },
-    "modelRules": [],
-    "sources": [
-      "https://docs.reka.ai/"
+    "modelRules": [
+      {
+        "match": {
+          "exact": [
+            "reka-edge-2603"
+          ]
+        },
+        "capabilities": {
+          "structuredOutputs": true,
+          "structuredOutputModes": [
+            "native",
+            "function"
+          ],
+          "images": true
+        }
+      },
+      {
+        "match": {
+          "exact": [
+            "reka-flash-3"
+          ]
+        },
+        "capabilities": {
+          "functions": false,
+          "structuredOutputs": true,
+          "structuredOutputModes": [
+            "native"
+          ],
+          "thinking": true,
+          "thinkingBudget": false,
+          "showThoughts": true
+        },
+        "response": {
+          "reasoningFields": [
+            "reasoning_content",
+            "reasoning"
+          ]
+        }
+      },
+      {
+        "match": {
+          "exact": [
+            "deepseek4-flash",
+            "glm5.3"
+          ]
+        },
+        "capabilities": {
+          "structuredOutputs": true,
+          "structuredOutputModes": [
+            "native",
+            "function"
+          ],
+          "thinking": true,
+          "thinkingBudget": false,
+          "showThoughts": true
+        },
+        "response": {
+          "reasoningFields": [
+            "reasoning_content",
+            "reasoning"
+          ]
+        }
+      },
+      {
+        "match": {
+          "exact": [
+            "gemma4-26b",
+            "glm5.3-flash"
+          ]
+        },
+        "capabilities": {
+          "structuredOutputs": true,
+          "structuredOutputModes": [
+            "native",
+            "function"
+          ],
+          "images": true,
+          "thinking": true,
+          "thinkingBudget": false,
+          "showThoughts": true
+        },
+        "response": {
+          "reasoningFields": [
+            "reasoning_content",
+            "reasoning"
+          ]
+        }
+      },
+      {
+        "match": {
+          "exact": [
+            "qwen3.8-27b"
+          ]
+        },
+        "capabilities": {
+          "images": true,
+          "thinking": true,
+          "thinkingBudget": false,
+          "showThoughts": true
+        },
+        "response": {
+          "reasoningFields": [
+            "reasoning_content",
+            "reasoning"
+          ]
+        }
+      }
     ],
-    "reviewedAt": "2026-08-17"
+    "sources": [
+      "https://docs.reka.ai/chat/models"
+    ],
+    "reviewedAt": "2026-12-18",
+    "request": {
+      "renameFields": {
+        "max_completion_tokens": "max_tokens"
+      }
+    }
   },
   "together": {
     "id": "together",
@@ -1944,9 +2360,130 @@ export const axAIProviderProfiles = {
     "modelRules": [
       {
         "match": {
+          "exact": [
+            "global.amazon.ergo-1.0",
+            "us.amazon.ergo-1.0"
+          ]
+        },
+        "capabilities": {
+          "structuredOutputs": true,
+          "structuredOutputModes": [
+            "native",
+            "function"
+          ],
+          "thinking": true,
+          "thinkingBudget": false,
+          "showThoughts": true,
+          "serviceTiers": [
+            "standard",
+            "flex"
+          ]
+        },
+        "request": {
+          "reasoning": "effort",
+          "effortMap": {
+            "minimal": "low",
+            "low": "low",
+            "medium": "medium",
+            "high": "high",
+            "highest": "high",
+            "xhigh": "high",
+            "max": "high"
+          },
+          "unsupportedThinkingLevels": {
+            "none": "Amazon Ergo always reasons"
+          },
+          "serviceTierMap": {
+            "auto": null,
+            "standard": "default",
+            "flex": "flex",
+            "priority": "priority"
+          },
+          "dropFields": [
+            "temperature",
+            "top_p",
+            "stop"
+          ]
+        },
+        "response": {
+          "reasoningFields": [
+            "reasoning_content",
+            "reasoning"
+          ]
+        },
+        "replay": {
+          "assistantReasoningField": "reasoning_content"
+        }
+      },
+      {
+        "match": {
+          "exact": [
+            "global.xai.grok-4.7",
+            "us.xai.grok-4.7"
+          ]
+        },
+        "capabilities": {
+          "structuredOutputs": true,
+          "structuredOutputModes": [
+            "native",
+            "function"
+          ],
+          "thinking": true,
+          "thinkingBudget": true,
+          "showThoughts": true,
+          "images": true,
+          "serviceTiers": [
+            "standard",
+            "flex",
+            "priority"
+          ]
+        },
+        "request": {
+          "reasoning": "effort",
+          "effortMap": {
+            "minimal": "low",
+            "low": "low",
+            "medium": "medium",
+            "high": "high",
+            "highest": "xhigh",
+            "xhigh": "xhigh",
+            "max": "xhigh"
+          },
+          "unsupportedThinkingLevels": {
+            "none": "Grok 4.7 reasoning cannot be disabled"
+          },
+          "serviceTierMap": {
+            "auto": null,
+            "standard": "default",
+            "flex": "flex",
+            "priority": "priority"
+          },
+          "dropFields": [
+            "temperature",
+            "top_p",
+            "presence_penalty",
+            "frequency_penalty",
+            "stop"
+          ]
+        },
+        "response": {
+          "reasoningFields": [
+            "reasoning_content",
+            "reasoning"
+          ]
+        },
+        "replay": {
+          "assistantReasoningField": "reasoning_content"
+        }
+      },
+      {
+        "match": {
           "contains": [
             "openai.gpt-6-astra",
-            "openai.gpt-6.1-sol"
+            "openai.gpt-6.1-sol",
+            "openai.gpt-6.2-sol",
+            "openai.gpt-6.2-astra",
+            "openai.gpt-6.3-astra"
           ]
         },
         "capabilities": {
@@ -1979,6 +2516,8 @@ export const axAIProviderProfiles = {
           "dropFields": [
             "temperature",
             "top_p",
+            "logprobs",
+            "top_logprobs",
             "stop"
           ]
         }
@@ -2031,9 +2570,13 @@ export const axAIProviderProfiles = {
       "https://developers.openai.com/api/docs/guides/reasoning",
       "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-sol.html",
       "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-luna.html",
-      "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-astra.html"
+      "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-astra.html",
+      "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-2-sol.html",
+      "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-2-astra.html",
+      "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.html",
+      "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-xai-grok-4-7.html"
     ],
-    "reviewedAt": "2026-10-26",
+    "reviewedAt": "2026-12-18",
     "request": {
       "serviceTierMap": {
         "auto": null,
@@ -3500,6 +4043,798 @@ export const axAIProviderProfiles = {
       "https://aistudio.google.com/docs/decisions-api"
     ],
     "reviewedAt": "2026-11-11"
+  },
+  "amazon-bedrock-responses": {
+    "id": "amazon-bedrock-responses",
+    "name": "Amazon Bedrock Responses",
+    "aliases": [
+      "amazon-bedrock-responses",
+      "bedrock-responses"
+    ],
+    "transport": "openai-responses",
+    "baseURL": null,
+    "requiresApiURL": true,
+    "auth": {
+      "type": "bearer",
+      "required": true
+    },
+    "defaults": {
+      "model": ""
+    },
+    "capabilities": {
+      "functions": true,
+      "streaming": true,
+      "structuredOutputs": false,
+      "thinking": false,
+      "multiTurn": true,
+      "structuredOutputModes": [
+        "function"
+      ],
+      "serviceTiers": []
+    },
+    "operations": {
+      "chat": {
+        "path": "/responses",
+        "dialect": "openai-responses"
+      }
+    },
+    "modelRules": [
+      {
+        "match": {
+          "exact": [
+            "global.amazon.ergo-1.0",
+            "us.amazon.ergo-1.0"
+          ]
+        },
+        "capabilities": {
+          "structuredOutputs": true,
+          "structuredOutputModes": [
+            "native",
+            "function"
+          ],
+          "thinking": true,
+          "thinkingBudget": false,
+          "showThoughts": true,
+          "serviceTiers": [
+            "standard",
+            "flex"
+          ],
+          "functions": true
+        },
+        "request": {
+          "reasoning": "effort",
+          "effortMap": {
+            "minimal": "low",
+            "low": "low",
+            "medium": "medium",
+            "high": "high",
+            "highest": "high",
+            "xhigh": "high",
+            "max": "high"
+          },
+          "unsupportedThinkingLevels": {
+            "none": "Amazon Ergo always reasons"
+          },
+          "serviceTierMap": {
+            "auto": null,
+            "standard": "default",
+            "flex": "flex",
+            "priority": "priority"
+          },
+          "dropFields": [
+            "temperature",
+            "top_p",
+            "stop"
+          ]
+        },
+        "response": {
+          "reasoningFields": [
+            "reasoning_content",
+            "reasoning"
+          ]
+        },
+        "replay": {
+          "assistantReasoningField": "reasoning_content"
+        }
+      },
+      {
+        "match": {
+          "exact": [
+            "global.xai.grok-4.7",
+            "us.xai.grok-4.7"
+          ]
+        },
+        "capabilities": {
+          "structuredOutputs": true,
+          "structuredOutputModes": [
+            "native",
+            "function"
+          ],
+          "thinking": true,
+          "thinkingBudget": true,
+          "showThoughts": true,
+          "images": true,
+          "serviceTiers": [
+            "standard",
+            "flex",
+            "priority"
+          ],
+          "functions": true
+        },
+        "request": {
+          "reasoning": "effort",
+          "effortMap": {
+            "minimal": "low",
+            "low": "low",
+            "medium": "medium",
+            "high": "high",
+            "highest": "xhigh",
+            "xhigh": "xhigh",
+            "max": "xhigh"
+          },
+          "unsupportedThinkingLevels": {
+            "none": "Grok 4.7 reasoning cannot be disabled"
+          },
+          "serviceTierMap": {
+            "auto": null,
+            "standard": "default",
+            "flex": "flex",
+            "priority": "priority"
+          },
+          "dropFields": [
+            "temperature",
+            "top_p",
+            "presence_penalty",
+            "frequency_penalty",
+            "stop"
+          ]
+        },
+        "response": {
+          "reasoningFields": [
+            "reasoning_content",
+            "reasoning"
+          ]
+        },
+        "replay": {
+          "assistantReasoningField": "reasoning_content"
+        }
+      },
+      {
+        "match": {
+          "contains": [
+            "openai.gpt-6-astra",
+            "openai.gpt-6.1-sol",
+            "openai.gpt-6.2-sol",
+            "openai.gpt-6.2-astra",
+            "openai.gpt-6.3-astra"
+          ]
+        },
+        "capabilities": {
+          "structuredOutputs": true,
+          "structuredOutputModes": [
+            "native"
+          ],
+          "serviceTiers": [
+            "standard"
+          ],
+          "thinking": true,
+          "thinkingBudget": true,
+          "functions": true,
+          "functionEmulation": false
+        },
+        "request": {
+          "reasoning": "effort",
+          "unsupportedThinkingLevels": {
+            "none": "This Bedrock model does not support disabling reasoning; use low or higher"
+          },
+          "effortMap": {
+            "minimal": "low",
+            "low": "low",
+            "medium": "medium",
+            "high": "high",
+            "highest": "xhigh",
+            "xhigh": "xhigh",
+            "max": "xhigh"
+          },
+          "dropFields": [
+            "temperature",
+            "top_p",
+            "logprobs",
+            "top_logprobs",
+            "stop"
+          ]
+        }
+      },
+      {
+        "match": {
+          "contains": [
+            "openai.gpt-6-sol",
+            "openai.gpt-6-luna",
+            "openai.gpt-5.6-sol"
+          ]
+        },
+        "capabilities": {
+          "structuredOutputs": true,
+          "structuredOutputModes": [
+            "native",
+            "function"
+          ],
+          "serviceTiers": [
+            "standard"
+          ],
+          "thinking": true,
+          "thinkingBudget": true,
+          "functions": true
+        },
+        "request": {
+          "reasoning": "effort",
+          "effortMap": {
+            "none": "none",
+            "minimal": "low",
+            "low": "low",
+            "medium": "medium",
+            "high": "high",
+            "highest": "xhigh",
+            "xhigh": "xhigh",
+            "max": "xhigh"
+          },
+          "dropFields": [
+            "temperature",
+            "top_p",
+            "stop"
+          ]
+        }
+      }
+    ],
+    "sources": [
+      "https://docs.aws.amazon.com/bedrock/latest/userguide/inference-chat-completions-mantle.html",
+      "https://docs.aws.amazon.com/bedrock/latest/userguide/service-tiers-inference.html",
+      "https://developers.openai.com/api/docs/guides/amazon-bedrock",
+      "https://developers.openai.com/api/docs/guides/reasoning",
+      "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-sol.html",
+      "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-luna.html",
+      "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-astra.html",
+      "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-2-sol.html",
+      "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-2-astra.html",
+      "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.html",
+      "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-xai-grok-4-7.html"
+    ],
+    "reviewedAt": "2026-12-18",
+    "request": {
+      "reasoningObjectFields": [
+        "effort",
+        "summary"
+      ]
+    }
+  },
+  "grok-chat": {
+    "id": "grok-chat",
+    "name": "xAI Grok Chat Completions",
+    "aliases": [
+      "grok-chat",
+      "xai-chat"
+    ],
+    "transport": "openai-chat",
+    "baseURL": "https://api.x.ai/v1",
+    "requiresApiURL": false,
+    "auth": {
+      "type": "bearer",
+      "required": true
+    },
+    "defaults": {
+      "model": "grok-4.7"
+    },
+    "capabilities": {
+      "functions": true,
+      "streaming": true,
+      "structuredOutputs": true,
+      "thinking": false,
+      "multiTurn": true,
+      "images": true,
+      "audio": true,
+      "audioOutput": true,
+      "webSearch": true,
+      "structuredOutputModes": [
+        "native",
+        "function"
+      ],
+      "serviceTiers": [
+        "standard",
+        "priority"
+      ]
+    },
+    "operations": {
+      "chat": {
+        "path": "/chat/completions",
+        "dialect": "openai-chat"
+      },
+      "transcribe": {
+        "path": "/stt",
+        "dialect": "xai-transcription"
+      },
+      "speak": {
+        "path": "/tts",
+        "dialect": "xai-speech"
+      },
+      "realtime": {
+        "path": "/realtime",
+        "dialect": "xai-realtime",
+        "modelMatch": {
+          "prefix": [
+            "grok-voice"
+          ]
+        },
+        "url": "wss://api.x.ai/v1/realtime",
+        "grammar": "openai_realtime_compatible",
+        "defaultModel": "grok-voice-think-fast-1.0",
+        "audio": {
+          "input": {
+            "formats": [
+              "pcm16",
+              "pcm"
+            ],
+            "sampleRate": 24000
+          },
+          "output": {
+            "formats": [
+              "pcm16",
+              "pcm"
+            ],
+            "sampleRate": 24000,
+            "voices": [
+              "eve",
+              "ara",
+              "rex",
+              "sal",
+              "leo"
+            ],
+            "defaultVoice": "eve"
+          }
+        },
+        "validation": {
+          "structuredOutputWithAudio": false
+        }
+      }
+    },
+    "request": {
+      "optionDialect": "search-parameters",
+      "serviceTierMap": {
+        "auto": null,
+        "standard": "default",
+        "priority": "priority"
+      }
+    },
+    "modelRules": [
+      {
+        "match": {
+          "exact": [
+            "grok-4.7",
+            "grok-4.7-latest"
+          ]
+        },
+        "capabilities": {
+          "thinking": true,
+          "thinkingBudget": true,
+          "structuredOutputs": true,
+          "structuredOutputModes": [
+            "native",
+            "function"
+          ]
+        },
+        "request": {
+          "reasoning": "effort",
+          "defaultThinkingLevel": "max",
+          "effortMap": {
+            "none": null,
+            "minimal": "low",
+            "low": "low",
+            "medium": "medium",
+            "high": "high",
+            "highest": "xhigh",
+            "xhigh": "xhigh",
+            "max": "xhigh"
+          },
+          "unsupportedThinkingLevels": {
+            "none": "xAI Grok 4.7 reasoning cannot be disabled"
+          },
+          "dropFields": [
+            "presence_penalty",
+            "frequency_penalty",
+            "stop"
+          ]
+        }
+      },
+      {
+        "match": {
+          "exact": [
+            "grok-4.6"
+          ]
+        },
+        "capabilities": {
+          "thinking": true,
+          "thinkingBudget": true,
+          "structuredOutputs": true,
+          "structuredOutputModes": [
+            "native",
+            "function"
+          ]
+        },
+        "request": {
+          "reasoning": "effort",
+          "defaultThinkingLevel": "max",
+          "effortMap": {
+            "none": null,
+            "minimal": "low",
+            "low": "low",
+            "medium": "medium",
+            "high": "high",
+            "highest": "xhigh",
+            "xhigh": "xhigh",
+            "max": "xhigh"
+          },
+          "unsupportedThinkingLevels": {
+            "none": "xAI Grok 4.6 reasoning cannot be disabled"
+          },
+          "dropFields": [
+            "presence_penalty",
+            "frequency_penalty",
+            "stop"
+          ]
+        }
+      },
+      {
+        "match": {
+          "exact": [
+            "grok-4.5",
+            "grok-4.5-latest",
+            "grok-build-latest"
+          ]
+        },
+        "capabilities": {
+          "thinking": true,
+          "thinkingBudget": true,
+          "structuredOutputs": true,
+          "structuredOutputModes": [
+            "native",
+            "function"
+          ]
+        },
+        "request": {
+          "reasoning": "effort",
+          "defaultThinkingLevel": "max",
+          "effortMap": {
+            "none": null,
+            "minimal": "low",
+            "low": "low",
+            "medium": "medium",
+            "high": "high",
+            "highest": "high",
+            "xhigh": "high",
+            "max": "high"
+          },
+          "unsupportedThinkingLevels": {
+            "none": "xAI Grok 4.5 reasoning cannot be disabled"
+          },
+          "dropFields": [
+            "presence_penalty",
+            "frequency_penalty",
+            "stop"
+          ]
+        }
+      },
+      {
+        "match": {
+          "exact": [
+            "grok-4.3",
+            "grok-4.3-latest",
+            "grok-latest"
+          ]
+        },
+        "capabilities": {
+          "thinking": true,
+          "thinkingBudget": true,
+          "showThoughts": true,
+          "structuredOutputs": true,
+          "structuredOutputModes": [
+            "native",
+            "function"
+          ]
+        },
+        "request": {
+          "reasoning": "effort",
+          "defaultThinkingLevel": "max",
+          "effortMap": {
+            "none": "none",
+            "minimal": "low",
+            "low": "low",
+            "medium": "medium",
+            "high": "high",
+            "highest": "high",
+            "xhigh": "high",
+            "max": "high"
+          },
+          "dropFields": [
+            "presence_penalty",
+            "frequency_penalty",
+            "stop"
+          ]
+        }
+      },
+      {
+        "match": {
+          "exact": [
+            "grok-3-mini",
+            "grok-3-mini-latest",
+            "grok-3-mini-beta",
+            "grok-3-mini-fast",
+            "grok-3-mini-fast-latest",
+            "grok-3-mini-fast-beta"
+          ]
+        },
+        "capabilities": {
+          "thinking": true,
+          "thinkingBudget": true
+        },
+        "request": {
+          "reasoning": "effort",
+          "defaultThinkingLevel": "low",
+          "effortMap": {
+            "none": null,
+            "minimal": "low",
+            "low": "low",
+            "medium": "high",
+            "high": "high",
+            "highest": "high",
+            "xhigh": "high",
+            "max": "high"
+          },
+          "unsupportedThinkingLevels": {
+            "none": "xAI Grok 3 Mini reasoning cannot be disabled"
+          }
+        }
+      }
+    ],
+    "sources": [
+      "https://docs.x.ai/developers/model-capabilities/text/reasoning",
+      "https://docs.x.ai/developers/rest-api-reference/management/auth",
+      "https://docs.x.ai/developers/models/grok-4.5",
+      "https://docs.x.ai/developers/models/grok-4.7",
+      "https://docs.x.ai/developers/advanced-api-usage/priority-processing"
+    ],
+    "reviewedAt": "2026-12-18"
+  },
+  "grok-responses": {
+    "id": "grok-responses",
+    "name": "xAI Grok Responses",
+    "aliases": [
+      "grok-responses",
+      "xai-responses"
+    ],
+    "transport": "openai-responses",
+    "baseURL": "https://api.grok.com/v1",
+    "requiresApiURL": false,
+    "auth": {
+      "type": "bearer",
+      "required": true
+    },
+    "defaults": {
+      "model": "grok-4.7"
+    },
+    "capabilities": {
+      "functions": true,
+      "streaming": true,
+      "structuredOutputs": true,
+      "thinking": true,
+      "multiTurn": true,
+      "images": true,
+      "audio": false,
+      "audioOutput": false,
+      "webSearch": true,
+      "structuredOutputModes": [
+        "native",
+        "function"
+      ],
+      "thinkingBudget": true,
+      "showThoughts": true,
+      "caching": {
+        "types": [
+          "ephemeral"
+        ],
+        "cacheBreakpoints": false
+      },
+      "serviceTiers": [
+        "standard"
+      ]
+    },
+    "operations": {
+      "chat": {
+        "path": "/responses",
+        "dialect": "openai-responses"
+      }
+    },
+    "request": {
+      "reasoningObjectFields": [
+        "effort"
+      ],
+      "dropFields": [
+        "presence_penalty",
+        "frequency_penalty",
+        "stop"
+      ],
+      "serviceTierMap": {
+        "auto": null,
+        "standard": null
+      }
+    },
+    "modelRules": [
+      {
+        "match": {
+          "exact": [
+            "grok-4.7",
+            "grok-4.7-latest"
+          ]
+        },
+        "capabilities": {
+          "thinking": true,
+          "thinkingBudget": true,
+          "structuredOutputs": true,
+          "structuredOutputModes": [
+            "native",
+            "function"
+          ],
+          "showThoughts": true
+        },
+        "request": {
+          "reasoning": "effort",
+          "effortMap": {
+            "none": null,
+            "minimal": "low",
+            "low": "low",
+            "medium": "medium",
+            "high": "high",
+            "highest": "xhigh",
+            "xhigh": "xhigh",
+            "max": "xhigh"
+          },
+          "unsupportedThinkingLevels": {
+            "none": "xAI Grok 4.7 reasoning cannot be disabled"
+          },
+          "dropFields": [
+            "presence_penalty",
+            "frequency_penalty",
+            "stop"
+          ],
+          "defaultThinkingLevel": "max"
+        }
+      },
+      {
+        "match": {
+          "exact": [
+            "grok-4.6"
+          ]
+        },
+        "capabilities": {
+          "thinking": true,
+          "thinkingBudget": true,
+          "structuredOutputs": true,
+          "structuredOutputModes": [
+            "native",
+            "function"
+          ],
+          "showThoughts": true
+        },
+        "request": {
+          "reasoning": "effort",
+          "effortMap": {
+            "none": null,
+            "minimal": "low",
+            "low": "low",
+            "medium": "medium",
+            "high": "high",
+            "highest": "xhigh",
+            "xhigh": "xhigh",
+            "max": "xhigh"
+          },
+          "unsupportedThinkingLevels": {
+            "none": "xAI Grok 4.6 reasoning cannot be disabled"
+          },
+          "dropFields": [
+            "presence_penalty",
+            "frequency_penalty",
+            "stop"
+          ],
+          "defaultThinkingLevel": "max"
+        }
+      },
+      {
+        "match": {
+          "exact": [
+            "grok-4.5",
+            "grok-4.5-latest",
+            "grok-build-latest"
+          ]
+        },
+        "capabilities": {
+          "thinking": true,
+          "thinkingBudget": true,
+          "structuredOutputs": true,
+          "structuredOutputModes": [
+            "native",
+            "function"
+          ],
+          "showThoughts": true
+        },
+        "request": {
+          "reasoning": "effort",
+          "effortMap": {
+            "none": null,
+            "minimal": "low",
+            "low": "low",
+            "medium": "medium",
+            "high": "high",
+            "highest": "high",
+            "xhigh": "high",
+            "max": "high"
+          },
+          "unsupportedThinkingLevels": {
+            "none": "xAI Grok 4.5 reasoning cannot be disabled"
+          },
+          "dropFields": [
+            "presence_penalty",
+            "frequency_penalty",
+            "stop"
+          ],
+          "defaultThinkingLevel": "max"
+        }
+      },
+      {
+        "match": {
+          "exact": [
+            "grok-4.3",
+            "grok-4.3-latest",
+            "grok-latest"
+          ]
+        },
+        "capabilities": {
+          "thinking": true,
+          "thinkingBudget": true,
+          "showThoughts": true,
+          "structuredOutputs": true,
+          "structuredOutputModes": [
+            "native",
+            "function"
+          ]
+        },
+        "request": {
+          "reasoning": "effort",
+          "effortMap": {
+            "none": "none",
+            "minimal": "low",
+            "low": "low",
+            "medium": "medium",
+            "high": "high",
+            "highest": "high",
+            "xhigh": "high",
+            "max": "high"
+          },
+          "dropFields": [
+            "presence_penalty",
+            "frequency_penalty",
+            "stop"
+          ],
+          "defaultThinkingLevel": "max"
+        }
+      }
+    ],
+    "sources": [
+      "https://docs.x.ai/developers/model-capabilities/text/reasoning",
+      "https://docs.x.ai/developers/rest-api-reference/management/auth",
+      "https://docs.x.ai/developers/models/grok-4.5",
+      "https://docs.x.ai/developers/models/grok-4.7",
+      "https://docs.x.ai/developers/advanced-api-usage/priority-processing",
+      "https://docs.grok.com/developers/model-capabilities/text/comparison"
+    ],
+    "reviewedAt": "2026-12-18"
   }
 } as const;
 
@@ -3595,7 +4930,13 @@ export const axAIProviderAliases = {
   "truss": "baseten-engine",
   "typesafe": "typesafe",
   "openai-decisions": "openai-decisions",
-  "google-gemini-decisions": "google-gemini-decisions"
+  "google-gemini-decisions": "google-gemini-decisions",
+  "amazon-bedrock-responses": "amazon-bedrock-responses",
+  "bedrock-responses": "amazon-bedrock-responses",
+  "grok-chat": "grok-chat",
+  "xai-chat": "grok-chat",
+  "grok-responses": "grok-responses",
+  "xai-responses": "grok-responses"
 } as const;
 
 // biome-ignore format: generated file
@@ -3651,5 +4992,8 @@ export const axAIProviderProfileIds = [
   "baseten-engine",
   "typesafe",
   "openai-decisions",
-  "google-gemini-decisions"
+  "google-gemini-decisions",
+  "amazon-bedrock-responses",
+  "grok-chat",
+  "grok-responses"
 ] as const;

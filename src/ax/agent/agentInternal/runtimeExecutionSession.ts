@@ -1,5 +1,4 @@
 import { AxAIServiceAbortedError } from '../../util/apicall.js';
-import type { createCompletionBindings } from '../completion.js';
 import type { ActionLogEntry } from '../contextManager.js';
 import { buildRuntimeStateProvenance } from '../contextManager.js';
 import type { AxCodeRuntime, AxCodeSession } from '../rlm.js';
@@ -52,16 +51,11 @@ export interface SessionLifecycleDeps {
   llmQueryBudgetState: AxLlmQueryBudgetState;
   completionState: AxAgentRuntimeCompletionState;
   guidanceState: AxAgentGuidanceState;
-  completionBindings: ReturnType<typeof createCompletionBindings>;
-  /** Evidence-budgeted wrapper around `completionBindings.finalFunction`. */
-  guardedFinalFunction: (...args: unknown[]) => never;
-  /**
-   * Direct-respond binding for this stage, when the feature is enabled: the
-   * distiller's budgeted completion, or the executor's throwing stub (which
-   * must still be patched so a shared session doesn't keep the distiller's
-   * binding alive across the phase boundary). Absent when the feature is off.
-   */
-  respondBinding?: (...args: unknown[]) => never;
+  completionGlobals: {
+    final: (...args: unknown[]) => never;
+    askClarification: (...args: unknown[]) => never;
+    respond?: (...args: unknown[]) => never;
+  };
   llmQuery: unknown;
   toolGlobals: Record<string, unknown>;
   runtimeInputs: Record<string, unknown>;
@@ -114,9 +108,7 @@ export function buildSessionLifecycle(
     llmQueryBudgetState,
     completionState,
     guidanceState,
-    completionBindings,
-    guardedFinalFunction,
-    respondBinding,
+    completionGlobals,
     llmQuery,
     toolGlobals,
     runtimeInputs,
@@ -159,9 +151,7 @@ export function buildSessionLifecycle(
   // tool dispatch always target the *current* run's state.
   const buildPhaseGlobals = (): Record<string, unknown> => ({
     llmQuery,
-    final: guardedFinalFunction,
-    askClarification: completionBindings.askClarificationFunction,
-    ...(respondBinding ? { respond: respondBinding } : {}),
+    ...completionGlobals,
     ...(inspectRuntime ? { inspectRuntime } : {}),
     ...(s.agentStatusCallback
       ? {
@@ -453,24 +443,10 @@ export function buildSessionLifecycle(
     }
   };
 
-  const applyBootstrapRuntimeContext = async (): Promise<
-    string | undefined
-  > => {
-    if (Object.keys(bootstrapGlobals).length === 0) {
-      return undefined;
-    }
-
-    if (!effectiveContextConfig.stateSummary.enabled) {
-      return undefined;
-    }
-
-    const snapshot = await inspectRuntimeState();
-    const formatted = renderRuntimeState(
-      snapshot,
-      getRuntimeStateSummaryOptions()
-    );
-    return formatted || '(no user variables)';
-  };
+  const applyBootstrapRuntimeContext = async () =>
+    Object.keys(bootstrapGlobals).length
+      ? captureRuntimeStateSummary()
+      : undefined;
 
   return {
     sessionRef,

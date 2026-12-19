@@ -183,18 +183,20 @@ module @ax.agent version "0.1" {
         %responder_description = core.call @render_rlm_responder_description(%state, %options)
         core.set %state["responder_description"] = %responder_description
         %distiller_description = core.call @render_rlm_distiller_description(%state, %options)
-        core.set %state["distiller_description"] = %distiller_description
+        core.set %state["distiller_description_base"] = %distiller_description
       }
       %executor_description_base = core.get %state["executor_description"] default ""
       core.set %state["executor_description_base"] = %executor_description_base
       %stage_instruction = core.get %options["instruction"] default ""
       core.set %state["stage_instruction"] = %stage_instruction
       %instruction_addenda_camel = core.get %options["instructionAddenda"] default %empty_list
-      %instruction_addenda = core.get %options["instruction_addenda"] default %instruction_addenda_camel
-      %instruction_addenda_is_list = core.type_is %instruction_addenda type "list"
+      %configured_addenda = core.get %options["instruction_addenda"] default %instruction_addenda_camel
+      %instruction_addenda = core.list
+      %instruction_addenda_is_list = core.type_is %configured_addenda type "list"
       core.if %instruction_addenda_is_list {
-      } else {
-        %instruction_addenda = core.let %empty_list
+        core.for %addendum in %configured_addenda {
+          core.append %instruction_addenda, %addendum
+        }
       }
       core.set %state["instruction_addenda"] = %instruction_addenda
       // The actor signatures read the resolved state (context policy, auto
@@ -792,6 +794,7 @@ module @ax.agent version "0.1" {
       core.append %reserved, "discover"
       core.append %reserved, "recall"
       core.append %reserved, "llmQuery"
+      core.append %reserved, "batch"
       core.append %reserved, "inspectRuntime"
       core.append %reserved, "reportSuccess"
       core.append %reserved, "reportFailure"
@@ -2202,7 +2205,15 @@ module @ax.agent version "0.1" {
     body @entry(%entries: json) {
       %total = core.let 0
       core.for %entry in %entries {
+        %audit_only = core.get %entry["observed_in_step"] default false
+        core.if %audit_only {
+          core.continue
+        }
         %code = core.get %entry["code"] default ""
+        %paused = core.call @agent_entry_is_paused(%entry)
+        core.if %paused {
+          %code = core.let ""
+        }
         %output = core.get %entry["output"] default ""
         %code_len = core.call intrinsic.len(%code)
         %output_len = core.call intrinsic.len(%output)
@@ -2417,6 +2428,11 @@ module @ax.agent version "0.1" {
       core.if %has_summary {
         core.return %summary
       }
+      %paused = core.call @agent_entry_is_paused(%entry)
+      core.if %paused {
+        %pause_summary = core.call @agent_render_paused_action_entry(%entry)
+        core.return %pause_summary
+      }
       %kind = core.get %entry["kind"] default "result"
       %output = core.get %entry["output"] default ""
       %preview = core.call intrinsic.string.slice(%output, 0, 180)
@@ -2527,6 +2543,49 @@ module @ax.agent version "0.1" {
     }
   }
 
+  op ax.agent.semantic @agent_entry_is_paused {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    type signature = "(json) -> bool"
+    body @entry(%entry: json) {
+      %empty_list = core.list
+      %tags = core.get %entry["tags"] default %empty_list
+      %paused = core.call intrinsic.contains(%tags, "paused")
+      core.return %paused
+    }
+  }
+
+  op ax.agent.semantic @agent_render_paused_action_entry {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    type signature = "(json) -> string"
+    body @entry(%entry: json) {
+      %empty_list = core.list
+      %bindings = core.get %entry["producedVars"] default %empty_list
+      %names = core.call intrinsic.string.join(", ", %bindings)
+      %no_bindings = core.call intrinsic.eq(%names, "")
+      core.if %no_bindings {
+        %names = core.let "(none)"
+      }
+      %recorded = core.get %entry["callables"] default %empty_list
+      %calls = core.call intrinsic.string.join(", ", %recorded)
+      %no_calls = core.call intrinsic.eq(%calls, "")
+      core.if %no_calls {
+        %calls = core.let "(see results)"
+      }
+      %output = core.get %entry["output"] default ""
+      %failed = core.get %entry["is_error"] default false
+      core.if %failed {
+        %error = core.get %entry["error"] default ""
+        %output = core.call intrinsic.string.format("{}\n[runtime error] {}", %output, %error)
+      }
+      %text = core.call intrinsic.string.format("Execution paused. Unexecuted code is omitted; continue from initialized bindings.\nRecorded calls: {}.\nInitialized bindings after pause: {}\nResult:\n{}", %calls, %names, %output)
+      core.return %text
+    }
+  }
+
   op ax.agent.semantic @agent_render_full_action_entry {
     attr core_kind = "func"
     attr emit_module = "agent"
@@ -2537,6 +2596,16 @@ module @ax.agent version "0.1" {
       %has_tombstone = core.call intrinsic.ne(%tombstone, "")
       core.if %has_tombstone {
         core.return %tombstone
+      }
+      %paused = core.call @agent_entry_is_paused(%entry)
+      core.if %paused {
+        %paused_text = core.call @agent_render_paused_action_entry(%entry)
+        core.return %paused_text
+      }
+      %discovery_feedback = core.get %entry["discovery_feedback"] default ""
+      %has_discovery_feedback = core.call intrinsic.ne(%discovery_feedback, "")
+      core.if %has_discovery_feedback {
+        core.return %discovery_feedback
       }
       %runtime_contract = core.get %state["runtime_contract"] default null
       %fence = core.get %runtime_contract["code_fence_language"] default "javascript"
@@ -2576,6 +2645,11 @@ module @ax.agent version "0.1" {
     attr private = true
     type signature = "(json, number, string) -> string"
     body @entry(%entry: json, %turn: json, %reason: string) {
+      %paused = core.call @agent_entry_is_paused(%entry)
+      core.if %paused {
+        %paused_text = core.call @agent_render_paused_action_entry(%entry)
+        core.return %paused_text
+      }
       %kind = core.get %entry["kind"] default "result"
       %state_delta = core.get %entry["stateDelta"] default "No durable runtime state update"
       %output = core.get %entry["output"] default ""
@@ -2812,6 +2886,9 @@ module @ax.agent version "0.1" {
         %not_tombstone = core.call intrinsic.not(%has_tombstone)
         %include = core.call intrinsic.and(%covered, %not_error)
         %include = core.call intrinsic.and(%include, %not_tombstone)
+        %paused = core.call @agent_entry_is_paused(%entry)
+        %completed = core.call intrinsic.not(%paused)
+        %include = core.call intrinsic.and(%include, %completed)
         core.if %include {
           %coverable_count = core.call intrinsic.add(%coverable_count, 1)
         }
@@ -2835,6 +2912,9 @@ module @ax.agent version "0.1" {
         %not_tombstone2 = core.call intrinsic.not(%has_tombstone2)
         %coverable2 = core.call intrinsic.and(%covered2, %not_error2)
         %coverable2 = core.call intrinsic.and(%coverable2, %not_tombstone2)
+        %paused2 = core.call @agent_entry_is_paused(%entry2)
+        %completed2 = core.call intrinsic.not(%paused2)
+        %coverable2 = core.call intrinsic.and(%coverable2, %completed2)
         core.if %coverable2 {
           %include_working = core.call intrinsic.gte(%index, %start)
           core.if %include_working {
@@ -2958,6 +3038,9 @@ module @ax.agent version "0.1" {
         %coverable = core.call intrinsic.not(%is_error)
         %not_recent = core.call intrinsic.not(%is_recent)
         %coverable = core.call intrinsic.and(%coverable, %not_recent)
+        %audit_only = core.get %entry["observed_in_step"] default false
+        %visible = core.call intrinsic.not(%audit_only)
+        %coverable = core.call intrinsic.and(%coverable, %visible)
         core.if %coverable {
           core.append %covered_turns, %turn
         }
@@ -3026,6 +3109,8 @@ module @ax.agent version "0.1" {
         %is_session_record = core.call intrinsic.eq(%log_entry_type, "runtime_session")
         %before_stage = core.call intrinsic.lt(%log_position, %stage_start)
         %hidden = core.call intrinsic.or(%is_session_record, %before_stage)
+        %audit_only = core.get %log_entry["observed_in_step"] default false
+        %hidden = core.call intrinsic.or(%hidden, %audit_only)
         core.if %hidden {
         } else {
           core.append %entries, %log_entry
@@ -3143,6 +3228,10 @@ module @ax.agent version "0.1" {
                     %fence_distill = core.let "javascript"
                   }
                   %code_distill = core.get %entry["code"] default ""
+                  %paused_distill = core.call @agent_entry_is_paused(%entry)
+                  core.if %paused_distill {
+                    %code_distill = core.let "(execution paused; submitted code omitted)"
+                  }
                   %rendered = core.call intrinsic.string.format("```{}\n{}\n```\nResult:\n{}", %fence_distill, %code_distill, %distilled_output)
                   %compaction_distill = core.map
                   core.set %compaction_distill["turn"] = %turn
@@ -3420,7 +3509,11 @@ module @ax.agent version "0.1" {
         %pressure_text = core.call @agent_render_context_pressure(%pressure)
       }
       %max_runtime = core.get %policy["maxRuntimeChars"] default 3000
-      %dynamic_runtime_chars = core.call @agent_compute_dynamic_runtime_chars(%action_log, %target, %max_runtime)
+      %dynamic_runtime_chars = core.let %max_runtime
+      core.if %is_full {
+      } else {
+        %dynamic_runtime_chars = core.call @agent_compute_dynamic_runtime_chars(%action_log, %target, %max_runtime)
+      }
       %out = core.map
       core.set %out["summarizedActorLog"] = %summary
       core.set %out["actionLog"] = %history
@@ -3498,6 +3591,7 @@ module @ax.agent version "0.1" {
     type signature = "(list<json>) -> list<json>"
     body @entry(%entries: json) {
       %out = core.list
+      %empty_list = core.list
       core.for %entry in %entries {
         %clean = core.map
         %public_type = core.get %entry["type"] default ""
@@ -3524,6 +3618,10 @@ module @ax.agent version "0.1" {
         %has_public_status = core.call intrinsic.ne(%public_status, "")
         core.if %has_public_status {
           core.set %clean["status"] = %public_status
+        }
+        %audit_only = core.get %entry["observed_in_step"] default false
+        core.if %audit_only {
+          core.set %clean["observed_in_step"] = true
         }
         %qualified_name = core.get %entry["qualified_name"] default ""
         %has_qualified_name = core.call intrinsic.ne(%qualified_name, "")
@@ -3601,6 +3699,16 @@ module @ax.agent version "0.1" {
         core.set %clean["code"] = %code
         core.set %clean["output"] = %output
         core.set %clean["tags"] = %tags
+        %discovery_feedback = core.get %entry["discovery_feedback"] default ""
+        %has_discovery_feedback = core.call intrinsic.ne(%discovery_feedback, "")
+        core.if %has_discovery_feedback {
+          core.set %clean["discovery_feedback"] = %discovery_feedback
+        }
+        %paused = core.call @agent_entry_is_paused(%entry)
+        core.if %paused {
+          %recorded_calls = core.get %entry["callables"] default %empty_list
+          core.set %clean["callables"] = %recorded_calls
+        }
         %produced = core.get %entry["producedVars"] default null
         %produced_is_list = core.type_is %produced type "list"
         core.if %produced_is_list {
@@ -3780,6 +3888,12 @@ module @ax.agent version "0.1" {
       core.set %out["kind"] = %kind
       core.set %out["description"] = %description
       core.set %out["parameters"] = %parameters
+      %policy_camel = core.get %raw["resultPolicy"] default null
+      %result_policy = core.get %raw["result_policy"] default %policy_camel
+      %has_result_policy = core.call intrinsic.is_not_none(%result_policy)
+      core.if %has_result_policy {
+        core.set %out["result_policy"] = %result_policy
+      }
       // A declared return schema, which the actor prompt renders as TS does
       // (": Promise<T>").
       %returns = core.get %raw["returns"] default null
@@ -4120,6 +4234,21 @@ module @ax.agent version "0.1" {
     }
   }
 
+  op ax.agent.policy @agent_append_unique_string {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    type signature = "(json, string) -> json"
+    body @entry(%items: json, %item: string) {
+      %known = core.call intrinsic.contains(%items, %item)
+      %missing = core.call intrinsic.not(%known)
+      core.if %missing {
+        core.append %items, %item
+      }
+      core.return %items
+    }
+  }
+
   op ax.agent.policy @agent_normalize_skill_entry {
     attr core_kind = "func"
     attr emit_module = "agent"
@@ -4386,13 +4515,44 @@ module @ax.agent version "0.1" {
     attr core_kind = "func"
     attr emit_module = "agent"
     attr private = true
-    type signature = "(json) -> string"
-    body @entry(%docs: json) {
+    type signature = "(json, json) -> string"
+    body @entry(%state: json, %docs: json) {
+      %contract = core.get %state["runtime_contract"] default null
+      %language = core.get %contract["language"] default "JavaScript"
+      %is_javascript = core.get %contract["is_javascript"] default true
       %lines = core.list
+      %empty_list = core.list
+      %modules = core.get %state["discovered_modules"] default %empty_list
+      %inventory = core.get %state["callable_inventory"] default %empty_list
+      core.for %group in %inventory {
+        %namespace = core.get %group["namespace"] default ""
+        %listed = core.call intrinsic.contains(%modules, %namespace)
+        core.if %listed {
+          %title = core.get %group["title"] default %namespace
+          %heading = core.call intrinsic.string.format("### Module `{}`\n**{}**", %namespace, %title)
+          core.append %lines, %heading
+          %members = core.get %group["callables"] default %empty_list
+          %names = core.list
+          core.for %member in %members {
+            %qualified = core.get %member["qualified_name"] default ""
+            core.append %names, %qualified
+          }
+          %sorted = core.call intrinsic.list.sorted_strings(%names)
+          core.for %name in %sorted {
+            %member_line = core.call intrinsic.string.format("- `{}`", %name)
+            core.append %lines, %member_line
+          }
+          %description = core.get %group["description"] default ""
+          %has_description = core.call intrinsic.ne(%description, "")
+          core.if %has_description {
+            core.append %lines, %description
+          }
+        }
+      }
       core.for %doc in %docs {
         %qualified = core.get %doc["qualified_name"] default ""
-        %description = core.get %doc["description"] default ""
-        %line = core.call intrinsic.string.format("- {}: {}", %qualified, %description)
+        %block = core.call @agent_render_callable_block(%doc, %language, %is_javascript)
+        %line = core.call intrinsic.string.format("### `{}`\n{}", %qualified, %block)
         core.append %lines, %line
       }
       %body = core.call intrinsic.string.join("\n", %lines)
@@ -4404,6 +4564,90 @@ module @ax.agent version "0.1" {
         %out = core.call intrinsic.string.format("Discovered Tool Docs\n{}", %body)
       }
       core.return %out
+    }
+  }
+
+  op ax.agent.policy @agent_schema_description_lines {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    type signature = "(json, string, number, bool, string) -> json"
+    body @entry(%schema: json, %path: string, %depth: number, %is_argument: bool, %requirement: string) {
+      %lines = core.list
+      %is_schema = core.type_is %schema type "object"
+      %within_depth = core.call intrinsic.lt(%depth, 12)
+      %visit = core.call intrinsic.and(%is_schema, %within_depth)
+      core.if %visit {
+        %raw_description = core.get %schema["description"] default ""
+        %description = core.string_trim %raw_description
+        %named = core.call intrinsic.ne(%path, "")
+        %has_description = core.call intrinsic.ne(%description, "")
+        %described = core.call intrinsic.and(%has_description, %named)
+        core.if %described {
+          %line = core.call intrinsic.string.format("- `{}`: {}", %path, %description)
+          core.if %is_argument {
+            %type = core.call @agent_schema_short_type(%schema)
+            %line = core.call intrinsic.string.format("- `{}` (`{}`{}): {}", %path, %type, %requirement, %description)
+          }
+          core.append %lines, %line
+        }
+        %empty = core.map
+        %children = core.get %schema["properties"] default %empty
+        %next_depth = core.call intrinsic.add(%depth, 1)
+        %empty_list = core.list
+        %required = core.get %schema["required"] default %empty_list
+        %root_arguments = core.call intrinsic.not(%named)
+        core.for %key in %children {
+          %child = core.get %children[%key]
+          %child_path = core.let %key
+          %child_requirement = core.let ""
+          core.if %root_arguments {
+            %required_key = core.call intrinsic.contains(%required, %key)
+            %child_requirement = core.let ", optional"
+            core.if %required_key {
+              %child_requirement = core.let ", required"
+            }
+          } else {
+            %child_path = core.call intrinsic.string.format("{}.{}", %path, %key)
+          }
+          %child_lines = core.call @agent_schema_description_lines(%child, %child_path, %next_depth, %is_argument, %child_requirement)
+          core.for %child_line in %child_lines {
+            core.append %lines, %child_line
+          }
+        }
+        %items = core.get %schema["items"] default null
+        %item_path = core.call intrinsic.string.format("{}[]", %path)
+        %item_lines = core.call @agent_schema_description_lines(%items, %item_path, %next_depth, %is_argument, "")
+        core.for %item_line in %item_lines {
+          core.append %lines, %item_line
+        }
+      }
+      core.return %lines
+    }
+  }
+
+  op ax.agent.policy @agent_callable_schema_details {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    type signature = "(json, json) -> list<string>"
+    body @entry(%parameters: json, %returns: json) {
+      %sections = core.list
+      %arguments_doc = core.call @agent_schema_description_lines(%parameters, "", 0, true, "")
+      %return_doc = core.call @agent_schema_description_lines(%returns, "result", 0, false, "")
+      %arguments = core.call intrinsic.string.join("\n", %arguments_doc)
+      %result = core.call intrinsic.string.join("\n", %return_doc)
+      %has_arguments = core.call intrinsic.ne(%arguments, "")
+      %has_result = core.call intrinsic.ne(%result, "")
+      core.if %has_arguments {
+        %section = core.call intrinsic.string.format("#### Arguments\n{}", %arguments)
+        core.append %sections, %section
+      }
+      core.if %has_result {
+        %section = core.call intrinsic.string.format("#### Return details\n{}", %result)
+        core.append %sections, %section
+      }
+      core.return %sections
     }
   }
 
@@ -4454,6 +4698,12 @@ module @ax.agent version "0.1" {
       %normalized = core.call @normalize_agent_discover_request(%state, %request)
       %inventory = core.get %state["callable_inventory"] default %empty_list
       %docs = core.get %state["discovered_tool_docs"] default %empty_list
+      %modules = core.get %state["discovered_modules"] default %empty_list
+      %module_names = core.list
+      core.for %group in %inventory {
+        %namespace = core.get %group["namespace"] default ""
+        core.append %module_names, %namespace
+      }
       %active_stage = core.get %state["active_stage"] default "executor"
       %is_distiller = core.call intrinsic.eq(%active_stage, "distiller")
       %skill_docs = core.get %state["loaded_skill_docs"] default %empty_list
@@ -4464,45 +4714,34 @@ module @ax.agent version "0.1" {
       %action_log = core.get %state["action_log"] default %empty_list
       %tools = core.get %normalized["tools"] default %empty_list
       %skills = core.get %normalized["skills"] default %empty_list
+      %found = core.list
+      %missing = core.list
       core.for %wanted in %tools {
+        %is_module = core.call intrinsic.contains(%module_names, %wanted)
+        core.if %is_module {
+          %modules = core.call @agent_append_unique_string(%modules, %wanted)
+          core.continue
+        }
+        %matched = core.let false
         core.for %group in %inventory {
-          %namespace = core.get %group["namespace"]
-          %namespace_match = core.call intrinsic.eq(%namespace, %wanted)
           %callables = core.get %group["callables"] default %empty_list
-          core.if %namespace_match {
-            core.for %callable in %callables {
-              %doc_name = core.get %callable["name"]
-              %doc_qualified = core.get %callable["qualified_name"]
-              %doc_kind = core.get %callable["kind"]
-              %doc_description = core.get %callable["description"] default ""
-              %doc = core.map
-              core.set %doc["namespace"] = %namespace
-              core.set %doc["name"] = %doc_name
-              core.set %doc["qualified_name"] = %doc_qualified
-              core.set %doc["kind"] = %doc_kind
-              core.set %doc["description"] = %doc_description
+          core.for %callable in %callables {
+            %qualified = core.get %callable["qualified_name"]
+            %name = core.get %callable["name"]
+            %qualified_match = core.call intrinsic.eq(%qualified, %wanted)
+            %name_match = core.call intrinsic.eq(%name, %wanted)
+            %matches = core.call intrinsic.or(%qualified_match, %name_match)
+            core.if %matches {
+              %matched = core.let true
+              %doc = core.call @agent_discover_callable_doc(%callable)
               %docs = core.call @agent_append_unique_by_field(%docs, %doc, "qualified_name")
-            }
-          } else {
-            core.for %callable in %callables {
-              %qualified = core.get %callable["qualified_name"]
-              %name = core.get %callable["name"]
-              %qualified_match = core.call intrinsic.eq(%qualified, %wanted)
-              %name_match = core.call intrinsic.eq(%name, %wanted)
-              %matches = core.call intrinsic.or(%qualified_match, %name_match)
-              core.if %matches {
-                %kind = core.get %callable["kind"]
-                %description = core.get %callable["description"] default ""
-                %doc = core.map
-                core.set %doc["namespace"] = %namespace
-                core.set %doc["name"] = %name
-                core.set %doc["qualified_name"] = %qualified
-                core.set %doc["kind"] = %kind
-                core.set %doc["description"] = %description
-                %docs = core.call @agent_append_unique_by_field(%docs, %doc, "qualified_name")
-              }
+              %found = core.call @agent_append_unique_string(%found, %qualified)
             }
           }
+        }
+        %unmatched = core.call intrinsic.not(%matched)
+        core.if %unmatched {
+          %missing = core.call @agent_append_unique_string(%missing, %wanted)
         }
       }
       %skill_count = core.call intrinsic.len(%skills)
@@ -4545,8 +4784,24 @@ module @ax.agent version "0.1" {
       core.set %action_event["request"] = %request
       core.set %action_event["tools"] = %tools
       core.set %action_event["skills"] = %skills
+      %has_missing = core.call intrinsic.truthy(%missing)
+      core.if %has_missing {
+        %missing_names = core.call intrinsic.string.join(", ", %missing)
+        %feedback = core.call intrinsic.string.format("No callable found in the discovery catalog for these names. Discovery did not create them. Unknown names: {}", %missing_names)
+        %has_found = core.call intrinsic.truthy(%found)
+        core.if %has_found {
+          %found_names = core.call intrinsic.string.join(", ", %found)
+          %feedback = core.call intrinsic.string.format("{}\nDiscovery docs now available for functions: {}", %feedback, %found_names)
+        }
+        %context_policy = core.get %state["context_policy"] default null
+        %limit = core.get %context_policy["maxRuntimeChars"] default 3000
+        %bounded_feedback = core.call @agent_truncate_to_char_budget(%feedback, %limit)
+        core.set %action_event["discovery_feedback"] = %bounded_feedback
+        core.set %action_event["output"] = %bounded_feedback
+      }
       core.append %action_log, %action_event
       core.set %state["discovered_tool_docs"] = %docs
+      core.set %state["discovered_modules"] = %modules
       core.if %is_distiller {
         core.set %state["distiller_loaded_skill_docs"] = %skill_docs
       } else {
@@ -4557,6 +4812,33 @@ module @ax.agent version "0.1" {
       core.call @agent_record_trace_event(%state, "discover", %event)
       %none = core.call intrinsic.none()
       core.return %none
+    }
+  }
+
+  op ax.agent.policy @agent_discover_callable_doc {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    type signature = "(json) -> json"
+    body @entry(%callable: json) {
+      %doc = core.map
+      %keys = core.list
+      core.append %keys, "namespace"
+      core.append %keys, "name"
+      core.append %keys, "qualified_name"
+      core.append %keys, "kind"
+      core.append %keys, "description"
+      core.append %keys, "parameters"
+      core.append %keys, "returns"
+      core.append %keys, "result_policy"
+      core.for %key in %keys {
+        %value = core.get %callable[%key] default null
+        %present = core.call intrinsic.is_not_none(%value)
+        core.if %present {
+          core.set %doc[%key] = %value
+        }
+      }
+      core.return %doc
     }
   }
 
@@ -5100,6 +5382,10 @@ module @ax.agent version "0.1" {
       %rendered_result = core.call intrinsic.json.stringify(%result)
       core.set %action["output"] = %rendered_result
       core.set %action["status"] = %status
+      %observed_in_step = core.get %request["observed_in_step"] default false
+      core.if %observed_in_step {
+        core.set %action["observed_in_step"] = true
+      }
       core.append %action_log, %action
       core.set %state["action_log"] = %action_log
       %host_event = core.call @agent_normalize_host_boundary_event("callable", %request, %result, %status)
@@ -5234,45 +5520,117 @@ module @ax.agent version "0.1" {
     }
   }
 
+  op ax.agent.semantic @agent_compose_stage_instruction {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    type signature = "(list<json>) -> string"
+    body @entry(%sections: json) {
+      %parts = core.list
+      core.for %section in %sections {
+        %is_string = core.type_is %section type "string"
+        core.if %is_string {
+          %trimmed = core.string_trim %section
+          %has_text = core.call intrinsic.ne(%trimmed, "")
+          core.if %has_text {
+            core.append %parts, %trimmed
+          }
+        }
+      }
+      %description = core.call intrinsic.string.join("\n\n", %parts)
+      core.return %description
+    }
+  }
+
+  op ax.agent.semantic @agent_actor_stage_guidance {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    type signature = "(json, bool) -> string"
+    body @entry(%state: json, %is_distiller: bool) {
+      %empty_map = core.map
+      %options = core.get %state["options"] default %empty_map
+      core.if %is_distiller {
+        %camel = core.get %options["contextOptions"] default %empty_map
+        %options = core.get %options["context_options"] default %camel
+        %configured = core.get %options["description"] default ""
+        %guidance = core.get %state["distiller_actor_guidance"] default %configured
+        core.return %guidance
+      }
+      %camel = core.get %options["executorOptions"] default %empty_map
+      %options = core.get %options["executor_options"] default %camel
+      %configured = core.get %options["description"] default ""
+      %guidance = core.get %state["executor_actor_guidance"] default %configured
+      core.return %guidance
+    }
+  }
+
   op ax.agent.semantic @agent_refresh_actor_instruction {
     attr core_kind = "func"
     attr emit_module = "agent"
     attr private = true
     type signature = "(json) -> string"
     body @entry(%state: json) {
-      %parts = core.list
-      %instruction = core.get %state["stage_instruction"] default ""
-      %instruction_trimmed = core.string_trim %instruction
-      %has_instruction = core.call intrinsic.ne(%instruction_trimmed, "")
-      core.if %has_instruction {
-        core.append %parts, %instruction_trimmed
-      }
+      %empty_map = core.map
+      %options = core.get %state["options"] default %empty_map
+      %context_camel = core.get %options["contextOptions"] default %empty_map
+      %context_options = core.get %options["context_options"] default %context_camel
+      %context_instruction = core.get %context_options["instruction"] default ""
+      %distiller_instruction = core.get %state["distiller_instruction"] default %context_instruction
+      %context_description = core.call @agent_actor_stage_guidance(%state, true)
+      %distiller_base = core.get %state["distiller_description_base"] default ""
+      %distiller_sections = core.list
+      core.append %distiller_sections, %distiller_instruction
+      core.append %distiller_sections, %context_description
+      core.append %distiller_sections, %distiller_base
+      %distiller = core.call @agent_compose_stage_instruction(%distiller_sections)
+      core.set %state["distiller_description"] = %distiller
+
+      %legacy = core.get %state["stage_instruction"] default ""
+      %instruction_trimmed = core.string_trim %legacy
+      %instruction = core.get %state["executor_instruction"] default %instruction_trimmed
+      %executor_guidance = core.call @agent_actor_stage_guidance(%state, false)
       %base = core.get %state["executor_description_base"] default ""
-      %base_trimmed = core.string_trim %base
-      %has_base = core.call intrinsic.ne(%base_trimmed, "")
-      core.if %has_base {
-        core.append %parts, %base_trimmed
-      }
+      %sections = core.list
+      core.append %sections, %instruction
+      core.append %sections, %executor_guidance
+      core.append %sections, %base
       %empty_list = core.list
       %addenda = core.get %state["instruction_addenda"] default %empty_list
       core.for %addendum in %addenda {
-        %addendum_is_string = core.type_is %addendum type "string"
-        core.if %addendum_is_string {
-          %addendum_trimmed = core.string_trim %addendum
-          %has_addendum = core.call intrinsic.ne(%addendum_trimmed, "")
-          core.if %has_addendum {
-            core.append %parts, %addendum_trimmed
-          }
-        }
+        core.append %sections, %addendum
       }
-      %composed = core.call intrinsic.string.join("\n\n", %parts)
+      %composed = core.call @agent_compose_stage_instruction(%sections)
       core.set %state["executor_description"] = %composed
-      %empty_map = core.map
-      %options = core.get %state["options"] default %empty_map
       core.set %options["instruction"] = %instruction_trimmed
       core.set %options["instructionAddenda"] = %addenda
       core.set %state["options"] = %options
       core.return %composed
+    }
+  }
+
+  op ax.agent.semantic @agent_stage_program_component_updates {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    type signature = "(json) -> json"
+    body @entry(%updates: json) {
+      %keys = core.call intrinsic.map.keys(%updates)
+      %out = core.map
+      core.for %key in %keys {
+        %distiller = core.call intrinsic.eq(%key, "ctx.root.actor::instruction")
+        %executor = core.call intrinsic.eq(%key, "task.root.actor::instruction")
+        %distiller_guidance = core.call intrinsic.eq(%key, "ctx.root.actor::description")
+        %executor_guidance = core.call intrinsic.eq(%key, "task.root.actor::description")
+        %instruction = core.call intrinsic.or(%distiller, %executor)
+        %guidance = core.call intrinsic.or(%distiller_guidance, %executor_guidance)
+        %managed = core.call intrinsic.or(%instruction, %guidance)
+        core.if %managed {} else {
+          %value = core.get %updates[%key]
+          core.set %out[%key] = %value
+        }
+      }
+      core.return %out
     }
   }
 
@@ -5284,6 +5642,7 @@ module @ax.agent version "0.1" {
     body @entry(%state: json, %instruction: string) {
       %trimmed = core.string_trim %instruction
       core.set %state["stage_instruction"] = %trimmed
+      core.set %state["executor_instruction"] = %trimmed
       %composed = core.call @agent_refresh_actor_instruction(%state)
       core.return %composed
     }
@@ -5317,12 +5676,44 @@ module @ax.agent version "0.1" {
       %components = core.list
       core.for %component in %child_components {
         %id = core.get %component["id"] default ""
+        %distiller_guidance = core.call intrinsic.eq(%id, "ctx.root.actor::description")
+        %executor_guidance = core.call intrinsic.eq(%id, "task.root.actor::description")
+        %is_stage_guidance = core.call intrinsic.or(%distiller_guidance, %executor_guidance)
+        core.if %is_stage_guidance {
+          core.continue
+        }
         %kind = core.get %component["kind"] default ""
         %is_instruction = core.call intrinsic.eq(%kind, "instruction")
-        %is_actor_instruction = core.call intrinsic.contains(%id, ".actor::instruction")
-        %is_dead_instruction = core.call intrinsic.and(%is_instruction, %is_actor_instruction)
-        %keep = core.call intrinsic.not(%is_dead_instruction)
-        core.if %keep {
+        %distiller = core.call intrinsic.eq(%id, "ctx.root.actor::instruction")
+        %executor = core.call intrinsic.eq(%id, "task.root.actor::instruction")
+        %is_stage = core.call intrinsic.or(%distiller, %executor)
+        %is_stage_instruction = core.call intrinsic.and(%is_instruction, %is_stage)
+        core.if %is_stage_instruction {
+          %current = core.get %state["stage_instruction"] default ""
+          %current = core.get %state["executor_instruction"] default %current
+          %guidance_id = core.let "task.root.actor::description"
+          core.if %distiller {
+            %empty_map = core.map
+            %options = core.get %state["options"] default %empty_map
+            %context_camel = core.get %options["contextOptions"] default %empty_map
+            %context_options = core.get %options["context_options"] default %context_camel
+            %configured = core.get %context_options["instruction"] default ""
+            %current = core.get %state["distiller_instruction"] default %configured
+            %guidance_id = core.let "ctx.root.actor::description"
+          }
+          core.set %component["current"] = %current
+          core.append %components, %component
+          %owner = core.get %component["owner"] default ""
+          %guidance = core.call @agent_actor_stage_guidance(%state, %distiller)
+          %guidance_component = core.map
+          core.set %guidance_component["id"] = %guidance_id
+          core.set %guidance_component["owner"] = %owner
+          core.set %guidance_component["kind"] = "description"
+          core.set %guidance_component["current"] = %guidance
+          core.set %guidance_component["description"] = "Stage-specific task and role guidance rendered in the actor prompt."
+          core.set %guidance_component["format"] = "text"
+          core.append %components, %guidance_component
+        } else {
           core.append %components, %component
         }
       }
@@ -5370,6 +5761,30 @@ module @ax.agent version "0.1" {
         %instruction = core.get %component_map["root::instruction"] default ""
         core.call @agent_set_instruction(%state, %instruction)
       }
+      %has_distiller = core.call intrinsic.map.contains(%component_map, "ctx.root.actor::instruction")
+      core.if %has_distiller {
+        %distiller = core.get %component_map["ctx.root.actor::instruction"] default ""
+        %distiller = core.string_trim %distiller
+        core.set %state["distiller_instruction"] = %distiller
+      }
+      %has_executor = core.call intrinsic.map.contains(%component_map, "task.root.actor::instruction")
+      core.if %has_executor {
+        %executor = core.get %component_map["task.root.actor::instruction"] default ""
+        %executor = core.string_trim %executor
+        core.set %state["executor_instruction"] = %executor
+      }
+      %has_distiller_guidance = core.call intrinsic.map.contains(%component_map, "ctx.root.actor::description")
+      core.if %has_distiller_guidance {
+        %guidance = core.get %component_map["ctx.root.actor::description"] default ""
+        %guidance = core.string_trim %guidance
+        core.set %state["distiller_actor_guidance"] = %guidance
+      }
+      %has_executor_guidance = core.call intrinsic.map.contains(%component_map, "task.root.actor::description")
+      core.if %has_executor_guidance {
+        %guidance = core.get %component_map["task.root.actor::description"] default ""
+        %guidance = core.string_trim %guidance
+        core.set %state["executor_actor_guidance"] = %guidance
+      }
       %has_runtime = core.call intrinsic.map.contains(%component_map, "root.agent.runtime")
       core.if %has_runtime {
         %runtime = core.get %component_map["root.agent.runtime"]
@@ -5382,7 +5797,7 @@ module @ax.agent version "0.1" {
       }
       %metadata = core.call @agent_optimizer_metadata(%state)
       core.set %state["optimizer_metadata"] = %metadata
-      %composed = core.get %state["executor_description"] default ""
+      %composed = core.call @agent_refresh_actor_instruction(%state)
       core.return %composed
     }
   }
@@ -5639,6 +6054,8 @@ module @ax.agent version "0.1" {
       %run_trace = core.call @agent_export_trace(%state)
       core.set %out["runtime_state"] = %runtime_state
       core.set %out["discovered_tool_docs"] = %discovered
+      %modules = core.get %state["discovered_modules"] default %empty_list
+      core.set %out["discovered_modules"] = %modules
       core.set %out["loaded_skill_docs"] = %skills
       core.set %out["distiller_loaded_skill_docs"] = %distiller_skills
       core.set %out["loaded_memories"] = %memories
@@ -5719,6 +6136,8 @@ module @ax.agent version "0.1" {
       %clean_restore_action_log = core.call @agent_sanitize_action_log_entries(%action_log)
       core.set %state["runtime_state"] = %runtime_state
       core.set %state["discovered_tool_docs"] = %discovered
+      %modules = core.get %snapshot["discovered_modules"] default %empty_list
+      core.set %state["discovered_modules"] = %modules
       core.set %state["loaded_skill_docs"] = %skills
       core.set %state["distiller_loaded_skill_docs"] = %distiller_skills
       core.set %state["loaded_memories"] = %memories
@@ -6076,6 +6495,13 @@ module @ax.agent version "0.1" {
       %empty_map = core.map
       %reserved_names = core.call @agent_runtime_reserved_names_for_state(%state)
       %runtime_options = core.call intrinsic.map.merge(%empty_map, %options)
+      %agent_callables = core.call @agent_runtime_callable_names(%state)
+      core.set %runtime_options["agentCallables"] = %agent_callables
+      %context_policy = core.get %state["context_policy"] default %empty_map
+      %configured_chars = core.get %context_policy["maxRuntimeChars"] default 3000
+      %actor_context = core.get %state["last_actor_context"] default %empty_map
+      %output_chars = core.get %actor_context["dynamicRuntimeChars"] default %configured_chars
+      core.set %runtime_options["observationChars"] = %output_chars
       core.call intrinsic.map.delete(%runtime_options, "runtime")
       core.call intrinsic.map.delete(%runtime_options, "executionContext")
       core.call intrinsic.map.delete(%runtime_options, "inheritedExecutionContext")
@@ -6186,7 +6612,7 @@ module @ax.agent version "0.1" {
         core.call @agent_record_trace_event(%state, "error", %normalized)
       }
       %discover_request = core.get %normalized["discover_request"] default null
-      %has_discover = core.type_is %discover_request type "object"
+      %has_discover = core.call intrinsic.is_not_none(%discover_request)
       core.if %has_discover {
         core.call @agent_discover(%state, %discover_request)
       }
@@ -6528,14 +6954,11 @@ module @ax.agent version "0.1" {
     attr emit_module = "agent"
     attr private = true
     type signature = "(json) -> string"
-    body @entry(%descriptor: json) {
+    body @entry(%evidence: json) {
       %empty_list = core.list
-      %kind = core.get %descriptor["kind"] default ""
-      %is_descriptor = core.call intrinsic.eq(%kind, "axEvidenceDescriptor")
-      core.if %is_descriptor {
-      } else {
-        %descriptor = core.call @agent_build_evidence_descriptor(%descriptor)
-      }
+      // Portable runtimes supply the raw handoff. Its field names have no
+      // special meaning, even if they match an internal summary.
+      %descriptor = core.call @agent_build_evidence_descriptor(%evidence)
       %total = core.get %descriptor["totalChars"] default 0
       %entries = core.get %descriptor["entries"] default %empty_list
       %entry_count = core.call intrinsic.len(%entries)
@@ -7417,7 +7840,7 @@ module @ax.agent version "0.1" {
       %discovered_docs = core.get %state["discovered_tool_docs"] default %empty_list
       %loaded_skills = core.get %state["distiller_loaded_skill_docs"] default %empty_list
       %loaded_memories = core.get %state["loaded_memories"] default %empty_list
-      %discovered_text = core.call @agent_render_discovered_tool_docs(%discovered_docs)
+      %discovered_text = core.call @agent_render_discovered_tool_docs(%state, %discovered_docs)
       %skills_text = core.call @agent_render_loaded_skills(%loaded_skills)
       %memories_text = core.call @agent_render_loaded_memories(%loaded_memories)
       core.set %out["discoveredToolDocs"] = %discovered_text
@@ -7491,7 +7914,7 @@ module @ax.agent version "0.1" {
       %discovered_docs = core.get %state["discovered_tool_docs"] default %empty_list
       %loaded_skills = core.get %state["loaded_skill_docs"] default %empty_list
       %loaded_memories = core.get %state["loaded_memories"] default %empty_list
-      %discovered_text = core.call @agent_render_discovered_tool_docs(%discovered_docs)
+      %discovered_text = core.call @agent_render_discovered_tool_docs(%state, %discovered_docs)
       %skills_text = core.call @agent_render_loaded_skills(%loaded_skills)
       %memories_text = core.call @agent_render_loaded_memories(%loaded_memories)
       %actor_context = core.call @agent_prepare_actor_context(%state)
@@ -8043,6 +8466,12 @@ module @ax.agent version "0.1" {
           %untagged = core.call intrinsic.not(%tagged)
           %keep = core.call intrinsic.or(%is_kept_stage, %untagged)
           core.if %keep {
+            %paused = core.call @agent_entry_is_paused(%entry)
+            core.if %paused {
+              %paused_text = core.call @agent_render_paused_action_entry(%entry)
+              core.append %parts, %paused_text
+              core.continue
+            }
             %code = core.get %entry["code"] default ""
             %output = core.get %entry["output"] default ""
             %output_empty = core.call intrinsic.eq(%output, "")
@@ -8408,6 +8837,9 @@ module @ax.agent version "0.1" {
           core.set %signal["detail"] = %detail_preview
           %code = core.get %entry["code"] default ""
           %has_code = core.call intrinsic.ne(%code, "")
+          %paused = core.call @agent_entry_is_paused(%entry)
+          %completed = core.call intrinsic.not(%paused)
+          %has_code = core.call intrinsic.and(%has_code, %completed)
           core.if %has_code {
             %code_preview = core.call intrinsic.string.slice(%code, 0, 240)
             core.set %signal["code"] = %code_preview
@@ -8763,7 +9195,7 @@ module @ax.agent version "0.1" {
         %responder_opts_camel = core.get %base_options["responderOptions"] default %empty_map
         %stage_options = core.get %base_options["responder_options"] default %responder_opts_camel
       }
-      %merged = core.call intrinsic.map.merge(%stage_options, %forward_options)
+      %merged = core.call @merge_attributed_options(%stage_options, %forward_options)
       %out = core.map
       %host_keys = core.list
       core.append %host_keys, "executionContext"
@@ -9766,7 +10198,7 @@ module @ax.agent version "0.1" {
         %distiller = core.call @render_rlm_distiller_description(%state, %options)
         %responder = core.call @render_rlm_responder_description(%state, %options)
         core.set %state["executor_description_base"] = %executor
-        core.set %state["distiller_description"] = %distiller
+        core.set %state["distiller_description_base"] = %distiller
         core.set %state["responder_description"] = %responder
         core.call @agent_refresh_actor_instruction(%state)
       }
@@ -9977,6 +10409,7 @@ module @ax.agent version "0.1" {
           core.append %names, %name
         }
       }
+      core.append %names, "batch"
       core.return %names
     }
   }
@@ -10029,6 +10462,19 @@ module @ax.agent version "0.1" {
         %error = core.call intrinsic.error.runtime("Agent invocation belongs to a closed run")
         core.raise %error
       }
+      %wrapped = core.get %arguments["__axAgentInvocation"] default false
+      core.if %wrapped {
+        %turn = core.get %state["active_step_turn"] default null
+        %closed_turn = core.call intrinsic.is_none(%turn)
+        core.if %closed_turn {
+          %error = core.call intrinsic.error.runtime("Agent invocation belongs to a closed runtime turn")
+          core.raise %error
+        }
+        %params = core.get %arguments["args"] default null
+        %deadline = core.get %arguments["__axTurnDeadlineMs"] default null
+        %outcome = core.call @agent_runtime_invoke_observed(%state, %qualified, %params, %deadline)
+        core.return %outcome
+      }
       %visible = core.call @agent_callable_visible(%state, %qualified)
       core.if %visible {
       } else {
@@ -10053,6 +10499,220 @@ module @ax.agent version "0.1" {
       }
       %value = core.get %result["value"] default %result
       core.return %value
+    }
+  }
+
+  op ax.agent.runtime @agent_runtime_invoke_observed {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    type signature = "(json, string, json, json) -> json throws"
+    body @entry(%state: json, %name: string, %arguments: json, %deadline: json) {
+      %empty_map = core.map
+      %empty_list = core.list
+      %batch = core.call intrinsic.eq(%name, "batch")
+      %calls = core.list
+      core.if %batch {
+        %list = core.type_is %arguments type "list"
+        %count = core.call intrinsic.len(%arguments)
+        %nonempty = core.call intrinsic.gt(%count, 0)
+        %valid = core.call intrinsic.and(%list, %nonempty)
+        core.if %valid {
+          %calls = core.let %arguments
+        } else {
+          %error = core.call intrinsic.error.runtime("batch requires a non-empty array of { name, args } calls.")
+          core.raise %error
+        }
+      } else {
+        %call = core.map
+        core.set %call["name"] = %name
+        core.set %call["args"] = %arguments
+        core.append %calls, %call
+      }
+      %preflight = core.list
+      %requests = core.list
+      %names = core.call @agent_runtime_callable_names(%state)
+      core.for %entry in %calls {
+        %qualified = core.get %entry["name"] default ""
+        %known = core.call intrinsic.contains(%names, %qualified)
+        %nested_batch = core.call intrinsic.eq(%qualified, "batch")
+        %unknown = core.call intrinsic.not(%known)
+        %invalid_name = core.call intrinsic.or(%unknown, %nested_batch)
+        core.if %invalid_name {
+          %message = core.call intrinsic.string.format("Unknown batch function: {}", %qualified)
+          %error = core.call intrinsic.error.runtime(%message)
+          core.raise %error
+        }
+        %implementation = core.call @agent_callable_implementation(%state, %qualified)
+        %args_raw = core.get %entry["args"] default %empty_map
+        %args = core.let %args_raw
+        %positional = core.type_is %args_raw type "list"
+        core.if %positional {
+          %schema = core.get %implementation["parameters"] default %empty_map
+          %properties = core.get %schema["properties"] default %empty_map
+          %keys = core.call intrinsic.map.keys(%properties)
+          %args = core.map
+          %index = core.let 0
+          %length = core.call intrinsic.len(%args_raw)
+          core.for %key in %keys {
+            %in_bounds = core.call intrinsic.lt(%index, %length)
+            core.if %in_bounds {
+              %argument = core.call intrinsic.list.get(%args_raw, %index, null)
+              core.set %args[%key] = %argument
+            }
+            %index = core.call intrinsic.add(%index, 1)
+          }
+        }
+        %args_valid = core.type_is %args type "object"
+        core.if %batch {
+          core.if %args_valid {
+          } else {
+            %message = core.call intrinsic.string.format("Batch args for {} must be an object or positional array.", %qualified)
+            %error = core.call intrinsic.error.runtime(%message)
+            core.raise %error
+          }
+        }
+        %visible = core.call @agent_callable_visible(%state, %qualified)
+        %hidden = core.call intrinsic.not(%visible)
+        core.if %hidden {
+          %preflight = core.call @agent_append_unique_string(%preflight, %qualified)
+        }
+        %request = core.map
+        core.set %request["qualified_name"] = %qualified
+        core.set %request["args"] = %args
+        %policy_camel = core.get %implementation["resultPolicy"] default "inspect"
+        %policy = core.get %implementation["result_policy"] default %policy_camel
+        core.set %request["result_policy"] = %policy
+        core.set %request["observed_in_step"] = true
+        core.append %requests, %request
+      }
+      %out = core.map
+      core.set %out["__axAgentOutcome"] = true
+      %missing_count = core.call intrinsic.len(%preflight)
+      %needs_discovery = core.call intrinsic.gt(%missing_count, 0)
+      core.if %needs_discovery {
+        %discover = core.map
+        core.set %discover["tools"] = %preflight
+        core.set %out["discover"] = %discover
+        core.return %out
+      }
+      %base = core.get %state["options"] default %empty_map
+      %active_options = core.get %state["active_forward_options"] default %empty_map
+      %options = core.call intrinsic.map.merge(%base, %active_options)
+      core.set %options["runtime_turn_deadline_ms"] = %deadline
+      %results = core.call @agent_dispatch_runtime_requests(%state, %requests, %options)
+      %outcomes = core.list
+      %observations = core.list
+      %executed = core.list
+      %position = core.let 0
+      core.for %request in %requests {
+        %result = core.call intrinsic.list.get(%results, %position, null)
+        %status = core.get %result["status"] default "ok"
+        %failed = core.call intrinsic.eq(%status, "error")
+        %policy = core.get %request["result_policy"] default "inspect"
+        %inspect = core.call intrinsic.ne(%policy, "data")
+        %observe = core.call intrinsic.or(%inspect, %failed)
+        %value = core.get %result["value"] default %result
+        %qualified = core.get %request["qualified_name"] default ""
+        %executed = core.call @agent_append_unique_string(%executed, %qualified)
+        %outcome = core.map
+        core.set %outcome["name"] = %qualified
+        core.if %failed {
+          %message = core.get %result["error"] default "Agent callable failed"
+          core.set %outcome["status"] = "rejected"
+          core.set %outcome["error"] = %message
+          %value = core.map
+          core.set %value["error"] = %message
+          core.if %batch {
+          } else {
+            core.set %out["error"] = %message
+          }
+        } else {
+          core.set %outcome["status"] = "fulfilled"
+          core.set %outcome["value"] = %value
+        }
+        core.append %outcomes, %outcome
+        core.if %observe {
+          %label = core.let %qualified
+          core.if %batch {
+            %label = core.call intrinsic.string.format("batch[{}] {}", %position, %qualified)
+          }
+          %observation = core.map
+          core.set %observation["name"] = %label
+          core.set %observation["value"] = %value
+          core.append %observations, %observation
+        }
+        core.set %out["value"] = %value
+        %position = core.call intrinsic.add(%position, 1)
+      }
+      core.if %batch {
+        core.set %out["value"] = %outcomes
+      }
+      core.set %out["observations"] = %observations
+      core.set %out["callables"] = %executed
+      core.return %out
+    }
+  }
+
+  op ax.agent.runtime @agent_dispatch_runtime_requests {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    type signature = "(json, json, json) -> json throws"
+    body @entry(%state: json, %requests: json, %options: json) {
+      %empty = core.list
+      %native_names = core.get %state["native_tool_names"] default %empty
+      %ready = core.list
+      %results = core.list
+      // Delegate through the owning thread and client. Native background tools
+      // also go through the existing owner-side rejection path. Ordinary
+      // handlers run in bounded groups and publish traces on the owner.
+      core.for %request in %requests {
+        %qualified = core.get %request["qualified_name"] default ""
+        %native_tool = core.call intrinsic.contains(%native_names, %qualified)
+        %implementation = core.call @agent_callable_implementation(%state, %qualified)
+        %program = core.get %implementation["program"] default null
+        %delegated = core.call intrinsic.is_not_none(%program)
+        %requires_owner = core.call intrinsic.or(%native_tool, %delegated)
+        core.if %requires_owner {
+          %results = core.call @agent_dispatch_runtime_group(%state, %ready, %options, %results)
+          %ready = core.list
+          %result = core.call @agent_execute_callable(%state, %request, %options)
+          core.append %results, %result
+        } else {
+          core.append %ready, %request
+          %count = core.call intrinsic.len(%ready)
+          %full = core.call intrinsic.gte(%count, 8)
+          core.if %full {
+            %results = core.call @agent_dispatch_runtime_group(%state, %ready, %options, %results)
+            %ready = core.list
+          }
+        }
+      }
+      %results = core.call @agent_dispatch_runtime_group(%state, %ready, %options, %results)
+      core.return %results
+    }
+  }
+
+  op ax.agent.runtime @agent_dispatch_runtime_group {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    type signature = "(json, json, json, json) -> json throws"
+    body @entry(%state: json, %requests: json, %options: json, %results: json) {
+      %count = core.call intrinsic.len(%requests)
+      %has_calls = core.call intrinsic.gt(%count, 0)
+      core.if %has_calls {
+        %outcomes = core.call intrinsic.agent.callable.invoke_group(%state, %requests, %options)
+        %index = core.let 0
+        core.for %request in %requests {
+          %outcome = core.call intrinsic.list.get(%outcomes, %index, null)
+          %recorded = core.call @agent_record_callable_result(%state, %request, %outcome, %options)
+          core.append %results, %recorded
+          %index = core.call intrinsic.add(%index, 1)
+        }
+      }
+      core.return %results
     }
   }
 
@@ -10112,6 +10772,8 @@ module @ax.agent version "0.1" {
       %distiller_log_start = core.get %state["action_log"] default %empty_list
       %distiller_log_start_count = core.call intrinsic.len(%distiller_log_start)
       core.set %state["stage_log_start"] = %distiller_log_start_count
+      %root_options = core.get %state["options"]
+      %options = core.call @inherit_usage_context(%root_options, %options)
       %transcribed_values = core.call @agent_transcribe_audio_inputs(%state, %client, %values, %options)
       %values = core.let %transcribed_values
       %runtime_input_names = core.list
@@ -10147,6 +10809,14 @@ module @ax.agent version "0.1" {
         %distiller_saved_action_log = core.get %state["action_log"] default %distiller_empty_log
         core.call @agent_restore_stage_actions(%state, "distiller")
         %distiller_globals = core.call @agent_runtime_build_globals(%state, %values)
+        %continuation_state = core.get %state["runtime_state"] default %empty_map
+        %continuation_bindings = core.get %continuation_state["runtimeBindings"] default null
+        %has_continuation_bindings = core.type_is %continuation_bindings type "object"
+        core.if %has_continuation_bindings {
+          %safe_continuation_bindings = core.call @agent_runtime_sanitize_bindings(%state, %continuation_bindings)
+          %resumed_globals = core.call intrinsic.map.merge(%safe_continuation_bindings, %distiller_globals)
+          core.set %state["runtime_globals"] = %resumed_globals
+        }
         %distiller_session = core.call intrinsic.none()
         %distiller_max_steps = core.get %options["max_actor_steps"] default 4
         %distiller_step = core.let 0
@@ -10203,6 +10873,22 @@ module @ax.agent version "0.1" {
         %shared_js = core.get %shared_contract["is_javascript"] default true
         core.if %shared_js {
           core.set %state["runtime_session"] = %distiller_session
+          %distiller_completion_type = core.get %distiller_payload["type"] default ""
+          %distiller_clarifies = core.call intrinsic.eq(%distiller_completion_type, "askClarification")
+          core.if %distiller_clarifies {
+            // Clarification skips the executor and closes the shared session.
+            // Leave the bindings in the state carried by the clarification.
+            core.try {
+              %distiller_snapshot_options = core.call @agent_runtime_execution_options(%state, %options)
+              %distiller_snapshot = core.call @agent_runtime_export_session_state(%state, %distiller_session, %distiller_snapshot_options)
+              %distiller_bindings = core.get %distiller_snapshot["bindings"] default %empty_map
+              %next_continuation_state = core.call intrinsic.map.merge(%empty_map, %continuation_state)
+              core.set %next_continuation_state["runtimeBindings"] = %distiller_bindings
+              core.set %state["runtime_state"] = %next_continuation_state
+            } catch %distiller_snapshot_error {
+              // A runtime without snapshot support can still ask a question.
+            }
+          }
         } else {
           %distiller_session_reset = core.call intrinsic.none()
           core.set %state["runtime_session"] = %distiller_session_reset
@@ -10298,7 +10984,10 @@ module @ax.agent version "0.1" {
           %patch_snapshot = core.map
           core.set %patch_snapshot["globals"] = %patch_globals
           core.set %patch_snapshot["merge"] = true
-          core.call @agent_runtime_restore_session_state(%state, %session, %patch_snapshot, %options)
+          // Only runtime options can cross a process boundary. The caller's
+          // options can include the runtime object and host callbacks.
+          %patch_options = core.call @agent_runtime_execution_options(%state, %options)
+          core.call @agent_runtime_restore_session_state(%state, %session, %patch_snapshot, %patch_options)
           // As TS: the executor inherits the distiller's session, and its first
           // turn says so unless a restore notice of its own is pending.
           %pending_notice = core.get %state["restore_notice"] default ""
@@ -10832,7 +11521,7 @@ module @ax.agent version "0.1" {
       core.append %keys, "runtime_contract"
       core.append %keys, "distiller_signature"
       core.append %keys, "executor_signature"
-      core.append %keys, "distiller_description"
+      core.append %keys, "distiller_description_base"
       core.append %keys, "executor_description_base"
       core.append %keys, "responder_description"
       %fields = core.map
@@ -10877,7 +11566,7 @@ module @ax.agent version "0.1" {
       core.set %fields["runtime_contract"] = %contract
       core.set %fields["distiller_signature"] = %distiller_signature
       core.set %fields["executor_signature"] = %executor_signature
-      core.set %fields["distiller_description"] = %distiller_description
+      core.set %fields["distiller_description_base"] = %distiller_description
       core.set %fields["executor_description_base"] = %executor_description
       core.set %fields["responder_description"] = %responder_description
       core.return %fields
@@ -11163,7 +11852,7 @@ module @ax.agent version "0.1" {
       // pressure.
       %empty_list = core.list
       %discovered_docs = core.get %state["discovered_tool_docs"] default %empty_list
-      %discovered_text = core.call @agent_render_discovered_tool_docs(%discovered_docs)
+      %discovered_text = core.call @agent_render_discovered_tool_docs(%state, %discovered_docs)
       %has_discovered = core.call intrinsic.truthy(%discovered_text)
       core.if %has_discovered {
         core.set %out["discoveredToolDocs"] = %discovered_text
@@ -11491,11 +12180,25 @@ module @ax.agent version "0.1" {
         %description_text = core.call intrinsic.string.str(%description_raw)
         %description = core.string_trim %description_text
       }
-      %has_description = core.call intrinsic.ne(%description, "")
+      %result_policy = core.get %callable["result_policy"] default "inspect"
+      %data_policy = core.call intrinsic.eq(%result_policy, "data")
+      %policy_label = core.let "Result policy: inspect (review on the next model turn before another action or final)."
+      core.if %data_policy {
+        %policy_label = core.let "Result policy: data (deterministic chaining allowed)."
+      }
+      %has_description_raw = core.call intrinsic.ne(%description, "")
+      core.if %has_description_raw {
+        %description = core.call intrinsic.string.format("{}\n{}", %description, %policy_label)
+      } else {
+        %description = core.let %policy_label
+      }
       %parameters = core.get %callable["parameters"] default null
       %returns = core.get %callable["returns"] default null
       %has_returns = core.type_is %returns type "object"
       %param_type = core.call @agent_schema_object_type(%parameters, true)
+      %details = core.call @agent_callable_schema_details(%parameters, %returns)
+      %parts = core.list
+      core.append %parts, %description
       core.if %is_javascript {
         %return_type = core.let ""
         core.if %has_returns {
@@ -11503,29 +12206,27 @@ module @ax.agent version "0.1" {
           %return_type = core.call intrinsic.string.format(": Promise<{}>", %returns_text)
         }
         %signature = core.call intrinsic.string.format("`{}(args: {}){}`", %qualified, %param_type, %return_type)
-        core.if %has_description {
-          %block = core.call intrinsic.string.format("{}\n{}", %description, %signature)
-          core.return %block
+        core.append %parts, %signature
+      } else {
+        %callable_line = core.call intrinsic.string.format("Callable: `{}`", %qualified)
+        core.append %parts, %callable_line
+        %schema_line = core.call intrinsic.string.format("Arguments schema: `{}`", %param_type)
+        core.append %parts, %schema_line
+        core.if %has_returns {
+          %returns_summary = core.call @agent_schema_short_type(%returns)
+          %returns_line = core.call intrinsic.string.format("Returns: `{}`", %returns_summary)
+          core.append %parts, %returns_line
         }
-        core.return %signature
       }
-      %parts = core.list
-      core.if %has_description {
-        core.append %parts, %description
+      core.for %section in %details {
+        core.append %parts, %section
       }
-      %callable_line = core.call intrinsic.string.format("Callable: `{}`", %qualified)
-      core.append %parts, %callable_line
-      %schema_line = core.call intrinsic.string.format("Arguments schema: `{}`", %param_type)
-      core.append %parts, %schema_line
-      core.if %has_returns {
-        %returns_summary = core.call @agent_schema_short_type(%returns)
-        %returns_line = core.call intrinsic.string.format("Returns: `{}`", %returns_summary)
-        core.append %parts, %returns_line
+      core.if %is_javascript {} else {
+        %syntax_line = core.call intrinsic.string.format("Use the {} runtime's tool-call syntax for this callable.", %language)
+        core.append %parts, %syntax_line
       }
-      %syntax_line = core.call intrinsic.string.format("Use the {} runtime's tool-call syntax for this callable.", %language)
-      core.append %parts, %syntax_line
-      %generic = core.call intrinsic.string.join("\n", %parts)
-      core.return %generic
+      %text = core.call intrinsic.string.join("\n", %parts)
+      core.return %text
     }
   }
 
@@ -12795,6 +13496,23 @@ module @ax.agent version "0.1" {
     attr private = true
     type signature = "(json, json) -> void"
     body @entry(%entry: json, %raw: json) {
+      %pause = core.get %raw["pause"] default null
+      %paused = core.type_is %pause type "object"
+      core.if %paused {
+        %empty_list = core.list
+        %bindings = core.get %pause["initializedBindings"] default %empty_list
+        %calls = core.get %pause["callables"] default %empty_list
+        %tags = core.list
+        core.append %tags, "paused"
+        core.set %entry["tags"] = %tags
+        core.set %entry["kind"] = "paused"
+        core.set %entry["producedVars"] = %bindings
+        core.set %entry["callables"] = %calls
+        %none = core.call intrinsic.none()
+        core.set %entry["completion_payload"] = %none
+        core.set %entry["callable_request"] = %none
+        core.return
+      }
       // A JavaScript runtime's analysis of the turn's code (TS
       // ensureEntryMetadata: the top-level variables it writes, the ones it
       // reads, and its qualified calls), kept on the action log entry.
@@ -12838,6 +13556,8 @@ module @ax.agent version "0.1" {
         %is_session_record = core.call intrinsic.eq(%entry_type, "runtime_session")
         %before_stage = core.call intrinsic.lt(%position, %stage_start)
         %hidden = core.call intrinsic.or(%is_session_record, %before_stage)
+        %audit_only = core.get %entry["observed_in_step"] default false
+        %hidden = core.call intrinsic.or(%hidden, %audit_only)
         core.if %hidden {
         } else {
           core.append %entries, %entry
@@ -12854,10 +13574,9 @@ module @ax.agent version "0.1" {
     attr private = true
     type signature = "(json) -> json"
     body @entry(%state: json) {
-      // TS buildRuntimeStateProvenance over the stage's action log: each
-      // variable a turn writes was created at that turn (its first qualified
-      // call the source), and a later turn that reads it moves lastReadTurn.
-      // A turn's number is its position in the stage's log, as TS's.
+      // Track writes and reads. A qualified name from source analysis
+      // (even console.log) cannot establish which tool produced a value.
+      // The inventory still honors explicit origins in restored state.
       %empty_list = core.list
       %provenance = core.map
       %entries = core.call @agent_stage_action_entries(%state)
@@ -12865,15 +13584,9 @@ module @ax.agent version "0.1" {
       core.for %entry in %entries {
         %turn = core.call intrinsic.add(%turn, 1)
         %produced = core.get %entry["producedVars"] default %empty_list
-        %callables = core.get %entry["callables"] default %empty_list
-        %source = core.call intrinsic.list.get(%callables, 0, "")
         core.for %name in %produced {
           %record = core.map
           core.set %record["createdTurn"] = %turn
-          %has_source = core.call intrinsic.ne(%source, "")
-          core.if %has_source {
-            core.set %record["source"] = %source
-          }
           core.set %provenance[%name] = %record
         }
         %reads = core.get %entry["readVars"] default %empty_list

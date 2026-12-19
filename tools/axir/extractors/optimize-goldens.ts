@@ -6,6 +6,7 @@ import {
   AX_HOST_SNIPPET_MARKER,
   AX_INPUTS_PATCH_GLOBAL,
 } from '../../../src/ax/agent/agentInternal/sharedSession.js';
+import { TurnObservations } from '../../../src/ax/agent/agentInternal/turnObservations.js';
 import { buildActionLog } from '../../../src/ax/agent/contextManager.js';
 import { agent } from '../../../src/ax/agent/index.js';
 import {
@@ -690,12 +691,28 @@ writeFixture('gepa-ts-helper-contract', {
   },
 });
 
+const actorGuidanceOptions = {
+  contextOptions: { description: 'Distiller guidance' },
+  executorOptions: { description: 'Executor guidance' },
+};
+const actorPromptComponents = agent(
+  'question:string -> answer:string',
+  actorGuidanceOptions
+)
+  .getOptimizableComponents()
+  .filter(({ key }) =>
+    /^(ctx|task)\.root\.actor::(instruction|description)$/.test(key)
+  )
+  .map(({ key, kind, current }) => ({ id: key, kind, current }));
+
 writeFixture('agent-component-inventory', {
   kind: 'optimize',
   operation: 'components',
   program: 'agent',
   signature: 'question:string -> answer:string',
+  options: actorGuidanceOptions,
   expected_components_subset: [
+    ...actorPromptComponents.filter(({ kind }) => kind === 'description'),
     { id: 'task.root.responder::instruction', kind: 'instruction' },
     { id: 'root::instruction', kind: 'instruction', owner: 'root' },
     { id: 'root.agent.runtime', kind: 'runtime-policy' },
@@ -709,7 +726,10 @@ writeFixture('agent-target-filter-actor', {
   program: 'agent',
   signature: 'question:string -> answer:string',
   target: 'actor',
-  expected_component_ids: ['root::instruction'],
+  expected_component_ids: [
+    ...actorPromptComponents.map(({ id }) => id),
+    'root::instruction',
+  ],
 });
 
 writeFixture('agent-stage-instruction-apply', {
@@ -3698,10 +3718,13 @@ await (async () => {
       playbook: playbookConfig,
     } as never) as unknown as {
       getPlaybook(): { getState(): unknown } | undefined;
-      executor: { executorDescription?: string };
+      executor: { actorProgram: { getSignature(): AxSignature } };
     };
     const state = tsAgent.getPlaybook()?.getState();
-    if (!state || !tsAgent.executor.executorDescription?.includes(bullet)) {
+    const actorDescription = tsAgent.executor.actorProgram
+      .getSignature()
+      .getDescription();
+    if (!state || !actorDescription?.includes(bullet)) {
       throw new Error(`${shape.name}: TS did not seed the playbook`);
     }
     const fixture = legacyCompletionFixture({
@@ -4216,6 +4239,15 @@ await (async () => {
       'Config Recommendations: []',
     ].join('\n');
   const answer = { content: 'Answer: Docs' };
+  const searchObservations = new TurnObservations();
+  searchObservations.recordResult('tools.search', evalToolResults.search.value);
+  const observedSearch = {
+    ...evalSteps.search,
+    result: {
+      ...evalSteps.search.result,
+      output: searchObservations.render(3000, evalSteps.search.result.output),
+    },
+  };
   const scenarios = [
     {
       name: 'agent-playbook-evolve-miner-function-calls',
@@ -4232,7 +4264,7 @@ await (async () => {
           evalCode(evalFinalCode),
           answer,
         ],
-        runtime_script: [evalSteps.final, evalSteps.search, evalSteps.final],
+        runtime_script: [evalSteps.final, observedSearch, evalSteps.final],
       },
     },
     {

@@ -3,7 +3,10 @@ export type AxWorkerRuntimeConfig = Readonly<{
   maxErrorCauseDepth: number;
 }>;
 
-export function axWorkerRuntime(config: AxWorkerRuntimeConfig): void {
+export function axWorkerRuntime(
+  config: AxWorkerRuntimeConfig,
+  declaredNames: (code: string, varEnds?: Map<string, number>) => string[]
+): void {
   // ╔══════════════════════════════════════════════════════════════════════╗
   // ║  IMPORTANT: SERIALIZED FUNCTION — READ BEFORE EDITING              ║
   // ║                                                                    ║
@@ -421,418 +424,15 @@ export function axWorkerRuntime(config: AxWorkerRuntimeConfig): void {
     return expression || code;
   };
 
-  /**
-   * Extract top-level declared variable names from code.
-   *
-   * Character-by-character scanner that tracks brace/paren depth and skips
-   * strings, template literals, and comments. Only extracts names at depth 0.
-   *
-   * Returns an array of binding names (simple, destructured, rest, etc.).
-   * Errs on the side of NOT extracting (false negatives = safe).
-   */
-  const _extractTopLevelDeclaredNames = (code: string): string[] => {
-    const names: string[] = [];
-    const len = code.length;
-    let i = 0;
-    let braceDepth = 0;
-    let parenDepth = 0;
-
-    const isIdChar = (ch: string): boolean =>
-      (ch >= 'a' && ch <= 'z') ||
-      (ch >= 'A' && ch <= 'Z') ||
-      (ch >= '0' && ch <= '9') ||
-      ch === '_' ||
-      ch === '$';
-
-    // Skip a string literal (single, double, or template).
-    const skipString = (quote: string): void => {
-      i++; // skip opening quote
-      if (quote === '`') {
-        // Template literal: handle ${...} nesting
-        let tmplDepth = 0;
-        while (i < len) {
-          const ch = code[i]!;
-          if (ch === '\\') {
-            i += 2;
-            continue;
-          }
-          if (tmplDepth > 0) {
-            if (ch === '{') {
-              tmplDepth++;
-            } else if (ch === '}') {
-              tmplDepth--;
-            }
-            i++;
-            continue;
-          }
-          if (ch === '$' && i + 1 < len && code[i + 1] === '{') {
-            tmplDepth++;
-            i += 2;
-            continue;
-          }
-          if (ch === '`') {
-            i++;
-            return;
-          }
-          i++;
-        }
-      } else {
-        while (i < len) {
-          const ch = code[i]!;
-          if (ch === '\\') {
-            i += 2;
-            continue;
-          }
-          if (ch === quote) {
-            i++;
-            return;
-          }
-          i++;
-        }
-      }
-    };
-
-    // Skip a single-line comment (// to EOL).
-    const skipLineComment = (): void => {
-      i += 2; // skip //
-      while (i < len && code[i] !== '\n') {
-        i++;
-      }
-    };
-
-    // Skip a block comment (/* to */).
-    const skipBlockComment = (): void => {
-      i += 2; // skip /*
-      while (i < len) {
-        if (code[i] === '*' && i + 1 < len && code[i + 1] === '/') {
-          i += 2;
-          return;
-        }
-        i++;
-      }
-    };
-
-    // Read a word (identifier) at position i.
-    const readWord = (): string => {
-      const start = i;
-      while (i < len && isIdChar(code[i]!)) {
-        i++;
-      }
-      return code.slice(start, i);
-    };
-
-    // Skip whitespace and comments, return true if any was skipped.
-    const skipWS = (): boolean => {
-      const start = i;
-      while (i < len) {
-        const ch = code[i]!;
-        if (ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r') {
-          i++;
-          continue;
-        }
-        if (ch === '/' && i + 1 < len) {
-          if (code[i + 1] === '/') {
-            skipLineComment();
-            continue;
-          }
-          if (code[i + 1] === '*') {
-            skipBlockComment();
-            continue;
-          }
-        }
-        break;
-      }
-      return i > start;
-    };
-
-    // Extract names from a destructuring pattern (after the opening { or [).
-    const extractDestructuredNames = (close: string): void => {
-      let depth = 1;
-      while (i < len && depth > 0) {
-        skipWS();
-        if (i >= len) return;
-        const ch = code[i]!;
-        if (ch === close) {
-          depth--;
-          i++;
-          continue;
-        }
-        if (ch === '{' || ch === '[') {
-          // Nested destructuring
-          const nestedClose = ch === '{' ? '}' : ']';
-          i++;
-          depth++;
-          // Continue scanning — we'll hit the nested close
-          // But we need to track which close matches which open.
-          // Simplified: recurse
-          i--; // back up to re-read
-          depth--; // undo
-          i++; // skip the open brace/bracket
-          extractDestructuredNames(nestedClose);
-          continue;
-        }
-        if (
-          ch === '.' &&
-          i + 2 < len &&
-          code[i + 1] === '.' &&
-          code[i + 2] === '.'
-        ) {
-          // Rest element: ...name
-          i += 3;
-          skipWS();
-          if (i < len && isIdChar(code[i]!)) {
-            const name = readWord();
-            if (name) names.push(name);
-          }
-          continue;
-        }
-        if (ch === ',') {
-          i++;
-          continue;
-        }
-        if (ch === '=') {
-          // Default value — skip the expression
-          i++;
-          let eqDepth = 0;
-          while (i < len) {
-            const ec = code[i]!;
-            if (ec === "'" || ec === '"' || ec === '`') {
-              skipString(ec);
-              continue;
-            }
-            if (ec === '(' || ec === '[' || ec === '{') {
-              eqDepth++;
-              i++;
-              continue;
-            }
-            if (ec === ')' || ec === ']' || ec === '}') {
-              if (eqDepth > 0) {
-                eqDepth--;
-                i++;
-                continue;
-              }
-              // This is the outer close — don't consume it
-              break;
-            }
-            if (ec === ',' && eqDepth === 0) {
-              break;
-            }
-            i++;
-          }
-          continue;
-        }
-        if (isIdChar(ch)) {
-          const word = readWord();
-          skipWS();
-          if (i < len && code[i] === ':') {
-            // Property rename: `{ a: renamed }` or `{ a: { nested } }`
-            i++; // skip colon
-            skipWS();
-            if (i < len) {
-              const nc = code[i]!;
-              if (nc === '{' || nc === '[') {
-                const nestedClose = nc === '{' ? '}' : ']';
-                i++;
-                extractDestructuredNames(nestedClose);
-              } else if (isIdChar(nc)) {
-                const renamed = readWord();
-                if (renamed) names.push(renamed);
-              }
-            }
-          } else {
-            // Simple binding name
-            if (word) names.push(word);
-          }
-          continue;
-        }
-        // Unknown character — skip it
-        i++;
-      }
-    };
-
-    // After extracting a binding name or destructuring pattern,
-    // skip to the next comma (for another binding) or end of statement.
-    // Returns true if a comma was found (more bindings to come), false otherwise.
-    const skipToCommaOrEnd = (): boolean => {
-      let depth = 0;
-      while (i < len) {
-        const ch = code[i]!;
-        if (ch === "'" || ch === '"' || ch === '`') {
-          skipString(ch);
-          continue;
-        }
-        if (ch === '/' && i + 1 < len) {
-          if (code[i + 1] === '/') {
-            skipLineComment();
-            continue;
-          }
-          if (code[i + 1] === '*') {
-            skipBlockComment();
-            continue;
-          }
-        }
-        if (ch === '(' || ch === '[' || ch === '{') {
-          depth++;
-          i++;
-          continue;
-        }
-        if (ch === ')' || ch === ']' || ch === '}') {
-          if (depth > 0) {
-            depth--;
-            i++;
-            continue;
-          }
-          // End of surrounding scope — stop
-          return false;
-        }
-        if (ch === ',' && depth === 0) {
-          i++; // skip comma
-          return true; // more bindings follow
-        }
-        if (ch === ';' && depth === 0) {
-          i++;
-          return false; // statement ended
-        }
-        if (ch === '\n' && depth === 0) {
-          // Could be end of statement (ASI)
-          // Peek ahead: if next non-ws token isn't a comma, treat as end
-          const savedI = i;
-          i++;
-          skipWS();
-          if (i < len && code[i] === ',') {
-            i++; // skip comma, continue to next binding
-            return true;
-          }
-          // Not a comma — revert and end
-          i = savedI;
-          return false;
-        }
-        i++;
-      }
-      return false;
-    };
-
-    // Extract binding names after `var`/`let`/`const` keyword.
-    // Handles: simple names, object destructuring, array destructuring,
-    // and comma-separated bindings.
-    const extractBindings = (): void => {
-      while (i < len) {
-        skipWS();
-        if (i >= len) return;
-        const ch = code[i]!;
-
-        if (ch === '{') {
-          i++;
-          extractDestructuredNames('}');
-          if (!skipToCommaOrEnd()) return;
-          continue;
-        }
-        if (ch === '[') {
-          i++;
-          extractDestructuredNames(']');
-          if (!skipToCommaOrEnd()) return;
-          continue;
-        }
-        if (isIdChar(ch)) {
-          const name = readWord();
-          if (name) names.push(name);
-          if (!skipToCommaOrEnd()) return;
-          continue;
-        }
-        // Something unexpected — bail out
-        return;
-      }
-    };
-
-    // Check if position is at a statement boundary (start of code or preceded by
-    // a newline, semicolon, or opening brace — ignoring whitespace/comments).
-    const isStatementBoundary = (pos: number): boolean => {
-      if (pos === 0) return true;
-      let j = pos - 1;
-      while (j >= 0) {
-        const ch = code[j]!;
-        if (ch === ' ' || ch === '\t' || ch === '\r') {
-          j--;
-          continue;
-        }
-        return ch === '\n' || ch === ';' || ch === '{' || ch === '}';
-      }
-      return true; // reached start
-    };
-
-    while (i < len) {
-      const ch = code[i]!;
-
-      // Skip strings
-      if (ch === "'" || ch === '"' || ch === '`') {
-        skipString(ch);
-        continue;
-      }
-
-      // Skip comments
-      if (ch === '/' && i + 1 < len) {
-        if (code[i + 1] === '/') {
-          skipLineComment();
-          continue;
-        }
-        if (code[i + 1] === '*') {
-          skipBlockComment();
-          continue;
-        }
-      }
-
-      // Track brace and paren depth
-      if (ch === '{') {
-        braceDepth++;
-        i++;
-        continue;
-      }
-      if (ch === '}') {
-        braceDepth--;
-        i++;
-        continue;
-      }
-      if (ch === '(') {
-        parenDepth++;
-        i++;
-        continue;
-      }
-      if (ch === ')') {
-        parenDepth--;
-        i++;
-        continue;
-      }
-
-      // Only extract at top level
-      if (braceDepth === 0 && parenDepth === 0 && isIdChar(ch)) {
-        const wordStart = i;
-        const word = readWord();
-        if (
-          (word === 'var' || word === 'let' || word === 'const') &&
-          i < len &&
-          (code[i] === ' ' || code[i] === '\t' || code[i] === '\n') &&
-          isStatementBoundary(wordStart)
-        ) {
-          extractBindings();
-          continue;
-        }
-        // Not a declaration keyword — skip
-        continue;
-      }
-
-      i++;
+  const _declarations = (
+    code: string,
+    varEnds?: Map<string, number>
+  ): string[] => {
+    try {
+      return declaredNames(code, varEnds);
+    } catch {
+      return [];
     }
-
-    // Deduplicate while preserving order
-    const seen = new Set<string>();
-    const unique: string[] = [];
-    for (const n of names) {
-      if (!seen.has(n)) {
-        seen.add(n);
-        unique.push(n);
-      }
-    }
-    return unique;
   };
 
   /**
@@ -1650,10 +1250,185 @@ export function axWorkerRuntime(config: AxWorkerRuntimeConfig): void {
 
   // Pending function-call promises keyed by call ID.
   const _fnPending = new Map<number, FnPending>();
+  const _pendingContinuations = new Set<Promise<unknown>>();
+  const _setTimeout =
+    typeof setTimeout === 'function' ? setTimeout.bind(globalThis) : undefined;
+  const _clearTimeout =
+    typeof clearTimeout === 'function'
+      ? clearTimeout.bind(globalThis)
+      : undefined;
+  const _setInterval =
+    typeof setInterval === 'function'
+      ? setInterval.bind(globalThis)
+      : undefined;
+  const _clearInterval =
+    typeof clearInterval === 'function'
+      ? clearInterval.bind(globalThis)
+      : undefined;
+  const _executionTimers = new Set<ReturnType<typeof setTimeout>>();
+  let _activeExecutionId: number | undefined;
+  let _executionFailed = false;
   let _fnCallId = 0;
   let _outputMode = _OUTPUT_MODE_RETURN;
   let _captureConsole = false;
   const _detachedFnErrors: unknown[] = [];
+  const _unhandledCodeErrors = new Map<Promise<unknown>, unknown>();
+  const _recordUnhandledCodeError = (
+    reason: unknown,
+    promise: Promise<unknown>
+  ) => {
+    if (_activeExecutionId !== undefined)
+      _unhandledCodeErrors.set(promise, reason);
+  };
+  // An ignored async IIFE or local promise chain must report a code error to
+  // its turn, not crash the persistent worker during the next operation.
+  // Capture these hooks before user-scope lockdown removes process/IPC access.
+  if (typeof process !== 'undefined' && typeof process.on === 'function') {
+    process.on('unhandledRejection', _recordUnhandledCodeError);
+    process.on('rejectionHandled', (promise) => {
+      _unhandledCodeErrors.delete(promise);
+    });
+  } else if (typeof globalThis.addEventListener === 'function') {
+    globalThis.addEventListener('unhandledrejection', (event) => {
+      _recordUnhandledCodeError(event.reason, event.promise);
+      event.preventDefault();
+    });
+    globalThis.addEventListener('rejectionhandled', (event) => {
+      _unhandledCodeErrors.delete(event.promise);
+    });
+  }
+
+  // A turn owns its asynchronous work. A host-result chain must settle before
+  // execute() returns, otherwise its continuation could act during a later turn.
+  const _trackPromise = (basePromise: Promise<unknown>): Promise<unknown> => {
+    let observed = false;
+    _pendingContinuations.add(basePromise);
+    const originalThen = basePromise.then.bind(basePromise);
+    const originalCatch = basePromise.catch.bind(basePromise);
+    const originalFinally = basePromise.finally.bind(basePromise);
+    const bindCallback = <T extends (...args: any[]) => unknown>(
+      callback: T
+    ): T => {
+      const executionId = _activeExecutionId;
+      return ((...args: Parameters<T>) => {
+        if (executionId === undefined || executionId !== _activeExecutionId) {
+          throw new Error(
+            'Asynchronous callback belongs to a completed runtime execution'
+          );
+        }
+        return callback(...args);
+      }) as T;
+    };
+    void originalThen(
+      () => _pendingContinuations.delete(basePromise),
+      (error) => {
+        _pendingContinuations.delete(basePromise);
+        if (!observed) _detachedFnErrors.push(error);
+      }
+    );
+    return new Proxy(basePromise, {
+      get(target, prop, receiver) {
+        if (prop === 'then') {
+          return (...args: Parameters<Promise<unknown>['then']>) => {
+            observed = true;
+            return _trackPromise(
+              originalThen(
+                ...(args.map((callback) =>
+                  typeof callback === 'function'
+                    ? bindCallback(callback)
+                    : callback
+                ) as Parameters<Promise<unknown>['then']>)
+              )
+            );
+          };
+        }
+        if (prop === 'catch') {
+          return (...args: Parameters<Promise<unknown>['catch']>) => {
+            observed = true;
+            return _trackPromise(
+              originalCatch(
+                ...(args.map((callback) =>
+                  typeof callback === 'function'
+                    ? bindCallback(callback)
+                    : callback
+                ) as Parameters<Promise<unknown>['catch']>)
+              )
+            );
+          };
+        }
+        if (prop === 'finally') {
+          return (...args: Parameters<Promise<unknown>['finally']>) => {
+            observed = true;
+            return _trackPromise(
+              originalFinally(
+                ...(args.map((callback) =>
+                  typeof callback === 'function'
+                    ? bindCallback(callback)
+                    : callback
+                ) as Parameters<Promise<unknown>['finally']>)
+              )
+            );
+          };
+        }
+        return Reflect.get(target, prop, receiver);
+      },
+    });
+  };
+
+  const _cancelExecutionTimers = () => {
+    for (const timer of _executionTimers) {
+      _clearTimeout?.(timer);
+      _clearInterval?.(timer);
+    }
+    _executionTimers.clear();
+  };
+
+  const _installExecutionTimers = () => {
+    const schedule =
+      (repeat: boolean) =>
+      (
+        callback: (...args: unknown[]) => unknown,
+        delay = 0,
+        ...args: unknown[]
+      ) => {
+        if (_activeExecutionId === undefined) {
+          throw new Error('Timers require an active runtime execution');
+        }
+        if (typeof callback !== 'function') {
+          throw new TypeError('Timer callback must be a function');
+        }
+        const executionId = _activeExecutionId;
+        const nativeSchedule = repeat ? _setInterval : _setTimeout;
+        if (!nativeSchedule)
+          throw new Error('Timers are unavailable in this runtime');
+        const timer = nativeSchedule(() => {
+          if (!repeat) _executionTimers.delete(timer);
+          if (_activeExecutionId !== executionId) return;
+          try {
+            const result = callback(...args);
+            if (
+              result &&
+              typeof (result as PromiseLike<unknown>).then === 'function'
+            ) {
+              _trackPromise(Promise.resolve(result));
+            }
+          } catch (error) {
+            _detachedFnErrors.push(error);
+          }
+        }, delay);
+        _executionTimers.add(timer);
+        return timer;
+      };
+    const cancel = (timer: ReturnType<typeof setTimeout>) => {
+      _executionTimers.delete(timer);
+      _clearTimeout?.(timer);
+      _clearInterval?.(timer);
+    };
+    if (_setTimeout) _scope.setTimeout = schedule(false);
+    if (_setInterval) _scope.setInterval = schedule(true);
+    if (_clearTimeout) _scope.clearTimeout = cancel;
+    if (_clearInterval) _scope.clearInterval = cancel;
+  };
 
   const _isPlainObject = (value: unknown): value is Record<string, unknown> => {
     if (!value || typeof value !== 'object' || Array.isArray(value)) {
@@ -1862,67 +1637,51 @@ export function axWorkerRuntime(config: AxWorkerRuntimeConfig): void {
       }
 
       const id = ++_fnCallId;
-      let observed = false;
+      if (_activeExecutionId === undefined || _executionFailed) {
+        const rejected = Promise.reject(
+          new Error('Host calls require an active runtime execution')
+        );
+        // A detached callback can run after execute() has already returned.
+        // Keep its rejection observable to callers without letting an ignored
+        // promise terminate the persistent worker and discard unrelated state.
+        void rejected.catch(() => {});
+        return rejected;
+      }
+      const executionId = _activeExecutionId;
       const basePromise = new Promise((resolve, reject) => {
         _fnPending.set(id, { resolve, reject });
         try {
-          _send({ type: 'fn-call', id, name, args: normalizedArgs });
+          _send({
+            type: 'fn-call',
+            id,
+            executionId,
+            name,
+            args: normalizedArgs,
+          });
         } catch (err) {
           // Args contain a non-cloneable value (e.g. a Promise). Reject immediately.
           _fnPending.delete(id);
           reject(err);
         }
       });
-
-      const originalThen = basePromise.then.bind(basePromise);
-      const originalCatch = basePromise.catch.bind(basePromise);
-      const originalFinally = basePromise.finally.bind(basePromise);
-      const markObserved = () => {
-        observed = true;
-      };
-
-      const trackedPromise = new Proxy(basePromise, {
-        get(target, prop, receiver) {
-          if (prop === 'then') {
-            return (...thenArgs: Parameters<Promise<unknown>['then']>) => {
-              markObserved();
-              return originalThen(...thenArgs);
-            };
-          }
-
-          if (prop === 'catch') {
-            return (...catchArgs: Parameters<Promise<unknown>['catch']>) => {
-              markObserved();
-              return originalCatch(...catchArgs);
-            };
-          }
-
-          if (prop === 'finally') {
-            return (
-              ...finallyArgs: Parameters<Promise<unknown>['finally']>
-            ) => {
-              markObserved();
-              return originalFinally(...finallyArgs);
-            };
-          }
-
-          return Reflect.get(target, prop, receiver);
-        },
-      }) as Promise<unknown>;
-
-      void basePromise.catch((error) => {
-        if (!observed) {
-          _detachedFnErrors.push(error);
-        }
-      });
-
-      return trackedPromise;
+      return _trackPromise(basePromise);
     };
 
-  const _waitForPendingFnCalls = async (): Promise<void> => {
-    for (let i = 0; i < 50 && _fnPending.size > 0; i += 1) {
+  const _waitForPendingFnCalls = async (
+    failOnDetachedError = true
+  ): Promise<void> => {
+    while (
+      _fnPending.size > 0 ||
+      _pendingContinuations.size > 0 ||
+      _executionTimers.size > 0
+    ) {
+      if (failOnDetachedError && _detachedFnErrors.length > 0)
+        throw _detachedFnErrors[0];
+      // The host's execution deadline bounds this drain, including a forgotten
+      // await on a slow call. Never hand live work over to the next execution.
       await new Promise<void>((resolve) => {
-        setTimeout(resolve, 0);
+        if (_setTimeout) _setTimeout(resolve, 0);
+        else void Promise.resolve().then(resolve);
       });
     }
   };
@@ -1999,17 +1758,24 @@ export function axWorkerRuntime(config: AxWorkerRuntimeConfig): void {
     }
   };
 
+  let _asyncPersistenceLineOffset = 0;
   const _executeAsyncSnippet = async (code: string) => {
+    _asyncPersistenceLineOffset = 0;
     const fallbackSource = _ensureTrailingNewline(code);
 
     // Extract declarations from the ORIGINAL code (before auto-return transform).
-    let declNames: string[] = [];
-    try {
-      declNames = _extractTopLevelDeclaredNames(code);
-    } catch {
-      declNames = [];
+    const varEnds = new Map<string, number>();
+    const suffix = _buildPersistenceSuffix(_declarations(code, varEnds));
+    // The async wrapper hoists var into a fresh function on every turn.
+    // Seed those locals from the workspace so an initializer can use its
+    // prior value and a rejected await cannot erase it. Never invoke getters.
+    let seed = '';
+    for (const name of varEnds.keys()) {
+      if (_inspectBaselineGlobalNames.includes(name)) continue;
+      const prior = Object.getOwnPropertyDescriptor(_scope, name);
+      if (prior && 'value' in prior)
+        seed += `var ${name} = globalThis[${JSON.stringify(name)}]; `;
     }
-    const suffix = _buildPersistenceSuffix(declNames);
 
     let transformedSource = fallbackSource;
     try {
@@ -2018,27 +1784,22 @@ export function axWorkerRuntime(config: AxWorkerRuntimeConfig): void {
       transformedSource = fallbackSource;
     }
 
-    // Inject persistence suffix.
-    let withPersistence = transformedSource;
-    if (suffix) {
-      // If auto-return injected a `return (`, insert persistence before it.
-      const returnIdx = transformedSource.lastIndexOf('\nreturn (');
-      if (returnIdx !== -1) {
-        withPersistence =
-          transformedSource.slice(0, returnIdx) +
-          suffix +
-          transformedSource.slice(returnIdx);
-      } else {
-        // No auto-return — append at end.
-        withPersistence = transformedSource + suffix;
-      }
-    }
-
-    const sourceToRun = _canCompileAsyncSource(withPersistence)
+    // A turn may pause through a host signal before reaching its epilogue.
+    // Capture initialized lexical bindings on every exit. The closure lives in
+    // the same block as the user's declarations; TDZ bindings are skipped by
+    // the suffix's individual try/catch statements.
+    let persistName = '__axPersistTurn';
+    while (code.includes(persistName)) persistName += '_';
+    const withPersistence = suffix
+      ? `let ${persistName}; try { ${seed}${persistName} = () => {${suffix.trim()}};\n${transformedSource}\n} finally { ${persistName}(); }`
+      : transformedSource;
+    const canPersist = _canCompileAsyncSource(withPersistence);
+    const sourceToRun = canPersist
       ? withPersistence
       : _canCompileAsyncSource(transformedSource)
         ? transformedSource
         : fallbackSource;
+    _asyncPersistenceLineOffset = suffix && canPersist ? 1 : 0;
 
     if (_vm && _blockDynamicImport) {
       const wrapped = `(async () => {\n${sourceToRun}\n})()`;
@@ -2058,13 +1819,7 @@ export function axWorkerRuntime(config: AxWorkerRuntimeConfig): void {
     const syncCode = _rewriteTopLevelReturnForSyncEval(code);
 
     // Inject persistence for const/let/var declarations.
-    let declNames: string[] = [];
-    try {
-      declNames = _extractTopLevelDeclaredNames(code);
-    } catch {
-      declNames = [];
-    }
-    const suffix = _buildPersistenceSuffix(declNames);
+    const suffix = _buildPersistenceSuffix(_declarations(code));
     const codeToRun = suffix ? syncCode + suffix : syncCode;
 
     if (_vm && _blockDynamicImport) {
@@ -2464,6 +2219,7 @@ export function axWorkerRuntime(config: AxWorkerRuntimeConfig): void {
           ) as readonly string[])
         : [];
 
+      _installExecutionTimers();
       _setGlobalsAndFnProxies(msg);
       _applyPermissionLockdown(msg.permissions);
       _applyNodeHostLockdown(allowUnsafeNodeHostAccess);
@@ -2659,16 +2415,25 @@ export function axWorkerRuntime(config: AxWorkerRuntimeConfig): void {
 
     try {
       _detachedFnErrors.length = 0;
+      _unhandledCodeErrors.clear();
+      _activeExecutionId = id;
+      _executionFailed = false;
       const result = isAsync
         ? await _executeAsyncSnippet(code)
         : _executeSyncSnippet(code);
-      if (_fnPending.size > 0) {
-        await _waitForPendingFnCalls();
-      }
+      await _waitForPendingFnCalls();
       await Promise.resolve();
+      // Let the runtime publish unhandled rejections before reporting success.
+      // Host work is already drained: this settlement tick cannot start a new
+      // detached host action (for example through an untracked setImmediate).
+      _executionFailed = true;
+      if (_setTimeout)
+        await new Promise<void>((resolve) => _setTimeout(resolve, 0));
       if (_detachedFnErrors.length > 0) {
         throw _detachedFnErrors[0];
       }
+      if (_unhandledCodeErrors.size > 0)
+        throw _unhandledCodeErrors.values().next().value;
       const value = _toOutputValue(result, output);
 
       try {
@@ -2678,8 +2443,12 @@ export function axWorkerRuntime(config: AxWorkerRuntimeConfig): void {
         _send({ type: 'result', id, value: String(value) });
       }
     } catch (err) {
+      _executionFailed = true;
+      await _waitForPendingFnCalls(false);
       if (_isCodeExecutionError(err)) {
-        const lineOffset = isAsync ? asyncLineOffset : 0;
+        const lineOffset = isAsync
+          ? asyncLineOffset + _asyncPersistenceLineOffset
+          : 0;
         // The formatted error is the result value (the caller reads it like
         // output); `codeError` lets the host still classify it as a failure.
         _send({
@@ -2692,6 +2461,9 @@ export function axWorkerRuntime(config: AxWorkerRuntimeConfig): void {
         _send({ type: 'result', id, error: _serializeError(err) });
       }
     } finally {
+      _activeExecutionId = undefined;
+      _cancelExecutionTimers();
+      _pendingContinuations.clear();
       cleanup();
     }
   });

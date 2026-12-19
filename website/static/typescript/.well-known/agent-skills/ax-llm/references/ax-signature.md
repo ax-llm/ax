@@ -482,6 +482,22 @@ Fetch these for full working code:
 - [Structured Output](https://raw.githubusercontent.com/ax-llm/ax/refs/heads/main/src/examples/structured_output.ts) — structured output with validation
 - [Debug Schema](https://raw.githubusercontent.com/ax-llm/ax/refs/heads/main/src/examples/debug_schema.ts) — JSON schema validation
 
+## Decision model compatibility
+
+```typescript
+import { axIsDecisionModelField, s } from '@ax-llm/ax';
+
+const sig = s('ticket:string -> urgent:boolean, severity:score "Minor, Major, Critical"');
+sig.getOutputFields().map(axIsDecisionModelField); // [true, true]
+sig.isDecisionModelCompatible(); // true
+```
+
+The check reads the current outputs only. At least one is required and each
+must be a required, non-internal scalar boolean, class, rubric score or box.
+Evidence is optional. Optional fields, arrays, nested objects, plain numbers
+and prose disqualify the whole signature. An adapter may impose tighter
+limits on labels and media. See [flow routing](ax-flow.md#automatic-decision-routing).
+
 ## Evidence fields
 
 Boolean and class fields can opt in with `.withEvidence()` or `(evidence)`.

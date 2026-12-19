@@ -6,28 +6,28 @@
       "type": "archive",
       "description": "Use when writing Python code with `axllm` for using the generated Ax package, factory functions, package docs, examples, and API reference.",
       "url": "ax-python-llm/skill.tar.gz",
-      "digest": "sha256:2ccf62892c77174aab761f365f312dbb40acd4c63a34af5a8f7052f1810b1ac9"
+      "digest": "sha256:53ef1d935b56c3738b5fe9b2a76462d3eefa20194db7f1f7d72d8d484e78f612"
     },
     {
       "name": "ax-python-ai",
       "type": "skill-md",
       "description": "Use when writing Python code with `axllm` for named deployment profiles, generic provider clients, model selection, OpenAI-compatible calls, Responses, Gemini, Anthropic, routers, and balancers.",
       "url": "ax-python-ai/SKILL.md",
-      "digest": "sha256:a86962687ab0fac155382a99b9772d4fdfd5bb62c6025b4ef02c6f66b0620018"
+      "digest": "sha256:e9ad2c68cfd5e9e001f2aa335d47197437458d0234c7ae16e7a64e423292ba0b"
     },
     {
       "name": "ax-python-typesafe",
       "type": "skill-md",
       "description": "Use when writing Python code with `axllm` for Typesafe Jev image inputs, boolean/class/rubric score/box signatures, decision evidence and provenance, native Noul/Choice/Score/Box, structured criteria and hybrid generation.",
       "url": "ax-python-typesafe/SKILL.md",
-      "digest": "sha256:c761f4751e43a8ff3c504177dce6c0d67e5c6561165fec7a5d46c2d701c08291"
+      "digest": "sha256:30d1074e3aac485981e56503d5e7fa793aeaf20c96c22ca4357faecfd8d90baa"
     },
     {
       "name": "ax-python-audio",
       "type": "skill-md",
       "description": "Use when writing Python code with `axllm` for audio input/output, OpenAI Responses audio mapping, realtime event folding, and generated package audio examples.",
       "url": "ax-python-audio/SKILL.md",
-      "digest": "sha256:5cc72263263b76c4089a335c940d959ad930002b7ea93eefa67fd0fa1c46af03"
+      "digest": "sha256:9daa38ab1054861c9b03ca89a028b34bdfa67a3d4e534bcb2c3292f8ec0bf9aa"
     },
     {
       "name": "ax-python-signature",
@@ -41,21 +41,21 @@
       "type": "skill-md",
       "description": "Use when writing Python code with `axllm` for AxGen programs, forward calls, indexed multi-sampling, result pickers, streaming, tools, assertions, traces, usage, and output parsing.",
       "url": "ax-python-gen/SKILL.md",
-      "digest": "sha256:42e93bb4f584537aba3bfe43179eb2c57b06091c58d08ccab58e2b21dad6293d"
+      "digest": "sha256:bd0a3a4d25cce80fcbcc3577d9f6dc5bc8c3a31e309efc2d38e7f1d5221814ed"
     },
     {
       "name": "ax-python-flow",
       "type": "skill-md",
       "description": "Use when writing Python code with `axllm` for flows, nodes, program graphs, nested programs, dynamic options, caching, and optimizer components.",
       "url": "ax-python-flow/SKILL.md",
-      "digest": "sha256:a4982f184ed047d3c81edaf170007186961d8ab6b61222da50c5afca465d75cd"
+      "digest": "sha256:222811e7d837acd29ba2eb9df9d0c6511a208edb4469ae5df3469b77fdd479b9"
     },
     {
       "name": "ax-python-agent",
       "type": "skill-md",
       "description": "Use when writing Python code with `axllm` for agents, child delegation, tools, MCP, citations, persistent playbook learning, stage instructions, runtime state, final typed responses, and direct-respond executor skipping.",
       "url": "ax-python-agent/SKILL.md",
-      "digest": "sha256:b90f4288c35891add9770bdb4d3607058afb0ce7b446e6225e0209b6816b67c9"
+      "digest": "sha256:ff17a21e74567f78aa7d4576f3eb8e563bee4d0eb40632f22b3a482d0ee1ad8b"
     },
     {
       "name": "ax-python-agent-rlm",
@@ -76,7 +76,7 @@
       "type": "skill-md",
       "description": "Use when writing Python code with `axllm` for agent tracing, centralized and multi-tenant usage accounting, action logs, runtime diagnostics, replay, and production debugging.",
       "url": "ax-python-agent-observability/SKILL.md",
-      "digest": "sha256:b0a03135f8b02629fb5bdd9a899bc0cd7225c6c0306df23ab137963fd00660b0"
+      "digest": "sha256:f8991b403e882366eb899f01959731699b801dfdf2d5f75b87e98f10bbed7a55"
     },
     {
       "name": "ax-python-agent-optimize",

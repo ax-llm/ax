@@ -48,6 +48,47 @@ const result = await wf.forward(llm, { userInput: 'Hello world' });
 console.log(result.responseText);
 ```
 
+## Exporting a flow
+
+Declare the public contract when a flow crosses a tool or event boundary. The
+options form infers inputs and checks the result of `.returns()`. Direct calls
+and cache hits project declared fields and validate them. An input used only in
+code still belongs in the contract. Tool schemas contain only public inputs.
+Bind trusted service data in application code before invoking a flow. A tool
+that faces a model should only accept fields the model is allowed to supply.
+
+```ts
+const support = flow({
+  signature: 'ticket:string, failuresIn5m:number -> escalate:boolean',
+  decisionModel,
+})
+  .node('triage', 'ticket:string -> blocked:boolean(evidence, threshold 0.9)')
+  .executeFields('triage', { ticket: 'ticket' })
+  .returns(({ failuresIn5m, triageResult }) => ({
+    escalate: failuresIn5m >= 5 && triageResult.blocked.value,
+  }));
+```
+
+- `.executeFields(name, bindings)` maps node inputs to compatible top-level state fields. For a callback with known dependencies use `.execute(name, mapper, { reads: ['ticket'] })`. Declare every read. Ambiguous destructuring creates a scheduling barrier.
+- After `.merge()`, narrow branch-only results before reading them. With no matching arm the original state continues.
+- Use `.returnsNode('draft')` immediately after executing a terminal generator for incremental `streamingForward()` deltas. An arbitrary projection yields its final result once.
+- `getExecutionPlan({ detail: true })` includes the signature, guarded operations, loop limits and decision eligibility. Check `unhandled` for missing diagram outcomes. The actual service still depends on the input and provider preflight.
+- Pass `onProgress` for paths, branch indices, skipped nodes, turns, timing, tokens and cache hits. Pass `onRun` for one metadata report per invocation. The ordinary getters refer to the latest completed invocation. Use opaque item IDs because progress paths include them.
+- `.executeEach('filter', s => s.docs, { id: d => d.id, input: d => ({ documentText: d.text }), concurrency: 4 })` writes ordered `{ id, output }` pairs to `filterResult`. IDs must be unique within the batch. The run's abort signal cancels pending work.
+- Use `axFlowPolicy(version, decide)` for a synchronous pure rule. Record only the required evidence with `rule.record(id, input)`. A new rule's `replay(records)` reports changed IDs and counts unchanged paths. A changed route has an unknown downstream outcome. Re-evaluate changed prompts, models, demos or context with a fresh run. Never put side effects in `decide`. See `src/examples/ax-flow-policy-replay.ts`.
+- Use `optimize(...)` for prompt tuning. For held-out model comparisons use `axCompareFlowModels(flow, { ai, path, candidates, examples, score, price, accept })`. It runs the evaluation flow with each named service at a path such as `root/triage`. Use simulated sinks and read-only tools. Pinned services take precedence. Supply actual prices and explicit quality limits. Eligible candidates sort by cost per resolution, then p95 latency. The helper leaves deployment unchanged.
+
+### Migrating labeled edges
+
+Every labeled Mermaid edge now checks its value, even when it is the only
+forward edge. Remove the label for unconditional continuation. Decisions read
+the evidence value. A final failed review stops at the cap unless a separate
+`|exhausted|` edge handles it. Use `(evidence, refusal return)` and a
+`|refused|` edge to route refusals. A skipped terminal contributes no output.
+For revision, declare optional inputs on the target and pass bindings such as
+`{ carry: { draft: { prior: 'draft.draftText', note: 'check.note' } } }`.
+The first pass omits them. Later passes receive the previous draft and note.
+
 ## Factory Options
 
 ```typescript
@@ -83,11 +124,43 @@ wf.execute('analyzer', (state) => ({ text: state.processorResult.output }));
 
 ## Node Definition
 
-For a Typesafe/Jev decision node, use required boolean/class outputs and pass
-its results to a later generative step when prose is needed. Native scoring
-requires an explicit rubric through `typesafe(...).systemOne(...)`. See the
-[ax-typesafe skill](https://github.com/ax-llm/ax/blob/main/src/ax/skills/ax-typesafe.md)
-for the TypeScript integration and a two-program hybrid example.
+### Automatic decision routing
+
+Use a model to interpret the ticket. Keep the observed failure count in
+flow state and decide whether to escalate in code. The cutoffs here are
+examples. Evaluate them against your own tickets.
+
+```typescript
+const decisionModel = ai({ name: 'typesafe', apiKey: process.env.TYPESAFE_API_KEY! });
+const support = flow<{ ticket: string; failuresIn5m: number }>({ decisionModel })
+  .node('triage', 'ticket:string -> blocked:boolean(evidence, threshold 0.9) "Does the customer report that checkout is blocked?"')
+  .node('draft', 'ticket:string, blocked:boolean -> reply:string')
+  .execute('triage', ({ ticket }) => ({ ticket }))
+  .execute('draft', ({ ticket, triageResult }) => ({ ticket, blocked: triageResult.blocked.value }))
+  .returns(({ failuresIn5m, triageResult, draftResult }) => ({
+    escalate: triageResult.blocked.value && failuresIn5m >= 5,
+    reply: draftResult.reply,
+  }));
+await support.forward(llm, { ticket: 'I click Pay and nothing happens.', failuresIn5m: 5 });
+```
+
+- Set `axGlobals.decisionModel` for a process default. A call to `forward` or
+  `streamingForward` can override the flow setting. Set `decisionModel: false`
+  on the flow or call to opt out. Standalone generators keep the AI you pass.
+- Only generator nodes with entirely compatible outputs qualify. Use required
+  scalar booleans, classes and rubric scores, with or without evidence. Jev
+  also supports boxes with an image. Provider validation checks the actual
+  request before routing. Mixed outputs stay together on the main AI.
+- Explicit node AI or model overrides win. Generators with tools stay on the
+  main AI. Configure the decision service's model on that service. Flow-level
+  model, sampling, thinking and service tier settings apply to the main AI.
+  In TypeScript a different AI pinned with `.execute(..., { ai, options })`
+  receives its own node options and inherits run controls and telemetry.
+- An error after dispatch propagates to the caller. Ax does not repeat the
+  request on the other service.
+
+See [decision routing](https://github.com/ax-llm/ax/blob/main/src/examples/typescript/flows/decision-routing.ts)
+and [Typesafe/Jev](references/ax-typesafe.md).
 
 ```typescript
 // String signature (creates AxGen automatically)
@@ -157,6 +230,12 @@ wf.execute('processor', (state) => ({ input: state.data }), { ai: alternativeAI 
 ```
 
 ## Map (State Transformation)
+
+Parallel transforms receive the same input. Each contributes changed or new
+fields in declaration order. Return new objects and avoid mutating shared inputs.
+If an explicit parallel branch fails, Ax signals cancellation to sibling nodes
+and stops scheduling subsequent steps. Already-started work must cooperate
+with the abort signal.
 
 Use `map()` for data shaping without AI calls:
 
@@ -321,6 +400,11 @@ wf
 
 ## Derive (Batch/Array Processing)
 
+Both scalar and array transforms can be asynchronous. Ax awaits their results
+before updating state. A transform that takes the third argument (the full
+state) runs after prior steps finish. For independent steps prefer simple,
+direct field reads. Computed reads make a mapper a scheduling barrier.
+
 ```typescript
 const wf = flow<{ items: string[] }, { processed: string[] }>({ batchSize: 3 })
   .derive('processed', 'items', (item, index) => `processed-${item}-${index}`, {
@@ -438,7 +522,8 @@ for (const entry of log) {
 
 Pass `cachingFunction` in `forward()` options, or set
 `axGlobals.cachingFunction`; the flow's factory options take none. The flow
-stores its returned output under a key of its signature and input values, and
+scopes both flow and node entries by flow instance, primary client, selected
+model and decision policy. Reuse the flow and client for cache hits. A key includes the signature and inputs, and
 a stored output comes back without running any node. The flow ignores errors
 from its own cache reads and writes. The same function reaches AxGen nodes
 through the forward options, so each node caches its own output too, and a
@@ -502,7 +587,7 @@ empty builder). `String(wf)` / `wf.toString()` renders any flow back, so
 ```typescript
 import { flow } from '@ax-llm/ax';
 
-const wf = flow<{ documentText: string }, { finalReport: string }>(`
+const wf = flow<{ documentText: string }, { finalReport?: string }>(`
 flowchart TD
   %%ax summarize: documentText:string -> summaryText:string(max 500)
   %%ax check: summaryText:string -> verdict:class "pass, fail", note?:string

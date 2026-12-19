@@ -1,0 +1,110 @@
+{
+  "add_actor_instruction": "Executor fixture addendum.",
+  "apply_components": {
+    "ctx.root.actor::instruction": "Distiller fixture optimization.",
+    "task.root.actor::instruction": "Executor fixture optimization."
+  },
+  "expected_output": {
+    "answer": "Refunds take 30 days."
+  },
+  "expected_request_contains": [
+    "Distiller fixture guidance.",
+    "Distiller fixture optimization.",
+    "Executor fixture guidance.",
+    "Executor fixture optimization.",
+    "Executor fixture addendum."
+  ],
+  "expected_request_count": 3,
+  "expected_request_roles": [
+    ["system", "user"],
+    ["system", "user"],
+    ["system", "user"]
+  ],
+  "expected_stage_request_not_contains": [
+    {
+      "absent": [
+        "Executor fixture guidance.",
+        "Executor fixture optimization.",
+        "Executor fixture addendum."
+      ],
+      "index": 0
+    },
+    {
+      "absent": [
+        "Distiller fixture guidance.",
+        "Distiller fixture optimization."
+      ],
+      "index": 1
+    },
+    {
+      "absent": [
+        "Distiller fixture guidance.",
+        "Distiller fixture optimization.",
+        "Executor fixture guidance.",
+        "Executor fixture optimization.",
+        "Executor fixture addendum."
+      ],
+      "index": 2
+    }
+  ],
+  "expected_transcript": [
+    "request:distiller",
+    "request:executor",
+    "request:responder"
+  ],
+  "features": {
+    "functions": false,
+    "streaming": false,
+    "structured_outputs": false
+  },
+  "input": {
+    "question": "How long do refunds take?"
+  },
+  "kind": "agent_forward",
+  "name": "agent-stage-scoped-optimized-instructions",
+  "options": {
+    "directResponse": "off",
+    "contextOptions": {
+      "description": "Distiller fixture guidance."
+    },
+    "executorOptions": {
+      "description": "Executor fixture guidance."
+    },
+    "runtime": {
+      "language": "JavaScript"
+    }
+  },
+  "responses": [
+    {
+      "content": "{\"javascriptCode\":\"final(\\\"Answer the question\\\", {})\"}"
+    },
+    {
+      "content": "{\"javascriptCode\":\"final(\\\"Answer the question\\\", {policy: \\\"Refunds take 30 days.\\\"})\"}"
+    },
+    {
+      "content": "Answer: Refunds take 30 days."
+    }
+  ],
+  "runtime_script": [
+    {
+      "expected_code": "final(\"Answer the question\", {})",
+      "result": {
+        "args": ["Answer the question", {}],
+        "type": "final"
+      }
+    },
+    {
+      "expected_code": "final(\"Answer the question\", {policy: \"Refunds take 30 days.\"})",
+      "result": {
+        "args": [
+          "Answer the question",
+          {
+            "policy": "Refunds take 30 days."
+          }
+        ],
+        "type": "final"
+      }
+    }
+  ],
+  "signature": "question:string -> answer:string"
+}

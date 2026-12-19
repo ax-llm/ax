@@ -176,6 +176,59 @@ function installFakeGeminiLiveWebSocket(
 }
 
 describe('AxAIGoogleGemini schema validation', () => {
+  it.each(['api-key', 'bearer'] as const)(
+    'uses %s auth on Vertex chat and streaming routes',
+    async (auth) => {
+      const body = {
+        candidates: [
+          {
+            content: { role: 'model', parts: [{ text: 'ok' }] },
+            finishReason: 'STOP',
+          },
+        ],
+      };
+      const fetch = vi.fn<typeof globalThis.fetch>(async (url) => {
+        if (String(url).includes(':streamGenerateContent')) {
+          return new Response(`data: ${JSON.stringify(body)}\n\n`, {
+            headers: { 'Content-Type': 'text/event-stream' },
+          });
+        }
+        return Response.json(body);
+      });
+      const llm = createAI({
+        name: 'google-gemini',
+        apiKey: auth === 'api-key' ? 'project-key' : async () => 'oauth-token',
+        projectId: 'demo-project',
+        region: 'global',
+        config: { model: AxAIGoogleGeminiModel.Gemini38Flash },
+        ...(auth === 'api-key' ? { vertexAuth: auth } : {}),
+        options: { fetch },
+      });
+      const chatPrompt = [{ role: 'user' as const, content: 'hello' }];
+      await llm.chat({ chatPrompt }, { stream: false });
+      const stream = await llm.chat({ chatPrompt }, { stream: true });
+      if (stream instanceof ReadableStream) {
+        expect((await stream.getReader().read()).done).toBe(false);
+      }
+
+      expect(fetch).toHaveBeenCalledTimes(2);
+      const [batch, streaming] = fetch.mock.calls;
+      expect(String(batch![0])).toMatch(
+        /aiplatform\.googleapis\.com\/v1\/projects\/demo-project\/locations\/global\/publishers\/google\/models\/.*:generateContent$/
+      );
+      expect(String(streaming![0])).toMatch(/:streamGenerateContent\?alt=sse$/);
+      for (const [, init] of fetch.mock.calls) {
+        const headers = new Headers(init?.headers);
+        expect(headers.get('x-goog-api-key')).toBe(
+          auth === 'api-key' ? 'project-key' : null
+        );
+        expect(headers.get('authorization')).toBe(
+          auth === 'bearer' ? 'Bearer oauth-token' : null
+        );
+      }
+    }
+  );
+
   it('accepts a renewable credential provider without a static API key', async () => {
     const requests: Array<{
       profile: string;
@@ -922,7 +975,7 @@ describe('AxAIGoogleGemini model key preset merging', () => {
     expect(mc?.topP).toBe(0.9);
 
     // Sanity: defaults applied if not set
-    expect(defaultCfg.model).toBe(AxAIGoogleGeminiModel.Gemini36Flash);
+    expect(defaultCfg.model).toBe(AxAIGoogleGeminiModel.Gemini38Flash);
   });
 
   it('maps modelConfig.n to Gemini candidateCount', async () => {
@@ -956,6 +1009,89 @@ describe('AxAIGoogleGemini model key preset merging', () => {
     );
 
     expect(capture.lastBody?.generationConfig?.candidateCount).toBe(3);
+  });
+
+  it('gives each returned candidate its own result index', async () => {
+    const ai = new AxAIGoogleGemini({
+      apiKey: 'key',
+      config: { model: AxAIGoogleGeminiModel.Gemini25Flash },
+      models: [],
+    });
+
+    // The API omits index 0 (proto3 default) and numbers the rest.
+    const fetch = createMockFetch(
+      {
+        candidates: [
+          {
+            content: { parts: [{ text: 'first' }] },
+            finishReason: 'STOP',
+          },
+          {
+            content: { parts: [{ text: 'second' }] },
+            finishReason: 'STOP',
+            index: 1,
+          },
+        ],
+      },
+      {}
+    );
+
+    ai.setOptions({ fetch });
+
+    const res = await ai.chat(
+      {
+        chatPrompt: [{ role: 'user', content: 'hi' }],
+        modelConfig: { n: 2 },
+      },
+      { stream: false }
+    );
+
+    if (res instanceof ReadableStream) {
+      throw new Error('expected a non-streaming response');
+    }
+    expect(res.results.map((r) => [r.index, r.content])).toEqual([
+      [0, 'first'],
+      [1, 'second'],
+    ]);
+  });
+
+  it('keeps every text part of a candidate, not only the last', async () => {
+    const ai = new AxAIGoogleGemini({
+      apiKey: 'key',
+      config: { model: AxAIGoogleGeminiModel.Gemini25Flash },
+      models: [],
+    });
+
+    const fetch = createMockFetch(
+      {
+        candidates: [
+          {
+            content: {
+              parts: [
+                { text: 'Hello, ' },
+                { functionCall: { name: 'lookup', args: { q: 'x' } } },
+                { text: 'world' },
+              ],
+            },
+            finishReason: 'STOP',
+          },
+        ],
+      },
+      {}
+    );
+
+    ai.setOptions({ fetch });
+
+    const res = await ai.chat(
+      { chatPrompt: [{ role: 'user', content: 'hi' }] },
+      { stream: false }
+    );
+
+    if (res instanceof ReadableStream) {
+      throw new Error('expected a non-streaming response');
+    }
+    expect(res.results[0]?.content).toBe('Hello, world');
+    expect(res.results[0]?.functionCalls?.[0]?.function.name).toBe('lookup');
   });
 
   it.each([
@@ -3836,12 +3972,12 @@ describe('AxAIGoogleGemini Sept-2026 models and audio defaults', () => {
     }
   };
 
-  it('uses Gemini 3.6 Flash as the chat default', () => {
+  it('uses Gemini 3.8 Flash as the chat default', () => {
     expect(axAIGoogleGeminiDefaultConfig().model).toBe(
-      AxAIGoogleGeminiModel.Gemini36Flash
+      AxAIGoogleGeminiModel.Gemini38Flash
     );
     expect(axAIGoogleGeminiDefaultCreativeConfig().model).toBe(
-      AxAIGoogleGeminiModel.Gemini36Flash
+      AxAIGoogleGeminiModel.Gemini38Flash
     );
   });
 

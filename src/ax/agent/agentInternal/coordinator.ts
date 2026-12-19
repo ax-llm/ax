@@ -1,4 +1,5 @@
 import type { AxAIService, AxFunction } from '../../ai/types.js';
+import type { AxOptimizableComponent } from '../../dsp/optimizable.js';
 import { AxPlaybook } from '../../dsp/playbook.js';
 import type { AxSignatureConfig, AxSignatureInput } from '../../dsp/sig.js';
 import { AxSignature, f } from '../../dsp/sig.js';
@@ -16,6 +17,8 @@ import type {
   AxProgramTrace,
 } from '../../dsp/types.js';
 import { axMCPChildExecutionOptions } from '../../mcp/execution.js';
+import { mergeAbortSignals } from '../../util/abort.js';
+import { AxAIServiceAbortedError } from '../../util/apicall.js';
 import { ActorAgentRLM } from '../AxAgent.js';
 import {
   type AxResolvedAutoUpgrade,
@@ -61,6 +64,7 @@ import type {
   AxContextFieldInput,
 } from './agentPublicTypes.js';
 import { transcribedAgentInputFields } from './audioInputs.js';
+import { evaluationFor } from './evaluationState.js';
 import {
   type AxAgentFailureReport,
   type AxAgentFailureSignal,
@@ -105,10 +109,10 @@ const SHARED_KNOB_KEYS = [
   'maxEvidenceChars',
   'contextPolicy',
   'summarizerOptions',
-  'promptLevel',
   'maxTurns',
   'maxSubAgentCalls',
   'maxBatchedLlmQueryConcurrency',
+  'recursionOptions',
   'debug',
   'bubbleErrors',
   'onFunctionCall',
@@ -153,6 +157,38 @@ function pickShared<IN extends import('../../dsp/types.js').AxGenIn>(
     if (v !== undefined) out[k] = v;
   }
   return out as Partial<AxAgentOptions<IN>>;
+}
+
+type ActorStagePrefix = 'ctx.' | 'task.';
+
+function scopedActorComponents(
+  stage: ActorAgentRLM<any, any>,
+  prefix: ActorStagePrefix
+): AxOptimizableComponent[] {
+  const id = stage.getId();
+  return stage.getOptimizableComponents().map((component) => {
+    const key =
+      component.key === `${id}::instruction`
+        ? `${id}.actor::instruction`
+        : component.key;
+    return { ...component, key: prefix + key };
+  });
+}
+
+function actorComponentUpdates(
+  updates: Readonly<Record<string, string>>,
+  prefix: ActorStagePrefix
+): Record<string, string> {
+  const shared: Record<string, string> = Object.create(null);
+  const scoped: Record<string, string> = Object.create(null);
+  for (const [key, value] of Object.entries(updates)) {
+    if (key.startsWith(prefix)) {
+      scoped[key.slice(prefix.length)] = value;
+    } else if (!key.startsWith('ctx.') && !key.startsWith('task.')) {
+      shared[key] = value;
+    }
+  }
+  return { ...shared, ...scoped };
 }
 
 /**
@@ -364,12 +400,16 @@ export class AxAgent<IN extends AxGenIn, OUT extends AxGenOut>
       .build();
 
     const shared = pickShared(options);
-    const distillerOverrides = options.contextOptions ?? {};
+    const { description: distillerDescription, ...distillerOverrides } =
+      options.contextOptions ?? {};
     this.distiller = new ActorAgentRLM<any, any>(
       { ...init, signature: distillerSig },
       {
         ...shared,
         ...distillerOverrides,
+        ...(distillerDescription !== undefined
+          ? { executorOptions: { description: distillerDescription } }
+          : {}),
         contextFields: [...ctxFieldInputs],
         contextMapText: this.contextMap?.text,
         stageVariant: 'distiller',
@@ -525,7 +565,18 @@ export class AxAgent<IN extends AxGenIn, OUT extends AxGenOut>
     },
     options?: Readonly<AxAgentForwardOptions<T>>
   ): Promise<OUT> {
-    return forwardPipeline<IN, OUT, T>(this, ai, values, options);
+    const abortSignal = this.beginRun(options);
+    let restore: (() => void) | undefined;
+    try {
+      restore = evaluationFor(options)?.enter(this);
+      return await forwardPipeline<IN, OUT, T>(this, ai, values, {
+        ...options,
+        abortSignal,
+      });
+    } finally {
+      this.activeRun = undefined;
+      restore?.();
+    }
   }
 
   /**
@@ -545,7 +596,15 @@ export class AxAgent<IN extends AxGenIn, OUT extends AxGenOut>
     },
     options?: Readonly<AxAgentStreamingForwardOptions<T>>
   ): AxGenStreamingOut<OUT> {
-    yield* streamingForwardPipeline<IN, OUT, T>(this, ai, values, options);
+    const abortSignal = this.beginRun(options);
+    try {
+      yield* streamingForwardPipeline<IN, OUT, T>(this, ai, values, {
+        ...options,
+        abortSignal,
+      });
+    } finally {
+      this.activeRun = undefined;
+    }
   }
 
   public getFunction(): AxFunction {
@@ -561,11 +620,46 @@ export class AxAgent<IN extends AxGenIn, OUT extends AxGenOut>
     return this.fullSignature as AxSignature;
   }
 
+  // Both actors hold the live session, prompt state and one shared budget.
+  // Acquire ownership before any async setup (including execution hooks).
+  private activeRun?: AbortController;
+  private stopRequested = false;
+
+  private assertIdle(): void {
+    if (this.activeRun) {
+      throw new Error(
+        'AxAgent is already running. Use a separate agent instance for concurrent calls.'
+      );
+    }
+  }
+
+  private beginRun(options?: {
+    abortSignal?: AbortSignal;
+    control?: { readonly signal?: AbortSignal };
+  }): AbortSignal {
+    this.assertIdle();
+    if (this.stopRequested) {
+      this.stopRequested = false;
+      throw new AxAIServiceAbortedError(
+        'agent',
+        'Stopped by user (pre-forward)'
+      );
+    }
+    const controller = new AbortController();
+    const signal =
+      mergeAbortSignals(
+        controller.signal,
+        mergeAbortSignals(options?.abortSignal, options?.control?.signal)
+      ) ?? controller.signal;
+    this.activeRun = controller;
+    return signal;
+  }
+
   public stop(): void {
-    this.pipelineFlow.stop();
-    this.distiller.stop();
-    this.executor.stop();
-    this.responder.stop();
+    // A downstream stage may never run. Calling stop() on every stage
+    // leaves independent pre-forward aborts armed on subsequent requests.
+    if (this.activeRun) this.activeRun.abort('Stopped by user');
+    else this.stopRequested = true;
   }
 
   public getId(): string {
@@ -724,7 +818,10 @@ export class AxAgent<IN extends AxGenIn, OUT extends AxGenOut>
   }
 
   public setState(state?: AxAgentState): void {
+    this.assertIdle();
+    // Install the canonical snapshot first so an invalid restore changes neither actor.
     this.primaryAgent.setState(state);
+    this.distiller.setState(undefined);
   }
 
   public getContextMap(): AxAgentContextMap | undefined {
@@ -783,6 +880,8 @@ export class AxAgent<IN extends AxGenIn, OUT extends AxGenOut>
           meter: forwardOptions.meter ?? this.options.meter,
           traceContext: forwardOptions.traceContext,
           abortSignal: forwardOptions.abortSignal,
+          usageContext: forwardOptions.usageContext,
+          executionPath: forwardOptions.executionPath,
         },
       });
       this._syncContextMapPrompt();
@@ -923,19 +1022,28 @@ export class AxAgent<IN extends AxGenIn, OUT extends AxGenOut>
     }
   }
 
-  public getOptimizableComponents(): readonly any[] {
-    const out: any[] = [];
-    out.push(...this.distiller.getOptimizableComponents());
-    out.push(...this.executor.getOptimizableComponents());
-    out.push(...this.responder.getOptimizableComponents());
-    return out;
+  public getOptimizableComponents(): readonly AxOptimizableComponent[] {
+    const components = [
+      ...scopedActorComponents(this.distiller, 'ctx.'),
+      ...scopedActorComponents(this.executor, 'task.'),
+      ...this.responder.getOptimizableComponents(),
+    ];
+    return [
+      ...new Map(
+        components.map((component) => [component.key, component])
+      ).values(),
+    ];
   }
 
   public applyOptimizedComponents(
     updates: Readonly<Record<string, string>>
   ): void {
-    this.distiller.applyOptimizedComponents(updates);
-    this.executor.applyOptimizedComponents(updates);
+    this.distiller.applyOptimizedComponents(
+      actorComponentUpdates(updates, 'ctx.')
+    );
+    this.executor.applyOptimizedComponents(
+      actorComponentUpdates(updates, 'task.')
+    );
     this.responder.applyOptimizedComponents(updates);
   }
 
@@ -1046,9 +1154,6 @@ export class AxAgent<IN extends AxGenIn, OUT extends AxGenOut>
       auto: options?.auto,
     });
 
-    // Live injection must go through the stage's description channel and a
-    // rebuild, not the bare program's signature (the live actor prompt is
-    // composed from `executorDescription`). Mirror the contextMap precedent.
     if (options?.apply === false) {
       handle._setApplyHook(() => {});
       return handle;
@@ -1066,9 +1171,8 @@ export class AxAgent<IN extends AxGenIn, OUT extends AxGenOut>
         stage._buildProgram?.();
       });
     } else {
-      const base: string | undefined = stage.executorDescription;
       handle._setApplyHook((rendered) => {
-        stage.executorDescription = compose(base, rendered);
+        stage.playbookAddendum = rendered;
         stage._buildSplitPrograms?.();
       });
     }
@@ -1212,11 +1316,40 @@ export class AxAgent<IN extends AxGenIn, OUT extends AxGenOut>
   }
 
   private _listOptimizationTargetDescriptors(): AxAgentOptimizationTargetDescriptor[] {
-    return this.namedProgramInstances().map((entry: any) => ({
-      id: entry.id,
-      signature: entry.signature,
-      program: entry.program,
-    }));
+    const entries = this.namedProgramInstances();
+    return entries.map((entry) => {
+      const prefix = entry.id.startsWith('ctx.') ? 'ctx.' : 'task.';
+      const stage = prefix === 'ctx.' ? this.distiller : this.executor;
+      if (entry.id !== `${prefix}${stage.getId()}.actor`) return entry;
+
+      // Demos, traces, and signatures still belong to the underlying AxGen.
+      // Prompt edits belong to the stage that renders the live actor prompt.
+      const program = new Proxy(entry.program, {
+        get(target, property) {
+          switch (property) {
+            case 'getInstruction':
+              return () => stage.getInstruction();
+            case 'setInstruction':
+              return (instruction: string) => stage.setInstruction(instruction);
+            case 'getOptimizableComponents':
+              return () =>
+                scopedActorComponents(stage, prefix).filter((component) =>
+                  component.key.startsWith(`${entry.id}::`)
+                );
+            case 'applyOptimizedComponents':
+              return (updates: Readonly<Record<string, string>>) =>
+                stage.applyOptimizedComponents(
+                  actorComponentUpdates(updates, prefix)
+                );
+            default: {
+              const value = Reflect.get(target, property, target);
+              return typeof value === 'function' ? value.bind(target) : value;
+            }
+          }
+        },
+      });
+      return { ...entry, program };
+    });
   }
 
   private _createOptimizationProgram(
@@ -1245,12 +1378,17 @@ export class AxAgent<IN extends AxGenIn, OUT extends AxGenOut>
     task: Readonly<AxAgentEvalTask<IN>>,
     options?: Readonly<AxProgramForwardOptionsWithModels<T>>
   ): Promise<AxAgentEvalPrediction<OUT>> {
-    return forwardPipelineForEvaluation<IN, OUT, T>(
-      this,
-      parentAi,
-      task,
-      options
-    );
+    const abortSignal = this.beginRun(options);
+    try {
+      return await forwardPipelineForEvaluation<IN, OUT, T>(
+        this,
+        parentAi,
+        task,
+        { ...options, abortSignal }
+      );
+    } finally {
+      this.activeRun = undefined;
+    }
   }
 
   public async test(
@@ -1265,9 +1403,14 @@ export class AxAgent<IN extends AxGenIn, OUT extends AxGenOut>
     // Test code runs where its declared runtime values and tools live. Context
     // field snippets use the distiller; ordinary tool/function snippets use the
     // executor, where task-only knobs are intentionally routed.
-    return this.contextFieldNames.size > 0
-      ? this.distiller.test(code, values as any, options)
-      : this.executor.test(code, values, options);
+    const abortSignal = this.beginRun(options);
+    try {
+      const actor =
+        this.contextFieldNames.size > 0 ? this.distiller : this.executor;
+      return await actor.test(code, values, { ...options, abortSignal });
+    } finally {
+      this.activeRun = undefined;
+    }
   }
 }
 

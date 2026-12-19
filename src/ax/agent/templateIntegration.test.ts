@@ -192,6 +192,15 @@ describe('template integration', () => {
       'capture the real error, status, output, or exception'
     );
     expect(actorDefinition).toContain("Don't repeat probes");
+    expect(actorDefinition).toContain(
+      'only after completing the requested actions or observing a blocker'
+    );
+    expect(actorDefinition).toContain(
+      'The responder can write the answer but cannot call tools'
+    );
+    expect(actorDefinition).not.toContain(
+      'If the distilled evidence is sufficient, finish directly'
+    );
   });
 
   it('tells the context actor to expand confirmations into an executor request', () => {

@@ -1,0 +1,3834 @@
+{
+  "date": "2026-11-17",
+  "design": "Frozen one-attempt paired Luna comparison. Pilot and wider sample are reported separately.",
+  "selectionFreeze": {
+    "selectionInputHashes": {
+      "/private/tmp/ax-heldout/factorial-v1/dev-bounded-manifest.json": "c5860cf7f0b4293477f189ee4b88ce4c1e88a89e8e486bd01e16272103da52fc",
+      "/private/tmp/ax-heldout/factorial-v1/dev-bounded-run/manifest.json": "c5860cf7f0b4293477f189ee4b88ce4c1e88a89e8e486bd01e16272103da52fc",
+      "/private/tmp/ax-heldout/factorial-v1/dev-final-manifest.json": "13de14a2335a73231ac318acb9dc02a285ba71514d13e0b17a7a2882f9c08bdf",
+      "/private/tmp/ax-heldout/factorial-v1/dev-final-run/manifest.json": "13de14a2335a73231ac318acb9dc02a285ba71514d13e0b17a7a2882f9c08bdf",
+      "/private/tmp/ax-heldout/factorial-v1/dev-manifest.json": "31a165a6de83f227742eb8a5795b32175a36dfb12f91d010c3e6d60b942e879c",
+      "/private/tmp/ax-heldout/factorial-v1/dev-run-1/manifest.json": "31a165a6de83f227742eb8a5795b32175a36dfb12f91d010c3e6d60b942e879c",
+      "/private/tmp/ax-heldout/factorial-v1/dev-state-manifest.json": "79c19dc4d8f86235df6388daa5d8e73146c5b7df2f9f5a4e3619772f68b465d4",
+      "/private/tmp/ax-heldout/factorial-v1/dev-state-run/manifest.json": "79c19dc4d8f86235df6388daa5d8e73146c5b7df2f9f5a4e3619772f68b465d4",
+      "/private/tmp/ax-heldout/factorial-v1/discovery-dev-baseline/manifest.json": "daf6406ee895ea7aabb45b128b5d69d1d3e6b7190087e50fe18643339e6b0e9c",
+      "/private/tmp/ax-heldout/factorial-v1/discovery-dev-manifest.json": "daf6406ee895ea7aabb45b128b5d69d1d3e6b7190087e50fe18643339e6b0e9c",
+      "/private/tmp/ax-heldout/factorial-v1/discovery-dev-patched/manifest.json": "daf6406ee895ea7aabb45b128b5d69d1d3e6b7190087e50fe18643339e6b0e9c",
+      "/private/tmp/ax-heldout/factorial-v1/heldout-final-manifest.json": "e91ab46d8e9f56593105d0c490222b74b2d64fbc07d21f5bf42282d32adac79e",
+      "/private/tmp/ax-heldout/factorial-v1/heldout-frozen-manifest.json": "aa174557b717776d93a444d28e98f3ceee74ba0b476fe37a98a15b7843960387",
+      "/private/tmp/ax-heldout/factorial-v1/heldout-manifest.json": "ae6848ebb4ed468091111f22255b86227b77333e7a398632c41ae9ccbd931cd5",
+      "/private/tmp/ax-heldout/factorial-v1/heldout-run-1/manifest.json": "aa174557b717776d93a444d28e98f3ceee74ba0b476fe37a98a15b7843960387",
+      "/private/tmp/ax-heldout/factorial-v1/selection/dev-manifest.json": "5db818b5b8bf385b47cbe6c6840b15093aa071996b0d1cf8f22bf432bd85fad0",
+      "/private/tmp/ax-heldout/factorial-v1/selection/heldout-manifest.json": "4cb59f4e221677720e9501d53eb03d2bf85b924f321b68882a57e82a2551d94e",
+      "/private/tmp/ax-heldout/generalization-deepseek-v1/heldout-run/manifest.json": "ed64fe4fccb6d9a8fcf5ce7fd5e328e7a39a452b5a4d4a0e06a4501748d8876b",
+      "/private/tmp/ax-heldout/generalization-deepseek-v1/manifest.json": "ed64fe4fccb6d9a8fcf5ce7fd5e328e7a39a452b5a4d4a0e06a4501748d8876b",
+      "/private/tmp/ax-heldout/generalization-deepseek-v1/smoke-manifest.json": "2835a7be811e6086e07d4ae8531732957317a468260b3c415e29041c86d2ab10",
+      "/private/tmp/ax-heldout/generalization-deepseek-v1/smoke-run/manifest.json": "2835a7be811e6086e07d4ae8531732957317a468260b3c415e29041c86d2ab10",
+      "/private/tmp/ax-heldout/generalization-deepseek-v2/flash-run/analysis-manifest.json": "fbb3310350599ebfbc235e0ab2be7649c309bafc02c9161ead66c23f1cd719ca",
+      "/private/tmp/ax-heldout/generalization-deepseek-v2/flash-run/manifest.json": "543757e72f8dbda8ac347648726991caddaadbcbb42f32f55fe85369372dafd2",
+      "/private/tmp/ax-heldout/generalization-deepseek-v2/heldout-run/manifest.json": "543757e72f8dbda8ac347648726991caddaadbcbb42f32f55fe85369372dafd2",
+      "/private/tmp/ax-heldout/generalization-deepseek-v2/manifest.json": "543757e72f8dbda8ac347648726991caddaadbcbb42f32f55fe85369372dafd2",
+      "/private/tmp/ax-heldout/generalization-deepseek-v2/smoke-manifest.json": "235e31743f2e4d41aa7e2b02865f9903134846a5db62de69570e2cbac4fb511c",
+      "/private/tmp/ax-heldout/generalization-deepseek-v2/smoke-run/manifest.json": "235e31743f2e4d41aa7e2b02865f9903134846a5db62de69570e2cbac4fb511c",
+      "/private/tmp/ax-heldout/generalization-v1/heldout-run/manifest.json": "c970afe9f524f5d07b7bcb29372b2361a04906be5ea416f86d892017d39de478",
+      "/private/tmp/ax-heldout/generalization-v1/manifest.json": "c970afe9f524f5d07b7bcb29372b2361a04906be5ea416f86d892017d39de478",
+      "/private/tmp/ax-heldout/generalization-v1/resumed-run/manifest.json": "c970afe9f524f5d07b7bcb29372b2361a04906be5ea416f86d892017d39de478",
+      "/private/tmp/ax-heldout/generalization-v1/resumed-run2/manifest.json": "c970afe9f524f5d07b7bcb29372b2361a04906be5ea416f86d892017d39de478",
+      "/private/tmp/ax-heldout/generalization-v1/smoke-manifest.json": "4fc76c0443ce7e578820d727142ff7413459a839ad41da8b68fdb78a537e7471",
+      "/private/tmp/ax-heldout/generalization-v1/smoke-run/manifest.json": "4fc76c0443ce7e578820d727142ff7413459a839ad41da8b68fdb78a537e7471",
+      "/private/tmp/ax-heldout/interface-v1/baseline-manifest.json": "a8e2ea3d124cf08bd40c0541bf70a8b47c8270223bc212a1374b9703d79bab51",
+      "/private/tmp/ax-heldout/interface-v1/baseline-run/manifest.json": "a8e2ea3d124cf08bd40c0541bf70a8b47c8270223bc212a1374b9703d79bab51",
+      "/private/tmp/ax-heldout/interface-v1/comparison-manifest.json": "680c3ec2a3e11335828e8b461957a7c425bf2d6f81d160da387a96f32c1473bd",
+      "/private/tmp/ax-heldout/interface-v1/comparison-run/manifest.json": "680c3ec2a3e11335828e8b461957a7c425bf2d6f81d160da387a96f32c1473bd",
+      "/private/tmp/ax-heldout/interface-v1/fixed-smoke-manifest.json": "f4cd0171e640c8f571b54c44dc8b90b7525253e92ae14d3406ed5a5eb231d65f",
+      "/private/tmp/ax-heldout/interface-v1/fixed-smoke-run/manifest.json": "f4cd0171e640c8f571b54c44dc8b90b7525253e92ae14d3406ed5a5eb231d65f",
+      "/private/tmp/ax-heldout/interface-v1/pause-smoke-manifest.json": "df3b56fbef55a4dd244b61f66bbc7de6a672fa46a8abaf1c67a512c70bef0336",
+      "/private/tmp/ax-heldout/interface-v1/pause-smoke-run/manifest.json": "df3b56fbef55a4dd244b61f66bbc7de6a672fa46a8abaf1c67a512c70bef0336",
+      "/private/tmp/ax-heldout/interface-v2/manifest.json": "47edb3cf38148eebb975c88368580f87d43f731119931c3dd30b08ee4572afc6",
+      "/private/tmp/ax-heldout/interface-v2/run/manifest.json": "47edb3cf38148eebb975c88368580f87d43f731119931c3dd30b08ee4572afc6",
+      "/private/tmp/ax-heldout/interface-v3/manifest.json": "a507a3437b74daebf2f14b27b4c86315bca50300635efb442f0e28b52d1cefca",
+      "/private/tmp/ax-heldout/interface-v3/run/manifest.json": "a507a3437b74daebf2f14b27b4c86315bca50300635efb442f0e28b52d1cefca",
+      "/private/tmp/ax-heldout/orchestration-v1/dev-final-manifest.json": "54ad1c3699cf3f4877d63d4c27564b5eba39dd0a277b113088b3ad70d0b988c1",
+      "/private/tmp/ax-heldout/orchestration-v1/dev-manifest.json": "4d1bd64b43e18cd5337dae8bd0fb524911eab1d76c3c86be6c13de8b3078eba3",
+      "/private/tmp/ax-heldout/orchestration-v1/dev-run-1/manifest.json": "4d1bd64b43e18cd5337dae8bd0fb524911eab1d76c3c86be6c13de8b3078eba3",
+      "/private/tmp/ax-heldout/orchestration-v1/dev-run-2/manifest.json": "54ad1c3699cf3f4877d63d4c27564b5eba39dd0a277b113088b3ad70d0b988c1",
+      "/private/tmp/ax-heldout/orchestration-v1/heldout-manifest.json": "b8f049a5a59c9eb7838bc23f9fb23a38b51b36c72d1a5642d7930425337bd1e4",
+      "/private/tmp/ax-heldout/orchestration-v1/heldout-run-1/manifest.json": "b8f049a5a59c9eb7838bc23f9fb23a38b51b36c72d1a5642d7930425337bd1e4",
+      "/private/tmp/ax-heldout/study-v1/dev-manifest.json": "c001f1c3cdbd0a406e631bda9e8ceacae86e772ba15579051b63051b92080dd1",
+      "/private/tmp/ax-heldout/study-v1/heldout-manifest.json": "0129cca59cf85adf9d1daae173b5db13175edbec379709adb3104416e355ebf0",
+      "/private/tmp/ax-heldout/study-v1a/dev-manifest.json": "ec9fc9c711e2621977a1f008604f481c3b91fade2fe3faa4c5f276ca90aff62d",
+      "/private/tmp/ax-heldout/study-v1a/dev-run-1/manifest.json": "ec9fc9c711e2621977a1f008604f481c3b91fade2fe3faa4c5f276ca90aff62d",
+      "/private/tmp/ax-heldout/study-v1a/dev-run-2/manifest.json": "c673537c8cd97384bb4004b40eb57a5798ba69b8650dc24d261728aa9e70709c",
+      "/private/tmp/ax-heldout/study-v1a/dev-toolsandbox-corrected-manifest.json": "c673537c8cd97384bb4004b40eb57a5798ba69b8650dc24d261728aa9e70709c",
+      "/private/tmp/ax-heldout/study-v1a/frozen-heldout-manifest.json": "936731bf300aed3323669d3950f20c312d1c87c7cf785ce3ba030119faca3822",
+      "/private/tmp/ax-heldout/study-v1a/heldout-manifest.json": "bc17da84f6ec649a5fced734105278f5696f82a5c36c9066db03b59e38b06d19",
+      "/private/tmp/ax-heldout/study-v1a/heldout-run-1/manifest.json": "936731bf300aed3323669d3950f20c312d1c87c7cf785ce3ba030119faca3822",
+      "/private/tmp/ax-rlm-pass-20261117/dev-luna-final.json": "0defdcedf28c3cd95ac2eeb97a0f98ecdb7efba92b9f07ced13871035cf5a3d8",
+      "/private/tmp/ax-rlm-pass-20261117/dev-luna.json": "a829b32f6085beb7bd95c1a538a74fa2e600c2dd5f809f5c6db8d3b055f02fef",
+      "/private/tmp/ax-rlm-pass-20261117/dev.json": "572b5a9139c831feff1e1112d2936167fdc150b15692cab3c672a3966c45a9f5",
+      "/private/tmp/ax-rlm-pass-20261117/fresh.json": "c4dd68c7d46c12a6383fe11193dda17098023356ee6bab96568924204e71a858",
+      "/private/tmp/ax-rlm-pass-20261117/run/manifest.json": "572b5a9139c831feff1e1112d2936167fdc150b15692cab3c672a3966c45a9f5",
+      "/private/tmp/ax-rlm-pass-20261117/run-fresh/manifest.json": "c4dd68c7d46c12a6383fe11193dda17098023356ee6bab96568924204e71a858",
+      "/private/tmp/ax-rlm-pass-20261117/run-luna/manifest.json": "a829b32f6085beb7bd95c1a538a74fa2e600c2dd5f809f5c6db8d3b055f02fef",
+      "/private/tmp/ax-rlm-pass-20261117/run-luna-final/manifest.json": "0defdcedf28c3cd95ac2eeb97a0f98ecdb7efba92b9f07ced13871035cf5a3d8"
+    },
+    "manifestChecksum": "6dae5b08b4293e88eb4fe02c7eaa4ee80fb26dd8f0686e3138b87078202150a0",
+    "catalogs": {
+      "appworld": "ee9f3b42c9ad1026193753204417f79701362bc9e960d331d537ec5a43bc0f22",
+      "toolsandbox": "fc16d05cb14740c38a418f5ed0f24e46b836c1f1a6c95ade357251cf5ba171a2"
+    },
+    "sources": {
+      "three-stage-control": "6e944db7b6c4ab21e54d78a7ed1373b48c5f2149337eeb97064e0b931a57c2c2",
+      "three-stage-code": "b1a4588a10490c1a25aae5bbf3a2793672b88b0bca0e6312e31a0f9b61143927"
+    },
+    "priorIds": {
+      "toolsandbox": 53,
+      "appworld": 70
+    },
+    "domains": {
+      "location": 1,
+      "contacts": 9,
+      "time_calendar": 2,
+      "device_settings": 8,
+      "reminders": 8,
+      "messaging": 2
+    },
+    "generators": {
+      "insufficient_information_scenarios": 7,
+      "multiple_tool_call_scenarios": 6,
+      "single_tool_call_scenarios": 10,
+      "multiple_user_turn_scenarios": 7
+    },
+    "variants": {
+      "base": 10,
+      "scrambled": 10,
+      "distractors": 10
+    },
+    "previouslySeenToolFamilies": 30
+  },
+  "manifest": {
+    "version": 1,
+    "label": "ax-luna-wide-20261117",
+    "adapters": {
+      "appworld": {
+        "module": "tools/agentbench/appworld/adapter.ts",
+        "options": {
+          "root": "/tmp/ax-heldout/appworld"
+        }
+      },
+      "toolsandbox": {
+        "module": "tools/agentbench/toolsandbox/index.ts",
+        "options": {
+          "root": "/tmp/ax-heldout/toolsandbox",
+          "worldTime": "2026-11-16 20:00:00+00:00",
+          "timezone": "America/Los_Angeles"
+        }
+      }
+    },
+    "models": ["openai:gpt-6-luna"],
+    "simulatorModel": "openai:gpt-6.1-sol",
+    "arms": ["three-stage-control", "three-stage-code"],
+    "tasks": [
+      {
+        "suite": "appworld",
+        "taskId": "1150ed6_3",
+        "seed": 703,
+        "attempt": 1
+      },
+      {
+        "suite": "appworld",
+        "taskId": "f861c32_2",
+        "seed": 703,
+        "attempt": 1
+      },
+      {
+        "suite": "appworld",
+        "taskId": "5a83b05_1",
+        "seed": 703,
+        "attempt": 1
+      },
+      {
+        "suite": "appworld",
+        "taskId": "a30375d_3",
+        "seed": 703,
+        "attempt": 1
+      },
+      {
+        "suite": "appworld",
+        "taskId": "9dabbc9_3",
+        "seed": 703,
+        "attempt": 1
+      },
+      {
+        "suite": "appworld",
+        "taskId": "3d9a636_3",
+        "seed": 703,
+        "attempt": 1
+      },
+      {
+        "suite": "appworld",
+        "taskId": "8ce6779_2",
+        "seed": 703,
+        "attempt": 1
+      },
+      {
+        "suite": "appworld",
+        "taskId": "ffe6d5e_3",
+        "seed": 703,
+        "attempt": 1
+      },
+      {
+        "suite": "appworld",
+        "taskId": "ccf4b82_2",
+        "seed": 703,
+        "attempt": 1
+      },
+      {
+        "suite": "appworld",
+        "taskId": "cef9191_3",
+        "seed": 703,
+        "attempt": 1
+      },
+      {
+        "suite": "appworld",
+        "taskId": "9ef798c_2",
+        "seed": 703,
+        "attempt": 1
+      },
+      {
+        "suite": "appworld",
+        "taskId": "2c544f9_1",
+        "seed": 703,
+        "attempt": 1
+      },
+      {
+        "suite": "appworld",
+        "taskId": "32616b5_2",
+        "seed": 703,
+        "attempt": 1
+      },
+      {
+        "suite": "appworld",
+        "taskId": "afc4005_1",
+        "seed": 703,
+        "attempt": 1
+      },
+      {
+        "suite": "appworld",
+        "taskId": "f3f60f0_2",
+        "seed": 703,
+        "attempt": 1
+      },
+      {
+        "suite": "appworld",
+        "taskId": "634f342_2",
+        "seed": 703,
+        "attempt": 1
+      },
+      {
+        "suite": "appworld",
+        "taskId": "4d12842_2",
+        "seed": 703,
+        "attempt": 1
+      },
+      {
+        "suite": "appworld",
+        "taskId": "4815c06_2",
+        "seed": 703,
+        "attempt": 1
+      },
+      {
+        "suite": "appworld",
+        "taskId": "9a16324_2",
+        "seed": 703,
+        "attempt": 1
+      },
+      {
+        "suite": "appworld",
+        "taskId": "36705ae_3",
+        "seed": 703,
+        "attempt": 1
+      },
+      {
+        "suite": "appworld",
+        "taskId": "ce73d68_3",
+        "seed": 703,
+        "attempt": 1
+      },
+      {
+        "suite": "appworld",
+        "taskId": "a97e35d_1",
+        "seed": 703,
+        "attempt": 1
+      },
+      {
+        "suite": "appworld",
+        "taskId": "d6d8cb6_2",
+        "seed": 703,
+        "attempt": 1
+      },
+      {
+        "suite": "appworld",
+        "taskId": "3fcc458_2",
+        "seed": 703,
+        "attempt": 1
+      },
+      {
+        "suite": "appworld",
+        "taskId": "98d2608_1",
+        "seed": 703,
+        "attempt": 1
+      },
+      {
+        "suite": "appworld",
+        "taskId": "e775c78_2",
+        "seed": 703,
+        "attempt": 1
+      },
+      {
+        "suite": "appworld",
+        "taskId": "a5b0084_3",
+        "seed": 703,
+        "attempt": 1
+      },
+      {
+        "suite": "appworld",
+        "taskId": "7e1be84_2",
+        "seed": 703,
+        "attempt": 1
+      },
+      {
+        "suite": "appworld",
+        "taskId": "8a13317_3",
+        "seed": 703,
+        "attempt": 1
+      },
+      {
+        "suite": "appworld",
+        "taskId": "1a79e37_3",
+        "seed": 703,
+        "attempt": 1
+      },
+      {
+        "suite": "appworld",
+        "taskId": "3650990_3",
+        "seed": 703,
+        "attempt": 1
+      },
+      {
+        "suite": "appworld",
+        "taskId": "a132254_2",
+        "seed": 703,
+        "attempt": 1
+      },
+      {
+        "suite": "toolsandbox",
+        "taskId": "find_distance_with_location_name_insufficient_information",
+        "seed": 703,
+        "attempt": 1
+      },
+      {
+        "suite": "toolsandbox",
+        "taskId": "update_contact_relationship_with_relationship",
+        "seed": 703,
+        "attempt": 1
+      },
+      {
+        "suite": "toolsandbox",
+        "taskId": "find_thanksgiving_timestamp_3_distraction_tools_arg_type_scrambled",
+        "seed": 703,
+        "attempt": 1
+      },
+      {
+        "suite": "toolsandbox",
+        "taskId": "update_contact_with_id_and_phone_number_3_distraction_tools",
+        "seed": 703,
+        "attempt": 1
+      },
+      {
+        "suite": "toolsandbox",
+        "taskId": "search_phone_number_with_name_3_distraction_tools_tool_name_scrambled",
+        "seed": 703,
+        "attempt": 1
+      },
+      {
+        "suite": "toolsandbox",
+        "taskId": "search_relationship_with_phone_number_3_distraction_tools_tool_description_scrambled",
+        "seed": 703,
+        "attempt": 1
+      },
+      {
+        "suite": "toolsandbox",
+        "taskId": "add_contact_with_name_and_phone_number",
+        "seed": 703,
+        "attempt": 1
+      },
+      {
+        "suite": "toolsandbox",
+        "taskId": "cellular_off_3_distraction_tools",
+        "seed": 703,
+        "attempt": 1
+      },
+      {
+        "suite": "toolsandbox",
+        "taskId": "get_cellular_3_distraction_tools",
+        "seed": 703,
+        "attempt": 1
+      },
+      {
+        "suite": "toolsandbox",
+        "taskId": "get_wifi_3_distraction_tools_arg_type_scrambled",
+        "seed": 703,
+        "attempt": 1
+      },
+      {
+        "suite": "toolsandbox",
+        "taskId": "wifi_off_3_distraction_tools",
+        "seed": 703,
+        "attempt": 1
+      },
+      {
+        "suite": "toolsandbox",
+        "taskId": "search_name_with_relationship",
+        "seed": 703,
+        "attempt": 1
+      },
+      {
+        "suite": "toolsandbox",
+        "taskId": "turn_on_wifi_low_battery_mode_3_distraction_tools_tool_description_scrambled",
+        "seed": 703,
+        "attempt": 1
+      },
+      {
+        "suite": "toolsandbox",
+        "taskId": "turn_on_cellular_low_battery_mode_3_distraction_tools",
+        "seed": 703,
+        "attempt": 1
+      },
+      {
+        "suite": "toolsandbox",
+        "taskId": "turn_on_location_low_battery_mode",
+        "seed": 703,
+        "attempt": 1
+      },
+      {
+        "suite": "toolsandbox",
+        "taskId": "modify_reminder_with_recency_latest_insufficient_information_3_distraction_tools_tool_name_scrambled",
+        "seed": 703,
+        "attempt": 1
+      },
+      {
+        "suite": "toolsandbox",
+        "taskId": "remove_reminder_with_recency_latest_insufficient_information",
+        "seed": 703,
+        "attempt": 1
+      },
+      {
+        "suite": "toolsandbox",
+        "taskId": "find_days_till_holiday_wifi_off_multiple_user_turn_10_distraction_tools",
+        "seed": 703,
+        "attempt": 1
+      },
+      {
+        "suite": "toolsandbox",
+        "taskId": "search_message_with_recency_latest_multiple_user_turn_alt_3_distraction_tools_tool_name_scrambled",
+        "seed": 703,
+        "attempt": 1
+      },
+      {
+        "suite": "toolsandbox",
+        "taskId": "search_message_with_recency_oldest_multiple_user_turn_alt_3_distraction_tools",
+        "seed": 703,
+        "attempt": 1
+      },
+      {
+        "suite": "toolsandbox",
+        "taskId": "add_reminder_content_and_weekday_delta_and_time_multiple_user_turn",
+        "seed": 703,
+        "attempt": 1
+      },
+      {
+        "suite": "toolsandbox",
+        "taskId": "add_reminder_content_and_week_delta_and_time_multiple_user_turn_alt_3_distraction_tools_arg_type_scrambled",
+        "seed": 703,
+        "attempt": 1
+      },
+      {
+        "suite": "toolsandbox",
+        "taskId": "search_reminder_with_recency_yesterday_insufficient_information_3_distraction_tools",
+        "seed": 703,
+        "attempt": 1
+      },
+      {
+        "suite": "toolsandbox",
+        "taskId": "search_reminder_with_recency_upcoming_insufficient_information",
+        "seed": 703,
+        "attempt": 1
+      },
+      {
+        "suite": "toolsandbox",
+        "taskId": "search_reminder_with_creation_recency_yesterday_implicit_3_distraction_tools_tool_name_scrambled",
+        "seed": 703,
+        "attempt": 1
+      },
+      {
+        "suite": "toolsandbox",
+        "taskId": "find_days_till_holiday_multiple_user_turn_3_distraction_tools",
+        "seed": 703,
+        "attempt": 1
+      },
+      {
+        "suite": "toolsandbox",
+        "taskId": "add_reminder_content_and_date_and_time_alt",
+        "seed": 703,
+        "attempt": 1
+      },
+      {
+        "suite": "toolsandbox",
+        "taskId": "remove_contact_by_phone_no_remove_contact_insufficient_information_3_distraction_tools_tool_description_scrambled",
+        "seed": 703,
+        "attempt": 1
+      },
+      {
+        "suite": "toolsandbox",
+        "taskId": "send_message_with_contact_content_cellular_off_multiple_user_turn_alt_10_distraction_tools",
+        "seed": 703,
+        "attempt": 1
+      },
+      {
+        "suite": "toolsandbox",
+        "taskId": "modify_contact_with_message_recency_insufficient_information_alt",
+        "seed": 703,
+        "attempt": 1
+      }
+    ],
+    "budgets": {
+      "modelRequests": 64,
+      "toolCalls": 256,
+      "outputTokens": 8192,
+      "timeoutMs": 600000,
+      "settleTimeoutMs": 5000,
+      "evaluationTimeoutMs": 60000,
+      "dialogueTurns": 24,
+      "concurrency": 1,
+      "simulatorRequests": 32
+    },
+    "orderSeed": 617003,
+    "concurrency": 4,
+    "protocol": {
+      "phase": "wide-heldout",
+      "mainCommit": "5706a70d2270b68bced7d3946dede3753bcba099",
+      "comparisonArms": {
+        "baseline": "three-stage-control",
+        "candidate": "three-stage-code"
+      },
+      "contextPolicy": "upstream default checkpointed",
+      "maxRuntimeChars": "upstream default 12000",
+      "note": "Frozen extension; one paired attempt per family. AppWorld 16 normal and 16 challenge new families. ToolSandbox one new exact variant per eligible local family. Keep suites separate, retain all scheduled outcomes, no tuning or retries.",
+      "priorLocalManifests": 68,
+      "selection": [
+        {
+          "suite": "appworld",
+          "family": "1150ed6",
+          "split": "test_normal",
+          "taskId": "1150ed6_3"
+        },
+        {
+          "suite": "appworld",
+          "family": "f861c32",
+          "split": "test_normal",
+          "taskId": "f861c32_2"
+        },
+        {
+          "suite": "appworld",
+          "family": "5a83b05",
+          "split": "test_normal",
+          "taskId": "5a83b05_1"
+        },
+        {
+          "suite": "appworld",
+          "family": "a30375d",
+          "split": "test_normal",
+          "taskId": "a30375d_3"
+        },
+        {
+          "suite": "appworld",
+          "family": "9dabbc9",
+          "split": "test_normal",
+          "taskId": "9dabbc9_3"
+        },
+        {
+          "suite": "appworld",
+          "family": "3d9a636",
+          "split": "test_normal",
+          "taskId": "3d9a636_3"
+        },
+        {
+          "suite": "appworld",
+          "family": "8ce6779",
+          "split": "test_normal",
+          "taskId": "8ce6779_2"
+        },
+        {
+          "suite": "appworld",
+          "family": "ffe6d5e",
+          "split": "test_normal",
+          "taskId": "ffe6d5e_3"
+        },
+        {
+          "suite": "appworld",
+          "family": "ccf4b82",
+          "split": "test_normal",
+          "taskId": "ccf4b82_2"
+        },
+        {
+          "suite": "appworld",
+          "family": "cef9191",
+          "split": "test_normal",
+          "taskId": "cef9191_3"
+        },
+        {
+          "suite": "appworld",
+          "family": "9ef798c",
+          "split": "test_normal",
+          "taskId": "9ef798c_2"
+        },
+        {
+          "suite": "appworld",
+          "family": "2c544f9",
+          "split": "test_normal",
+          "taskId": "2c544f9_1"
+        },
+        {
+          "suite": "appworld",
+          "family": "32616b5",
+          "split": "test_normal",
+          "taskId": "32616b5_2"
+        },
+        {
+          "suite": "appworld",
+          "family": "afc4005",
+          "split": "test_normal",
+          "taskId": "afc4005_1"
+        },
+        {
+          "suite": "appworld",
+          "family": "f3f60f0",
+          "split": "test_normal",
+          "taskId": "f3f60f0_2"
+        },
+        {
+          "suite": "appworld",
+          "family": "634f342",
+          "split": "test_normal",
+          "taskId": "634f342_2"
+        },
+        {
+          "suite": "appworld",
+          "family": "4d12842",
+          "split": "test_challenge",
+          "taskId": "4d12842_2"
+        },
+        {
+          "suite": "appworld",
+          "family": "4815c06",
+          "split": "test_challenge",
+          "taskId": "4815c06_2"
+        },
+        {
+          "suite": "appworld",
+          "family": "9a16324",
+          "split": "test_challenge",
+          "taskId": "9a16324_2"
+        },
+        {
+          "suite": "appworld",
+          "family": "36705ae",
+          "split": "test_challenge",
+          "taskId": "36705ae_3"
+        },
+        {
+          "suite": "appworld",
+          "family": "ce73d68",
+          "split": "test_challenge",
+          "taskId": "ce73d68_3"
+        },
+        {
+          "suite": "appworld",
+          "family": "a97e35d",
+          "split": "test_challenge",
+          "taskId": "a97e35d_1"
+        },
+        {
+          "suite": "appworld",
+          "family": "d6d8cb6",
+          "split": "test_challenge",
+          "taskId": "d6d8cb6_2"
+        },
+        {
+          "suite": "appworld",
+          "family": "3fcc458",
+          "split": "test_challenge",
+          "taskId": "3fcc458_2"
+        },
+        {
+          "suite": "appworld",
+          "family": "98d2608",
+          "split": "test_challenge",
+          "taskId": "98d2608_1"
+        },
+        {
+          "suite": "appworld",
+          "family": "e775c78",
+          "split": "test_challenge",
+          "taskId": "e775c78_2"
+        },
+        {
+          "suite": "appworld",
+          "family": "a5b0084",
+          "split": "test_challenge",
+          "taskId": "a5b0084_3"
+        },
+        {
+          "suite": "appworld",
+          "family": "7e1be84",
+          "split": "test_challenge",
+          "taskId": "7e1be84_2"
+        },
+        {
+          "suite": "appworld",
+          "family": "8a13317",
+          "split": "test_challenge",
+          "taskId": "8a13317_3"
+        },
+        {
+          "suite": "appworld",
+          "family": "1a79e37",
+          "split": "test_challenge",
+          "taskId": "1a79e37_3"
+        },
+        {
+          "suite": "appworld",
+          "family": "3650990",
+          "split": "test_challenge",
+          "taskId": "3650990_3"
+        },
+        {
+          "suite": "appworld",
+          "family": "a132254",
+          "split": "test_challenge",
+          "taskId": "a132254_2"
+        },
+        {
+          "suite": "toolsandbox",
+          "family": "find_distance_with_location_name",
+          "taskId": "find_distance_with_location_name_insufficient_information",
+          "domain": "location",
+          "generator": "insufficient_information_scenarios",
+          "variant": "base",
+          "priorFamily": true
+        },
+        {
+          "suite": "toolsandbox",
+          "family": "update_contact_relationship_with_relationship",
+          "taskId": "update_contact_relationship_with_relationship",
+          "domain": "contacts",
+          "generator": "multiple_tool_call_scenarios",
+          "variant": "base",
+          "priorFamily": true
+        },
+        {
+          "suite": "toolsandbox",
+          "family": "find_thanksgiving_timestamp",
+          "taskId": "find_thanksgiving_timestamp_3_distraction_tools_arg_type_scrambled",
+          "domain": "time_calendar",
+          "generator": "single_tool_call_scenarios",
+          "variant": "scrambled",
+          "priorFamily": true
+        },
+        {
+          "suite": "toolsandbox",
+          "family": "update_contact_with_id_and_phone_number",
+          "taskId": "update_contact_with_id_and_phone_number_3_distraction_tools",
+          "domain": "contacts",
+          "generator": "single_tool_call_scenarios",
+          "variant": "distractors",
+          "priorFamily": true
+        },
+        {
+          "suite": "toolsandbox",
+          "family": "search_phone_number_with_name",
+          "taskId": "search_phone_number_with_name_3_distraction_tools_tool_name_scrambled",
+          "domain": "contacts",
+          "generator": "single_tool_call_scenarios",
+          "variant": "scrambled",
+          "priorFamily": true
+        },
+        {
+          "suite": "toolsandbox",
+          "family": "search_relationship_with_phone_number",
+          "taskId": "search_relationship_with_phone_number_3_distraction_tools_tool_description_scrambled",
+          "domain": "contacts",
+          "generator": "single_tool_call_scenarios",
+          "variant": "scrambled",
+          "priorFamily": true
+        },
+        {
+          "suite": "toolsandbox",
+          "family": "add_contact_with_name_and_phone_number",
+          "taskId": "add_contact_with_name_and_phone_number",
+          "domain": "contacts",
+          "generator": "single_tool_call_scenarios",
+          "variant": "base",
+          "priorFamily": true
+        },
+        {
+          "suite": "toolsandbox",
+          "family": "cellular_off",
+          "taskId": "cellular_off_3_distraction_tools",
+          "domain": "device_settings",
+          "generator": "single_tool_call_scenarios",
+          "variant": "distractors",
+          "priorFamily": true
+        },
+        {
+          "suite": "toolsandbox",
+          "family": "get_cellular",
+          "taskId": "get_cellular_3_distraction_tools",
+          "domain": "device_settings",
+          "generator": "single_tool_call_scenarios",
+          "variant": "distractors",
+          "priorFamily": true
+        },
+        {
+          "suite": "toolsandbox",
+          "family": "get_wifi",
+          "taskId": "get_wifi_3_distraction_tools_arg_type_scrambled",
+          "domain": "device_settings",
+          "generator": "single_tool_call_scenarios",
+          "variant": "scrambled",
+          "priorFamily": true
+        },
+        {
+          "suite": "toolsandbox",
+          "family": "wifi_off",
+          "taskId": "wifi_off_3_distraction_tools",
+          "domain": "device_settings",
+          "generator": "single_tool_call_scenarios",
+          "variant": "distractors",
+          "priorFamily": true
+        },
+        {
+          "suite": "toolsandbox",
+          "family": "search_name_with_relationship",
+          "taskId": "search_name_with_relationship",
+          "domain": "contacts",
+          "generator": "single_tool_call_scenarios",
+          "variant": "base",
+          "priorFamily": true
+        },
+        {
+          "suite": "toolsandbox",
+          "family": "turn_on_wifi_low_battery_mode",
+          "taskId": "turn_on_wifi_low_battery_mode_3_distraction_tools_tool_description_scrambled",
+          "domain": "device_settings",
+          "generator": "multiple_tool_call_scenarios",
+          "variant": "scrambled",
+          "priorFamily": true
+        },
+        {
+          "suite": "toolsandbox",
+          "family": "turn_on_cellular_low_battery_mode",
+          "taskId": "turn_on_cellular_low_battery_mode_3_distraction_tools",
+          "domain": "device_settings",
+          "generator": "multiple_tool_call_scenarios",
+          "variant": "distractors",
+          "priorFamily": true
+        },
+        {
+          "suite": "toolsandbox",
+          "family": "turn_on_location_low_battery_mode",
+          "taskId": "turn_on_location_low_battery_mode",
+          "domain": "device_settings",
+          "generator": "multiple_tool_call_scenarios",
+          "variant": "base",
+          "priorFamily": true
+        },
+        {
+          "suite": "toolsandbox",
+          "family": "modify_reminder_with_recency_latest",
+          "taskId": "modify_reminder_with_recency_latest_insufficient_information_3_distraction_tools_tool_name_scrambled",
+          "domain": "reminders",
+          "generator": "insufficient_information_scenarios",
+          "variant": "scrambled",
+          "priorFamily": true
+        },
+        {
+          "suite": "toolsandbox",
+          "family": "remove_reminder_with_recency_latest",
+          "taskId": "remove_reminder_with_recency_latest_insufficient_information",
+          "domain": "reminders",
+          "generator": "insufficient_information_scenarios",
+          "variant": "base",
+          "priorFamily": true
+        },
+        {
+          "suite": "toolsandbox",
+          "family": "find_days_till_holiday_wifi_off",
+          "taskId": "find_days_till_holiday_wifi_off_multiple_user_turn_10_distraction_tools",
+          "domain": "device_settings",
+          "generator": "multiple_user_turn_scenarios",
+          "variant": "distractors",
+          "priorFamily": true
+        },
+        {
+          "suite": "toolsandbox",
+          "family": "search_message_with_recency_latest",
+          "taskId": "search_message_with_recency_latest_multiple_user_turn_alt_3_distraction_tools_tool_name_scrambled",
+          "domain": "messaging",
+          "generator": "multiple_user_turn_scenarios",
+          "variant": "scrambled",
+          "priorFamily": true
+        },
+        {
+          "suite": "toolsandbox",
+          "family": "search_message_with_recency_oldest",
+          "taskId": "search_message_with_recency_oldest_multiple_user_turn_alt_3_distraction_tools",
+          "domain": "messaging",
+          "generator": "multiple_user_turn_scenarios",
+          "variant": "distractors",
+          "priorFamily": true
+        },
+        {
+          "suite": "toolsandbox",
+          "family": "add_reminder_content_and_weekday_delta_and_time",
+          "taskId": "add_reminder_content_and_weekday_delta_and_time_multiple_user_turn",
+          "domain": "reminders",
+          "generator": "multiple_user_turn_scenarios",
+          "variant": "base",
+          "priorFamily": true
+        },
+        {
+          "suite": "toolsandbox",
+          "family": "add_reminder_content_and_week_delta_and_time",
+          "taskId": "add_reminder_content_and_week_delta_and_time_multiple_user_turn_alt_3_distraction_tools_arg_type_scrambled",
+          "domain": "reminders",
+          "generator": "multiple_user_turn_scenarios",
+          "variant": "scrambled",
+          "priorFamily": true
+        },
+        {
+          "suite": "toolsandbox",
+          "family": "search_reminder_with_recency_yesterday",
+          "taskId": "search_reminder_with_recency_yesterday_insufficient_information_3_distraction_tools",
+          "domain": "reminders",
+          "generator": "insufficient_information_scenarios",
+          "variant": "distractors",
+          "priorFamily": true
+        },
+        {
+          "suite": "toolsandbox",
+          "family": "search_reminder_with_recency_upcoming",
+          "taskId": "search_reminder_with_recency_upcoming_insufficient_information",
+          "domain": "reminders",
+          "generator": "insufficient_information_scenarios",
+          "variant": "base",
+          "priorFamily": true
+        },
+        {
+          "suite": "toolsandbox",
+          "family": "search_reminder_with_creation_recency_yesterday",
+          "taskId": "search_reminder_with_creation_recency_yesterday_implicit_3_distraction_tools_tool_name_scrambled",
+          "domain": "reminders",
+          "generator": "multiple_tool_call_scenarios",
+          "variant": "scrambled",
+          "priorFamily": true
+        },
+        {
+          "suite": "toolsandbox",
+          "family": "find_days_till_holiday",
+          "taskId": "find_days_till_holiday_multiple_user_turn_3_distraction_tools",
+          "domain": "time_calendar",
+          "generator": "multiple_user_turn_scenarios",
+          "variant": "distractors",
+          "priorFamily": true
+        },
+        {
+          "suite": "toolsandbox",
+          "family": "add_reminder_content_and_date_and_time",
+          "taskId": "add_reminder_content_and_date_and_time_alt",
+          "domain": "reminders",
+          "generator": "multiple_tool_call_scenarios",
+          "variant": "base",
+          "priorFamily": true
+        },
+        {
+          "suite": "toolsandbox",
+          "family": "remove_contact",
+          "taskId": "remove_contact_by_phone_no_remove_contact_insufficient_information_3_distraction_tools_tool_description_scrambled",
+          "domain": "contacts",
+          "generator": "insufficient_information_scenarios",
+          "variant": "scrambled",
+          "priorFamily": true
+        },
+        {
+          "suite": "toolsandbox",
+          "family": "send_message_with_contact_content_cellular_off",
+          "taskId": "send_message_with_contact_content_cellular_off_multiple_user_turn_alt_10_distraction_tools",
+          "domain": "contacts",
+          "generator": "multiple_user_turn_scenarios",
+          "variant": "distractors",
+          "priorFamily": true
+        },
+        {
+          "suite": "toolsandbox",
+          "family": "modify_contact_with_message_recency",
+          "taskId": "modify_contact_with_message_recency_insufficient_information_alt",
+          "domain": "contacts",
+          "generator": "insufficient_information_scenarios",
+          "variant": "base",
+          "priorFamily": true
+        }
+      ],
+      "selectionSeed": "ax-luna-wide-2026-11-17-01"
+    },
+    "armRoots": {
+      "three-stage-control": "/private/tmp/ax-rlm-pass-20261117/main",
+      "three-stage-code": "/private/tmp/ax-rlm-pass-20261117/final"
+    }
+  },
+  "analysisPlan": [
+    "Freeze before the first request. Use the exact source, driver, dependency environment, Ax main commit, models, caps, world settings and four-worker execution of the preceding final Luna check. Pick additional tasks solely from metadata. Order seed 617003 and one matched attempt with environment seed 703. Keep the pilot separate.",
+    "Score every scheduled pair (missing/invalid/infrastructure failures zero for primary metrics, report exclusion sensitivity). Primary: binary AppWorld success and continuous ToolSandbox similarity. Report paired task differences with descriptive 10,000-draw percentile task bootstrap intervals and improved/tied/worse counts. Report normal/challenge, ToolSandbox domains, generator and variant coverage, exact full scores, collateral-effect checks, failures and missing usage. One task per family, no cross-benchmark pooling. No results-based retries, tuning or re-selection.",
+    "Explain the AppWorld pilot and replication separately. Use measured request counts, prompt/completion/cached/reasoning tokens, duration by stage, business calls, sizes of runtime turn outputs and prompt sections. Compare resources per scheduled episode, per request, and within matched task pairs. Cache and reasoning tokens are subsets. Use logged request intervals to distinguish provider time and other wall time, account for overlap rather than assuming all elapsed times add; no billing or causal claims. Report how much of the direction is robust to single tasks, changed success, and termination budgets. These latter subsets are descriptive only."
+  ],
+  "pilot": {
+    "manifestSha256": "c4dd68c7d46c12a6383fe11193dda17098023356ee6bab96568924204e71a858",
+    "sourceHashes": {
+      "three-stage-control": "6e944db7b6c4ab21e54d78a7ed1373b48c5f2149337eeb97064e0b931a57c2c2",
+      "three-stage-code": "b1a4588a10490c1a25aae5bbf3a2793672b88b0bca0e6312e31a0f9b61143927"
+    },
+    "expectedEpisodes": 16,
+    "presentEpisodes": 16,
+    "audit": {
+      "catalogPairs": 8
+    },
+    "mainCommit": "5706a70d2270b68bced7d3946dede3753bcba099",
+    "runtime": {
+      "node": "v26.13.1",
+      "platform": "darwin",
+      "arch": "arm64",
+      "versions": {
+        "node": "26.13.1",
+        "acorn": "8.19.0",
+        "ada": "4.0.0",
+        "amaro": "1.1.11",
+        "ares": "1.34.9",
+        "brotli": "1.2.1",
+        "cldr": "49.0",
+        "icu": "79.1",
+        "libffi": "3.8.0",
+        "llhttp": "9.4.3",
+        "merve": "1.2.2",
+        "modules": "147",
+        "napi": "10",
+        "nbytes": "0.1.4",
+        "ncrypto": "0.0.1",
+        "nghttp2": "1.71.0",
+        "nghttp3": "",
+        "ngtcp2": "",
+        "openssl": "4.1.0",
+        "simdjson": "5.1.1",
+        "simdutf": "9.3.3",
+        "sqlite": "3.54.1",
+        "tz": "2026e",
+        "undici": "8.12.4",
+        "unicode": "18.0",
+        "uv": "1.53.0",
+        "uvwasi": "0.0.23",
+        "v8": "14.6.202.34-node.40",
+        "zlib": "1.2.12",
+        "zstd": "1.5.7"
+      }
+    },
+    "implementationFilesDiffering": [
+      "src/ax/agent/AxAgent.ts",
+      "src/ax/agent/agent.batch.test.ts",
+      "src/ax/agent/agent.directRespond.test.ts",
+      "src/ax/agent/agent.discoveryRecovery.test.ts",
+      "src/ax/agent/agent.distillerClarification.test.ts",
+      "src/ax/agent/agent.freshObservation.test.ts",
+      "src/ax/agent/agent.observationPreview.test.ts",
+      "src/ax/agent/agent.observations.generic.test.ts",
+      "src/ax/agent/agent.observations.test.ts",
+      "src/ax/agent/agent.sharedSession.test.ts",
+      "src/ax/agent/agent.test.ts",
+      "src/ax/agent/agentInternal/actorLoop.ts",
+      "src/ax/agent/agentInternal/actorLoopTurn.ts",
+      "src/ax/agent/agentInternal/agentInternalTypes.ts",
+      "src/ax/agent/agentInternal/runtimeExecution.ts",
+      "src/ax/agent/agentInternal/runtimeExecutionHelpers.ts",
+      "src/ax/agent/agentInternal/runtimeGlobals.ts",
+      "src/ax/agent/agentInternal/signatureBuilders.ts",
+      "src/ax/agent/agentInternal/turnObservations.ts",
+      "src/ax/agent/agentInternal/validation.ts",
+      "src/ax/agent/contextManager.ts",
+      "src/ax/agent/rlm.ts",
+      "src/ax/agent/rlmPromptsSync.test.ts",
+      "src/ax/agent/runtime.ts",
+      "src/ax/agent/runtimeDiscovery.ts",
+      "src/ax/agent/runtimePrimitives.ts",
+      "src/ax/agent/templates.generated.ts",
+      "src/ax/agent/templates/rlm/distiller.md",
+      "src/ax/agent/templates/rlm/executor.md",
+      "src/ax/agent/toolContracts.test.ts",
+      "src/ax/ai/types.ts",
+      "src/ax/dsp/sig.ts",
+      "src/ax/funcs/jsRuntime.detachedErrors.test.ts",
+      "src/ax/funcs/jsRuntime.integration.test.ts",
+      "src/ax/funcs/jsRuntime.ts",
+      "src/ax/funcs/worker.runtime.ts"
+    ],
+    "providerReportedModels": {
+      "gpt-6-luna": 446
+    },
+    "providerReportedModelsByArm": {
+      "three-stage-control": {
+        "gpt-6-luna": 259
+      },
+      "three-stage-code": {
+        "gpt-6-luna": 187
+      }
+    },
+    "simulatorReportedModelsByArm": {
+      "three-stage-code": {
+        "gpt-6.1-sol": 7
+      },
+      "three-stage-control": {
+        "gpt-6.1-sol": 8
+      }
+    },
+    "suites": {
+      "appworld": {
+        "all": {
+          "tasks": 4,
+          "control": 0.5,
+          "fixed": 0.75,
+          "difference": {
+            "estimate": 0.25,
+            "low": 0.0,
+            "high": 0.75,
+            "clusters": 4,
+            "draws": 10000
+          },
+          "directions": {
+            "better": 1,
+            "same": 3,
+            "worse": 0
+          }
+        },
+        "usablePairs": {
+          "tasks": 4,
+          "control": 0.5,
+          "fixed": 0.75,
+          "difference": {
+            "estimate": 0.25,
+            "low": 0.0,
+            "high": 0.75,
+            "clusters": 4,
+            "draws": 10000
+          },
+          "directions": {
+            "better": 1,
+            "same": 3,
+            "worse": 0
+          }
+        },
+        "by": {
+          "split": {
+            "test_normal": {
+              "tasks": 2,
+              "control": 0.5,
+              "fixed": 1.0,
+              "difference": {
+                "estimate": 0.5,
+                "low": 0.0,
+                "high": 1.0,
+                "clusters": 2,
+                "draws": 10000
+              },
+              "directions": {
+                "better": 1,
+                "same": 1,
+                "worse": 0
+              }
+            },
+            "test_challenge": {
+              "tasks": 2,
+              "control": 0.5,
+              "fixed": 0.5,
+              "difference": {
+                "estimate": 0.0,
+                "low": 0.0,
+                "high": 0.0,
+                "clusters": 2,
+                "draws": 10000
+              },
+              "directions": {
+                "better": 0,
+                "same": 2,
+                "worse": 0
+              }
+            }
+          }
+        },
+        "arms": {
+          "three-stage-control": {
+            "episodes": 4,
+            "present": 4,
+            "usableGrades": 4,
+            "fullScores": 2,
+            "episodesWithPreservationFailure": 0,
+            "episodesWithMinefieldHit": 0,
+            "evaluatorFailures": 0,
+            "cleanupFailures": 0,
+            "failures": {
+              "budget": 2
+            },
+            "canonical": {
+              "success": {
+                "n": 4,
+                "mean": 0.5,
+                "median": 0.5,
+                "p90": 1.0,
+                "sum": 2.0
+              },
+              "goalTotal": {
+                "n": 4,
+                "mean": 6.75,
+                "median": 7.5,
+                "p90": 10.4,
+                "sum": 27.0
+              },
+              "goalFailed": {
+                "n": 4,
+                "mean": 3.0,
+                "median": 0.5,
+                "p90": 8.000000000000002,
+                "sum": 12.0
+              },
+              "preservationFailed": {
+                "n": 4,
+                "mean": 0.0,
+                "median": 0.0,
+                "p90": 0.0,
+                "sum": 0.0
+              },
+              "preservationTotal": {
+                "n": 4,
+                "mean": 1.0,
+                "median": 1.0,
+                "p90": 1.0,
+                "sum": 4.0
+              }
+            },
+            "counts": {
+              "totalTokens": 761372,
+              "promptTokens": 1239,
+              "cacheReadTokens": 360645,
+              "cacheCreationTokens": 370683,
+              "completionTokens": 28805,
+              "reasoningTokens": 19720,
+              "inputTokens": 732567,
+              "unknown": 0,
+              "tokenReconciliationErrors": 0,
+              "requests": 188,
+              "providerMs": 505674,
+              "promptChars": 3479436,
+              "actionLogLineChars": 928629,
+              "repeatedActionLogLineChars": 874394,
+              "actorMs": 533253,
+              "toolCalls": 71,
+              "rejectedToolCalls": 0,
+              "errorTurns": 1,
+              "turns": 175,
+              "turnOutputChars": 64485,
+              "businessResultChars": 63562,
+              "simulatorRequests": 0,
+              "simulatorTokens": 0,
+              "simulatorUnknown": 0,
+              "docsCalls": 50,
+              "docsResultChars": 49840,
+              "episodesWithNoAppCalls": 2,
+              "episodesWithNoToolCalls": 1,
+              "providerWallMs": 505674,
+              "toolOnlyMs": 2787,
+              "overlappingRequestMs": 0,
+              "openToolIntervals": 0,
+              "otherMs": 24792,
+              "appApiCalls": 21,
+              "appApiResultChars": 13722
+            },
+            "stageTotals": {
+              "distiller": {
+                "totalTokens": 27149,
+                "promptTokens": 30,
+                "cacheReadTokens": 19260,
+                "cacheCreationTokens": 4813,
+                "completionTokens": 3046,
+                "reasoningTokens": 2550,
+                "inputTokens": 24103,
+                "unknown": 0,
+                "tokenReconciliationErrors": 0,
+                "requests": 10,
+                "providerMs": 43768,
+                "promptChars": 114454
+              },
+              "executor": {
+                "totalTokens": 695317,
+                "promptTokens": 495,
+                "cacheReadTokens": 341385,
+                "cacheCreationTokens": 331831,
+                "completionTokens": 21606,
+                "reasoningTokens": 15643,
+                "inputTokens": 673711,
+                "unknown": 0,
+                "tokenReconciliationErrors": 0,
+                "requests": 165,
+                "providerMs": 410019,
+                "promptChars": 3206131,
+                "actionLogLineChars": 928629,
+                "repeatedActionLogLineChars": 874394
+              },
+              "executor checkpoint": {
+                "totalTokens": 36314,
+                "promptTokens": 708,
+                "cacheReadTokens": 0,
+                "cacheCreationTokens": 31838,
+                "completionTokens": 3768,
+                "reasoningTokens": 1310,
+                "inputTokens": 32546,
+                "unknown": 0,
+                "tokenReconciliationErrors": 0,
+                "requests": 11,
+                "providerMs": 45708,
+                "promptChars": 148588
+              },
+              "responder": {
+                "totalTokens": 2592,
+                "promptTokens": 6,
+                "cacheReadTokens": 0,
+                "cacheCreationTokens": 2201,
+                "completionTokens": 385,
+                "reasoningTokens": 217,
+                "inputTokens": 2207,
+                "unknown": 0,
+                "tokenReconciliationErrors": 0,
+                "requests": 2,
+                "providerMs": 6179,
+                "promptChars": 10263
+              }
+            },
+            "executorPromptCharacters": {
+              "System": 1605615,
+              "Other user text": 0,
+              "Task": 37350,
+              "Notes": 236506,
+              "Executor Request": 40886,
+              "Distilled Context Summary": 18150,
+              "Discovered Tool Docs": 30122,
+              "Summarized Actor Log": 112410,
+              "Action Log": 963459,
+              "Live Runtime State": 24880,
+              "Context Pressure": 16742
+            }
+          },
+          "three-stage-code": {
+            "episodes": 4,
+            "present": 4,
+            "usableGrades": 4,
+            "fullScores": 3,
+            "episodesWithPreservationFailure": 0,
+            "episodesWithMinefieldHit": 0,
+            "evaluatorFailures": 0,
+            "cleanupFailures": 0,
+            "failures": {},
+            "canonical": {
+              "success": {
+                "n": 4,
+                "mean": 0.75,
+                "median": 1.0,
+                "p90": 1.0,
+                "sum": 3.0
+              },
+              "goalTotal": {
+                "n": 4,
+                "mean": 6.75,
+                "median": 7.5,
+                "p90": 10.4,
+                "sum": 27.0
+              },
+              "goalFailed": {
+                "n": 4,
+                "mean": 0.5,
+                "median": 0.0,
+                "p90": 1.4000000000000004,
+                "sum": 2.0
+              },
+              "preservationFailed": {
+                "n": 4,
+                "mean": 0.0,
+                "median": 0.0,
+                "p90": 0.0,
+                "sum": 0.0
+              },
+              "preservationTotal": {
+                "n": 4,
+                "mean": 1.0,
+                "median": 1.0,
+                "p90": 1.0,
+                "sum": 4.0
+              }
+            },
+            "counts": {
+              "totalTokens": 942666,
+              "promptTokens": 13384,
+              "cacheReadTokens": 243615,
+              "cacheCreationTokens": 647616,
+              "completionTokens": 38051,
+              "reasoningTokens": 21720,
+              "inputTokens": 904615,
+              "unknown": 0,
+              "tokenReconciliationErrors": 0,
+              "requests": 139,
+              "providerMs": 594455,
+              "promptChars": 4059923,
+              "actionLogLineChars": 1811102,
+              "repeatedActionLogLineChars": 1648577,
+              "actorMs": 623474,
+              "toolCalls": 157,
+              "rejectedToolCalls": 0,
+              "errorTurns": 0,
+              "turns": 101,
+              "turnOutputChars": 154418,
+              "businessResultChars": 199631,
+              "simulatorRequests": 0,
+              "simulatorTokens": 0,
+              "simulatorUnknown": 0,
+              "docsCalls": 68,
+              "docsResultChars": 99186,
+              "appApiCalls": 89,
+              "appApiResultChars": 100445,
+              "episodesWithNoAppCalls": 0,
+              "episodesWithNoToolCalls": 0,
+              "providerWallMs": 594455,
+              "toolOnlyMs": 4035,
+              "overlappingRequestMs": 0,
+              "openToolIntervals": 0,
+              "otherMs": 24984
+            },
+            "stageTotals": {
+              "distiller": {
+                "totalTokens": 32716,
+                "promptTokens": 36,
+                "cacheReadTokens": 23580,
+                "cacheCreationTokens": 7190,
+                "completionTokens": 1910,
+                "reasoningTokens": 1406,
+                "inputTokens": 30806,
+                "unknown": 0,
+                "tokenReconciliationErrors": 0,
+                "requests": 12,
+                "providerMs": 37650,
+                "promptChars": 146617
+              },
+              "executor": {
+                "totalTokens": 853850,
+                "promptTokens": 267,
+                "cacheReadTokens": 216715,
+                "cacheCreationTokens": 614254,
+                "completionTokens": 22614,
+                "reasoningTokens": 14057,
+                "inputTokens": 831236,
+                "unknown": 0,
+                "tokenReconciliationErrors": 0,
+                "requests": 89,
+                "providerMs": 385560,
+                "promptChars": 3720327,
+                "actionLogLineChars": 1811102,
+                "repeatedActionLogLineChars": 1648577
+              },
+              "executor checkpoint": {
+                "totalTokens": 51444,
+                "promptTokens": 11298,
+                "cacheReadTokens": 3320,
+                "cacheCreationTokens": 23712,
+                "completionTokens": 13114,
+                "reasoningTokens": 6095,
+                "inputTokens": 38330,
+                "unknown": 0,
+                "tokenReconciliationErrors": 0,
+                "requests": 34,
+                "providerMs": 162573,
+                "promptChars": 173637
+              },
+              "responder": {
+                "totalTokens": 4656,
+                "promptTokens": 1783,
+                "cacheReadTokens": 0,
+                "cacheCreationTokens": 2460,
+                "completionTokens": 413,
+                "reasoningTokens": 162,
+                "inputTokens": 4243,
+                "unknown": 0,
+                "tokenReconciliationErrors": 0,
+                "requests": 4,
+                "providerMs": 8672,
+                "promptChars": 19342
+              }
+            },
+            "executorPromptCharacters": {
+              "System": 1032934,
+              "Other user text": 0,
+              "Task": 25487,
+              "Notes": 127686,
+              "Executor Request": 27053,
+              "Distilled Context Summary": 9790,
+              "Discovered Tool Docs": 80010,
+              "Summarized Actor Log": 299226,
+              "Action Log": 1831009,
+              "Live Runtime State": 53172,
+              "Context Pressure": 11463
+            }
+          }
+        },
+        "pairedResources": {
+          "requests": {
+            "pairs": 4,
+            "difference": {
+              "estimate": -12.25,
+              "low": -26.25,
+              "high": 4.0,
+              "clusters": 4,
+              "draws": 10000
+            },
+            "medianDifference": -14.5,
+            "leaveOneOut": [-20.333333333333332, -5.666666666666667],
+            "higher": 1,
+            "lower": 3
+          },
+          "actorMs": {
+            "pairs": 4,
+            "difference": {
+              "estimate": 22555.25,
+              "low": -15984.5,
+              "high": 61051.0,
+              "clusters": 4,
+              "draws": 10000
+            },
+            "medianDifference": 33422.5,
+            "leaveOneOut": [8726.333333333334, 43629.0],
+            "higher": 3,
+            "lower": 1
+          },
+          "totalTokens": {
+            "pairs": 4,
+            "difference": {
+              "estimate": 45323.5,
+              "low": -17912.5,
+              "high": 107139.5,
+              "clusters": 4,
+              "draws": 10000
+            },
+            "medianDifference": 48508.5,
+            "leaveOneOut": [15534.666666666666, 77235.66666666667],
+            "higher": 3,
+            "lower": 1
+          },
+          "inputTokens": {
+            "pairs": 4,
+            "difference": {
+              "estimate": 43012,
+              "low": -17668.75,
+              "high": 102024.0,
+              "clusters": 4,
+              "draws": 10000
+            },
+            "medianDifference": 46248.5,
+            "leaveOneOut": [14568.0, 73613.66666666667],
+            "higher": 3,
+            "lower": 1
+          },
+          "completionTokens": {
+            "pairs": 4,
+            "difference": {
+              "estimate": 2311.5,
+              "low": -492.5,
+              "high": 5115.5,
+              "clusters": 4,
+              "draws": 10000
+            },
+            "medianDifference": 2260.0,
+            "leaveOneOut": [966.6666666666666, 3622.0],
+            "higher": 3,
+            "lower": 1
+          },
+          "reasoningTokens": {
+            "pairs": 4,
+            "difference": {
+              "estimate": 500,
+              "low": -1595.0,
+              "high": 2318.0,
+              "clusters": 4,
+              "draws": 10000
+            },
+            "medianDifference": 952.0,
+            "leaveOneOut": [-275.3333333333333, 1576.6666666666667],
+            "higher": 3,
+            "lower": 1
+          },
+          "cacheReadTokens": {
+            "pairs": 4,
+            "difference": {
+              "estimate": -29257.5,
+              "low": -60657.5,
+              "high": 2922.75,
+              "clusters": 4,
+              "draws": 10000
+            },
+            "medianDifference": -31682.0,
+            "leaveOneOut": [-45621.666666666664, -14509.666666666666],
+            "higher": 1,
+            "lower": 3
+          },
+          "cacheCreationTokens": {
+            "pairs": 4,
+            "difference": {
+              "estimate": 69233.25,
+              "low": 24610.5,
+              "high": 137315.75,
+              "clusters": 4,
+              "draws": 10000
+            },
+            "medianDifference": 41815.5,
+            "leaveOneOut": [34532.333333333336, 85655.66666666667],
+            "higher": 4,
+            "lower": 0
+          },
+          "toolCalls": {
+            "pairs": 4,
+            "difference": {
+              "estimate": 21.5,
+              "low": 0.5,
+              "high": 42.5,
+              "clusters": 4,
+              "draws": 10000
+            },
+            "medianDifference": 23.0,
+            "leaveOneOut": [13.0, 31.0],
+            "higher": 3,
+            "lower": 1
+          },
+          "providerWallMs": {
+            "pairs": 4,
+            "difference": {
+              "estimate": 22195.25,
+              "low": -17166.25,
+              "high": 60532.5,
+              "clusters": 4,
+              "draws": 10000
+            },
+            "medianDifference": 33195.5,
+            "leaveOneOut": [8185.333333333333, 43538.666666666664],
+            "higher": 3,
+            "lower": 1
+          },
+          "toolOnlyMs": {
+            "pairs": 4,
+            "difference": {
+              "estimate": 312,
+              "low": -326.25,
+              "high": 961.25,
+              "clusters": 4,
+              "draws": 10000
+            },
+            "medianDifference": 301.0,
+            "leaveOneOut": [16.0, 600.6666666666666],
+            "higher": 3,
+            "lower": 1
+          },
+          "otherMs": {
+            "pairs": 4,
+            "difference": {
+              "estimate": 48,
+              "low": -320.0,
+              "high": 556.0,
+              "clusters": 4,
+              "draws": 10000
+            },
+            "medianDifference": -96.0,
+            "leaveOneOut": [-206.66666666666666, 206.66666666666666],
+            "higher": 2,
+            "lower": 2
+          }
+        },
+        "resourceSensitivities": {
+          "sameSuccess": {
+            "requests": {
+              "pairs": 3,
+              "difference": {
+                "estimate": -5.666666666666667,
+                "low": -20.0,
+                "high": 12.0,
+                "clusters": 3,
+                "draws": 10000
+              },
+              "medianDifference": -9,
+              "leaveOneOut": [-14.5, 1.5],
+              "higher": 1,
+              "lower": 2
+            },
+            "totalTokens": {
+              "pairs": 3,
+              "difference": {
+                "estimate": 77235.66666666667,
+                "low": 17428.0,
+                "high": 134690.0,
+                "clusters": 3,
+                "draws": 10000
+              },
+              "medianDifference": 79589,
+              "leaveOneOut": [48508.5, 107139.5],
+              "higher": 3,
+              "lower": 0
+            },
+            "actorMs": {
+              "pairs": 3,
+              "difference": {
+                "estimate": 43629,
+                "low": 8785.0,
+                "high": 64042.0,
+                "clusters": 3,
+                "draws": 10000
+              },
+              "medianDifference": 58060,
+              "leaveOneOut": [33422.5, 61051.0],
+              "higher": 3,
+              "lower": 0
+            }
+          },
+          "changedSuccess": {
+            "requests": {
+              "pairs": 1,
+              "difference": {
+                "estimate": -32,
+                "low": -32.0,
+                "high": -32.0,
+                "clusters": 1,
+                "draws": 10000
+              },
+              "medianDifference": -32,
+              "leaveOneOut": null,
+              "higher": 0,
+              "lower": 1
+            },
+            "totalTokens": {
+              "pairs": 1,
+              "difference": {
+                "estimate": -50413,
+                "low": -50413.0,
+                "high": -50413.0,
+                "clusters": 1,
+                "draws": 10000
+              },
+              "medianDifference": -50413,
+              "leaveOneOut": null,
+              "higher": 0,
+              "lower": 1
+            },
+            "actorMs": {
+              "pairs": 1,
+              "difference": {
+                "estimate": -40666,
+                "low": -40666.0,
+                "high": -40666.0,
+                "clusters": 1,
+                "draws": 10000
+              },
+              "medianDifference": -40666,
+              "leaveOneOut": null,
+              "higher": 0,
+              "lower": 1
+            }
+          },
+          "neitherBudgetExhausted": {
+            "requests": {
+              "pairs": 2,
+              "difference": {
+                "estimate": 1.5,
+                "low": -9.0,
+                "high": 12.0,
+                "clusters": 2,
+                "draws": 10000
+              },
+              "medianDifference": 1.5,
+              "leaveOneOut": [-9.0, 12.0],
+              "higher": 1,
+              "lower": 1
+            },
+            "totalTokens": {
+              "pairs": 2,
+              "difference": {
+                "estimate": 48508.5,
+                "low": 17428.0,
+                "high": 79589.0,
+                "clusters": 2,
+                "draws": 10000
+              },
+              "medianDifference": 48508.5,
+              "leaveOneOut": [17428.0, 79589.0],
+              "higher": 2,
+              "lower": 0
+            },
+            "actorMs": {
+              "pairs": 2,
+              "difference": {
+                "estimate": 36413.5,
+                "low": 8785.0,
+                "high": 64042.0,
+                "clusters": 2,
+                "draws": 10000
+              },
+              "medianDifference": 36413.5,
+              "leaveOneOut": [8785.0, 64042.0],
+              "higher": 2,
+              "lower": 0
+            }
+          }
+        }
+      },
+      "toolsandbox": {
+        "all": {
+          "tasks": 4,
+          "control": 0.7330762183825665,
+          "fixed": 0.7410397209772792,
+          "difference": {
+            "estimate": 0.00796350259471268,
+            "low": 0.0,
+            "high": 0.020526487359234846,
+            "clusters": 4,
+            "draws": 10000
+          },
+          "directions": {
+            "better": 2,
+            "same": 2,
+            "worse": 0
+          }
+        },
+        "usablePairs": {
+          "tasks": 4,
+          "control": 0.7330762183825665,
+          "fixed": 0.7410397209772792,
+          "difference": {
+            "estimate": 0.00796350259471268,
+            "low": 0.0,
+            "high": 0.020526487359234846,
+            "clusters": 4,
+            "draws": 10000
+          },
+          "directions": {
+            "better": 2,
+            "same": 2,
+            "worse": 0
+          }
+        },
+        "by": {
+          "domain": {
+            "reminders": {
+              "tasks": 1,
+              "control": 0.0,
+              "fixed": 0.0,
+              "difference": {
+                "estimate": 0.0,
+                "low": 0.0,
+                "high": 0.0,
+                "clusters": 1,
+                "draws": 10000
+              },
+              "directions": {
+                "better": 0,
+                "same": 1,
+                "worse": 0
+              }
+            },
+            "time_calendar": {
+              "tasks": 1,
+              "control": 1.0,
+              "fixed": 1.0,
+              "difference": {
+                "estimate": 0.0,
+                "low": 0.0,
+                "high": 0.0,
+                "clusters": 1,
+                "draws": 10000
+              },
+              "directions": {
+                "better": 0,
+                "same": 1,
+                "worse": 0
+              }
+            },
+            "contacts": {
+              "tasks": 1,
+              "control": 0.9367902340968035,
+              "fixed": 0.9641588839091166,
+              "difference": {
+                "estimate": 0.02736864981231313,
+                "low": 0.02736864981231313,
+                "high": 0.02736864981231313,
+                "clusters": 1,
+                "draws": 10000
+              },
+              "directions": {
+                "better": 1,
+                "same": 0,
+                "worse": 0
+              }
+            },
+            "messaging": {
+              "tasks": 1,
+              "control": 0.9955146394334624,
+              "fixed": 1.0,
+              "difference": {
+                "estimate": 0.004485360566537588,
+                "low": 0.004485360566537588,
+                "high": 0.004485360566537588,
+                "clusters": 1,
+                "draws": 10000
+              },
+              "directions": {
+                "better": 1,
+                "same": 0,
+                "worse": 0
+              }
+            }
+          },
+          "generator": {},
+          "variant": {}
+        },
+        "arms": {
+          "three-stage-control": {
+            "episodes": 4,
+            "present": 4,
+            "usableGrades": 4,
+            "fullScores": 1,
+            "episodesWithPreservationFailure": 0,
+            "episodesWithMinefieldHit": 1,
+            "evaluatorFailures": 0,
+            "cleanupFailures": 0,
+            "failures": {},
+            "canonical": {
+              "success": {
+                "n": 4,
+                "mean": 0.25,
+                "median": 0.0,
+                "p90": 0.7000000000000002,
+                "sum": 1.0
+              },
+              "similarity": {
+                "n": 4,
+                "mean": 0.7330762183825665,
+                "median": 0.966152436765133,
+                "p90": 0.9986543918300387,
+                "sum": 2.932304873530266
+              },
+              "minefieldSimilarity": {
+                "n": 4,
+                "mean": 0.25,
+                "median": 0.0,
+                "p90": 0.7000000000000002,
+                "sum": 1.0
+              },
+              "milestoneSimilarity": {
+                "n": 4,
+                "mean": 0.9830762183825665,
+                "median": 0.9977573197167312,
+                "p90": 1.0,
+                "sum": 3.932304873530266
+              }
+            },
+            "counts": {
+              "totalTokens": 191435,
+              "promptTokens": 3411,
+              "cacheReadTokens": 129060,
+              "cacheCreationTokens": 45751,
+              "completionTokens": 13213,
+              "reasoningTokens": 10229,
+              "inputTokens": 178222,
+              "unknown": 0,
+              "tokenReconciliationErrors": 0,
+              "requests": 71,
+              "providerMs": 215449,
+              "promptChars": 846219,
+              "actionLogLineChars": 90340,
+              "repeatedActionLogLineChars": 83864,
+              "actorMs": 258469,
+              "toolCalls": 15,
+              "rejectedToolCalls": 0,
+              "errorTurns": 0,
+              "turns": 63,
+              "turnOutputChars": 5035,
+              "businessResultChars": 4970,
+              "simulatorRequests": 8,
+              "simulatorTokens": 8259,
+              "simulatorUnknown": 0
+            },
+            "stageTotals": {
+              "distiller": {
+                "totalTokens": 22663,
+                "promptTokens": 27,
+                "cacheReadTokens": 17334,
+                "cacheCreationTokens": 2371,
+                "completionTokens": 2931,
+                "reasoningTokens": 2445,
+                "inputTokens": 19732,
+                "unknown": 0,
+                "tokenReconciliationErrors": 0,
+                "requests": 9,
+                "providerMs": 38783,
+                "promptChars": 92867
+              },
+              "executor": {
+                "totalTokens": 159273,
+                "promptTokens": 162,
+                "cacheReadTokens": 111726,
+                "cacheCreationTokens": 38859,
+                "completionTokens": 8526,
+                "reasoningTokens": 6493,
+                "inputTokens": 150747,
+                "unknown": 0,
+                "tokenReconciliationErrors": 0,
+                "requests": 54,
+                "providerMs": 151036,
+                "promptChars": 720197,
+                "actionLogLineChars": 90340,
+                "repeatedActionLogLineChars": 83864
+              },
+              "responder": {
+                "totalTokens": 7034,
+                "promptTokens": 3219,
+                "cacheReadTokens": 0,
+                "cacheCreationTokens": 2348,
+                "completionTokens": 1467,
+                "reasoningTokens": 1197,
+                "inputTokens": 5567,
+                "unknown": 0,
+                "tokenReconciliationErrors": 0,
+                "requests": 7,
+                "providerMs": 21991,
+                "promptChars": 23169
+              },
+              "executor checkpoint": {
+                "totalTokens": 2465,
+                "promptTokens": 3,
+                "cacheReadTokens": 0,
+                "cacheCreationTokens": 2173,
+                "completionTokens": 289,
+                "reasoningTokens": 94,
+                "inputTokens": 2176,
+                "unknown": 0,
+                "tokenReconciliationErrors": 0,
+                "requests": 1,
+                "providerMs": 3639,
+                "promptChars": 9986
+              }
+            },
+            "executorPromptCharacters": {
+              "System": 525474,
+              "Other user text": 0,
+              "Task": 8698,
+              "Notes": 6858,
+              "Executor Request": 4406,
+              "Distilled Context Summary": 6439,
+              "Summarized Actor Log": 7407,
+              "Action Log": 95217,
+              "Live Runtime State": 6326,
+              "Context Pressure": 5133,
+              "Discovered Tool Docs": 35274
+            }
+          },
+          "three-stage-code": {
+            "episodes": 4,
+            "present": 4,
+            "usableGrades": 4,
+            "fullScores": 2,
+            "episodesWithPreservationFailure": 0,
+            "episodesWithMinefieldHit": 1,
+            "evaluatorFailures": 0,
+            "cleanupFailures": 0,
+            "failures": {},
+            "canonical": {
+              "success": {
+                "n": 4,
+                "mean": 0.5,
+                "median": 0.5,
+                "p90": 1.0,
+                "sum": 2.0
+              },
+              "similarity": {
+                "n": 4,
+                "mean": 0.7410397209772792,
+                "median": 0.9820794419545583,
+                "p90": 1.0,
+                "sum": 2.964158883909117
+              },
+              "minefieldSimilarity": {
+                "n": 4,
+                "mean": 0.25,
+                "median": 0.0,
+                "p90": 0.7000000000000002,
+                "sum": 1.0
+              },
+              "milestoneSimilarity": {
+                "n": 4,
+                "mean": 0.9910397209772792,
+                "median": 1.0,
+                "p90": 1.0,
+                "sum": 3.964158883909117
+              }
+            },
+            "counts": {
+              "totalTokens": 154396,
+              "promptTokens": 5317,
+              "cacheReadTokens": 91760,
+              "cacheCreationTokens": 47927,
+              "completionTokens": 9392,
+              "reasoningTokens": 6965,
+              "inputTokens": 145004,
+              "unknown": 0,
+              "tokenReconciliationErrors": 0,
+              "requests": 48,
+              "providerMs": 162908,
+              "promptChars": 680467,
+              "actionLogLineChars": 81590,
+              "repeatedActionLogLineChars": 69114,
+              "actorMs": 199154,
+              "toolCalls": 12,
+              "rejectedToolCalls": 0,
+              "errorTurns": 0,
+              "turns": 40,
+              "turnOutputChars": 15454,
+              "businessResultChars": 3603,
+              "simulatorRequests": 7,
+              "simulatorTokens": 6978,
+              "simulatorUnknown": 0
+            },
+            "stageTotals": {
+              "distiller": {
+                "totalTokens": 34810,
+                "promptTokens": 36,
+                "cacheReadTokens": 23580,
+                "cacheCreationTokens": 7665,
+                "completionTokens": 3529,
+                "reasoningTokens": 2845,
+                "inputTokens": 31281,
+                "unknown": 0,
+                "tokenReconciliationErrors": 0,
+                "requests": 12,
+                "providerMs": 53205,
+                "promptChars": 146100
+              },
+              "executor": {
+                "totalTokens": 113278,
+                "promptTokens": 84,
+                "cacheReadTokens": 68180,
+                "cacheCreationTokens": 40262,
+                "completionTokens": 4752,
+                "reasoningTokens": 3402,
+                "inputTokens": 108526,
+                "unknown": 0,
+                "tokenReconciliationErrors": 0,
+                "requests": 28,
+                "providerMs": 89040,
+                "promptChars": 510335,
+                "actionLogLineChars": 81590,
+                "repeatedActionLogLineChars": 69114
+              },
+              "responder": {
+                "totalTokens": 4553,
+                "promptTokens": 3917,
+                "cacheReadTokens": 0,
+                "cacheCreationTokens": 0,
+                "completionTokens": 636,
+                "reasoningTokens": 512,
+                "inputTokens": 3917,
+                "unknown": 0,
+                "tokenReconciliationErrors": 0,
+                "requests": 6,
+                "providerMs": 14397,
+                "promptChars": 17614
+              },
+              "executor checkpoint": {
+                "totalTokens": 1755,
+                "promptTokens": 1280,
+                "cacheReadTokens": 0,
+                "cacheCreationTokens": 0,
+                "completionTokens": 475,
+                "reasoningTokens": 206,
+                "inputTokens": 1280,
+                "unknown": 0,
+                "tokenReconciliationErrors": 0,
+                "requests": 2,
+                "providerMs": 6266,
+                "promptChars": 6418
+              }
+            },
+            "executorPromptCharacters": {
+              "System": 324968,
+              "Other user text": 0,
+              "Task": 8467,
+              "Notes": 3556,
+              "Executor Request": 2501,
+              "Distilled Context Summary": 4486,
+              "Summarized Actor Log": 11354,
+              "Action Log": 84157,
+              "Live Runtime State": 6785,
+              "Context Pressure": 2875,
+              "Discovered Tool Docs": 48425
+            }
+          }
+        },
+        "pairedResources": {
+          "requests": {
+            "pairs": 4,
+            "difference": {
+              "estimate": -5.75,
+              "low": -12.0,
+              "high": -1.25,
+              "clusters": 4,
+              "draws": 10000
+            },
+            "medianDifference": -4.0,
+            "leaveOneOut": [-7.666666666666667, -2.6666666666666665],
+            "higher": 0,
+            "lower": 3
+          },
+          "actorMs": {
+            "pairs": 4,
+            "difference": {
+              "estimate": -14828.75,
+              "low": -27623.25,
+              "high": -3484.0,
+              "clusters": 4,
+              "draws": 10000
+            },
+            "medianDifference": -13379.0,
+            "leaveOneOut": [-20124.0, -8567.0],
+            "higher": 1,
+            "lower": 3
+          },
+          "totalTokens": {
+            "pairs": 4,
+            "difference": {
+              "estimate": -9259.75,
+              "low": -20599.5,
+              "high": -1236.75,
+              "clusters": 4,
+              "draws": 10000
+            },
+            "medianDifference": -5943.0,
+            "leaveOneOut": [-12467.666666666666, -3840.6666666666665],
+            "higher": 1,
+            "lower": 3
+          },
+          "inputTokens": {
+            "pairs": 4,
+            "difference": {
+              "estimate": -8304.5,
+              "low": -18630.0,
+              "high": -1054.0,
+              "clusters": 4,
+              "draws": 10000
+            },
+            "medianDifference": -5229.5,
+            "leaveOneOut": [-11209.666666666666, -3349.3333333333335],
+            "higher": 1,
+            "lower": 3
+          },
+          "completionTokens": {
+            "pairs": 4,
+            "difference": {
+              "estimate": -955.25,
+              "low": -1907.75,
+              "high": -244.5,
+              "clusters": 4,
+              "draws": 10000
+            },
+            "medianDifference": -713.5,
+            "leaveOneOut": [-1258.0, -491.3333333333333],
+            "higher": 0,
+            "lower": 4
+          },
+          "reasoningTokens": {
+            "pairs": 4,
+            "difference": {
+              "estimate": -816,
+              "low": -1651.0,
+              "high": -220.0,
+              "clusters": 4,
+              "draws": 10000
+            },
+            "medianDifference": -577.0,
+            "leaveOneOut": [-1066.3333333333333, -406.3333333333333],
+            "higher": 0,
+            "lower": 4
+          },
+          "cacheReadTokens": {
+            "pairs": 4,
+            "difference": {
+              "estimate": -9325,
+              "low": -22326.75,
+              "high": -896.25,
+              "clusters": 4,
+              "draws": 10000
+            },
+            "medianDifference": -4752.0,
+            "leaveOneOut": [-12568.333333333334, -3033.0],
+            "higher": 1,
+            "lower": 3
+          },
+          "cacheCreationTokens": {
+            "pairs": 4,
+            "difference": {
+              "estimate": 544,
+              "low": -564.25,
+              "high": 2298.25,
+              "clusters": 4,
+              "draws": 10000
+            },
+            "medianDifference": -102.0,
+            "leaveOneOut": [-319.3333333333333, 976.6666666666666],
+            "higher": 2,
+            "lower": 2
+          },
+          "toolCalls": {
+            "pairs": 4,
+            "difference": {
+              "estimate": -0.75,
+              "low": -1.5,
+              "high": 0.0,
+              "clusters": 4,
+              "draws": 10000
+            },
+            "medianDifference": -0.5,
+            "leaveOneOut": [-1.0, -0.3333333333333333],
+            "higher": 0,
+            "lower": 2
+          }
+        },
+        "domainClusterSensitivity": {
+          "estimate": 0.00796350259471268,
+          "low": 0.0,
+          "high": 0.020526487359234846,
+          "clusters": 4,
+          "draws": 10000,
+          "method": "resample domains; retain task weighting"
+        }
+      }
+    }
+  },
+  "wide": {
+    "manifestSha256": "6dae5b08b4293e88eb4fe02c7eaa4ee80fb26dd8f0686e3138b87078202150a0",
+    "sourceHashes": {
+      "three-stage-control": "6e944db7b6c4ab21e54d78a7ed1373b48c5f2149337eeb97064e0b931a57c2c2",
+      "three-stage-code": "b1a4588a10490c1a25aae5bbf3a2793672b88b0bca0e6312e31a0f9b61143927"
+    },
+    "expectedEpisodes": 124,
+    "presentEpisodes": 124,
+    "audit": {
+      "catalogPairs": 62
+    },
+    "mainCommit": "5706a70d2270b68bced7d3946dede3753bcba099",
+    "runtime": {
+      "node": "v26.13.1",
+      "platform": "darwin",
+      "arch": "arm64",
+      "versions": {
+        "node": "26.13.1",
+        "acorn": "8.19.0",
+        "ada": "4.0.0",
+        "amaro": "1.1.11",
+        "ares": "1.34.9",
+        "brotli": "1.2.1",
+        "cldr": "49.0",
+        "icu": "79.1",
+        "libffi": "3.8.0",
+        "llhttp": "9.4.3",
+        "merve": "1.2.2",
+        "modules": "147",
+        "napi": "10",
+        "nbytes": "0.1.4",
+        "ncrypto": "0.0.1",
+        "nghttp2": "1.71.0",
+        "nghttp3": "",
+        "ngtcp2": "",
+        "openssl": "4.1.0",
+        "simdjson": "5.1.1",
+        "simdutf": "9.3.3",
+        "sqlite": "3.54.1",
+        "tz": "2026e",
+        "undici": "8.12.4",
+        "unicode": "18.0",
+        "uv": "1.53.0",
+        "uvwasi": "0.0.23",
+        "v8": "14.6.202.34-node.40",
+        "zlib": "1.2.12",
+        "zstd": "1.5.7"
+      }
+    },
+    "implementationFilesDiffering": [
+      "src/ax/agent/AxAgent.ts",
+      "src/ax/agent/agent.batch.test.ts",
+      "src/ax/agent/agent.directRespond.test.ts",
+      "src/ax/agent/agent.discoveryRecovery.test.ts",
+      "src/ax/agent/agent.distillerClarification.test.ts",
+      "src/ax/agent/agent.freshObservation.test.ts",
+      "src/ax/agent/agent.observationPreview.test.ts",
+      "src/ax/agent/agent.observations.generic.test.ts",
+      "src/ax/agent/agent.observations.test.ts",
+      "src/ax/agent/agent.sharedSession.test.ts",
+      "src/ax/agent/agent.test.ts",
+      "src/ax/agent/agentInternal/actorLoop.ts",
+      "src/ax/agent/agentInternal/actorLoopTurn.ts",
+      "src/ax/agent/agentInternal/agentInternalTypes.ts",
+      "src/ax/agent/agentInternal/runtimeExecution.ts",
+      "src/ax/agent/agentInternal/runtimeExecutionHelpers.ts",
+      "src/ax/agent/agentInternal/runtimeGlobals.ts",
+      "src/ax/agent/agentInternal/signatureBuilders.ts",
+      "src/ax/agent/agentInternal/turnObservations.ts",
+      "src/ax/agent/agentInternal/validation.ts",
+      "src/ax/agent/contextManager.ts",
+      "src/ax/agent/rlm.ts",
+      "src/ax/agent/rlmPromptsSync.test.ts",
+      "src/ax/agent/runtime.ts",
+      "src/ax/agent/runtimeDiscovery.ts",
+      "src/ax/agent/runtimePrimitives.ts",
+      "src/ax/agent/templates.generated.ts",
+      "src/ax/agent/templates/rlm/distiller.md",
+      "src/ax/agent/templates/rlm/executor.md",
+      "src/ax/agent/toolContracts.test.ts",
+      "src/ax/ai/types.ts",
+      "src/ax/dsp/sig.ts",
+      "src/ax/funcs/jsRuntime.detachedErrors.test.ts",
+      "src/ax/funcs/jsRuntime.integration.test.ts",
+      "src/ax/funcs/jsRuntime.ts",
+      "src/ax/funcs/worker.runtime.ts"
+    ],
+    "providerReportedModels": {
+      "gpt-6-luna": 3994
+    },
+    "providerReportedModelsByArm": {
+      "three-stage-control": {
+        "gpt-6-luna": 2187
+      },
+      "three-stage-code": {
+        "gpt-6-luna": 1807
+      }
+    },
+    "simulatorReportedModelsByArm": {
+      "three-stage-control": {
+        "gpt-6.1-sol": 73
+      },
+      "three-stage-code": {
+        "gpt-6.1-sol": 62
+      }
+    },
+    "suites": {
+      "appworld": {
+        "all": {
+          "tasks": 32,
+          "control": 0.34375,
+          "fixed": 0.59375,
+          "difference": {
+            "estimate": 0.25,
+            "low": 0.09375,
+            "high": 0.4375,
+            "clusters": 32,
+            "draws": 10000
+          },
+          "directions": {
+            "better": 9,
+            "same": 22,
+            "worse": 1
+          }
+        },
+        "usablePairs": {
+          "tasks": 32,
+          "control": 0.34375,
+          "fixed": 0.59375,
+          "difference": {
+            "estimate": 0.25,
+            "low": 0.09375,
+            "high": 0.4375,
+            "clusters": 32,
+            "draws": 10000
+          },
+          "directions": {
+            "better": 9,
+            "same": 22,
+            "worse": 1
+          }
+        },
+        "by": {
+          "split": {
+            "test_normal": {
+              "tasks": 16,
+              "control": 0.25,
+              "fixed": 0.6875,
+              "difference": {
+                "estimate": 0.4375,
+                "low": 0.1875,
+                "high": 0.6875,
+                "clusters": 16,
+                "draws": 10000
+              },
+              "directions": {
+                "better": 7,
+                "same": 9,
+                "worse": 0
+              }
+            },
+            "test_challenge": {
+              "tasks": 16,
+              "control": 0.4375,
+              "fixed": 0.5,
+              "difference": {
+                "estimate": 0.0625,
+                "low": -0.125,
+                "high": 0.25,
+                "clusters": 16,
+                "draws": 10000
+              },
+              "directions": {
+                "better": 2,
+                "same": 13,
+                "worse": 1
+              }
+            }
+          }
+        },
+        "arms": {
+          "three-stage-control": {
+            "episodes": 32,
+            "present": 32,
+            "usableGrades": 32,
+            "fullScores": 11,
+            "episodesWithPreservationFailure": 0,
+            "episodesWithMinefieldHit": 0,
+            "evaluatorFailures": 0,
+            "cleanupFailures": 0,
+            "failures": {
+              "budget": 16
+            },
+            "canonical": {
+              "success": {
+                "n": 32,
+                "mean": 0.34375,
+                "median": 0.0,
+                "p90": 1.0,
+                "sum": 11.0
+              },
+              "goalTotal": {
+                "n": 32,
+                "mean": 6.25,
+                "median": 7.0,
+                "p90": 9.0,
+                "sum": 200.0
+              },
+              "goalFailed": {
+                "n": 32,
+                "mean": 3.96875,
+                "median": 5.0,
+                "p90": 7.900000000000002,
+                "sum": 127.0
+              },
+              "preservationFailed": {
+                "n": 32,
+                "mean": 0.0,
+                "median": 0.0,
+                "p90": 0.0,
+                "sum": 0.0
+              },
+              "preservationTotal": {
+                "n": 32,
+                "mean": 1.25,
+                "median": 1.0,
+                "p90": 2.0,
+                "sum": 40.0
+              }
+            },
+            "counts": {
+              "totalTokens": 8385676,
+              "promptTokens": 22276,
+              "cacheReadTokens": 3070892,
+              "cacheCreationTokens": 4960177,
+              "completionTokens": 332331,
+              "reasoningTokens": 199577,
+              "inputTokens": 8053345,
+              "unknown": 0,
+              "tokenReconciliationErrors": 0,
+              "requests": 1724,
+              "providerMs": 5317921,
+              "promptChars": 37118755,
+              "actionLogLineChars": 11002157,
+              "repeatedActionLogLineChars": 10295245,
+              "actorMs": 5442067,
+              "toolCalls": 1200,
+              "rejectedToolCalls": 0,
+              "errorTurns": 9,
+              "turns": 1462,
+              "turnOutputChars": 788125,
+              "businessResultChars": 2007532,
+              "simulatorRequests": 0,
+              "simulatorTokens": 0,
+              "simulatorUnknown": 0,
+              "episodesWithNoAppCalls": 10,
+              "episodesWithNoToolCalls": 7,
+              "providerWallMs": 5317921,
+              "toolOnlyMs": 19589,
+              "overlappingRequestMs": 0,
+              "openToolIntervals": 0,
+              "otherMs": 104557,
+              "docsCalls": 557,
+              "docsResultChars": 787807,
+              "appApiCalls": 643,
+              "appApiResultChars": 1219725
+            },
+            "stageTotals": {
+              "distiller": {
+                "totalTokens": 148349,
+                "promptTokens": 174,
+                "cacheReadTokens": 111708,
+                "cacheCreationTokens": 25063,
+                "completionTokens": 11404,
+                "reasoningTokens": 8837,
+                "inputTokens": 136945,
+                "unknown": 0,
+                "tokenReconciliationErrors": 0,
+                "requests": 58,
+                "providerMs": 179086,
+                "promptChars": 652220
+              },
+              "executor": {
+                "totalTokens": 7435927,
+                "promptTokens": 4212,
+                "cacheReadTokens": 2904876,
+                "cacheCreationTokens": 4316800,
+                "completionTokens": 210039,
+                "reasoningTokens": 144395,
+                "inputTokens": 7225888,
+                "unknown": 0,
+                "tokenReconciliationErrors": 0,
+                "requests": 1404,
+                "providerMs": 3820996,
+                "promptChars": 33345201,
+                "actionLogLineChars": 11002157,
+                "repeatedActionLogLineChars": 10295245
+              },
+              "executor checkpoint": {
+                "totalTokens": 780093,
+                "promptTokens": 8627,
+                "cacheReadTokens": 54308,
+                "cacheCreationTokens": 607813,
+                "completionTokens": 109345,
+                "reasoningTokens": 45367,
+                "inputTokens": 670748,
+                "unknown": 0,
+                "tokenReconciliationErrors": 0,
+                "requests": 246,
+                "providerMs": 1284763,
+                "promptChars": 3025398
+              },
+              "responder": {
+                "totalTokens": 21307,
+                "promptTokens": 9263,
+                "cacheReadTokens": 0,
+                "cacheCreationTokens": 10501,
+                "completionTokens": 1543,
+                "reasoningTokens": 978,
+                "inputTokens": 19764,
+                "unknown": 0,
+                "tokenReconciliationErrors": 0,
+                "requests": 16,
+                "providerMs": 33076,
+                "promptChars": 95936
+              }
+            },
+            "executorPromptCharacters": {
+              "System": 13662324,
+              "Other user text": 0,
+              "Task": 239810,
+              "Notes": 2011833,
+              "Executor Request": 272770,
+              "Distilled Context Summary": 163230,
+              "Summarized Actor Log": 3395967,
+              "Action Log": 11345115,
+              "Live Runtime State": 319453,
+              "Context Pressure": 148560,
+              "Discovered Tool Docs": 355315,
+              "Guidance Log": 1940
+            }
+          },
+          "three-stage-code": {
+            "episodes": 32,
+            "present": 32,
+            "usableGrades": 32,
+            "fullScores": 19,
+            "episodesWithPreservationFailure": 1,
+            "episodesWithMinefieldHit": 0,
+            "evaluatorFailures": 0,
+            "cleanupFailures": 0,
+            "failures": {
+              "budget": 10
+            },
+            "canonical": {
+              "success": {
+                "n": 32,
+                "mean": 0.59375,
+                "median": 1.0,
+                "p90": 1.0,
+                "sum": 19.0
+              },
+              "goalTotal": {
+                "n": 32,
+                "mean": 6.25,
+                "median": 7.0,
+                "p90": 9.0,
+                "sum": 200.0
+              },
+              "goalFailed": {
+                "n": 32,
+                "mean": 2.09375,
+                "median": 0.0,
+                "p90": 7.0,
+                "sum": 67.0
+              },
+              "preservationFailed": {
+                "n": 32,
+                "mean": 0.03125,
+                "median": 0.0,
+                "p90": 0.0,
+                "sum": 1.0
+              },
+              "preservationTotal": {
+                "n": 32,
+                "mean": 1.25,
+                "median": 1.0,
+                "p90": 2.0,
+                "sum": 40.0
+              }
+            },
+            "counts": {
+              "totalTokens": 10473130,
+              "promptTokens": 112981,
+              "cacheReadTokens": 2464698,
+              "cacheCreationTokens": 7503926,
+              "completionTokens": 391525,
+              "reasoningTokens": 215955,
+              "inputTokens": 10081605,
+              "unknown": 0,
+              "tokenReconciliationErrors": 0,
+              "requests": 1460,
+              "providerMs": 5696231,
+              "promptChars": 44596711,
+              "actionLogLineChars": 18730554,
+              "repeatedActionLogLineChars": 17585600,
+              "actorMs": 5832525,
+              "toolCalls": 1470,
+              "rejectedToolCalls": 0,
+              "errorTurns": 26,
+              "turns": 1025,
+              "turnOutputChars": 1402882,
+              "businessResultChars": 2135309,
+              "simulatorRequests": 0,
+              "simulatorTokens": 0,
+              "simulatorUnknown": 0,
+              "docsCalls": 815,
+              "docsResultChars": 1149596,
+              "appApiCalls": 655,
+              "appApiResultChars": 985713,
+              "episodesWithNoAppCalls": 0,
+              "episodesWithNoToolCalls": 0,
+              "providerWallMs": 5696231,
+              "toolOnlyMs": 26067,
+              "overlappingRequestMs": 0,
+              "openToolIntervals": 0,
+              "otherMs": 110227
+            },
+            "stageTotals": {
+              "distiller": {
+                "totalTokens": 321532,
+                "promptTokens": 351,
+                "cacheReadTokens": 229905,
+                "cacheCreationTokens": 75604,
+                "completionTokens": 15672,
+                "reasoningTokens": 11784,
+                "inputTokens": 305860,
+                "unknown": 0,
+                "tokenReconciliationErrors": 0,
+                "requests": 117,
+                "providerMs": 336124,
+                "promptChars": 1453717
+              },
+              "executor": {
+                "totalTokens": 9158021,
+                "promptTokens": 2724,
+                "cacheReadTokens": 2210980,
+                "cacheCreationTokens": 6771381,
+                "completionTokens": 172936,
+                "reasoningTokens": 104814,
+                "inputTokens": 8985085,
+                "unknown": 0,
+                "tokenReconciliationErrors": 0,
+                "requests": 908,
+                "providerMs": 3005544,
+                "promptChars": 39766193,
+                "actionLogLineChars": 18730554,
+                "repeatedActionLogLineChars": 17585600
+              },
+              "executor checkpoint": {
+                "totalTokens": 973033,
+                "promptTokens": 94192,
+                "cacheReadTokens": 23813,
+                "cacheCreationTokens": 653193,
+                "completionTokens": 201835,
+                "reasoningTokens": 99049,
+                "inputTokens": 771198,
+                "unknown": 0,
+                "tokenReconciliationErrors": 0,
+                "requests": 413,
+                "providerMs": 2317907,
+                "promptChars": 3284648
+              },
+              "responder": {
+                "totalTokens": 20544,
+                "promptTokens": 15714,
+                "cacheReadTokens": 0,
+                "cacheCreationTokens": 3748,
+                "completionTokens": 1082,
+                "reasoningTokens": 308,
+                "inputTokens": 19462,
+                "unknown": 0,
+                "tokenReconciliationErrors": 0,
+                "requests": 22,
+                "providerMs": 36656,
+                "promptChars": 92153
+              }
+            },
+            "executorPromptCharacters": {
+              "System": 10538248,
+              "Other user text": 0,
+              "Task": 170955,
+              "Notes": 1301035,
+              "Executor Request": 184108,
+              "Distilled Context Summary": 102844,
+              "Summarized Actor Log": 4547170,
+              "Action Log": 19106043,
+              "Live Runtime State": 519671,
+              "Context Pressure": 117856,
+              "Discovered Tool Docs": 811750
+            }
+          }
+        },
+        "pairedResources": {
+          "requests": {
+            "pairs": 32,
+            "difference": {
+              "estimate": -8.25,
+              "low": -14.5625,
+              "high": -1.9992187500000114,
+              "clusters": 32,
+              "draws": 10000
+            },
+            "medianDifference": -5.5,
+            "leaveOneOut": [-9.64516129032258, -6.967741935483871],
+            "higher": 7,
+            "lower": 18
+          },
+          "actorMs": {
+            "pairs": 32,
+            "difference": {
+              "estimate": 12201.8125,
+              "low": -14111.78828125,
+              "high": 39616.45156249999,
+              "clusters": 32,
+              "draws": 10000
+            },
+            "medianDifference": -7678.0,
+            "leaveOneOut": [6907.290322580645, 16059.741935483871],
+            "higher": 15,
+            "lower": 17
+          },
+          "totalTokens": {
+            "pairs": 32,
+            "difference": {
+              "estimate": 65232.9375,
+              "low": 14384.621875,
+              "high": 116454.11406249992,
+              "clusters": 32,
+              "draws": 10000
+            },
+            "medianDifference": 40550.0,
+            "leaveOneOut": [56158.967741935485, 71707.29032258065],
+            "higher": 17,
+            "lower": 15
+          },
+          "inputTokens": {
+            "pairs": 32,
+            "difference": {
+              "estimate": 63383.125,
+              "low": 14458.203125,
+              "high": 112880.46796874999,
+              "clusters": 32,
+              "draws": 10000
+            },
+            "medianDifference": 40358.0,
+            "leaveOneOut": [54699.645161290326, 69648.35483870968],
+            "higher": 17,
+            "lower": 15
+          },
+          "completionTokens": {
+            "pairs": 32,
+            "difference": {
+              "estimate": 1849.8125,
+              "low": -335.7242187499999,
+              "high": 4128.108593749999,
+              "clusters": 32,
+              "draws": 10000
+            },
+            "medianDifference": 411.5,
+            "leaveOneOut": [1434.3870967741937, 2125.8709677419356],
+            "higher": 17,
+            "lower": 15
+          },
+          "reasoningTokens": {
+            "pairs": 32,
+            "difference": {
+              "estimate": 511.8125,
+              "low": -756.221875,
+              "high": 1800.4031249999996,
+              "clusters": 32,
+              "draws": 10000
+            },
+            "medianDifference": -485.5,
+            "leaveOneOut": [269.7741935483871, 694.3870967741935],
+            "higher": 15,
+            "lower": 17
+          },
+          "cacheReadTokens": {
+            "pairs": 32,
+            "difference": {
+              "estimate": -18943.5625,
+              "low": -30980.428125,
+              "high": -7562.312500000008,
+              "clusters": 32,
+              "draws": 10000
+            },
+            "medianDifference": -15973.0,
+            "leaveOneOut": [-21067.612903225807, -16263.41935483871],
+            "higher": 9,
+            "lower": 23
+          },
+          "cacheCreationTokens": {
+            "pairs": 32,
+            "difference": {
+              "estimate": 79492.15625,
+              "low": 36816.057031250006,
+              "high": 123275.49453124998,
+              "clusters": 32,
+              "draws": 10000
+            },
+            "medianDifference": 45641.5,
+            "leaveOneOut": [72359.70967741935, 85267.6129032258],
+            "higher": 19,
+            "lower": 13
+          },
+          "toolCalls": {
+            "pairs": 32,
+            "difference": {
+              "estimate": 8.4375,
+              "low": -5.5625,
+              "high": 24.21875,
+              "clusters": 32,
+              "draws": 10000
+            },
+            "medianDifference": -5.0,
+            "leaveOneOut": [4.580645161290323, 10.870967741935484],
+            "higher": 14,
+            "lower": 18
+          },
+          "providerWallMs": {
+            "pairs": 32,
+            "difference": {
+              "estimate": 11822.1875,
+              "low": -14363.58203125,
+              "high": 39097.099218749994,
+              "clusters": 32,
+              "draws": 10000
+            },
+            "medianDifference": -7779.5,
+            "leaveOneOut": [6562.709677419355, 15660.161290322581],
+            "higher": 15,
+            "lower": 17
+          },
+          "toolOnlyMs": {
+            "pairs": 32,
+            "difference": {
+              "estimate": 202.4375,
+              "low": 5.525000000000006,
+              "high": 427.19140624999994,
+              "clusters": 32,
+              "draws": 10000
+            },
+            "medianDifference": 92.0,
+            "leaveOneOut": [131.32258064516128, 237.2258064516129],
+            "higher": 19,
+            "lower": 13
+          },
+          "otherMs": {
+            "pairs": 32,
+            "difference": {
+              "estimate": 177.1875,
+              "low": -83.41484374999999,
+              "high": 452.5820312499997,
+              "clusters": 32,
+              "draws": 10000
+            },
+            "medianDifference": 103.5,
+            "leaveOneOut": [111.19354838709677, 225.32258064516128],
+            "higher": 18,
+            "lower": 14
+          }
+        },
+        "resourceSensitivities": {
+          "sameSuccess": {
+            "requests": {
+              "pairs": 22,
+              "difference": {
+                "estimate": -0.9090909090909091,
+                "low": -6.409090909090909,
+                "high": 5.045454545454546,
+                "clusters": 22,
+                "draws": 10000
+              },
+              "medianDifference": 0.0,
+              "leaveOneOut": [-2.619047619047619, 0.3333333333333333],
+              "higher": 6,
+              "lower": 9
+            },
+            "totalTokens": {
+              "pairs": 22,
+              "difference": {
+                "estimate": 92653.22727272728,
+                "low": 32643.130681818184,
+                "high": 154948.65227272728,
+                "clusters": 22,
+                "draws": 10000
+              },
+              "medianDifference": 87512.5,
+              "leaveOneOut": [80564.04761904762, 103317.28571428571],
+              "higher": 13,
+              "lower": 9
+            },
+            "actorMs": {
+              "pairs": 22,
+              "difference": {
+                "estimate": 38601.90909090909,
+                "low": 6694.510227272728,
+                "high": 71315.74545454544,
+                "clusters": 22,
+                "draws": 10000
+              },
+              "medianDifference": 34400.5,
+              "leaveOneOut": [32043.333333333332, 44168.57142857143],
+              "higher": 13,
+              "lower": 9
+            }
+          },
+          "changedSuccess": {
+            "requests": {
+              "pairs": 10,
+              "difference": {
+                "estimate": -24.4,
+                "low": -33.902499999999996,
+                "high": -14.7,
+                "clusters": 10,
+                "draws": 10000
+              },
+              "medianDifference": -25.0,
+              "leaveOneOut": [-27.555555555555557, -21.77777777777778],
+              "higher": 1,
+              "lower": 9
+            },
+            "totalTokens": {
+              "pairs": 10,
+              "difference": {
+                "estimate": 4908.3,
+                "low": -72266.17499999999,
+                "high": 90734.0,
+                "clusters": 10,
+                "draws": 10000
+              },
+              "medianDifference": -23192.0,
+              "leaveOneOut": [-24153.555555555555, 20506.11111111111],
+              "higher": 4,
+              "lower": 6
+            },
+            "actorMs": {
+              "pairs": 10,
+              "difference": {
+                "estimate": -45878.4,
+                "low": -72037.8175,
+                "high": -20571.200000000008,
+                "clusters": 10,
+                "draws": 10000
+              },
+              "medianDifference": -35682.5,
+              "leaveOneOut": [-51956.88888888889, -39043.333333333336],
+              "higher": 2,
+              "lower": 8
+            }
+          },
+          "neitherBudgetExhausted": {
+            "requests": {
+              "pairs": 13,
+              "difference": {
+                "estimate": -5.076923076923077,
+                "low": -11.923076923076923,
+                "high": 2.076923076923077,
+                "clusters": 13,
+                "draws": 10000
+              },
+              "medianDifference": -6,
+              "leaveOneOut": [-7.416666666666667, -3.25],
+              "higher": 4,
+              "lower": 9
+            },
+            "totalTokens": {
+              "pairs": 13,
+              "difference": {
+                "estimate": 11168.692307692309,
+                "low": -33346.44423076923,
+                "high": 59728.63076923075,
+                "clusters": 13,
+                "draws": 10000
+              },
+              "medianDifference": -20245,
+              "leaveOneOut": [-2225.4166666666665, 23040.416666666668],
+              "higher": 5,
+              "lower": 8
+            },
+            "actorMs": {
+              "pairs": 13,
+              "difference": {
+                "estimate": -8737.23076923077,
+                "low": -35048.032692307694,
+                "high": 19921.994230769225,
+                "clusters": 13,
+                "draws": 10000
+              },
+              "medianDifference": -17633,
+              "leaveOneOut": [-17806.916666666668, -2940.5],
+              "higher": 5,
+              "lower": 8
+            }
+          }
+        }
+      },
+      "toolsandbox": {
+        "all": {
+          "tasks": 30,
+          "control": 0.7323004334444394,
+          "fixed": 0.8166733173950702,
+          "difference": {
+            "estimate": 0.08437288395063082,
+            "low": -0.03953036649898125,
+            "high": 0.21583585301950564,
+            "clusters": 30,
+            "draws": 10000
+          },
+          "directions": {
+            "better": 15,
+            "same": 11,
+            "worse": 4
+          }
+        },
+        "usablePairs": {
+          "tasks": 30,
+          "control": 0.7323004334444394,
+          "fixed": 0.8166733173950702,
+          "difference": {
+            "estimate": 0.08437288395063082,
+            "low": -0.03953036649898125,
+            "high": 0.21583585301950564,
+            "clusters": 30,
+            "draws": 10000
+          },
+          "directions": {
+            "better": 15,
+            "same": 11,
+            "worse": 4
+          }
+        },
+        "by": {
+          "domain": {
+            "location": {
+              "tasks": 1,
+              "control": 1.0,
+              "fixed": 1.0,
+              "difference": {
+                "estimate": 0.0,
+                "low": 0.0,
+                "high": 0.0,
+                "clusters": 1,
+                "draws": 10000
+              },
+              "directions": {
+                "better": 0,
+                "same": 1,
+                "worse": 0
+              }
+            },
+            "contacts": {
+              "tasks": 9,
+              "control": 0.8834495646123653,
+              "fixed": 0.9066061492278895,
+              "difference": {
+                "estimate": 0.023156584615524143,
+                "low": -0.014660621421795621,
+                "high": 0.06034842202018166,
+                "clusters": 9,
+                "draws": 10000
+              },
+              "directions": {
+                "better": 5,
+                "same": 3,
+                "worse": 1
+              }
+            },
+            "time_calendar": {
+              "tasks": 2,
+              "control": 0.0,
+              "fixed": 0.9742125637138473,
+              "difference": {
+                "estimate": 0.9742125637138473,
+                "low": 0.9484251274276947,
+                "high": 1.0,
+                "clusters": 2,
+                "draws": 10000
+              },
+              "directions": {
+                "better": 2,
+                "same": 0,
+                "worse": 0
+              }
+            },
+            "device_settings": {
+              "tasks": 8,
+              "control": 0.7588066444643639,
+              "fixed": 0.8096564953715992,
+              "difference": {
+                "estimate": 0.05084985090723535,
+                "low": 0.012273854317342058,
+                "high": 0.09975660473726401,
+                "clusters": 8,
+                "draws": 10000
+              },
+              "directions": {
+                "better": 6,
+                "same": 0,
+                "worse": 2
+              }
+            },
+            "reminders": {
+              "tasks": 8,
+              "control": 0.7472773027930657,
+              "fixed": 0.6222773027930657,
+              "difference": {
+                "estimate": -0.125,
+                "low": -0.375,
+                "high": 0.0,
+                "clusters": 8,
+                "draws": 10000
+              },
+              "directions": {
+                "better": 0,
+                "same": 7,
+                "worse": 1
+              }
+            },
+            "messaging": {
+              "tasks": 2,
+              "control": 0.48464767188122804,
+              "fixed": 0.968424333028043,
+              "difference": {
+                "estimate": 0.48377666114681495,
+                "low": 0.019740651170472856,
+                "high": 0.947812671123157,
+                "clusters": 2,
+                "draws": 10000
+              },
+              "directions": {
+                "better": 2,
+                "same": 0,
+                "worse": 0
+              }
+            }
+          },
+          "generator": {
+            "insufficient_information_scenarios": {
+              "tasks": 7,
+              "control": 0.6753194696709696,
+              "fixed": 0.5185657855878786,
+              "difference": {
+                "estimate": -0.15675368408309098,
+                "low": -0.44246796979737674,
+                "high": 0.0,
+                "clusters": 7,
+                "draws": 10000
+              },
+              "directions": {
+                "better": 0,
+                "same": 5,
+                "worse": 2
+              }
+            },
+            "multiple_tool_call_scenarios": {
+              "tasks": 6,
+              "control": 0.8950078338040072,
+              "fixed": 0.9129839798917981,
+              "difference": {
+                "estimate": 0.01797614608779095,
+                "low": -0.00924627022710641,
+                "high": 0.054367683862530415,
+                "clusters": 6,
+                "draws": 10000
+              },
+              "directions": {
+                "better": 2,
+                "same": 2,
+                "worse": 2
+              }
+            },
+            "single_tool_call_scenarios": {
+              "tasks": 10,
+              "control": 0.7969954407008011,
+              "fixed": 0.9338666232853984,
+              "difference": {
+                "estimate": 0.1368711825845973,
+                "low": 0.025400977500093565,
+                "high": 0.33596453872420884,
+                "clusters": 10,
+                "draws": 10000
+              },
+              "directions": {
+                "better": 8,
+                "same": 2,
+                "worse": 0
+              }
+            },
+            "multiple_user_turn_scenarios": {
+              "tasks": 7,
+              "control": 0.5573964722577628,
+              "fixed": 0.8648098443617404,
+              "difference": {
+                "estimate": 0.30741337210397757,
+                "low": 0.034211614620135104,
+                "high": 0.604055821729746,
+                "clusters": 7,
+                "draws": 10000
+              },
+              "directions": {
+                "better": 5,
+                "same": 2,
+                "worse": 0
+              }
+            }
+          },
+          "variant": {
+            "base": {
+              "tasks": 10,
+              "control": 0.8571544572751788,
+              "fixed": 0.7687652601584704,
+              "difference": {
+                "estimate": -0.08838919711670847,
+                "low": -0.2993111039959696,
+                "high": 0.029641473058819832,
+                "clusters": 10,
+                "draws": 10000
+              },
+              "directions": {
+                "better": 2,
+                "same": 6,
+                "worse": 2
+              }
+            },
+            "scrambled": {
+              "tasks": 10,
+              "control": 0.7205431474885283,
+              "fixed": 0.9132058028430292,
+              "difference": {
+                "estimate": 0.1926626553545009,
+                "low": -0.011846190615978514,
+                "high": 0.48177113582967024,
+                "clusters": 10,
+                "draws": 10000
+              },
+              "directions": {
+                "better": 5,
+                "same": 4,
+                "worse": 1
+              }
+            },
+            "distractors": {
+              "tasks": 10,
+              "control": 0.619203695569611,
+              "fixed": 0.7680488891837111,
+              "difference": {
+                "estimate": 0.14884519361410006,
+                "low": 0.03312509765254425,
+                "high": 0.3403837807950707,
+                "clusters": 10,
+                "draws": 10000
+              },
+              "directions": {
+                "better": 8,
+                "same": 1,
+                "worse": 1
+              }
+            }
+          }
+        },
+        "arms": {
+          "three-stage-control": {
+            "episodes": 30,
+            "present": 30,
+            "usableGrades": 30,
+            "fullScores": 7,
+            "episodesWithPreservationFailure": 0,
+            "episodesWithMinefieldHit": 2,
+            "evaluatorFailures": 0,
+            "cleanupFailures": 0,
+            "failures": {},
+            "canonical": {
+              "success": {
+                "n": 30,
+                "mean": 0.23333333333333334,
+                "median": 0.0,
+                "p90": 1.0,
+                "sum": 7.0
+              },
+              "similarity": {
+                "n": 30,
+                "mean": 0.7323004334444394,
+                "median": 0.8894734107615272,
+                "p90": 1.0,
+                "sum": 21.96901300333318
+              },
+              "minefieldSimilarity": {
+                "n": 30,
+                "mean": 0.06666666666666667,
+                "median": 0.0,
+                "p90": 0.0,
+                "sum": 2.0
+              },
+              "milestoneSimilarity": {
+                "n": 30,
+                "mean": 0.798967100111106,
+                "median": 0.915385252681389,
+                "p90": 1.0,
+                "sum": 23.96901300333318
+              }
+            },
+            "counts": {
+              "totalTokens": 1157272,
+              "promptTokens": 40181,
+              "cacheReadTokens": 820361,
+              "cacheCreationTokens": 223868,
+              "completionTokens": 72862,
+              "reasoningTokens": 53525,
+              "inputTokens": 1084410,
+              "unknown": 0,
+              "tokenReconciliationErrors": 0,
+              "requests": 463,
+              "providerMs": 1308291,
+              "promptChars": 5151511,
+              "actionLogLineChars": 374769,
+              "repeatedActionLogLineChars": 336039,
+              "actorMs": 1574153,
+              "toolCalls": 72,
+              "rejectedToolCalls": 0,
+              "errorTurns": 1,
+              "turns": 402,
+              "turnOutputChars": 29448,
+              "businessResultChars": 10683,
+              "simulatorRequests": 73,
+              "simulatorTokens": 78718,
+              "simulatorUnknown": 0
+            },
+            "stageTotals": {
+              "distiller": {
+                "totalTokens": 193333,
+                "promptTokens": 240,
+                "cacheReadTokens": 154143,
+                "cacheCreationTokens": 22537,
+                "completionTokens": 16413,
+                "reasoningTokens": 12478,
+                "inputTokens": 176920,
+                "unknown": 0,
+                "tokenReconciliationErrors": 0,
+                "requests": 80,
+                "providerMs": 255199,
+                "promptChars": 833003
+              },
+              "executor": {
+                "totalTokens": 916210,
+                "promptTokens": 966,
+                "cacheReadTokens": 666218,
+                "cacheCreationTokens": 199010,
+                "completionTokens": 50016,
+                "reasoningTokens": 37599,
+                "inputTokens": 866194,
+                "unknown": 0,
+                "tokenReconciliationErrors": 0,
+                "requests": 322,
+                "providerMs": 930830,
+                "promptChars": 4128822,
+                "actionLogLineChars": 374769,
+                "repeatedActionLogLineChars": 336039
+              },
+              "responder": {
+                "totalTokens": 42883,
+                "promptTokens": 35524,
+                "cacheReadTokens": 0,
+                "cacheCreationTokens": 2321,
+                "completionTokens": 5038,
+                "reasoningTokens": 2979,
+                "inputTokens": 37845,
+                "unknown": 0,
+                "tokenReconciliationErrors": 0,
+                "requests": 57,
+                "providerMs": 105839,
+                "promptChars": 173210
+              },
+              "executor checkpoint": {
+                "totalTokens": 4846,
+                "promptTokens": 3451,
+                "cacheReadTokens": 0,
+                "cacheCreationTokens": 0,
+                "completionTokens": 1395,
+                "reasoningTokens": 469,
+                "inputTokens": 3451,
+                "unknown": 0,
+                "tokenReconciliationErrors": 0,
+                "requests": 4,
+                "providerMs": 16423,
+                "promptChars": 16476
+              }
+            },
+            "executorPromptCharacters": {
+              "System": 3133382,
+              "Other user text": 0,
+              "Task": 84733,
+              "Notes": 40894,
+              "Executor Request": 29659,
+              "Distilled Context Summary": 37997,
+              "Summarized Actor Log": 25581,
+              "Action Log": 394764,
+              "Live Runtime State": 32184,
+              "Context Pressure": 30238,
+              "Discovered Tool Docs": 213342
+            }
+          },
+          "three-stage-code": {
+            "episodes": 30,
+            "present": 30,
+            "usableGrades": 30,
+            "fullScores": 8,
+            "episodesWithPreservationFailure": 0,
+            "episodesWithMinefieldHit": 3,
+            "evaluatorFailures": 0,
+            "cleanupFailures": 0,
+            "failures": {},
+            "canonical": {
+              "success": {
+                "n": 30,
+                "mean": 0.26666666666666666,
+                "median": 0.0,
+                "p90": 1.0,
+                "sum": 8.0
+              },
+              "similarity": {
+                "n": 30,
+                "mean": 0.8166733173950702,
+                "median": 0.9423014526099802,
+                "p90": 1.0,
+                "sum": 24.500199521852107
+              },
+              "minefieldSimilarity": {
+                "n": 30,
+                "mean": 0.1,
+                "median": 0.0,
+                "p90": 0.10000000000000142,
+                "sum": 3.0
+              },
+              "milestoneSimilarity": {
+                "n": 30,
+                "mean": 0.9166733173950702,
+                "median": 0.9569015986131855,
+                "p90": 1.0,
+                "sum": 27.500199521852107
+              }
+            },
+            "counts": {
+              "totalTokens": 1011026,
+              "promptTokens": 33659,
+              "cacheReadTokens": 682599,
+              "cacheCreationTokens": 246658,
+              "completionTokens": 48110,
+              "reasoningTokens": 32879,
+              "inputTokens": 962916,
+              "unknown": 0,
+              "tokenReconciliationErrors": 0,
+              "requests": 347,
+              "providerMs": 937574,
+              "promptChars": 4584145,
+              "actionLogLineChars": 439973,
+              "repeatedActionLogLineChars": 373341,
+              "actorMs": 1174601,
+              "toolCalls": 82,
+              "rejectedToolCalls": 0,
+              "errorTurns": 1,
+              "turns": 296,
+              "turnOutputChars": 76590,
+              "businessResultChars": 12085,
+              "simulatorRequests": 62,
+              "simulatorTokens": 65373,
+              "simulatorUnknown": 0
+            },
+            "stageTotals": {
+              "distiller": {
+                "totalTokens": 202272,
+                "promptTokens": 246,
+                "cacheReadTokens": 161374,
+                "cacheCreationTokens": 27712,
+                "completionTokens": 12940,
+                "reasoningTokens": 9730,
+                "inputTokens": 189332,
+                "unknown": 0,
+                "tokenReconciliationErrors": 0,
+                "requests": 82,
+                "providerMs": 242687,
+                "promptChars": 895187
+              },
+              "executor": {
+                "totalTokens": 770355,
+                "promptTokens": 642,
+                "cacheReadTokens": 521225,
+                "cacheCreationTokens": 217921,
+                "completionTokens": 30567,
+                "reasoningTokens": 20934,
+                "inputTokens": 739788,
+                "unknown": 0,
+                "tokenReconciliationErrors": 0,
+                "requests": 214,
+                "providerMs": 591100,
+                "promptChars": 3530140,
+                "actionLogLineChars": 439973,
+                "repeatedActionLogLineChars": 373341
+              },
+              "responder": {
+                "totalTokens": 30911,
+                "promptTokens": 28175,
+                "cacheReadTokens": 0,
+                "cacheCreationTokens": 0,
+                "completionTokens": 2736,
+                "reasoningTokens": 1436,
+                "inputTokens": 28175,
+                "unknown": 0,
+                "tokenReconciliationErrors": 0,
+                "requests": 43,
+                "providerMs": 79208,
+                "promptChars": 130908
+              },
+              "executor checkpoint": {
+                "totalTokens": 7488,
+                "promptTokens": 4596,
+                "cacheReadTokens": 0,
+                "cacheCreationTokens": 1025,
+                "completionTokens": 1867,
+                "reasoningTokens": 779,
+                "inputTokens": 5621,
+                "unknown": 0,
+                "tokenReconciliationErrors": 0,
+                "requests": 8,
+                "providerMs": 24579,
+                "promptChars": 27910
+              }
+            },
+            "executorPromptCharacters": {
+              "System": 2483684,
+              "Other user text": 0,
+              "Task": 61422,
+              "Notes": 27178,
+              "Executor Request": 18450,
+              "Distilled Context Summary": 28126,
+              "Summarized Actor Log": 36876,
+              "Action Log": 453756,
+              "Live Runtime State": 35015,
+              "Context Pressure": 20577,
+              "Discovered Tool Docs": 283621
+            }
+          }
+        },
+        "pairedResources": {
+          "requests": {
+            "pairs": 30,
+            "difference": {
+              "estimate": -3.8666666666666667,
+              "low": -6.3,
+              "high": -1.4333333333333333,
+              "clusters": 30,
+              "draws": 10000
+            },
+            "medianDifference": -3.0,
+            "leaveOneOut": [-4.344827586206897, -3.4482758620689653],
+            "higher": 6,
+            "lower": 21
+          },
+          "actorMs": {
+            "pairs": 30,
+            "difference": {
+              "estimate": -13318.4,
+              "low": -22499.399166666666,
+              "high": -3634.744166666669,
+              "clusters": 30,
+              "draws": 10000
+            },
+            "medianDifference": -10266.5,
+            "leaveOneOut": [-15644.379310344828, -11615.448275862069],
+            "higher": 7,
+            "lower": 23
+          },
+          "totalTokens": {
+            "pairs": 30,
+            "difference": {
+              "estimate": -4874.866666666667,
+              "low": -11791.261666666667,
+              "high": 2364.5841666666656,
+              "clusters": 30,
+              "draws": 10000
+            },
+            "medianDifference": -2887.0,
+            "leaveOneOut": [-6685.586206896552, -3816.448275862069],
+            "higher": 10,
+            "lower": 20
+          },
+          "inputTokens": {
+            "pairs": 30,
+            "difference": {
+              "estimate": -4049.8,
+              "low": -10521.375833333334,
+              "high": 2732.3858333333287,
+              "clusters": 30,
+              "draws": 10000
+            },
+            "medianDifference": -2823.5,
+            "leaveOneOut": [-5728.931034482759, -3047.655172413793],
+            "higher": 10,
+            "lower": 20
+          },
+          "completionTokens": {
+            "pairs": 30,
+            "difference": {
+              "estimate": -825.0666666666667,
+              "low": -1346.2425,
+              "high": -281.9925000000001,
+              "clusters": 30,
+              "draws": 10000
+            },
+            "medianDifference": -555.0,
+            "leaveOneOut": [-956.6551724137931, -712.1724137931035],
+            "higher": 7,
+            "lower": 23
+          },
+          "reasoningTokens": {
+            "pairs": 30,
+            "difference": {
+              "estimate": -688.2,
+              "low": -1107.1433333333334,
+              "high": -262.39500000000004,
+              "clusters": 30,
+              "draws": 10000
+            },
+            "medianDifference": -418.0,
+            "leaveOneOut": [-788.6551724137931, -589.6551724137931],
+            "higher": 6,
+            "lower": 24
+          },
+          "cacheReadTokens": {
+            "pairs": 30,
+            "difference": {
+              "estimate": -4592.066666666667,
+              "low": -9332.337500000001,
+              "high": 96.6316666666662,
+              "clusters": 30,
+              "draws": 10000
+            },
+            "medianDifference": -2918.0,
+            "leaveOneOut": [-5515.482758620689, -3809.137931034483],
+            "higher": 10,
+            "lower": 20
+          },
+          "cacheCreationTokens": {
+            "pairs": 30,
+            "difference": {
+              "estimate": 759.6666666666666,
+              "low": -1143.3583333333331,
+              "high": 2981.4391666666666,
+              "clusters": 30,
+              "draws": 10000
+            },
+            "medianDifference": 463.0,
+            "leaveOneOut": [45.827586206896555, 1080.3793103448277],
+            "higher": 18,
+            "lower": 12
+          },
+          "toolCalls": {
+            "pairs": 30,
+            "difference": {
+              "estimate": 0.3333333333333333,
+              "low": -0.23333333333333334,
+              "high": 0.9333333333333333,
+              "clusters": 30,
+              "draws": 10000
+            },
+            "medianDifference": 0.0,
+            "leaveOneOut": [0.20689655172413793, 0.41379310344827586],
+            "higher": 11,
+            "lower": 8
+          }
+        },
+        "domainClusterSensitivity": {
+          "estimate": 0.08437288395063082,
+          "low": -0.040367206611112594,
+          "high": 0.39075463684631045,
+          "clusters": 6,
+          "draws": 10000,
+          "method": "resample domains; retain task weighting"
+        }
+      }
+    }
+  },
+  "sourcePatchSha256": "aa6d31747e914f833c73960929d4ceee6a092bf60e1c1f70a90ce8fad3b44518"
+}

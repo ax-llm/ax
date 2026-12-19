@@ -137,7 +137,7 @@ func TestStreamHTTPErrorCarriesProviderMessage(t *testing.T) {
 		t.Fatalf("stream error = %#v, want the provider's message and status 400", err)
 	}
 	body, _ := json.Marshal(envelope.RequestBody)
-	if envelope.URL != server.URL+"/v1/chat/completions" || !strings.Contains(string(body), "stream body") || strings.Contains(string(body), "__order") {
+	if envelope.URL != server.URL+"/v1/responses" || !strings.Contains(string(body), "stream body") || strings.Contains(string(body), "__order") {
 		t.Fatalf("stream error keeps url %q and body %v, want the request's", envelope.URL, envelope.RequestBody)
 	}
 	if text := fmt.Sprintf("%#v", err); strings.Contains(text, "sk-stream-secret") {

@@ -7,5 +7,6 @@ repositories {
 }
 
 dependencies {
-  implementation 'io.roastedroot:quickjs4j:0.0.18'
+  implementation 'com.dylibso.chicory:compiler:1.7.5'
+  implementation 'com.dylibso.chicory:wasi:1.7.5'
 }

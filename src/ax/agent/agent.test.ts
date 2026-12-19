@@ -16,7 +16,7 @@ import {
 } from '../dsp/optimizer.js';
 import { AxGEPA } from '../dsp/optimizers/gepa.js';
 import { toFieldType } from '../dsp/prompt.js';
-import type { AxIField, AxSignature } from '../dsp/sig.js';
+import { type AxIField, type AxSignature, f, fn } from '../dsp/sig.js';
 import { s } from '../dsp/template.js';
 import { AxJSRuntime } from '../funcs/jsRuntime.js';
 import { AxMemory } from '../mem/memory.js';
@@ -39,6 +39,7 @@ import {
   AxAgentClarificationError,
   type AxAgentContextEvent,
   type AxAgentState,
+  AxAgentTurnLimitError,
   agent,
 } from './index.js';
 import type { AxCodeRuntime } from './rlm.js';
@@ -46,7 +47,7 @@ import {
   axBuildExecutorDefinition,
   axBuildResponderDefinition,
 } from './rlm.js';
-import { truncateText, validateActorTurnCodePolicy } from './runtime.js';
+import { validateActorTurnCodePolicy } from './runtime.js';
 
 // ----- Helpers -----
 
@@ -796,28 +797,6 @@ describe('AxAgent', () => {
     expect(actorDesc).not.toContain('### Common Anti-Patterns');
   });
 
-  it('should render detailed-only anti-pattern scaffolding when promptLevel is detailed', () => {
-    const a = new AxAgent(
-      {
-        signature: 'query: string -> answer: string',
-      },
-      {
-        ...defaultRlmFields,
-        promptLevel: 'detailed',
-      }
-    );
-
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const actorDesc = getInternal(a)
-      .actorProgram.getSignature()
-      .getDescription() as string;
-
-    // Anti-patterns block removed from prompt; detailed mode no longer adds it
-    expect(actorDesc).not.toContain('### Common Anti-Patterns');
-    expect(actorDesc).toContain('Executor Request & Distilled Context');
-    expect(actorDesc).not.toContain('Exploration & Turn Discipline');
-  });
-
   it('should describe guidanceLog and actionLog trust boundaries in field descriptions', () => {
     const a = new AxAgent(
       {
@@ -1554,6 +1533,7 @@ describe('AxAgent.test()', () => {
           name: 'uppercase',
           namespace: 'tools',
           description: 'Uppercase a string',
+          resultPolicy: 'data',
           parameters: {
             type: 'object',
             properties: {
@@ -1657,15 +1637,17 @@ describe('AxAgent.test()', () => {
   it('exposes inspectRuntime when enabled by context policy', async () => {
     const testAgent = agent('query:string -> answer:string', {
       contextFields: [],
-      runtime: new AxJSRuntime(),
+      runtime: new AxJSRuntime({ timeout: 3000 }),
       contextPolicy: {
         preset: 'adaptive',
       },
     });
 
     await expect(
-      testAgent.test('console.log(typeof inspectRuntime)')
-    ).resolves.toBe('function');
+      testAgent.test(
+        'globalThis.savedTotal = 42; console.log(await inspectRuntime())'
+      )
+    ).resolves.toContain('savedTotal: number = 42');
   });
 
   it('rejects non-context field values passed to test()', async () => {
@@ -1713,6 +1695,17 @@ describe('AxAgent.test()', () => {
       },
     });
 
+    // test() runs a single fresh turn. Preload the exact callable docs to test
+    // dispatch; otherwise the first call correctly pauses for discovery.
+    testAgent.setState({
+      version: 1,
+      discoveryPromptState: {
+        modules: [],
+        functions: [
+          { qualifiedName: 'tools.uppercase', text: 'Uppercase a string' },
+        ],
+      },
+    } as AxAgentState);
     await testAgent.test('console.log(await tools.uppercase({ value: "hi" }))');
 
     expect(calls).toEqual([
@@ -2610,163 +2603,49 @@ describe('Actor/Responder execution loop', () => {
     expect(result.answer).toBe('done');
   });
 
-  it('should enforce maxTurns limit', async () => {
-    let actorCallCount = 0;
-
-    const testMockAI = new AxMockAIService({
-      features: { functions: false, streaming: false },
-      chatResponse: async (req) => {
-        const systemPrompt = String(req.chatPrompt[0]?.content ?? '');
-
-        if (systemPrompt.includes('You (`distiller`)')) {
+  it.each(['forward', 'streamingForward'] as const)(
+    'reports exhausted executor turns without synthesis in %s',
+    async (method) => {
+      let executorCalls = 0;
+      let responderCalls = 0;
+      const service = new AxMockAIService({
+        features: { functions: false, streaming: false },
+        chatResponse: async (req) => {
+          const system = String(req.chatPrompt[0]?.content ?? '');
+          let content = 'Javascript Code: final("start", {})';
+          if (system.includes('You (`executor`)')) {
+            executorCalls++;
+            content = 'Javascript Code: console.log("still working")';
+          } else if (system.includes('Answer Synthesis Agent')) {
+            responderCalls++;
+            content = 'Answer: true';
+          }
           return {
-            results: [
-              {
-                index: 0,
-                content: 'Javascript Code: final("unused", {})',
-                finishReason: 'stop',
-              },
-            ],
+            results: [{ index: 0, content, finishReason: 'stop' }],
             modelUsage: makeModelUsage(),
           };
+        },
+      });
+      const program = agent('query:string -> answer:boolean', { maxTurns: 3 });
+      const run = async () => {
+        if (method === 'forward')
+          return program.forward(service, { query: 'start' });
+        for await (const _ of program.streamingForward(service, {
+          query: 'start',
+        })) {
+          throw new Error('Unexpected response before completion');
         }
-
-        if (systemPrompt.includes('You (`executor`)')) {
-          actorCallCount++;
-          // Never return final() — always return code
-          return {
-            results: [
-              {
-                index: 0,
-                content: `Javascript Code: var step${actorCallCount} = ${actorCallCount}`,
-                finishReason: 'stop',
-              },
-            ],
-            modelUsage: makeModelUsage(),
-          };
-        }
-
-        if (systemPrompt.includes('Answer Synthesis Agent')) {
-          return {
-            results: [
-              {
-                index: 0,
-                content: 'Answer: forced answer after max turns',
-                finishReason: 'stop',
-              },
-            ],
-            modelUsage: makeModelUsage(),
-          };
-        }
-
-        return {
-          results: [{ index: 0, content: 'fallback', finishReason: 'stop' }],
-          modelUsage: makeModelUsage(),
-        };
-      },
-    });
-
-    const runtime: AxCodeRuntime = {
-      getUsageInstructions: () => '',
-      createSession() {
-        return {
-          execute: async () => 'ok',
-          patchGlobals: async () => {},
-          close: () => {},
-        };
-      },
-    };
-
-    const testAgent = agent('context:string, query:string -> answer:string', {
-      ai: testMockAI,
-      contextFields: ['context'],
-      runtime,
-      maxTurns: 3,
-    });
-
-    const result = await testAgent.forward(testMockAI, {
-      context: 'unused',
-      query: 'unused',
-    });
-
-    expect(actorCallCount).toBe(3);
-    expect(result.answer).toBe('forced answer after max turns');
-  });
-
-  it('should send fallback contextData payload when no final()/askClarification() is called', async () => {
-    let responderPrompt = '';
-
-    const testMockAI = new AxMockAIService({
-      features: { functions: false, streaming: false },
-      chatResponse: async (req) => {
-        const systemPrompt = String(req.chatPrompt[0]?.content ?? '');
-
-        if (systemPrompt.includes('You (`executor`)')) {
-          return {
-            results: [
-              {
-                index: 0,
-                content: 'Javascript Code: var step = 1; step',
-                finishReason: 'stop',
-              },
-            ],
-            modelUsage: makeModelUsage(),
-          };
-        }
-
-        if (systemPrompt.includes('Answer Synthesis Agent')) {
-          responderPrompt = String(req.chatPrompt[1]?.content ?? '');
-          return {
-            results: [
-              {
-                index: 0,
-                content: 'Answer: fallback path',
-                finishReason: 'stop',
-              },
-            ],
-            modelUsage: makeModelUsage(),
-          };
-        }
-
-        return {
-          results: [{ index: 0, content: 'fallback', finishReason: 'stop' }],
-          modelUsage: makeModelUsage(),
-        };
-      },
-    });
-
-    const runtime: AxCodeRuntime = {
-      getUsageInstructions: () => '',
-      createSession() {
-        return {
-          execute: async () => 'executed-step',
-          patchGlobals: async () => {},
-          close: () => {},
-        };
-      },
-    };
-
-    const testAgent = agent('context:string, query:string -> answer:string', {
-      ai: testMockAI,
-      contextFields: ['context'],
-      runtime,
-      maxTurns: 1,
-    });
-
-    await testAgent.forward(testMockAI, {
-      context: 'unused',
-      query: 'unused',
-    });
-
-    expect(responderPrompt).toContain('Context Data:');
-    expect(responderPrompt).toContain('"task"');
-    expect(responderPrompt).toContain('Action 1:');
-    expect(responderPrompt).toContain('Evidence summary');
-    expect(responderPrompt).not.toContain('```javascript');
-    expect(responderPrompt).not.toContain('Action Log:');
-    expect(responderPrompt).not.toContain('"type": "final"');
-    expect(responderPrompt).not.toContain('"args":');
-  });
+      };
+      await expect(run()).rejects.toMatchObject({
+        name: 'AxAgentTurnLimitError',
+        stage: 'executor',
+        maxTurns: 3,
+      });
+      expect(executorCalls).toBe(3);
+      expect(responderCalls).toBe(0);
+      expect(program.getState()?.actionLogEntries.at(-1)?.turn).toBe(3);
+    }
+  );
 
   it('should accumulate actionLog across turns', async () => {
     let lastResponderPayload = '';
@@ -2970,7 +2849,7 @@ describe('Actor/Responder execution loop', () => {
     });
 
     expect(result.answer).toBe('done');
-    expect(secondActorPrompt).toContain(truncateText(longOutput, 20));
+    expect(secondActorPrompt).toContain(`${longOutput.slice(0, 17)}...`);
     expect(secondActorPrompt).not.toContain(longOutput);
   });
 
@@ -3017,7 +2896,7 @@ describe('Actor/Responder execution loop', () => {
               results: [
                 {
                   index: 0,
-                  content: 'Javascript Code: var y = 99; y',
+                  content: 'Javascript Code: triggerError()',
                   finishReason: 'stop',
                 },
               ],
@@ -3068,7 +2947,7 @@ describe('Actor/Responder execution loop', () => {
               );
               return 'done';
             }
-            if (code.includes('triggerError')) {
+            if (code.includes('triggerError') && actorCallCount === 1) {
               throw new Error('Execution timed out');
             }
             return '99';
@@ -3108,7 +2987,7 @@ describe('Actor/Responder execution loop', () => {
       '[TOMBSTONE]: Resolved Error: Execution timed out in turn 2.'
     );
     // The successful turn 2 should still be present
-    expect(thirdActorPrompt).toContain('var y = 99');
+    expect(thirdActorPrompt).toContain('triggerError()');
     expect(events).toContainEqual({
       kind: 'tombstone_created',
       stage: 'executor',
@@ -3148,8 +3027,7 @@ describe('Actor/Responder execution loop', () => {
               results: [
                 {
                   index: 0,
-                  content:
-                    'Javascript Code: const recovered = 7; console.log(recovered)',
+                  content: 'Javascript Code: triggerError()',
                   finishReason: 'stop',
                 },
               ],
@@ -3193,7 +3071,7 @@ describe('Actor/Responder execution loop', () => {
               );
               return 'done';
             }
-            if (code.includes('triggerError')) {
+            if (code.includes('triggerError') && actorCallCount === 1) {
               throw new Error('Execution timed out');
             }
             return '7';
@@ -3229,10 +3107,10 @@ describe('Actor/Responder execution loop', () => {
     expect(thirdActorPrompt).toContain(
       '[TOMBSTONE]: Resolved Error: Execution timed out in turn 2.'
     );
-    expect(thirdActorPrompt).toContain('const recovered = 7');
+    expect(thirdActorPrompt).toContain('triggerError()');
   });
 
-  it('should tombstone a resolved runtime ReferenceError from the default runtime', async () => {
+  it('keeps a runtime ReferenceError visible after an unrelated success', async () => {
     const executorPrompts: string[] = [];
     const events: AxAgentContextEvent[] = [];
     const executorTurns = [
@@ -3280,19 +3158,11 @@ describe('Actor/Responder execution loop', () => {
     expect(executorPrompts[1]).toContain(
       'ReferenceError: brokenHelper is not defined'
     );
-    // ...and once a later turn succeeds, the error turn is tombstoned.
-    const tombstone =
-      '[TOMBSTONE]: Resolved ReferenceError: brokenHelper is not defined in turn 2.';
-    expect(executorPrompts[2]).toContain(tombstone);
-    expect(executorPrompts[2]).not.toContain('Source:');
-    expect(events).toContainEqual({
-      kind: 'tombstone_created',
-      stage: 'executor',
-      turn: 1,
-      resolvedByTurn: 2,
-      source: 'deterministic',
-      summaryChars: tombstone.length,
-    });
+    expect(executorPrompts[2]).toContain(
+      'ReferenceError: brokenHelper is not defined'
+    );
+    expect(executorPrompts[2]).not.toContain('[TOMBSTONE]');
+    expect(events.some((e) => e.kind === 'tombstone_created')).toBe(false);
   });
 
   it('should forward request-level options into tombstone summarizer calls', async () => {
@@ -4315,7 +4185,7 @@ describe('Actor/Responder execution loop', () => {
     );
   });
 
-  it('should append discovery summaries without clobbering other successful turn output', async () => {
+  it('should record discovery summaries and stop before subsequent output', async () => {
     const actorActionLogs: string[] = [];
     let actorTurn = 0;
 
@@ -4395,12 +4265,12 @@ describe('Actor/Responder execution loop', () => {
       type: 'final',
       args: ['generate output', { data: 'done' }],
     });
-    expect(actorState.actionLog).toContain('plain evidence');
+    expect(actorState.actionLog).not.toContain('plain evidence');
     expect(actorState.actionLog).toContain(
       'Discovery docs now available for modules: db, kb'
     );
     expect(actorState.actionLog).not.toContain('### Module `db`');
-    expect(actorActionLogs[1]).toContain('plain evidence');
+    expect(actorActionLogs[1]).not.toContain('plain evidence');
     expect(actorActionLogs[1]).toContain(
       'Discovery docs now available for modules: db, kb'
     );
@@ -5153,8 +5023,12 @@ describe('Actor/Responder execution loop', () => {
               return 'done';
             }
             if (code.includes('await db.search(')) {
+              const db = globals?.db as {
+                search: (args: { query: string }) => Promise<unknown>;
+              };
+              const rows = await db.search({ query: 'widgets' });
               hasRows = true;
-              return '[{"id":1}]';
+              return JSON.stringify(rows);
             }
             return 'ok';
           },
@@ -5178,6 +5052,14 @@ describe('Actor/Responder execution loop', () => {
       ai: testMockAI,
       contextFields: ['context'],
       runtime,
+      functions: [
+        fn('search')
+          .namespace('db')
+          .description('Search for widgets')
+          .arg('query', f.string())
+          .handler(() => [{ id: 1 }])
+          .build(),
+      ],
       maxTurns: 2,
       contextPolicy: {
         preset: 'adaptive',
@@ -6377,7 +6259,9 @@ describe('Functions as runtime globals', () => {
       maxTurns: 1,
     });
 
-    await testAgent.forward(testMockAI, { query: 'test' });
+    await expect(
+      testAgent.forward(testMockAI, { query: 'test' })
+    ).rejects.toBeInstanceOf(AxAgentTurnLimitError);
 
     expect(functionCalled).toBe(true);
     expect(functionArg).toBe('test');
@@ -6626,6 +6510,10 @@ describe('final()/askClarification() as runtime globals', () => {
         return {
           execute: async (code: string) => {
             if (code.startsWith(AX_HOST_SNIPPET_MARKER)) return 'host-snippet';
+            if (code.includes('final("recovered')) {
+              (globals!.final as (...args: unknown[]) => void)('recovered', {});
+              return 'done';
+            }
             (globals!.final as (...args: unknown[]) => void)();
             return 'unreachable';
           },
@@ -6717,6 +6605,10 @@ describe('final()/askClarification() as runtime globals', () => {
         return {
           execute: async (code: string) => {
             if (code.startsWith(AX_HOST_SNIPPET_MARKER)) return 'host-snippet';
+            if (code.includes('final("recovered')) {
+              (globals!.final as (...args: unknown[]) => void)('recovered', {});
+              return 'done';
+            }
             (globals!.askClarification as (...args: unknown[]) => void)();
             return 'unreachable';
           },
@@ -7494,85 +7386,32 @@ describe('final()/askClarification() as runtime globals', () => {
     );
   });
 
-  it('should send responder a compact evidence summary when actor exits without final', async () => {
-    let responderPrompt = '';
-
-    const testMockAI = new AxMockAIService({
+  it('allows explicit final on the last permitted executor turn', async () => {
+    const service = new AxMockAIService({
       features: { functions: false, streaming: false },
-      chatResponse: async (req) => {
-        const systemPrompt = String(req.chatPrompt[0]?.content ?? '');
-        const userPrompt = String(req.chatPrompt[1]?.content ?? '');
-
-        if (systemPrompt.includes('You (`executor`)')) {
-          return {
-            results: [
-              {
-                index: 0,
-                content:
-                  'Javascript Code: const answer = 42; console.log(answer)',
-                finishReason: 'stop',
-              },
-            ],
-            modelUsage: makeModelUsage(),
-          };
-        }
-
-        if (systemPrompt.includes('Answer Synthesis Agent')) {
-          responderPrompt = userPrompt;
-          return {
-            results: [
-              {
-                index: 0,
-                content: 'Answer: summarized fallback',
-                finishReason: 'stop',
-              },
-            ],
-            modelUsage: makeModelUsage(),
-          };
-        }
-
-        return {
-          results: [{ index: 0, content: 'fallback', finishReason: 'stop' }],
-          modelUsage: makeModelUsage(),
-        };
-      },
-    });
-
-    const runtime: AxCodeRuntime = {
-      getUsageInstructions: () => '',
-      createSession() {
-        return {
-          execute: async (code: string) => {
-            if (code.startsWith(AX_HOST_SNIPPET_MARKER)) return 'host-snippet';
-            if (code.includes('const answer = 42')) {
-              return '42';
-            }
-            return 'ok';
+      chatResponse: async (req) => ({
+        results: [
+          {
+            index: 0,
+            content: String(req.chatPrompt[0]?.content).includes(
+              'Answer Synthesis Agent'
+            )
+              ? 'Answer: done'
+              : 'Javascript Code: await final("finish", {value:42})',
+            finishReason: 'stop',
           },
-          patchGlobals: async () => {},
-          close: () => {},
-        };
-      },
-    };
-
-    const testAgent = agent('query:string -> answer:string', {
-      ai: testMockAI,
-      contextFields: [],
-      runtime,
-      maxTurns: 1,
-      contextPolicy: { preset: 'adaptive' },
+        ],
+        modelUsage: makeModelUsage(),
+      }),
     });
-
-    const result = await testAgent.forward(testMockAI, { query: 'test' });
-
-    expect(result.answer).toBe('summarized fallback');
-    expect(responderPrompt).toContain('Evidence summary');
-    expect(responderPrompt).not.toContain('```javascript');
-    expect(responderPrompt).not.toContain('const answer = 42');
+    const program = agent('query:string -> answer:string', { maxTurns: 1 });
+    await expect(program.forward(service, { query: 'test' })).resolves.toEqual({
+      answer: 'done',
+    });
   });
 });
 
-describe('incremental console-turn policy', () => {
+describe('actor code policy', () => {
   const runtimeWithConsoleMode: AxCodeRuntime = {
     getUsageInstructions: () =>
       '- Use `console.log(...)` output is captured as the execution result so use it to inspect intermediate values between steps instead of `return`.',
@@ -7636,28 +7475,25 @@ describe('incremental console-turn policy', () => {
     );
   });
 
-  it('should auto-split discovery calls mixed with non-discovery code and still enforce console.log', () => {
+  it('should allow discovery to pause before non-discovery code without console.log', () => {
     const result = validateActorTurnCodePolicy(
       "await discover(['tasks']); const unrelated = 1"
     );
-    // Discovery is extracted for auto-split pre-execution
-    expect(result?.autoSplitDiscoveryCode).toContain('discover');
-    // But the remaining code has no console.log and no final, so it's still a violation
-    expect(result?.violation).toContain('console.log');
+    expect(result).toBeUndefined();
   });
 
-  it('should explain how to handle bare function calls without console.log', () => {
+  it('should allow bare function calls without requiring duplicate console output', () => {
     const result = validateActorTurnCodePolicy(
       'await utils.runCommand({ command: "ls /" })'
     );
 
-    expect(result?.violation).toContain('capture its return value first');
-    expect(result?.violation).toContain('const result = await tool.call(args)');
-    expect(result?.violation).toContain('console.log(result)');
-    expect(result?.violation).toContain('await final("...", { result })');
+    expect(result).toBeUndefined();
+    expect(
+      validateActorTurnCodePolicy('const result = await utils.read({})')
+    ).toBeUndefined();
   });
 
-  it('should auto-split discovery calls mixed with substantive code and final', () => {
+  it('should leave mixed discovery in runtime order instead of hoisting it', () => {
     const mixedCode = `
       await discover(['tasks', 'email', 'tasks.create', 'email.draft']);
       const poem = await llmQuery([{ query: 'Write a poem', context: {} }]);
@@ -7665,21 +7501,14 @@ describe('incremental console-turn policy', () => {
       final(poem);
     `;
     const result = validateActorTurnCodePolicy(mixedCode);
-    // Since this contains final(), the discovery portion before final is
-    // checked. Auto-split extracts the discovery statements.
-    expect(result?.autoSplitDiscoveryCode).toContain('discover');
-    expect(result?.violation).toBeUndefined();
+    expect(result).toBeUndefined();
   });
 
-  it('should preserve original string arguments in auto-split discovery code', () => {
+  it('should not extract and replay discovery code', () => {
     const result = validateActorTurnCodePolicy(
       "await discover(['tasks', 'contact']); console.log('done')"
     );
-    // Auto-split should return the original code with string args intact
-    expect(result?.autoSplitDiscoveryCode).toBe(
-      "await discover(['tasks', 'contact'])"
-    );
-    expect(result?.violation).toBeUndefined();
+    expect(result).toBeUndefined();
   });
 
   it('should allow multiple console.log calls in a non-final turn', () => {
@@ -7760,7 +7589,7 @@ const snippets = await kb.findSnippets({ topic: 'severity' });
 console.log('Snippets:', snippets);
 console.log('Keys:', Object.keys(globalThis));`;
     const result = validateActorTurnCodePolicy(code);
-    // Discovery auto-split may be present, but no violation
+    // Runtime discovery stops the block before either log executes.
     expect(result?.violation).toBeUndefined();
   });
 
@@ -7914,7 +7743,7 @@ console.log('Keys:', Object.keys(globalThis));`;
     ).toBeUndefined();
   });
 
-  it('should reject non-final turns without console.log and retry next turn', async () => {
+  it('should execute non-final turns without requiring console.log', async () => {
     let actorCallCount = 0;
     let secondTurnUserPrompt = '';
     const executedCode: string[] = [];
@@ -7955,115 +7784,13 @@ console.log('Keys:', Object.keys(globalThis));`;
         }
 
         return {
-          results: [{ index: 0, content: 'fallback', finishReason: 'stop' }],
-          modelUsage: makeModelUsage(),
-        };
-      },
-    });
-
-    const runtime: AxCodeRuntime = {
-      ...runtimeWithConsoleMode,
-      createSession(globals) {
-        return {
-          execute: async (code: string) => {
-            if (code.startsWith(AX_HOST_SNIPPET_MARKER)) return 'host-snippet';
-            executedCode.push(code);
-            if (globals?.final && code.includes('final(')) {
-              (globals.final as (...args: unknown[]) => void)(
-                'generate output',
-                { data: 'done' }
-              );
-            }
-            return 'ok';
-          },
-          // REPL-faithful: merge (phase-2 rebinding) + honor staged input merges.
-          patchGlobals: async (patch: Record<string, unknown>) => {
-            const { [AX_INPUTS_PATCH_GLOBAL]: staged, ...rest } = patch;
-            Object.assign(globals ?? {}, rest);
-            if (globals && staged && typeof staged === 'object') {
-              globals.inputs = Object.assign(
-                (globals.inputs as Record<string, unknown>) ?? {},
-                staged
-              );
-            }
-          },
-          close: () => {},
-        };
-      },
-    };
-
-    const testAgent = agent('query:string -> answer:string', {
-      ai: testMockAI,
-      contextFields: [],
-      runtime,
-      maxTurns: 3,
-      contextPolicy: { preset: 'full' },
-    });
-
-    const result = await testAgent.forward(testMockAI, { query: 'test' });
-
-    expect(result.answer).toBe('done');
-    expect(actorCallCount).toBe(2);
-    expect(getActorAuthoredCodes(executedCode)).toHaveLength(1);
-    expect(getActorAuthoredCodes(executedCode)[0]).toContain(
-      'final("done", {})'
-    );
-    expect(secondTurnUserPrompt).toContain(
-      '[POLICY] Non-final turns must include at least one console.log(...)'
-    );
-    expect(secondTurnUserPrompt).toContain(
-      'Your previous Javascript Code value did not satisfy the executable-code turn contract.'
-    );
-  });
-
-  it('should recover with trusted guidance after plain task/evidence actor output', async () => {
-    let actorCallCount = 0;
-    let secondTurnUserPrompt = '';
-    const executedCode: string[] = [];
-
-    const testMockAI = new AxMockAIService({
-      features: { functions: false, streaming: false },
-      chatResponse: async (req) => {
-        const systemPrompt = String(req.chatPrompt[0]?.content ?? '');
-        const userPrompt = String(req.chatPrompt[1]?.content ?? '');
-
-        if (systemPrompt.includes('You (`executor`)')) {
-          actorCallCount++;
-          if (actorCallCount === 2) {
-            secondTurnUserPrompt = userPrompt;
-          }
-          return {
-            results: [
-              {
-                index: 0,
-                content:
-                  actorCallCount === 1
-                    ? [
-                        'Javascript Code: task: Analyze the mounted PDF',
-                        'evidence: {"filePath":"/Users/vr/Downloads/lifelong.pdf"}',
-                      ].join('\n')
-                    : [
-                        'Javascript Code: await final("Analyze the mounted PDF",',
-                        '{ filePath: "/Users/vr/Downloads/lifelong.pdf" })',
-                      ].join(' '),
-                finishReason: 'stop',
-              },
-            ],
-            modelUsage: makeModelUsage(),
-          };
-        }
-
-        if (systemPrompt.includes('Answer Synthesis Agent')) {
-          return {
-            results: [
-              { index: 0, content: 'Answer: done', finishReason: 'stop' },
-            ],
-            modelUsage: makeModelUsage(),
-          };
-        }
-
-        return {
-          results: [{ index: 0, content: 'fallback', finishReason: 'stop' }],
+          results: [
+            {
+              index: 0,
+              content: 'Javascript Code: final("test", {})',
+              finishReason: 'stop',
+            },
+          ],
           modelUsage: makeModelUsage(),
         };
       },
@@ -8113,13 +7840,125 @@ console.log('Keys:', Object.keys(globalThis));`;
     expect(result.answer).toBe('done');
     expect(actorCallCount).toBe(2);
     expect(getActorAuthoredCodes(executedCode)).toEqual([
+      'final("test", {})',
+      'var x = 42; x',
+      'final("done", {})',
+    ]);
+    expect(secondTurnUserPrompt).toContain('var x = 42; x');
+    expect(secondTurnUserPrompt).not.toContain('[POLICY]');
+  });
+
+  it('should recover with trusted guidance after plain task/evidence actor output', async () => {
+    let actorCallCount = 0;
+    let secondTurnUserPrompt = '';
+    const executedCode: string[] = [];
+
+    const testMockAI = new AxMockAIService({
+      features: { functions: false, streaming: false },
+      chatResponse: async (req) => {
+        const systemPrompt = String(req.chatPrompt[0]?.content ?? '');
+        const userPrompt = String(req.chatPrompt[1]?.content ?? '');
+
+        if (systemPrompt.includes('You (`executor`)')) {
+          actorCallCount++;
+          if (actorCallCount === 2) {
+            secondTurnUserPrompt = userPrompt;
+          }
+          return {
+            results: [
+              {
+                index: 0,
+                content:
+                  actorCallCount === 1
+                    ? [
+                        'Javascript Code: task: Analyze the mounted PDF',
+                        'evidence: {"filePath":"/Users/vr/Downloads/lifelong.pdf"}',
+                      ].join('\n')
+                    : [
+                        'Javascript Code: await final("Analyze the mounted PDF",',
+                        '{ filePath: "/Users/vr/Downloads/lifelong.pdf" })',
+                      ].join(' '),
+                finishReason: 'stop',
+              },
+            ],
+            modelUsage: makeModelUsage(),
+          };
+        }
+
+        if (systemPrompt.includes('Answer Synthesis Agent')) {
+          return {
+            results: [
+              { index: 0, content: 'Answer: done', finishReason: 'stop' },
+            ],
+            modelUsage: makeModelUsage(),
+          };
+        }
+
+        return {
+          results: [
+            {
+              index: 0,
+              content: 'Javascript Code: final("test", {})',
+              finishReason: 'stop',
+            },
+          ],
+          modelUsage: makeModelUsage(),
+        };
+      },
+    });
+
+    const runtime: AxCodeRuntime = {
+      ...runtimeWithConsoleMode,
+      createSession(globals) {
+        return {
+          execute: async (code: string) => {
+            if (code.startsWith(AX_HOST_SNIPPET_MARKER)) return 'host-snippet';
+            executedCode.push(code);
+            if (globals?.final && code.includes('final(')) {
+              (globals.final as (...args: unknown[]) => void)(
+                'generate output',
+                { data: 'done' }
+              );
+            }
+            return 'ok';
+          },
+          // REPL-faithful: merge (phase-2 rebinding) + honor staged input merges.
+          patchGlobals: async (patch: Record<string, unknown>) => {
+            const { [AX_INPUTS_PATCH_GLOBAL]: staged, ...rest } = patch;
+            Object.assign(globals ?? {}, rest);
+            if (globals && staged && typeof staged === 'object') {
+              globals.inputs = Object.assign(
+                (globals.inputs as Record<string, unknown>) ?? {},
+                staged
+              );
+            }
+          },
+          close: () => {},
+        };
+      },
+    };
+
+    const testAgent = agent('query:string -> answer:string', {
+      ai: testMockAI,
+      contextFields: [],
+      runtime,
+      maxTurns: 3,
+      contextPolicy: { preset: 'full' },
+    });
+
+    const result = await testAgent.forward(testMockAI, { query: 'test' });
+
+    expect(result.answer).toBe('done');
+    expect(actorCallCount).toBe(2);
+    expect(getActorAuthoredCodes(executedCode)).toEqual([
+      'final("test", {})',
       [
         'await final("Analyze the mounted PDF",',
         '{ filePath: "/Users/vr/Downloads/lifelong.pdf" })',
       ].join(' '),
     ]);
     expect(secondTurnUserPrompt).toContain(
-      '[POLICY] Non-final turns must include at least one console.log(...)'
+      '[POLICY] Javascript Code must contain runnable JavaScript, not plain task:/evidence: fields.'
     );
     expect(secondTurnUserPrompt).toContain(
       'Do not emit plain task:/evidence: labels or prose as the Javascript Code value.'
@@ -8627,7 +8466,13 @@ console.log('Keys:', Object.keys(globalThis));`;
         }
 
         return {
-          results: [{ index: 0, content: 'fallback', finishReason: 'stop' }],
+          results: [
+            {
+              index: 0,
+              content: 'Javascript Code: final("test", {})',
+              finishReason: 'stop',
+            },
+          ],
           modelUsage: makeModelUsage(),
         };
       },
@@ -8677,8 +8522,8 @@ console.log('Keys:', Object.keys(globalThis));`;
     expect(result.answer).toBe('done');
     // Code executes in turn 1 — no policy violation
     expect(actorCallCount).toBe(1);
-    expect(getActorAuthoredCodes(executedCode)).toHaveLength(1);
-    expect(getActorAuthoredCodes(executedCode)[0]).toContain(
+    expect(getActorAuthoredCodes(executedCode)).toHaveLength(2);
+    expect(getActorAuthoredCodes(executedCode)[1]).toContain(
       'final("done", {})'
     );
   });
@@ -8719,7 +8564,13 @@ console.log('Keys:', Object.keys(globalThis));`;
         }
 
         return {
-          results: [{ index: 0, content: 'fallback', finishReason: 'stop' }],
+          results: [
+            {
+              index: 0,
+              content: 'Javascript Code: final("test", {})',
+              finishReason: 'stop',
+            },
+          ],
           modelUsage: makeModelUsage(),
         };
       },
@@ -8769,7 +8620,7 @@ console.log('Keys:', Object.keys(globalThis));`;
     expect(result.answer).toBe('done');
     // Both turns execute — no policy violation for code after console.log
     expect(actorCallCount).toBe(2);
-    expect(getActorAuthoredCodes(executedCode)).toHaveLength(2);
+    expect(getActorAuthoredCodes(executedCode)).toHaveLength(3);
   });
 });
 
@@ -8962,9 +8813,13 @@ describe('axBuildExecutorDefinition', () => {
     });
     expect(result).toContain('### How to Work');
     expect(result).toContain(
-      'Discovery calls (`discover`) can appear alongside other code'
+      'Discovery and memory recall end the current execution'
     );
-    expect(result).toContain('return values aren');
+    expect(result).toContain('Inspection tool results are shown automatically');
+    expect(result).toContain('JavaScript loop with `await`');
+    expect(result).toContain('Call a single tool directly with `await');
+    expect(result).toContain('Save and inspect the receipt');
+    expect(result).not.toContain('{{ if');
     expect(result).toContain('finish with `await final("...", { result })`');
   });
 
@@ -8976,16 +8831,6 @@ describe('axBuildExecutorDefinition', () => {
     expect(result).toContain(
       'capture the real error, status, output, or exception'
     );
-  });
-
-  it('should render detailed-only anti-pattern examples when promptLevel is detailed', () => {
-    const result = axBuildExecutorDefinition(undefined, [], [], {
-      promptLevel: 'detailed',
-    });
-
-    // Anti-patterns block removed; detailed mode no longer adds it
-    expect(result).not.toContain('### Common Anti-Patterns');
-    expect(result).toContain('How to Work');
   });
 
   it('should append base definition', () => {
@@ -9183,10 +9028,12 @@ describe('RLM llmQuery runtime behavior', () => {
       maxSubAgentCalls: 1,
     });
 
-    await testAgent.forward(testMockAI, {
-      context: 'unused',
-      query: 'unused',
-    });
+    await expect(
+      testAgent.forward(testMockAI, {
+        context: 'unused',
+        query: 'unused',
+      })
+    ).rejects.toBeInstanceOf(AxAgentTurnLimitError);
 
     expect(budgetResult[0]).not.toContain('sub-query budget exhausted');
     expect(budgetResult[1]).toContain('sub-query budget exhausted (1/1)');
@@ -9333,10 +9180,12 @@ describe('RLM llmQuery runtime behavior', () => {
       maxTurns: 1,
     });
 
-    await testAgent.forward(testMockAI, {
-      context: 'unused',
-      query: 'unused',
-    });
+    await expect(
+      testAgent.forward(testMockAI, {
+        context: 'unused',
+        query: 'unused',
+      })
+    ).rejects.toBeInstanceOf(AxAgentTurnLimitError);
 
     expect(batchResult[0]).toBe('ok');
     expect(batchResult[1]).toContain('boom');
@@ -9622,10 +9471,12 @@ describe('RLM llmQuery runtime behavior', () => {
       recursionOptions: {},
     });
 
-    await testAgent.forward(testMockAI, {
-      context: 'unused',
-      query: 'unused',
-    });
+    await expect(
+      testAgent.forward(testMockAI, {
+        context: 'unused',
+        query: 'unused',
+      })
+    ).rejects.toBeInstanceOf(AxAgentTurnLimitError);
 
     expect(llmQueryResult.startsWith('[ERROR]')).toBe(true);
     expect(llmQueryResult).toContain('subquery failed');
@@ -9764,10 +9615,12 @@ describe('RLM llmQuery runtime behavior', () => {
       maxTurns: 1,
     });
 
-    await testAgent.forward(testMockAI, {
-      context: 'unused',
-      query: 'unused',
-    });
+    await expect(
+      testAgent.forward(testMockAI, {
+        context: 'unused',
+        query: 'unused',
+      })
+    ).rejects.toBeInstanceOf(AxAgentTurnLimitError);
 
     expect(llmQueryResult).toBe('sub-lm-answer');
   });
@@ -9885,6 +9738,10 @@ describe('RLM session restart', () => {
         return {
           execute: async (code: string) => {
             if (code.startsWith(AX_HOST_SNIPPET_MARKER)) return 'host-snippet';
+            if (code.includes('final(')) {
+              (globals!.final as (...args: unknown[]) => void)('done', {});
+              return 'done';
+            }
             executeCount++;
             if (executeCount === 1) {
               throw new Error('Execution timed out');
@@ -9977,11 +9834,15 @@ describe('RLM session restart', () => {
     let executeCount = 0;
     const runtime: AxCodeRuntime = {
       getUsageInstructions: () => '',
-      createSession() {
+      createSession(globals) {
         createSessionCount++;
         return {
           execute: async (code: string) => {
             if (code.startsWith(AX_HOST_SNIPPET_MARKER)) return 'host-snippet';
+            if (code.includes('final(')) {
+              (globals!.final as (...args: unknown[]) => void)('done', {});
+              return 'done';
+            }
             executeCount++;
             if (executeCount === 1) {
               throw new Error('Session is closed');
@@ -9989,7 +9850,9 @@ describe('RLM session restart', () => {
             // Retry on new session succeeds
             return 'recovered';
           },
-          patchGlobals: async () => {},
+          patchGlobals: async (patch) => {
+            Object.assign(globals ?? {}, patch);
+          },
           close: () => {},
         };
       },
@@ -10540,7 +10403,7 @@ describe('actor turn callbacks', () => {
       guidanceLogEntryCount: 0,
       code: 'console.log("long-output")',
       result: longOutput,
-      output: truncateText(longOutput, 3_000),
+      output: `${longOutput.slice(0, 2_997)}...`,
       isError: false,
       thought: 'Inspect runtime state first.',
     });
@@ -10578,6 +10441,7 @@ describe('actor turn callbacks', () => {
       name: 'uppercase',
       namespace: 'tools',
       description: 'Uppercase text',
+      resultPolicy: 'data',
       parameters: {
         type: 'object',
         properties: {
@@ -10706,6 +10570,11 @@ describe('actor turn callbacks', () => {
     expect(directCallableLines).not.toContain(
       'Direct callables: value.toLowerCase'
     );
+    expect(directCallableLines).not.toContain('Direct callables: console.log');
+    const state = testAgent.getState()!;
+    expect(state.actionLogEntries[1]?.stateDelta).not.toContain('console.log');
+    expect(state.checkpointState?.fingerprint).not.toContain('HELLO');
+    expect(state.checkpointState?.fingerprint).toHaveLength(64);
   });
 });
 
@@ -11355,16 +11224,7 @@ describe('inputUpdateCallback', () => {
 // ----- executorOptions / responderOptions tests -----
 
 describe('executorOptions / responderOptions', () => {
-  const runtime: AxCodeRuntime = {
-    getUsageInstructions: () => '',
-    createSession() {
-      return {
-        execute: async () => 'ok',
-        patchGlobals: async () => {},
-        close: () => {},
-      };
-    },
-  };
+  const runtime = defaultRuntime;
 
   it('should pass executorOptions to Actor forward calls', async () => {
     let capturedActorModel: string | undefined;
@@ -11664,16 +11524,7 @@ describe('executorOptions / responderOptions', () => {
 });
 
 describe('executorOptions.excludeFields / responderOptions.excludeFields', () => {
-  const runtime: AxCodeRuntime = {
-    getUsageInstructions: () => '',
-    createSession() {
-      return {
-        execute: async () => 'ok',
-        patchGlobals: async () => {},
-        close: () => {},
-      };
-    },
-  };
+  const runtime = defaultRuntime;
 
   it('should strip excludeFields from task-executor inputs', async () => {
     const capturedPrompts: string[] = [];
@@ -12652,8 +12503,11 @@ describe('judgeOptions / optimize', () => {
             results: [
               {
                 index: 0,
-                content:
-                  'Javascript Code: const result = await email.sendEmail({ to: "jim@example.com" }); final("email sent", {})',
+                content: String(req.chatPrompt[1]?.content ?? '').includes(
+                  '[OBSERVATION]'
+                )
+                  ? 'Javascript Code: final("email sent", { result })'
+                  : 'Javascript Code: const result = await email.sendEmail({ to: "jim@example.com" }); final("email sent", {})',
                 finishReason: 'stop',
               },
             ],
@@ -12886,15 +12740,17 @@ describe('judgeOptions / optimize', () => {
             program.getOptimizableComponents?.().map((entry) => entry.key)
           ).toEqual(
             expect.arrayContaining([
-              'root.actor::instruction',
-              'root.actor::description',
+              'ctx.root.actor::instruction',
+              'ctx.root.actor::description',
+              'task.root.actor::instruction',
+              'task.root.actor::description',
             ])
           );
           const componentKeys =
             program.getOptimizableComponents?.().map((entry) => entry.key) ??
             [];
           expect(
-            componentKeys.every((key) => key.startsWith('root.actor::'))
+            componentKeys.every((key) => /^(ctx|task)\.root\.actor::/.test(key))
           ).toBe(true);
           expect(compileOptions?.maxMetricCalls).toBeGreaterThan(0);
 
@@ -12943,12 +12799,16 @@ describe('judgeOptions / optimize', () => {
             .map((entry) => entry.key);
           expect(componentKeys).toEqual(
             expect.arrayContaining([
-              'root.actor::instruction',
-              'root.actor::description',
+              'ctx.root.actor::instruction',
+              'ctx.root.actor::description',
+              'task.root.actor::instruction',
+              'task.root.actor::description',
             ])
           );
           expect(
-            componentKeys?.every((key) => key.startsWith('root.actor::'))
+            componentKeys?.every((key) =>
+              /^(ctx|task)\.root\.actor::/.test(key)
+            )
           ).toBe(true);
           expect(compileOptions?.maxMetricCalls).toBeGreaterThan(0);
 
@@ -13610,7 +13470,10 @@ describe('judgeOptions / optimize', () => {
       paretoFront: [],
       paretoFrontSize: 0,
       finalConfiguration: {},
-      optimizedProgram: makeOptimizedProgram(),
+      optimizedProgram: makeOptimizedProgram({
+        'ctx.root.actor::instruction': 'optimized distiller',
+        'task.root.actor::instruction': 'optimized executor',
+      }),
     } as any);
 
     const testAgent = agent('query:string -> answer:string', {
@@ -13634,11 +13497,8 @@ describe('judgeOptions / optimize', () => {
     });
     freshAgent.applyOptimization(loaded);
 
-    const actorProgram = freshAgent
-      .namedProgramInstances()
-      .find((entry) => entry.id === 'task.root.actor')?.program as any;
-
-    expect(actorProgram?.getInstruction?.()).toBe('optimized actor');
+    expect(freshAgent.executor.getInstruction()).toBe('optimized executor');
+    expect(freshAgent.distiller.getInstruction()).toBe('optimized distiller');
   });
 
   it('should serialize and deserialize optimized artifacts with demos for browser-safe storage', () => {
@@ -13684,14 +13544,14 @@ describe('judgeOptions / optimize', () => {
       })
     );
 
-    const actorProgram = testAgent
-      .namedProgramInstances()
-      .find((entry) => entry.id === 'task.root.actor')?.program as any;
     const responderProgram = testAgent
       .namedProgramInstances()
       .find((entry) => entry.id === 'task.root.responder')?.program as any;
 
-    expect(actorProgram?.getInstruction?.()).toContain(
+    expect(testAgent.executor.getInstruction()).toBe(
+      'legacy actor instruction'
+    );
+    expect(testAgent.distiller.getInstruction()).toBe(
       'legacy actor instruction'
     );
     expect(responderProgram?.getInstruction?.()).toBe(
@@ -15055,10 +14915,7 @@ describe('AxFunction', () => {
     expect(discoveredFunctions['utils.lookup']).toContain(
       'Lookup utility function'
     );
-    expect(discoveredFunctions['utils.unknownFn']).toContain(
-      '### `utils.unknownFn`'
-    );
-    expect(discoveredFunctions['utils.unknownFn']).toContain('- Not found.');
+    expect(discoveredFunctions['utils.unknownFn']).toBeUndefined();
   });
 
   it('should let discover load tool docs and skill guides in one call', async () => {
@@ -15344,10 +15201,7 @@ describe('AxFunction', () => {
     );
 
     await expect(globals.discover('workflow')).resolves.toBeUndefined();
-    expect(discoveredModules.workflow).toContain('### Module `workflow`');
-    expect(discoveredModules.workflow).toContain(
-      '- Error: module `workflow` does not exist.'
-    );
+    expect(discoveredModules.workflow).toBeUndefined();
 
     const discoveredFunctions: Record<string, string> = {};
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -15367,7 +15221,7 @@ describe('AxFunction', () => {
     await expect(
       globalsWithFunctionDiscovery.discover('workflow.finish')
     ).resolves.toBeUndefined();
-    expect(discoveredFunctions['workflow.finish']).toContain('- Not found.');
+    expect(discoveredFunctions['workflow.finish']).toBeUndefined();
   });
 
   it('should allow discovery metadata and function descriptions to be omitted', async () => {
@@ -16029,7 +15883,7 @@ describe('AxFunction', () => {
     );
   });
 
-  it('should preserve guidanceLog when discovery runs in the same turn', async () => {
+  it('should preserve guidanceLog after a separate discovery turn', async () => {
     const actorActionLogs: string[] = [];
     const actorGuidanceLogs: string[] = [];
     let actorTurn = 0;
@@ -16071,11 +15925,14 @@ describe('AxFunction', () => {
               const discover = globals?.discover as
                 | ((value: unknown) => Promise<string>)
                 | undefined;
-              await discover?.(['kb', 'db']);
+              await discover?.(['kb', 'db', 'utils.reviewPlan']);
+            }
+            if (code === 'GUIDE') {
               const utils = globals?.utils as Record<
                 string,
                 (args: Record<string, unknown>) => Promise<unknown>
               >;
+
               await utils.reviewPlan({
                 guidance:
                   'Do not send email yet. Gather one more detail first.',
@@ -16130,7 +15987,9 @@ describe('AxFunction', () => {
         javascriptCode:
           actorTurn === 1
             ? 'DISCOVER_AND_GUIDE'
-            : 'final("done after guide", {})',
+            : actorTurn === 2
+              ? 'GUIDE'
+              : 'final("done after guide", {})',
       };
     };
     anyAgent.responderProgram.forward = async () => {
@@ -16164,7 +16023,7 @@ describe('AxFunction', () => {
     expect(actorActionLogs[1]).not.toContain(
       'Do not send email yet. Gather one more detail first.'
     );
-    expect(actorGuidanceLogs[1]).toContain(
+    expect(actorGuidanceLogs[2]).toContain(
       'Do not send email yet. Gather one more detail first.'
     );
     expect(actorActionLogs[1]).toContain(
@@ -16572,7 +16431,7 @@ describe('AxFunction', () => {
     expect(getLoggedSystemPrompt(chatLogs[2]!)).toBeUndefined();
   });
 
-  it('should keep the actor system prompt hidden when discovery and guidance update actor inputs together', async () => {
+  it('should keep the actor system prompt hidden across discovery and guidance observation turns', async () => {
     let actorTurn = 0;
 
     const guideFunctionGroup = {
@@ -16612,11 +16471,20 @@ describe('AxFunction', () => {
               const discover = globals?.discover as
                 | ((value: unknown) => Promise<void>)
                 | undefined;
+              await discover?.([
+                'kb',
+                'db',
+                'kb.lookup',
+                'db.search',
+                'utils.reviewPlan',
+              ]);
+            }
+            if (code === 'GUIDE') {
               const utils = globals?.utils as Record<
                 string,
                 (args: Record<string, unknown>) => Promise<unknown>
               >;
-              await discover?.(['kb', 'db', 'kb.lookup', 'db.search']);
+
               await utils.reviewPlan({
                 guidance:
                   'Do not send email yet. Gather one more detail first.',
@@ -16665,8 +16533,9 @@ describe('AxFunction', () => {
         actorTurn++;
         const codeByTurn: Record<number, string> = {
           1: 'DISCOVER_AND_GUIDE',
-          2: 'AFTER_COMBINED_UPDATE',
-          3: 'FINAL',
+          2: 'GUIDE',
+          3: 'AFTER_COMBINED_UPDATE',
+          4: 'FINAL',
         };
         return {
           results: [
@@ -16702,11 +16571,11 @@ describe('AxFunction', () => {
       String(req.chatPrompt[0]?.content ?? '').includes('Executor')
     );
     const secondActorUserPrompt = getPromptText(
-      executorCalls[1]![0].chatPrompt.filter(
+      executorCalls[2]![0].chatPrompt.filter(
         (msg) => msg.role === 'user'
       ) as any
     );
-    expect(chatLogs).toHaveLength(3);
+    expect(chatLogs).toHaveLength(4);
     expect(getLoggedSystemPrompt(chatLogs[0]!)).toContain('Executor');
     expect(getLoggedSystemPrompt(chatLogs[1]!)).toBeUndefined();
     expect(getLoggedSystemPrompt(chatLogs[2]!)).toBeUndefined();

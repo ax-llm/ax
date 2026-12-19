@@ -1,9 +1,10 @@
 # AxIR Verification Instruments
 
-The IR+compiler story is enforced by three independent instruments, each
-catching a failure mode the others cannot see. All three run against the
-same 364 fixtures under `ir/conformance/` across the five generated targets
-(python, go, rust, java, cpp).
+Provenance checks source definitions. Coverage traces executed functions.
+Perturbation checks whether each runner rejects changed expectations.
+These checks cover Python, Go, Rust, Java and C++. The default suites live
+in `ir/conformance/`. The separate `axagent-real` suite needs an engine.
+Use the fixture count in each verification report for the current corpus.
 
 ## 1. Provenance — are the functions *defined* from the IR?
 
@@ -48,11 +49,11 @@ Cannot catch: a runner that executes the right code but asserts nothing.
 npm run axir:perturb:check           # all targets; or: ... go rust
 ```
 
-Mutates one `expected_*` value in the alphabetically first fixture of every
-suite and requires **every target to fail** that fixture (after a pristine
-self-test pass). A target that accepts a perturbed expectation has a runner
-that is not comparing behavior — the failure mode that lets shams survive
-both provenance and coverage.
+The gate changes one expectation in the first fixture of each default suite.
+Four additional probes require a URL to be absent, supply an invalid Mermaid
+direction, replace a Boolean with a number, and remove a Meta tool's
+`strict` field. Every target must pass each original and reject each change.
+This samples the assertion paths. It cannot prove that every field is read.
 
 Catches: missing assertions, allowlist-gated comparisons, error paths that
 fabricate the expected error from the fixture's own text.

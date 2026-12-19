@@ -728,7 +728,7 @@ func TestNativeMCPAgentDiscoveryAndInvocation(t *testing.T){
     program:=NewAgent("question -> answer",Object("actorMode","completion","functions",Array(Object("namespace","orders","functions",Array(native))),"functionDiscovery",true,"directResponse","off"))
     model:=&mcpAgentModelTransport{mcp:transport,hidden:true};client:=NewAI("openai",Object("api_key","test","model","gpt-6-astra","transport",model))
     output,err:=program.Forward(context.Background(),client,Object("question","Find reference"),nil);if err!=nil||coreGet(output,"answer",nil)!="not discovered"||transport.calls.Load()!=0||model.requests!=3{t.Fatalf("Discovery boundary failed: %v %v",output,err)}
-    program.Discover(Object("tools",Array("orders")));model.hidden=false;model.requests=0
+    program.Discover(Object("tools",Array("orders.lookup")));model.hidden=false;model.requests=0
     output,err=program.Forward(context.Background(),client,Object("question","Find reference"),nil);if err!=nil||coreGet(output,"answer",nil)!="REF-42"||transport.calls.Load()!=1||model.requests!=5{t.Fatalf("Native MCP invocation failed: %v %v",output,err)}
     recorded:=false;for _,entry:=range asSlice(coreGet(program.State,"action_log",Array())){if coreGet(entry,"qualified_name",nil)=="orders.lookup"&&coreGet(entry,"call_id",nil)=="mcp-call"&&coreGet(entry,"status",nil)=="ok"{recorded=true}};if !recorded{t.Fatal("Native MCP activity missing")}
     duplicate:=program.InvokeCallable("orders.lookup",Object("query","REF-42"),nil);if coreGet(duplicate,"status",nil)!="error"||transport.calls.Load()!=1{t.Fatal("Native MCP call replayed through actor code")}
@@ -1157,5 +1157,61 @@ func TestRunControlSteerJoinsLaterSteps(t *testing.T) {
 	memory := asSlice(gen.Memory)
 	if len(memory) == 0 || roles(coreGet(memory[0], "messages", nil)) != "system,user" {
 		t.Fatalf("memory = %s, want the first request's messages as sent", stableStringify(memory))
+	}
+}
+
+type flowOverlapClient struct {
+	AIClient
+	arrivals chan string
+	release  chan struct{}
+}
+
+func (c *flowOverlapClient) OwnedWorkerFactory() func() AIClient {
+	return func() AIClient { return &flowOverlapClient{arrivals: c.arrivals, release: c.release} }
+}
+
+func (c *flowOverlapClient) Chat(ctx context.Context, req, opts map[string]Value) (Value, error) {
+	model := display(req["model"])
+	c.arrivals <- model
+	select {
+	case <-c.release:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-time.After(3 * time.Second):
+		return nil, fmt.Errorf("explicit branches did not overlap")
+	}
+	content := "Reply: investigating"
+	if model == "triage" {
+		content = "Urgent: true"
+	}
+	return Object("results", Array(Object("content", content, "function_calls", Array()))), nil
+}
+
+func TestExplicitFlowParallelRouting(t *testing.T) {
+	c := &flowOverlapClient{arrivals: make(chan string, 2), release: make(chan struct{})}
+	decision := NewFlow(nil).Execute("classify", NewAx("ticket:string -> urgent:boolean", nil), nil).Returns(Object("urgent", "urgent"))
+	writer := NewFlow(nil).Execute("draft", NewAx("ticket:string -> reply:string", nil), nil).Returns(Object("reply", "reply"))
+	program := NewFlow(Object("decisionModel", "triage")).Parallel(decision, writer).Merge("combined", func(branches []Value) Value {
+		return Object("urgent", coreGet(branches[0], "urgent", nil), "reply", coreGet(branches[1], "reply", nil))
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	go func() {
+		for i := 0; i < 2; i++ {
+			select {
+			case <-c.arrivals:
+			case <-ctx.Done():
+				return
+			}
+		}
+		close(c.release)
+	}()
+	out, err := program.Forward(ctx, c, Object("ticket", "Checkout"), Object("model", "writer", "stream", false, "maxSteps", 1, "validationRetries", 0, "infraRetries", 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	combined := coreGet(out, "combined", nil)
+	if coreGet(combined, "urgent", nil) != true || coreGet(combined, "reply", nil) != "investigating" {
+		t.Fatalf("wrong route or merge order: %v", out)
 	}
 }

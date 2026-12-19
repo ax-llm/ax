@@ -415,6 +415,10 @@ export class AxEventRuntime {
       );
       if (!delivery) {
         try {
+          if (this.store instanceof AxInMemoryEventStore) {
+            await this.store.waitForWork(signal, this.clock);
+            continue;
+          }
           const now = this.clock.now();
           const next = await this.store.nextAvailableAt(now);
           if (next === undefined) {

@@ -1,6 +1,160 @@
 module @ax.flow version "0.1" {
   dialect @ax.flow version "0.1"
 
+  op ax.flow.semantic @flow_decision_policy {
+    attr core_kind = "func"
+    attr emit_module = "flow"
+    attr private = true
+    type signature = "(flow:json, options:json) -> json"
+    body @entry(%flow: json, %options: json) {
+      %base = core.get %flow["options"]
+      %global_policy = core.get %options["_ax_global_decision"] default false
+      %fallback = core.get %options["_ax_parent_decision"] default %global_policy
+      %configured = core.get %base["decision_model"] default %fallback
+      %configured = core.get %base["decisionModel"] default %configured
+      %selected = core.get %options["decision_model"] default %configured
+      %selected = core.get %options["decisionModel"] default %selected
+      core.return %selected
+    }
+  }
+
+  op ax.flow.semantic @flow_decision_options {
+    attr core_kind = "func"
+    attr emit_module = "flow"
+    attr private = true
+    type signature = "(program:json, state:json, node:json, runtime:json, policy:json) -> json throws"
+    body @entry(%program: json, %state: json, %node: json, %runtime: json, %policy: json) {
+      %enabled = core.call intrinsic.truthy(%policy)
+      %disabled = core.call intrinsic.not(%enabled)
+      core.if %disabled { core.return %runtime }
+      %empty = core.map
+      %empty_list = core.list
+      %base = core.call intrinsic.flow.generator_options(%program)
+      %not_gen = core.call intrinsic.is_none(%base)
+      core.if %not_gen { core.return %runtime }
+      %text = core.call intrinsic.program.signature(%program)
+      %absent = core.call intrinsic.is_none(%text)
+      core.if %absent { core.return %runtime }
+      %blank = core.call intrinsic.eq(%text, "")
+      core.if %blank { core.return %runtime }
+      %signature = core.call @parse_signature(%text)
+      %eligible = core.call @decision_signature_compatible(%signature)
+      %reject = core.call intrinsic.not(%eligible)
+      core.if %reject { core.return %runtime }
+      %pinned = core.call intrinsic.map.merge(%base, %node)
+      %pins = core.list
+      core.append %pins, "ai"
+      core.append %pins, "model"
+      core.append %pins, "functions"
+      core.append %pins, "tools"
+      core.append %pins, "mcp"
+      core.append %pins, "ucp"
+      core.append %pins, "thinkingTokenBudget"
+      core.append %pins, "thinking_token_budget"
+      core.append %pins, "serviceTier"
+      core.append %pins, "service_tier"
+      core.append %pins, "showThoughts"
+      core.append %pins, "show_thoughts"
+      core.append %pins, "selfTuning"
+      core.append %pins, "self_tuning"
+
+      core.for %key in %pins {
+        %value = core.get %pinned[%key]
+        %set = core.call intrinsic.truthy(%value)
+        core.if %set { core.return %runtime }
+      }
+      %blocked = core.list
+      core.append %blocked, "functions"
+      core.append %blocked, "tools"
+      core.append %blocked, "mcp"
+      core.append %blocked, "ucp"
+      core.append %blocked, "selfTuning"
+      core.append %blocked, "self_tuning"
+      core.append %blocked, "executionContext"
+
+      core.for %key in %blocked {
+        %value = core.get %runtime[%key]
+        %set = core.call intrinsic.truthy(%value)
+        core.if %set { core.return %runtime }
+      }
+      %all = core.call intrinsic.map.merge(%base, %runtime)
+      %samples = core.get %all["sample_count"] default 1
+      %samples = core.get %all["sampleCount"] default %samples
+      %multiple = core.call intrinsic.ne(%samples, 1)
+      core.if %multiple { core.return %runtime }
+      %mode = core.get %all["structured_output_mode"] default "auto"
+      %mode = core.get %all["structuredOutputMode"] default %mode
+      %is_native = core.call intrinsic.eq(%mode, "native")
+      %is_auto = core.call intrinsic.eq(%mode, "auto")
+      %allowed = core.call intrinsic.or(%is_auto, %is_native)
+      %bad = core.call intrinsic.not(%allowed)
+      core.if %bad { core.return %runtime }
+      %choice = core.get %all["function_call"] default "none"
+      %choice = core.get %all["functionCall"] default %choice
+      %forced = core.call intrinsic.ne(%choice, "none")
+      core.if %forced { core.return %runtime }
+      %route = core.get %policy["model"] default %policy
+      %is_key = core.type_is %route type "string"
+      %invalid = core.call intrinsic.not(%is_key)
+      core.if %invalid {
+        core.raise "decisionModel requires a model key or a router key with a provider"
+      }
+      %provider = core.get %policy["provider"] default %route
+      %routed = core.call intrinsic.map.merge(%empty, %runtime)
+      %controls = core.list
+      core.append %controls, "modelConfig"
+      core.append %controls, "model_config"
+      core.append %controls, "thinkingTokenBudget"
+      core.append %controls, "thinking_token_budget"
+      core.append %controls, "showThoughts"
+      core.append %controls, "show_thoughts"
+      core.append %controls, "serviceTier"
+      core.append %controls, "service_tier"
+      core.append %controls, "useExpensiveModel"
+      core.append %controls, "use_expensive_model"
+      core.append %controls, "temperature"
+      core.append %controls, "top_p"
+      core.append %controls, "max_tokens"
+      core.append %controls, "reasoning_effort"
+      core.append %controls, "reasoningEffort"
+
+      core.for %key in %controls {
+        %explicit = core.call intrinsic.map.contains(%node, %key)
+        %drop = core.call intrinsic.not(%explicit)
+        core.if %drop {
+          core.call intrinsic.map.delete(%routed, %key)
+        }
+      }
+      core.set %routed["model"] = %route
+      // Preflight the native schema and rendered media without dispatching a request.
+      %valid = core.let true
+      core.try {
+        %messages = core.call @render_prompt(%signature, %state, %empty_list, %empty)
+        %fields = core.get %signature["output_fields"]
+        %schema = core.call @schema_to_json_schema_impl(%fields, "output", %empty)
+        %wrap = core.map
+        core.set %wrap["schema"] = %schema
+        core.set %wrap["name"] = "output"
+        %format = core.map
+        core.set %format["type"] = "json_schema"
+        core.set %format["schema"] = %wrap
+        %metadata = core.call @evidence_request_fields_impl(%fields)
+        core.set %format["decisionFields"] = %metadata
+        %request = core.map
+        core.set %request["chat_prompt"] = %messages
+        core.set %request["response_format"] = %format
+        %config = core.get %routed["model_config"] default %empty
+        %config = core.get %routed["modelConfig"] default %config
+        core.set %request["model_config"] = %config
+        core.call @provider_validate_chat_request(%provider, %request, %empty)
+      } catch %validation_error {
+        %valid = core.let false
+      }
+      core.if %valid { core.return %routed }
+      core.return %runtime
+    }
+  }
+
   op ax.flow.semantic @flow_factory {
     attr core_kind = "func"
     attr emit_module = "flow"
@@ -366,6 +520,30 @@ module @ax.flow version "0.1" {
     }
   }
 
+  op ax.flow.semantic @flow_service_scope {
+    attr core_kind = "func"
+    attr emit_module = "flow"
+    attr private = true
+    tag "src/ax/flow/flow.ts"
+    type signature = "(flow:json, options:json) -> string"
+    body @entry(%flow: json, %options: json) {
+      %scope = core.list
+      %namespace = core.get %flow["cache_namespace"] default ""
+      %client = core.get %options["_ax_flow_client"] default ""
+      %model = core.get %options["model"] default null
+      %policy = core.call @flow_decision_policy(%flow, %options)
+      %parent = core.get %options["_ax_flow_scope"] default ""
+      core.append %scope, %namespace
+      core.append %scope, %client
+      core.append %scope, %model
+      core.append %scope, %policy
+      core.append %scope, %parent
+      %encoded = core.call intrinsic.json.stable_stringify(%scope)
+      %digest = core.call intrinsic.crypto.sha256_hex(%encoded)
+      core.return %digest
+    }
+  }
+
   op ax.flow.semantic @flow_cache_lookup_impl {
     attr core_kind = "func"
     attr emit_module = "flow"
@@ -399,7 +577,10 @@ module @ax.flow version "0.1" {
       core.if %no_cache {
         core.return %lookup
       }
-      %key = core.call @flow_cache_key(%flow, %values)
+      %digest = core.call @flow_cache_key(%flow, %values)
+      %scope = core.call @flow_service_scope(%flow, %opts)
+      %scoped = core.call intrinsic.string.format("{}:{}", %scope, %digest)
+      %key = core.call intrinsic.crypto.sha256_hex(%scoped)
       core.set %lookup["fn"] = %cache_fn
       core.set %lookup["key"] = %key
       %cached = core.call intrinsic.none()
@@ -478,8 +659,26 @@ module @ax.flow version "0.1" {
         %keys = core.call intrinsic.map.keys(%spec)
         core.for %key in %keys {
           %path = core.get %spec[%key]
-          %value = core.call @flow_get_path(%state, %path)
-          core.set %projected[%key] = %value
+          %has_fallbacks = core.type_is %path type "list"
+          %value = core.call intrinsic.none()
+          core.if %has_fallbacks {
+            core.for %candidate in %path {
+              %candidate_value = core.call @flow_get_path(%state, %candidate)
+              %found = core.call intrinsic.is_not_none(%candidate_value)
+              core.if %found {
+                %value = core.let %candidate_value
+                core.break
+              }
+            }
+          } else {
+            %value = core.call @flow_get_path(%state, %path)
+          }
+          %has_value = core.call intrinsic.is_not_none(%value)
+          %required_path = core.call intrinsic.not(%has_fallbacks)
+          %include = core.call intrinsic.or(%required_path, %has_value)
+          core.if %include {
+            core.set %projected[%key] = %value
+          }
         }
         %output = core.let %projected
       }
@@ -585,8 +784,17 @@ module @ax.flow version "0.1" {
       %program = core.get %step["program"]
       %step_options = core.get %step["options"] default %empty_map
       %base_options = core.get %flow["options"] default %empty_map
-      %runtime_base = core.call intrinsic.map.merge(%base_options, %options)
-      %runtime_options = core.call intrinsic.map.merge(%runtime_base, %step_options)
+      %runtime_base = core.call @merge_attributed_options(%base_options, %options)
+      %runtime_options = core.call @merge_attributed_options(%runtime_base, %step_options)
+      %policy = core.call @flow_decision_policy(%flow, %options)
+      %runtime_options = core.call @flow_decision_options(%program, %state, %step_options, %runtime_options, %policy)
+      core.call intrinsic.map.delete(%runtime_options, "decisionModel")
+      core.call intrinsic.map.delete(%runtime_options, "decision_model")
+      core.set %runtime_options["_ax_parent_decision"] = %policy
+      %scope = core.call @flow_service_scope(%flow, %options)
+      %child_scope = core.call intrinsic.string.format("{}:{}", %scope, %name)
+      core.call intrinsic.map.delete(%runtime_options, "_ax_flow_client")
+      core.set %runtime_options["_ax_flow_scope"] = %child_scope
       // As TS's executeNodeProgram, every node runs at <parent>/<node>, with
       // or without a flow control, so a node's own run control reports the
       // node's path; the flow's control, when it has one, goes to the node.
@@ -809,9 +1017,57 @@ module @ax.flow version "0.1" {
       %is_parallel = core.call intrinsic.eq(%kind, "parallel")
       core.if %is_parallel {
         %step_options = core.get %step["options"] default %empty_map
-        %default_results = core.list
-        %parallel_results_snake = core.get %step_options["parallel_results"] default %default_results
-        %parallel_results = core.get %step_options["parallelResults"] default %parallel_results_snake
+        // Explicit branches always read the same snapshot. Dispatch owned
+        // programs when available, otherwise evaluate each against a copy.
+        %parallel_results = core.list
+        %empty_steps = core.list
+        %branches = core.get %step_options["steps"] default %empty_steps
+        %branch_flow = core.call intrinsic.map.merge(%flow, %empty_map)
+        core.set %branch_flow["steps"] = %branches
+        %plans = core.list
+        %index = core.let 0
+        core.for %child in %branches {
+          %entry = core.call @flow_plan_entry(%child, %index)
+          core.append %plans, %entry
+          %index = core.call intrinsic.add(%index, 1)
+        }
+        %reports = core.call intrinsic.flow.dispatch_group(%branch_flow, %client, %plans, %state, %options)
+        %serial = core.call intrinsic.is_none(%reports)
+        %index = core.let 0
+        core.for %child in %branches {
+          %entry = core.call intrinsic.list.get(%plans, %index, null)
+          %branch_state = core.call intrinsic.map.merge(%state, %empty_map)
+          core.if %serial {
+            %branch_state = core.call @flow_execute_step(%flow, %child, %entry, %client, %branch_state, %options)
+          } else {
+            %report = core.call intrinsic.list.get(%reports, %index, null)
+            %error_message = core.get %report["error"] default null
+            %failed = core.call intrinsic.is_not_none(%error_message)
+            core.if %failed {
+              %err = core.call intrinsic.error.runtime(%error_message)
+              core.raise %err
+            }
+            %branch_state = core.get %report["state"]
+            %worker_traces = core.get %report["traces"] default %empty_steps
+            core.for %trace in %worker_traces {
+              core.append %traces, %trace
+            }
+            %log = core.get %flow["chat_log"]
+            %worker_log = core.get %report["chat_log"] default %empty_steps
+            core.for %item in %worker_log {
+              core.append %log, %item
+            }
+            %usage = core.get %flow["usage"]
+            %worker_usage = core.get %report["usage"] default %empty_map
+            %usage = core.call intrinsic.map.merge(%usage, %worker_usage)
+            core.set %flow["usage"] = %usage
+          }
+          %branch_name = core.get %child["name"]
+          %key = core.call intrinsic.string.format("{}Result", %branch_name)
+          %result = core.get %branch_state[%key] default %branch_state
+          core.append %parallel_results, %result
+          %index = core.call intrinsic.add(%index, 1)
+        }
         %out = core.call intrinsic.map.merge(%state, %empty_map)
         core.set %out["_parallelResults"] = %parallel_results
         core.return %out
@@ -826,11 +1082,14 @@ module @ax.flow version "0.1" {
           %err = core.call intrinsic.error.runtime("No parallel results found for merge")
           core.raise %err
         }
-        %merge_output_snake = core.get %step_options["merge_output"] default %results
-        %merge_output = core.get %step_options["mergeOutput"] default %merge_output_snake
+        %merge_output = core.let %results
+        %mapper = core.get %step["program"] default null
+        %custom = core.call intrinsic.is_not_none(%mapper)
+        core.if %custom {
+          %merge_output = core.call intrinsic.object.call_method(%mapper, "call", %state)
+        }
         %out = core.call intrinsic.map.merge(%state, %empty_map)
-        %none = core.call intrinsic.none()
-        core.set %out["_parallelResults"] = %none
+        core.call intrinsic.map.delete(%out, "_parallelResults")
         core.set %out[%name] = %merge_output
         core.return %out
       }
@@ -842,14 +1101,25 @@ module @ax.flow version "0.1" {
         %writes = core.get %step["writes"] default %empty_list
         %input_field = core.call intrinsic.list.get(%reads, 0, "")
         %output_field = core.call intrinsic.list.get(%writes, 0, %name)
+        %present = core.call intrinsic.map.contains(%state, %input_field)
+        %absent = core.call intrinsic.not(%present)
+        core.if %absent {
+          %message = core.call intrinsic.string.format("Input field '{}' not found in state", %input_field)
+          %err = core.call intrinsic.error.runtime(%message)
+          core.raise %err
+        }
         %input_value = core.get %state[%input_field] default null
         %out = core.call intrinsic.map.merge(%state, %empty_map)
         %input_is_list = core.type_is %input_value type "list"
         core.if %input_is_list {
           %results = core.list
+          %item_index = core.let 0
           core.for %item in %input_value {
+            core.call @flow_check_abort(%options, "flow-derive")
             %item_state = core.call intrinsic.map.merge(%state, %empty_map)
             core.set %item_state["__item"] = %item
+            core.set %item_state["__index"] = %item_index
+            %item_index = core.call intrinsic.add(%item_index, 1)
             %res_state = core.call intrinsic.object.call_method(%program, "call", %item_state)
             %derived = core.get %res_state["__derived"]
             core.append %results, %derived
@@ -1375,6 +1645,15 @@ module @ax.flow version "0.1" {
         core.if %missing_nested {
           %value = core.get %state[%field] default null
         }
+        %is_evidence = core.type_is %value type "object"
+        core.if %is_evidence {
+          %status = core.get %value["status"] default ""
+          %refused = core.call intrinsic.eq(%status, "refused")
+          %value = core.get %value["value"] default null
+          core.if %refused {
+            %value = core.const "refused"
+          }
+        }
         %has_expected = core.call intrinsic.map.contains(%predicate, "value")
         core.if %has_expected {
           %expected = core.get %predicate["value"]
@@ -1382,12 +1661,11 @@ module @ax.flow version "0.1" {
           %is_true = core.call intrinsic.eq(%expected_text, "true")
           %is_false = core.call intrinsic.eq(%expected_text, "false")
           core.if %is_true {
-            %actual = core.call intrinsic.truthy(%value)
+            %actual = core.call intrinsic.eq(%value, true)
             core.return %actual
           }
           core.if %is_false {
-            %actual = core.call intrinsic.truthy(%value)
-            %actual = core.call intrinsic.not(%actual)
+            %actual = core.call intrinsic.eq(%value, false)
             core.return %actual
           }
           %matches = core.call intrinsic.eq(%value, %expected)
@@ -2113,7 +2391,22 @@ module @ax.flow version "0.1" {
           %decision = core.call @flow_mermaid_decision(%from_node, %ast, %infos)
           %type = core.get %decision["type"] default ""
           %is_class = core.call intrinsic.eq(%type, "class")
-          core.if %is_class {
+          %refusal = core.call intrinsic.eq(%label, "refused")
+          %exhausted = core.call intrinsic.eq(%label, "exhausted")
+          core.if %exhausted {
+            core.for %retry in %back_edges {
+              %owner = core.get %retry["from"]
+              %same = core.call intrinsic.eq(%owner, %from_node)
+              core.if %same {
+                %retry_label = core.get %retry["label"] default ""
+                %parts = core.call intrinsic.string.split_trim_nonempty(%retry_label, ",")
+                %label = core.call intrinsic.list.get(%parts, 0, "")
+              }
+            }
+          }
+          %ordinary = core.call intrinsic.not(%refusal)
+          %check_options = core.call intrinsic.and(%is_class, %ordinary)
+          core.if %check_options {
             %options = core.get %decision["options"] default %empty_list
             %valid_option = core.call intrinsic.contains(%options, %label)
             %invalid_option = core.call intrinsic.not(%valid_option)
@@ -2353,7 +2646,14 @@ module @ax.flow version "0.1" {
               }
               core.set %terminal_fields[%name] = %field
               %path = core.call intrinsic.string.format("{}Result.{}", %id, %name)
-              core.set %returns[%name] = %path
+              %guarded = core.call intrinsic.map.contains(%guards, %id)
+              core.if %guarded {
+                %alternatives = core.list
+                core.append %alternatives, %path
+                core.set %returns[%name] = %alternatives
+              } else {
+                core.set %returns[%name] = %path
+              }
             }
           }
         }
@@ -2384,15 +2684,20 @@ module @ax.flow version "0.1" {
       %header = core.call intrinsic.string.format("flowchart {}", %direction)
       core.append %lines, %header
       %directives = core.get %ast["directives"]
-      %directive_order = core.get %ast["directiveOrder"]
+      // TypeScript emits signatures in node encounter order, before
+      // topologically sorting the graph for the diagram body.
+      %directive_order = core.get %ast["order"]
       %percent = core.get %ast["percent"] default ""
       core.for %id in %directive_order {
-        %signature_text = core.get %directives[%id]
-        %signature = core.call @parse_signature(%signature_text)
-        %canonical = core.call @signature_to_string(%signature)
-        %prefix = core.call intrinsic.string.format("{}{}ax", %percent, %percent)
-        %directive = core.call intrinsic.string.format("  {} {}: {}", %prefix, %id, %canonical)
-        core.append %lines, %directive
+        %declared = core.call intrinsic.map.contains(%directives, %id)
+        core.if %declared {
+          %signature_text = core.get %directives[%id]
+          %signature = core.call @parse_signature(%signature_text)
+          %canonical = core.call @signature_to_string(%signature)
+          %prefix = core.call intrinsic.string.format("{}{}ax", %percent, %percent)
+          %directive = core.call intrinsic.string.format("  {} {}: {}", %prefix, %id, %canonical)
+          core.append %lines, %directive
+        }
       }
       core.append %lines, ""
       %nodes = core.get %ast["nodes"]
@@ -2441,23 +2746,25 @@ module @ax.flow version "0.1" {
             }
           }
         }
-      }
-      core.for %edge in %edges {
-        %from_node = core.get %edge["from"] default ""
-        %to = core.get %edge["to"] default ""
-        %from_index = core.get %order_index[%from_node]
-        %to_index = core.get %order_index[%to]
-        %points_backward = core.call intrinsic.gte(%from_index, %to_index)
-        %closes_cycle = core.call @flow_mermaid_reachable(%to, %from_node, %edges)
-        %back = core.call intrinsic.and(%points_backward, %closes_cycle)
-        core.if %back {
-          %label = core.get %edge["label"] default null
-          %has_label = core.call intrinsic.is_not_none(%label)
-          %edge_line = core.call intrinsic.string.format("  {} --> {}", %from_node, %to)
-          core.if %has_label {
-            %edge_line = core.call intrinsic.string.format("  {} -->|{}| {}", %from_node, %label, %to)
+        core.for %edge in %edges {
+          %from_node = core.get %edge["from"] default ""
+          %to = core.get %edge["to"] default ""
+          %from_index = core.get %order_index[%from_node]
+          %to_index = core.get %order_index[%to]
+          %points_backward = core.call intrinsic.gte(%from_index, %to_index)
+          %closes_cycle = core.call @flow_mermaid_reachable(%to, %from_node, %edges)
+          %back = core.call intrinsic.and(%points_backward, %closes_cycle)
+          %at_source = core.call intrinsic.eq(%from_node, %id)
+          %emit_back = core.call intrinsic.and(%back, %at_source)
+          core.if %emit_back {
+            %label = core.get %edge["label"] default null
+            %has_label = core.call intrinsic.is_not_none(%label)
+            %edge_line = core.call intrinsic.string.format("  {} --> {}", %from_node, %to)
+            core.if %has_label {
+              %edge_line = core.call intrinsic.string.format("  {} -->|{}| {}", %from_node, %label, %to)
+            }
+            core.append %lines, %edge_line
           }
-          core.append %lines, %edge_line
         }
       }
       core.append %lines, ""

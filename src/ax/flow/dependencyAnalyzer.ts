@@ -30,30 +30,45 @@ export function analyzeStateDependencyMetadata(
     return { dependencies: [...explicit], isSafe: true };
   }
 
-  const source = mapping.toString();
+  const source = Function.prototype.toString.call(mapping);
+  if (/\barguments\b|\[native code\]/.test(source)) {
+    return { dependencies: [], isSafe: false };
+  }
   const destructuredFields = getDestructuredParameterFields(source);
   if (destructuredFields.length > 0) {
-    return { dependencies: destructuredFields, isSafe: true };
+    // A partial match on a nested pattern silently drops later siblings.
+    // Only a complete, flat list of identifiers and aliases is schedulable.
+    const flat =
+      /^(?:async\s*)?(?:function\s*\w*\s*)?\(\s*\{\s*[\w$]+(?:\s*:\s*[\w$]+)?(?:\s*,\s*[\w$]+(?:\s*:\s*[\w$]+)?)*\s*,?\s*\}\s*\)/.test(
+        source
+      );
+    if (!flat) return { dependencies: [], isSafe: false };
+    return {
+      dependencies: destructuredFields,
+      isSafe: destructuredFields.every((field) =>
+        /^[a-zA-Z_$][\w$]*$/.test(field)
+      ),
+    };
   }
 
   const stateParamName = getFirstParameterName(source);
   const dependencies = new Set<string>();
 
   if (!stateParamName) {
-    return { dependencies: [], isSafe: !hasDestructuredParameter(source) };
+    // An unrecognized parameter list may still consume the entire state.
+    return {
+      dependencies: [],
+      isSafe: /^(?:async\s*)?(?:function\s*\w*\s*)?\(\s*\)/.test(source),
+    };
   }
 
   const escapedParam = escapeRegExp(stateParamName);
 
-  for (const match of source.matchAll(
-    new RegExp(`\\b${escapedParam}\\.(\\w+)`, 'g')
-  )) {
-    if (match[1]) dependencies.add(match[1]);
-  }
-
-  for (const match of source.matchAll(
-    new RegExp(`\\$\\{\\s*${escapedParam}\\.(\\w+)`, 'g')
-  )) {
+  const directRead = new RegExp(
+    `(?<![\\w$])${escapedParam}\\.([a-zA-Z_$][\\w$]*)`,
+    'g'
+  );
+  for (const match of source.matchAll(directRead)) {
     if (match[1]) dependencies.add(match[1]);
   }
 
@@ -69,8 +84,9 @@ export function analyzeStateDependencyMetadata(
 
   return {
     dependencies: [...dependencies],
-    isSafe:
-      dependencies.size > 0 || !usesParameterInBody(source, stateParamName),
+    isSafe: !new RegExp(`(?<![\\w$])${escapedParam}(?![\\w$])`).test(
+      getFunctionBodySource(source).replace(directRead, '')
+    ),
   };
 }
 
@@ -81,7 +97,9 @@ export function analyzeStateDependencies(
 }
 
 function getFirstParameterName(source: string): string | undefined {
-  const functionMatch = source.match(/function[^(]*\(\s*([A-Za-z_$][\w$]*)/);
+  const functionMatch = source.match(
+    /^(?:async\s+)?function[^(]*\(\s*([A-Za-z_$][\w$]*)/
+  );
   if (functionMatch?.[1]) {
     return functionMatch[1];
   }
@@ -98,7 +116,7 @@ function getFirstParameterName(source: string): string | undefined {
 
 function getDestructuredParameterFields(source: string): string[] {
   const match =
-    source.match(/function[^(]*\(\s*\{([^}]+)\}/) ??
+    source.match(/^(?:async\s+)?function[^(]*\(\s*\{([^}]+)\}/) ??
     source.match(/^(?:async\s*)?\(\s*\{([^}]+)\}/);
   if (!match?.[1]) {
     return [];
@@ -110,20 +128,22 @@ function getDestructuredParameterFields(source: string): string[] {
     .filter((field): field is string => !!field);
 }
 
-function hasDestructuredParameter(source: string): boolean {
-  return (
-    /function[^(]*\(\s*\{/.test(source) || /^(?:async\s*)?\(\s*\{/.test(source)
+/** Only simple value/index transforms are known to ignore the state argument. */
+export function deriveReadsState(
+  transform: (...args: any[]) => unknown
+): boolean {
+  const source = Function.prototype.toString.call(transform);
+  if (transform.length >= 3 || /\barguments\b|\[native code\]/.test(source))
+    return true;
+  // Treat defaults, destructuring, rest parameters and opaque functions conservatively.
+  return !/^(?:async\s*)?(?:[\w$]+\s*=>|(?:function\s*[\w$]*\s*)?\(\s*(?:[\w$]+(?:\s*,\s*[\w$]+)?)?\s*\)\s*(?:=>|\{))/.test(
+    source
   );
-}
-
-function usesParameterInBody(source: string, paramName: string): boolean {
-  const body = getFunctionBodySource(source);
-  return new RegExp(`\\b${escapeRegExp(paramName)}\\b`).test(body);
 }
 
 function getFunctionBodySource(source: string): string {
   const arrowIndex = source.indexOf('=>');
-  if (arrowIndex >= 0) {
+  if (arrowIndex >= 0 && !/^(?:async\s+)?function\b/.test(source)) {
     return source.slice(arrowIndex + 2);
   }
 

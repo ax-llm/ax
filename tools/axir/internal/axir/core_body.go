@@ -80,6 +80,7 @@ const (
 	IntrinsicObjectCallMethod          CoreIntrinsic = "intrinsic.object.call_method"
 	IntrinsicProgramComponents         CoreIntrinsic = "intrinsic.program.components"
 	IntrinsicProgramApplyComponents    CoreIntrinsic = "intrinsic.program.apply_components"
+	IntrinsicFlowGeneratorOptions      CoreIntrinsic = "intrinsic.flow.generator_options"
 	IntrinsicProgramSignature          CoreIntrinsic = "intrinsic.program.signature"
 	IntrinsicAICompleteOnce            CoreIntrinsic = "intrinsic.ai.complete_once"
 	IntrinsicAIControlTakePending      CoreIntrinsic = "intrinsic.ai.control_take_pending"
@@ -176,6 +177,7 @@ const (
 	IntrinsicAgentObserverNotify       CoreIntrinsic = "intrinsic.agent.observer.notify"
 	IntrinsicAgentTranscribe           CoreIntrinsic = "intrinsic.agent.transcribe"
 	IntrinsicAgentCallableInvoke       CoreIntrinsic = "intrinsic.agent.callable.invoke"
+	IntrinsicAgentCallableGroup        CoreIntrinsic = "intrinsic.agent.callable.invoke_group"
 	IntrinsicStreamEventParts          CoreIntrinsic = "intrinsic.stream.event_content_parts"
 	IntrinsicDescriptionAppend         CoreIntrinsic = "intrinsic.description.append"
 	IntrinsicURLValid                  CoreIntrinsic = "intrinsic.url.valid"
@@ -253,6 +255,7 @@ var coreIntrinsicPython = map[CoreIntrinsic]string{
 	IntrinsicObjectCallMethod:          "_core_object_call_method",
 	IntrinsicProgramComponents:         "_core_program_components",
 	IntrinsicProgramApplyComponents:    "_core_program_apply_components",
+	IntrinsicFlowGeneratorOptions:      "_core_flow_generator_options",
 	IntrinsicProgramSignature:          "_core_program_signature",
 	IntrinsicAICompleteOnce:            "_core_ai_complete_once",
 	IntrinsicAIControlTakePending:      "_core_ai_control_take_pending",
@@ -349,6 +352,7 @@ var coreIntrinsicPython = map[CoreIntrinsic]string{
 	IntrinsicAgentObserverNotify:       "_core_agent_observer_notify",
 	IntrinsicAgentTranscribe:           "_core_agent_transcribe",
 	IntrinsicAgentCallableInvoke:       "_core_agent_callable_invoke",
+	IntrinsicAgentCallableGroup:        "_core_agent_callable_invoke_group",
 	IntrinsicStreamEventParts:          "_core_stream_event_content_parts",
 	IntrinsicDescriptionAppend:         "_core_description_append",
 	IntrinsicURLValid:                  "_core_url_valid",
@@ -425,6 +429,7 @@ var knownCoreIntrinsics = map[string]bool{
 	"intrinsic.object.call_method":                    true,
 	"intrinsic.program.components":                    true,
 	"intrinsic.program.apply_components":              true,
+	"intrinsic.flow.generator_options":                true,
 	"intrinsic.program.signature":                     true,
 	"intrinsic.ai.complete_once":                      true,
 	"intrinsic.ai.control_take_pending":               true,
@@ -550,6 +555,7 @@ var knownCoreIntrinsics = map[string]bool{
 	"intrinsic.agent.observer.notify":                 true,
 	"intrinsic.agent.transcribe":                      true,
 	"intrinsic.agent.callable.invoke":                 true,
+	"intrinsic.agent.callable.invoke_group":           true,
 	"intrinsic.stream.event_content_parts":            true,
 	"intrinsic.url.valid":                             true,
 	"intrinsic.url.encode_component":                  true,
@@ -853,9 +859,11 @@ var coreIntrinsicInfo = map[string]CoreIntrinsicInfo{
 	"intrinsic.agent.observer.notify":               intrinsicInfo("intrinsic.agent.observer.notify", 4, 4, true, "json"),
 	"intrinsic.agent.transcribe":                    intrinsicInfo("intrinsic.agent.transcribe", 3, 3, true, "json"),
 	"intrinsic.agent.callable.invoke":               intrinsicInfo("intrinsic.agent.callable.invoke", 3, 3, true, "json"),
+	"intrinsic.agent.callable.invoke_group":         intrinsicInfo("intrinsic.agent.callable.invoke_group", 3, 3, true, "json"),
 	"intrinsic.object.call_method":                  intrinsicInfo("intrinsic.object.call_method", 2, -1, true, "json"),
 	"intrinsic.program.components":                  intrinsicInfo("intrinsic.program.components", 1, 1, true, "list<json>"),
 	"intrinsic.program.apply_components":            intrinsicInfo("intrinsic.program.apply_components", 2, 2, true, "json"),
+	"intrinsic.flow.generator_options":              intrinsicInfo("intrinsic.flow.generator_options", 1, 1, true, "json"),
 	"intrinsic.program.signature":                   intrinsicInfo("intrinsic.program.signature", 1, 1, true, "json"),
 	"intrinsic.ai.complete_once":                    intrinsicInfo("intrinsic.ai.complete_once", 3, 3, true, "json"),
 	"intrinsic.ai.control_take_pending":             intrinsicInfo("intrinsic.ai.control_take_pending", 1, 1, true, "json"),

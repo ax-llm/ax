@@ -13,7 +13,7 @@ public record AxUsageEvent(Map<String, Object> value) {
 
   public String operation() { return String.valueOf(value.get("operation")); }
 
-  private static Map<String, Object> freezeMap(Map<String, Object> source) {
+  static Map<String, Object> freezeMap(Map<String, Object> source) {
     Map<String, Object> out = new LinkedHashMap<>();
     if (source != null) {
       for (Map.Entry<String, Object> entry : source.entrySet()) {

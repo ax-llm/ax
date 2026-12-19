@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 public final class AxSignature {
+  public boolean isDecisionModelCompatible() { return Core.truthy(Core.decision_signature_compatible(this)); }
   public final String description;
   public final List<Field> inputs;
   public final List<Field> outputs;

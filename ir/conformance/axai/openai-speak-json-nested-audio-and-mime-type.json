@@ -5,11 +5,7 @@
     "mimeType": "audio/wav",
     "transcript": "Hello there"
   },
-  "expected_transport_json_absent": [
-    "voice_id",
-    "speed",
-    "language"
-  ],
+  "expected_transport_json_absent": ["voice_id", "speed", "language"],
   "expected_transport_request": {
     "json": {
       "input": "Hello there",
@@ -24,6 +20,7 @@
   "provider": "openai",
   "request": {
     "format": "wav",
+    "model": "gpt-4o-mini-tts",
     "text": "Hello there"
   },
   "transport_responses": [

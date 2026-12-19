@@ -541,6 +541,166 @@ describe('AxJSRuntime integration', () => {
     }
   });
 
+  it('waits for slow host calls and delayed result chains without an explicit await', async () => {
+    const calls: string[] = [];
+    const session = new AxJSRuntime({ timeout: 2_000 }).createSession({
+      read: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        calls.push('read');
+        return 'new evidence';
+      },
+      record: (value: string) => calls.push(value),
+    });
+    try {
+      await session.execute(`
+        read().then(async value => {
+          await new Promise(resolve => setTimeout(resolve, 30));
+          await record(value);
+        });
+        console.log('started');
+      `);
+      expect(calls).toEqual(['read', 'new evidence']);
+    } finally {
+      session.close();
+    }
+  });
+
+  it('finishes scheduled callbacks before allowing another execution', async () => {
+    const calls: string[] = [];
+    const session = new AxJSRuntime({ timeout: 2_000 }).createSession({
+      record: (value: string) => calls.push(value),
+    });
+    try {
+      await session.execute(`setTimeout(() => record('timer'), 25); 'started'`);
+      expect(calls).toEqual(['timer']);
+      await session.execute(`await record('next')`);
+      expect(calls).toEqual(['timer', 'next']);
+    } finally {
+      session.close();
+    }
+  });
+
+  it('blocks delayed host actions after the originating execution fails', async () => {
+    const calls: string[] = [];
+    const session = new AxJSRuntime({ timeout: 2_000 }).createSession({
+      read: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 25));
+        return 'value';
+      },
+      record: (value: string) => calls.push(value),
+    });
+    try {
+      await expect(
+        session.execute(`
+        read().then(async value => {
+          await new Promise(resolve => setTimeout(resolve, 25));
+          await record(value);
+        });
+        throw new Error('stop this execution');
+      `)
+      ).rejects.toThrow('stop this execution');
+      await session.execute(`await record('next')`);
+      expect(calls).toEqual(['next']);
+    } finally {
+      session.close();
+    }
+  });
+
+  it('retains reusable async helpers and supports parallel calls across executions', async () => {
+    const session = new AxJSRuntime().createSession({
+      double: async (value: number) => value * 2,
+    });
+    try {
+      await session.execute(`
+        const savedDouble = async value => { return await double(value); };
+        const savedPromise = Promise.resolve(7);
+        const unresolvedData = new Promise(() => {});
+        await Promise.resolve();
+      `);
+      await expect(
+        session.execute(`
+        await Promise.all([savedDouble(2), savedDouble(3), savedPromise])
+      `)
+      ).resolves.toEqual([4, 6, 7]);
+    } finally {
+      session.close();
+    }
+  });
+
+  it('ignores results from a host call whose worker timed out', async () => {
+    let resolveOld!: (value: string) => void;
+    let resolveNew!: (value: string) => void;
+    const session = new AxJSRuntime({ timeout: 300 }).createSession({
+      oldCall: () =>
+        new Promise<string>((resolve) => {
+          resolveOld = resolve;
+        }),
+      newCall: () =>
+        new Promise<string>((resolve) => {
+          resolveNew = resolve;
+        }),
+    });
+    try {
+      await expect(session.execute('await oldCall()')).rejects.toThrow(
+        'Execution timed out'
+      );
+      const next = session.execute('await newCall()');
+      while (!resolveNew)
+        await new Promise((resolve) => setTimeout(resolve, 1));
+      resolveOld('stale');
+      resolveNew('current');
+      await expect(next).resolves.toBe('current');
+    } finally {
+      session.close();
+    }
+  });
+
+  it('applies the execution deadline to a host call started without await', async () => {
+    let started = false;
+    const session = new AxJSRuntime({ timeout: 250 }).createSession({
+      never: () => {
+        started = true;
+        return new Promise(() => {});
+      },
+    });
+    try {
+      await expect(session.execute('never(); 1')).rejects.toThrow(
+        'Execution timed out'
+      );
+      expect(started).toBe(true);
+      await expect(session.execute('2 + 3')).resolves.toBe(5);
+    } finally {
+      session.close();
+    }
+  });
+
+  it('rejects late detached host calls without terminating the persistent worker', async () => {
+    const calls: string[] = [];
+    const session = new AxJSRuntime().createSession({
+      record: () => calls.push('late'),
+    });
+    try {
+      await session.execute(`
+        var retained = 3;
+        setImmediate(() => record());
+        setImmediate(async () => {
+          try { await record(); }
+          catch (error) { globalThis.lateError = error.message; }
+        });
+      `);
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      await expect(
+        session.execute('({ retained, lateError })')
+      ).resolves.toEqual({
+        retained: 3,
+        lateError: 'Host calls require an active runtime execution',
+      });
+      expect(calls).toEqual([]);
+    } finally {
+      session.close();
+    }
+  });
+
   it('callback (fn-call) error preserves name and message when caught', async () => {
     const runtime = new AxJSRuntime();
     const thrower = () => {
@@ -577,6 +737,21 @@ describe('AxJSRuntime integration', () => {
     }
   });
 
+  it('preserves initialized values but skips later declarations when an async turn stops early', async () => {
+    const session = new AxJSRuntime({ outputMode: 'return' }).createSession();
+    try {
+      const result = await session.executeWithStatus!(
+        'const completed = await Promise.resolve(42); missingCall(); const unfinished = 2;'
+      );
+      expect(result.isError).toBe(true);
+      expect(String(result.value)).toContain('ReferenceError');
+      expect(await session.execute('completed')).toBe(42);
+      expect(await session.execute('typeof unfinished')).toBe('undefined');
+    } finally {
+      session.close();
+    }
+  });
+
   it('persists let across async calls', async () => {
     const runtime = new AxJSRuntime({ outputMode: 'return' });
     const session = runtime.createSession();
@@ -596,6 +771,92 @@ describe('AxJSRuntime integration', () => {
       await session.execute('var z = await Promise.resolve(99)');
       const result = await session.execute('z');
       expect(result).toBe(99);
+    } finally {
+      session.close();
+    }
+  });
+
+  it('can advance a saved var using its previous value in an awaited initializer', async () => {
+    const seen: string[] = [];
+    const session = new AxJSRuntime().createSession({
+      read: async (cursor: string) => {
+        seen.push(cursor);
+        return { next: `${cursor}!` };
+      },
+    });
+    try {
+      await session.execute('var page = await read("start")');
+      await session.execute('var page = await read(page.next)');
+      expect(seen).toEqual(['start', 'start!']);
+      expect(await session.execute('page.next')).toBe('start!!');
+    } finally {
+      session.close();
+    }
+  });
+
+  it('resumes an interrupted loop initialized inside a conditional', async () => {
+    const seen: number[] = [];
+    const session = new AxJSRuntime().createSession({
+      read: async (index: number) => {
+        seen.push(index);
+        if (seen.length === 3) throw new Error('offline');
+        return index + 1;
+      },
+    });
+    const code = `
+      if (typeof rows === "undefined") {
+        var rows = [], index = 0;
+      }
+      while (index < 4) {
+        const next = await read(index);
+        rows.push(next);
+        index = next;
+      }`;
+    try {
+      await expect(session.execute(code)).rejects.toThrow('offline');
+      expect(await session.execute('[rows, index, typeof next]')).toEqual([
+        [1, 2],
+        2,
+        'undefined',
+      ]);
+      await session.execute(code);
+      expect(await session.execute('rows')).toEqual([1, 2, 3, 4]);
+      expect(seen).toEqual([0, 1, 2, 2, 3]);
+    } finally {
+      session.close();
+    }
+  });
+
+  it('preserves previous var bindings on rejection, including later declarations', async () => {
+    const session = new AxJSRuntime().createSession();
+    try {
+      await session.execute('var page = { next: "second" }, count = 1');
+      await expect(
+        session.execute(
+          'var page = await Promise.reject(new Error("offline")); var count = 2'
+        )
+      ).rejects.toThrow('offline');
+      expect(await session.execute('[page.next, count]')).toEqual([
+        'second',
+        1,
+      ]);
+      await session.execute('var page = await Promise.resolve(undefined)');
+      expect(await session.execute('typeof page')).toBe('undefined');
+    } finally {
+      session.close();
+    }
+  });
+
+  it('keeps lexical declarations in the temporal dead zone until initialized', async () => {
+    const session = new AxJSRuntime().createSession();
+    try {
+      await session.execute('var value = 7');
+      const result = await session.executeWithStatus!(
+        'const value = await Promise.resolve(value + 1)'
+      );
+      expect(result.isError).toBe(true);
+      expect(String(result.value)).toMatch(/ReferenceError/);
+      expect(await session.execute('value')).toBe(7);
     } finally {
       session.close();
     }
@@ -842,6 +1103,31 @@ describe('AxJSRuntime integration', () => {
             entry.name === 'visibleItems' && entry.type === 'array'
         )
       ).toBe(true);
+    } finally {
+      session.close();
+    }
+  });
+
+  it('allows an awaited host inspection without unblocking external requests', async () => {
+    const runtime = new AxJSRuntime({ timeout: 2000 });
+    const session = runtime.createSession({
+      inspectRuntime: async (): Promise<string> =>
+        session.inspectGlobals!({ reservedNames: ['internalValue'] }),
+    });
+    try {
+      await session.execute('const internalValue = 3; const visibleValue = 9');
+      const executing = session.execute(
+        'const snapshot = await inspectRuntime(); const afterInspection = 5; return snapshot;'
+      );
+      const external = session.inspectGlobals!();
+      const [during, after] = await Promise.all([executing, external]);
+      const names = (value: unknown) =>
+        JSON.parse(String(value)).entries.map((e: { name: string }) => e.name);
+      expect(names(during)).toContain('visibleValue');
+      expect(names(during)).not.toContain('internalValue');
+      expect(names(during)).not.toContain('afterInspection');
+      expect(names(after)).toContain('afterInspection');
+      await expect(session.execute('return visibleValue')).resolves.toBe(9);
     } finally {
       session.close();
     }

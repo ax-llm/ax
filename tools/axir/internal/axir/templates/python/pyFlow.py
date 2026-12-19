@@ -1,5 +1,7 @@
 from __future__ import annotations
 import os
+import uuid
+import weakref
 from .session import _core_run_control_aborted
 
 from abc import ABC, abstractmethod
@@ -9,6 +11,7 @@ from typing import Any, Callable
 
 from .ai import (
     AIClient,
+    _check_program_execution,
     AxMeter,
     AxRateLimiter,
     AxRuntimeHooks,
@@ -199,6 +202,14 @@ class AxProgram(ABC):
         return self
 
 
+_decision_model = False
+
+def set_decision_model(model: str | dict | None) -> None:
+    """Set the default model key for decision nodes in flows."""
+    global _decision_model
+    _decision_model = copy.deepcopy(model or False)
+
+
 class AxFlow(AxProgram):
     def owned_worker_factory(self):
         if self.execution_context is not None: return None
@@ -220,12 +231,14 @@ class AxFlow(AxProgram):
         return factory
 
     def __init__(self, options: dict[str, Any] | str | None = None, bindings: dict[str, Any] | None = None, hooks: AxRuntimeHooks | None = None):
+        self._cache_clients = {}
         if isinstance(options, str):
             normalized = _normalize_mermaid_bindings(bindings)
             self.runtime_hooks = _merge_runtime_hooks(_coerce_runtime_hooks(hooks), _runtime_hooks_from_options(normalized.get("options")))
             self.options = _strip_runtime_hooks(normalized.get("options"))
             self.execution_context = resolve_execution_context(self.options)
             self.state = _flow_from_mermaid(options, normalized)
+            self.state["cache_namespace"] = uuid.uuid4().hex
             self.state["mermaidPercent"] = "%"
             self.state["mermaidOpenBrace"] = "{"
             self.state["mermaidCloseBrace"] = "}"
@@ -235,6 +248,7 @@ class AxFlow(AxProgram):
         self.options = _strip_runtime_hooks(options)
         self.execution_context = resolve_execution_context(self.options)
         self.state = _flow_factory(self.options)
+        self.state["cache_namespace"] = uuid.uuid4().hex
         self.state["mermaidPercent"] = "%"
         self.state["mermaidOpenBrace"] = "{"
         self.state["mermaidCloseBrace"] = "}"
@@ -258,6 +272,9 @@ class AxFlow(AxProgram):
         return self._add_step("execute", name, program, opts)
 
     def derive(self, name: str, program, options: dict[str, Any] | None = None):
+        if callable(program):
+            mapper = program
+            program = _FlowCallable(lambda state: {"__derived": mapper(state["__item"])})
         return self._add_step("derive", name, program, options)
 
     def map(self, name: str, mapper: Callable[[dict[str, Any]], Any], options: dict[str, Any] | None = None):
@@ -285,16 +302,20 @@ class AxFlow(AxProgram):
         return self._add_step("feedback", name, None, opts)
 
     def node_extended(self, name: str, base_signature: str, extensions: dict[str, Any] | None = None, options: dict[str, Any] | None = None):
-        signature = (extensions or {}).get("extended_signature") or (extensions or {}).get("extendedSignature") or base_signature
+        from .signature import flow_extended_signature
+        signature = flow_extended_signature(base_signature, extensions or {})
         return self.execute(name, ax(signature, options or {}), options or {})
 
     def nx(self, name: str, base_signature: str, extensions: dict[str, Any] | None = None, options: dict[str, Any] | None = None):
         return self.node_extended(name, base_signature, extensions, options)
 
     def parallel(self, steps):
-        for step in steps or []:
-            self._add_step(step.get("kind", "execute"), step.get("name"), step.get("program"), step.get("options") or {})
-        return self
+        children = [_flow_step(s.get("kind", "execute"), s["name"], s.get("program"), s.get("options") or {}) for s in steps]
+        return self._add_step("parallel", "_parallel" + str(len(self.state["steps"])), None, {"steps": children})
+
+    def merge(self, name, mapper=None):
+        callback = _FlowCallable(lambda state: mapper(*state["_parallelResults"])) if mapper else None
+        return self._add_step("parallelMerge", name, callback, {})
 
     def returns(self, spec):
         _flow_set_returns(self.state, spec or {})
@@ -406,6 +427,21 @@ class AxFlow(AxProgram):
         # As in TS, the flow reads its cache before its span and metrics, so a
         # stored output records neither.
         run_options = _strip_runtime_hooks(options) or {}
+        _check_program_execution("flow", client, self.options, run_options, self.state.get("program_id", "root.flow"), False)
+        run_options["_ax_global_decision"] = _decision_model
+        if _core_flow_caching_function(run_options) is not None:
+            # Object ids can be reused after collection. Validate the weak
+            # reference before reusing an opaque per-client cache token.
+            clients = self._cache_clients
+            key = id(client)
+            slot = clients.get(key)
+            if slot is None or slot[0]() is not client:
+                try:
+                    ref = weakref.ref(client, lambda _: clients.pop(key, None))
+                except TypeError:
+                    ref = lambda: client
+                slot = clients[key] = (ref, uuid.uuid4().hex)
+            run_options["_ax_flow_client"] = slot[1]
         lookup = _flow_cache_lookup_impl(self.state, values or {}, run_options)
         if lookup.get("hit"):
             return lookup.get("value")
@@ -616,6 +652,12 @@ def _core_program_apply_components(program, component_map):
     if hasattr(program, "apply_optimized_components"):
         program.apply_optimized_components(component_map or {})
     return {}
+
+
+def _core_flow_generator_options(program):
+    if not isinstance(program, AxGen) or program.functions or program.execution_context is not None:
+        return None
+    return program.options or {}
 
 
 def _core_program_signature(program):

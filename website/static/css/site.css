@@ -1641,13 +1641,6 @@ pre.mermaid {
   border-color: var(--line-strong);
 }
 
-.api-advanced-section summary {
-  cursor: pointer;
-  color: var(--accent-2);
-  font-weight: 660;
-  margin: 1rem 0;
-}
-
 .api-card {
   margin: 1rem 0;
   border: 1px solid var(--line);
@@ -1990,11 +1983,6 @@ pre.mermaid {
 
   [data-home-language-root] .home-output-panel {
     view-transition-name: home-output-panel;
-  }
-
-  [data-home-language-root] .home-graphjin .home-install,
-  [data-home-language-root] .home-graphjin .home-output-panel {
-    view-transition-name: none;
   }
 }
 
@@ -3054,28 +3042,13 @@ pre.mermaid {
 }
 
 .home-research-section {
-  margin-top: 4.2rem;
+  margin-top: 0;
+  border-top: 1px solid var(--line);
+  padding-top: var(--home-section-space);
 }
 
-.home-research-section .home-section-heading {
-  margin-bottom: 1.05rem;
-}
-
-.home-research-section .home-section-heading h2 {
-  max-width: 42rem;
-  font-size: 1.92rem;
-  line-height: 1.15;
-}
-
-.home-research-section .home-section-heading p:not(.home-section-label) {
-  max-width: 49rem;
-  font-size: 0.95rem;
-  line-height: 1.5;
-}
-
-.home-research-compact {
+.home-research-section .home-research-list {
   gap: 0;
-  margin-top: 1.05rem;
 }
 
 .home-paper-item {
@@ -3084,12 +3057,6 @@ pre.mermaid {
   gap: 1rem;
   align-items: start;
   padding: 1.05rem 0;
-}
-
-.home-research-compact .home-paper-item {
-  grid-template-columns: minmax(0, 1fr) minmax(9.6rem, 0.22fr);
-  gap: 0.8rem;
-  padding: 0.72rem 0;
 }
 
 .home-paper-item + .home-paper-item {
@@ -3111,16 +3078,6 @@ pre.mermaid {
   line-height: 1.28;
 }
 
-.home-research-compact .paper-title-row {
-  gap: 0.54rem;
-  align-items: center;
-}
-
-.home-research-compact .paper-title-row h3 {
-  font-size: 0.92rem;
-  line-height: 1.22;
-}
-
 .paper-title-row h2 a,
 .paper-title-row h3 a {
   color: var(--heading);
@@ -3139,12 +3096,6 @@ pre.mermaid {
   font-weight: 650;
 }
 
-.home-research-compact .paper-authors {
-  margin-top: 0.22rem;
-  font-size: 0.78rem;
-  font-weight: 650;
-}
-
 .paper-item-main p:not(.paper-authors) {
   max-width: 52rem;
   margin: 0.45rem 0 0;
@@ -3153,22 +3104,10 @@ pre.mermaid {
   line-height: 1.5;
 }
 
-.home-research-compact .paper-item-main p:not(.paper-authors) {
-  max-width: 50rem;
-  margin-top: 0.25rem;
-  font-size: 0.82rem;
-  line-height: 1.38;
-}
-
 .paper-item-meta {
   display: grid;
   justify-items: end;
   gap: 0.62rem;
-}
-
-.home-research-compact .paper-item-meta {
-  gap: 0.42rem;
-  padding-top: 0.02rem;
 }
 
 .paper-arxiv-link {
@@ -3176,10 +3115,6 @@ pre.mermaid {
   font-size: 0.82rem;
   font-weight: 700;
   text-decoration: none;
-}
-
-.home-research-compact .paper-arxiv-link {
-  font-size: 0.75rem;
 }
 
 .paper-arxiv-link:hover {
@@ -3233,17 +3168,6 @@ pre.mermaid {
   font-weight: 850;
   line-height: 0.8;
   transform: translateY(0.02em);
-}
-
-.home-research-compact .paper-logo-mark {
-  font-size: 0.6rem;
-  padding: 0.23rem 0.38rem;
-}
-
-.home-research-compact .paper-logo-arxiv {
-  min-width: 2.42rem;
-  font-size: 0.58rem;
-  padding: 0.21rem 0.34rem 0.2rem;
 }
 
 .paper-logo-stanford {
@@ -3759,174 +3683,85 @@ pre.mermaid {
   font-size: 0.78rem;
 }
 
-.home-graphjin-header {
+.home-deeporg {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: var(--home-space-5);
-  align-items: end;
-  margin-bottom: var(--home-space-4);
-}
-
-.home-graphjin-heading {
-  max-width: 52rem;
-}
-
-.home-graphjin-heading .home-section-label {
-  color: var(--accent-2);
-  margin-bottom: 0.55rem;
-}
-
-.home-graphjin-heading > p:last-child {
-  max-width: 54ch;
-  margin: 0.85rem 0 0;
-  color: var(--muted);
-  font-size: 1.08rem;
-  line-height: 1.5;
-}
-
-.home-graphjin-actions {
-  justify-content: flex-end;
-  margin: 0 0 0.15rem;
-}
-
-.home-graphjin-demo {
-  overflow: hidden;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--home-card-radius);
-  background: var(--code-bg);
-}
-
-.home-graphjin-command-row {
-  display: grid;
-  grid-template-columns: minmax(15rem, 0.72fr) minmax(24rem, 1.28fr);
-  border-bottom: 1px solid var(--install-border);
-  background: var(--install-bg);
-}
-
-.home-graphjin-command {
-  display: flex;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: center;
-  gap: 0.62rem;
-  min-width: 0;
-  padding: 0.95rem 1.25rem;
-  color: var(--install-ink);
+  gap: 2rem clamp(2rem, 6vw, 6rem);
+  scroll-margin-top: 6rem;
 }
 
-.home-graphjin-command + .home-graphjin-command {
-  border-left: 1px solid var(--install-border);
+.home-deeporg-story > p:not(.product-kicker) {
+  color: var(--muted);
+  font-size: 1.1rem;
+  line-height: 1.55;
+  margin: 0.9rem 0;
 }
 
-.home-graphjin-command > span {
-  color: var(--install-prompt);
-  font-family: var(--font-mono);
+.home-deeporg-story .world-actions {
+  margin-top: 1.5rem;
 }
 
-.home-graphjin-command code {
-  overflow-x: auto;
-  border: 0;
-  background: transparent;
-  color: var(--install-ink);
+.home-deeporg-quote {
+  margin: 0;
+  padding: clamp(1.5rem, 3.5vw, 3.5rem);
+  background: color-mix(in srgb, var(--accent) 7%, var(--bg));
+  border-radius: 1.5rem;
+}
+
+.home-deeporg-quote blockquote {
+  margin: 0;
   padding: 0;
+  border: 0;
+  background: none;
+  color: var(--heading);
+  font-size: clamp(1.25rem, 1.8vw, 1.65rem);
+  line-height: 1.4;
+  letter-spacing: -0.02em;
+  text-wrap: pretty;
+}
+
+.home-deeporg-quote blockquote strong {
+  color: var(--accent);
   white-space: nowrap;
 }
 
-.home-graphjin-terminal {
-  min-height: 15rem;
-  padding: 1.65rem 1.5rem 1.75rem;
-}
-
-.home-graphjin-terminal .home-panel-title {
-  color: var(--syntax-comment);
-  margin-bottom: 1.15rem;
-}
-
-.home-graphjin-terminal pre {
-  overflow-x: auto;
-  margin: 0;
-  border: 0;
-  background: transparent;
-  color: var(--code-ink);
-  font-size: 0.94rem;
-  line-height: 1.62;
-  padding: 0;
-}
-
-.home-graphjin-terminal code {
-  border: 0;
-  background: transparent;
-  color: inherit;
-  padding: 0;
-}
-
-.home-graphjin-status {
+.home-deeporg-quote figcaption {
   display: flex;
   align-items: center;
-  gap: 0.6rem;
-  border-bottom: 1px solid var(--line);
+  gap: 1rem;
+  margin-top: 1.5rem;
   color: var(--muted);
-  padding: 1rem 0.15rem;
+  font-size: 0.92rem;
 }
 
-.home-graphjin-status > span {
-  flex: 0 0 auto;
-  width: 0.52rem;
-  height: 0.52rem;
-  border-radius: 999px;
-  background: var(--green);
+.home-deeporg-quote img {
+  flex: none;
+  border-radius: 50%;
 }
 
-.home-graphjin-status p {
-  margin: 0;
-  font-size: 0.94rem;
-  line-height: 1.45;
+.home-deeporg-quote figcaption strong {
+  display: block;
+  color: var(--heading);
+  font-size: 1.05rem;
 }
 
-.home-graphjin-status a {
-  margin-left: auto;
-  font-size: 0.9rem;
-  white-space: nowrap;
-}
-
-.home-graphjin-proof {
+.home-deeporg-training {
+  grid-column: 1 / -1;
   display: grid;
-  grid-template-columns: minmax(12rem, 0.78fr) minmax(0, 4fr);
-  gap: var(--home-space-4);
-  align-items: stretch;
-  padding-top: var(--home-space-5);
+  grid-template-columns: 1fr 3fr;
+  gap: 2rem;
+  border-top: 1px solid var(--line);
+  padding-top: 1.5rem;
 }
 
-.home-graphjin-proof-heading {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: center;
-  padding-right: var(--home-space-3);
-}
-
-.home-graphjin-proof-heading h3 {
-  margin: 0 0 0.55rem;
-}
-
-.home-graphjin-proof-heading a {
-  font-size: 0.9rem;
-}
-
-.home-graphjin .home-stats {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 0;
+.home-deeporg-training p {
   margin: 0;
+  color: var(--muted);
 }
 
-.home-graphjin .home-stats div {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  border-left: 1px solid var(--line);
-  padding: 0.75rem 1rem;
-}
-
-.home-graphjin .home-stats strong {
-  font-size: clamp(2rem, 3.35vw, 3rem);
+.home-deeporg-training strong {
+  color: var(--heading);
 }
 
 @media (max-width: 1180px) {
@@ -4157,59 +3992,13 @@ pre.mermaid {
     gap: 0.72rem;
   }
 
-  .home-research-section .home-section-heading h2 {
-    font-size: 1.58rem;
-  }
-
-  .home-research-compact .home-paper-item {
-    grid-template-columns: 1fr;
-    gap: 0.45rem;
-    padding: 0.62rem 0;
-  }
-
-  .home-research-compact .paper-title-row {
-    align-items: flex-start;
-  }
-
-  .home-graphjin-header {
-    grid-template-columns: 1fr;
-    gap: var(--home-space-3);
-    align-items: start;
-  }
-
-  .home-graphjin-actions {
-    justify-content: flex-start;
-  }
-
-  .home-graphjin-command-row {
+  .home-deeporg,
+  .home-deeporg-training {
     grid-template-columns: 1fr;
   }
 
-  .home-graphjin-command + .home-graphjin-command {
-    border-top: 1px solid var(--install-border);
-    border-left: 0;
-  }
-
-  .home-graphjin-proof {
-    grid-template-columns: 1fr;
-    gap: var(--home-space-3);
-  }
-
-  .home-graphjin-proof-heading {
-    padding-right: 0;
-  }
-
-  .home-graphjin .home-stats {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    border-top: 1px solid var(--line);
-  }
-
-  .home-graphjin .home-stats div:nth-child(odd) {
-    border-left: 0;
-  }
-
-  .home-graphjin .home-stats div:nth-child(n + 3) {
-    border-top: 1px solid var(--line);
+  .home-deeporg-training {
+    gap: 0.25rem;
   }
 
   .paper-item-meta {
@@ -4285,50 +4074,6 @@ pre.mermaid {
   .production-grid,
   .home-provider-grid {
     grid-template-columns: 1fr;
-  }
-
-  .home-graphjin-status {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    align-items: start;
-  }
-
-  .home-graphjin-status a {
-    grid-column: 2;
-    margin-left: 0;
-    white-space: normal;
-  }
-
-  .home-graphjin-terminal {
-    min-height: 0;
-    padding: 1.25rem 1rem 1.35rem;
-  }
-
-  .home-graphjin-terminal pre {
-    font-size: 0.82rem;
-    overflow-x: visible;
-    overflow-wrap: anywhere;
-    white-space: pre-wrap;
-  }
-
-  .home-graphjin-command code {
-    overflow-x: visible;
-    overflow-wrap: anywhere;
-    white-space: normal;
-  }
-
-  .home-graphjin-command .home-install-command {
-    overflow-x: visible;
-    overflow-wrap: anywhere;
-    white-space: normal;
-  }
-
-  .home-graphjin .home-stats div {
-    padding: 1rem 0.45rem;
-  }
-
-  .home-graphjin .home-stats strong {
-    font-size: 2rem;
   }
 
   .paper-title-row {
@@ -5116,18 +4861,6 @@ pre.mermaid {
   grid-template-columns: 3.4rem minmax(0, 62rem);
   gap: 1.35rem;
   align-items: center;
-  cursor: pointer;
-  list-style: none;
-}
-
-.academy-unit-summary::-webkit-details-marker {
-  display: none;
-}
-
-.academy-unit-summary:focus-visible {
-  border-radius: 10px;
-  outline: 3px solid color-mix(in srgb, var(--accent) 34%, transparent);
-  outline-offset: 3px;
 }
 
 .academy-unit[data-complete="true"] .academy-unit-number {

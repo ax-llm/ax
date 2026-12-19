@@ -9,8 +9,10 @@ struct ScriptedTransport : axllm::Transport {
   axllm::Value call(axllm::Value request) override {
     requests.push_back(request);
     std::string url = axllm::stringify(axllm::Core::get(request, "url"));
-    if (url.find("/audio/speech") != std::string::npos) {
-      return axllm::object({{"status", 200}, {"json", axllm::object({{"data", "base64-speech"}})}});
+    if (url.find("/chat/completions") != std::string::npos) {
+      auto audio = axllm::object({{"data", "base64-speech"}});
+      auto choice = axllm::object({{"message", axllm::object({{"audio", audio}})}});
+      return axllm::object({{"status", 200}, {"json", axllm::object({{"choices", axllm::Value(axllm::Array{choice})}})}});
     }
     if (url.find("/audio/transcriptions") != std::string::npos) {
       return axllm::object({
@@ -30,7 +32,6 @@ int main() {
   axllm::Value transcript = client.transcribe(axllm::object({
       {"audio", "base64-audio"},
       {"language", "en"},
-      {"model", "whisper-1"},
       {"format", "json"},
   }));
   if (!axllm::equal(axllm::Core::get(speech, "data"), "base64-speech")) return 1;

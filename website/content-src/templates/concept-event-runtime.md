@@ -157,4 +157,12 @@ cooperative cancellation, dead letters, output-before-sink ordering, and
 sink-only redrive; persistent multi-worker support requires a separately
 conforming store.
 
+Debounce delays each event by default. For latest-only delivery, pass
+`{"coalesceLatestRoutes": ["orders"]}` in the runtime options, replacing
+`orders` with the route ID. Replacement requires the same identity scope,
+route, target and instance. It stops at the first delivery deadline. A
+scheduled retry keeps its payload. A repeat of the same source and event
+ID in that scope keeps the original payload and deadline. Treat delivery
+IDs as opaque.
+
 See [MCP]({{langRoot}}/concepts/mcp/), [MCP Subscriptions]({{langRoot}}/concepts/mcp-subscriptions/), and the [Event Runtime maintainer guide](https://github.com/ax-llm/ax/blob/main/docs/EVENT_RUNTIME.md).

@@ -36,13 +36,16 @@
       "content": "Answer: REF-42"
     },
     {
+      "content": "{\"javascriptCode\":\"final(\\\"Answer using the child result\\\", child);\"}"
+    },
+    {
       "content": "Answer: REF-42"
     }
   ],
   "expected_output": {
     "answer": "REF-42"
   },
-  "expected_request_count": 6,
+  "expected_request_count": 7,
   "runtime_engine": "javascript",
   "expected_function_call_traces_subset": [
     {

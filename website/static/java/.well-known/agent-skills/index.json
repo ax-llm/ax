@@ -6,28 +6,28 @@
       "type": "archive",
       "description": "Use when writing Java code with `dev.axllm:ax` for using the generated Ax package, factory functions, package docs, examples, and API reference.",
       "url": "ax-java-llm/skill.tar.gz",
-      "digest": "sha256:41cb9f7df8c6122c1953fd499994e674d0523acca142378f6a96463b6fb74a13"
+      "digest": "sha256:85ece92d5fd6ee1a90bc44e206ba966970a9021f570c51fcb029d9f35c09076c"
     },
     {
       "name": "ax-java-ai",
       "type": "skill-md",
       "description": "Use when writing Java code with `dev.axllm:ax` for named deployment profiles, generic provider clients, model selection, OpenAI-compatible calls, Responses, Gemini, Anthropic, routers, and balancers.",
       "url": "ax-java-ai/SKILL.md",
-      "digest": "sha256:77968d6b67b68ca183e7f1bdab587bb25f7e8674cfc87ad53ee8db4e2fb038ec"
+      "digest": "sha256:eef5efafe5676bd6df02243019f9618c4b92cda37df1e07431fbf0d1eca33690"
     },
     {
       "name": "ax-java-typesafe",
       "type": "skill-md",
       "description": "Use when writing Java code with `dev.axllm:ax` for Typesafe Jev image inputs, boolean/class/rubric score/box signatures, decision evidence and provenance, native Noul/Choice/Score/Box, structured criteria and hybrid generation.",
       "url": "ax-java-typesafe/SKILL.md",
-      "digest": "sha256:debb72e32df6bf91e0c52bfd2ce0039ba1f3d00b479cb448f69e57c9bd91f866"
+      "digest": "sha256:9c63ed858b1d61848885e46728eb55f401f662215f1a41a050b719c34b783447"
     },
     {
       "name": "ax-java-audio",
       "type": "skill-md",
       "description": "Use when writing Java code with `dev.axllm:ax` for audio input/output, OpenAI Responses audio mapping, realtime event folding, and generated package audio examples.",
       "url": "ax-java-audio/SKILL.md",
-      "digest": "sha256:e0e0aa05ceec24e585630a06d54cd2e8d6dd458307ac180f7517b19859766b9b"
+      "digest": "sha256:3e5ae82b9e797b5f6899afdbbb1218d5094f39acbf0169bd690888473f5cba05"
     },
     {
       "name": "ax-java-signature",
@@ -41,21 +41,21 @@
       "type": "skill-md",
       "description": "Use when writing Java code with `dev.axllm:ax` for AxGen programs, forward calls, indexed multi-sampling, result pickers, streaming, tools, assertions, traces, usage, and output parsing.",
       "url": "ax-java-gen/SKILL.md",
-      "digest": "sha256:e5b08d321d546ffbd3d5051decc614d010b5e77ae2e793775b613a475c142c9f"
+      "digest": "sha256:f061d1bf0140945ca2908ca6673dce3f73579d7eef6874c04d1e0fac7a4fbdb7"
     },
     {
       "name": "ax-java-flow",
       "type": "skill-md",
       "description": "Use when writing Java code with `dev.axllm:ax` for flows, nodes, program graphs, nested programs, dynamic options, caching, and optimizer components.",
       "url": "ax-java-flow/SKILL.md",
-      "digest": "sha256:c0c2dae86e8e483c71284a13c63026476dd110178fbbab083656a230966d0272"
+      "digest": "sha256:bd9340bcd405f1ed5acd394bc95cb3679e9004ec83f65502fc0a744c26aa0fd9"
     },
     {
       "name": "ax-java-agent",
       "type": "skill-md",
       "description": "Use when writing Java code with `dev.axllm:ax` for agents, child delegation, tools, MCP, citations, persistent playbook learning, stage instructions, runtime state, final typed responses, and direct-respond executor skipping.",
       "url": "ax-java-agent/SKILL.md",
-      "digest": "sha256:40921946fdbe120575511cc533f56763b9d6e04b10ea4537f15375f719f25231"
+      "digest": "sha256:bdb0f03e171260e0709c409a79caa944ff9c5e83ca66a03f3cdd6fe966755350"
     },
     {
       "name": "ax-java-agent-rlm",
@@ -76,7 +76,7 @@
       "type": "skill-md",
       "description": "Use when writing Java code with `dev.axllm:ax` for agent tracing, centralized and multi-tenant usage accounting, action logs, runtime diagnostics, replay, and production debugging.",
       "url": "ax-java-agent-observability/SKILL.md",
-      "digest": "sha256:5adfaa4b19300ac30fedff0e759cbc2c8b04f29c0053614e8158f51de16e10e9"
+      "digest": "sha256:d283fd89159dc9f1639602d38fbfd022c2e61dbc1b9eafd255f9b43522526f4f"
     },
     {
       "name": "ax-java-agent-optimize",

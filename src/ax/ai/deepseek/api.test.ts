@@ -7,6 +7,7 @@ import { AxAIDeepSeekModel } from './types.js';
 
 type CapturedBody = {
   model?: string;
+  messages?: { content?: unknown }[];
   reasoning_effort?: string;
   temperature?: number;
   thinking?: { type?: string };
@@ -64,13 +65,25 @@ function createMockFetch(
 }
 
 describe('deepseek profile model defaults', () => {
-  it('uses the current V4 model from the deployment profile', () => {
+  it('uses the current Flash model from the deployment profile', () => {
     expect(axGetAIProfile('deepseek').defaultModel).toBe(
-      AxAIDeepSeekModel.DeepSeekV4Flash
+      AxAIDeepSeekModel.DeepSeekFlash
     );
   });
 
-  it('sends V4 Flash with maximum thinking by default', async () => {
+  it.each([
+    AxAIDeepSeekModel.DeepSeekFlash,
+    AxAIDeepSeekModel.DeepSeekV4Flash,
+    AxAIDeepSeekModel.DeepSeekV4FlashVisionExp,
+  ])('advertises vision support for %s', (model) => {
+    const ai = new AxAIOpenAIProfile({ name: 'deepseek', apiKey: 'key' });
+    expect(ai.getFeatures(model).media.images.supported).toBe(true);
+    expect(
+      ai.getFeatures(AxAIDeepSeekModel.DeepSeekV4Pro).media.images.supported
+    ).toBe(false);
+  });
+
+  it('sends Flash with maximum thinking by default', async () => {
     const ai = new AxAIOpenAIProfile({
       name: 'deepseek',
       apiKey: 'key',
@@ -86,9 +99,40 @@ describe('deepseek profile model defaults', () => {
       { stream: false }
     );
 
-    expect(capture.lastBody?.model).toBe(AxAIDeepSeekModel.DeepSeekV4Flash);
+    expect(capture.lastBody?.model).toBe(AxAIDeepSeekModel.DeepSeekFlash);
     expect(capture.lastBody?.thinking).toEqual({ type: 'enabled' });
     expect(capture.lastBody?.reasoning_effort).toBe('max');
+  });
+
+  it('sends a multimodal prompt to DeepSeek Flash', async () => {
+    const capture: { lastBody?: CapturedBody } = {};
+    const ai = new AxAIOpenAIProfile({
+      name: 'deepseek',
+      apiKey: 'key',
+      options: { fetch: createMockFetch(capture) },
+    });
+    await ai.chat(
+      {
+        chatPrompt: [
+          {
+            role: 'user',
+            content: [
+              { type: 'text', text: 'Describe the image' },
+              { type: 'image', mimeType: 'image/png', image: 'aW1hZ2U=' },
+            ],
+          },
+        ],
+      },
+      { stream: false }
+    );
+    expect(capture.lastBody?.model).toBe(AxAIDeepSeekModel.DeepSeekFlash);
+    expect(capture.lastBody?.messages?.[0]?.content).toEqual([
+      { type: 'text', text: 'Describe the image' },
+      {
+        type: 'image_url',
+        image_url: { url: 'data:image/png;base64,aW1hZ2U=', detail: 'auto' },
+      },
+    ]);
   });
 
   it('enables DeepSeek thinking from thinkingTokenBudget', async () => {

@@ -144,7 +144,7 @@ public final class AstraSessionTest {
     };
     var client=Ax.ai("openai",Map.of("api_key","test","model","gpt-6-astra","transport",transport));
     if(!"not discovered".equals(program.forward(client,Map.of("question","Find reference")).get("answer"))||!calls.isEmpty()||requests.size()!=3)throw new AssertionError("Discovery boundary failed");
-    program.discover(Map.of("tools",List.of("orders")));hidden.set(false);requests.clear();
+    program.discover(Map.of("tools",List.of("orders.lookup")));hidden.set(false);requests.clear();
     if(!"REF-42".equals(program.forward(client,Map.of("question","Find reference")).get("answer"))||calls.size()!=1||requests.size()!=5)throw new AssertionError("Native MCP execution failed");
     boolean recorded=program.getActionLog().stream().anyMatch(entry->entry instanceof Map<?,?> record&&"orders.lookup".equals(record.get("qualified_name"))&&"mcp-call".equals(record.get("call_id"))&&"ok".equals(record.get("status")));if(!recorded)throw new AssertionError("Native MCP activity missing");
     var duplicate=(Map<String,Object>)program.invokeCallable("orders.lookup",Map.of("query","REF-42"));if(!"error".equals(duplicate.get("status"))||calls.size()!=1)throw new AssertionError("Native MCP call replayed through actor");

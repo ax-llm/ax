@@ -21,6 +21,20 @@ function sseResponse(events: string): Response {
   });
 }
 
+function chunkedSSEResponse(chunks: readonly string[]): Response {
+  const encoder = new TextEncoder();
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const chunk of chunks) controller.enqueue(encoder.encode(chunk));
+      controller.close();
+    },
+  });
+  return new Response(body, {
+    status: 200,
+    headers: { 'Content-Type': 'text/event-stream' },
+  });
+}
+
 describe('AxMCPStreamableHTTPTransport', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -186,6 +200,62 @@ describe('AxMCPStreamableHTTPTransport', () => {
         method: 'tools/list',
       })
     ).rejects.toThrow(/ended before MCP response/);
+  });
+
+  it('keeps a CRLF split across chunks inside one SSE event', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        chunkedSSEResponse([
+          'event: message\r\ndata: {"jsonrpc":"2.0","id":"req-1",\r',
+          '\ndata: "result":{"ok":true}}\r\n\r\n',
+        ])
+      )
+    );
+
+    const transport = new AxMCPStreamableHTTPTransport(
+      'https://mcp.example/mcp'
+    );
+
+    await expect(
+      transport.send({
+        jsonrpc: '2.0',
+        id: 'req-1',
+        method: 'tools/list',
+      })
+    ).resolves.toEqual({
+      jsonrpc: '2.0',
+      id: 'req-1',
+      result: { ok: true },
+    });
+  });
+
+  it('treats a trailing CR at the end of the SSE stream as a line end', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        chunkedSSEResponse([
+          'event: message\r',
+          'data: {"jsonrpc":"2.0","id":"req-1","result":{"ok":true}}\r',
+        ])
+      )
+    );
+
+    const transport = new AxMCPStreamableHTTPTransport(
+      'https://mcp.example/mcp'
+    );
+
+    await expect(
+      transport.send({
+        jsonrpc: '2.0',
+        id: 'req-1',
+        method: 'tools/list',
+      })
+    ).resolves.toEqual({
+      jsonrpc: '2.0',
+      id: 'req-1',
+      result: { ok: true },
+    });
   });
 
   it('resumes POST SSE streams after empty priming events', async () => {

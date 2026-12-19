@@ -40,6 +40,9 @@
       "AxUsageContext",
       "AxUsageEvent",
       "AxUsageObserver",
+      "AxBeforeExecution",
+      "AxBeforeExecutionEvent",
+      "AxExecutionDeniedError",
       "Provider",
       "Model",
       "Router",
@@ -161,12 +164,12 @@
       "",
       "const llm = ai({ name: 'openai', apiKey: process.env.OPENAI_APIKEY! });",
       "",
-      "const wf = flow<{ ticketText: string }>()",
+      "const wf = flow({ signature: 'ticketText:string -> replyText:string(max 300)' })",
       "  .node('triage', 'ticketText:string -> ticketClass:class \"bug, billing, question\"')",
       "  .node('reply', 'ticketText:string, ticketClass:string -> replyText:string(max 300)')",
-      "  .execute('triage', (s) => ({ ticketText: s.ticketText }))",
+      "  .executeFields('triage', { ticketText: 'ticketText' })",
       "  .execute('reply', (s) => ({ ticketText: s.ticketText, ticketClass: s.triageResult.ticketClass }))",
-      "  .returns((s) => ({ replyText: s.replyResult.replyText }));",
+      "  .returnsNode('reply');",
       "",
       "const { replyText } = await wf.forward(llm, { ticketText: 'I was double charged.' });"
     ],
@@ -375,6 +378,25 @@
     }
   },
   "snippetGroups": {
+    "flow": {
+      "runtime": {
+        "code": [
+          "import { flow } from '@ax-llm/ax';",
+          "",
+          "type Document = { id: string; text: string };",
+          "const filter = flow<{ docs: Document[] }>()",
+          "  .node('check', 'documentText:string -> relevant:boolean \"Is this about checkout?\"')",
+          "  .executeEach('check', s => s.docs, {",
+          "    id: doc => doc.id,",
+          "    input: doc => ({ documentText: doc.text }),",
+          "    concurrency: 4,",
+          "  })",
+          "  .returns(({ checkResult }) => ({",
+          "    matches: checkResult.filter(row => row.output.relevant).map(row => row.id),",
+          "  }));"
+        ]
+      }
+    },
     "agents": {
       "minimal": [
         "import { agent, ai, f, fn } from '@ax-llm/ax';",

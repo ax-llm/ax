@@ -413,6 +413,16 @@ Map<String,String> headers=toolHeaders(name,args);Map<String,Object> result;try{
 
   public static void runConformanceFixture(Map<String, Object> fixture) {
     String operation = String.valueOf(fixture.getOrDefault("operation", "initialize"));
+    if (operation.equals("sse_response_framing")) {
+      for (Object raw : Core.asList(fixture.get("cases"))) {
+        var test = Core.asMap(raw);
+        var body = new StringBuilder();
+        for (Object chunk : Core.asList(test.get("chunks"))) body.append(chunk);
+        var actual = AxMCPStreamableHTTPTransport.parseSse(body.toString());
+        if (!actual.equals(List.of(test.get("expected")))) throw new AssertionError(test.get("name") + ": " + actual);
+      }
+      return;
+    }
     if(operation.equals("inheritance_context")||operation.equals("inheritance_agent_context")){
       for(Object raw:Core.asList(fixture.get("cases"))){var test=Core.asMap(raw);var clients=new ArrayList<AxMCPClient>();var transports=new LinkedHashMap<String,AxMCPScriptedTransport>();
         for(Object item:Core.asList(fixture.get("clients"))){var spec=Core.asMap(item);String name=String.valueOf(spec.get("namespace"));var transport=new AxMCPScriptedTransport(Core.asList(spec.get("responses")));transports.put(name,transport);clients.add(new AxMCPClient(transport,Map.of("namespace",name,"era","modern")));}

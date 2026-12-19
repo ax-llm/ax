@@ -16,7 +16,7 @@
           ]
         },
         "defaultEmbedModel": "text-embedding-3-small",
-        "defaultModel": "gpt-5-mini",
+        "defaultModel": "gpt-6-luna",
         "displayName": "OpenAI",
         "isDynamic": false,
         "models": [
@@ -100,7 +100,7 @@
           ]
         },
         "defaultEmbedModel": "gemini-embedding-2",
-        "defaultModel": "gemini-3.6-flash",
+        "defaultModel": "gemini-3.8-flash",
         "displayName": "Google Gemini",
         "isDynamic": false,
         "models": [
@@ -156,7 +156,7 @@
           "thinking": false,
           "thinkingLevels": []
         },
-        "defaultModel": "command-r-plus",
+        "defaultModel": "command-a-03-2025",
         "displayName": "Cohere",
         "isDynamic": false,
         "models": [
@@ -243,6 +243,25 @@
             "promptTokenCostPer1M": 0.1,
             "provider": "cohere",
             "type": "embeddings"
+          },
+          {
+            "capabilities": {
+              "audioInput": false,
+              "audioOutput": false,
+              "imageOutput": false,
+              "serviceTiers": [],
+              "showThoughts": false,
+              "structuredOutputs": false,
+              "temperature": true,
+              "thinkingBudget": false,
+              "thinkingLevels": [],
+              "topP": true
+            },
+            "contextWindow": 128000,
+            "isDefault": false,
+            "name": "embed-v4.0",
+            "provider": "cohere",
+            "type": "embeddings"
           }
         ],
         "name": "cohere"
@@ -272,7 +291,7 @@
           ]
         },
         "defaultEmbedModel": "text-embedding-ada-002",
-        "defaultModel": "gpt-4o",
+        "defaultModel": "gpt-6-luna",
         "displayName": "OpenAI Responses",
         "isDynamic": false,
         "models": [],
@@ -291,7 +310,7 @@
             "highest"
           ]
         },
-        "defaultModel": "claude-sonnet-5",
+        "defaultModel": "claude-haiku-5-5",
         "displayName": "Anthropic",
         "isDynamic": false,
         "models": [],
@@ -340,7 +359,7 @@
             "highest"
           ]
         },
-        "defaultModel": "deepseek-v4-flash",
+        "defaultModel": "deepseek-flash",
         "displayName": "DeepSeek",
         "isDynamic": false,
         "models": [],
@@ -359,7 +378,7 @@
             "highest"
           ]
         },
-        "defaultModel": "deepseek-v4-flash",
+        "defaultModel": "deepseek-flash",
         "displayName": "DeepSeek Responses",
         "isDynamic": false,
         "models": [],
@@ -404,8 +423,15 @@
       {
         "capabilities": {
           "serviceTiers": ["standard", "priority"],
-          "thinking": false,
-          "thinkingLevels": []
+          "thinking": true,
+          "thinkingLevels": [
+            "none",
+            "minimal",
+            "low",
+            "medium",
+            "high",
+            "highest"
+          ]
         },
         "defaultModel": "mistral-small-latest",
         "displayName": "Mistral AI",
@@ -415,11 +441,11 @@
       },
       {
         "capabilities": {
-          "serviceTiers": ["standard", "priority"],
+          "serviceTiers": ["standard"],
           "thinking": true,
           "thinkingLevels": ["minimal", "low", "medium", "high", "highest"]
         },
-        "defaultModel": "grok-4.6",
+        "defaultModel": "grok-4.7",
         "displayName": "xAI Grok",
         "isDynamic": false,
         "models": [],
@@ -431,9 +457,9 @@
           "thinking": false,
           "thinkingLevels": []
         },
-        "defaultModel": "reka-core",
+        "defaultModel": "reka-edge-2603",
         "displayName": "Reka",
-        "isDynamic": false,
+        "isDynamic": true,
         "models": [],
         "name": "reka"
       },
@@ -834,12 +860,47 @@
         "isDynamic": false,
         "models": [],
         "name": "google-gemini-decisions"
+      },
+      {
+        "capabilities": {
+          "serviceTiers": [],
+          "thinking": false,
+          "thinkingLevels": []
+        },
+        "displayName": "Amazon Bedrock Responses",
+        "isDynamic": true,
+        "models": [],
+        "name": "amazon-bedrock-responses"
+      },
+      {
+        "capabilities": {
+          "serviceTiers": ["standard", "priority"],
+          "thinking": true,
+          "thinkingLevels": ["minimal", "low", "medium", "high", "highest"]
+        },
+        "defaultModel": "grok-4.7",
+        "displayName": "xAI Grok Chat Completions",
+        "isDynamic": false,
+        "models": [],
+        "name": "grok-chat"
+      },
+      {
+        "capabilities": {
+          "serviceTiers": ["standard"],
+          "thinking": true,
+          "thinkingLevels": ["minimal", "low", "medium", "high", "highest"]
+        },
+        "defaultModel": "grok-4.7",
+        "displayName": "xAI Grok Responses",
+        "isDynamic": true,
+        "models": [],
+        "name": "grok-responses"
       }
     ],
-    "modelCount": 9,
+    "modelCount": 10,
     "openaiFirstModel": "text-embedding-3-small",
     "openaiModelTypes": ["embeddings"],
-    "providerCount": 52,
+    "providerCount": 55,
     "providerNames": [
       "openai",
       "google-gemini",
@@ -892,7 +953,10 @@
       "baseten-engine",
       "typesafe",
       "openai-decisions",
-      "google-gemini-decisions"
+      "google-gemini-decisions",
+      "amazon-bedrock-responses",
+      "grok-chat",
+      "grok-responses"
     ]
   },
   "kind": "ai_model_catalog_runtime",

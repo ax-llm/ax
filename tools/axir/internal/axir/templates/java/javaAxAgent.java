@@ -226,13 +226,15 @@ public final class AxAgent implements AxProgram {
 
   // forward, and with a sink the streaming forward.
   private Map<String, Object> run(AiClient client, Map<String, Object> values, Map<String, Object> forwardOptions, AxRuntimeHooks hooks, java.util.function.Consumer<Map<String, Object>> sink) {
+    AxGlobals.checkProgramExecution("agent", client, options, forwardOptions, "root.agent", sink != null);
     Map<String, Object> attributes = new LinkedHashMap<>();
     attributes.put("ax.program.id", "root.agent");
     attributes.put("ax.program.type", "AxAgent");
     if (sink != null) attributes.put("ax.streaming", true);
     AxGlobals.Scope scope = AxGlobals.openScope(hooks, runtimeHooks, "ax_gen_agent_forward", "ax_gen_agent", attributes);
     try {
-      return forwardUnscoped(client, values, AxRuntimeHooks.strip(forwardOptions), sink);
+      var callOptions = Core.asMap(Core.inherit_usage_context(options, AxRuntimeHooks.strip(forwardOptions)));
+      return forwardUnscoped(client, values, callOptions, sink);
     } catch (RuntimeException | Error error) {
       scope.fail(error);
       throw error;
@@ -516,12 +518,14 @@ public final class AxAgent implements AxProgram {
     Map<String, Object> updates = componentMap == null ? Map.of() : componentMap;
     Core._validate_optimization_component_map(getOptimizableComponents(), updates);
     // Kept for the other stage set, which gets them when a run switches to it.
-    optimizedComponents.putAll(updates);
-    distiller.applyOptimizedComponents(updates);
-    executor.applyOptimizedComponents(updates);
-    responder.applyOptimizedComponents(updates);
+    Map<String, Object> childUpdates = Core.asMap(Core._agent_stage_program_component_updates(updates));
+    optimizedComponents.putAll(childUpdates);
+    distiller.applyOptimizedComponents(childUpdates);
+    executor.applyOptimizedComponents(childUpdates);
+    responder.applyOptimizedComponents(childUpdates);
     Object composed = Core._agent_apply_optimized_components(state, updates);
     options.putAll(Core.asMap(Core.get(state, "options", Map.of())));
+    setStageInstruction(distiller, String.valueOf(Core.get(state, "distiller_description", "")));
     setStageInstruction(executor, String.valueOf(composed));
     return this;
   }

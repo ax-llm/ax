@@ -2,7 +2,7 @@
   "expected_output": {
     "model_usage": {
       "ai": "reka",
-      "model": "reka-core",
+      "model": "reka-edge-2603",
       "tokens": {
         "completion_tokens": 2,
         "prompt_tokens": 1,
@@ -28,13 +28,13 @@
           "role": "user"
         }
       ],
-      "model": "reka-core"
+      "model": "reka-edge-2603"
     },
     "method": "POST",
     "url": "https://api.reka.ai/v1/chat/completions"
   },
   "kind": "ai_chat",
-  "model": "reka-core",
+  "model": "reka-edge-2603",
   "name": "reka-openai-compatible-chat",
   "provider": "reka",
   "request": {
@@ -63,7 +63,7 @@
           }
         ],
         "id": "chatcmpl_reka",
-        "model": "reka-core",
+        "model": "reka-edge-2603",
         "object": "chat.completion",
         "usage": {
           "completion_tokens": 2,

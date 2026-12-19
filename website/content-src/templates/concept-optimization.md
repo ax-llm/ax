@@ -12,6 +12,10 @@ GEPA is useful when accuracy, cost, latency, brevity, tool-use quality, or polic
 
 {{< svg "pareto-frontier" "GEPA Pareto frontier" >}}
 
+## Changing a workflow
+
+Before tuning a prompt, check whether a different rule or a cheaper model would solve the problem. In TypeScript, [replay a rule or compare models](/typescript/subsystems/flow/#compare-rules-and-models) against the same labeled tickets. Reject candidates that miss incidents before comparing cost per resolution. Use GEPA when you want to search over instructions and examples.
+
 ## What You Provide
 
 - A program to tune.

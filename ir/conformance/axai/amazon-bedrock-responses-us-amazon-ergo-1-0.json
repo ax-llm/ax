@@ -1,0 +1,64 @@
+{
+  "base_url": "https://bedrock-runtime.us-west-2.amazonaws.com/openai/v1",
+  "expected_output": {
+    "model_usage": null,
+    "remote_id": "resp-bedrock",
+    "results": [
+      {
+        "content": "ok",
+        "finish_reason": "stop",
+        "function_calls": [],
+        "id": "msg-bedrock",
+        "index": 0
+      }
+    ]
+  },
+  "expected_transport_json_absent": ["reasoning_effort"],
+  "expected_transport_request": {
+    "json": {
+      "model": "us.amazon.ergo-1.0",
+      "service_tier": "flex"
+    },
+    "url": "https://bedrock-runtime.us-west-2.amazonaws.com/openai/v1/responses"
+  },
+  "kind": "ai_chat",
+  "model": "us.amazon.ergo-1.0",
+  "name": "amazon-bedrock-responses-us-amazon-ergo-1-0",
+  "provider": "amazon-bedrock-responses",
+  "request": {
+    "chat_prompt": [
+      {
+        "content": "reason",
+        "role": "user"
+      }
+    ],
+    "model_config": {
+      "stream": false
+    }
+  },
+  "service_options": {
+    "serviceTier": "flex"
+  },
+  "transport_responses": [
+    {
+      "json": {
+        "id": "resp-bedrock",
+        "model": "us.amazon.ergo-1.0",
+        "output": [
+          {
+            "content": [
+              {
+                "text": "ok",
+                "type": "output_text"
+              }
+            ],
+            "id": "msg-bedrock",
+            "role": "assistant",
+            "type": "message"
+          }
+        ]
+      },
+      "status": 200
+    }
+  ]
+}

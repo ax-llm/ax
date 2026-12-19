@@ -1,0 +1,23 @@
+{
+  "base_url": "https://bedrock-runtime.us-west-2.amazonaws.com/openai/v1",
+  "expected_output": {
+    "functions": true,
+    "has_show_thoughts": true,
+    "has_thinking_budget": true,
+    "media": {
+      "audio": {
+        "supported": false
+      },
+      "images": {
+        "supported": true
+      }
+    },
+    "service_tiers": ["standard", "flex", "priority"],
+    "structured_outputs": true,
+    "thinking": true
+  },
+  "kind": "ai_provider_features",
+  "model": "global.xai.grok-4.7",
+  "name": "amazon-bedrock-global-xai-grok-4-7-current-features",
+  "provider": "amazon-bedrock"
+}

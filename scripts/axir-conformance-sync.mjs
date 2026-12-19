@@ -142,7 +142,8 @@ const samplingSupportFlags = [
 
 // The per-provider model names, aliases, isExpensive flags, notSupported
 // sampling parameters and the supported flags that qualify them
-// (samplingWithoutReasoning, reasoningOffByDefault, temperatureOne) from the
+// (samplingWithoutReasoning, reasoningOffByDefault, temperatureOne), service
+// tiers, and audio input capability from the
 // catalog, in catalog order. The chat path reads this small index on every request (the
 // expensive-model gate and the sampling filter), so it doesn't parse the full
 // catalog.
@@ -158,10 +159,16 @@ export function buildProviderModelIndex(catalog) {
           .filter((flag) => model.supported?.[flag] === true)
           .map((flag) => [flag, true])
       );
+      if (model.supported?.serviceTiers) {
+        supported.serviceTiers = model.supported.serviceTiers;
+      }
       return {
         name: model.name,
         ...(model.aliases?.length ? { aliases: model.aliases } : {}),
         ...(model.isExpensive ? { isExpensive: true } : {}),
+        ...(model.audio?.input !== undefined
+          ? { audio: { input: model.audio.input } }
+          : {}),
         ...(Object.keys(notSupported).length > 0 ? { notSupported } : {}),
         ...(Object.keys(supported).length > 0 ? { supported } : {}),
       };
@@ -521,7 +528,8 @@ async function runSync({ repoRoot, write }) {
       repoRoot,
       tempRoot,
       'date-goldens.ts',
-      'AxGen dates'
+      'AxGen dates',
+      { AXIR_DATE_REFERENCE: 'intl' }
     );
     runConformanceExtractor(
       repoRoot,
@@ -557,6 +565,18 @@ async function runSync({ repoRoot, write }) {
     runConformanceExtractor(
       repoRoot,
       tempRoot,
+      'mcp-sse-goldens.ts',
+      'AxMCP SSE'
+    );
+    runConformanceExtractor(
+      repoRoot,
+      tempRoot,
+      'event-identity-goldens.ts',
+      'AxEvent identity validation'
+    );
+    runConformanceExtractor(
+      repoRoot,
+      tempRoot,
       'optimize-goldens.ts',
       'AxOptimize'
     );
@@ -579,6 +599,7 @@ async function runSync({ repoRoot, write }) {
       ...compareGeneratedFixtures(repoRoot, tempRoot, 'axflow', write),
       ...compareGeneratedFixtures(repoRoot, tempRoot, 'axprogram', write),
       ...compareGeneratedFixtures(repoRoot, tempRoot, 'axmcp', write),
+      ...compareGeneratedFixtures(repoRoot, tempRoot, 'axevent', write),
       ...compareGeneratedFixtures(repoRoot, tempRoot, 'axoptimize', write),
       ...compareGeneratedFixtures(repoRoot, tempRoot, 'axagent', write),
       ...compareGeneratedFixtures(repoRoot, tempRoot, 'axagent-real', write),

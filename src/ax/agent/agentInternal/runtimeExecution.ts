@@ -1,7 +1,10 @@
 import type { AxAIService } from '../../ai/types.js';
 import { f } from '../../dsp/sig.js';
 import type { AxProgramForwardOptions } from '../../dsp/types.js';
-import type { createCompletionBindings } from '../completion.js';
+import {
+  AxAgentProtocolCompletionSignal,
+  type createCompletionBindings,
+} from '../completion.js';
 import {
   DEFAULT_RLM_BATCH_CONCURRENCY,
   DEFAULT_RLM_MAX_EVIDENCE_CHARS,
@@ -17,14 +20,16 @@ import { buildExecutionHelpers } from './runtimeExecutionHelpers.js';
 import { buildLlmQueryBindings } from './runtimeExecutionLlmQuery.js';
 import { buildRunNoteBindings } from './runtimeExecutionNotes.js';
 import { buildSessionLifecycle } from './runtimeExecutionSession.js';
+import { wrapFunction } from './runtimeGlobals.js';
 import {
   AX_SHARED_EVIDENCE_GLOBAL,
   type AxAgentSharedRuntimeSession,
-  isEvidenceDescriptor,
+  isSharedEvidenceDescriptor,
   measureEvidenceChars,
 } from './sharedSession.js';
 import type { AxAgentUsedSkill } from './skillsTypes.js';
 import { type AxAgentStagePolicy, resolveStagePolicy } from './stagePolicy.js';
+import { TurnObservations } from './turnObservations.js';
 import type {
   AxAgentFunctionCallRecorder,
   AxAgentGuidanceState,
@@ -87,6 +92,43 @@ export function createRuntimeExecutionContext(
   }>
 ): AxAgentRuntimeExecutionContext {
   const s = self as any;
+  const observations = new TurnObservations();
+  const guard =
+    <TArgs extends unknown[], TResult>(callback: (...args: TArgs) => TResult) =>
+    (...args: TArgs): TResult => {
+      observations.assertCanAct();
+      return callback(...args);
+    };
+  const protocolForTrigger: typeof completionBindings.protocolForTrigger = (
+    name
+  ) => {
+    const protocol = completionBindings.protocolForTrigger(name);
+    const generation = observations.captureGeneration();
+    // Host-authored controls are trusted outcomes of an authorized tool call.
+    // They remain available inside a batch, and concurrent handlers cannot
+    // overwrite the first accepted completion or guidance payload.
+    const trusted =
+      <TArgs extends unknown[]>(callback: (...args: TArgs) => never) =>
+      (...args: TArgs): never => {
+        if (generation !== observations.captureGeneration()) {
+          throw new Error(
+            'Host control belongs to a completed runtime execution'
+          );
+        }
+        if (completionState.payload) {
+          throw new AxAgentProtocolCompletionSignal(
+            completionState.payload.type
+          );
+        }
+        return callback(...args);
+      };
+    return {
+      ...protocol,
+      final: trusted(protocol.final),
+      askClarification: trusted(protocol.askClarification),
+      guideAgent: trusted(protocol.guideAgent),
+    };
+  };
   const rlm = s.rlmConfig;
   const runtime = s.runtime;
   // Pipeline-owned shared runtime session (set per-forward by pipelineForward).
@@ -110,11 +152,13 @@ export function createRuntimeExecutionContext(
   );
   const baseMaxRuntimeChars = effectiveContextConfig.maxRuntimeChars;
   const getMaxRuntimeChars = (): number =>
-    computeDynamicRuntimeChars(
-      actionLogEntries ?? [],
-      effectiveContextConfig.targetPromptChars,
-      baseMaxRuntimeChars
-    );
+    effectiveContextConfig.preset === 'full'
+      ? baseMaxRuntimeChars
+      : computeDynamicRuntimeChars(
+          actionLogEntries ?? [],
+          effectiveContextConfig.targetPromptChars,
+          baseMaxRuntimeChars
+        );
   const llmQueryBudgetState: AxLlmQueryBudgetState = s.llmQueryBudgetState ?? {
     global: { used: 0 },
     globalMax: maxSubAgentCalls,
@@ -123,47 +167,36 @@ export function createRuntimeExecutionContext(
   };
   const llmCallWarnThreshold = Math.floor(llmQueryBudgetState.localMax * 0.8);
 
-  // Budget the one place evidence still materializes across the host
-  // boundary. In-worker evidence descriptors (shared mode) are exempt; real
-  // evidence objects (executor final, or distiller final in fallback mode)
-  // must fit so the responder prompt stays bounded. Violations throw in-turn
-  // so the actor can narrow and retry.
+  // Only a shared distiller's final() stores evidence in the worker.
+  // All other handoffs materialize the actual data across the boundary.
   const maxEvidenceChars =
     rlm.maxEvidenceChars ?? DEFAULT_RLM_MAX_EVIDENCE_CHARS;
-  const guardedFinalFunction = (...args: unknown[]): never => {
-    if (
-      args.length === 2 &&
-      args[1] !== null &&
-      typeof args[1] === 'object' &&
-      !isEvidenceDescriptor(args[1])
-    ) {
-      const evidenceChars = measureEvidenceChars(args[1]);
-      if (evidenceChars > maxEvidenceChars) {
-        throw new Error(
-          `final() evidence is too large (~${evidenceChars} chars; limit ${maxEvidenceChars}). ` +
-            'Narrow the evidence to only the fields the next stage needs — filter, slice, and drop bulky raw values — then call final() again.'
-        );
+  const budgetedCompletion = (
+    name: 'final' | 'respond',
+    complete: (...args: unknown[]) => never
+  ) =>
+    guard((...args: unknown[]): never => {
+      const evidence = args[1];
+      if (
+        args.length === 2 &&
+        evidence !== null &&
+        typeof evidence === 'object' &&
+        !(
+          name === 'final' &&
+          stagePolicy.createsSharedSession &&
+          isSharedEvidenceDescriptor(sharedSession, evidence)
+        )
+      ) {
+        const size = measureEvidenceChars(evidence);
+        if (size > maxEvidenceChars) {
+          throw new Error(
+            `${name}() evidence is too large (~${size} chars; limit ${maxEvidenceChars}). ` +
+              `Narrow the evidence to only the fields the next stage needs — filter, slice, and drop bulky raw values — then call ${name}() again.`
+          );
+        }
       }
-    }
-    return completionBindings.finalFunction(...args);
-  };
-
-  // `respond` evidence always materializes into the responder prompt (there
-  // is no downstream runtime to hold it by reference), so every 2-arg call
-  // is budgeted — including in shared mode, where `final` evidence would
-  // have stayed in-worker.
-  const guardedRespondFunction = (...args: unknown[]): never => {
-    if (args.length === 2 && args[1] !== null && typeof args[1] === 'object') {
-      const evidenceChars = measureEvidenceChars(args[1]);
-      if (evidenceChars > maxEvidenceChars) {
-        throw new Error(
-          `respond() evidence is too large (~${evidenceChars} chars; limit ${maxEvidenceChars}). ` +
-            'Narrow the evidence to only the fields the answer needs — filter, slice, and drop bulky raw values — then call respond() again.'
-        );
-      }
-    }
-    return completionBindings.respondFunction(...args);
-  };
+      return complete(...args);
+    });
 
   // Direct-respond binding by stage: the distiller gets the real completion;
   // the executor gets a throwing stub so that in shared mode the executor
@@ -175,7 +208,7 @@ export function createRuntimeExecutionContext(
     !directRespondEnabled
       ? undefined
       : stagePolicy.variant === 'distiller'
-        ? guardedRespondFunction
+        ? budgetedCompletion('respond', completionBindings.respondFunction)
         : (..._args: unknown[]): never => {
             throw new Error(
               'respond() is only available in the context (distiller) phase. ' +
@@ -228,7 +261,7 @@ export function createRuntimeExecutionContext(
   const toolGlobals = s.buildRuntimeGlobals(
     effectiveAbortSignal,
     ai,
-    completionBindings.protocolForTrigger,
+    protocolForTrigger,
     functionCallRecorder,
     notes.noteDiscoveredActorModelNamespaces,
     notes.noteDiscoveredModules,
@@ -238,7 +271,8 @@ export function createRuntimeExecutionContext(
     notes.noteUsed,
     onFunctionCall ?? s.onFunctionCall,
     notes.getCurrentMemories,
-    options
+    options,
+    observations
   );
   const nativeNames = new Set<string>();
   const nativeActivity: string[] = [];
@@ -260,7 +294,23 @@ export function createRuntimeExecutionContext(
             );
           return binding(...(args as [unknown]));
         };
-      return { fn, qualified, binding };
+      // Native tool results already return to the model through AxGen's tool
+      // loop. Only calls from generated code need the actor observation gate.
+      const nativeBinding = binding
+        ? wrapFunction(
+            fn,
+            effectiveAbortSignal,
+            ai,
+            protocolForTrigger,
+            qualified,
+            functionCallRecorder,
+            (fn as any)._kind ?? 'external',
+            onFunctionCall ?? s.onFunctionCall,
+            s._activeEventContext,
+            { ...options, _mcpExecutionContext: s._activeMCPExecutionContext }
+          )
+        : undefined;
+      return { fn, qualified, binding: nativeBinding };
     });
   const getNativeFunctions = (
     callOptions: import('../../dsp/types.js').AxProgramForwardOptions<string>
@@ -409,10 +459,12 @@ export function createRuntimeExecutionContext(
     llmQueryBudgetState,
     completionState,
     guidanceState,
-    completionBindings,
-    guardedFinalFunction,
-    respondBinding,
-    llmQuery,
+    completionGlobals: {
+      final: budgetedCompletion('final', completionBindings.finalFunction),
+      askClarification: guard(completionBindings.askClarificationFunction),
+      ...(respondBinding ? { respond: respondBinding } : {}),
+    },
+    llmQuery: guard(llmQuery),
     toolGlobals,
     runtimeInputs,
     runtimeTopLevelInputAliases,
@@ -423,19 +475,25 @@ export function createRuntimeExecutionContext(
     runtimeActionLogEntries,
   });
 
-  const { executeActorCode, executeTestCode } = buildExecutionHelpers({
-    s,
+  const { executeActorCode, executeTestCode, dispose } = buildExecutionHelpers({
+    shouldBubbleUserError: (error) => s.shouldBubbleUserError(error),
     sessionRef: lifecycle.sessionRef,
     effectiveAbortSignal,
     protectedRuntimeNames,
+    inspectReservedNames: [...inspectReservedNames, AX_SHARED_EVIDENCE_GLOBAL],
     completionState,
     getMaxRuntimeChars,
     waitForCompletionSignal: lifecycle.waitForCompletionSignal,
     detectCompletionSignalCalls: s.isJavaScriptRuntime !== false,
     createSession: lifecycle.createSession,
+    observations,
   });
 
   return {
+    beginActorTurn: () => {
+      completionState.payload = undefined;
+      observations.invalidate();
+    },
     getNativeFunctions,
     consumeNativeToolActivity: () => nativeActivity.splice(0),
     effectiveContextConfig,
@@ -450,6 +508,9 @@ export function createRuntimeExecutionContext(
     executeActorCode,
     executeTestCode,
     prepareSharedSession: lifecycle.prepareSharedSession,
-    close: lifecycle.close,
+    close: () => {
+      dispose();
+      lifecycle.close();
+    },
   };
 }

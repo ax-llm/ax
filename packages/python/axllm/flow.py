@@ -1,5 +1,7 @@
 from __future__ import annotations
 import os
+import uuid
+import weakref
 from .session import _core_run_control_aborted
 
 from abc import ABC, abstractmethod
@@ -9,6 +11,7 @@ from typing import Any, Callable
 
 from .ai import (
     AIClient,
+    _check_program_execution,
     AxMeter,
     AxRateLimiter,
     AxRuntimeHooks,
@@ -84,9 +87,21 @@ from .agent import (
     _optimization_component,
 )
 from .mcp import resolve_execution_context
+from .ai import (
+    merge_attributed_options,
+    provider_validate_chat_request,
+)
+from .prompt import (
+    render_prompt,
+)
+from .schema import (
+    _schema_to_json_schema_impl,
+)
 from .signature import (
+    _evidence_request_fields_impl,
     _signature_input_fields,
     _signature_output_fields,
+    decision_signature_compatible,
     parse_signature,
     signature_to_string,
 )
@@ -204,6 +219,14 @@ class AxProgram(ABC):
         return self
 
 
+_decision_model = False
+
+def set_decision_model(model: str | dict | None) -> None:
+    """Set the default model key for decision nodes in flows."""
+    global _decision_model
+    _decision_model = copy.deepcopy(model or False)
+
+
 class AxFlow(AxProgram):
     def owned_worker_factory(self):
         if self.execution_context is not None: return None
@@ -225,12 +248,14 @@ class AxFlow(AxProgram):
         return factory
 
     def __init__(self, options: dict[str, Any] | str | None = None, bindings: dict[str, Any] | None = None, hooks: AxRuntimeHooks | None = None):
+        self._cache_clients = {}
         if isinstance(options, str):
             normalized = _normalize_mermaid_bindings(bindings)
             self.runtime_hooks = _merge_runtime_hooks(_coerce_runtime_hooks(hooks), _runtime_hooks_from_options(normalized.get("options")))
             self.options = _strip_runtime_hooks(normalized.get("options"))
             self.execution_context = resolve_execution_context(self.options)
             self.state = _flow_from_mermaid(options, normalized)
+            self.state["cache_namespace"] = uuid.uuid4().hex
             self.state["mermaidPercent"] = "%"
             self.state["mermaidOpenBrace"] = "{"
             self.state["mermaidCloseBrace"] = "}"
@@ -240,6 +265,7 @@ class AxFlow(AxProgram):
         self.options = _strip_runtime_hooks(options)
         self.execution_context = resolve_execution_context(self.options)
         self.state = _flow_factory(self.options)
+        self.state["cache_namespace"] = uuid.uuid4().hex
         self.state["mermaidPercent"] = "%"
         self.state["mermaidOpenBrace"] = "{"
         self.state["mermaidCloseBrace"] = "}"
@@ -263,6 +289,9 @@ class AxFlow(AxProgram):
         return self._add_step("execute", name, program, opts)
 
     def derive(self, name: str, program, options: dict[str, Any] | None = None):
+        if callable(program):
+            mapper = program
+            program = _FlowCallable(lambda state: {"__derived": mapper(state["__item"])})
         return self._add_step("derive", name, program, options)
 
     def map(self, name: str, mapper: Callable[[dict[str, Any]], Any], options: dict[str, Any] | None = None):
@@ -290,16 +319,20 @@ class AxFlow(AxProgram):
         return self._add_step("feedback", name, None, opts)
 
     def node_extended(self, name: str, base_signature: str, extensions: dict[str, Any] | None = None, options: dict[str, Any] | None = None):
-        signature = (extensions or {}).get("extended_signature") or (extensions or {}).get("extendedSignature") or base_signature
+        from .signature import flow_extended_signature
+        signature = flow_extended_signature(base_signature, extensions or {})
         return self.execute(name, ax(signature, options or {}), options or {})
 
     def nx(self, name: str, base_signature: str, extensions: dict[str, Any] | None = None, options: dict[str, Any] | None = None):
         return self.node_extended(name, base_signature, extensions, options)
 
     def parallel(self, steps):
-        for step in steps or []:
-            self._add_step(step.get("kind", "execute"), step.get("name"), step.get("program"), step.get("options") or {})
-        return self
+        children = [_flow_step(s.get("kind", "execute"), s["name"], s.get("program"), s.get("options") or {}) for s in steps]
+        return self._add_step("parallel", "_parallel" + str(len(self.state["steps"])), None, {"steps": children})
+
+    def merge(self, name, mapper=None):
+        callback = _FlowCallable(lambda state: mapper(*state["_parallelResults"])) if mapper else None
+        return self._add_step("parallelMerge", name, callback, {})
 
     def returns(self, spec):
         _flow_set_returns(self.state, spec or {})
@@ -411,6 +444,21 @@ class AxFlow(AxProgram):
         # As in TS, the flow reads its cache before its span and metrics, so a
         # stored output records neither.
         run_options = _strip_runtime_hooks(options) or {}
+        _check_program_execution("flow", client, self.options, run_options, self.state.get("program_id", "root.flow"), False)
+        run_options["_ax_global_decision"] = _decision_model
+        if _core_flow_caching_function(run_options) is not None:
+            # Object ids can be reused after collection. Validate the weak
+            # reference before reusing an opaque per-client cache token.
+            clients = self._cache_clients
+            key = id(client)
+            slot = clients.get(key)
+            if slot is None or slot[0]() is not client:
+                try:
+                    ref = weakref.ref(client, lambda _: clients.pop(key, None))
+                except TypeError:
+                    ref = lambda: client
+                slot = clients[key] = (ref, uuid.uuid4().hex)
+            run_options["_ax_flow_client"] = slot[1]
         lookup = _flow_cache_lookup_impl(self.state, values or {}, run_options)
         if lookup.get("hit"):
             return lookup.get("value")
@@ -623,6 +671,12 @@ def _core_program_apply_components(program, component_map):
     return {}
 
 
+def _core_flow_generator_options(program):
+    if not isinstance(program, AxGen) or program.functions or program.execution_context is not None:
+        return None
+    return program.options or {}
+
+
 def _core_program_signature(program):
     # An AxGen's or AxAgent's signature text. Any other program (a nested
     # flow, a custom program) has none, and its undeclared step is a barrier.
@@ -632,6 +686,243 @@ def _core_program_signature(program):
 
 
 # BEGIN AXIR CORE EMITTED FUNCTIONS
+def _flow_decision_policy(flow: Any, options: Any) -> Any:
+    _core_coverage_mark("_flow_decision_policy")
+    base = _core_get(flow, "options", None)
+    global_policy = _core_get(options, "_ax_global_decision", False)
+    fallback = _core_get(options, "_ax_parent_decision", global_policy)
+    configured = _core_get(base, "decision_model", fallback)
+    configured = _core_get(base, "decisionModel", configured)
+    selected = _core_get(options, "decision_model", configured)
+    selected = _core_get(options, "decisionModel", selected)
+    return selected
+
+
+def _program_descriptor(kind: str, id: str, metadata: Any) -> Any:
+    _core_coverage_mark("_program_descriptor")
+    empty_map = {}
+    meta_missing = _core_is_none(metadata)
+    meta = metadata
+    if meta_missing:
+        meta = empty_map
+    else:
+        pass
+    out = {}
+    out["kind"] = kind
+    out["id"] = id
+    out["metadata"] = meta
+    return out
+
+
+def _flow_decision_options(program: Any, state: Any, node: Any, runtime: Any, policy: Any) -> Any:
+    _core_coverage_mark("_flow_decision_options")
+    enabled = _core_truthy(policy)
+    disabled = _core_not(enabled)
+    if disabled:
+        return runtime
+    else:
+        pass
+    empty = {}
+    empty_list = []
+    base = _core_flow_generator_options(program)
+    not_gen = _core_is_none(base)
+    if not_gen:
+        return runtime
+    else:
+        pass
+    text = _core_program_signature(program)
+    absent = _core_is_none(text)
+    if absent:
+        return runtime
+    else:
+        pass
+    blank = _core_eq(text, "")
+    if blank:
+        return runtime
+    else:
+        pass
+    signature = parse_signature(text)
+    eligible = decision_signature_compatible(signature)
+    reject = _core_not(eligible)
+    if reject:
+        return runtime
+    else:
+        pass
+    pinned = _core_map_merge(base, node)
+    pins = []
+    pins.append("ai")
+    pins.append("model")
+    pins.append("functions")
+    pins.append("tools")
+    pins.append("mcp")
+    pins.append("ucp")
+    pins.append("thinkingTokenBudget")
+    pins.append("thinking_token_budget")
+    pins.append("serviceTier")
+    pins.append("service_tier")
+    pins.append("showThoughts")
+    pins.append("show_thoughts")
+    pins.append("selfTuning")
+    pins.append("self_tuning")
+    for key in pins:
+        value = _core_get(pinned, key, None)
+        set = _core_truthy(value)
+        if set:
+            return runtime
+        else:
+            pass
+    blocked = []
+    blocked.append("functions")
+    blocked.append("tools")
+    blocked.append("mcp")
+    blocked.append("ucp")
+    blocked.append("selfTuning")
+    blocked.append("self_tuning")
+    blocked.append("executionContext")
+    for key in blocked:
+        value = _core_get(runtime, key, None)
+        set = _core_truthy(value)
+        if set:
+            return runtime
+        else:
+            pass
+    all = _core_map_merge(base, runtime)
+    samples = _core_get(all, "sample_count", 1)
+    samples = _core_get(all, "sampleCount", samples)
+    multiple = _core_ne(samples, 1)
+    if multiple:
+        return runtime
+    else:
+        pass
+    mode = _core_get(all, "structured_output_mode", "auto")
+    mode = _core_get(all, "structuredOutputMode", mode)
+    is_native = _core_eq(mode, "native")
+    is_auto = _core_eq(mode, "auto")
+    allowed = _core_or(is_auto, is_native)
+    bad = _core_not(allowed)
+    if bad:
+        return runtime
+    else:
+        pass
+    choice = _core_get(all, "function_call", "none")
+    choice = _core_get(all, "functionCall", choice)
+    forced = _core_ne(choice, "none")
+    if forced:
+        return runtime
+    else:
+        pass
+    route = _core_get(policy, "model", policy)
+    is_key = _core_type_is(route, "string")
+    invalid = _core_not(is_key)
+    if invalid:
+        raise RuntimeError("decisionModel requires a model key or a router key with a provider")
+    else:
+        pass
+    provider = _core_get(policy, "provider", route)
+    routed = _core_map_merge(empty, runtime)
+    controls = []
+    controls.append("modelConfig")
+    controls.append("model_config")
+    controls.append("thinkingTokenBudget")
+    controls.append("thinking_token_budget")
+    controls.append("showThoughts")
+    controls.append("show_thoughts")
+    controls.append("serviceTier")
+    controls.append("service_tier")
+    controls.append("useExpensiveModel")
+    controls.append("use_expensive_model")
+    controls.append("temperature")
+    controls.append("top_p")
+    controls.append("max_tokens")
+    controls.append("reasoning_effort")
+    controls.append("reasoningEffort")
+    for key in controls:
+        explicit = _core_map_contains(node, key)
+        drop = _core_not(explicit)
+        if drop:
+            _core_map_delete(routed, key)
+        else:
+            pass
+    routed["model"] = route
+    valid = True
+    try:
+        messages = render_prompt(signature, state, empty_list, empty)
+        fields = _core_get(signature, "output_fields", None)
+        schema = _schema_to_json_schema_impl(fields, "output", empty)
+        wrap = {}
+        wrap["schema"] = schema
+        wrap["name"] = "output"
+        format = {}
+        format["type"] = "json_schema"
+        format["schema"] = wrap
+        metadata = _evidence_request_fields_impl(fields)
+        format["decisionFields"] = metadata
+        request = {}
+        request["chat_prompt"] = messages
+        request["response_format"] = format
+        config = _core_get(routed, "model_config", empty)
+        config = _core_get(routed, "modelConfig", config)
+        request["model_config"] = config
+        provider_validate_chat_request(provider, request, empty)
+    except Exception as validation_error:
+        valid = False
+    if valid:
+        return routed
+    else:
+        pass
+    return runtime
+
+
+def _program_trace_event(program_id: str, kind: str, payload: Any) -> Any:
+    _core_coverage_mark("_program_trace_event")
+    empty_map = {}
+    payload_missing = _core_is_none(payload)
+    data = payload
+    if payload_missing:
+        data = empty_map
+    else:
+        pass
+    event = {}
+    event["programId"] = program_id
+    event["kind"] = kind
+    event["payload"] = data
+    return event
+
+
+def _program_child_component_prefix(owner: str, node: str) -> str:
+    _core_coverage_mark("_program_child_component_prefix")
+    path = _core_string_format("{}.{}::", owner, node)
+    return path
+
+
+def _program_prefix_component(component: Any, owner: str, node: str) -> Any:
+    _core_coverage_mark("_program_prefix_component")
+    empty_map = {}
+    child = _core_map_merge(empty_map, component)
+    child_owner = _core_string_format("{}.{}", owner, node)
+    child_id = _core_get(component, "id", "")
+    prefixed_id = _core_string_format("{}::{}", child_owner, child_id)
+    child["owner"] = child_owner
+    child["id"] = prefixed_id
+    return child
+
+
+def _program_slice_component_map(component_map: Any, prefix: str) -> Any:
+    _core_coverage_mark("_program_slice_component_map")
+    out = {}
+    keys = _core_map_keys(component_map)
+    for key in keys:
+        matches = _core_string_starts_with(key, prefix)
+        if matches:
+            prefix_len = _core_len(prefix)
+            short_key = _core_string_slice(key, prefix_len)
+            value = _core_get(component_map, key, None)
+            out[short_key] = value
+        else:
+            pass
+    return out
+
+
 def _flow_factory(options: Any) -> Any:
     _core_coverage_mark("_flow_factory")
     empty_map = {}
@@ -659,38 +950,6 @@ def _flow_factory(options: Any) -> Any:
     state["chat_log"] = chat_log
     state["usage"] = usage
     return state
-
-
-def _program_descriptor(kind: str, id: str, metadata: Any) -> Any:
-    _core_coverage_mark("_program_descriptor")
-    empty_map = {}
-    meta_missing = _core_is_none(metadata)
-    meta = metadata
-    if meta_missing:
-        meta = empty_map
-    else:
-        pass
-    out = {}
-    out["kind"] = kind
-    out["id"] = id
-    out["metadata"] = meta
-    return out
-
-
-def _program_trace_event(program_id: str, kind: str, payload: Any) -> Any:
-    _core_coverage_mark("_program_trace_event")
-    empty_map = {}
-    payload_missing = _core_is_none(payload)
-    data = payload
-    if payload_missing:
-        data = empty_map
-    else:
-        pass
-    event = {}
-    event["programId"] = program_id
-    event["kind"] = kind
-    event["payload"] = data
-    return event
 
 
 def _flow_step(kind: str, name: str, program: Any, options: Any) -> Any:
@@ -766,40 +1025,6 @@ def _flow_step(kind: str, name: str, program: Any, options: Any) -> Any:
     step["writes"] = writes
     step["isBarrier"] = barrier
     return step
-
-
-def _program_child_component_prefix(owner: str, node: str) -> str:
-    _core_coverage_mark("_program_child_component_prefix")
-    path = _core_string_format("{}.{}::", owner, node)
-    return path
-
-
-def _program_prefix_component(component: Any, owner: str, node: str) -> Any:
-    _core_coverage_mark("_program_prefix_component")
-    empty_map = {}
-    child = _core_map_merge(empty_map, component)
-    child_owner = _core_string_format("{}.{}", owner, node)
-    child_id = _core_get(component, "id", "")
-    prefixed_id = _core_string_format("{}::{}", child_owner, child_id)
-    child["owner"] = child_owner
-    child["id"] = prefixed_id
-    return child
-
-
-def _program_slice_component_map(component_map: Any, prefix: str) -> Any:
-    _core_coverage_mark("_program_slice_component_map")
-    out = {}
-    keys = _core_map_keys(component_map)
-    for key in keys:
-        matches = _core_string_starts_with(key, prefix)
-        if matches:
-            prefix_len = _core_len(prefix)
-            short_key = _core_string_slice(key, prefix_len)
-            value = _core_get(component_map, key, None)
-            out[short_key] = value
-        else:
-            pass
-    return out
 
 
 def _flow_add_step(flow: Any, step: Any) -> Any:
@@ -1026,6 +1251,24 @@ def _flow_cache_key(flow: Any, values: Any) -> str:
     return key
 
 
+def _flow_service_scope(flow: Any, options: Any) -> str:
+    _core_coverage_mark("_flow_service_scope")
+    scope = []
+    namespace = _core_get(flow, "cache_namespace", "")
+    client = _core_get(options, "_ax_flow_client", "")
+    model = _core_get(options, "model", None)
+    policy = _flow_decision_policy(flow, options)
+    parent = _core_get(options, "_ax_flow_scope", "")
+    scope.append(namespace)
+    scope.append(client)
+    scope.append(model)
+    scope.append(policy)
+    scope.append(parent)
+    encoded = _core_json_stable_stringify(scope)
+    digest = _core_crypto_sha256_hex(encoded)
+    return digest
+
+
 def _flow_cache_lookup_impl(flow: Any, values: Any, options: Any) -> Any:
     _core_coverage_mark("_flow_cache_lookup_impl")
     empty_map = {}
@@ -1052,7 +1295,10 @@ def _flow_cache_lookup_impl(flow: Any, values: Any, options: Any) -> Any:
         return lookup
     else:
         pass
-    key = _flow_cache_key(flow, values)
+    digest = _flow_cache_key(flow, values)
+    scope = _flow_service_scope(flow, opts)
+    scoped = _core_string_format("{}:{}", scope, digest)
+    key = _core_crypto_sha256_hex(scoped)
     lookup["fn"] = cache_fn
     lookup["key"] = key
     cached = _core_none()
@@ -1118,8 +1364,26 @@ def _flow_project_returns(state: Any, returns: Any) -> Any:
         keys = _core_map_keys(spec)
         for key in keys:
             path = _core_get(spec, key, None)
-            value = _flow_get_path(state, path)
-            projected[key] = value
+            has_fallbacks = _core_type_is(path, "list")
+            value = _core_none()
+            if has_fallbacks:
+                for candidate in path:
+                    candidate_value = _flow_get_path(state, candidate)
+                    found = _core_is_not_none(candidate_value)
+                    if found:
+                        value = candidate_value
+                        break
+                    else:
+                        pass
+            else:
+                value = _flow_get_path(state, path)
+            has_value = _core_is_not_none(value)
+            required_path = _core_not(has_fallbacks)
+            include = _core_or(required_path, has_value)
+            if include:
+                projected[key] = value
+            else:
+                pass
         output = projected
     else:
         pass
@@ -1196,8 +1460,17 @@ def _flow_prepare_program_node(flow: Any, step: Any, client: Any, state: Any, op
     program = _core_get(step, "program", None)
     step_options = _core_get(step, "options", empty_map)
     base_options = _core_get(flow, "options", empty_map)
-    runtime_base = _core_map_merge(base_options, options)
-    runtime_options = _core_map_merge(runtime_base, step_options)
+    runtime_base = merge_attributed_options(base_options, options)
+    runtime_options = merge_attributed_options(runtime_base, step_options)
+    policy = _flow_decision_policy(flow, options)
+    runtime_options = _flow_decision_options(program, state, step_options, runtime_options, policy)
+    _core_map_delete(runtime_options, "decisionModel")
+    _core_map_delete(runtime_options, "decision_model")
+    runtime_options["_ax_parent_decision"] = policy
+    scope = _flow_service_scope(flow, options)
+    child_scope = _core_string_format("{}:{}", scope, name)
+    _core_map_delete(runtime_options, "_ax_flow_client")
+    runtime_options["_ax_flow_scope"] = child_scope
     parent_path_snake = _core_get(runtime_base, "execution_path", "root")
     parent_path = _core_get(runtime_base, "executionPath", parent_path_snake)
     node_path = _core_string_format("{}/{}", parent_path, name)
@@ -1418,9 +1691,51 @@ def _flow_execute_step(flow: Any, step: Any, plan_step: Any, client: Any, state:
     is_parallel = _core_eq(kind, "parallel")
     if is_parallel:
         step_options = _core_get(step, "options", empty_map)
-        default_results = []
-        parallel_results_snake = _core_get(step_options, "parallel_results", default_results)
-        parallel_results = _core_get(step_options, "parallelResults", parallel_results_snake)
+        parallel_results = []
+        empty_steps = []
+        branches = _core_get(step_options, "steps", empty_steps)
+        branch_flow = _core_map_merge(flow, empty_map)
+        branch_flow["steps"] = branches
+        plans = []
+        index = 0
+        for child in branches:
+            entry = _flow_plan_entry(child, index)
+            plans.append(entry)
+            index = _core_add(index, 1)
+        reports = _core_flow_dispatch_group(branch_flow, client, plans, state, options)
+        serial = _core_is_none(reports)
+        index = 0
+        for child in branches:
+            entry = _core_list_get(plans, index, None)
+            branch_state = _core_map_merge(state, empty_map)
+            if serial:
+                branch_state = _flow_execute_step(flow, child, entry, client, branch_state, options)
+            else:
+                report = _core_list_get(reports, index, None)
+                error_message = _core_get(report, "error", None)
+                failed = _core_is_not_none(error_message)
+                if failed:
+                    err = _core_runtime_error(error_message)
+                    raise err
+                else:
+                    pass
+                branch_state = _core_get(report, "state", None)
+                worker_traces = _core_get(report, "traces", empty_steps)
+                for trace in worker_traces:
+                    traces.append(trace)
+                log = _core_get(flow, "chat_log", None)
+                worker_log = _core_get(report, "chat_log", empty_steps)
+                for item in worker_log:
+                    log.append(item)
+                usage = _core_get(flow, "usage", None)
+                worker_usage = _core_get(report, "usage", empty_map)
+                usage = _core_map_merge(usage, worker_usage)
+                flow["usage"] = usage
+            branch_name = _core_get(child, "name", None)
+            key = _core_string_format("{}Result", branch_name)
+            result = _core_get(branch_state, key, branch_state)
+            parallel_results.append(result)
+            index = _core_add(index, 1)
         out = _core_map_merge(state, empty_map)
         out["_parallelResults"] = parallel_results
         return out
@@ -1437,11 +1752,15 @@ def _flow_execute_step(flow: Any, step: Any, plan_step: Any, client: Any, state:
             raise err
         else:
             pass
-        merge_output_snake = _core_get(step_options, "merge_output", results)
-        merge_output = _core_get(step_options, "mergeOutput", merge_output_snake)
+        merge_output = results
+        mapper = _core_get(step, "program", None)
+        custom = _core_is_not_none(mapper)
+        if custom:
+            merge_output = _core_object_call_method(mapper, "call", state)
+        else:
+            pass
         out = _core_map_merge(state, empty_map)
-        none = _core_none()
-        out["_parallelResults"] = none
+        _core_map_delete(out, "_parallelResults")
         out[name] = merge_output
         return out
     else:
@@ -1454,14 +1773,26 @@ def _flow_execute_step(flow: Any, step: Any, plan_step: Any, client: Any, state:
         writes = _core_get(step, "writes", empty_list)
         input_field = _core_list_get(reads, 0, "")
         output_field = _core_list_get(writes, 0, name)
+        present = _core_map_contains(state, input_field)
+        absent = _core_not(present)
+        if absent:
+            message = _core_string_format("Input field '{}' not found in state", input_field)
+            err = _core_runtime_error(message)
+            raise err
+        else:
+            pass
         input_value = _core_get(state, input_field, None)
         out = _core_map_merge(state, empty_map)
         input_is_list = _core_type_is(input_value, "list")
         if input_is_list:
             results = []
+            item_index = 0
             for item in input_value:
+                _flow_check_abort(options, "flow-derive")
                 item_state = _core_map_merge(state, empty_map)
                 item_state["__item"] = item
+                item_state["__index"] = item_index
+                item_index = _core_add(item_index, 1)
                 res_state = _core_object_call_method(program, "call", item_state)
                 derived = _core_get(res_state, "__derived", None)
                 results.append(derived)
@@ -1923,6 +2254,17 @@ def _flow_evaluate_data_predicate(predicate: Any, state: Any, fallback: Any) -> 
             value = _core_get(state, field, None)
         else:
             pass
+        is_evidence = _core_type_is(value, "object")
+        if is_evidence:
+            status = _core_get(value, "status", "")
+            refused = _core_eq(status, "refused")
+            value = _core_get(value, "value", None)
+            if refused:
+                value = "refused"
+            else:
+                pass
+        else:
+            pass
         has_expected = _core_map_contains(predicate, "value")
         if has_expected:
             expected = _core_get(predicate, "value", None)
@@ -1930,13 +2272,12 @@ def _flow_evaluate_data_predicate(predicate: Any, state: Any, fallback: Any) -> 
             is_true = _core_eq(expected_text, "true")
             is_false = _core_eq(expected_text, "false")
             if is_true:
-                actual = _core_truthy(value)
+                actual = _core_eq(value, True)
                 return actual
             else:
                 pass
             if is_false:
-                actual = _core_truthy(value)
-                actual = _core_not(actual)
+                actual = _core_eq(value, False)
                 return actual
             else:
                 pass
@@ -2623,7 +2964,23 @@ def _flow_mermaid_compile(ast: Any, bindings: Any) -> Any:
             decision = _flow_mermaid_decision(from_node, ast, infos)
             type = _core_get(decision, "type", "")
             is_class = _core_eq(type, "class")
-            if is_class:
+            refusal = _core_eq(label, "refused")
+            exhausted = _core_eq(label, "exhausted")
+            if exhausted:
+                for retry in back_edges:
+                    owner = _core_get(retry, "from", None)
+                    same = _core_eq(owner, from_node)
+                    if same:
+                        retry_label = _core_get(retry, "label", "")
+                        parts = _core_string_split_trim_nonempty(retry_label, ",")
+                        label = _core_list_get(parts, 0, "")
+                    else:
+                        pass
+            else:
+                pass
+            ordinary = _core_not(refusal)
+            check_options = _core_and(is_class, ordinary)
+            if check_options:
                 options = _core_get(decision, "options", empty_list)
                 valid_option = _core_contains(options, label)
                 invalid_option = _core_not(valid_option)
@@ -2862,7 +3219,13 @@ def _flow_mermaid_compile(ast: Any, bindings: Any) -> Any:
                         pass
                     terminal_fields[name] = field
                     path = _core_string_format("{}Result.{}", id, name)
-                    returns[name] = path
+                    guarded = _core_map_contains(guards, id)
+                    if guarded:
+                        alternatives = []
+                        alternatives.append(path)
+                        returns[name] = alternatives
+                    else:
+                        returns[name] = path
             else:
                 pass
     flow["returns"] = returns
@@ -2887,15 +3250,19 @@ def _flow_mermaid_render_ast(ast: Any, options: Any) -> str:
     header = _core_string_format("flowchart {}", direction)
     lines.append(header)
     directives = _core_get(ast, "directives", None)
-    directive_order = _core_get(ast, "directiveOrder", None)
+    directive_order = _core_get(ast, "order", None)
     percent = _core_get(ast, "percent", "")
     for id in directive_order:
-        signature_text = _core_get(directives, id, None)
-        signature = parse_signature(signature_text)
-        canonical = signature_to_string(signature)
-        prefix = _core_string_format("{}{}ax", percent, percent)
-        directive = _core_string_format("  {} {}: {}", prefix, id, canonical)
-        lines.append(directive)
+        declared = _core_map_contains(directives, id)
+        if declared:
+            signature_text = _core_get(directives, id, None)
+            signature = parse_signature(signature_text)
+            canonical = signature_to_string(signature)
+            prefix = _core_string_format("{}{}ax", percent, percent)
+            directive = _core_string_format("  {} {}: {}", prefix, id, canonical)
+            lines.append(directive)
+        else:
+            pass
     lines.append("")
     nodes = _core_get(ast, "nodes", None)
     order = _core_get(ast, "order", None)
@@ -2946,25 +3313,27 @@ def _flow_mermaid_render_ast(ast: Any, options: Any) -> str:
                     pass
             else:
                 pass
-    for edge in edges:
-        from_node = _core_get(edge, "from", "")
-        to = _core_get(edge, "to", "")
-        from_index = _core_get(order_index, from_node, None)
-        to_index = _core_get(order_index, to, None)
-        points_backward = _core_gte(from_index, to_index)
-        closes_cycle = _flow_mermaid_reachable(to, from_node, edges)
-        back = _core_and(points_backward, closes_cycle)
-        if back:
-            label = _core_get(edge, "label", None)
-            has_label = _core_is_not_none(label)
-            edge_line = _core_string_format("  {} --> {}", from_node, to)
-            if has_label:
-                edge_line = _core_string_format("  {} -->|{}| {}", from_node, label, to)
+        for edge in edges:
+            from_node = _core_get(edge, "from", "")
+            to = _core_get(edge, "to", "")
+            from_index = _core_get(order_index, from_node, None)
+            to_index = _core_get(order_index, to, None)
+            points_backward = _core_gte(from_index, to_index)
+            closes_cycle = _flow_mermaid_reachable(to, from_node, edges)
+            back = _core_and(points_backward, closes_cycle)
+            at_source = _core_eq(from_node, id)
+            emit_back = _core_and(back, at_source)
+            if emit_back:
+                label = _core_get(edge, "label", None)
+                has_label = _core_is_not_none(label)
+                edge_line = _core_string_format("  {} --> {}", from_node, to)
+                if has_label:
+                    edge_line = _core_string_format("  {} -->|{}| {}", from_node, label, to)
+                else:
+                    pass
+                lines.append(edge_line)
             else:
                 pass
-            lines.append(edge_line)
-        else:
-            pass
     lines.append("")
     rendered = _core_string_join("\n", lines)
     return rendered

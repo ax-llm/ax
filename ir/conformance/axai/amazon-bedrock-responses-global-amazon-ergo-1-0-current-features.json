@@ -1,0 +1,23 @@
+{
+  "base_url": "https://bedrock-runtime.us-west-2.amazonaws.com/openai/v1",
+  "expected_output": {
+    "functions": true,
+    "has_show_thoughts": true,
+    "has_thinking_budget": false,
+    "media": {
+      "audio": {
+        "supported": false
+      },
+      "images": {
+        "supported": false
+      }
+    },
+    "service_tiers": ["standard", "flex"],
+    "structured_outputs": true,
+    "thinking": true
+  },
+  "kind": "ai_provider_features",
+  "model": "global.amazon.ergo-1.0",
+  "name": "amazon-bedrock-responses-global-amazon-ergo-1-0-current-features",
+  "provider": "amazon-bedrock-responses"
+}

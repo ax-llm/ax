@@ -1,0 +1,89 @@
+{
+  "alternate_responses": [
+    {
+      "results": [
+        {
+          "content": "Answer: second",
+          "index": 0
+        }
+      ]
+    }
+  ],
+  "calls": [
+    {
+      "input": {
+        "question": "Capital of France?"
+      },
+      "kind": "forward"
+    },
+    {
+      "alternate": true,
+      "input": {
+        "question": "Capital of France?"
+      },
+      "kind": "forward"
+    },
+    {
+      "input": {
+        "question": "Capital of France?"
+      },
+      "kind": "forward"
+    }
+  ],
+  "expected_cache_gets": 5,
+  "expected_cache_sets": [
+    {
+      "answer": "first"
+    },
+    {
+      "answer": "first"
+    },
+    {
+      "answer": "second"
+    },
+    {
+      "answer": "second"
+    }
+  ],
+  "expected_deltas": [null, null, null],
+  "expected_outputs": [
+    {
+      "answer": "first"
+    },
+    {
+      "answer": "second"
+    },
+    {
+      "answer": "first"
+    }
+  ],
+  "expected_request_count": 2,
+  "expected_requests": [1, 1, 0],
+  "kind": "flow_cache_sequence",
+  "name": "flow-cache-primary-client-isolation",
+  "responses": [
+    {
+      "results": [
+        {
+          "content": "Answer: first",
+          "index": 0
+        }
+      ]
+    }
+  ],
+  "returns": {
+    "answer": "answer"
+  },
+  "source": {
+    "extractor": "tools/axir/extractors/flow-cache-goldens.ts",
+    "reference": ["src/ax/flow/flow.ts", "src/ax/dsp/generate.ts"],
+    "tsDerived": true
+  },
+  "steps": [
+    {
+      "kind": "execute",
+      "name": "qa",
+      "signature": "question:string -> answer:string"
+    }
+  ]
+}

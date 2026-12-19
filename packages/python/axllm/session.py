@@ -7,7 +7,7 @@ import queue
 import threading
 from typing import Any, Callable, Iterator, Protocol
 
-from .ai import _emit_usage_event, _iter_sse_json
+from .ai import AxExecutionDeniedError, _check_execution, _emit_usage_event, _iter_sse_json, _openai_responses_tool_output_impl
 from .gen import _StreamingConsumerStopped, _core_ai_client_features, _core_ai_complete_once, _core_ai_stream_open, _core_axgen_speak
 
 
@@ -164,6 +164,7 @@ class _ResponsesChatSession:
         self.client = client
         self.options = client._merged_options(options)
         self.model = str(request.get("model") or client.model)
+        self._check_execution()
         config = merge_model_config(client.model_config, request.get("model_config"), self.options)
         self.request = {**request, "model": self.model, "model_config": {**config, "stream": True}}
         self._base = provider_build_chat_request(client.profile, self.request, self.options)
@@ -284,21 +285,33 @@ class _ResponsesChatSession:
             else:
                 threading.Thread(target=self._read_http, args=(payload,), daemon=True).start()
 
+    def _check_execution(self):
+        _check_execution("chat", self.options, provider="openai-responses", model=self.model, streaming=True)
+
     def _continuation(self, items):
+        try:
+            self._check_execution()
+        except AxExecutionDeniedError:
+            self.close()
+            raise
         with self._lock:
             payload = {**self._base, "previous_response_id": self._previous_id, "input": [*self._updates, *items]}
             self._send(payload)
             self._updates.clear()
 
     def submit_tool_results(self, results):
-        self._continuation([{"type": "function_call_output", "call_id": r.get("function_id", r.get("id")), "output": r.get("result", r.get("output", ""))} for r in results])
+        self._continuation([_openai_responses_tool_output_impl(result) for result in results])
 
     def continue_response(self):
         self._continuation([])
 
     def steer(self, text: str) -> str:
         with self._lock:
-            if self._socket is not None and self._active and self._previous_id:
+            native = self._socket is not None and self._active and self._previous_id
+        if native:
+            self._check_execution()
+        with self._lock:
+            if native and self._socket is not None and self._active and self._previous_id:
                 self._socket.send({"type": "response.steer", "previous_response_id": self._previous_id,
                     "input": [{"role": "user", "content": [{"type": "input_text", "text": text}]}]})
                 return "native"

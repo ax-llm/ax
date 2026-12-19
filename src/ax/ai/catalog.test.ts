@@ -54,19 +54,19 @@ describe('axGetSupportedAIModels', () => {
     const openai = axGetSupportedAIModels().find(
       (provider) => provider.name === 'openai'
     );
-    const gpt5Mini = openai?.models.find(
-      (model) => model.name === AxAIOpenAIModel.GPT5Mini
+    const luna = openai?.models.find(
+      (model) => model.name === AxAIOpenAIModel.GPT6Luna
     );
 
     expect(openai?.displayName).toBe('OpenAI');
-    expect(openai?.defaultModel).toBe(AxAIOpenAIModel.GPT5Mini);
-    expect(gpt5Mini).toMatchObject({
+    expect(openai?.defaultModel).toBe(AxAIOpenAIModel.GPT6Luna);
+    expect(luna).toMatchObject({
       provider: 'openai',
       type: 'text',
       isDefault: true,
       currency: 'usd',
-      promptTokenCostPer1M: 0.25,
-      completionTokenCostPer1M: 2,
+      promptTokenCostPer1M: 0.1,
+      completionTokenCostPer1M: 0.5,
     });
   });
 
@@ -153,7 +153,7 @@ describe('axGetSupportedAIModels', () => {
       (model) => model.name === AxAIAnthropicModel.Claude5Sonnet
     );
 
-    expect(anthropic?.defaultModel).toBe(AxAIAnthropicModel.Claude5Sonnet);
+    expect(anthropic?.defaultModel).toBe(AxAIAnthropicModel.Claude55Haiku);
     expect(claude?.capabilities).toMatchObject({
       thinkingBudget: true,
       showThoughts: true,
@@ -267,23 +267,36 @@ describe('axGetSupportedAIModels', () => {
     });
 
     const deepseek = providers.find((provider) => provider.name === 'deepseek');
-    const deepseekV4Flash = deepseek?.models.find(
-      (model) => model.name === AxAIDeepSeekModel.DeepSeekV4Flash
+    const deepseekFlash = deepseek?.models.find(
+      (model) => model.name === AxAIDeepSeekModel.DeepSeekFlash
     );
 
-    expect(deepseek?.defaultModel).toBe(AxAIDeepSeekModel.DeepSeekV4Flash);
-    expect(deepseekV4Flash).toMatchObject({
+    expect(deepseek?.defaultModel).toBe(AxAIDeepSeekModel.DeepSeekFlash);
+    expect(deepseekFlash).toMatchObject({
       provider: 'deepseek',
       type: 'text',
       isDefault: true,
       aliases: [
+        AxAIDeepSeekModel.DeepSeekV4Flash,
+        AxAIDeepSeekModel.DeepSeekV4FlashVisionExp,
         AxAIDeepSeekModel.DeepSeekChat,
         AxAIDeepSeekModel.DeepSeekReasoner,
       ],
       capabilities: {
+        imageInput: true,
         thinkingBudget: true,
         showThoughts: true,
       },
+    });
+    expect(
+      deepseek?.models.find(
+        (model) => model.name === AxAIDeepSeekModel.DeepSeekV4Pro
+      )
+    ).toMatchObject({
+      promptTokenCostPer1M: 1.32,
+      completionTokenCostPer1M: 3.96,
+      cacheReadTokenCostPer1M: 0.044,
+      capabilities: { imageInput: false },
     });
     expect(
       deepseek?.models.some(
@@ -389,7 +402,15 @@ describe('axGetSupportedAIModels', () => {
       'high',
       'highest',
     ]);
-    expect(grok46?.capabilities.serviceTiers).toEqual(['standard', 'priority']);
+    expect(grok46?.capabilities.serviceTiers).toEqual(['standard']);
+    expect(grok?.capabilities.serviceTiers).toEqual(['standard']);
+    const grokChat = providers.find(
+      (provider) => provider.name === 'grok-chat'
+    );
+    expect(
+      grokChat?.models.find((model) => model.name === AxAIGrokModel.Grok46)
+        ?.capabilities.serviceTiers
+    ).toEqual(['standard', 'priority']);
     expect(grok3Mini?.capabilities.thinkingLevels).toEqual([
       'minimal',
       'low',
@@ -535,15 +556,15 @@ describe('axGetSupportedAIModels', () => {
     }
   });
 
-  it('defaults Gemini to 3.6 Flash and types transcription models as audio', () => {
+  it('defaults Gemini to 3.8 Flash and types transcription models as audio', () => {
     const providers = axGetSupportedAIModels();
     const gemini = providers.find(
       (provider) => provider.name === 'google-gemini'
     );
-    expect(gemini?.defaultModel).toBe(AxAIGoogleGeminiModel.Gemini36Flash);
+    expect(gemini?.defaultModel).toBe(AxAIGoogleGeminiModel.Gemini38Flash);
     expect(
       gemini?.models.find(
-        (model) => model.name === AxAIGoogleGeminiModel.Gemini36Flash
+        (model) => model.name === AxAIGoogleGeminiModel.Gemini38Flash
       )?.isDefault
     ).toBe(true);
 

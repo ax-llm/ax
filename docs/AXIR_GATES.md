@@ -20,10 +20,10 @@ model's chat request, in **all five languages**. The gates have flipped accordin
   truth) vs the `*_template` fields of `ir/axcore/data/rlm-prompts.json` — catching silent drift at
   edit time, before any regen or conformance run. (G3 only substring-checks the rendered IR side.)
 - **G1 real-engine antidote**: GREEN in **all five** -- Go (goja), Rust/C++/Python (quickjs),
-  Java (quickjs4j/Chicory) -- each runs the full `forward()` loop through a real engine that
+  Java (QuickJS on Chicory) -- each runs the full `forward()` loop through a real engine that
   executes the model's `final()` code. Engines are optional deps, so these run in engine-enabled
-  build lanes (cargo `--features runtime-quickjs`, cpp `-DAX_CONFORMANCE_QUICKJS`, the python
-  quickjs wheel, the java quickjs4j classpath), not the default conformance suite.
+  build lanes (cargo `--features runtime-quickjs`, cpp `-DAX_CONFORMANCE_QUICKJS`, the Python
+  `axllm[runtime-quickjs]` extra with Wasmtime, the Java Chicory compiler and WASI classpath), not the default conformance suite.
 - **G2 anti-facade**: GREEN, wired into CI, and hardened. The `agent_openai_api.*` **and the
   `axagent_pipeline.*`** facades are deleted. The lint now normalizes backslash-escaped quotes
   before matching (an escaped-JSON payload `\"completion\":{\"type\":\"final\"}` embedded in a
@@ -40,8 +40,8 @@ model's chat request, in **all five languages**. The gates have flipped accordin
   (behavioral-only) gates could not see.
 - **G7 CI wiring**: GREEN. G3's `agent_prompt` is folded into the default `axagent` suite via
   the `axir-verify` matrix. The `axir-agent-antidote` job runs the full `axagent-real` suite for
-  each affected target (all five for shared changes): Go (goja), Python (quickjs wheel), Rust
-  (rquickjs), Java (quickjs4j/Chicory), and C++ (native QuickJS). G2/G5 run in `repo-checks`;
+  each affected target (all five for shared changes): Go (goja), Python (`axllm[runtime-quickjs]` with Wasmtime), Rust
+  (rquickjs), Java (QuickJS on Chicory), and C++ (native QuickJS). G2/G5 run in `repo-checks`;
   G4 runs in `axir-go-fast`. See G7 below for the C++ reproduction command.
 
 ## Why the prior gates were blind
@@ -63,7 +63,7 @@ model's chat request, in **all five languages**. The gates have flipped accordin
 ### G1 — Real-engine end-to-end conformance (the antidote)
 Fixture kind `agent_runtime_real` runs the **full `forward()` loop against a real embedded
 engine in all five targets**: Go (goja), Rust (rquickjs), C++/Python (QuickJS), and Java
-(quickjs4j/Chicory). The recorded transcript supplies the model turns, but the actor's
+(QuickJS on Chicory). The recorded transcript supplies the model turns, but the actor's
 `javascriptCode` is genuinely executed and the completion must be **produced by that execution**.
 The suite exercises both distiller and executor code, console output, and child delegation.
 
@@ -80,8 +80,8 @@ runtime and create an import cycle.
   five as verified, with no pending targets. Teeth verified: an unregistered engine or a wrong
   `expected_output` fails because the engine, not the fixture, produces the value.
 - CI: `axir-agent-antidote` runs the whole real-engine suite for each affected target. Rust uses
-  `--features runtime-quickjs`, C++ uses `-DAX_CONFORMANCE_QUICKJS`, Python installs the quickjs
-  extra, and Java loads quickjs4j on its classpath. These engine-enabled checks are separate from
+  `--features runtime-quickjs`, C++ uses `-DAX_CONFORMANCE_QUICKJS`, Python installs the `runtime-quickjs`
+  extra with Wasmtime, and Java uses the generated profile POM for Chicory compiler and WASI. These engine-enabled checks are separate from
   the default scripted conformance suite.
 - Run (Go): `go -C packages/go run ./conformance ../../ir/conformance/axagent-real`.
 
@@ -170,7 +170,7 @@ change; the targeted AxIR jobs run for affected targets (all five for shared cha
   "folded in" step: it was held out of the default enumeration until the port landed, and now that
   the prompt renders green everywhere it runs by default.
 - **G1** — the `axir-agent-antidote` job runs the real-engine antidote in-process for **Go** (goja),
-  **Python** (quickjs wheel), **Rust** (rquickjs), **Java** (quickjs4j/Chicory from Maven
+  **Python** (`axllm[runtime-quickjs]` with Wasmtime), **Rust** (rquickjs), **Java** (QuickJS on Chicory from Maven
   Central), and **C++** (native QuickJS). The suite includes owned child delegation
   through actual parent and child actor code. Reproduce the C++ checks with:
 

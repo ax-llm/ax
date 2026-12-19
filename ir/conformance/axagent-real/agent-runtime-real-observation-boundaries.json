@@ -1,0 +1,112 @@
+{
+  "kind": "agent_runtime_real",
+  "name": "agent-runtime-real-observation-boundaries",
+  "runtime_engine": "javascript",
+  "signature": "question:string -> answer:string",
+  "input": {
+    "question": "Look up customer and check the audit service"
+  },
+  "options": {
+    "functionDiscovery": true,
+    "directResponse": "off",
+    "contextPolicy": {
+      "preset": "full"
+    },
+    "functions": [
+      {
+        "namespace": "crm",
+        "functions": [
+          {
+            "name": "lookup",
+            "description": "Customer lookup"
+          },
+          {
+            "name": "fail",
+            "description": "Audit service"
+          }
+        ]
+      }
+    ],
+    "callable_results": {
+      "crm.lookup": {
+        "value": {
+          "nested": {
+            "id": 42
+          },
+          "active": true
+        }
+      },
+      "crm.fail": {
+        "error": "audit unavailable"
+      }
+    }
+  },
+  "responses": [
+    {
+      "content": "{\"javascriptCode\":\"final(\\\"Inspect CRM\\\", {});\"}"
+    },
+    {
+      "content": "{\"javascriptCode\":\"await discover([\\\"phantom.fake\\\", \\\"crm\\\", \\\"crm.lookup\\\"]);\"}"
+    },
+    {
+      "content": "{\"javascriptCode\":\"const kept = 7; await batch([{name:\\\"crm.lookup\\\"},{name:\\\"crm.fail\\\"}]); const neverCreatedOnDiscovery = 1;\"}"
+    },
+    {
+      "content": "{\"javascriptCode\":\"const outcomes = await batch([{name:\\\"crm.lookup\\\"},{name:\\\"crm.fail\\\"}]); final(\\\"must pause\\\", {}); const neverCreatedAfterInspect = 1;\"}"
+    },
+    {
+      "content": "{\"javascriptCode\":\"final(\\\"Report CRM outcome\\\", {answer: kept + \\\":\\\" + outcomes[0].value.nested.id + \\\":\\\" + outcomes[1].status});\"}"
+    },
+    {
+      "content": "Answer: 7:42:rejected"
+    }
+  ],
+  "expected_request_count": 6,
+  "expected_output": {
+    "answer": "7:42:rejected"
+  },
+  "expected_request_contains": [
+    "Discovery did not create them. Unknown names: phantom.fake",
+    "### Module `crm`",
+    "Discovery docs now available for functions: crm.lookup",
+    "Initialized bindings after pause: kept",
+    "Initialized bindings after pause: outcomes",
+    "batch[0] crm.lookup",
+    "batch[1] crm.fail",
+    "audit unavailable",
+    "7:42:rejected"
+  ],
+  "expected_stage_request_not_contains": [
+    {
+      "index": 2,
+      "absent": ["- phantom.fake:", "crm.fail(args:"]
+    },
+    {
+      "index": 3,
+      "absent": ["neverCreatedOnDiscovery"]
+    },
+    {
+      "index": 4,
+      "absent": ["neverCreatedAfterInspect", "must pause"]
+    }
+  ],
+  "expected_function_call_traces_subset": [
+    {
+      "qualified_name": "crm.lookup",
+      "status": "ok"
+    },
+    {
+      "qualified_name": "crm.fail",
+      "status": "error"
+    }
+  ],
+  "expected_action_log_subset": [
+    {
+      "type": "runtime_step",
+      "kind": "paused",
+      "code": "const outcomes = await batch([{name:\"crm.lookup\"},{name:\"crm.fail\"}]); final(\"must pause\", {}); const neverCreatedAfterInspect = 1;",
+      "tags": ["paused"],
+      "producedVars": ["outcomes"]
+    }
+  ]
+}

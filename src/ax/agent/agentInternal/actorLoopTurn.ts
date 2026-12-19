@@ -1,14 +1,5 @@
-import type {
-  AxChatLogEntry,
-  AxGenIn,
-  AxProgramForwardOptions,
-  AxProgramUsage,
-} from '../../dsp/types.js';
+import type { AxChatLogEntry } from '../../dsp/types.js';
 import { AxAIServiceAbortedError } from '../../util/apicall.js';
-import type {
-  AxAgentGuidancePayload,
-  AxAgentInternalCompletionPayload,
-} from '../completion.js';
 import {
   computeEffectiveChatBudget,
   getActorModelConsecutiveErrorTurns,
@@ -34,10 +25,10 @@ import {
 import {
   appendGuidanceEntry,
   buildGuidanceActionLogCode,
-  buildGuidanceActionLogOutput,
   renderGuidanceLog,
   snapshotChatLogMessages,
 } from './guidanceHelpers.js';
+import type { ActorCodeExecutionResult } from './runtimeExecutionHelpers.js';
 import { AxAgentClarificationError } from './types.js';
 
 const ACTOR_CODE_POLICY_GUIDANCE =
@@ -138,14 +129,12 @@ function containsMultipleFencedCodeBlocks(code: string): boolean {
   return false;
 }
 
-export async function runActorTurn<_IN extends AxGenIn>(
+export async function runActorTurn(
   ctx: ActorLoopContext,
-  turn: number,
-  _options: Readonly<AxProgramForwardOptions<string>> | undefined,
-  _effectiveAbortSignal: AbortSignal | undefined,
-  applyInputUpdateCallback: () => Promise<void>,
-  _maxTurns: number
-): Promise<{ shouldBreak: boolean; shouldContinue: boolean }> {
+  entryTurn: number,
+  firstTurn: boolean,
+  applyInputUpdateCallback: () => Promise<void>
+): Promise<'stop' | 'continue'> {
   const {
     s,
     ai,
@@ -170,13 +159,14 @@ export async function runActorTurn<_IN extends AxGenIn>(
     buildActorPromptValues,
     measureActorPromptChars,
     renderActionLogParts,
-    renderActionLogPartsWithReplayMode,
     resetActorModelErrorState,
     noteActorTurnErrorState,
     syncDiscoveredActorModelNamespaces,
     refreshCheckpointSummary,
   } = helpers;
 
+  const previousTurn = actionLogEntries.at(-1)?.turn ?? 0;
+  const functionCallStartIndex = functionCallRecords.length;
   const actorInstruction = refreshActorInstruction();
   await applyInputUpdateCallback();
   inputState.recomputeTurnInputs(true);
@@ -184,11 +174,11 @@ export async function runActorTurn<_IN extends AxGenIn>(
     await emitContextEvent(s.onContextEvent, {
       kind: 'field_auto_promoted',
       stage: contextStage,
-      turn: turn + 1,
+      turn: entryTurn,
       ...promotion,
     });
   }
-  if (await refreshCheckpointSummary(actionLogEntries.length)) {
+  if (await refreshCheckpointSummary(previousTurn)) {
     resetActorModelErrorState();
   }
 
@@ -224,13 +214,7 @@ export async function runActorTurn<_IN extends AxGenIn>(
     pressureHygieneMode &&
     pressureHygieneMode !== defaultHygieneMode
   ) {
-    const cps = mutableState.checkpointState;
-    const pressureParts = renderActionLogPartsWithReplayMode(
-      runtimeContext.effectiveContextConfig.actionReplay,
-      cps?.summary,
-      cps?.turns,
-      pressureHygieneMode
-    );
+    const pressureParts = renderActionLogParts(pressureHygieneMode);
     const pressureActionLogText = pressureParts.history || '(no actions yet)';
     const pressureSummarizedActorLogText = pressureParts.summary || undefined;
     const pressureMetrics = await measureActorPromptChars(
@@ -279,7 +263,7 @@ export async function runActorTurn<_IN extends AxGenIn>(
   await emitContextEvent(s.onContextEvent, {
     kind: 'budget_check',
     stage: contextStage,
-    turn: turn + 1,
+    turn: entryTurn,
     pressure,
     mutablePromptChars: inspectMetrics.mutableChatContextCharacters,
     fixedPromptChars: inspectFixedOverhead,
@@ -317,7 +301,7 @@ export async function runActorTurn<_IN extends AxGenIn>(
 
   const debugHideSystemPrompt =
     explicitActorDebugHideSystemPrompt ??
-    (turn > 0 &&
+    (!firstTurn &&
       actorInstruction === mutableState.lastDebugLoggedActorInstruction);
   actorCallOptions = {
     ...actorCallOptions,
@@ -325,9 +309,10 @@ export async function runActorTurn<_IN extends AxGenIn>(
     functions: runtimeContext.getNativeFunctions?.(actorCallOptions),
   };
 
-  const usageBefore = s.actorProgram.getUsage()?.length ?? 0;
   const actorTurnCallback = rlm.actorTurnCallback;
+  const usageBefore = actorTurnCallback ? s.actorProgram.getUsage().length : 0;
 
+  runtimeContext.beginActorTurn?.();
   const executorResult = await s.actorProgram.forward(
     ai,
     buildActorPromptValues(
@@ -345,9 +330,7 @@ export async function runActorTurn<_IN extends AxGenIn>(
 
   // Capture per-turn metadata for the callback.
   const turnUsage = actorTurnCallback
-    ? (s.actorProgram.getUsage()?.slice(usageBefore) as
-        | AxProgramUsage[]
-        | undefined)
+    ? s.actorProgram.getUsage().slice(usageBefore)
     : undefined;
   const turnModel =
     actorCallOptions.model !== undefined
@@ -358,7 +341,7 @@ export async function runActorTurn<_IN extends AxGenIn>(
     ? snapshotChatLogMessages(actorChatLog)
     : undefined;
 
-  if (turn === 0) {
+  if (firstTurn) {
     mutableState.restoreNotice = undefined;
   }
 
@@ -381,202 +364,25 @@ export async function runActorTurn<_IN extends AxGenIn>(
     code = codeBeforeNormalization;
   } else {
     if (!code || !trimmedCode) {
-      return { shouldBreak: true, shouldContinue: false };
+      // Empty executor output cannot confirm completion. Charge this turn
+      // and let the model retry within the remaining budget.
+      if (contextStage === 'executor') {
+        noteActorTurnErrorState(true);
+        return 'continue';
+      }
+      return 'stop';
     }
     code = normalizeActorCode(trimmedCode);
   }
   executorResult[runtimeCodeFieldName] = code;
 
-  completionState.payload = undefined;
-  const functionCallStartIndex = functionCallRecords?.length ?? 0;
-
-  if (hasMultipleFencedCodeBlocks || s.enforceIncrementalConsoleTurns) {
-    const policyResult = hasMultipleFencedCodeBlocks
-      ? {
-          violation: buildMultipleCodeBlocksPolicyViolation(
-            runtimeCodeFieldTitle
-          ),
-        }
-      : validateActorTurnCodePolicy(code);
-
-    // Auto-split: discovery mixed with other code — run discovery first,
-    // then proceed to execute the full code block (discovery calls are
-    // idempotent so re-running is safe).
-    if (policyResult?.autoSplitDiscoveryCode) {
-      await runtimeContext.executeActorCode(
-        policyResult.autoSplitDiscoveryCode
-      );
-    }
-
-    if (policyResult?.violation) {
-      const policyViolation = policyResult.violation;
-      const entryTurn = actionLogEntries.length + 1;
-      appendGuidanceEntry(guidanceState.entries, {
-        turn: entryTurn,
-        guidance: hasMultipleFencedCodeBlocks
-          ? buildMultipleCodeBlocksPolicyGuidance(runtimeCodeFieldTitle)
-          : ACTOR_CODE_POLICY_GUIDANCE,
-        triggeredBy: 'runtime policy',
-      });
-      actionLogEntries.push({
-        turn: entryTurn,
-        code,
-        output: [
-          ...(runtimeContext.consumeNativeToolActivity?.() ?? []),
-          policyViolation,
-        ].join('\n'),
-        tags: ['error'],
-        ...(() => {
-          const calls =
-            functionCallRecords?.slice(functionCallStartIndex) ?? [];
-          return calls.length > 0 ? { _functionCalls: calls } : {};
-        })(),
-      });
-
-      if (actorTurnCallback) {
-        await actorTurnCallback({
-          stage: contextStage,
-          turn: entryTurn,
-          actionLogEntryCount: actionLogEntries.length,
-          guidanceLogEntryCount: guidanceState.entries.length,
-          executorResult: executorResult as Record<string, unknown>,
-          code,
-          result: undefined,
-          output: policyViolation,
-          isError: true,
-          thought:
-            typeof executorResult.thought === 'string'
-              ? executorResult.thought
-              : undefined,
-          usage: turnUsage,
-          model: turnModel,
-          chatLogMessages: turnChatLogMessages,
-        });
-      }
-
-      await manageContext(
-        actionLogEntries,
-        actionLogEntries.length - 1,
-        runtimeContext.effectiveContextConfig,
-        ai,
-        summaryForwardOptions,
-        { stage: contextStage, onContextEvent: s.onContextEvent }
-      );
-      noteActorTurnErrorState(true);
-      if (await refreshCheckpointSummary(entryTurn)) {
-        resetActorModelErrorState();
-      }
-      return { shouldBreak: false, shouldContinue: true };
-    }
-  }
-
-  if (s.inputUpdateCallback) {
-    await runtimeContext.syncRuntimeInputsToSession();
-  }
-  let result: unknown;
-  let output: string;
-  let isError: boolean;
-  let isCodeError: boolean;
-
-  try {
-    const executionResult = await runtimeContext.executeActorCode(code);
-    result = executionResult.result;
-    output = executionResult.output;
-    isError = executionResult.isError;
-    isCodeError = executionResult.isCodeError === true;
-  } catch (err) {
-    if (
-      err instanceof AxAgentClarificationError ||
-      err instanceof AxAIServiceAbortedError ||
-      s.shouldBubbleUserError(err)
-    ) {
-      const bubbledError = err instanceof Error ? err : new Error(String(err));
-      if (actorTurnCallback) {
-        await actorTurnCallback({
-          stage: contextStage,
-          turn: actionLogEntries.length + 1,
-          actionLogEntryCount: actionLogEntries.length,
-          guidanceLogEntryCount: guidanceState.entries.length,
-          executorResult: executorResult as Record<string, unknown>,
-          code,
-          result: undefined,
-          output: formatBubbledActorTurnOutput(
-            bubbledError,
-            runtimeContext.effectiveContextConfig.maxRuntimeChars
-          ),
-          isError:
-            err instanceof AxAIServiceAbortedError ||
-            s.shouldBubbleUserError(err),
-          thought:
-            typeof executorResult.thought === 'string'
-              ? executorResult.thought
-              : undefined,
-          usage: turnUsage,
-          model: turnModel,
-          chatLogMessages: turnChatLogMessages,
-        });
-      }
-    }
-    throw err;
-  }
-
-  const completionPayload = completionState.payload as
-    | AxAgentInternalCompletionPayload
-    | undefined;
-  const guidancePayload =
-    completionPayload?.type === 'guide_agent'
-      ? (completionPayload as AxAgentGuidancePayload)
-      : undefined;
-  if (guidancePayload) {
-    const nextTurn = actionLogEntries.length + 1;
-    appendGuidanceEntry(guidanceState.entries, {
-      turn: nextTurn,
-      guidance: guidancePayload.guidance,
-      ...(guidancePayload.triggeredBy
-        ? { triggeredBy: guidancePayload.triggeredBy }
-        : {}),
-    });
-    result = undefined;
-    output = buildGuidanceActionLogOutput(guidancePayload);
-    isError = false;
-    isCodeError = false;
-  }
-
-  // A code error is still the live session's own output, so it keeps the
-  // output shaping and state refresh that only a failed execution skips.
-  const executionFailed = isError && !isCodeError;
-  const discoveryTurnArtifacts = runtimeContext.consumeDiscoveryTurnArtifacts();
-  if (!executionFailed) {
-    output = stripDiscoveryTurnOutput(output, discoveryTurnArtifacts.texts);
-    output = appendDiscoveryTurnSummary(output, discoveryTurnArtifacts.summary);
-  }
-
-  output = [
-    ...(runtimeContext.consumeNativeToolActivity?.() ?? []),
-    output,
-  ].join('\n');
-  const entryTurn = actionLogEntries.length + 1;
-  const actionLogCode = guidancePayload
-    ? buildGuidanceActionLogCode(guidancePayload)
-    : code;
-  actionLogEntries.push({
-    turn: entryTurn,
-    code: actionLogCode,
-    output,
-    tags: isError ? ['error'] : [],
-    ...(() => {
-      const calls = functionCallRecords?.slice(functionCallStartIndex) ?? [];
-      return calls.length > 0 ? { _functionCalls: calls } : {};
-    })(),
-  });
-
-  if (actorTurnCallback) {
-    await actorTurnCallback({
+  const notifyTurn = (output: string, isError: boolean, result?: unknown) =>
+    actorTurnCallback?.({
       stage: contextStage,
       turn: entryTurn,
       actionLogEntryCount: actionLogEntries.length,
       guidanceLogEntryCount: guidanceState.entries.length,
-      executorResult: executorResult as Record<string, unknown>,
+      executorResult,
       code,
       result,
       output,
@@ -589,8 +395,104 @@ export async function runActorTurn<_IN extends AxGenIn>(
       model: turnModel,
       chatLogMessages: turnChatLogMessages,
     });
+
+  const violation = hasMultipleFencedCodeBlocks
+    ? buildMultipleCodeBlocksPolicyViolation(runtimeCodeFieldTitle)
+    : s.enforceIncrementalConsoleTurns
+      ? validateActorTurnCodePolicy(code)?.violation
+      : undefined;
+
+  let execution: ActorCodeExecutionResult;
+  if (violation) {
+    appendGuidanceEntry(guidanceState.entries, {
+      turn: entryTurn,
+      guidance: hasMultipleFencedCodeBlocks
+        ? buildMultipleCodeBlocksPolicyGuidance(runtimeCodeFieldTitle)
+        : ACTOR_CODE_POLICY_GUIDANCE,
+      triggeredBy: 'runtime policy',
+    });
+    execution = {
+      kind: 'rejected',
+      output: violation,
+      inventory: 'preserve',
+      paused: false,
+    };
+  } else {
+    if (s.inputUpdateCallback)
+      await runtimeContext.syncRuntimeInputsToSession();
+    try {
+      execution = await runtimeContext.executeActorCode(code);
+    } catch (err) {
+      const isError =
+        err instanceof AxAIServiceAbortedError || s.shouldBubbleUserError(err);
+      if (
+        actorTurnCallback &&
+        (err instanceof AxAgentClarificationError || isError)
+      ) {
+        await notifyTurn(
+          formatBubbledActorTurnOutput(
+            err instanceof Error ? err : new Error(String(err)),
+            runtimeContext.effectiveContextConfig.maxRuntimeChars
+          ),
+          isError
+        );
+      }
+      throw err;
+    }
   }
 
+  const completionPayload = completionState.payload;
+  const guidance =
+    completionPayload?.type === 'guide_agent' ? completionPayload : undefined;
+  if (guidance) {
+    appendGuidanceEntry(guidanceState.entries, {
+      turn: entryTurn,
+      guidance: guidance.guidance,
+      ...(guidance.triggeredBy ? { triggeredBy: guidance.triggeredBy } : {}),
+    });
+  }
+
+  let { output } = execution;
+  const discovery = runtimeContext.consumeDiscoveryTurnArtifacts();
+  // A reported code error is still output from a live session.
+  if (execution.kind === 'success' || execution.kind === 'codeError') {
+    output = stripDiscoveryTurnOutput(output, discovery.texts);
+    output = appendDiscoveryTurnSummary(output, discovery.summary);
+  }
+  output = [
+    ...(runtimeContext.consumeNativeToolActivity?.() ?? []),
+    output,
+  ].join('\n');
+  const calls = functionCallRecords.slice(functionCallStartIndex);
+  if (completionPayload?.type === 'askClarification') {
+    // A branch in the saved source can mention a write that never ran.
+    // Persist only recorded names and error status, never arguments/results.
+    const recorded = calls.map((call) =>
+      call.error !== undefined
+        ? `${call.qualifiedName} (error)`
+        : call.qualifiedName
+    );
+    const notice = `Paused for clarification. Recorded tool calls this turn: ${recorded.join(', ') || 'none'}. Code in other branches does not confirm a tool ran.`;
+    output =
+      output && output !== '(no output)' ? `${notice}\n${output}` : notice;
+  }
+
+  const isError = execution.kind !== 'success';
+  actionLogEntries.push({
+    turn: entryTurn,
+    code: guidance ? buildGuidanceActionLogCode(guidance) : code,
+    output,
+    tags: [
+      ...(isError ? ['error' as const] : []),
+      ...(execution.paused ? ['paused' as const] : []),
+    ],
+    // Empty means the runtime observed zero calls, including skipped branches.
+    _functionCalls: calls,
+    ...(completionPayload && !guidance
+      ? { stepKind: 'finalize' as const }
+      : {}),
+  });
+  await notifyTurn(violation ?? output, isError, execution.result);
   await manageContext(
     actionLogEntries,
     actionLogEntries.length - 1,
@@ -599,23 +501,15 @@ export async function runActorTurn<_IN extends AxGenIn>(
     summaryForwardOptions,
     { stage: contextStage, onContextEvent: s.onContextEvent }
   );
-  if (!executionFailed) {
+  if (execution.inventory === 'clear')
+    mutableState.runtimeStateSummary = undefined;
+  if (execution.inventory === 'refresh') {
     mutableState.runtimeStateSummary =
       await runtimeContext.captureRuntimeStateSummary();
   }
   noteActorTurnErrorState(isError);
-  if (await refreshCheckpointSummary(entryTurn)) {
-    resetActorModelErrorState();
-  }
+  if (await refreshCheckpointSummary(entryTurn)) resetActorModelErrorState();
 
-  if (completionState.payload && 'guidance' in completionState.payload) {
-    completionState.payload = undefined;
-    return { shouldBreak: false, shouldContinue: true };
-  }
-
-  if (completionState.payload) {
-    return { shouldBreak: true, shouldContinue: false };
-  }
-
-  return { shouldBreak: false, shouldContinue: false };
+  if (guidance) completionState.payload = undefined;
+  return completionState.payload ? 'stop' : 'continue';
 }

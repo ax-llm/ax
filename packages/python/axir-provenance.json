@@ -1,27 +1,27 @@
 {
   "target": "python",
   "enforced": true,
-  "emitted_functions": 1114,
+  "emitted_functions": 1156,
   "files": {
     "axllm/agent.py": {
-      "emitted_lines": 12513,
-      "total_lines": 15426
+      "emitted_lines": 13183,
+      "total_lines": 16143
     },
     "axllm/ai.py": {
-      "emitted_lines": 16539,
-      "total_lines": 20496
+      "emitted_lines": 17253,
+      "total_lines": 21254
     },
     "axllm/flow.py": {
-      "emitted_lines": 2615,
-      "total_lines": 3369
+      "emitted_lines": 2930,
+      "total_lines": 3738
     },
     "axllm/gen.py": {
-      "emitted_lines": 15553,
-      "total_lines": 17319
+      "emitted_lines": 15712,
+      "total_lines": 17491
     },
     "axllm/mcp.py": {
-      "emitted_lines": 2386,
-      "total_lines": 5768
+      "emitted_lines": 2546,
+      "total_lines": 5951
     },
     "axllm/prompt.py": {
       "emitted_lines": 163,
@@ -32,8 +32,8 @@
       "total_lines": 1582
     },
     "axllm/signature.py": {
-      "emitted_lines": 2064,
-      "total_lines": 3022
+      "emitted_lines": 2198,
+      "total_lines": 3162
     }
   }
 }

@@ -1,0 +1,37 @@
+{
+  "kind": "agent_runtime_real",
+  "name": "agent-runtime-real-stale-callback",
+  "runtime_engine": "javascript",
+  "options": {
+    "directResponse": "off"
+  },
+  "signature": "question:string -> answer:string",
+  "input": {
+    "question": "Retain initialized numeric evidence"
+  },
+  "responses": [
+    {
+      "content": "{\"javascriptCode\": \"final(\\\"Inspect saved state\\\", {});\"}"
+    },
+    {
+      "content": "{\"javascriptCode\": \"let unlock; const pending = new Promise(resolve => { unlock = resolve; }); void (async () => { await pending; globalThis.staleTriggered = true; })(); const retained = 42; void Promise.reject(new Error(\\\"handled evidence fault\\\")).catch(() => {});\"}"
+    },
+    {
+      "content": "{\"javascriptCode\": \"if (typeof unlock === \\\"function\\\") unlock(); await Promise.resolve(); final(\\\"Answer\\\", {answer: String(retained), lifecycle: globalThis.staleTriggered ? \\\"stale callback ran\\\" : \\\"stale callback stayed inactive\\\"});\"}"
+    },
+    {
+      "content": "Answer: 42"
+    }
+  ],
+  "expected_output": {
+    "answer": "42"
+  },
+  "expected_request_count": 4,
+  "expected_stage_request_not_contains": [
+    {
+      "index": 2,
+      "absent": ["Error: handled evidence fault"]
+    }
+  ],
+  "expected_request_contains": ["stale callback stayed inactive"]
+}

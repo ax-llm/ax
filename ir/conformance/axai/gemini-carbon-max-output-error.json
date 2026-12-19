@@ -1,0 +1,22 @@
+{
+  "expected_error_contains": "Gemini 4 Carbon maxTokens cannot exceed 32768",
+  "expected_transport_request_count": 0,
+  "kind": "ai_chat",
+  "model": "gemini-4-carbon",
+  "name": "gemini-carbon-max-output-error",
+  "options": {},
+  "provider": "google-gemini",
+  "request": {
+    "chat_prompt": [
+      {
+        "content": "Hello Carbon.",
+        "role": "user"
+      }
+    ],
+    "model_config": {
+      "maxTokens": 32769,
+      "stream": false
+    }
+  },
+  "service_options": {}
+}
