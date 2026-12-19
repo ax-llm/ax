@@ -1,0 +1,48 @@
+{
+  "expected_output": [
+    {
+      "model_usage": null,
+      "remote_id": null,
+      "results": [
+        {
+          "content": "Done.",
+          "finish_reason": null,
+          "function_calls": [],
+          "id": "msg",
+          "index": 0
+        }
+      ]
+    }
+  ],
+  "expected_transport_request": {
+    "json": {
+      "include": ["reasoning.encrypted_content"],
+      "reasoning": {
+        "effort": "xhigh"
+      },
+      "stream": true
+    },
+    "url": "https://api.grok.com/v1/responses"
+  },
+  "kind": "ai_stream",
+  "model": "grok-4.7",
+  "name": "grok-automatic-responses-stream",
+  "options": {
+    "stream": true
+  },
+  "provider": "grok",
+  "request": {
+    "chat_prompt": [
+      {
+        "content": "stream",
+        "role": "user"
+      }
+    ]
+  },
+  "transport_responses": [
+    {
+      "body": "data: {\"type\":\"response.output_text.delta\",\"item_id\":\"msg\",\"delta\":\"Done.\"}\n\n",
+      "status": 200
+    }
+  ]
+}

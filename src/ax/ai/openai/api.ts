@@ -97,7 +97,7 @@ export const axAIOpenAIDefaultConfig = (): AxAIOpenAIConfig<
   AxAIOpenAIEmbedModel
 > =>
   structuredClone({
-    model: AxAIOpenAIModel.GPT54Mini,
+    model: AxAIOpenAIModel.GPT6Luna,
     embedModel: AxAIOpenAIEmbedModel.TextEmbedding3Small,
     ...axBaseAIDefaultConfig(),
   });
@@ -116,7 +116,7 @@ export const axAIOpenAICreativeConfig = (): AxAIOpenAIConfig<
   AxAIOpenAIEmbedModel
 > =>
   structuredClone({
-    model: AxAIOpenAIModel.GPT54Mini,
+    model: AxAIOpenAIModel.GPT6Luna,
     embedModel: AxAIOpenAIEmbedModel.TextEmbedding3Small,
     ...axBaseAIDefaultCreativeConfig(),
   });
@@ -182,6 +182,7 @@ type AxOpenAIBatchAudioConfig = {
 export type AxOpenAIReasoningContentMode =
   | 'none'
   | 'deepseek'
+  | 'mistral'
   | {
       assistantField?: string;
       responseFields: readonly string[];
@@ -197,7 +198,7 @@ const resolveReasoningAdapter = (
   assistantDetailsField?: string;
   responseDetailsFields: readonly string[];
 } => {
-  if (mode === 'none') {
+  if (mode === 'none' || mode === 'mistral') {
     return { responseFields: [], responseDetailsFields: [] };
   }
   if (mode === 'deepseek') {
@@ -210,6 +211,15 @@ const resolveReasoningAdapter = (
   return { responseDetailsFields: [], ...mode };
 };
 
+const readChatContent = (value: unknown): string | undefined => {
+  if (typeof value === 'string') return value;
+  if (!Array.isArray(value)) return;
+  return value
+    .filter((part) => part?.type === 'text')
+    .map((part) => part.text)
+    .join('');
+};
+
 const readReasoning = (
   value: unknown,
   mode: AxOpenAIReasoningContentMode
@@ -219,6 +229,20 @@ const readReasoning = (
 } => {
   if (!value || typeof value !== 'object') return {};
   const record = value as Record<string, unknown>;
+  if (mode === 'mistral' && Array.isArray(record.content)) {
+    const chunks = record.content.filter((part) => part?.type === 'thinking');
+    if (chunks.length) {
+      return {
+        thought: chunks
+          .map((part) => readChatContent(part.thinking) ?? '')
+          .join(''),
+        thoughtBlocks: chunks.map((part) => ({
+          data: JSON.stringify(part),
+          encrypted: false,
+        })),
+      };
+    }
+  }
   const adapter = resolveReasoningAdapter(mode);
   let thought: string | undefined;
   for (const field of adapter.responseFields) {
@@ -778,7 +802,10 @@ class AxAIOpenAIImpl<
       return {
         index: choice.index,
         id: `${choice.index}`,
-        content: choice.message.content ?? audio?.transcript ?? undefined,
+        content:
+          readChatContent(choice.message.content) ??
+          audio?.transcript ??
+          undefined,
         audio,
         thought: reasoning.thought,
         thoughtBlocks: reasoning.thoughtBlocks,
@@ -880,7 +907,7 @@ class AxAIOpenAIImpl<
 
         return {
           index,
-          content: content ?? audio?.transcript ?? undefined,
+          content: readChatContent(content) ?? audio?.transcript ?? undefined,
           role,
           audio,
           thought: reasoning.thought,
@@ -1045,6 +1072,23 @@ function createMessages<TModel>(
       }
 
       case 'assistant': {
+        const mistralThinking =
+          reasoningContentMode === 'mistral'
+            ? (msg.thoughtBlocks?.flatMap((block) => {
+                try {
+                  const chunk = JSON.parse(block.data);
+                  return chunk?.type === 'thinking' ? [chunk] : [];
+                } catch {
+                  return [];
+                }
+              }) ?? [])
+            : [];
+        const assistantContent = mistralThinking.length
+          ? [
+              ...mistralThinking,
+              ...(msg.content ? [{ type: 'text', text: msg.content }] : []),
+            ]
+          : msg.content;
         const reasoningAdapter = resolveReasoningAdapter(reasoningContentMode);
         const reasoningContent = reasoningAdapter.assistantField
           ? (msg.thought ??
@@ -1083,9 +1127,9 @@ function createMessages<TModel>(
           return {
             role: 'assistant' as const,
             ...(reasoningAdapter.assistantField
-              ? { content: msg.content ?? '' }
-              : msg.content
-                ? { content: msg.content }
+              ? { content: assistantContent ?? '' }
+              : assistantContent
+                ? { content: assistantContent }
                 : {}),
             ...(reasoningContent && reasoningAdapter.assistantField
               ? { [reasoningAdapter.assistantField]: reasoningContent }
@@ -1100,7 +1144,8 @@ function createMessages<TModel>(
           msg.content === undefined &&
           !msg.audio &&
           !reasoningContent &&
-          !reasoningDetails?.length
+          !reasoningDetails?.length &&
+          !mistralThinking.length
         ) {
           throw new Error(
             'Assistant content is required when no tool calls are provided'
@@ -1109,7 +1154,9 @@ function createMessages<TModel>(
 
         return {
           role: 'assistant' as const,
-          ...(msg.content !== undefined ? { content: msg.content } : {}),
+          ...(assistantContent !== undefined
+            ? { content: assistantContent }
+            : {}),
           ...(reasoningContent && reasoningAdapter.assistantField
             ? { [reasoningAdapter.assistantField]: reasoningContent }
             : {}),

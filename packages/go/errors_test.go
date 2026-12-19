@@ -130,7 +130,7 @@ func TestStreamHTTPErrorCarriesProviderMessage(t *testing.T) {
 		_, _ = w.Write([]byte(`{"error":{"message":"bad stream request","code":"invalid_request"}}`))
 	}))
 	defer server.Close()
-	client := NewAI("openai", map[string]Value{"api_key": "sk-stream-secret", "base_url": server.URL + "/v1"})
+	client := NewAI("openai", map[string]Value{"api_key": "sk-stream-secret", "base_url": server.URL + "/v1", "model": "gpt-5.4-mini"})
 	_, err := client.Stream(context.Background(), map[string]Value{"chat_prompt": Array(Object("role", "user", "content", "stream body"))}, nil)
 	envelope, ok := AsAxError(err)
 	if !ok || envelope.Message != "bad stream request" || envelope.Status != http.StatusBadRequest {

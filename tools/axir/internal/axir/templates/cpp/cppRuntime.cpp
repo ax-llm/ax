@@ -5583,7 +5583,7 @@ Value OpenAICompatibleClient::do_chat(Value request, Value options) {
     double backoff = num(Core::get(retry_cfg, "backoff_factor", 2));
     int start_attempt = 0;
     while (true) {
-      Value raw = request_json_retried(operation_path("stream_chat", model), payload, operation_method("stream_chat"), options, true);
+      Value raw = request_json_retried(operation_path("stream_chat", model, payload), payload, operation_method("stream_chat"), options, true);
       std::vector<Value> events = iter_sse_json(raw);
       if (!events.empty()) {
         Value status = Core::provider_classify_stream_error_status(profile_, events[0]);
@@ -5602,7 +5602,7 @@ Value OpenAICompatibleClient::do_chat(Value request, Value options) {
     }
   }
   Value model = Core::coalesce(Core::get(request, "model"), Core::coalesce(Core::get(payload, "model"), model_));
-  std::string endpoint = operation_path("chat", model);
+  std::string endpoint = operation_path("chat", model, payload);
   Value raw = context_cache_chat(request, options, payload, model, endpoint);
   if (raw.is_null()) raw = request_json_retried(endpoint, payload, operation_method("chat"), options);
   return Core::provider_normalize_chat_response(profile_, raw, name_, model, profile_ == "google-gemini-decisions" ? Core::google_decisions_response_context(payload, options, request) : profile_ == "openai-decisions" ? Core::decisions_response_context(payload, options, request) : profile_ == "typesafe" ? Core::typesafe_response_context(payload, options, request) : response_context);
@@ -5773,7 +5773,7 @@ void OpenAICompatibleClient::stream_each(Value request, AxStreamHandler handler,
         std::string retry_after;
         ax_transport_response_started = false;
         ax_transport_retry_after.clear();
-        Value call = build_request(operation_path("stream_chat", model), payload, true, "json", false, operation_method("stream_chat"));
+        Value call = build_request(operation_path("stream_chat", model, payload), payload, true, "json", false, operation_method("stream_chat"));
         IncrementalSSEDecoder decoder([&](Value event) {
           received_event = true;
           if (first_event) {
@@ -6379,7 +6379,9 @@ Value OpenAICompatibleClient::build_request(const std::string& endpoint, Value p
   Value call = Value::object();
   Core::set(call, "method", method.empty() ? "POST" : method);
   bool absolute = endpoint.rfind("http://", 0) == 0 || endpoint.rfind("https://", 0) == 0;
-  Core::set(call, "url", absolute ? endpoint : ax_call_base_url(profile_, descriptor_, base_url_) + endpoint);
+  Value route_options = ax_current_call_options ? Core::map_merge(options_, *ax_current_call_options) : options_;
+  std::string base = str(Core::provider_chat_base_url(profile_, payload, ax_call_base_url(profile_, descriptor_, base_url_), route_options));
+  Core::set(call, "url", absolute ? endpoint : base + endpoint);
   Value resolved_headers = headers();
   if (profile_ == "typesafe") resolved_headers = Core::provider_merge_headers(resolved_headers, Core::typesafe_image_headers(payload));
   if (profile_ == "meta" && body_key == "data" && !binary_response) Core::set(resolved_headers, "Accept", "text/event-stream");
@@ -6392,7 +6394,8 @@ Value OpenAICompatibleClient::build_request(const std::string& endpoint, Value p
   resolved_headers = Core::provider_merge_headers(resolved_headers, Core::provider_prompt_cache_headers(profile_, operation, ax_current_call_options != nullptr ? *ax_current_call_options : options_));
   if (credential_provider_) {
     Value fresh = Value::object();
-    for (const auto& [key, value] : credential_provider_(AxCredentialRequest{profile_, operation, method, request_url})) Core::set(fresh, key, value);
+    Value credential_context = Core::provider_chat_credential_context(profile_, payload, operation);
+    for (const auto& [key, value] : credential_provider_(AxCredentialRequest{str(Core::get(credential_context, "profile")), str(Core::get(credential_context, "operation")), method, request_url})) Core::set(fresh, key, value);
     resolved_headers = Core::provider_merge_headers(resolved_headers, fresh);
   }
   Core::set(call, "headers", resolved_headers);
@@ -6423,9 +6426,9 @@ std::string OpenAICompatibleClient::operation_path(const std::string& operation)
   return operation_path(operation, Value());
 }
 
-std::string OpenAICompatibleClient::operation_path(const std::string& operation, Value model) const {
+std::string OpenAICompatibleClient::operation_path(const std::string& operation, Value model, Value payload) const {
   Value operation_descriptor = Core::get(Core::get(descriptor_, "operations", Value::object()), operation, Value::object());
-  std::string path = str(Core::provider_chat_operation_path(profile_, model, operation, Core::get(operation_descriptor, "path", "/" + operation)));
+  std::string path = str(Core::provider_chat_operation_path(profile_, model, operation, Core::get(operation_descriptor, "path", "/" + operation), payload));
   if (!model.is_null()) {
     std::string token = "{model}";
     std::string::size_type pos = 0;

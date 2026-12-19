@@ -37,7 +37,7 @@ export const axAIGrokDefaultConfig = (): AxAIOpenAIConfig<
   AxAIGrokEmbedModels
 > =>
   structuredClone({
-    model: AxAIGrokModel.Grok46,
+    model: AxAIGrokModel.Grok47,
     ...axBaseAIDefaultConfig(),
   });
 
@@ -47,7 +47,7 @@ export const axAIGrokBestConfig = (): AxAIOpenAIConfig<
 > =>
   structuredClone({
     ...axAIGrokDefaultConfig(),
-    model: AxAIGrokModel.Grok46,
+    model: AxAIGrokModel.Grok47,
   });
 
 export const axAIGrokVoiceDefaultConfig = (): AxAIOpenAIConfig<

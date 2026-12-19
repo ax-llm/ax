@@ -1,7 +1,7 @@
 {
   "expected_output": {
     "baseUrl": "https://api.x.ai/v1",
-    "defaultModel": "grok-4.6",
+    "defaultModel": "grok-4.7",
     "features": {
       "media": {
         "audio": {

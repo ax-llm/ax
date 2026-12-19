@@ -1,0 +1,22 @@
+{
+  "expected_output": {
+    "functions": false,
+    "has_show_thoughts": true,
+    "has_thinking_budget": false,
+    "media": {
+      "audio": {
+        "supported": false
+      },
+      "images": {
+        "supported": false
+      }
+    },
+    "service_tiers": [],
+    "structured_outputs": true,
+    "thinking": true
+  },
+  "kind": "ai_provider_features",
+  "model": "reka-flash-3",
+  "name": "reka-reka-flash-3-current-features",
+  "provider": "reka"
+}

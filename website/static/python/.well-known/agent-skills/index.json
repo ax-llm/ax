@@ -6,14 +6,14 @@
       "type": "archive",
       "description": "Use when writing Python code with `axllm` for using the generated Ax package, factory functions, package docs, examples, and API reference.",
       "url": "ax-python-llm/skill.tar.gz",
-      "digest": "sha256:c55a9c21c7e55548a4d4743f3013a4d43ecbac9be3a678c13ff28700b826e39a"
+      "digest": "sha256:e14334831a1cb31c456846cc17b0de54a8acb75ccefa51305af449a6faa5a23e"
     },
     {
       "name": "ax-python-ai",
       "type": "skill-md",
       "description": "Use when writing Python code with `axllm` for named deployment profiles, generic provider clients, model selection, OpenAI-compatible calls, Responses, Gemini, Anthropic, routers, and balancers.",
       "url": "ax-python-ai/SKILL.md",
-      "digest": "sha256:c143de80d27843d36c4b19cf7e8bfbd235b076ab981a36eef9353fb4caf6f2f7"
+      "digest": "sha256:17c7ed64c688c9afa09b51856f5836076845e3d789faa59dedf051181bc76c78"
     },
     {
       "name": "ax-python-typesafe",

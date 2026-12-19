@@ -1,6 +1,7 @@
 {
   "name": "unsupported-content-type",
   "kind": "ai_error",
+  "model": "gpt-5.4-mini",
   "request": {
     "chat_prompt": [
       {

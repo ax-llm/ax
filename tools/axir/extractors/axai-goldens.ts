@@ -2204,7 +2204,7 @@ for (const tierCase of [
   {
     name: 'profile-service-tier-openai-standard',
     provider: 'openai',
-    model: profileDefaultModel('openai'),
+    model: AxAIOpenAIModel.GPT54Mini,
     url: 'https://api.openai.com/v1/chat/completions',
     expected: 'default',
   },
@@ -2871,7 +2871,7 @@ writeFixture('baseten-glm-thinking-off', {
 for (const profileCase of [
   {
     name: 'grok-default-max-thinking',
-    provider: 'grok',
+    provider: 'grok-chat',
     model: 'grok-4.6',
     url: 'https://api.x.ai/v1/chat/completions',
     effort: 'xhigh',
@@ -3772,6 +3772,535 @@ writeFixture('grok-openai-compatible-chat', {
   },
 });
 
+// The current Grok models take the same Responses path when selected through
+// the default xAI profile, including on a caller-supplied base URL.
+for (const [provider, model, baseURL] of [
+  ['grok', 'grok-4.7', undefined],
+  ['grok', 'grok-4.6', 'https://grok-proxy.example/v1'],
+  ['grok-responses', 'grok-4.7', undefined],
+] as const) {
+  const raw = {
+    id: 'resp-grok',
+    model,
+    output: [
+      {
+        type: 'reasoning',
+        id: 'rs-new',
+        encrypted_content: 'opaque-new',
+        summary: [],
+      },
+      {
+        type: 'message',
+        id: 'msg-new',
+        role: 'assistant',
+        status: 'completed',
+        content: [{ type: 'output_text', text: 'Done.' }],
+      },
+    ],
+    usage: { input_tokens: 3, output_tokens: 2, total_tokens: 5 },
+  };
+  let url = '';
+  let wire: Record<string, Json> = {};
+  const service = ai({
+    name: provider,
+    apiKey: 'test-key',
+    ...(baseURL ? { apiURL: baseURL } : {}),
+    config: { model, stream: false },
+    options: {
+      fetch: async (target, init) => {
+        url = String(target);
+        wire = JSON.parse(String(init?.body));
+        return new Response(JSON.stringify(raw), {
+          headers: { 'Content-Type': 'application/json' },
+        });
+      },
+    },
+  });
+  const prompt = [
+    { role: 'user' as const, content: 'Solve it' },
+    {
+      role: 'assistant' as const,
+      content: 'First answer',
+      thoughtBlocks: [
+        {
+          id: 'rs-old',
+          data: '',
+          encrypted: true,
+          encryptedContent: 'opaque-old',
+        },
+      ],
+    },
+    { role: 'user' as const, content: 'Continue' },
+  ];
+  const response = await service.chat({ chatPrompt: prompt });
+  if (response instanceof ReadableStream)
+    throw new Error('Expected Grok chat response');
+  const result = response.results[0]!;
+  writeFixture(
+    `${provider}-${model.replaceAll('.', '-')}-automatic-encrypted-replay`,
+    {
+      kind: 'ai_chat',
+      provider,
+      model,
+      ...(baseURL ? { base_url: baseURL } : {}),
+      request: {
+        model_config: { stream: false },
+        chat_prompt: [
+          { role: 'user', content: 'Solve it' },
+          {
+            role: 'assistant',
+            content: 'First answer',
+            thought_blocks: [
+              {
+                id: 'rs-old',
+                data: '',
+                encrypted: true,
+                encrypted_content: 'opaque-old',
+              },
+            ],
+          },
+          { role: 'user', content: 'Continue' },
+        ],
+      },
+      transport_responses: [{ status: 200, json: raw }],
+      expected_transport_request: {
+        method: 'POST',
+        url,
+        json: {
+          model,
+          stream: wire.stream!,
+          store: wire.store!,
+          include: wire.include!,
+          reasoning: wire.reasoning!,
+          input: [
+            {
+              role: 'user',
+              content: [{ type: 'input_text', text: 'Solve it' }],
+            },
+            {
+              type: 'reasoning',
+              id: 'rs-old',
+              summary: [{ type: 'summary_text', text: '' }],
+              encrypted_content: 'opaque-old',
+            },
+            {
+              type: 'message',
+              role: 'assistant',
+              content: [{ type: 'output_text', text: 'First answer' }],
+            },
+            {
+              role: 'user',
+              content: [{ type: 'input_text', text: 'Continue' }],
+            },
+          ],
+        },
+      },
+      expected_transport_json_absent: [
+        'reasoning_effort',
+        'messages',
+        'temperature',
+      ],
+      expected_output: {
+        results: [
+          {
+            index: 0,
+            id: 'msg-new',
+            content: result.content!,
+            function_calls: [],
+            finish_reason: 'stop',
+            thought_blocks: result.thoughtBlocks!.map((block) => ({
+              data: block.data,
+              encrypted: block.encrypted,
+              id: block.id!,
+              encrypted_content: block.encryptedContent!,
+            })),
+          },
+        ],
+        remote_id: 'resp-grok',
+        model_usage: {
+          ai: provider,
+          model,
+          tokens: { prompt_tokens: 3, completion_tokens: 2, total_tokens: 5 },
+        },
+      },
+    }
+  );
+}
+
+writeFixture('grok-service-search-legacy-route', {
+  kind: 'ai_chat',
+  provider: 'grok',
+  model: 'grok-4.7',
+  service_options: { searchParameters: { returnCitations: true } },
+  request: {
+    chat_prompt: [{ role: 'user', content: 'news' }],
+    model_config: { stream: false },
+  },
+  transport_responses: [compatibleResponse('grok-search-response', 'grok-4.7')],
+  expected_output: compatibleExpectedOutput(
+    'grok',
+    'grok-search-response',
+    'grok-4.7'
+  ),
+  expected_transport_request: {
+    method: 'POST',
+    url: 'https://api.x.ai/v1/chat/completions',
+    json: {
+      reasoning_effort: 'xhigh',
+      search_parameters: { return_citations: true },
+    },
+  },
+  expected_transport_json_absent: ['input', 'store'],
+});
+
+for (const [provider, model, credentialProfile, baseURL] of [
+  ['grok', 'grok-4.7', 'grok-responses', undefined],
+  [
+    'amazon-bedrock-responses',
+    'global.amazon.ergo-1.0',
+    'amazon-bedrock-responses',
+    'https://bedrock-runtime.us-west-2.amazonaws.com/openai/v1',
+  ],
+] as const) {
+  const url = `${baseURL ?? 'https://api.grok.com/v1'}/responses`;
+  writeFixture(`${provider}-responses-credential-route`, {
+    kind: 'ai_chat',
+    provider,
+    model,
+    ...(baseURL ? { base_url: baseURL } : {}),
+    credential_provider_fixture: {
+      headers: [{ Authorization: 'Bearer test-response-token' }],
+    },
+    request: {
+      chat_prompt: [{ role: 'user', content: 'hello' }],
+      model_config: { stream: false },
+    },
+    transport_responses: [
+      {
+        status: 200,
+        json: {
+          id: 'response',
+          model,
+          output: [
+            {
+              type: 'message',
+              id: 'message',
+              role: 'assistant',
+              content: [{ type: 'output_text', text: 'ok' }],
+            },
+          ],
+        },
+      },
+    ],
+    expected_credential_requests: [
+      {
+        profile: credentialProfile,
+        operation: 'responses',
+        method: 'POST',
+        url,
+      },
+    ],
+    expected_transport_request: {
+      url,
+      headers: { Authorization: 'Bearer test-response-token' },
+    },
+  });
+}
+
+writeFixture('grok-automatic-responses-stream', {
+  kind: 'ai_stream',
+  provider: 'grok',
+  model: 'grok-4.7',
+  request: { chat_prompt: [{ role: 'user', content: 'stream' }] },
+  options: { stream: true },
+  transport_responses: [
+    {
+      status: 200,
+      body: 'data: {"type":"response.output_text.delta","item_id":"msg","delta":"Done."}\n\n',
+    },
+  ],
+  expected_transport_request: {
+    url: 'https://api.grok.com/v1/responses',
+    json: {
+      stream: true,
+      include: ['reasoning.encrypted_content'],
+      reasoning: { effort: 'xhigh' },
+    },
+  },
+  expected_output: [
+    {
+      results: [
+        {
+          index: 0,
+          id: 'msg',
+          content: 'Done.',
+          function_calls: [],
+          finish_reason: null,
+        },
+      ],
+      remote_id: null,
+      model_usage: null,
+    },
+  ],
+});
+
+for (const [provider, model, tier] of [
+  ['amazon-bedrock', 'global.amazon.ergo-1.0', 'flex'],
+  ['amazon-bedrock-responses', 'us.amazon.ergo-1.0', 'flex'],
+  ['amazon-bedrock-responses', 'global.xai.grok-4.7', 'priority'],
+] as const) {
+  const responses = provider.endsWith('responses');
+  const grok = model.includes('xai');
+  const baseURL = 'https://bedrock-runtime.us-west-2.amazonaws.com/openai/v1';
+  writeFixture(`${provider}-${model.replaceAll('.', '-')}`, {
+    kind: 'ai_chat',
+    provider,
+    model,
+    base_url: baseURL,
+    request: {
+      chat_prompt: [{ role: 'user', content: 'reason' }],
+      model_config: {
+        stream: false,
+        ...(grok ? { thinkingTokenBudget: 'highest' } : {}),
+      },
+    },
+    service_options: { serviceTier: tier },
+    transport_responses: [
+      responses
+        ? {
+            status: 200,
+            json: {
+              id: 'resp-bedrock',
+              model,
+              output: [
+                {
+                  type: 'message',
+                  id: 'msg-bedrock',
+                  role: 'assistant',
+                  content: [{ type: 'output_text', text: 'ok' }],
+                },
+              ],
+            },
+          }
+        : compatibleResponse('bedrock-ergo', model),
+    ],
+    expected_transport_request: {
+      url: `${baseURL}/${responses ? 'responses' : 'chat/completions'}`,
+      json: {
+        model,
+        service_tier: tier,
+        ...(grok ? { reasoning: { effort: 'xhigh' } } : {}),
+      },
+    },
+    ...(responses
+      ? { expected_transport_json_absent: ['reasoning_effort'] }
+      : {}),
+    expected_output: responses
+      ? {
+          results: [
+            {
+              index: 0,
+              id: 'msg-bedrock',
+              content: 'ok',
+              function_calls: [],
+              finish_reason: 'stop',
+            },
+          ],
+          remote_id: 'resp-bedrock',
+          model_usage: null,
+        }
+      : compatibleExpectedOutput(provider, 'bedrock-ergo', model),
+  });
+}
+
+const mistralThinkingChunk = {
+  signature: 'sig',
+  thinking: [{ text: 'reason', type: 'text' }],
+  type: 'thinking',
+};
+const mistralThinkingData = JSON.stringify(stable(mistralThinkingChunk));
+const mistralFinalChunk = { type: 'text', text: 'ok' };
+writeFixture('mistral-reasoning-chunks-and-replay', {
+  kind: 'ai_chat',
+  provider: 'mistral',
+  model: 'mistral-large-4-0',
+  request: {
+    chat_prompt: [
+      { role: 'user', content: 'think' },
+      {
+        role: 'assistant',
+        content: 'ok',
+        thought_blocks: [{ data: mistralThinkingData, encrypted: false }],
+      },
+      { role: 'user', content: 'continue' },
+    ],
+    model_config: { stream: false, thinkingTokenBudget: 'medium' },
+  },
+  transport_responses: [
+    {
+      status: 200,
+      json: {
+        id: 'mistral-chunks',
+        model: 'mistral-large-4-0',
+        choices: [
+          {
+            index: 0,
+            message: {
+              role: 'assistant',
+              content: [mistralThinkingChunk, mistralFinalChunk],
+            },
+            finish_reason: 'stop',
+          },
+        ],
+      },
+    },
+  ],
+  expected_transport_request: {
+    url: 'https://api.mistral.ai/v1/chat/completions',
+    json: {
+      reasoning_effort: 'medium',
+      messages: [
+        { role: 'user', content: 'think' },
+        {
+          role: 'assistant',
+          content: [mistralThinkingChunk, mistralFinalChunk],
+        },
+        { role: 'user', content: 'continue' },
+      ],
+    },
+  },
+  expected_output: {
+    results: [
+      {
+        index: 0,
+        id: '0',
+        content: 'ok',
+        thought: 'reason',
+        function_calls: [],
+        finish_reason: 'stop',
+        thought_blocks: [{ data: mistralThinkingData, encrypted: false }],
+      },
+    ],
+    remote_id: 'mistral-chunks',
+    model_usage: null,
+  },
+});
+writeFixture('mistral-stream-reasoning-chunks', {
+  kind: 'ai_stream',
+  provider: 'mistral',
+  model: 'mistral-large-4-0',
+  request: {
+    chat_prompt: [{ role: 'user', content: 'think' }],
+    model_config: { thinkingTokenBudget: 'high' },
+  },
+  options: { stream: true },
+  transport_responses: [
+    {
+      status: 200,
+      body: `${[
+        {
+          id: 'mistral-stream',
+          choices: [
+            {
+              index: 0,
+              delta: { content: [mistralThinkingChunk] },
+              finish_reason: null,
+            },
+          ],
+        },
+        {
+          id: 'mistral-stream',
+          choices: [
+            {
+              index: 0,
+              delta: { content: [mistralFinalChunk] },
+              finish_reason: 'stop',
+            },
+          ],
+        },
+      ]
+        .map((event) => `data: ${JSON.stringify(event)}\n\n`)
+        .join('')}data: [DONE]\n\n`,
+    },
+  ],
+  expected_output: [
+    {
+      remote_id: 'mistral-stream',
+      model_usage: null,
+      results: [
+        {
+          index: 0,
+          id: '0',
+          content: '',
+          function_calls: [],
+          finish_reason: null,
+          thought: 'reason',
+          thought_blocks: [{ data: mistralThinkingData, encrypted: false }],
+        },
+      ],
+    },
+    {
+      remote_id: 'mistral-stream',
+      model_usage: null,
+      results: [
+        {
+          index: 0,
+          id: '0',
+          content: 'ok',
+          function_calls: [],
+          finish_reason: 'stop',
+        },
+      ],
+    },
+  ],
+});
+
+for (const [provider, model] of [
+  ['openai', 'gpt-6.1-terra'],
+  ['openai', 'gpt-6.2-sol'],
+  ['openai-responses', 'gpt-6.2-astra'],
+  ['openai', 'gpt-6.3-astra'],
+  ['grok', 'grok-4.7'],
+  ['grok-chat', 'grok-4.7'],
+  ['amazon-bedrock', 'global.xai.grok-4.7'],
+  ['amazon-bedrock-responses', 'global.amazon.ergo-1.0'],
+  ['reka', 'reka-edge-2603'],
+  ['reka', 'reka-flash-3'],
+  ['cohere', 'command-a-plus-05-2026'],
+] as const) {
+  const service = ai({
+    name: provider,
+    apiKey: 'test-key',
+    ...(provider.startsWith('amazon-bedrock')
+      ? { apiURL: 'https://bedrock-runtime.us-west-2.amazonaws.com/openai/v1' }
+      : {}),
+    config: { model },
+  });
+  const features = service.getFeatures();
+  writeFixture(`${provider}-${model.replaceAll('.', '-')}-current-features`, {
+    kind: 'ai_provider_features',
+    provider,
+    model,
+    ...(provider.startsWith('amazon-bedrock')
+      ? {
+          base_url: 'https://bedrock-runtime.us-west-2.amazonaws.com/openai/v1',
+        }
+      : {}),
+    expected_output: {
+      functions: features.functions,
+      thinking: features.thinking,
+      has_thinking_budget: features.hasThinkingBudget ?? false,
+      has_show_thoughts: features.hasShowThoughts ?? false,
+      structured_outputs: features.structuredOutputs,
+      service_tiers: [...(features.serviceTiers ?? [])],
+      media: {
+        images: { supported: features.media.images.supported },
+        audio: { supported: features.media.audio.supported },
+      },
+    },
+  });
+}
+
 const openAIReasoningBudgets = [
   'minimal',
   'low',
@@ -4022,6 +4551,44 @@ writeFixture('responses-simple-chat', {
   // The default model's info marks temperature notSupported, so the
   // request's temperature never reaches the wire.
   expected_transport_json_absent: ['temperature'],
+});
+
+writeFixture('openai-default-luna-tools', {
+  kind: 'ai_chat',
+  provider: 'openai',
+  request: {
+    chat_prompt: [{ role: 'user', content: 'Look up the result.' }],
+    functions: [{ name: 'lookup', description: 'Look up the result.' }],
+    model_config: { stream: false, thinkingTokenBudget: 'low' },
+  },
+  transport_responses: [
+    {
+      status: 200,
+      json: {
+        id: 'resp_default_luna',
+        model: 'gpt-6-luna',
+        status: 'completed',
+        output: [],
+      },
+    },
+  ],
+  expected_transport_request: {
+    method: 'POST',
+    url: 'https://api.openai.com/v1/responses',
+    json: {
+      model: 'gpt-6-luna',
+      reasoning: { effort: 'low' },
+      tools: [
+        {
+          type: 'function',
+          name: 'lookup',
+          description: 'Look up the result.',
+          parameters: {},
+          strict: false,
+        },
+      ],
+    },
+  },
 });
 
 writeFixture('responses-tool-call', {
@@ -4749,7 +5316,8 @@ writeFixture('responses-speak', {
     provider: 'openai' | 'meta-messages',
     chatPrompt: Json,
     response: Record<string, Json>,
-    pick: (body: Record<string, Json>) => Record<string, Json>
+    pick: (body: Record<string, Json>) => Record<string, Json>,
+    model: AxAIOpenAIModel = AxAIOpenAIModel.GPT54Mini
   ) => {
     let body: Record<string, Json> = {};
     const fetch = async (_url: unknown, init?: RequestInit) => {
@@ -4761,7 +5329,11 @@ writeFixture('responses-speak', {
     };
     const client =
       provider === 'openai'
-        ? new AxAIOpenAI({ apiKey: 'test-key', options: { fetch } })
+        ? new AxAIOpenAI({
+            apiKey: 'test-key',
+            config: { model },
+            options: { fetch },
+          })
         : ai({
             name: provider,
             apiKey: 'test-key',
@@ -4771,6 +5343,7 @@ writeFixture('responses-speak', {
     writeFixture(name, {
       kind: 'ai_chat',
       provider,
+      ...(provider === 'openai' ? { model } : {}),
       request: { chat_prompt: chatPrompt, model_config: { stream: false } },
       transport_responses: [{ status: 200, json: response }],
       expected_transport_request: { json: pick(body) },
@@ -4847,7 +5420,8 @@ writeFixture('responses-speak', {
       },
     ],
     openaiResponse,
-    (body) => ({ messages: body.messages })
+    (body) => ({ messages: body.messages }),
+    AxAIOpenAIModel.GPTAudio15
   );
   // With neither a format nor a mime type, TS rejects the part with its
   // message.
@@ -4856,6 +5430,7 @@ writeFixture('responses-speak', {
     try {
       await new AxAIOpenAI({
         apiKey: 'test-key',
+        config: { model: AxAIOpenAIModel.GPTAudio15 },
         options: { fetch: async () => new Response('{}') },
       }).chat(
         {
@@ -4875,6 +5450,7 @@ writeFixture('responses-speak', {
       kind: 'ai_error',
       method: 'chat',
       provider: 'openai',
+      model: AxAIOpenAIModel.GPTAudio15,
       request: {
         chat_prompt: [
           { role: 'user', content: [{ type: 'audio', data: 'UklGRg==' }] },
@@ -13444,6 +14020,82 @@ const bedrockTool = {
     required: ['id'],
   },
 };
+for (const [tier, model, baseURL] of [
+  ['sol', 'us.openai.gpt-6.2-sol', bedrockRuntimeURL],
+  ['astra', 'openai.gpt-6.2-astra', bedrockMantleURL],
+] as const) {
+  const chatPrompt = [{ role: 'user', content: 'Look up record 7' }];
+  writeFixture(`bedrock-gpt-6-2-${tier}-chat`, {
+    kind: 'ai_chat',
+    provider: 'amazon-bedrock',
+    model,
+    base_url: baseURL,
+    request: {
+      chat_prompt: chatPrompt,
+      model_config: { stream: false, thinkingTokenBudget: 'high' },
+    },
+    transport_responses: [compatibleResponse('chat_bedrock', model)],
+    expected_output: compatibleExpectedOutput(
+      'amazon-bedrock',
+      'chat_bedrock',
+      model
+    ),
+    expected_transport_request: {
+      method: 'POST',
+      url: `${baseURL}/chat/completions`,
+      json: { model, reasoning_effort: 'high' },
+    },
+    expected_transport_json_absent: ['temperature', 'top_p'],
+  });
+  writeFixture(`bedrock-gpt-6-2-${tier}-chat-tools-rejected`, {
+    kind: 'ai_chat',
+    provider: 'amazon-bedrock',
+    model,
+    base_url: baseURL,
+    request: {
+      chat_prompt: chatPrompt,
+      functions: [bedrockTool],
+      model_config: { stream: false },
+    },
+    expected_error_contains: 'does not permit function tools',
+    expected_transport_request_count: 0,
+  });
+  writeFixture(`bedrock-gpt-6-2-${tier}-responses-tools`, {
+    kind: 'ai_chat',
+    provider: 'openai-responses',
+    model,
+    base_url: baseURL,
+    request: {
+      chat_prompt: chatPrompt,
+      functions: [bedrockTool],
+      model_config: { stream: false, thinkingTokenBudget: 'highest' },
+    },
+    transport_responses: [bedrockResponse(model)],
+    expected_transport_request: {
+      method: 'POST',
+      url: `${baseURL}/responses`,
+      json: {
+        model,
+        reasoning: { effort: 'max' },
+        tools: [{ type: 'function', ...bedrockTool, strict: false }],
+      },
+    },
+    expected_transport_json_absent: ['temperature', 'top_p'],
+  });
+  writeFixture(`bedrock-gpt-6-2-${tier}-responses-none-rejected`, {
+    kind: 'ai_chat',
+    provider: 'openai-responses',
+    model,
+    base_url: baseURL,
+    request: {
+      chat_prompt: chatPrompt,
+      model_config: { stream: false, thinkingTokenBudget: 'none' },
+    },
+    expected_error_contains: 'does not support disabling reasoning',
+    expected_transport_request_count: 0,
+  });
+}
+
 writeFixture('bedrock-openai-gpt-6-astra-tools-use-responses', {
   kind: 'ai_chat',
   provider: 'openai',
@@ -18250,6 +18902,13 @@ const gemini4Models = [
     highest: 'xhigh',
   },
   {
+    alias: 'helium',
+    label: 'Helium',
+    model: AxAIGoogleGeminiModel.GeminiHelium,
+    vertexLimit: 65_536,
+    highest: 'xhigh',
+  },
+  {
     alias: 'carbon',
     label: 'Carbon',
     model: AxAIGoogleGeminiModel.Gemini4Carbon,
@@ -18277,12 +18936,12 @@ const gemini4Cases = (
   {
     name: 'no-thoughts',
     options: { thinkingTokenBudget: 'none', showThoughts: true },
-    expectedLevel: 'low',
+    expectedLevel: family.alias === 'helium' ? 'minimal' : 'low',
   },
   {
     name: 'native-minimal',
     config: { thinkingLevel: 'minimal' },
-    expectedLevel: 'low',
+    expectedLevel: family.alias === 'helium' ? 'minimal' : 'low',
   },
   ...(['standard', 'flex', 'priority'] as const).map((serviceTier) => ({
     name: `service-tier-${serviceTier}`,

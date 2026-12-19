@@ -1,0 +1,75 @@
+{
+  "base_url": "https://bedrock-runtime.us-west-2.amazonaws.com/openai/v1",
+  "expected_output": {
+    "model_usage": {
+      "ai": "amazon-bedrock",
+      "model": "global.amazon.ergo-1.0",
+      "tokens": {
+        "completion_tokens": 2,
+        "prompt_tokens": 1,
+        "total_tokens": 3
+      }
+    },
+    "remote_id": "bedrock-ergo",
+    "results": [
+      {
+        "content": "ok",
+        "finish_reason": "stop",
+        "function_calls": [],
+        "id": "0",
+        "index": 0
+      }
+    ]
+  },
+  "expected_transport_request": {
+    "json": {
+      "model": "global.amazon.ergo-1.0",
+      "service_tier": "flex"
+    },
+    "url": "https://bedrock-runtime.us-west-2.amazonaws.com/openai/v1/chat/completions"
+  },
+  "kind": "ai_chat",
+  "model": "global.amazon.ergo-1.0",
+  "name": "amazon-bedrock-global-amazon-ergo-1-0",
+  "provider": "amazon-bedrock",
+  "request": {
+    "chat_prompt": [
+      {
+        "content": "reason",
+        "role": "user"
+      }
+    ],
+    "model_config": {
+      "stream": false
+    }
+  },
+  "service_options": {
+    "serviceTier": "flex"
+  },
+  "transport_responses": [
+    {
+      "json": {
+        "choices": [
+          {
+            "finish_reason": "stop",
+            "index": 0,
+            "message": {
+              "content": "ok",
+              "refusal": null,
+              "role": "assistant"
+            }
+          }
+        ],
+        "id": "bedrock-ergo",
+        "model": "global.amazon.ergo-1.0",
+        "object": "chat.completion",
+        "usage": {
+          "completion_tokens": 2,
+          "prompt_tokens": 1,
+          "total_tokens": 3
+        }
+      },
+      "status": 200
+    }
+  ]
+}

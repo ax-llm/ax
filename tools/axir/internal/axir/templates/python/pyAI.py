@@ -1450,7 +1450,7 @@ class ProviderOperationClient(AxBaseAI):
         if payload.get("stream"):
             return self._stream_chat(payload, request, options)
         model = request.get("model") or payload.get("model") or self.model
-        endpoint = self._operation_path("chat", model)
+        endpoint = self._operation_path("chat", model, payload=payload)
         raw = self._context_cache_chat(request, payload, model, endpoint, options)
         if raw is None:
             operation = "responses" if self.descriptor.get("transport") == "openai-responses" else "chat"
@@ -1638,7 +1638,7 @@ class ProviderOperationClient(AxBaseAI):
     def _stream_chat(self, payload: dict[str, Any], request: dict[str, Any], options: dict[str, Any] | None = None):
         cancellation = _check_cancelled(options)
         model = request.get("model") or payload.get("model") or self.model
-        endpoint = self._operation_path("stream_chat", model)
+        endpoint = self._operation_path("stream_chat", model, payload=payload)
         call_base_url = self._call_base_url(options)
         timeout_ms = self._call_timeout_ms(options)
         cfg = resolve_stream_retry(options or {})
@@ -1870,9 +1870,9 @@ class ProviderOperationClient(AxBaseAI):
         headers = [f"{key}: {value}" for key, value in (target.get("headers") or {}).items()]
         return target.get("url", ""), headers
 
-    def _operation_path(self, operation: str, model: str | None = None, descriptor=None):
+    def _operation_path(self, operation: str, model: str | None = None, descriptor=None, payload=None):
         descriptor = descriptor or (self.descriptor.get("operations") or {}).get(operation) or provider_operation_descriptor(self.profile, operation)
-        path = provider_chat_operation_path(self.profile, str(model or self.model), operation, str(descriptor.get("path", "/" + operation)))
+        path = provider_chat_operation_path(self.profile, str(model or self.model), operation, str(descriptor.get("path", "/" + operation)), payload or {})
         if model is not None:
             path = path.replace("{model}", urllib.parse.quote(str(model), safe=""))
         if self.api_version:
@@ -1972,6 +1972,10 @@ class ProviderOperationClient(AxBaseAI):
         if cancellation is not None: cancellation.throw_if_cancelled()
         method = str(method or "POST").upper()
         request_base_url = (base_url or self.base_url).rstrip("/")
+        route_options = {**(error_options or {})}
+        if self.base_url_override:
+            route_options["base_url"] = self.base_url_override
+        request_base_url = provider_chat_base_url(self.profile, payload, request_base_url, route_options)
         request_url = endpoint if endpoint.startswith(("http://", "https://")) else request_base_url + endpoint
         headers = self._headers()
         if self.profile == "typesafe":
@@ -1980,9 +1984,9 @@ class ProviderOperationClient(AxBaseAI):
         if accept:
             headers["Accept"] = accept
         if self.credential_provider:
+            credential_context = provider_chat_credential_context(self.profile, payload, operation)
             fresh = self.credential_provider({
-                "profile": self.profile,
-                "operation": operation,
+                **credential_context,
                 "method": method,
                 "url": request_url,
             })

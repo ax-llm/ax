@@ -49,7 +49,14 @@ export function axIsGPT56Family(model: unknown): boolean {
  * Matches the GPT-6 tiers by name — `-astra`, `-sol` and `-luna` — and the
  * GPT-6.1 point releases, `gpt-6.1-sol`.
  */
-const GPT6_MODELS = /^gpt-6(?:-(?:astra|sol|luna)|\.1-sol)($|-)/;
+const GPT6_MODELS =
+  /^gpt-6(?:-(?:astra|sol|luna)|\.1-(?:sol|terra)|\.2-(?:astra|sol)|\.3-astra)($|-)/;
+const BEDROCK_GPT62_MODELS =
+  /^(?:[a-z]+(?:-[a-z]+)*\.)?openai\.gpt-6\.2-(?:astra|sol)($|-)/;
+
+export function axIsBedrockGPT62(model: unknown): boolean {
+  return typeof model === 'string' && BEDROCK_GPT62_MODELS.test(model);
+}
 
 /**
  * Whether the model belongs to the GPT-6 family. Every member keeps GPT-5.6's
@@ -61,7 +68,7 @@ const GPT6_MODELS = /^gpt-6(?:-(?:astra|sol|luna)|\.1-sol)($|-)/;
  * axRequiresOpenAIReasoning, axRefusesOpenAIChatTools and axIsGPT6Astra.
  */
 export function axIsGPT6Family(model: unknown): boolean {
-  return GPT6_MODELS.test(openAIModelName(model));
+  return GPT6_MODELS.test(openAIModelName(model)) || axIsBedrockGPT62(model);
 }
 
 /**
@@ -73,15 +80,19 @@ export function axIsGPT6Astra(model: unknown): boolean {
   return /^gpt-6-astra($|-)/.test(openAIModelName(model));
 }
 
-/** GPT-6 members that cannot turn reasoning off: Astra and GPT-6.1 Sol. */
-const REASONING_REQUIRED_MODELS = /^gpt-6(?:-astra|\.1-sol)($|-)/;
+/** GPT-6 members that require reasoning. */
+const REASONING_REQUIRED_MODELS =
+  /^gpt-6(?:-astra|\.1-sol|\.2-(?:astra|sol)|\.3-astra)($|-)/;
 
 /**
  * Whether the model refuses `reasoning_effort: none`, so Ax must throw before
  * sending it rather than let OpenAI return a 400.
  */
 export function axRequiresOpenAIReasoning(model: unknown): boolean {
-  return REASONING_REQUIRED_MODELS.test(openAIModelName(model));
+  return (
+    REASONING_REQUIRED_MODELS.test(openAIModelName(model)) ||
+    axIsBedrockGPT62(model)
+  );
 }
 
 /**
@@ -90,7 +101,10 @@ export function axRequiresOpenAIReasoning(model: unknown): boolean {
  * these models cannot turn it off, so their tool calls need Responses.
  */
 export function axRefusesOpenAIChatTools(model: unknown): boolean {
-  return axRequiresOpenAIReasoning(model);
+  return (
+    axRequiresOpenAIReasoning(model) ||
+    /^gpt-6\.1-terra($|-)/.test(openAIModelName(model))
+  );
 }
 
 /**

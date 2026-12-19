@@ -1,7 +1,7 @@
 {
   "expected_output": {
     "model_usage": {
-      "ai": "grok",
+      "ai": "grok-chat",
       "model": "grok-4.6",
       "tokens": {
         "completion_tokens": 2,
@@ -9,7 +9,7 @@
         "total_tokens": 3
       }
     },
-    "remote_id": "chatcmpl_grok_default",
+    "remote_id": "chatcmpl_grok-chat_default",
     "results": [
       {
         "content": "ok",
@@ -37,7 +37,7 @@
   "kind": "ai_chat",
   "model": "grok-4.6",
   "name": "grok-default-max-thinking",
-  "provider": "grok",
+  "provider": "grok-chat",
   "request": {
     "chat_prompt": [
       {
@@ -63,7 +63,7 @@
             }
           }
         ],
-        "id": "chatcmpl_grok_default",
+        "id": "chatcmpl_grok-chat_default",
         "model": "grok-4.6",
         "object": "chat.completion",
         "usage": {

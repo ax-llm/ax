@@ -205,3 +205,56 @@ describe('Gemini 4 Hydrogen', () => {
     });
   });
 });
+
+describe.each([
+  [AxAIGoogleGeminiModel.GeminiHelium, 'minimal', 'xhigh', 1.5, 7.5],
+] as const)('%s', (newModel, minimum, maximum, inputPrice, outputPrice) => {
+  it('uses the supported thinking levels with output limits', async () => {
+    const { llm, bodies, fetch } = setup({ model: newModel, maxTokens: 4096 });
+    for (const [requested, expected] of [
+      ['none', minimum],
+      ['minimal', minimum],
+      ['low', 'low'],
+      ['medium', 'medium'],
+      ['high', 'high'],
+      ['highest', maximum],
+    ] as const) {
+      await llm.chat(prompt, {
+        stream: false,
+        thinkingTokenBudget: requested,
+        showThoughts: true,
+      });
+      expect(bodies.at(-1).generationConfig).toMatchObject({
+        maxOutputTokens: 4096,
+        thinkingConfig: {
+          thinkingLevel: expected,
+          includeThoughts: requested !== 'none',
+        },
+      });
+      expect(bodies.at(-1).generationConfig).not.toHaveProperty('temperature');
+    }
+    expect(String(fetch.mock.calls[0]?.[0])).toContain(
+      `models/${newModel}:generateContent`
+    );
+    expect(llm.getFeatures().caching.supported).toBe(false);
+  });
+
+  it('publishes model metadata', () => {
+    const entry = axGetSupportedAIModels()
+      .find((p) => p.name === 'google-gemini')
+      ?.models.find((m) => m.name === newModel);
+    expect(entry).toMatchObject({
+      type: 'text',
+      contextWindow: 1_048_576,
+      maxTokens: 65_536,
+      promptTokenCostPer1M: inputPrice,
+      completionTokenCostPer1M: outputPrice,
+      capabilities: {
+        thinkingBudget: true,
+        structuredOutputs: true,
+        imageInput: true,
+        audioInput: true,
+      },
+    });
+  });
+});

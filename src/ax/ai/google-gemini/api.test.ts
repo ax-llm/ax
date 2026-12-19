@@ -975,7 +975,7 @@ describe('AxAIGoogleGemini model key preset merging', () => {
     expect(mc?.topP).toBe(0.9);
 
     // Sanity: defaults applied if not set
-    expect(defaultCfg.model).toBe(AxAIGoogleGeminiModel.Gemini36Flash);
+    expect(defaultCfg.model).toBe(AxAIGoogleGeminiModel.Gemini38Flash);
   });
 
   it('maps modelConfig.n to Gemini candidateCount', async () => {
@@ -4043,12 +4043,12 @@ describe('AxAIGoogleGemini Sept-2026 models and audio defaults', () => {
     }
   };
 
-  it('uses Gemini 3.6 Flash as the chat default', () => {
+  it('uses Gemini 3.8 Flash as the chat default', () => {
     expect(axAIGoogleGeminiDefaultConfig().model).toBe(
-      AxAIGoogleGeminiModel.Gemini36Flash
+      AxAIGoogleGeminiModel.Gemini38Flash
     );
     expect(axAIGoogleGeminiDefaultCreativeConfig().model).toBe(
-      AxAIGoogleGeminiModel.Gemini36Flash
+      AxAIGoogleGeminiModel.Gemini38Flash
     );
   });
 

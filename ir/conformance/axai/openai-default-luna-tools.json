@@ -1,0 +1,53 @@
+{
+  "expected_transport_request": {
+    "json": {
+      "model": "gpt-6-luna",
+      "reasoning": {
+        "effort": "low"
+      },
+      "tools": [
+        {
+          "description": "Look up the result.",
+          "name": "lookup",
+          "parameters": {},
+          "strict": false,
+          "type": "function"
+        }
+      ]
+    },
+    "method": "POST",
+    "url": "https://api.openai.com/v1/responses"
+  },
+  "kind": "ai_chat",
+  "name": "openai-default-luna-tools",
+  "provider": "openai",
+  "request": {
+    "chat_prompt": [
+      {
+        "content": "Look up the result.",
+        "role": "user"
+      }
+    ],
+    "functions": [
+      {
+        "description": "Look up the result.",
+        "name": "lookup"
+      }
+    ],
+    "model_config": {
+      "stream": false,
+      "thinkingTokenBudget": "low"
+    }
+  },
+  "transport_responses": [
+    {
+      "json": {
+        "id": "resp_default_luna",
+        "model": "gpt-6-luna",
+        "output": [],
+        "status": "completed"
+      },
+      "status": 200
+    }
+  ]
+}

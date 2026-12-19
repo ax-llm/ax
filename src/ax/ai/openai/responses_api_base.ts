@@ -16,7 +16,7 @@ import type {
 } from './chat_types.js';
 import { AxAIOpenAIEmbedModel } from './chat_types.js';
 import { axModelInfoOpenAIResponses } from './info.js';
-import { axIsGPT6Family } from './model_family.js';
+import { axIsBedrockGPT62, axIsGPT6Family } from './model_family.js';
 import { AxAIOpenAIResponsesImpl } from './responses_api.js';
 import type {
   AxAIOpenAIResponsesRealtimeAdapter,
@@ -31,7 +31,7 @@ export const axAIOpenAIResponsesDefaultConfig = (): AxAIOpenAIResponsesConfig<
   AxAIOpenAIResponsesModel,
   AxAIOpenAIEmbedModel
 > => ({
-  model: AxAIOpenAIResponsesModel.GPT4O,
+  model: AxAIOpenAIResponsesModel.GPT6Luna,
   embedModel: AxAIOpenAIEmbedModel.TextEmbeddingAda002,
   temperature: 0.7,
   topP: 1,
@@ -240,7 +240,8 @@ export class AxAIOpenAIResponsesBase<
       credentialProvider,
       modelInfo,
       defaults: {
-        model: (config.model ?? AxAIOpenAIResponsesModel.GPT4O) as any,
+        model: (config.model ??
+          axAIOpenAIResponsesDefaultConfig().model) as any,
         embedModel: (config.embedModel ??
           AxAIOpenAIEmbedModel.TextEmbeddingAda002) as any,
       },
@@ -333,7 +334,8 @@ export class AxAIOpenAIResponses<
       return {
         functions: true,
         streaming: true,
-        hasThinkingBudget: mi?.supported?.thinkingBudget ?? false,
+        hasThinkingBudget:
+          mi?.supported?.thinkingBudget ?? axIsBedrockGPT62(model),
         hasShowThoughts: mi?.supported?.showThoughts ?? false,
         structuredOutputs: structuredOutputModes.includes('native'),
         structuredOutputModes,
@@ -345,8 +347,8 @@ export class AxAIOpenAIResponses<
               : [],
           },
           audio: {
-            supported: false,
-            formats: [],
+            supported: mi?.audio?.input ?? false,
+            formats: mi?.audio?.input ? ['wav', 'mp3'] : [],
           },
           files: {
             supported: false,
@@ -365,9 +367,10 @@ export class AxAIOpenAIResponses<
         },
         thinking: axIsGPT6Family(model),
         multiTurn: true,
-        serviceTiers:
-          mi?.supported?.serviceTiers ??
-          (['standard', 'flex', 'priority'] as const),
+        serviceTiers: axIsBedrockGPT62(model)
+          ? (['standard'] as const)
+          : (mi?.supported?.serviceTiers ??
+            (['standard', 'flex', 'priority'] as const)),
       };
     };
 

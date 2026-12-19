@@ -20,6 +20,7 @@ const v4Supported = {
 export const axModelInfoDeepSeek: AxModelInfo[] = [
   {
     name: AxAIDeepSeekModel.DeepSeekFlash,
+    aliases: [AxAIDeepSeekModel.DeepSeekV4FlashVisionExp],
     ...flashPricing,
     contextWindow: 1_048_576,
     maxTokens: 393_216,

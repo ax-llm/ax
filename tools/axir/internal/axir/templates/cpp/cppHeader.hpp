@@ -1119,7 +1119,7 @@ class OpenAICompatibleClient : public AxBaseAI {
   void check_call_options(const Value& call_options) override;
   std::string operation_method(const std::string& operation) const;
   std::string operation_path(const std::string& operation) const;
-  std::string operation_path(const std::string& operation, Value model) const;
+  std::string operation_path(const std::string& operation, Value model, Value payload = Value::object()) const;
   Value headers() const;
   Value transport_result(Value result, Value request, Value options);
   std::string transport_content_type(Value result);

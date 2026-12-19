@@ -1,0 +1,155 @@
+{
+  "expected_output": {
+    "model_usage": {
+      "ai": "grok-responses",
+      "model": "grok-4.7",
+      "tokens": {
+        "completion_tokens": 2,
+        "prompt_tokens": 3,
+        "total_tokens": 5
+      }
+    },
+    "remote_id": "resp-grok",
+    "results": [
+      {
+        "content": "Done.",
+        "finish_reason": "stop",
+        "function_calls": [],
+        "id": "msg-new",
+        "index": 0,
+        "thought_blocks": [
+          {
+            "data": "",
+            "encrypted": true,
+            "encrypted_content": "opaque-new",
+            "id": "rs-new"
+          }
+        ]
+      }
+    ]
+  },
+  "expected_transport_json_absent": [
+    "reasoning_effort",
+    "messages",
+    "temperature"
+  ],
+  "expected_transport_request": {
+    "json": {
+      "include": ["reasoning.encrypted_content"],
+      "input": [
+        {
+          "content": [
+            {
+              "text": "Solve it",
+              "type": "input_text"
+            }
+          ],
+          "role": "user"
+        },
+        {
+          "encrypted_content": "opaque-old",
+          "id": "rs-old",
+          "summary": [
+            {
+              "text": "",
+              "type": "summary_text"
+            }
+          ],
+          "type": "reasoning"
+        },
+        {
+          "content": [
+            {
+              "text": "First answer",
+              "type": "output_text"
+            }
+          ],
+          "role": "assistant",
+          "type": "message"
+        },
+        {
+          "content": [
+            {
+              "text": "Continue",
+              "type": "input_text"
+            }
+          ],
+          "role": "user"
+        }
+      ],
+      "model": "grok-4.7",
+      "reasoning": {
+        "effort": "xhigh"
+      },
+      "store": false,
+      "stream": false
+    },
+    "method": "POST",
+    "url": "https://api.grok.com/v1/responses"
+  },
+  "kind": "ai_chat",
+  "model": "grok-4.7",
+  "name": "grok-responses-grok-4-7-automatic-encrypted-replay",
+  "provider": "grok-responses",
+  "request": {
+    "chat_prompt": [
+      {
+        "content": "Solve it",
+        "role": "user"
+      },
+      {
+        "content": "First answer",
+        "role": "assistant",
+        "thought_blocks": [
+          {
+            "data": "",
+            "encrypted": true,
+            "encrypted_content": "opaque-old",
+            "id": "rs-old"
+          }
+        ]
+      },
+      {
+        "content": "Continue",
+        "role": "user"
+      }
+    ],
+    "model_config": {
+      "stream": false
+    }
+  },
+  "transport_responses": [
+    {
+      "json": {
+        "id": "resp-grok",
+        "model": "grok-4.7",
+        "output": [
+          {
+            "encrypted_content": "opaque-new",
+            "id": "rs-new",
+            "summary": [],
+            "type": "reasoning"
+          },
+          {
+            "content": [
+              {
+                "text": "Done.",
+                "type": "output_text"
+              }
+            ],
+            "id": "msg-new",
+            "role": "assistant",
+            "status": "completed",
+            "type": "message"
+          }
+        ],
+        "usage": {
+          "input_tokens": 3,
+          "output_tokens": 2,
+          "total_tokens": 5
+        }
+      },
+      "status": 200
+    }
+  ]
+}

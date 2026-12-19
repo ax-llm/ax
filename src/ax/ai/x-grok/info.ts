@@ -6,6 +6,25 @@ import { AxAIGrokModel } from './types.js';
 
 export const axModelInfoGrok: AxModelInfo[] = [
   {
+    name: AxAIGrokModel.Grok47,
+    aliases: [AxAIGrokModel.Grok47Latest],
+    modalities: { input: ['text', 'image'], output: ['text'] },
+    currency: 'USD',
+    promptTokenCostPer1M: 2,
+    cacheReadTokenCostPer1M: 0.5,
+    completionTokenCostPer1M: 6,
+    contextWindow: 500_000,
+    longContextThreshold: 200_000,
+    longContextPromptTokenCostPer1M: 4,
+    longContextCacheReadTokenCostPer1M: 1,
+    longContextCompletionTokenCostPer1M: 12,
+    supported: {
+      thinkingBudget: true,
+      showThoughts: true,
+      structuredOutputs: true,
+    },
+  },
+  {
     name: AxAIGrokModel.Grok46,
     currency: 'USD',
     supported: { thinkingBudget: true, structuredOutputs: true },

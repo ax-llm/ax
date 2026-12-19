@@ -1,6 +1,7 @@
 {
   "name": "stream-termination-error",
   "kind": "ai_error",
+  "model": "gpt-5.4-mini",
   "method": "stream",
   "request": {
     "chat_prompt": [

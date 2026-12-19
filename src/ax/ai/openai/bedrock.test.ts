@@ -164,7 +164,7 @@ describe('Bedrock OpenAI model IDs', () => {
         name: 'openai-responses',
         apiKey: 'bedrock-key',
         apiURL,
-        config: { model: model as AxAIOpenAIResponsesModel },
+        config: { model },
         options: { fetch },
       });
       await provider.chat(
@@ -366,6 +366,46 @@ describe('Bedrock OpenAI model IDs', () => {
       axResolveOpenAIResponsesReasoningEffort('global.openai.gpt-6-sol', 'none')
     ).toBe('none');
   });
+
+  it.each(['us.openai.gpt-6.2-sol', 'openai.gpt-6.2-astra'])(
+    'uses Responses for tools with reasoning on %s',
+    async (model) => {
+      const fetch = spy(response);
+      const provider = ai({
+        name: 'openai-responses',
+        apiKey: 'bedrock-key',
+        apiURL: model.startsWith('us.') ? runtime : mantle,
+        config: { model: model as AxAIOpenAIResponsesModel },
+        options: { fetch },
+      });
+      expect(provider.getFeatures()).toMatchObject({
+        functions: true,
+        thinking: true,
+        hasThinkingBudget: true,
+        serviceTiers: ['standard'],
+      });
+      const request = {
+        chatPrompt: [{ role: 'user' as const, content: 'Look up record 7' }],
+        functions: [{ name: 'lookup', description: 'Look up a record' }],
+      };
+      await expect(
+        provider.chat(request, { thinkingTokenBudget: 'none' })
+      ).rejects.toThrow(/does not support disabling reasoning/);
+      expect(fetch).not.toHaveBeenCalled();
+      await provider.chat(request, {
+        stream: false,
+        thinkingTokenBudget: 'highest',
+      });
+      const [sentRequest] = sent(fetch);
+      expect(sentRequest?.body).toMatchObject({
+        model,
+        reasoning: { effort: 'max' },
+        tools: [{ type: 'function', name: 'lookup' }],
+      });
+      expect(sentRequest?.body).not.toHaveProperty('temperature');
+      expect(sentRequest?.body).not.toHaveProperty('top_p');
+    }
+  );
 
   it('estimates cost from the built-in pricing', () => {
     // Bedrock bills global cross-Region inference at OpenAI's rates.

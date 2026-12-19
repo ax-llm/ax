@@ -88,7 +88,7 @@
     {
       "json": {
         "id": "resp_forced_tool",
-        "model": "gpt-5.4-mini",
+        "model": "gpt-6-luna",
         "output": [
           {
             "arguments": "{\"query\":\"Search docs\"}",

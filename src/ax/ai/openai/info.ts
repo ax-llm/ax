@@ -32,10 +32,98 @@ const gpt61SolServiceTierPricing: NonNullable<
   },
 };
 
+// Standard rates and limits for the GPT-6 point releases.
+const gpt6PointModels: AxModelInfo[] = [
+  {
+    name: AxAIOpenAIModel.GPT61Terra,
+    promptTokenCostPer1M: 1,
+    completionTokenCostPer1M: 5,
+    cacheReadTokenCostPer1M: 0.05,
+    cacheWriteTokenCostPer1M: 1.25,
+  },
+  {
+    name: AxAIOpenAIModel.GPT62Sol,
+    promptTokenCostPer1M: 2,
+    completionTokenCostPer1M: 10,
+    cacheReadTokenCostPer1M: 0.1,
+    cacheWriteTokenCostPer1M: 2.5,
+  },
+  {
+    name: AxAIOpenAIModel.GPT62Astra,
+    promptTokenCostPer1M: 8,
+    completionTokenCostPer1M: 40,
+    cacheReadTokenCostPer1M: 0.4,
+    cacheWriteTokenCostPer1M: 10,
+  },
+  {
+    name: AxAIOpenAIModel.GPT63Astra,
+    promptTokenCostPer1M: 8,
+    completionTokenCostPer1M: 40,
+    cacheReadTokenCostPer1M: 0.4,
+    cacheWriteTokenCostPer1M: 10,
+    audio: { input: true },
+  },
+].map((model) => ({
+  ...model,
+  currency: 'usd',
+  contextWindow: 1_050_000,
+  maxTokens: 128_000,
+  longContextThreshold: 272_000,
+  longContextPromptTokenCostPer1M: model.promptTokenCostPer1M * 2,
+  longContextCompletionTokenCostPer1M: model.completionTokenCostPer1M * 1.5,
+  longContextCacheReadTokenCostPer1M: model.cacheReadTokenCostPer1M * 2,
+  longContextCacheWriteTokenCostPer1M: model.cacheWriteTokenCostPer1M * 2,
+  notSupported: { temperature: true, topP: true },
+  serviceTierPricing: {
+    priority: {
+      promptTokenCostPer1M: model.promptTokenCostPer1M * 2,
+      completionTokenCostPer1M: model.completionTokenCostPer1M * 2,
+      cacheReadTokenCostPer1M: model.cacheReadTokenCostPer1M * 2,
+      cacheWriteTokenCostPer1M: model.cacheWriteTokenCostPer1M * 2,
+      longContextPromptTokenCostPer1M: model.promptTokenCostPer1M * 4,
+      longContextCompletionTokenCostPer1M: model.completionTokenCostPer1M * 3,
+      longContextCacheReadTokenCostPer1M: model.cacheReadTokenCostPer1M * 4,
+      longContextCacheWriteTokenCostPer1M: model.cacheWriteTokenCostPer1M * 4,
+    },
+    ...(model.name === AxAIOpenAIModel.GPT61Terra
+      ? {
+          flex: {
+            promptTokenCostPer1M: model.promptTokenCostPer1M * 0.5,
+            completionTokenCostPer1M: model.completionTokenCostPer1M * 0.5,
+            cacheReadTokenCostPer1M: model.cacheReadTokenCostPer1M * 0.5,
+            cacheWriteTokenCostPer1M: model.cacheWriteTokenCostPer1M * 0.5,
+            longContextPromptTokenCostPer1M: model.promptTokenCostPer1M,
+            longContextCompletionTokenCostPer1M:
+              model.completionTokenCostPer1M * 0.75,
+            longContextCacheReadTokenCostPer1M: model.cacheReadTokenCostPer1M,
+            longContextCacheWriteTokenCostPer1M: model.cacheWriteTokenCostPer1M,
+          },
+        }
+      : {}),
+  },
+  supported: {
+    structuredOutputs: true,
+    thinkingBudget: true,
+    showThoughts: true,
+    serviceTiers:
+      model.name === AxAIOpenAIModel.GPT61Terra
+        ? ['standard', 'flex', 'priority']
+        : ['standard', 'priority'],
+  },
+}));
+
 /**
  * OpenAI: Model information
  */
 export const axModelInfoOpenAI: AxModelInfo[] = [
+  ...gpt6PointModels.map((model) => ({
+    ...model,
+    supported: {
+      ...model.supported,
+      showThoughts: false,
+      structuredOutputModes: ['native', 'json_object'] as const,
+    },
+  })),
   // Not Reasoning models
   {
     name: AxAIOpenAIModel.GPT4,
@@ -659,6 +747,7 @@ export const axModelInfoOpenAI: AxModelInfo[] = [
  * OpenAI: Model information
  */
 export const axModelInfoOpenAIResponses: AxModelInfo[] = [
+  ...gpt6PointModels,
   // Not Reasoning models
   {
     name: AxAIOpenAIResponsesModel.GPT4,

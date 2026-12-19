@@ -3,13 +3,11 @@
     "apiKeyHeader": "x-goog-api-key",
     "auth": "api_key_header",
     "defaultEmbedModel": "gemini-embedding-2",
-    "defaultModel": "gemini-3.6-flash",
+    "defaultModel": "gemini-3.8-flash",
     "features": {
       "caching": {
         "supported": true,
-        "types": [
-          "persistent"
-        ]
+        "types": ["persistent"]
       },
       "media": {
         "audio": {

@@ -317,7 +317,7 @@ module @ax.provider version "0.1" {
     tag "openai-gpt6-family-core-helper"
     type signature = "(string) -> bool"
     body @entry(%model: string) {
-      %is_gpt6 = core.regex_match %model pattern "^(?:(?:[a-z]+(?:-[a-z]+)*\\.)?openai\\.)?gpt-6(?:-(?:astra|sol|luna)|\\.1-sol)($|-)"
+      %is_gpt6 = core.regex_match %model pattern "^(?:(?:(?:[a-z]+(?:-[a-z]+)*\\.)?openai\\.)?gpt-6(?:-(?:astra|sol|luna)|\\.1-(?:sol|terra)|\\.2-(?:astra|sol)|\\.3-astra))($|-)"
       core.return %is_gpt6
     }
   }
@@ -344,7 +344,7 @@ module @ax.provider version "0.1" {
     tag "openai-requires-reasoning-core-helper"
     type signature = "(string) -> bool"
     body @entry(%model: string) {
-      %requires = core.regex_match %model pattern "^(?:(?:[a-z]+(?:-[a-z]+)*\\.)?openai\\.)?gpt-6(?:-astra|\\.1-sol)($|-)"
+      %requires = core.regex_match %model pattern "^(?:(?:(?:[a-z]+(?:-[a-z]+)*\\.)?openai\\.)?gpt-6(?:-astra|\\.1-sol|\\.2-(?:astra|sol)|\\.3-astra))($|-)"
       core.return %requires
     }
   }
@@ -528,6 +528,9 @@ module @ax.provider version "0.1" {
         %thought = core.get %message["thought"]
         %has_thought = core.call intrinsic.truthy(%thought)
         %include_thought = core.call intrinsic.and(%has_reasoning_mode, %has_thought)
+        %is_mistral = core.call intrinsic.eq(%reasoning_content_mode, "mistral")
+        %not_mistral = core.call intrinsic.not(%is_mistral)
+        %include_thought = core.call intrinsic.and(%include_thought, %not_mistral)
         %empty_calls = core.list
         %calls_snake = core.get %message["function_calls"] default %empty_calls
         %calls = core.get %message["functionCalls"] default %calls_snake
@@ -578,6 +581,32 @@ module @ax.provider version "0.1" {
           core.set %out["tool_calls"] = %tool_calls
         } else {
           core.set %out["content"] = %content
+        }
+        core.if %is_mistral {
+          %chunks = core.list
+          core.for %thought_block in %thought_blocks {
+            %raw = core.get %thought_block["data"]
+            core.try {
+              %chunk = core.call intrinsic.json.parse(%raw)
+              %kind = core.get %chunk["type"] default ""
+              %thinking = core.call intrinsic.eq(%kind, "thinking")
+              core.if %thinking {
+                core.append %chunks, %chunk
+              }
+            } catch %parse_error {
+            }
+          }
+          %has_chunks = core.call intrinsic.truthy(%chunks)
+          core.if %has_chunks {
+            %has_text = core.call intrinsic.truthy(%content)
+            core.if %has_text {
+              %text_chunk = core.map
+              core.set %text_chunk["type"] = "text"
+              core.set %text_chunk["text"] = %content
+              core.append %chunks, %text_chunk
+            }
+            core.set %out["content"] = %chunks
+          }
         }
         core.return %out
       }
@@ -992,6 +1021,68 @@ module @ax.provider version "0.1" {
     }
   }
 
+  op ax.provider.semantic @openai_read_chat_content_impl {
+    attr core_kind = "func"
+    attr private = true
+    attr emit_module = "ai"
+    tag "src/ax/ai/openai/api.ts"
+    type signature = "(content:json) -> json"
+    body @entry(%content: json) {
+      %array = core.type_is %content type "list"
+      core.if %array {
+        %texts = core.list
+        core.for %chunk in %content {
+          %kind = core.get %chunk["type"] default ""
+          %text = core.call intrinsic.eq(%kind, "text")
+          core.if %text {
+            %value = core.get %chunk["text"] default ""
+            core.append %texts, %value
+          }
+        }
+        %joined = core.call intrinsic.string.join("", %texts)
+        core.return %joined
+      }
+      core.return %content
+    }
+  }
+
+  op ax.provider.semantic @mistral_apply_reasoning_chunks_impl {
+    attr core_kind = "func"
+    attr private = true
+    attr emit_module = "ai"
+    tag "src/ax/ai/openai/api.ts"
+    type signature = "(result:json, content:json) -> void"
+    body @entry(%result: json, %content: json) {
+      %array = core.type_is %content type "list"
+      core.if %array {
+        %thought_blocks = core.list
+        %thoughts = core.list
+        core.for %chunk in %content {
+          %kind = core.get %chunk["type"] default ""
+          %thinking = core.call intrinsic.eq(%kind, "thinking")
+          core.if %thinking {
+            %inner = core.get %chunk["thinking"]
+            %thought = core.call @openai_read_chat_content_impl(%inner)
+            %text = core.call intrinsic.coalesce(%thought, "")
+            core.append %thoughts, %text
+            %block = core.map
+            %serialized = core.call intrinsic.json.stringify(%chunk)
+            core.set %block["data"] = %serialized
+            core.set %block["encrypted"] = false
+            core.append %thought_blocks, %block
+          }
+        }
+        %has_thoughts = core.call intrinsic.truthy(%thought_blocks)
+        core.if %has_thoughts {
+          %joined = core.call intrinsic.string.join("", %thoughts)
+          core.set %result["thought"] = %joined
+          core.set %result["thought_blocks"] = %thought_blocks
+        }
+      }
+      core.return
+    }
+  }
+
   op ax.provider.semantic @openai_normalize_choice_impl {
     attr core_kind = "func"
     attr emit_module = "ai"
@@ -1013,7 +1104,7 @@ module @ax.provider version "0.1" {
       %content = core.call intrinsic.none()
       %has_content = core.call intrinsic.truthy(%content_raw)
       core.if %has_content {
-        %content = core.let %content_raw
+        %content = core.call @openai_read_chat_content_impl(%content_raw)
       } else {
         %content = core.call intrinsic.none()
       }
@@ -1026,6 +1117,10 @@ module @ax.provider version "0.1" {
       core.set %out["index"] = %index
       core.set %out["id"] = %id
       core.set %out["content"] = %content
+      %is_mistral = core.call intrinsic.eq(%reasoning_content_mode, "mistral")
+      core.if %is_mistral {
+        core.call @mistral_apply_reasoning_chunks_impl(%out, %content_raw)
+      }
       %reasoning_content = core.get %message[%reasoning_content_mode]
       %has_reasoning_content = core.call intrinsic.truthy(%reasoning_content)
       %is_no_reasoning = core.call intrinsic.eq(%reasoning_content_mode, "none")
@@ -1266,7 +1361,8 @@ module @ax.provider version "0.1" {
       }
       %index = core.get %choice["index"] default 0
       %id = core.call intrinsic.string.str(%index)
-      %content = core.get %delta["content"]
+      %content_raw = core.get %delta["content"]
+      %content = core.call @openai_read_chat_content_impl(%content_raw)
       %reasoning_content = core.get %delta[%reasoning_content_mode]
       %has_reasoning_content = core.call intrinsic.truthy(%reasoning_content)
       %is_no_reasoning = core.call intrinsic.eq(%reasoning_content_mode, "none")
@@ -1278,6 +1374,10 @@ module @ax.provider version "0.1" {
       core.set %out["index"] = %index
       core.set %out["id"] = %id
       core.set %out["content"] = %content
+      %is_mistral = core.call intrinsic.eq(%reasoning_content_mode, "mistral")
+      core.if %is_mistral {
+        core.call @mistral_apply_reasoning_chunks_impl(%out, %content_raw)
+      }
       core.if %include_reasoning_content {
         core.set %out["thought"] = %reasoning_content
         %thought_blocks = core.list
@@ -4117,6 +4217,15 @@ module @ax.provider version "0.1" {
       %features = core.call intrinsic.map.merge(%empty_map, %base_features)
       %rule = core.call @provider_resolve_model_rule(%profile, %model)
       %capabilities = core.get %rule["capabilities"] default %empty_map
+      %base_capabilities = core.get %descriptor["capabilities"] default %empty_map
+      %base_thinking = core.get %base_capabilities["thinking"] default false
+      %thinking = core.get %capabilities["thinking"] default %base_thinking
+      %base_thinking_budget = core.get %base_capabilities["thinkingBudget"] default %thinking
+      %thinking_budget = core.get %capabilities["thinkingBudget"] default %base_thinking_budget
+      %base_show_thoughts = core.get %base_capabilities["showThoughts"] default %thinking
+      %show_thoughts = core.get %capabilities["showThoughts"] default %base_show_thoughts
+      core.set %features["has_thinking_budget"] = %thinking_budget
+      core.set %features["has_show_thoughts"] = %show_thoughts
       %capability_keys = core.call intrinsic.map.keys(%capabilities)
       core.for %key in %capability_keys {
         %value = core.get %capabilities[%key]
@@ -4152,8 +4261,94 @@ module @ax.provider version "0.1" {
           core.call intrinsic.map.delete(%features, "serviceTiers")
         }
       }
-      %model_info_snake = core.get %options["model_info"]
       %empty_list = core.list
+      %media = core.get %features["media"] default %empty_map
+      %image_override = core.get %capabilities["images"]
+      %has_image_override = core.call intrinsic.is_not_none(%image_override)
+      core.if %has_image_override {
+        %images = core.get %media["images"] default %empty_map
+        %image_formats = core.list
+        core.if %image_override {
+          core.append %image_formats, "image/jpeg"
+          core.append %image_formats, "image/png"
+        }
+        core.set %images["supported"] = %image_override
+        core.set %images["formats"] = %image_formats
+        core.set %media["images"] = %images
+      }
+      %audio_override = core.get %capabilities["audio"]
+      %has_audio_override = core.call intrinsic.is_not_none(%audio_override)
+      %output_override = core.get %capabilities["audioOutput"]
+      %has_output_override = core.call intrinsic.is_not_none(%output_override)
+      %has_audio_rule = core.call intrinsic.or(%has_audio_override, %has_output_override)
+      core.if %has_audio_rule {
+        %audio = core.get %media["audio"] default %empty_map
+        core.if %has_audio_override {
+          %audio_formats = core.list
+          core.if %audio_override {
+            core.append %audio_formats, "wav"
+            core.append %audio_formats, "mp3"
+            core.append %audio_formats, "pcm16"
+          } else {
+            core.set %audio["realtime"] = false
+          }
+          core.set %audio["supported"] = %audio_override
+          core.set %audio["formats"] = %audio_formats
+        }
+        core.if %has_output_override {
+          %output = core.get %audio["output"] default %empty_map
+          %output_formats = core.list
+          core.if %output_override {
+            core.append %output_formats, "wav"
+            core.append %output_formats, "mp3"
+            core.append %output_formats, "pcm16"
+          }
+          core.set %output["supported"] = %output_override
+          core.set %output["formats"] = %output_formats
+          core.set %audio["output"] = %output
+        }
+        core.set %media["audio"] = %audio
+      }
+      core.set %features["media"] = %media
+      %point_release = core.regex_match %model pattern "^gpt-6(?:\\.1-terra|\\.2-(?:astra|sol)|\\.3-astra)($|-)"
+      %openai_responses = core.call intrinsic.eq(%profile, "openai-responses")
+      %point_responses = core.call intrinsic.and(%point_release, %openai_responses)
+      core.if %point_responses {
+        %point_info = core.call @provider_find_model_info("openai-responses", %model, %empty_list)
+        %point_supported = core.get %point_info["supported"] default %empty_map
+        %default_tiers = core.get %features["service_tiers"] default %empty_list
+        %point_tiers = core.get %point_supported["serviceTiers"] default %default_tiers
+        core.set %features["has_thinking_budget"] = true
+        core.set %features["has_show_thoughts"] = true
+        core.set %features["service_tiers"] = %point_tiers
+        %point_images = core.map
+        %point_image_formats = core.list
+        core.append %point_image_formats, "image/jpeg"
+        core.append %point_image_formats, "image/png"
+        core.append %point_image_formats, "image/gif"
+        core.append %point_image_formats, "image/webp"
+        core.set %point_images["supported"] = true
+        core.set %point_images["formats"] = %point_image_formats
+        core.set %media["images"] = %point_images
+        %point_audio_info = core.get %point_info["audio"] default %empty_map
+        %point_audio_supported = core.get %point_audio_info["input"] default false
+        %point_audio = core.map
+        %point_audio_formats = core.list
+        core.if %point_audio_supported {
+          core.append %point_audio_formats, "wav"
+          core.append %point_audio_formats, "mp3"
+        }
+        core.set %point_audio["supported"] = %point_audio_supported
+        core.set %point_audio["formats"] = %point_audio_formats
+        core.set %media["audio"] = %point_audio
+        %point_files = core.map
+        %no_formats = core.list
+        core.set %point_files["supported"] = false
+        core.set %point_files["formats"] = %no_formats
+        core.set %point_files["upload_method"] = "none"
+        core.set %media["files"] = %point_files
+      }
+      %model_info_snake = core.get %options["model_info"]
       %model_info = core.get %options["modelInfo"] default %model_info_snake
       %model_info_missing = core.call intrinsic.is_none(%model_info)
       core.if %model_info_missing {
@@ -4304,6 +4499,10 @@ module @ax.provider version "0.1" {
     tag "provider-profile-reasoning-replay"
     type signature = "(profile:string, model:string) -> string"
     body @entry(%profile: string, %model: string) {
+      %mistral = core.call intrinsic.eq(%profile, "mistral")
+      core.if %mistral {
+        core.return "mistral"
+      }
       %rule = core.call @provider_resolve_model_rule(%profile, %model)
       %empty_response = core.map
       %response = core.get %rule["response"] default %empty_response
@@ -4690,7 +4889,8 @@ module @ax.provider version "0.1" {
       %option_dialect = core.get %rules["optionDialect"] default ""
       %search_parameters = core.call intrinsic.eq(%option_dialect, "search-parameters")
       core.if %search_parameters {
-        %payload = core.call @provider_apply_search_parameters_option(%payload, %request, %model_config)
+        %search = core.call @provider_search_parameters(%request, %options)
+        %payload = core.call @provider_apply_search_parameters_option(%payload, %search)
       }
       core.return %payload
     }
@@ -4783,7 +4983,7 @@ module @ax.provider version "0.1" {
     type signature = "(profile:string, AxChatRequest, options?:json) -> json throws"
     body @entry(%profile: string, %request: AxChatRequest, %options: json) {
       %model = core.get %request["model"] default ""
-      %provider_id = core.call @provider_chat_profile(%profile, %model)
+      %provider_id = core.call @provider_chat_request_profile(%profile, %model, %request, %options)
       core.call @provider_validate_documents(%provider_id, %request, %options)
       %descriptor = core.call @provider_resolve_descriptor(%provider_id, %options)
       %transport = core.get %descriptor["transport"] default "openai-chat"
@@ -4807,7 +5007,12 @@ module @ax.provider version "0.1" {
       // Model info decides which sampling parameters the model accepts on this
       // request; the provider's sampling defaults fill in under the rest before
       // any provider sees the model config.
-      %sampled_request = core.call @provider_apply_model_sampling_support_impl(%profile, %provider_id, %transport, %request, %options)
+      %grok_responses = core.call intrinsic.eq(%provider_id, "grok-responses")
+      %sampling_profile = core.let %profile
+      core.if %grok_responses {
+        %sampling_profile = core.let %provider_id
+      }
+      %sampled_request = core.call @provider_apply_model_sampling_support_impl(%sampling_profile, %provider_id, %transport, %request, %options)
       %is_responses = core.call intrinsic.eq(%transport, "openai-responses")
       %is_gemini = core.call intrinsic.eq(%transport, "gemini-generate-content")
       %is_anthropic = core.call intrinsic.eq(%transport, "anthropic-messages")
@@ -4860,7 +5065,54 @@ module @ax.provider version "0.1" {
       %payload = core.call @provider_apply_request_rules(%payload, %sampled_request, %profile_rules, %options)
       %model_rule = core.call @provider_resolve_model_rule(%provider_id, %model)
       %model_rules = core.get %model_rule["request"] default %empty_rules
+      %effort_map = core.get %model_rules["effortMap"] default %empty_rules
+      %has_effort_map = core.call intrinsic.truthy(%effort_map)
+      %responses_effort_map = core.call intrinsic.and(%is_responses, %has_effort_map)
+      core.if %responses_effort_map {
+        %reasoning = core.get %payload["reasoning"] default %empty_rules
+        %nested_effort = core.get %reasoning["effort"]
+        %has_nested_effort = core.call intrinsic.is_not_none(%nested_effort)
+        core.if %has_nested_effort {
+          core.set %payload["reasoning_effort"] = %nested_effort
+        }
+      }
       %payload = core.call @provider_apply_request_rules(%payload, %sampled_request, %model_rules, %options)
+      core.if %responses_effort_map {
+        %mapped_reasoning = core.get %payload["reasoning"] default %empty_rules
+        %mapped_effort = core.get %payload["reasoning_effort"]
+        %has_mapped_effort = core.call intrinsic.is_not_none(%mapped_effort)
+        core.if %has_mapped_effort {
+          core.set %mapped_reasoning["effort"] = %mapped_effort
+        } else {
+          core.call intrinsic.map.delete(%mapped_reasoning, "effort")
+        }
+        %has_reasoning_fields = core.call intrinsic.truthy(%mapped_reasoning)
+        core.if %has_reasoning_fields {
+          core.set %payload["reasoning"] = %mapped_reasoning
+        } else {
+          core.call intrinsic.map.delete(%payload, "reasoning")
+        }
+        core.call intrinsic.map.delete(%payload, "reasoning_effort")
+      }
+      %is_grok_responses = core.call intrinsic.eq(%provider_id, "grok-responses")
+      core.if %is_grok_responses {
+        %config = core.get %sampled_request["model_config"] default %empty_rules
+        %store = core.get %config["store"] default false
+        core.set %payload["store"] = %store
+        %include = core.get %payload["include"] default %empty_list
+        %include_snake = core.get %config["include_encrypted_reasoning"] default true
+        %include_reasoning = core.get %config["includeEncryptedReasoning"] default %include_snake
+        %has_encrypted = core.call intrinsic.contains(%include, "reasoning.encrypted_content")
+        %missing_encrypted = core.call intrinsic.not(%has_encrypted)
+        %needs_encrypted = core.call intrinsic.and(%include_reasoning, %missing_encrypted)
+        core.if %needs_encrypted {
+          core.append %include, "reasoning.encrypted_content"
+        }
+        %has_include = core.call intrinsic.truthy(%include)
+        core.if %has_include {
+          core.set %payload["include"] = %include
+        }
+      }
       %features = core.call @provider_resolve_features(%provider_id, %model, %options)
       %capability_functions = core.get %sampled_request["functions"] default %empty_list
       %capability_function_count = core.call intrinsic.len(%capability_functions)
@@ -5223,13 +5475,9 @@ module @ax.provider version "0.1" {
     attr emit_module = "ai"
     attr private = true
     tag "provider-profile-request-transforms"
-    type signature = "(payload:json, request:json, model_config:json) -> json"
-    body @entry(%payload: json, %request: json, %model_config: json) {
+    type signature = "(payload:json, search:json) -> json"
+    body @entry(%payload: json, %search: json) {
       %empty_map = core.map
-      %search_snake = core.get %request["search_parameters"]
-      %search_camel = core.get %request["searchParameters"] default %search_snake
-      %search_config_snake = core.get %model_config["search_parameters"] default %search_camel
-      %search = core.get %model_config["searchParameters"] default %search_config_snake
       %has_search = core.call intrinsic.is_not_none(%search)
       core.if %has_search {
         %search_payload = core.map
@@ -5359,7 +5607,7 @@ module @ax.provider version "0.1" {
     tag "provider-operation-dispatch"
     type signature = "(profile:string, json, string, string, context?:json) -> AxChatResponse throws"
     body @entry(%profile: string, %raw: json, %ai_name: string, %model: string, %context: json) {
-      %provider_id = core.call @provider_chat_profile(%profile, %model)
+      %provider_id = core.call @provider_chat_wire_profile(%profile, %model, %context)
       %descriptor = core.call @provider_descriptor(%provider_id)
       %transport = core.get %descriptor["transport"] default "openai-chat"
       %is_google_decisions = core.call intrinsic.eq(%transport, "google-gemini-decisions")
@@ -5415,7 +5663,7 @@ module @ax.provider version "0.1" {
     tag "provider-operation-dispatch"
     type signature = "(profile:string, json, json, string, string, context?:json) -> AxChatResponse throws"
     body @entry(%profile: string, %raw: json, %state: json, %ai_name: string, %model: string, %context: json) {
-      %provider_id = core.call @provider_chat_profile(%profile, %model)
+      %provider_id = core.call @provider_chat_wire_profile(%profile, %model, %context)
       %descriptor = core.call @provider_descriptor(%provider_id)
       %transport = core.get %descriptor["transport"] default "openai-chat"
       %is_responses = core.call intrinsic.eq(%transport, "openai-responses")
@@ -8706,6 +8954,10 @@ module @ax.provider version "0.1" {
     tag "gemini-4-generation-settings"
     type signature = "(string) -> string"
     body @entry(%model: string) {
+      %is_helium = core.call intrinsic.eq(%model, "gemini-helium")
+      core.if %is_helium {
+        core.return "helium"
+      }
       %is_hydrogen = core.call intrinsic.eq(%model, "gemini-4-hydrogen")
       %is_neon = core.call intrinsic.eq(%model, "gemini-4-neon")
       %supports_xhigh = core.call intrinsic.or(%is_hydrogen, %is_neon)
@@ -8732,7 +8984,9 @@ module @ax.provider version "0.1" {
     body @entry(%model: string, %level: string) {
       %gemini4_family = core.call @gemini4_generation_family_impl(%model)
       %is_gemini4 = core.call intrinsic.truthy(%gemini4_family)
-      %supports_xhigh = core.call intrinsic.eq(%gemini4_family, "extended")
+      %extended = core.call intrinsic.eq(%gemini4_family, "extended")
+      %helium = core.call intrinsic.eq(%gemini4_family, "helium")
+      %supports_xhigh = core.call intrinsic.or(%extended, %helium)
       %is_xhigh = core.call intrinsic.eq(%level, "xhigh")
       core.if %is_xhigh {
         core.if %supports_xhigh {
@@ -8754,6 +9008,9 @@ module @ax.provider version "0.1" {
         core.raise %error
       }
 
+      core.if %helium {
+        core.return %level
+      }
       core.if %is_gemini4 {
         core.if %is_minimal {
           core.return "low"
@@ -10062,7 +10319,7 @@ module @ax.provider version "0.1" {
     body @entry(%model: string) {
       %is_opus_55 = core.regex_match %model pattern "claude-opus-5-5(?:$|[^0-9])"
       %is_fable_5 = core.regex_match %model pattern "claude-fable-5(?:$|[^0-9-]|-(?:[0-9]{3,}|[^0-9]))"
-      %is_fable_51 = core.regex_match %model pattern "claude-fable-5-1(?:$|[^0-9])"
+      %is_fable_51 = core.regex_match %model pattern "claude-fable-5-[12](?:$|[^0-9])"
       %always_on = core.call intrinsic.or(%is_opus_55, %is_fable_5)
       %always_on = core.call intrinsic.or(%always_on, %is_fable_51)
       core.return %always_on
@@ -10098,7 +10355,7 @@ module @ax.provider version "0.1" {
       %is_opus_5 = core.regex_match %model pattern "claude-opus-5(?:$|[^0-9-]|-(?:[0-9]{3,}|[^0-9]))"
       %is_opus_55 = core.regex_match %model pattern "claude-opus-5-5(?:$|[^0-9])"
       %is_fable_5 = core.regex_match %model pattern "claude-fable-5(?:$|[^0-9-]|-(?:[0-9]{3,}|[^0-9]))"
-      %is_fable_51 = core.regex_match %model pattern "claude-fable-5-1(?:$|[^0-9])"
+      %is_fable_51 = core.regex_match %model pattern "claude-fable-5-[12](?:$|[^0-9])"
       %keeps = core.call intrinsic.or(%is_48, %is_opus_5)
       %keeps = core.call intrinsic.or(%keeps, %is_opus_55)
       %keeps = core.call intrinsic.or(%keeps, %is_fable_5)
@@ -11482,7 +11739,138 @@ module @ax.provider version "0.1" {
       core.if %route {
         core.return "openai-responses"
       }
+      %grok = core.call intrinsic.eq(%normalized, "grok")
+      %grok_model = core.regex_match %model pattern "^(?:grok-4\\.[3567](?:-latest)?|grok-build-latest|grok-latest)$"
+      %grok_route = core.call intrinsic.and(%grok, %grok_model)
+      core.if %grok_route {
+        core.return "grok-responses"
+      }
       core.return %normalized
+    }
+  }
+
+  op ax.provider.semantic @provider_search_parameters {
+    attr core_kind = "func"
+    attr emit_module = "ai"
+    attr private = true
+    tag "provider-profile-request-transforms"
+    type signature = "(request:json, options:json) -> json"
+    body @entry(%request: json, %options: json) {
+      %empty = core.map
+      %model_config = core.get %request["model_config"] default %empty
+      %search_snake = core.get %request["search_parameters"]
+      %search_camel = core.get %request["searchParameters"] default %search_snake
+      %search_config_snake = core.get %model_config["search_parameters"] default %search_camel
+      %search_config = core.get %model_config["searchParameters"] default %search_config_snake
+      %search_option_snake = core.get %options["search_parameters"] default %search_config
+      %search = core.get %options["searchParameters"] default %search_option_snake
+      core.return %search
+    }
+  }
+
+  op ax.provider.semantic @provider_chat_request_profile {
+    attr core_kind = "func"
+    attr emit_module = "ai"
+    attr private = true
+    tag "grok-automatic-responses-routing"
+    type signature = "(profile:string, model:string, request:json, options:json) -> string"
+    body @entry(%profile: string, %model: string, %request: json, %options: json) {
+      %resolved = core.call @provider_chat_profile(%profile, %model)
+      %normalized = core.call @provider_normalize_profile(%profile)
+      %grok = core.call intrinsic.eq(%normalized, "grok")
+      %responses = core.call intrinsic.eq(%resolved, "grok-responses")
+      %automatic = core.call intrinsic.and(%grok, %responses)
+      %search = core.call @provider_search_parameters(%request, %options)
+      %legacy_search = core.call intrinsic.is_not_none(%search)
+      %legacy_route = core.call intrinsic.and(%automatic, %legacy_search)
+      core.if %legacy_route {
+        core.return "grok-chat"
+      }
+      core.return %resolved
+    }
+  }
+
+  // The built payload determines the transport even when the same model can use both APIs.
+  op ax.provider.semantic @provider_chat_wire_profile {
+    attr core_kind = "func"
+    attr emit_module = "ai"
+    attr private = true
+    tag "grok-automatic-responses-routing"
+    type signature = "(profile:string, model:string, payload:json) -> string"
+    body @entry(%profile: string, %model: string, %payload: json) {
+      %resolved = core.call @provider_chat_profile(%profile, %model)
+      %normalized = core.call @provider_normalize_profile(%profile)
+      %grok = core.call intrinsic.eq(%normalized, "grok")
+      %responses = core.call intrinsic.eq(%resolved, "grok-responses")
+      %automatic = core.call intrinsic.and(%grok, %responses)
+      %messages = core.call intrinsic.map.contains(%payload, "messages")
+      %legacy = core.call intrinsic.and(%automatic, %messages)
+      core.if %legacy {
+        core.return "grok-chat"
+      }
+      core.return %resolved
+    }
+  }
+
+  op ax.provider.semantic @provider_chat_base_url {
+    attr core_kind = "func"
+    attr emit_module = "ai"
+    tag "grok-automatic-responses-routing"
+    type signature = "(profile:string, payload:json, base:string, options:json) -> string"
+    body @entry(%profile: string, %payload: json, %base: string, %options: json) {
+      %normalized = core.call @provider_normalize_profile(%profile)
+      %grok = core.call intrinsic.eq(%normalized, "grok")
+      %model = core.get %payload["model"] default ""
+      %resolved = core.call @provider_chat_wire_profile(%profile, %model, %payload)
+      %responses = core.call intrinsic.eq(%resolved, "grok-responses")
+      %input = core.call intrinsic.map.contains(%payload, "input")
+      %automatic = core.call intrinsic.and(%grok, %responses)
+      %automatic = core.call intrinsic.and(%automatic, %input)
+      core.if %automatic {
+        %legacy_descriptor = core.call @provider_descriptor("grok")
+        %legacy_base = core.get %legacy_descriptor["baseUrl"]
+        %default_base = core.call intrinsic.eq(%base, %legacy_base)
+        %snake_override = core.get %options["base_url"]
+        %camel_override = core.get %options["baseUrl"] default %snake_override
+        %override = core.get %options["apiURL"] default %camel_override
+        %has_override = core.call intrinsic.truthy(%override)
+        %no_override = core.call intrinsic.not(%has_override)
+        %use_responses_base = core.call intrinsic.and(%default_base, %no_override)
+        core.if %use_responses_base {
+          %descriptor = core.call @provider_descriptor("grok-responses")
+          %response_base = core.get %descriptor["baseUrl"]
+          core.return %response_base
+        }
+      }
+      core.return %base
+    }
+  }
+
+  op ax.provider.semantic @provider_chat_credential_context {
+    attr core_kind = "func"
+    attr emit_module = "ai"
+    tag "grok-automatic-responses-routing"
+    type signature = "(profile:string, payload:json, operation:string) -> json"
+    body @entry(%profile: string, %payload: json, %operation: string) {
+      %context = core.map
+      core.set %context["profile"] = %profile
+      core.set %context["operation"] = %operation
+      %model = core.get %payload["model"] default ""
+      %resolved = core.call @provider_chat_wire_profile(%profile, %model, %payload)
+      %grok = core.call intrinsic.eq(%resolved, "grok-responses")
+      %bedrock = core.call intrinsic.eq(%resolved, "amazon-bedrock-responses")
+      %responses = core.call intrinsic.or(%grok, %bedrock)
+      %chat = core.call intrinsic.eq(%operation, "chat")
+      %stream = core.call intrinsic.eq(%operation, "stream_chat")
+      %already_responses = core.call intrinsic.eq(%operation, "responses")
+      %chat_operation = core.call intrinsic.or(%chat, %stream)
+      %chat_operation = core.call intrinsic.or(%chat_operation, %already_responses)
+      %routed = core.call intrinsic.and(%responses, %chat_operation)
+      core.if %routed {
+        core.set %context["profile"] = %resolved
+        core.set %context["operation"] = "responses"
+      }
+      core.return %context
     }
   }
 
@@ -11490,11 +11878,15 @@ module @ax.provider version "0.1" {
     attr core_kind = "func"
     attr emit_module = "ai"
     tag "astra-automatic-responses-routing"
-    type signature = "(profile:string, model:string, operation:string, path:string) -> string"
-    body @entry(%profile: string, %model: string, %operation: string, %path: string) {
-      %resolved = core.call @provider_chat_profile(%profile, %model)
+    type signature = "(profile:string, model:string, operation:string, path:string, payload?:json) -> string"
+    body @entry(%profile: string, %model: string, %operation: string, %path: string, %payload: json) {
+      %resolved = core.call @provider_chat_wire_profile(%profile, %model, %payload)
       %normalized = core.call @provider_normalize_profile(%profile)
       %changed = core.call intrinsic.ne(%resolved, %normalized)
+      %openai_responses = core.call intrinsic.eq(%resolved, "openai-responses")
+      %grok_responses = core.call intrinsic.eq(%resolved, "grok-responses")
+      %responses = core.call intrinsic.or(%openai_responses, %grok_responses)
+      %changed = core.call intrinsic.and(%changed, %responses)
       %chat = core.call intrinsic.eq(%operation, "chat")
       %stream = core.call intrinsic.eq(%operation, "stream_chat")
       %chat_op = core.call intrinsic.or(%chat, %stream)

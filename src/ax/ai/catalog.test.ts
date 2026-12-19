@@ -54,19 +54,19 @@ describe('axGetSupportedAIModels', () => {
     const openai = axGetSupportedAIModels().find(
       (provider) => provider.name === 'openai'
     );
-    const gpt54Mini = openai?.models.find(
-      (model) => model.name === AxAIOpenAIModel.GPT54Mini
+    const luna = openai?.models.find(
+      (model) => model.name === AxAIOpenAIModel.GPT6Luna
     );
 
     expect(openai?.displayName).toBe('OpenAI');
-    expect(openai?.defaultModel).toBe(AxAIOpenAIModel.GPT54Mini);
-    expect(gpt54Mini).toMatchObject({
+    expect(openai?.defaultModel).toBe(AxAIOpenAIModel.GPT6Luna);
+    expect(luna).toMatchObject({
       provider: 'openai',
       type: 'text',
       isDefault: true,
       currency: 'usd',
-      promptTokenCostPer1M: 0.75,
-      completionTokenCostPer1M: 4.5,
+      promptTokenCostPer1M: 0.1,
+      completionTokenCostPer1M: 0.5,
     });
   });
 
@@ -153,7 +153,7 @@ describe('axGetSupportedAIModels', () => {
       (model) => model.name === AxAIAnthropicModel.Claude5Sonnet
     );
 
-    expect(anthropic?.defaultModel).toBe(AxAIAnthropicModel.Claude5Sonnet);
+    expect(anthropic?.defaultModel).toBe(AxAIAnthropicModel.Claude55Haiku);
     expect(claude?.capabilities).toMatchObject({
       thinkingBudget: true,
       showThoughts: true,
@@ -403,7 +403,15 @@ describe('axGetSupportedAIModels', () => {
       'high',
       'highest',
     ]);
-    expect(grok46?.capabilities.serviceTiers).toEqual(['standard', 'priority']);
+    expect(grok46?.capabilities.serviceTiers).toEqual(['standard']);
+    expect(grok?.capabilities.serviceTiers).toEqual(['standard']);
+    const grokChat = providers.find(
+      (provider) => provider.name === 'grok-chat'
+    );
+    expect(
+      grokChat?.models.find((model) => model.name === AxAIGrokModel.Grok46)
+        ?.capabilities.serviceTiers
+    ).toEqual(['standard', 'priority']);
     expect(grok3Mini?.capabilities.thinkingLevels).toEqual([
       'minimal',
       'low',
@@ -549,15 +557,15 @@ describe('axGetSupportedAIModels', () => {
     }
   });
 
-  it('defaults Gemini to 3.6 Flash and types transcription models as audio', () => {
+  it('defaults Gemini to 3.8 Flash and types transcription models as audio', () => {
     const providers = axGetSupportedAIModels();
     const gemini = providers.find(
       (provider) => provider.name === 'google-gemini'
     );
-    expect(gemini?.defaultModel).toBe(AxAIGoogleGeminiModel.Gemini36Flash);
+    expect(gemini?.defaultModel).toBe(AxAIGoogleGeminiModel.Gemini38Flash);
     expect(
       gemini?.models.find(
-        (model) => model.name === AxAIGoogleGeminiModel.Gemini36Flash
+        (model) => model.name === AxAIGoogleGeminiModel.Gemini38Flash
       )?.isDefault
     ).toBe(true);
 

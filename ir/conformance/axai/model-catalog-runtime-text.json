@@ -4,6 +4,269 @@
     "catalog": [
       {
         "capabilities": {
+          "serviceTiers": [],
+          "thinking": false,
+          "thinkingLevels": []
+        },
+        "defaultModel": "command-a-03-2025",
+        "displayName": "Cohere",
+        "isDynamic": false,
+        "models": [
+          {
+            "capabilities": {
+              "audioInput": false,
+              "audioOutput": false,
+              "imageInput": true,
+              "imageOutput": false,
+              "pdfInput": false,
+              "serviceTiers": [],
+              "showThoughts": false,
+              "structuredOutputs": true,
+              "temperature": true,
+              "textInput": true,
+              "textOutput": true,
+              "thinkingBudget": true,
+              "thinkingLevels": [
+                "none",
+                "minimal",
+                "low",
+                "medium",
+                "high",
+                "highest"
+              ],
+              "topP": true,
+              "videoInput": false
+            },
+            "completionTokenCostPer1M": 0,
+            "contextWindow": 128000,
+            "currency": "usd",
+            "isDefault": false,
+            "maxTokens": 64000,
+            "modalities": {
+              "input": ["text", "image"],
+              "output": ["text"]
+            },
+            "name": "command-a-plus-05-2026",
+            "promptTokenCostPer1M": 0,
+            "provider": "cohere",
+            "supported": {
+              "structuredOutputs": true,
+              "thinkingBudget": true
+            },
+            "type": "text"
+          },
+          {
+            "capabilities": {
+              "audioInput": false,
+              "audioOutput": false,
+              "imageOutput": false,
+              "serviceTiers": [],
+              "showThoughts": false,
+              "structuredOutputs": false,
+              "temperature": true,
+              "thinkingBudget": false,
+              "thinkingLevels": [],
+              "topP": true
+            },
+            "completionTokenCostPer1M": 0.6,
+            "currency": "usd",
+            "isDefault": false,
+            "name": "command-light",
+            "promptTokenCostPer1M": 0.3,
+            "provider": "cohere",
+            "type": "text"
+          },
+          {
+            "capabilities": {
+              "audioInput": false,
+              "audioOutput": false,
+              "imageOutput": false,
+              "serviceTiers": [],
+              "showThoughts": false,
+              "structuredOutputs": false,
+              "temperature": true,
+              "thinkingBudget": false,
+              "thinkingLevels": [],
+              "topP": true
+            },
+            "completionTokenCostPer1M": 1.5,
+            "currency": "usd",
+            "isDefault": false,
+            "name": "command",
+            "promptTokenCostPer1M": 0.5,
+            "provider": "cohere",
+            "type": "text"
+          },
+          {
+            "capabilities": {
+              "audioInput": false,
+              "audioOutput": false,
+              "imageOutput": false,
+              "serviceTiers": [],
+              "showThoughts": false,
+              "structuredOutputs": false,
+              "temperature": true,
+              "thinkingBudget": false,
+              "thinkingLevels": [],
+              "topP": true
+            },
+            "completionTokenCostPer1M": 1.5,
+            "currency": "usd",
+            "isDefault": false,
+            "name": "command-r",
+            "promptTokenCostPer1M": 0.5,
+            "provider": "cohere",
+            "type": "text"
+          },
+          {
+            "capabilities": {
+              "audioInput": false,
+              "audioOutput": false,
+              "imageOutput": false,
+              "serviceTiers": [],
+              "showThoughts": false,
+              "structuredOutputs": false,
+              "temperature": true,
+              "thinkingBudget": false,
+              "thinkingLevels": [],
+              "topP": true
+            },
+            "completionTokenCostPer1M": 10,
+            "contextWindow": 256000,
+            "currency": "usd",
+            "isDefault": true,
+            "maxTokens": 8000,
+            "name": "command-a-03-2025",
+            "promptTokenCostPer1M": 2.5,
+            "provider": "cohere",
+            "type": "text"
+          },
+          {
+            "capabilities": {
+              "audioInput": false,
+              "audioOutput": false,
+              "imageOutput": false,
+              "serviceTiers": [],
+              "showThoughts": false,
+              "structuredOutputs": false,
+              "temperature": true,
+              "thinkingBudget": false,
+              "thinkingLevels": [],
+              "topP": true
+            },
+            "completionTokenCostPer1M": 15,
+            "currency": "usd",
+            "isDefault": false,
+            "name": "command-r-plus",
+            "promptTokenCostPer1M": 3,
+            "provider": "cohere",
+            "type": "text"
+          },
+          {
+            "capabilities": {
+              "audioInput": false,
+              "audioOutput": false,
+              "imageOutput": false,
+              "serviceTiers": [],
+              "showThoughts": false,
+              "structuredOutputs": true,
+              "temperature": true,
+              "thinkingBudget": true,
+              "thinkingLevels": [
+                "none",
+                "minimal",
+                "low",
+                "medium",
+                "high",
+                "highest"
+              ],
+              "topP": true
+            },
+            "contextWindow": 256000,
+            "isDefault": false,
+            "maxTokens": 32000,
+            "name": "command-a-reasoning-08-2025",
+            "provider": "cohere",
+            "supported": {
+              "structuredOutputs": true,
+              "thinkingBudget": true
+            },
+            "type": "text"
+          },
+          {
+            "capabilities": {
+              "audioInput": false,
+              "audioOutput": false,
+              "imageInput": true,
+              "imageOutput": false,
+              "pdfInput": false,
+              "serviceTiers": [],
+              "showThoughts": false,
+              "structuredOutputs": false,
+              "temperature": true,
+              "textInput": true,
+              "textOutput": true,
+              "thinkingBudget": false,
+              "thinkingLevels": [],
+              "topP": true,
+              "videoInput": false
+            },
+            "contextWindow": 128000,
+            "isDefault": false,
+            "maxTokens": 8000,
+            "modalities": {
+              "input": ["text", "image"],
+              "output": ["text"]
+            },
+            "name": "command-a-vision-07-2025",
+            "provider": "cohere",
+            "type": "text"
+          },
+          {
+            "capabilities": {
+              "audioInput": false,
+              "audioOutput": false,
+              "imageOutput": false,
+              "serviceTiers": [],
+              "showThoughts": false,
+              "structuredOutputs": false,
+              "temperature": true,
+              "thinkingBudget": false,
+              "thinkingLevels": [],
+              "topP": true
+            },
+            "contextWindow": 8000,
+            "isDefault": false,
+            "maxTokens": 8000,
+            "name": "command-a-translate-08-2025",
+            "provider": "cohere",
+            "type": "text"
+          },
+          {
+            "capabilities": {
+              "audioInput": false,
+              "audioOutput": false,
+              "imageOutput": false,
+              "serviceTiers": [],
+              "showThoughts": false,
+              "structuredOutputs": false,
+              "temperature": true,
+              "thinkingBudget": false,
+              "thinkingLevels": [],
+              "topP": true
+            },
+            "contextWindow": 128000,
+            "isDefault": false,
+            "maxTokens": 4000,
+            "name": "command-r7b-12-2024",
+            "provider": "cohere",
+            "type": "text"
+          }
+        ],
+        "name": "cohere"
+      },
+      {
+        "capabilities": {
           "serviceTiers": ["standard", "flex", "priority"],
           "thinking": true,
           "thinkingLevels": [
@@ -16,7 +279,7 @@
           ]
         },
         "defaultEmbedModel": "gemini-embedding-2",
-        "defaultModel": "gemini-3.6-flash",
+        "defaultModel": "gemini-3.8-flash",
         "displayName": "Google Gemini",
         "isDynamic": false,
         "models": [
@@ -621,7 +884,7 @@
             "completionTokenCostPer1M": 7.5,
             "contextWindow": 1048576,
             "currency": "usd",
-            "isDefault": true,
+            "isDefault": false,
             "maxTokens": 65536,
             "name": "gemini-3.6-flash",
             "notSupported": {
@@ -707,7 +970,7 @@
             "completionTokenCostPer1M": 7.5,
             "contextWindow": 1048576,
             "currency": "usd",
-            "isDefault": false,
+            "isDefault": true,
             "maxTokens": 65536,
             "name": "gemini-3.8-flash",
             "notSupported": {
@@ -752,6 +1015,72 @@
             "isDefault": false,
             "maxTokens": 65536,
             "name": "gemini-4-hydrogen",
+            "notSupported": {
+              "temperature": true,
+              "topK": true,
+              "topP": true
+            },
+            "promptTokenCostPer1M": 1.5,
+            "provider": "google-gemini",
+            "serviceTierPricing": {
+              "flex": {
+                "cacheReadTokenCostPer1M": 0.0375,
+                "completionTokenCostPer1M": 3.75,
+                "promptTokenCostPer1M": 0.75
+              },
+              "priority": {
+                "cacheReadTokenCostPer1M": 0.135,
+                "completionTokenCostPer1M": 13.5,
+                "promptTokenCostPer1M": 2.7
+              }
+            },
+            "supported": {
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "thinkingBudget": true
+            },
+            "type": "text"
+          },
+          {
+            "audio": {
+              "input": true
+            },
+            "cacheReadTokenCostPer1M": 0.075,
+            "capabilities": {
+              "audioInput": true,
+              "audioOutput": false,
+              "imageInput": true,
+              "imageOutput": false,
+              "pdfInput": true,
+              "serviceTiers": ["standard", "flex", "priority"],
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "temperature": false,
+              "textInput": true,
+              "textOutput": true,
+              "thinkingBudget": true,
+              "thinkingLevels": [
+                "none",
+                "minimal",
+                "low",
+                "medium",
+                "high",
+                "highest"
+              ],
+              "topP": false,
+              "videoInput": true
+            },
+            "characterIsToken": false,
+            "completionTokenCostPer1M": 7.5,
+            "contextWindow": 1048576,
+            "currency": "usd",
+            "isDefault": false,
+            "maxTokens": 65536,
+            "modalities": {
+              "input": ["text", "image", "audio", "video", "pdf"],
+              "output": ["text"]
+            },
+            "name": "gemini-helium",
             "notSupported": {
               "temperature": true,
               "topK": true,
@@ -1521,9 +1850,147 @@
       },
       {
         "capabilities": {
-          "serviceTiers": ["standard", "priority"],
+          "serviceTiers": [],
           "thinking": false,
           "thinkingLevels": []
+        },
+        "defaultModel": "reka-edge-2603",
+        "displayName": "Reka",
+        "isDynamic": true,
+        "models": [
+          {
+            "capabilities": {
+              "audioInput": false,
+              "audioOutput": false,
+              "imageOutput": false,
+              "serviceTiers": [],
+              "showThoughts": false,
+              "structuredOutputs": false,
+              "temperature": true,
+              "thinkingBudget": false,
+              "thinkingLevels": [],
+              "topP": true
+            },
+            "completionTokenCostPer1M": 0.1,
+            "contextWindow": 16384,
+            "currency": "usd",
+            "isDefault": true,
+            "maxTokens": 16384,
+            "name": "reka-edge-2603",
+            "promptTokenCostPer1M": 0.1,
+            "provider": "reka",
+            "type": "text"
+          },
+          {
+            "capabilities": {
+              "audioInput": false,
+              "audioOutput": false,
+              "imageOutput": false,
+              "serviceTiers": [],
+              "showThoughts": false,
+              "structuredOutputs": false,
+              "temperature": true,
+              "thinkingBudget": false,
+              "thinkingLevels": [],
+              "topP": true
+            },
+            "completionTokenCostPer1M": 1,
+            "currency": "usd",
+            "isDefault": false,
+            "name": "reka-edge",
+            "promptTokenCostPer1M": 0.4,
+            "provider": "reka",
+            "type": "text"
+          },
+          {
+            "capabilities": {
+              "audioInput": false,
+              "audioOutput": false,
+              "imageOutput": false,
+              "serviceTiers": [],
+              "showThoughts": false,
+              "structuredOutputs": false,
+              "temperature": true,
+              "thinkingBudget": false,
+              "thinkingLevels": [],
+              "topP": true
+            },
+            "completionTokenCostPer1M": 2,
+            "currency": "usd",
+            "isDefault": false,
+            "name": "reka-flash",
+            "promptTokenCostPer1M": 0.8,
+            "provider": "reka",
+            "type": "text"
+          },
+          {
+            "capabilities": {
+              "audioInput": false,
+              "audioOutput": false,
+              "imageOutput": false,
+              "serviceTiers": [],
+              "showThoughts": false,
+              "structuredOutputs": false,
+              "temperature": true,
+              "thinkingBudget": false,
+              "thinkingLevels": [],
+              "topP": true
+            },
+            "completionTokenCostPer1M": 15,
+            "currency": "usd",
+            "isDefault": false,
+            "name": "reka-core",
+            "promptTokenCostPer1M": 3,
+            "provider": "reka",
+            "type": "text"
+          },
+          {
+            "capabilities": {
+              "audioInput": false,
+              "audioOutput": false,
+              "imageInput": false,
+              "imageOutput": false,
+              "pdfInput": false,
+              "serviceTiers": [],
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "temperature": true,
+              "textInput": true,
+              "textOutput": true,
+              "thinkingBudget": false,
+              "thinkingLevels": [],
+              "topP": true,
+              "videoInput": false
+            },
+            "contextWindow": 65536,
+            "isDefault": false,
+            "modalities": {
+              "input": ["text"],
+              "output": ["text"]
+            },
+            "name": "reka-flash-3",
+            "provider": "reka",
+            "supported": {
+              "showThoughts": true,
+              "structuredOutputs": true
+            },
+            "type": "text"
+          }
+        ],
+        "name": "reka"
+      },
+      {
+        "capabilities": {
+          "serviceTiers": ["standard", "priority"],
+          "thinking": true,
+          "thinkingLevels": [
+            "none",
+            "minimal",
+            "low",
+            "medium",
+            "high",
+            "highest"
+          ]
         },
         "defaultModel": "mistral-small-latest",
         "displayName": "Mistral AI",
@@ -1548,6 +2015,43 @@
             "name": "mistral-nemo-latest",
             "promptTokenCostPer1M": 0.15,
             "provider": "mistral",
+            "type": "text"
+          },
+          {
+            "aliases": ["mistral-5-0-nano"],
+            "cacheReadTokenCostPer1M": 0.0125,
+            "capabilities": {
+              "audioInput": false,
+              "audioOutput": false,
+              "imageInput": true,
+              "imageOutput": false,
+              "pdfInput": false,
+              "serviceTiers": ["standard", "priority"],
+              "showThoughts": false,
+              "structuredOutputs": true,
+              "temperature": true,
+              "textInput": true,
+              "textOutput": true,
+              "thinkingBudget": false,
+              "thinkingLevels": [],
+              "topP": true,
+              "videoInput": false
+            },
+            "completionTokenCostPer1M": 0.3,
+            "contextWindow": 1000000,
+            "currency": "USD",
+            "isDefault": false,
+            "maxTokens": 256000,
+            "modalities": {
+              "input": ["text", "image"],
+              "output": ["text"]
+            },
+            "name": "mistral-5-nano",
+            "promptTokenCostPer1M": 0.105,
+            "provider": "mistral",
+            "supported": {
+              "structuredOutputs": true
+            },
             "type": "text"
           },
           {
@@ -1614,6 +2118,50 @@
             "type": "text"
           },
           {
+            "aliases": ["mistral-small-4-0-26-03"],
+            "capabilities": {
+              "audioInput": false,
+              "audioOutput": false,
+              "imageInput": true,
+              "imageOutput": false,
+              "pdfInput": false,
+              "serviceTiers": ["standard", "priority"],
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "temperature": true,
+              "textInput": true,
+              "textOutput": true,
+              "thinkingBudget": true,
+              "thinkingLevels": [
+                "none",
+                "minimal",
+                "low",
+                "medium",
+                "high",
+                "highest"
+              ],
+              "topP": true,
+              "videoInput": false
+            },
+            "completionTokenCostPer1M": 0.6,
+            "contextWindow": 256000,
+            "currency": "USD",
+            "isDefault": false,
+            "modalities": {
+              "input": ["text", "image"],
+              "output": ["text"]
+            },
+            "name": "mistral-small-2603",
+            "promptTokenCostPer1M": 0.15,
+            "provider": "mistral",
+            "supported": {
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "thinkingBudget": true
+            },
+            "type": "text"
+          },
+          {
             "capabilities": {
               "audioInput": false,
               "audioOutput": false,
@@ -1656,6 +2204,43 @@
             "type": "text"
           },
           {
+            "aliases": ["mistral-5-0-flash"],
+            "cacheReadTokenCostPer1M": 0.025,
+            "capabilities": {
+              "audioInput": false,
+              "audioOutput": false,
+              "imageInput": true,
+              "imageOutput": false,
+              "pdfInput": false,
+              "serviceTiers": ["standard", "priority"],
+              "showThoughts": false,
+              "structuredOutputs": true,
+              "temperature": true,
+              "textInput": true,
+              "textOutput": true,
+              "thinkingBudget": false,
+              "thinkingLevels": [],
+              "topP": true,
+              "videoInput": false
+            },
+            "completionTokenCostPer1M": 0.6,
+            "contextWindow": 1000000,
+            "currency": "USD",
+            "isDefault": false,
+            "maxTokens": 256000,
+            "modalities": {
+              "input": ["text", "image"],
+              "output": ["text"]
+            },
+            "name": "mistral-5-flash",
+            "promptTokenCostPer1M": 0.21,
+            "provider": "mistral",
+            "supported": {
+              "structuredOutputs": true
+            },
+            "type": "text"
+          },
+          {
             "capabilities": {
               "audioInput": false,
               "audioOutput": false,
@@ -1674,6 +2259,80 @@
             "name": "open-mixtral-8x7b",
             "promptTokenCostPer1M": 0.7,
             "provider": "mistral",
+            "type": "text"
+          },
+          {
+            "aliases": ["mistral-large-4", "mistral-large"],
+            "cacheReadTokenCostPer1M": 0.07,
+            "capabilities": {
+              "audioInput": false,
+              "audioOutput": false,
+              "imageInput": true,
+              "imageOutput": false,
+              "pdfInput": false,
+              "serviceTiers": ["standard", "priority"],
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "temperature": true,
+              "textInput": true,
+              "textOutput": true,
+              "thinkingBudget": true,
+              "thinkingLevels": ["minimal", "low", "medium", "high", "highest"],
+              "topP": true,
+              "videoInput": false
+            },
+            "completionTokenCostPer1M": 2.1,
+            "contextWindow": 1000000,
+            "currency": "USD",
+            "isDefault": false,
+            "modalities": {
+              "input": ["text", "image"],
+              "output": ["text"]
+            },
+            "name": "mistral-large-4-0",
+            "promptTokenCostPer1M": 0.7,
+            "provider": "mistral",
+            "supported": {
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "thinkingBudget": true
+            },
+            "type": "text"
+          },
+          {
+            "cacheReadTokenCostPer1M": 0.18,
+            "capabilities": {
+              "audioInput": false,
+              "audioOutput": false,
+              "imageInput": true,
+              "imageOutput": false,
+              "pdfInput": false,
+              "serviceTiers": ["standard", "priority"],
+              "showThoughts": false,
+              "structuredOutputs": true,
+              "temperature": true,
+              "textInput": true,
+              "textOutput": true,
+              "thinkingBudget": false,
+              "thinkingLevels": [],
+              "topP": true,
+              "videoInput": false
+            },
+            "completionTokenCostPer1M": 4.4,
+            "contextWindow": 1000000,
+            "currency": "USD",
+            "isDefault": false,
+            "maxTokens": 128000,
+            "modalities": {
+              "input": ["text", "image"],
+              "output": ["text"]
+            },
+            "name": "zai-glm-5-4",
+            "promptTokenCostPer1M": 1.4,
+            "provider": "mistral",
+            "supported": {
+              "structuredOutputs": true
+            },
             "type": "text"
           },
           {
@@ -2187,6 +2846,1161 @@
       },
       {
         "capabilities": {
+          "serviceTiers": [],
+          "thinking": true,
+          "thinkingLevels": ["minimal", "low", "medium", "high", "highest"]
+        },
+        "defaultModel": "muse-spark-1.3",
+        "displayName": "Meta Model API",
+        "isDynamic": false,
+        "models": [
+          {
+            "audio": {
+              "input": true,
+              "output": false
+            },
+            "cacheReadTokenCostPer1M": 0.002,
+            "capabilities": {
+              "audioInput": true,
+              "audioOutput": false,
+              "imageInput": true,
+              "imageOutput": false,
+              "pdfInput": true,
+              "serviceTiers": [],
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "temperature": true,
+              "textInput": true,
+              "textOutput": true,
+              "thinkingBudget": true,
+              "thinkingLevels": ["minimal", "low", "medium", "high", "highest"],
+              "topP": true,
+              "videoInput": true
+            },
+            "completionTokenCostPer1M": 0.35,
+            "contextWindow": 1048576,
+            "currency": "usd",
+            "dataUse": {
+              "providerTraining": "not-used"
+            },
+            "isDefault": false,
+            "maxTokens": 524288,
+            "modalities": {
+              "input": ["text", "image", "audio", "video", "pdf"],
+              "output": ["text"]
+            },
+            "name": "muse-ember-1.1",
+            "promptTokenCostPer1M": 0.07,
+            "provider": "meta",
+            "supported": {
+              "operations": ["chat"],
+              "showThoughts": true,
+              "structuredOutputModes": ["native", "function", "json_object"],
+              "structuredOutputs": true,
+              "thinkingBudget": true
+            },
+            "type": "text"
+          },
+          {
+            "audio": {
+              "input": true,
+              "output": false
+            },
+            "cacheReadTokenCostPer1M": 0.004,
+            "capabilities": {
+              "audioInput": true,
+              "audioOutput": false,
+              "imageInput": true,
+              "imageOutput": false,
+              "pdfInput": true,
+              "serviceTiers": [],
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "temperature": true,
+              "textInput": true,
+              "textOutput": true,
+              "thinkingBudget": true,
+              "thinkingLevels": ["minimal", "low", "medium", "high", "highest"],
+              "topP": true,
+              "videoInput": true
+            },
+            "completionTokenCostPer1M": 0.5,
+            "contextWindow": 1048576,
+            "currency": "usd",
+            "dataUse": {
+              "providerTraining": "not-used"
+            },
+            "isDefault": false,
+            "longContextCacheReadTokenCostPer1M": 0.012,
+            "longContextCompletionTokenCostPer1M": 1.5,
+            "longContextPromptTokenCostPer1M": 0.3,
+            "longContextThreshold": 200000,
+            "maxTokens": 524288,
+            "modalities": {
+              "input": ["text", "image", "audio", "video", "pdf"],
+              "output": ["text"]
+            },
+            "name": "muse-ember-1.0",
+            "promptTokenCostPer1M": 0.1,
+            "provider": "meta",
+            "supported": {
+              "operations": ["chat"],
+              "showThoughts": true,
+              "structuredOutputModes": ["native", "function", "json_object"],
+              "structuredOutputs": true,
+              "thinkingBudget": true
+            },
+            "type": "text"
+          },
+          {
+            "audio": {
+              "input": true,
+              "output": false
+            },
+            "cacheReadTokenCostPer1M": 0.15,
+            "capabilities": {
+              "audioInput": true,
+              "audioOutput": false,
+              "imageInput": true,
+              "imageOutput": false,
+              "pdfInput": true,
+              "serviceTiers": [],
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "temperature": true,
+              "textInput": true,
+              "textOutput": true,
+              "thinkingBudget": true,
+              "thinkingLevels": ["minimal", "low", "medium", "high", "highest"],
+              "topP": true,
+              "videoInput": true
+            },
+            "completionTokenCostPer1M": 4.25,
+            "contextWindow": 1048576,
+            "currency": "usd",
+            "dataUse": {
+              "providerTraining": "not-used"
+            },
+            "isDefault": false,
+            "modalities": {
+              "input": ["text", "image", "audio", "video", "pdf"],
+              "output": ["text"]
+            },
+            "name": "muse-spark-1.1",
+            "promptTokenCostPer1M": 1.25,
+            "provider": "meta",
+            "supported": {
+              "operations": ["chat"],
+              "showThoughts": true,
+              "structuredOutputModes": ["native", "function", "json_object"],
+              "structuredOutputs": true,
+              "thinkingBudget": true
+            },
+            "type": "text"
+          },
+          {
+            "audio": {
+              "input": true,
+              "output": false
+            },
+            "cacheReadTokenCostPer1M": 0.15,
+            "capabilities": {
+              "audioInput": true,
+              "audioOutput": false,
+              "imageInput": true,
+              "imageOutput": false,
+              "pdfInput": true,
+              "serviceTiers": [],
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "temperature": true,
+              "textInput": true,
+              "textOutput": true,
+              "thinkingBudget": true,
+              "thinkingLevels": ["minimal", "low", "medium", "high", "highest"],
+              "topP": true,
+              "videoInput": true
+            },
+            "completionTokenCostPer1M": 4.25,
+            "contextWindow": 1048576,
+            "currency": "usd",
+            "dataUse": {
+              "providerTraining": "not-used"
+            },
+            "isDefault": false,
+            "modalities": {
+              "input": ["text", "image", "audio", "video", "pdf"],
+              "output": ["text"]
+            },
+            "name": "muse-spark-1.2",
+            "promptTokenCostPer1M": 1.25,
+            "provider": "meta",
+            "supported": {
+              "operations": ["chat"],
+              "showThoughts": true,
+              "structuredOutputModes": ["native", "function", "json_object"],
+              "structuredOutputs": true,
+              "thinkingBudget": true
+            },
+            "type": "text"
+          },
+          {
+            "audio": {
+              "input": true,
+              "output": false
+            },
+            "cacheReadTokenCostPer1M": 0.15,
+            "capabilities": {
+              "audioInput": true,
+              "audioOutput": false,
+              "imageInput": true,
+              "imageOutput": false,
+              "pdfInput": true,
+              "serviceTiers": [],
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "temperature": true,
+              "textInput": true,
+              "textOutput": true,
+              "thinkingBudget": true,
+              "thinkingLevels": ["minimal", "low", "medium", "high", "highest"],
+              "topP": true,
+              "videoInput": true
+            },
+            "completionTokenCostPer1M": 4.25,
+            "contextWindow": 1048576,
+            "currency": "usd",
+            "dataUse": {
+              "providerTraining": "not-used"
+            },
+            "isDefault": true,
+            "modalities": {
+              "input": ["text", "image", "audio", "video", "pdf"],
+              "output": ["text"]
+            },
+            "name": "muse-spark-1.3",
+            "promptTokenCostPer1M": 1.25,
+            "provider": "meta",
+            "supported": {
+              "operations": ["chat"],
+              "showThoughts": true,
+              "structuredOutputModes": ["native", "function", "json_object"],
+              "structuredOutputs": true,
+              "thinkingBudget": true
+            },
+            "type": "text"
+          },
+          {
+            "audio": {
+              "input": true,
+              "output": false
+            },
+            "cacheReadTokenCostPer1M": 0.2,
+            "capabilities": {
+              "audioInput": true,
+              "audioOutput": false,
+              "imageInput": true,
+              "imageOutput": false,
+              "pdfInput": true,
+              "serviceTiers": [],
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "temperature": true,
+              "textInput": true,
+              "textOutput": true,
+              "thinkingBudget": true,
+              "thinkingLevels": ["minimal", "low", "medium", "high", "highest"],
+              "topP": true,
+              "videoInput": true
+            },
+            "completionTokenCostPer1M": 20,
+            "contextWindow": 1048576,
+            "currency": "usd",
+            "dataUse": {
+              "providerTraining": "not-used"
+            },
+            "isDefault": false,
+            "modalities": {
+              "input": ["text", "image", "audio", "video", "pdf"],
+              "output": ["text"]
+            },
+            "name": "muse-wonder-1.0",
+            "promptTokenCostPer1M": 4,
+            "provider": "meta",
+            "supported": {
+              "operations": ["chat"],
+              "showThoughts": true,
+              "structuredOutputModes": ["native", "function", "json_object"],
+              "structuredOutputs": true,
+              "thinkingBudget": true
+            },
+            "type": "text"
+          },
+          {
+            "audio": {
+              "input": true,
+              "output": false
+            },
+            "capabilities": {
+              "audioInput": true,
+              "audioOutput": false,
+              "imageInput": true,
+              "imageOutput": false,
+              "pdfInput": true,
+              "serviceTiers": [],
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "temperature": true,
+              "textInput": true,
+              "textOutput": true,
+              "thinkingBudget": true,
+              "thinkingLevels": ["minimal", "low", "medium", "high", "highest"],
+              "topP": true,
+              "videoInput": true
+            },
+            "contextWindow": 1048576,
+            "dataUse": {
+              "appliesTo": ["prompt", "completion"],
+              "providerTraining": "allowed"
+            },
+            "deprecatedOn": "2026-12-16",
+            "isDefault": false,
+            "isDeprecated": true,
+            "modalities": {
+              "input": ["text", "image", "audio", "video", "pdf"],
+              "output": ["text"]
+            },
+            "name": "muse-spark-1.3-contributor",
+            "provider": "meta",
+            "supported": {
+              "operations": ["chat"],
+              "showThoughts": true,
+              "structuredOutputModes": ["native", "function", "json_object"],
+              "structuredOutputs": true,
+              "thinkingBudget": true
+            },
+            "type": "text"
+          },
+          {
+            "audio": {
+              "input": true,
+              "output": false
+            },
+            "capabilities": {
+              "audioInput": true,
+              "audioOutput": false,
+              "imageInput": true,
+              "imageOutput": false,
+              "pdfInput": true,
+              "serviceTiers": [],
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "temperature": true,
+              "textInput": true,
+              "textOutput": true,
+              "thinkingBudget": true,
+              "thinkingLevels": ["minimal", "low", "medium", "high", "highest"],
+              "topP": true,
+              "videoInput": true
+            },
+            "contextWindow": 1048576,
+            "dataUse": {
+              "appliesTo": ["prompt", "completion"],
+              "providerTraining": "allowed"
+            },
+            "deprecatedOn": "2026-12-16",
+            "isDefault": false,
+            "isDeprecated": true,
+            "modalities": {
+              "input": ["text", "image", "audio", "video", "pdf"],
+              "output": ["text"]
+            },
+            "name": "muse-spark-1.2-contributor",
+            "provider": "meta",
+            "supported": {
+              "operations": ["chat"],
+              "showThoughts": true,
+              "structuredOutputModes": ["native", "function", "json_object"],
+              "structuredOutputs": true,
+              "thinkingBudget": true
+            },
+            "type": "text"
+          }
+        ],
+        "name": "meta"
+      },
+      {
+        "capabilities": {
+          "serviceTiers": [],
+          "thinking": true,
+          "thinkingLevels": ["minimal", "low", "medium", "high", "highest"]
+        },
+        "defaultModel": "muse-spark-1.3",
+        "displayName": "Meta Model API Chat Completions",
+        "isDynamic": false,
+        "models": [
+          {
+            "audio": {
+              "input": true,
+              "output": false
+            },
+            "cacheReadTokenCostPer1M": 0.002,
+            "capabilities": {
+              "audioInput": true,
+              "audioOutput": false,
+              "imageInput": true,
+              "imageOutput": false,
+              "pdfInput": true,
+              "serviceTiers": [],
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "temperature": true,
+              "textInput": true,
+              "textOutput": true,
+              "thinkingBudget": true,
+              "thinkingLevels": ["minimal", "low", "medium", "high", "highest"],
+              "topP": true,
+              "videoInput": true
+            },
+            "completionTokenCostPer1M": 0.35,
+            "contextWindow": 1048576,
+            "currency": "usd",
+            "dataUse": {
+              "providerTraining": "not-used"
+            },
+            "isDefault": false,
+            "maxTokens": 524288,
+            "modalities": {
+              "input": ["text", "image", "audio", "video", "pdf"],
+              "output": ["text"]
+            },
+            "name": "muse-ember-1.1",
+            "promptTokenCostPer1M": 0.07,
+            "provider": "meta-chat",
+            "supported": {
+              "operations": ["chat"],
+              "showThoughts": true,
+              "structuredOutputModes": ["native", "function", "json_object"],
+              "structuredOutputs": true,
+              "thinkingBudget": true
+            },
+            "type": "text"
+          },
+          {
+            "audio": {
+              "input": true,
+              "output": false
+            },
+            "cacheReadTokenCostPer1M": 0.004,
+            "capabilities": {
+              "audioInput": true,
+              "audioOutput": false,
+              "imageInput": true,
+              "imageOutput": false,
+              "pdfInput": true,
+              "serviceTiers": [],
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "temperature": true,
+              "textInput": true,
+              "textOutput": true,
+              "thinkingBudget": true,
+              "thinkingLevels": ["minimal", "low", "medium", "high", "highest"],
+              "topP": true,
+              "videoInput": true
+            },
+            "completionTokenCostPer1M": 0.5,
+            "contextWindow": 1048576,
+            "currency": "usd",
+            "dataUse": {
+              "providerTraining": "not-used"
+            },
+            "isDefault": false,
+            "longContextCacheReadTokenCostPer1M": 0.012,
+            "longContextCompletionTokenCostPer1M": 1.5,
+            "longContextPromptTokenCostPer1M": 0.3,
+            "longContextThreshold": 200000,
+            "maxTokens": 524288,
+            "modalities": {
+              "input": ["text", "image", "audio", "video", "pdf"],
+              "output": ["text"]
+            },
+            "name": "muse-ember-1.0",
+            "promptTokenCostPer1M": 0.1,
+            "provider": "meta-chat",
+            "supported": {
+              "operations": ["chat"],
+              "showThoughts": true,
+              "structuredOutputModes": ["native", "function", "json_object"],
+              "structuredOutputs": true,
+              "thinkingBudget": true
+            },
+            "type": "text"
+          },
+          {
+            "audio": {
+              "input": true,
+              "output": false
+            },
+            "cacheReadTokenCostPer1M": 0.15,
+            "capabilities": {
+              "audioInput": true,
+              "audioOutput": false,
+              "imageInput": true,
+              "imageOutput": false,
+              "pdfInput": true,
+              "serviceTiers": [],
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "temperature": true,
+              "textInput": true,
+              "textOutput": true,
+              "thinkingBudget": true,
+              "thinkingLevels": ["minimal", "low", "medium", "high", "highest"],
+              "topP": true,
+              "videoInput": true
+            },
+            "completionTokenCostPer1M": 4.25,
+            "contextWindow": 1048576,
+            "currency": "usd",
+            "dataUse": {
+              "providerTraining": "not-used"
+            },
+            "isDefault": false,
+            "modalities": {
+              "input": ["text", "image", "audio", "video", "pdf"],
+              "output": ["text"]
+            },
+            "name": "muse-spark-1.1",
+            "promptTokenCostPer1M": 1.25,
+            "provider": "meta-chat",
+            "supported": {
+              "operations": ["chat"],
+              "showThoughts": true,
+              "structuredOutputModes": ["native", "function", "json_object"],
+              "structuredOutputs": true,
+              "thinkingBudget": true
+            },
+            "type": "text"
+          },
+          {
+            "audio": {
+              "input": true,
+              "output": false
+            },
+            "cacheReadTokenCostPer1M": 0.15,
+            "capabilities": {
+              "audioInput": true,
+              "audioOutput": false,
+              "imageInput": true,
+              "imageOutput": false,
+              "pdfInput": true,
+              "serviceTiers": [],
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "temperature": true,
+              "textInput": true,
+              "textOutput": true,
+              "thinkingBudget": true,
+              "thinkingLevels": ["minimal", "low", "medium", "high", "highest"],
+              "topP": true,
+              "videoInput": true
+            },
+            "completionTokenCostPer1M": 4.25,
+            "contextWindow": 1048576,
+            "currency": "usd",
+            "dataUse": {
+              "providerTraining": "not-used"
+            },
+            "isDefault": false,
+            "modalities": {
+              "input": ["text", "image", "audio", "video", "pdf"],
+              "output": ["text"]
+            },
+            "name": "muse-spark-1.2",
+            "promptTokenCostPer1M": 1.25,
+            "provider": "meta-chat",
+            "supported": {
+              "operations": ["chat"],
+              "showThoughts": true,
+              "structuredOutputModes": ["native", "function", "json_object"],
+              "structuredOutputs": true,
+              "thinkingBudget": true
+            },
+            "type": "text"
+          },
+          {
+            "audio": {
+              "input": true,
+              "output": false
+            },
+            "cacheReadTokenCostPer1M": 0.15,
+            "capabilities": {
+              "audioInput": true,
+              "audioOutput": false,
+              "imageInput": true,
+              "imageOutput": false,
+              "pdfInput": true,
+              "serviceTiers": [],
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "temperature": true,
+              "textInput": true,
+              "textOutput": true,
+              "thinkingBudget": true,
+              "thinkingLevels": ["minimal", "low", "medium", "high", "highest"],
+              "topP": true,
+              "videoInput": true
+            },
+            "completionTokenCostPer1M": 4.25,
+            "contextWindow": 1048576,
+            "currency": "usd",
+            "dataUse": {
+              "providerTraining": "not-used"
+            },
+            "isDefault": true,
+            "modalities": {
+              "input": ["text", "image", "audio", "video", "pdf"],
+              "output": ["text"]
+            },
+            "name": "muse-spark-1.3",
+            "promptTokenCostPer1M": 1.25,
+            "provider": "meta-chat",
+            "supported": {
+              "operations": ["chat"],
+              "showThoughts": true,
+              "structuredOutputModes": ["native", "function", "json_object"],
+              "structuredOutputs": true,
+              "thinkingBudget": true
+            },
+            "type": "text"
+          },
+          {
+            "audio": {
+              "input": true,
+              "output": false
+            },
+            "cacheReadTokenCostPer1M": 0.2,
+            "capabilities": {
+              "audioInput": true,
+              "audioOutput": false,
+              "imageInput": true,
+              "imageOutput": false,
+              "pdfInput": true,
+              "serviceTiers": [],
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "temperature": true,
+              "textInput": true,
+              "textOutput": true,
+              "thinkingBudget": true,
+              "thinkingLevels": ["minimal", "low", "medium", "high", "highest"],
+              "topP": true,
+              "videoInput": true
+            },
+            "completionTokenCostPer1M": 20,
+            "contextWindow": 1048576,
+            "currency": "usd",
+            "dataUse": {
+              "providerTraining": "not-used"
+            },
+            "isDefault": false,
+            "modalities": {
+              "input": ["text", "image", "audio", "video", "pdf"],
+              "output": ["text"]
+            },
+            "name": "muse-wonder-1.0",
+            "promptTokenCostPer1M": 4,
+            "provider": "meta-chat",
+            "supported": {
+              "operations": ["chat"],
+              "showThoughts": true,
+              "structuredOutputModes": ["native", "function", "json_object"],
+              "structuredOutputs": true,
+              "thinkingBudget": true
+            },
+            "type": "text"
+          },
+          {
+            "audio": {
+              "input": true,
+              "output": false
+            },
+            "capabilities": {
+              "audioInput": true,
+              "audioOutput": false,
+              "imageInput": true,
+              "imageOutput": false,
+              "pdfInput": true,
+              "serviceTiers": [],
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "temperature": true,
+              "textInput": true,
+              "textOutput": true,
+              "thinkingBudget": true,
+              "thinkingLevels": ["minimal", "low", "medium", "high", "highest"],
+              "topP": true,
+              "videoInput": true
+            },
+            "contextWindow": 1048576,
+            "dataUse": {
+              "appliesTo": ["prompt", "completion"],
+              "providerTraining": "allowed"
+            },
+            "deprecatedOn": "2026-12-16",
+            "isDefault": false,
+            "isDeprecated": true,
+            "modalities": {
+              "input": ["text", "image", "audio", "video", "pdf"],
+              "output": ["text"]
+            },
+            "name": "muse-spark-1.3-contributor",
+            "provider": "meta-chat",
+            "supported": {
+              "operations": ["chat"],
+              "showThoughts": true,
+              "structuredOutputModes": ["native", "function", "json_object"],
+              "structuredOutputs": true,
+              "thinkingBudget": true
+            },
+            "type": "text"
+          },
+          {
+            "audio": {
+              "input": true,
+              "output": false
+            },
+            "capabilities": {
+              "audioInput": true,
+              "audioOutput": false,
+              "imageInput": true,
+              "imageOutput": false,
+              "pdfInput": true,
+              "serviceTiers": [],
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "temperature": true,
+              "textInput": true,
+              "textOutput": true,
+              "thinkingBudget": true,
+              "thinkingLevels": ["minimal", "low", "medium", "high", "highest"],
+              "topP": true,
+              "videoInput": true
+            },
+            "contextWindow": 1048576,
+            "dataUse": {
+              "appliesTo": ["prompt", "completion"],
+              "providerTraining": "allowed"
+            },
+            "deprecatedOn": "2026-12-16",
+            "isDefault": false,
+            "isDeprecated": true,
+            "modalities": {
+              "input": ["text", "image", "audio", "video", "pdf"],
+              "output": ["text"]
+            },
+            "name": "muse-spark-1.2-contributor",
+            "provider": "meta-chat",
+            "supported": {
+              "operations": ["chat"],
+              "showThoughts": true,
+              "structuredOutputModes": ["native", "function", "json_object"],
+              "structuredOutputs": true,
+              "thinkingBudget": true
+            },
+            "type": "text"
+          }
+        ],
+        "name": "meta-chat"
+      },
+      {
+        "capabilities": {
+          "serviceTiers": [],
+          "thinking": true,
+          "thinkingLevels": ["minimal", "low", "medium", "high", "highest"]
+        },
+        "defaultModel": "muse-spark-1.3",
+        "displayName": "Meta Model API Messages",
+        "isDynamic": false,
+        "models": [
+          {
+            "audio": {
+              "input": true,
+              "output": false
+            },
+            "cacheReadTokenCostPer1M": 0.002,
+            "capabilities": {
+              "audioInput": true,
+              "audioOutput": false,
+              "imageInput": true,
+              "imageOutput": false,
+              "pdfInput": true,
+              "serviceTiers": [],
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "temperature": true,
+              "textInput": true,
+              "textOutput": true,
+              "thinkingBudget": true,
+              "thinkingLevels": ["minimal", "low", "medium", "high", "highest"],
+              "topP": true,
+              "videoInput": true
+            },
+            "completionTokenCostPer1M": 0.35,
+            "contextWindow": 1048576,
+            "currency": "usd",
+            "dataUse": {
+              "providerTraining": "not-used"
+            },
+            "isDefault": false,
+            "maxTokens": 524288,
+            "modalities": {
+              "input": ["text", "image", "audio", "video", "pdf"],
+              "output": ["text"]
+            },
+            "name": "muse-ember-1.1",
+            "promptTokenCostPer1M": 0.07,
+            "provider": "meta-messages",
+            "supported": {
+              "operations": ["chat"],
+              "showThoughts": true,
+              "structuredOutputModes": ["native", "function"],
+              "structuredOutputs": true,
+              "thinkingBudget": true
+            },
+            "type": "text"
+          },
+          {
+            "audio": {
+              "input": true,
+              "output": false
+            },
+            "cacheReadTokenCostPer1M": 0.004,
+            "capabilities": {
+              "audioInput": true,
+              "audioOutput": false,
+              "imageInput": true,
+              "imageOutput": false,
+              "pdfInput": true,
+              "serviceTiers": [],
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "temperature": true,
+              "textInput": true,
+              "textOutput": true,
+              "thinkingBudget": true,
+              "thinkingLevels": ["minimal", "low", "medium", "high", "highest"],
+              "topP": true,
+              "videoInput": true
+            },
+            "completionTokenCostPer1M": 0.5,
+            "contextWindow": 1048576,
+            "currency": "usd",
+            "dataUse": {
+              "providerTraining": "not-used"
+            },
+            "isDefault": false,
+            "longContextCacheReadTokenCostPer1M": 0.012,
+            "longContextCompletionTokenCostPer1M": 1.5,
+            "longContextPromptTokenCostPer1M": 0.3,
+            "longContextThreshold": 200000,
+            "maxTokens": 524288,
+            "modalities": {
+              "input": ["text", "image", "audio", "video", "pdf"],
+              "output": ["text"]
+            },
+            "name": "muse-ember-1.0",
+            "promptTokenCostPer1M": 0.1,
+            "provider": "meta-messages",
+            "supported": {
+              "operations": ["chat"],
+              "showThoughts": true,
+              "structuredOutputModes": ["native", "function"],
+              "structuredOutputs": true,
+              "thinkingBudget": true
+            },
+            "type": "text"
+          },
+          {
+            "audio": {
+              "input": true,
+              "output": false
+            },
+            "cacheReadTokenCostPer1M": 0.15,
+            "capabilities": {
+              "audioInput": true,
+              "audioOutput": false,
+              "imageInput": true,
+              "imageOutput": false,
+              "pdfInput": true,
+              "serviceTiers": [],
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "temperature": true,
+              "textInput": true,
+              "textOutput": true,
+              "thinkingBudget": true,
+              "thinkingLevels": ["minimal", "low", "medium", "high", "highest"],
+              "topP": true,
+              "videoInput": true
+            },
+            "completionTokenCostPer1M": 4.25,
+            "contextWindow": 1048576,
+            "currency": "usd",
+            "dataUse": {
+              "providerTraining": "not-used"
+            },
+            "isDefault": false,
+            "modalities": {
+              "input": ["text", "image", "audio", "video", "pdf"],
+              "output": ["text"]
+            },
+            "name": "muse-spark-1.1",
+            "promptTokenCostPer1M": 1.25,
+            "provider": "meta-messages",
+            "supported": {
+              "operations": ["chat"],
+              "showThoughts": true,
+              "structuredOutputModes": ["native", "function"],
+              "structuredOutputs": true,
+              "thinkingBudget": true
+            },
+            "type": "text"
+          },
+          {
+            "audio": {
+              "input": true,
+              "output": false
+            },
+            "cacheReadTokenCostPer1M": 0.15,
+            "capabilities": {
+              "audioInput": true,
+              "audioOutput": false,
+              "imageInput": true,
+              "imageOutput": false,
+              "pdfInput": true,
+              "serviceTiers": [],
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "temperature": true,
+              "textInput": true,
+              "textOutput": true,
+              "thinkingBudget": true,
+              "thinkingLevels": ["minimal", "low", "medium", "high", "highest"],
+              "topP": true,
+              "videoInput": true
+            },
+            "completionTokenCostPer1M": 4.25,
+            "contextWindow": 1048576,
+            "currency": "usd",
+            "dataUse": {
+              "providerTraining": "not-used"
+            },
+            "isDefault": false,
+            "modalities": {
+              "input": ["text", "image", "audio", "video", "pdf"],
+              "output": ["text"]
+            },
+            "name": "muse-spark-1.2",
+            "promptTokenCostPer1M": 1.25,
+            "provider": "meta-messages",
+            "supported": {
+              "operations": ["chat"],
+              "showThoughts": true,
+              "structuredOutputModes": ["native", "function"],
+              "structuredOutputs": true,
+              "thinkingBudget": true
+            },
+            "type": "text"
+          },
+          {
+            "audio": {
+              "input": true,
+              "output": false
+            },
+            "cacheReadTokenCostPer1M": 0.15,
+            "capabilities": {
+              "audioInput": true,
+              "audioOutput": false,
+              "imageInput": true,
+              "imageOutput": false,
+              "pdfInput": true,
+              "serviceTiers": [],
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "temperature": true,
+              "textInput": true,
+              "textOutput": true,
+              "thinkingBudget": true,
+              "thinkingLevels": ["minimal", "low", "medium", "high", "highest"],
+              "topP": true,
+              "videoInput": true
+            },
+            "completionTokenCostPer1M": 4.25,
+            "contextWindow": 1048576,
+            "currency": "usd",
+            "dataUse": {
+              "providerTraining": "not-used"
+            },
+            "isDefault": true,
+            "modalities": {
+              "input": ["text", "image", "audio", "video", "pdf"],
+              "output": ["text"]
+            },
+            "name": "muse-spark-1.3",
+            "promptTokenCostPer1M": 1.25,
+            "provider": "meta-messages",
+            "supported": {
+              "operations": ["chat"],
+              "showThoughts": true,
+              "structuredOutputModes": ["native", "function"],
+              "structuredOutputs": true,
+              "thinkingBudget": true
+            },
+            "type": "text"
+          },
+          {
+            "audio": {
+              "input": true,
+              "output": false
+            },
+            "cacheReadTokenCostPer1M": 0.2,
+            "capabilities": {
+              "audioInput": true,
+              "audioOutput": false,
+              "imageInput": true,
+              "imageOutput": false,
+              "pdfInput": true,
+              "serviceTiers": [],
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "temperature": true,
+              "textInput": true,
+              "textOutput": true,
+              "thinkingBudget": true,
+              "thinkingLevels": ["minimal", "low", "medium", "high", "highest"],
+              "topP": true,
+              "videoInput": true
+            },
+            "completionTokenCostPer1M": 20,
+            "contextWindow": 1048576,
+            "currency": "usd",
+            "dataUse": {
+              "providerTraining": "not-used"
+            },
+            "isDefault": false,
+            "modalities": {
+              "input": ["text", "image", "audio", "video", "pdf"],
+              "output": ["text"]
+            },
+            "name": "muse-wonder-1.0",
+            "promptTokenCostPer1M": 4,
+            "provider": "meta-messages",
+            "supported": {
+              "operations": ["chat"],
+              "showThoughts": true,
+              "structuredOutputModes": ["native", "function"],
+              "structuredOutputs": true,
+              "thinkingBudget": true
+            },
+            "type": "text"
+          },
+          {
+            "audio": {
+              "input": true,
+              "output": false
+            },
+            "capabilities": {
+              "audioInput": true,
+              "audioOutput": false,
+              "imageInput": true,
+              "imageOutput": false,
+              "pdfInput": true,
+              "serviceTiers": [],
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "temperature": true,
+              "textInput": true,
+              "textOutput": true,
+              "thinkingBudget": true,
+              "thinkingLevels": ["minimal", "low", "medium", "high", "highest"],
+              "topP": true,
+              "videoInput": true
+            },
+            "contextWindow": 1048576,
+            "dataUse": {
+              "appliesTo": ["prompt", "completion"],
+              "providerTraining": "allowed"
+            },
+            "deprecatedOn": "2026-12-16",
+            "isDefault": false,
+            "isDeprecated": true,
+            "modalities": {
+              "input": ["text", "image", "audio", "video", "pdf"],
+              "output": ["text"]
+            },
+            "name": "muse-spark-1.3-contributor",
+            "provider": "meta-messages",
+            "supported": {
+              "operations": ["chat"],
+              "showThoughts": true,
+              "structuredOutputModes": ["native", "function"],
+              "structuredOutputs": true,
+              "thinkingBudget": true
+            },
+            "type": "text"
+          },
+          {
+            "audio": {
+              "input": true,
+              "output": false
+            },
+            "capabilities": {
+              "audioInput": true,
+              "audioOutput": false,
+              "imageInput": true,
+              "imageOutput": false,
+              "pdfInput": true,
+              "serviceTiers": [],
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "temperature": true,
+              "textInput": true,
+              "textOutput": true,
+              "thinkingBudget": true,
+              "thinkingLevels": ["minimal", "low", "medium", "high", "highest"],
+              "topP": true,
+              "videoInput": true
+            },
+            "contextWindow": 1048576,
+            "dataUse": {
+              "appliesTo": ["prompt", "completion"],
+              "providerTraining": "allowed"
+            },
+            "deprecatedOn": "2026-12-16",
+            "isDefault": false,
+            "isDeprecated": true,
+            "modalities": {
+              "input": ["text", "image", "audio", "video", "pdf"],
+              "output": ["text"]
+            },
+            "name": "muse-spark-1.2-contributor",
+            "provider": "meta-messages",
+            "supported": {
+              "operations": ["chat"],
+              "showThoughts": true,
+              "structuredOutputModes": ["native", "function"],
+              "structuredOutputs": true,
+              "thinkingBudget": true
+            },
+            "type": "text"
+          }
+        ],
+        "name": "meta-messages"
+      },
+      {
+        "capabilities": {
           "serviceTiers": ["standard", "flex", "priority"],
           "thinking": true,
           "thinkingLevels": [
@@ -2199,7 +4013,7 @@
           ]
         },
         "defaultEmbedModel": "text-embedding-3-small",
-        "defaultModel": "gpt-5.4-mini",
+        "defaultModel": "gpt-6-luna",
         "displayName": "OpenAI",
         "isDynamic": false,
         "models": [
@@ -2283,7 +4097,7 @@
             "completionTokenCostPer1M": 0.5,
             "contextWindow": 1050000,
             "currency": "usd",
-            "isDefault": false,
+            "isDefault": true,
             "longContextCacheReadTokenCostPer1M": 0.02,
             "longContextCacheWriteTokenCostPer1M": 0.25,
             "longContextCompletionTokenCostPer1M": 0.75,
@@ -2528,7 +4342,7 @@
             },
             "completionTokenCostPer1M": 4.5,
             "currency": "usd",
-            "isDefault": true,
+            "isDefault": false,
             "name": "gpt-5.4-mini",
             "notSupported": {
               "frequencyPenalty": true,
@@ -2635,6 +4449,76 @@
             "supported": {
               "structuredOutputs": true,
               "temperatureOne": true
+            },
+            "type": "text"
+          },
+          {
+            "cacheReadTokenCostPer1M": 0.05,
+            "cacheWriteTokenCostPer1M": 1.25,
+            "capabilities": {
+              "audioInput": false,
+              "audioOutput": false,
+              "imageOutput": false,
+              "serviceTiers": ["standard", "flex", "priority"],
+              "showThoughts": false,
+              "structuredOutputs": true,
+              "temperature": false,
+              "thinkingBudget": true,
+              "thinkingLevels": [
+                "none",
+                "minimal",
+                "low",
+                "medium",
+                "high",
+                "highest"
+              ],
+              "topP": false
+            },
+            "completionTokenCostPer1M": 5,
+            "contextWindow": 1050000,
+            "currency": "usd",
+            "isDefault": false,
+            "longContextCacheReadTokenCostPer1M": 0.1,
+            "longContextCacheWriteTokenCostPer1M": 2.5,
+            "longContextCompletionTokenCostPer1M": 7.5,
+            "longContextPromptTokenCostPer1M": 2,
+            "longContextThreshold": 272000,
+            "maxTokens": 128000,
+            "name": "gpt-6.1-terra",
+            "notSupported": {
+              "temperature": true,
+              "topP": true
+            },
+            "promptTokenCostPer1M": 1,
+            "provider": "openai",
+            "serviceTierPricing": {
+              "flex": {
+                "cacheReadTokenCostPer1M": 0.025,
+                "cacheWriteTokenCostPer1M": 0.625,
+                "completionTokenCostPer1M": 2.5,
+                "longContextCacheReadTokenCostPer1M": 0.05,
+                "longContextCacheWriteTokenCostPer1M": 1.25,
+                "longContextCompletionTokenCostPer1M": 3.75,
+                "longContextPromptTokenCostPer1M": 1,
+                "promptTokenCostPer1M": 0.5
+              },
+              "priority": {
+                "cacheReadTokenCostPer1M": 0.1,
+                "cacheWriteTokenCostPer1M": 2.5,
+                "completionTokenCostPer1M": 10,
+                "longContextCacheReadTokenCostPer1M": 0.2,
+                "longContextCacheWriteTokenCostPer1M": 5,
+                "longContextCompletionTokenCostPer1M": 15,
+                "longContextPromptTokenCostPer1M": 4,
+                "promptTokenCostPer1M": 2
+              }
+            },
+            "supported": {
+              "serviceTiers": ["standard", "flex", "priority"],
+              "showThoughts": false,
+              "structuredOutputModes": ["native", "json_object"],
+              "structuredOutputs": true,
+              "thinkingBudget": true
             },
             "type": "text"
           },
@@ -3033,6 +4917,66 @@
             "type": "text"
           },
           {
+            "cacheReadTokenCostPer1M": 0.1,
+            "cacheWriteTokenCostPer1M": 2.5,
+            "capabilities": {
+              "audioInput": false,
+              "audioOutput": false,
+              "imageOutput": false,
+              "serviceTiers": ["standard", "priority"],
+              "showThoughts": false,
+              "structuredOutputs": true,
+              "temperature": false,
+              "thinkingBudget": true,
+              "thinkingLevels": [
+                "none",
+                "minimal",
+                "low",
+                "medium",
+                "high",
+                "highest"
+              ],
+              "topP": false
+            },
+            "completionTokenCostPer1M": 10,
+            "contextWindow": 1050000,
+            "currency": "usd",
+            "isDefault": false,
+            "longContextCacheReadTokenCostPer1M": 0.2,
+            "longContextCacheWriteTokenCostPer1M": 5,
+            "longContextCompletionTokenCostPer1M": 15,
+            "longContextPromptTokenCostPer1M": 4,
+            "longContextThreshold": 272000,
+            "maxTokens": 128000,
+            "name": "gpt-6.2-sol",
+            "notSupported": {
+              "temperature": true,
+              "topP": true
+            },
+            "promptTokenCostPer1M": 2,
+            "provider": "openai",
+            "serviceTierPricing": {
+              "priority": {
+                "cacheReadTokenCostPer1M": 0.2,
+                "cacheWriteTokenCostPer1M": 5,
+                "completionTokenCostPer1M": 20,
+                "longContextCacheReadTokenCostPer1M": 0.4,
+                "longContextCacheWriteTokenCostPer1M": 10,
+                "longContextCompletionTokenCostPer1M": 30,
+                "longContextPromptTokenCostPer1M": 8,
+                "promptTokenCostPer1M": 4
+              }
+            },
+            "supported": {
+              "serviceTiers": ["standard", "priority"],
+              "showThoughts": false,
+              "structuredOutputModes": ["native", "json_object"],
+              "structuredOutputs": true,
+              "thinkingBudget": true
+            },
+            "type": "text"
+          },
+          {
             "capabilities": {
               "audioInput": false,
               "audioOutput": false,
@@ -3366,6 +5310,129 @@
             "provider": "openai",
             "supported": {
               "structuredOutputs": true
+            },
+            "type": "text"
+          },
+          {
+            "cacheReadTokenCostPer1M": 0.4,
+            "cacheWriteTokenCostPer1M": 10,
+            "capabilities": {
+              "audioInput": false,
+              "audioOutput": false,
+              "imageOutput": false,
+              "serviceTiers": ["standard", "priority"],
+              "showThoughts": false,
+              "structuredOutputs": true,
+              "temperature": false,
+              "thinkingBudget": true,
+              "thinkingLevels": [
+                "none",
+                "minimal",
+                "low",
+                "medium",
+                "high",
+                "highest"
+              ],
+              "topP": false
+            },
+            "completionTokenCostPer1M": 40,
+            "contextWindow": 1050000,
+            "currency": "usd",
+            "isDefault": false,
+            "longContextCacheReadTokenCostPer1M": 0.8,
+            "longContextCacheWriteTokenCostPer1M": 20,
+            "longContextCompletionTokenCostPer1M": 60,
+            "longContextPromptTokenCostPer1M": 16,
+            "longContextThreshold": 272000,
+            "maxTokens": 128000,
+            "name": "gpt-6.2-astra",
+            "notSupported": {
+              "temperature": true,
+              "topP": true
+            },
+            "promptTokenCostPer1M": 8,
+            "provider": "openai",
+            "serviceTierPricing": {
+              "priority": {
+                "cacheReadTokenCostPer1M": 0.8,
+                "cacheWriteTokenCostPer1M": 20,
+                "completionTokenCostPer1M": 80,
+                "longContextCacheReadTokenCostPer1M": 1.6,
+                "longContextCacheWriteTokenCostPer1M": 40,
+                "longContextCompletionTokenCostPer1M": 120,
+                "longContextPromptTokenCostPer1M": 32,
+                "promptTokenCostPer1M": 16
+              }
+            },
+            "supported": {
+              "serviceTiers": ["standard", "priority"],
+              "showThoughts": false,
+              "structuredOutputModes": ["native", "json_object"],
+              "structuredOutputs": true,
+              "thinkingBudget": true
+            },
+            "type": "text"
+          },
+          {
+            "audio": {
+              "input": true
+            },
+            "cacheReadTokenCostPer1M": 0.4,
+            "cacheWriteTokenCostPer1M": 10,
+            "capabilities": {
+              "audioInput": true,
+              "audioOutput": false,
+              "imageOutput": false,
+              "serviceTiers": ["standard", "priority"],
+              "showThoughts": false,
+              "structuredOutputs": true,
+              "temperature": false,
+              "thinkingBudget": true,
+              "thinkingLevels": [
+                "none",
+                "minimal",
+                "low",
+                "medium",
+                "high",
+                "highest"
+              ],
+              "topP": false
+            },
+            "completionTokenCostPer1M": 40,
+            "contextWindow": 1050000,
+            "currency": "usd",
+            "isDefault": false,
+            "longContextCacheReadTokenCostPer1M": 0.8,
+            "longContextCacheWriteTokenCostPer1M": 20,
+            "longContextCompletionTokenCostPer1M": 60,
+            "longContextPromptTokenCostPer1M": 16,
+            "longContextThreshold": 272000,
+            "maxTokens": 128000,
+            "name": "gpt-6.3-astra",
+            "notSupported": {
+              "temperature": true,
+              "topP": true
+            },
+            "promptTokenCostPer1M": 8,
+            "provider": "openai",
+            "serviceTierPricing": {
+              "priority": {
+                "cacheReadTokenCostPer1M": 0.8,
+                "cacheWriteTokenCostPer1M": 20,
+                "completionTokenCostPer1M": 80,
+                "longContextCacheReadTokenCostPer1M": 1.6,
+                "longContextCacheWriteTokenCostPer1M": 40,
+                "longContextCompletionTokenCostPer1M": 120,
+                "longContextPromptTokenCostPer1M": 32,
+                "promptTokenCostPer1M": 16
+              }
+            },
+            "supported": {
+              "serviceTiers": ["standard", "priority"],
+              "showThoughts": false,
+              "structuredOutputModes": ["native", "json_object"],
+              "structuredOutputs": true,
+              "thinkingBudget": true
             },
             "type": "text"
           },
@@ -3574,7 +5641,7 @@
           ]
         },
         "defaultEmbedModel": "text-embedding-ada-002",
-        "defaultModel": "gpt-4o",
+        "defaultModel": "gpt-6-luna",
         "displayName": "OpenAI Responses",
         "isDynamic": false,
         "models": [
@@ -3667,7 +5734,7 @@
             "completionTokenCostPer1M": 0.5,
             "contextWindow": 1050000,
             "currency": "usd",
-            "isDefault": false,
+            "isDefault": true,
             "longContextCacheReadTokenCostPer1M": 0.02,
             "longContextCacheWriteTokenCostPer1M": 0.25,
             "longContextCompletionTokenCostPer1M": 0.75,
@@ -4042,6 +6109,75 @@
               "showThoughts": true,
               "structuredOutputs": true,
               "temperatureOne": true,
+              "thinkingBudget": true
+            },
+            "type": "text"
+          },
+          {
+            "cacheReadTokenCostPer1M": 0.05,
+            "cacheWriteTokenCostPer1M": 1.25,
+            "capabilities": {
+              "audioInput": false,
+              "audioOutput": false,
+              "imageOutput": false,
+              "serviceTiers": ["standard", "flex", "priority"],
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "temperature": false,
+              "thinkingBudget": true,
+              "thinkingLevels": [
+                "none",
+                "minimal",
+                "low",
+                "medium",
+                "high",
+                "highest"
+              ],
+              "topP": false
+            },
+            "completionTokenCostPer1M": 5,
+            "contextWindow": 1050000,
+            "currency": "usd",
+            "isDefault": false,
+            "longContextCacheReadTokenCostPer1M": 0.1,
+            "longContextCacheWriteTokenCostPer1M": 2.5,
+            "longContextCompletionTokenCostPer1M": 7.5,
+            "longContextPromptTokenCostPer1M": 2,
+            "longContextThreshold": 272000,
+            "maxTokens": 128000,
+            "name": "gpt-6.1-terra",
+            "notSupported": {
+              "temperature": true,
+              "topP": true
+            },
+            "promptTokenCostPer1M": 1,
+            "provider": "openai-responses",
+            "serviceTierPricing": {
+              "flex": {
+                "cacheReadTokenCostPer1M": 0.025,
+                "cacheWriteTokenCostPer1M": 0.625,
+                "completionTokenCostPer1M": 2.5,
+                "longContextCacheReadTokenCostPer1M": 0.05,
+                "longContextCacheWriteTokenCostPer1M": 1.25,
+                "longContextCompletionTokenCostPer1M": 3.75,
+                "longContextPromptTokenCostPer1M": 1,
+                "promptTokenCostPer1M": 0.5
+              },
+              "priority": {
+                "cacheReadTokenCostPer1M": 0.1,
+                "cacheWriteTokenCostPer1M": 2.5,
+                "completionTokenCostPer1M": 10,
+                "longContextCacheReadTokenCostPer1M": 0.2,
+                "longContextCacheWriteTokenCostPer1M": 5,
+                "longContextCompletionTokenCostPer1M": 15,
+                "longContextPromptTokenCostPer1M": 4,
+                "promptTokenCostPer1M": 2
+              }
+            },
+            "supported": {
+              "serviceTiers": ["standard", "flex", "priority"],
+              "showThoughts": true,
+              "structuredOutputs": true,
               "thinkingBudget": true
             },
             "type": "text"
@@ -4522,6 +6658,65 @@
             "type": "text"
           },
           {
+            "cacheReadTokenCostPer1M": 0.1,
+            "cacheWriteTokenCostPer1M": 2.5,
+            "capabilities": {
+              "audioInput": false,
+              "audioOutput": false,
+              "imageOutput": false,
+              "serviceTiers": ["standard", "priority"],
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "temperature": false,
+              "thinkingBudget": true,
+              "thinkingLevels": [
+                "none",
+                "minimal",
+                "low",
+                "medium",
+                "high",
+                "highest"
+              ],
+              "topP": false
+            },
+            "completionTokenCostPer1M": 10,
+            "contextWindow": 1050000,
+            "currency": "usd",
+            "isDefault": false,
+            "longContextCacheReadTokenCostPer1M": 0.2,
+            "longContextCacheWriteTokenCostPer1M": 5,
+            "longContextCompletionTokenCostPer1M": 15,
+            "longContextPromptTokenCostPer1M": 4,
+            "longContextThreshold": 272000,
+            "maxTokens": 128000,
+            "name": "gpt-6.2-sol",
+            "notSupported": {
+              "temperature": true,
+              "topP": true
+            },
+            "promptTokenCostPer1M": 2,
+            "provider": "openai-responses",
+            "serviceTierPricing": {
+              "priority": {
+                "cacheReadTokenCostPer1M": 0.2,
+                "cacheWriteTokenCostPer1M": 5,
+                "completionTokenCostPer1M": 20,
+                "longContextCacheReadTokenCostPer1M": 0.4,
+                "longContextCacheWriteTokenCostPer1M": 10,
+                "longContextCompletionTokenCostPer1M": 30,
+                "longContextPromptTokenCostPer1M": 8,
+                "promptTokenCostPer1M": 4
+              }
+            },
+            "supported": {
+              "serviceTiers": ["standard", "priority"],
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "thinkingBudget": true
+            },
+            "type": "text"
+          },
+          {
             "capabilities": {
               "audioInput": false,
               "audioOutput": false,
@@ -4536,7 +6731,7 @@
             },
             "completionTokenCostPer1M": 10,
             "currency": "usd",
-            "isDefault": true,
+            "isDefault": false,
             "name": "gpt-4o",
             "promptTokenCostPer1M": 2.5,
             "provider": "openai-responses",
@@ -4894,6 +7089,127 @@
             "provider": "openai-responses",
             "supported": {
               "structuredOutputs": true
+            },
+            "type": "text"
+          },
+          {
+            "cacheReadTokenCostPer1M": 0.4,
+            "cacheWriteTokenCostPer1M": 10,
+            "capabilities": {
+              "audioInput": false,
+              "audioOutput": false,
+              "imageOutput": false,
+              "serviceTiers": ["standard", "priority"],
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "temperature": false,
+              "thinkingBudget": true,
+              "thinkingLevels": [
+                "none",
+                "minimal",
+                "low",
+                "medium",
+                "high",
+                "highest"
+              ],
+              "topP": false
+            },
+            "completionTokenCostPer1M": 40,
+            "contextWindow": 1050000,
+            "currency": "usd",
+            "isDefault": false,
+            "longContextCacheReadTokenCostPer1M": 0.8,
+            "longContextCacheWriteTokenCostPer1M": 20,
+            "longContextCompletionTokenCostPer1M": 60,
+            "longContextPromptTokenCostPer1M": 16,
+            "longContextThreshold": 272000,
+            "maxTokens": 128000,
+            "name": "gpt-6.2-astra",
+            "notSupported": {
+              "temperature": true,
+              "topP": true
+            },
+            "promptTokenCostPer1M": 8,
+            "provider": "openai-responses",
+            "serviceTierPricing": {
+              "priority": {
+                "cacheReadTokenCostPer1M": 0.8,
+                "cacheWriteTokenCostPer1M": 20,
+                "completionTokenCostPer1M": 80,
+                "longContextCacheReadTokenCostPer1M": 1.6,
+                "longContextCacheWriteTokenCostPer1M": 40,
+                "longContextCompletionTokenCostPer1M": 120,
+                "longContextPromptTokenCostPer1M": 32,
+                "promptTokenCostPer1M": 16
+              }
+            },
+            "supported": {
+              "serviceTiers": ["standard", "priority"],
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "thinkingBudget": true
+            },
+            "type": "text"
+          },
+          {
+            "audio": {
+              "input": true
+            },
+            "cacheReadTokenCostPer1M": 0.4,
+            "cacheWriteTokenCostPer1M": 10,
+            "capabilities": {
+              "audioInput": true,
+              "audioOutput": false,
+              "imageOutput": false,
+              "serviceTiers": ["standard", "priority"],
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "temperature": false,
+              "thinkingBudget": true,
+              "thinkingLevels": [
+                "none",
+                "minimal",
+                "low",
+                "medium",
+                "high",
+                "highest"
+              ],
+              "topP": false
+            },
+            "completionTokenCostPer1M": 40,
+            "contextWindow": 1050000,
+            "currency": "usd",
+            "isDefault": false,
+            "longContextCacheReadTokenCostPer1M": 0.8,
+            "longContextCacheWriteTokenCostPer1M": 20,
+            "longContextCompletionTokenCostPer1M": 60,
+            "longContextPromptTokenCostPer1M": 16,
+            "longContextThreshold": 272000,
+            "maxTokens": 128000,
+            "name": "gpt-6.3-astra",
+            "notSupported": {
+              "temperature": true,
+              "topP": true
+            },
+            "promptTokenCostPer1M": 8,
+            "provider": "openai-responses",
+            "serviceTierPricing": {
+              "priority": {
+                "cacheReadTokenCostPer1M": 0.8,
+                "cacheWriteTokenCostPer1M": 20,
+                "completionTokenCostPer1M": 80,
+                "longContextCacheReadTokenCostPer1M": 1.6,
+                "longContextCacheWriteTokenCostPer1M": 40,
+                "longContextCompletionTokenCostPer1M": 120,
+                "longContextPromptTokenCostPer1M": 32,
+                "promptTokenCostPer1M": 16
+              }
+            },
+            "supported": {
+              "serviceTiers": ["standard", "priority"],
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "thinkingBudget": true
             },
             "type": "text"
           },
@@ -5209,7 +7525,7 @@
             "highest"
           ]
         },
-        "defaultModel": "claude-sonnet-5",
+        "defaultModel": "claude-haiku-5-5",
         "displayName": "Anthropic",
         "isDynamic": false,
         "models": [
@@ -5238,7 +7554,7 @@
             "completionTokenCostPer1M": 0.5,
             "contextWindow": 1000000,
             "currency": "usd",
-            "isDefault": false,
+            "isDefault": true,
             "longContextCacheReadTokenCostPer1M": 0.05,
             "longContextCacheWriteTokenCostPer1M": 0.625,
             "longContextCompletionTokenCostPer1M": 2.5,
@@ -5287,7 +7603,7 @@
             "completionTokenCostPer1M": 0.5,
             "contextWindow": 1000000,
             "currency": "usd",
-            "isDefault": false,
+            "isDefault": true,
             "longContextCacheReadTokenCostPer1M": 0.05,
             "longContextCacheWriteTokenCostPer1M": 0.625,
             "longContextCompletionTokenCostPer1M": 2.5,
@@ -5532,7 +7848,7 @@
             "completionTokenCostPer1M": 10,
             "contextWindow": 1000000,
             "currency": "usd",
-            "isDefault": true,
+            "isDefault": false,
             "maxTokens": 128000,
             "name": "claude-sonnet-5",
             "notSupported": {
@@ -5575,7 +7891,7 @@
             "completionTokenCostPer1M": 10,
             "contextWindow": 1000000,
             "currency": "usd",
-            "isDefault": true,
+            "isDefault": false,
             "maxTokens": 128000,
             "name": "claude-sonnet-5",
             "notSupported": {
@@ -6637,6 +8953,93 @@
             "type": "text"
           },
           {
+            "cacheReadTokenCostPer1M": 0.2,
+            "cacheWriteTokenCostPer1M": 10,
+            "capabilities": {
+              "audioInput": false,
+              "audioOutput": false,
+              "imageOutput": false,
+              "serviceTiers": [],
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "temperature": false,
+              "thinkingBudget": true,
+              "thinkingLevels": [
+                "none",
+                "minimal",
+                "low",
+                "medium",
+                "high",
+                "highest"
+              ],
+              "topP": false
+            },
+            "completionTokenCostPer1M": 40,
+            "contextWindow": 1000000,
+            "currency": "usd",
+            "isDefault": false,
+            "maxTokens": 128000,
+            "name": "claude-fable-5-2",
+            "notSupported": {
+              "temperature": true,
+              "topK": true,
+              "topP": true
+            },
+            "promptTokenCostPer1M": 8,
+            "provider": "anthropic",
+            "supported": {
+              "showThoughts": true,
+              "structuredOutputModes": ["native"],
+              "structuredOutputs": true,
+              "temperatureOne": true,
+              "thinkingBudget": true
+            },
+            "type": "text"
+          },
+          {
+            "cacheReadTokenCostPer1M": 0.2,
+            "cacheWriteTokenCostPer1M": 10,
+            "capabilities": {
+              "audioInput": false,
+              "audioOutput": false,
+              "imageOutput": false,
+              "serviceTiers": [],
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "temperature": false,
+              "thinkingBudget": true,
+              "thinkingLevels": [
+                "none",
+                "minimal",
+                "low",
+                "medium",
+                "high",
+                "highest"
+              ],
+              "topP": false
+            },
+            "completionTokenCostPer1M": 40,
+            "contextWindow": 1000000,
+            "currency": "usd",
+            "isDefault": false,
+            "maxTokens": 128000,
+            "name": "claude-fable-5-2",
+            "notSupported": {
+              "temperature": true,
+              "topK": true,
+              "topP": true
+            },
+            "promptTokenCostPer1M": 8,
+            "provider": "anthropic",
+            "supported": {
+              "showThoughts": true,
+              "structuredOutputModes": ["native"],
+              "structuredOutputs": true,
+              "thinkingBudget": true
+            },
+            "type": "text"
+          },
+          {
             "cacheReadTokenCostPer1M": 1,
             "cacheWriteTokenCostPer1M": 12.5,
             "capabilities": {
@@ -7017,11 +9420,11 @@
       },
       {
         "capabilities": {
-          "serviceTiers": ["standard", "priority"],
+          "serviceTiers": ["standard"],
           "thinking": true,
           "thinkingLevels": ["minimal", "low", "medium", "high", "highest"]
         },
-        "defaultModel": "grok-4.6",
+        "defaultModel": "grok-4.7",
         "displayName": "xAI Grok",
         "isDynamic": false,
         "models": [
@@ -7202,7 +9605,7 @@
               "audioInput": false,
               "audioOutput": false,
               "imageOutput": false,
-              "serviceTiers": ["standard", "priority"],
+              "serviceTiers": ["standard"],
               "showThoughts": false,
               "structuredOutputs": true,
               "temperature": true,
@@ -7261,7 +9664,7 @@
               "audioInput": false,
               "audioOutput": false,
               "imageOutput": false,
-              "serviceTiers": ["standard", "priority"],
+              "serviceTiers": ["standard"],
               "showThoughts": false,
               "structuredOutputs": true,
               "temperature": true,
@@ -7277,6 +9680,48 @@
             "promptTokenCostPer1M": 2,
             "provider": "grok",
             "supported": {
+              "structuredOutputs": true,
+              "thinkingBudget": true
+            },
+            "type": "text"
+          },
+          {
+            "aliases": ["grok-4.7-latest"],
+            "cacheReadTokenCostPer1M": 0.5,
+            "capabilities": {
+              "audioInput": false,
+              "audioOutput": false,
+              "imageInput": true,
+              "imageOutput": false,
+              "pdfInput": false,
+              "serviceTiers": ["standard"],
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "temperature": true,
+              "textInput": true,
+              "textOutput": true,
+              "thinkingBudget": true,
+              "thinkingLevels": ["minimal", "low", "medium", "high", "highest"],
+              "topP": true,
+              "videoInput": false
+            },
+            "completionTokenCostPer1M": 6,
+            "contextWindow": 500000,
+            "currency": "USD",
+            "isDefault": true,
+            "longContextCacheReadTokenCostPer1M": 1,
+            "longContextCompletionTokenCostPer1M": 12,
+            "longContextPromptTokenCostPer1M": 4,
+            "longContextThreshold": 200000,
+            "modalities": {
+              "input": ["text", "image"],
+              "output": ["text"]
+            },
+            "name": "grok-4.7",
+            "promptTokenCostPer1M": 2,
+            "provider": "grok",
+            "supported": {
+              "showThoughts": true,
               "structuredOutputs": true,
               "thinkingBudget": true
             },
@@ -7329,7 +9774,7 @@
               "audioInput": false,
               "audioOutput": false,
               "imageOutput": false,
-              "serviceTiers": ["standard", "priority"],
+              "serviceTiers": ["standard"],
               "showThoughts": false,
               "structuredOutputs": true,
               "temperature": true,
@@ -7338,7 +9783,7 @@
               "topP": true
             },
             "currency": "USD",
-            "isDefault": true,
+            "isDefault": false,
             "name": "grok-4.6",
             "provider": "grok",
             "supported": {
@@ -7352,75 +9797,217 @@
       },
       {
         "capabilities": {
-          "serviceTiers": [],
-          "thinking": false,
-          "thinkingLevels": []
+          "serviceTiers": ["standard", "priority"],
+          "thinking": true,
+          "thinkingLevels": ["minimal", "low", "medium", "high", "highest"]
         },
-        "defaultModel": "command-r-plus",
-        "displayName": "Cohere",
+        "defaultModel": "grok-4.7",
+        "displayName": "xAI Grok Chat Completions",
         "isDynamic": false,
         "models": [
           {
+            "aliases": ["grok-4-1-fast-non-reasoning-latest"],
+            "cacheReadTokenCostPer1M": 0.05,
             "capabilities": {
               "audioInput": false,
               "audioOutput": false,
               "imageOutput": false,
-              "serviceTiers": [],
+              "serviceTiers": ["standard", "priority"],
               "showThoughts": false,
-              "structuredOutputs": false,
+              "structuredOutputs": true,
               "temperature": true,
               "thinkingBudget": false,
               "thinkingLevels": [],
               "topP": true
             },
-            "completionTokenCostPer1M": 0.6,
-            "currency": "usd",
+            "completionTokenCostPer1M": 0.5,
+            "contextWindow": 2000000,
+            "currency": "USD",
             "isDefault": false,
-            "name": "command-light",
+            "name": "grok-4-1-fast-non-reasoning",
+            "promptTokenCostPer1M": 0.2,
+            "provider": "grok-chat",
+            "supported": {
+              "structuredOutputs": true
+            },
+            "type": "text"
+          },
+          {
+            "aliases": ["grok-4-1-fast-reasoning-latest"],
+            "cacheReadTokenCostPer1M": 0.05,
+            "capabilities": {
+              "audioInput": false,
+              "audioOutput": false,
+              "imageOutput": false,
+              "serviceTiers": ["standard", "priority"],
+              "showThoughts": false,
+              "structuredOutputs": true,
+              "temperature": true,
+              "thinkingBudget": false,
+              "thinkingLevels": [],
+              "topP": true
+            },
+            "completionTokenCostPer1M": 0.5,
+            "contextWindow": 2000000,
+            "currency": "USD",
+            "isDefault": false,
+            "name": "grok-4-1-fast-reasoning",
+            "promptTokenCostPer1M": 0.2,
+            "provider": "grok-chat",
+            "supported": {
+              "structuredOutputs": true
+            },
+            "type": "text"
+          },
+          {
+            "capabilities": {
+              "audioInput": false,
+              "audioOutput": false,
+              "imageOutput": false,
+              "serviceTiers": ["standard", "priority"],
+              "showThoughts": false,
+              "structuredOutputs": false,
+              "temperature": true,
+              "thinkingBudget": true,
+              "thinkingLevels": ["minimal", "low", "medium", "high", "highest"],
+              "topP": true
+            },
+            "completionTokenCostPer1M": 0.5,
+            "currency": "USD",
+            "isDefault": false,
+            "name": "grok-3-mini",
             "promptTokenCostPer1M": 0.3,
-            "provider": "cohere",
+            "provider": "grok-chat",
+            "supported": {
+              "thinkingBudget": true
+            },
             "type": "text"
           },
           {
+            "aliases": [
+              "grok-4.20-multi-agent-0309",
+              "grok-4.20-multi-agent-latest"
+            ],
+            "cacheReadTokenCostPer1M": 0.2,
             "capabilities": {
               "audioInput": false,
               "audioOutput": false,
               "imageOutput": false,
-              "serviceTiers": [],
+              "serviceTiers": ["standard", "priority"],
               "showThoughts": false,
-              "structuredOutputs": false,
+              "structuredOutputs": true,
               "temperature": true,
               "thinkingBudget": false,
               "thinkingLevels": [],
               "topP": true
             },
-            "completionTokenCostPer1M": 1.5,
-            "currency": "usd",
+            "completionTokenCostPer1M": 2.5,
+            "contextWindow": 2000000,
+            "currency": "USD",
             "isDefault": false,
-            "name": "command",
-            "promptTokenCostPer1M": 0.5,
-            "provider": "cohere",
+            "name": "grok-4.20-multi-agent",
+            "promptTokenCostPer1M": 1.25,
+            "provider": "grok-chat",
+            "supported": {
+              "structuredOutputs": true
+            },
             "type": "text"
           },
           {
+            "aliases": [
+              "grok-4.20-0309-non-reasoning",
+              "grok-4.20-non-reasoning-latest"
+            ],
+            "cacheReadTokenCostPer1M": 0.2,
             "capabilities": {
               "audioInput": false,
               "audioOutput": false,
               "imageOutput": false,
-              "serviceTiers": [],
+              "serviceTiers": ["standard", "priority"],
               "showThoughts": false,
-              "structuredOutputs": false,
+              "structuredOutputs": true,
               "temperature": true,
               "thinkingBudget": false,
               "thinkingLevels": [],
               "topP": true
             },
-            "completionTokenCostPer1M": 1.5,
-            "currency": "usd",
+            "completionTokenCostPer1M": 2.5,
+            "contextWindow": 2000000,
+            "currency": "USD",
             "isDefault": false,
-            "name": "command-r",
-            "promptTokenCostPer1M": 0.5,
-            "provider": "cohere",
+            "name": "grok-4.20-non-reasoning",
+            "promptTokenCostPer1M": 1.25,
+            "provider": "grok-chat",
+            "supported": {
+              "structuredOutputs": true
+            },
+            "type": "text"
+          },
+          {
+            "aliases": [
+              "grok-4.20-0309-reasoning",
+              "grok-4.20-reasoning-latest",
+              "grok-4.20",
+              "grok-4.20-0309"
+            ],
+            "cacheReadTokenCostPer1M": 0.2,
+            "capabilities": {
+              "audioInput": false,
+              "audioOutput": false,
+              "imageOutput": false,
+              "serviceTiers": ["standard", "priority"],
+              "showThoughts": false,
+              "structuredOutputs": true,
+              "temperature": true,
+              "thinkingBudget": false,
+              "thinkingLevels": [],
+              "topP": true
+            },
+            "completionTokenCostPer1M": 2.5,
+            "contextWindow": 2000000,
+            "currency": "USD",
+            "isDefault": false,
+            "name": "grok-4.20-reasoning",
+            "promptTokenCostPer1M": 1.25,
+            "provider": "grok-chat",
+            "supported": {
+              "structuredOutputs": true
+            },
+            "type": "text"
+          },
+          {
+            "aliases": ["grok-4.3-latest", "grok-latest"],
+            "cacheReadTokenCostPer1M": 0.2,
+            "capabilities": {
+              "audioInput": false,
+              "audioOutput": false,
+              "imageOutput": false,
+              "serviceTiers": ["standard", "priority"],
+              "showThoughts": false,
+              "structuredOutputs": true,
+              "temperature": true,
+              "thinkingBudget": true,
+              "thinkingLevels": [
+                "none",
+                "minimal",
+                "low",
+                "medium",
+                "high",
+                "highest"
+              ],
+              "topP": true
+            },
+            "completionTokenCostPer1M": 2.5,
+            "contextWindow": 1000000,
+            "currency": "USD",
+            "isDefault": false,
+            "name": "grok-4.3",
+            "promptTokenCostPer1M": 1.25,
+            "provider": "grok-chat",
+            "supported": {
+              "structuredOutputs": true,
+              "thinkingBudget": true
+            },
             "type": "text"
           },
           {
@@ -7428,7 +10015,101 @@
               "audioInput": false,
               "audioOutput": false,
               "imageOutput": false,
-              "serviceTiers": [],
+              "serviceTiers": ["standard", "priority"],
+              "showThoughts": false,
+              "structuredOutputs": false,
+              "temperature": true,
+              "thinkingBudget": true,
+              "thinkingLevels": ["minimal", "low", "medium", "high", "highest"],
+              "topP": true
+            },
+            "completionTokenCostPer1M": 4,
+            "currency": "USD",
+            "isDefault": false,
+            "name": "grok-3-mini-fast",
+            "promptTokenCostPer1M": 0.6,
+            "provider": "grok-chat",
+            "supported": {
+              "thinkingBudget": true
+            },
+            "type": "text"
+          },
+          {
+            "aliases": ["grok-4.5-latest", "grok-build-latest"],
+            "cacheReadTokenCostPer1M": 0.3,
+            "capabilities": {
+              "audioInput": false,
+              "audioOutput": false,
+              "imageOutput": false,
+              "serviceTiers": ["standard", "priority"],
+              "showThoughts": false,
+              "structuredOutputs": true,
+              "temperature": true,
+              "thinkingBudget": true,
+              "thinkingLevels": ["minimal", "low", "medium", "high", "highest"],
+              "topP": true
+            },
+            "completionTokenCostPer1M": 6,
+            "contextWindow": 500000,
+            "currency": "USD",
+            "isDefault": false,
+            "name": "grok-4.5",
+            "promptTokenCostPer1M": 2,
+            "provider": "grok-chat",
+            "supported": {
+              "structuredOutputs": true,
+              "thinkingBudget": true
+            },
+            "type": "text"
+          },
+          {
+            "aliases": ["grok-4.7-latest"],
+            "cacheReadTokenCostPer1M": 0.5,
+            "capabilities": {
+              "audioInput": false,
+              "audioOutput": false,
+              "imageInput": true,
+              "imageOutput": false,
+              "pdfInput": false,
+              "serviceTiers": ["standard", "priority"],
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "temperature": true,
+              "textInput": true,
+              "textOutput": true,
+              "thinkingBudget": true,
+              "thinkingLevels": ["minimal", "low", "medium", "high", "highest"],
+              "topP": true,
+              "videoInput": false
+            },
+            "completionTokenCostPer1M": 6,
+            "contextWindow": 500000,
+            "currency": "USD",
+            "isDefault": true,
+            "longContextCacheReadTokenCostPer1M": 1,
+            "longContextCompletionTokenCostPer1M": 12,
+            "longContextPromptTokenCostPer1M": 4,
+            "longContextThreshold": 200000,
+            "modalities": {
+              "input": ["text", "image"],
+              "output": ["text"]
+            },
+            "name": "grok-4.7",
+            "promptTokenCostPer1M": 2,
+            "provider": "grok-chat",
+            "supported": {
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "thinkingBudget": true
+            },
+            "type": "text"
+          },
+          {
+            "capabilities": {
+              "audioInput": false,
+              "audioOutput": false,
+              "imageOutput": false,
+              "serviceTiers": ["standard", "priority"],
               "showThoughts": false,
               "structuredOutputs": false,
               "temperature": true,
@@ -7437,45 +10118,11 @@
               "topP": true
             },
             "completionTokenCostPer1M": 15,
-            "currency": "usd",
-            "isDefault": true,
-            "name": "command-r-plus",
-            "promptTokenCostPer1M": 3,
-            "provider": "cohere",
-            "type": "text"
-          }
-        ],
-        "name": "cohere"
-      },
-      {
-        "capabilities": {
-          "serviceTiers": [],
-          "thinking": false,
-          "thinkingLevels": []
-        },
-        "defaultModel": "reka-core",
-        "displayName": "Reka",
-        "isDynamic": false,
-        "models": [
-          {
-            "capabilities": {
-              "audioInput": false,
-              "audioOutput": false,
-              "imageOutput": false,
-              "serviceTiers": [],
-              "showThoughts": false,
-              "structuredOutputs": false,
-              "temperature": true,
-              "thinkingBudget": false,
-              "thinkingLevels": [],
-              "topP": true
-            },
-            "completionTokenCostPer1M": 1,
-            "currency": "usd",
+            "currency": "USD",
             "isDefault": false,
-            "name": "reka-edge",
-            "promptTokenCostPer1M": 0.4,
-            "provider": "reka",
+            "name": "grok-3",
+            "promptTokenCostPer1M": 3,
+            "provider": "grok-chat",
             "type": "text"
           },
           {
@@ -7483,7 +10130,7 @@
               "audioInput": false,
               "audioOutput": false,
               "imageOutput": false,
-              "serviceTiers": [],
+              "serviceTiers": ["standard", "priority"],
               "showThoughts": false,
               "structuredOutputs": false,
               "temperature": true,
@@ -7491,12 +10138,12 @@
               "thinkingLevels": [],
               "topP": true
             },
-            "completionTokenCostPer1M": 2,
-            "currency": "usd",
+            "completionTokenCostPer1M": 25,
+            "currency": "USD",
             "isDefault": false,
-            "name": "reka-flash",
-            "promptTokenCostPer1M": 0.8,
-            "provider": "reka",
+            "name": "grok-3-fast",
+            "promptTokenCostPer1M": 5,
+            "provider": "grok-chat",
             "type": "text"
           },
           {
@@ -7504,24 +10151,26 @@
               "audioInput": false,
               "audioOutput": false,
               "imageOutput": false,
-              "serviceTiers": [],
+              "serviceTiers": ["standard", "priority"],
               "showThoughts": false,
-              "structuredOutputs": false,
+              "structuredOutputs": true,
               "temperature": true,
-              "thinkingBudget": false,
-              "thinkingLevels": [],
+              "thinkingBudget": true,
+              "thinkingLevels": ["minimal", "low", "medium", "high", "highest"],
               "topP": true
             },
-            "completionTokenCostPer1M": 15,
-            "currency": "usd",
-            "isDefault": true,
-            "name": "reka-core",
-            "promptTokenCostPer1M": 3,
-            "provider": "reka",
+            "currency": "USD",
+            "isDefault": false,
+            "name": "grok-4.6",
+            "provider": "grok-chat",
+            "supported": {
+              "structuredOutputs": true,
+              "thinkingBudget": true
+            },
             "type": "text"
           }
         ],
-        "name": "reka"
+        "name": "grok-chat"
       },
       {
         "capabilities": {
@@ -7541,6 +10190,7 @@
         "isDynamic": false,
         "models": [
           {
+            "aliases": ["deepseek-v4-flash-vision-exp"],
             "cacheReadTokenCostPer1M": 0.006,
             "capabilities": {
               "audioInput": false,
@@ -7689,6 +10339,7 @@
         "isDynamic": false,
         "models": [
           {
+            "aliases": ["deepseek-v4-flash-vision-exp"],
             "cacheReadTokenCostPer1M": 0.006,
             "capabilities": {
               "audioInput": false,
@@ -7821,6 +10472,531 @@
       },
       {
         "capabilities": {
+          "serviceTiers": ["standard"],
+          "thinking": true,
+          "thinkingLevels": ["minimal", "low", "medium", "high", "highest"]
+        },
+        "defaultModel": "grok-4.7",
+        "displayName": "xAI Grok Responses",
+        "isDynamic": true,
+        "models": [
+          {
+            "aliases": ["grok-4.3-latest", "grok-latest"],
+            "cacheReadTokenCostPer1M": 0.2,
+            "capabilities": {
+              "audioInput": false,
+              "audioOutput": false,
+              "imageOutput": false,
+              "serviceTiers": ["standard"],
+              "showThoughts": false,
+              "structuredOutputs": true,
+              "temperature": true,
+              "thinkingBudget": true,
+              "thinkingLevels": [
+                "none",
+                "minimal",
+                "low",
+                "medium",
+                "high",
+                "highest"
+              ],
+              "topP": true
+            },
+            "completionTokenCostPer1M": 2.5,
+            "contextWindow": 1000000,
+            "currency": "USD",
+            "isDefault": false,
+            "name": "grok-4.3",
+            "promptTokenCostPer1M": 1.25,
+            "provider": "grok-responses",
+            "supported": {
+              "structuredOutputs": true,
+              "thinkingBudget": true
+            },
+            "type": "text"
+          },
+          {
+            "aliases": ["grok-4.5-latest", "grok-build-latest"],
+            "cacheReadTokenCostPer1M": 0.3,
+            "capabilities": {
+              "audioInput": false,
+              "audioOutput": false,
+              "imageOutput": false,
+              "serviceTiers": ["standard"],
+              "showThoughts": false,
+              "structuredOutputs": true,
+              "temperature": true,
+              "thinkingBudget": true,
+              "thinkingLevels": ["minimal", "low", "medium", "high", "highest"],
+              "topP": true
+            },
+            "completionTokenCostPer1M": 6,
+            "contextWindow": 500000,
+            "currency": "USD",
+            "isDefault": false,
+            "name": "grok-4.5",
+            "promptTokenCostPer1M": 2,
+            "provider": "grok-responses",
+            "supported": {
+              "structuredOutputs": true,
+              "thinkingBudget": true
+            },
+            "type": "text"
+          },
+          {
+            "aliases": ["grok-4.7-latest"],
+            "cacheReadTokenCostPer1M": 0.5,
+            "capabilities": {
+              "audioInput": false,
+              "audioOutput": false,
+              "imageInput": true,
+              "imageOutput": false,
+              "pdfInput": false,
+              "serviceTiers": ["standard"],
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "temperature": true,
+              "textInput": true,
+              "textOutput": true,
+              "thinkingBudget": true,
+              "thinkingLevels": ["minimal", "low", "medium", "high", "highest"],
+              "topP": true,
+              "videoInput": false
+            },
+            "completionTokenCostPer1M": 6,
+            "contextWindow": 500000,
+            "currency": "USD",
+            "isDefault": true,
+            "longContextCacheReadTokenCostPer1M": 1,
+            "longContextCompletionTokenCostPer1M": 12,
+            "longContextPromptTokenCostPer1M": 4,
+            "longContextThreshold": 200000,
+            "modalities": {
+              "input": ["text", "image"],
+              "output": ["text"]
+            },
+            "name": "grok-4.7",
+            "promptTokenCostPer1M": 2,
+            "provider": "grok-responses",
+            "supported": {
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "thinkingBudget": true
+            },
+            "type": "text"
+          },
+          {
+            "capabilities": {
+              "audioInput": false,
+              "audioOutput": false,
+              "imageOutput": false,
+              "serviceTiers": ["standard"],
+              "showThoughts": false,
+              "structuredOutputs": true,
+              "temperature": true,
+              "thinkingBudget": true,
+              "thinkingLevels": ["minimal", "low", "medium", "high", "highest"],
+              "topP": true
+            },
+            "currency": "USD",
+            "isDefault": false,
+            "name": "grok-4.6",
+            "provider": "grok-responses",
+            "supported": {
+              "structuredOutputs": true,
+              "thinkingBudget": true
+            },
+            "type": "text"
+          }
+        ],
+        "name": "grok-responses"
+      },
+      {
+        "capabilities": {
+          "serviceTiers": ["standard", "flex", "priority"],
+          "thinking": false,
+          "thinkingLevels": []
+        },
+        "displayName": "Amazon Bedrock",
+        "isDynamic": true,
+        "models": [
+          {
+            "cacheReadTokenCostPer1M": 0.03,
+            "cacheWriteTokenCostPer1M": 1.25,
+            "capabilities": {
+              "audioInput": false,
+              "audioOutput": false,
+              "imageInput": false,
+              "imageOutput": false,
+              "pdfInput": false,
+              "serviceTiers": ["standard", "flex"],
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "temperature": true,
+              "textInput": true,
+              "textOutput": true,
+              "thinkingBudget": false,
+              "thinkingLevels": [],
+              "topP": true,
+              "videoInput": false
+            },
+            "completionTokenCostPer1M": 3,
+            "contextWindow": 1000000,
+            "currency": "USD",
+            "isDefault": false,
+            "maxTokens": 131072,
+            "modalities": {
+              "input": ["text"],
+              "output": ["text"]
+            },
+            "name": "global.amazon.ergo-1.0",
+            "promptTokenCostPer1M": 1,
+            "provider": "amazon-bedrock",
+            "supported": {
+              "serviceTiers": ["standard", "flex"],
+              "showThoughts": true,
+              "structuredOutputs": true
+            },
+            "type": "text"
+          },
+          {
+            "cacheReadTokenCostPer1M": 0.033,
+            "cacheWriteTokenCostPer1M": 1.375,
+            "capabilities": {
+              "audioInput": false,
+              "audioOutput": false,
+              "imageInput": false,
+              "imageOutput": false,
+              "pdfInput": false,
+              "serviceTiers": ["standard", "flex"],
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "temperature": true,
+              "textInput": true,
+              "textOutput": true,
+              "thinkingBudget": false,
+              "thinkingLevels": [],
+              "topP": true,
+              "videoInput": false
+            },
+            "completionTokenCostPer1M": 3.3,
+            "contextWindow": 1000000,
+            "currency": "USD",
+            "isDefault": false,
+            "maxTokens": 131072,
+            "modalities": {
+              "input": ["text"],
+              "output": ["text"]
+            },
+            "name": "us.amazon.ergo-1.0",
+            "promptTokenCostPer1M": 1.1,
+            "provider": "amazon-bedrock",
+            "supported": {
+              "serviceTiers": ["standard", "flex"],
+              "showThoughts": true,
+              "structuredOutputs": true
+            },
+            "type": "text"
+          },
+          {
+            "cacheReadTokenCostPer1M": 0.5,
+            "capabilities": {
+              "audioInput": false,
+              "audioOutput": false,
+              "imageInput": true,
+              "imageOutput": false,
+              "pdfInput": false,
+              "serviceTiers": ["standard", "flex", "priority"],
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "temperature": true,
+              "textInput": true,
+              "textOutput": true,
+              "thinkingBudget": true,
+              "thinkingLevels": ["minimal", "low", "medium", "high", "highest"],
+              "topP": true,
+              "videoInput": false
+            },
+            "completionTokenCostPer1M": 6,
+            "contextWindow": 524288,
+            "currency": "USD",
+            "isDefault": false,
+            "maxTokens": 524288,
+            "modalities": {
+              "input": ["text", "image"],
+              "output": ["text"]
+            },
+            "name": "global.xai.grok-4.7",
+            "promptTokenCostPer1M": 2,
+            "provider": "amazon-bedrock",
+            "serviceTierPricing": {
+              "flex": {
+                "cacheReadTokenCostPer1M": 0.25,
+                "completionTokenCostPer1M": 3,
+                "promptTokenCostPer1M": 1
+              },
+              "priority": {
+                "cacheReadTokenCostPer1M": 0.875,
+                "completionTokenCostPer1M": 10.5,
+                "promptTokenCostPer1M": 3.5
+              }
+            },
+            "supported": {
+              "serviceTiers": ["standard", "flex", "priority"],
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "thinkingBudget": true
+            },
+            "type": "text"
+          },
+          {
+            "cacheReadTokenCostPer1M": 0.55,
+            "capabilities": {
+              "audioInput": false,
+              "audioOutput": false,
+              "imageInput": true,
+              "imageOutput": false,
+              "pdfInput": false,
+              "serviceTiers": ["standard", "flex", "priority"],
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "temperature": true,
+              "textInput": true,
+              "textOutput": true,
+              "thinkingBudget": true,
+              "thinkingLevels": ["minimal", "low", "medium", "high", "highest"],
+              "topP": true,
+              "videoInput": false
+            },
+            "completionTokenCostPer1M": 6.6,
+            "contextWindow": 524288,
+            "currency": "USD",
+            "isDefault": false,
+            "maxTokens": 524288,
+            "modalities": {
+              "input": ["text", "image"],
+              "output": ["text"]
+            },
+            "name": "us.xai.grok-4.7",
+            "promptTokenCostPer1M": 2.2,
+            "provider": "amazon-bedrock",
+            "serviceTierPricing": {
+              "flex": {
+                "cacheReadTokenCostPer1M": 0.275,
+                "completionTokenCostPer1M": 3.3,
+                "promptTokenCostPer1M": 1.1
+              },
+              "priority": {
+                "cacheReadTokenCostPer1M": 0.9625,
+                "completionTokenCostPer1M": 11.55,
+                "promptTokenCostPer1M": 3.85
+              }
+            },
+            "supported": {
+              "serviceTiers": ["standard", "flex", "priority"],
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "thinkingBudget": true
+            },
+            "type": "text"
+          }
+        ],
+        "name": "amazon-bedrock"
+      },
+      {
+        "capabilities": {
+          "serviceTiers": [],
+          "thinking": false,
+          "thinkingLevels": []
+        },
+        "displayName": "Amazon Bedrock Responses",
+        "isDynamic": true,
+        "models": [
+          {
+            "cacheReadTokenCostPer1M": 0.03,
+            "cacheWriteTokenCostPer1M": 1.25,
+            "capabilities": {
+              "audioInput": false,
+              "audioOutput": false,
+              "imageInput": false,
+              "imageOutput": false,
+              "pdfInput": false,
+              "serviceTiers": ["standard", "flex"],
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "temperature": true,
+              "textInput": true,
+              "textOutput": true,
+              "thinkingBudget": false,
+              "thinkingLevels": [],
+              "topP": true,
+              "videoInput": false
+            },
+            "completionTokenCostPer1M": 3,
+            "contextWindow": 1000000,
+            "currency": "USD",
+            "isDefault": false,
+            "maxTokens": 131072,
+            "modalities": {
+              "input": ["text"],
+              "output": ["text"]
+            },
+            "name": "global.amazon.ergo-1.0",
+            "promptTokenCostPer1M": 1,
+            "provider": "amazon-bedrock-responses",
+            "supported": {
+              "serviceTiers": ["standard", "flex"],
+              "showThoughts": true,
+              "structuredOutputs": true
+            },
+            "type": "text"
+          },
+          {
+            "cacheReadTokenCostPer1M": 0.033,
+            "cacheWriteTokenCostPer1M": 1.375,
+            "capabilities": {
+              "audioInput": false,
+              "audioOutput": false,
+              "imageInput": false,
+              "imageOutput": false,
+              "pdfInput": false,
+              "serviceTiers": ["standard", "flex"],
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "temperature": true,
+              "textInput": true,
+              "textOutput": true,
+              "thinkingBudget": false,
+              "thinkingLevels": [],
+              "topP": true,
+              "videoInput": false
+            },
+            "completionTokenCostPer1M": 3.3,
+            "contextWindow": 1000000,
+            "currency": "USD",
+            "isDefault": false,
+            "maxTokens": 131072,
+            "modalities": {
+              "input": ["text"],
+              "output": ["text"]
+            },
+            "name": "us.amazon.ergo-1.0",
+            "promptTokenCostPer1M": 1.1,
+            "provider": "amazon-bedrock-responses",
+            "supported": {
+              "serviceTiers": ["standard", "flex"],
+              "showThoughts": true,
+              "structuredOutputs": true
+            },
+            "type": "text"
+          },
+          {
+            "cacheReadTokenCostPer1M": 0.5,
+            "capabilities": {
+              "audioInput": false,
+              "audioOutput": false,
+              "imageInput": true,
+              "imageOutput": false,
+              "pdfInput": false,
+              "serviceTiers": ["standard", "flex", "priority"],
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "temperature": true,
+              "textInput": true,
+              "textOutput": true,
+              "thinkingBudget": true,
+              "thinkingLevels": ["minimal", "low", "medium", "high", "highest"],
+              "topP": true,
+              "videoInput": false
+            },
+            "completionTokenCostPer1M": 6,
+            "contextWindow": 524288,
+            "currency": "USD",
+            "isDefault": false,
+            "maxTokens": 524288,
+            "modalities": {
+              "input": ["text", "image"],
+              "output": ["text"]
+            },
+            "name": "global.xai.grok-4.7",
+            "promptTokenCostPer1M": 2,
+            "provider": "amazon-bedrock-responses",
+            "serviceTierPricing": {
+              "flex": {
+                "cacheReadTokenCostPer1M": 0.25,
+                "completionTokenCostPer1M": 3,
+                "promptTokenCostPer1M": 1
+              },
+              "priority": {
+                "cacheReadTokenCostPer1M": 0.875,
+                "completionTokenCostPer1M": 10.5,
+                "promptTokenCostPer1M": 3.5
+              }
+            },
+            "supported": {
+              "serviceTiers": ["standard", "flex", "priority"],
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "thinkingBudget": true
+            },
+            "type": "text"
+          },
+          {
+            "cacheReadTokenCostPer1M": 0.55,
+            "capabilities": {
+              "audioInput": false,
+              "audioOutput": false,
+              "imageInput": true,
+              "imageOutput": false,
+              "pdfInput": false,
+              "serviceTiers": ["standard", "flex", "priority"],
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "temperature": true,
+              "textInput": true,
+              "textOutput": true,
+              "thinkingBudget": true,
+              "thinkingLevels": ["minimal", "low", "medium", "high", "highest"],
+              "topP": true,
+              "videoInput": false
+            },
+            "completionTokenCostPer1M": 6.6,
+            "contextWindow": 524288,
+            "currency": "USD",
+            "isDefault": false,
+            "maxTokens": 524288,
+            "modalities": {
+              "input": ["text", "image"],
+              "output": ["text"]
+            },
+            "name": "us.xai.grok-4.7",
+            "promptTokenCostPer1M": 2.2,
+            "provider": "amazon-bedrock-responses",
+            "serviceTierPricing": {
+              "flex": {
+                "cacheReadTokenCostPer1M": 0.275,
+                "completionTokenCostPer1M": 3.3,
+                "promptTokenCostPer1M": 1.1
+              },
+              "priority": {
+                "cacheReadTokenCostPer1M": 0.9625,
+                "completionTokenCostPer1M": 11.55,
+                "promptTokenCostPer1M": 3.85
+              }
+            },
+            "supported": {
+              "serviceTiers": ["standard", "flex", "priority"],
+              "showThoughts": true,
+              "structuredOutputs": true,
+              "thinkingBudget": true
+            },
+            "type": "text"
+          }
+        ],
+        "name": "amazon-bedrock-responses"
+      },
+      {
+        "capabilities": {
           "serviceTiers": [],
           "thinking": false,
           "thinkingLevels": []
@@ -7847,681 +11023,6 @@
         "isDynamic": true,
         "models": [],
         "name": "azure-openai"
-      },
-      {
-        "capabilities": {
-          "serviceTiers": [],
-          "thinking": true,
-          "thinkingLevels": ["minimal", "low", "medium", "high", "highest"]
-        },
-        "defaultModel": "muse-spark-1.3",
-        "displayName": "Meta Model API",
-        "isDynamic": false,
-        "models": [
-          {
-            "audio": {
-              "input": true,
-              "output": false
-            },
-            "capabilities": {
-              "audioInput": true,
-              "audioOutput": false,
-              "imageInput": true,
-              "imageOutput": false,
-              "pdfInput": true,
-              "serviceTiers": [],
-              "showThoughts": true,
-              "structuredOutputs": true,
-              "temperature": true,
-              "textInput": true,
-              "textOutput": true,
-              "thinkingBudget": true,
-              "thinkingLevels": ["minimal", "low", "medium", "high", "highest"],
-              "topP": true,
-              "videoInput": true
-            },
-            "contextWindow": 1048576,
-            "dataUse": {
-              "providerTraining": "not-used"
-            },
-            "isDefault": true,
-            "modalities": {
-              "input": ["text", "image", "audio", "video", "pdf"],
-              "output": ["text"]
-            },
-            "name": "muse-spark-1.3",
-            "provider": "meta",
-            "supported": {
-              "operations": ["chat"],
-              "showThoughts": true,
-              "structuredOutputModes": ["native", "function", "json_object"],
-              "structuredOutputs": true,
-              "thinkingBudget": true
-            },
-            "type": "text"
-          },
-          {
-            "audio": {
-              "input": true,
-              "output": false
-            },
-            "capabilities": {
-              "audioInput": true,
-              "audioOutput": false,
-              "imageInput": true,
-              "imageOutput": false,
-              "pdfInput": true,
-              "serviceTiers": [],
-              "showThoughts": true,
-              "structuredOutputs": true,
-              "temperature": true,
-              "textInput": true,
-              "textOutput": true,
-              "thinkingBudget": true,
-              "thinkingLevels": ["minimal", "low", "medium", "high", "highest"],
-              "topP": true,
-              "videoInput": true
-            },
-            "contextWindow": 1048576,
-            "dataUse": {
-              "appliesTo": ["prompt", "completion"],
-              "providerTraining": "allowed"
-            },
-            "isDefault": false,
-            "modalities": {
-              "input": ["text", "image", "audio", "video", "pdf"],
-              "output": ["text"]
-            },
-            "name": "muse-spark-1.3-contributor",
-            "provider": "meta",
-            "supported": {
-              "operations": ["chat"],
-              "showThoughts": true,
-              "structuredOutputModes": ["native", "function", "json_object"],
-              "structuredOutputs": true,
-              "thinkingBudget": true
-            },
-            "type": "text"
-          },
-          {
-            "audio": {
-              "input": true,
-              "output": false
-            },
-            "capabilities": {
-              "audioInput": true,
-              "audioOutput": false,
-              "imageInput": true,
-              "imageOutput": false,
-              "pdfInput": true,
-              "serviceTiers": [],
-              "showThoughts": true,
-              "structuredOutputs": true,
-              "temperature": true,
-              "textInput": true,
-              "textOutput": true,
-              "thinkingBudget": true,
-              "thinkingLevels": ["minimal", "low", "medium", "high", "highest"],
-              "topP": true,
-              "videoInput": true
-            },
-            "contextWindow": 1048576,
-            "dataUse": {
-              "providerTraining": "not-used"
-            },
-            "isDefault": false,
-            "modalities": {
-              "input": ["text", "image", "audio", "video", "pdf"],
-              "output": ["text"]
-            },
-            "name": "muse-spark-1.2",
-            "provider": "meta",
-            "supported": {
-              "operations": ["chat"],
-              "showThoughts": true,
-              "structuredOutputModes": ["native", "function", "json_object"],
-              "structuredOutputs": true,
-              "thinkingBudget": true
-            },
-            "type": "text"
-          },
-          {
-            "audio": {
-              "input": true,
-              "output": false
-            },
-            "capabilities": {
-              "audioInput": true,
-              "audioOutput": false,
-              "imageInput": true,
-              "imageOutput": false,
-              "pdfInput": true,
-              "serviceTiers": [],
-              "showThoughts": true,
-              "structuredOutputs": true,
-              "temperature": true,
-              "textInput": true,
-              "textOutput": true,
-              "thinkingBudget": true,
-              "thinkingLevels": ["minimal", "low", "medium", "high", "highest"],
-              "topP": true,
-              "videoInput": true
-            },
-            "contextWindow": 1048576,
-            "dataUse": {
-              "appliesTo": ["prompt", "completion"],
-              "providerTraining": "allowed"
-            },
-            "isDefault": false,
-            "modalities": {
-              "input": ["text", "image", "audio", "video", "pdf"],
-              "output": ["text"]
-            },
-            "name": "muse-spark-1.2-contributor",
-            "provider": "meta",
-            "supported": {
-              "operations": ["chat"],
-              "showThoughts": true,
-              "structuredOutputModes": ["native", "function", "json_object"],
-              "structuredOutputs": true,
-              "thinkingBudget": true
-            },
-            "type": "text"
-          },
-          {
-            "audio": {
-              "input": true,
-              "output": false
-            },
-            "capabilities": {
-              "audioInput": true,
-              "audioOutput": false,
-              "imageInput": true,
-              "imageOutput": false,
-              "pdfInput": true,
-              "serviceTiers": [],
-              "showThoughts": true,
-              "structuredOutputs": true,
-              "temperature": true,
-              "textInput": true,
-              "textOutput": true,
-              "thinkingBudget": true,
-              "thinkingLevels": ["minimal", "low", "medium", "high", "highest"],
-              "topP": true,
-              "videoInput": true
-            },
-            "contextWindow": 1048576,
-            "dataUse": {
-              "providerTraining": "not-used"
-            },
-            "isDefault": false,
-            "modalities": {
-              "input": ["text", "image", "audio", "video", "pdf"],
-              "output": ["text"]
-            },
-            "name": "muse-spark-1.1",
-            "provider": "meta",
-            "supported": {
-              "operations": ["chat"],
-              "showThoughts": true,
-              "structuredOutputModes": ["native", "function", "json_object"],
-              "structuredOutputs": true,
-              "thinkingBudget": true
-            },
-            "type": "text"
-          }
-        ],
-        "name": "meta"
-      },
-      {
-        "capabilities": {
-          "serviceTiers": [],
-          "thinking": true,
-          "thinkingLevels": ["minimal", "low", "medium", "high", "highest"]
-        },
-        "defaultModel": "muse-spark-1.3",
-        "displayName": "Meta Model API Chat Completions",
-        "isDynamic": false,
-        "models": [
-          {
-            "audio": {
-              "input": true,
-              "output": false
-            },
-            "capabilities": {
-              "audioInput": true,
-              "audioOutput": false,
-              "imageInput": true,
-              "imageOutput": false,
-              "pdfInput": true,
-              "serviceTiers": [],
-              "showThoughts": true,
-              "structuredOutputs": true,
-              "temperature": true,
-              "textInput": true,
-              "textOutput": true,
-              "thinkingBudget": true,
-              "thinkingLevels": ["minimal", "low", "medium", "high", "highest"],
-              "topP": true,
-              "videoInput": true
-            },
-            "contextWindow": 1048576,
-            "dataUse": {
-              "providerTraining": "not-used"
-            },
-            "isDefault": true,
-            "modalities": {
-              "input": ["text", "image", "audio", "video", "pdf"],
-              "output": ["text"]
-            },
-            "name": "muse-spark-1.3",
-            "provider": "meta-chat",
-            "supported": {
-              "operations": ["chat"],
-              "showThoughts": true,
-              "structuredOutputModes": ["native", "function", "json_object"],
-              "structuredOutputs": true,
-              "thinkingBudget": true
-            },
-            "type": "text"
-          },
-          {
-            "audio": {
-              "input": true,
-              "output": false
-            },
-            "capabilities": {
-              "audioInput": true,
-              "audioOutput": false,
-              "imageInput": true,
-              "imageOutput": false,
-              "pdfInput": true,
-              "serviceTiers": [],
-              "showThoughts": true,
-              "structuredOutputs": true,
-              "temperature": true,
-              "textInput": true,
-              "textOutput": true,
-              "thinkingBudget": true,
-              "thinkingLevels": ["minimal", "low", "medium", "high", "highest"],
-              "topP": true,
-              "videoInput": true
-            },
-            "contextWindow": 1048576,
-            "dataUse": {
-              "appliesTo": ["prompt", "completion"],
-              "providerTraining": "allowed"
-            },
-            "isDefault": false,
-            "modalities": {
-              "input": ["text", "image", "audio", "video", "pdf"],
-              "output": ["text"]
-            },
-            "name": "muse-spark-1.3-contributor",
-            "provider": "meta-chat",
-            "supported": {
-              "operations": ["chat"],
-              "showThoughts": true,
-              "structuredOutputModes": ["native", "function", "json_object"],
-              "structuredOutputs": true,
-              "thinkingBudget": true
-            },
-            "type": "text"
-          },
-          {
-            "audio": {
-              "input": true,
-              "output": false
-            },
-            "capabilities": {
-              "audioInput": true,
-              "audioOutput": false,
-              "imageInput": true,
-              "imageOutput": false,
-              "pdfInput": true,
-              "serviceTiers": [],
-              "showThoughts": true,
-              "structuredOutputs": true,
-              "temperature": true,
-              "textInput": true,
-              "textOutput": true,
-              "thinkingBudget": true,
-              "thinkingLevels": ["minimal", "low", "medium", "high", "highest"],
-              "topP": true,
-              "videoInput": true
-            },
-            "contextWindow": 1048576,
-            "dataUse": {
-              "providerTraining": "not-used"
-            },
-            "isDefault": false,
-            "modalities": {
-              "input": ["text", "image", "audio", "video", "pdf"],
-              "output": ["text"]
-            },
-            "name": "muse-spark-1.2",
-            "provider": "meta-chat",
-            "supported": {
-              "operations": ["chat"],
-              "showThoughts": true,
-              "structuredOutputModes": ["native", "function", "json_object"],
-              "structuredOutputs": true,
-              "thinkingBudget": true
-            },
-            "type": "text"
-          },
-          {
-            "audio": {
-              "input": true,
-              "output": false
-            },
-            "capabilities": {
-              "audioInput": true,
-              "audioOutput": false,
-              "imageInput": true,
-              "imageOutput": false,
-              "pdfInput": true,
-              "serviceTiers": [],
-              "showThoughts": true,
-              "structuredOutputs": true,
-              "temperature": true,
-              "textInput": true,
-              "textOutput": true,
-              "thinkingBudget": true,
-              "thinkingLevels": ["minimal", "low", "medium", "high", "highest"],
-              "topP": true,
-              "videoInput": true
-            },
-            "contextWindow": 1048576,
-            "dataUse": {
-              "appliesTo": ["prompt", "completion"],
-              "providerTraining": "allowed"
-            },
-            "isDefault": false,
-            "modalities": {
-              "input": ["text", "image", "audio", "video", "pdf"],
-              "output": ["text"]
-            },
-            "name": "muse-spark-1.2-contributor",
-            "provider": "meta-chat",
-            "supported": {
-              "operations": ["chat"],
-              "showThoughts": true,
-              "structuredOutputModes": ["native", "function", "json_object"],
-              "structuredOutputs": true,
-              "thinkingBudget": true
-            },
-            "type": "text"
-          },
-          {
-            "audio": {
-              "input": true,
-              "output": false
-            },
-            "capabilities": {
-              "audioInput": true,
-              "audioOutput": false,
-              "imageInput": true,
-              "imageOutput": false,
-              "pdfInput": true,
-              "serviceTiers": [],
-              "showThoughts": true,
-              "structuredOutputs": true,
-              "temperature": true,
-              "textInput": true,
-              "textOutput": true,
-              "thinkingBudget": true,
-              "thinkingLevels": ["minimal", "low", "medium", "high", "highest"],
-              "topP": true,
-              "videoInput": true
-            },
-            "contextWindow": 1048576,
-            "dataUse": {
-              "providerTraining": "not-used"
-            },
-            "isDefault": false,
-            "modalities": {
-              "input": ["text", "image", "audio", "video", "pdf"],
-              "output": ["text"]
-            },
-            "name": "muse-spark-1.1",
-            "provider": "meta-chat",
-            "supported": {
-              "operations": ["chat"],
-              "showThoughts": true,
-              "structuredOutputModes": ["native", "function", "json_object"],
-              "structuredOutputs": true,
-              "thinkingBudget": true
-            },
-            "type": "text"
-          }
-        ],
-        "name": "meta-chat"
-      },
-      {
-        "capabilities": {
-          "serviceTiers": [],
-          "thinking": true,
-          "thinkingLevels": ["minimal", "low", "medium", "high", "highest"]
-        },
-        "defaultModel": "muse-spark-1.3",
-        "displayName": "Meta Model API Messages",
-        "isDynamic": false,
-        "models": [
-          {
-            "audio": {
-              "input": true,
-              "output": false
-            },
-            "capabilities": {
-              "audioInput": true,
-              "audioOutput": false,
-              "imageInput": true,
-              "imageOutput": false,
-              "pdfInput": true,
-              "serviceTiers": [],
-              "showThoughts": true,
-              "structuredOutputs": true,
-              "temperature": true,
-              "textInput": true,
-              "textOutput": true,
-              "thinkingBudget": true,
-              "thinkingLevels": ["minimal", "low", "medium", "high", "highest"],
-              "topP": true,
-              "videoInput": true
-            },
-            "contextWindow": 1048576,
-            "dataUse": {
-              "providerTraining": "not-used"
-            },
-            "isDefault": true,
-            "modalities": {
-              "input": ["text", "image", "audio", "video", "pdf"],
-              "output": ["text"]
-            },
-            "name": "muse-spark-1.3",
-            "provider": "meta-messages",
-            "supported": {
-              "operations": ["chat"],
-              "showThoughts": true,
-              "structuredOutputModes": ["native", "function"],
-              "structuredOutputs": true,
-              "thinkingBudget": true
-            },
-            "type": "text"
-          },
-          {
-            "audio": {
-              "input": true,
-              "output": false
-            },
-            "capabilities": {
-              "audioInput": true,
-              "audioOutput": false,
-              "imageInput": true,
-              "imageOutput": false,
-              "pdfInput": true,
-              "serviceTiers": [],
-              "showThoughts": true,
-              "structuredOutputs": true,
-              "temperature": true,
-              "textInput": true,
-              "textOutput": true,
-              "thinkingBudget": true,
-              "thinkingLevels": ["minimal", "low", "medium", "high", "highest"],
-              "topP": true,
-              "videoInput": true
-            },
-            "contextWindow": 1048576,
-            "dataUse": {
-              "appliesTo": ["prompt", "completion"],
-              "providerTraining": "allowed"
-            },
-            "isDefault": false,
-            "modalities": {
-              "input": ["text", "image", "audio", "video", "pdf"],
-              "output": ["text"]
-            },
-            "name": "muse-spark-1.3-contributor",
-            "provider": "meta-messages",
-            "supported": {
-              "operations": ["chat"],
-              "showThoughts": true,
-              "structuredOutputModes": ["native", "function"],
-              "structuredOutputs": true,
-              "thinkingBudget": true
-            },
-            "type": "text"
-          },
-          {
-            "audio": {
-              "input": true,
-              "output": false
-            },
-            "capabilities": {
-              "audioInput": true,
-              "audioOutput": false,
-              "imageInput": true,
-              "imageOutput": false,
-              "pdfInput": true,
-              "serviceTiers": [],
-              "showThoughts": true,
-              "structuredOutputs": true,
-              "temperature": true,
-              "textInput": true,
-              "textOutput": true,
-              "thinkingBudget": true,
-              "thinkingLevels": ["minimal", "low", "medium", "high", "highest"],
-              "topP": true,
-              "videoInput": true
-            },
-            "contextWindow": 1048576,
-            "dataUse": {
-              "providerTraining": "not-used"
-            },
-            "isDefault": false,
-            "modalities": {
-              "input": ["text", "image", "audio", "video", "pdf"],
-              "output": ["text"]
-            },
-            "name": "muse-spark-1.2",
-            "provider": "meta-messages",
-            "supported": {
-              "operations": ["chat"],
-              "showThoughts": true,
-              "structuredOutputModes": ["native", "function"],
-              "structuredOutputs": true,
-              "thinkingBudget": true
-            },
-            "type": "text"
-          },
-          {
-            "audio": {
-              "input": true,
-              "output": false
-            },
-            "capabilities": {
-              "audioInput": true,
-              "audioOutput": false,
-              "imageInput": true,
-              "imageOutput": false,
-              "pdfInput": true,
-              "serviceTiers": [],
-              "showThoughts": true,
-              "structuredOutputs": true,
-              "temperature": true,
-              "textInput": true,
-              "textOutput": true,
-              "thinkingBudget": true,
-              "thinkingLevels": ["minimal", "low", "medium", "high", "highest"],
-              "topP": true,
-              "videoInput": true
-            },
-            "contextWindow": 1048576,
-            "dataUse": {
-              "appliesTo": ["prompt", "completion"],
-              "providerTraining": "allowed"
-            },
-            "isDefault": false,
-            "modalities": {
-              "input": ["text", "image", "audio", "video", "pdf"],
-              "output": ["text"]
-            },
-            "name": "muse-spark-1.2-contributor",
-            "provider": "meta-messages",
-            "supported": {
-              "operations": ["chat"],
-              "showThoughts": true,
-              "structuredOutputModes": ["native", "function"],
-              "structuredOutputs": true,
-              "thinkingBudget": true
-            },
-            "type": "text"
-          },
-          {
-            "audio": {
-              "input": true,
-              "output": false
-            },
-            "capabilities": {
-              "audioInput": true,
-              "audioOutput": false,
-              "imageInput": true,
-              "imageOutput": false,
-              "pdfInput": true,
-              "serviceTiers": [],
-              "showThoughts": true,
-              "structuredOutputs": true,
-              "temperature": true,
-              "textInput": true,
-              "textOutput": true,
-              "thinkingBudget": true,
-              "thinkingLevels": ["minimal", "low", "medium", "high", "highest"],
-              "topP": true,
-              "videoInput": true
-            },
-            "contextWindow": 1048576,
-            "dataUse": {
-              "providerTraining": "not-used"
-            },
-            "isDefault": false,
-            "modalities": {
-              "input": ["text", "image", "audio", "video", "pdf"],
-              "output": ["text"]
-            },
-            "name": "muse-spark-1.1",
-            "provider": "meta-messages",
-            "supported": {
-              "operations": ["chat"],
-              "showThoughts": true,
-              "structuredOutputModes": ["native", "function"],
-              "structuredOutputs": true,
-              "thinkingBudget": true
-            },
-            "type": "text"
-          }
-        ],
-        "name": "meta-messages"
       },
       {
         "capabilities": {
@@ -8577,17 +11078,6 @@
         "isDynamic": true,
         "models": [],
         "name": "huggingface-router"
-      },
-      {
-        "capabilities": {
-          "serviceTiers": ["standard", "flex", "priority"],
-          "thinking": false,
-          "thinkingLevels": []
-        },
-        "displayName": "Amazon Bedrock",
-        "isDynamic": true,
-        "models": [],
-        "name": "amazon-bedrock"
       },
       {
         "capabilities": {
@@ -8887,36 +11377,39 @@
         "name": "typesafe"
       }
     ],
-    "modelCount": 237,
+    "modelCount": 296,
     "openaiFirstModel": "gpt-5-nano",
     "openaiModelTypes": ["code", "text"],
-    "providerCount": 52,
+    "providerCount": 55,
     "providerNames": [
+      "cohere",
       "google-gemini",
       "webllm",
       "google-gemini-decisions",
       "openai-decisions",
+      "reka",
       "mistral",
       "baseten",
+      "meta",
+      "meta-chat",
+      "meta-messages",
       "openai",
       "openai-responses",
       "anthropic",
       "grok",
-      "cohere",
-      "reka",
+      "grok-chat",
       "deepseek",
       "deepseek-responses",
+      "grok-responses",
+      "amazon-bedrock",
+      "amazon-bedrock-responses",
       "openai-compatible",
       "azure-openai",
-      "meta",
-      "meta-chat",
-      "meta-messages",
       "together",
       "openrouter",
       "orcarouter",
       "fireworks",
       "huggingface-router",
-      "amazon-bedrock",
       "azure-foundry",
       "vertex-ai",
       "databricks",

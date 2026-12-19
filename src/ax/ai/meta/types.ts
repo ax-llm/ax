@@ -11,6 +11,9 @@ import type {
 } from '../types.js';
 
 export enum AxAIMetaModel {
+  MuseWonder10 = 'muse-wonder-1.0',
+  MuseEmber11 = 'muse-ember-1.1',
+  MuseEmber10 = 'muse-ember-1.0',
   MuseSpark13 = 'muse-spark-1.3',
   MuseSpark13Contributor = 'muse-spark-1.3-contributor',
   MuseSpark12 = 'muse-spark-1.2',
@@ -21,6 +24,9 @@ export enum AxAIMetaModel {
 }
 
 export type AxAIMetaSparkModel =
+  | AxAIMetaModel.MuseWonder10
+  | AxAIMetaModel.MuseEmber11
+  | AxAIMetaModel.MuseEmber10
   | AxAIMetaModel.MuseSpark13
   | AxAIMetaModel.MuseSpark13Contributor
   | AxAIMetaModel.MuseSpark12

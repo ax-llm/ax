@@ -8,6 +8,9 @@ import {
 import type { AxAIFeatures } from './base.js';
 import { axBaseAIDefaultConfig } from './base.js';
 import { axModelInfoBaseten } from './baseten/info.js';
+import { axModelInfoBedrock } from './bedrock/info.js';
+import { axModelInfoCohere } from './cohere/info.js';
+import { axModelInfoDeepSeek } from './deepseek/info.js';
 import {
   axModelInfoMeta,
   axModelInfoMetaMessages,
@@ -15,6 +18,7 @@ import {
 } from './meta/info.js';
 import { axCreateMetaRealtimeApi } from './meta/realtime.js';
 import { AxAIMetaModel, type AxAIMetaResponsesConfig } from './meta/types.js';
+import { axModelInfoMistral } from './mistral/info.js';
 import {
   type AxAIOpenAIArgs,
   AxAIOpenAIBase,
@@ -34,6 +38,7 @@ import {
   axAIProviderProfileIds,
   axAIProviderProfiles,
 } from './provider_profiles.generated.js';
+import { axModelInfoReka } from './reka/info.js';
 import {
   type AxServiceTierMap,
   axNormalizeRequestedServiceTier,
@@ -56,6 +61,25 @@ import {
   axResolveGrokRealtimeAudioConfig,
   axShouldUseGrokRealtime,
 } from './x-grok/api.js';
+
+import { axModelInfoGrok } from './x-grok/info.js';
+
+// Static model metadata augments the profile manifest with usage accounting.
+const profileModelInfo: Record<string, AxModelInfo[]> = {
+  baseten: axModelInfoBaseten,
+  'amazon-bedrock': axModelInfoBedrock,
+  'amazon-bedrock-responses': axModelInfoBedrock,
+  cohere: axModelInfoCohere,
+  deepseek: axModelInfoDeepSeek,
+  'deepseek-responses': axModelInfoDeepSeek,
+  grok: axModelInfoGrok,
+  'grok-chat': axModelInfoGrok,
+  'grok-responses': axModelInfoGrok,
+  meta: axModelInfoMeta,
+  'meta-chat': axModelInfoMetaSpark,
+  mistral: axModelInfoMistral,
+  reka: axModelInfoReka,
+};
 
 export type AxAIProfileId =
   | keyof typeof axAIProviderProfiles
@@ -449,6 +473,7 @@ export const axResolveAIProfileFeatures = (
 const reasoningAdapterFor = (
   profile: ProfileSpec
 ): AxOpenAIReasoningContentMode => {
+  if (profile.id === 'mistral') return 'mistral';
   const responseFields = profile.modelRules.flatMap(
     (rule) => rule.response?.reasoningFields ?? []
   );
@@ -1039,13 +1064,7 @@ export class AxAIOpenAIProfile<TModelKey = string> extends AxAIOpenAIBase<
       apiURL,
       config,
       options: args.options,
-      modelInfo:
-        args.modelInfo ??
-        (profile.id === 'meta-chat'
-          ? axModelInfoMetaSpark
-          : profile.id === 'baseten'
-            ? axModelInfoBaseten
-            : []),
+      modelInfo: args.modelInfo ?? profileModelInfo[profile.id] ?? [],
       models: normalizeProfileModelPresets(args.models),
       supportFor: (model) =>
         applyExactModelInfoOverride(
@@ -1244,6 +1263,11 @@ export class AxAIOpenAIResponsesProfile<
       };
     }
 
+    if (profile.id === 'grok-responses') {
+      config.store ??= false;
+      config.includeEncryptedReasoning ??= true;
+    }
+
     super({
       apiKey: apiKey || 'local-no-key',
       credentialProvider: args.credentialProvider,
@@ -1251,9 +1275,8 @@ export class AxAIOpenAIResponsesProfile<
       apiURL,
       config,
       options: args.options,
-      modelInfo:
-        args.modelInfo ?? (profile.id === 'meta' ? axModelInfoMeta : []),
-      models: args.models,
+      modelInfo: args.modelInfo ?? profileModelInfo[profile.id] ?? [],
+      models: normalizeProfileModelPresets(args.models),
       supportFor: (model) =>
         applyExactModelInfoOverride(
           applyCapabilityGates(
@@ -1300,6 +1323,7 @@ export class AxAIOpenAIResponsesProfile<
       responsesReqUpdater: (request, options) => {
         const payload = { ...request } as Record<string, unknown>;
         const model = String(request.model);
+        const modelRule = resolveModelRule(profile, model);
         if (profile.id === 'meta' && model === 'muse-image-1.0') {
           const callerFunctions = request.tools?.filter(
             (tool) => tool.type === 'function'
@@ -1379,13 +1403,35 @@ export class AxAIOpenAIResponsesProfile<
         const mappedTier = axResolveServiceTier({
           requested: payload.service_tier,
           supported: features.serviceTiers,
-          mapping: profile.request?.serviceTierMap,
+          mapping:
+            modelRule?.request?.serviceTierMap ??
+            profile.request?.serviceTierMap,
           provider: profile.id,
           model,
         });
         delete payload.service_tier;
         if (mappedTier !== undefined) payload.service_tier = mappedTier;
         applyRequestRules(payload, profile.request, options);
+        const rules = modelRule?.request;
+        if (rules) {
+          // The generic rule engine works on Chat Completions' flat effort.
+          // Responses carries the same provider effort inside `reasoning`.
+          const current = payload.reasoning as
+            | Record<string, unknown>
+            | undefined;
+          if (current?.effort !== undefined)
+            payload.reasoning_effort = current.effort;
+          applyRequestRules(payload, rules, options);
+          if (rules.effortMap || rules.defaultThinkingLevel) {
+            const next = { ...current };
+            if (payload.reasoning_effort !== undefined)
+              next.effort = payload.reasoning_effort;
+            else delete next.effort;
+            if (Object.keys(next).length) payload.reasoning = next;
+            else delete payload.reasoning;
+          }
+          delete payload.reasoning_effort;
+        }
         if (profile.request?.reasoningObjectFields && payload.reasoning) {
           const reasoning = payload.reasoning as Record<string, unknown>;
           payload.reasoning = Object.fromEntries(

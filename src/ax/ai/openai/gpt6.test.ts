@@ -38,6 +38,53 @@ const completion = (model: string) =>
   });
 
 describe('GPT-6 Sol and Luna', () => {
+  it.each(['openai', 'openai-responses'] as const)(
+    'uses Luna on Responses when %s has no configured model',
+    async (name) => {
+      const requests: { url: string; body: Record<string, unknown> }[] = [];
+      const client = ai({
+        name,
+        apiKey: 'key',
+        options: {
+          fetch: async (url, init) => {
+            requests.push({
+              url: String(url),
+              body: JSON.parse(String(init?.body)),
+            });
+            return Response.json({
+              id: 'resp_default',
+              model: 'gpt-6-luna',
+              status: 'completed',
+              output: [],
+            });
+          },
+        },
+      });
+
+      await client.chat(
+        {
+          chatPrompt: [{ role: 'user', content: 'Look up the result.' }],
+          functions: [{ name: 'lookup', description: 'Look up the result.' }],
+        },
+        { stream: false, thinkingTokenBudget: 'low' }
+      );
+
+      expect(requests).toMatchObject([
+        {
+          url: 'https://api.openai.com/v1/responses',
+          body: {
+            model: 'gpt-6-luna',
+            reasoning: { effort: 'low' },
+            tools: [{ type: 'function', name: 'lookup' }],
+          },
+        },
+      ]);
+      expect(client.getLastUsedChatModel()).toBe('gpt-6-luna');
+      expect(client.getLastUsedModelConfig()?.stream).toBe(false);
+      expect(client.getMetrics().errors.chat.total).toBe(1);
+    }
+  );
+
   it('belong to the GPT-6 family without inheriting Astra-only contracts', () => {
     for (const model of [...tiers, 'gpt-6-sol-2026-09-14']) {
       expect(axIsGPT6Family(model)).toBe(true);

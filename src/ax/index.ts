@@ -324,6 +324,7 @@ import {
   axBaseAIDefaultCreativeConfig,
 } from './ai/base.js';
 import { axModelInfoBaseten } from './ai/baseten/info.js';
+import { axModelInfoBedrock } from './ai/bedrock/info.js';
 import {
   axAnalyzeRequestRequirements,
   axGetCompatibilityReport,
@@ -520,6 +521,7 @@ import {
   axModelInfoOpenAI,
   axModelInfoOpenAIResponses,
 } from './ai/openai/info.js';
+import { axIsBedrockGPT62 } from './ai/openai/model_family.js';
 import {
   axCreateOpenAIRealtimeApi,
   axIsOpenAIRealtimeModel,
@@ -2748,6 +2750,7 @@ export {
   axGoogleGeminiLiveAudioDefaults,
   axGrade,
   axIsAudioOutputEnabled,
+  axIsBedrockGPT62,
   axIsDecisionModelField,
   axIsGeminiLiveAudioModel,
   axIsGrokVoiceModel,
@@ -2781,6 +2784,7 @@ export {
   axMergeUsageContexts,
   axModelInfoAnthropic,
   axModelInfoBaseten,
+  axModelInfoBedrock,
   axModelInfoChromeAI,
   axModelInfoCohere,
   axModelInfoDeepSeek,

@@ -1,0 +1,22 @@
+{
+  "expected_output": {
+    "functions": true,
+    "has_show_thoughts": true,
+    "has_thinking_budget": true,
+    "media": {
+      "audio": {
+        "supported": false
+      },
+      "images": {
+        "supported": true
+      }
+    },
+    "service_tiers": ["standard"],
+    "structured_outputs": true,
+    "thinking": true
+  },
+  "kind": "ai_provider_features",
+  "model": "grok-4.7",
+  "name": "grok-grok-4-7-current-features",
+  "provider": "grok"
+}

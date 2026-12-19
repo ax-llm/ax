@@ -6,14 +6,14 @@
       "type": "archive",
       "description": "Use when writing C++ code with `axllm` for using the generated Ax package, factory functions, package docs, examples, and API reference.",
       "url": "ax-cpp-llm/skill.tar.gz",
-      "digest": "sha256:45390b6fd9f156ab63e8db2dc5bedbafe0d6c0cc1b9c3e23398ec2b4d22bb342"
+      "digest": "sha256:a5a86b0887b1dc5e067ee4a1510cf6eff109f0c4c959e2f685232f18a99c029d"
     },
     {
       "name": "ax-cpp-ai",
       "type": "skill-md",
       "description": "Use when writing C++ code with `axllm` for named deployment profiles, generic provider clients, model selection, OpenAI-compatible calls, Responses, Gemini, Anthropic, routers, and balancers.",
       "url": "ax-cpp-ai/SKILL.md",
-      "digest": "sha256:486667298f570075f0a938b4384851e19db0faf017a34f6d44f020efe3cf8270"
+      "digest": "sha256:1c757b9cb3fe32143f442ead0863ede3c761bc20da7bffff19371638fb268ea4"
     },
     {
       "name": "ax-cpp-typesafe",

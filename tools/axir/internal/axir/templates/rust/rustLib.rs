@@ -2859,7 +2859,7 @@ impl OpenAICompatibleClient {
             .to_string();
         path = core_value_to_json(&provider_chat_operation_path(&[
             CoreValue::from(self.profile.as_str()), CoreValue::from(model),
-            CoreValue::from(operation), CoreValue::from(path.as_str()),
+            CoreValue::from(operation), CoreValue::from(path.as_str()), core_value_from_json(payload),
         ])?).as_str().unwrap_or("/chat/completions").to_string();
         path = path.replace("{model}", &url_component_escape(model));
         let auth = descriptor.get("auth").and_then(Value::as_str).unwrap_or("bearer");
@@ -2873,6 +2873,12 @@ impl OpenAICompatibleClient {
                     .unwrap_or("https://api.openai.com/v1")
                     .to_string()
             });
+        let base = if self.base_url_override.is_none() {
+            core_value_to_json(&provider_chat_base_url(&[
+                CoreValue::from(self.profile.as_str()), core_value_from_json(payload),
+                CoreValue::from(base.trim_end_matches('/')), core_value_from_json(&self.options),
+            ])?).as_str().unwrap_or(&base).to_string()
+        } else { base };
         let mut url = format!("{}{path}", base.trim_end_matches('/'));
         if operation == "embed" {
             let embed_url = core_value_to_json(&provider_embed_url(&[
@@ -2927,7 +2933,10 @@ impl OpenAICompatibleClient {
             return Err(AxError::new("authentication", message.as_str().unwrap_or_default().to_string()));
         }
         if let Some(provider) = self.credential_provider.as_ref() {
-            let fresh = provider.credentials(&AxCredentialRequest { profile: self.profile.clone(), operation: operation.to_string(), method: method.clone(), url: url.clone() })?;
+            let credential_context = core_value_to_json(&provider_chat_credential_context(&[
+                CoreValue::from(self.profile.as_str()), core_value_from_json(payload), CoreValue::from(operation),
+            ])?);
+            let fresh = provider.credentials(&AxCredentialRequest { profile: credential_context["profile"].as_str().unwrap_or(&self.profile).to_string(), operation: credential_context["operation"].as_str().unwrap_or(operation).to_string(), method: method.clone(), url: url.clone() })?;
             headers = core_value_to_json(&provider_merge_headers(&[core_value_from_json(&Value::Object(headers)),core_value_from_json(&json!(fresh))])?).as_object().cloned().unwrap_or_default();
         }
         let mut out = json!({"method": method, "url": url, "headers": Value::Object(headers), "stream": stream});

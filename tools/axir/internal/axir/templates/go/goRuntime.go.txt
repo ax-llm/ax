@@ -5460,9 +5460,10 @@ func (c *OpenAICompatibleClient) requestJSON(ctx context.Context, operation stri
 	var operationDescriptor Value
 	if c.Profile=="typesafe" && operation=="models" { operationDescriptor=Object("path","/v1/models","method","GET") } else {operationDescriptor=mustCore(provider_resolve_operation_descriptor(c.Profile,operation,opts))}
 	if operation == "speak" { operationDescriptor = mustCore(provider_resolve_speak_operation(c.Profile, request, opts)) }
-	path := display(mustCore(provider_chat_operation_path(c.Profile, coreGet(request, "model", ""), operation, coreGet(operationDescriptor, "path", "/chat/completions"))))
+	path := display(mustCore(provider_chat_operation_path(c.Profile, coreGet(request, "model", ""), operation, coreGet(operationDescriptor, "path", "/chat/completions"), payload)))
 	descriptor := mustCore(provider_resolve_descriptor(c.Profile, opts))
 	base := display(coreGet(opts, "base_url", coreGet(opts, "baseUrl", coreGet(descriptor, "baseUrl", "https://api.openai.com/v1"))))
+	base = display(mustCore(provider_chat_base_url(c.Profile, payload, strings.TrimRight(base, "/"), opts)))
 	headers := Object("Content-Type", "application/json")
 	defaultKey:=goOpenAIEnvKey(c.Profile)
 	apiKey := display(coreGet(opts, "api_key", coreGet(opts, "apiKey", defaultKey)))
@@ -5516,7 +5517,8 @@ func (c *OpenAICompatibleClient) requestJSON(ctx context.Context, operation stri
 		if !ok {
 			panic(AxError{Category: "authentication", Message: "credential_provider must implement AxCredentialProvider"})
 		}
-		fresh, err := provider.Credentials(ctx, AxCredentialRequest{Profile: c.Profile, Operation: operation, Method: method, URL: requestURL})
+		credentialContext := mustCore(provider_chat_credential_context(c.Profile, payload, operation))
+		fresh, err := provider.Credentials(ctx, AxCredentialRequest{Profile: display(coreGet(credentialContext, "profile", c.Profile)), Operation: display(coreGet(credentialContext, "operation", operation)), Method: method, URL: requestURL})
 		if err != nil {
 			panic(AxError{Category: "authentication", Message: err.Error()})
 		}
