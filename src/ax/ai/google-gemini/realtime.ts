@@ -213,6 +213,7 @@ type Transport = {
 };
 
 type TransportCallbacks = {
+  ready: () => void;
   message: (event: MessageEvent) => void;
   error: (error: Error) => void;
   close: () => void;
@@ -277,13 +278,36 @@ async function connectWebRTC(
     if (!webRTC.mediaStream.getAudioTracks().length) {
       peer.addTransceiver('audio', { direction: 'recvonly' });
     }
-    const channel = peer.createDataChannel('events');
-    channel.binaryType = 'arraybuffer';
-    channel.addEventListener('message', callbacks.message);
-    channel.addEventListener('error', () =>
-      callbacks.error(new Error('Gemini Live WebRTC data channel failed'))
-    );
-    channel.addEventListener('close', callbacks.close);
+    const channels = new Set<RTCDataChannel>();
+    let activeChannel: RTCDataChannel | undefined;
+    const attachChannel = (channel: RTCDataChannel) => {
+      if (channels.has(channel)) return;
+      channels.add(channel);
+      channel.binaryType = 'arraybuffer';
+      const onOpen = () => {
+        activeChannel = channel;
+        callbacks.ready();
+      };
+      channel.addEventListener('open', onOpen);
+      channel.addEventListener('message', callbacks.message);
+      channel.addEventListener('error', () =>
+        callbacks.error(new Error('Gemini Live WebRTC data channel failed'))
+      );
+      channel.addEventListener('close', () => {
+        channels.delete(channel);
+        if (activeChannel === channel) {
+          activeChannel = [...channels].find(
+            (candidate) => candidate.readyState === 'open'
+          );
+        }
+        if (!activeChannel && channels.size === 0) callbacks.close();
+      });
+      if (channel.readyState === 'open') onOpen();
+    };
+    peer.addEventListener('datachannel', (event) => {
+      if (event.channel.label === 'events') attachChannel(event.channel);
+    });
+    attachChannel(peer.createDataChannel('events'));
 
     await peer.setLocalDescription(await peer.createOffer());
     if (peer.iceGatheringState !== 'complete') {
@@ -315,7 +339,15 @@ async function connectWebRTC(
     const sdp = asString(data.answer_sdp);
     if (!sdp) throw new Error('Gemini Live WebRTC answer is missing');
     await peer.setRemoteDescription({ type: 'answer', sdp });
-    return { send: (data) => channel.send(data), close };
+    return {
+      send(data) {
+        if (!activeChannel || activeChannel.readyState !== 'open') {
+          throw new Error('Gemini Live WebRTC data channel is not open');
+        }
+        activeChannel.send(data);
+      },
+      close,
+    };
   } catch (error) {
     close();
     throw error;
@@ -478,6 +510,12 @@ export async function openGeminiRealtimeSession(
   };
 
   const callbacks: TransportCallbacks = {
+    ready() {
+      if (ended || readyToSend) return;
+      readyToSend = true;
+      setupTimeout.removeEventListener('abort', onTimeout);
+      connected();
+    },
     message(message) {
       if (ended) return;
       try {
@@ -485,9 +523,7 @@ export async function openGeminiRealtimeSession(
         if (!event) throw new Error('Invalid Gemini Live event');
         const eventType = event.event_type;
         if (eventType === 'interaction.connected') {
-          readyToSend = true;
-          setupTimeout.removeEventListener('abort', onTimeout);
-          connected();
+          callbacks.ready();
         } else if (
           eventType === 'output.audio.append' &&
           typeof event.data === 'string'
@@ -555,7 +591,8 @@ export async function openGeminiRealtimeSession(
           }
         } else if (
           eventType === 'interaction.completed' ||
-          eventType === 'interaction.cancelled'
+          eventType === 'interaction.cancelled' ||
+          eventType === 'interaction.canceled'
         ) {
           const usage = asRecord(event.usage);
           if (usage) emitUsage(usage, true);

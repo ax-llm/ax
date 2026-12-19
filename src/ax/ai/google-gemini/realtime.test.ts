@@ -51,6 +51,8 @@ class FakeSocket extends EventTarget {
 }
 
 class FakeDataChannel extends EventTarget {
+  label = 'events';
+  readyState = 'connecting';
   binaryType = 'arraybuffer';
   sent: string[] = [];
 
@@ -65,7 +67,7 @@ class FakeDataChannel extends EventTarget {
   }
 }
 
-class FakePeerConnection {
+class FakePeerConnection extends EventTarget {
   static latest: FakePeerConnection;
   readonly channel = new FakeDataChannel();
   readonly tracks: MediaStreamTrack[] = [];
@@ -76,6 +78,7 @@ class FakePeerConnection {
   closed = false;
 
   constructor() {
+    super();
     FakePeerConnection.latest = this;
   }
 
@@ -102,9 +105,10 @@ class FakePeerConnection {
     description: RTCSessionDescriptionInit
   ): Promise<void> {
     this.remoteDescription = description;
-    queueMicrotask(() =>
-      this.channel.receive({ event_type: 'interaction.connected' })
-    );
+    queueMicrotask(() => {
+      this.channel.readyState = 'open';
+      this.channel.dispatchEvent(new Event('open'));
+    });
   }
 
   close(): void {
