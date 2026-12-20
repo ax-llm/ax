@@ -1,5 +1,12 @@
 # Changelog
 
+## [25.6.15](https://github.com/ax-llm/ax/compare/25.6.14...25.6.15) (2026-12-19)
+
+### Features
+
+* **ai:** add Gemini Live 1 and Duplex 1 realtime sessions ([#1057](https://github.com/ax-llm/ax/issues/1057)) ([b2eccc0](https://github.com/ax-llm/ax/commit/b2eccc0d0fe5f53d3e9efca3712f3a58b7bca563))
+* **ai:** refresh provider models and deployment profiles ([#1058](https://github.com/ax-llm/ax/issues/1058)) ([103164c](https://github.com/ax-llm/ax/commit/103164cd92b1898037230cc46f7976faca0913a6))
+
 ## [25.6.14](https://github.com/ax-llm/ax/compare/25.6.13...25.6.14) (2026-12-16)
 
 ### Features
