@@ -1,4 +1,5 @@
 import type { AxFunctionJSONSchema } from '../ai/types.js';
+import { compilePattern } from '../util/pattern.js';
 
 export class AxFunctionError extends Error {
   constructor(
@@ -114,7 +115,7 @@ export function axValidateToolArguments(
         fail('String is too short');
       if (spec.maxLength !== undefined && [...input].length > spec.maxLength)
         fail('String is too long');
-      if (spec.pattern && !new RegExp(spec.pattern).test(input))
+      if (spec.pattern && !compilePattern(spec.pattern).test(input))
         fail('String does not match pattern');
     }
     if (typeof input === 'number') {

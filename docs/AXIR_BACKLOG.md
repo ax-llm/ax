@@ -91,6 +91,13 @@ This ledger tracks portable TypeScript behavior that should be migrated into AxI
   - TS paths: `src/ax/ai/google-gemini/api.test.ts`, `src/ax/ai/google-gemini/api.ts`, `src/ax/ai/google-gemini/info.ts`, `src/ax/ai/google-gemini/live_audio.ts`, `src/ax/ai/google-gemini/realtime.test.ts`, `src/ax/ai/google-gemini/realtime.ts`, `src/ax/ai/google-gemini/types.ts`, `src/ax/ai/wrap.ts`
   - Impact: Add the Live 1 BidiGenerateContent model and persistent Live Interactions session, including Duplex 1, media streaming, tool calls, incremental and cumulative token usage, and cumulative duration usage. Preserve the Gemini 3.8 Live default.
   - Suggested AxIR work: Add both model IDs and route Duplex exclusively to Live Interactions.; Move the wire grammar, usage and session lifecycle into Core and implement persistent WebSocket sessions in all generated languages.; Add scripted transport fixtures for audio, video, text restrictions, asynchronous tools, reconnection, terminal completion versus cancellation, silence pacing, and deduplicated token and duration usage.
+- `axir-2026-12-23-compile-schema-patterns-with-the-unicode-flag` [axgen] Compile schema patterns with the Unicode flag
+  - Status: open
+  - Source PR: #1061
+  - Source commit: `9e2a3d1abb2e2fd86e890041494b5ea0b6425893`
+  - TS paths: `src/ax/dsp/toolArguments.ts`, `src/ax/dsp/toolArguments.test.ts`, `src/ax/dsp/validators.ts`, `src/ax/dsp/validators.test.ts`
+  - Impact: The TypeScript checks of tool arguments and string fields compiled a schema pattern without the u flag, so \p{L} meant the letters p{L} and a right value such as café was refused. They now compile it with u, and as before when Unicode mode refuses the pattern. How the generated Python, Java, C++, Go, and Rust packages compile a pattern has not been checked.
+  - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
 
 ## Done
 
