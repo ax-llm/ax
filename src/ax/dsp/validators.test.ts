@@ -174,6 +174,15 @@ describe('validateStringConstraints', () => {
       );
     });
 
+    it('should match Unicode property escapes', () => {
+      const field = createField('name', { pattern: '^\\p{L}+$' });
+
+      expect(() => validateStringConstraints('café', field)).not.toThrow();
+      expect(() => validateStringConstraints('café1', field)).toThrow(
+        /must match pattern/
+      );
+    });
+
     it('should handle complex patterns', () => {
       // Password with at least one letter and one digit
       const field = createField('password', {
