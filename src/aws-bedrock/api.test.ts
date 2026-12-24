@@ -15,6 +15,7 @@ import type {
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { AxAIBedrock } from './api.js';
+import { axModelInfoBedrock } from './info.js';
 import type { BedrockTitanEmbedRequest } from './types.js';
 import { AxAIBedrockEmbedModel, AxAIBedrockModel } from './types.js';
 
@@ -314,6 +315,53 @@ describe('AxAIBedrock Converse capabilities', () => {
         structuredOutputModes: ['native', 'function'],
       });
     }
+  });
+});
+
+describe('AxAIBedrock EU inference profiles', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('gives the EU profiles the capabilities and limits of the US ones', () => {
+    for (const [eu, us] of [
+      [AxAIBedrockModel.ClaudeSonnet55EU, AxAIBedrockModel.ClaudeSonnet55],
+      [AxAIBedrockModel.ClaudeHaiku55EU, AxAIBedrockModel.ClaudeHaiku55],
+    ] as const) {
+      expect(createAI(eu).getFeatures(eu)).toEqual(
+        createAI(us).getFeatures(us)
+      );
+      const infoOf = (model: AxAIBedrockModel) =>
+        axModelInfoBedrock.find(({ name }) => name === model);
+      expect(infoOf(eu)).toEqual({ ...infoOf(us), name: eu });
+    }
+  });
+
+  it('sends the EU profile id to the configured region only', async () => {
+    const sent: { region: string; modelId?: string }[] = [];
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(BedrockRuntimeClient.prototype, 'send').mockImplementation(
+      async function (this: BedrockRuntimeClient, command) {
+        sent.push({
+          region: await this.config.region(),
+          modelId: (command.input as ConverseRequest).modelId,
+        });
+        throw new Error('region is down');
+      }
+    );
+    const ai = new AxAIBedrock({
+      region: 'eu-west-1',
+      fallbackRegions: [],
+      config: { model: AxAIBedrockModel.ClaudeHaiku55EU },
+    });
+
+    await expect(
+      ai.chat(
+        { chatPrompt: [{ role: 'user', content: 'Hi' }] },
+        { stream: false, retry: { maxRetries: 0 } }
+      )
+    ).rejects.toThrow('region is down');
+    expect(sent).toEqual([
+      { region: 'eu-west-1', modelId: 'eu.anthropic.claude-haiku-5-5' },
+    ]);
   });
 });
 
