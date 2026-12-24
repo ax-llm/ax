@@ -431,6 +431,38 @@ describe('AxAIBedrock Converse request mapping', () => {
     ]);
   });
 
+  it('sends a tool result as json only when it is an object', async () => {
+    const contentFor = async (result: string) => {
+      const [, request] = await getImpl(createAI()).createChatReq({
+        model: AxAIBedrockModel.ClaudeSonnet5,
+        chatPrompt: [
+          { role: 'user', content: 'Look it up.' },
+          {
+            role: 'assistant',
+            functionCalls: [
+              {
+                id: 'tool-1',
+                type: 'function',
+                function: { name: 'lookup', params: {} },
+              },
+            ],
+          },
+          { role: 'function', functionId: 'tool-1', result },
+        ],
+      });
+      return request.messages?.[2]?.content?.[0]?.toolResult?.content;
+    };
+
+    expect(await contentFor('{"name":"Ax"}')).toEqual([
+      { json: { name: 'Ax' } },
+    ]);
+    // Converse rejects every other JSON value in the `json` field.
+    for (const result of ['[{"name":"Ax"}]', '7', '"Ax"', 'true', 'null']) {
+      expect(await contentFor(result)).toEqual([{ text: result }]);
+    }
+    expect(await contentFor('not json')).toEqual([{ text: 'not json' }]);
+  });
+
   it('maps native structured output and GPT service tiers without tools', async () => {
     const ai = createAI(AxAIBedrockModel.GptOss120B);
     const [, request] = await getImpl(ai).createChatReq(
