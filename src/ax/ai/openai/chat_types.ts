@@ -1,17 +1,30 @@
 import type { AxModelConfig, AxServiceTier } from '../types.js';
 
+/**
+ * Model IDs accepted by the SDK. Shutdown dates refer to the hosted OpenAI API.
+ * @see https://developers.openai.com/api/docs/deprecations
+ */
 export enum AxAIOpenAIModel {
   // Non-reasoning models
+  /** @deprecated OpenAI API shutdown on 2026-10-23. */
   GPT4 = 'gpt-4',
+  /** @deprecated OpenAI API shutdown on 2027-01-14. */
   GPT41 = 'gpt-4.1',
+  /** @deprecated OpenAI API shutdown on 2027-01-14. */
   GPT41Mini = 'gpt-4.1-mini',
+  /** @deprecated OpenAI API shutdown on 2026-10-23. */
   GPT41Nano = 'gpt-4.1-nano',
+  /** @deprecated OpenAI API shutdown on 2027-01-14. */
   GPT4O = 'gpt-4o',
+  /** @deprecated OpenAI API shutdown on 2027-01-14. */
   GPT4OMini = 'gpt-4o-mini',
+  /** @deprecated OpenAI API shutdown on 2027-01-20. */
   GPTAudio = 'gpt-audio',
+  /** @deprecated OpenAI API shutdown on 2027-01-20. */
   GPTAudioMini = 'gpt-audio-mini',
   GPTAudio15 = 'gpt-audio-1.5',
   GPTRealtime15 = 'gpt-realtime-1.5',
+  /** @deprecated OpenAI API shutdown on 2027-06-01. */
   GPTRealtime2 = 'gpt-realtime-2',
   GPTRealtime21 = 'gpt-realtime-2.1',
   GPTRealtime21Mini = 'gpt-realtime-2.1-mini',
@@ -19,33 +32,53 @@ export enum AxAIOpenAIModel {
   GPTRealtimeTranslate = 'gpt-realtime-translate',
   // Speech-to-text for `transcribe()` (billed per minute of audio).
   GPTTranscribe = 'gpt-transcribe',
+  /** @deprecated OpenAI API shutdown on 2026-02-17. */
   GPT4ChatGPT4O = 'chatgpt-4o-latest',
+  /** @deprecated OpenAI API shutdown on 2026-10-23. */
   GPT4Turbo = 'gpt-4-turbo',
+  /** @deprecated OpenAI API shutdown on 2026-10-23. */
   GPT35Turbo = 'gpt-3.5-turbo',
+  /** @deprecated OpenAI API shutdown on 2026-09-28. */
   GPT35TurboInstruct = 'gpt-3.5-turbo-instruct',
+  /** @deprecated OpenAI API shutdown on 2024-01-04. */
   GPT35TextDavinci002 = 'text-davinci-002',
   GPT3TextBabbage002 = 'text-babbage-002',
+  /** @deprecated OpenAI API shutdown on 2024-01-04. */
   GPT3TextAda001 = 'text-ada-001',
   // GPT-5 models
+  /** @deprecated OpenAI API shutdown on 2026-12-11. */
   GPT5 = 'gpt-5',
+  /** @deprecated OpenAI API shutdown on 2026-12-11. */
   GPT5Nano = 'gpt-5-nano',
+  /** @deprecated OpenAI API shutdown on 2026-12-11. */
   GPT5Mini = 'gpt-5-mini',
   GPT5Chat = 'gpt-5-chat',
+  /** @deprecated OpenAI API shutdown on 2026-07-23. */
   GPT5ChatLatest = 'gpt-5-chat-latest',
+  /** @deprecated OpenAI API shutdown on 2026-07-23. */
   GPT5Codex = 'gpt-5-codex',
+  /** @deprecated OpenAI API shutdown on 2026-12-11. */
   GPT5Pro = 'gpt-5-pro',
+  /** @deprecated OpenAI API shutdown on 2027-04-01. */
   GPT51 = 'gpt-5.1',
+  /** @deprecated OpenAI API shutdown on 2026-07-23. */
   GPT51ChatLatest = 'gpt-5.1-chat-latest',
+  /** @deprecated OpenAI API shutdown on 2026-07-23. */
   GPT51Codex = 'gpt-5.1-codex',
+  /** @deprecated OpenAI API shutdown on 2026-07-23. */
   GPT51CodexMini = 'gpt-5.1-codex-mini',
+  /** @deprecated OpenAI API shutdown on 2026-07-23. */
   GPT51CodexMax = 'gpt-5.1-codex-max',
   GPT52 = 'gpt-5.2',
+  /** @deprecated OpenAI API shutdown on 2026-08-10. */
   GPT52ChatLatest = 'gpt-5.2-chat-latest',
+  /** @deprecated OpenAI API shutdown on 2026-07-23. */
   GPT52Codex = 'gpt-5.2-codex',
   GPT52Pro = 'gpt-5.2-pro',
   // GPT-5.4 models
   GPT54 = 'gpt-5.4',
   GPT54Mini = 'gpt-5.4-mini',
+  /** @deprecated OpenAI API shutdown on 2027-04-01. */
   GPT54Nano = 'gpt-5.4-nano',
   // GPT-5.5 models
   GPT55 = 'gpt-5.5',
@@ -65,10 +98,15 @@ export enum AxAIOpenAIModel {
   GPT62Astra = 'gpt-6.2-astra',
   GPT63Astra = 'gpt-6.3-astra',
   // Reasoning models
+  /** @deprecated OpenAI API shutdown on 2026-10-23. */
   O1 = 'o1',
+  /** @deprecated OpenAI API shutdown on 2025-10-27. */
   O1Mini = 'o1-mini',
+  /** @deprecated OpenAI API shutdown on 2026-12-11. */
   O3 = 'o3',
+  /** @deprecated OpenAI API shutdown on 2026-10-23. */
   O3Mini = 'o3-mini',
+  /** @deprecated OpenAI API shutdown on 2026-10-23. */
   O4Mini = 'o4-mini',
 }
 
