@@ -91,6 +91,12 @@ This ledger tracks portable TypeScript behavior that should be migrated into AxI
   - TS paths: `src/ax/ai/google-gemini/api.test.ts`, `src/ax/ai/google-gemini/api.ts`, `src/ax/ai/google-gemini/info.ts`, `src/ax/ai/google-gemini/live_audio.ts`, `src/ax/ai/google-gemini/realtime.test.ts`, `src/ax/ai/google-gemini/realtime.ts`, `src/ax/ai/google-gemini/types.ts`, `src/ax/ai/wrap.ts`
   - Impact: Add the Live 1 BidiGenerateContent model and persistent Live Interactions session, including Duplex 1, media streaming, tool calls, incremental and cumulative token usage, and cumulative duration usage. Preserve the Gemini 3.8 Live default.
   - Suggested AxIR work: Add both model IDs and route Duplex exclusively to Live Interactions.; Move the wire grammar, usage and session lifecycle into Core and implement persistent WebSocket sessions in all generated languages.; Add scripted transport fixtures for audio, video, text restrictions, asynchronous tools, reconnection, terminal completion versus cancellation, silence pacing, and deduplicated token and duration usage.
+- `axir-2026-12-26-expose-openai-api-shutdown-dates-in-generated-model-catalogs` [axai] Expose OpenAI API shutdown dates in generated model catalogs
+  - Status: open
+  - Source commit: `eedb62eac497ca36f6b4e5fc2eda0f7b155246e3`
+  - TS paths: `src/ax/ai/openai/api.ts`, `src/ax/ai/openai/chat_types.ts`, `src/ax/ai/openai/gpt6.test.ts`, `src/ax/ai/openai/responses_types.ts`
+  - Impact: The TypeScript OpenAI enums expose hosted API shutdown dates through deprecation annotations. The generated model catalogs do not expose these dates. The TypeScript fast preset now uses Luna with reasoning disabled. The generated OpenAI default already uses Luna.
+  - Suggested AxIR work: Add hosted OpenAI lifecycle metadata to generated model catalogs without removing model IDs.; Scope published dates to OpenAI-hosted endpoints and verify the generated metadata against the TypeScript catalog.
 
 ## Done
 

@@ -126,7 +126,8 @@ export const axAIOpenAIFastConfig = (): AxAIOpenAIConfig<
   AxAIOpenAIEmbedModel
 > => ({
   ...axAIOpenAIDefaultConfig(),
-  model: AxAIOpenAIModel.GPT54Nano,
+  model: AxAIOpenAIModel.GPT6Luna,
+  reasoningEffort: 'none',
 });
 
 export interface AxAIOpenAIArgs<

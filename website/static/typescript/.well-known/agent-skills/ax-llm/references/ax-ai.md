@@ -40,6 +40,12 @@ Profile-only branded classes were removed in the major-version migration. Use
 Mistral, Reka, and Grok. Retained low-level classes represent genuine
 transports/runtimes only; legacy model enum and catalog exports remain usable.
 
+For the hosted OpenAI API, check the
+[model shutdown schedule](https://developers.openai.com/api/docs/deprecations)
+when pinning a model. The Chat Completions and Responses enums show published
+shutdown dates. The TypeScript `axAIOpenAIFastConfig()` preset uses
+`gpt-6-luna` with reasoning disabled, so function tools work on Chat Completions.
+
 For Amazon Ergo 1.0 or hosted Grok 4.7, use `amazon-bedrock` (Chat Completions)
 or `amazon-bedrock-responses` with a regional Bedrock `/openai/v1` API URL and
 `AWS_BEARER_TOKEN_BEDROCK`. Example model IDs are `global.amazon.ergo-1.0` and

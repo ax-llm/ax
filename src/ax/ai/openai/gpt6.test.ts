@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { axGetSupportedAIModels } from '../catalog.js';
 import { axNormalizeAppliedServiceTier } from '../service_tier.js';
 import { ai } from '../wrap.js';
-import { AxAIOpenAI } from './api.js';
+import { AxAIOpenAI, axAIOpenAIFastConfig } from './api.js';
 import { AxAIOpenAIModel } from './chat_types.js';
 import {
   axResolveOpenAIChatReasoningEffort,
@@ -216,6 +216,36 @@ describe('GPT-6 Sol and Luna', () => {
     expect(body.reasoning_effort).toBe('none');
     expect(body.tools).toHaveLength(1);
     expect(body.temperature).toBeUndefined();
+  });
+
+  it('keeps function tools available on the fast Chat Completions preset', async () => {
+    const requests: Record<string, unknown>[] = [];
+    const provider = new AxAIOpenAI({
+      apiKey: 'test',
+      config: axAIOpenAIFastConfig(),
+      options: {
+        fetch: async (_url, init) => {
+          requests.push(JSON.parse(String(init?.body)));
+          return completion('gpt-6-luna');
+        },
+      },
+    });
+
+    await provider.chat(
+      {
+        chatPrompt: [{ role: 'user', content: 'Look up the result.' }],
+        functions: [{ name: 'lookup', description: 'Look up the result.' }],
+      },
+      { stream: false }
+    );
+
+    expect(requests).toMatchObject([
+      {
+        model: 'gpt-6-luna',
+        reasoning_effort: 'none',
+        tools: [{ function: { name: 'lookup' } }],
+      },
+    ]);
   });
 
   it('caches Chat Completions prompts with explicit breakpoints and a ttl', async () => {
