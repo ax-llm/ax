@@ -1,5 +1,18 @@
 # Changelog
 
+## [25.6.16](https://github.com/ax-llm/ax/compare/25.6.15...25.6.16) (2026-12-26)
+
+### Features
+
+* **axir:** support Unicode property escapes in generated validators ([#1064](https://github.com/ax-llm/ax/issues/1064)) ([aea1bdd](https://github.com/ax-llm/ax/commit/aea1bddbf2d253a2933f686ec975cabae4a6446c))
+* **bedrock:** add EU inference profiles for Claude Sonnet 5.5 and Haiku 5.5 ([#1063](https://github.com/ax-llm/ax/issues/1063)) ([2cd2641](https://github.com/ax-llm/ax/commit/2cd2641be3ad4cb7196d9e0106a7ce84a31c9e0e))
+
+### Bug Fixes
+
+* **bedrock:** send non-object JSON tool results as text ([#1062](https://github.com/ax-llm/ax/issues/1062)) ([ef6fe3d](https://github.com/ax-llm/ax/commit/ef6fe3d25034c24a07269ed07c35a3e093933280))
+* **dsp,ucp:** support Unicode property escapes in schema patterns ([#1061](https://github.com/ax-llm/ax/issues/1061)) ([9ba3f69](https://github.com/ax-llm/ax/commit/9ba3f6956bbaf69998729690feafc63e599bfceb))
+* **openai:** surface model shutdown dates and migrate the fast preset ([#1065](https://github.com/ax-llm/ax/issues/1065)) ([d5fe8f6](https://github.com/ax-llm/ax/commit/d5fe8f6842e42804f9733850737ccb059849a4ee))
+
 ## [25.6.15](https://github.com/ax-llm/ax/compare/25.6.14...25.6.15) (2026-12-19)
 
 ### Features
