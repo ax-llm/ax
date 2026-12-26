@@ -593,7 +593,15 @@ class AxAIBedrockImpl
         }
       } else {
         try {
-          toolContent.push({ json: JSON.parse(message.result) });
+          const parsed = JSON.parse(message.result);
+          // Converse accepts only a JSON object in `json`.
+          toolContent.push(
+            parsed !== null &&
+              typeof parsed === 'object' &&
+              !Array.isArray(parsed)
+              ? { json: parsed }
+              : { text: message.result }
+          );
         } catch {
           toolContent.push({ text: message.result });
         }
