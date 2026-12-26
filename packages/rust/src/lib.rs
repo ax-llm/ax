@@ -44316,6 +44316,7 @@ fn _schema_enhance_description_impl(args: &[CoreValue]) -> Result<CoreValue, AxE
 fn _regex_has_property_escape(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     axir_coverage_mark("_regex_has_property_escape");
     let mut v_units = core_arg(args, 0);
+    let mut v_after_slash = CoreValue::Null;
     let mut v_escaped = CoreValue::Null;
     let mut v_lowercase = CoreValue::Null;
     let mut v_opens_property = CoreValue::Null;
@@ -44332,7 +44333,8 @@ fn _regex_has_property_escape(args: &[CoreValue]) -> Result<CoreValue, AxError> 
                 return Ok(CoreValue::Bool(true));
             }
         }
-        if core_truthy(&v_escaped) {
+        v_after_slash = v_escaped.clone();
+        if core_truthy(&v_after_slash) {
             v_lowercase = core_eq(&[v_unit.clone(), CoreValue::Num(112f64)])?;
             v_uppercase = core_eq(&[v_unit.clone(), CoreValue::Num(80f64)])?;
             v_property = core_or(&[v_lowercase.clone(), v_uppercase.clone()])?;

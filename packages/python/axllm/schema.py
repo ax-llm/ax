@@ -665,7 +665,8 @@ def _regex_has_property_escape(units: Any) -> bool:
                 pass
         else:
             pass
-        if escaped:
+        after_slash = escaped
+        if after_slash:
             lowercase = _core_eq(unit, 112)
             uppercase = _core_eq(unit, 80)
             property = _core_or(lowercase, uppercase)

@@ -4376,13 +4376,14 @@ final class Core {
           return Boolean.TRUE;
         }
       }
-      if (Core.truthy(escaped)) {
+      Object after_slash = escaped;
+      if (Core.truthy(after_slash)) {
         Object lowercase = Core.eq(unit, 112);
         Object uppercase = Core.eq(unit, 80);
         property = Core.or(lowercase, uppercase);
         escaped = Boolean.FALSE;
       }
-      if (!Core.truthy(escaped)) {
+      if (!Core.truthy(after_slash)) {
         property = Boolean.FALSE;
         escaped = Core.eq(unit, 92);
       }

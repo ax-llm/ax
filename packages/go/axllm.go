@@ -8177,6 +8177,7 @@ func _schema_enhance_description_impl(args ...Value) (Value, error) {
 func _regex_has_property_escape(args ...Value) (Value, error) {
 	axirCoverageMark("_regex_has_property_escape")
 	var v_units Value
+	var v_after_slash Value
 	var v_escaped Value
 	var v_lowercase Value
 	var v_opens_property Value
@@ -8185,6 +8186,7 @@ func _regex_has_property_escape(args ...Value) (Value, error) {
 	var v_uppercase Value
 	if len(args) > 0 { v_units = args[0] }
 	_ = v_units
+	_ = v_after_slash
 	_ = v_escaped
 	_ = v_lowercase
 	_ = v_opens_property
@@ -8204,7 +8206,8 @@ func _regex_has_property_escape(args ...Value) (Value, error) {
 		} else {
 		// empty
 		}
-		if coreTruthy(v_escaped) {
+		v_after_slash = v_escaped
+		if coreTruthy(v_after_slash) {
 			v_lowercase = _core_eq(v_unit, 112)
 			v_uppercase = _core_eq(v_unit, 80)
 			v_property = _core_or(v_lowercase, v_uppercase)

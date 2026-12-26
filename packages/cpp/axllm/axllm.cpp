@@ -6231,13 +6231,14 @@ Value Core::_regex_has_property_escape(Value units) {
         return Value(true);
       }
     }
-    if (Core::truthy(escaped)) {
+    Value after_slash = escaped;
+    if (Core::truthy(after_slash)) {
       Value lowercase = Core::eq(unit, Value(112));
       Value uppercase = Core::eq(unit, Value(80));
       property = Core::or_(lowercase, uppercase);
       escaped = Value(false);
     }
-    if (!Core::truthy(escaped)) {
+    if (!Core::truthy(after_slash)) {
       property = Value(false);
       escaped = Core::eq(unit, Value(92));
     }

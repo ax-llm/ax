@@ -82,7 +82,7 @@ func TestPythonModuleMissingHelpers(t *testing.T) {
 }
 
 // TestBuildPythonCoreModuleRejectsMissingHelper drives the real generator with a
-// template that is missing one helper def and asserts codegen fails loudly,
+// template that is missing a helper import and asserts codegen fails loudly,
 // naming the helper — the regression that previously only surfaced as a runtime
 // NameError after regeneration.
 func TestBuildPythonCoreModuleRejectsMissingHelper(t *testing.T) {
@@ -91,13 +91,13 @@ func TestBuildPythonCoreModuleRejectsMissingHelper(t *testing.T) {
 	if _, err := buildPythonCoreModule(model, "gen", pyGen, marker); err != nil {
 		t.Fatalf("baseline gen build should succeed, got: %v", err)
 	}
-	broken := strings.Replace(pyGen, "def _core_get(", "def _core_getx(", 1)
+	broken := strings.Replace(pyGen, "    _core_get,\n", "", 1)
 	if broken == pyGen {
-		t.Fatal("could not find the _core_get def to remove from the pyGen template")
+		t.Fatal("could not find the _core_get import to remove from the pyGen template")
 	}
 	_, err := buildPythonCoreModule(model, "gen", broken, marker)
 	if err == nil {
-		t.Fatal("expected codegen to fail when the gen module is missing a helper def")
+		t.Fatal("expected codegen to fail when the gen module is missing a helper")
 	}
 	if !strings.Contains(err.Error(), "_core_get") {
 		t.Fatalf("codegen error should name the missing helper, got: %v", err)
