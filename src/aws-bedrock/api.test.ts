@@ -321,6 +321,18 @@ describe('AxAIBedrock Converse capabilities', () => {
 describe('AxAIBedrock EU inference profiles', () => {
   afterEach(() => vi.restoreAllMocks());
 
+  const chat = async (
+    ai: AxAIBedrock,
+    stream: boolean,
+    model?: AxAIBedrockModel
+  ) => {
+    const response = await ai.chat(
+      { model, chatPrompt: [{ role: 'user', content: 'Hi' }] },
+      { stream, retry: { maxRetries: 0 } }
+    );
+    if (response instanceof ReadableStream) await response.getReader().read();
+  };
+
   it('gives the EU profiles the capabilities and limits of the US ones', () => {
     for (const [eu, us] of [
       [AxAIBedrockModel.ClaudeSonnet55EU, AxAIBedrockModel.ClaudeSonnet55],
@@ -335,34 +347,75 @@ describe('AxAIBedrock EU inference profiles', () => {
     }
   });
 
-  it('sends the EU profile id to the configured region only', async () => {
-    const sent: { region: string; modelId?: string }[] = [];
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
-    vi.spyOn(BedrockRuntimeClient.prototype, 'send').mockImplementation(
-      async function (this: BedrockRuntimeClient, command) {
-        sent.push({
-          region: await this.config.region(),
-          modelId: (command.input as ConverseRequest).modelId,
-        });
-        throw new Error('region is down');
-      }
-    );
-    const ai = new AxAIBedrock({
-      region: 'eu-west-1',
-      fallbackRegions: [],
-      config: { model: AxAIBedrockModel.ClaudeHaiku55EU },
-    });
+  it.each([
+    { stream: false, routing: {}, regions: ['eu-west-1'] },
+    {
+      stream: false,
+      routing: { region: 'eu-west-3' },
+      regions: ['eu-west-3'],
+    },
+    {
+      stream: true,
+      routing: { region: 'eu-west-1' },
+      regions: ['eu-west-1'],
+    },
+    {
+      stream: true,
+      routing: { region: 'eu-north-1', fallbackRegions: ['eu-west-3'] },
+      regions: ['eu-north-1', 'eu-west-3'],
+    },
+  ])(
+    'sends the EU profile only to $regions with stream=$stream',
+    async ({ stream, routing, regions }) => {
+      const sent: { region: string; modelId?: string }[] = [];
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      vi.spyOn(BedrockRuntimeClient.prototype, 'send').mockImplementation(
+        async function (this: BedrockRuntimeClient, command) {
+          sent.push({
+            region: await this.config.region(),
+            modelId: (command.input as ConverseRequest).modelId,
+          });
+          throw new Error('region is down');
+        }
+      );
+      const ai = new AxAIBedrock({
+        ...routing,
+        config: { model: AxAIBedrockModel.ClaudeHaiku55EU },
+      });
 
-    await expect(
-      ai.chat(
-        { chatPrompt: [{ role: 'user', content: 'Hi' }] },
-        { stream: false, retry: { maxRetries: 0 } }
-      )
-    ).rejects.toThrow('region is down');
-    expect(sent).toEqual([
-      { region: 'eu-west-1', modelId: 'eu.anthropic.claude-haiku-5-5' },
-    ]);
-  });
+      await expect(chat(ai, stream)).rejects.toThrow('region is down');
+      expect(sent).toEqual(
+        regions.map((region) => ({
+          region,
+          modelId: 'eu.anthropic.claude-haiku-5-5',
+        }))
+      );
+    }
+  );
+
+  it.each([
+    {
+      routing: { region: 'us-west-2' },
+      unsupportedRegion: 'us-west-2',
+    },
+    {
+      routing: { region: 'eu-west-1', fallbackRegions: ['us-east-1'] },
+      unsupportedRegion: 'us-east-1',
+    },
+  ])(
+    'rejects $unsupportedRegion before sending when a call selects an EU profile',
+    async ({ routing, unsupportedRegion }) => {
+      const send = vi
+        .spyOn(BedrockRuntimeClient.prototype, 'send')
+        .mockRejectedValue(new Error('unexpected AWS call'));
+      const ai = new AxAIBedrock({ ...routing, config: {} });
+
+      await expect(
+        chat(ai, true, AxAIBedrockModel.ClaudeSonnet55EU)
+      ).rejects.toThrow(`cannot use source region ${unsupportedRegion}`);
+      expect(send).not.toHaveBeenCalled();
+    }
+  );
 });
 
 describe('AxAIBedrock Converse request mapping', () => {

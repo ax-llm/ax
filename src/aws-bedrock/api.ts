@@ -72,6 +72,22 @@ type BedrockTitanEmbedBatchResponse = {
 
 type CacheTtl = '5m' | '1h';
 
+const DEFAULT_REGION = 'us-east-2';
+const DEFAULT_FALLBACK_REGIONS = ['us-west-2', 'us-east-1'];
+const DEFAULT_EU_REGION = 'eu-west-1';
+
+// AWS lists the same source regions for both Claude 5.5 EU profiles.
+const EU_PROFILE_SOURCE_REGIONS = new Set([
+  'eu-central-1',
+  'eu-central-2',
+  'eu-north-1',
+  'eu-south-1',
+  'eu-south-2',
+  DEFAULT_EU_REGION,
+  'eu-west-2',
+  'eu-west-3',
+]);
+
 const IMAGE_FORMATS: Record<string, ImageFormat> = {
   'image/gif': 'gif',
   'image/jpeg': 'jpeg',
@@ -348,8 +364,8 @@ class AxAIBedrockImpl
 
   constructor(
     private config: AxAIBedrockConfig,
-    private primaryRegion: string,
-    private fallbackRegions: string[],
+    private primaryRegion: string | undefined,
+    private fallbackRegions: string[] | undefined,
     private gptRegion: string,
     private gptFallbackRegions: string[]
   ) {}
@@ -378,11 +394,34 @@ class AxAIBedrockImpl
     return client;
   }
 
-  private getRegionsForModel(model: AxAIBedrockModel): string[] {
-    const capabilities = axGetBedrockModelCapabilities(model);
-    return capabilities.family === 'gpt'
+  private getDefaultRegions(): string[] {
+    return [
+      this.primaryRegion ?? DEFAULT_REGION,
+      ...(this.fallbackRegions ?? DEFAULT_FALLBACK_REGIONS),
+    ];
+  }
+
+  private getRegionsForModel(
+    model: AxAIBedrockModel,
+    family: AxAIBedrockModelCapabilities['family']
+  ): string[] {
+    if (model.startsWith('eu.')) {
+      const regions = [
+        this.primaryRegion ?? DEFAULT_EU_REGION,
+        ...(this.fallbackRegions ?? []),
+      ];
+      for (const region of regions) {
+        if (!EU_PROFILE_SOURCE_REGIONS.has(region)) {
+          throw new Error(
+            `Bedrock EU inference profile ${model} cannot use source region ${region}. Set region and fallbackRegions to supported source regions for the profile.`
+          );
+        }
+      }
+      return regions;
+    }
+    return family === 'gpt'
       ? [this.gptRegion, ...this.gptFallbackRegions]
-      : [this.primaryRegion, ...this.fallbackRegions];
+      : this.getDefaultRegions();
   }
 
   private async invokeWithFailover<T>(
@@ -667,6 +706,7 @@ class AxAIBedrockImpl
     options?: Readonly<AxAIServiceOptions>
   ): Promise<[AxAPI, ConverseRequest]> => {
     const capabilities = axGetBedrockModelCapabilities(req.model);
+    const regions = this.getRegionsForModel(req.model, capabilities.family);
     const hasExplicitBreakpoint =
       req.chatPrompt.some((message) => Boolean(message.cache)) ||
       Boolean(req.functions?.some((fn) => fn.cache));
@@ -832,6 +872,7 @@ class AxAIBedrockImpl
         if (stream) {
           return this.createConverseStream(
             req.model,
+            regions,
             requestData,
             showThoughts,
             abortSignal
@@ -839,7 +880,7 @@ class AxAIBedrockImpl
         }
         const response = await this.invokeWithFailover(
           req.model,
-          this.getRegionsForModel(req.model),
+          regions,
           async (client) =>
             await client.send(new ConverseCommand(requestData), { abortSignal })
         );
@@ -856,11 +897,11 @@ class AxAIBedrockImpl
 
   private createConverseStream(
     model: AxAIBedrockModel,
+    regions: readonly string[],
     request: ConverseRequest,
     showThoughts: boolean,
     parentSignal?: AbortSignal
   ): ReadableStream<BedrockConverseStreamEvent> {
-    const regions = this.getRegionsForModel(model);
     let currentAbort: AbortController | undefined;
     let cancelled = false;
 
@@ -1121,7 +1162,7 @@ class AxAIBedrockImpl
       name: 'bedrock-titan-embed',
       localCall: async <TRequest, TResponse>(data: TRequest) => {
         const request = data as BedrockTitanEmbedRequest;
-        const regions = [this.primaryRegion, ...this.fallbackRegions];
+        const regions = this.getDefaultRegions();
         const embeddings: number[][] = [];
         for (const inputText of texts) {
           const response = (await this.invokeWithFailover(
@@ -1154,6 +1195,11 @@ class AxAIBedrockImpl
   }
 }
 
+/**
+ * EU inference profiles default to `eu-west-1` with no client-side failover.
+ * Supply supported source regions for `region` and `fallbackRegions` to
+ * override that routing. AWS determines the destinations for each source.
+ */
 export class AxAIBedrock extends AxBaseAI<
   AxAIBedrockModel,
   AxAIBedrockEmbedModel,
@@ -1165,8 +1211,8 @@ export class AxAIBedrock extends AxBaseAI<
   string
 > {
   constructor({
-    region = 'us-east-2',
-    fallbackRegions = ['us-west-2', 'us-east-1'],
+    region,
+    fallbackRegions,
     gptRegion = 'us-west-2',
     gptFallbackRegions = ['us-east-1'],
     config,
@@ -1182,8 +1228,8 @@ export class AxAIBedrock extends AxBaseAI<
     const fullConfig: AxAIBedrockConfig = {
       ...axBaseAIDefaultConfig(),
       model: AxAIBedrockModel.ClaudeSonnet5,
-      region,
-      fallbackRegions,
+      region: region ?? DEFAULT_REGION,
+      fallbackRegions: fallbackRegions ?? [...DEFAULT_FALLBACK_REGIONS],
       gptRegion,
       gptFallbackRegions,
       ...config,
