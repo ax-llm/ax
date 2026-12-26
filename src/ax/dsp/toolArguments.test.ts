@@ -169,8 +169,10 @@ describe('tool dispatch', () => {
 
   it.each([
     ['a Unicode property', '^\\p{L}+$', 'café', 'café1'],
-    ['a code point count', '^.{1,2}$', '👍👍', '👍👍👍'],
-    ['an escape Unicode mode refuses', '^[\\w-.]+$', 'a-b.c', 'a b'],
+    ['a negated Unicode property', '^\\P{L}+$', '123', 'a123'],
+    ['a legacy code unit count', '^.{1,2}$', '👍', '👍👍'],
+    ['a literal property escape', '^\\\\p\\{L\\}..$', '\\p{L}👍', '\\p{L}👍👍'],
+    ['a legacy class range', '^[\\p{L}\\w-.]+$', 'a-b.c', 'a b'],
   ])(
     'runs a tool whose pattern uses %s',
     async (_, pattern, valid, invalid) => {
