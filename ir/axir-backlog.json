@@ -4827,25 +4827,6 @@
       "verification": "TypeScript-derived agent-context-selection fixtures executed on Python, Go, Java, C++ and Rust for selected, unneeded, unavailable and budget outcomes"
     },
     {
-      "id": "axir-2026-12-15-use-openai-realtime-for-default-speech-synthesis-across-generate",
-      "status": "open",
-      "title": "Use OpenAI Realtime for default speech synthesis across generated SDKs",
-      "createdAt": "2026-12-15",
-      "sourcePR": null,
-      "sourceCommit": "bac86351f20a7c06e7c7675fe8e3d0d85885dddd",
-      "tsPaths": ["src/ax/ai/openai/api.ts", "src/ax/ai/openai/realtime.ts"],
-      "portableSurface": "axai",
-      "impact": "Generated OpenAI SDKs use gpt-audio-1.5 for speech. Match the default TypeScript Realtime WebSocket transport, WAV/PCM output and cancellation while preserving compressed formats and explicit speech model overrides.",
-      "suggestedAxirWork": [
-        "Add or update the TS-derived conformance fixture.",
-        "Update AxIR/Core or descriptor data to match the portable TS behavior.",
-        "Run npm run axir:conformance:check and npm run test:axir."
-      ],
-      "completedAt": null,
-      "completedByCommit": null,
-      "verification": null
-    },
-    {
       "id": "axir-2026-12-15-bind-versioned-axflow-execution-plans-and-search-eligible-routes",
       "status": "open",
       "title": "Bind versioned AxFlow execution plans and search eligible routes",
@@ -4960,6 +4941,25 @@
       "verification": null
     },
     {
+      "id": "axir-2026-12-15-use-openai-realtime-for-default-speech-synthesis-across-generate",
+      "status": "open",
+      "title": "Use OpenAI Realtime for default speech synthesis across generated SDKs",
+      "createdAt": "2026-12-15",
+      "sourcePR": null,
+      "sourceCommit": "bac86351f20a7c06e7c7675fe8e3d0d85885dddd",
+      "tsPaths": ["src/ax/ai/openai/api.ts", "src/ax/ai/openai/realtime.ts"],
+      "portableSurface": "axai",
+      "impact": "Generated OpenAI SDKs use gpt-audio-1.5 for speech. Match the default TypeScript Realtime WebSocket transport, WAV/PCM output and cancellation while preserving compressed formats and explicit speech model overrides.",
+      "suggestedAxirWork": [
+        "Add or update the TS-derived conformance fixture.",
+        "Update AxIR/Core or descriptor data to match the portable TS behavior.",
+        "Run npm run axir:conformance:check and npm run test:axir."
+      ],
+      "completedAt": null,
+      "completedByCommit": null,
+      "verification": null
+    },
+    {
       "id": "axir-2026-12-18-gemini-live-interactions",
       "status": "open",
       "title": "Port Gemini Live 1 and Duplex 1 realtime sessions",
@@ -4989,7 +4989,7 @@
     },
     {
       "id": "axir-2026-12-23-compile-schema-patterns-with-the-unicode-flag",
-      "status": "open",
+      "status": "done",
       "title": "Recognize Unicode property escapes in schema patterns",
       "createdAt": "2026-12-23",
       "sourcePR": 1061,
@@ -5007,9 +5007,9 @@
         "Update AxIR/Core or descriptor data to match the portable TS behavior.",
         "Run npm run axir:conformance:check and npm run test:axir."
       ],
-      "completedAt": null,
-      "completedByCommit": null,
-      "verification": null
+      "completedAt": "2026-12-26",
+      "completedByCommit": "c3ee9131b22e14f2c9c4f12c5ae2cbd6ba204959",
+      "verification": "Shared session and signature-field fixtures pass release verification in Python, Java, C++, Go, and Rust. AxIR semantic parity and generated package checks passed."
     }
   ],
   "nonPortableExemptions": [
