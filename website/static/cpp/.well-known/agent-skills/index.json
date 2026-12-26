@@ -6,14 +6,14 @@
       "type": "archive",
       "description": "Use when writing C++ code with `axllm` for using the generated Ax package, factory functions, package docs, examples, and API reference.",
       "url": "ax-cpp-llm/skill.tar.gz",
-      "digest": "sha256:0e83529279230f30fcf500feb0fd3ae12003b7315c68d35fc2b278043819deed"
+      "digest": "sha256:f76858833fa068d6ef97e53b132eca70c937dfe98d32844ced6d55f65acaf8d6"
     },
     {
       "name": "ax-cpp-ai",
       "type": "skill-md",
       "description": "Use when writing C++ code with `axllm` for named deployment profiles, generic provider clients, model selection, OpenAI-compatible calls, Responses, Gemini, Anthropic, routers, and balancers.",
       "url": "ax-cpp-ai/SKILL.md",
-      "digest": "sha256:47cb012c684dbb22e72d407513d01bf18dee1f59ae2bd7dda4380a2593feb5ee"
+      "digest": "sha256:5b86648ee483c7f2f67c2597a7f4e2dabe7a2de43c7a6e5e41ab395da94d3b4c"
     },
     {
       "name": "ax-cpp-typesafe",
@@ -41,21 +41,21 @@
       "type": "skill-md",
       "description": "Use when writing C++ code with `axllm` for AxGen programs, forward calls, indexed multi-sampling, result pickers, streaming, tools, assertions, traces, usage, and output parsing.",
       "url": "ax-cpp-gen/SKILL.md",
-      "digest": "sha256:24a17c5167d237d01a5fa4b92bb76f858a93b750ee17358dcffa97fe327b5651"
+      "digest": "sha256:0c6ac5c9fe2fc1043b18631d47005039894102366453795eace5c666b84e4db4"
     },
     {
       "name": "ax-cpp-flow",
       "type": "skill-md",
       "description": "Use when writing C++ code with `axllm` for flows, nodes, program graphs, nested programs, dynamic options, caching, and optimizer components.",
       "url": "ax-cpp-flow/SKILL.md",
-      "digest": "sha256:0e2ab9deee42aff10d4da89c4ab0d47bd54f8a1f23bdd64757b0f1d1dda8c283"
+      "digest": "sha256:67a7cb9f768fc351ce522291f93e10654b5c875fa643e76ac98bceb7decd5e46"
     },
     {
       "name": "ax-cpp-agent",
       "type": "skill-md",
       "description": "Use when writing C++ code with `axllm` for agents, child delegation, tools, MCP, citations, persistent playbook learning, stage instructions, runtime state, final typed responses, and direct-respond executor skipping.",
       "url": "ax-cpp-agent/SKILL.md",
-      "digest": "sha256:60bef7e09662e9bccc258da2e42490b788996417563794d58ad91951a822d8e1"
+      "digest": "sha256:ff4b432a864a5531f1d4b8fd1f2f801c962fd0711217809ccca882e31f8e1810"
     },
     {
       "name": "ax-cpp-agent-rlm",

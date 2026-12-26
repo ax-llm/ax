@@ -6,14 +6,14 @@
       "type": "archive",
       "description": "Use when writing Java code with `dev.axllm:ax` for using the generated Ax package, factory functions, package docs, examples, and API reference.",
       "url": "ax-java-llm/skill.tar.gz",
-      "digest": "sha256:ad2b92e98c47d1e915d4a8228fb2d9ed564797dd6d3ab4ec4fdb3a712f71b0aa"
+      "digest": "sha256:d94c3e1e21d56005a63580f58ffdc4307179b859dbaa5732726b65162588fe63"
     },
     {
       "name": "ax-java-ai",
       "type": "skill-md",
       "description": "Use when writing Java code with `dev.axllm:ax` for named deployment profiles, generic provider clients, model selection, OpenAI-compatible calls, Responses, Gemini, Anthropic, routers, and balancers.",
       "url": "ax-java-ai/SKILL.md",
-      "digest": "sha256:0df671825a23e67a8227a8c819a3df12fa4762ca8dc1f4150f11b40ccdd91533"
+      "digest": "sha256:f77b1ccb28104323bcf5ab9518d031cd747b385c8360e878b11f6d45417f34e0"
     },
     {
       "name": "ax-java-typesafe",
@@ -41,21 +41,21 @@
       "type": "skill-md",
       "description": "Use when writing Java code with `dev.axllm:ax` for AxGen programs, forward calls, indexed multi-sampling, result pickers, streaming, tools, assertions, traces, usage, and output parsing.",
       "url": "ax-java-gen/SKILL.md",
-      "digest": "sha256:367f7ae9c65886ca68518d91e2321cd0e091da9c97ec637a4ac89f997beeb750"
+      "digest": "sha256:977081b312d324301d61d7c1c911b76f9fe79c8b7d30f5f3e0287c69ffc9b6db"
     },
     {
       "name": "ax-java-flow",
       "type": "skill-md",
       "description": "Use when writing Java code with `dev.axllm:ax` for flows, nodes, program graphs, nested programs, dynamic options, caching, and optimizer components.",
       "url": "ax-java-flow/SKILL.md",
-      "digest": "sha256:8f0caff69def3c30b68963a05026d747547ac12184ecd638e34667efa3e4b014"
+      "digest": "sha256:ae88c302b9201be643e7dca001efd6013c4bca5e57a4700eeca69b36ce673732"
     },
     {
       "name": "ax-java-agent",
       "type": "skill-md",
       "description": "Use when writing Java code with `dev.axllm:ax` for agents, child delegation, tools, MCP, citations, persistent playbook learning, stage instructions, runtime state, final typed responses, and direct-respond executor skipping.",
       "url": "ax-java-agent/SKILL.md",
-      "digest": "sha256:fb66e7176fef4092ab397e2b723a7fb1a765f88b87be595c96b329a6967fd967"
+      "digest": "sha256:a3bbef88764999a37dbe6d7abd99c0058ce1b4c744a979fde132f9c80843bfb1"
     },
     {
       "name": "ax-java-agent-rlm",

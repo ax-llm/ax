@@ -1,7 +1,7 @@
 {
   "target": "python",
   "enforced": true,
-  "emitted_functions": 1246,
+  "emitted_functions": 1257,
   "files": {
     "axllm/agent.py": {
       "emitted_lines": 16017,
@@ -16,8 +16,8 @@
       "total_lines": 4017
     },
     "axllm/gen.py": {
-      "emitted_lines": 16393,
-      "total_lines": 18225
+      "emitted_lines": 13903,
+      "total_lines": 15728
     },
     "axllm/mcp.py": {
       "emitted_lines": 2453,
@@ -28,8 +28,8 @@
       "total_lines": 993
     },
     "axllm/schema.py": {
-      "emitted_lines": 1439,
-      "total_lines": 1737
+      "emitted_lines": 4239,
+      "total_lines": 4552
     },
     "axllm/signature.py": {
       "emitted_lines": 2199,
