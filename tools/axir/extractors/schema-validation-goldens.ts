@@ -670,6 +670,31 @@ for (const [name, override, expected] of [
     true
   );
 }
+const unicodeNamePattern = String.raw`^\p{L}+$`;
+const unicodeNameSpec = {
+  inputs: { query: { type: 'string' } },
+  outputs: { name: { type: 'string', pattern: unicodeNamePattern } },
+};
+const unicodeNameSig = f()
+  .input('query', f.string())
+  .output('name', f.string().regex(unicodeNamePattern, 'Letters only'))
+  .build();
+validateOutputCase(
+  'output-unicode-property-valid',
+  unicodeNameSpec,
+  unicodeNameSig,
+  {
+    name: 'café𐐀',
+  }
+);
+validateOutputErrorCase(
+  'output-unicode-property-invalid',
+  unicodeNameSpec,
+  unicodeNameSig,
+  { name: 'café2' },
+  'must match pattern',
+  true
+);
 validateOutputErrorCase(
   'output-string-max',
   nestedSpec,

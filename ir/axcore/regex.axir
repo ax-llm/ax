@@ -1,14 +1,15 @@
 module @ax.regex version "0.1" {
   dialect @ax.gen version "0.1"
 
-  // Flagless ECMAScript schema patterns use UTF-16 code units.
+  // Use Unicode code points only for patterns with property escapes that
+  // compile in Unicode mode. Flagless patterns use UTF-16 code units.
   // The work stack preserves branch priority and stops on first success.
   // Lookarounds run an atomic nested search. See regex.md.
   // Capture-name identifier ranges use Unicode 17.0.
 
   op ax.gen.semantic @regex_peek {
     attr core_kind = "func"
-    attr emit_module = "gen"
+    attr emit_module = "schema"
     attr private = true
     attr effect = "throws"
     type signature = "(s:json) -> json"
@@ -31,7 +32,7 @@ module @ax.regex version "0.1" {
 
   op ax.gen.semantic @regex_take {
     attr core_kind = "func"
-    attr emit_module = "gen"
+    attr emit_module = "schema"
     attr private = true
     attr effect = "throws"
     type signature = "(s:json) -> json"
@@ -48,7 +49,7 @@ module @ax.regex version "0.1" {
 
   op ax.gen.semantic @regex_digit {
     attr core_kind = "func"
-    attr emit_module = "gen"
+    attr emit_module = "schema"
     attr private = true
     attr effect = "throws"
     type signature = "(c:json) -> json"
@@ -65,7 +66,7 @@ module @ax.regex version "0.1" {
 
   op ax.gen.semantic @regex_hexdigit {
     attr core_kind = "func"
-    attr emit_module = "gen"
+    attr emit_module = "schema"
     attr private = true
     attr effect = "throws"
     type signature = "(c:json) -> json"
@@ -107,9 +108,174 @@ module @ax.regex version "0.1" {
     }
   }
 
+  op ax.gen.semantic @regex_has_property_escape {
+    attr core_kind = "func"
+    attr emit_module = "schema"
+    attr private = true
+    type signature = "(units:json) -> bool"
+    body @entry(%units: json) {
+      %escaped = core.let false
+      %property = core.let false
+      core.for %unit in %units {
+        core.if %property {
+          %opens_property = core.call intrinsic.eq(%unit, 123)
+          core.if %opens_property {
+            core.return true
+          }
+        }
+        core.if %escaped {
+          %lowercase = core.call intrinsic.eq(%unit, 112)
+          %uppercase = core.call intrinsic.eq(%unit, 80)
+          %property = core.call intrinsic.or(%lowercase, %uppercase)
+          %escaped = core.let false
+        } else {
+          %property = core.let false
+          %escaped = core.call intrinsic.eq(%unit, 92)
+        }
+      }
+      core.return false
+    }
+  }
+
+  op ax.gen.semantic @regex_ascii {
+    attr core_kind = "func"
+    attr emit_module = "schema"
+    attr private = true
+    type signature = "(unit:json) -> string"
+    body @entry(%unit: json) {
+      %in_range = core.call intrinsic.gte(%unit, 32)
+      %printable = core.call intrinsic.lte(%unit, 126)
+      %ascii = core.call intrinsic.and(%in_range, %printable)
+      core.if %ascii {
+        %start = core.call intrinsic.add(%unit, -32)
+        %end = core.call intrinsic.add(%start, 1)
+        %character = core.call intrinsic.string.slice(" !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~", %start, %end)
+        core.return %character
+      }
+      core.return ""
+    }
+  }
+
+  op ax.gen.semantic @regex_surrogate_pair {
+    attr core_kind = "func"
+    attr emit_module = "schema"
+    attr private = true
+    type signature = "(high:json, low:json) -> json"
+    body @entry(%high: json, %low: json) {
+      %high_start = core.call intrinsic.gte(%high, 55296)
+      %high_end = core.call intrinsic.lte(%high, 56319)
+      %is_high = core.call intrinsic.and(%high_start, %high_end)
+      core.if %is_high {
+        %low_start = core.call intrinsic.gte(%low, 56320)
+        %low_end = core.call intrinsic.lte(%low, 57343)
+        %is_low = core.call intrinsic.and(%low_start, %low_end)
+        core.if %is_low {
+          %high_offset = core.call intrinsic.add(%high, -55296)
+          %lead = core.call intrinsic.mul(%high_offset, 1024)
+          %base = core.call intrinsic.add(%lead, 65536)
+          %low_offset = core.call intrinsic.add(%low, -56320)
+          %point = core.call intrinsic.add(%base, %low_offset)
+          %integer = core.call intrinsic.math.floor(%point)
+          core.return %integer
+        }
+      }
+      core.return null
+    }
+  }
+
+  op ax.gen.semantic @regex_code_points {
+    attr core_kind = "func"
+    attr emit_module = "schema"
+    attr private = true
+    type signature = "(units:json) -> json"
+    body @entry(%units: json) {
+      %points = core.list
+      %position = core.let 0
+      %size = core.call intrinsic.len(%units)
+      core.loop {
+        %present = core.call intrinsic.lt(%position, %size)
+        core.if %present {
+        } else {
+          core.break
+        }
+        %unit = core.get %units[%position]
+        %position = core.call intrinsic.add(%position, 1)
+        %next = core.get %units[%position] default -1
+        %pair = core.call @regex_surrogate_pair(%unit, %next)
+        %paired = core.call intrinsic.is_not_none(%pair)
+        core.if %paired {
+          core.append %points, %pair
+          %position = core.call intrinsic.add(%position, 1)
+        } else {
+          core.append %points, %unit
+        }
+      }
+      core.return %points
+    }
+  }
+
+  op ax.gen.semantic @regex_error {
+    attr core_kind = "func"
+    attr emit_module = "schema"
+    attr private = true
+    attr effect = "throws"
+    type signature = "(reason:string) -> void throws"
+    body @entry(%reason: string) {
+      %message = core.call intrinsic.string.format("Invalid regular expression: {}", %reason)
+      %error = core.call intrinsic.error.validation(%message)
+      core.raise %error
+    }
+  }
+
+  op ax.gen.semantic @regex_property {
+    attr core_kind = "func"
+    attr emit_module = "schema"
+    attr private = true
+    attr effect = "throws"
+    type signature = "(parser:json, negative:bool) -> json throws"
+    body @entry(%parser: json, %negative: bool) {
+      %open = core.call @regex_take(%parser)
+      %missing_open = core.call intrinsic.ne(%open, 123)
+      core.if %missing_open {
+        core.call @regex_error("Invalid Unicode property escape")
+      }
+      %name = core.let ""
+      core.loop {
+        %unit = core.call @regex_take(%parser)
+        %closed = core.call intrinsic.eq(%unit, 125)
+        core.if %closed {
+          core.break
+        }
+        %word = core.call @regex_word(%unit)
+        %equals = core.call intrinsic.eq(%unit, 61)
+        %valid = core.call intrinsic.or(%word, %equals)
+        core.if %valid {
+          %character = core.call @regex_ascii(%unit)
+          %name = core.call intrinsic.add(%name, %character)
+        } else {
+          core.call @regex_error("Invalid Unicode property escape")
+        }
+      }
+      %aliases = core.call intrinsic.json.parse(file "data/regex-property-aliases.json")
+      %key = core.get %aliases[%name] default null
+      %known = core.call intrinsic.is_not_none(%key)
+      core.if %known {
+      } else {
+        core.call @regex_error("Unknown Unicode property")
+      }
+      %table = core.call intrinsic.json.parse(file "data/regex-property-ranges.json")
+      %encoded = core.get %table[%key]
+      %ranges = core.call intrinsic.json.parse(%encoded)
+      %node = core.call @regex_node("property")
+      core.set %node["ranges"] = %ranges
+      core.set %node["negative"] = %negative
+      core.return %node
+    }
+  }
+
   op ax.gen.semantic @regex_node {
     attr core_kind = "func"
-    attr emit_module = "gen"
+    attr emit_module = "schema"
     attr private = true
     attr effect = "throws"
     type signature = "(k:json) -> json"
@@ -122,7 +288,7 @@ module @ax.regex version "0.1" {
 
   op ax.gen.semantic @regex_literal {
     attr core_kind = "func"
-    attr emit_module = "gen"
+    attr emit_module = "schema"
     attr private = true
     attr effect = "throws"
     type signature = "(c:json) -> json"
@@ -136,7 +302,7 @@ module @ax.regex version "0.1" {
 
   op ax.gen.semantic @regex_scan_groups {
     attr core_kind = "func"
-    attr emit_module = "gen"
+    attr emit_module = "schema"
     attr private = true
     attr effect = "throws"
     type signature = "(u:json) -> json"
@@ -263,9 +429,107 @@ module @ax.regex version "0.1" {
     }
   }
 
+  op ax.gen.semantic @regex_fixed_hex {
+    attr core_kind = "func"
+    attr emit_module = "schema"
+    attr private = true
+    attr effect = "throws"
+    type signature = "(parser:json, count:i64) -> json throws"
+    body @entry(%parser: json, %count: i64) {
+      %value = core.let 0
+      %read = core.let 0
+      core.loop {
+        %complete = core.call intrinsic.eq(%read, %count)
+        core.if %complete {
+          core.break
+        }
+        %unit = core.call @regex_take(%parser)
+        %digit = core.call @regex_hexdigit(%unit)
+        %invalid = core.call intrinsic.lt(%digit, 0)
+        core.if %invalid {
+          core.return null
+        }
+        %shifted = core.call intrinsic.mul(%value, 16)
+        %integer = core.call intrinsic.math.floor(%shifted)
+        %value = core.call intrinsic.add(%integer, %digit)
+        %read = core.call intrinsic.add(%read, 1)
+      }
+      core.return %value
+    }
+  }
+
+  op ax.gen.semantic @regex_unicode_hex {
+    attr core_kind = "func"
+    attr emit_module = "schema"
+    attr private = true
+    attr effect = "throws"
+    type signature = "(parser:json) -> json throws"
+    body @entry(%parser: json) {
+      %next = core.call @regex_peek(%parser)
+      %braced = core.call intrinsic.eq(%next, 123)
+      core.if %braced {
+        core.call @regex_take(%parser)
+        %point = core.let 0
+        %has_digit = core.let false
+        core.loop {
+          %unit = core.call @regex_take(%parser)
+          %closing = core.call intrinsic.eq(%unit, 125)
+          %done = core.call intrinsic.and(%closing, %has_digit)
+          core.if %done {
+            core.return %point
+          }
+          %digit = core.call @regex_hexdigit(%unit)
+          %invalid = core.call intrinsic.lt(%digit, 0)
+          core.if %invalid {
+            core.call @regex_error("Invalid Unicode escape")
+          }
+          %shifted = core.call intrinsic.mul(%point, 16)
+          %integer = core.call intrinsic.math.floor(%shifted)
+          %point = core.call intrinsic.add(%integer, %digit)
+          %outside = core.call intrinsic.gt(%point, 1114111)
+          core.if %outside {
+            core.call @regex_error("Invalid Unicode code point")
+          }
+          %has_digit = core.let true
+        }
+      }
+      %unit = core.call @regex_fixed_hex(%parser, 4)
+      %valid = core.call intrinsic.is_not_none(%unit)
+      core.if %valid {
+      } else {
+        core.call @regex_error("Invalid Unicode escape")
+      }
+      %high_start = core.call intrinsic.gte(%unit, 55296)
+      %high_end = core.call intrinsic.lte(%unit, 56319)
+      %is_high = core.call intrinsic.and(%high_start, %high_end)
+      core.if %is_high {
+        // Only consecutive fixed-width Unicode escapes combine here.
+        %position = core.get %parser["p"]
+        %slash = core.call @regex_take(%parser)
+        %kind = core.call @regex_take(%parser)
+        %has_slash = core.call intrinsic.eq(%slash, 92)
+        %has_u = core.call intrinsic.eq(%kind, 117)
+        %escape = core.call intrinsic.and(%has_slash, %has_u)
+        core.if %escape {
+          %low = core.call @regex_fixed_hex(%parser, 4)
+          %valid_low = core.call intrinsic.is_not_none(%low)
+          core.if %valid_low {
+            %pair = core.call @regex_surrogate_pair(%unit, %low)
+            %paired = core.call intrinsic.is_not_none(%pair)
+            core.if %paired {
+              core.return %pair
+            }
+          }
+        }
+        core.set %parser["p"] = %position
+      }
+      core.return %unit
+    }
+  }
+
   op ax.gen.semantic @regex_escaped {
     attr core_kind = "func"
-    attr emit_module = "gen"
+    attr emit_module = "schema"
     attr private = true
     attr effect = "throws"
     type signature = "(s:json, inside:json) -> json"
@@ -285,6 +549,22 @@ module @ax.regex version "0.1" {
         %t3 = core.call intrinsic.string.format("Invalid regular expression: {}", "Trailing escape")
         %t4 = core.call intrinsic.error.validation(%t3)
         core.raise %t4
+      }
+      %unicode = core.get %s["unicode"] default false
+      core.if %unicode {
+        %positive_property = core.call intrinsic.eq(%c, 112)
+        %negative_property = core.call intrinsic.eq(%c, 80)
+        %is_property = core.call intrinsic.or(%positive_property, %negative_property)
+        core.if %is_property {
+          %property = core.call @regex_property(%s, %negative_property)
+          core.return %property
+        }
+        %is_unicode_hex = core.call intrinsic.eq(%c, 117)
+        core.if %is_unicode_hex {
+          %point = core.call @regex_unicode_hex(%s)
+          %unicode_literal = core.call @regex_literal(%point)
+          core.return %unicode_literal
+        }
       }
       %t5 = core.call intrinsic.eq(%c, 100)
       %t6 = core.let %t5
@@ -411,6 +691,9 @@ module @ax.regex version "0.1" {
           %t54 = core.call @regex_literal(%value)
           core.return %t54
         }
+        core.if %unicode {
+          core.call @regex_error("Invalid hexadecimal escape")
+        }
         core.set %s["p"] = %start
         %t55 = core.call @regex_literal(%c)
         core.return %t55
@@ -436,7 +719,8 @@ module @ax.regex version "0.1" {
           }
           %t61 = core.let %t64
         }
-        %t66 = core.call intrinsic.not(%t61)
+        %strict_or_letter = core.call intrinsic.or(%unicode, %t61)
+        %t66 = core.call intrinsic.not(%strict_or_letter)
         core.if %t66 {
           %t67 = core.let %inside
           core.if %t67 {
@@ -461,6 +745,9 @@ module @ax.regex version "0.1" {
           %t78 = core.call intrinsic.math.floor(%t77)
           %t79 = core.call @regex_literal(%t78)
           core.return %t79
+        }
+        core.if %unicode {
+          core.call @regex_error("Invalid control escape")
         }
         %t80 = core.get %s["p"] default null
         %t81 = core.call intrinsic.mul(-1, 1)
@@ -512,6 +799,17 @@ module @ax.regex version "0.1" {
           core.append %t106, %value
           core.set %t105["ids"] = %t106
           core.return %t105
+        }
+        core.if %unicode {
+          %is_zero = core.call intrinsic.eq(%c, 48)
+          %position = core.get %s["p"]
+          %single_digit = core.call intrinsic.eq(%position, %start)
+          %is_null = core.call intrinsic.and(%is_zero, %single_digit)
+          core.if %is_null {
+            %null_literal = core.call @regex_literal(0)
+            core.return %null_literal
+          }
+          core.call @regex_error("Invalid decimal escape")
         }
         core.set %s["p"] = %start
         %t107 = core.call intrinsic.lte(%c, 55)
@@ -597,6 +895,20 @@ module @ax.regex version "0.1" {
         core.set %t145["ids"] = %t147
         core.return %t145
       }
+      core.if %unicode {
+        %ascii = core.call @regex_ascii(%c)
+        %is_syntax = core.let false
+        core.if %ascii {
+          %is_syntax = core.call intrinsic.contains("^$\\.*+?()[]{}|/", %ascii)
+        }
+        %is_hyphen = core.call intrinsic.eq(%c, 45)
+        %class_hyphen = core.call intrinsic.and(%inside, %is_hyphen)
+        %valid_escape = core.call intrinsic.or(%is_syntax, %class_hyphen)
+        core.if %valid_escape {
+        } else {
+          core.call @regex_error("Invalid identity escape")
+        }
+      }
       %t148 = core.call @regex_literal(%c)
       core.return %t148
     }
@@ -604,7 +916,7 @@ module @ax.regex version "0.1" {
 
   op ax.gen.semantic @regex_class_atom {
     attr core_kind = "func"
-    attr emit_module = "gen"
+    attr emit_module = "schema"
     attr private = true
     attr effect = "throws"
     type signature = "(s:json) -> json"
@@ -624,7 +936,7 @@ module @ax.regex version "0.1" {
 
   op ax.gen.semantic @regex_character_class {
     attr core_kind = "func"
-    attr emit_module = "gen"
+    attr emit_module = "schema"
     attr private = true
     attr effect = "throws"
     type signature = "(s:json) -> json"
@@ -706,6 +1018,10 @@ module @ax.regex version "0.1" {
             core.set %t38["hi"] = %t40
             core.append %terms, %t38
           } else {
+            %unicode = core.get %s["unicode"] default false
+            core.if %unicode {
+              core.call @regex_error("Invalid character class range")
+            }
             core.append %terms, %first
             %t41 = core.call @regex_literal(45)
             core.append %terms, %t41
@@ -726,7 +1042,7 @@ module @ax.regex version "0.1" {
 
   op ax.gen.semantic @regex_atom {
     attr core_kind = "func"
-    attr emit_module = "gen"
+    attr emit_module = "schema"
     attr private = true
     attr effect = "throws"
     type signature = "(s:json) -> json"
@@ -871,6 +1187,17 @@ module @ax.regex version "0.1" {
         core.set %t55["name"] = %name
         core.return %t55
       }
+      %unicode = core.get %s["unicode"] default false
+      core.if %unicode {
+        %open_brace = core.call intrinsic.eq(%c, 123)
+        %close_brace = core.call intrinsic.eq(%c, 125)
+        %close_class = core.call intrinsic.eq(%c, 93)
+        %brace = core.call intrinsic.or(%open_brace, %close_brace)
+        %unescaped = core.call intrinsic.or(%brace, %close_class)
+        core.if %unescaped {
+          core.call @regex_error("Unescaped syntax character")
+        }
+      }
       %t56 = core.call intrinsic.eq(%c, 123)
       core.if %t56 {
         %t57 = core.get %s["p"] default null
@@ -897,7 +1224,7 @@ module @ax.regex version "0.1" {
 
   op ax.gen.semantic @regex_quantifier {
     attr core_kind = "func"
-    attr emit_module = "gen"
+    attr emit_module = "schema"
     attr private = true
     attr effect = "throws"
     type signature = "(s:json, child:json) -> json"
@@ -1034,7 +1361,8 @@ module @ax.regex version "0.1" {
           %t65 = core.call intrinsic.mul(-1, 1)
           %t66 = core.call intrinsic.math.floor(%t65)
           %t67 = core.call intrinsic.eq(%t64, %t66)
-          %t63 = core.let %t67
+          %unicode = core.get %s["unicode"] default false
+          %t63 = core.call intrinsic.or(%t67, %unicode)
         }
         %t53 = core.let %t63
       }
@@ -1062,7 +1390,7 @@ module @ax.regex version "0.1" {
 
   op ax.gen.semantic @regex_alternative {
     attr core_kind = "func"
-    attr emit_module = "gen"
+    attr emit_module = "schema"
     attr private = true
     attr effect = "throws"
     type signature = "(s:json) -> json"
@@ -1115,7 +1443,7 @@ module @ax.regex version "0.1" {
 
   op ax.gen.semantic @regex_word {
     attr core_kind = "func"
-    attr emit_module = "gen"
+    attr emit_module = "schema"
     attr private = true
     attr effect = "throws"
     type signature = "(c:json) -> json"
@@ -1158,7 +1486,7 @@ module @ax.regex version "0.1" {
 
   op ax.gen.semantic @regex_space {
     attr core_kind = "func"
-    attr emit_module = "gen"
+    attr emit_module = "schema"
     attr private = true
     attr effect = "throws"
     type signature = "(c:json) -> json"
@@ -1246,7 +1574,7 @@ module @ax.regex version "0.1" {
 
   op ax.gen.semantic @regex_member {
     attr core_kind = "func"
-    attr emit_module = "gen"
+    attr emit_module = "schema"
     attr private = true
     attr effect = "throws"
     type signature = "(n:json, c:json) -> json"
@@ -1349,6 +1677,14 @@ module @ax.regex version "0.1" {
         }
         core.return %yes
       }
+      %is_property = core.call intrinsic.eq(%k, "property")
+      core.if %is_property {
+        %ranges = core.get %n["ranges"]
+        %member = core.call @regex_range_contains(%ranges, %c)
+        %negative = core.get %n["negative"]
+        %matches = core.call intrinsic.ne(%member, %negative)
+        core.return %matches
+      }
       %t41 = core.call intrinsic.eq(%k, "class")
       core.if %t41 {
         %yes = core.let false
@@ -1373,7 +1709,7 @@ module @ax.regex version "0.1" {
 
   op ax.gen.semantic @regex_state {
     attr core_kind = "func"
-    attr emit_module = "gen"
+    attr emit_module = "schema"
     attr private = true
     attr effect = "throws"
     type signature = "(pos:json, caps:json) -> json"
@@ -1388,7 +1724,7 @@ module @ax.regex version "0.1" {
 
   op ax.gen.semantic @regex_capture_ids {
     attr core_kind = "func"
-    attr emit_module = "gen"
+    attr emit_module = "schema"
     attr private = true
     attr effect = "throws"
     type signature = "(n:json) -> json"
@@ -1439,7 +1775,7 @@ module @ax.regex version "0.1" {
 
   op ax.gen.semantic @regex_push {
     attr core_kind = "func"
-    attr emit_module = "gen"
+    attr emit_module = "schema"
     attr private = true
     attr effect = "throws"
     type signature = "(stack:json, top:json, value:json) -> json"
@@ -1453,7 +1789,7 @@ module @ax.regex version "0.1" {
 
   op ax.gen.semantic @regex_task {
     attr core_kind = "func"
-    attr emit_module = "gen"
+    attr emit_module = "schema"
     attr private = true
     attr effect = "throws"
     type signature = "(n:json, next:json) -> json"
@@ -1467,7 +1803,7 @@ module @ax.regex version "0.1" {
 
   op ax.gen.semantic @regex_frame {
     attr core_kind = "func"
-    attr emit_module = "gen"
+    attr emit_module = "schema"
     attr private = true
     attr effect = "throws"
     type signature = "(todo:json, st:json) -> json"
@@ -1481,7 +1817,7 @@ module @ax.regex version "0.1" {
 
   op ax.gen.semantic @regex_search {
     attr core_kind = "func"
-    attr emit_module = "gen"
+    attr emit_module = "schema"
     attr private = true
     attr effect = "throws"
     type signature = "(n:json, u:json, initial:json, d:json) -> json"
@@ -1981,26 +2317,22 @@ module @ax.regex version "0.1" {
     }
   }
 
-  op ax.gen.semantic @regex_test {
+  op ax.gen.semantic @regex_compile {
     attr core_kind = "func"
-    attr emit_module = "gen"
+    attr emit_module = "schema"
     attr private = true
     attr effect = "throws"
-    type signature = "(pattern:json, value:json) -> json"
-    body @entry(%pattern: json, %value: json) {
+    type signature = "(u:json, unicode:bool) -> json throws"
+    body @entry(%u: json, %unicode: bool) {
       %groups = core.call intrinsic.none()
-      %i = core.call intrinsic.none()
       %s = core.call intrinsic.none()
-      %text = core.call intrinsic.none()
       %tree = core.call intrinsic.none()
-      %u = core.call intrinsic.none()
-      %t1 = core.call intrinsic.string.utf16_units(%pattern)
-      %u = core.let %t1
       %t2 = core.call @regex_scan_groups(%u)
       %groups = core.let %t2
       %t3 = core.map
       core.set %t3["u"] = %u
       core.set %t3["p"] = 0
+      core.set %t3["unicode"] = %unicode
       %t4 = core.get %groups["count"] default null
       core.set %t3["total"] = %t4
       %t5 = core.get %groups["names"] default null
@@ -2022,8 +2354,17 @@ module @ax.regex version "0.1" {
       %t14 = core.map
       core.set %t14["next"] = 0
       %t15 = core.call @regex_validate_names(%tree, %t12, %t13, %t14)
-      %t16 = core.call intrinsic.string.utf16_units(%value)
-      %text = core.let %t16
+      core.return %tree
+    }
+  }
+
+  op ax.gen.semantic @regex_match_tree {
+    attr core_kind = "func"
+    attr emit_module = "schema"
+    attr private = true
+    attr effect = "throws"
+    type signature = "(tree:json, text:json) -> bool throws"
+    body @entry(%tree: json, %text: json) {
       %i = core.let 0
       core.loop {
         %t17 = core.call intrinsic.len(%text)
@@ -2047,17 +2388,87 @@ module @ax.regex version "0.1" {
     }
   }
 
+  op ax.gen.semantic @regex_test {
+    attr core_kind = "func"
+    attr emit_module = "schema"
+    attr private = true
+    attr effect = "throws"
+    type signature = "(pattern:json, value:json) -> bool throws"
+    body @entry(%pattern: json, %value: json) {
+      %units = core.call intrinsic.string.utf16_units(%pattern)
+      %property_escape = core.call @regex_has_property_escape(%units)
+      %text = core.call intrinsic.string.utf16_units(%value)
+      core.if %property_escape {
+        %unicode_pattern = core.call @regex_code_points(%units)
+        %unicode_tree = core.call intrinsic.none()
+        core.try {
+          %unicode_tree = core.call @regex_compile(%unicode_pattern, true)
+        } catch %error {
+          %invalid_pattern = core.call intrinsic.exception.is_validation(%error)
+          core.if %invalid_pattern {
+            // TypeScript tries the flagless grammar only when compilation fails.
+          } else {
+            core.raise %error
+          }
+        }
+        %compiled = core.call intrinsic.is_not_none(%unicode_tree)
+        core.if %compiled {
+          %unicode_text = core.call @regex_code_points(%text)
+          %matched = core.call @regex_match_tree(%unicode_tree, %unicode_text)
+          core.return %matched
+        }
+      }
+      %tree = core.call @regex_compile(%units, false)
+      %matched = core.call @regex_match_tree(%tree, %text)
+      core.return %matched
+    }
+  }
+
+  op ax.gen.semantic @regex_range_contains {
+    attr core_kind = "func"
+    attr emit_module = "schema"
+    attr private = true
+    type signature = "(ranges:json, code:json) -> bool"
+    body @entry(%ranges: json, %code: json) {
+      %lo = core.let 0
+      %hi = core.call intrinsic.len(%ranges)
+      %start_index = core.let 0
+      %end_index = core.let 1
+      core.loop {
+        %remaining = core.call intrinsic.lt(%lo, %hi)
+        core.if %remaining {
+        } else {
+          core.break
+        }
+        %sum = core.call intrinsic.add(%lo, %hi)
+        %half = core.call intrinsic.div(%sum, 2)
+        %mid = core.call intrinsic.math.floor(%half)
+        %interval = core.get %ranges[%mid]
+        %start = core.get %interval[%start_index]
+        %before = core.call intrinsic.lt(%code, %start)
+        core.if %before {
+          %hi = core.let %mid
+        } else {
+          %end = core.get %interval[%end_index]
+          %after = core.call intrinsic.gt(%code, %end)
+          core.if %after {
+            %lo = core.call intrinsic.add(%mid, 1)
+          } else {
+            core.return true
+          }
+        }
+      }
+      core.return false
+    }
+  }
+
   op ax.gen.semantic @regex_identifier {
     attr core_kind = "func"
-    attr emit_module = "gen"
+    attr emit_module = "schema"
     attr private = true
     attr effect = "throws"
     type signature = "(c:json, first:json) -> json"
     body @entry(%c: json, %first: json) {
-      %entry = core.call intrinsic.none()
-      %hi = core.call intrinsic.none()
-      %lo = core.call intrinsic.none()
-      %mid = core.call intrinsic.none()
       %ranges = core.call intrinsic.none()
       %t1 = core.call intrinsic.eq(%c, 36)
       %t2 = core.let %t1
@@ -2090,45 +2501,14 @@ module @ax.regex version "0.1" {
         %t12 = core.call @regex_id_start_ranges()
         %ranges = core.let %t12
       }
-      %lo = core.let 0
-      %t13 = core.call intrinsic.len(%ranges)
-      %hi = core.let %t13
-      core.loop {
-        %t14 = core.call intrinsic.lt(%lo, %hi)
-        %t15 = core.call intrinsic.not(%t14)
-        core.if %t15 {
-          core.break
-        }
-        %t16 = core.call intrinsic.add(%lo, %hi)
-        %t17 = core.call intrinsic.div(%t16, 2)
-        %t18 = core.call intrinsic.math.floor(%t17)
-        %mid = core.let %t18
-        %t19 = core.get %ranges[%mid] default null
-        %entry = core.let %t19
-        %t20 = core.let 0
-        %t21 = core.get %entry[%t20] default null
-        %t22 = core.call intrinsic.lt(%c, %t21)
-        core.if %t22 {
-          %hi = core.let %mid
-        } else {
-          %t23 = core.let 1
-          %t24 = core.get %entry[%t23] default null
-          %t25 = core.call intrinsic.gt(%c, %t24)
-          core.if %t25 {
-            %t26 = core.call intrinsic.add(%mid, 1)
-            %lo = core.let %t26
-          } else {
-            core.return true
-          }
-        }
-      }
-      core.return false
+      %member = core.call @regex_range_contains(%ranges, %c)
+      core.return %member
     }
   }
 
   op ax.gen.semantic @regex_read_name {
     attr core_kind = "func"
-    attr emit_module = "gen"
+    attr emit_module = "schema"
     attr private = true
     attr effect = "throws"
     type signature = "(s:json) -> json"
@@ -2265,42 +2645,12 @@ module @ax.regex version "0.1" {
         %c = core.let %t62
         %t63 = core.call intrinsic.add(%i, 1)
         %i = core.let %t63
-        %t64 = core.call intrinsic.gte(%c, 55296)
-        %t65 = core.let %t64
-        core.if %t65 {
-          %t66 = core.call intrinsic.lte(%c, 56319)
-          %t65 = core.let %t66
-        }
-        core.if %t65 {
-          %t67 = core.call intrinsic.len(%values)
-          %t68 = core.call intrinsic.lt(%i, %t67)
-          %t65 = core.let %t68
-        }
-        core.if %t65 {
-          %t69 = core.get %values[%i] default null
-          %t70 = core.call intrinsic.gte(%t69, 56320)
-          %t65 = core.let %t70
-        }
-        core.if %t65 {
-          %t71 = core.get %values[%i] default null
-          %t72 = core.call intrinsic.lte(%t71, 57343)
-          %t65 = core.let %t72
-        }
-        core.if %t65 {
-          %t73 = core.call intrinsic.mul(-1, 55296)
-          %t74 = core.call intrinsic.add(%c, %t73)
-          %t75 = core.call intrinsic.math.floor(%t74)
-          %t76 = core.call intrinsic.mul(%t75, 1024)
-          %t77 = core.call intrinsic.math.floor(%t76)
-          %t78 = core.call intrinsic.add(65536, %t77)
-          %t79 = core.get %values[%i] default null
-          %t80 = core.call intrinsic.add(%t78, %t79)
-          %t81 = core.call intrinsic.mul(-1, 56320)
-          %t82 = core.call intrinsic.add(%t80, %t81)
-          %t83 = core.call intrinsic.math.floor(%t82)
-          %c = core.let %t83
-          %t84 = core.call intrinsic.add(%i, 1)
-          %i = core.let %t84
+        %following = core.get %values[%i] default -1
+        %pair = core.call @regex_surrogate_pair(%c, %following)
+        %paired = core.call intrinsic.is_not_none(%pair)
+        core.if %paired {
+          %c = core.let %pair
+          %i = core.call intrinsic.add(%i, 1)
         }
         %t85 = core.call intrinsic.eq(%name, "")
         %t86 = core.call @regex_identifier(%c, %t85)
@@ -2321,7 +2671,7 @@ module @ax.regex version "0.1" {
 
   op ax.gen.semantic @regex_validate_names {
     attr core_kind = "func"
-    attr emit_module = "gen"
+    attr emit_module = "schema"
     attr private = true
     attr effect = "throws"
     type signature = "(n:json, path:json, seen:json, counter:json) -> json"
@@ -2429,7 +2779,7 @@ module @ax.regex version "0.1" {
 
   op ax.gen.semantic @regex_id_start_ranges {
     attr core_kind = "func"
-    attr emit_module = "gen"
+    attr emit_module = "schema"
     attr private = true
     attr effect = "throws"
     type signature = "() -> json"
@@ -2441,7 +2791,7 @@ module @ax.regex version "0.1" {
 
   op ax.gen.semantic @regex_id_continue_ranges {
     attr core_kind = "func"
-    attr emit_module = "gen"
+    attr emit_module = "schema"
     attr private = true
     attr effect = "throws"
     type signature = "() -> json"
@@ -2453,7 +2803,7 @@ module @ax.regex version "0.1" {
 
   op ax.gen.semantic @regex_clear_capture {
     attr core_kind = "func"
-    attr emit_module = "gen"
+    attr emit_module = "schema"
     attr private = true
     attr effect = "throws"
     type signature = "(caps:json, key:json) -> json"
@@ -2466,7 +2816,7 @@ module @ax.regex version "0.1" {
 
   op ax.gen.semantic @regex_copy_map {
     attr core_kind = "func"
-    attr emit_module = "gen"
+    attr emit_module = "schema"
     attr private = true
     attr effect = "throws"
     type signature = "(value:json) -> json"

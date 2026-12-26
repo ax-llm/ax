@@ -8155,6 +8155,90 @@
       },
       "arguments": "",
       "valid": true
+    },
+    {
+      "schema": {
+        "pattern": "^\\p{L}+$"
+      },
+      "arguments": "café𐐀",
+      "valid": true
+    },
+    {
+      "schema": {
+        "pattern": "^\\p{L}+$"
+      },
+      "arguments": "café2",
+      "valid": false
+    },
+    {
+      "schema": {
+        "pattern": "^\\P{L}+$"
+      },
+      "arguments": "👍2",
+      "valid": true
+    },
+    {
+      "schema": {
+        "pattern": "^[\\p{gc=Lu}\\p{Script_Extensions=Hira}]+$"
+      },
+      "arguments": "Éー",
+      "valid": true
+    },
+    {
+      "schema": {
+        "pattern": "^\\p{sc=Grek}+$"
+      },
+      "arguments": "Δβ",
+      "valid": true
+    },
+    {
+      "schema": {
+        "pattern": "^\\p{Emoji}.$"
+      },
+      "arguments": "👍界",
+      "valid": true
+    },
+    {
+      "schema": {
+        "pattern": "^\\p{Emoji}.$"
+      },
+      "arguments": "👍",
+      "valid": false
+    },
+    {
+      "schema": {
+        "pattern": "^\\p{L}\\u{1F44D}$"
+      },
+      "arguments": "a👍",
+      "valid": true
+    },
+    {
+      "schema": {
+        "pattern": "^\\p{L}\\uD83D\\uDC4D$"
+      },
+      "arguments": "a👍",
+      "valid": true
+    },
+    {
+      "schema": {
+        "pattern": "^[\\p{L}\\w-.]+$"
+      },
+      "arguments": "café",
+      "valid": false
+    },
+    {
+      "schema": {
+        "pattern": "^\\p{Unknown_Property}$"
+      },
+      "arguments": "p{Unknown_Property}",
+      "valid": true
+    },
+    {
+      "schema": {
+        "pattern": "^\\\\p\\{L\\}..$"
+      },
+      "arguments": "\\p{L}👍",
+      "valid": true
     }
   ]
 }

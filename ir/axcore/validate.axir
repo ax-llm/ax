@@ -171,7 +171,14 @@ module @ax.validate version "0.1" {
       %pattern = core.get %typ["pattern"]
       %has_pattern = core.call intrinsic.is_not_none(%pattern)
       core.if %has_pattern {
-        %matches = core.regex_match %value pattern %pattern
+        %pattern_units = core.call intrinsic.string.utf16_units(%pattern)
+        %property_escape = core.call @regex_has_property_escape(%pattern_units)
+        %matches = core.let false
+        core.if %property_escape {
+          %matches = core.call @regex_test(%pattern, %value)
+        } else {
+          %matches = core.regex_match %value pattern %pattern
+        }
         %pattern_failed = core.call intrinsic.not(%matches)
         core.if %pattern_failed {
           %message = core.call intrinsic.string.format("Field '{}' failed validation: String must match pattern /{}/. You provided: \"{}\".", %title, %pattern, %value)

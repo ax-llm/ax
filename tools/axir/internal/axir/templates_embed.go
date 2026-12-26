@@ -513,7 +513,13 @@ var javaSettingsGradle string
 var pyManifestIn string
 
 //go:embed templates/package/licenseApache.txt
-var packageLicenseText string
+var packageApacheLicenseText string
+
+//go:embed templates/package/licenseUnicode.txt
+var packageUnicodeLicenseText string
+
+var packageLicenseText = packageApacheLicenseText +
+	"\nThird-party notice for Unicode data:\n\n" + packageUnicodeLicenseText
 
 //go:embed templates/package/pyProjectToml.toml
 var pyProjectToml string
