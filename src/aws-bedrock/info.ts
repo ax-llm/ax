@@ -111,9 +111,22 @@ export const axBedrockModelCapabilities: Readonly<
     thinkingAlwaysOn: true,
     structuredOutputModes: ['json_object'],
   }),
+  [AxAIBedrockModel.ClaudeSonnet55EU]: claude({
+    cacheTTLs: ['5m', '1h'],
+    thinking: 'adaptive',
+    thinkingDefault: true,
+    thinkingAlwaysOn: true,
+    structuredOutputModes: ['json_object'],
+  }),
   // Haiku 5.5 thinks by default like Opus 5 and also accepts
   // output_config.format, so structured output can be native.
   [AxAIBedrockModel.ClaudeHaiku55]: claude({
+    cacheTTLs: ['5m', '1h'],
+    thinking: 'adaptive',
+    thinkingDefault: true,
+    structuredOutputModes: ['native', 'function'],
+  }),
+  [AxAIBedrockModel.ClaudeHaiku55EU]: claude({
     cacheTTLs: ['5m', '1h'],
     thinking: 'adaptive',
     thinkingDefault: true,
@@ -220,7 +233,31 @@ export const axModelInfoBedrock: AxModelInfo[] = [
     },
   },
   {
+    name: AxAIBedrockModel.ClaudeSonnet55EU,
+    currency: 'usd',
+    maxTokens: 128000,
+    contextWindow: 1000000,
+    supported: {
+      showThoughts: true,
+      structuredOutputModes: ['json_object'],
+      serviceTiers: ['standard'],
+    },
+  },
+  {
     name: AxAIBedrockModel.ClaudeHaiku55,
+    currency: 'usd',
+    maxTokens: 128000,
+    contextWindow: 1000000,
+    notSupported: { temperature: true, topP: true },
+    supported: {
+      showThoughts: true,
+      structuredOutputs: true,
+      structuredOutputModes: ['native', 'function'],
+      serviceTiers: ['standard'],
+    },
+  },
+  {
+    name: AxAIBedrockModel.ClaudeHaiku55EU,
     currency: 'usd',
     maxTokens: 128000,
     contextWindow: 1000000,
