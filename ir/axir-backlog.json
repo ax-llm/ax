@@ -5010,6 +5010,29 @@
       "completedAt": "2026-12-26",
       "completedByCommit": "c3ee9131b22e14f2c9c4f12c5ae2cbd6ba204959",
       "verification": "Shared session and signature-field fixtures pass release verification in Python, Java, C++, Go, and Rust. AxIR semantic parity and generated package checks passed."
+    },
+    {
+      "id": "axir-2026-12-26-expose-openai-api-shutdown-dates-in-generated-model-catalogs",
+      "status": "open",
+      "title": "Expose OpenAI API shutdown dates in generated model catalogs",
+      "createdAt": "2026-12-26",
+      "sourcePR": null,
+      "sourceCommit": "eedb62eac497ca36f6b4e5fc2eda0f7b155246e3",
+      "tsPaths": [
+        "src/ax/ai/openai/api.ts",
+        "src/ax/ai/openai/chat_types.ts",
+        "src/ax/ai/openai/gpt6.test.ts",
+        "src/ax/ai/openai/responses_types.ts"
+      ],
+      "portableSurface": "axai",
+      "impact": "The TypeScript OpenAI enums expose hosted API shutdown dates through deprecation annotations. The generated model catalogs do not expose these dates. The TypeScript fast preset now uses Luna with reasoning disabled. The generated OpenAI default already uses Luna.",
+      "suggestedAxirWork": [
+        "Add hosted OpenAI lifecycle metadata to generated model catalogs without removing model IDs.",
+        "Scope published dates to OpenAI-hosted endpoints and verify the generated metadata against the TypeScript catalog."
+      ],
+      "completedAt": null,
+      "completedByCommit": null,
+      "verification": null
     }
   ],
   "nonPortableExemptions": [
