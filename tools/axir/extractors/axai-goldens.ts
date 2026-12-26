@@ -13101,6 +13101,25 @@ writeFixture('session-ecmascript-pattern-validation', {
     { schema: { pattern: '^(a|a)*$' }, arguments: 'a'.repeat(10000) },
     { schema: { pattern: '^.+$' }, arguments: 'a'.repeat(10000) },
     { schema: { pattern: '^(){1000}$' }, arguments: '' },
+    ...(
+      [
+        [String.raw`^\p{L}+$`, 'café𐐀'],
+        [String.raw`^\p{L}+$`, 'café2'],
+        [String.raw`^\P{L}+$`, '👍2'],
+        [String.raw`^[\p{gc=Lu}\p{Script_Extensions=Hira}]+$`, 'Éー'],
+        [String.raw`^\p{sc=Grek}+$`, 'Δβ'],
+        [String.raw`^\p{Emoji}.$`, '👍界'],
+        [String.raw`^\p{Emoji}.$`, '👍'],
+        [String.raw`^\p{L}\u{1F44D}$`, 'a👍'],
+        [String.raw`^\p{L}\uD83D\uDC4D$`, 'a👍'],
+        [String.raw`^[\p{L}\w-.]+$`, 'café'],
+        [String.raw`^\p{Unknown_Property}$`, 'p{Unknown_Property}'],
+        [String.raw`^\\p\{L\}..$`, String.raw`\p{L}👍`],
+      ] as const
+    ).map(([pattern, input]) => ({
+      schema: { pattern },
+      arguments: input,
+    })),
   ].map((item) => {
     const pattern = item.schema.pattern;
     const oracle = ecmaPortableOracles[pattern];

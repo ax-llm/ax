@@ -56,9 +56,9 @@ reach the authorization callback. Ordinary
 non-session tool invocation keeps its existing validation behavior.
 
 Raw schema patterns use the shared [ECMAScript matcher](regex.md), including
-UTF-16 semantics, lookarounds, named captures, and backreferences. Invalid patterns
-fail validation before a handler starts. This matches the flagless TypeScript
-validator without depending on a target language's regular-expression engine.
+Unicode property escapes, lookarounds, named captures, and backreferences.
+Invalid patterns fail validation before a handler starts. This matches the
+TypeScript validator without using a target language's regular-expression engine.
 
 MCP inheritance selection is shared in `mcp.axir`. It preserves selected client
 order within MCP and UCP groups, rejects unknown or duplicate namespaces, and

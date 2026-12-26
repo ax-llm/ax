@@ -49,12 +49,6 @@ This ledger tracks portable TypeScript behavior that should be migrated into AxI
   - TS paths: `src/ax/dsp/generate.ts`, `src/ax/dsp/response/structuredDelta.ts`, `src/ax/dsp/generate.infraRetryDivergence.test.ts`, `src/ax/dsp/response/streaming.ts`, `src/ax/dsp/response/types.ts`
   - Impact: When a stream dies after emitting output and the infrastructure retry says something different, TypeScript now starts a new version holding only the retry's output, carries the thought of earlier steps into it, and does not append to a rejected answer when a validation retry dies before it emits. It also removes the cut-off assistant reply from memory before the retry. A retry that repeats the same text still continues the current version. The generated Python, Java, C++, Go and Rust packages emit the diverging text in the same version, so merged output joins both attempts ('par' then 'whole' gives 'parwhole').
   - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
-- `axir-2026-12-15-use-openai-realtime-for-default-speech-synthesis-across-generate` [axai] Use OpenAI Realtime for default speech synthesis across generated SDKs
-  - Status: open
-  - Source commit: `bac86351f20a7c06e7c7675fe8e3d0d85885dddd`
-  - TS paths: `src/ax/ai/openai/api.ts`, `src/ax/ai/openai/realtime.ts`
-  - Impact: Generated OpenAI SDKs use gpt-audio-1.5 for speech. Match the default TypeScript Realtime WebSocket transport, WAV/PCM output and cancellation while preserving compressed formats and explicit speech model overrides.
-  - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
 - `axir-2026-12-15-bind-versioned-axflow-execution-plans-and-search-eligible-routes` [axflow] Bind versioned AxFlow execution plans and search eligible routes
   - Status: open
   - Source commit: `5f8213c15b2da5e0833b169bd3369ee43212fd91`
@@ -85,19 +79,18 @@ This ledger tracks portable TypeScript behavior that should be migrated into AxI
   - TS paths: `src/ax/agent/agent.directRespond.test.ts`, `src/ax/agent/agent.streamingControl.test.ts`, `src/ax/agent/agentInternal/agentOptimizeTypes.ts`, `src/ax/agent/agentInternal/coordinator.ts`, `src/ax/agent/agentInternal/pipelineForward.ts`
   - Impact: Share responder streaming and lifecycle, stage pins, per-run usage, progress, cancellation, and skipped executor handoffs with forward. Expose stage plans and per-path overrides.
   - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
+- `axir-2026-12-15-use-openai-realtime-for-default-speech-synthesis-across-generate` [axai] Use OpenAI Realtime for default speech synthesis across generated SDKs
+  - Status: open
+  - Source commit: `bac86351f20a7c06e7c7675fe8e3d0d85885dddd`
+  - TS paths: `src/ax/ai/openai/api.ts`, `src/ax/ai/openai/realtime.ts`
+  - Impact: Generated OpenAI SDKs use gpt-audio-1.5 for speech. Match the default TypeScript Realtime WebSocket transport, WAV/PCM output and cancellation while preserving compressed formats and explicit speech model overrides.
+  - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
 - `axir-2026-12-18-gemini-live-interactions` [axai] Port Gemini Live 1 and Duplex 1 realtime sessions
   - Status: open
   - Source commit: `ec70d9bb19c4101e06a3bf525cfec99d6d4d06fb`
   - TS paths: `src/ax/ai/google-gemini/api.test.ts`, `src/ax/ai/google-gemini/api.ts`, `src/ax/ai/google-gemini/info.ts`, `src/ax/ai/google-gemini/live_audio.ts`, `src/ax/ai/google-gemini/realtime.test.ts`, `src/ax/ai/google-gemini/realtime.ts`, `src/ax/ai/google-gemini/types.ts`, `src/ax/ai/wrap.ts`
   - Impact: Add the Live 1 BidiGenerateContent model and persistent Live Interactions session, including Duplex 1, media streaming, tool calls, incremental and cumulative token usage, and cumulative duration usage. Preserve the Gemini 3.8 Live default.
   - Suggested AxIR work: Add both model IDs and route Duplex exclusively to Live Interactions.; Move the wire grammar, usage and session lifecycle into Core and implement persistent WebSocket sessions in all generated languages.; Add scripted transport fixtures for audio, video, text restrictions, asynchronous tools, reconnection, terminal completion versus cancellation, silence pacing, and deduplicated token and duration usage.
-- `axir-2026-12-23-compile-schema-patterns-with-the-unicode-flag` [axgen] Recognize Unicode property escapes in schema patterns
-  - Status: open
-  - Source PR: #1061
-  - Source commit: `9e2a3d1abb2e2fd86e890041494b5ea0b6425893`
-  - TS paths: `src/ax/dsp/toolArguments.ts`, `src/ax/dsp/toolArguments.test.ts`, `src/ax/dsp/validators.ts`, `src/ax/dsp/validators.test.ts`
-  - Impact: TypeScript tool argument and string field validators now use the u flag for patterns with Unicode property escapes such as \p{L}, so valid values such as café pass. Other patterns and legacy syntax rejected in Unicode mode keep flagless matching. Generated session argument validation still uses flagless ECMAScript matching.
-  - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
 
 ## Done
 
@@ -2011,3 +2004,13 @@ This ledger tracks portable TypeScript behavior that should be migrated into AxI
   - Completed at: 2026-12-15
   - Completed by: `working-tree`
   - Verification: `TypeScript-derived agent-context-selection fixtures executed on Python, Go, Java, C++ and Rust for selected, unneeded, unavailable and budget outcomes`
+- `axir-2026-12-23-compile-schema-patterns-with-the-unicode-flag` [axgen] Recognize Unicode property escapes in schema patterns
+  - Status: done
+  - Source PR: #1061
+  - Source commit: `9e2a3d1abb2e2fd86e890041494b5ea0b6425893`
+  - TS paths: `src/ax/dsp/toolArguments.ts`, `src/ax/dsp/toolArguments.test.ts`, `src/ax/dsp/validators.ts`, `src/ax/dsp/validators.test.ts`
+  - Impact: TypeScript tool argument and string field validators now use the u flag for patterns with Unicode property escapes such as \p{L}, so valid values such as café pass. Other patterns and legacy syntax rejected in Unicode mode keep flagless matching. Generated session argument validation still uses flagless ECMAScript matching.
+  - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
+  - Completed at: 2026-12-26
+  - Completed by: `c3ee9131b22e14f2c9c4f12c5ae2cbd6ba204959`
+  - Verification: `Shared session and signature-field fixtures pass release verification in Python, Java, C++, Go, and Rust. AxIR semantic parity and generated package checks passed.`

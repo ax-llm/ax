@@ -3,6 +3,7 @@ import os
 import json
 
 import copy
+import math
 import re
 from typing import Any
 from .signature import _js_date_millis, _js_number_text, _js_format
@@ -11,6 +12,19 @@ from .signature import _js_date_millis, _js_number_text, _js_format
 
 class AxValidationError(ValueError):
     pass
+
+
+def _core_exception_is_validation(error):
+    return isinstance(error, AxValidationError)
+
+
+def _core_mul(left, right): return float(left or 0) * float(right or 0)
+def _core_div(left, right): return float(left or 0) / float(right or 1)
+def _core_math_floor(value): return math.floor(value)
+
+
+def _core_string_slice(value, start, end=None):
+    return str(value)[int(start):None if end is None else int(end)]
 
 
 def _core_json_parse(value): return json.loads(value)
@@ -107,6 +121,8 @@ def _core_get(target, key, default=None):
         return default
     if isinstance(target, dict):
         return target.get(key, default)
+    if isinstance(target, (list, tuple)) and isinstance(key, int):
+        return target[key] if 0 <= key < len(target) else default
     return getattr(target, key, default)
 
 
@@ -285,7 +301,6 @@ def _valid_url_shape(value):
 
 
 def _core_math_is_finite(value):
-    import math
     return math.isfinite(value)
 
 

@@ -43,7 +43,19 @@ from .ai import (
     fold_chat_response_stream,
 )
 from .prompt import AxPromptTemplate, _core_json_pretty, _core_string_split
-from .schema import AxValidationError, _core_field_item, _core_url_valid, strip_internal, validate_fields, validate_output
+from .schema import (
+    AxValidationError,
+    _core_div,
+    _core_exception_is_validation,
+    _core_field_item,
+    _core_get,
+    _core_mul,
+    _core_string_slice,
+    _core_url_valid,
+    strip_internal,
+    validate_fields,
+    validate_output,
+)
 from .signature import AxSignature, _core_string_replace, _js_date_prompt_text, _js_json_dumps, _js_number_text, _js_format, _js_text
 from .mcp import resolve_execution_context
 # AXIR_CORE_IMPORTS
@@ -908,8 +920,6 @@ def _core_lte(left, right): return left <= right
 def _core_gt(left, right): return left > right
 def _core_gte(left, right): return left >= right
 def _core_add(left, right): return left + right
-def _core_mul(left, right): return float(left or 0) * float(right or 0)
-def _core_div(left, right): return float(left or 0) / float(right or 1)
 def _core_string_utf16_units(value):
     raw = value.encode("utf-16-le", "surrogatepass")
     return [raw[index] + 256 * raw[index + 1] for index in range(0, len(raw), 2)]
@@ -984,16 +994,6 @@ def _core_coverage_mark(name):
 
 
 _CORE_COVERAGE_SEEN: set[str] = set()
-
-
-def _core_get(target, key, default=None):
-    if target is None:
-        return default
-    if isinstance(target, dict):
-        return target.get(key, default)
-    if isinstance(target, (list, tuple)) and isinstance(key, int):
-        return target[key] if 0 <= key < len(target) else default
-    return getattr(target, key, default)
 
 
 def _core_list_get(values, index, default=None):
@@ -1130,10 +1130,6 @@ def _core_string_lower(value):
 
 def _core_string_starts_with(value, prefix):
     return str(value).startswith(str(prefix))
-
-
-def _core_string_slice(value, start, end=None):
-    return str(value)[int(start):None if end is None else int(end)]
 
 
 def _core_string_ends_with(value, suffix):
@@ -1372,10 +1368,6 @@ def _core_exception_is_infrastructure(error):
 # TS AxGen retries a model refusal inside its validation loop.
 def _core_exception_is_refusal(error):
     return isinstance(error, AxAIRefusalError)
-
-
-def _core_exception_is_validation(error):
-    return isinstance(error, AxValidationError)
 
 
 def _core_regex_match(pattern, value):
