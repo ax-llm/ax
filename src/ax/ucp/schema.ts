@@ -1,5 +1,6 @@
 import type { AxMCPSSRFProtectionOptions } from '../mcp/util/ssrf.js';
 import { fetchWithSSRFProtection } from '../mcp/util/ssrf.js';
+import { compilePattern } from '../util/pattern.js';
 
 export interface AxUCPSchemaValidationOptions {
   fetch?: typeof globalThis.fetch;
@@ -277,7 +278,7 @@ export class AxUCPSchemaValidator {
         : {};
     for (const [key, item] of Object.entries(value)) {
       const matches = Object.entries(patternProperties).filter(([pattern]) =>
-        new RegExp(pattern).test(key)
+        compilePattern(pattern).test(key)
       );
       if (properties[key] !== undefined) {
         await this.validateSchema(item, properties[key]!, {
@@ -328,7 +329,7 @@ export class AxUCPSchemaValidator {
       this.fail(context, `string is longer than ${schema.maxLength}`);
     if (
       typeof schema.pattern === 'string' &&
-      !new RegExp(schema.pattern).test(value)
+      !compilePattern(schema.pattern).test(value)
     )
       this.fail(context, `string does not match ${schema.pattern}`);
     if (schema.format === 'uri') {

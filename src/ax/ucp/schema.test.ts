@@ -64,4 +64,23 @@ describe('UCP JSON Schema validation', () => {
     ).rejects.toBeInstanceOf(AxUCPSchemaValidationError);
     expect(fetcher).toHaveBeenCalledTimes(2);
   });
+
+  it('matches Unicode patterns in values and property names', async () => {
+    const validator = new AxUCPSchemaValidator({
+      fetch: async () =>
+        Response.json({
+          type: 'object',
+          properties: { city: { type: 'string', pattern: '^\\p{L}+$' } },
+          patternProperties: { '^\\p{Lu}+$': { type: 'number' } },
+          additionalProperties: false,
+        }),
+      ssrfProtection: { disabled: true },
+    });
+    const validate = (value: unknown) =>
+      validator.validate(value, 'https://schemas.example/city.json');
+
+    await expect(validate({ city: 'café', É: 1 })).resolves.toBeUndefined();
+    await expect(validate({ city: 'café1' })).rejects.toThrow('does not match');
+    await expect(validate({ é: 1 })).rejects.toThrow('is not allowed');
+  });
 });

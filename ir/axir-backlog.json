@@ -4986,6 +4986,30 @@
       "completedAt": null,
       "completedByCommit": null,
       "verification": null
+    },
+    {
+      "id": "axir-2026-12-23-compile-schema-patterns-with-the-unicode-flag",
+      "status": "open",
+      "title": "Recognize Unicode property escapes in schema patterns",
+      "createdAt": "2026-12-23",
+      "sourcePR": 1061,
+      "sourceCommit": "9e2a3d1abb2e2fd86e890041494b5ea0b6425893",
+      "tsPaths": [
+        "src/ax/dsp/toolArguments.ts",
+        "src/ax/dsp/toolArguments.test.ts",
+        "src/ax/dsp/validators.ts",
+        "src/ax/dsp/validators.test.ts"
+      ],
+      "portableSurface": "axgen",
+      "impact": "TypeScript tool argument and string field validators now use the u flag for patterns with Unicode property escapes such as \\p{L}, so valid values such as café pass. Other patterns and legacy syntax rejected in Unicode mode keep flagless matching. Generated session argument validation still uses flagless ECMAScript matching.",
+      "suggestedAxirWork": [
+        "Add or update the TS-derived conformance fixture.",
+        "Update AxIR/Core or descriptor data to match the portable TS behavior.",
+        "Run npm run axir:conformance:check and npm run test:axir."
+      ],
+      "completedAt": null,
+      "completedByCommit": null,
+      "verification": null
     }
   ],
   "nonPortableExemptions": [

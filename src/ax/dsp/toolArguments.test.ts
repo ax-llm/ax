@@ -167,6 +167,43 @@ describe('tool dispatch', () => {
     }
   );
 
+  it.each([
+    ['a Unicode property', '^\\p{L}+$', 'café', 'café1'],
+    ['a negated Unicode property', '^\\P{L}+$', '123', 'a123'],
+    ['a legacy code unit count', '^.{1,2}$', '👍', '👍👍'],
+    ['a literal property escape', '^\\\\p\\{L\\}..$', '\\p{L}👍', '\\p{L}👍👍'],
+    ['a legacy class range', '^[\\p{L}\\w-.]+$', 'a-b.c', 'a b'],
+  ])(
+    'runs a tool whose pattern uses %s',
+    async (_, pattern, valid, invalid) => {
+      const func = vi.fn(() => 'saved');
+      const processor = new AxFunctionProcessor([
+        {
+          name: 'save',
+          description: 'Save a name',
+          func,
+          parameters: {
+            type: 'object',
+            properties: {
+              name: { description: 'Name', type: 'string', pattern },
+            },
+            required: ['name'],
+          },
+        },
+      ]);
+      const call = (name: string) =>
+        processor.execute({
+          id: 'c1',
+          name: 'save',
+          args: JSON.stringify({ name }),
+        });
+      await expect(call(invalid)).rejects.toBeInstanceOf(FunctionError);
+      expect(func).not.toHaveBeenCalled();
+      await call(valid);
+      expect(func).toHaveBeenCalledExactlyOnceWith({ name: valid });
+    }
+  );
+
   it('supports optional fields, explicit nullable values, and open objects', () => {
     const schema = {
       type: 'object',
