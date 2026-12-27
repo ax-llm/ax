@@ -4,6 +4,7 @@ from abc import ABC, abstractmethod
 import base64
 import codecs
 import copy
+from collections import deque
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -968,7 +969,7 @@ class ScriptedRealtimeTransport:
 class _WebSocketRealtimeTransport:
     """Real realtime transport over the optional `websocket-client` dependency."""
 
-    def __init__(self, url: str, headers: list[str], timeout: float | None):
+    def __init__(self, url: str, headers: list[str], timeout: float | None, *, persistent=False):
         try:
             import websocket  # websocket-client
         except ImportError as exc:
@@ -978,11 +979,13 @@ class _WebSocketRealtimeTransport:
             ) from exc
         self._websocket = websocket
         self._ws = websocket.create_connection(url, header=headers, timeout=timeout or 30)
-        self._ws.settimeout(timeout or 30)
+        self._persistent = persistent
+        self._ws.settimeout(None if persistent else timeout or 30)
         self.sent: list[dict[str, Any]] = []
 
     def send(self, event: dict[str, Any]) -> None:
-        self.sent.append(event)
+        if not self._persistent:
+            self.sent.append(event)
         if event.get("type") == "binary":
             self._ws.send(base64.b64decode(str(event.get("data") or "")), opcode=self._websocket.ABNF.OPCODE_BINARY)
         else:
@@ -1003,9 +1006,179 @@ class _WebSocketRealtimeTransport:
 
     def close(self) -> None:
         try:
-            self._ws.close()
+            if self._persistent:
+                self._ws.shutdown()
+            else:
+                self._ws.close()
         except Exception:
             pass
+
+
+class GeminiLiveSession:
+    """A persistent Gemini Live WebSocket interaction with one event reader."""
+
+    def __init__(self, model, interaction_id, connect, transport, timeout, options):
+        self.model = model
+        self.interaction_id = interaction_id
+        self._transport = transport
+        self._timeout = timeout
+        self._options = options
+        self._state = gemini_live_session_state(model)
+        self._events = deque()
+        self._lock = threading.RLock()
+        self._read_lock = threading.Lock()
+        self._closed = False
+        self._error = None
+        self._silence = None
+        self._silence_generation = 0
+        setup = self._deadline("connection")
+        try:
+            transport.send(connect)
+            while self._state["phase"] == "connecting":
+                self._receive()
+                if self._closed:
+                    raise self._error or AxAIServiceError("Gemini Live disconnected during setup")
+            if model == "gemini-live-duplex-1":
+                with self._lock:
+                    self._schedule_silence(0.2)
+        except BaseException:
+            self.close()
+            raise
+        finally:
+            setup.cancel()
+
+    def _deadline(self, operation):
+        timer = threading.Timer(self._timeout, self._finish, (
+            AxAIServiceError(f"Gemini Live {operation} timed out"),
+        ))
+        timer.daemon = True
+        timer.start()
+        return timer
+
+    def _finish(self, error=None):
+        with self._lock:
+            if self._closed:
+                return
+            self._closed = True
+            self._error = error
+            if self._silence is not None:
+                self._silence.cancel()
+        self._transport.close()
+
+    def close(self):
+        self._finish(AxAIServiceError("Gemini Live session closed"))
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.close()
+
+    def _receive(self):
+        error = None
+        terminal = False
+        try:
+            event = self._transport.recv()
+            with self._lock:
+                if self._closed:
+                    return
+                if event is None:
+                    message = ("Gemini Live interaction requires reconnection" if self._state.get("reconnect")
+                               else "Gemini Live transport closed before completion")
+                    raise AxAIServiceError(message)
+                self._events.extend(gemini_live_session_receive(self._state, event))
+                phase = self._state["phase"]
+                terminal = phase in ("completed", "cancelled")
+                if phase == "cancelled":
+                    error = AxAIServiceError("Gemini Live interaction cancelled")
+        except Exception as exc:
+            error = exc
+        if terminal or error is not None:
+            self._finish(error)
+
+    def next_event(self):
+        """Read the next normalized event, or None after completion."""
+        with self._read_lock:
+            while True:
+                with self._lock:
+                    if self._events:
+                        event = self._events.popleft()
+                        break
+                    if self._closed:
+                        if self._error is not None:
+                            raise self._error
+                        return None
+                self._receive()
+        if "token_delta" in event:
+            usage = {"ai": "GoogleGeminiAI", "model": self.model, "tokens": event["token_delta"]}
+            _emit_usage_event("chat", {"model_usage": usage, "remote_session_id": self.interaction_id}, self._options, True)
+        return event
+
+    def _schedule_silence(self, delay):
+        if self._closed or self._state["phase"] != "connected":
+            return
+        if self._silence is not None:
+            self._silence.cancel()
+        self._silence_generation += 1
+        generation = self._silence_generation
+        self._silence = threading.Timer(delay, self._send_silence, (generation,))
+        self._silence.daemon = True
+        self._silence.start()
+
+    def _send_silence(self, generation):
+        with self._lock:
+            if self._closed or generation != self._silence_generation or self._state["phase"] != "connected":
+                return
+            try:
+                self._send({"type": "audio", "data": _GEMINI_LIVE_SILENCE}, silence=True)
+            except Exception as error:
+                self._finish(error)
+
+    def _send(self, command, *, silence=False):
+        with self._lock:
+            if self._closed:
+                raise AxAIServiceError("Gemini Live session is not accepting input")
+            wire = gemini_live_session_command(self._state, command)
+            try:
+                self._transport.send(wire)
+            except Exception as error:
+                self._finish(error)
+                raise
+            if self.model == "gemini-live-duplex-1" and command["type"] == "audio":
+                self._schedule_silence(0.2 if silence else 0.3)
+            if command["type"] == "complete" and self._silence is not None:
+                self._silence.cancel()
+
+    def send_audio(self, data):
+        """Send base64 signed little-endian 16 kHz mono PCM."""
+        self._send({"type": "audio", "data": data})
+
+    def send_video(self, data):
+        """Send a base64 JPEG frame, up to one per second."""
+        self._send({"type": "video", "data": data})
+
+    def send_text(self, text):
+        self._send({"type": "text", "text": text})
+
+    def submit_tool_result(self, call_id, result, is_error=False):
+        self._send({"type": "tool.result", "call_id": call_id, "result": result, "is_error": is_error})
+
+    def complete(self):
+        """Request graceful completion and return the remaining events."""
+        with self._lock:
+            if not self._closed and self._state["phase"] == "connected":
+                self._send({"type": "complete"})
+        deadline = self._deadline("completion")
+        try:
+            events = []
+            while (event := self.next_event()) is not None:
+                events.append(event)
+            return events
+        finally:
+            deadline.cancel()
+
+
+_GEMINI_LIVE_SILENCE = base64.b64encode(bytes(6400)).decode("ascii")
 
 
 class AxAIService(ABC):
@@ -1721,6 +1894,40 @@ class ProviderOperationClient(AxBaseAI):
         state: dict[str, Any] = {}
         for event in events:
             yield provider_normalize_realtime_event(self.profile, event, state, self.name, model or self.model)
+
+    def _gemini_live_model(self, config):
+        credentials = config.get("credentials") or {}
+        selected = config.get("model") or credentials.get("model") or self.model
+        return gemini_live_session_model(self.profile, selected, self.options)
+
+    def create_realtime_session_token(self, config=None):
+        """Provision a Gemini Live interaction and mint scoped credentials."""
+        config = config or {}
+        model = self._gemini_live_model(config)
+        _check_execution("chat", self.options, provider=self.name, model=model, streaming=True)
+        quiet = {**self.options, "verbose": False, "include_request_body_in_errors": False}
+        body = gemini_live_interaction_request(model, config)
+        interaction = self._request_json("/interactions", body, stream=False, error_options=quiet)
+        token = self._request_json(gemini_live_token_path(interaction), {}, stream=False, error_options=quiet)
+        return gemini_live_credentials(model, interaction, token)
+
+    def open_realtime_session(self, config=None, *, transport=None):
+        """Open a persistent Gemini Live 1 or Live Duplex 1 WebSocket session."""
+        config = config or {}
+        model = self._gemini_live_model(config)
+        credentials = config.get("credentials")
+        if credentials is None:
+            credentials = self.create_realtime_session_token(config)
+        else:
+            _check_execution("chat", self.options, provider=self.name, model=model, streaming=True)
+        target = gemini_live_session_target(model, credentials)
+        timeout = self.timeout or 30
+        if transport is None:
+            try:
+                transport = _WebSocketRealtimeTransport(target["url"], [], timeout, persistent=True)
+            except Exception:
+                raise AxAIServiceError("Gemini Live WebSocket connection failed") from None
+        return GeminiLiveSession(model, credentials["interaction_id"], target["connect"], transport, timeout, self.options.copy())
 
     def realtime_audio_setup(self, request: dict[str, Any], options: dict[str, Any] | None = None):
         setup_options = {"api_key": self.api_key or "", **self._merged_options(options)}

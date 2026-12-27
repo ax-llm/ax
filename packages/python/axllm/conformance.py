@@ -33,7 +33,7 @@ def _fixture_function_result_formatter(spec):
         return text
 
     return formatter
-from .ai import _ai_error_request, openai_normalize_error, provider_realtime_ws_url
+from .ai import ScriptedRealtimeTransport, _ai_error_request, openai_normalize_error, provider_realtime_ws_url
 from .ai import _REQUEST_RETRY_HOOKS, _core_ai_capture_warnings, _core_axgen_capture_deprecations, _check_cancelled
 from .ai import AxBalancerAdaptiveStrategy, AxBalancerOptions, AxInMemoryBalancerStatsStore, _core_set_math_random_values, create_balancer_route_stats, provider_balancer_adaptive_score, sample_balancer_route_health, update_balancer_route_stats
 from .gen import f1_score, novel_f1_score
@@ -4484,7 +4484,29 @@ def _run_ai_speak(fixture):
 
 
 def _run_ai_realtime(fixture):
-    client, _ = _openai_fixture_client(fixture)
+    client, http = _openai_fixture_client(fixture)
+    live = fixture.get("live_interaction")
+    if live:
+        transport = ScriptedRealtimeTransport(live["inbound"])
+        with client.open_realtime_session(live["config"], transport=transport) as session:
+            session.send_audio("AAAA")
+            session.send_video("AQI=")
+            if live["expected_text_error"]:
+                try:
+                    session.send_text("Ping")
+                except AxAIServiceError as error:
+                    _assert_expected_error(error, {"expected_error_contains": live["expected_text_error"]})
+                else:
+                    raise FixtureError("expected Duplex text validation failure")
+            else:
+                session.send_text("Ping")
+            result = [session.next_event()]
+            session.submit_tool_result("c1", {"ok": True})
+            result.extend(session.complete())
+        _assert_equal(result, live["expected_events"], "Gemini Live events")
+        _assert_equal(transport.sent, live["expected_sent"], "Gemini Live wire messages")
+        _assert_transport_request(fixture, http)
+        return
     try:
         request = fixture.get("request") or {}
         if "expected_ws_url" in fixture:

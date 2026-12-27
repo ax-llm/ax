@@ -206,6 +206,80 @@
               "audioOutput": true,
               "imageOutput": false,
               "serviceTiers": [],
+              "showThoughts": false,
+              "structuredOutputs": false,
+              "temperature": true,
+              "thinkingBudget": true,
+              "thinkingLevels": [
+                "none",
+                "minimal",
+                "low",
+                "medium",
+                "high",
+                "highest"
+              ],
+              "topP": true
+            },
+            "characterIsToken": false,
+            "contextWindow": 131072,
+            "isDefault": false,
+            "maxTokens": 65536,
+            "name": "gemini-live-1",
+            "provider": "google-gemini",
+            "supported": {
+              "serviceTiers": [],
+              "structuredOutputs": false,
+              "thinkingBudget": true
+            },
+            "type": "audio"
+          },
+          {
+            "audio": {
+              "input": true,
+              "output": true
+            },
+            "capabilities": {
+              "audioInput": true,
+              "audioOutput": true,
+              "imageOutput": false,
+              "serviceTiers": [],
+              "showThoughts": false,
+              "structuredOutputs": false,
+              "temperature": true,
+              "thinkingBudget": true,
+              "thinkingLevels": [
+                "none",
+                "minimal",
+                "low",
+                "medium",
+                "high",
+                "highest"
+              ],
+              "topP": true
+            },
+            "characterIsToken": false,
+            "contextWindow": 65536,
+            "isDefault": false,
+            "maxTokens": 65536,
+            "name": "gemini-live-duplex-1",
+            "provider": "google-gemini",
+            "supported": {
+              "serviceTiers": [],
+              "structuredOutputs": false,
+              "thinkingBudget": true
+            },
+            "type": "audio"
+          },
+          {
+            "audio": {
+              "input": true,
+              "output": true
+            },
+            "capabilities": {
+              "audioInput": true,
+              "audioOutput": true,
+              "imageOutput": false,
+              "serviceTiers": [],
               "showThoughts": true,
               "structuredOutputs": false,
               "temperature": true,
@@ -1309,7 +1383,7 @@
         "name": "grok-responses"
       }
     ],
-    "modelCount": 23,
+    "modelCount": 25,
     "openaiFirstModel": "gpt-audio",
     "openaiModelTypes": ["audio"],
     "providerCount": 55,

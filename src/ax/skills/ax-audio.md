@@ -369,6 +369,12 @@ and `webRTC: { mediaStream, onTrack }` to `openRealtimeSession()` on the
 client. Live 1 usage may be incremental or cumulative, as indicated by the
 event's `cumulative` flag. Duplex duration usage is cumulative.
 
+The generated Python, Go, Java, Rust, and C++ SDKs also support Live 1 and
+Duplex 1 over persistent WebSocket sessions. Use the language's
+`open_realtime_session` and `next_event` equivalents. Their session setup
+uses snake-case fields such as `initial_context` and `thinking_level`.
+Browser WebRTC uses the TypeScript API above.
+
 Gemini Live uses a one-turn WebSocket call under `.chat()`. It expects PCM input for native audio turns; use `format: 'pcm16'` or `mimeType: 'audio/pcm;rate=16000'`.
 
 `content` is the transcript of what the model said. Native audio models can also send thought summaries, even without `showThoughts`; those arrive in `thought`. When a model acknowledges the request before it thinks, `.chat()` waits for the answer, and `content` and `audio` hold both utterances.

@@ -138,6 +138,23 @@ All three audio paths work in the five generated ports (Python, Go, Rust, Java, 
 - **Conversational audio** — `.chat()` accepts `input_audio` content parts.
 - **Realtime voice** — streamed over a WebSocket. Realtime-capable models route transparently through `chat()`, or you can call the productized `realtime_chat()` driver directly (Go: `RealtimeChat`).
 
+For a continuous Gemini Live 1 or Live Duplex 1 interaction, use
+`open_realtime_session` in Python, Rust, and C++, `openRealtimeSession` in
+Java, or `OpenRealtimeSession` in Go. Each runtime sends base64 PCM and JPEG
+frames over WebSocket and exposes the next normalized audio, transcript, tool,
+usage, or status event with its `next_event` equivalent. Read events on
+one consumer while sending media or returning tool results. Live 1 accepts
+interleaved text. Duplex accepts text in `initial_context` and supplies its
+own idle PCM while awaiting microphone frames.
+
+With no supplied credentials, the client creates an interaction and mints a
+scoped token through the Gemini Developer API. Save the scoped credentials
+if the application needs to reattach on a reconnect event. Usage events carry
+the provider counters and a `cumulative` flag, plus `token_delta` when a
+Live 1 update adds tokens. Duplex duration snapshots can be reconciled by
+interaction ID. Graceful completion drains events through the terminal
+acknowledgement. Use `close` or the language's resource scope to detach.
+
 The socket transport is an opt-in dependency per language: Python `pip install axllm[realtime]` (websocket-client), Rust `cargo add axllm --features realtime` (tungstenite), C++ `-DAXLLM_ENABLE_REALTIME=ON` (IXWebSocket via FetchContent); Go needs Go 1.23+ and pulls `github.com/coder/websocket` automatically; Java uses the JDK's built-in WebSocket with no extra dependency. Each port ships an offline `realtime_audio_turn` example that drives a full turn through a scripted transport — see the package README for the per-language snippet.
 
 ## Provider Notes

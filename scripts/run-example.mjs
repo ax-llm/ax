@@ -340,6 +340,9 @@ async function runCpp(examplePath, rest) {
   const stem = path.basename(examplePath, path.extname(examplePath));
   const cmake = findOptionalCommand(['cmake'], ['--version']);
   const wantsRuntime = exampleNeedsJsRuntime(examplePath);
+  const wantsRealtime = /\bopen_realtime_session\s*\(/.test(
+    await readFile(examplePath, 'utf8')
+  );
 
   if (cmake) {
     // The generated-example harness invokes this script once per example. Its
@@ -352,7 +355,10 @@ async function runCpp(examplePath, rest) {
       Boolean(env.AXIR_QUICKJS_LDFLAGS?.trim());
     const packageNeedsRuntime = wantsRuntime || sharedQuickjsBuild;
     const qjs = packageNeedsRuntime ? resolveQuickjsCppFlags() : null;
-    const packageBuildKey = packageNeedsRuntime ? 'quickjs' : 'base';
+    const packageBuildKey = [
+      packageNeedsRuntime ? 'quickjs' : 'base',
+      ...(wantsRealtime ? ['realtime'] : []),
+    ].join('-');
     const buildDir = path.join(
       generatedRoot,
       reusePackageBuild ? 'cpp-package-build' : 'cpp-cmake-build',
@@ -383,6 +389,7 @@ async function runCpp(examplePath, rest) {
         '-DAX_BUILD_EXAMPLES=OFF',
         '-DAX_BUILD_CONFORMANCE=OFF',
       ];
+      if (wantsRealtime) configureArgs.push('-DAXLLM_ENABLE_REALTIME=ON');
       if (packageNeedsRuntime) {
         configureArgs.push(
           '-DAX_BUILD_QUICKJS_PROFILE=ON',
@@ -438,6 +445,8 @@ ${wantsRuntime ? `target_compile_options(${stem} PRIVATE ${qjs.cflags})` : ''}
     return;
   }
 
+  if (wantsRealtime && !compileOnly)
+    throw new Error('This realtime C++ example requires CMake');
   const cxx = findCommand([env.CXX, 'c++', 'clang++', 'g++'].filter(Boolean), [
     '--version',
   ]);
@@ -512,7 +521,11 @@ async function runRust(examplePath, rest) {
   const source = await readFile(examplePath, 'utf8');
   const features = [];
   if (exampleNeedsJsRuntime(examplePath)) features.push('runtime-quickjs');
-  if (/\bwith_native_session_web_socket\s*\(/.test(source))
+  if (
+    /\b(?:with_native_session_web_socket|open_realtime_session)\s*\(/.test(
+      source
+    )
+  )
     features.push('realtime');
 
   const stem = path.basename(examplePath, path.extname(examplePath));

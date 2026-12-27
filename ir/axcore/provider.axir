@@ -3388,6 +3388,559 @@ module @ax.provider version "0.1" {
     }
   }
 
+  op ax.provider.semantic @gemini_live_session_model {
+    attr core_kind = "func"
+    attr effect = "throws"
+    attr emit_module = "ai"
+    tag "src/ax/ai/google-gemini/realtime.ts"
+    type signature = "(profile:string, model:string, options:json) -> string throws"
+    body @entry(%profile: string, %model: string, %options: json) {
+      %descriptor = core.call @provider_resolve_descriptor(%profile, %options)
+      %vertex = core.get %descriptor["vertex"] default false
+      %gemini = core.call intrinsic.eq(%profile, "google-gemini")
+      %not_vertex = core.call intrinsic.not(%vertex)
+      %developer_api = core.call intrinsic.and(%gemini, %not_vertex)
+      core.if %developer_api {
+      } else {
+        %error = core.call intrinsic.ai.error.unsupported("Gemini Live Interactions uses the Gemini Developer API")
+        core.raise %error
+      }
+      %live = core.call intrinsic.eq(%model, "gemini-live-1")
+      %duplex = core.call intrinsic.eq(%model, "gemini-live-duplex-1")
+      %supported = core.call intrinsic.or(%live, %duplex)
+      core.if %supported {
+        core.return %model
+      }
+      %error = core.call intrinsic.ai.error.unsupported("Realtime sessions require gemini-live-1 or gemini-live-duplex-1")
+      core.raise %error
+    }
+  }
+
+  op ax.provider.semantic @gemini_live_interaction_request {
+    attr core_kind = "func"
+    attr effect = "throws"
+    attr emit_module = "ai"
+    tag "src/ax/ai/google-gemini/realtime.ts"
+    type signature = "(model:string, config:json) -> json throws"
+    body @entry(%model: string, %config: json) {
+      %thinking = core.get %config["thinking_level"]
+      %duplex = core.call intrinsic.eq(%model, "gemini-live-duplex-1")
+      %minimal = core.call intrinsic.eq(%thinking, "minimal")
+      %invalid_thinking = core.call intrinsic.and(%duplex, %minimal)
+      core.if %invalid_thinking {
+        %error = core.call intrinsic.ai.error.unsupported("Gemini Live Duplex 1 requires low, medium, or high thinking")
+        core.raise %error
+      }
+      %body = core.map
+      core.set %body["model"] = %model
+      core.set %body["store"] = false
+      %system = core.get %config["system_instruction"] default ""
+      %has_system = core.call intrinsic.truthy(%system)
+      core.if %has_system {
+        core.set %body["system_instruction"] = %system
+      }
+      %initial = core.get %config["initial_context"] default ""
+      %has_initial = core.call intrinsic.truthy(%initial)
+      core.if %has_initial {
+        core.set %body["input"] = %initial
+        core.set %body["input_mode"] = "silent"
+      }
+      %functions = core.get %config["functions"]
+      %has_functions = core.call intrinsic.truthy(%functions)
+      core.if %has_functions {
+        %tools = core.list
+        core.for %function in %functions {
+          %tool = core.map
+          core.set %tool["type"] = "function"
+          %name = core.get %function["name"]
+          %description = core.get %function["description"]
+          %parameters = core.get %function["parameters"]
+          core.set %tool["name"] = %name
+          %has_description = core.call intrinsic.is_not_none(%description)
+          core.if %has_description {
+            core.set %tool["description"] = %description
+          }
+          %has_parameters = core.call intrinsic.is_not_none(%parameters)
+          core.if %has_parameters {
+            core.set %tool["parameters"] = %parameters
+          }
+          core.append %tools, %tool
+        }
+        core.set %body["tools"] = %tools
+      }
+      %generation = core.map
+      %has_thinking = core.call intrinsic.truthy(%thinking)
+      core.if %has_thinking {
+        core.set %generation["thinking_level"] = %thinking
+      }
+      %voice = core.get %config["voice"]
+      %language = core.get %config["language"]
+      %has_voice = core.call intrinsic.truthy(%voice)
+      %has_language = core.call intrinsic.truthy(%language)
+      %has_speech = core.call intrinsic.or(%has_voice, %has_language)
+      core.if %has_speech {
+        %speech = core.map
+        %speech_voice = core.get %config["voice"] default "Fola"
+        core.set %speech["voice"] = %speech_voice
+        core.if %has_language {
+          core.set %speech["language"] = %language
+        }
+        %speeches = core.list
+        core.append %speeches, %speech
+        core.set %generation["speech_config"] = %speeches
+      }
+      %audio = core.map
+      core.set %audio["input_stream"] = "audio/pcm;rate=16000"
+      core.set %generation["audio_config"] = %audio
+      core.set %body["generation_config"] = %generation
+      core.return %body
+    }
+  }
+
+  op ax.provider.semantic @gemini_live_token_path {
+    attr core_kind = "func"
+    attr effect = "throws"
+    attr emit_module = "ai"
+    tag "src/ax/ai/google-gemini/realtime.ts"
+    type signature = "(response:json) -> string throws"
+    body @entry(%response: json) {
+      %id = core.get %response["id"] default ""
+      %valid = core.call intrinsic.truthy(%id)
+      core.if %valid {
+        %encoded = core.call intrinsic.url.encode_component(%id)
+        %path = core.call intrinsic.string.format("/interactions/{}/auth_tokens", %encoded)
+        core.return %path
+      }
+      %error = core.call intrinsic.ai.error.response("Gemini Live interaction ID is missing")
+      core.raise %error
+    }
+  }
+
+  op ax.provider.semantic @gemini_live_credentials {
+    attr core_kind = "func"
+    attr effect = "throws"
+    attr emit_module = "ai"
+    tag "src/ax/ai/google-gemini/realtime.ts"
+    type signature = "(model:string, interaction:json, token:json) -> json throws"
+    body @entry(%model: string, %interaction: json, %token: json) {
+      %id = core.get %interaction["id"]
+      %auth_token = core.get %token["auth_token"] default ""
+      %valid = core.call intrinsic.truthy(%auth_token)
+      core.if %valid {
+        %out = core.map
+        core.set %out["model"] = %model
+        core.set %out["interaction_id"] = %id
+        core.set %out["auth_token"] = %auth_token
+        core.return %out
+      }
+      %error = core.call intrinsic.ai.error.response("Gemini Live interaction token is missing")
+      core.raise %error
+    }
+  }
+
+  op ax.provider.semantic @gemini_live_session_target {
+    attr core_kind = "func"
+    attr effect = "throws"
+    attr emit_module = "ai"
+    tag "src/ax/ai/google-gemini/realtime.ts"
+    type signature = "(model:string, credentials:json) -> json throws"
+    body @entry(%model: string, %credentials: json) {
+      %credential_model = core.get %credentials["model"]
+      %same_model = core.call intrinsic.eq(%model, %credential_model)
+      core.if %same_model {
+      } else {
+        %mismatch = core.call intrinsic.ai.error.unsupported("Gemini Live credentials do not match the selected model")
+        core.raise %mismatch
+      }
+      %id = core.get %credentials["interaction_id"]
+      %token = core.get %credentials["auth_token"]
+      %id_present = core.call intrinsic.truthy(%id)
+      %token_present = core.call intrinsic.truthy(%token)
+      %valid = core.call intrinsic.and(%id_present, %token_present)
+      core.if %valid {
+        %encoded = core.call intrinsic.url.encode_component(%token)
+        %url = core.call intrinsic.string.format("wss://generativelanguage.googleapis.com/v1beta/interactions/live?auth_token={}", %encoded)
+        %connect = core.map
+        core.set %connect["event_type"] = "interaction.connect"
+        core.set %connect["id"] = %id
+        %out = core.map
+        core.set %out["url"] = %url
+        core.set %out["connect"] = %connect
+        core.return %out
+      }
+      %error = core.call intrinsic.ai.error.unsupported("Gemini Live credentials require an interaction ID and auth token")
+      core.raise %error
+    }
+  }
+
+  op ax.provider.semantic @gemini_live_session_state {
+    attr core_kind = "func"
+    attr emit_module = "ai"
+    tag "src/ax/ai/google-gemini/realtime.ts"
+    type signature = "(model:string) -> json"
+    body @entry(%model: string) {
+      %out = core.map
+      %calls = core.map
+      %transcripts = core.map
+      %tokens = core.map
+      core.set %out["model"] = %model
+      core.set %out["phase"] = "connecting"
+      core.set %out["calls"] = %calls
+      core.set %out["transcripts"] = %transcripts
+      core.set %out["reported_tokens"] = %tokens
+      core.return %out
+    }
+  }
+
+  op ax.provider.semantic @gemini_live_session_command {
+    attr core_kind = "func"
+    attr effect = "throws"
+    attr emit_module = "ai"
+    tag "src/ax/ai/google-gemini/realtime.ts"
+    type signature = "(state:json, command:json) -> json throws"
+    body @entry(%state: json, %command: json) {
+      %phase = core.get %state["phase"]
+      %can_send = core.call intrinsic.eq(%phase, "connected")
+      core.if %can_send {
+      } else {
+        %error = core.call intrinsic.ai.error.unsupported("Gemini Live session is not accepting input")
+        core.raise %error
+      }
+      %type = core.get %command["type"]
+      %wire = core.map
+      %audio = core.call intrinsic.eq(%type, "audio")
+      core.if %audio {
+        %data = core.get %command["data"]
+        core.set %wire["event_type"] = "input.audio.append"
+        core.set %wire["data"] = %data
+        core.return %wire
+      }
+      %video = core.call intrinsic.eq(%type, "video")
+      core.if %video {
+        %data = core.get %command["data"]
+        core.set %wire["event_type"] = "input.video.append"
+        core.set %wire["mime_type"] = "image/jpeg"
+        core.set %wire["data"] = %data
+        core.return %wire
+      }
+      %text = core.call intrinsic.eq(%type, "text")
+      core.if %text {
+        %model = core.get %state["model"]
+        %duplex = core.call intrinsic.eq(%model, "gemini-live-duplex-1")
+        core.if %duplex {
+          %error = core.call intrinsic.ai.error.unsupported("Gemini Live Duplex 1 accepts text only as initial context")
+          core.raise %error
+        }
+        %part = core.map
+        %content = core.list
+        %value = core.get %command["text"]
+        core.set %part["type"] = "text"
+        core.set %part["text"] = %value
+        core.append %content, %part
+        core.set %wire["event_type"] = "input"
+        core.set %wire["content"] = %content
+        core.return %wire
+      }
+      %tool_result = core.call intrinsic.eq(%type, "tool.result")
+      core.if %tool_result {
+        %id = core.get %command["call_id"] default ""
+        %calls = core.get %state["calls"]
+        %call = core.get %calls[%id]
+        %name = core.get %call["name"]
+        %sent = core.get %call["answered"] default true
+        core.if %sent {
+          %error = core.call intrinsic.ai.error.unsupported("Unknown or completed Gemini Live tool call")
+          core.raise %error
+        }
+        %result = core.get %command["result"]
+        %is_error = core.get %command["is_error"] default false
+        core.set %wire["event_type"] = "function_result"
+        core.set %wire["call_id"] = %id
+        core.set %wire["name"] = %name
+        core.set %wire["result"] = %result
+        core.set %wire["is_error"] = %is_error
+        core.set %call["answered"] = true
+        core.return %wire
+      }
+      %complete = core.call intrinsic.eq(%type, "complete")
+      core.if %complete {
+        core.set %state["phase"] = "completing"
+        core.set %wire["event_type"] = "interaction.complete"
+        core.return %wire
+      }
+      %error = core.call intrinsic.ai.error.unsupported("Unknown Gemini Live session command")
+      core.raise %error
+    }
+  }
+
+  op ax.provider.semantic @gemini_live_session_usage {
+    attr core_kind = "func"
+    attr emit_module = "ai"
+    attr private = true
+    tag "src/ax/ai/google-gemini/realtime.ts"
+    type signature = "(state:json, usage:json, cumulative:bool) -> json"
+    body @entry(%state: json, %usage: json, %cumulative: bool) {
+      %has_usage = core.call intrinsic.truthy(%usage)
+      core.if %has_usage {
+        %previous = core.get %state["last_cumulative_usage"]
+        %same = core.call intrinsic.eq(%usage, %previous)
+        %repeated = core.call intrinsic.and(%same, %cumulative)
+        core.if %repeated {
+          core.return null
+        }
+        %saw_cumulative = core.call intrinsic.is_not_none(%previous)
+        core.if %cumulative {
+          core.set %state["last_cumulative_usage"] = %usage
+        }
+        %out = core.map
+        core.set %out["type"] = "usage"
+        core.set %out["usage"] = %usage
+        core.set %out["cumulative"] = %cumulative
+        %model = core.get %state["model"]
+        %live = core.call intrinsic.eq(%model, "gemini-live-1")
+        %input = core.get %usage["total_input_tokens"]
+        %output = core.get %usage["total_output_tokens"]
+        %has_input = core.call intrinsic.is_not_none(%input)
+        %has_output = core.call intrinsic.is_not_none(%output)
+        %has_tokens = core.call intrinsic.and(%has_input, %has_output)
+        %first_increment = core.call intrinsic.not(%saw_cumulative)
+        %report_delta = core.call intrinsic.or(%first_increment, %cumulative)
+        %normalize = core.call intrinsic.and(%live, %has_tokens)
+        %normalize = core.call intrinsic.and(%normalize, %report_delta)
+        core.if %normalize {
+          %tokens = core.map
+          %cached = core.get %usage["total_cached_tokens"] default 0
+          %cache_exceeds_input = core.call intrinsic.gt(%cached, %input)
+          core.if %cache_exceeds_input {
+            %cached = core.let %input
+          }
+          %thoughts = core.get %usage["total_thought_tokens"] default 0
+          %minus_cached = core.call intrinsic.mul(%cached, -1)
+          %prompt = core.call intrinsic.add(%input, %minus_cached)
+          %input_output = core.call intrinsic.add(%input, %output)
+          %derived_total = core.call intrinsic.add(%input_output, %thoughts)
+          %total = core.get %usage["total_tokens"] default %derived_total
+          core.set %tokens["prompt_tokens"] = %prompt
+          core.set %tokens["cache_read_tokens"] = %cached
+          core.set %tokens["completion_tokens"] = %output
+          core.set %tokens["thoughts_tokens"] = %thoughts
+          core.set %tokens["total_tokens"] = %total
+          %reported = core.get %state["reported_tokens"]
+          %delta = core.map
+          %keys = core.call intrinsic.map.keys(%tokens)
+          %changed = core.let false
+          core.for %key in %keys {
+            %count = core.get %tokens[%key]
+            %prior = core.get %reported[%key] default 0
+            %change = core.let %count
+            core.if %cumulative {
+              %minus_prior = core.call intrinsic.mul(%prior, -1)
+              %change = core.call intrinsic.add(%count, %minus_prior)
+              %negative = core.call intrinsic.lt(%change, 0)
+              core.if %negative {
+                %change = core.let 0
+              }
+            }
+            %next = core.call intrinsic.add(%prior, %change)
+            core.set %reported[%key] = %next
+            core.set %delta[%key] = %change
+            %positive = core.call intrinsic.gt(%change, 0)
+            %changed = core.call intrinsic.or(%changed, %positive)
+          }
+          core.if %changed {
+            core.set %out["token_delta"] = %delta
+          }
+        }
+        core.return %out
+      }
+      core.return null
+    }
+  }
+
+  op ax.provider.semantic @gemini_live_session_receive {
+    attr core_kind = "func"
+    attr effect = "throws"
+    attr emit_module = "ai"
+    tag "src/ax/ai/google-gemini/realtime.ts"
+    type signature = "(state:json, event:json) -> list<json> throws"
+    body @entry(%state: json, %event: json) {
+      %events = core.list
+      %wire = core.get %event["event_type"] default ""
+      %ready = core.call intrinsic.eq(%wire, "interaction.connected")
+      core.if %ready {
+        %phase = core.get %state["phase"]
+        %opening = core.call intrinsic.eq(%phase, "connecting")
+        core.if %opening {
+          core.set %state["phase"] = "connected"
+        }
+        core.return %events
+      }
+      %remote_error = core.call intrinsic.eq(%wire, "error")
+      core.if %remote_error {
+        %error = core.call intrinsic.ai.error.response("Gemini Live interaction error")
+        core.raise %error
+      }
+      %audio = core.call intrinsic.eq(%wire, "output.audio.append")
+      core.if %audio {
+        %data = core.get %event["data"]
+        %has_data = core.call intrinsic.is_not_none(%data)
+        core.if %has_data {
+          %out = core.map
+          %stream = core.get %event["stream_id"]
+          core.set %out["type"] = "audio"
+          core.set %out["data"] = %data
+          core.set %out["sample_rate"] = 24000
+          %has_stream = core.call intrinsic.is_not_none(%stream)
+          core.if %has_stream {
+            core.set %out["stream_id"] = %stream
+          }
+          core.append %events, %out
+        }
+        core.return %events
+      }
+      %prefix = core.call intrinsic.string.starts_with(%wire, "output.transcript.")
+      core.if %prefix {
+        %id = core.get %event["transcript_id"] default ""
+        %has_id = core.call intrinsic.truthy(%id)
+        core.if %has_id {
+          %transcripts = core.get %state["transcripts"]
+          %previous_source = core.get %transcripts[%id]
+          %source = core.get %event["source"] default %previous_source
+          %user = core.call intrinsic.eq(%source, "user")
+          %model = core.call intrinsic.eq(%source, "model")
+          %valid_source = core.call intrinsic.or(%user, %model)
+          core.if %valid_source {
+            %length = core.call intrinsic.len(%wire)
+            %phase = core.call intrinsic.string.slice(%wire, 18, %length)
+            %start = core.call intrinsic.eq(%phase, "start")
+            %stop = core.call intrinsic.eq(%phase, "stop")
+            %delta = core.call intrinsic.eq(%phase, "delta")
+            %edge = core.call intrinsic.or(%start, %stop)
+            %valid_phase = core.call intrinsic.or(%edge, %delta)
+            core.if %valid_phase {
+              core.if %start {
+                core.set %transcripts[%id] = %source
+              }
+              core.if %stop {
+                %unused = core.call intrinsic.map.delete(%transcripts, %id)
+              }
+              %out = core.map
+              %text = core.get %event["text"]
+              %interim_kind = core.get %event["transcription_type"]
+              %interim = core.call intrinsic.eq(%interim_kind, "interim")
+              core.set %out["type"] = "transcript"
+              core.set %out["source"] = %source
+              core.set %out["phase"] = %phase
+              core.set %out["transcript_id"] = %id
+              core.set %out["interim"] = %interim
+              %has_text = core.call intrinsic.is_not_none(%text)
+              core.if %has_text {
+                core.set %out["text"] = %text
+              }
+              core.append %events, %out
+            }
+          }
+        }
+        core.return %events
+      }
+      %tool = core.call intrinsic.eq(%wire, "function_call")
+      core.if %tool {
+        %id = core.get %event["call_id"] default ""
+        %name = core.get %event["name"] default ""
+        %has_id = core.call intrinsic.truthy(%id)
+        %has_name = core.call intrinsic.truthy(%name)
+        %valid = core.call intrinsic.and(%has_id, %has_name)
+        core.if %valid {
+        } else {
+          %error = core.call intrinsic.ai.error.response("Invalid Gemini Live function call")
+          core.raise %error
+        }
+        %calls = core.get %state["calls"]
+        %seen = core.call intrinsic.map.contains(%calls, %id)
+        core.if %seen {
+          core.return %events
+        }
+        %bookkeeping = core.map
+        core.set %bookkeeping["name"] = %name
+        core.set %bookkeeping["answered"] = false
+        core.set %calls[%id] = %bookkeeping
+        %call = core.map
+        %empty = core.map
+        %arguments = core.get %event["arguments"] default %empty
+        core.set %call["id"] = %id
+        core.set %call["name"] = %name
+        core.set %call["arguments"] = %arguments
+        %out = core.map
+        core.set %out["type"] = "tool.call"
+        core.set %out["call"] = %call
+        core.append %events, %out
+        core.return %events
+      }
+      %interrupted = core.call intrinsic.eq(%wire, "output.interrupted")
+      core.if %interrupted {
+        %out = core.map
+        core.set %out["type"] = "interrupted"
+        core.append %events, %out
+        core.return %events
+      }
+      %reconnect = core.call intrinsic.eq(%wire, "interaction.requires_reconnection")
+      core.if %reconnect {
+        %out = core.map
+        core.set %out["type"] = "reconnect"
+        core.set %state["reconnect"] = true
+        core.append %events, %out
+        core.return %events
+      }
+      %usage = core.get %event["usage"]
+      %update = core.call intrinsic.eq(%wire, "usage_update")
+      core.if %update {
+        %usage_event = core.call @gemini_live_session_usage(%state, %usage, false)
+        %has_usage_event = core.call intrinsic.is_not_none(%usage_event)
+        core.if %has_usage_event {
+          core.append %events, %usage_event
+        }
+        core.return %events
+      }
+      %status_event = core.call intrinsic.eq(%wire, "interaction.status_update")
+      %completed = core.call intrinsic.eq(%wire, "interaction.completed")
+      %cancelled = core.call intrinsic.eq(%wire, "interaction.cancelled")
+      %canceled = core.call intrinsic.eq(%wire, "interaction.canceled")
+      %cancelled = core.call intrinsic.or(%cancelled, %canceled)
+      %terminal = core.call intrinsic.or(%completed, %cancelled)
+      %has_status = core.call intrinsic.or(%status_event, %terminal)
+      core.if %has_status {
+        %usage_event = core.call @gemini_live_session_usage(%state, %usage, true)
+        %has_usage_event = core.call intrinsic.is_not_none(%usage_event)
+        core.if %has_usage_event {
+          core.append %events, %usage_event
+        }
+        %status = core.get %event["status"]
+        core.if %completed {
+          %status = core.let "completed"
+        }
+        core.if %cancelled {
+          %status = core.let "cancelled"
+        }
+        core.if %terminal {
+          core.set %state["phase"] = %status
+        }
+        %failed = core.call intrinsic.eq(%status, "failed")
+        core.if %failed {
+          %error = core.call intrinsic.ai.error.response("Gemini Live interaction failed")
+          core.raise %error
+        }
+        %valid_status = core.call intrinsic.is_not_none(%status)
+        core.if %valid_status {
+          %out = core.map
+          core.set %out["type"] = "status"
+          core.set %out["status"] = %status
+          core.append %events, %out
+        }
+      }
+      core.return %events
+    }
+  }
+
   op ax.provider.semantic @provider_realtime_audio_descriptor {
     attr core_kind = "func"
     attr effect = "throws"
@@ -3488,6 +4041,13 @@ module @ax.provider version "0.1" {
     tag "provider-realtime-audio-operation"
     type signature = "(profile:string, model:string, request:json, options?:json) -> bool throws"
     body @entry(%profile: string, %model: string, %request: json, %options: json) {
+      %duplex = core.call intrinsic.eq(%model, "gemini-live-duplex-1")
+      %native_gemini = core.call intrinsic.eq(%profile, "google-gemini")
+      %needs_session = core.call intrinsic.and(%duplex, %native_gemini)
+      core.if %needs_session {
+        %error = core.call intrinsic.ai.error.unsupported("Gemini Live Duplex 1 requires an open realtime session")
+        core.raise %error
+      }
       %descriptor = core.call @provider_resolve_descriptor(%profile, %options)
       %operations = core.get %descriptor["operations"]
       %realtime_op = core.get %operations["realtime"]
@@ -3891,6 +4451,12 @@ module @ax.provider version "0.1" {
     tag "gemini-live-bidi-realtime-audio-core-helper"
     type signature = "(descriptor:json, request:json) -> json throws"
     body @entry(%descriptor: json, %request: json) {
+      %selected = core.get %request["model"]
+      %duplex = core.call intrinsic.eq(%selected, "gemini-live-duplex-1")
+      core.if %duplex {
+        %error = core.call intrinsic.ai.error.unsupported("Gemini Live Duplex 1 requires an open realtime session")
+        core.raise %error
+      }
       %response_format = core.get %request["response_format"]
       %has_response_format = core.call intrinsic.truthy(%response_format)
       core.if %has_response_format {

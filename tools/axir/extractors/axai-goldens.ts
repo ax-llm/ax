@@ -7759,6 +7759,176 @@ writeFixture('gemini-3-live-numeric-thinking-budget-rejected', {
   expected_error_contains: 'does not support numeric thinkingTokenBudget',
 });
 
+for (const [model, duplex] of [
+  ['gemini-live-1', false],
+  ['gemini-live-duplex-1', true],
+] as const) {
+  // Wire messages observed in the TypeScript Live Interactions tests.
+  const usage = duplex
+    ? { total_input_audio_duration_seconds: 2 }
+    : { total_input_tokens: 4, total_output_tokens: 2, total_tokens: 6 };
+  const increment = {
+    total_input_tokens: 2,
+    total_output_tokens: 1,
+    total_tokens: 3,
+  };
+  const tokenDelta = {
+    prompt_tokens: 2,
+    completion_tokens: 1,
+    total_tokens: 3,
+    cache_read_tokens: 0,
+    thoughts_tokens: 0,
+  };
+  const observedUsage = duplex
+    ? { type: 'usage', cumulative: true, usage }
+    : {
+        type: 'usage',
+        cumulative: true,
+        usage,
+        token_delta: tokenDelta,
+      };
+  const call = {
+    event_type: 'function_call',
+    call_id: 'c1',
+    name: 'lookup',
+    arguments: { q: 'Ax' },
+  };
+  const initialContext = 'Answer in one sentence.';
+  writeFixture(`${model}-persistent-interaction`, {
+    kind: 'ai_realtime',
+    provider: 'google-gemini',
+    model,
+    service_options: { api_key: 'test-key' },
+    ...(duplex
+      ? {}
+      : {
+          transport_responses: [
+            { status: 200, json: { id: 'fixture-live' } },
+            { status: 200, json: { auth_token: 'scoped-test-token' } },
+          ],
+          expected_transport_request_count: 2,
+          expected_transport_requests: [
+            {
+              method: 'POST',
+              url: 'https://generativelanguage.googleapis.com/v1beta/interactions',
+              headers: { 'x-goog-api-key': 'test-key' },
+              json: {
+                model,
+                store: false,
+                input: initialContext,
+                input_mode: 'silent',
+                generation_config: {
+                  audio_config: { input_stream: 'audio/pcm;rate=16000' },
+                },
+              },
+            },
+            {
+              method: 'POST',
+              url: 'https://generativelanguage.googleapis.com/v1beta/interactions/fixture-live/auth_tokens',
+              json: {},
+            },
+          ],
+        }),
+    live_interaction: {
+      config: duplex
+        ? {
+            credentials: {
+              model,
+              interaction_id: 'fixture-live',
+              auth_token: 'scoped-test-token',
+            },
+          }
+        : { model, initial_context: initialContext },
+      expected_text_error: duplex
+        ? 'accepts text only as initial context'
+        : null,
+      inbound: [
+        { event_type: 'interaction.connected' },
+        call,
+        call,
+        { event_type: 'output.audio.append', data: 'AQI=', stream_id: 'voice' },
+        {
+          event_type: 'output.transcript.start',
+          transcript_id: 't1',
+          source: 'model',
+        },
+        {
+          event_type: 'output.transcript.delta',
+          transcript_id: 't1',
+          text: 'Hello',
+        },
+        ...(duplex ? [] : [{ event_type: 'usage_update', usage: increment }]),
+        {
+          event_type: 'interaction.status_update',
+          status: 'in_progress',
+          usage,
+        },
+        { event_type: 'interaction.completed', usage },
+      ],
+      expected_sent: [
+        { event_type: 'interaction.connect', id: 'fixture-live' },
+        { event_type: 'input.audio.append', data: 'AAAA' },
+        {
+          event_type: 'input.video.append',
+          data: 'AQI=',
+          mime_type: 'image/jpeg',
+        },
+        ...(duplex
+          ? []
+          : [
+              {
+                event_type: 'input',
+                content: [{ type: 'text', text: 'Ping' }],
+              },
+            ]),
+        {
+          event_type: 'function_result',
+          call_id: 'c1',
+          name: 'lookup',
+          result: { ok: true },
+          is_error: false,
+        },
+        { event_type: 'interaction.complete' },
+      ],
+      expected_events: [
+        {
+          type: 'tool.call',
+          call: { id: 'c1', name: 'lookup', arguments: { q: 'Ax' } },
+        },
+        { type: 'audio', data: 'AQI=', sample_rate: 24000, stream_id: 'voice' },
+        {
+          type: 'transcript',
+          phase: 'start',
+          source: 'model',
+          transcript_id: 't1',
+          interim: false,
+        },
+        {
+          type: 'transcript',
+          phase: 'delta',
+          source: 'model',
+          transcript_id: 't1',
+          text: 'Hello',
+          interim: false,
+        },
+        ...(duplex
+          ? []
+          : [
+              {
+                type: 'usage',
+                cumulative: false,
+                usage: increment,
+                token_delta: tokenDelta,
+              },
+            ]),
+        observedUsage,
+        { type: 'status', status: 'in_progress' },
+        { type: 'status', status: 'completed' },
+      ],
+    },
+  });
+}
+
 writeFixture('gemini-live-realtime-audio-session-and-events', {
   kind: 'ai_realtime',
   provider: 'google-gemini',

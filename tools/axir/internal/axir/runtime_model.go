@@ -341,6 +341,7 @@ func BuildRuntimeModel(core Module) (AxRuntimeModel, error) {
 			"axai_realtime_audio_grammar_profiles":         true,
 			"axai_grok_realtime_audio":                     true,
 			"axai_gemini_live_audio":                       true,
+			"axai_gemini_live_interaction_sessions":        true,
 			"axai_provider_realtime_audio_extensible":      true,
 			"google_gemini_provider_mapping":               true,
 			"gemini_media_content_mapping":                 true,

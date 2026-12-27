@@ -5458,7 +5458,7 @@ func (c *OpenAICompatibleClient) requestJSON(ctx context.Context, operation stri
 	// `stream` flag, while Gemini and Anthropic select streaming through their
 	// operation endpoint and reject an extra body field.
 	var operationDescriptor Value
-	if c.Profile=="typesafe" && operation=="models" { operationDescriptor=Object("path","/v1/models","method","GET") } else {operationDescriptor=mustCore(provider_resolve_operation_descriptor(c.Profile,operation,opts))}
+	if c.Profile=="typesafe" && operation=="models" { operationDescriptor=Object("path","/v1/models","method","GET") } else if operation == "gemini_live_interactions" && c.Profile == "google-gemini" { operationDescriptor = Object("path", coreGet(request, "path", "/interactions"), "method", "POST") } else {operationDescriptor=mustCore(provider_resolve_operation_descriptor(c.Profile,operation,opts))}
 	if operation == "speak" { operationDescriptor = mustCore(provider_resolve_speak_operation(c.Profile, request, opts)) }
 	path := display(mustCore(provider_chat_operation_path(c.Profile, coreGet(request, "model", ""), operation, coreGet(operationDescriptor, "path", "/chat/completions"), payload)))
 	descriptor := mustCore(provider_resolve_descriptor(c.Profile, opts))
@@ -5672,6 +5672,318 @@ type RealtimeTransport interface {
 	Send(event Value)
 	Recv() (Value, bool)
 	Close()
+}
+
+// GeminiLiveSession is a persistent Gemini Developer API WebSocket interaction.
+// One caller reads events at a time. Audio, video and tool results may be sent
+// while that caller waits for the next event.
+type GeminiLiveSession struct {
+	Model, InteractionID string
+	socket               RealtimeTransport
+	state                Value
+	options              map[string]Value
+	mu, readMu           sync.Mutex
+	pending              []Value
+	stop                 chan struct{}
+	closeOnce            sync.Once
+	silence              *time.Timer
+	timeout              time.Duration
+	err                  error
+	silenceAt            time.Time
+}
+
+func (c *OpenAICompatibleClient) geminiLiveModel(config, options map[string]Value) (Value, error) {
+	return safeValue(func() Value {
+		model := coreGet(config, "model", coreGet(coreGet(config, "credentials", nil), "model", coreGet(options, "model", "")))
+		alias, _ := c.resolveModelKey(Object("model", model), options, false)
+		return mustCore(gemini_live_session_model(c.Profile, coreGet(alias, "model", model), options))
+	})
+}
+
+// CreateRealtimeSessionToken provisions an interaction and returns scoped credentials.
+func (c *OpenAICompatibleClient) CreateRealtimeSessionToken(ctx context.Context, config map[string]Value) (Value, error) {
+	options := c.optionsSnapshot()
+	model, err := c.geminiLiveModel(config, options)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkExecution(ctx, "chat", options, Object("provider", c.Name, "model", model, "streaming", true)); err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, geminiLiveTimeout(options))
+	defer cancel()
+	return safeValue(func() Value {
+		// Avoid logging or attaching the scoped token and initial context to errors.
+		quiet := mergeAIOptions(options, Object("verbose", false, "includeRequestBodyInErrors", false))
+		post := func(path Value, payload Value) Value {
+			call := c.requestJSON(ctx, "gemini_live_interactions", Object("path", path), false, quiet, payload)
+			result, _, err := c.transportCallOnce(ctx, call, quiet)
+			if err != nil {
+				panic(err)
+			}
+			return result
+		}
+		body := mustCore(gemini_live_interaction_request(model, config))
+		interaction := post("/interactions", body)
+		token := post(mustCore(gemini_live_token_path(interaction)), Object())
+		return mustCore(gemini_live_credentials(model, interaction, token))
+	})
+}
+
+func geminiLiveTimeout(options map[string]Value) time.Duration {
+	ms := num(coreGet(options, "timeout_ms", coreGet(options, "timeoutMs", 30000)))
+	if ms <= 0 {
+		ms = 30000
+	}
+	return time.Duration(ms * float64(time.Millisecond))
+}
+
+// OpenRealtimeSession opens Live 1 or Live Duplex 1. The optional transport
+// uses the same test and embedding seam as RealtimeChat.
+func (c *OpenAICompatibleClient) OpenRealtimeSession(ctx context.Context, config map[string]Value, transport RealtimeTransport) (*GeminiLiveSession, error) {
+	options := c.optionsSnapshot()
+	model, err := c.geminiLiveModel(config, options)
+	if err != nil {
+		return nil, err
+	}
+	credentials := coreGet(config, "credentials", nil)
+	if credentials == nil {
+		credentials, err = c.CreateRealtimeSessionToken(ctx, config)
+	} else {
+		err = checkExecution(ctx, "chat", options, Object("provider", c.Name, "model", model, "streaming", true))
+	}
+	if err != nil {
+		return nil, err
+	}
+	target, err := safeValue(func() Value { return mustCore(gemini_live_session_target(model, credentials)) })
+	if err != nil {
+		return nil, err
+	}
+	session := &GeminiLiveSession{
+		Model: display(model), InteractionID: display(coreGet(credentials, "interaction_id", "")),
+		stop: make(chan struct{}), options: options, timeout: geminiLiveTimeout(options),
+		state: mustCore(gemini_live_session_state(model)),
+	}
+	if transport == nil {
+		connectCtx, cancel := context.WithTimeout(ctx, session.timeout)
+		conn, dialErr := dialRealtimeWebSocket(connectCtx, display(coreGet(target, "url", "")), nil)
+		cancel()
+		if dialErr != nil {
+			return nil, dialErr
+		}
+		transport = &wsRealtimeTransport{conn: conn, ctx: ctx}
+	}
+	session.socket = transport
+	go func() {
+		select {
+		case <-ctx.Done():
+			session.finish(contextCancellationError(ctx))
+		case <-session.stop:
+		}
+	}()
+	deadline := time.AfterFunc(session.timeout, func() {
+		session.finish(AxError{Category: "timeout", Message: "Gemini Live connection timed out"})
+	})
+	defer deadline.Stop()
+	if _, err = safeValue(func() Value { transport.Send(coreGet(target, "connect", nil)); return nil }); err != nil {
+		session.finish(err)
+		return nil, err
+	}
+	for display(coreGet(session.state, "phase", "")) == "connecting" {
+		if err = session.receive(); err != nil {
+			return nil, err
+		}
+		select {
+		case <-session.stop:
+			return nil, AxError{Category: "network", Message: "Gemini Live disconnected during setup"}
+		default:
+		}
+	}
+	session.mu.Lock()
+	if session.Model == "gemini-live-duplex-1" && session.err == nil {
+		session.silenceAt = time.Now().Add(200 * time.Millisecond)
+		session.silence = time.AfterFunc(200*time.Millisecond, session.sendSilence)
+	}
+	err = session.err
+	session.mu.Unlock()
+	return session, err
+}
+
+func (s *GeminiLiveSession) finish(err error) {
+	s.closeOnce.Do(func() {
+		s.mu.Lock()
+		s.err = err
+		if s.silence != nil {
+			s.silence.Stop()
+		}
+		close(s.stop)
+		s.mu.Unlock()
+		if live, ok := s.socket.(*wsRealtimeTransport); ok {
+			_ = live.conn.CloseNow()
+		} else {
+			s.socket.Close()
+		}
+	})
+}
+
+func (s *GeminiLiveSession) receive() error {
+	event, transportErr := safeValue(func() Value {
+		value, ok := s.socket.Recv()
+		if !ok {
+			return nil
+		}
+		return value
+	})
+	s.mu.Lock()
+	select {
+	case <-s.stop:
+		err := s.err
+		s.mu.Unlock()
+		return err
+	default:
+	}
+	if transportErr != nil || event == nil {
+		err := transportErr
+		if coreTruthy(coreGet(s.state, "reconnect", false)) {
+			err = AxError{Category: "network", Message: "Gemini Live interaction requires reconnection"}
+		} else if err == nil {
+			err = AxError{Category: "network", Message: "Gemini Live transport closed before completion"}
+		}
+		s.mu.Unlock()
+		s.finish(err)
+		return err
+	}
+	out, err := safeValue(func() Value { return mustCore(gemini_live_session_receive(s.state, event)) })
+	s.pending = append(s.pending, asSlice(out)...)
+	phase := display(coreGet(s.state, "phase", ""))
+	s.mu.Unlock()
+	if err != nil || phase == "completed" || phase == "cancelled" {
+		if phase == "cancelled" {
+			err = AxError{Category: "aborted", Message: "Gemini Live interaction cancelled"}
+		}
+		s.finish(err)
+	}
+	return err
+}
+
+// NextEvent returns nil after the terminal event. On cancellation, it returns
+// the final usage and status events before returning the cancellation error.
+func (s *GeminiLiveSession) NextEvent() (Value, error) {
+	s.readMu.Lock()
+	defer s.readMu.Unlock()
+	for {
+		s.mu.Lock()
+		if len(s.pending) != 0 {
+			event := s.pending[0]
+			s.pending = s.pending[1:]
+			s.mu.Unlock()
+			if tokens := coreGet(event, "token_delta", nil); tokens != nil {
+				usage := Object("ai", "GoogleGeminiAI", "model", s.Model, "tokens", tokens)
+				emitUsageEvent("chat", Object("model_usage", usage, "remote_session_id", s.InteractionID), s.options, true)
+			}
+			return event, nil
+		}
+		select {
+		case <-s.stop:
+			err := s.err
+			s.mu.Unlock()
+			return nil, err
+		default:
+			s.mu.Unlock()
+		}
+		_ = s.receive() // Terminal outcomes are read after buffered events.
+	}
+}
+
+func (s *GeminiLiveSession) send(command Value, silence bool) error {
+	s.mu.Lock()
+	select {
+	case <-s.stop:
+		s.mu.Unlock()
+		return AxError{Category: "protocol", Message: "Gemini Live session is not accepting input"}
+	default:
+	}
+	kind := coreGet(command, "type", "")
+	phase := coreGet(s.state, "phase", "")
+	if kind == "complete" && (phase == "completing" || phase == "completed") {
+		s.mu.Unlock()
+		return nil
+	}
+	if silence && time.Now().Before(s.silenceAt) {
+		s.mu.Unlock()
+		return nil
+	}
+	wire, err := safeValue(func() Value { return mustCore(gemini_live_session_command(s.state, command)) })
+	if err != nil {
+		s.mu.Unlock()
+		return err
+	}
+	_, transportErr := safeValue(func() Value { s.socket.Send(wire); return nil })
+	if s.silence != nil {
+		kind := coreGet(command, "type", "")
+		if kind == "complete" {
+			s.silence.Stop()
+		}
+		if kind == "audio" {
+			delay := 300 * time.Millisecond
+			if silence {
+				delay = 200 * time.Millisecond
+			}
+			s.silenceAt = time.Now().Add(delay)
+			s.silence.Reset(delay)
+		}
+	}
+	s.mu.Unlock()
+	if transportErr != nil {
+		s.finish(transportErr)
+	}
+	return transportErr
+}
+
+func (s *GeminiLiveSession) sendSilence() {
+	data := base64.StdEncoding.EncodeToString(make([]byte, 6400))
+	_ = s.send(Object("type", "audio", "data", data), true)
+}
+func (s *GeminiLiveSession) SendAudio(data string) error {
+	return s.send(Object("type", "audio", "data", data), false)
+}
+func (s *GeminiLiveSession) SendVideo(data string) error {
+	return s.send(Object("type", "video", "data", data), false)
+}
+func (s *GeminiLiveSession) SendText(text string) error {
+	return s.send(Object("type", "text", "text", text), false)
+}
+func (s *GeminiLiveSession) SubmitToolResult(callID string, result Value, isError bool) error {
+	return s.send(Object("type", "tool.result", "call_id", callID, "result", result, "is_error", isError), false)
+}
+
+// Complete requests graceful completion and returns the events drained while
+// waiting for the provider's terminal acknowledgement, including final usage.
+func (s *GeminiLiveSession) Complete() ([]Value, error) {
+	s.mu.Lock()
+	phase := display(coreGet(s.state, "phase", ""))
+	s.mu.Unlock()
+	if phase == "connected" {
+		if err := s.send(Object("type", "complete"), false); err != nil {
+			return nil, err
+		}
+	}
+	deadline := time.AfterFunc(s.timeout, func() {
+		s.finish(AxError{Category: "timeout", Message: "Gemini Live completion timed out"})
+	})
+	defer deadline.Stop()
+	var events []Value
+	for {
+		event, err := s.NextEvent()
+		if event == nil || err != nil {
+			return events, err
+		}
+		events = append(events, event)
+	}
+}
+
+func (s *GeminiLiveSession) Close() {
+	s.finish(AxError{Category: "aborted", Message: "Gemini Live session closed"})
 }
 
 type ScriptedRealtimeTransport struct {
@@ -16688,6 +17000,31 @@ func runConformanceAICancellation(fixture map[string]Value) {
 	if len(streamTransport.Requests) != 1 || len(streamTransport.Contexts) != 1 { panic(AxError{Category: "fixture", Message: "provider stream cancellation custom transport mismatch"}) }
 }
 func runConformanceProviderOperation(fixture map[string]Value, op string) {
+	if live := coreGet(fixture, "live_interaction", nil); op == "realtime" && live != nil {
+		client, http := conformanceAIClient(fixture)
+		transport := NewScriptedRealtimeTransport(asSlice(coreGet(live, "inbound", nil)))
+		session, err := client.OpenRealtimeSession(context.Background(), asMap(coreGet(live, "config", nil)), transport)
+		if err != nil { panic(err) }
+		defer session.Close()
+		if err = session.SendAudio("AAAA"); err != nil { panic(err) }
+		if err = session.SendVideo("AQI="); err != nil { panic(err) }
+		if expected := coreGet(live, "expected_text_error", nil); expected != nil {
+			expectMaybeFixtureError(func() Value {
+				if err := session.SendText("Ping"); err != nil { panic(err) }
+				return nil
+			}, Object("expected_error_contains", expected), nil)
+		} else if err = session.SendText("Ping"); err != nil { panic(err) }
+		first, err := session.NextEvent()
+		if err != nil { panic(err) }
+		if err = session.SubmitToolResult("c1", Object("ok", true), false); err != nil { panic(err) }
+		remaining, err := session.Complete()
+		if err != nil { panic(err) }
+		assertEqual(append([]Value{first}, remaining...), coreGet(live, "expected_events", nil), "Gemini Live events")
+		assertEqual(transport.Sent, coreGet(live, "expected_sent", nil), "Gemini Live wire messages")
+		assertTransportRequest(fixture, http)
+		return
+	}
+
 	if op == "transcribe" || op == "speak" {
 		client, transport := conformanceAIClient(fixture)
 		output := expectMaybeFixtureError(func() Value {

@@ -342,6 +342,26 @@ Gemini provider mapping for chat, streaming, media, tools, embeddings, and usage
 - Returns: `provider client`
 - Important options: api key, model, embed model
 
+### `GoogleGeminiClient.openRealtimeSession`
+
+Open a persistent Gemini Live 1 or Live Duplex 1 WebSocket interaction with scoped credentials.
+
+- Canonical Ax concept: `GoogleGeminiClient.openRealtimeSession`
+- Kind: `method`
+- Form: `GoogleGeminiClient.openRealtimeSession`
+- Returns: `GeminiLiveSession`
+- Important options: model, optional scoped credentials, initial context, functions
+
+### `GeminiLiveSession`
+
+Send PCM audio, JPEG video, and tool results while reading normalized realtime events. Graceful completion waits for the provider's terminal status.
+
+- Canonical Ax concept: `GeminiLiveSession`
+- Kind: `type`
+- Form: `GeminiLiveSession`
+- Returns: `audio, transcript, tool, status and usage events`
+- Important options: next event, send audio, send video, submit tool result, complete, close
+
 ### `AnthropicClient`
 
 Anthropic provider mapping for messages, thinking, cache control, streaming, and usage normalization.

@@ -4317,6 +4317,35 @@ static void run_ai_speak(Value fixture) {
 
 static void run_ai_realtime(Value fixture) {
   ClientFixture cf(fixture);
+  auto live = Core::get(fixture, "live_interaction");
+  if (!live.is_null()) {
+    auto inbound = Core::get(live, "inbound");
+    auto transport = std::make_shared<ScriptedRealtimeTransport>(as_array(inbound));
+    auto session = cf.client->open_realtime_session(Core::get(live, "config"), transport);
+    session->send_audio("AAAA");
+    session->send_video("AQI=");
+    auto error = Core::get(live, "expected_text_error");
+    if (error.is_null()) {
+      session->send_text("Ping");
+    } else {
+      try {
+        session->send_text("Ping");
+        throw AxError("fixture", "expected Duplex text validation failure");
+      } catch (const AxError& caught) {
+        if (std::string(caught.what()).find(display(error)) == std::string::npos) throw;
+      }
+    }
+    auto first = session->next_event();
+    if (!first) throw AxError("fixture", "expected a Gemini Live tool call");
+    auto events = Value::array();
+    Core::append(events, *first);
+    session->submit_tool_result("c1", object({{"ok", true}}));
+    for (const auto& item : session->complete()) Core::append(events, item);
+    assert_equal(events, Core::get(live, "expected_events"), "Gemini Live events");
+    assert_equal(Value(transport->sent), Core::get(live, "expected_sent"), "Gemini Live wire messages");
+    assert_transport(fixture, cf.transport);
+    return;
+  }
   try {
     Value request = Core::get(fixture, "request", Value::object());
     Value expected_ws_url = Core::get(fixture, "expected_ws_url");
