@@ -16232,7 +16232,7 @@ final class Core {
       if (Core.truthy(repeated)) {
         return null;
       }
-      Object saw_cumulative = Core.isNotNone(previous);
+      Object saw_cumulative = Core.get(state, "has_cumulative_tokens", Boolean.FALSE);
       if (Core.truthy(cumulative)) {
         Core.set(state, "last_cumulative_usage", usage);
       }
@@ -16252,6 +16252,9 @@ final class Core {
       Object normalize = Core.and(live, has_tokens);
       normalize = Core.and(normalize, report_delta);
       if (Core.truthy(normalize)) {
+        if (Core.truthy(cumulative)) {
+          Core.set(state, "has_cumulative_tokens", Boolean.TRUE);
+        }
         Object tokens = new java.util.LinkedHashMap<String, Object>();
         Object cached = Core.get(usage, "total_cached_tokens", 0);
         Object cache_exceeds_input = Core.gt(cached, input);

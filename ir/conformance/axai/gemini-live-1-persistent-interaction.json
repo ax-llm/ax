@@ -64,6 +64,13 @@
         "type": "transcript"
       },
       {
+        "cumulative": true,
+        "type": "usage",
+        "usage": {
+          "total_cached_tokens": 1
+        }
+      },
+      {
         "cumulative": false,
         "token_delta": {
           "cache_read_tokens": 0,
@@ -175,6 +182,12 @@
         "event_type": "output.transcript.delta",
         "text": "Hello",
         "transcript_id": "t1"
+      },
+      {
+        "event_type": "interaction.status_update",
+        "usage": {
+          "total_cached_tokens": 1
+        }
       },
       {
         "event_type": "usage_update",

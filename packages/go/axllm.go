@@ -32865,7 +32865,7 @@ func _gemini_live_session_usage(args ...Value) (Value, error) {
 		} else {
 		// empty
 		}
-		v_saw_cumulative = _core_is_not_none(v_previous)
+		v_saw_cumulative = coreGet(v_state, "has_cumulative_tokens", false)
 		if coreTruthy(v_cumulative) {
 			if err := coreSet(v_state, "last_cumulative_usage", v_usage); err != nil { return nil, err }
 		} else {
@@ -32887,6 +32887,11 @@ func _gemini_live_session_usage(args ...Value) (Value, error) {
 		v_normalize = _core_and(v_live, v_has_tokens)
 		v_normalize = _core_and(v_normalize, v_report_delta)
 		if coreTruthy(v_normalize) {
+			if coreTruthy(v_cumulative) {
+				if err := coreSet(v_state, "has_cumulative_tokens", true); err != nil { return nil, err }
+			} else {
+			// empty
+			}
 			v_tokens = Object()
 			v_cached = coreGet(v_usage, "total_cached_tokens", 0)
 			v_cache_exceeds_input = _core_gt(v_cached, v_input)

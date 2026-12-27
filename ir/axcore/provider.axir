@@ -3688,7 +3688,7 @@ module @ax.provider version "0.1" {
         core.if %repeated {
           core.return null
         }
-        %saw_cumulative = core.call intrinsic.is_not_none(%previous)
+        %saw_cumulative = core.get %state["has_cumulative_tokens"] default false
         core.if %cumulative {
           core.set %state["last_cumulative_usage"] = %usage
         }
@@ -3708,6 +3708,9 @@ module @ax.provider version "0.1" {
         %normalize = core.call intrinsic.and(%live, %has_tokens)
         %normalize = core.call intrinsic.and(%normalize, %report_delta)
         core.if %normalize {
+          core.if %cumulative {
+            core.set %state["has_cumulative_tokens"] = true
+          }
           %tokens = core.map
           %cached = core.get %usage["total_cached_tokens"] default 0
           %cache_exceeds_input = core.call intrinsic.gt(%cached, %input)

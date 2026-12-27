@@ -18002,7 +18002,7 @@ Value Core::_gemini_live_session_usage(Value state, Value usage, Value cumulativ
     if (Core::truthy(repeated)) {
       return Value();
     }
-    Value saw_cumulative = Core::is_not_none(previous);
+    Value saw_cumulative = Core::get(state, Value("has_cumulative_tokens"), Value(false));
     if (Core::truthy(cumulative)) {
       Core::set(state, Value("last_cumulative_usage"), usage);
     }
@@ -18022,6 +18022,9 @@ Value Core::_gemini_live_session_usage(Value state, Value usage, Value cumulativ
     Value normalize = Core::and_(live, has_tokens);
     normalize = Core::and_(normalize, report_delta);
     if (Core::truthy(normalize)) {
+      if (Core::truthy(cumulative)) {
+        Core::set(state, Value("has_cumulative_tokens"), Value(true));
+      }
       Value tokens = Value::object();
       Value cached = Core::get(usage, Value("total_cached_tokens"), Value(0));
       Value cache_exceeds_input = Core::gt(cached, input);

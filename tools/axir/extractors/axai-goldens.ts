@@ -7857,7 +7857,15 @@ for (const [model, duplex] of [
           transcript_id: 't1',
           text: 'Hello',
         },
-        ...(duplex ? [] : [{ event_type: 'usage_update', usage: increment }]),
+        ...(duplex
+          ? []
+          : [
+              {
+                event_type: 'interaction.status_update',
+                usage: { total_cached_tokens: 1 },
+              },
+              { event_type: 'usage_update', usage: increment },
+            ]),
         {
           event_type: 'interaction.status_update',
           status: 'in_progress',
@@ -7914,6 +7922,11 @@ for (const [model, duplex] of [
         ...(duplex
           ? []
           : [
+              {
+                type: 'usage',
+                cumulative: true,
+                usage: { total_cached_tokens: 1 },
+              },
               {
                 type: 'usage',
                 cumulative: false,

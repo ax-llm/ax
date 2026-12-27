@@ -68516,7 +68516,11 @@ fn _gemini_live_session_usage(args: &[CoreValue]) -> Result<CoreValue, AxError> 
         if core_truthy(&v_repeated) {
             return Ok(CoreValue::Null);
         }
-        v_saw_cumulative = core_is_not_none(&[v_previous.clone()])?;
+        v_saw_cumulative = core_get(
+            &v_state,
+            &CoreValue::from("has_cumulative_tokens"),
+            CoreValue::Bool(false),
+        );
         if core_truthy(&v_cumulative) {
             core_set(
                 &v_state,
@@ -68548,6 +68552,13 @@ fn _gemini_live_session_usage(args: &[CoreValue]) -> Result<CoreValue, AxError> 
         v_normalize = core_and(&[v_live.clone(), v_has_tokens.clone()])?;
         v_normalize = core_and(&[v_normalize.clone(), v_report_delta.clone()])?;
         if core_truthy(&v_normalize) {
+            if core_truthy(&v_cumulative) {
+                core_set(
+                    &v_state,
+                    CoreValue::from("has_cumulative_tokens"),
+                    CoreValue::Bool(true),
+                )?;
+            }
             v_tokens = CoreValue::new_map();
             v_cached = core_get(
                 &v_usage,

@@ -12259,7 +12259,7 @@ def _gemini_live_session_usage(state: Any, usage: Any, cumulative: bool) -> Any:
             return None
         else:
             pass
-        saw_cumulative = _core_is_not_none(previous)
+        saw_cumulative = _core_get(state, "has_cumulative_tokens", False)
         if cumulative:
             state["last_cumulative_usage"] = usage
         else:
@@ -12280,6 +12280,10 @@ def _gemini_live_session_usage(state: Any, usage: Any, cumulative: bool) -> Any:
         normalize = _core_and(live, has_tokens)
         normalize = _core_and(normalize, report_delta)
         if normalize:
+            if cumulative:
+                state["has_cumulative_tokens"] = True
+            else:
+                pass
             tokens = {}
             cached = _core_get(usage, "total_cached_tokens", 0)
             cache_exceeds_input = _core_gt(cached, input)
