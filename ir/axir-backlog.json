@@ -5039,7 +5039,7 @@
       "status": "open",
       "title": "Verify paired environment comparisons and report check changes",
       "createdAt": "2026-12-20",
-      "sourcePR": null,
+      "sourcePR": 1069,
       "sourceCommit": "21205f98be12ed598c68c00337fcf92cf984c93a",
       "tsPaths": ["src/ax/train/environment.ts"],
       "portableSurface": "axagent",
@@ -5058,7 +5058,7 @@
       "status": "open",
       "title": "Capture scoped usage and tool outcomes in repeated environment comparisons",
       "createdAt": "2026-12-21",
-      "sourcePR": null,
+      "sourcePR": 1069,
       "sourceCommit": "21205f98be12ed598c68c00337fcf92cf984c93a",
       "tsPaths": [
         "src/ax/ai/base.ts",
