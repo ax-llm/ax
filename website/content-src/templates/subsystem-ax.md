@@ -32,6 +32,11 @@ result = program.forward(aiClient, inputs, runOptions)
 
 Use `streamingForward()` when you need incremental output. Use `forward()` when the caller needs one parsed result object.
 
+Merge streaming deltas per sample within a version and reset the merged output
+when the version changes. If a stream fails mid-answer, a retry can continue
+the version by replaying the same output. A retry that diverges or finishes with
+less output starts a new version.
+
 ## Multi-Sampling
 
 Set the target's `sampleCount` / `sample_count` option to ask a supported provider for N candidates. AxGen keeps the provider result index, parses and validates every structured candidate, then returns candidate 0 unless you attach a result-picker callback. The picker receives all `{ index, sample }` candidates and returns the winning list index; an index outside `0..N-1` is rejected.

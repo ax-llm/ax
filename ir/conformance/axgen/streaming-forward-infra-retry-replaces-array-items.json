@@ -1,0 +1,77 @@
+{
+  "expected_deltas": [
+    {
+      "delta": {
+        "summary": "two fruits"
+      },
+      "index": 0,
+      "version": 0
+    },
+    {
+      "delta": {
+        "items": ["apple", "banana"]
+      },
+      "index": 0,
+      "version": 0
+    },
+    {
+      "delta": {
+        "items": ["apple", "pear"],
+        "summary": "two fruits"
+      },
+      "index": 0,
+      "version": 1
+    }
+  ],
+  "expected_output": {
+    "items": ["apple", "pear"],
+    "summary": "two fruits"
+  },
+  "expected_request_count": 2,
+  "input": {
+    "question": "Status?"
+  },
+  "kind": "streaming_forward",
+  "name": "streaming-forward-infra-retry-replaces-array-items",
+  "responses": [
+    {
+      "stream": [
+        {
+          "results": [
+            {
+              "content": "Items:\n- apple\n- banana\nSummary: two fruits",
+              "index": 0
+            }
+          ]
+        },
+        {
+          "error": {
+            "message": "socket hang up",
+            "type": "network"
+          }
+        }
+      ]
+    },
+    {
+      "stream": [
+        {
+          "results": [
+            {
+              "content": "Items:\n- apple\n- pear\nSummary: two fruits",
+              "index": 0
+            }
+          ]
+        },
+        {
+          "results": [
+            {
+              "finish_reason": "stop",
+              "index": 0
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "signature": "question:string -> items:string[], summary:string"
+}
