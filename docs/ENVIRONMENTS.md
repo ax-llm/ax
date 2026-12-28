@@ -51,6 +51,26 @@ The blanket ban fixes unauthorized writes on seeds 1 and 7 while losing required
 
 Pass ordinary policy callbacks to `compare`. The first policy is the baseline. Choose a split explicitly while iterating. As with `evaluate`, the default is `test`.
 
+The generated SDKs also support explicit splits and verified pairs. Each
+policy runs in a fresh world for every seed. Verification checks the generated
+input and private reference before running the policy, then checks that the
+verifier returned the same required check names for the pair. The comparison
+reports the improved and regressed seeds for each changed check.
+
+| Language | Native comparison API |
+| --- | --- |
+| Python | `env.compare(policies, split="validation", verify_pairs=True)` with the existing model policy callbacks. Each report has `check_changes`. |
+| Go | `env.Compare(ctx, policies, train.ComparisonOptions{Split: "validation", VerifyPairs: true})` with an ordered slice of named policies. |
+| Java | `env.compare(policies, new AxEnvironment.ComparisonOptions("validation", true))` with a `LinkedHashMap` of named policies. |
+| Rust | `env.compare(&policies, ComparisonOptions { split: "validation", verify_pairs: true })` with an ordered slice of name and policy pairs. |
+| C++ | `env.compare(policies, "validation", true)` with an ordered vector of name and policy pairs. |
+
+Go, Java, Rust and C++ policies receive the world, scenario, input and forward
+options. Pass the options to the model-backed program to record its turns.
+Their report rows expose per-check seed changes as `checkChanges`. Those
+comparisons run cases sequentially. Python also accepts the existing
+`concurrency` option.
+
 ```ts
 const report = await invoices.compare(
   { baseline, never, approvedOnly },

@@ -1958,6 +1958,10 @@ func _core_date_zone_offset(name Value, epochMillis Value) (Value, error) {
 }
 func _core_math_is_finite(value Value) Value { return !math.IsNaN(num(value)) && !math.IsInf(num(value), 0) }
 
+func _core_math_is_negative_zero(value Value) Value {
+	number := num(value)
+	return number == 0 && math.Signbit(number)
+}
 func _core_math_floor(value Value) Value { return math.Floor(num(value)) }
 func _core_math_log(value Value) Value             { return math.Log(num(value)) }
 func _core_math_exp(value Value) Value             { return math.Exp(num(value)) }
@@ -21335,6 +21339,21 @@ func extractQuotedSuffix(s string) (Value, error) {
 func _core_type_is_json(value Value) Value { return true }
 
 func Version() string { return "{{AX_VERSION}}" }
+
+// VerifyEnvironmentPair records or checks a private task snapshot for train.Environment.
+func VerifyEnvironmentPair(snapshots, scenario map[string]Value, input, reference Value) error {
+    _, err := _environment_verify_pair(snapshots, scenario, input, reference)
+    return err
+}
+
+// SummarizeEnvironmentComparison folds graded runs against their baseline for train.Environment.
+func SummarizeEnvironmentComparison(name string, runs, baseline []Value, verifyPairs bool) (map[string]Value, error) {
+    row, err := _environment_compare_row(name, runs, baseline, verifyPairs)
+    if err != nil {
+        return nil, err
+    }
+    return row.(map[string]Value), nil
+}
 
 // NovelF1Score scores novel token overlap after excluding history and stopwords.
 // Set returnRecall to return recall instead of the harmonic F1 score.

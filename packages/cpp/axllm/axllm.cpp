@@ -1287,6 +1287,10 @@ Value Core::date_zone_offset(Value name, Value epoch_ms) {
   return Value(static_cast<double>(date_zone_offset_at(*zone, seconds)));
 }
 Value Core::math_is_finite(Value value) { return Value(std::isfinite(num(value))); }
+Value Core::math_is_negative_zero(Value value) {
+  const auto number = num(value);
+  return Value(number == 0 && std::signbit(number));
+}
 Value Core::math_floor(Value value) { return Value(std::floor(num(value))); }
 Value Core::math_log(Value value) { return Value(std::log(num(value))); }
 Value Core::math_exp(Value value) { return Value(std::exp(num(value))); }
@@ -41763,6 +41767,71 @@ Value Core::_agent_factory(Value signature, Value options) {
   return state;
 }
 
+Value Core::_environment_validate_pair_data(Value value, Value ancestors) {
+  axir_coverage_mark("_environment_validate_pair_data");
+  Value is_null = Core::type_is(value, Value("null"));
+  Value string = Core::type_is(value, Value("string"));
+  Value is_boolean = Core::type_is(value, Value("boolean"));
+  Value scalar = Core::or_(is_null, string);
+  scalar = Core::or_(scalar, is_boolean);
+  if (Core::truthy(scalar)) {
+    return Value();
+  }
+  Value number = Core::type_is(value, Value("number"));
+  if (Core::truthy(number)) {
+    Value finite = Core::math_is_finite(value);
+    Value negative_zero = Core::math_is_negative_zero(value);
+    Value regular = Core::not_(negative_zero);
+    Value valid_number = Core::and_(finite, regular);
+    if (Core::truthy(valid_number)) {
+      return Value();
+    }
+    Value error = Core::runtime_error(Value("verifyPairs requires plain JSON data for input and reference"));
+    Core::raise_error(error);
+  }
+  Value list = Core::type_is(value, Value("list"));
+  Value object = Core::type_is(value, Value("object"));
+  Value container = Core::or_(list, object);
+  if (Core::truthy(container)) {
+    // empty
+  }
+  if (!Core::truthy(container)) {
+    Value error = Core::runtime_error(Value("verifyPairs requires plain JSON data for input and reference"));
+    Core::raise_error(error);
+  }
+  Value branch = Value::array();
+  for (auto ancestor : Core::iter(ancestors)) {
+    Value same = Core::same_reference(value, ancestor);
+    if (Core::truthy(same)) {
+      Value error = Core::runtime_error(Value("verifyPairs requires plain JSON data for input and reference"));
+      Core::raise_error(error);
+    }
+    Core::append(branch, ancestor);
+  }
+  Core::append(branch, value);
+  if (Core::truthy(list)) {
+    for (auto item : Core::iter(value)) {
+      Core::_environment_validate_pair_data(item, branch);
+    }
+  }
+  if (!Core::truthy(list)) {
+    Value keys = Core::map_keys(value);
+    for (auto key : Core::iter(keys)) {
+      Value text_key = Core::type_is(key, Value("string"));
+      if (Core::truthy(text_key)) {
+        // empty
+      }
+      if (!Core::truthy(text_key)) {
+        Value error = Core::runtime_error(Value("verifyPairs requires plain JSON data for input and reference"));
+        Core::raise_error(error);
+      }
+      Value field = Core::get(value, key, Value());
+      Core::_environment_validate_pair_data(field, branch);
+    }
+  }
+  return Value();
+}
+
 Value Core::_optimization_component(Value id, Value owner, Value kind, Value current, Value description, Value constraints, Value depends_on, Value preserve, Value format, Value validation) {
   axir_coverage_mark("_optimization_component");
   Value out = Value::object();
@@ -41798,6 +41867,189 @@ Value Core::_optimized_artifact(Value optimizer_name, Value optimizer_version, V
   Core::set(out, Value("provenance"), provenance);
   Core::set(out, Value("evidence"), evidence);
   return out;
+}
+
+Value Core::_environment_verify_pair(Value snapshots, Value scenario, Value input, Value reference) {
+  axir_coverage_mark("_environment_verify_pair");
+  Value pair = Value::array();
+  Core::append(pair, input);
+  Core::append(pair, reference);
+  Value ancestors = Value::array();
+  Core::_environment_validate_pair_data(pair, ancestors);
+  Value snapshot = Core::json_stable_stringify(pair);
+  Value seed = Core::get(scenario, Value("seed"), Value());
+  Value split = Core::get(scenario, Value("split"), Value());
+  Value key = Core::string_format(Value("{}"), seed);
+  Value previous = Core::get(snapshots, key, Value());
+  Value first = Core::is_none(previous);
+  if (Core::truthy(first)) {
+    Core::set(snapshots, key, snapshot);
+  }
+  if (!Core::truthy(first)) {
+    Value changed = Core::ne(previous, snapshot);
+    if (Core::truthy(changed)) {
+      Value message = Core::string_format(Value("Scenario did not reproduce its input and reference for {} seed {}"), split, seed);
+      Value error = Core::runtime_error(message);
+      Core::raise_error(error);
+    }
+  }
+  return Value();
+}
+
+Value Core::_environment_compare_row(Value name, Value runs, Value baseline, Value verify) {
+  axir_coverage_mark("_environment_compare_row");
+  Value count = Core::len(runs);
+  Value baseline_count = Core::len(baseline);
+  Value empty = Core::eq(count, Value(0));
+  Value unpaired = Core::ne(count, baseline_count);
+  Value invalid = Core::or_(empty, unpaired);
+  if (Core::truthy(invalid)) {
+    Value error = Core::runtime_error(Value("comparison requires matching runs and baseline cases"));
+    Core::raise_error(error);
+  }
+  Value changes = Value::object();
+  Value passed = Value(0);
+  Value improvements = Value(0);
+  Value regressions = Value(0);
+  Value wins = Value(0);
+  Value losses = Value(0);
+  Value score = Value(0);
+  Value index = Value(0);
+  for (auto run : Core::iter(runs)) {
+    Value before = Core::get(baseline, index, Value());
+    Value scenario = Core::get(run, Value("scenario"), Value());
+    Value seed = Core::get(scenario, Value("seed"), Value());
+    Value split = Core::get(scenario, Value("split"), Value());
+    Value checks = Core::get(run, Value("checks"), Value());
+    Value prior_checks = Core::get(before, Value("checks"), Value());
+    Value names = Core::map_keys(checks);
+    Value n = Core::len(names);
+    Value prior_names = Core::map_keys(prior_checks);
+    Value prior_n = Core::len(prior_names);
+    Value message = Core::string_format(Value("Required checks changed for {} seed {}"), split, seed);
+    Value different_count = Core::ne(n, prior_n);
+    Value reject_count = Core::and_(verify, different_count);
+    if (Core::truthy(reject_count)) {
+      Value error = Core::runtime_error(message);
+      Core::raise_error(error);
+    }
+    for (auto check : Core::iter(names)) {
+      Value present = Core::map_contains(prior_checks, check);
+      if (Core::truthy(present)) {
+        // empty
+      }
+      if (!Core::truthy(present)) {
+        if (Core::truthy(verify)) {
+          Value error = Core::runtime_error(message);
+          Core::raise_error(error);
+        }
+        continue;
+      }
+      Value old = Core::get(prior_checks, check, Value());
+      Value new_check = Core::get(checks, check, Value());
+      Value changed = Core::ne(old, new_check);
+      if (Core::truthy(changed)) {
+        Value change = Core::get(changes, check, Value());
+        Value first = Core::is_none(change);
+        if (Core::truthy(first)) {
+          change = Value::object();
+          Value up = Value::array();
+          Value down = Value::array();
+          Core::set(change, Value("improvements"), up);
+          Core::set(change, Value("regressions"), down);
+          Core::set(changes, check, change);
+        }
+        Value direction = Value("regressions");
+        if (Core::truthy(new_check)) {
+          direction = Value("improvements");
+        }
+        Value seeds = Core::get(change, direction, Value());
+        Core::append(seeds, seed);
+      }
+    }
+    Value was_pass = Core::get(before, Value("passed"), Value());
+    Value is_pass = Core::get(run, Value("passed"), Value());
+    Value flip = Core::ne(was_pass, is_pass);
+    if (Core::truthy(is_pass)) {
+      passed = Core::add(passed, Value(1));
+    }
+    if (Core::truthy(flip)) {
+      if (Core::truthy(is_pass)) {
+        improvements = Core::add(improvements, Value(1));
+      }
+      if (!Core::truthy(is_pass)) {
+        regressions = Core::add(regressions, Value(1));
+      }
+    }
+    Value old_score = Core::get(before, Value("score"), Value());
+    Value new_score = Core::get(run, Value("score"), Value());
+    Value win = Core::gt(new_score, old_score);
+    Value loss = Core::lt(new_score, old_score);
+    if (Core::truthy(win)) {
+      wins = Core::add(wins, Value(1));
+    }
+    if (Core::truthy(loss)) {
+      losses = Core::add(losses, Value(1));
+    }
+    score = Core::add(score, new_score);
+    index = Core::add(index, Value(1));
+  }
+  Value result = Value::object();
+  Value pass_rate = Core::div(passed, index);
+  Value mean_score = Core::div(score, index);
+  Value ties_left = Core::mul(wins, Value(-1));
+  ties_left = Core::add(index, ties_left);
+  Value loss_delta = Core::mul(losses, Value(-1));
+  Value ties = Core::add(ties_left, loss_delta);
+  Value interval = Core::_environment_wilson_interval(pass_rate, index);
+  Core::set(result, Value("name"), name);
+  Core::set(result, Value("runs"), runs);
+  Core::set(result, Value("passed"), passed);
+  Core::set(result, Value("passRate"), pass_rate);
+  Core::set(result, Value("meanScore"), mean_score);
+  Core::set(result, Value("pairedCases"), index);
+  Core::set(result, Value("interval"), interval);
+  Core::set(result, Value("improvements"), improvements);
+  Core::set(result, Value("regressions"), regressions);
+  Core::set(result, Value("wins"), wins);
+  Core::set(result, Value("losses"), losses);
+  Core::set(result, Value("ties"), ties);
+  Core::set(result, Value("checkChanges"), changes);
+  return result;
+}
+
+Value Core::_environment_wilson_interval(Value rate, Value count) {
+  axir_coverage_mark("_environment_wilson_interval");
+  Value z2 = Core::mul(Value(1.96), Value(1.96));
+  Value adjustment = Core::div(z2, count);
+  Value denominator = Core::add(Value(1), adjustment);
+  Value half = Core::mul(adjustment, Value(0.5));
+  Value centre_num = Core::add(rate, half);
+  Value centre = Core::div(centre_num, denominator);
+  Value neg_rate = Core::mul(rate, Value(-1));
+  Value failure_rate = Core::add(Value(1), neg_rate);
+  Value variance = Core::mul(rate, failure_rate);
+  Value quarter = Core::mul(adjustment, Value(0.25));
+  variance = Core::add(variance, quarter);
+  variance = Core::div(variance, count);
+  Value deviation = Core::math_sqrt(variance);
+  Value width = Core::mul(Value(1.96), deviation);
+  Value margin = Core::div(width, denominator);
+  Value neg_margin = Core::mul(margin, Value(-1));
+  Value lo = Core::add(centre, neg_margin);
+  Value hi = Core::add(centre, margin);
+  Value clamp_lo = Core::lt(lo, Value(0));
+  if (Core::truthy(clamp_lo)) {
+    lo = Value(0);
+  }
+  Value clamp_hi = Core::gt(hi, Value(1));
+  if (Core::truthy(clamp_hi)) {
+    hi = Value(1);
+  }
+  Value interval = Value::array();
+  Core::append(interval, lo);
+  Core::append(interval, hi);
+  return interval;
 }
 
 Value Core::_agent_reserved_runtime_names() {

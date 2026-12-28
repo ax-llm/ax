@@ -1,11 +1,11 @@
 {
   "target": "go",
   "enforced": true,
-  "emitted_functions": 1277,
+  "emitted_functions": 1281,
   "files": {
     "axllm.go": {
-      "emitted_lines": 124571,
-      "total_lines": 145920
+      "emitted_lines": 125091,
+      "total_lines": 146459
     }
   }
 }

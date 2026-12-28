@@ -1958,6 +1958,10 @@ func _core_date_zone_offset(name Value, epochMillis Value) (Value, error) {
 }
 func _core_math_is_finite(value Value) Value { return !math.IsNaN(num(value)) && !math.IsInf(num(value), 0) }
 
+func _core_math_is_negative_zero(value Value) Value {
+	number := num(value)
+	return number == 0 && math.Signbit(number)
+}
 func _core_math_floor(value Value) Value { return math.Floor(num(value)) }
 func _core_math_log(value Value) Value             { return math.Log(num(value)) }
 func _core_math_exp(value Value) Value             { return math.Exp(num(value)) }
@@ -83371,6 +83375,124 @@ func _agent_factory(args ...Value) (Value, error) {
 	return v_state, nil
 }
 
+func _environment_validate_pair_data(args ...Value) (Value, error) {
+	axirCoverageMark("_environment_validate_pair_data")
+	var v_value Value
+	var v_ancestors Value
+	var v_ancestor Value
+	var v_branch Value
+	var v_container Value
+	var v_error Value
+	var v_field Value
+	var v_finite Value
+	var v_is_boolean Value
+	var v_is_null Value
+	var v_item Value
+	var v_key Value
+	var v_keys Value
+	var v_list Value
+	var v_negative_zero Value
+	var v_number Value
+	var v_object Value
+	var v_regular Value
+	var v_same Value
+	var v_scalar Value
+	var v_string Value
+	var v_text_key Value
+	var v_valid_number Value
+	if len(args) > 0 { v_value = args[0] }
+	_ = v_value
+	if len(args) > 1 { v_ancestors = args[1] }
+	_ = v_ancestors
+	_ = v_ancestor
+	_ = v_branch
+	_ = v_container
+	_ = v_error
+	_ = v_field
+	_ = v_finite
+	_ = v_is_boolean
+	_ = v_is_null
+	_ = v_item
+	_ = v_key
+	_ = v_keys
+	_ = v_list
+	_ = v_negative_zero
+	_ = v_number
+	_ = v_object
+	_ = v_regular
+	_ = v_same
+	_ = v_scalar
+	_ = v_string
+	_ = v_text_key
+	_ = v_valid_number
+	v_is_null = coreTypeIs(v_value, "null")
+	v_string = coreTypeIs(v_value, "string")
+	v_is_boolean = coreTypeIs(v_value, "boolean")
+	v_scalar = _core_or(v_is_null, v_string)
+	v_scalar = _core_or(v_scalar, v_is_boolean)
+	if coreTruthy(v_scalar) {
+		return nil, nil
+	} else {
+	// empty
+	}
+	v_number = coreTypeIs(v_value, "number")
+	if coreTruthy(v_number) {
+		v_finite = _core_math_is_finite(v_value)
+		v_negative_zero = _core_math_is_negative_zero(v_value)
+		v_regular = _core_not(v_negative_zero)
+		v_valid_number = _core_and(v_finite, v_regular)
+		if coreTruthy(v_valid_number) {
+			return nil, nil
+		} else {
+		// empty
+		}
+		v_error = _core_runtime_error("verifyPairs requires plain JSON data for input and reference")
+		return nil, asError(v_error)
+	} else {
+	// empty
+	}
+	v_list = coreTypeIs(v_value, "list")
+	v_object = coreTypeIs(v_value, "object")
+	v_container = _core_or(v_list, v_object)
+	if coreTruthy(v_container) {
+	// empty
+	} else {
+		v_error = _core_runtime_error("verifyPairs requires plain JSON data for input and reference")
+		return nil, asError(v_error)
+	}
+	v_branch = MutableArray()
+	for _, v_ancestor = range coreIter(v_ancestors) {
+		v_same = _core_same_reference(v_value, v_ancestor)
+		if coreTruthy(v_same) {
+			v_error = _core_runtime_error("verifyPairs requires plain JSON data for input and reference")
+			return nil, asError(v_error)
+		} else {
+		// empty
+		}
+		v_branch = coreAppend(v_branch, v_ancestor)
+	}
+	v_branch = coreAppend(v_branch, v_value)
+	if coreTruthy(v_list) {
+		for _, v_item = range coreIter(v_value) {
+			if _, err := _environment_validate_pair_data(v_item, v_branch); err != nil { return nil, err }
+		}
+	} else {
+		v_keys = _core_map_keys(v_value)
+		for _, v_key = range coreIter(v_keys) {
+			v_text_key = coreTypeIs(v_key, "string")
+			if coreTruthy(v_text_key) {
+			// empty
+			} else {
+				v_error = _core_runtime_error("verifyPairs requires plain JSON data for input and reference")
+				return nil, asError(v_error)
+			}
+			v_field = coreGet(v_value, v_key, nil)
+			if _, err := _environment_validate_pair_data(v_field, v_branch); err != nil { return nil, err }
+		}
+	}
+	return nil, nil
+}
+
 func _optimization_component(args ...Value) (Value, error) {
 	axirCoverageMark("_optimization_component")
 	var v_id Value
@@ -83464,6 +83586,408 @@ func _optimized_artifact(args ...Value) (Value, error) {
 	if err := coreSet(v_out, "provenance", v_provenance); err != nil { return nil, err }
 	if err := coreSet(v_out, "evidence", v_evidence); err != nil { return nil, err }
 	return v_out, nil
+}
+
+func _environment_verify_pair(args ...Value) (Value, error) {
+	axirCoverageMark("_environment_verify_pair")
+	var v_snapshots Value
+	var v_scenario Value
+	var v_input Value
+	var v_reference Value
+	var v_ancestors Value
+	var v_changed Value
+	var v_error Value
+	var v_first Value
+	var v_key Value
+	var v_message Value
+	var v_pair Value
+	var v_previous Value
+	var v_seed Value
+	var v_snapshot Value
+	var v_split Value
+	if len(args) > 0 { v_snapshots = args[0] }
+	_ = v_snapshots
+	if len(args) > 1 { v_scenario = args[1] }
+	_ = v_scenario
+	if len(args) > 2 { v_input = args[2] }
+	_ = v_input
+	if len(args) > 3 { v_reference = args[3] }
+	_ = v_reference
+	_ = v_ancestors
+	_ = v_changed
+	_ = v_error
+	_ = v_first
+	_ = v_key
+	_ = v_message
+	_ = v_pair
+	_ = v_previous
+	_ = v_seed
+	_ = v_snapshot
+	_ = v_split
+	v_pair = MutableArray()
+	v_pair = coreAppend(v_pair, v_input)
+	v_pair = coreAppend(v_pair, v_reference)
+	v_ancestors = MutableArray()
+	if _, err := _environment_validate_pair_data(v_pair, v_ancestors); err != nil { return nil, err }
+	v_snapshot = _core_json_stable_stringify(v_pair)
+	v_seed = coreGet(v_scenario, "seed", nil)
+	v_split = coreGet(v_scenario, "split", nil)
+	v_key = _core_string_format("{}", v_seed)
+	v_previous = coreGet(v_snapshots, v_key, nil)
+	v_first = _core_is_none(v_previous)
+	if coreTruthy(v_first) {
+		if err := coreSet(v_snapshots, v_key, v_snapshot); err != nil { return nil, err }
+	} else {
+		v_changed = _core_ne(v_previous, v_snapshot)
+		if coreTruthy(v_changed) {
+			v_message = _core_string_format("Scenario did not reproduce its input and reference for {} seed {}", v_split, v_seed)
+			v_error = _core_runtime_error(v_message)
+			return nil, asError(v_error)
+		} else {
+		// empty
+		}
+	}
+	return nil, nil
+}
+
+func _environment_compare_row(args ...Value) (Value, error) {
+	axirCoverageMark("_environment_compare_row")
+	var v_name Value
+	var v_runs Value
+	var v_baseline Value
+	var v_verify Value
+	var v_baseline_count Value
+	var v_before Value
+	var v_change Value
+	var v_changed Value
+	var v_changes Value
+	var v_check Value
+	var v_checks Value
+	var v_count Value
+	var v_different_count Value
+	var v_direction Value
+	var v_down Value
+	var v_empty Value
+	var v_error Value
+	var v_first Value
+	var v_flip Value
+	var v_improvements Value
+	var v_index Value
+	var v_interval Value
+	var v_invalid Value
+	var v_is_pass Value
+	var v_loss Value
+	var v_loss_delta Value
+	var v_losses Value
+	var v_mean_score Value
+	var v_message Value
+	var v_n Value
+	var v_names Value
+	var v_new_check Value
+	var v_new_score Value
+	var v_old Value
+	var v_old_score Value
+	var v_pass_rate Value
+	var v_passed Value
+	var v_present Value
+	var v_prior_checks Value
+	var v_prior_n Value
+	var v_prior_names Value
+	var v_regressions Value
+	var v_reject_count Value
+	var v_result Value
+	var v_run Value
+	var v_scenario Value
+	var v_score Value
+	var v_seed Value
+	var v_seeds Value
+	var v_split Value
+	var v_ties Value
+	var v_ties_left Value
+	var v_unpaired Value
+	var v_up Value
+	var v_was_pass Value
+	var v_win Value
+	var v_wins Value
+	if len(args) > 0 { v_name = args[0] }
+	_ = v_name
+	if len(args) > 1 { v_runs = args[1] }
+	_ = v_runs
+	if len(args) > 2 { v_baseline = args[2] }
+	_ = v_baseline
+	if len(args) > 3 { v_verify = args[3] }
+	_ = v_verify
+	_ = v_baseline_count
+	_ = v_before
+	_ = v_change
+	_ = v_changed
+	_ = v_changes
+	_ = v_check
+	_ = v_checks
+	_ = v_count
+	_ = v_different_count
+	_ = v_direction
+	_ = v_down
+	_ = v_empty
+	_ = v_error
+	_ = v_first
+	_ = v_flip
+	_ = v_improvements
+	_ = v_index
+	_ = v_interval
+	_ = v_invalid
+	_ = v_is_pass
+	_ = v_loss
+	_ = v_loss_delta
+	_ = v_losses
+	_ = v_mean_score
+	_ = v_message
+	_ = v_n
+	_ = v_names
+	_ = v_new_check
+	_ = v_new_score
+	_ = v_old
+	_ = v_old_score
+	_ = v_pass_rate
+	_ = v_passed
+	_ = v_present
+	_ = v_prior_checks
+	_ = v_prior_n
+	_ = v_prior_names
+	_ = v_regressions
+	_ = v_reject_count
+	_ = v_result
+	_ = v_run
+	_ = v_scenario
+	_ = v_score
+	_ = v_seed
+	_ = v_seeds
+	_ = v_split
+	_ = v_ties
+	_ = v_ties_left
+	_ = v_unpaired
+	_ = v_up
+	_ = v_was_pass
+	_ = v_win
+	_ = v_wins
+	v_count = _core_len(v_runs)
+	v_baseline_count = _core_len(v_baseline)
+	v_empty = _core_eq(v_count, 0)
+	v_unpaired = _core_ne(v_count, v_baseline_count)
+	v_invalid = _core_or(v_empty, v_unpaired)
+	if coreTruthy(v_invalid) {
+		v_error = _core_runtime_error("comparison requires matching runs and baseline cases")
+		return nil, asError(v_error)
+	} else {
+	// empty
+	}
+	v_changes = Object()
+	v_passed = 0
+	v_improvements = 0
+	v_regressions = 0
+	v_wins = 0
+	v_losses = 0
+	v_score = 0
+	v_index = 0
+	for _, v_run = range coreIter(v_runs) {
+		v_before = coreGet(v_baseline, v_index, nil)
+		v_scenario = coreGet(v_run, "scenario", nil)
+		v_seed = coreGet(v_scenario, "seed", nil)
+		v_split = coreGet(v_scenario, "split", nil)
+		v_checks = coreGet(v_run, "checks", nil)
+		v_prior_checks = coreGet(v_before, "checks", nil)
+		v_names = _core_map_keys(v_checks)
+		v_n = _core_len(v_names)
+		v_prior_names = _core_map_keys(v_prior_checks)
+		v_prior_n = _core_len(v_prior_names)
+		v_message = _core_string_format("Required checks changed for {} seed {}", v_split, v_seed)
+		v_different_count = _core_ne(v_n, v_prior_n)
+		v_reject_count = _core_and(v_verify, v_different_count)
+		if coreTruthy(v_reject_count) {
+			v_error = _core_runtime_error(v_message)
+			return nil, asError(v_error)
+		} else {
+		// empty
+		}
+		for _, v_check = range coreIter(v_names) {
+			v_present = _core_map_contains(v_prior_checks, v_check)
+			if coreTruthy(v_present) {
+			// empty
+			} else {
+				if coreTruthy(v_verify) {
+					v_error = _core_runtime_error(v_message)
+					return nil, asError(v_error)
+				} else {
+				// empty
+				}
+				continue
+			}
+			v_old = coreGet(v_prior_checks, v_check, nil)
+			v_new_check = coreGet(v_checks, v_check, nil)
+			v_changed = _core_ne(v_old, v_new_check)
+			if coreTruthy(v_changed) {
+				v_change = coreGet(v_changes, v_check, nil)
+				v_first = _core_is_none(v_change)
+				if coreTruthy(v_first) {
+					v_change = Object()
+					v_up = MutableArray()
+					v_down = MutableArray()
+					if err := coreSet(v_change, "improvements", v_up); err != nil { return nil, err }
+					if err := coreSet(v_change, "regressions", v_down); err != nil { return nil, err }
+					if err := coreSet(v_changes, v_check, v_change); err != nil { return nil, err }
+				} else {
+				// empty
+				}
+				v_direction = "regressions"
+				if coreTruthy(v_new_check) {
+					v_direction = "improvements"
+				} else {
+				// empty
+				}
+				v_seeds = coreGet(v_change, v_direction, nil)
+				v_seeds = coreAppend(v_seeds, v_seed)
+			} else {
+			// empty
+			}
+		}
+		v_was_pass = coreGet(v_before, "passed", nil)
+		v_is_pass = coreGet(v_run, "passed", nil)
+		v_flip = _core_ne(v_was_pass, v_is_pass)
+		if coreTruthy(v_is_pass) {
+			v_passed = _core_add(v_passed, 1)
+		} else {
+		// empty
+		}
+		if coreTruthy(v_flip) {
+			if coreTruthy(v_is_pass) {
+				v_improvements = _core_add(v_improvements, 1)
+			} else {
+				v_regressions = _core_add(v_regressions, 1)
+			}
+		} else {
+		// empty
+		}
+		v_old_score = coreGet(v_before, "score", nil)
+		v_new_score = coreGet(v_run, "score", nil)
+		v_win = _core_gt(v_new_score, v_old_score)
+		v_loss = _core_lt(v_new_score, v_old_score)
+		if coreTruthy(v_win) {
+			v_wins = _core_add(v_wins, 1)
+		} else {
+		// empty
+		}
+		if coreTruthy(v_loss) {
+			v_losses = _core_add(v_losses, 1)
+		} else {
+		// empty
+		}
+		v_score = _core_add(v_score, v_new_score)
+		v_index = _core_add(v_index, 1)
+	}
+	v_result = Object()
+	v_pass_rate = _core_div(v_passed, v_index)
+	v_mean_score = _core_div(v_score, v_index)
+	v_ties_left = _core_mul(v_wins, -1)
+	v_ties_left = _core_add(v_index, v_ties_left)
+	v_loss_delta = _core_mul(v_losses, -1)
+	v_ties = _core_add(v_ties_left, v_loss_delta)
+	{ v, err := _environment_wilson_interval(v_pass_rate, v_index); if err != nil { return nil, err }; v_interval = v }
+	if err := coreSet(v_result, "name", v_name); err != nil { return nil, err }
+	if err := coreSet(v_result, "runs", v_runs); err != nil { return nil, err }
+	if err := coreSet(v_result, "passed", v_passed); err != nil { return nil, err }
+	if err := coreSet(v_result, "passRate", v_pass_rate); err != nil { return nil, err }
+	if err := coreSet(v_result, "meanScore", v_mean_score); err != nil { return nil, err }
+	if err := coreSet(v_result, "pairedCases", v_index); err != nil { return nil, err }
+	if err := coreSet(v_result, "interval", v_interval); err != nil { return nil, err }
+	if err := coreSet(v_result, "improvements", v_improvements); err != nil { return nil, err }
+	if err := coreSet(v_result, "regressions", v_regressions); err != nil { return nil, err }
+	if err := coreSet(v_result, "wins", v_wins); err != nil { return nil, err }
+	if err := coreSet(v_result, "losses", v_losses); err != nil { return nil, err }
+	if err := coreSet(v_result, "ties", v_ties); err != nil { return nil, err }
+	if err := coreSet(v_result, "checkChanges", v_changes); err != nil { return nil, err }
+	return v_result, nil
+}
+
+func _environment_wilson_interval(args ...Value) (Value, error) {
+	axirCoverageMark("_environment_wilson_interval")
+	var v_rate Value
+	var v_count Value
+	var v_adjustment Value
+	var v_centre Value
+	var v_centre_num Value
+	var v_clamp_hi Value
+	var v_clamp_lo Value
+	var v_denominator Value
+	var v_deviation Value
+	var v_failure_rate Value
+	var v_half Value
+	var v_hi Value
+	var v_interval Value
+	var v_lo Value
+	var v_margin Value
+	var v_neg_margin Value
+	var v_neg_rate Value
+	var v_quarter Value
+	var v_variance Value
+	var v_width Value
+	var v_z2 Value
+	if len(args) > 0 { v_rate = args[0] }
+	_ = v_rate
+	if len(args) > 1 { v_count = args[1] }
+	_ = v_count
+	_ = v_adjustment
+	_ = v_centre
+	_ = v_centre_num
+	_ = v_clamp_hi
+	_ = v_clamp_lo
+	_ = v_denominator
+	_ = v_deviation
+	_ = v_failure_rate
+	_ = v_half
+	_ = v_hi
+	_ = v_interval
+	_ = v_lo
+	_ = v_margin
+	_ = v_neg_margin
+	_ = v_neg_rate
+	_ = v_quarter
+	_ = v_variance
+	_ = v_width
+	_ = v_z2
+	v_z2 = _core_mul(1.96, 1.96)
+	v_adjustment = _core_div(v_z2, v_count)
+	v_denominator = _core_add(1, v_adjustment)
+	v_half = _core_mul(v_adjustment, 0.5)
+	v_centre_num = _core_add(v_rate, v_half)
+	v_centre = _core_div(v_centre_num, v_denominator)
+	v_neg_rate = _core_mul(v_rate, -1)
+	v_failure_rate = _core_add(1, v_neg_rate)
+	v_variance = _core_mul(v_rate, v_failure_rate)
+	v_quarter = _core_mul(v_adjustment, 0.25)
+	v_variance = _core_add(v_variance, v_quarter)
+	v_variance = _core_div(v_variance, v_count)
+	v_deviation = _core_math_sqrt(v_variance)
+	v_width = _core_mul(1.96, v_deviation)
+	v_margin = _core_div(v_width, v_denominator)
+	v_neg_margin = _core_mul(v_margin, -1)
+	v_lo = _core_add(v_centre, v_neg_margin)
+	v_hi = _core_add(v_centre, v_margin)
+	v_clamp_lo = _core_lt(v_lo, 0)
+	if coreTruthy(v_clamp_lo) {
+		v_lo = 0
+	} else {
+	// empty
+	}
+	v_clamp_hi = _core_gt(v_hi, 1)
+	if coreTruthy(v_clamp_hi) {
+		v_hi = 1
+	} else {
+	// empty
+	}
+	v_interval = MutableArray()
+	v_interval = coreAppend(v_interval, v_lo)
+	v_interval = coreAppend(v_interval, v_hi)
+	return v_interval, nil
 }
 
 func _agent_reserved_runtime_names(args ...Value) (Value, error) {
@@ -145906,6 +146430,21 @@ func extractQuotedSuffix(s string) (Value, error) {
 func _core_type_is_json(value Value) Value { return true }
 
 func Version() string { return "25.6.16" }
+
+// VerifyEnvironmentPair records or checks a private task snapshot for train.Environment.
+func VerifyEnvironmentPair(snapshots, scenario map[string]Value, input, reference Value) error {
+    _, err := _environment_verify_pair(snapshots, scenario, input, reference)
+    return err
+}
+
+// SummarizeEnvironmentComparison folds graded runs against their baseline for train.Environment.
+func SummarizeEnvironmentComparison(name string, runs, baseline []Value, verifyPairs bool) (map[string]Value, error) {
+    row, err := _environment_compare_row(name, runs, baseline, verifyPairs)
+    if err != nil {
+        return nil, err
+    }
+    return row.(map[string]Value), nil
+}
 
 // NovelF1Score scores novel token overlap after excluding history and stopwords.
 // Set returnRecall to return recall instead of the harmonic F1 score.

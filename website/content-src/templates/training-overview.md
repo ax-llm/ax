@@ -147,6 +147,10 @@ Only then reward a solution that used fewer calls.
 An Ax `environment` gives each attempt a fresh world. You supply the simulator,
 the task generator and the checks. Ax keeps the reference answer separate,
 records turns and uses disjoint seeds for training, validation and testing.
+You can compare named policies on any split with verified pairs in every SDK.
+Ax checks that each pair uses the same generated input, private reference and
+required check names. The report lists the seeds where each check improved or
+regressed.
 Audit the verifier with deliberately wrong answers before spending compute
 on a training run.
 

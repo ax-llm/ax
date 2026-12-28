@@ -2617,6 +2617,21 @@ def _core_string_slice(value, start, end=None):
     return text[s:e]
 
 
+def _core_math_is_finite(value):
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
+
+
+def _core_math_is_negative_zero(value):
+    return value == 0 and math.copysign(1, value) < 0
+
+
+def _core_math_sqrt(value):
+    return math.sqrt(value)
+
+
 def _core_math_log(value):
     return math.log(float(value))
 

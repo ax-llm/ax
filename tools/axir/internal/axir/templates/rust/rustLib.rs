@@ -22244,6 +22244,11 @@ fn core_math_is_finite(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     Ok(CoreValue::Bool(core_number_arg(args, 0)?.is_finite()))
 }
 
+fn core_math_is_negative_zero(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    let value = core_number_arg(args, 0)?;
+    Ok(CoreValue::Bool(value == 0.0 && value.is_sign_negative()))
+}
+
 fn core_math_floor(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     Ok(CoreValue::Num(core_number_arg(args, 0)?.floor()))
 }

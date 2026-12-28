@@ -9,6 +9,7 @@ the `AxStepServer`.
 ## Seeded environments
 
 - Use `environment({ name, setup, reset, generateTask, verify, objectives, teardown })` for stateful tasks. Allocate a fresh sandbox per attempt and return `{ input, expected }` from `generateTask`.
+- Compare named policies on the same seeds with verified pairs. Choose the validation split while iterating and reserve test seeds for the final comparison. The check-change report lists the improved and regressed seeds for each check. The native SDK options are listed in [the environment guide](https://github.com/ax-llm/ax/blob/main/docs/ENVIRONMENTS.md#compare-policies-on-the-same-cases).
 - Return named boolean checks from `verify`. Check final state and side effects. Rank passing runs with `minimize` or `maximize`. Reject malformed grades and propagate infrastructure failures.
 - Audit correct and mutated predictions with `env.audit(probes)` before optimization. Call `agentProgram.optimize(env, options)` without another metric. Compare with `env.compare({ baseline, candidate }, { split: 'validation', verifyPairs: true })`. Inspect `checkChanges` for fixed and regressed seeds per check. Repeat on `split: 'test'` only after selection.
 - Forward the policy's `runOptions` to `program.forward(llm, input, runOptions)`. This includes `onTurnRecord` for `env.collect` and an isolated usage context when comparing with `diagnostics: true`. Use `trials: 2` to repeat the same cases in reverse policy order. Inspect `report.summary()` for per-trial failures, calls, tokens, latency and tool outcomes.

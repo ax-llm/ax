@@ -1287,6 +1287,10 @@ Value Core::date_zone_offset(Value name, Value epoch_ms) {
   return Value(static_cast<double>(date_zone_offset_at(*zone, seconds)));
 }
 Value Core::math_is_finite(Value value) { return Value(std::isfinite(num(value))); }
+Value Core::math_is_negative_zero(Value value) {
+  const auto number = num(value);
+  return Value(number == 0 && std::signbit(number));
+}
 Value Core::math_floor(Value value) { return Value(std::floor(num(value))); }
 Value Core::math_log(Value value) { return Value(std::log(num(value))); }
 Value Core::math_exp(Value value) { return Value(std::exp(num(value))); }

@@ -1,0 +1,245 @@
+module @ax.environment version "0.1" {
+  dialect @ax.agent version "0.1"
+
+  op ax.agent.semantic @environment_validate_pair_data {
+    attr core_kind = "func"
+    attr effect = "throws"
+    attr emit_module = "agent"
+    attr private = true
+    tag "src/ax/train/environment.ts"
+    type signature = "(json, list<json>) -> void throws"
+    body @entry(%value: json, %ancestors: list<json>) {
+      %is_null = core.type_is %value type "null"
+      %string = core.type_is %value type "string"
+      %is_boolean = core.type_is %value type "boolean"
+      %scalar = core.call intrinsic.or(%is_null, %string)
+      %scalar = core.call intrinsic.or(%scalar, %is_boolean)
+      core.if %scalar { core.return }
+      %number = core.type_is %value type "number"
+      core.if %number {
+        %finite = core.call intrinsic.math.is_finite(%value)
+        %negative_zero = core.call intrinsic.math.is_negative_zero(%value)
+        %regular = core.call intrinsic.not(%negative_zero)
+        %valid_number = core.call intrinsic.and(%finite, %regular)
+        core.if %valid_number { core.return }
+        %error = core.call intrinsic.error.runtime("verifyPairs requires plain JSON data for input and reference")
+        core.raise %error
+      }
+      %list = core.type_is %value type "list"
+      %object = core.type_is %value type "object"
+      %container = core.call intrinsic.or(%list, %object)
+      core.if %container {} else {
+        %error = core.call intrinsic.error.runtime("verifyPairs requires plain JSON data for input and reference")
+        core.raise %error
+      }
+      %branch = core.list
+      core.for %ancestor in %ancestors {
+        %same = core.call intrinsic.same_reference(%value, %ancestor)
+        core.if %same {
+          %error = core.call intrinsic.error.runtime("verifyPairs requires plain JSON data for input and reference")
+          core.raise %error
+        }
+        core.append %branch, %ancestor
+      }
+      core.append %branch, %value
+      core.if %list {
+        core.for %item in %value {
+          core.call @environment_validate_pair_data(%item, %branch)
+        }
+      } else {
+        %keys = core.call intrinsic.map.keys(%value)
+        core.for %key in %keys {
+          %text_key = core.type_is %key type "string"
+          core.if %text_key {} else {
+            %error = core.call intrinsic.error.runtime("verifyPairs requires plain JSON data for input and reference")
+            core.raise %error
+          }
+          %field = core.get %value[%key]
+          core.call @environment_validate_pair_data(%field, %branch)
+        }
+      }
+      core.return
+    }
+  }
+
+  op ax.agent.semantic @environment_verify_pair {
+    attr core_kind = "func"
+    attr effect = "throws"
+    attr emit_module = "agent"
+    attr private = true
+    tag "src/ax/train/environment.ts"
+    type signature = "(json, json, json, json) -> void throws"
+    body @entry(%snapshots: json, %scenario: json, %input: json, %reference: json) {
+      // Keep a detached snapshot before the verifier can mutate either value.
+      %pair = core.list
+      core.append %pair, %input
+      core.append %pair, %reference
+      %ancestors = core.list
+      core.call @environment_validate_pair_data(%pair, %ancestors)
+      %snapshot = core.call intrinsic.json.stable_stringify(%pair)
+      %seed = core.get %scenario["seed"]
+      %split = core.get %scenario["split"]
+      %key = core.call intrinsic.string.format("{}", %seed)
+      %previous = core.get %snapshots[%key]
+      %first = core.call intrinsic.is_none(%previous)
+      core.if %first {
+        core.set %snapshots[%key] = %snapshot
+      } else {
+        %changed = core.call intrinsic.ne(%previous, %snapshot)
+        core.if %changed {
+          %message = core.call intrinsic.string.format("Scenario did not reproduce its input and reference for {} seed {}", %split, %seed)
+          %error = core.call intrinsic.error.runtime(%message)
+          core.raise %error
+        }
+      }
+      core.return
+    }
+  }
+
+  op ax.agent.semantic @environment_compare_row {
+    attr core_kind = "func"
+    attr effect = "throws"
+    attr emit_module = "agent"
+    attr private = true
+    tag "src/ax/train/environment.ts"
+    type signature = "(string, list<json>, list<json>, bool) -> json throws"
+    body @entry(%name: string, %runs: list<json>, %baseline: list<json>, %verify: bool) {
+      %count = core.call intrinsic.len(%runs)
+      %baseline_count = core.call intrinsic.len(%baseline)
+      %empty = core.call intrinsic.eq(%count, 0)
+      %unpaired = core.call intrinsic.ne(%count, %baseline_count)
+      %invalid = core.call intrinsic.or(%empty, %unpaired)
+      core.if %invalid {
+        %error = core.call intrinsic.error.runtime("comparison requires matching runs and baseline cases")
+        core.raise %error
+      }
+      %changes = core.map
+      %passed = core.let 0
+      %improvements = core.let 0
+      %regressions = core.let 0
+      %wins = core.let 0
+      %losses = core.let 0
+      %score = core.let 0
+      %index = core.let 0
+      core.for %run in %runs {
+        %before = core.get %baseline[%index]
+        %scenario = core.get %run["scenario"]
+        %seed = core.get %scenario["seed"]
+        %split = core.get %scenario["split"]
+        %checks = core.get %run["checks"]
+        %prior_checks = core.get %before["checks"]
+        %names = core.call intrinsic.map.keys(%checks)
+        %n = core.call intrinsic.len(%names)
+        %prior_names = core.call intrinsic.map.keys(%prior_checks)
+        %prior_n = core.call intrinsic.len(%prior_names)
+        %message = core.call intrinsic.string.format("Required checks changed for {} seed {}", %split, %seed)
+        %different_count = core.call intrinsic.ne(%n, %prior_n)
+        %reject_count = core.call intrinsic.and(%verify, %different_count)
+        core.if %reject_count { %error = core.call intrinsic.error.runtime(%message) core.raise %error }
+        core.for %check in %names {
+          %present = core.call intrinsic.map.contains(%prior_checks, %check)
+          core.if %present {} else {
+            core.if %verify { %error = core.call intrinsic.error.runtime(%message) core.raise %error }
+            core.continue
+          }
+          %old = core.get %prior_checks[%check]
+          %new_check = core.get %checks[%check]
+          %changed = core.call intrinsic.ne(%old, %new_check)
+          core.if %changed {
+            %change = core.get %changes[%check]
+            %first = core.call intrinsic.is_none(%change)
+            core.if %first {
+              %change = core.map
+              %up = core.list
+              %down = core.list
+              core.set %change["improvements"] = %up
+              core.set %change["regressions"] = %down
+              core.set %changes[%check] = %change
+            }
+            %direction = core.let "regressions"
+            core.if %new_check { %direction = core.let "improvements" }
+            %seeds = core.get %change[%direction]
+            core.append %seeds, %seed
+          }
+        }
+        %was_pass = core.get %before["passed"]
+        %is_pass = core.get %run["passed"]
+        %flip = core.call intrinsic.ne(%was_pass, %is_pass)
+        core.if %is_pass { %passed = core.call intrinsic.add(%passed, 1) }
+        core.if %flip {
+          core.if %is_pass {
+            %improvements = core.call intrinsic.add(%improvements, 1)
+          } else {
+            %regressions = core.call intrinsic.add(%regressions, 1)
+          }
+        }
+        %old_score = core.get %before["score"]
+        %new_score = core.get %run["score"]
+        %win = core.call intrinsic.gt(%new_score, %old_score)
+        %loss = core.call intrinsic.lt(%new_score, %old_score)
+        core.if %win { %wins = core.call intrinsic.add(%wins, 1) }
+        core.if %loss { %losses = core.call intrinsic.add(%losses, 1) }
+        %score = core.call intrinsic.add(%score, %new_score)
+        %index = core.call intrinsic.add(%index, 1)
+      }
+      %result = core.map
+      %pass_rate = core.call intrinsic.div(%passed, %index)
+      %mean_score = core.call intrinsic.div(%score, %index)
+      %ties_left = core.call intrinsic.mul(%wins, -1)
+      %ties_left = core.call intrinsic.add(%index, %ties_left)
+      %loss_delta = core.call intrinsic.mul(%losses, -1)
+      %ties = core.call intrinsic.add(%ties_left, %loss_delta)
+      %interval = core.call @environment_wilson_interval(%pass_rate, %index)
+      core.set %result["name"] = %name
+      core.set %result["runs"] = %runs
+      core.set %result["passed"] = %passed
+      core.set %result["passRate"] = %pass_rate
+      core.set %result["meanScore"] = %mean_score
+      core.set %result["pairedCases"] = %index
+      core.set %result["interval"] = %interval
+      core.set %result["improvements"] = %improvements
+      core.set %result["regressions"] = %regressions
+      core.set %result["wins"] = %wins
+      core.set %result["losses"] = %losses
+      core.set %result["ties"] = %ties
+      core.set %result["checkChanges"] = %changes
+      core.return %result
+    }
+  }
+
+  op ax.agent.semantic @environment_wilson_interval {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    tag "src/ax/train/environment.ts"
+    type signature = "(number, number) -> list<number>"
+    body @entry(%rate: number, %count: number) {
+      %z2 = core.call intrinsic.mul(1.96, 1.96)
+      %adjustment = core.call intrinsic.div(%z2, %count)
+      %denominator = core.call intrinsic.add(1, %adjustment)
+      %half = core.call intrinsic.mul(%adjustment, 0.5)
+      %centre_num = core.call intrinsic.add(%rate, %half)
+      %centre = core.call intrinsic.div(%centre_num, %denominator)
+      %neg_rate = core.call intrinsic.mul(%rate, -1)
+      %failure_rate = core.call intrinsic.add(1, %neg_rate)
+      %variance = core.call intrinsic.mul(%rate, %failure_rate)
+      %quarter = core.call intrinsic.mul(%adjustment, 0.25)
+      %variance = core.call intrinsic.add(%variance, %quarter)
+      %variance = core.call intrinsic.div(%variance, %count)
+      %deviation = core.call intrinsic.math.sqrt(%variance)
+      %width = core.call intrinsic.mul(1.96, %deviation)
+      %margin = core.call intrinsic.div(%width, %denominator)
+      %neg_margin = core.call intrinsic.mul(%margin, -1)
+      %lo = core.call intrinsic.add(%centre, %neg_margin)
+      %hi = core.call intrinsic.add(%centre, %margin)
+      %clamp_lo = core.call intrinsic.lt(%lo, 0)
+      core.if %clamp_lo { %lo = core.let 0 }
+      %clamp_hi = core.call intrinsic.gt(%hi, 1)
+      core.if %clamp_hi { %hi = core.let 1 }
+      %interval = core.list
+      core.append %interval, %lo
+      core.append %interval, %hi
+      core.return %interval
+    }
+  }
+}

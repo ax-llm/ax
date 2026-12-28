@@ -586,10 +586,66 @@ void metric_holds_capacity() {
 
 }  // namespace
 
+void verified_environment_comparison() {
+  int opened = 0, closed = 0, ran = 0;
+  bool drift = false;
+  struct ComparisonWorld : train::World {
+    int& closed;
+    bool drift;
+    Value reference;
+    ComparisonWorld(int& closed, bool drift) : closed(closed), drift(drift) {}
+    ~ComparisonWorld() override { ++closed; }
+    train::Task generate_task(const train::Scenario& scenario) override {
+      reference = drift ? array({"b","a"}) : array({"a","b"});
+      return {object({{"question",double(scenario.seed)}}), reference};
+    }
+    AxAgent program() override { throw std::logic_error("comparison policy supplies its own prediction"); }
+    train::Verdict verify(const train::Task& task, Value prediction, const Array&) override {
+      check(equal(task.expected,array({"a","b"})),"policy mutated the verifier reference");
+      if (equal(prediction, "rename")) return {{{"other",true}}, {}};
+      return {{{"required",equal(prediction,true)}}, {}};
+    }
+  };
+  train::Environment env([&](const train::Scenario&) {
+    return std::make_unique<ComparisonWorld>(closed, ++opened > 2 && drift);
+  },0,2);
+  auto policy = [&](uint32_t seed) -> train::ComparisonPolicy {
+    return [&, seed](train::World& world, const train::Scenario& scenario, Value, Value options) {
+      check(!Core::get(options,"onTurnRecord").is_null(),"missing comparison recorder");
+      ++ran;
+      Core::append(static_cast<ComparisonWorld&>(world).reference, "policy changed its world");
+      return Value(scenario.seed == seed);
+    };
+  };
+  std::vector<std::pair<std::string,train::ComparisonPolicy>> policies{{"base",policy(4)},{"candidate",policy(1)}};
+  const auto rows = env.compare(policies,"validation",true);
+  check(equal(Core::get(rows.at(1),"checkChanges"),object({
+    {"required",object({{"improvements",array({1})},{"regressions",array({4})}})},
+  })) && closed == 4, "paired validation changes and cleanup");
+  opened = closed = ran = 0;
+  drift = true;
+  try {
+    (void)env.compare(policies,"validation",true);
+    check(false,"accepted a different reference");
+  } catch (const std::exception& error) {
+    check(std::string(error.what()) == "Scenario did not reproduce its input and reference for validation seed 1"
+          && ran == 2 && closed == 3, "reference verification and cleanup");
+  }
+  drift = false;
+  policies[1].second = [](train::World&,const train::Scenario&,Value,Value){return Value("rename");};
+  try {
+    (void)env.compare(policies,"test",true);
+    check(false,"accepted changed checks");
+  } catch (const std::exception& error) {
+    check(std::string(error.what()) == "Required checks changed for test seed 2", "check name verification");
+  }
+}
+
 int main() {
   try {
     metric_holds_capacity();
     environment_test();
+    verified_environment_comparison();
     info_carries_the_reply_contracts();
     a_run_is_parked_answered_and_scored();
     without_support_the_trainer_answers_every_stage();

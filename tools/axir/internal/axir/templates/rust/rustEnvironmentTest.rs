@@ -18,6 +18,65 @@ fn explicit_rewards_do_not_override_checks() -> AxResult<()> {
 }
 
 #[test]
+fn verified_environment_comparison() -> AxResult<()> {
+    use std::sync::atomic::AtomicUsize;
+
+    struct ComparisonWorld { closed: Arc<AtomicUsize>, drift: bool }
+    impl Drop for ComparisonWorld {
+        fn drop(&mut self) { self.closed.fetch_add(1, Ordering::SeqCst); }
+    }
+    impl World for ComparisonWorld {
+        fn generate_task(&mut self, s: &Scenario) -> AxResult<Task> {
+            Ok(Task { input: json!({"question":s.seed}),
+                      expected: if self.drift { json!(["b","a"]) } else { json!(["a","b"]) } })
+        }
+        fn program(&mut self) -> AxResult<AxAgent> {
+            Err(AxError::runtime("comparison policy supplies its own prediction"))
+        }
+        fn verify(&mut self, _: &Task, prediction: &Value, _: &[Value]) -> AxResult<Verdict> {
+            let name = if prediction == "rename" { "other" } else { "required" };
+            Ok(Verdict { checks: BTreeMap::from([(name.into(), prediction == true)]), ..Verdict::default() })
+        }
+    }
+    let opened = Arc::new(AtomicUsize::new(0));
+    let closed = Arc::new(AtomicUsize::new(0));
+    let drift = Arc::new(AtomicBool::new(false));
+    let (opens, closes, drifting) = (opened.clone(), closed.clone(), drift.clone());
+    let env = Environment::new(0, 2, 1, move |_| {
+        let index = opens.fetch_add(1, Ordering::SeqCst);
+        Ok(ComparisonWorld { closed: closes.clone(), drift: index >= 2 && drifting.load(Ordering::SeqCst) })
+    })?;
+    let ran = AtomicUsize::new(0);
+    let base = |_: &mut ComparisonWorld, scenario: &Scenario, _: Value, _: Value| {
+        ran.fetch_add(1, Ordering::SeqCst);
+        Ok(json!(scenario.seed == 4))
+    };
+    let candidate = |_: &mut ComparisonWorld, scenario: &Scenario, _: Value, options: Value| {
+        assert!(options.get("onTurnRecord").is_some());
+        ran.fetch_add(1, Ordering::SeqCst);
+        Ok(json!(scenario.seed == 1))
+    };
+    let options = || ComparisonOptions { split: "validation", verify_pairs: true };
+    let rows = env.compare(&[("base", &base), ("candidate", &candidate)], options())?;
+    assert_eq!(rows[1]["checkChanges"], json!({"required":{"improvements":[1],"regressions":[4]}}));
+    assert_eq!(closed.load(Ordering::SeqCst), 4);
+    opened.store(0, Ordering::SeqCst);
+    closed.store(0, Ordering::SeqCst);
+    ran.store(0, Ordering::SeqCst);
+    drift.store(true, Ordering::SeqCst);
+    let error = env.compare(&[("base", &base), ("candidate", &candidate)], options()).unwrap_err();
+    assert!(error.to_string().contains("did not reproduce its input and reference for validation seed 1"));
+    assert_eq!((ran.load(Ordering::SeqCst), closed.load(Ordering::SeqCst)), (2, 3));
+    drift.store(false, Ordering::SeqCst);
+    let error = env.compare(
+        &[("base", &base), ("candidate", &|_, _, _, _| Ok(json!("rename")))],
+        ComparisonOptions { verify_pairs: true, ..Default::default() },
+    ).unwrap_err();
+    assert!(error.to_string().contains("Required checks changed for test seed 2"));
+    Ok(())
+}
+
+#[test]
 fn environment_grades_fresh_worlds_and_propagates_failures() -> AxResult<()> {
     use std::sync::atomic::AtomicUsize;
 

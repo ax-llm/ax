@@ -400,6 +400,7 @@ struct Core {
   static Value string_utf8_length(Value value);
   static Value date_zone_offset(Value name, Value epoch_ms);
   static Value math_is_finite(Value value);
+  static Value math_is_negative_zero(Value value);
   static Value math_floor(Value value);
   static Value math_log(Value value);
   static Value math_exp(Value value);

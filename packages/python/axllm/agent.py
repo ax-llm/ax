@@ -2637,6 +2637,21 @@ def _core_string_slice(value, start, end=None):
     return text[s:e]
 
 
+def _core_math_is_finite(value):
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
+
+
+def _core_math_is_negative_zero(value):
+    return value == 0 and math.copysign(1, value) < 0
+
+
+def _core_math_sqrt(value):
+    return math.sqrt(value)
+
+
 def _core_math_log(value):
     return math.log(float(value))
 
@@ -3245,6 +3260,66 @@ def _agent_factory(signature: Any, options: Any) -> Any:
     return state
 
 
+def _environment_validate_pair_data(value: Any, ancestors: list[Any]) -> None:
+    _core_coverage_mark("_environment_validate_pair_data")
+    is_null = _core_type_is(value, "null")
+    string = _core_type_is(value, "string")
+    is_boolean = _core_type_is(value, "boolean")
+    scalar = _core_or(is_null, string)
+    scalar = _core_or(scalar, is_boolean)
+    if scalar:
+        return None
+    else:
+        pass
+    number = _core_type_is(value, "number")
+    if number:
+        finite = _core_math_is_finite(value)
+        negative_zero = _core_math_is_negative_zero(value)
+        regular = _core_not(negative_zero)
+        valid_number = _core_and(finite, regular)
+        if valid_number:
+            return None
+        else:
+            pass
+        error = _core_runtime_error("verifyPairs requires plain JSON data for input and reference")
+        raise error
+    else:
+        pass
+    list = _core_type_is(value, "list")
+    object = _core_type_is(value, "object")
+    container = _core_or(list, object)
+    if container:
+        pass
+    else:
+        error = _core_runtime_error("verifyPairs requires plain JSON data for input and reference")
+        raise error
+    branch = []
+    for ancestor in ancestors:
+        same = _core_same_reference(value, ancestor)
+        if same:
+            error = _core_runtime_error("verifyPairs requires plain JSON data for input and reference")
+            raise error
+        else:
+            pass
+        branch.append(ancestor)
+    branch.append(value)
+    if list:
+        for item in value:
+            _environment_validate_pair_data(item, branch)
+    else:
+        keys = _core_map_keys(value)
+        for key in keys:
+            text_key = _core_type_is(key, "string")
+            if text_key:
+                pass
+            else:
+                error = _core_runtime_error("verifyPairs requires plain JSON data for input and reference")
+                raise error
+            field = _core_get(value, key, None)
+            _environment_validate_pair_data(field, branch)
+    return None
+
+
 def _optimization_component(id: str, owner: str, kind: str, current: Any, description: str, constraints: Any, depends_on: Any, preserve: bool, format: str, validation: Any) -> Any:
     _core_coverage_mark("_optimization_component")
     out = {}
@@ -3281,6 +3356,194 @@ def _optimized_artifact(optimizer_name: str, optimizer_version: str, component_m
     out["provenance"] = provenance
     out["evidence"] = evidence
     return out
+
+
+def _environment_verify_pair(snapshots: Any, scenario: Any, input: Any, reference: Any) -> None:
+    _core_coverage_mark("_environment_verify_pair")
+    pair = []
+    pair.append(input)
+    pair.append(reference)
+    ancestors = []
+    _environment_validate_pair_data(pair, ancestors)
+    snapshot = _core_json_stable_stringify(pair)
+    seed = _core_get(scenario, "seed", None)
+    split = _core_get(scenario, "split", None)
+    key = _core_string_format("{}", seed)
+    previous = _core_get(snapshots, key, None)
+    first = _core_is_none(previous)
+    if first:
+        snapshots[key] = snapshot
+    else:
+        changed = _core_ne(previous, snapshot)
+        if changed:
+            message = _core_string_format("Scenario did not reproduce its input and reference for {} seed {}", split, seed)
+            error = _core_runtime_error(message)
+            raise error
+        else:
+            pass
+    return None
+
+
+def _environment_compare_row(name: str, runs: list[Any], baseline: list[Any], verify: bool) -> Any:
+    _core_coverage_mark("_environment_compare_row")
+    count = _core_len(runs)
+    baseline_count = _core_len(baseline)
+    empty = _core_eq(count, 0)
+    unpaired = _core_ne(count, baseline_count)
+    invalid = _core_or(empty, unpaired)
+    if invalid:
+        error = _core_runtime_error("comparison requires matching runs and baseline cases")
+        raise error
+    else:
+        pass
+    changes = {}
+    passed = 0
+    improvements = 0
+    regressions = 0
+    wins = 0
+    losses = 0
+    score = 0
+    index = 0
+    for run in runs:
+        before = _core_get(baseline, index, None)
+        scenario = _core_get(run, "scenario", None)
+        seed = _core_get(scenario, "seed", None)
+        split = _core_get(scenario, "split", None)
+        checks = _core_get(run, "checks", None)
+        prior_checks = _core_get(before, "checks", None)
+        names = _core_map_keys(checks)
+        n = _core_len(names)
+        prior_names = _core_map_keys(prior_checks)
+        prior_n = _core_len(prior_names)
+        message = _core_string_format("Required checks changed for {} seed {}", split, seed)
+        different_count = _core_ne(n, prior_n)
+        reject_count = _core_and(verify, different_count)
+        if reject_count:
+            error = _core_runtime_error(message)
+            raise error
+        else:
+            pass
+        for check in names:
+            present = _core_map_contains(prior_checks, check)
+            if present:
+                pass
+            else:
+                if verify:
+                    error = _core_runtime_error(message)
+                    raise error
+                else:
+                    pass
+                continue
+            old = _core_get(prior_checks, check, None)
+            new_check = _core_get(checks, check, None)
+            changed = _core_ne(old, new_check)
+            if changed:
+                change = _core_get(changes, check, None)
+                first = _core_is_none(change)
+                if first:
+                    change = {}
+                    up = []
+                    down = []
+                    change["improvements"] = up
+                    change["regressions"] = down
+                    changes[check] = change
+                else:
+                    pass
+                direction = "regressions"
+                if new_check:
+                    direction = "improvements"
+                else:
+                    pass
+                seeds = _core_get(change, direction, None)
+                seeds.append(seed)
+            else:
+                pass
+        was_pass = _core_get(before, "passed", None)
+        is_pass = _core_get(run, "passed", None)
+        flip = _core_ne(was_pass, is_pass)
+        if is_pass:
+            passed = _core_add(passed, 1)
+        else:
+            pass
+        if flip:
+            if is_pass:
+                improvements = _core_add(improvements, 1)
+            else:
+                regressions = _core_add(regressions, 1)
+        else:
+            pass
+        old_score = _core_get(before, "score", None)
+        new_score = _core_get(run, "score", None)
+        win = _core_gt(new_score, old_score)
+        loss = _core_lt(new_score, old_score)
+        if win:
+            wins = _core_add(wins, 1)
+        else:
+            pass
+        if loss:
+            losses = _core_add(losses, 1)
+        else:
+            pass
+        score = _core_add(score, new_score)
+        index = _core_add(index, 1)
+    result = {}
+    pass_rate = _core_div(passed, index)
+    mean_score = _core_div(score, index)
+    ties_left = _core_mul(wins, -1)
+    ties_left = _core_add(index, ties_left)
+    loss_delta = _core_mul(losses, -1)
+    ties = _core_add(ties_left, loss_delta)
+    interval = _environment_wilson_interval(pass_rate, index)
+    result["name"] = name
+    result["runs"] = runs
+    result["passed"] = passed
+    result["passRate"] = pass_rate
+    result["meanScore"] = mean_score
+    result["pairedCases"] = index
+    result["interval"] = interval
+    result["improvements"] = improvements
+    result["regressions"] = regressions
+    result["wins"] = wins
+    result["losses"] = losses
+    result["ties"] = ties
+    result["checkChanges"] = changes
+    return result
+
+
+def _environment_wilson_interval(rate: number, count: number) -> list[Any]:
+    _core_coverage_mark("_environment_wilson_interval")
+    z2 = _core_mul(1.96, 1.96)
+    adjustment = _core_div(z2, count)
+    denominator = _core_add(1, adjustment)
+    half = _core_mul(adjustment, 0.5)
+    centre_num = _core_add(rate, half)
+    centre = _core_div(centre_num, denominator)
+    neg_rate = _core_mul(rate, -1)
+    failure_rate = _core_add(1, neg_rate)
+    variance = _core_mul(rate, failure_rate)
+    quarter = _core_mul(adjustment, 0.25)
+    variance = _core_add(variance, quarter)
+    variance = _core_div(variance, count)
+    deviation = _core_math_sqrt(variance)
+    width = _core_mul(1.96, deviation)
+    margin = _core_div(width, denominator)
+    neg_margin = _core_mul(margin, -1)
+    lo = _core_add(centre, neg_margin)
+    hi = _core_add(centre, margin)
+    clamp_lo = _core_lt(lo, 0)
+    if clamp_lo:
+        lo = 0
+    else:
+        pass
+    clamp_hi = _core_gt(hi, 1)
+    if clamp_hi:
+        hi = 1
+    else:
+        pass
+    interval = []
+    interval.append(lo)
+    interval.append(hi)
+    return interval
 
 
 def _agent_reserved_runtime_names() -> list[Any]:

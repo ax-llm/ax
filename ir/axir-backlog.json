@@ -4988,6 +4988,52 @@
       "verification": "The two scripted Gemini Live Interactions conformance fixtures pass in Python, Go, Java, Rust, and C++. They cover interaction provisioning, scoped credentials, media, tool results, usage, and terminal completion. Generated package freshness and website checks passed."
     },
     {
+      "id": "axir-2026-12-20-verify-paired-environment-comparisons-and-report-check-changes",
+      "status": "done",
+      "title": "Verify paired environment comparisons and report check changes",
+      "createdAt": "2026-12-20",
+      "sourcePR": 1069,
+      "sourceCommit": "21205f98be12ed598c68c00337fcf92cf984c93a",
+      "tsPaths": ["src/ax/train/environment.ts"],
+      "portableSurface": "axagent",
+      "impact": "Support explicit comparison splits, matching generated inputs and private references, identical check names per paired case and per-check lists of improved and regressed seeds across native environments. Preserve test as the default split.",
+      "suggestedAxirWork": [
+        "Add or update the TS-derived conformance fixture.",
+        "Update AxIR/Core or descriptor data to match the portable TS behavior.",
+        "Run npm run axir:conformance:check and npm run test:axir."
+      ],
+      "completedAt": "2026-12-28",
+      "completedByCommit": "23ded6ef2073320bc7f5e2cb9acc99eac79a5b67",
+      "verification": "All five native environment suites exercise validation splits, per-check seed changes, private reference drift, cleanup, and check-name mismatches. The 21 TypeScript environment tests and the Python offline comparison example passed."
+    },
+    {
+      "id": "axir-2026-12-21-environment-trials-and-diagnostics",
+      "status": "open",
+      "title": "Capture scoped usage and tool outcomes in repeated environment comparisons",
+      "createdAt": "2026-12-21",
+      "sourcePR": 1069,
+      "sourceCommit": "21205f98be12ed598c68c00337fcf92cf984c93a",
+      "tsPaths": [
+        "src/ax/ai/base.ts",
+        "src/ax/ai/usage.ts",
+        "src/ax/ai/usage.test.ts",
+        "src/ax/agent/agentInternal/runtimeGlobals.ts",
+        "src/ax/dsp/functions.ts",
+        "src/ax/train/environment.ts",
+        "src/ax/util/runDiagnostics.ts"
+      ],
+      "portableSurface": "axagent",
+      "impact": "Compare fresh policy attempts in alternating order. Summarize paired outcomes per trial and count scoped AI usage, HTTP retries, tool dispatches, failures, interruptions and rejected calls without exporting trace contents.",
+      "suggestedAxirWork": [
+        "Add or update the TS-derived conformance fixture.",
+        "Update AxIR/Core or descriptor data to match the portable TS behavior.",
+        "Run npm run axir:conformance:check and npm run test:axir."
+      ],
+      "completedAt": null,
+      "completedByCommit": null,
+      "verification": null
+    },
+    {
       "id": "axir-2026-12-23-compile-schema-patterns-with-the-unicode-flag",
       "status": "done",
       "title": "Recognize Unicode property escapes in schema patterns",
@@ -5029,52 +5075,6 @@
       "suggestedAxirWork": [
         "Add hosted OpenAI lifecycle metadata to generated model catalogs without removing model IDs.",
         "Scope published dates to OpenAI-hosted endpoints and verify the generated metadata against the TypeScript catalog."
-      ],
-      "completedAt": null,
-      "completedByCommit": null,
-      "verification": null
-    },
-    {
-      "id": "axir-2026-12-20-verify-paired-environment-comparisons-and-report-check-changes",
-      "status": "open",
-      "title": "Verify paired environment comparisons and report check changes",
-      "createdAt": "2026-12-20",
-      "sourcePR": 1069,
-      "sourceCommit": "21205f98be12ed598c68c00337fcf92cf984c93a",
-      "tsPaths": ["src/ax/train/environment.ts"],
-      "portableSurface": "axagent",
-      "impact": "Support explicit comparison splits, matching generated inputs and private references, identical check names per paired case and per-check lists of improved and regressed seeds across native environments. Preserve test as the default split.",
-      "suggestedAxirWork": [
-        "Add or update the TS-derived conformance fixture.",
-        "Update AxIR/Core or descriptor data to match the portable TS behavior.",
-        "Run npm run axir:conformance:check and npm run test:axir."
-      ],
-      "completedAt": null,
-      "completedByCommit": null,
-      "verification": null
-    },
-    {
-      "id": "axir-2026-12-21-environment-trials-and-diagnostics",
-      "status": "open",
-      "title": "Capture scoped usage and tool outcomes in repeated environment comparisons",
-      "createdAt": "2026-12-21",
-      "sourcePR": 1069,
-      "sourceCommit": "21205f98be12ed598c68c00337fcf92cf984c93a",
-      "tsPaths": [
-        "src/ax/ai/base.ts",
-        "src/ax/ai/usage.ts",
-        "src/ax/ai/usage.test.ts",
-        "src/ax/agent/agentInternal/runtimeGlobals.ts",
-        "src/ax/dsp/functions.ts",
-        "src/ax/train/environment.ts",
-        "src/ax/util/runDiagnostics.ts"
-      ],
-      "portableSurface": "axagent",
-      "impact": "Compare fresh policy attempts in alternating order. Summarize paired outcomes per trial and count scoped AI usage, HTTP retries, tool dispatches, failures, interruptions and rejected calls without exporting trace contents.",
-      "suggestedAxirWork": [
-        "Add or update the TS-derived conformance fixture.",
-        "Update AxIR/Core or descriptor data to match the portable TS behavior.",
-        "Run npm run axir:conformance:check and npm run test:axir."
       ],
       "completedAt": null,
       "completedByCommit": null,
