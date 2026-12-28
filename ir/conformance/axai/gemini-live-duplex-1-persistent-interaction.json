@@ -1,0 +1,143 @@
+{
+  "kind": "ai_realtime",
+  "live_interaction": {
+    "config": {
+      "credentials": {
+        "auth_token": "scoped-test-token",
+        "interaction_id": "fixture-live",
+        "model": "gemini-live-duplex-1"
+      }
+    },
+    "expected_events": [
+      {
+        "call": {
+          "arguments": {
+            "q": "Ax"
+          },
+          "id": "c1",
+          "name": "lookup"
+        },
+        "type": "tool.call"
+      },
+      {
+        "data": "AQI=",
+        "sample_rate": 24000,
+        "stream_id": "voice",
+        "type": "audio"
+      },
+      {
+        "interim": false,
+        "phase": "start",
+        "source": "model",
+        "transcript_id": "t1",
+        "type": "transcript"
+      },
+      {
+        "interim": false,
+        "phase": "delta",
+        "source": "model",
+        "text": "Hello",
+        "transcript_id": "t1",
+        "type": "transcript"
+      },
+      {
+        "cumulative": true,
+        "type": "usage",
+        "usage": {
+          "total_input_audio_duration_seconds": 2
+        }
+      },
+      {
+        "status": "in_progress",
+        "type": "status"
+      },
+      {
+        "status": "completed",
+        "type": "status"
+      }
+    ],
+    "expected_sent": [
+      {
+        "event_type": "interaction.connect",
+        "id": "fixture-live"
+      },
+      {
+        "data": "AAAA",
+        "event_type": "input.audio.append"
+      },
+      {
+        "data": "AQI=",
+        "event_type": "input.video.append",
+        "mime_type": "image/jpeg"
+      },
+      {
+        "call_id": "c1",
+        "event_type": "function_result",
+        "is_error": false,
+        "name": "lookup",
+        "result": {
+          "ok": true
+        }
+      },
+      {
+        "event_type": "interaction.complete"
+      }
+    ],
+    "expected_text_error": "accepts text only as initial context",
+    "inbound": [
+      {
+        "event_type": "interaction.connected"
+      },
+      {
+        "arguments": {
+          "q": "Ax"
+        },
+        "call_id": "c1",
+        "event_type": "function_call",
+        "name": "lookup"
+      },
+      {
+        "arguments": {
+          "q": "Ax"
+        },
+        "call_id": "c1",
+        "event_type": "function_call",
+        "name": "lookup"
+      },
+      {
+        "data": "AQI=",
+        "event_type": "output.audio.append",
+        "stream_id": "voice"
+      },
+      {
+        "event_type": "output.transcript.start",
+        "source": "model",
+        "transcript_id": "t1"
+      },
+      {
+        "event_type": "output.transcript.delta",
+        "text": "Hello",
+        "transcript_id": "t1"
+      },
+      {
+        "event_type": "interaction.status_update",
+        "status": "in_progress",
+        "usage": {
+          "total_input_audio_duration_seconds": 2
+        }
+      },
+      {
+        "event_type": "interaction.completed",
+        "usage": {
+          "total_input_audio_duration_seconds": 2
+        }
+      }
+    ]
+  },
+  "model": "gemini-live-duplex-1",
+  "name": "gemini-live-duplex-1-persistent-interaction",
+  "provider": "google-gemini",
+  "service_options": {
+    "api_key": "test-key"
+  }
+}

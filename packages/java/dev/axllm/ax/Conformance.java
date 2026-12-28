@@ -4361,6 +4361,27 @@ public final class Conformance {
 
   static void runAIRealtime(Map<String, Object> fixture) {
     ClientFixture cf = openaiClient(fixture);
+    if (fixture.containsKey("live_interaction")) {
+      Map<String, Object> live = Core.asMap(fixture.get("live_interaction"));
+      var transport = new OpenAICompatibleClient.ScriptedRealtimeTransport(Core.asList(live.get("inbound")));
+      try (var session = cf.client.openRealtimeSession(Core.asMap(live.get("config")), transport)) {
+        session.sendAudio("AAAA");
+        session.sendVideo("AQI=");
+        if (live.get("expected_text_error") != null) {
+          expectMaybeError(() -> { session.sendText("Ping"); return null; }, Map.of("expected_error_contains", live.get("expected_text_error")));
+        } else {
+          session.sendText("Ping");
+        }
+        List<Map<String, Object>> events = new ArrayList<>();
+        events.add(session.nextEvent());
+        session.submitToolResult("c1", Map.of("ok", true), false);
+        events.addAll(session.complete());
+        assertEqual(events, live.get("expected_events"), "Gemini Live events");
+        assertEqual(transport.sent, live.get("expected_sent"), "Gemini Live wire messages");
+      } catch (Exception error) { throw Core.asRuntime(error); }
+      assertTransport(fixture, cf.transport);
+      return;
+    }
     try {
       Map<String, Object> request = Core.asMap(fixture.getOrDefault("request", Map.of()));
       if (fixture.containsKey("expected_ws_url")) {

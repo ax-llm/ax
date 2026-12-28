@@ -899,6 +899,15 @@ struct Core {
   static Value resolve_vertex_ai_host(Value region);
   static Value provider_operation_descriptor(Value profile, Value operation);
   static Value provider_resolve_operation_descriptor(Value profile, Value operation, Value options);
+  static Value gemini_live_session_model(Value profile, Value model, Value options);
+  static Value gemini_live_interaction_request(Value model, Value config);
+  static Value gemini_live_token_path(Value response);
+  static Value gemini_live_credentials(Value model, Value interaction, Value token);
+  static Value gemini_live_session_target(Value model, Value credentials);
+  static Value gemini_live_session_state(Value model);
+  static Value gemini_live_session_command(Value state, Value command);
+  static Value _gemini_live_session_usage(Value state, Value usage, Value cumulative);
+  static Value gemini_live_session_receive(Value state, Value event);
   static Value _provider_realtime_audio_descriptor(Value profile);
   static Value provider_realtime_ws_url(Value profile, Value model, Value api_key, Value options);
   static Value provider_apply_realtime_credentials(Value setup, Value headers);
@@ -2308,8 +2317,38 @@ class ScriptedRealtimeTransport : public RealtimeTransport {
   std::condition_variable cv_;
 };
 
+// A persistent Gemini Live interaction with a single event reader.
+class GeminiLiveSession {
+ public:
+  ~GeminiLiveSession();
+  GeminiLiveSession(const GeminiLiveSession&) = delete;
+  GeminiLiveSession& operator=(const GeminiLiveSession&) = delete;
+  const std::string& model() const;
+  const std::string& interaction_id() const;
+  std::optional<Value> next_event();
+  // Accepts base64 signed little-endian 16 kHz mono PCM.
+  void send_audio(const std::string& data);
+  // Accepts a base64 JPEG frame, up to one per second.
+  void send_video(const std::string& data);
+  void send_text(const std::string& text);
+  void submit_tool_result(const std::string& call_id, Value result, bool is_error = false);
+  // Request graceful completion and return the remaining events.
+  std::vector<Value> complete();
+  void close();
+
+ private:
+  friend class OpenAICompatibleClient;
+  GeminiLiveSession(std::string model, std::string id, Value connect,
+                    std::shared_ptr<RealtimeTransport> transport, std::chrono::milliseconds timeout, Value options);
+  struct State;
+  std::unique_ptr<State> state_;
+};
+
 class OpenAICompatibleClient : public AxBaseAI {
  public:
+  Value create_realtime_session_token(Value config = Value::object());
+  std::unique_ptr<GeminiLiveSession> open_realtime_session(
+      Value config = Value::object(), std::shared_ptr<RealtimeTransport> transport = nullptr);
   std::function<std::shared_ptr<AIClient>()> owned_worker_factory() override;
   std::shared_ptr<AxChatSession> open_chat_session(Value request, Value options) override;
   OpenAICompatibleClient& shared_transport(std::shared_ptr<Transport> transport);

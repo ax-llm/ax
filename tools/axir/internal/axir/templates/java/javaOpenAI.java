@@ -707,6 +707,7 @@ public class OpenAICompatibleClient extends AxBaseAI implements AxChatSession.Pr
   static final class WebSocketRealtimeTransport implements RealtimeTransport {
     private static final Object CLOSED = new Object();
     private final java.net.http.WebSocket ws;
+    private final boolean persistent;
     private final java.util.concurrent.BlockingQueue<Object> queue = new java.util.concurrent.LinkedBlockingQueue<>();
     private final StringBuilder buffer = new StringBuilder();
     private final java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
@@ -723,7 +724,13 @@ public class OpenAICompatibleClient extends AxBaseAI implements AxChatSession.Pr
     }
 
     WebSocketRealtimeTransport(String url, Map<String, String> headers) {
-      java.net.http.WebSocket.Builder builder = HttpClient.newHttpClient().newWebSocketBuilder();
+      this(url, headers, false, 30000);
+    }
+
+    WebSocketRealtimeTransport(String url, Map<String, String> headers, boolean persistent, long timeoutMillis) {
+      this.persistent = persistent;
+      java.net.http.WebSocket.Builder builder = HttpClient.newHttpClient().newWebSocketBuilder()
+          .connectTimeout(java.time.Duration.ofMillis(timeoutMillis));
       for (Map.Entry<String, String> header : headers.entrySet()) builder.header(header.getKey(), header.getValue());
       URI uri;
       try { uri = URI.create(url); }
@@ -765,7 +772,7 @@ public class OpenAICompatibleClient extends AxBaseAI implements AxChatSession.Pr
     }
     public Map<String, Object> recv() {
       try {
-        Object item = queue.poll(30, java.util.concurrent.TimeUnit.SECONDS);
+        Object item = persistent ? queue.take() : queue.poll(30, java.util.concurrent.TimeUnit.SECONDS);
         if (item == null) throw new AxAIServiceError("realtime WebSocket timed out");
         if (item instanceof RuntimeException error) throw error;
         if (item == CLOSED) return null;
@@ -773,6 +780,235 @@ public class OpenAICompatibleClient extends AxBaseAI implements AxChatSession.Pr
       } catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new AxAIServiceError("realtime WebSocket interrupted"); }
     }
     public void close() { ws.abort(); queue.offer(CLOSED); }
+  }
+
+  /** A persistent Gemini Live interaction with one event reader. */
+  public static final class GeminiLiveSession implements AutoCloseable {
+    private static final String SILENCE = Base64.getEncoder().encodeToString(new byte[6400]);
+    private final String model;
+    private final String interactionId;
+    private final RealtimeTransport transport;
+    private final Map<String, Object> state;
+    private final Map<String, Object> options;
+    private final java.util.Deque<Map<String, Object>> pending = new java.util.ArrayDeque<>();
+    private final Object readLock = new Object();
+    private final long timeoutMillis;
+    private final java.util.concurrent.ScheduledExecutorService timers =
+        java.util.concurrent.Executors.newSingleThreadScheduledExecutor(task -> {
+          Thread thread = new Thread(task, "ax-gemini-live");
+          thread.setDaemon(true);
+          return thread;
+        });
+    private java.util.concurrent.ScheduledFuture<?> silence;
+    private long silenceGeneration;
+    private boolean closed;
+    private RuntimeException error;
+
+    private GeminiLiveSession(String model, String id, Map<String, Object> connect,
+        RealtimeTransport transport, long timeoutMillis, Map<String, Object> options) {
+      this.model = model;
+      this.interactionId = id;
+      this.transport = transport;
+      this.timeoutMillis = timeoutMillis;
+      this.options = new LinkedHashMap<>(options);
+      this.state = Core.asMap(Core.gemini_live_session_state(model));
+      var setup = deadline("connection");
+      try {
+        transport.send(connect);
+        while (state.get("phase").equals("connecting")) {
+          receive();
+          synchronized (this) {
+            if (closed) throw error == null ? new AxAIServiceError("Gemini Live disconnected during setup") : error;
+          }
+        }
+        synchronized (this) {
+          if (isDuplex()) scheduleSilence(200);
+        }
+      } catch (RuntimeException failure) {
+        finish(failure);
+        throw failure;
+      } finally {
+        setup.cancel(false);
+      }
+    }
+
+    public String model() { return model; }
+    public String interactionId() { return interactionId; }
+
+    private boolean isDuplex() { return model.equals("gemini-live-duplex-1"); }
+
+    private java.util.concurrent.ScheduledFuture<?> deadline(String operation) {
+      return timers.schedule(() -> finish(new AxAIServiceError("Gemini Live " + operation + " timed out")),
+          timeoutMillis, java.util.concurrent.TimeUnit.MILLISECONDS);
+    }
+
+    private void finish(RuntimeException failure) {
+      synchronized (this) {
+        if (closed) return;
+        closed = true;
+        error = failure;
+        if (silence != null) silence.cancel(false);
+        timers.shutdown();
+      }
+      transport.close();
+    }
+
+    @Override public void close() { finish(new AxAIServiceError("Gemini Live session closed")); }
+
+    private void receive() {
+      RuntimeException failure = null;
+      boolean terminal = false;
+      try {
+        Map<String, Object> event = transport.recv();
+        synchronized (this) {
+          if (closed) return;
+          if (event == null) {
+            throw new AxAIServiceError(Boolean.TRUE.equals(state.get("reconnect"))
+                ? "Gemini Live interaction requires reconnection"
+                : "Gemini Live transport closed before completion");
+          }
+          for (Object item : Core.asList(Core.gemini_live_session_receive(state, event))) {
+            pending.addLast(Core.asMap(item));
+          }
+          String phase = String.valueOf(state.get("phase"));
+          terminal = phase.equals("completed") || phase.equals("cancelled");
+          if (phase.equals("cancelled")) failure = new AxAIServiceError("Gemini Live interaction cancelled");
+        }
+      } catch (RuntimeException caught) {
+        failure = caught;
+      }
+      if (terminal || failure != null) finish(failure);
+    }
+
+    /** Read the next normalized event. Returns null after completion. */
+    public Map<String, Object> nextEvent() {
+      Map<String, Object> next;
+      synchronized (readLock) {
+        for (;;) {
+          synchronized (this) {
+            if (!pending.isEmpty()) {
+              next = pending.removeFirst();
+              break;
+            }
+            if (closed) {
+              if (error != null) throw error;
+              return null;
+            }
+          }
+          receive();
+        }
+      }
+      if (next.containsKey("token_delta")) {
+        var usage = Map.of("ai", "GoogleGeminiAI", "model", model, "tokens", next.get("token_delta"));
+        AxGlobals.emitUsage("chat", Map.of("model_usage", usage, "remote_session_id", interactionId), options, true);
+      }
+      return next;
+    }
+
+    private void scheduleSilence(long delay) {
+      if (closed || !state.get("phase").equals("connected")) return;
+      if (silence != null) silence.cancel(false);
+      long generation = ++silenceGeneration;
+      silence = timers.schedule(() -> {
+        synchronized (this) {
+          if (closed || generation != silenceGeneration || !state.get("phase").equals("connected")) return;
+          send(Map.of("type", "audio", "data", SILENCE), true);
+        }
+      }, delay, java.util.concurrent.TimeUnit.MILLISECONDS);
+    }
+
+    private synchronized void send(Map<String, Object> command, boolean padding) {
+      if (closed) throw new AxAIServiceError("Gemini Live session is not accepting input");
+      Map<String, Object> wire = Core.asMap(Core.gemini_live_session_command(state, command));
+      try {
+        transport.send(wire);
+      } catch (RuntimeException failure) {
+        finish(failure);
+        throw failure;
+      }
+      if (isDuplex() && command.get("type").equals("audio")) scheduleSilence(padding ? 200 : 300);
+      if (command.get("type").equals("complete") && silence != null) silence.cancel(false);
+    }
+
+    /** Send base64 signed little-endian 16 kHz mono PCM. */
+    public void sendAudio(String data) { send(Map.of("type", "audio", "data", data), false); }
+
+    /** Send a base64 JPEG frame, up to one per second. */
+    public void sendVideo(String data) { send(Map.of("type", "video", "data", data), false); }
+
+    public void sendText(String text) { send(Map.of("type", "text", "text", text), false); }
+
+    public void submitToolResult(String callId, Object result, boolean isError) {
+      Map<String, Object> command = new LinkedHashMap<>(Map.of("type", "tool.result", "call_id", callId, "is_error", isError));
+      command.put("result", result);
+      send(command, false);
+    }
+
+    /** Request graceful completion and return the events drained during completion. */
+    public List<Map<String, Object>> complete() {
+      java.util.concurrent.ScheduledFuture<?> timer = null;
+      synchronized (this) {
+        if (!closed) {
+          if (state.get("phase").equals("connected")) send(Map.of("type", "complete"), false);
+          timer = deadline("completion");
+        }
+      }
+      try {
+        List<Map<String, Object>> events = new ArrayList<>();
+        Map<String, Object> event;
+        while ((event = nextEvent()) != null) events.add(event);
+        return events;
+      } finally {
+        if (timer != null) timer.cancel(false);
+      }
+    }
+  }
+
+  private String geminiLiveModel(Map<String, Object> config) {
+    Map<String, Object> credentials = Core.asMap(config.get("credentials"));
+    return String.valueOf(Core.gemini_live_session_model(profile,
+        String.valueOf(config.getOrDefault("model", credentials.getOrDefault("model", model))), options));
+  }
+
+  /** Provision a Gemini Live interaction and mint its scoped credentials. */
+  public Map<String, Object> createRealtimeSessionToken(Map<String, Object> config) throws Exception {
+    String chosen = geminiLiveModel(config);
+    AxGlobals.checkExecution("chat", options, Map.of("provider", name, "model", chosen, "streaming", true));
+    Map<String, Object> quiet = new LinkedHashMap<>(options);
+    quiet.put("verbose", false);
+    quiet.put("includeRequestBodyInErrors", false);
+    Map<String, Object> body = Core.asMap(Core.gemini_live_interaction_request(chosen, config));
+    Object interaction = requestJson("/interactions", body, false, "json", false, "POST", "chat", activeCancellation(), quiet);
+    String tokenPath = String.valueOf(Core.gemini_live_token_path(interaction));
+    Object token = requestJson(tokenPath, Map.of(), false, "json", false, "POST", "chat", activeCancellation(), quiet);
+    return Core.asMap(Core.gemini_live_credentials(chosen, interaction, token));
+  }
+
+  public GeminiLiveSession openRealtimeSession(Map<String, Object> config) throws Exception {
+    return openRealtimeSession(config, null);
+  }
+
+  /** Open a persistent Gemini Live 1 or Live Duplex 1 WebSocket session. */
+  public GeminiLiveSession openRealtimeSession(Map<String, Object> config, RealtimeTransport transport) throws Exception {
+    String chosen = geminiLiveModel(config);
+    Map<String, Object> credentials;
+    if (config.get("credentials") == null) {
+      credentials = createRealtimeSessionToken(config);
+    } else {
+      AxGlobals.checkExecution("chat", options, Map.of("provider", name, "model", chosen, "streaming", true));
+      credentials = Core.asMap(config.get("credentials"));
+    }
+    Map<String, Object> target = Core.asMap(Core.gemini_live_session_target(chosen, credentials));
+    long timeoutMillis = Math.max(1, ((Number) options.getOrDefault("timeoutMs", options.getOrDefault("timeout_ms", 30000))).longValue());
+    if (transport == null) {
+      try {
+        transport = new WebSocketRealtimeTransport(String.valueOf(target.get("url")), Map.of(), true, timeoutMillis);
+      } catch (RuntimeException failure) {
+        throw new AxAIServiceError("Gemini Live WebSocket connection failed");
+      }
+    }
+    return new GeminiLiveSession(chosen, String.valueOf(credentials.get("interaction_id")),
+        Core.asMap(target.get("connect")), transport, timeoutMillis, options);
   }
 
   /** Drive a realtime audio turn over a WebSocket transport: send the Core-built

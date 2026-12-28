@@ -2840,10 +2840,14 @@ impl OpenAICompatibleClient {
     }
 
     fn provider_transport_request(&self, operation: &str, payload: &Value, model: &str, stream: bool) -> AxResult<Value> {
+        self.provider_transport_request_at(operation, payload, model, stream, None)
+    }
+
+    fn provider_transport_request_at(&self, operation: &str, payload: &Value, model: &str, stream: bool, path: Option<&str>) -> AxResult<Value> {
         if matches!(self.profile.as_str(), "openai-decisions" | "google-gemini-decisions") {
             if let Some(token) = current_cancellation_token() { token.throw_if_cancelled()?; }
         }
-        let operation_descriptor = if self.profile == "typesafe" && operation == "models" { json!({"path":"/v1/models","method":"GET"}) } else { core_value_to_json(&provider_resolve_operation_descriptor(&[
+        let operation_descriptor = if let Some(path) = path { json!({"path": path, "method": "POST"}) } else if self.profile == "typesafe" && operation == "models" { json!({"path":"/v1/models","method":"GET"}) } else { core_value_to_json(&provider_resolve_operation_descriptor(&[
             CoreValue::from(self.profile.as_str()),
             CoreValue::from(operation),
             core_value_from_json(&self.options),
@@ -3916,6 +3920,55 @@ impl OpenAICompatibleClient {
         Ok(core_value_to_json(&provider_finalize_realtime_response(&[CoreValue::from(self.profile.as_str()), state, core_value_from_json(&response)])?))
     }
 
+    fn gemini_live_model(&self, config: &Value) -> AxResult<String> {
+        let model = config.get("model").or_else(|| config.pointer("/credentials/model"))
+            .and_then(Value::as_str).unwrap_or(&self.model);
+        let chosen = gemini_live_session_model(&[
+            CoreValue::from(self.profile.as_str()), CoreValue::from(model), core_value_from_json(&self.options),
+        ])?;
+        Ok(core_value_to_json(&chosen).as_str().unwrap_or_default().to_owned())
+    }
+
+    /// Provision a Gemini Live interaction and return its scoped credentials.
+    pub fn create_realtime_session_token(&mut self, config: Value) -> AxResult<Value> {
+        let model = self.gemini_live_model(&config)?;
+        check_execution("chat", &self.options, json!({"provider": self.profile, "model": model, "streaming": true}))?;
+        let body = gemini_live_interaction_request(&[CoreValue::from(&model), core_value_from_json(&config)])?;
+        let interaction = self.gemini_live_post("/interactions", core_value_to_json(&body), &model)?;
+        let token_path = gemini_live_token_path(&[core_value_from_json(&interaction)])?;
+        let path = core_value_to_json(&token_path);
+        let token = self.gemini_live_post(path.as_str().unwrap_or_default(), json!({}), &model)?;
+        Ok(core_value_to_json(&gemini_live_credentials(&[
+            CoreValue::from(&model), core_value_from_json(&interaction), core_value_from_json(&token),
+        ])?))
+    }
+
+    fn gemini_live_post(&mut self, path: &str, payload: Value, model: &str) -> AxResult<Value> {
+        // The normal request builder supplies Developer API auth and custom transport headers.
+        let call = self.provider_transport_request_at("gemini_live_interactions", &payload, model, false, Some(path))?;
+        let response = self.dispatch_transport_inner(call, false)?;
+        Ok(response.get("json").or_else(|| response.get("body")).cloned().unwrap_or(response))
+    }
+
+    /// Open a persistent Gemini Live WebSocket session.
+    /// Supply a scripted transport to exercise the session offline.
+    pub fn open_realtime_session(&mut self, config: Value, transport: Option<RealtimeTransport>) -> AxResult<GeminiLiveSession> {
+        let model = self.gemini_live_model(&config)?;
+        let credentials = match config.get("credentials") {
+            Some(value) => {
+                check_execution("chat", &self.options, json!({"provider": self.profile, "model": model, "streaming": true}))?;
+                value.clone()
+            }
+            None => self.create_realtime_session_token(config)?,
+        };
+        let target = core_value_to_json(&gemini_live_session_target(&[
+            CoreValue::from(&model), core_value_from_json(&credentials),
+        ])?);
+        let timeout = Duration::from_millis(self.options.get("timeout_ms")
+            .or_else(|| self.options.get("timeoutMs")).and_then(Value::as_u64).unwrap_or(30_000).max(1));
+        GeminiLiveSession::open(model, credentials["interaction_id"].as_str().unwrap_or_default().to_owned(), target, transport, timeout, self.options.clone())
+    }
+
     fn open_realtime_transport(&self, model: &str) -> AxResult<RealtimeTransport> {
         #[cfg(feature = "realtime")]
         {
@@ -3971,6 +4024,9 @@ impl RealtimeTransport {
         match self {
             RealtimeTransport::Scripted(transport) => {
                 transport.sent.push(event.clone());
+                if let Some(log) = &transport.live_session_log {
+                    log.lock().unwrap().push(event.clone());
+                }
                 Ok(())
             }
             #[cfg(feature = "realtime")]
@@ -3983,6 +4039,247 @@ impl RealtimeTransport {
             RealtimeTransport::Scripted(transport) => Ok(transport.inbound.pop_front()),
             #[cfg(feature = "realtime")]
             RealtimeTransport::Live(transport) => transport.recv(),
+        }
+    }
+}
+
+/// A persistent Gemini Live interaction. A single socket worker lets a caller
+/// send media while another waits for output, and supplies Duplex idle audio.
+pub struct GeminiLiveSession {
+    pub model: String,
+    pub interaction_id: String,
+    sender: std::sync::mpsc::Sender<GeminiLiveRequest>,
+    stopped: Arc<std::sync::atomic::AtomicBool>,
+    timeout: Duration,
+    options: Value,
+}
+
+type GeminiLiveReply = std::sync::mpsc::SyncSender<AxResult<Option<Value>>>;
+enum GeminiLiveRequest {
+    Send(Value, GeminiLiveReply),
+    Read(GeminiLiveReply),
+}
+
+impl GeminiLiveSession {
+    fn open(model: String, interaction_id: String, target: Value, transport: Option<RealtimeTransport>, timeout: Duration, options: Value) -> AxResult<Self> {
+        let (sender, requests) = std::sync::mpsc::channel();
+        let (ready_tx, ready_rx) = std::sync::mpsc::sync_channel(1);
+        let stopped = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let worker_stopped = stopped.clone();
+        let worker_model = model.clone();
+        std::thread::spawn(move || {
+            let opened = GeminiLiveWorker::connect(&worker_model, &target, transport, timeout, &worker_stopped);
+            match opened {
+                Ok(mut worker) => {
+                    if ready_tx.send(Ok(())).is_ok() { worker.run(requests, worker_stopped); }
+                }
+                Err(error) => { let _ = ready_tx.send(Err(error)); }
+            }
+        });
+        let session = Self { model, interaction_id, sender, stopped, timeout, options };
+        ready_rx.recv_timeout(timeout).map_err(|_| AxError::runtime("Gemini Live connection timed out"))??;
+        Ok(session)
+    }
+
+    fn request(&self, command: impl FnOnce(GeminiLiveReply) -> GeminiLiveRequest, wait: Option<Duration>) -> AxResult<Option<Value>> {
+        let (send, recv) = std::sync::mpsc::sync_channel(1);
+        self.sender.send(command(send)).map_err(|_| AxError::runtime("Gemini Live session closed"))?;
+        let event = if let Some(timeout) = wait {
+            recv.recv_timeout(timeout).map_err(|_| AxError::runtime("Gemini Live completion timed out"))??
+        } else {
+            recv.recv().map_err(|_| AxError::runtime("Gemini Live session closed"))??
+        };
+        if let Some(tokens) = event.as_ref().and_then(|value| value.get("token_delta")) {
+            let usage = json!({"ai": "GoogleGeminiAI", "model": self.model, "tokens": tokens});
+            emit_usage_event("chat", &json!({"model_usage": usage, "remote_session_id": self.interaction_id}), &self.options, true);
+        }
+        Ok(event)
+    }
+
+    fn send(&self, command: Value) -> AxResult<()> {
+        self.request(|reply| GeminiLiveRequest::Send(command, reply), None).map(|_| ())
+    }
+
+    /// Read the next normalized event. None indicates successful completion.
+    pub fn next_event(&self) -> AxResult<Option<Value>> {
+        self.request(GeminiLiveRequest::Read, None)
+    }
+
+    /// Send base64 signed little-endian 16 kHz mono PCM.
+    pub fn send_audio(&self, data: &str) -> AxResult<()> {
+        self.send(json!({"type": "audio", "data": data}))
+    }
+
+    /// Send a base64 JPEG frame, up to one per second.
+    pub fn send_video(&self, data: &str) -> AxResult<()> {
+        self.send(json!({"type": "video", "data": data}))
+    }
+
+    pub fn send_text(&self, text: &str) -> AxResult<()> {
+        self.send(json!({"type": "text", "text": text}))
+    }
+
+    pub fn submit_tool_result(&self, call_id: &str, result: Value, is_error: bool) -> AxResult<()> {
+        self.send(json!({"type": "tool.result", "call_id": call_id, "result": result, "is_error": is_error}))
+    }
+
+    /// Request graceful completion and return the events drained before acknowledgement.
+    pub fn complete(&self) -> AxResult<Vec<Value>> {
+        self.send(json!({"type": "complete"}))?;
+        let deadline = std::time::Instant::now() + self.timeout;
+        let mut events = Vec::new();
+        loop {
+            let result = self.request(GeminiLiveRequest::Read, Some(deadline.saturating_duration_since(std::time::Instant::now())));
+            match result {
+                Ok(Some(event)) => events.push(event),
+                Ok(None) => return Ok(events),
+                Err(error) => {
+                    self.close();
+                    return Err(error);
+                }
+            }
+        }
+    }
+
+    pub fn close(&self) {
+        self.stopped.store(true, std::sync::atomic::Ordering::Release);
+    }
+}
+
+impl Drop for GeminiLiveSession {
+    fn drop(&mut self) { self.close(); }
+}
+
+struct GeminiLiveWorker {
+    socket: Option<RealtimeTransport>,
+    state: CoreValue,
+    pending: VecDeque<Value>,
+    terminal: Option<AxResult<()>>,
+    duplex: bool,
+    next_silence: std::time::Instant,
+}
+
+impl GeminiLiveWorker {
+    fn connect(model: &str, target: &Value, transport: Option<RealtimeTransport>, timeout: Duration,
+        stopped: &std::sync::atomic::AtomicBool) -> AxResult<Self> {
+        let mut socket = match transport {
+            Some(transport) => transport,
+            None => {
+                #[cfg(feature = "realtime")]
+                { RealtimeTransport::Live(WsRealtimeTransport::connect(target["url"].as_str().unwrap_or_default(), Vec::new())?) }
+                #[cfg(not(feature = "realtime"))]
+                { return Err(AxError::runtime("Gemini Live requires building with --features realtime, or a scripted transport")); }
+            }
+        };
+        socket.send(&target["connect"])?;
+        let mut worker = Self {
+            socket: Some(socket),
+            state: gemini_live_session_state(&[CoreValue::from(model)])?,
+            pending: VecDeque::new(), terminal: None,
+            duplex: model == "gemini-live-duplex-1",
+            next_silence: std::time::Instant::now() + Duration::from_millis(200),
+        };
+        let end = std::time::Instant::now() + timeout;
+        while worker.phase() == "connecting" {
+            if std::time::Instant::now() >= end || stopped.load(std::sync::atomic::Ordering::Acquire) {
+                return Err(AxError::runtime("Gemini Live connection timed out"));
+            }
+            worker.poll();
+            if let Some(outcome) = worker.terminal.take() {
+                return Err(outcome.err().unwrap_or_else(|| AxError::runtime("Gemini Live disconnected during setup")));
+            }
+        }
+        Ok(worker)
+    }
+
+    fn phase(&self) -> String {
+        core_value_to_json(&core_get(&self.state, &CoreValue::from("phase"), CoreValue::Null)).as_str().unwrap_or_default().to_owned()
+    }
+
+    fn poll(&mut self) {
+        let Some(socket) = &mut self.socket else { return };
+        let inbound: AxResult<Option<Option<Value>>> = match socket {
+            RealtimeTransport::Scripted(scripted) => Ok(Some(scripted.inbound.pop_front())),
+            #[cfg(feature = "realtime")]
+            RealtimeTransport::Live(live) => live.recv_timeout(Duration::from_millis(20)),
+        };
+        match inbound {
+            Ok(None) => {}
+            Ok(Some(Some(event))) => {
+                match gemini_live_session_receive(&[self.state.clone(), core_value_from_json(&event)]) {
+                    Ok(events) => {
+                        let events = core_value_to_json(&events);
+                        self.pending.extend(events.as_array().into_iter().flatten().cloned());
+                        let phase = self.phase();
+                        if phase == "completed" { self.finish(Ok(())); }
+                        if phase == "cancelled" { self.finish(Err(AxError::runtime("Gemini Live interaction cancelled"))); }
+                        if self.pending.len() > 1024 { self.finish(Err(AxError::runtime("Gemini Live event consumer is too slow"))); }
+                    }
+                    Err(error) => self.finish(Err(error)),
+                }
+            }
+            Ok(Some(None)) | Err(_) => {
+                let message = if core_truthy(&core_get(&self.state, &CoreValue::from("reconnect"), CoreValue::Null)) {
+                    "Gemini Live interaction requires reconnection"
+                } else {
+                    "Gemini Live transport closed before completion"
+                };
+                self.finish(Err(AxError::runtime(message)));
+            }
+        }
+    }
+
+    fn finish(&mut self, result: AxResult<()>) {
+        self.socket.take();
+        self.terminal = Some(result);
+    }
+
+    fn send(&mut self, command: &Value) -> AxResult<Option<Value>> {
+        let complete = command["type"] == "complete";
+        if complete && (self.phase() == "completed" || self.phase() == "completing") {
+            return Ok(None);
+        }
+        let Some(socket) = &mut self.socket else {
+            return Err(self.terminal.as_ref().and_then(|outcome| outcome.as_ref().err()).cloned()
+                .unwrap_or_else(|| AxError::runtime("Gemini Live session is not accepting input")));
+        };
+        let wire = gemini_live_session_command(&[self.state.clone(), core_value_from_json(command)])?;
+        if let Err(error) = socket.send(&core_value_to_json(&wire)) {
+            self.finish(Err(error.clone()));
+            return Err(error);
+        }
+        if command["type"] == "audio" {
+            self.next_silence = std::time::Instant::now() + Duration::from_millis(300);
+        }
+        Ok(None)
+    }
+
+    fn run(&mut self, requests: std::sync::mpsc::Receiver<GeminiLiveRequest>, stopped: Arc<std::sync::atomic::AtomicBool>) {
+        let mut readers = VecDeque::new();
+        while !stopped.load(std::sync::atomic::Ordering::Acquire) {
+            match requests.recv_timeout(Duration::from_millis(5)) {
+                Ok(GeminiLiveRequest::Read(reply)) => readers.push_back(reply),
+                Ok(GeminiLiveRequest::Send(command, reply)) => { let _ = reply.send(self.send(&command)); }
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+            }
+            let remote = self.socket.as_ref().map(|value| !matches!(value, RealtimeTransport::Scripted(_))).unwrap_or(false);
+            if self.pending.is_empty() && !readers.is_empty() || remote {
+                self.poll();
+            }
+            while !readers.is_empty() && (!self.pending.is_empty() || self.terminal.is_some()) {
+                let reply = readers.pop_front().unwrap();
+                let result = match self.pending.pop_front() {
+                    Some(event) => Ok(Some(event)),
+                    None => self.terminal.as_ref().unwrap().clone().map(|_| None),
+                };
+                let _ = reply.send(result);
+            }
+            if self.duplex && self.phase() == "connected" && self.socket.is_some() && std::time::Instant::now() >= self.next_silence {
+                let data = encode_base64(&[0; 6400]);
+                let _ = self.send(&json!({"type": "audio", "data": data}));
+                self.next_silence = std::time::Instant::now() + Duration::from_millis(200);
+            }
         }
     }
 }
@@ -4039,6 +4336,7 @@ impl MetaAudioPump {
 pub struct ScriptedRealtimeTransport {
     inbound: VecDeque<Value>,
     pub sent: Vec<Value>,
+    live_session_log: Option<Arc<Mutex<Vec<Value>>>>,
 }
 
 impl ScriptedRealtimeTransport {
@@ -4046,6 +4344,7 @@ impl ScriptedRealtimeTransport {
         Self {
             inbound: inbound.into(),
             sent: Vec::new(),
+            live_session_log: None,
         }
     }
 }
@@ -20389,6 +20688,29 @@ fn run_ai_realtime_fixture(fixture: &Value) -> AxResult<()> {
         .unwrap_or_else(|| json!({}));
     if let Some(model) = fixture.get("model") {
         options["model"] = model.clone();
+    }
+    if let Some(live) = fixture.get("live_interaction") {
+        let (mut client, requests, credential_requests) = fixture_client(fixture)?;
+        let logged = Arc::new(Mutex::new(Vec::new()));
+        let mut transport = ScriptedRealtimeTransport::new(live["inbound"].as_array().cloned().unwrap_or_default());
+        transport.live_session_log = Some(logged.clone());
+        let session = client.open_realtime_session(live["config"].clone(), Some(RealtimeTransport::Scripted(transport)))?;
+        session.send_audio("AAAA")?;
+        session.send_video("AQI=")?;
+        if let Some(expected) = live["expected_text_error"].as_str() {
+            let error = session.send_text("Ping").expect_err("expected Duplex text validation failure");
+            if !error.message.contains(expected) { return Err(error); }
+        } else {
+            session.send_text("Ping")?;
+        }
+        let first = session.next_event()?.ok_or_else(|| AxError::runtime("expected a Gemini Live tool call"))?;
+        session.submit_tool_result("c1", json!({"ok": true}), false)?;
+        let mut events = vec![first];
+        events.extend(session.complete()?);
+        expect_json_equal("Gemini Live events", &json!(events), &live["expected_events"])?;
+        let sent = json!(*logged.lock().unwrap());
+        expect_json_equal("Gemini Live wire messages", &sent, &live["expected_sent"])?;
+        return expect_transport_request_subset(fixture, &requests, &credential_requests);
     }
     let client = ai(provider, options)?;
     let result = run_ai_realtime_fixture_inner(&client, fixture);

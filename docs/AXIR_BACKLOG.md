@@ -85,12 +85,6 @@ This ledger tracks portable TypeScript behavior that should be migrated into AxI
   - TS paths: `src/ax/ai/openai/api.ts`, `src/ax/ai/openai/realtime.ts`
   - Impact: Generated OpenAI SDKs use gpt-audio-1.5 for speech. Match the default TypeScript Realtime WebSocket transport, WAV/PCM output and cancellation while preserving compressed formats and explicit speech model overrides.
   - Suggested AxIR work: Add or update the TS-derived conformance fixture.; Update AxIR/Core or descriptor data to match the portable TS behavior.; Run npm run axir:conformance:check and npm run test:axir.
-- `axir-2026-12-18-gemini-live-interactions` [axai] Port Gemini Live 1 and Duplex 1 realtime sessions
-  - Status: open
-  - Source commit: `ec70d9bb19c4101e06a3bf525cfec99d6d4d06fb`
-  - TS paths: `src/ax/ai/google-gemini/api.test.ts`, `src/ax/ai/google-gemini/api.ts`, `src/ax/ai/google-gemini/info.ts`, `src/ax/ai/google-gemini/live_audio.ts`, `src/ax/ai/google-gemini/realtime.test.ts`, `src/ax/ai/google-gemini/realtime.ts`, `src/ax/ai/google-gemini/types.ts`, `src/ax/ai/wrap.ts`
-  - Impact: Add the Live 1 BidiGenerateContent model and persistent Live Interactions session, including Duplex 1, media streaming, tool calls, incremental and cumulative token usage, and cumulative duration usage. Preserve the Gemini 3.8 Live default.
-  - Suggested AxIR work: Add both model IDs and route Duplex exclusively to Live Interactions.; Move the wire grammar, usage and session lifecycle into Core and implement persistent WebSocket sessions in all generated languages.; Add scripted transport fixtures for audio, video, text restrictions, asynchronous tools, reconnection, terminal completion versus cancellation, silence pacing, and deduplicated token and duration usage.
 - `axir-2026-12-26-expose-openai-api-shutdown-dates-in-generated-model-catalogs` [axai] Expose OpenAI API shutdown dates in generated model catalogs
   - Status: open
   - Source commit: `eedb62eac497ca36f6b4e5fc2eda0f7b155246e3`
@@ -2010,6 +2004,15 @@ This ledger tracks portable TypeScript behavior that should be migrated into AxI
   - Completed at: 2026-12-15
   - Completed by: `working-tree`
   - Verification: `TypeScript-derived agent-context-selection fixtures executed on Python, Go, Java, C++ and Rust for selected, unneeded, unavailable and budget outcomes`
+- `axir-2026-12-18-gemini-live-interactions` [axai] Port Gemini Live 1 and Duplex 1 realtime sessions
+  - Status: done
+  - Source commit: `ec70d9bb19c4101e06a3bf525cfec99d6d4d06fb`
+  - TS paths: `src/ax/ai/google-gemini/api.test.ts`, `src/ax/ai/google-gemini/api.ts`, `src/ax/ai/google-gemini/info.ts`, `src/ax/ai/google-gemini/live_audio.ts`, `src/ax/ai/google-gemini/realtime.test.ts`, `src/ax/ai/google-gemini/realtime.ts`, `src/ax/ai/google-gemini/types.ts`, `src/ax/ai/wrap.ts`
+  - Impact: Add the Live 1 BidiGenerateContent model and persistent Live Interactions session, including Duplex 1, media streaming, tool calls, incremental and cumulative token usage, and cumulative duration usage. Preserve the Gemini 3.8 Live default.
+  - Suggested AxIR work: Add both model IDs and route Duplex exclusively to Live Interactions.; Move the wire grammar, usage and session lifecycle into Core and implement persistent WebSocket sessions in all generated languages.; Add scripted transport fixtures for audio, video, text restrictions, asynchronous tools, reconnection, terminal completion versus cancellation, silence pacing, and deduplicated token and duration usage.
+  - Completed at: 2026-12-27
+  - Completed by: `cb05763cb1ca1b4699dcabfde217b6a3cfc91374`
+  - Verification: `The two scripted Gemini Live Interactions conformance fixtures pass in Python, Go, Java, Rust, and C++. They cover interaction provisioning, scoped credentials, media, tool results, usage, and terminal completion. Generated package freshness and website checks passed.`
 - `axir-2026-12-23-compile-schema-patterns-with-the-unicode-flag` [axgen] Recognize Unicode property escapes in schema patterns
   - Status: done
   - Source PR: #1061

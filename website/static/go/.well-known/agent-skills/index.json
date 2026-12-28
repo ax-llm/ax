@@ -6,28 +6,28 @@
       "type": "archive",
       "description": "Use when writing Go code with `github.com/ax-llm/ax/packages/go` for using the generated Ax package, factory functions, package docs, examples, and API reference.",
       "url": "ax-go-llm/skill.tar.gz",
-      "digest": "sha256:ee75ce8a1bbb51635989f0df4369d8b4c66bb84c805ff8966522688f4a58b3e2"
+      "digest": "sha256:62d9d3e3014abaee884adc67bb04ad29fee9984725493de272ab09769b950254"
     },
     {
       "name": "ax-go-ai",
       "type": "skill-md",
       "description": "Use when writing Go code with `github.com/ax-llm/ax/packages/go` for named deployment profiles, generic provider clients, model selection, OpenAI-compatible calls, Responses, Gemini, Anthropic, routers, and balancers.",
       "url": "ax-go-ai/SKILL.md",
-      "digest": "sha256:46d9736737c4d3dd0629544a13d63e90aeff95f43fa6d87cab88ec2c5e14aa41"
+      "digest": "sha256:eb6eaa7c9d06957c8ec1bc4c516b885b42aeb2e37d62b44e813bf5cc1c4449f9"
     },
     {
       "name": "ax-go-typesafe",
       "type": "skill-md",
       "description": "Use when writing Go code with `github.com/ax-llm/ax/packages/go` for Typesafe Jev image inputs, boolean/class/rubric score/box signatures, decision evidence and provenance, native Noul/Choice/Score/Box, structured criteria and hybrid generation.",
       "url": "ax-go-typesafe/SKILL.md",
-      "digest": "sha256:dd5ff9e03a70f8f3680fc5e1209d24117e9f3c4ad6a4c2ac4c6c5c0be56b66e0"
+      "digest": "sha256:691db8851fab541d92f7e28907c2b490a007da55dbb0311d54aea37314d42539"
     },
     {
       "name": "ax-go-audio",
       "type": "skill-md",
       "description": "Use when writing Go code with `github.com/ax-llm/ax/packages/go` for audio input/output, OpenAI Responses audio mapping, realtime event folding, and generated package audio examples.",
       "url": "ax-go-audio/SKILL.md",
-      "digest": "sha256:ebed4ff209b56d6e3a88c4f607d9524e9eddd4fbba9d33d7954a31de9348fefe"
+      "digest": "sha256:b4da0e6f9b4cde2fae81034681014caa32600e58b2aa4c8dc1e783abca6af8f4"
     },
     {
       "name": "ax-go-signature",
@@ -76,7 +76,7 @@
       "type": "skill-md",
       "description": "Use when writing Go code with `github.com/ax-llm/ax/packages/go` for agent tracing, centralized and multi-tenant usage accounting, action logs, runtime diagnostics, replay, and production debugging.",
       "url": "ax-go-agent-observability/SKILL.md",
-      "digest": "sha256:f6998e40b1d08044bcdddc84ff66e39e8b2539ab47c9e51fc491bdb4bec5727b"
+      "digest": "sha256:7561ec59c2e09cd532ac8e893ac6587f6bcc6e844213ffecfcefbf4cf3532f34"
     },
     {
       "name": "ax-go-agent-optimize",

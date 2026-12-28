@@ -4961,7 +4961,7 @@
     },
     {
       "id": "axir-2026-12-18-gemini-live-interactions",
-      "status": "open",
+      "status": "done",
       "title": "Port Gemini Live 1 and Duplex 1 realtime sessions",
       "createdAt": "2026-12-18",
       "sourcePR": null,
@@ -4983,9 +4983,9 @@
         "Move the wire grammar, usage and session lifecycle into Core and implement persistent WebSocket sessions in all generated languages.",
         "Add scripted transport fixtures for audio, video, text restrictions, asynchronous tools, reconnection, terminal completion versus cancellation, silence pacing, and deduplicated token and duration usage."
       ],
-      "completedAt": null,
-      "completedByCommit": null,
-      "verification": null
+      "completedAt": "2026-12-27",
+      "completedByCommit": "cb05763cb1ca1b4699dcabfde217b6a3cfc91374",
+      "verification": "The two scripted Gemini Live Interactions conformance fixtures pass in Python, Go, Java, Rust, and C++. They cover interaction provisioning, scoped credentials, media, tool results, usage, and terminal completion. Generated package freshness and website checks passed."
     },
     {
       "id": "axir-2026-12-23-compile-schema-patterns-with-the-unicode-flag",

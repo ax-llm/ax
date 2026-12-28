@@ -6,28 +6,28 @@
       "type": "archive",
       "description": "Use when writing Rust code with `axllm` for using the generated Ax package, factory functions, package docs, examples, and API reference.",
       "url": "ax-rust-llm/skill.tar.gz",
-      "digest": "sha256:f0c2b982bde982b40da20f42a3898a3183e8e3af8bbc7d8119c4970d5d196073"
+      "digest": "sha256:b8b3ac5756b984c4b8401ea9aa586ede927c892625acc7094b8c78cb56b0f7c0"
     },
     {
       "name": "ax-rust-ai",
       "type": "skill-md",
       "description": "Use when writing Rust code with `axllm` for named deployment profiles, generic provider clients, model selection, OpenAI-compatible calls, Responses, Gemini, Anthropic, routers, and balancers.",
       "url": "ax-rust-ai/SKILL.md",
-      "digest": "sha256:b8a350f8ec1a37b339a71d91cffa8520775e1b4c8ae351e50fcc7b9600e06594"
+      "digest": "sha256:c9a7e523f2957e6f696c36ad2ceaf5e3eaa342e295107dc6563a90496010b6c4"
     },
     {
       "name": "ax-rust-typesafe",
       "type": "skill-md",
       "description": "Use when writing Rust code with `axllm` for Typesafe Jev image inputs, boolean/class/rubric score/box signatures, decision evidence and provenance, native Noul/Choice/Score/Box, structured criteria and hybrid generation.",
       "url": "ax-rust-typesafe/SKILL.md",
-      "digest": "sha256:572edeb7fa665cf5d3b02ac426644bc3d347e4af3c9383f83914cbb85686b079"
+      "digest": "sha256:91d9d0ccf74c27315a47ad337307910baa558830ede468c2d2fa80b5e54da3c8"
     },
     {
       "name": "ax-rust-audio",
       "type": "skill-md",
       "description": "Use when writing Rust code with `axllm` for audio input/output, OpenAI Responses audio mapping, realtime event folding, and generated package audio examples.",
       "url": "ax-rust-audio/SKILL.md",
-      "digest": "sha256:df14bbf3f2a0a49f673f70521459dd88c69f580475e5ec3f409e3f47d061d475"
+      "digest": "sha256:735d7b82eae41065eb13e8c3cca975e10d96432f71cbaba49612e9c293679179"
     },
     {
       "name": "ax-rust-signature",
@@ -76,7 +76,7 @@
       "type": "skill-md",
       "description": "Use when writing Rust code with `axllm` for agent tracing, centralized and multi-tenant usage accounting, action logs, runtime diagnostics, replay, and production debugging.",
       "url": "ax-rust-agent-observability/SKILL.md",
-      "digest": "sha256:e55a09fa7e4b0c1d290622f8da6d6f20138510cc08746c00dc90fe7b4bc35195"
+      "digest": "sha256:b5bb34377a73a0ab79415ccb6a5855524997254126a6437ec58ebea01a619afd"
     },
     {
       "name": "ax-rust-agent-optimize",

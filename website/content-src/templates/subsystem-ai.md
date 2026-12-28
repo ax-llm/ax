@@ -269,6 +269,14 @@ Bedrock Runtime and the `openai.` model ID on Mantle. Use `openai-responses`
 with the same base URL and model to call function tools. Both models require
 reasoning.
 
+### Gemini Live sessions
+
+Gemini Live 1 and Live Duplex 1 support persistent WebSocket sessions in the
+generated SDKs. Send PCM audio or JPEG video, read transcripts and usage,
+and return tool results while the connection stays open. Live 1 accepts a
+text message mid-session. Duplex accepts text as initial context at setup.
+See the [Ax audio guide](https://github.com/ax-llm/ax/blob/main/docs/AUDIO.md#generated-packages).
+
 ### Meta Muse models
 
 Use `meta` for Meta's recommended Responses transport, `meta-chat` for Chat

@@ -466,6 +466,38 @@
         },
         {
           "target_name": "go",
+          "canonical_name": "GoogleGeminiClient.OpenRealtimeSession",
+          "public_name": "axllm.GoogleGeminiClient.OpenRealtimeSession",
+          "kind": "method",
+          "description": "Open a persistent Gemini Live 1 or Live Duplex 1 WebSocket interaction with scoped credentials.",
+          "form": "axllm.GoogleGeminiClient.OpenRealtimeSession",
+          "important_options": [
+            "model",
+            "optional scoped credentials",
+            "initial context",
+            "functions"
+          ],
+          "returns": "GeminiLiveSession"
+        },
+        {
+          "target_name": "go",
+          "canonical_name": "GeminiLiveSession",
+          "public_name": "axllm.GeminiLiveSession",
+          "kind": "type",
+          "description": "Send PCM audio, JPEG video, and tool results while reading normalized realtime events. Graceful completion waits for the provider's terminal status.",
+          "form": "axllm.GeminiLiveSession",
+          "important_options": [
+            "next event",
+            "send audio",
+            "send video",
+            "submit tool result",
+            "complete",
+            "close"
+          ],
+          "returns": "audio, transcript, tool, status and usage events"
+        },
+        {
+          "target_name": "go",
           "canonical_name": "AnthropicClient",
           "public_name": "axllm.AnthropicClient",
           "kind": "type",

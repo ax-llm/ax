@@ -6,28 +6,28 @@
       "type": "archive",
       "description": "Use when writing Python code with `axllm` for using the generated Ax package, factory functions, package docs, examples, and API reference.",
       "url": "ax-python-llm/skill.tar.gz",
-      "digest": "sha256:7858edc2ed0284ca6c5db800454f6a798bb193fecf37d6116fe6c58b55c46d8b"
+      "digest": "sha256:a55666224f2b0cf6396970bde24d14ac0e3e4c5c178c51f8f0b1e96f3c8c9c31"
     },
     {
       "name": "ax-python-ai",
       "type": "skill-md",
       "description": "Use when writing Python code with `axllm` for named deployment profiles, generic provider clients, model selection, OpenAI-compatible calls, Responses, Gemini, Anthropic, routers, and balancers.",
       "url": "ax-python-ai/SKILL.md",
-      "digest": "sha256:9e8f2ce3990f13c9da538c50c5eb88572433f0277c26aa05d2d8b05cb7bd102a"
+      "digest": "sha256:40f6be858ae67f12a2734bc9ee0f8becd9f38c3a06f993e621ad209c28addf41"
     },
     {
       "name": "ax-python-typesafe",
       "type": "skill-md",
       "description": "Use when writing Python code with `axllm` for Typesafe Jev image inputs, boolean/class/rubric score/box signatures, decision evidence and provenance, native Noul/Choice/Score/Box, structured criteria and hybrid generation.",
       "url": "ax-python-typesafe/SKILL.md",
-      "digest": "sha256:d8652a44f37cd871c855496e8abd18fde99c72e3b18a60e7e9936744bca5b895"
+      "digest": "sha256:3f509ab34cc68cacc5d18ffa690165aacfd68fa7df469a8749e43896e1f0f35b"
     },
     {
       "name": "ax-python-audio",
       "type": "skill-md",
       "description": "Use when writing Python code with `axllm` for audio input/output, OpenAI Responses audio mapping, realtime event folding, and generated package audio examples.",
       "url": "ax-python-audio/SKILL.md",
-      "digest": "sha256:6803b0371faee2193b123dcb3e1ae04a042ac06644887a8b9befb073bf6c44c5"
+      "digest": "sha256:a001d3452637712432e24295c4d262959aba265c1618496f6f1b6400d4be1e04"
     },
     {
       "name": "ax-python-signature",
@@ -76,7 +76,7 @@
       "type": "skill-md",
       "description": "Use when writing Python code with `axllm` for agent tracing, centralized and multi-tenant usage accounting, action logs, runtime diagnostics, replay, and production debugging.",
       "url": "ax-python-agent-observability/SKILL.md",
-      "digest": "sha256:fb1ddd28f6d7d3ba908ece297cbbe6681c7b4d0de7ff7708409f2e2861d9e6dd"
+      "digest": "sha256:5cf3b520914be5d8611a0c0e8f0ff47519b5918b374575638e10b3f288f55cc8"
     },
     {
       "name": "ax-python-agent-optimize",

@@ -6122,6 +6122,231 @@ bool ScriptedRealtimeTransport::recv(Value& out) {
   return true;
 }
 
+struct GeminiLiveSession::State {
+  using Clock = std::chrono::steady_clock;
+  std::string model;
+  std::string id;
+  std::shared_ptr<RealtimeTransport> socket;
+  std::chrono::milliseconds timeout;
+  Value protocol;
+  Value options;
+  std::mutex mutex, read_mutex;
+  std::condition_variable changed;
+  std::deque<Value> pending;
+  std::thread timers;
+  Clock::time_point deadline;
+  Clock::time_point silence = Clock::time_point::max();
+  std::exception_ptr failure;
+  bool closed = false;
+
+  State(std::string model, std::string id, std::shared_ptr<RealtimeTransport> socket,
+        std::chrono::milliseconds timeout, Value options)
+      : model(std::move(model)), id(std::move(id)), socket(std::move(socket)), timeout(timeout),
+        protocol(Core::gemini_live_session_state(this->model)), options(std::move(options)), deadline(Clock::now() + timeout) {
+    timers = std::thread([this] { tick(); });
+  }
+
+  ~State() {
+    finish(std::make_exception_ptr(AxError("aborted", "Gemini Live session closed")));
+    if (timers.joinable()) timers.join();
+  }
+
+  void finish(std::exception_ptr error = {}) {
+    {
+      std::lock_guard<std::mutex> lock(mutex);
+      if (closed) return;
+      closed = true;
+      failure = error;
+      changed.notify_all();
+    }
+    try { socket->close(); } catch (...) {}
+  }
+
+  std::string phase() const { return display(Core::get(protocol, "phase")); }
+
+  void tick() {
+    std::unique_lock<std::mutex> lock(mutex);
+    while (!closed) {
+      auto next = std::min(deadline, silence);
+      if (next == Clock::time_point::max()) {
+        changed.wait(lock);
+        continue;
+      }
+      if (changed.wait_until(lock, next) != std::cv_status::timeout) continue;
+      auto now = Clock::now();
+      if (now >= deadline) {
+        std::string operation = phase() == "connecting" ? "connection" : "completion";
+        lock.unlock();
+        finish(std::make_exception_ptr(AxError("timeout", "Gemini Live " + operation + " timed out")));
+        return;
+      }
+      if (now < silence || phase() != "connected") continue;
+      try {
+        static const std::string padding = axir_base64_encode(std::string(6400, '\0'));
+        Value wire = Core::gemini_live_session_command(protocol, object({{"type", "audio"}, {"data", padding}}));
+        socket->send(wire);
+        silence = Clock::now() + std::chrono::milliseconds(200);
+      } catch (...) {
+        auto error = std::current_exception();
+        lock.unlock();
+        finish(error);
+        return;
+      }
+    }
+  }
+
+  void receive() {
+    bool terminal = false;
+    std::exception_ptr error;
+    try {
+      Value event;
+      bool received = socket->recv(event);
+      std::lock_guard<std::mutex> lock(mutex);
+      if (closed) return;
+      if (!received) {
+        throw AxError("network", Core::truthy(Core::get(protocol, "reconnect"))
+            ? "Gemini Live interaction requires reconnection"
+            : "Gemini Live transport closed before completion");
+      }
+      Value normalized = Core::gemini_live_session_receive(protocol, event);
+      for (const auto& item : array_ref(normalized)) pending.push_back(item);
+      if (phase() == "completed" || phase() == "cancelled") {
+        terminal = true;
+        if (phase() == "cancelled") error = std::make_exception_ptr(AxError("aborted", "Gemini Live interaction cancelled"));
+      }
+    } catch (...) { error = std::current_exception(); }
+    if (terminal || error) finish(error);
+  }
+
+  void send(Value command) {
+    std::unique_lock<std::mutex> lock(mutex);
+    auto kind = display(Core::get(command, "type"));
+    if (kind == "complete" && (phase() == "completing" || phase() == "completed")) return;
+    if (closed) {
+      if (failure) std::rethrow_exception(failure);
+      throw AxError("protocol", "Gemini Live session is not accepting input");
+    }
+    Value wire = Core::gemini_live_session_command(protocol, command);
+    try {
+      socket->send(wire);
+    } catch (...) {
+      auto error = std::current_exception();
+      lock.unlock();
+      finish(error);
+      std::rethrow_exception(error);
+    }
+    if (kind == "complete") {
+      silence = Clock::time_point::max();
+      deadline = Clock::now() + timeout;
+    } else if (model == "gemini-live-duplex-1" && kind == "audio") {
+      silence = Clock::now() + std::chrono::milliseconds(300);
+    }
+    changed.notify_all();
+  }
+};
+
+GeminiLiveSession::GeminiLiveSession(std::string model, std::string id, Value connect,
+    std::shared_ptr<RealtimeTransport> transport, std::chrono::milliseconds timeout, Value options)
+    : state_(std::make_unique<State>(std::move(model), std::move(id), std::move(transport), timeout, std::move(options))) {
+  state_->socket->send(connect);
+  // Receive the provider acknowledgement before accepting microphone input.
+  for (;;) {
+    {
+      std::lock_guard<std::mutex> lock(state_->mutex);
+      if (state_->failure) std::rethrow_exception(state_->failure);
+      if (state_->closed) throw AxError("network", "Gemini Live disconnected during setup");
+      if (state_->phase() == "connected") {
+        state_->deadline = State::Clock::time_point::max();
+        if (state_->model == "gemini-live-duplex-1") state_->silence = State::Clock::now() + std::chrono::milliseconds(200);
+        state_->changed.notify_all();
+        break;
+      }
+    }
+    state_->receive();
+  }
+}
+GeminiLiveSession::~GeminiLiveSession() = default;
+const std::string& GeminiLiveSession::model() const { return state_->model; }
+const std::string& GeminiLiveSession::interaction_id() const { return state_->id; }
+std::optional<Value> GeminiLiveSession::next_event() {
+  std::unique_lock<std::mutex> read_lock(state_->read_mutex);
+  Value event;
+  for (;;) {
+    {
+      std::lock_guard<std::mutex> lock(state_->mutex);
+      if (!state_->pending.empty()) {
+        event = std::move(state_->pending.front());
+        state_->pending.pop_front();
+        break;
+      }
+      if (state_->closed) {
+        if (state_->failure) std::rethrow_exception(state_->failure);
+        return std::nullopt;
+      }
+    }
+    state_->receive();
+  }
+  read_lock.unlock();
+  auto tokens = Core::get(event, "token_delta");
+  if (!tokens.is_null()) {
+    auto usage = object({{"ai", "GoogleGeminiAI"}, {"model", state_->model}, {"tokens", tokens}});
+    emit_usage_event("chat", object({{"model_usage", usage}, {"remote_session_id", state_->id}}), state_->options, true);
+  }
+  return event;
+}
+void GeminiLiveSession::send_audio(const std::string& data) {
+  state_->send(object({{"type", "audio"}, {"data", data}}));
+}
+void GeminiLiveSession::send_video(const std::string& data) {
+  state_->send(object({{"type", "video"}, {"data", data}}));
+}
+void GeminiLiveSession::send_text(const std::string& text) {
+  state_->send(object({{"type", "text"}, {"text", text}}));
+}
+void GeminiLiveSession::submit_tool_result(const std::string& call_id, Value result, bool is_error) {
+  state_->send(object({{"type", "tool.result"}, {"call_id", call_id}, {"result", std::move(result)}, {"is_error", is_error}}));
+}
+std::vector<Value> GeminiLiveSession::complete() {
+  state_->send(object({{"type", "complete"}}));
+  std::vector<Value> events;
+  while (auto event = next_event()) events.push_back(std::move(*event));
+  return events;
+}
+void GeminiLiveSession::close() {
+  state_->finish(std::make_exception_ptr(AxError("aborted", "Gemini Live session closed")));
+}
+
+Value OpenAICompatibleClient::create_realtime_session_token(Value config) {
+  auto model = Core::gemini_live_session_model(profile_, Core::get(config, "model", model_), options_);
+  check_execution("chat", options_, object({{"provider", name_}, {"model", model}, {"streaming", true}}));
+  Value quiet = merge_usage_options(options_, object({{"verbose", false}, {"includeRequestBodyInErrors", false}}));
+  auto body = Core::gemini_live_interaction_request(model, config);
+  auto interaction = request_json("/interactions", std::move(body), false, "json", false, "POST", quiet);
+  auto token = request_json(display(Core::gemini_live_token_path(interaction)), Value::object(), false, "json", false, "POST", quiet);
+  return Core::gemini_live_credentials(model, interaction, token);
+}
+
+std::unique_ptr<GeminiLiveSession> OpenAICompatibleClient::open_realtime_session(Value config, std::shared_ptr<RealtimeTransport> transport) {
+  Value credentials = Core::get(config, "credentials");
+  auto model = Core::gemini_live_session_model(profile_,
+      Core::get(config, "model", Core::get(credentials, "model", model_)), options_);
+  if (credentials.is_null()) credentials = create_realtime_session_token(config);
+  else check_execution("chat", options_, object({{"provider", name_}, {"model", model}, {"streaming", true}}));
+  auto target = Core::gemini_live_session_target(model, credentials);
+  if (!transport) {
+#if defined(AXLLM_ENABLE_REALTIME)
+    transport = std::make_shared<WsRealtimeTransport>(display(Core::get(target, "url")),
+        std::vector<std::pair<std::string, std::string>>{}, false);
+#else
+    throw AxError("unsupported", "Gemini Live requires AXLLM_ENABLE_REALTIME=ON or a custom RealtimeTransport");
+#endif
+  }
+  auto millis = Core::get(options_, "timeout_ms", Core::get(options_, "timeoutMs", 30000));
+  auto timeout = std::chrono::milliseconds(std::max(1L, static_cast<long>(num(millis))));
+  return std::unique_ptr<GeminiLiveSession>(new GeminiLiveSession(display(model),
+      display(Core::get(credentials, "interaction_id")), Core::get(target, "connect"), std::move(transport), timeout, options_));
+}
+
 Value OpenAICompatibleClient::realtime_chat(Value request, RealtimeTransport* transport, AxStreamHandler handler) {
   std::string model = str(Core::get(request, "model", Value(model_)));
   Value setup = Core::provider_build_realtime_audio_setup(profile_, request, options_);
