@@ -789,6 +789,10 @@ final class Core {
   static Object aiErrorTimeout(Object message, Object status, Object code, Object responseBody, Object request, Object retryable) { return new AxAIServiceTimeoutError(String.valueOf(message), status == null ? null : asInt(status), code == null ? null : String.valueOf(code), responseBody, _ai_error_request(request, null), truthy(retryable)); }
   static Object aiErrorStatus(Object message, Object status, Object code, Object responseBody, Object request, Object retryable) { return new AxAIServiceStatusError(String.valueOf(message), status == null ? null : asInt(status), code == null ? null : String.valueOf(code), responseBody, _ai_error_request(request, null), truthy(retryable)); }
 
+  static Object aiErrorTokenLimit(Object message, Object status, Object code, Object responseBody) {
+    return new AxTokenLimitError(String.valueOf(message), asInt(status), code == null ? null : String.valueOf(code), responseBody);
+  }
+
   static Object recordNew(Object name, Object values) {
     Map<String, Object> v = asMap(values);
     return switch (String.valueOf(name)) {
@@ -1082,9 +1086,9 @@ final class Core {
   private static final Set<String> AI_WARNINGS_SHOWN = java.util.concurrent.ConcurrentHashMap.newKeySet();
   private static volatile java.util.function.Consumer<String> aiWarningSink;
   // TS console.warn, once per key per process: a setting Ax could not send,
-  // such as a sampling parameter the selected model rejects.
+  // such as a sampling parameter the selected model rejects. A null key emits a per-event warning.
   static Object aiWarnOnce(Object key, Object message) {
-    if (!AI_WARNINGS_SHOWN.add(String.valueOf(key))) return null;
+    if (key != null && !AI_WARNINGS_SHOWN.add(String.valueOf(key))) return null;
     java.util.function.Consumer<String> sink = aiWarningSink;
     if (sink != null) {
       sink.accept(String.valueOf(message));
@@ -13198,10 +13202,33 @@ final class Core {
     return out;
   }
 
-  static Object openai_normalize_stream_delta(Object raw, Object state, Object ai_name, Object model) {
-    axirCoverageMark("openai_normalize_stream_delta");
-    Object response = Core._openai_normalize_stream_delta_impl(raw, state, ai_name, model, "none", "none");
-    return response;
+  static Object _openai_stream_error_status(Object error) {
+    axirCoverageMark("_openai_stream_error_status");
+    Object code = Core.get(error, "code", null);
+    Object numeric = Core._openai_stream_error_numeric_code(code);
+    Object has_numeric = Core.typeIs(numeric, "number");
+    if (Core.truthy(has_numeric)) {
+      Object lower = Core.gte(numeric, 400);
+      Object upper = Core.lte(numeric, 599);
+      Object in_range = Core.and(lower, upper);
+      if (Core.truthy(in_range)) {
+        Object floor = Core.mathFloor(numeric);
+        Object integer = Core.eq(numeric, floor);
+        if (Core.truthy(integer)) {
+          return numeric;
+        }
+      }
+    }
+    Object codes = Core.jsonParse("{\"context_length_exceeded\":400,\"model_not_found\":404,\"rate_limit_exceeded\":429,\"slow_down\":429,\"insufficient_quota\":429,\"server_error\":500,\"server_is_overloaded\":503}");
+    Object by_code = Core.get(codes, code, null);
+    Object has_code = Core.isNotNone(by_code);
+    if (Core.truthy(has_code)) {
+      return by_code;
+    }
+    Object type = Core.get(error, "type", null);
+    Object types = Core.jsonParse("{\"invalid_request_error\":400,\"authentication_error\":401,\"permission_error\":403,\"not_found_error\":404,\"rate_limit_error\":429,\"insufficient_quota\":429,\"server_error\":500,\"service_unavailable_error\":503,\"overloaded_error\":529}");
+    Object by_type = Core.get(types, type, null);
+    return by_type;
   }
 
   static Object ai_context_cache_recovery(Object current_entry, Object cache_name, Object external_registry) {
@@ -13226,53 +13253,6 @@ final class Core {
         }
       }
     }
-    return out;
-  }
-
-  static Object _openai_normalize_stream_delta_impl(Object raw, Object state, Object ai_name, Object model, Object reasoning_content_mode, Object reasoning_details_mode) {
-    axirCoverageMark("_openai_normalize_stream_delta_impl");
-    Object raw_is_object = Core.typeIs(raw, "object");
-    Object raw_not_object = Core.not(raw_is_object);
-    if (Core.truthy(raw_not_object)) {
-      Object error = Core.aiErrorStream("provider stream event must be a JSON object", raw, Boolean.TRUE);
-      throw Core.asRuntime(error);
-    }
-    Object provider_error = Core.get(raw, "error", null);
-    Object has_provider_error = Core.truthyValue(provider_error);
-    if (Core.truthy(has_provider_error)) {
-      Object message = Core.get(provider_error, "message", "provider stream error");
-      Object error = Core.aiErrorStream(message, raw, Boolean.TRUE);
-      throw Core.asRuntime(error);
-    }
-    Object index_ids = Core.get(state, "index_ids", null);
-    Object missing_index_ids = Core.isNone(index_ids);
-    if (Core.truthy(missing_index_ids)) {
-      Object new_index_ids = new java.util.LinkedHashMap<String, Object>();
-      Core.set(state, "index_ids", new_index_ids);
-      index_ids = new_index_ids;
-    }
-    Object raw_remote_id = Core.get(raw, "id", null);
-    Object has_raw_remote_id = Core.truthyValue(raw_remote_id);
-    if (Core.truthy(has_raw_remote_id)) {
-      Core.set(state, "remote_id", raw_remote_id);
-    }
-    Object remote_id = Core.get(state, "remote_id", raw_remote_id);
-    Object results = new java.util.ArrayList<Object>();
-    Object empty_choices = new java.util.ArrayList<Object>();
-    Object choices = Core.get(raw, "choices", empty_choices);
-    for (Object choice : Core.iter(choices)) {
-      Object result = Core._openai_stream_choice_impl(choice, index_ids, reasoning_content_mode, reasoning_details_mode);
-      Core.append(results, result);
-    }
-    Object raw_model = Core.get(raw, "model", null);
-    Object used_model = Core.coalesce(raw_model, model);
-    Object raw_usage = Core.get(raw, "usage", null);
-    Object usage = Core._openai_usage_with_service_tier(raw, raw_usage);
-    Object model_usage = Core._ai_model_usage_impl(ai_name, used_model, usage);
-    Object out = new java.util.LinkedHashMap<String, Object>();
-    Core.set(out, "results", results);
-    Core.set(out, "remote_id", remote_id);
-    Core.set(out, "model_usage", model_usage);
     return out;
   }
 
@@ -13337,90 +13317,65 @@ final class Core {
     return out;
   }
 
-  static Object _openai_stream_choice_impl(Object choice, Object index_ids, Object reasoning_content_mode, Object reasoning_details_mode) {
-    axirCoverageMark("_openai_stream_choice_impl");
-    Object empty_delta = new java.util.LinkedHashMap<String, Object>();
-    Object delta = Core.get(choice, "delta", empty_delta);
-    Object calls = new java.util.ArrayList<Object>();
-    Object empty_tool_calls = new java.util.ArrayList<Object>();
-    Object tool_calls = Core.get(delta, "tool_calls", empty_tool_calls);
-    for (Object call : Core.iter(tool_calls)) {
-      Object call_index = Core.get(call, "index", 0);
-      Object call_id = Core.get(call, "id", null);
-      Object has_call_id = Core.truthyValue(call_id);
-      if (Core.truthy(has_call_id)) {
-        Core.set(index_ids, call_index, call_id);
+  static Object _openai_stream_error_numeric_code(Object code) {
+    axirCoverageMark("_openai_stream_error_numeric_code");
+    Object number = Core.typeIs(code, "number");
+    if (Core.truthy(number)) {
+      return code;
+    }
+    Object text = Core.typeIs(code, "string");
+    if (Core.truthy(text)) {
+      Object trimmed = Core.stringTrim(code);
+      Object prefixed = Core.regexMatch("^0([xX][0-9a-fA-F]+|[oO][0-7]+|[bB][01]+)$", trimmed);
+      if (Core.truthy(prefixed)) {
+        Object value = Core._openai_stream_error_radix_code(trimmed);
+        return value;
       }
-      Object stable_id = Core.get(index_ids, call_index, null);
-      Object has_stable_id = Core.truthyValue(stable_id);
-      if (Core.truthy(has_stable_id)) {
-        Object fn = Core.get(call, "function", null);
-        Object name = Core.get(fn, "name", null);
-        Object arguments = Core.get(fn, "arguments", null);
-        Object function = new java.util.LinkedHashMap<String, Object>();
-        Core.set(function, "name", name);
-        Core.set(function, "params", arguments);
-        Object normalized = new java.util.LinkedHashMap<String, Object>();
-        Core.set(normalized, "id", stable_id);
-        Core.set(normalized, "type", "function");
-        Core.set(normalized, "function", function);
-        Core.append(calls, normalized);
+      Object value = Core._retry_after_seconds(trimmed);
+      return value;
+    }
+    return null;
+  }
+
+  static Object _openai_stream_error_radix_code(Object value) {
+    axirCoverageMark("_openai_stream_error_radix_code");
+    Object text = Core.stringLower(value);
+    Object prefix = Core.stringSlice(text, 1, 2);
+    Object bases = Core.jsonParse("{\"x\":16,\"o\":8,\"b\":2}");
+    Object base = Core.get(bases, prefix, null);
+    Object digits = Core.jsonParse("{\"0\":0,\"1\":1,\"2\":2,\"3\":3,\"4\":4,\"5\":5,\"6\":6,\"7\":7,\"8\":8,\"9\":9,\"a\":10,\"b\":11,\"c\":12,\"d\":13,\"e\":14,\"f\":15}");
+    Object length = Core.len(text);
+    Object cursor = 2;
+    Object result = 0;
+    while (Core.truthy(Boolean.TRUE)) {
+      Object done = Core.gte(cursor, length);
+      if (Core.truthy(done)) {
+        break;
       }
-    }
-    Object index = Core.get(choice, "index", 0);
-    Object id = Core.stringStr(index);
-    Object content_raw = Core.get(delta, "content", null);
-    Object content = Core._openai_read_chat_content_impl(content_raw);
-    Object reasoning_content = Core.get(delta, reasoning_content_mode, null);
-    Object has_reasoning_content = Core.truthyValue(reasoning_content);
-    Object is_no_reasoning = Core.eq(reasoning_content_mode, "none");
-    Object has_reasoning_mode = Core.not(is_no_reasoning);
-    Object include_reasoning_content = Core.and(has_reasoning_mode, has_reasoning_content);
-    Object finish_reason_raw = Core.get(choice, "finish_reason", null);
-    Object finish_reason = Core._openai_finish_reason_impl(finish_reason_raw);
-    Object out = new java.util.LinkedHashMap<String, Object>();
-    Core.set(out, "index", index);
-    Core.set(out, "id", id);
-    Core.set(out, "content", content);
-    Object is_mistral = Core.eq(reasoning_content_mode, "mistral");
-    if (Core.truthy(is_mistral)) {
-      Core._mistral_apply_reasoning_chunks_impl(out, content_raw);
-    }
-    if (Core.truthy(include_reasoning_content)) {
-      Core.set(out, "thought", reasoning_content);
-      Object thought_blocks = new java.util.ArrayList<Object>();
-      Object thought_block = new java.util.LinkedHashMap<String, Object>();
-      Core.set(thought_block, "data", reasoning_content);
-      Core.set(thought_block, "encrypted", Boolean.FALSE);
-      Core.append(thought_blocks, thought_block);
-      Core.set(out, "thought_blocks", thought_blocks);
-    }
-    Object is_no_details = Core.eq(reasoning_details_mode, "none");
-    Object has_details_mode = Core.not(is_no_details);
-    Object reasoning_details = Core.get(delta, reasoning_details_mode, null);
-    Object has_reasoning_details = Core.truthyValue(reasoning_details);
-    Object include_reasoning_details = Core.and(has_details_mode, has_reasoning_details);
-    if (Core.truthy(include_reasoning_details)) {
-      Object detail_blocks = new java.util.ArrayList<Object>();
-      for (Object detail : Core.iter(reasoning_details)) {
-        Object detail_block = new java.util.LinkedHashMap<String, Object>();
-        Object data = Core.jsonStringify(detail);
-        Core.set(detail_block, "data", data);
-        Object type = Core.get(detail, "type", "");
-        Object encrypted = Core.contains(type, "encrypted");
-        Core.set(detail_block, "encrypted", encrypted);
-        Object detail_id = Core.get(detail, "id", null);
-        Object has_detail_id = Core.truthyValue(detail_id);
-        if (Core.truthy(has_detail_id)) {
-          Core.set(detail_block, "signature", detail_id);
-        }
-        Core.append(detail_blocks, detail_block);
+      Object next = Core.add(cursor, 1);
+      Object digit_text = Core.stringSlice(text, cursor, next);
+      Object digit = Core.get(digits, digit_text, null);
+      Object shifted = Core.mul(result, base);
+      result = Core.add(shifted, digit);
+      Object out_of_range = Core.gt(result, 599);
+      if (Core.truthy(out_of_range)) {
+        return null;
       }
-      Core.set(out, "thought_blocks", detail_blocks);
+      cursor = next;
     }
-    Core.set(out, "function_calls", calls);
-    Core.set(out, "finish_reason", finish_reason);
-    return out;
+    return result;
+  }
+
+  static Object _openai_stream_error_label(Object value) {
+    axirCoverageMark("_openai_stream_error_label");
+    Object text = Core.typeIs(value, "string");
+    if (Core.truthy(text)) {
+      Object trimmed = Core.stringTrim(value);
+      Object numeric = Core.regexMatch("^([+-]?(Infinity|([0-9]+\\.?[0-9]*|\\.[0-9]+)([eE][+-]?[0-9]+)?)|0([xX][0-9a-fA-F]+|[oO][0-7]+|[bB][01]+))?$", trimmed);
+      Object label = Core.not(numeric);
+      return label;
+    }
+    return Boolean.FALSE;
   }
 
   static Object fold_chat_response_stream(Object events) {
@@ -13475,53 +13430,47 @@ final class Core {
     return response;
   }
 
-  static Object openai_normalize_error(Object status, Object body, Object request, Object options) {
-    axirCoverageMark("openai_normalize_error");
-    Object error_request = Core._ai_error_request(request, options);
-    Object message = body;
-    Object code = Core.none();
-    Object body_is_object = Core.typeIs(body, "object");
-    if (Core.truthy(body_is_object)) {
-      Object error_body = Core.get(body, "error", body);
-      Object error_is_object = Core.typeIs(error_body, "object");
-      if (Core.truthy(error_is_object)) {
-        Object body_text = Core.stringStr(body);
-        Object message_value = Core.get(error_body, "message", body_text);
-        Object code_value = Core.get(error_body, "code", null);
-        message = message_value;
-        code = code_value;
+  static Object _openai_stream_error_is_token_limit(Object error, Object body) {
+    axirCoverageMark("_openai_stream_error_is_token_limit");
+    Object code = Core.get(error, "code", null);
+    Object context_code = Core.eq(code, "context_length_exceeded");
+    if (Core.truthy(context_code)) {
+      return Boolean.TRUE;
+    }
+    Object status = Core.get(error, "status", null);
+    Object invalid_argument = Core.eq(status, "INVALID_ARGUMENT");
+    Object bad_request = Core.eq(code, 400);
+    Object gemini = Core.and(invalid_argument, bad_request);
+    if (Core.truthy(gemini)) {
+      Object message = Core.get(error, "message", null);
+      Object text_message = Core.typeIs(message, "string");
+      if (Core.truthy(text_message)) {
+        Object mentions_token = Core.contains(message, "token");
+        Object mentions_limit = Core.contains(message, "limit");
+        Object mentioned = Core.or(mentions_token, mentions_limit);
+        if (Core.truthy(mentioned)) {
+          return Boolean.TRUE;
+        }
       }
-      if (!Core.truthy(error_is_object)) {
-        Object message_value = Core.stringStr(error_body);
-        message = message_value;
-      }
     }
-    Object is_401 = Core.eq(status, 401);
-    Object is_403 = Core.eq(status, 403);
-    Object is_auth = Core.or(is_401, is_403);
-    if (Core.truthy(is_auth)) {
-      Object error = Core.aiErrorAuth(message, status, code, body, error_request);
-      return error;
-    }
-    Object is_408 = Core.eq(status, 408);
-    Object is_504 = Core.eq(status, 504);
-    Object is_timeout = Core.or(is_408, is_504);
-    if (Core.truthy(is_timeout)) {
-      Object error = Core.aiErrorTimeout(message, status, code, body, error_request, Boolean.TRUE);
-      return error;
-    }
-    Object is_429 = Core.eq(status, 429);
-    Object is_500 = Core.eq(status, 500);
-    Object is_502 = Core.eq(status, 502);
-    Object is_503 = Core.eq(status, 503);
-    Object is_529 = Core.eq(status, 529);
-    Object retry_left = Core.or(is_429, is_500);
-    Object retry_right = Core.or(is_502, is_503);
-    Object retry_some = Core.or(retry_left, retry_right);
-    Object retry_more = Core.or(retry_some, is_504);
-    Object retryable = Core.or(retry_more, is_529);
-    Object error = Core.aiErrorStatus(message, status, code, body, error_request, retryable);
-    return error;
+    Object serialized = Core.jsonStringify(body);
+    Object lower = Core.stringLower(serialized);
+    Object token = Core.contains(lower, "token");
+    Object limit = Core.contains(lower, "limit");
+    Object token_limit = Core.and(token, limit);
+    Object context_length = Core.contains(lower, "context length");
+    Object long_prompt = Core.contains(lower, "prompt is too long");
+    Object wording = Core.or(context_length, long_prompt);
+    Object matches = Core.or(token_limit, wording);
+    return matches;
+  }
+
+  static Object _openai_warn_stream_error(Object error) {
+    axirCoverageMark("_openai_warn_stream_error");
+    Object serialized = Core.jsonStringify(error);
+    Object warning = Core.stringFormat("OpenAI-compatible stream sent an error: {}", serialized);
+    Core.aiWarnOnce(null, warning);
+    return null;
   }
 
   static Object _ai_append_thought_deltas_impl(Object existing, Object incoming) {
@@ -13571,12 +13520,65 @@ final class Core {
     return null;
   }
 
-  static Object provider_normalize_profile(Object profile) {
-    axirCoverageMark("provider_normalize_profile");
-    Object normalized = Core.stringLower(profile);
-    Object aliases = Core.jsonParse("{\"openai\":\"openai\",\"openai-compatible\":\"openai-compatible\",\"openai_compatible\":\"openai-compatible\",\"compatible\":\"openai-compatible\",\"openai-responses\":\"openai-responses\",\"openai_responses\":\"openai-responses\",\"responses\":\"openai-responses\",\"anthropic\":\"anthropic\",\"claude\":\"anthropic\",\"google-gemini\":\"google-gemini\",\"google_gemini\":\"google-gemini\",\"gemini\":\"google-gemini\",\"webllm\":\"webllm\",\"azure-openai\":\"azure-openai\",\"azure_openai\":\"azure-openai\",\"azure\":\"azure-openai\",\"deepseek\":\"deepseek\",\"deepseek-responses\":\"deepseek-responses\",\"deepseek_responses\":\"deepseek-responses\",\"meta\":\"meta\",\"meta-responses\":\"meta\",\"meta_responses\":\"meta\",\"meta-chat\":\"meta-chat\",\"meta_chat\":\"meta-chat\",\"meta-messages\":\"meta-messages\",\"meta_messages\":\"meta-messages\",\"mistral\":\"mistral\",\"cohere\":\"cohere\",\"grok\":\"grok\",\"xai\":\"grok\",\"x-grok\":\"grok\",\"x_grok\":\"grok\",\"reka\":\"reka\",\"together\":\"together\",\"together-ai\":\"together\",\"together_ai\":\"together\",\"openrouter\":\"openrouter\",\"orcarouter\":\"orcarouter\",\"fireworks\":\"fireworks\",\"fireworks-ai\":\"fireworks\",\"huggingface-router\":\"huggingface-router\",\"huggingface\":\"huggingface-router\",\"hf-router\":\"huggingface-router\",\"amazon-bedrock\":\"amazon-bedrock\",\"bedrock\":\"amazon-bedrock\",\"azure-foundry\":\"azure-foundry\",\"azure-ai-foundry\":\"azure-foundry\",\"microsoft-foundry\":\"azure-foundry\",\"vertex-ai\":\"vertex-ai\",\"vertex-openai\":\"vertex-ai\",\"databricks\":\"databricks\",\"baseten\":\"baseten\",\"groq\":\"groq\",\"cerebras\":\"cerebras\",\"deepinfra\":\"deepinfra\",\"sambanova\":\"sambanova\",\"sambanova-cloud\":\"sambanova\",\"nebius\":\"nebius\",\"novita\":\"novita\",\"novita-ai\":\"novita\",\"hyperbolic\":\"hyperbolic\",\"siliconflow\":\"siliconflow\",\"friendli\":\"friendli\",\"friendli-ai\":\"friendli\",\"cloudflare-workers-ai\":\"cloudflare-workers-ai\",\"workers-ai\":\"cloudflare-workers-ai\",\"featherless\":\"featherless\",\"featherless-ai\":\"featherless\",\"nscale\":\"nscale\",\"ovhcloud\":\"ovhcloud\",\"ovh\":\"ovhcloud\",\"scaleway\":\"scaleway\",\"nvidia-nim\":\"nvidia-nim\",\"nim\":\"nvidia-nim\",\"runpod-vllm\":\"runpod-vllm\",\"runpod\":\"runpod-vllm\",\"sagemaker-vllm\":\"sagemaker-vllm\",\"sagemaker\":\"sagemaker-vllm\",\"vllm\":\"vllm\",\"ollama\":\"ollama\",\"lm-studio\":\"lm-studio\",\"lmstudio\":\"lm-studio\",\"llama-cpp\":\"llama-cpp\",\"llama.cpp\":\"llama-cpp\",\"localai\":\"localai\",\"local-ai\":\"localai\",\"baseten-engine\":\"baseten-engine\",\"truss\":\"baseten-engine\",\"typesafe\":\"typesafe\",\"openai-decisions\":\"openai-decisions\",\"google-gemini-decisions\":\"google-gemini-decisions\",\"amazon-bedrock-responses\":\"amazon-bedrock-responses\",\"bedrock-responses\":\"amazon-bedrock-responses\",\"grok-chat\":\"grok-chat\",\"xai-chat\":\"grok-chat\",\"grok-responses\":\"grok-responses\",\"xai-responses\":\"grok-responses\"}\n");
-    Object provider_id = Core.get(aliases, normalized, "");
-    return provider_id;
+  static Object _openai_map_stream_error(Object error) {
+    axirCoverageMark("_openai_map_stream_error");
+    Object body = new java.util.LinkedHashMap<String, Object>();
+    Core.set(body, "error", error);
+    Object message = Core.get(error, "message", null);
+    Object is_string = Core.typeIs(error, "string");
+    if (Core.truthy(is_string)) {
+      message = error;
+    }
+    Object is_text = Core.typeIs(message, "string");
+    Object nonempty = Core.truthyValue(message);
+    Object usable = Core.and(is_text, nonempty);
+    Object use_json = Core.not(usable);
+    if (Core.truthy(use_json)) {
+      message = Core.jsonStringify(error);
+    }
+    Object code = Core.get(error, "code", null);
+    Object type = Core.get(error, "type", null);
+    Object label = code;
+    Object code_is_label = Core._openai_stream_error_label(code);
+    if (Core.truthy(code_is_label)) {
+      // empty
+    }
+    if (!Core.truthy(code_is_label)) {
+      label = type;
+    }
+    Object has_label = Core._openai_stream_error_label(label);
+    if (Core.truthy(has_label)) {
+      message = Core.stringFormat("{}: {}", label, message);
+    }
+    Object status = Core._openai_stream_error_status(error);
+    Object unknown = Core.isNone(status);
+    if (Core.truthy(unknown)) {
+      Object response_error = Core.aiErrorResponse(message, body);
+      return response_error;
+    }
+    Object has_code = Core.isNotNone(code);
+    if (Core.truthy(has_code)) {
+      code = Core.stringStr(code);
+    }
+    Object unauthorized = Core.eq(status, 401);
+    Object forbidden = Core.eq(status, 403);
+    Object auth = Core.or(unauthorized, forbidden);
+    if (Core.truthy(auth)) {
+      Object auth_error = Core.aiErrorAuth("Authentication failed", status, code, body, null);
+      return auth_error;
+    }
+    message = Core.stringFormat("HTTP {} - {}", status, message);
+    Object bad_request = Core.eq(status, 400);
+    if (Core.truthy(bad_request)) {
+      Object token_limit = Core._openai_stream_error_is_token_limit(error, body);
+      if (Core.truthy(token_limit)) {
+        Object limit_error = Core.aiErrorTokenLimit(message, status, code, body);
+        return limit_error;
+      }
+    }
+    Object retryable = Core.is_retryable_status(status);
+    Object status_error = Core.aiErrorStatus(message, status, code, body, null, retryable);
+    return status_error;
   }
 
   static Object _fold_chat_stream_chunk_impl(Object target, Object chunk) {
@@ -13685,10 +13687,328 @@ final class Core {
     return null;
   }
 
+  static Object openai_normalize_stream_delta(Object raw, Object state, Object ai_name, Object model) {
+    axirCoverageMark("openai_normalize_stream_delta");
+    Object response = Core._openai_normalize_stream_delta_impl(raw, state, ai_name, model, "none", "none");
+    return response;
+  }
+
+  static Object _openai_normalize_stream_delta_impl(Object raw, Object state, Object ai_name, Object model, Object reasoning_content_mode, Object reasoning_details_mode) {
+    axirCoverageMark("_openai_normalize_stream_delta_impl");
+    Object raw_is_object = Core.typeIs(raw, "object");
+    Object raw_not_object = Core.not(raw_is_object);
+    if (Core.truthy(raw_not_object)) {
+      Object error = Core.aiErrorStream("provider stream event must be a JSON object", raw, Boolean.TRUE);
+      throw Core.asRuntime(error);
+    }
+    Object provider_error = Core.get(raw, "error", null);
+    Object has_provider_error = Core.truthyValue(provider_error);
+    if (Core.truthy(has_provider_error)) {
+      Core._openai_warn_stream_error(provider_error);
+      Object error = Core._openai_map_stream_error(provider_error);
+      throw Core.asRuntime(error);
+    }
+    Object index_ids = Core.get(state, "index_ids", null);
+    Object missing_index_ids = Core.isNone(index_ids);
+    if (Core.truthy(missing_index_ids)) {
+      Object new_index_ids = new java.util.LinkedHashMap<String, Object>();
+      Core.set(state, "index_ids", new_index_ids);
+      index_ids = new_index_ids;
+    }
+    Object raw_remote_id = Core.get(raw, "id", null);
+    Object has_raw_remote_id = Core.truthyValue(raw_remote_id);
+    if (Core.truthy(has_raw_remote_id)) {
+      Core.set(state, "remote_id", raw_remote_id);
+    }
+    Object remote_id = Core.get(state, "remote_id", raw_remote_id);
+    Object results = new java.util.ArrayList<Object>();
+    Object empty_choices = new java.util.ArrayList<Object>();
+    Object choices = Core.get(raw, "choices", empty_choices);
+    for (Object choice : Core.iter(choices)) {
+      Object result = Core._openai_stream_choice_impl(choice, index_ids, reasoning_content_mode, reasoning_details_mode);
+      Core.append(results, result);
+    }
+    Object raw_model = Core.get(raw, "model", null);
+    Object used_model = Core.coalesce(raw_model, model);
+    Object raw_usage = Core.get(raw, "usage", null);
+    Object usage = Core._openai_usage_with_service_tier(raw, raw_usage);
+    Object model_usage = Core._ai_model_usage_impl(ai_name, used_model, usage);
+    Object out = new java.util.LinkedHashMap<String, Object>();
+    Core.set(out, "results", results);
+    Core.set(out, "remote_id", remote_id);
+    Core.set(out, "model_usage", model_usage);
+    return out;
+  }
+
+  static Object _openai_stream_choice_impl(Object choice, Object index_ids, Object reasoning_content_mode, Object reasoning_details_mode) {
+    axirCoverageMark("_openai_stream_choice_impl");
+    Object empty_delta = new java.util.LinkedHashMap<String, Object>();
+    Object delta = Core.get(choice, "delta", empty_delta);
+    Object calls = new java.util.ArrayList<Object>();
+    Object empty_tool_calls = new java.util.ArrayList<Object>();
+    Object tool_calls = Core.get(delta, "tool_calls", empty_tool_calls);
+    for (Object call : Core.iter(tool_calls)) {
+      Object call_index = Core.get(call, "index", 0);
+      Object call_id = Core.get(call, "id", null);
+      Object has_call_id = Core.truthyValue(call_id);
+      if (Core.truthy(has_call_id)) {
+        Core.set(index_ids, call_index, call_id);
+      }
+      Object stable_id = Core.get(index_ids, call_index, null);
+      Object has_stable_id = Core.truthyValue(stable_id);
+      if (Core.truthy(has_stable_id)) {
+        Object fn = Core.get(call, "function", null);
+        Object name = Core.get(fn, "name", null);
+        Object arguments = Core.get(fn, "arguments", null);
+        Object function = new java.util.LinkedHashMap<String, Object>();
+        Core.set(function, "name", name);
+        Core.set(function, "params", arguments);
+        Object normalized = new java.util.LinkedHashMap<String, Object>();
+        Core.set(normalized, "id", stable_id);
+        Core.set(normalized, "type", "function");
+        Core.set(normalized, "function", function);
+        Core.append(calls, normalized);
+      }
+    }
+    Object index = Core.get(choice, "index", 0);
+    Object id = Core.stringStr(index);
+    Object content_raw = Core.get(delta, "content", null);
+    Object content = Core._openai_read_chat_content_impl(content_raw);
+    Object reasoning_content = Core.get(delta, reasoning_content_mode, null);
+    Object has_reasoning_content = Core.truthyValue(reasoning_content);
+    Object is_no_reasoning = Core.eq(reasoning_content_mode, "none");
+    Object has_reasoning_mode = Core.not(is_no_reasoning);
+    Object include_reasoning_content = Core.and(has_reasoning_mode, has_reasoning_content);
+    Object finish_reason_raw = Core.get(choice, "finish_reason", null);
+    Object finish_reason = Core._openai_finish_reason_impl(finish_reason_raw);
+    Object out = new java.util.LinkedHashMap<String, Object>();
+    Core.set(out, "index", index);
+    Core.set(out, "id", id);
+    Core.set(out, "content", content);
+    Object is_mistral = Core.eq(reasoning_content_mode, "mistral");
+    if (Core.truthy(is_mistral)) {
+      Core._mistral_apply_reasoning_chunks_impl(out, content_raw);
+    }
+    if (Core.truthy(include_reasoning_content)) {
+      Core.set(out, "thought", reasoning_content);
+      Object thought_blocks = new java.util.ArrayList<Object>();
+      Object thought_block = new java.util.LinkedHashMap<String, Object>();
+      Core.set(thought_block, "data", reasoning_content);
+      Core.set(thought_block, "encrypted", Boolean.FALSE);
+      Core.append(thought_blocks, thought_block);
+      Core.set(out, "thought_blocks", thought_blocks);
+    }
+    Object is_no_details = Core.eq(reasoning_details_mode, "none");
+    Object has_details_mode = Core.not(is_no_details);
+    Object reasoning_details = Core.get(delta, reasoning_details_mode, null);
+    Object has_reasoning_details = Core.truthyValue(reasoning_details);
+    Object include_reasoning_details = Core.and(has_details_mode, has_reasoning_details);
+    if (Core.truthy(include_reasoning_details)) {
+      Object detail_blocks = new java.util.ArrayList<Object>();
+      for (Object detail : Core.iter(reasoning_details)) {
+        Object detail_block = new java.util.LinkedHashMap<String, Object>();
+        Object data = Core.jsonStringify(detail);
+        Core.set(detail_block, "data", data);
+        Object type = Core.get(detail, "type", "");
+        Object encrypted = Core.contains(type, "encrypted");
+        Core.set(detail_block, "encrypted", encrypted);
+        Object detail_id = Core.get(detail, "id", null);
+        Object has_detail_id = Core.truthyValue(detail_id);
+        if (Core.truthy(has_detail_id)) {
+          Core.set(detail_block, "signature", detail_id);
+        }
+        Core.append(detail_blocks, detail_block);
+      }
+      Core.set(out, "thought_blocks", detail_blocks);
+    }
+    Core.set(out, "function_calls", calls);
+    Core.set(out, "finish_reason", finish_reason);
+    return out;
+  }
+
+  static Object ai_custom_labels(Object service_options, Object call_options, Object sanitize) {
+    axirCoverageMark("ai_custom_labels");
+    Object empty = new java.util.LinkedHashMap<String, Object>();
+    Object labels = new java.util.LinkedHashMap<String, Object>();
+    Object sources = new java.util.ArrayList<Object>();
+    Core.append(sources, service_options);
+    Core.append(sources, call_options);
+    for (Object source : Core.iter(sources)) {
+      Object source_map = Core.typeIs(source, "object");
+      if (Core.truthy(source_map)) {
+        Object snake = Core.get(source, "custom_labels", empty);
+        Object camel = Core.get(source, "customLabels", snake);
+        Object camel_map = Core.typeIs(camel, "object");
+        if (Core.truthy(camel_map)) {
+          labels = Core.mapMerge(labels, camel);
+        }
+      }
+    }
+    if (Core.truthy(sanitize)) {
+      // empty
+    }
+    if (!Core.truthy(sanitize)) {
+      return labels;
+    }
+    Object sanitized = new java.util.LinkedHashMap<String, Object>();
+    Object keys = Core.mapKeys(labels);
+    for (Object key : Core.iter(keys)) {
+      Object value = Core.get(labels, key, null);
+      Object missing = Core.isNone(value);
+      if (Core.truthy(missing)) {
+        // empty
+      }
+      if (!Core.truthy(missing)) {
+        Object text = Core.stringStr(value);
+        Object length = Core.len(text);
+        Object over_limit = Core.gt(length, 100);
+        if (Core.truthy(over_limit)) {
+          text = Core.stringSlice(text, 0, 100);
+        }
+        Core.set(sanitized, key, text);
+      }
+    }
+    return sanitized;
+  }
+
+  static Object ai_redact_headers(Object headers) {
+    axirCoverageMark("ai_redact_headers");
+    Object sensitive = new java.util.ArrayList<Object>();
+    Core.append(sensitive, "authorization");
+    Core.append(sensitive, "proxy-authorization");
+    Core.append(sensitive, "x-api-key");
+    Core.append(sensitive, "api-key");
+    Core.append(sensitive, "apikey");
+    Core.append(sensitive, "x-goog-api-key");
+    Core.append(sensitive, "x-amz-security-token");
+    Core.append(sensitive, "cookie");
+    Core.append(sensitive, "set-cookie");
+    Object redacted = new java.util.LinkedHashMap<String, Object>();
+    Object headers_map = Core.typeIs(headers, "object");
+    if (Core.truthy(headers_map)) {
+      // empty
+    }
+    if (!Core.truthy(headers_map)) {
+      return redacted;
+    }
+    Object keys = Core.mapKeys(headers);
+    for (Object key : Core.iter(keys)) {
+      Object value = Core.get(headers, key, null);
+      Object lower = Core.stringLower(key);
+      Object masked = Core.contains(sensitive, lower);
+      if (Core.truthy(masked)) {
+        Core.set(redacted, key, "***");
+      }
+      if (!Core.truthy(masked)) {
+        Core.set(redacted, key, value);
+      }
+    }
+    return redacted;
+  }
+
+  static Object openai_normalize_error(Object status, Object body, Object request, Object options) {
+    axirCoverageMark("openai_normalize_error");
+    Object error_request = Core._ai_error_request(request, options);
+    Object message = body;
+    Object code = Core.none();
+    Object body_is_object = Core.typeIs(body, "object");
+    if (Core.truthy(body_is_object)) {
+      Object error_body = Core.get(body, "error", body);
+      Object error_is_object = Core.typeIs(error_body, "object");
+      if (Core.truthy(error_is_object)) {
+        Object body_text = Core.stringStr(body);
+        Object message_value = Core.get(error_body, "message", body_text);
+        Object code_value = Core.get(error_body, "code", null);
+        message = message_value;
+        code = code_value;
+      }
+      if (!Core.truthy(error_is_object)) {
+        Object message_value = Core.stringStr(error_body);
+        message = message_value;
+      }
+    }
+    Object is_401 = Core.eq(status, 401);
+    Object is_403 = Core.eq(status, 403);
+    Object is_auth = Core.or(is_401, is_403);
+    if (Core.truthy(is_auth)) {
+      Object error = Core.aiErrorAuth(message, status, code, body, error_request);
+      return error;
+    }
+    Object is_408 = Core.eq(status, 408);
+    Object is_504 = Core.eq(status, 504);
+    Object is_timeout = Core.or(is_408, is_504);
+    if (Core.truthy(is_timeout)) {
+      Object error = Core.aiErrorTimeout(message, status, code, body, error_request, Boolean.TRUE);
+      return error;
+    }
+    Object is_429 = Core.eq(status, 429);
+    Object is_500 = Core.eq(status, 500);
+    Object is_502 = Core.eq(status, 502);
+    Object is_503 = Core.eq(status, 503);
+    Object is_529 = Core.eq(status, 529);
+    Object retry_left = Core.or(is_429, is_500);
+    Object retry_right = Core.or(is_502, is_503);
+    Object retry_some = Core.or(retry_left, retry_right);
+    Object retry_more = Core.or(retry_some, is_504);
+    Object retryable = Core.or(retry_more, is_529);
+    Object error = Core.aiErrorStatus(message, status, code, body, error_request, retryable);
+    return error;
+  }
+
+  static Object ai_http_status_text(Object status) {
+    axirCoverageMark("ai_http_status_text");
+    Object texts = new java.util.LinkedHashMap<String, Object>();
+    Core.set(texts, "200", "OK");
+    Core.set(texts, "201", "Created");
+    Core.set(texts, "202", "Accepted");
+    Core.set(texts, "204", "No Content");
+    Core.set(texts, "400", "Bad Request");
+    Core.set(texts, "401", "Unauthorized");
+    Core.set(texts, "403", "Forbidden");
+    Core.set(texts, "404", "Not Found");
+    Core.set(texts, "408", "Request Timeout");
+    Core.set(texts, "409", "Conflict");
+    Core.set(texts, "413", "Payload Too Large");
+    Core.set(texts, "422", "Unprocessable Entity");
+    Core.set(texts, "429", "Too Many Requests");
+    Core.set(texts, "500", "Internal Server Error");
+    Core.set(texts, "502", "Bad Gateway");
+    Core.set(texts, "503", "Service Unavailable");
+    Core.set(texts, "504", "Gateway Timeout");
+    Object key = Core.stringFormat("{}", status);
+    Object text = Core.get(texts, key, "");
+    return text;
+  }
+
+  static Object ai_verbose_request_log(Object url, Object method, Object headers, Object body) {
+    axirCoverageMark("ai_verbose_request_log");
+    Object redacted = Core.ai_redact_headers(headers);
+    Object headers_text = Core.jsonPretty(redacted);
+    Object body_text = Core.jsonPretty(body);
+    Object text = Core.stringFormat("\n--- [AxAI API Request] ---\n URL: {}\n Method: {}\n Headers: {} \nBody: {} \n------------------------\n", url, method, headers_text, body_text);
+    return text;
+  }
+
+  static Object provider_normalize_profile(Object profile) {
+    axirCoverageMark("provider_normalize_profile");
+    Object normalized = Core.stringLower(profile);
+    Object aliases = Core.jsonParse("{\"openai\":\"openai\",\"openai-compatible\":\"openai-compatible\",\"openai_compatible\":\"openai-compatible\",\"compatible\":\"openai-compatible\",\"openai-responses\":\"openai-responses\",\"openai_responses\":\"openai-responses\",\"responses\":\"openai-responses\",\"anthropic\":\"anthropic\",\"claude\":\"anthropic\",\"google-gemini\":\"google-gemini\",\"google_gemini\":\"google-gemini\",\"gemini\":\"google-gemini\",\"webllm\":\"webllm\",\"azure-openai\":\"azure-openai\",\"azure_openai\":\"azure-openai\",\"azure\":\"azure-openai\",\"deepseek\":\"deepseek\",\"deepseek-responses\":\"deepseek-responses\",\"deepseek_responses\":\"deepseek-responses\",\"meta\":\"meta\",\"meta-responses\":\"meta\",\"meta_responses\":\"meta\",\"meta-chat\":\"meta-chat\",\"meta_chat\":\"meta-chat\",\"meta-messages\":\"meta-messages\",\"meta_messages\":\"meta-messages\",\"mistral\":\"mistral\",\"cohere\":\"cohere\",\"grok\":\"grok\",\"xai\":\"grok\",\"x-grok\":\"grok\",\"x_grok\":\"grok\",\"reka\":\"reka\",\"together\":\"together\",\"together-ai\":\"together\",\"together_ai\":\"together\",\"openrouter\":\"openrouter\",\"orcarouter\":\"orcarouter\",\"fireworks\":\"fireworks\",\"fireworks-ai\":\"fireworks\",\"huggingface-router\":\"huggingface-router\",\"huggingface\":\"huggingface-router\",\"hf-router\":\"huggingface-router\",\"amazon-bedrock\":\"amazon-bedrock\",\"bedrock\":\"amazon-bedrock\",\"azure-foundry\":\"azure-foundry\",\"azure-ai-foundry\":\"azure-foundry\",\"microsoft-foundry\":\"azure-foundry\",\"vertex-ai\":\"vertex-ai\",\"vertex-openai\":\"vertex-ai\",\"databricks\":\"databricks\",\"baseten\":\"baseten\",\"groq\":\"groq\",\"cerebras\":\"cerebras\",\"deepinfra\":\"deepinfra\",\"sambanova\":\"sambanova\",\"sambanova-cloud\":\"sambanova\",\"nebius\":\"nebius\",\"novita\":\"novita\",\"novita-ai\":\"novita\",\"hyperbolic\":\"hyperbolic\",\"siliconflow\":\"siliconflow\",\"friendli\":\"friendli\",\"friendli-ai\":\"friendli\",\"cloudflare-workers-ai\":\"cloudflare-workers-ai\",\"workers-ai\":\"cloudflare-workers-ai\",\"featherless\":\"featherless\",\"featherless-ai\":\"featherless\",\"nscale\":\"nscale\",\"ovhcloud\":\"ovhcloud\",\"ovh\":\"ovhcloud\",\"scaleway\":\"scaleway\",\"nvidia-nim\":\"nvidia-nim\",\"nim\":\"nvidia-nim\",\"runpod-vllm\":\"runpod-vllm\",\"runpod\":\"runpod-vllm\",\"sagemaker-vllm\":\"sagemaker-vllm\",\"sagemaker\":\"sagemaker-vllm\",\"vllm\":\"vllm\",\"ollama\":\"ollama\",\"lm-studio\":\"lm-studio\",\"lmstudio\":\"lm-studio\",\"llama-cpp\":\"llama-cpp\",\"llama.cpp\":\"llama-cpp\",\"localai\":\"localai\",\"local-ai\":\"localai\",\"baseten-engine\":\"baseten-engine\",\"truss\":\"baseten-engine\",\"typesafe\":\"typesafe\",\"openai-decisions\":\"openai-decisions\",\"google-gemini-decisions\":\"google-gemini-decisions\",\"amazon-bedrock-responses\":\"amazon-bedrock-responses\",\"bedrock-responses\":\"amazon-bedrock-responses\",\"grok-chat\":\"grok-chat\",\"xai-chat\":\"grok-chat\",\"grok-responses\":\"grok-responses\",\"xai-responses\":\"grok-responses\"}\n");
+    Object provider_id = Core.get(aliases, normalized, "");
+    return provider_id;
+  }
+
   static Object provider_profile_registry() {
     axirCoverageMark("provider_profile_registry");
     Object registry = Core.jsonParse("{\"registryVersion\":\"provider-profiles-v3\",\"supportedProfileIds\":[\"openai\",\"openai-compatible\",\"openai-responses\",\"anthropic\",\"google-gemini\",\"webllm\",\"azure-openai\",\"deepseek\",\"deepseek-responses\",\"meta\",\"meta-chat\",\"meta-messages\",\"mistral\",\"cohere\",\"grok\",\"reka\",\"together\",\"openrouter\",\"orcarouter\",\"fireworks\",\"huggingface-router\",\"amazon-bedrock\",\"azure-foundry\",\"vertex-ai\",\"databricks\",\"baseten\",\"groq\",\"cerebras\",\"deepinfra\",\"sambanova\",\"nebius\",\"novita\",\"hyperbolic\",\"siliconflow\",\"friendli\",\"cloudflare-workers-ai\",\"featherless\",\"nscale\",\"ovhcloud\",\"scaleway\",\"nvidia-nim\",\"runpod-vllm\",\"sagemaker-vllm\",\"vllm\",\"ollama\",\"lm-studio\",\"llama-cpp\",\"localai\",\"baseten-engine\",\"typesafe\",\"openai-decisions\",\"google-gemini-decisions\",\"amazon-bedrock-responses\",\"grok-chat\",\"grok-responses\"],\"profiles\":{\"openai\":{\"id\":\"openai\",\"aliases\":[\"openai\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"openai-compatible\":{\"id\":\"openai-compatible\",\"aliases\":[\"openai-compatible\",\"openai_compatible\",\"compatible\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"openai-responses\":{\"id\":\"openai-responses\",\"aliases\":[\"openai-responses\",\"openai_responses\",\"responses\"],\"transport\":\"openai-responses\",\"generatedClient\":\"OpenAIResponsesClient\",\"catalogStatus\":\"descriptor-covered\"},\"anthropic\":{\"id\":\"anthropic\",\"aliases\":[\"anthropic\",\"claude\"],\"transport\":\"anthropic-messages\",\"generatedClient\":\"AnthropicClient\",\"catalogStatus\":\"descriptor-covered\"},\"google-gemini\":{\"id\":\"google-gemini\",\"aliases\":[\"google-gemini\",\"google_gemini\",\"gemini\"],\"transport\":\"gemini-generate-content\",\"generatedClient\":\"GoogleGeminiClient\",\"catalogStatus\":\"descriptor-covered\"},\"webllm\":{\"id\":\"webllm\",\"aliases\":[\"webllm\"],\"transport\":\"webllm\",\"generatedClient\":null,\"catalogStatus\":\"typescript-only\"},\"azure-openai\":{\"id\":\"azure-openai\",\"aliases\":[\"azure-openai\",\"azure_openai\",\"azure\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"deepseek\":{\"id\":\"deepseek\",\"aliases\":[\"deepseek\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"deepseek-responses\":{\"id\":\"deepseek-responses\",\"aliases\":[\"deepseek-responses\",\"deepseek_responses\"],\"transport\":\"openai-responses\",\"generatedClient\":\"OpenAIResponsesClient\",\"catalogStatus\":\"descriptor-covered\"},\"meta\":{\"id\":\"meta\",\"aliases\":[\"meta\",\"meta-responses\",\"meta_responses\"],\"transport\":\"openai-responses\",\"generatedClient\":\"OpenAIResponsesClient\",\"catalogStatus\":\"descriptor-covered\"},\"meta-chat\":{\"id\":\"meta-chat\",\"aliases\":[\"meta-chat\",\"meta_chat\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"meta-messages\":{\"id\":\"meta-messages\",\"aliases\":[\"meta-messages\",\"meta_messages\"],\"transport\":\"anthropic-messages\",\"generatedClient\":\"AnthropicClient\",\"catalogStatus\":\"descriptor-covered\"},\"mistral\":{\"id\":\"mistral\",\"aliases\":[\"mistral\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"cohere\":{\"id\":\"cohere\",\"aliases\":[\"cohere\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"grok\":{\"id\":\"grok\",\"aliases\":[\"grok\",\"xai\",\"x-grok\",\"x_grok\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"reka\":{\"id\":\"reka\",\"aliases\":[\"reka\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"together\":{\"id\":\"together\",\"aliases\":[\"together\",\"together-ai\",\"together_ai\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"openrouter\":{\"id\":\"openrouter\",\"aliases\":[\"openrouter\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"orcarouter\":{\"id\":\"orcarouter\",\"aliases\":[\"orcarouter\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"fireworks\":{\"id\":\"fireworks\",\"aliases\":[\"fireworks\",\"fireworks-ai\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"huggingface-router\":{\"id\":\"huggingface-router\",\"aliases\":[\"huggingface-router\",\"huggingface\",\"hf-router\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"amazon-bedrock\":{\"id\":\"amazon-bedrock\",\"aliases\":[\"amazon-bedrock\",\"bedrock\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"azure-foundry\":{\"id\":\"azure-foundry\",\"aliases\":[\"azure-foundry\",\"azure-ai-foundry\",\"microsoft-foundry\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"vertex-ai\":{\"id\":\"vertex-ai\",\"aliases\":[\"vertex-ai\",\"vertex-openai\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"databricks\":{\"id\":\"databricks\",\"aliases\":[\"databricks\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"baseten\":{\"id\":\"baseten\",\"aliases\":[\"baseten\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"groq\":{\"id\":\"groq\",\"aliases\":[\"groq\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"cerebras\":{\"id\":\"cerebras\",\"aliases\":[\"cerebras\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"deepinfra\":{\"id\":\"deepinfra\",\"aliases\":[\"deepinfra\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"sambanova\":{\"id\":\"sambanova\",\"aliases\":[\"sambanova\",\"sambanova-cloud\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"nebius\":{\"id\":\"nebius\",\"aliases\":[\"nebius\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"novita\":{\"id\":\"novita\",\"aliases\":[\"novita\",\"novita-ai\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"hyperbolic\":{\"id\":\"hyperbolic\",\"aliases\":[\"hyperbolic\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"siliconflow\":{\"id\":\"siliconflow\",\"aliases\":[\"siliconflow\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"friendli\":{\"id\":\"friendli\",\"aliases\":[\"friendli\",\"friendli-ai\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"cloudflare-workers-ai\":{\"id\":\"cloudflare-workers-ai\",\"aliases\":[\"cloudflare-workers-ai\",\"workers-ai\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"featherless\":{\"id\":\"featherless\",\"aliases\":[\"featherless\",\"featherless-ai\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"nscale\":{\"id\":\"nscale\",\"aliases\":[\"nscale\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"ovhcloud\":{\"id\":\"ovhcloud\",\"aliases\":[\"ovhcloud\",\"ovh\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"scaleway\":{\"id\":\"scaleway\",\"aliases\":[\"scaleway\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"nvidia-nim\":{\"id\":\"nvidia-nim\",\"aliases\":[\"nvidia-nim\",\"nim\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"runpod-vllm\":{\"id\":\"runpod-vllm\",\"aliases\":[\"runpod-vllm\",\"runpod\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"sagemaker-vllm\":{\"id\":\"sagemaker-vllm\",\"aliases\":[\"sagemaker-vllm\",\"sagemaker\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"vllm\":{\"id\":\"vllm\",\"aliases\":[\"vllm\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"ollama\":{\"id\":\"ollama\",\"aliases\":[\"ollama\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"lm-studio\":{\"id\":\"lm-studio\",\"aliases\":[\"lm-studio\",\"lmstudio\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"llama-cpp\":{\"id\":\"llama-cpp\",\"aliases\":[\"llama-cpp\",\"llama.cpp\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"localai\":{\"id\":\"localai\",\"aliases\":[\"localai\",\"local-ai\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"baseten-engine\":{\"id\":\"baseten-engine\",\"aliases\":[\"baseten-engine\",\"truss\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"typesafe\":{\"id\":\"typesafe\",\"aliases\":[\"typesafe\"],\"transport\":\"typesafe-system-one\",\"generatedClient\":\"AxAITypesafeClient\",\"catalogStatus\":\"descriptor-covered\"},\"openai-decisions\":{\"id\":\"openai-decisions\",\"aliases\":[\"openai-decisions\"],\"transport\":\"openai-decisions\",\"generatedClient\":\"AxAIOpenAIDecisionsClient\",\"catalogStatus\":\"descriptor-covered\"},\"google-gemini-decisions\":{\"id\":\"google-gemini-decisions\",\"aliases\":[\"google-gemini-decisions\"],\"transport\":\"google-gemini-decisions\",\"generatedClient\":\"AxAIGoogleGeminiDecisionsClient\",\"catalogStatus\":\"descriptor-covered\"},\"amazon-bedrock-responses\":{\"id\":\"amazon-bedrock-responses\",\"aliases\":[\"amazon-bedrock-responses\",\"bedrock-responses\"],\"transport\":\"openai-responses\",\"generatedClient\":\"OpenAIResponsesClient\",\"catalogStatus\":\"descriptor-covered\"},\"grok-chat\":{\"id\":\"grok-chat\",\"aliases\":[\"grok-chat\",\"xai-chat\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"grok-responses\":{\"id\":\"grok-responses\",\"aliases\":[\"grok-responses\",\"xai-responses\"],\"transport\":\"openai-responses\",\"generatedClient\":\"OpenAIResponsesClient\",\"catalogStatus\":\"descriptor-covered\"}},\"deferredCatalogProviderIds\":[]}\n");
     return registry;
+  }
+
+  static Object ai_verbose_response_log(Object status, Object body) {
+    axirCoverageMark("ai_verbose_response_log");
+    Object status_text = Core.ai_http_status_text(status);
+    Object body_text = Core.jsonPretty(body);
+    Object text = Core.stringFormat("\n--- [AxAI API Response] ---\n Status: {} {}\n Body: {} \n-------------------------\n", status, status_text, body_text);
+    return text;
   }
 
   static Object provider_resolve_profile(Object profile) {
@@ -13704,10 +14024,198 @@ final class Core {
     return resolved;
   }
 
+  static Object ai_verbose_stream_log(Object status) {
+    axirCoverageMark("ai_verbose_stream_log");
+    Object status_text = Core.ai_http_status_text(status);
+    Object text = Core.stringFormat("\n--- [AxAI API Streaming Response Started] ---\n Status: {} {}\n \n-------------------------------------------\n", status, status_text);
+    return text;
+  }
+
   static Object provider_model_catalog_summary() {
     axirCoverageMark("provider_model_catalog_summary");
     Object summary = Core.jsonParse("{\"catalogVersion\":\"provider-model-catalog-audit-v1\",\"deferredProviderIds\":[],\"descriptorCoveredProviderIds\":[\"openai\",\"openai-compatible\",\"openai-responses\",\"anthropic\",\"google-gemini\",\"azure-openai\",\"deepseek\",\"deepseek-responses\",\"meta\",\"meta-chat\",\"meta-messages\",\"mistral\",\"cohere\",\"grok\",\"reka\",\"together\",\"openrouter\",\"orcarouter\",\"fireworks\",\"huggingface-router\",\"amazon-bedrock\",\"azure-foundry\",\"vertex-ai\",\"databricks\",\"baseten\",\"groq\",\"cerebras\",\"deepinfra\",\"sambanova\",\"nebius\",\"novita\",\"hyperbolic\",\"siliconflow\",\"friendli\",\"cloudflare-workers-ai\",\"featherless\",\"nscale\",\"ovhcloud\",\"scaleway\",\"nvidia-nim\",\"runpod-vllm\",\"sagemaker-vllm\",\"vllm\",\"ollama\",\"lm-studio\",\"llama-cpp\",\"localai\",\"baseten-engine\",\"typesafe\",\"openai-decisions\",\"google-gemini-decisions\",\"amazon-bedrock-responses\",\"grok-chat\",\"grok-responses\"],\"filterOptions\":[\"all\",\"text\",\"embeddings\",\"code\",\"audio\",\"image\"],\"nextMilestone\":\"Generated catalog provider clients match the active catalog\",\"providerCount\":55,\"providerNames\":[\"cohere\",\"google-gemini\",\"webllm\",\"openai\",\"google-gemini-decisions\",\"openai-decisions\",\"reka\",\"mistral\",\"baseten\",\"meta\",\"meta-chat\",\"meta-messages\",\"openai-responses\",\"anthropic\",\"grok\",\"grok-chat\",\"deepseek\",\"deepseek-responses\",\"grok-responses\",\"amazon-bedrock\",\"amazon-bedrock-responses\",\"openai-compatible\",\"azure-openai\",\"together\",\"openrouter\",\"orcarouter\",\"fireworks\",\"huggingface-router\",\"azure-foundry\",\"vertex-ai\",\"databricks\",\"groq\",\"cerebras\",\"deepinfra\",\"sambanova\",\"nebius\",\"novita\",\"hyperbolic\",\"siliconflow\",\"friendli\",\"cloudflare-workers-ai\",\"featherless\",\"nscale\",\"ovhcloud\",\"scaleway\",\"nvidia-nim\",\"runpod-vllm\",\"sagemaker-vllm\",\"vllm\",\"ollama\",\"lm-studio\",\"llama-cpp\",\"localai\",\"baseten-engine\",\"typesafe\"],\"semantics\":{\"codeMatchesTextFilter\":true,\"dynamicProvidersMayHaveEmptyModels\":true,\"metadataClonedPerCall\":true,\"modelSort\":\"price-then-name\",\"providerSort\":\"cheapest-model-then-display-name\"},\"source\":\"src/ax/ai/catalog.ts\"}");
     return summary;
+  }
+
+  static Object _chat_result_function_call_problems(Object result, Object result_index) {
+    axirCoverageMark("_chat_result_function_call_problems");
+    Object empty = new java.util.ArrayList<Object>();
+    Object calls = Core.get(result, "function_calls", empty);
+    Object calls_is_list = Core.typeIs(calls, "list");
+    if (Core.truthy(calls_is_list)) {
+      // empty
+    }
+    if (!Core.truthy(calls_is_list)) {
+      calls = empty;
+    }
+    Object first = Core.none();
+    Object unnamed = Core.none();
+    Object call_problem = Core.none();
+    Object call_index = 0;
+    for (Object call : Core.iter(calls)) {
+      Object problem = "";
+      Object kind = "";
+      Object is_map = Core.typeIs(call, "object");
+      if (Core.truthy(is_map)) {
+        Object has_function = Core.mapContains(call, "function");
+        Object has_type = Core.mapContains(call, "type");
+        Object nested = Core.or(has_function, has_type);
+        Object has_id = Core.mapContains(call, "id");
+        Object id = Core.get(call, "id", null);
+        Object id_ok = Boolean.FALSE;
+        Object id_is_text = Core.typeIs(id, "string");
+        if (Core.truthy(id_is_text)) {
+          Object id_trimmed = Core.stringTrim(id);
+          id_ok = Core.ne(id_trimmed, "");
+        }
+        Object id_bad = Core.not(id_ok);
+        if (Core.truthy(id_bad)) {
+          Object id_received = "undefined";
+          if (Core.truthy(has_id)) {
+            id_received = Core.jsonPretty(id);
+          }
+          problem = Core.stringFormat("Function call at index {} in result {} must have a non-empty string id, received: {}", call_index, result_index, id_received);
+          kind = "call";
+        }
+        Object fn = Core.get(call, "function", null);
+        Object fn_is_map = Core.typeIs(fn, "object");
+        Object check_nested = Core.eq(problem, "");
+        check_nested = Core.and(check_nested, nested);
+        if (Core.truthy(check_nested)) {
+          Object type = Core.get(call, "type", null);
+          Object type_ok = Core.eq(type, "function");
+          Object type_bad = Core.not(type_ok);
+          if (Core.truthy(type_bad)) {
+            Object type_received = "undefined";
+            if (Core.truthy(has_type)) {
+              type_received = Core.jsonPretty(type);
+            }
+            problem = Core.stringFormat("Function call at index {} in result {} must have type 'function', received: {}", call_index, result_index, type_received);
+            kind = "call";
+          }
+          if (!Core.truthy(type_bad)) {
+            Object fn_falsy = Core.isNone(fn);
+            Object fn_false = Core.eq(fn, Boolean.FALSE);
+            Object fn_zero = Core.eq(fn, 0);
+            Object fn_empty = Core.eq(fn, "");
+            fn_falsy = Core.or(fn_falsy, fn_false);
+            fn_falsy = Core.or(fn_falsy, fn_zero);
+            fn_falsy = Core.or(fn_falsy, fn_empty);
+            if (Core.truthy(fn_falsy)) {
+              Object fn_received = "undefined";
+              if (Core.truthy(has_function)) {
+                fn_received = Core.jsonPretty(fn);
+              }
+              problem = Core.stringFormat("Function call at index {} in result {} must have a function object, received: {}", call_index, result_index, fn_received);
+              kind = "unnamed";
+            }
+          }
+        }
+        Object check_name = Core.eq(problem, "");
+        if (Core.truthy(check_name)) {
+          Object has_name = Boolean.FALSE;
+          Object name = Core.none();
+          if (Core.truthy(nested)) {
+            if (Core.truthy(fn_is_map)) {
+              has_name = Core.mapContains(fn, "name");
+              name = Core.get(fn, "name", null);
+            }
+          }
+          if (!Core.truthy(nested)) {
+            has_name = Core.mapContains(call, "name");
+            name = Core.get(call, "name", null);
+          }
+          Object named = Boolean.FALSE;
+          Object name_is_text = Core.typeIs(name, "string");
+          if (Core.truthy(name_is_text)) {
+            Object name_trimmed = Core.stringTrim(name);
+            named = Core.ne(name_trimmed, "");
+          }
+          Object unnamed_call = Core.not(named);
+          if (Core.truthy(unnamed_call)) {
+            Object name_received = "undefined";
+            if (Core.truthy(has_name)) {
+              name_received = Core.jsonPretty(name);
+            }
+            problem = Core.stringFormat("Function call at index {} in result {} must have a non-empty function name, received: {}", call_index, result_index, name_received);
+            kind = "unnamed";
+          }
+        }
+        Object check_params = Core.eq(problem, "");
+        if (Core.truthy(check_params)) {
+          Object has_params = Boolean.FALSE;
+          Object params = Core.none();
+          if (Core.truthy(nested)) {
+            if (Core.truthy(fn_is_map)) {
+              has_params = Core.mapContains(fn, "params");
+              params = Core.get(fn, "params", null);
+            }
+          }
+          if (!Core.truthy(nested)) {
+            has_params = Core.mapContains(call, "params");
+            params = Core.get(call, "params", null);
+          }
+          Object params_number = Core.typeIs(params, "number");
+          Object params_bool = Core.typeIs(params, "boolean");
+          Object params_bad = Core.or(params_number, params_bool);
+          params_bad = Core.and(params_bad, has_params);
+          if (Core.truthy(params_bad)) {
+            Object params_received = Core.jsonPretty(params);
+            problem = Core.stringFormat("Function call params at index {} in result {} must be a string or object, received: {}", call_index, result_index, params_received);
+            kind = "call";
+          }
+        }
+      }
+      if (!Core.truthy(is_map)) {
+        Object call_null = Core.isNone(call);
+        Object call_false = Core.eq(call, Boolean.FALSE);
+        Object call_zero = Core.eq(call, 0);
+        Object call_empty = Core.eq(call, "");
+        Object call_falsy = Core.or(call_null, call_false);
+        call_falsy = Core.or(call_falsy, call_zero);
+        call_falsy = Core.or(call_falsy, call_empty);
+        if (Core.truthy(call_falsy)) {
+          Object call_received = Core.jsonPretty(call);
+          problem = Core.stringFormat("Function call at index {} in result {} cannot be null or undefined, received: {}", call_index, result_index, call_received);
+        }
+        if (!Core.truthy(call_falsy)) {
+          problem = Core.stringFormat("Function call at index {} in result {} must have a non-empty string id, received: undefined", call_index, result_index);
+        }
+        kind = "unnamed";
+      }
+      Object failed = Core.ne(problem, "");
+      if (Core.truthy(failed)) {
+        Object first_unset = Core.isNone(first);
+        if (Core.truthy(first_unset)) {
+          first = problem;
+        }
+        Object is_unnamed = Core.eq(kind, "unnamed");
+        if (Core.truthy(is_unnamed)) {
+          Object unnamed_unset = Core.isNone(unnamed);
+          if (Core.truthy(unnamed_unset)) {
+            unnamed = problem;
+          }
+        }
+        if (!Core.truthy(is_unnamed)) {
+          Object call_unset = Core.isNone(call_problem);
+          if (Core.truthy(call_unset)) {
+            call_problem = problem;
+          }
+        }
+      }
+      Object next_call_index = Core.add(call_index, 1);
+      call_index = next_call_index;
+    }
+    Object none_failed = Core.isNone(first);
+    if (Core.truthy(none_failed)) {
+      Object nothing = Core.none();
+      return nothing;
+    }
+    Object out = new java.util.LinkedHashMap<String, Object>();
+    Core.set(out, "first", first);
+    Core.set(out, "unnamed", unnamed);
+    Core.set(out, "call", call_problem);
+    return out;
   }
 
   static Object _provider_model_catalog_registry() {
@@ -13971,133 +14479,69 @@ final class Core {
     return total_cost;
   }
 
-  static Object ai_custom_labels(Object service_options, Object call_options, Object sanitize) {
-    axirCoverageMark("ai_custom_labels");
+  static Object router_embed_request(Object request, Object model, Object embed_model) {
+    axirCoverageMark("router_embed_request");
     Object empty = new java.util.LinkedHashMap<String, Object>();
-    Object labels = new java.util.LinkedHashMap<String, Object>();
-    Object sources = new java.util.ArrayList<Object>();
-    Core.append(sources, service_options);
-    Core.append(sources, call_options);
-    for (Object source : Core.iter(sources)) {
-      Object source_map = Core.typeIs(source, "object");
-      if (Core.truthy(source_map)) {
-        Object snake = Core.get(source, "custom_labels", empty);
-        Object camel = Core.get(source, "customLabels", snake);
-        Object camel_map = Core.typeIs(camel, "object");
-        if (Core.truthy(camel_map)) {
-          labels = Core.mapMerge(labels, camel);
+    Object out = Core.mapMerge(empty, request);
+    Object chat_key = Core.truthyValue(model);
+    Object embed_key = Core.truthyValue(embed_model);
+    Object service_key = Core.or(chat_key, embed_key);
+    if (Core.truthy(service_key)) {
+      // empty
+    }
+    if (!Core.truthy(service_key)) {
+      Core.mapDelete(out, "embedModel");
+      Core.mapDelete(out, "embed_model");
+    }
+    return out;
+  }
+
+  static Object router_embed_route(Object request, Object entries) {
+    axirCoverageMark("router_embed_route");
+    Object snake = Core.get(request, "embed_model", null);
+    Object key = Core.get(request, "embedModel", snake);
+    Object has_key = Core.truthyValue(key);
+    if (Core.truthy(has_key)) {
+      // empty
+    }
+    if (!Core.truthy(has_key)) {
+      Object error = Core.runtimeError("Embed model key must be specified for multi-service");
+      throw Core.asRuntime(error);
+    }
+    Object empty = new java.util.ArrayList<Object>();
+    for (Object entry : Core.iter(entries)) {
+      Object service_key = Core.get(entry, "key", null);
+      Object models = Core.get(entry, "models", empty);
+      for (Object model : Core.iter(models)) {
+        Object model_key = Core.get(model, "key", null);
+        Object matches = Core.eq(model_key, key);
+        if (Core.truthy(matches)) {
+          Object chat_model = Core.get(model, "model", null);
+          Object embed_snake = Core.get(model, "embed_model", null);
+          Object embed_model = Core.get(model, "embedModel", embed_snake);
+          Object forwarded = Core.router_embed_request(request, chat_model, embed_model);
+          Object out = new java.util.LinkedHashMap<String, Object>();
+          Core.set(out, "key", service_key);
+          Core.set(out, "request", forwarded);
+          return out;
         }
       }
     }
-    if (Core.truthy(sanitize)) {
-      // empty
-    }
-    if (!Core.truthy(sanitize)) {
-      return labels;
-    }
-    Object sanitized = new java.util.LinkedHashMap<String, Object>();
-    Object keys = Core.mapKeys(labels);
-    for (Object key : Core.iter(keys)) {
-      Object value = Core.get(labels, key, null);
-      Object missing = Core.isNone(value);
-      if (Core.truthy(missing)) {
-        // empty
-      }
-      if (!Core.truthy(missing)) {
-        Object text = Core.stringStr(value);
-        Object length = Core.len(text);
-        Object over_limit = Core.gt(length, 100);
-        if (Core.truthy(over_limit)) {
-          text = Core.stringSlice(text, 0, 100);
-        }
-        Core.set(sanitized, key, text);
+    for (Object entry : Core.iter(entries)) {
+      Object service_key = Core.get(entry, "key", null);
+      Object matches = Core.eq(service_key, key);
+      if (Core.truthy(matches)) {
+        Object none = Core.none();
+        Object forwarded = Core.router_embed_request(request, none, none);
+        Object out = new java.util.LinkedHashMap<String, Object>();
+        Core.set(out, "key", service_key);
+        Core.set(out, "request", forwarded);
+        return out;
       }
     }
-    return sanitized;
-  }
-
-  static Object ai_redact_headers(Object headers) {
-    axirCoverageMark("ai_redact_headers");
-    Object sensitive = new java.util.ArrayList<Object>();
-    Core.append(sensitive, "authorization");
-    Core.append(sensitive, "proxy-authorization");
-    Core.append(sensitive, "x-api-key");
-    Core.append(sensitive, "api-key");
-    Core.append(sensitive, "apikey");
-    Core.append(sensitive, "x-goog-api-key");
-    Core.append(sensitive, "x-amz-security-token");
-    Core.append(sensitive, "cookie");
-    Core.append(sensitive, "set-cookie");
-    Object redacted = new java.util.LinkedHashMap<String, Object>();
-    Object headers_map = Core.typeIs(headers, "object");
-    if (Core.truthy(headers_map)) {
-      // empty
-    }
-    if (!Core.truthy(headers_map)) {
-      return redacted;
-    }
-    Object keys = Core.mapKeys(headers);
-    for (Object key : Core.iter(keys)) {
-      Object value = Core.get(headers, key, null);
-      Object lower = Core.stringLower(key);
-      Object masked = Core.contains(sensitive, lower);
-      if (Core.truthy(masked)) {
-        Core.set(redacted, key, "***");
-      }
-      if (!Core.truthy(masked)) {
-        Core.set(redacted, key, value);
-      }
-    }
-    return redacted;
-  }
-
-  static Object ai_http_status_text(Object status) {
-    axirCoverageMark("ai_http_status_text");
-    Object texts = new java.util.LinkedHashMap<String, Object>();
-    Core.set(texts, "200", "OK");
-    Core.set(texts, "201", "Created");
-    Core.set(texts, "202", "Accepted");
-    Core.set(texts, "204", "No Content");
-    Core.set(texts, "400", "Bad Request");
-    Core.set(texts, "401", "Unauthorized");
-    Core.set(texts, "403", "Forbidden");
-    Core.set(texts, "404", "Not Found");
-    Core.set(texts, "408", "Request Timeout");
-    Core.set(texts, "409", "Conflict");
-    Core.set(texts, "413", "Payload Too Large");
-    Core.set(texts, "422", "Unprocessable Entity");
-    Core.set(texts, "429", "Too Many Requests");
-    Core.set(texts, "500", "Internal Server Error");
-    Core.set(texts, "502", "Bad Gateway");
-    Core.set(texts, "503", "Service Unavailable");
-    Core.set(texts, "504", "Gateway Timeout");
-    Object key = Core.stringFormat("{}", status);
-    Object text = Core.get(texts, key, "");
-    return text;
-  }
-
-  static Object ai_verbose_request_log(Object url, Object method, Object headers, Object body) {
-    axirCoverageMark("ai_verbose_request_log");
-    Object redacted = Core.ai_redact_headers(headers);
-    Object headers_text = Core.jsonPretty(redacted);
-    Object body_text = Core.jsonPretty(body);
-    Object text = Core.stringFormat("\n--- [AxAI API Request] ---\n URL: {}\n Method: {}\n Headers: {} \nBody: {} \n------------------------\n", url, method, headers_text, body_text);
-    return text;
-  }
-
-  static Object ai_verbose_response_log(Object status, Object body) {
-    axirCoverageMark("ai_verbose_response_log");
-    Object status_text = Core.ai_http_status_text(status);
-    Object body_text = Core.jsonPretty(body);
-    Object text = Core.stringFormat("\n--- [AxAI API Response] ---\n Status: {} {}\n Body: {} \n-------------------------\n", status, status_text, body_text);
-    return text;
-  }
-
-  static Object ai_verbose_stream_log(Object status) {
-    axirCoverageMark("ai_verbose_stream_log");
-    Object status_text = Core.ai_http_status_text(status);
-    Object text = Core.stringFormat("\n--- [AxAI API Streaming Response Started] ---\n Status: {} {}\n \n-------------------------------------------\n", status, status_text);
-    return text;
+    Object message = Core.stringFormat("No service found for embed model key: {}", key);
+    Object error = Core.runtimeError(message);
+    throw Core.asRuntime(error);
   }
 
   static Object provider_route_request_requirements(Object request) {
@@ -14222,185 +14666,105 @@ final class Core {
     return requirements;
   }
 
-  static Object _chat_result_function_call_problems(Object result, Object result_index) {
-    axirCoverageMark("_chat_result_function_call_problems");
+  static Object _ai_merge_citation_metadata(Object target, Object incoming) {
+    axirCoverageMark("_ai_merge_citation_metadata");
     Object empty = new java.util.ArrayList<Object>();
-    Object calls = Core.get(result, "function_calls", empty);
-    Object calls_is_list = Core.typeIs(calls, "list");
-    if (Core.truthy(calls_is_list)) {
-      // empty
+    Object snake = Core.get(incoming, "text_blocks", null);
+    Object updates = Core.get(incoming, "textBlocks", snake);
+    Object has_blocks = Core.typeIs(updates, "list");
+    if (Core.truthy(has_blocks)) {
+      Object blocks = Core.get(target, "text_blocks", empty);
+      for (Object update : Core.iter(updates)) {
+        Object index = Core.get(update, "index", 0);
+        Object next = new java.util.ArrayList<Object>();
+        Object found = Boolean.FALSE;
+        for (Object block : Core.iter(blocks)) {
+          Object old_index = Core.get(block, "index", 0);
+          Object same = Core.eq(index, old_index);
+          if (Core.truthy(same)) {
+            Core.append(next, update);
+            found = Boolean.TRUE;
+          }
+          if (!Core.truthy(same)) {
+            Core.append(next, block);
+          }
+        }
+        if (Core.truthy(found)) {
+          // empty
+        }
+        if (!Core.truthy(found)) {
+          Core.append(next, update);
+        }
+        blocks = next;
+      }
+      Core.set(target, "text_blocks", blocks);
     }
-    if (!Core.truthy(calls_is_list)) {
-      calls = empty;
-    }
-    Object first = Core.none();
-    Object unnamed = Core.none();
-    Object call_problem = Core.none();
-    Object call_index = 0;
-    for (Object call : Core.iter(calls)) {
-      Object problem = "";
-      Object kind = "";
-      Object is_map = Core.typeIs(call, "object");
-      if (Core.truthy(is_map)) {
-        Object has_function = Core.mapContains(call, "function");
-        Object has_type = Core.mapContains(call, "type");
-        Object nested = Core.or(has_function, has_type);
-        Object has_id = Core.mapContains(call, "id");
-        Object id = Core.get(call, "id", null);
-        Object id_ok = Boolean.FALSE;
-        Object id_is_text = Core.typeIs(id, "string");
-        if (Core.truthy(id_is_text)) {
-          Object id_trimmed = Core.stringTrim(id);
-          id_ok = Core.ne(id_trimmed, "");
-        }
-        Object id_bad = Core.not(id_ok);
-        if (Core.truthy(id_bad)) {
-          Object id_received = "undefined";
-          if (Core.truthy(has_id)) {
-            id_received = Core.jsonPretty(id);
-          }
-          problem = Core.stringFormat("Function call at index {} in result {} must have a non-empty string id, received: {}", call_index, result_index, id_received);
-          kind = "call";
-        }
-        Object fn = Core.get(call, "function", null);
-        Object fn_is_map = Core.typeIs(fn, "object");
-        Object check_nested = Core.eq(problem, "");
-        check_nested = Core.and(check_nested, nested);
-        if (Core.truthy(check_nested)) {
-          Object type = Core.get(call, "type", null);
-          Object type_ok = Core.eq(type, "function");
-          Object type_bad = Core.not(type_ok);
-          if (Core.truthy(type_bad)) {
-            Object type_received = "undefined";
-            if (Core.truthy(has_type)) {
-              type_received = Core.jsonPretty(type);
-            }
-            problem = Core.stringFormat("Function call at index {} in result {} must have type 'function', received: {}", call_index, result_index, type_received);
-            kind = "call";
-          }
-          if (!Core.truthy(type_bad)) {
-            Object fn_falsy = Core.isNone(fn);
-            Object fn_false = Core.eq(fn, Boolean.FALSE);
-            Object fn_zero = Core.eq(fn, 0);
-            Object fn_empty = Core.eq(fn, "");
-            fn_falsy = Core.or(fn_falsy, fn_false);
-            fn_falsy = Core.or(fn_falsy, fn_zero);
-            fn_falsy = Core.or(fn_falsy, fn_empty);
-            if (Core.truthy(fn_falsy)) {
-              Object fn_received = "undefined";
-              if (Core.truthy(has_function)) {
-                fn_received = Core.jsonPretty(fn);
-              }
-              problem = Core.stringFormat("Function call at index {} in result {} must have a function object, received: {}", call_index, result_index, fn_received);
-              kind = "unnamed";
-            }
+    updates = Core.get(incoming, "citations", null);
+    Object has_citations = Core.typeIs(updates, "list");
+    if (Core.truthy(has_citations)) {
+      Object citations = new java.util.ArrayList<Object>();
+      Object previous = Core.get(target, "citations", empty);
+      for (Object citation : Core.iter(previous)) {
+        Core.append(citations, citation);
+      }
+      for (Object citation : Core.iter(updates)) {
+        Object found = Boolean.FALSE;
+        for (Object existing : Core.iter(citations)) {
+          Object same = Core.eq(citation, existing);
+          if (Core.truthy(same)) {
+            found = Boolean.TRUE;
           }
         }
-        Object check_name = Core.eq(problem, "");
-        if (Core.truthy(check_name)) {
-          Object has_name = Boolean.FALSE;
-          Object name = Core.none();
-          if (Core.truthy(nested)) {
-            if (Core.truthy(fn_is_map)) {
-              has_name = Core.mapContains(fn, "name");
-              name = Core.get(fn, "name", null);
-            }
-          }
-          if (!Core.truthy(nested)) {
-            has_name = Core.mapContains(call, "name");
-            name = Core.get(call, "name", null);
-          }
-          Object named = Boolean.FALSE;
-          Object name_is_text = Core.typeIs(name, "string");
-          if (Core.truthy(name_is_text)) {
-            Object name_trimmed = Core.stringTrim(name);
-            named = Core.ne(name_trimmed, "");
-          }
-          Object unnamed_call = Core.not(named);
-          if (Core.truthy(unnamed_call)) {
-            Object name_received = "undefined";
-            if (Core.truthy(has_name)) {
-              name_received = Core.jsonPretty(name);
-            }
-            problem = Core.stringFormat("Function call at index {} in result {} must have a non-empty function name, received: {}", call_index, result_index, name_received);
-            kind = "unnamed";
-          }
+        if (Core.truthy(found)) {
+          // empty
         }
-        Object check_params = Core.eq(problem, "");
-        if (Core.truthy(check_params)) {
-          Object has_params = Boolean.FALSE;
-          Object params = Core.none();
-          if (Core.truthy(nested)) {
-            if (Core.truthy(fn_is_map)) {
-              has_params = Core.mapContains(fn, "params");
-              params = Core.get(fn, "params", null);
-            }
-          }
-          if (!Core.truthy(nested)) {
-            has_params = Core.mapContains(call, "params");
-            params = Core.get(call, "params", null);
-          }
-          Object params_number = Core.typeIs(params, "number");
-          Object params_bool = Core.typeIs(params, "boolean");
-          Object params_bad = Core.or(params_number, params_bool);
-          params_bad = Core.and(params_bad, has_params);
-          if (Core.truthy(params_bad)) {
-            Object params_received = Core.jsonPretty(params);
-            problem = Core.stringFormat("Function call params at index {} in result {} must be a string or object, received: {}", call_index, result_index, params_received);
-            kind = "call";
-          }
+        if (!Core.truthy(found)) {
+          Core.append(citations, citation);
         }
       }
-      if (!Core.truthy(is_map)) {
-        Object call_null = Core.isNone(call);
-        Object call_false = Core.eq(call, Boolean.FALSE);
-        Object call_zero = Core.eq(call, 0);
-        Object call_empty = Core.eq(call, "");
-        Object call_falsy = Core.or(call_null, call_false);
-        call_falsy = Core.or(call_falsy, call_zero);
-        call_falsy = Core.or(call_falsy, call_empty);
-        if (Core.truthy(call_falsy)) {
-          Object call_received = Core.jsonPretty(call);
-          problem = Core.stringFormat("Function call at index {} in result {} cannot be null or undefined, received: {}", call_index, result_index, call_received);
-        }
-        if (!Core.truthy(call_falsy)) {
-          problem = Core.stringFormat("Function call at index {} in result {} must have a non-empty string id, received: undefined", call_index, result_index);
-        }
-        kind = "unnamed";
-      }
-      Object failed = Core.ne(problem, "");
-      if (Core.truthy(failed)) {
-        Object first_unset = Core.isNone(first);
-        if (Core.truthy(first_unset)) {
-          first = problem;
-        }
-        Object is_unnamed = Core.eq(kind, "unnamed");
-        if (Core.truthy(is_unnamed)) {
-          Object unnamed_unset = Core.isNone(unnamed);
-          if (Core.truthy(unnamed_unset)) {
-            unnamed = problem;
-          }
-        }
-        if (!Core.truthy(is_unnamed)) {
-          Object call_unset = Core.isNone(call_problem);
-          if (Core.truthy(call_unset)) {
-            call_problem = problem;
-          }
-        }
-      }
-      Object next_call_index = Core.add(call_index, 1);
-      call_index = next_call_index;
+      Core.set(target, "citations", citations);
     }
-    Object none_failed = Core.isNone(first);
-    if (Core.truthy(none_failed)) {
-      Object nothing = Core.none();
-      return nothing;
+    return null;
+  }
+
+  static Object _ai_stream_text_or_empty(Object fields, Object key) {
+    axirCoverageMark("_ai_stream_text_or_empty");
+    Object value = Core.get(fields, key, null);
+    Object out = "";
+    Object is_text = Core.typeIs(value, "string");
+    if (Core.truthy(is_text)) {
+      out = value;
     }
-    Object out = new java.util.LinkedHashMap<String, Object>();
-    Core.set(out, "first", first);
-    Core.set(out, "unnamed", unnamed);
-    Core.set(out, "call", call_problem);
     return out;
+  }
+
+  static Object model_options_for_service(Object parent) {
+    axirCoverageMark("model_options_for_service");
+    Object empty = new java.util.LinkedHashMap<String, Object>();
+    Object scoped = Core.mapMerge(empty, parent);
+    Object controls = new java.util.ArrayList<Object>();
+    Core.append(controls, "model");
+    Core.append(controls, "modelConfig");
+    Core.append(controls, "model_config");
+    Core.append(controls, "thinkingTokenBudget");
+    Core.append(controls, "thinking_token_budget");
+    Core.append(controls, "showThoughts");
+    Core.append(controls, "show_thoughts");
+    Core.append(controls, "serviceTier");
+    Core.append(controls, "service_tier");
+    Core.append(controls, "useExpensiveModel");
+    Core.append(controls, "use_expensive_model");
+    Core.append(controls, "temperature");
+    Core.append(controls, "top_p");
+    Core.append(controls, "max_tokens");
+    Core.append(controls, "reasoning_effort");
+    Core.append(controls, "reasoningEffort");
+    Core.append(controls, "maxTokens");
+    Core.append(controls, "topP");
+    for (Object key : Core.iter(controls)) {
+      Core.mapDelete(scoped, key);
+    }
+    return scoped;
   }
 
   static Object _provider_features_support(Object features, Object path) {
@@ -14554,132 +14918,6 @@ final class Core {
     return out;
   }
 
-  static Object router_embed_request(Object request, Object model, Object embed_model) {
-    axirCoverageMark("router_embed_request");
-    Object empty = new java.util.LinkedHashMap<String, Object>();
-    Object out = Core.mapMerge(empty, request);
-    Object chat_key = Core.truthyValue(model);
-    Object embed_key = Core.truthyValue(embed_model);
-    Object service_key = Core.or(chat_key, embed_key);
-    if (Core.truthy(service_key)) {
-      // empty
-    }
-    if (!Core.truthy(service_key)) {
-      Core.mapDelete(out, "embedModel");
-      Core.mapDelete(out, "embed_model");
-    }
-    return out;
-  }
-
-  static Object router_embed_route(Object request, Object entries) {
-    axirCoverageMark("router_embed_route");
-    Object snake = Core.get(request, "embed_model", null);
-    Object key = Core.get(request, "embedModel", snake);
-    Object has_key = Core.truthyValue(key);
-    if (Core.truthy(has_key)) {
-      // empty
-    }
-    if (!Core.truthy(has_key)) {
-      Object error = Core.runtimeError("Embed model key must be specified for multi-service");
-      throw Core.asRuntime(error);
-    }
-    Object empty = new java.util.ArrayList<Object>();
-    for (Object entry : Core.iter(entries)) {
-      Object service_key = Core.get(entry, "key", null);
-      Object models = Core.get(entry, "models", empty);
-      for (Object model : Core.iter(models)) {
-        Object model_key = Core.get(model, "key", null);
-        Object matches = Core.eq(model_key, key);
-        if (Core.truthy(matches)) {
-          Object chat_model = Core.get(model, "model", null);
-          Object embed_snake = Core.get(model, "embed_model", null);
-          Object embed_model = Core.get(model, "embedModel", embed_snake);
-          Object forwarded = Core.router_embed_request(request, chat_model, embed_model);
-          Object out = new java.util.LinkedHashMap<String, Object>();
-          Core.set(out, "key", service_key);
-          Core.set(out, "request", forwarded);
-          return out;
-        }
-      }
-    }
-    for (Object entry : Core.iter(entries)) {
-      Object service_key = Core.get(entry, "key", null);
-      Object matches = Core.eq(service_key, key);
-      if (Core.truthy(matches)) {
-        Object none = Core.none();
-        Object forwarded = Core.router_embed_request(request, none, none);
-        Object out = new java.util.LinkedHashMap<String, Object>();
-        Core.set(out, "key", service_key);
-        Core.set(out, "request", forwarded);
-        return out;
-      }
-    }
-    Object message = Core.stringFormat("No service found for embed model key: {}", key);
-    Object error = Core.runtimeError(message);
-    throw Core.asRuntime(error);
-  }
-
-  static Object _ai_merge_citation_metadata(Object target, Object incoming) {
-    axirCoverageMark("_ai_merge_citation_metadata");
-    Object empty = new java.util.ArrayList<Object>();
-    Object snake = Core.get(incoming, "text_blocks", null);
-    Object updates = Core.get(incoming, "textBlocks", snake);
-    Object has_blocks = Core.typeIs(updates, "list");
-    if (Core.truthy(has_blocks)) {
-      Object blocks = Core.get(target, "text_blocks", empty);
-      for (Object update : Core.iter(updates)) {
-        Object index = Core.get(update, "index", 0);
-        Object next = new java.util.ArrayList<Object>();
-        Object found = Boolean.FALSE;
-        for (Object block : Core.iter(blocks)) {
-          Object old_index = Core.get(block, "index", 0);
-          Object same = Core.eq(index, old_index);
-          if (Core.truthy(same)) {
-            Core.append(next, update);
-            found = Boolean.TRUE;
-          }
-          if (!Core.truthy(same)) {
-            Core.append(next, block);
-          }
-        }
-        if (Core.truthy(found)) {
-          // empty
-        }
-        if (!Core.truthy(found)) {
-          Core.append(next, update);
-        }
-        blocks = next;
-      }
-      Core.set(target, "text_blocks", blocks);
-    }
-    updates = Core.get(incoming, "citations", null);
-    Object has_citations = Core.typeIs(updates, "list");
-    if (Core.truthy(has_citations)) {
-      Object citations = new java.util.ArrayList<Object>();
-      Object previous = Core.get(target, "citations", empty);
-      for (Object citation : Core.iter(previous)) {
-        Core.append(citations, citation);
-      }
-      for (Object citation : Core.iter(updates)) {
-        Object found = Boolean.FALSE;
-        for (Object existing : Core.iter(citations)) {
-          Object same = Core.eq(citation, existing);
-          if (Core.truthy(same)) {
-            found = Boolean.TRUE;
-          }
-        }
-        if (Core.truthy(found)) {
-          // empty
-        }
-        if (!Core.truthy(found)) {
-          Core.append(citations, citation);
-        }
-      }
-      Core.set(target, "citations", citations);
-    }
-    return null;
-  }
-
   static Object _provider_route_file_content(Object features, Object part, Object processing, Object slot) {
     axirCoverageMark("_provider_route_file_content");
     Object citation_config = Core.get(part, "citations", null);
@@ -14723,17 +14961,6 @@ final class Core {
     Object out = new java.util.LinkedHashMap<String, Object>();
     Core.set(out, "type", "text");
     Core.set(out, "text", text);
-    return out;
-  }
-
-  static Object _ai_stream_text_or_empty(Object fields, Object key) {
-    axirCoverageMark("_ai_stream_text_or_empty");
-    Object value = Core.get(fields, key, null);
-    Object out = "";
-    Object is_text = Core.typeIs(value, "string");
-    if (Core.truthy(is_text)) {
-      out = value;
-    }
     return out;
   }
 
@@ -14781,35 +15008,6 @@ final class Core {
       message_index = Core.add(message_index, 1);
     }
     return tasks;
-  }
-
-  static Object model_options_for_service(Object parent) {
-    axirCoverageMark("model_options_for_service");
-    Object empty = new java.util.LinkedHashMap<String, Object>();
-    Object scoped = Core.mapMerge(empty, parent);
-    Object controls = new java.util.ArrayList<Object>();
-    Core.append(controls, "model");
-    Core.append(controls, "modelConfig");
-    Core.append(controls, "model_config");
-    Core.append(controls, "thinkingTokenBudget");
-    Core.append(controls, "thinking_token_budget");
-    Core.append(controls, "showThoughts");
-    Core.append(controls, "show_thoughts");
-    Core.append(controls, "serviceTier");
-    Core.append(controls, "service_tier");
-    Core.append(controls, "useExpensiveModel");
-    Core.append(controls, "use_expensive_model");
-    Core.append(controls, "temperature");
-    Core.append(controls, "top_p");
-    Core.append(controls, "max_tokens");
-    Core.append(controls, "reasoning_effort");
-    Core.append(controls, "reasoningEffort");
-    Core.append(controls, "maxTokens");
-    Core.append(controls, "topP");
-    for (Object key : Core.iter(controls)) {
-      Core.mapDelete(scoped, key);
-    }
-    return scoped;
   }
 
   static Object _provider_route_score(Object provider, Object requirements) {
@@ -18680,28 +18878,45 @@ final class Core {
     return response;
   }
 
-  static Object provider_classify_stream_error_status(Object profile, Object event) {
-    axirCoverageMark("provider_classify_stream_error_status");
-    Object provider_id = Core.provider_normalize_profile(profile);
+  static Object provider_should_retry_stream_start(Object profile, Object event, Object model, Object context, Object retry, Object attempt) {
+    axirCoverageMark("provider_should_retry_stream_start");
+    Object max = Core.get(retry, "max_retries", 3);
+    Object exhausted = Core.gte(attempt, max);
+    if (Core.truthy(exhausted)) {
+      return Boolean.FALSE;
+    }
+    Object error = Core.get(event, "error", null);
+    Object has_error = Core.truthyValue(error);
+    if (Core.truthy(has_error)) {
+      // empty
+    }
+    if (!Core.truthy(has_error)) {
+      return Boolean.FALSE;
+    }
+    Object provider_id = Core._provider_chat_wire_profile(profile, model, context);
     Object descriptor = Core.provider_descriptor(provider_id);
     Object transport = Core.get(descriptor, "transport", "openai-chat");
-    Object none = Core.none();
-    Object status = none;
-    Object is_anthropic = Core.eq(transport, "anthropic-messages");
-    if (Core.truthy(is_anthropic)) {
-      Object event_is_object = Core.typeIs(event, "object");
-      if (Core.truthy(event_is_object)) {
-        Object type = Core.get(event, "type", "");
-        Object is_error = Core.eq(type, "error");
-        if (Core.truthy(is_error)) {
-          Object error_body = Core.get(event, "error", null);
-          Object error_type = Core.get(error_body, "type", "");
-          Object mapped = Core._anthropic_error_type_to_status(error_type);
-          status = mapped;
-        }
+    Object anthropic = Core.eq(transport, "anthropic-messages");
+    if (Core.truthy(anthropic)) {
+      Object type = Core.get(event, "type", null);
+      Object is_error = Core.eq(type, "error");
+      if (Core.truthy(is_error)) {
+        Object error_type = Core.get(error, "type", "");
+        Object status = Core._anthropic_error_type_to_status(error_type);
+        Object retryable = Core.retry_status_listed(retry, status);
+        return retryable;
       }
     }
-    return status;
+    Object openai_chat = Core.eq(transport, "openai-chat");
+    if (Core.truthy(openai_chat)) {
+      Object status = Core._openai_stream_error_status(error);
+      Object retryable = Core.retry_status_listed(retry, status);
+      if (Core.truthy(retryable)) {
+        Core._openai_warn_stream_error(error);
+        return Boolean.TRUE;
+      }
+    }
+    return Boolean.FALSE;
   }
 
   static Object is_retryable_status(Object status) {

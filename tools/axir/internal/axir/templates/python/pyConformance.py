@@ -4185,6 +4185,8 @@ def _error_text(exc):
 
 
 def _assert_error_attributes(exc, fixture):
+    if "expected_error_response_body" in fixture:
+        _assert_equal(getattr(exc, "response_body", None), fixture["expected_error_response_body"], "error response body")
     text = _error_text(exc)
     for needle in fixture.get("expected_error_excludes") or []:
         if needle in text:

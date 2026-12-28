@@ -423,7 +423,6 @@ public class OpenAICompatibleClient extends AxBaseAI implements AxChatSession.Pr
     if(cancellation!=null)cancellation.throwIfCancelled();
     // The call's retry options, else the client's (TS: options.retry ?? this.retry).
     Map<String, Object> retryCfg = Core.asMap(Core.resolve_stream_retry(errorOptions == null ? options : errorOptions));
-    int maxRetries = Core.asInt(retryCfg.getOrDefault("max_retries", 3));
     double initialDelay = Core.asDouble(retryCfg.getOrDefault("initial_delay_ms", 1000));
     double maxDelay = Core.asDouble(retryCfg.getOrDefault("max_delay_ms", 60000));
     double backoff = Core.asDouble(retryCfg.getOrDefault("backoff_factor", 2));
@@ -441,22 +440,22 @@ public class OpenAICompatibleClient extends AxBaseAI implements AxChatSession.Pr
         if (failure instanceof AxAIServiceError serviceError) throw serviceError;
         throw networkError(failure, null);
       }
-      // TS retryTransientStreamStart: peek the first raw SSE event before any stateful
-      // normalize runs (so peeking has no side effects); if the provider classifies it as a
-      // listed transient status (e.g. Anthropic's HTTP-200 overloaded_error event), re-issue
-      // it with its own budget and backoff, without jitter.
-      if (first != null) {
-        Object status = Core.provider_classify_stream_error_status(profile, first);
-        if (status != null && Core.truthy(Core.retry_status_listed(retryCfg, status)) && startAttempt < maxRetries) {
+      // The first frame has its own retry budget and no jitter.
+      Map<String, Object> state = new LinkedHashMap<>();
+      Map<String, Object> firstNormalized;
+      try {
+        if (first != null && Core.truthy(Core.provider_should_retry_stream_start(profile, first, modelName, responseContext, retryCfg, startAttempt))) {
           raw.close();
           startAttempt++;
           double delay = Math.min(initialDelay * Math.pow(backoff, startAttempt - 1), maxDelay);
           requestRetrySleep(delay, cancellation);
           continue;
         }
+        firstNormalized = first == null ? null : Core.asMap(Core.provider_normalize_stream_delta(profile, first, state, name, modelName, responseContext));
+      } catch (RuntimeException failure) {
+        try { raw.close(); } catch (Exception ignored) {}
+        throw failure;
       }
-      Map<String, Object> state = new LinkedHashMap<>();
-      Map<String, Object> firstNormalized = first == null ? null : Core.asMap(Core.provider_normalize_stream_delta(profile, first, state, name, modelName, responseContext));
       boolean[] emitFirst = {firstNormalized != null};
       RawSseStream selectedRaw = raw;
       return new AxChatStream(

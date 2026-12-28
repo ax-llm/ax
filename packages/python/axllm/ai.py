@@ -12,6 +12,7 @@ from datetime import datetime
 import hashlib
 import http.client
 import json
+import logging
 import math
 import re
 import os
@@ -653,6 +654,10 @@ class AxAIServiceError(Exception):
 
 
 class AxAIServiceStatusError(AxAIServiceError):
+    pass
+
+
+class AxTokenLimitError(AxAIServiceStatusError):
     pass
 
 
@@ -1821,7 +1826,7 @@ class ProviderOperationClient(AxBaseAI):
         call_base_url = self._call_base_url(options)
         timeout_ms = self._call_timeout_ms(options)
         cfg = resolve_stream_retry(options or {})
-        max_retries = int(cfg["max_retries"])
+        response_context = provider_response_context(payload, request.get("model_config") or {}, options)
         initial_delay = float(cfg["initial_delay_ms"])
         max_delay = float(cfg["max_delay_ms"])
         backoff = float(cfg["backoff_factor"])
@@ -1834,28 +1839,24 @@ class ProviderOperationClient(AxBaseAI):
             raw = self._request_json_retried(endpoint, payload, stream=True, method=self._operation_method("stream_chat"), operation="stream_chat", base_url=call_base_url, cancellation=cancellation, error_options=options, retry_options=options, timeout_ms=timeout_ms)
             events = _iter_sse_json(raw)
             first = next(events, sentinel)
-            # TS retryTransientStreamStart: peek the first raw SSE event before any stateful
-            # normalize runs (so peeking has no side effects). If the provider classifies it as
-            # a listed transient status (e.g. Anthropic's HTTP-200 overloaded_error event),
-            # re-issue it with its own budget and backoff, without jitter.
-            if first is not sentinel:
-                status = provider_classify_stream_error_status(self.profile, first)
-                if status is not None and retry_status_listed(cfg, status) and start_attempt < max_retries:
-                    close = getattr(events, "close", None)
-                    if callable(close):
-                        close()
-                    start_attempt += 1
-                    delay = min(initial_delay * (backoff ** (start_attempt - 1)), max_delay)
-                    _request_retry_sleep(delay, cancellation)
-                    continue
+            # The first raw frame has a separate retry budget. Normalize it only
+            # after deciding whether to reopen, so it never mutates prior state.
+            if first is not sentinel and provider_should_retry_stream_start(self.profile, first, model, response_context, cfg, start_attempt):
+                close = getattr(events, "close", None)
+                if callable(close):
+                    close()
+                start_attempt += 1
+                delay = min(initial_delay * (backoff ** (start_attempt - 1)), max_delay)
+                _request_retry_sleep(delay, cancellation)
+                continue
             state: dict[str, Any] = {}
             try:
                 if first is not sentinel:
                     if cancellation is not None: cancellation.throw_if_cancelled()
-                    yield provider_normalize_stream_delta(self.profile, first, state, self.name, model, provider_response_context(payload, request.get("model_config") or {}, options))
+                    yield provider_normalize_stream_delta(self.profile, first, state, self.name, model, response_context)
                     for event in events:
                         if cancellation is not None: cancellation.throw_if_cancelled()
-                        yield provider_normalize_stream_delta(self.profile, event, state, self.name, model, provider_response_context(payload, request.get("model_config") or {}, options))
+                        yield provider_normalize_stream_delta(self.profile, event, state, self.name, model, response_context)
             finally:
                 close = getattr(events, "close", None)
                 if callable(close):
@@ -3953,6 +3954,10 @@ def _core_ai_error_status(message, status=None, code=None, response_body=None, r
     return AxAIServiceStatusError(str(message), status=status, code=code, response_body=response_body, request=_ai_error_request(request), retryable=bool(retryable))
 
 
+def _core_ai_error_token_limit(message, status, code, response_body):
+    return AxTokenLimitError(str(message), status=status, code=code, response_body=response_body)
+
+
 _CORE_AI_WARNINGS_SHOWN: set[str] = set()
 _CORE_AI_WARNINGS_LOCK = threading.Lock()
 _core_ai_warning_sink: Callable[[str], None] | None = None
@@ -3960,14 +3965,17 @@ _core_ai_warning_sink: Callable[[str], None] | None = None
 
 def _core_ai_warn_once(key, message):
     # TS console.warn, once per key per process: a setting Ax could not send,
-    # such as a sampling parameter the selected model rejects.
+    # such as a sampling parameter the selected model rejects. None emits a per-event warning.
     with _CORE_AI_WARNINGS_LOCK:
-        if key in _CORE_AI_WARNINGS_SHOWN:
-            return None
-        _CORE_AI_WARNINGS_SHOWN.add(key)
+        if key is not None:
+            if key in _CORE_AI_WARNINGS_SHOWN:
+                return None
+            _CORE_AI_WARNINGS_SHOWN.add(key)
         sink = _core_ai_warning_sink
     if sink is not None:
         sink(str(message))
+    elif key is None:
+        logging.getLogger(__name__).warning(str(message))
     else:
         warnings.warn(str(message), UserWarning, stacklevel=2)
     return None
@@ -9135,10 +9143,37 @@ def openai_normalize_embed_response(raw: Any, ai_name: str = "openai", model: st
     return out
 
 
-def openai_normalize_stream_delta(raw: Any, state: Any, ai_name: str = "openai", model: str = None) -> AxChatResponse:
-    _core_coverage_mark("openai_normalize_stream_delta")
-    response = _openai_normalize_stream_delta_impl(raw, state, ai_name, model, "none", "none")
-    return response
+def _openai_stream_error_status(error: Any) -> Any:
+    _core_coverage_mark("_openai_stream_error_status")
+    code = _core_get(error, "code", None)
+    numeric = _openai_stream_error_numeric_code(code)
+    has_numeric = _core_type_is(numeric, "number")
+    if has_numeric:
+        lower = _core_gte(numeric, 400)
+        upper = _core_lte(numeric, 599)
+        in_range = _core_and(lower, upper)
+        if in_range:
+            floor = _core_math_floor(numeric)
+            integer = _core_eq(numeric, floor)
+            if integer:
+                return numeric
+            else:
+                pass
+        else:
+            pass
+    else:
+        pass
+    codes = _core_json_parse("{\"context_length_exceeded\":400,\"model_not_found\":404,\"rate_limit_exceeded\":429,\"slow_down\":429,\"insufficient_quota\":429,\"server_error\":500,\"server_is_overloaded\":503}")
+    by_code = _core_get(codes, code, None)
+    has_code = _core_is_not_none(by_code)
+    if has_code:
+        return by_code
+    else:
+        pass
+    type = _core_get(error, "type", None)
+    types = _core_json_parse("{\"invalid_request_error\":400,\"authentication_error\":401,\"permission_error\":403,\"not_found_error\":404,\"rate_limit_error\":429,\"insufficient_quota\":429,\"server_error\":500,\"service_unavailable_error\":503,\"overloaded_error\":529}")
+    by_type = _core_get(types, type, None)
+    return by_type
 
 
 def ai_context_cache_recovery(current_entry: Any, cache_name: str, external_registry: bool) -> Any:
@@ -9163,56 +9198,6 @@ def ai_context_cache_recovery(current_entry: Any, cache_name: str, external_regi
             pass
     else:
         pass
-    return out
-
-
-def _openai_normalize_stream_delta_impl(raw: Any, state: Any, ai_name: str, model: str, reasoning_content_mode: str, reasoning_details_mode: str) -> AxChatResponse:
-    _core_coverage_mark("_openai_normalize_stream_delta_impl")
-    raw_is_object = _core_type_is(raw, "object")
-    raw_not_object = _core_not(raw_is_object)
-    if raw_not_object:
-        error = _core_ai_error_stream("provider stream event must be a JSON object", raw, True)
-        raise error
-    else:
-        pass
-    provider_error = _core_get(raw, "error", None)
-    has_provider_error = _core_truthy(provider_error)
-    if has_provider_error:
-        message = _core_get(provider_error, "message", "provider stream error")
-        error = _core_ai_error_stream(message, raw, True)
-        raise error
-    else:
-        pass
-    index_ids = _core_get(state, "index_ids", None)
-    missing_index_ids = _core_is_none(index_ids)
-    if missing_index_ids:
-        new_index_ids = {}
-        state["index_ids"] = new_index_ids
-        index_ids = new_index_ids
-    else:
-        pass
-    raw_remote_id = _core_get(raw, "id", None)
-    has_raw_remote_id = _core_truthy(raw_remote_id)
-    if has_raw_remote_id:
-        state["remote_id"] = raw_remote_id
-    else:
-        pass
-    remote_id = _core_get(state, "remote_id", raw_remote_id)
-    results = []
-    empty_choices = []
-    choices = _core_get(raw, "choices", empty_choices)
-    for choice in choices:
-        result = _openai_stream_choice_impl(choice, index_ids, reasoning_content_mode, reasoning_details_mode)
-        results.append(result)
-    raw_model = _core_get(raw, "model", None)
-    used_model = _core_coalesce(raw_model, model)
-    raw_usage = _core_get(raw, "usage", None)
-    usage = _openai_usage_with_service_tier(raw, raw_usage)
-    model_usage = _ai_model_usage_impl(ai_name, used_model, usage)
-    out = {}
-    out["results"] = results
-    out["remote_id"] = remote_id
-    out["model_usage"] = model_usage
     return out
 
 
@@ -9283,94 +9268,70 @@ def ai_gemini_cache_ops(cache_name: str, ttl_seconds: number, api_key: str, mode
     return out
 
 
-def _openai_stream_choice_impl(choice: Any, index_ids: Any, reasoning_content_mode: str, reasoning_details_mode: str) -> Any:
-    _core_coverage_mark("_openai_stream_choice_impl")
-    empty_delta = {}
-    delta = _core_get(choice, "delta", empty_delta)
-    calls = []
-    empty_tool_calls = []
-    tool_calls = _core_get(delta, "tool_calls", empty_tool_calls)
-    for call in tool_calls:
-        call_index = _core_get(call, "index", 0)
-        call_id = _core_get(call, "id", None)
-        has_call_id = _core_truthy(call_id)
-        if has_call_id:
-            index_ids[call_index] = call_id
+def _openai_stream_error_numeric_code(code: Any) -> Any:
+    _core_coverage_mark("_openai_stream_error_numeric_code")
+    number = _core_type_is(code, "number")
+    if number:
+        return code
+    else:
+        pass
+    text = _core_type_is(code, "string")
+    if text:
+        trimmed = str(code).strip("\t\n\x0b\x0c\r \xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff")
+        prefixed = _core_regex_match("^0([xX][0-9a-fA-F]+|[oO][0-7]+|[bB][01]+)$", trimmed)
+        if prefixed:
+            value = _openai_stream_error_radix_code(trimmed)
+            return value
         else:
             pass
-        stable_id = _core_get(index_ids, call_index, None)
-        has_stable_id = _core_truthy(stable_id)
-        if has_stable_id:
-            fn = _core_get(call, "function", None)
-            name = _core_get(fn, "name", None)
-            arguments = _core_get(fn, "arguments", None)
-            function = {}
-            function["name"] = name
-            function["params"] = arguments
-            normalized = {}
-            normalized["id"] = stable_id
-            normalized["type"] = "function"
-            normalized["function"] = function
-            calls.append(normalized)
+        value = _retry_after_seconds(trimmed)
+        return value
+    else:
+        pass
+    return None
+
+
+def _openai_stream_error_radix_code(value: str) -> Any:
+    _core_coverage_mark("_openai_stream_error_radix_code")
+    text = _core_string_lower(value)
+    prefix = _core_string_slice(text, 1, 2)
+    bases = _core_json_parse("{\"x\":16,\"o\":8,\"b\":2}")
+    base = _core_get(bases, prefix, None)
+    digits = _core_json_parse("{\"0\":0,\"1\":1,\"2\":2,\"3\":3,\"4\":4,\"5\":5,\"6\":6,\"7\":7,\"8\":8,\"9\":9,\"a\":10,\"b\":11,\"c\":12,\"d\":13,\"e\":14,\"f\":15}")
+    length = _core_len(text)
+    cursor = 2
+    result = 0
+    while True:
+        done = _core_gte(cursor, length)
+        if done:
+            break
         else:
             pass
-    index = _core_get(choice, "index", 0)
-    id = _core_string_str(index)
-    content_raw = _core_get(delta, "content", None)
-    content = _openai_read_chat_content_impl(content_raw)
-    reasoning_content = _core_get(delta, reasoning_content_mode, None)
-    has_reasoning_content = _core_truthy(reasoning_content)
-    is_no_reasoning = _core_eq(reasoning_content_mode, "none")
-    has_reasoning_mode = _core_not(is_no_reasoning)
-    include_reasoning_content = _core_and(has_reasoning_mode, has_reasoning_content)
-    finish_reason_raw = _core_get(choice, "finish_reason", None)
-    finish_reason = _openai_finish_reason_impl(finish_reason_raw)
-    out = {}
-    out["index"] = index
-    out["id"] = id
-    out["content"] = content
-    is_mistral = _core_eq(reasoning_content_mode, "mistral")
-    if is_mistral:
-        _mistral_apply_reasoning_chunks_impl(out, content_raw)
+        next = _core_add(cursor, 1)
+        digit_text = _core_string_slice(text, cursor, next)
+        digit = _core_get(digits, digit_text, None)
+        shifted = _core_mul(result, base)
+        result = _core_add(shifted, digit)
+        out_of_range = _core_gt(result, 599)
+        if out_of_range:
+            return None
+        else:
+            pass
+        cursor = next
+    return result
+
+
+def _openai_stream_error_label(value: Any) -> bool:
+    _core_coverage_mark("_openai_stream_error_label")
+    text = _core_type_is(value, "string")
+    if text:
+        trimmed = str(value).strip("\t\n\x0b\x0c\r \xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff")
+        numeric = _core_regex_match("^([+-]?(Infinity|([0-9]+\\.?[0-9]*|\\.[0-9]+)([eE][+-]?[0-9]+)?)|0([xX][0-9a-fA-F]+|[oO][0-7]+|[bB][01]+))?$", trimmed)
+        label = _core_not(numeric)
+        return label
     else:
         pass
-    if include_reasoning_content:
-        out["thought"] = reasoning_content
-        thought_blocks = []
-        thought_block = {}
-        thought_block["data"] = reasoning_content
-        thought_block["encrypted"] = False
-        thought_blocks.append(thought_block)
-        out["thought_blocks"] = thought_blocks
-    else:
-        pass
-    is_no_details = _core_eq(reasoning_details_mode, "none")
-    has_details_mode = _core_not(is_no_details)
-    reasoning_details = _core_get(delta, reasoning_details_mode, None)
-    has_reasoning_details = _core_truthy(reasoning_details)
-    include_reasoning_details = _core_and(has_details_mode, has_reasoning_details)
-    if include_reasoning_details:
-        detail_blocks = []
-        for detail in reasoning_details:
-            detail_block = {}
-            data = _core_json_stringify(detail)
-            detail_block["data"] = data
-            type = _core_get(detail, "type", "")
-            encrypted = _core_contains(type, "encrypted")
-            detail_block["encrypted"] = encrypted
-            detail_id = _core_get(detail, "id", None)
-            has_detail_id = _core_truthy(detail_id)
-            if has_detail_id:
-                detail_block["signature"] = detail_id
-            else:
-                pass
-            detail_blocks.append(detail_block)
-        out["thought_blocks"] = detail_blocks
-    else:
-        pass
-    out["function_calls"] = calls
-    out["finish_reason"] = finish_reason
-    return out
+    return False
 
 
 def fold_chat_response_stream(events: list[Any]) -> Any:
@@ -9427,54 +9388,51 @@ def fold_chat_response_stream(events: list[Any]) -> Any:
     return response
 
 
-def openai_normalize_error(status: int, body: Any, request: Any = None, options: Any = None) -> AxAIServiceError:
-    _core_coverage_mark("openai_normalize_error")
-    error_request = _ai_error_request(request, options)
-    message = body
-    code = _core_none()
-    body_is_object = _core_type_is(body, "object")
-    if body_is_object:
-        error_body = _core_get(body, "error", body)
-        error_is_object = _core_type_is(error_body, "object")
-        if error_is_object:
-            body_text = _core_string_str(body)
-            message_value = _core_get(error_body, "message", body_text)
-            code_value = _core_get(error_body, "code", None)
-            message = message_value
-            code = code_value
+def _openai_stream_error_is_token_limit(error: Any, body: Any) -> bool:
+    _core_coverage_mark("_openai_stream_error_is_token_limit")
+    code = _core_get(error, "code", None)
+    context_code = _core_eq(code, "context_length_exceeded")
+    if context_code:
+        return True
+    else:
+        pass
+    status = _core_get(error, "status", None)
+    invalid_argument = _core_eq(status, "INVALID_ARGUMENT")
+    bad_request = _core_eq(code, 400)
+    gemini = _core_and(invalid_argument, bad_request)
+    if gemini:
+        message = _core_get(error, "message", None)
+        text_message = _core_type_is(message, "string")
+        if text_message:
+            mentions_token = _core_contains(message, "token")
+            mentions_limit = _core_contains(message, "limit")
+            mentioned = _core_or(mentions_token, mentions_limit)
+            if mentioned:
+                return True
+            else:
+                pass
         else:
-            message_value = _core_string_str(error_body)
-            message = message_value
+            pass
     else:
         pass
-    is_401 = _core_eq(status, 401)
-    is_403 = _core_eq(status, 403)
-    is_auth = _core_or(is_401, is_403)
-    if is_auth:
-        error = _core_ai_error_auth(message, status, code, body, error_request)
-        return error
-    else:
-        pass
-    is_408 = _core_eq(status, 408)
-    is_504 = _core_eq(status, 504)
-    is_timeout = _core_or(is_408, is_504)
-    if is_timeout:
-        error = _core_ai_error_timeout(message, status, code, body, error_request, True)
-        return error
-    else:
-        pass
-    is_429 = _core_eq(status, 429)
-    is_500 = _core_eq(status, 500)
-    is_502 = _core_eq(status, 502)
-    is_503 = _core_eq(status, 503)
-    is_529 = _core_eq(status, 529)
-    retry_left = _core_or(is_429, is_500)
-    retry_right = _core_or(is_502, is_503)
-    retry_some = _core_or(retry_left, retry_right)
-    retry_more = _core_or(retry_some, is_504)
-    retryable = _core_or(retry_more, is_529)
-    error = _core_ai_error_status(message, status, code, body, error_request, retryable)
-    return error
+    serialized = _core_json_stringify(body)
+    lower = _core_string_lower(serialized)
+    token = _core_contains(lower, "token")
+    limit = _core_contains(lower, "limit")
+    token_limit = _core_and(token, limit)
+    context_length = _core_contains(lower, "context length")
+    long_prompt = _core_contains(lower, "prompt is too long")
+    wording = _core_or(context_length, long_prompt)
+    matches = _core_or(token_limit, wording)
+    return matches
+
+
+def _openai_warn_stream_error(error: Any) -> None:
+    _core_coverage_mark("_openai_warn_stream_error")
+    serialized = _core_json_stringify(error)
+    warning = _core_string_format("OpenAI-compatible stream sent an error: {}", serialized)
+    _core_ai_warn_once(None, warning)
+    return None
 
 
 def _ai_append_thought_deltas_impl(existing: list[Any], incoming: list[Any]) -> None:
@@ -9523,12 +9481,71 @@ def _ai_append_thought_deltas_impl(existing: list[Any], incoming: list[Any]) -> 
     return None
 
 
-def provider_normalize_profile(profile: str) -> str:
-    _core_coverage_mark("provider_normalize_profile")
-    normalized = _core_string_lower(profile)
-    aliases = _core_json_parse("{\"openai\":\"openai\",\"openai-compatible\":\"openai-compatible\",\"openai_compatible\":\"openai-compatible\",\"compatible\":\"openai-compatible\",\"openai-responses\":\"openai-responses\",\"openai_responses\":\"openai-responses\",\"responses\":\"openai-responses\",\"anthropic\":\"anthropic\",\"claude\":\"anthropic\",\"google-gemini\":\"google-gemini\",\"google_gemini\":\"google-gemini\",\"gemini\":\"google-gemini\",\"webllm\":\"webllm\",\"azure-openai\":\"azure-openai\",\"azure_openai\":\"azure-openai\",\"azure\":\"azure-openai\",\"deepseek\":\"deepseek\",\"deepseek-responses\":\"deepseek-responses\",\"deepseek_responses\":\"deepseek-responses\",\"meta\":\"meta\",\"meta-responses\":\"meta\",\"meta_responses\":\"meta\",\"meta-chat\":\"meta-chat\",\"meta_chat\":\"meta-chat\",\"meta-messages\":\"meta-messages\",\"meta_messages\":\"meta-messages\",\"mistral\":\"mistral\",\"cohere\":\"cohere\",\"grok\":\"grok\",\"xai\":\"grok\",\"x-grok\":\"grok\",\"x_grok\":\"grok\",\"reka\":\"reka\",\"together\":\"together\",\"together-ai\":\"together\",\"together_ai\":\"together\",\"openrouter\":\"openrouter\",\"orcarouter\":\"orcarouter\",\"fireworks\":\"fireworks\",\"fireworks-ai\":\"fireworks\",\"huggingface-router\":\"huggingface-router\",\"huggingface\":\"huggingface-router\",\"hf-router\":\"huggingface-router\",\"amazon-bedrock\":\"amazon-bedrock\",\"bedrock\":\"amazon-bedrock\",\"azure-foundry\":\"azure-foundry\",\"azure-ai-foundry\":\"azure-foundry\",\"microsoft-foundry\":\"azure-foundry\",\"vertex-ai\":\"vertex-ai\",\"vertex-openai\":\"vertex-ai\",\"databricks\":\"databricks\",\"baseten\":\"baseten\",\"groq\":\"groq\",\"cerebras\":\"cerebras\",\"deepinfra\":\"deepinfra\",\"sambanova\":\"sambanova\",\"sambanova-cloud\":\"sambanova\",\"nebius\":\"nebius\",\"novita\":\"novita\",\"novita-ai\":\"novita\",\"hyperbolic\":\"hyperbolic\",\"siliconflow\":\"siliconflow\",\"friendli\":\"friendli\",\"friendli-ai\":\"friendli\",\"cloudflare-workers-ai\":\"cloudflare-workers-ai\",\"workers-ai\":\"cloudflare-workers-ai\",\"featherless\":\"featherless\",\"featherless-ai\":\"featherless\",\"nscale\":\"nscale\",\"ovhcloud\":\"ovhcloud\",\"ovh\":\"ovhcloud\",\"scaleway\":\"scaleway\",\"nvidia-nim\":\"nvidia-nim\",\"nim\":\"nvidia-nim\",\"runpod-vllm\":\"runpod-vllm\",\"runpod\":\"runpod-vllm\",\"sagemaker-vllm\":\"sagemaker-vllm\",\"sagemaker\":\"sagemaker-vllm\",\"vllm\":\"vllm\",\"ollama\":\"ollama\",\"lm-studio\":\"lm-studio\",\"lmstudio\":\"lm-studio\",\"llama-cpp\":\"llama-cpp\",\"llama.cpp\":\"llama-cpp\",\"localai\":\"localai\",\"local-ai\":\"localai\",\"baseten-engine\":\"baseten-engine\",\"truss\":\"baseten-engine\",\"typesafe\":\"typesafe\",\"openai-decisions\":\"openai-decisions\",\"google-gemini-decisions\":\"google-gemini-decisions\",\"amazon-bedrock-responses\":\"amazon-bedrock-responses\",\"bedrock-responses\":\"amazon-bedrock-responses\",\"grok-chat\":\"grok-chat\",\"xai-chat\":\"grok-chat\",\"grok-responses\":\"grok-responses\",\"xai-responses\":\"grok-responses\"}\n")
-    provider_id = _core_get(aliases, normalized, "")
-    return provider_id
+def _openai_map_stream_error(error: Any) -> AxAIServiceError:
+    _core_coverage_mark("_openai_map_stream_error")
+    body = {}
+    body["error"] = error
+    message = _core_get(error, "message", None)
+    is_string = _core_type_is(error, "string")
+    if is_string:
+        message = error
+    else:
+        pass
+    is_text = _core_type_is(message, "string")
+    nonempty = _core_truthy(message)
+    usable = _core_and(is_text, nonempty)
+    use_json = _core_not(usable)
+    if use_json:
+        message = _core_json_stringify(error)
+    else:
+        pass
+    code = _core_get(error, "code", None)
+    type = _core_get(error, "type", None)
+    label = code
+    code_is_label = _openai_stream_error_label(code)
+    if code_is_label:
+        pass
+    else:
+        label = type
+    has_label = _openai_stream_error_label(label)
+    if has_label:
+        message = _core_string_format("{}: {}", label, message)
+    else:
+        pass
+    status = _openai_stream_error_status(error)
+    unknown = _core_is_none(status)
+    if unknown:
+        response_error = _core_ai_error_response(message, body)
+        return response_error
+    else:
+        pass
+    has_code = _core_is_not_none(code)
+    if has_code:
+        code = _core_string_str(code)
+    else:
+        pass
+    unauthorized = _core_eq(status, 401)
+    forbidden = _core_eq(status, 403)
+    auth = _core_or(unauthorized, forbidden)
+    if auth:
+        auth_error = _core_ai_error_auth("Authentication failed", status, code, body, None)
+        return auth_error
+    else:
+        pass
+    message = _core_string_format("HTTP {} - {}", status, message)
+    bad_request = _core_eq(status, 400)
+    if bad_request:
+        token_limit = _openai_stream_error_is_token_limit(error, body)
+        if token_limit:
+            limit_error = _core_ai_error_token_limit(message, status, code, body)
+            return limit_error
+        else:
+            pass
+    else:
+        pass
+    retryable = is_retryable_status(status)
+    status_error = _core_ai_error_status(message, status, code, body, None, retryable)
+    return status_error
 
 
 def _fold_chat_stream_chunk_impl(target: Any, chunk: Any) -> None:
@@ -9643,10 +9660,328 @@ def _fold_chat_stream_chunk_impl(target: Any, chunk: Any) -> None:
     return None
 
 
+def openai_normalize_stream_delta(raw: Any, state: Any, ai_name: str = "openai", model: str = None) -> AxChatResponse:
+    _core_coverage_mark("openai_normalize_stream_delta")
+    response = _openai_normalize_stream_delta_impl(raw, state, ai_name, model, "none", "none")
+    return response
+
+
+def _openai_normalize_stream_delta_impl(raw: Any, state: Any, ai_name: str, model: str, reasoning_content_mode: str, reasoning_details_mode: str) -> AxChatResponse:
+    _core_coverage_mark("_openai_normalize_stream_delta_impl")
+    raw_is_object = _core_type_is(raw, "object")
+    raw_not_object = _core_not(raw_is_object)
+    if raw_not_object:
+        error = _core_ai_error_stream("provider stream event must be a JSON object", raw, True)
+        raise error
+    else:
+        pass
+    provider_error = _core_get(raw, "error", None)
+    has_provider_error = _core_truthy(provider_error)
+    if has_provider_error:
+        _openai_warn_stream_error(provider_error)
+        error = _openai_map_stream_error(provider_error)
+        raise error
+    else:
+        pass
+    index_ids = _core_get(state, "index_ids", None)
+    missing_index_ids = _core_is_none(index_ids)
+    if missing_index_ids:
+        new_index_ids = {}
+        state["index_ids"] = new_index_ids
+        index_ids = new_index_ids
+    else:
+        pass
+    raw_remote_id = _core_get(raw, "id", None)
+    has_raw_remote_id = _core_truthy(raw_remote_id)
+    if has_raw_remote_id:
+        state["remote_id"] = raw_remote_id
+    else:
+        pass
+    remote_id = _core_get(state, "remote_id", raw_remote_id)
+    results = []
+    empty_choices = []
+    choices = _core_get(raw, "choices", empty_choices)
+    for choice in choices:
+        result = _openai_stream_choice_impl(choice, index_ids, reasoning_content_mode, reasoning_details_mode)
+        results.append(result)
+    raw_model = _core_get(raw, "model", None)
+    used_model = _core_coalesce(raw_model, model)
+    raw_usage = _core_get(raw, "usage", None)
+    usage = _openai_usage_with_service_tier(raw, raw_usage)
+    model_usage = _ai_model_usage_impl(ai_name, used_model, usage)
+    out = {}
+    out["results"] = results
+    out["remote_id"] = remote_id
+    out["model_usage"] = model_usage
+    return out
+
+
+def _openai_stream_choice_impl(choice: Any, index_ids: Any, reasoning_content_mode: str, reasoning_details_mode: str) -> Any:
+    _core_coverage_mark("_openai_stream_choice_impl")
+    empty_delta = {}
+    delta = _core_get(choice, "delta", empty_delta)
+    calls = []
+    empty_tool_calls = []
+    tool_calls = _core_get(delta, "tool_calls", empty_tool_calls)
+    for call in tool_calls:
+        call_index = _core_get(call, "index", 0)
+        call_id = _core_get(call, "id", None)
+        has_call_id = _core_truthy(call_id)
+        if has_call_id:
+            index_ids[call_index] = call_id
+        else:
+            pass
+        stable_id = _core_get(index_ids, call_index, None)
+        has_stable_id = _core_truthy(stable_id)
+        if has_stable_id:
+            fn = _core_get(call, "function", None)
+            name = _core_get(fn, "name", None)
+            arguments = _core_get(fn, "arguments", None)
+            function = {}
+            function["name"] = name
+            function["params"] = arguments
+            normalized = {}
+            normalized["id"] = stable_id
+            normalized["type"] = "function"
+            normalized["function"] = function
+            calls.append(normalized)
+        else:
+            pass
+    index = _core_get(choice, "index", 0)
+    id = _core_string_str(index)
+    content_raw = _core_get(delta, "content", None)
+    content = _openai_read_chat_content_impl(content_raw)
+    reasoning_content = _core_get(delta, reasoning_content_mode, None)
+    has_reasoning_content = _core_truthy(reasoning_content)
+    is_no_reasoning = _core_eq(reasoning_content_mode, "none")
+    has_reasoning_mode = _core_not(is_no_reasoning)
+    include_reasoning_content = _core_and(has_reasoning_mode, has_reasoning_content)
+    finish_reason_raw = _core_get(choice, "finish_reason", None)
+    finish_reason = _openai_finish_reason_impl(finish_reason_raw)
+    out = {}
+    out["index"] = index
+    out["id"] = id
+    out["content"] = content
+    is_mistral = _core_eq(reasoning_content_mode, "mistral")
+    if is_mistral:
+        _mistral_apply_reasoning_chunks_impl(out, content_raw)
+    else:
+        pass
+    if include_reasoning_content:
+        out["thought"] = reasoning_content
+        thought_blocks = []
+        thought_block = {}
+        thought_block["data"] = reasoning_content
+        thought_block["encrypted"] = False
+        thought_blocks.append(thought_block)
+        out["thought_blocks"] = thought_blocks
+    else:
+        pass
+    is_no_details = _core_eq(reasoning_details_mode, "none")
+    has_details_mode = _core_not(is_no_details)
+    reasoning_details = _core_get(delta, reasoning_details_mode, None)
+    has_reasoning_details = _core_truthy(reasoning_details)
+    include_reasoning_details = _core_and(has_details_mode, has_reasoning_details)
+    if include_reasoning_details:
+        detail_blocks = []
+        for detail in reasoning_details:
+            detail_block = {}
+            data = _core_json_stringify(detail)
+            detail_block["data"] = data
+            type = _core_get(detail, "type", "")
+            encrypted = _core_contains(type, "encrypted")
+            detail_block["encrypted"] = encrypted
+            detail_id = _core_get(detail, "id", None)
+            has_detail_id = _core_truthy(detail_id)
+            if has_detail_id:
+                detail_block["signature"] = detail_id
+            else:
+                pass
+            detail_blocks.append(detail_block)
+        out["thought_blocks"] = detail_blocks
+    else:
+        pass
+    out["function_calls"] = calls
+    out["finish_reason"] = finish_reason
+    return out
+
+
+def ai_custom_labels(service_options: Any, call_options: Any, sanitize: bool) -> Any:
+    _core_coverage_mark("ai_custom_labels")
+    empty = {}
+    labels = {}
+    sources = []
+    sources.append(service_options)
+    sources.append(call_options)
+    for source in sources:
+        source_map = _core_type_is(source, "object")
+        if source_map:
+            snake = _core_get(source, "custom_labels", empty)
+            camel = _core_get(source, "customLabels", snake)
+            camel_map = _core_type_is(camel, "object")
+            if camel_map:
+                labels = _core_map_merge(labels, camel)
+            else:
+                pass
+        else:
+            pass
+    if sanitize:
+        pass
+    else:
+        return labels
+    sanitized = {}
+    keys = _core_map_keys(labels)
+    for key in keys:
+        value = _core_get(labels, key, None)
+        missing = _core_is_none(value)
+        if missing:
+            pass
+        else:
+            text = _core_string_str(value)
+            length = _core_len(text)
+            over_limit = _core_gt(length, 100)
+            if over_limit:
+                text = _core_string_slice(text, 0, 100)
+            else:
+                pass
+            sanitized[key] = text
+    return sanitized
+
+
+def ai_redact_headers(headers: Any) -> Any:
+    _core_coverage_mark("ai_redact_headers")
+    sensitive = []
+    sensitive.append("authorization")
+    sensitive.append("proxy-authorization")
+    sensitive.append("x-api-key")
+    sensitive.append("api-key")
+    sensitive.append("apikey")
+    sensitive.append("x-goog-api-key")
+    sensitive.append("x-amz-security-token")
+    sensitive.append("cookie")
+    sensitive.append("set-cookie")
+    redacted = {}
+    headers_map = _core_type_is(headers, "object")
+    if headers_map:
+        pass
+    else:
+        return redacted
+    keys = _core_map_keys(headers)
+    for key in keys:
+        value = _core_get(headers, key, None)
+        lower = _core_string_lower(key)
+        masked = _core_contains(sensitive, lower)
+        if masked:
+            redacted[key] = "***"
+        else:
+            redacted[key] = value
+    return redacted
+
+
+def openai_normalize_error(status: int, body: Any, request: Any = None, options: Any = None) -> AxAIServiceError:
+    _core_coverage_mark("openai_normalize_error")
+    error_request = _ai_error_request(request, options)
+    message = body
+    code = _core_none()
+    body_is_object = _core_type_is(body, "object")
+    if body_is_object:
+        error_body = _core_get(body, "error", body)
+        error_is_object = _core_type_is(error_body, "object")
+        if error_is_object:
+            body_text = _core_string_str(body)
+            message_value = _core_get(error_body, "message", body_text)
+            code_value = _core_get(error_body, "code", None)
+            message = message_value
+            code = code_value
+        else:
+            message_value = _core_string_str(error_body)
+            message = message_value
+    else:
+        pass
+    is_401 = _core_eq(status, 401)
+    is_403 = _core_eq(status, 403)
+    is_auth = _core_or(is_401, is_403)
+    if is_auth:
+        error = _core_ai_error_auth(message, status, code, body, error_request)
+        return error
+    else:
+        pass
+    is_408 = _core_eq(status, 408)
+    is_504 = _core_eq(status, 504)
+    is_timeout = _core_or(is_408, is_504)
+    if is_timeout:
+        error = _core_ai_error_timeout(message, status, code, body, error_request, True)
+        return error
+    else:
+        pass
+    is_429 = _core_eq(status, 429)
+    is_500 = _core_eq(status, 500)
+    is_502 = _core_eq(status, 502)
+    is_503 = _core_eq(status, 503)
+    is_529 = _core_eq(status, 529)
+    retry_left = _core_or(is_429, is_500)
+    retry_right = _core_or(is_502, is_503)
+    retry_some = _core_or(retry_left, retry_right)
+    retry_more = _core_or(retry_some, is_504)
+    retryable = _core_or(retry_more, is_529)
+    error = _core_ai_error_status(message, status, code, body, error_request, retryable)
+    return error
+
+
+def ai_http_status_text(status: int) -> str:
+    _core_coverage_mark("ai_http_status_text")
+    texts = {}
+    texts["200"] = "OK"
+    texts["201"] = "Created"
+    texts["202"] = "Accepted"
+    texts["204"] = "No Content"
+    texts["400"] = "Bad Request"
+    texts["401"] = "Unauthorized"
+    texts["403"] = "Forbidden"
+    texts["404"] = "Not Found"
+    texts["408"] = "Request Timeout"
+    texts["409"] = "Conflict"
+    texts["413"] = "Payload Too Large"
+    texts["422"] = "Unprocessable Entity"
+    texts["429"] = "Too Many Requests"
+    texts["500"] = "Internal Server Error"
+    texts["502"] = "Bad Gateway"
+    texts["503"] = "Service Unavailable"
+    texts["504"] = "Gateway Timeout"
+    key = _core_string_format("{}", status)
+    text = _core_get(texts, key, "")
+    return text
+
+
+def ai_verbose_request_log(url: str, method: str, headers: Any, body: Any) -> str:
+    _core_coverage_mark("ai_verbose_request_log")
+    redacted = ai_redact_headers(headers)
+    headers_text = _core_json_pretty(redacted)
+    body_text = _core_json_pretty(body)
+    text = _core_string_format("\n--- [AxAI API Request] ---\n URL: {}\n Method: {}\n Headers: {} \nBody: {} \n------------------------\n", url, method, headers_text, body_text)
+    return text
+
+
+def provider_normalize_profile(profile: str) -> str:
+    _core_coverage_mark("provider_normalize_profile")
+    normalized = _core_string_lower(profile)
+    aliases = _core_json_parse("{\"openai\":\"openai\",\"openai-compatible\":\"openai-compatible\",\"openai_compatible\":\"openai-compatible\",\"compatible\":\"openai-compatible\",\"openai-responses\":\"openai-responses\",\"openai_responses\":\"openai-responses\",\"responses\":\"openai-responses\",\"anthropic\":\"anthropic\",\"claude\":\"anthropic\",\"google-gemini\":\"google-gemini\",\"google_gemini\":\"google-gemini\",\"gemini\":\"google-gemini\",\"webllm\":\"webllm\",\"azure-openai\":\"azure-openai\",\"azure_openai\":\"azure-openai\",\"azure\":\"azure-openai\",\"deepseek\":\"deepseek\",\"deepseek-responses\":\"deepseek-responses\",\"deepseek_responses\":\"deepseek-responses\",\"meta\":\"meta\",\"meta-responses\":\"meta\",\"meta_responses\":\"meta\",\"meta-chat\":\"meta-chat\",\"meta_chat\":\"meta-chat\",\"meta-messages\":\"meta-messages\",\"meta_messages\":\"meta-messages\",\"mistral\":\"mistral\",\"cohere\":\"cohere\",\"grok\":\"grok\",\"xai\":\"grok\",\"x-grok\":\"grok\",\"x_grok\":\"grok\",\"reka\":\"reka\",\"together\":\"together\",\"together-ai\":\"together\",\"together_ai\":\"together\",\"openrouter\":\"openrouter\",\"orcarouter\":\"orcarouter\",\"fireworks\":\"fireworks\",\"fireworks-ai\":\"fireworks\",\"huggingface-router\":\"huggingface-router\",\"huggingface\":\"huggingface-router\",\"hf-router\":\"huggingface-router\",\"amazon-bedrock\":\"amazon-bedrock\",\"bedrock\":\"amazon-bedrock\",\"azure-foundry\":\"azure-foundry\",\"azure-ai-foundry\":\"azure-foundry\",\"microsoft-foundry\":\"azure-foundry\",\"vertex-ai\":\"vertex-ai\",\"vertex-openai\":\"vertex-ai\",\"databricks\":\"databricks\",\"baseten\":\"baseten\",\"groq\":\"groq\",\"cerebras\":\"cerebras\",\"deepinfra\":\"deepinfra\",\"sambanova\":\"sambanova\",\"sambanova-cloud\":\"sambanova\",\"nebius\":\"nebius\",\"novita\":\"novita\",\"novita-ai\":\"novita\",\"hyperbolic\":\"hyperbolic\",\"siliconflow\":\"siliconflow\",\"friendli\":\"friendli\",\"friendli-ai\":\"friendli\",\"cloudflare-workers-ai\":\"cloudflare-workers-ai\",\"workers-ai\":\"cloudflare-workers-ai\",\"featherless\":\"featherless\",\"featherless-ai\":\"featherless\",\"nscale\":\"nscale\",\"ovhcloud\":\"ovhcloud\",\"ovh\":\"ovhcloud\",\"scaleway\":\"scaleway\",\"nvidia-nim\":\"nvidia-nim\",\"nim\":\"nvidia-nim\",\"runpod-vllm\":\"runpod-vllm\",\"runpod\":\"runpod-vllm\",\"sagemaker-vllm\":\"sagemaker-vllm\",\"sagemaker\":\"sagemaker-vllm\",\"vllm\":\"vllm\",\"ollama\":\"ollama\",\"lm-studio\":\"lm-studio\",\"lmstudio\":\"lm-studio\",\"llama-cpp\":\"llama-cpp\",\"llama.cpp\":\"llama-cpp\",\"localai\":\"localai\",\"local-ai\":\"localai\",\"baseten-engine\":\"baseten-engine\",\"truss\":\"baseten-engine\",\"typesafe\":\"typesafe\",\"openai-decisions\":\"openai-decisions\",\"google-gemini-decisions\":\"google-gemini-decisions\",\"amazon-bedrock-responses\":\"amazon-bedrock-responses\",\"bedrock-responses\":\"amazon-bedrock-responses\",\"grok-chat\":\"grok-chat\",\"xai-chat\":\"grok-chat\",\"grok-responses\":\"grok-responses\",\"xai-responses\":\"grok-responses\"}\n")
+    provider_id = _core_get(aliases, normalized, "")
+    return provider_id
+
+
 def provider_profile_registry() -> Any:
     _core_coverage_mark("provider_profile_registry")
     registry = _core_json_parse("{\"registryVersion\":\"provider-profiles-v3\",\"supportedProfileIds\":[\"openai\",\"openai-compatible\",\"openai-responses\",\"anthropic\",\"google-gemini\",\"webllm\",\"azure-openai\",\"deepseek\",\"deepseek-responses\",\"meta\",\"meta-chat\",\"meta-messages\",\"mistral\",\"cohere\",\"grok\",\"reka\",\"together\",\"openrouter\",\"orcarouter\",\"fireworks\",\"huggingface-router\",\"amazon-bedrock\",\"azure-foundry\",\"vertex-ai\",\"databricks\",\"baseten\",\"groq\",\"cerebras\",\"deepinfra\",\"sambanova\",\"nebius\",\"novita\",\"hyperbolic\",\"siliconflow\",\"friendli\",\"cloudflare-workers-ai\",\"featherless\",\"nscale\",\"ovhcloud\",\"scaleway\",\"nvidia-nim\",\"runpod-vllm\",\"sagemaker-vllm\",\"vllm\",\"ollama\",\"lm-studio\",\"llama-cpp\",\"localai\",\"baseten-engine\",\"typesafe\",\"openai-decisions\",\"google-gemini-decisions\",\"amazon-bedrock-responses\",\"grok-chat\",\"grok-responses\"],\"profiles\":{\"openai\":{\"id\":\"openai\",\"aliases\":[\"openai\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"openai-compatible\":{\"id\":\"openai-compatible\",\"aliases\":[\"openai-compatible\",\"openai_compatible\",\"compatible\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"openai-responses\":{\"id\":\"openai-responses\",\"aliases\":[\"openai-responses\",\"openai_responses\",\"responses\"],\"transport\":\"openai-responses\",\"generatedClient\":\"OpenAIResponsesClient\",\"catalogStatus\":\"descriptor-covered\"},\"anthropic\":{\"id\":\"anthropic\",\"aliases\":[\"anthropic\",\"claude\"],\"transport\":\"anthropic-messages\",\"generatedClient\":\"AnthropicClient\",\"catalogStatus\":\"descriptor-covered\"},\"google-gemini\":{\"id\":\"google-gemini\",\"aliases\":[\"google-gemini\",\"google_gemini\",\"gemini\"],\"transport\":\"gemini-generate-content\",\"generatedClient\":\"GoogleGeminiClient\",\"catalogStatus\":\"descriptor-covered\"},\"webllm\":{\"id\":\"webllm\",\"aliases\":[\"webllm\"],\"transport\":\"webllm\",\"generatedClient\":null,\"catalogStatus\":\"typescript-only\"},\"azure-openai\":{\"id\":\"azure-openai\",\"aliases\":[\"azure-openai\",\"azure_openai\",\"azure\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"deepseek\":{\"id\":\"deepseek\",\"aliases\":[\"deepseek\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"deepseek-responses\":{\"id\":\"deepseek-responses\",\"aliases\":[\"deepseek-responses\",\"deepseek_responses\"],\"transport\":\"openai-responses\",\"generatedClient\":\"OpenAIResponsesClient\",\"catalogStatus\":\"descriptor-covered\"},\"meta\":{\"id\":\"meta\",\"aliases\":[\"meta\",\"meta-responses\",\"meta_responses\"],\"transport\":\"openai-responses\",\"generatedClient\":\"OpenAIResponsesClient\",\"catalogStatus\":\"descriptor-covered\"},\"meta-chat\":{\"id\":\"meta-chat\",\"aliases\":[\"meta-chat\",\"meta_chat\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"meta-messages\":{\"id\":\"meta-messages\",\"aliases\":[\"meta-messages\",\"meta_messages\"],\"transport\":\"anthropic-messages\",\"generatedClient\":\"AnthropicClient\",\"catalogStatus\":\"descriptor-covered\"},\"mistral\":{\"id\":\"mistral\",\"aliases\":[\"mistral\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"cohere\":{\"id\":\"cohere\",\"aliases\":[\"cohere\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"grok\":{\"id\":\"grok\",\"aliases\":[\"grok\",\"xai\",\"x-grok\",\"x_grok\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"reka\":{\"id\":\"reka\",\"aliases\":[\"reka\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"together\":{\"id\":\"together\",\"aliases\":[\"together\",\"together-ai\",\"together_ai\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"openrouter\":{\"id\":\"openrouter\",\"aliases\":[\"openrouter\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"orcarouter\":{\"id\":\"orcarouter\",\"aliases\":[\"orcarouter\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"fireworks\":{\"id\":\"fireworks\",\"aliases\":[\"fireworks\",\"fireworks-ai\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"huggingface-router\":{\"id\":\"huggingface-router\",\"aliases\":[\"huggingface-router\",\"huggingface\",\"hf-router\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"amazon-bedrock\":{\"id\":\"amazon-bedrock\",\"aliases\":[\"amazon-bedrock\",\"bedrock\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"azure-foundry\":{\"id\":\"azure-foundry\",\"aliases\":[\"azure-foundry\",\"azure-ai-foundry\",\"microsoft-foundry\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"vertex-ai\":{\"id\":\"vertex-ai\",\"aliases\":[\"vertex-ai\",\"vertex-openai\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"databricks\":{\"id\":\"databricks\",\"aliases\":[\"databricks\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"baseten\":{\"id\":\"baseten\",\"aliases\":[\"baseten\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"groq\":{\"id\":\"groq\",\"aliases\":[\"groq\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"cerebras\":{\"id\":\"cerebras\",\"aliases\":[\"cerebras\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"deepinfra\":{\"id\":\"deepinfra\",\"aliases\":[\"deepinfra\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"sambanova\":{\"id\":\"sambanova\",\"aliases\":[\"sambanova\",\"sambanova-cloud\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"nebius\":{\"id\":\"nebius\",\"aliases\":[\"nebius\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"novita\":{\"id\":\"novita\",\"aliases\":[\"novita\",\"novita-ai\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"hyperbolic\":{\"id\":\"hyperbolic\",\"aliases\":[\"hyperbolic\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"siliconflow\":{\"id\":\"siliconflow\",\"aliases\":[\"siliconflow\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"friendli\":{\"id\":\"friendli\",\"aliases\":[\"friendli\",\"friendli-ai\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"cloudflare-workers-ai\":{\"id\":\"cloudflare-workers-ai\",\"aliases\":[\"cloudflare-workers-ai\",\"workers-ai\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"featherless\":{\"id\":\"featherless\",\"aliases\":[\"featherless\",\"featherless-ai\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"nscale\":{\"id\":\"nscale\",\"aliases\":[\"nscale\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"ovhcloud\":{\"id\":\"ovhcloud\",\"aliases\":[\"ovhcloud\",\"ovh\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"scaleway\":{\"id\":\"scaleway\",\"aliases\":[\"scaleway\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"nvidia-nim\":{\"id\":\"nvidia-nim\",\"aliases\":[\"nvidia-nim\",\"nim\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"runpod-vllm\":{\"id\":\"runpod-vllm\",\"aliases\":[\"runpod-vllm\",\"runpod\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"sagemaker-vllm\":{\"id\":\"sagemaker-vllm\",\"aliases\":[\"sagemaker-vllm\",\"sagemaker\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"vllm\":{\"id\":\"vllm\",\"aliases\":[\"vllm\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"ollama\":{\"id\":\"ollama\",\"aliases\":[\"ollama\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"lm-studio\":{\"id\":\"lm-studio\",\"aliases\":[\"lm-studio\",\"lmstudio\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"llama-cpp\":{\"id\":\"llama-cpp\",\"aliases\":[\"llama-cpp\",\"llama.cpp\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"localai\":{\"id\":\"localai\",\"aliases\":[\"localai\",\"local-ai\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"baseten-engine\":{\"id\":\"baseten-engine\",\"aliases\":[\"baseten-engine\",\"truss\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"typesafe\":{\"id\":\"typesafe\",\"aliases\":[\"typesafe\"],\"transport\":\"typesafe-system-one\",\"generatedClient\":\"AxAITypesafeClient\",\"catalogStatus\":\"descriptor-covered\"},\"openai-decisions\":{\"id\":\"openai-decisions\",\"aliases\":[\"openai-decisions\"],\"transport\":\"openai-decisions\",\"generatedClient\":\"AxAIOpenAIDecisionsClient\",\"catalogStatus\":\"descriptor-covered\"},\"google-gemini-decisions\":{\"id\":\"google-gemini-decisions\",\"aliases\":[\"google-gemini-decisions\"],\"transport\":\"google-gemini-decisions\",\"generatedClient\":\"AxAIGoogleGeminiDecisionsClient\",\"catalogStatus\":\"descriptor-covered\"},\"amazon-bedrock-responses\":{\"id\":\"amazon-bedrock-responses\",\"aliases\":[\"amazon-bedrock-responses\",\"bedrock-responses\"],\"transport\":\"openai-responses\",\"generatedClient\":\"OpenAIResponsesClient\",\"catalogStatus\":\"descriptor-covered\"},\"grok-chat\":{\"id\":\"grok-chat\",\"aliases\":[\"grok-chat\",\"xai-chat\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"grok-responses\":{\"id\":\"grok-responses\",\"aliases\":[\"grok-responses\",\"xai-responses\"],\"transport\":\"openai-responses\",\"generatedClient\":\"OpenAIResponsesClient\",\"catalogStatus\":\"descriptor-covered\"}},\"deferredCatalogProviderIds\":[]}\n")
     return registry
+
+
+def ai_verbose_response_log(status: int, body: Any) -> str:
+    _core_coverage_mark("ai_verbose_response_log")
+    status_text = ai_http_status_text(status)
+    body_text = _core_json_pretty(body)
+    text = _core_string_format("\n--- [AxAI API Response] ---\n Status: {} {}\n Body: {} \n-------------------------\n", status, status_text, body_text)
+    return text
 
 
 def provider_resolve_profile(profile: str) -> Any:
@@ -9662,10 +9997,203 @@ def provider_resolve_profile(profile: str) -> Any:
     return resolved
 
 
+def ai_verbose_stream_log(status: int) -> str:
+    _core_coverage_mark("ai_verbose_stream_log")
+    status_text = ai_http_status_text(status)
+    text = _core_string_format("\n--- [AxAI API Streaming Response Started] ---\n Status: {} {}\n \n-------------------------------------------\n", status, status_text)
+    return text
+
+
 def provider_model_catalog_summary() -> Any:
     _core_coverage_mark("provider_model_catalog_summary")
     summary = _core_json_parse("{\"catalogVersion\":\"provider-model-catalog-audit-v1\",\"deferredProviderIds\":[],\"descriptorCoveredProviderIds\":[\"openai\",\"openai-compatible\",\"openai-responses\",\"anthropic\",\"google-gemini\",\"azure-openai\",\"deepseek\",\"deepseek-responses\",\"meta\",\"meta-chat\",\"meta-messages\",\"mistral\",\"cohere\",\"grok\",\"reka\",\"together\",\"openrouter\",\"orcarouter\",\"fireworks\",\"huggingface-router\",\"amazon-bedrock\",\"azure-foundry\",\"vertex-ai\",\"databricks\",\"baseten\",\"groq\",\"cerebras\",\"deepinfra\",\"sambanova\",\"nebius\",\"novita\",\"hyperbolic\",\"siliconflow\",\"friendli\",\"cloudflare-workers-ai\",\"featherless\",\"nscale\",\"ovhcloud\",\"scaleway\",\"nvidia-nim\",\"runpod-vllm\",\"sagemaker-vllm\",\"vllm\",\"ollama\",\"lm-studio\",\"llama-cpp\",\"localai\",\"baseten-engine\",\"typesafe\",\"openai-decisions\",\"google-gemini-decisions\",\"amazon-bedrock-responses\",\"grok-chat\",\"grok-responses\"],\"filterOptions\":[\"all\",\"text\",\"embeddings\",\"code\",\"audio\",\"image\"],\"nextMilestone\":\"Generated catalog provider clients match the active catalog\",\"providerCount\":55,\"providerNames\":[\"cohere\",\"google-gemini\",\"webllm\",\"openai\",\"google-gemini-decisions\",\"openai-decisions\",\"reka\",\"mistral\",\"baseten\",\"meta\",\"meta-chat\",\"meta-messages\",\"openai-responses\",\"anthropic\",\"grok\",\"grok-chat\",\"deepseek\",\"deepseek-responses\",\"grok-responses\",\"amazon-bedrock\",\"amazon-bedrock-responses\",\"openai-compatible\",\"azure-openai\",\"together\",\"openrouter\",\"orcarouter\",\"fireworks\",\"huggingface-router\",\"azure-foundry\",\"vertex-ai\",\"databricks\",\"groq\",\"cerebras\",\"deepinfra\",\"sambanova\",\"nebius\",\"novita\",\"hyperbolic\",\"siliconflow\",\"friendli\",\"cloudflare-workers-ai\",\"featherless\",\"nscale\",\"ovhcloud\",\"scaleway\",\"nvidia-nim\",\"runpod-vllm\",\"sagemaker-vllm\",\"vllm\",\"ollama\",\"lm-studio\",\"llama-cpp\",\"localai\",\"baseten-engine\",\"typesafe\"],\"semantics\":{\"codeMatchesTextFilter\":true,\"dynamicProvidersMayHaveEmptyModels\":true,\"metadataClonedPerCall\":true,\"modelSort\":\"price-then-name\",\"providerSort\":\"cheapest-model-then-display-name\"},\"source\":\"src/ax/ai/catalog.ts\"}")
     return summary
+
+
+def _chat_result_function_call_problems(result: Any, result_index: number) -> Any:
+    _core_coverage_mark("_chat_result_function_call_problems")
+    empty = []
+    calls = _core_get(result, "function_calls", empty)
+    calls_is_list = _core_type_is(calls, "list")
+    if calls_is_list:
+        pass
+    else:
+        calls = empty
+    first = _core_none()
+    unnamed = _core_none()
+    call_problem = _core_none()
+    call_index = 0
+    for call in calls:
+        problem = ""
+        kind = ""
+        is_map = _core_type_is(call, "object")
+        if is_map:
+            has_function = _core_map_contains(call, "function")
+            has_type = _core_map_contains(call, "type")
+            nested = _core_or(has_function, has_type)
+            has_id = _core_map_contains(call, "id")
+            id = _core_get(call, "id", None)
+            id_ok = False
+            id_is_text = _core_type_is(id, "string")
+            if id_is_text:
+                id_trimmed = str(id).strip("\t\n\x0b\x0c\r \xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff")
+                id_ok = _core_ne(id_trimmed, "")
+            else:
+                pass
+            id_bad = _core_not(id_ok)
+            if id_bad:
+                id_received = "undefined"
+                if has_id:
+                    id_received = _core_json_pretty(id)
+                else:
+                    pass
+                problem = _core_string_format("Function call at index {} in result {} must have a non-empty string id, received: {}", call_index, result_index, id_received)
+                kind = "call"
+            else:
+                pass
+            fn = _core_get(call, "function", None)
+            fn_is_map = _core_type_is(fn, "object")
+            check_nested = _core_eq(problem, "")
+            check_nested = _core_and(check_nested, nested)
+            if check_nested:
+                type = _core_get(call, "type", None)
+                type_ok = _core_eq(type, "function")
+                type_bad = _core_not(type_ok)
+                if type_bad:
+                    type_received = "undefined"
+                    if has_type:
+                        type_received = _core_json_pretty(type)
+                    else:
+                        pass
+                    problem = _core_string_format("Function call at index {} in result {} must have type 'function', received: {}", call_index, result_index, type_received)
+                    kind = "call"
+                else:
+                    fn_falsy = _core_is_none(fn)
+                    fn_false = _core_eq(fn, False)
+                    fn_zero = _core_eq(fn, 0)
+                    fn_empty = _core_eq(fn, "")
+                    fn_falsy = _core_or(fn_falsy, fn_false)
+                    fn_falsy = _core_or(fn_falsy, fn_zero)
+                    fn_falsy = _core_or(fn_falsy, fn_empty)
+                    if fn_falsy:
+                        fn_received = "undefined"
+                        if has_function:
+                            fn_received = _core_json_pretty(fn)
+                        else:
+                            pass
+                        problem = _core_string_format("Function call at index {} in result {} must have a function object, received: {}", call_index, result_index, fn_received)
+                        kind = "unnamed"
+                    else:
+                        pass
+            else:
+                pass
+            check_name = _core_eq(problem, "")
+            if check_name:
+                has_name = False
+                name = _core_none()
+                if nested:
+                    if fn_is_map:
+                        has_name = _core_map_contains(fn, "name")
+                        name = _core_get(fn, "name", None)
+                    else:
+                        pass
+                else:
+                    has_name = _core_map_contains(call, "name")
+                    name = _core_get(call, "name", None)
+                named = False
+                name_is_text = _core_type_is(name, "string")
+                if name_is_text:
+                    name_trimmed = str(name).strip("\t\n\x0b\x0c\r \xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff")
+                    named = _core_ne(name_trimmed, "")
+                else:
+                    pass
+                unnamed_call = _core_not(named)
+                if unnamed_call:
+                    name_received = "undefined"
+                    if has_name:
+                        name_received = _core_json_pretty(name)
+                    else:
+                        pass
+                    problem = _core_string_format("Function call at index {} in result {} must have a non-empty function name, received: {}", call_index, result_index, name_received)
+                    kind = "unnamed"
+                else:
+                    pass
+            else:
+                pass
+            check_params = _core_eq(problem, "")
+            if check_params:
+                has_params = False
+                params = _core_none()
+                if nested:
+                    if fn_is_map:
+                        has_params = _core_map_contains(fn, "params")
+                        params = _core_get(fn, "params", None)
+                    else:
+                        pass
+                else:
+                    has_params = _core_map_contains(call, "params")
+                    params = _core_get(call, "params", None)
+                params_number = _core_type_is(params, "number")
+                params_bool = _core_type_is(params, "boolean")
+                params_bad = _core_or(params_number, params_bool)
+                params_bad = _core_and(params_bad, has_params)
+                if params_bad:
+                    params_received = _core_json_pretty(params)
+                    problem = _core_string_format("Function call params at index {} in result {} must be a string or object, received: {}", call_index, result_index, params_received)
+                    kind = "call"
+                else:
+                    pass
+            else:
+                pass
+        else:
+            call_null = _core_is_none(call)
+            call_false = _core_eq(call, False)
+            call_zero = _core_eq(call, 0)
+            call_empty = _core_eq(call, "")
+            call_falsy = _core_or(call_null, call_false)
+            call_falsy = _core_or(call_falsy, call_zero)
+            call_falsy = _core_or(call_falsy, call_empty)
+            if call_falsy:
+                call_received = _core_json_pretty(call)
+                problem = _core_string_format("Function call at index {} in result {} cannot be null or undefined, received: {}", call_index, result_index, call_received)
+            else:
+                problem = _core_string_format("Function call at index {} in result {} must have a non-empty string id, received: undefined", call_index, result_index)
+            kind = "unnamed"
+        failed = _core_ne(problem, "")
+        if failed:
+            first_unset = _core_is_none(first)
+            if first_unset:
+                first = problem
+            else:
+                pass
+            is_unnamed = _core_eq(kind, "unnamed")
+            if is_unnamed:
+                unnamed_unset = _core_is_none(unnamed)
+                if unnamed_unset:
+                    unnamed = problem
+                else:
+                    pass
+            else:
+                call_unset = _core_is_none(call_problem)
+                if call_unset:
+                    call_problem = problem
+                else:
+                    pass
+        else:
+            pass
+        next_call_index = _core_add(call_index, 1)
+        call_index = next_call_index
+    none_failed = _core_is_none(first)
+    if none_failed:
+        nothing = _core_none()
+        return nothing
+    else:
+        pass
+    out = {}
+    out["first"] = first
+    out["unnamed"] = unnamed
+    out["call"] = call_problem
+    return out
 
 
 def _provider_model_catalog_registry() -> Any:
@@ -9889,125 +10417,64 @@ def provider_estimate_cost(model_usage: Any, model_info_overrides: Any) -> numbe
     return total_cost
 
 
-def ai_custom_labels(service_options: Any, call_options: Any, sanitize: bool) -> Any:
-    _core_coverage_mark("ai_custom_labels")
+def router_embed_request(request: Any, model: Any, embed_model: Any) -> Any:
+    _core_coverage_mark("router_embed_request")
     empty = {}
-    labels = {}
-    sources = []
-    sources.append(service_options)
-    sources.append(call_options)
-    for source in sources:
-        source_map = _core_type_is(source, "object")
-        if source_map:
-            snake = _core_get(source, "custom_labels", empty)
-            camel = _core_get(source, "customLabels", snake)
-            camel_map = _core_type_is(camel, "object")
-            if camel_map:
-                labels = _core_map_merge(labels, camel)
-            else:
-                pass
-        else:
-            pass
-    if sanitize:
+    out = _core_map_merge(empty, request)
+    chat_key = _core_truthy(model)
+    embed_key = _core_truthy(embed_model)
+    service_key = _core_or(chat_key, embed_key)
+    if service_key:
         pass
     else:
-        return labels
-    sanitized = {}
-    keys = _core_map_keys(labels)
-    for key in keys:
-        value = _core_get(labels, key, None)
-        missing = _core_is_none(value)
-        if missing:
-            pass
-        else:
-            text = _core_string_str(value)
-            length = _core_len(text)
-            over_limit = _core_gt(length, 100)
-            if over_limit:
-                text = _core_string_slice(text, 0, 100)
-            else:
-                pass
-            sanitized[key] = text
-    return sanitized
+        _core_map_delete(out, "embedModel")
+        _core_map_delete(out, "embed_model")
+    return out
 
 
-def ai_redact_headers(headers: Any) -> Any:
-    _core_coverage_mark("ai_redact_headers")
-    sensitive = []
-    sensitive.append("authorization")
-    sensitive.append("proxy-authorization")
-    sensitive.append("x-api-key")
-    sensitive.append("api-key")
-    sensitive.append("apikey")
-    sensitive.append("x-goog-api-key")
-    sensitive.append("x-amz-security-token")
-    sensitive.append("cookie")
-    sensitive.append("set-cookie")
-    redacted = {}
-    headers_map = _core_type_is(headers, "object")
-    if headers_map:
+def router_embed_route(request: Any, entries: Any) -> Any:
+    _core_coverage_mark("router_embed_route")
+    snake = _core_get(request, "embed_model", None)
+    key = _core_get(request, "embedModel", snake)
+    has_key = _core_truthy(key)
+    if has_key:
         pass
     else:
-        return redacted
-    keys = _core_map_keys(headers)
-    for key in keys:
-        value = _core_get(headers, key, None)
-        lower = _core_string_lower(key)
-        masked = _core_contains(sensitive, lower)
-        if masked:
-            redacted[key] = "***"
+        error = _core_runtime_error("Embed model key must be specified for multi-service")
+        raise error
+    empty = []
+    for entry in entries:
+        service_key = _core_get(entry, "key", None)
+        models = _core_get(entry, "models", empty)
+        for model in models:
+            model_key = _core_get(model, "key", None)
+            matches = _core_eq(model_key, key)
+            if matches:
+                chat_model = _core_get(model, "model", None)
+                embed_snake = _core_get(model, "embed_model", None)
+                embed_model = _core_get(model, "embedModel", embed_snake)
+                forwarded = router_embed_request(request, chat_model, embed_model)
+                out = {}
+                out["key"] = service_key
+                out["request"] = forwarded
+                return out
+            else:
+                pass
+    for entry in entries:
+        service_key = _core_get(entry, "key", None)
+        matches = _core_eq(service_key, key)
+        if matches:
+            none = _core_none()
+            forwarded = router_embed_request(request, none, none)
+            out = {}
+            out["key"] = service_key
+            out["request"] = forwarded
+            return out
         else:
-            redacted[key] = value
-    return redacted
-
-
-def ai_http_status_text(status: int) -> str:
-    _core_coverage_mark("ai_http_status_text")
-    texts = {}
-    texts["200"] = "OK"
-    texts["201"] = "Created"
-    texts["202"] = "Accepted"
-    texts["204"] = "No Content"
-    texts["400"] = "Bad Request"
-    texts["401"] = "Unauthorized"
-    texts["403"] = "Forbidden"
-    texts["404"] = "Not Found"
-    texts["408"] = "Request Timeout"
-    texts["409"] = "Conflict"
-    texts["413"] = "Payload Too Large"
-    texts["422"] = "Unprocessable Entity"
-    texts["429"] = "Too Many Requests"
-    texts["500"] = "Internal Server Error"
-    texts["502"] = "Bad Gateway"
-    texts["503"] = "Service Unavailable"
-    texts["504"] = "Gateway Timeout"
-    key = _core_string_format("{}", status)
-    text = _core_get(texts, key, "")
-    return text
-
-
-def ai_verbose_request_log(url: str, method: str, headers: Any, body: Any) -> str:
-    _core_coverage_mark("ai_verbose_request_log")
-    redacted = ai_redact_headers(headers)
-    headers_text = _core_json_pretty(redacted)
-    body_text = _core_json_pretty(body)
-    text = _core_string_format("\n--- [AxAI API Request] ---\n URL: {}\n Method: {}\n Headers: {} \nBody: {} \n------------------------\n", url, method, headers_text, body_text)
-    return text
-
-
-def ai_verbose_response_log(status: int, body: Any) -> str:
-    _core_coverage_mark("ai_verbose_response_log")
-    status_text = ai_http_status_text(status)
-    body_text = _core_json_pretty(body)
-    text = _core_string_format("\n--- [AxAI API Response] ---\n Status: {} {}\n Body: {} \n-------------------------\n", status, status_text, body_text)
-    return text
-
-
-def ai_verbose_stream_log(status: int) -> str:
-    _core_coverage_mark("ai_verbose_stream_log")
-    status_text = ai_http_status_text(status)
-    text = _core_string_format("\n--- [AxAI API Streaming Response Started] ---\n Status: {} {}\n \n-------------------------------------------\n", status, status_text)
-    return text
+            pass
+    message = _core_string_format("No service found for embed model key: {}", key)
+    error = _core_runtime_error(message)
+    raise error
 
 
 def provider_route_request_requirements(request: Any) -> Any:
@@ -10152,190 +10619,97 @@ def provider_route_request_requirements(request: Any) -> Any:
     return requirements
 
 
-def _chat_result_function_call_problems(result: Any, result_index: number) -> Any:
-    _core_coverage_mark("_chat_result_function_call_problems")
+def _ai_merge_citation_metadata(target: Any, incoming: Any) -> None:
+    _core_coverage_mark("_ai_merge_citation_metadata")
     empty = []
-    calls = _core_get(result, "function_calls", empty)
-    calls_is_list = _core_type_is(calls, "list")
-    if calls_is_list:
-        pass
-    else:
-        calls = empty
-    first = _core_none()
-    unnamed = _core_none()
-    call_problem = _core_none()
-    call_index = 0
-    for call in calls:
-        problem = ""
-        kind = ""
-        is_map = _core_type_is(call, "object")
-        if is_map:
-            has_function = _core_map_contains(call, "function")
-            has_type = _core_map_contains(call, "type")
-            nested = _core_or(has_function, has_type)
-            has_id = _core_map_contains(call, "id")
-            id = _core_get(call, "id", None)
-            id_ok = False
-            id_is_text = _core_type_is(id, "string")
-            if id_is_text:
-                id_trimmed = str(id).strip("\t\n\x0b\x0c\r \xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff")
-                id_ok = _core_ne(id_trimmed, "")
-            else:
+    snake = _core_get(incoming, "text_blocks", None)
+    updates = _core_get(incoming, "textBlocks", snake)
+    has_blocks = _core_type_is(updates, "list")
+    if has_blocks:
+        blocks = _core_get(target, "text_blocks", empty)
+        for update in updates:
+            index = _core_get(update, "index", 0)
+            next = []
+            found = False
+            for block in blocks:
+                old_index = _core_get(block, "index", 0)
+                same = _core_eq(index, old_index)
+                if same:
+                    next.append(update)
+                    found = True
+                else:
+                    next.append(block)
+            if found:
                 pass
-            id_bad = _core_not(id_ok)
-            if id_bad:
-                id_received = "undefined"
-                if has_id:
-                    id_received = _core_json_pretty(id)
-                else:
-                    pass
-                problem = _core_string_format("Function call at index {} in result {} must have a non-empty string id, received: {}", call_index, result_index, id_received)
-                kind = "call"
             else:
-                pass
-            fn = _core_get(call, "function", None)
-            fn_is_map = _core_type_is(fn, "object")
-            check_nested = _core_eq(problem, "")
-            check_nested = _core_and(check_nested, nested)
-            if check_nested:
-                type = _core_get(call, "type", None)
-                type_ok = _core_eq(type, "function")
-                type_bad = _core_not(type_ok)
-                if type_bad:
-                    type_received = "undefined"
-                    if has_type:
-                        type_received = _core_json_pretty(type)
-                    else:
-                        pass
-                    problem = _core_string_format("Function call at index {} in result {} must have type 'function', received: {}", call_index, result_index, type_received)
-                    kind = "call"
-                else:
-                    fn_falsy = _core_is_none(fn)
-                    fn_false = _core_eq(fn, False)
-                    fn_zero = _core_eq(fn, 0)
-                    fn_empty = _core_eq(fn, "")
-                    fn_falsy = _core_or(fn_falsy, fn_false)
-                    fn_falsy = _core_or(fn_falsy, fn_zero)
-                    fn_falsy = _core_or(fn_falsy, fn_empty)
-                    if fn_falsy:
-                        fn_received = "undefined"
-                        if has_function:
-                            fn_received = _core_json_pretty(fn)
-                        else:
-                            pass
-                        problem = _core_string_format("Function call at index {} in result {} must have a function object, received: {}", call_index, result_index, fn_received)
-                        kind = "unnamed"
-                    else:
-                        pass
-            else:
-                pass
-            check_name = _core_eq(problem, "")
-            if check_name:
-                has_name = False
-                name = _core_none()
-                if nested:
-                    if fn_is_map:
-                        has_name = _core_map_contains(fn, "name")
-                        name = _core_get(fn, "name", None)
-                    else:
-                        pass
-                else:
-                    has_name = _core_map_contains(call, "name")
-                    name = _core_get(call, "name", None)
-                named = False
-                name_is_text = _core_type_is(name, "string")
-                if name_is_text:
-                    name_trimmed = str(name).strip("\t\n\x0b\x0c\r \xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff")
-                    named = _core_ne(name_trimmed, "")
-                else:
-                    pass
-                unnamed_call = _core_not(named)
-                if unnamed_call:
-                    name_received = "undefined"
-                    if has_name:
-                        name_received = _core_json_pretty(name)
-                    else:
-                        pass
-                    problem = _core_string_format("Function call at index {} in result {} must have a non-empty function name, received: {}", call_index, result_index, name_received)
-                    kind = "unnamed"
-                else:
-                    pass
-            else:
-                pass
-            check_params = _core_eq(problem, "")
-            if check_params:
-                has_params = False
-                params = _core_none()
-                if nested:
-                    if fn_is_map:
-                        has_params = _core_map_contains(fn, "params")
-                        params = _core_get(fn, "params", None)
-                    else:
-                        pass
-                else:
-                    has_params = _core_map_contains(call, "params")
-                    params = _core_get(call, "params", None)
-                params_number = _core_type_is(params, "number")
-                params_bool = _core_type_is(params, "boolean")
-                params_bad = _core_or(params_number, params_bool)
-                params_bad = _core_and(params_bad, has_params)
-                if params_bad:
-                    params_received = _core_json_pretty(params)
-                    problem = _core_string_format("Function call params at index {} in result {} must be a string or object, received: {}", call_index, result_index, params_received)
-                    kind = "call"
-                else:
-                    pass
-            else:
-                pass
-        else:
-            call_null = _core_is_none(call)
-            call_false = _core_eq(call, False)
-            call_zero = _core_eq(call, 0)
-            call_empty = _core_eq(call, "")
-            call_falsy = _core_or(call_null, call_false)
-            call_falsy = _core_or(call_falsy, call_zero)
-            call_falsy = _core_or(call_falsy, call_empty)
-            if call_falsy:
-                call_received = _core_json_pretty(call)
-                problem = _core_string_format("Function call at index {} in result {} cannot be null or undefined, received: {}", call_index, result_index, call_received)
-            else:
-                problem = _core_string_format("Function call at index {} in result {} must have a non-empty string id, received: undefined", call_index, result_index)
-            kind = "unnamed"
-        failed = _core_ne(problem, "")
-        if failed:
-            first_unset = _core_is_none(first)
-            if first_unset:
-                first = problem
-            else:
-                pass
-            is_unnamed = _core_eq(kind, "unnamed")
-            if is_unnamed:
-                unnamed_unset = _core_is_none(unnamed)
-                if unnamed_unset:
-                    unnamed = problem
-                else:
-                    pass
-            else:
-                call_unset = _core_is_none(call_problem)
-                if call_unset:
-                    call_problem = problem
-                else:
-                    pass
-        else:
-            pass
-        next_call_index = _core_add(call_index, 1)
-        call_index = next_call_index
-    none_failed = _core_is_none(first)
-    if none_failed:
-        nothing = _core_none()
-        return nothing
+                next.append(update)
+            blocks = next
+        target["text_blocks"] = blocks
     else:
         pass
-    out = {}
-    out["first"] = first
-    out["unnamed"] = unnamed
-    out["call"] = call_problem
+    updates = _core_get(incoming, "citations", None)
+    has_citations = _core_type_is(updates, "list")
+    if has_citations:
+        citations = []
+        previous = _core_get(target, "citations", empty)
+        for citation in previous:
+            citations.append(citation)
+        for citation in updates:
+            found = False
+            for existing in citations:
+                same = _core_eq(citation, existing)
+                if same:
+                    found = True
+                else:
+                    pass
+            if found:
+                pass
+            else:
+                citations.append(citation)
+        target["citations"] = citations
+    else:
+        pass
+    return None
+
+
+def _ai_stream_text_or_empty(fields: Any, key: str) -> str:
+    _core_coverage_mark("_ai_stream_text_or_empty")
+    value = _core_get(fields, key, None)
+    out = ""
+    is_text = _core_type_is(value, "string")
+    if is_text:
+        out = value
+    else:
+        pass
     return out
+
+
+def model_options_for_service(parent: Any) -> Any:
+    _core_coverage_mark("model_options_for_service")
+    empty = {}
+    scoped = _core_map_merge(empty, parent)
+    controls = []
+    controls.append("model")
+    controls.append("modelConfig")
+    controls.append("model_config")
+    controls.append("thinkingTokenBudget")
+    controls.append("thinking_token_budget")
+    controls.append("showThoughts")
+    controls.append("show_thoughts")
+    controls.append("serviceTier")
+    controls.append("service_tier")
+    controls.append("useExpensiveModel")
+    controls.append("use_expensive_model")
+    controls.append("temperature")
+    controls.append("top_p")
+    controls.append("max_tokens")
+    controls.append("reasoning_effort")
+    controls.append("reasoningEffort")
+    controls.append("maxTokens")
+    controls.append("topP")
+    for key in controls:
+        _core_map_delete(scoped, key)
+    return scoped
 
 
 def _provider_features_support(features: Any, path: str) -> bool:
@@ -10500,119 +10874,6 @@ def provider_route_preprocess_request(features: Any, request: Any, processing: A
     return out
 
 
-def router_embed_request(request: Any, model: Any, embed_model: Any) -> Any:
-    _core_coverage_mark("router_embed_request")
-    empty = {}
-    out = _core_map_merge(empty, request)
-    chat_key = _core_truthy(model)
-    embed_key = _core_truthy(embed_model)
-    service_key = _core_or(chat_key, embed_key)
-    if service_key:
-        pass
-    else:
-        _core_map_delete(out, "embedModel")
-        _core_map_delete(out, "embed_model")
-    return out
-
-
-def router_embed_route(request: Any, entries: Any) -> Any:
-    _core_coverage_mark("router_embed_route")
-    snake = _core_get(request, "embed_model", None)
-    key = _core_get(request, "embedModel", snake)
-    has_key = _core_truthy(key)
-    if has_key:
-        pass
-    else:
-        error = _core_runtime_error("Embed model key must be specified for multi-service")
-        raise error
-    empty = []
-    for entry in entries:
-        service_key = _core_get(entry, "key", None)
-        models = _core_get(entry, "models", empty)
-        for model in models:
-            model_key = _core_get(model, "key", None)
-            matches = _core_eq(model_key, key)
-            if matches:
-                chat_model = _core_get(model, "model", None)
-                embed_snake = _core_get(model, "embed_model", None)
-                embed_model = _core_get(model, "embedModel", embed_snake)
-                forwarded = router_embed_request(request, chat_model, embed_model)
-                out = {}
-                out["key"] = service_key
-                out["request"] = forwarded
-                return out
-            else:
-                pass
-    for entry in entries:
-        service_key = _core_get(entry, "key", None)
-        matches = _core_eq(service_key, key)
-        if matches:
-            none = _core_none()
-            forwarded = router_embed_request(request, none, none)
-            out = {}
-            out["key"] = service_key
-            out["request"] = forwarded
-            return out
-        else:
-            pass
-    message = _core_string_format("No service found for embed model key: {}", key)
-    error = _core_runtime_error(message)
-    raise error
-
-
-def _ai_merge_citation_metadata(target: Any, incoming: Any) -> None:
-    _core_coverage_mark("_ai_merge_citation_metadata")
-    empty = []
-    snake = _core_get(incoming, "text_blocks", None)
-    updates = _core_get(incoming, "textBlocks", snake)
-    has_blocks = _core_type_is(updates, "list")
-    if has_blocks:
-        blocks = _core_get(target, "text_blocks", empty)
-        for update in updates:
-            index = _core_get(update, "index", 0)
-            next = []
-            found = False
-            for block in blocks:
-                old_index = _core_get(block, "index", 0)
-                same = _core_eq(index, old_index)
-                if same:
-                    next.append(update)
-                    found = True
-                else:
-                    next.append(block)
-            if found:
-                pass
-            else:
-                next.append(update)
-            blocks = next
-        target["text_blocks"] = blocks
-    else:
-        pass
-    updates = _core_get(incoming, "citations", None)
-    has_citations = _core_type_is(updates, "list")
-    if has_citations:
-        citations = []
-        previous = _core_get(target, "citations", empty)
-        for citation in previous:
-            citations.append(citation)
-        for citation in updates:
-            found = False
-            for existing in citations:
-                same = _core_eq(citation, existing)
-                if same:
-                    found = True
-                else:
-                    pass
-            if found:
-                pass
-            else:
-                citations.append(citation)
-        target["citations"] = citations
-    else:
-        pass
-    return None
-
-
 def _provider_route_file_content(features: Any, part: Any, processing: Any, slot: str) -> Any:
     _core_coverage_mark("_provider_route_file_content")
     citation_config = _core_get(part, "citations", None)
@@ -10662,18 +10923,6 @@ def _provider_route_file_content(features: Any, part: Any, processing: Any, slot
     return out
 
 
-def _ai_stream_text_or_empty(fields: Any, key: str) -> str:
-    _core_coverage_mark("_ai_stream_text_or_empty")
-    value = _core_get(fields, key, None)
-    out = ""
-    is_text = _core_type_is(value, "string")
-    if is_text:
-        out = value
-    else:
-        pass
-    return out
-
-
 def provider_route_file_extractions(features: Any, request: Any) -> Any:
     _core_coverage_mark("provider_route_file_extractions")
     tasks = []
@@ -10719,34 +10968,6 @@ def provider_route_file_extractions(features: Any, request: Any) -> Any:
             pass
         message_index = _core_add(message_index, 1)
     return tasks
-
-
-def model_options_for_service(parent: Any) -> Any:
-    _core_coverage_mark("model_options_for_service")
-    empty = {}
-    scoped = _core_map_merge(empty, parent)
-    controls = []
-    controls.append("model")
-    controls.append("modelConfig")
-    controls.append("model_config")
-    controls.append("thinkingTokenBudget")
-    controls.append("thinking_token_budget")
-    controls.append("showThoughts")
-    controls.append("show_thoughts")
-    controls.append("serviceTier")
-    controls.append("service_tier")
-    controls.append("useExpensiveModel")
-    controls.append("use_expensive_model")
-    controls.append("temperature")
-    controls.append("top_p")
-    controls.append("max_tokens")
-    controls.append("reasoning_effort")
-    controls.append("reasoningEffort")
-    controls.append("maxTokens")
-    controls.append("topP")
-    for key in controls:
-        _core_map_delete(scoped, key)
-    return scoped
 
 
 def _provider_route_score(provider: Any, requirements: Any) -> Any:
@@ -14791,31 +15012,48 @@ def _provider_normalize_image_outputs(response: Any, context: Any, model: str) -
     return response
 
 
-def provider_classify_stream_error_status(profile: str, event: Any) -> Any:
-    _core_coverage_mark("provider_classify_stream_error_status")
-    provider_id = provider_normalize_profile(profile)
+def provider_should_retry_stream_start(profile: str, event: Any, model: str, context: Any, retry: Any, attempt: int) -> bool:
+    _core_coverage_mark("provider_should_retry_stream_start")
+    max = _core_get(retry, "max_retries", 3)
+    exhausted = _core_gte(attempt, max)
+    if exhausted:
+        return False
+    else:
+        pass
+    error = _core_get(event, "error", None)
+    has_error = _core_truthy(error)
+    if has_error:
+        pass
+    else:
+        return False
+    provider_id = _provider_chat_wire_profile(profile, model, context)
     descriptor = provider_descriptor(provider_id)
     transport = _core_get(descriptor, "transport", "openai-chat")
-    none = _core_none()
-    status = none
-    is_anthropic = _core_eq(transport, "anthropic-messages")
-    if is_anthropic:
-        event_is_object = _core_type_is(event, "object")
-        if event_is_object:
-            type = _core_get(event, "type", "")
-            is_error = _core_eq(type, "error")
-            if is_error:
-                error_body = _core_get(event, "error", None)
-                error_type = _core_get(error_body, "type", "")
-                mapped = _anthropic_error_type_to_status(error_type)
-                status = mapped
-            else:
-                pass
+    anthropic = _core_eq(transport, "anthropic-messages")
+    if anthropic:
+        type = _core_get(event, "type", None)
+        is_error = _core_eq(type, "error")
+        if is_error:
+            error_type = _core_get(error, "type", "")
+            status = _anthropic_error_type_to_status(error_type)
+            retryable = retry_status_listed(retry, status)
+            return retryable
         else:
             pass
     else:
         pass
-    return status
+    openai_chat = _core_eq(transport, "openai-chat")
+    if openai_chat:
+        status = _openai_stream_error_status(error)
+        retryable = retry_status_listed(retry, status)
+        if retryable:
+            _openai_warn_stream_error(error)
+            return True
+        else:
+            pass
+    else:
+        pass
+    return False
 
 
 def is_retryable_status(status: int) -> bool:

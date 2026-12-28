@@ -12,6 +12,7 @@ from datetime import datetime
 import hashlib
 import http.client
 import json
+import logging
 import math
 import re
 import os
@@ -647,6 +648,10 @@ class AxAIServiceError(Exception):
 
 
 class AxAIServiceStatusError(AxAIServiceError):
+    pass
+
+
+class AxTokenLimitError(AxAIServiceStatusError):
     pass
 
 
@@ -1815,7 +1820,7 @@ class ProviderOperationClient(AxBaseAI):
         call_base_url = self._call_base_url(options)
         timeout_ms = self._call_timeout_ms(options)
         cfg = resolve_stream_retry(options or {})
-        max_retries = int(cfg["max_retries"])
+        response_context = provider_response_context(payload, request.get("model_config") or {}, options)
         initial_delay = float(cfg["initial_delay_ms"])
         max_delay = float(cfg["max_delay_ms"])
         backoff = float(cfg["backoff_factor"])
@@ -1828,28 +1833,24 @@ class ProviderOperationClient(AxBaseAI):
             raw = self._request_json_retried(endpoint, payload, stream=True, method=self._operation_method("stream_chat"), operation="stream_chat", base_url=call_base_url, cancellation=cancellation, error_options=options, retry_options=options, timeout_ms=timeout_ms)
             events = _iter_sse_json(raw)
             first = next(events, sentinel)
-            # TS retryTransientStreamStart: peek the first raw SSE event before any stateful
-            # normalize runs (so peeking has no side effects). If the provider classifies it as
-            # a listed transient status (e.g. Anthropic's HTTP-200 overloaded_error event),
-            # re-issue it with its own budget and backoff, without jitter.
-            if first is not sentinel:
-                status = provider_classify_stream_error_status(self.profile, first)
-                if status is not None and retry_status_listed(cfg, status) and start_attempt < max_retries:
-                    close = getattr(events, "close", None)
-                    if callable(close):
-                        close()
-                    start_attempt += 1
-                    delay = min(initial_delay * (backoff ** (start_attempt - 1)), max_delay)
-                    _request_retry_sleep(delay, cancellation)
-                    continue
+            # The first raw frame has a separate retry budget. Normalize it only
+            # after deciding whether to reopen, so it never mutates prior state.
+            if first is not sentinel and provider_should_retry_stream_start(self.profile, first, model, response_context, cfg, start_attempt):
+                close = getattr(events, "close", None)
+                if callable(close):
+                    close()
+                start_attempt += 1
+                delay = min(initial_delay * (backoff ** (start_attempt - 1)), max_delay)
+                _request_retry_sleep(delay, cancellation)
+                continue
             state: dict[str, Any] = {}
             try:
                 if first is not sentinel:
                     if cancellation is not None: cancellation.throw_if_cancelled()
-                    yield provider_normalize_stream_delta(self.profile, first, state, self.name, model, provider_response_context(payload, request.get("model_config") or {}, options))
+                    yield provider_normalize_stream_delta(self.profile, first, state, self.name, model, response_context)
                     for event in events:
                         if cancellation is not None: cancellation.throw_if_cancelled()
-                        yield provider_normalize_stream_delta(self.profile, event, state, self.name, model, provider_response_context(payload, request.get("model_config") or {}, options))
+                        yield provider_normalize_stream_delta(self.profile, event, state, self.name, model, response_context)
             finally:
                 close = getattr(events, "close", None)
                 if callable(close):
@@ -3947,6 +3948,10 @@ def _core_ai_error_status(message, status=None, code=None, response_body=None, r
     return AxAIServiceStatusError(str(message), status=status, code=code, response_body=response_body, request=_ai_error_request(request), retryable=bool(retryable))
 
 
+def _core_ai_error_token_limit(message, status, code, response_body):
+    return AxTokenLimitError(str(message), status=status, code=code, response_body=response_body)
+
+
 _CORE_AI_WARNINGS_SHOWN: set[str] = set()
 _CORE_AI_WARNINGS_LOCK = threading.Lock()
 _core_ai_warning_sink: Callable[[str], None] | None = None
@@ -3954,14 +3959,17 @@ _core_ai_warning_sink: Callable[[str], None] | None = None
 
 def _core_ai_warn_once(key, message):
     # TS console.warn, once per key per process: a setting Ax could not send,
-    # such as a sampling parameter the selected model rejects.
+    # such as a sampling parameter the selected model rejects. None emits a per-event warning.
     with _CORE_AI_WARNINGS_LOCK:
-        if key in _CORE_AI_WARNINGS_SHOWN:
-            return None
-        _CORE_AI_WARNINGS_SHOWN.add(key)
+        if key is not None:
+            if key in _CORE_AI_WARNINGS_SHOWN:
+                return None
+            _CORE_AI_WARNINGS_SHOWN.add(key)
         sink = _core_ai_warning_sink
     if sink is not None:
         sink(str(message))
+    elif key is None:
+        logging.getLogger(__name__).warning(str(message))
     else:
         warnings.warn(str(message), UserWarning, stacklevel=2)
     return None

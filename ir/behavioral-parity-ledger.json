@@ -446,7 +446,7 @@
       "summary": "Generated provider transports decode SSE incrementally and expose a closeable target-native event stream through direct providers, provider routers, multi-service routers, and balancers. The decoder preserves UTF-8 across arbitrary byte boundaries, ignores only literal non-data fields, folds multiline data, accepts CRLF/CR/LF and an initial BOM, recognizes [DONE], and accepts a final complete event at EOF. Buffered custom transports remain valid. Retry and failover stop after delivery; cancellation and terminal states close the upstream response; usage and completion telemetry finalize only after full consumption.",
       "ir_ops": [
         "@provider_normalize_stream_delta",
-        "@provider_classify_stream_error_status",
+        "@provider_should_retry_stream_start",
         "@resolve_stream_retry"
       ],
       "fixtures": [
@@ -461,11 +461,12 @@
     },
     {
       "capability": "ai.stream.transient_overload_retry_and_failover",
-      "summary": "A transient Anthropic error event is classified by error.type to its HTTP status (overloaded_error->529, api_error->500, rate_limit_error->429, client errors->4xx, authentication_error->auth, unknown->refusal) in both the non-streaming and streaming parsers. A pre-content streaming transient error (e.g. Anthropic's HTTP-200 overloaded_error SSE event) is retried with the same exponential backoff apiCall applies to a 529 before surfacing; the balancer then fails over on the surfaced retryable status (529 is in every balancer's retryable set). Generated provider, router, and balancer streams prefetch one event so retry and failover remain legal only before delivery; once a content event is exposed, later failures surface without replay or provider switching.",
+      "summary": "A transient Anthropic error event is classified by error.type to its HTTP status (overloaded_error->529, api_error->500, rate_limit_error->429, client errors->4xx, authentication_error->auth, unknown->refusal) in both the non-streaming and streaming parsers. A pre-content streaming transient error (e.g. Anthropic's HTTP-200 overloaded_error SSE event) is retried with the same exponential backoff apiCall applies to a 529 before surfacing; the balancer then fails over on the surfaced retryable status (529 is in every balancer's retryable set). OpenAI Chat Completions also maps in-stream error frames to typed status, authentication, token-limit, and response errors. Generated provider, router, and balancer streams prefetch one event so retry and failover remain legal only before delivery; once a content event is exposed, later failures surface without replay or provider switching.",
       "ir_ops": [
         "@anthropic_map_error_event",
         "@anthropic_error_type_to_status",
-        "@provider_classify_stream_error_status",
+        "@openai_map_stream_error",
+        "@provider_should_retry_stream_start",
         "@is_retryable_status",
         "@resolve_stream_retry"
       ],
@@ -473,6 +474,8 @@
         "axai/anthropic-stream-retry-overloaded.json",
         "axai/anthropic-stream-retry-exhausted.json",
         "axai/anthropic-stream-error-overloaded.json",
+        "axai/openai-stream-error-retry-first-frame.json",
+        "axai/openai-stream-error-after-content.json",
         "axai/balancer-status-529-failover.json",
         "axai/balancer-status-529-stream-failover.json"
       ],

@@ -14,9 +14,7 @@
       "stream": true
     }
   },
-  "transport_responses": [
-    "data: {\"error\":{\"message\":\"stream closed\"}}\n\n"
-  ],
+  "transport_responses": ["data: \"invalid provider frame\"\n\n"],
   "expected_error_type": "AxAIServiceStreamTerminatedError",
-  "expected_error_contains": "stream closed"
+  "expected_error_contains": "provider stream event must be a JSON object"
 }

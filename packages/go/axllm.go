@@ -623,21 +623,23 @@ func IsRetryable(err error) bool {
     var denied AxExecutionDeniedError
     if errors.As(err, &denied) { return false }
 	var serviceErr AIServiceError
+	axErr, ok := AsAxError(err)
 	if errors.As(err, &serviceErr) {
-		switch serviceErr.Type {
-		case "AxAIServiceAuthenticationError", "AxAIServiceAbortedError":
-			return false
-		case "AxAIServiceStatusError":
-			return coreTruthy(mustCore(is_retryable_status(serviceErr.Status)))
-		case "AxAIServiceNetworkError", "AxAIServiceResponseError", "AxAIServiceStreamTerminatedError", "AxAIServiceTimeoutError":
-			return true
-		}
-		return serviceErr.Retryable
+		axErr, ok = serviceErr.AxError, true
 	}
-	if axErr, ok := AsAxError(err); ok {
+	if !ok {
+		return false
+	}
+	switch axErr.Type {
+	case "AxAIServiceAuthenticationError", "AxAIServiceAbortedError", "AxTokenLimitError":
+		return false
+	case "AxAIServiceStatusError":
+		return coreTruthy(mustCore(is_retryable_status(axErr.Status)))
+	case "AxAIServiceNetworkError", "AxAIServiceResponseError", "AxAIServiceStreamTerminatedError", "AxAIServiceTimeoutError":
+		return true
+	default:
 		return axErr.Category == "network" || axErr.Retryable
 	}
-	return false
 }
 
 // coreFlow carries non-local exits (return/break/continue) out of core.try
@@ -2468,6 +2470,9 @@ func _core_ai_error_timeout(message Value, rest ...Value) Value {
 }
 func _core_ai_error_status(message Value, rest ...Value) Value {
 	return aiError("AxAIServiceStatusError", message, rest...)
+}
+func _core_ai_error_token_limit(message, status, code, body Value) Value {
+	return aiError("AxTokenLimitError", message, status, code, body)
 }
 func _core_string_ends_with(value Value, suffix Value) Value {
 	return strings.HasSuffix(display(value), display(suffix))
@@ -26457,24 +26462,72 @@ func openai_normalize_embed_response(args ...Value) (Value, error) {
 	return v_out, nil
 }
 
-func openai_normalize_stream_delta(args ...Value) (Value, error) {
-	axirCoverageMark("openai_normalize_stream_delta")
-	var v_raw Value
-	var v_state Value
-	var v_ai_name Value
-	var v_model Value
-	var v_response Value
-	if len(args) > 0 { v_raw = args[0] }
-	_ = v_raw
-	if len(args) > 1 { v_state = args[1] }
-	_ = v_state
-	if len(args) > 2 { v_ai_name = args[2] }
-	_ = v_ai_name
-	if len(args) > 3 { v_model = args[3] }
-	_ = v_model
-	_ = v_response
-	{ v, err := _openai_normalize_stream_delta_impl(v_raw, v_state, v_ai_name, v_model, "none", "none"); if err != nil { return nil, err }; v_response = v }
-	return v_response, nil
+func _openai_stream_error_status(args ...Value) (Value, error) {
+	axirCoverageMark("_openai_stream_error_status")
+	var v_error Value
+	var v_by_code Value
+	var v_by_type Value
+	var v_code Value
+	var v_codes Value
+	var v_floor Value
+	var v_has_code Value
+	var v_has_numeric Value
+	var v_in_range Value
+	var v_integer Value
+	var v_lower Value
+	var v_numeric Value
+	var v_type Value
+	var v_types Value
+	var v_upper Value
+	if len(args) > 0 { v_error = args[0] }
+	_ = v_error
+	_ = v_by_code
+	_ = v_by_type
+	_ = v_code
+	_ = v_codes
+	_ = v_floor
+	_ = v_has_code
+	_ = v_has_numeric
+	_ = v_in_range
+	_ = v_integer
+	_ = v_lower
+	_ = v_numeric
+	_ = v_type
+	_ = v_types
+	_ = v_upper
+	v_code = coreGet(v_error, "code", nil)
+	{ v, err := _openai_stream_error_numeric_code(v_code); if err != nil { return nil, err }; v_numeric = v }
+	v_has_numeric = coreTypeIs(v_numeric, "number")
+	if coreTruthy(v_has_numeric) {
+		v_lower = _core_gte(v_numeric, 400)
+		v_upper = _core_lte(v_numeric, 599)
+		v_in_range = _core_and(v_lower, v_upper)
+		if coreTruthy(v_in_range) {
+			v_floor = _core_math_floor(v_numeric)
+			v_integer = _core_eq(v_numeric, v_floor)
+			if coreTruthy(v_integer) {
+				return v_numeric, nil
+			} else {
+			// empty
+			}
+		} else {
+		// empty
+		}
+	} else {
+	// empty
+	}
+	{ v, err := _core_json_parse("{\"context_length_exceeded\":400,\"model_not_found\":404,\"rate_limit_exceeded\":429,\"slow_down\":429,\"insufficient_quota\":429,\"server_error\":500,\"server_is_overloaded\":503}"); if err != nil { return nil, err }; v_codes = v }
+	v_by_code = coreGet(v_codes, v_code, nil)
+	v_has_code = _core_is_not_none(v_by_code)
+	if coreTruthy(v_has_code) {
+		return v_by_code, nil
+	} else {
+	// empty
+	}
+	v_type = coreGet(v_error, "type", nil)
+	{ v, err := _core_json_parse("{\"invalid_request_error\":400,\"authentication_error\":401,\"permission_error\":403,\"not_found_error\":404,\"rate_limit_error\":429,\"insufficient_quota\":429,\"server_error\":500,\"service_unavailable_error\":503,\"overloaded_error\":529}"); if err != nil { return nil, err }; v_types = v }
+	v_by_type = coreGet(v_types, v_type, nil)
+	return v_by_type, nil
 }
 
 func ai_context_cache_recovery(args ...Value) (Value, error) {
@@ -26523,125 +26576,6 @@ func ai_context_cache_recovery(args ...Value) (Value, error) {
 	} else {
 	// empty
 	}
-	return v_out, nil
-}
-
-func _openai_normalize_stream_delta_impl(args ...Value) (Value, error) {
-	axirCoverageMark("_openai_normalize_stream_delta_impl")
-	var v_raw Value
-	var v_state Value
-	var v_ai_name Value
-	var v_model Value
-	var v_reasoning_content_mode Value
-	var v_reasoning_details_mode Value
-	var v_choice Value
-	var v_choices Value
-	var v_empty_choices Value
-	var v_error Value
-	var v_has_provider_error Value
-	var v_has_raw_remote_id Value
-	var v_index_ids Value
-	var v_message Value
-	var v_missing_index_ids Value
-	var v_model_usage Value
-	var v_new_index_ids Value
-	var v_out Value
-	var v_provider_error Value
-	var v_raw_is_object Value
-	var v_raw_model Value
-	var v_raw_not_object Value
-	var v_raw_remote_id Value
-	var v_raw_usage Value
-	var v_remote_id Value
-	var v_result Value
-	var v_results Value
-	var v_usage Value
-	var v_used_model Value
-	if len(args) > 0 { v_raw = args[0] }
-	_ = v_raw
-	if len(args) > 1 { v_state = args[1] }
-	_ = v_state
-	if len(args) > 2 { v_ai_name = args[2] }
-	_ = v_ai_name
-	if len(args) > 3 { v_model = args[3] }
-	_ = v_model
-	if len(args) > 4 { v_reasoning_content_mode = args[4] }
-	_ = v_reasoning_content_mode
-	if len(args) > 5 { v_reasoning_details_mode = args[5] }
-	_ = v_reasoning_details_mode
-	_ = v_choice
-	_ = v_choices
-	_ = v_empty_choices
-	_ = v_error
-	_ = v_has_provider_error
-	_ = v_has_raw_remote_id
-	_ = v_index_ids
-	_ = v_message
-	_ = v_missing_index_ids
-	_ = v_model_usage
-	_ = v_new_index_ids
-	_ = v_out
-	_ = v_provider_error
-	_ = v_raw_is_object
-	_ = v_raw_model
-	_ = v_raw_not_object
-	_ = v_raw_remote_id
-	_ = v_raw_usage
-	_ = v_remote_id
-	_ = v_result
-	_ = v_results
-	_ = v_usage
-	_ = v_used_model
-	v_raw_is_object = coreTypeIs(v_raw, "object")
-	v_raw_not_object = _core_not(v_raw_is_object)
-	if coreTruthy(v_raw_not_object) {
-		v_error = _core_ai_error_stream("provider stream event must be a JSON object", v_raw, true)
-		return nil, asError(v_error)
-	} else {
-	// empty
-	}
-	v_provider_error = coreGet(v_raw, "error", nil)
-	v_has_provider_error = _core_truthy(v_provider_error)
-	if coreTruthy(v_has_provider_error) {
-		v_message = coreGet(v_provider_error, "message", "provider stream error")
-		v_error = _core_ai_error_stream(v_message, v_raw, true)
-		return nil, asError(v_error)
-	} else {
-	// empty
-	}
-	v_index_ids = coreGet(v_state, "index_ids", nil)
-	v_missing_index_ids = _core_is_none(v_index_ids)
-	if coreTruthy(v_missing_index_ids) {
-		v_new_index_ids = Object()
-		if err := coreSet(v_state, "index_ids", v_new_index_ids); err != nil { return nil, err }
-		v_index_ids = v_new_index_ids
-	} else {
-	// empty
-	}
-	v_raw_remote_id = coreGet(v_raw, "id", nil)
-	v_has_raw_remote_id = _core_truthy(v_raw_remote_id)
-	if coreTruthy(v_has_raw_remote_id) {
-		if err := coreSet(v_state, "remote_id", v_raw_remote_id); err != nil { return nil, err }
-	} else {
-	// empty
-	}
-	v_remote_id = coreGet(v_state, "remote_id", v_raw_remote_id)
-	v_results = MutableArray()
-	v_empty_choices = MutableArray()
-	v_choices = coreGet(v_raw, "choices", v_empty_choices)
-	for _, v_choice = range coreIter(v_choices) {
-		{ v, err := _openai_stream_choice_impl(v_choice, v_index_ids, v_reasoning_content_mode, v_reasoning_details_mode); if err != nil { return nil, err }; v_result = v }
-		v_results = coreAppend(v_results, v_result)
-	}
-	v_raw_model = coreGet(v_raw, "model", nil)
-	v_used_model = _core_coalesce(v_raw_model, v_model)
-	v_raw_usage = coreGet(v_raw, "usage", nil)
-	{ v, err := _openai_usage_with_service_tier(v_raw, v_raw_usage); if err != nil { return nil, err }; v_usage = v }
-	{ v, err := _ai_model_usage_impl(v_ai_name, v_used_model, v_usage); if err != nil { return nil, err }; v_model_usage = v }
-	v_out = Object()
-	if err := coreSet(v_out, "results", v_results); err != nil { return nil, err }
-	if err := coreSet(v_out, "remote_id", v_remote_id); err != nil { return nil, err }
-	if err := coreSet(v_out, "model_usage", v_model_usage); err != nil { return nil, err }
 	return v_out, nil
 }
 
@@ -26776,202 +26710,132 @@ func ai_gemini_cache_ops(args ...Value) (Value, error) {
 	return v_out, nil
 }
 
-func _openai_stream_choice_impl(args ...Value) (Value, error) {
-	axirCoverageMark("_openai_stream_choice_impl")
-	var v_choice Value
-	var v_index_ids Value
-	var v_reasoning_content_mode Value
-	var v_reasoning_details_mode Value
-	var v_arguments Value
-	var v_call Value
-	var v_call_id Value
-	var v_call_index Value
-	var v_calls Value
-	var v_content Value
-	var v_content_raw Value
-	var v_data Value
-	var v_delta Value
-	var v_detail Value
-	var v_detail_block Value
-	var v_detail_blocks Value
-	var v_detail_id Value
-	var v_empty_delta Value
-	var v_empty_tool_calls Value
-	var v_encrypted Value
-	var v_finish_reason Value
-	var v_finish_reason_raw Value
-	var v_fn Value
-	var v_function Value
-	var v_has_call_id Value
-	var v_has_detail_id Value
-	var v_has_details_mode Value
-	var v_has_reasoning_content Value
-	var v_has_reasoning_details Value
-	var v_has_reasoning_mode Value
-	var v_has_stable_id Value
-	var v_id Value
-	var v_include_reasoning_content Value
-	var v_include_reasoning_details Value
-	var v_index Value
-	var v_is_mistral Value
-	var v_is_no_details Value
-	var v_is_no_reasoning Value
-	var v_name Value
-	var v_normalized Value
-	var v_out Value
-	var v_reasoning_content Value
-	var v_reasoning_details Value
-	var v_stable_id Value
-	var v_thought_block Value
-	var v_thought_blocks Value
-	var v_tool_calls Value
-	var v_type Value
-	if len(args) > 0 { v_choice = args[0] }
-	_ = v_choice
-	if len(args) > 1 { v_index_ids = args[1] }
-	_ = v_index_ids
-	if len(args) > 2 { v_reasoning_content_mode = args[2] }
-	_ = v_reasoning_content_mode
-	if len(args) > 3 { v_reasoning_details_mode = args[3] }
-	_ = v_reasoning_details_mode
-	_ = v_arguments
-	_ = v_call
-	_ = v_call_id
-	_ = v_call_index
-	_ = v_calls
-	_ = v_content
-	_ = v_content_raw
-	_ = v_data
-	_ = v_delta
-	_ = v_detail
-	_ = v_detail_block
-	_ = v_detail_blocks
-	_ = v_detail_id
-	_ = v_empty_delta
-	_ = v_empty_tool_calls
-	_ = v_encrypted
-	_ = v_finish_reason
-	_ = v_finish_reason_raw
-	_ = v_fn
-	_ = v_function
-	_ = v_has_call_id
-	_ = v_has_detail_id
-	_ = v_has_details_mode
-	_ = v_has_reasoning_content
-	_ = v_has_reasoning_details
-	_ = v_has_reasoning_mode
-	_ = v_has_stable_id
-	_ = v_id
-	_ = v_include_reasoning_content
-	_ = v_include_reasoning_details
-	_ = v_index
-	_ = v_is_mistral
-	_ = v_is_no_details
-	_ = v_is_no_reasoning
-	_ = v_name
-	_ = v_normalized
-	_ = v_out
-	_ = v_reasoning_content
-	_ = v_reasoning_details
-	_ = v_stable_id
-	_ = v_thought_block
-	_ = v_thought_blocks
-	_ = v_tool_calls
-	_ = v_type
-	v_empty_delta = Object()
-	v_delta = coreGet(v_choice, "delta", v_empty_delta)
-	v_calls = MutableArray()
-	v_empty_tool_calls = MutableArray()
-	v_tool_calls = coreGet(v_delta, "tool_calls", v_empty_tool_calls)
-	for _, v_call = range coreIter(v_tool_calls) {
-		v_call_index = coreGet(v_call, "index", 0)
-		v_call_id = coreGet(v_call, "id", nil)
-		v_has_call_id = _core_truthy(v_call_id)
-		if coreTruthy(v_has_call_id) {
-			if err := coreSet(v_index_ids, v_call_index, v_call_id); err != nil { return nil, err }
+func _openai_stream_error_numeric_code(args ...Value) (Value, error) {
+	axirCoverageMark("_openai_stream_error_numeric_code")
+	var v_code Value
+	var v_number Value
+	var v_prefixed Value
+	var v_text Value
+	var v_trimmed Value
+	var v_value Value
+	if len(args) > 0 { v_code = args[0] }
+	_ = v_code
+	_ = v_number
+	_ = v_prefixed
+	_ = v_text
+	_ = v_trimmed
+	_ = v_value
+	v_number = coreTypeIs(v_code, "number")
+	if coreTruthy(v_number) {
+		return v_code, nil
+	} else {
+	// empty
+	}
+	v_text = coreTypeIs(v_code, "string")
+	if coreTruthy(v_text) {
+		v_trimmed = coreStringTrim(v_code)
+		v_prefixed = coreRegexMatch("^0([xX][0-9a-fA-F]+|[oO][0-7]+|[bB][01]+)$", v_trimmed)
+		if coreTruthy(v_prefixed) {
+			{ v, err := _openai_stream_error_radix_code(v_trimmed); if err != nil { return nil, err }; v_value = v }
+			return v_value, nil
 		} else {
 		// empty
 		}
-		v_stable_id = coreGet(v_index_ids, v_call_index, nil)
-		v_has_stable_id = _core_truthy(v_stable_id)
-		if coreTruthy(v_has_stable_id) {
-			v_fn = coreGet(v_call, "function", nil)
-			v_name = coreGet(v_fn, "name", nil)
-			v_arguments = coreGet(v_fn, "arguments", nil)
-			v_function = Object()
-			if err := coreSet(v_function, "name", v_name); err != nil { return nil, err }
-			if err := coreSet(v_function, "params", v_arguments); err != nil { return nil, err }
-			v_normalized = Object()
-			if err := coreSet(v_normalized, "id", v_stable_id); err != nil { return nil, err }
-			if err := coreSet(v_normalized, "type", "function"); err != nil { return nil, err }
-			if err := coreSet(v_normalized, "function", v_function); err != nil { return nil, err }
-			v_calls = coreAppend(v_calls, v_normalized)
+		{ v, err := _retry_after_seconds(v_trimmed); if err != nil { return nil, err }; v_value = v }
+		return v_value, nil
+	} else {
+	// empty
+	}
+	return nil, nil
+}
+
+func _openai_stream_error_radix_code(args ...Value) (Value, error) {
+	axirCoverageMark("_openai_stream_error_radix_code")
+	var v_value Value
+	var v_base Value
+	var v_bases Value
+	var v_cursor Value
+	var v_digit Value
+	var v_digit_text Value
+	var v_digits Value
+	var v_done Value
+	var v_length Value
+	var v_next Value
+	var v_out_of_range Value
+	var v_prefix Value
+	var v_result Value
+	var v_shifted Value
+	var v_text Value
+	if len(args) > 0 { v_value = args[0] }
+	_ = v_value
+	_ = v_base
+	_ = v_bases
+	_ = v_cursor
+	_ = v_digit
+	_ = v_digit_text
+	_ = v_digits
+	_ = v_done
+	_ = v_length
+	_ = v_next
+	_ = v_out_of_range
+	_ = v_prefix
+	_ = v_result
+	_ = v_shifted
+	_ = v_text
+	v_text = _core_string_lower(v_value)
+	v_prefix = _core_string_slice(v_text, 1, 2)
+	{ v, err := _core_json_parse("{\"x\":16,\"o\":8,\"b\":2}"); if err != nil { return nil, err }; v_bases = v }
+	v_base = coreGet(v_bases, v_prefix, nil)
+	{ v, err := _core_json_parse("{\"0\":0,\"1\":1,\"2\":2,\"3\":3,\"4\":4,\"5\":5,\"6\":6,\"7\":7,\"8\":8,\"9\":9,\"a\":10,\"b\":11,\"c\":12,\"d\":13,\"e\":14,\"f\":15}"); if err != nil { return nil, err }; v_digits = v }
+	v_length = _core_len(v_text)
+	v_cursor = 2
+	v_result = 0
+	for {
+		v_done = _core_gte(v_cursor, v_length)
+		if coreTruthy(v_done) {
+			break
 		} else {
 		// empty
 		}
-	}
-	v_index = coreGet(v_choice, "index", 0)
-	v_id = _core_string_str(v_index)
-	v_content_raw = coreGet(v_delta, "content", nil)
-	{ v, err := _openai_read_chat_content_impl(v_content_raw); if err != nil { return nil, err }; v_content = v }
-	v_reasoning_content = coreGet(v_delta, v_reasoning_content_mode, nil)
-	v_has_reasoning_content = _core_truthy(v_reasoning_content)
-	v_is_no_reasoning = _core_eq(v_reasoning_content_mode, "none")
-	v_has_reasoning_mode = _core_not(v_is_no_reasoning)
-	v_include_reasoning_content = _core_and(v_has_reasoning_mode, v_has_reasoning_content)
-	v_finish_reason_raw = coreGet(v_choice, "finish_reason", nil)
-	{ v, err := _openai_finish_reason_impl(v_finish_reason_raw); if err != nil { return nil, err }; v_finish_reason = v }
-	v_out = Object()
-	if err := coreSet(v_out, "index", v_index); err != nil { return nil, err }
-	if err := coreSet(v_out, "id", v_id); err != nil { return nil, err }
-	if err := coreSet(v_out, "content", v_content); err != nil { return nil, err }
-	v_is_mistral = _core_eq(v_reasoning_content_mode, "mistral")
-	if coreTruthy(v_is_mistral) {
-		if _, err := _mistral_apply_reasoning_chunks_impl(v_out, v_content_raw); err != nil { return nil, err }
-	} else {
-	// empty
-	}
-	if coreTruthy(v_include_reasoning_content) {
-		if err := coreSet(v_out, "thought", v_reasoning_content); err != nil { return nil, err }
-		v_thought_blocks = MutableArray()
-		v_thought_block = Object()
-		if err := coreSet(v_thought_block, "data", v_reasoning_content); err != nil { return nil, err }
-		if err := coreSet(v_thought_block, "encrypted", false); err != nil { return nil, err }
-		v_thought_blocks = coreAppend(v_thought_blocks, v_thought_block)
-		if err := coreSet(v_out, "thought_blocks", v_thought_blocks); err != nil { return nil, err }
-	} else {
-	// empty
-	}
-	v_is_no_details = _core_eq(v_reasoning_details_mode, "none")
-	v_has_details_mode = _core_not(v_is_no_details)
-	v_reasoning_details = coreGet(v_delta, v_reasoning_details_mode, nil)
-	v_has_reasoning_details = _core_truthy(v_reasoning_details)
-	v_include_reasoning_details = _core_and(v_has_details_mode, v_has_reasoning_details)
-	if coreTruthy(v_include_reasoning_details) {
-		v_detail_blocks = MutableArray()
-		for _, v_detail = range coreIter(v_reasoning_details) {
-			v_detail_block = Object()
-			v_data = _core_json_stringify(v_detail)
-			if err := coreSet(v_detail_block, "data", v_data); err != nil { return nil, err }
-			v_type = coreGet(v_detail, "type", "")
-			v_encrypted = _core_contains(v_type, "encrypted")
-			if err := coreSet(v_detail_block, "encrypted", v_encrypted); err != nil { return nil, err }
-			v_detail_id = coreGet(v_detail, "id", nil)
-			v_has_detail_id = _core_truthy(v_detail_id)
-			if coreTruthy(v_has_detail_id) {
-				if err := coreSet(v_detail_block, "signature", v_detail_id); err != nil { return nil, err }
-			} else {
-			// empty
-			}
-			v_detail_blocks = coreAppend(v_detail_blocks, v_detail_block)
+		v_next = _core_add(v_cursor, 1)
+		v_digit_text = _core_string_slice(v_text, v_cursor, v_next)
+		v_digit = coreGet(v_digits, v_digit_text, nil)
+		v_shifted = _core_mul(v_result, v_base)
+		v_result = _core_add(v_shifted, v_digit)
+		v_out_of_range = _core_gt(v_result, 599)
+		if coreTruthy(v_out_of_range) {
+			return nil, nil
+		} else {
+		// empty
 		}
-		if err := coreSet(v_out, "thought_blocks", v_detail_blocks); err != nil { return nil, err }
+		v_cursor = v_next
+	}
+	return v_result, nil
+}
+
+func _openai_stream_error_label(args ...Value) (Value, error) {
+	axirCoverageMark("_openai_stream_error_label")
+	var v_value Value
+	var v_label Value
+	var v_numeric Value
+	var v_text Value
+	var v_trimmed Value
+	if len(args) > 0 { v_value = args[0] }
+	_ = v_value
+	_ = v_label
+	_ = v_numeric
+	_ = v_text
+	_ = v_trimmed
+	v_text = coreTypeIs(v_value, "string")
+	if coreTruthy(v_text) {
+		v_trimmed = coreStringTrim(v_value)
+		v_numeric = coreRegexMatch("^([+-]?(Infinity|([0-9]+\\.?[0-9]*|\\.[0-9]+)([eE][+-]?[0-9]+)?)|0([xX][0-9a-fA-F]+|[oO][0-7]+|[bB][01]+))?$", v_trimmed)
+		v_label = _core_not(v_numeric)
+		return v_label, nil
 	} else {
 	// empty
 	}
-	if err := coreSet(v_out, "function_calls", v_calls); err != nil { return nil, err }
-	if err := coreSet(v_out, "finish_reason", v_finish_reason); err != nil { return nil, err }
-	return v_out, nil
+	return false, nil
 }
 
 func fold_chat_response_stream(args ...Value) (Value, error) {
@@ -27085,122 +26949,108 @@ func fold_chat_response_stream(args ...Value) (Value, error) {
 	return v_response, nil
 }
 
-func openai_normalize_error(args ...Value) (Value, error) {
-	axirCoverageMark("openai_normalize_error")
-	var v_status Value
-	var v_body Value
-	var v_request Value
-	var v_options Value
-	var v_body_is_object Value
-	var v_body_text Value
-	var v_code Value
-	var v_code_value Value
+func _openai_stream_error_is_token_limit(args ...Value) (Value, error) {
+	axirCoverageMark("_openai_stream_error_is_token_limit")
 	var v_error Value
-	var v_error_body Value
-	var v_error_is_object Value
-	var v_error_request Value
-	var v_is_401 Value
-	var v_is_403 Value
-	var v_is_408 Value
-	var v_is_429 Value
-	var v_is_500 Value
-	var v_is_502 Value
-	var v_is_503 Value
-	var v_is_504 Value
-	var v_is_529 Value
-	var v_is_auth Value
-	var v_is_timeout Value
+	var v_body Value
+	var v_bad_request Value
+	var v_code Value
+	var v_context_code Value
+	var v_context_length Value
+	var v_gemini Value
+	var v_invalid_argument Value
+	var v_limit Value
+	var v_long_prompt Value
+	var v_lower Value
+	var v_matches Value
+	var v_mentioned Value
+	var v_mentions_limit Value
+	var v_mentions_token Value
 	var v_message Value
-	var v_message_value Value
-	var v_retry_left Value
-	var v_retry_more Value
-	var v_retry_right Value
-	var v_retry_some Value
-	var v_retryable Value
-	if len(args) > 0 { v_status = args[0] }
-	_ = v_status
+	var v_serialized Value
+	var v_status Value
+	var v_text_message Value
+	var v_token Value
+	var v_token_limit Value
+	var v_wording Value
+	if len(args) > 0 { v_error = args[0] }
+	_ = v_error
 	if len(args) > 1 { v_body = args[1] }
 	_ = v_body
-	if len(args) > 2 { v_request = args[2] }
-	_ = v_request
-	if len(args) > 3 { v_options = args[3] }
-	_ = v_options
-	_ = v_body_is_object
-	_ = v_body_text
+	_ = v_bad_request
 	_ = v_code
-	_ = v_code_value
-	_ = v_error
-	_ = v_error_body
-	_ = v_error_is_object
-	_ = v_error_request
-	_ = v_is_401
-	_ = v_is_403
-	_ = v_is_408
-	_ = v_is_429
-	_ = v_is_500
-	_ = v_is_502
-	_ = v_is_503
-	_ = v_is_504
-	_ = v_is_529
-	_ = v_is_auth
-	_ = v_is_timeout
+	_ = v_context_code
+	_ = v_context_length
+	_ = v_gemini
+	_ = v_invalid_argument
+	_ = v_limit
+	_ = v_long_prompt
+	_ = v_lower
+	_ = v_matches
+	_ = v_mentioned
+	_ = v_mentions_limit
+	_ = v_mentions_token
 	_ = v_message
-	_ = v_message_value
-	_ = v_retry_left
-	_ = v_retry_more
-	_ = v_retry_right
-	_ = v_retry_some
-	_ = v_retryable
-	{ v, err := _ai_error_request(v_request, v_options); if err != nil { return nil, err }; v_error_request = v }
-	v_message = v_body
-	v_code = _core_none()
-	v_body_is_object = coreTypeIs(v_body, "object")
-	if coreTruthy(v_body_is_object) {
-		v_error_body = coreGet(v_body, "error", v_body)
-		v_error_is_object = coreTypeIs(v_error_body, "object")
-		if coreTruthy(v_error_is_object) {
-			v_body_text = _core_string_str(v_body)
-			v_message_value = coreGet(v_error_body, "message", v_body_text)
-			v_code_value = coreGet(v_error_body, "code", nil)
-			v_message = v_message_value
-			v_code = v_code_value
+	_ = v_serialized
+	_ = v_status
+	_ = v_text_message
+	_ = v_token
+	_ = v_token_limit
+	_ = v_wording
+	v_code = coreGet(v_error, "code", nil)
+	v_context_code = _core_eq(v_code, "context_length_exceeded")
+	if coreTruthy(v_context_code) {
+		return true, nil
+	} else {
+	// empty
+	}
+	v_status = coreGet(v_error, "status", nil)
+	v_invalid_argument = _core_eq(v_status, "INVALID_ARGUMENT")
+	v_bad_request = _core_eq(v_code, 400)
+	v_gemini = _core_and(v_invalid_argument, v_bad_request)
+	if coreTruthy(v_gemini) {
+		v_message = coreGet(v_error, "message", nil)
+		v_text_message = coreTypeIs(v_message, "string")
+		if coreTruthy(v_text_message) {
+			v_mentions_token = _core_contains(v_message, "token")
+			v_mentions_limit = _core_contains(v_message, "limit")
+			v_mentioned = _core_or(v_mentions_token, v_mentions_limit)
+			if coreTruthy(v_mentioned) {
+				return true, nil
+			} else {
+			// empty
+			}
 		} else {
-			v_message_value = _core_string_str(v_error_body)
-			v_message = v_message_value
+		// empty
 		}
 	} else {
 	// empty
 	}
-	v_is_401 = _core_eq(v_status, 401)
-	v_is_403 = _core_eq(v_status, 403)
-	v_is_auth = _core_or(v_is_401, v_is_403)
-	if coreTruthy(v_is_auth) {
-		v_error = _core_ai_error_auth(v_message, v_status, v_code, v_body, v_error_request)
-		return v_error, nil
-	} else {
-	// empty
-	}
-	v_is_408 = _core_eq(v_status, 408)
-	v_is_504 = _core_eq(v_status, 504)
-	v_is_timeout = _core_or(v_is_408, v_is_504)
-	if coreTruthy(v_is_timeout) {
-		v_error = _core_ai_error_timeout(v_message, v_status, v_code, v_body, v_error_request, true)
-		return v_error, nil
-	} else {
-	// empty
-	}
-	v_is_429 = _core_eq(v_status, 429)
-	v_is_500 = _core_eq(v_status, 500)
-	v_is_502 = _core_eq(v_status, 502)
-	v_is_503 = _core_eq(v_status, 503)
-	v_is_529 = _core_eq(v_status, 529)
-	v_retry_left = _core_or(v_is_429, v_is_500)
-	v_retry_right = _core_or(v_is_502, v_is_503)
-	v_retry_some = _core_or(v_retry_left, v_retry_right)
-	v_retry_more = _core_or(v_retry_some, v_is_504)
-	v_retryable = _core_or(v_retry_more, v_is_529)
-	v_error = _core_ai_error_status(v_message, v_status, v_code, v_body, v_error_request, v_retryable)
-	return v_error, nil
+	v_serialized = _core_json_stringify(v_body)
+	v_lower = _core_string_lower(v_serialized)
+	v_token = _core_contains(v_lower, "token")
+	v_limit = _core_contains(v_lower, "limit")
+	v_token_limit = _core_and(v_token, v_limit)
+	v_context_length = _core_contains(v_lower, "context length")
+	v_long_prompt = _core_contains(v_lower, "prompt is too long")
+	v_wording = _core_or(v_context_length, v_long_prompt)
+	v_matches = _core_or(v_token_limit, v_wording)
+	return v_matches, nil
+}
+
+func _openai_warn_stream_error(args ...Value) (Value, error) {
+	axirCoverageMark("_openai_warn_stream_error")
+	var v_error Value
+	var v_serialized Value
+	var v_warning Value
+	if len(args) > 0 { v_error = args[0] }
+	_ = v_error
+	_ = v_serialized
+	_ = v_warning
+	v_serialized = _core_json_stringify(v_error)
+	v_warning = _core_string_format("OpenAI-compatible stream sent an error: {}", v_serialized)
+	_core_ai_warn_once(nil, v_warning)
+	return nil, nil
 }
 
 func _ai_append_thought_deltas_impl(args ...Value) (Value, error) {
@@ -27309,21 +27159,133 @@ func _ai_append_thought_deltas_impl(args ...Value) (Value, error) {
 	return nil, nil
 }
 
-func provider_normalize_profile(args ...Value) (Value, error) {
-	axirCoverageMark("provider_normalize_profile")
-	var v_profile Value
-	var v_aliases Value
-	var v_normalized Value
-	var v_provider_id Value
-	if len(args) > 0 { v_profile = args[0] }
-	_ = v_profile
-	_ = v_aliases
-	_ = v_normalized
-	_ = v_provider_id
-	v_normalized = _core_string_lower(v_profile)
-	{ v, err := _core_json_parse("{\"openai\":\"openai\",\"openai-compatible\":\"openai-compatible\",\"openai_compatible\":\"openai-compatible\",\"compatible\":\"openai-compatible\",\"openai-responses\":\"openai-responses\",\"openai_responses\":\"openai-responses\",\"responses\":\"openai-responses\",\"anthropic\":\"anthropic\",\"claude\":\"anthropic\",\"google-gemini\":\"google-gemini\",\"google_gemini\":\"google-gemini\",\"gemini\":\"google-gemini\",\"webllm\":\"webllm\",\"azure-openai\":\"azure-openai\",\"azure_openai\":\"azure-openai\",\"azure\":\"azure-openai\",\"deepseek\":\"deepseek\",\"deepseek-responses\":\"deepseek-responses\",\"deepseek_responses\":\"deepseek-responses\",\"meta\":\"meta\",\"meta-responses\":\"meta\",\"meta_responses\":\"meta\",\"meta-chat\":\"meta-chat\",\"meta_chat\":\"meta-chat\",\"meta-messages\":\"meta-messages\",\"meta_messages\":\"meta-messages\",\"mistral\":\"mistral\",\"cohere\":\"cohere\",\"grok\":\"grok\",\"xai\":\"grok\",\"x-grok\":\"grok\",\"x_grok\":\"grok\",\"reka\":\"reka\",\"together\":\"together\",\"together-ai\":\"together\",\"together_ai\":\"together\",\"openrouter\":\"openrouter\",\"orcarouter\":\"orcarouter\",\"fireworks\":\"fireworks\",\"fireworks-ai\":\"fireworks\",\"huggingface-router\":\"huggingface-router\",\"huggingface\":\"huggingface-router\",\"hf-router\":\"huggingface-router\",\"amazon-bedrock\":\"amazon-bedrock\",\"bedrock\":\"amazon-bedrock\",\"azure-foundry\":\"azure-foundry\",\"azure-ai-foundry\":\"azure-foundry\",\"microsoft-foundry\":\"azure-foundry\",\"vertex-ai\":\"vertex-ai\",\"vertex-openai\":\"vertex-ai\",\"databricks\":\"databricks\",\"baseten\":\"baseten\",\"groq\":\"groq\",\"cerebras\":\"cerebras\",\"deepinfra\":\"deepinfra\",\"sambanova\":\"sambanova\",\"sambanova-cloud\":\"sambanova\",\"nebius\":\"nebius\",\"novita\":\"novita\",\"novita-ai\":\"novita\",\"hyperbolic\":\"hyperbolic\",\"siliconflow\":\"siliconflow\",\"friendli\":\"friendli\",\"friendli-ai\":\"friendli\",\"cloudflare-workers-ai\":\"cloudflare-workers-ai\",\"workers-ai\":\"cloudflare-workers-ai\",\"featherless\":\"featherless\",\"featherless-ai\":\"featherless\",\"nscale\":\"nscale\",\"ovhcloud\":\"ovhcloud\",\"ovh\":\"ovhcloud\",\"scaleway\":\"scaleway\",\"nvidia-nim\":\"nvidia-nim\",\"nim\":\"nvidia-nim\",\"runpod-vllm\":\"runpod-vllm\",\"runpod\":\"runpod-vllm\",\"sagemaker-vllm\":\"sagemaker-vllm\",\"sagemaker\":\"sagemaker-vllm\",\"vllm\":\"vllm\",\"ollama\":\"ollama\",\"lm-studio\":\"lm-studio\",\"lmstudio\":\"lm-studio\",\"llama-cpp\":\"llama-cpp\",\"llama.cpp\":\"llama-cpp\",\"localai\":\"localai\",\"local-ai\":\"localai\",\"baseten-engine\":\"baseten-engine\",\"truss\":\"baseten-engine\",\"typesafe\":\"typesafe\",\"openai-decisions\":\"openai-decisions\",\"google-gemini-decisions\":\"google-gemini-decisions\",\"amazon-bedrock-responses\":\"amazon-bedrock-responses\",\"bedrock-responses\":\"amazon-bedrock-responses\",\"grok-chat\":\"grok-chat\",\"xai-chat\":\"grok-chat\",\"grok-responses\":\"grok-responses\",\"xai-responses\":\"grok-responses\"}\n"); if err != nil { return nil, err }; v_aliases = v }
-	v_provider_id = coreGet(v_aliases, v_normalized, "")
-	return v_provider_id, nil
+func _openai_map_stream_error(args ...Value) (Value, error) {
+	axirCoverageMark("_openai_map_stream_error")
+	var v_error Value
+	var v_auth Value
+	var v_auth_error Value
+	var v_bad_request Value
+	var v_body Value
+	var v_code Value
+	var v_code_is_label Value
+	var v_forbidden Value
+	var v_has_code Value
+	var v_has_label Value
+	var v_is_string Value
+	var v_is_text Value
+	var v_label Value
+	var v_limit_error Value
+	var v_message Value
+	var v_nonempty Value
+	var v_response_error Value
+	var v_retryable Value
+	var v_status Value
+	var v_status_error Value
+	var v_token_limit Value
+	var v_type Value
+	var v_unauthorized Value
+	var v_unknown Value
+	var v_usable Value
+	var v_use_json Value
+	if len(args) > 0 { v_error = args[0] }
+	_ = v_error
+	_ = v_auth
+	_ = v_auth_error
+	_ = v_bad_request
+	_ = v_body
+	_ = v_code
+	_ = v_code_is_label
+	_ = v_forbidden
+	_ = v_has_code
+	_ = v_has_label
+	_ = v_is_string
+	_ = v_is_text
+	_ = v_label
+	_ = v_limit_error
+	_ = v_message
+	_ = v_nonempty
+	_ = v_response_error
+	_ = v_retryable
+	_ = v_status
+	_ = v_status_error
+	_ = v_token_limit
+	_ = v_type
+	_ = v_unauthorized
+	_ = v_unknown
+	_ = v_usable
+	_ = v_use_json
+	v_body = Object()
+	if err := coreSet(v_body, "error", v_error); err != nil { return nil, err }
+	v_message = coreGet(v_error, "message", nil)
+	v_is_string = coreTypeIs(v_error, "string")
+	if coreTruthy(v_is_string) {
+		v_message = v_error
+	} else {
+	// empty
+	}
+	v_is_text = coreTypeIs(v_message, "string")
+	v_nonempty = _core_truthy(v_message)
+	v_usable = _core_and(v_is_text, v_nonempty)
+	v_use_json = _core_not(v_usable)
+	if coreTruthy(v_use_json) {
+		v_message = _core_json_stringify(v_error)
+	} else {
+	// empty
+	}
+	v_code = coreGet(v_error, "code", nil)
+	v_type = coreGet(v_error, "type", nil)
+	v_label = v_code
+	{ v, err := _openai_stream_error_label(v_code); if err != nil { return nil, err }; v_code_is_label = v }
+	if coreTruthy(v_code_is_label) {
+	// empty
+	} else {
+		v_label = v_type
+	}
+	{ v, err := _openai_stream_error_label(v_label); if err != nil { return nil, err }; v_has_label = v }
+	if coreTruthy(v_has_label) {
+		v_message = _core_string_format("{}: {}", v_label, v_message)
+	} else {
+	// empty
+	}
+	{ v, err := _openai_stream_error_status(v_error); if err != nil { return nil, err }; v_status = v }
+	v_unknown = _core_is_none(v_status)
+	if coreTruthy(v_unknown) {
+		v_response_error = _core_ai_error_response(v_message, v_body)
+		return v_response_error, nil
+	} else {
+	// empty
+	}
+	v_has_code = _core_is_not_none(v_code)
+	if coreTruthy(v_has_code) {
+		v_code = _core_string_str(v_code)
+	} else {
+	// empty
+	}
+	v_unauthorized = _core_eq(v_status, 401)
+	v_forbidden = _core_eq(v_status, 403)
+	v_auth = _core_or(v_unauthorized, v_forbidden)
+	if coreTruthy(v_auth) {
+		v_auth_error = _core_ai_error_auth("Authentication failed", v_status, v_code, v_body, nil)
+		return v_auth_error, nil
+	} else {
+	// empty
+	}
+	v_message = _core_string_format("HTTP {} - {}", v_status, v_message)
+	v_bad_request = _core_eq(v_status, 400)
+	if coreTruthy(v_bad_request) {
+		{ v, err := _openai_stream_error_is_token_limit(v_error, v_body); if err != nil { return nil, err }; v_token_limit = v }
+		if coreTruthy(v_token_limit) {
+			v_limit_error = _core_ai_error_token_limit(v_message, v_status, v_code, v_body)
+			return v_limit_error, nil
+		} else {
+		// empty
+		}
+	} else {
+	// empty
+	}
+	{ v, err := is_retryable_status(v_status); if err != nil { return nil, err }; v_retryable = v }
+	v_status_error = _core_ai_error_status(v_message, v_status, v_code, v_body, nil, v_retryable)
+	return v_status_error, nil
 }
 
 func _fold_chat_stream_chunk_impl(args ...Value) (Value, error) {
@@ -27571,12 +27533,707 @@ func _fold_chat_stream_chunk_impl(args ...Value) (Value, error) {
 	return nil, nil
 }
 
+func openai_normalize_stream_delta(args ...Value) (Value, error) {
+	axirCoverageMark("openai_normalize_stream_delta")
+	var v_raw Value
+	var v_state Value
+	var v_ai_name Value
+	var v_model Value
+	var v_response Value
+	if len(args) > 0 { v_raw = args[0] }
+	_ = v_raw
+	if len(args) > 1 { v_state = args[1] }
+	_ = v_state
+	if len(args) > 2 { v_ai_name = args[2] }
+	_ = v_ai_name
+	if len(args) > 3 { v_model = args[3] }
+	_ = v_model
+	_ = v_response
+	{ v, err := _openai_normalize_stream_delta_impl(v_raw, v_state, v_ai_name, v_model, "none", "none"); if err != nil { return nil, err }; v_response = v }
+	return v_response, nil
+}
+
+func _openai_normalize_stream_delta_impl(args ...Value) (Value, error) {
+	axirCoverageMark("_openai_normalize_stream_delta_impl")
+	var v_raw Value
+	var v_state Value
+	var v_ai_name Value
+	var v_model Value
+	var v_reasoning_content_mode Value
+	var v_reasoning_details_mode Value
+	var v_choice Value
+	var v_choices Value
+	var v_empty_choices Value
+	var v_error Value
+	var v_has_provider_error Value
+	var v_has_raw_remote_id Value
+	var v_index_ids Value
+	var v_missing_index_ids Value
+	var v_model_usage Value
+	var v_new_index_ids Value
+	var v_out Value
+	var v_provider_error Value
+	var v_raw_is_object Value
+	var v_raw_model Value
+	var v_raw_not_object Value
+	var v_raw_remote_id Value
+	var v_raw_usage Value
+	var v_remote_id Value
+	var v_result Value
+	var v_results Value
+	var v_usage Value
+	var v_used_model Value
+	if len(args) > 0 { v_raw = args[0] }
+	_ = v_raw
+	if len(args) > 1 { v_state = args[1] }
+	_ = v_state
+	if len(args) > 2 { v_ai_name = args[2] }
+	_ = v_ai_name
+	if len(args) > 3 { v_model = args[3] }
+	_ = v_model
+	if len(args) > 4 { v_reasoning_content_mode = args[4] }
+	_ = v_reasoning_content_mode
+	if len(args) > 5 { v_reasoning_details_mode = args[5] }
+	_ = v_reasoning_details_mode
+	_ = v_choice
+	_ = v_choices
+	_ = v_empty_choices
+	_ = v_error
+	_ = v_has_provider_error
+	_ = v_has_raw_remote_id
+	_ = v_index_ids
+	_ = v_missing_index_ids
+	_ = v_model_usage
+	_ = v_new_index_ids
+	_ = v_out
+	_ = v_provider_error
+	_ = v_raw_is_object
+	_ = v_raw_model
+	_ = v_raw_not_object
+	_ = v_raw_remote_id
+	_ = v_raw_usage
+	_ = v_remote_id
+	_ = v_result
+	_ = v_results
+	_ = v_usage
+	_ = v_used_model
+	v_raw_is_object = coreTypeIs(v_raw, "object")
+	v_raw_not_object = _core_not(v_raw_is_object)
+	if coreTruthy(v_raw_not_object) {
+		v_error = _core_ai_error_stream("provider stream event must be a JSON object", v_raw, true)
+		return nil, asError(v_error)
+	} else {
+	// empty
+	}
+	v_provider_error = coreGet(v_raw, "error", nil)
+	v_has_provider_error = _core_truthy(v_provider_error)
+	if coreTruthy(v_has_provider_error) {
+		if _, err := _openai_warn_stream_error(v_provider_error); err != nil { return nil, err }
+		{ v, err := _openai_map_stream_error(v_provider_error); if err != nil { return nil, err }; v_error = v }
+		return nil, asError(v_error)
+	} else {
+	// empty
+	}
+	v_index_ids = coreGet(v_state, "index_ids", nil)
+	v_missing_index_ids = _core_is_none(v_index_ids)
+	if coreTruthy(v_missing_index_ids) {
+		v_new_index_ids = Object()
+		if err := coreSet(v_state, "index_ids", v_new_index_ids); err != nil { return nil, err }
+		v_index_ids = v_new_index_ids
+	} else {
+	// empty
+	}
+	v_raw_remote_id = coreGet(v_raw, "id", nil)
+	v_has_raw_remote_id = _core_truthy(v_raw_remote_id)
+	if coreTruthy(v_has_raw_remote_id) {
+		if err := coreSet(v_state, "remote_id", v_raw_remote_id); err != nil { return nil, err }
+	} else {
+	// empty
+	}
+	v_remote_id = coreGet(v_state, "remote_id", v_raw_remote_id)
+	v_results = MutableArray()
+	v_empty_choices = MutableArray()
+	v_choices = coreGet(v_raw, "choices", v_empty_choices)
+	for _, v_choice = range coreIter(v_choices) {
+		{ v, err := _openai_stream_choice_impl(v_choice, v_index_ids, v_reasoning_content_mode, v_reasoning_details_mode); if err != nil { return nil, err }; v_result = v }
+		v_results = coreAppend(v_results, v_result)
+	}
+	v_raw_model = coreGet(v_raw, "model", nil)
+	v_used_model = _core_coalesce(v_raw_model, v_model)
+	v_raw_usage = coreGet(v_raw, "usage", nil)
+	{ v, err := _openai_usage_with_service_tier(v_raw, v_raw_usage); if err != nil { return nil, err }; v_usage = v }
+	{ v, err := _ai_model_usage_impl(v_ai_name, v_used_model, v_usage); if err != nil { return nil, err }; v_model_usage = v }
+	v_out = Object()
+	if err := coreSet(v_out, "results", v_results); err != nil { return nil, err }
+	if err := coreSet(v_out, "remote_id", v_remote_id); err != nil { return nil, err }
+	if err := coreSet(v_out, "model_usage", v_model_usage); err != nil { return nil, err }
+	return v_out, nil
+}
+
+func _openai_stream_choice_impl(args ...Value) (Value, error) {
+	axirCoverageMark("_openai_stream_choice_impl")
+	var v_choice Value
+	var v_index_ids Value
+	var v_reasoning_content_mode Value
+	var v_reasoning_details_mode Value
+	var v_arguments Value
+	var v_call Value
+	var v_call_id Value
+	var v_call_index Value
+	var v_calls Value
+	var v_content Value
+	var v_content_raw Value
+	var v_data Value
+	var v_delta Value
+	var v_detail Value
+	var v_detail_block Value
+	var v_detail_blocks Value
+	var v_detail_id Value
+	var v_empty_delta Value
+	var v_empty_tool_calls Value
+	var v_encrypted Value
+	var v_finish_reason Value
+	var v_finish_reason_raw Value
+	var v_fn Value
+	var v_function Value
+	var v_has_call_id Value
+	var v_has_detail_id Value
+	var v_has_details_mode Value
+	var v_has_reasoning_content Value
+	var v_has_reasoning_details Value
+	var v_has_reasoning_mode Value
+	var v_has_stable_id Value
+	var v_id Value
+	var v_include_reasoning_content Value
+	var v_include_reasoning_details Value
+	var v_index Value
+	var v_is_mistral Value
+	var v_is_no_details Value
+	var v_is_no_reasoning Value
+	var v_name Value
+	var v_normalized Value
+	var v_out Value
+	var v_reasoning_content Value
+	var v_reasoning_details Value
+	var v_stable_id Value
+	var v_thought_block Value
+	var v_thought_blocks Value
+	var v_tool_calls Value
+	var v_type Value
+	if len(args) > 0 { v_choice = args[0] }
+	_ = v_choice
+	if len(args) > 1 { v_index_ids = args[1] }
+	_ = v_index_ids
+	if len(args) > 2 { v_reasoning_content_mode = args[2] }
+	_ = v_reasoning_content_mode
+	if len(args) > 3 { v_reasoning_details_mode = args[3] }
+	_ = v_reasoning_details_mode
+	_ = v_arguments
+	_ = v_call
+	_ = v_call_id
+	_ = v_call_index
+	_ = v_calls
+	_ = v_content
+	_ = v_content_raw
+	_ = v_data
+	_ = v_delta
+	_ = v_detail
+	_ = v_detail_block
+	_ = v_detail_blocks
+	_ = v_detail_id
+	_ = v_empty_delta
+	_ = v_empty_tool_calls
+	_ = v_encrypted
+	_ = v_finish_reason
+	_ = v_finish_reason_raw
+	_ = v_fn
+	_ = v_function
+	_ = v_has_call_id
+	_ = v_has_detail_id
+	_ = v_has_details_mode
+	_ = v_has_reasoning_content
+	_ = v_has_reasoning_details
+	_ = v_has_reasoning_mode
+	_ = v_has_stable_id
+	_ = v_id
+	_ = v_include_reasoning_content
+	_ = v_include_reasoning_details
+	_ = v_index
+	_ = v_is_mistral
+	_ = v_is_no_details
+	_ = v_is_no_reasoning
+	_ = v_name
+	_ = v_normalized
+	_ = v_out
+	_ = v_reasoning_content
+	_ = v_reasoning_details
+	_ = v_stable_id
+	_ = v_thought_block
+	_ = v_thought_blocks
+	_ = v_tool_calls
+	_ = v_type
+	v_empty_delta = Object()
+	v_delta = coreGet(v_choice, "delta", v_empty_delta)
+	v_calls = MutableArray()
+	v_empty_tool_calls = MutableArray()
+	v_tool_calls = coreGet(v_delta, "tool_calls", v_empty_tool_calls)
+	for _, v_call = range coreIter(v_tool_calls) {
+		v_call_index = coreGet(v_call, "index", 0)
+		v_call_id = coreGet(v_call, "id", nil)
+		v_has_call_id = _core_truthy(v_call_id)
+		if coreTruthy(v_has_call_id) {
+			if err := coreSet(v_index_ids, v_call_index, v_call_id); err != nil { return nil, err }
+		} else {
+		// empty
+		}
+		v_stable_id = coreGet(v_index_ids, v_call_index, nil)
+		v_has_stable_id = _core_truthy(v_stable_id)
+		if coreTruthy(v_has_stable_id) {
+			v_fn = coreGet(v_call, "function", nil)
+			v_name = coreGet(v_fn, "name", nil)
+			v_arguments = coreGet(v_fn, "arguments", nil)
+			v_function = Object()
+			if err := coreSet(v_function, "name", v_name); err != nil { return nil, err }
+			if err := coreSet(v_function, "params", v_arguments); err != nil { return nil, err }
+			v_normalized = Object()
+			if err := coreSet(v_normalized, "id", v_stable_id); err != nil { return nil, err }
+			if err := coreSet(v_normalized, "type", "function"); err != nil { return nil, err }
+			if err := coreSet(v_normalized, "function", v_function); err != nil { return nil, err }
+			v_calls = coreAppend(v_calls, v_normalized)
+		} else {
+		// empty
+		}
+	}
+	v_index = coreGet(v_choice, "index", 0)
+	v_id = _core_string_str(v_index)
+	v_content_raw = coreGet(v_delta, "content", nil)
+	{ v, err := _openai_read_chat_content_impl(v_content_raw); if err != nil { return nil, err }; v_content = v }
+	v_reasoning_content = coreGet(v_delta, v_reasoning_content_mode, nil)
+	v_has_reasoning_content = _core_truthy(v_reasoning_content)
+	v_is_no_reasoning = _core_eq(v_reasoning_content_mode, "none")
+	v_has_reasoning_mode = _core_not(v_is_no_reasoning)
+	v_include_reasoning_content = _core_and(v_has_reasoning_mode, v_has_reasoning_content)
+	v_finish_reason_raw = coreGet(v_choice, "finish_reason", nil)
+	{ v, err := _openai_finish_reason_impl(v_finish_reason_raw); if err != nil { return nil, err }; v_finish_reason = v }
+	v_out = Object()
+	if err := coreSet(v_out, "index", v_index); err != nil { return nil, err }
+	if err := coreSet(v_out, "id", v_id); err != nil { return nil, err }
+	if err := coreSet(v_out, "content", v_content); err != nil { return nil, err }
+	v_is_mistral = _core_eq(v_reasoning_content_mode, "mistral")
+	if coreTruthy(v_is_mistral) {
+		if _, err := _mistral_apply_reasoning_chunks_impl(v_out, v_content_raw); err != nil { return nil, err }
+	} else {
+	// empty
+	}
+	if coreTruthy(v_include_reasoning_content) {
+		if err := coreSet(v_out, "thought", v_reasoning_content); err != nil { return nil, err }
+		v_thought_blocks = MutableArray()
+		v_thought_block = Object()
+		if err := coreSet(v_thought_block, "data", v_reasoning_content); err != nil { return nil, err }
+		if err := coreSet(v_thought_block, "encrypted", false); err != nil { return nil, err }
+		v_thought_blocks = coreAppend(v_thought_blocks, v_thought_block)
+		if err := coreSet(v_out, "thought_blocks", v_thought_blocks); err != nil { return nil, err }
+	} else {
+	// empty
+	}
+	v_is_no_details = _core_eq(v_reasoning_details_mode, "none")
+	v_has_details_mode = _core_not(v_is_no_details)
+	v_reasoning_details = coreGet(v_delta, v_reasoning_details_mode, nil)
+	v_has_reasoning_details = _core_truthy(v_reasoning_details)
+	v_include_reasoning_details = _core_and(v_has_details_mode, v_has_reasoning_details)
+	if coreTruthy(v_include_reasoning_details) {
+		v_detail_blocks = MutableArray()
+		for _, v_detail = range coreIter(v_reasoning_details) {
+			v_detail_block = Object()
+			v_data = _core_json_stringify(v_detail)
+			if err := coreSet(v_detail_block, "data", v_data); err != nil { return nil, err }
+			v_type = coreGet(v_detail, "type", "")
+			v_encrypted = _core_contains(v_type, "encrypted")
+			if err := coreSet(v_detail_block, "encrypted", v_encrypted); err != nil { return nil, err }
+			v_detail_id = coreGet(v_detail, "id", nil)
+			v_has_detail_id = _core_truthy(v_detail_id)
+			if coreTruthy(v_has_detail_id) {
+				if err := coreSet(v_detail_block, "signature", v_detail_id); err != nil { return nil, err }
+			} else {
+			// empty
+			}
+			v_detail_blocks = coreAppend(v_detail_blocks, v_detail_block)
+		}
+		if err := coreSet(v_out, "thought_blocks", v_detail_blocks); err != nil { return nil, err }
+	} else {
+	// empty
+	}
+	if err := coreSet(v_out, "function_calls", v_calls); err != nil { return nil, err }
+	if err := coreSet(v_out, "finish_reason", v_finish_reason); err != nil { return nil, err }
+	return v_out, nil
+}
+
+func ai_custom_labels(args ...Value) (Value, error) {
+	axirCoverageMark("ai_custom_labels")
+	var v_service_options Value
+	var v_call_options Value
+	var v_sanitize Value
+	var v_camel Value
+	var v_camel_map Value
+	var v_empty Value
+	var v_key Value
+	var v_keys Value
+	var v_labels Value
+	var v_length Value
+	var v_missing Value
+	var v_over_limit Value
+	var v_sanitized Value
+	var v_snake Value
+	var v_source Value
+	var v_source_map Value
+	var v_sources Value
+	var v_text Value
+	var v_value Value
+	if len(args) > 0 { v_service_options = args[0] }
+	_ = v_service_options
+	if len(args) > 1 { v_call_options = args[1] }
+	_ = v_call_options
+	if len(args) > 2 { v_sanitize = args[2] }
+	_ = v_sanitize
+	_ = v_camel
+	_ = v_camel_map
+	_ = v_empty
+	_ = v_key
+	_ = v_keys
+	_ = v_labels
+	_ = v_length
+	_ = v_missing
+	_ = v_over_limit
+	_ = v_sanitized
+	_ = v_snake
+	_ = v_source
+	_ = v_source_map
+	_ = v_sources
+	_ = v_text
+	_ = v_value
+	v_empty = Object()
+	v_labels = Object()
+	v_sources = MutableArray()
+	v_sources = coreAppend(v_sources, v_service_options)
+	v_sources = coreAppend(v_sources, v_call_options)
+	for _, v_source = range coreIter(v_sources) {
+		v_source_map = coreTypeIs(v_source, "object")
+		if coreTruthy(v_source_map) {
+			v_snake = coreGet(v_source, "custom_labels", v_empty)
+			v_camel = coreGet(v_source, "customLabels", v_snake)
+			v_camel_map = coreTypeIs(v_camel, "object")
+			if coreTruthy(v_camel_map) {
+				v_labels = _core_map_merge(v_labels, v_camel)
+			} else {
+			// empty
+			}
+		} else {
+		// empty
+		}
+	}
+	if coreTruthy(v_sanitize) {
+	// empty
+	} else {
+		return v_labels, nil
+	}
+	v_sanitized = Object()
+	v_keys = _core_map_keys(v_labels)
+	for _, v_key = range coreIter(v_keys) {
+		v_value = coreGet(v_labels, v_key, nil)
+		v_missing = _core_is_none(v_value)
+		if coreTruthy(v_missing) {
+		// empty
+		} else {
+			v_text = _core_string_str(v_value)
+			v_length = _core_len(v_text)
+			v_over_limit = _core_gt(v_length, 100)
+			if coreTruthy(v_over_limit) {
+				v_text = _core_string_slice(v_text, 0, 100)
+			} else {
+			// empty
+			}
+			if err := coreSet(v_sanitized, v_key, v_text); err != nil { return nil, err }
+		}
+	}
+	return v_sanitized, nil
+}
+
+func ai_redact_headers(args ...Value) (Value, error) {
+	axirCoverageMark("ai_redact_headers")
+	var v_headers Value
+	var v_headers_map Value
+	var v_key Value
+	var v_keys Value
+	var v_lower Value
+	var v_masked Value
+	var v_redacted Value
+	var v_sensitive Value
+	var v_value Value
+	if len(args) > 0 { v_headers = args[0] }
+	_ = v_headers
+	_ = v_headers_map
+	_ = v_key
+	_ = v_keys
+	_ = v_lower
+	_ = v_masked
+	_ = v_redacted
+	_ = v_sensitive
+	_ = v_value
+	v_sensitive = MutableArray()
+	v_sensitive = coreAppend(v_sensitive, "authorization")
+	v_sensitive = coreAppend(v_sensitive, "proxy-authorization")
+	v_sensitive = coreAppend(v_sensitive, "x-api-key")
+	v_sensitive = coreAppend(v_sensitive, "api-key")
+	v_sensitive = coreAppend(v_sensitive, "apikey")
+	v_sensitive = coreAppend(v_sensitive, "x-goog-api-key")
+	v_sensitive = coreAppend(v_sensitive, "x-amz-security-token")
+	v_sensitive = coreAppend(v_sensitive, "cookie")
+	v_sensitive = coreAppend(v_sensitive, "set-cookie")
+	v_redacted = Object()
+	v_headers_map = coreTypeIs(v_headers, "object")
+	if coreTruthy(v_headers_map) {
+	// empty
+	} else {
+		return v_redacted, nil
+	}
+	v_keys = _core_map_keys(v_headers)
+	for _, v_key = range coreIter(v_keys) {
+		v_value = coreGet(v_headers, v_key, nil)
+		v_lower = _core_string_lower(v_key)
+		v_masked = _core_contains(v_sensitive, v_lower)
+		if coreTruthy(v_masked) {
+			if err := coreSet(v_redacted, v_key, "***"); err != nil { return nil, err }
+		} else {
+			if err := coreSet(v_redacted, v_key, v_value); err != nil { return nil, err }
+		}
+	}
+	return v_redacted, nil
+}
+
+func openai_normalize_error(args ...Value) (Value, error) {
+	axirCoverageMark("openai_normalize_error")
+	var v_status Value
+	var v_body Value
+	var v_request Value
+	var v_options Value
+	var v_body_is_object Value
+	var v_body_text Value
+	var v_code Value
+	var v_code_value Value
+	var v_error Value
+	var v_error_body Value
+	var v_error_is_object Value
+	var v_error_request Value
+	var v_is_401 Value
+	var v_is_403 Value
+	var v_is_408 Value
+	var v_is_429 Value
+	var v_is_500 Value
+	var v_is_502 Value
+	var v_is_503 Value
+	var v_is_504 Value
+	var v_is_529 Value
+	var v_is_auth Value
+	var v_is_timeout Value
+	var v_message Value
+	var v_message_value Value
+	var v_retry_left Value
+	var v_retry_more Value
+	var v_retry_right Value
+	var v_retry_some Value
+	var v_retryable Value
+	if len(args) > 0 { v_status = args[0] }
+	_ = v_status
+	if len(args) > 1 { v_body = args[1] }
+	_ = v_body
+	if len(args) > 2 { v_request = args[2] }
+	_ = v_request
+	if len(args) > 3 { v_options = args[3] }
+	_ = v_options
+	_ = v_body_is_object
+	_ = v_body_text
+	_ = v_code
+	_ = v_code_value
+	_ = v_error
+	_ = v_error_body
+	_ = v_error_is_object
+	_ = v_error_request
+	_ = v_is_401
+	_ = v_is_403
+	_ = v_is_408
+	_ = v_is_429
+	_ = v_is_500
+	_ = v_is_502
+	_ = v_is_503
+	_ = v_is_504
+	_ = v_is_529
+	_ = v_is_auth
+	_ = v_is_timeout
+	_ = v_message
+	_ = v_message_value
+	_ = v_retry_left
+	_ = v_retry_more
+	_ = v_retry_right
+	_ = v_retry_some
+	_ = v_retryable
+	{ v, err := _ai_error_request(v_request, v_options); if err != nil { return nil, err }; v_error_request = v }
+	v_message = v_body
+	v_code = _core_none()
+	v_body_is_object = coreTypeIs(v_body, "object")
+	if coreTruthy(v_body_is_object) {
+		v_error_body = coreGet(v_body, "error", v_body)
+		v_error_is_object = coreTypeIs(v_error_body, "object")
+		if coreTruthy(v_error_is_object) {
+			v_body_text = _core_string_str(v_body)
+			v_message_value = coreGet(v_error_body, "message", v_body_text)
+			v_code_value = coreGet(v_error_body, "code", nil)
+			v_message = v_message_value
+			v_code = v_code_value
+		} else {
+			v_message_value = _core_string_str(v_error_body)
+			v_message = v_message_value
+		}
+	} else {
+	// empty
+	}
+	v_is_401 = _core_eq(v_status, 401)
+	v_is_403 = _core_eq(v_status, 403)
+	v_is_auth = _core_or(v_is_401, v_is_403)
+	if coreTruthy(v_is_auth) {
+		v_error = _core_ai_error_auth(v_message, v_status, v_code, v_body, v_error_request)
+		return v_error, nil
+	} else {
+	// empty
+	}
+	v_is_408 = _core_eq(v_status, 408)
+	v_is_504 = _core_eq(v_status, 504)
+	v_is_timeout = _core_or(v_is_408, v_is_504)
+	if coreTruthy(v_is_timeout) {
+		v_error = _core_ai_error_timeout(v_message, v_status, v_code, v_body, v_error_request, true)
+		return v_error, nil
+	} else {
+	// empty
+	}
+	v_is_429 = _core_eq(v_status, 429)
+	v_is_500 = _core_eq(v_status, 500)
+	v_is_502 = _core_eq(v_status, 502)
+	v_is_503 = _core_eq(v_status, 503)
+	v_is_529 = _core_eq(v_status, 529)
+	v_retry_left = _core_or(v_is_429, v_is_500)
+	v_retry_right = _core_or(v_is_502, v_is_503)
+	v_retry_some = _core_or(v_retry_left, v_retry_right)
+	v_retry_more = _core_or(v_retry_some, v_is_504)
+	v_retryable = _core_or(v_retry_more, v_is_529)
+	v_error = _core_ai_error_status(v_message, v_status, v_code, v_body, v_error_request, v_retryable)
+	return v_error, nil
+}
+
+func ai_http_status_text(args ...Value) (Value, error) {
+	axirCoverageMark("ai_http_status_text")
+	var v_status Value
+	var v_key Value
+	var v_text Value
+	var v_texts Value
+	if len(args) > 0 { v_status = args[0] }
+	_ = v_status
+	_ = v_key
+	_ = v_text
+	_ = v_texts
+	v_texts = Object()
+	if err := coreSet(v_texts, "200", "OK"); err != nil { return nil, err }
+	if err := coreSet(v_texts, "201", "Created"); err != nil { return nil, err }
+	if err := coreSet(v_texts, "202", "Accepted"); err != nil { return nil, err }
+	if err := coreSet(v_texts, "204", "No Content"); err != nil { return nil, err }
+	if err := coreSet(v_texts, "400", "Bad Request"); err != nil { return nil, err }
+	if err := coreSet(v_texts, "401", "Unauthorized"); err != nil { return nil, err }
+	if err := coreSet(v_texts, "403", "Forbidden"); err != nil { return nil, err }
+	if err := coreSet(v_texts, "404", "Not Found"); err != nil { return nil, err }
+	if err := coreSet(v_texts, "408", "Request Timeout"); err != nil { return nil, err }
+	if err := coreSet(v_texts, "409", "Conflict"); err != nil { return nil, err }
+	if err := coreSet(v_texts, "413", "Payload Too Large"); err != nil { return nil, err }
+	if err := coreSet(v_texts, "422", "Unprocessable Entity"); err != nil { return nil, err }
+	if err := coreSet(v_texts, "429", "Too Many Requests"); err != nil { return nil, err }
+	if err := coreSet(v_texts, "500", "Internal Server Error"); err != nil { return nil, err }
+	if err := coreSet(v_texts, "502", "Bad Gateway"); err != nil { return nil, err }
+	if err := coreSet(v_texts, "503", "Service Unavailable"); err != nil { return nil, err }
+	if err := coreSet(v_texts, "504", "Gateway Timeout"); err != nil { return nil, err }
+	v_key = _core_string_format("{}", v_status)
+	v_text = coreGet(v_texts, v_key, "")
+	return v_text, nil
+}
+
+func ai_verbose_request_log(args ...Value) (Value, error) {
+	axirCoverageMark("ai_verbose_request_log")
+	var v_url Value
+	var v_method Value
+	var v_headers Value
+	var v_body Value
+	var v_body_text Value
+	var v_headers_text Value
+	var v_redacted Value
+	var v_text Value
+	if len(args) > 0 { v_url = args[0] }
+	_ = v_url
+	if len(args) > 1 { v_method = args[1] }
+	_ = v_method
+	if len(args) > 2 { v_headers = args[2] }
+	_ = v_headers
+	if len(args) > 3 { v_body = args[3] }
+	_ = v_body
+	_ = v_body_text
+	_ = v_headers_text
+	_ = v_redacted
+	_ = v_text
+	{ v, err := ai_redact_headers(v_headers); if err != nil { return nil, err }; v_redacted = v }
+	v_headers_text = _core_json_pretty(v_redacted)
+	v_body_text = _core_json_pretty(v_body)
+	v_text = _core_string_format("\n--- [AxAI API Request] ---\n URL: {}\n Method: {}\n Headers: {} \nBody: {} \n------------------------\n", v_url, v_method, v_headers_text, v_body_text)
+	return v_text, nil
+}
+
+func provider_normalize_profile(args ...Value) (Value, error) {
+	axirCoverageMark("provider_normalize_profile")
+	var v_profile Value
+	var v_aliases Value
+	var v_normalized Value
+	var v_provider_id Value
+	if len(args) > 0 { v_profile = args[0] }
+	_ = v_profile
+	_ = v_aliases
+	_ = v_normalized
+	_ = v_provider_id
+	v_normalized = _core_string_lower(v_profile)
+	{ v, err := _core_json_parse("{\"openai\":\"openai\",\"openai-compatible\":\"openai-compatible\",\"openai_compatible\":\"openai-compatible\",\"compatible\":\"openai-compatible\",\"openai-responses\":\"openai-responses\",\"openai_responses\":\"openai-responses\",\"responses\":\"openai-responses\",\"anthropic\":\"anthropic\",\"claude\":\"anthropic\",\"google-gemini\":\"google-gemini\",\"google_gemini\":\"google-gemini\",\"gemini\":\"google-gemini\",\"webllm\":\"webllm\",\"azure-openai\":\"azure-openai\",\"azure_openai\":\"azure-openai\",\"azure\":\"azure-openai\",\"deepseek\":\"deepseek\",\"deepseek-responses\":\"deepseek-responses\",\"deepseek_responses\":\"deepseek-responses\",\"meta\":\"meta\",\"meta-responses\":\"meta\",\"meta_responses\":\"meta\",\"meta-chat\":\"meta-chat\",\"meta_chat\":\"meta-chat\",\"meta-messages\":\"meta-messages\",\"meta_messages\":\"meta-messages\",\"mistral\":\"mistral\",\"cohere\":\"cohere\",\"grok\":\"grok\",\"xai\":\"grok\",\"x-grok\":\"grok\",\"x_grok\":\"grok\",\"reka\":\"reka\",\"together\":\"together\",\"together-ai\":\"together\",\"together_ai\":\"together\",\"openrouter\":\"openrouter\",\"orcarouter\":\"orcarouter\",\"fireworks\":\"fireworks\",\"fireworks-ai\":\"fireworks\",\"huggingface-router\":\"huggingface-router\",\"huggingface\":\"huggingface-router\",\"hf-router\":\"huggingface-router\",\"amazon-bedrock\":\"amazon-bedrock\",\"bedrock\":\"amazon-bedrock\",\"azure-foundry\":\"azure-foundry\",\"azure-ai-foundry\":\"azure-foundry\",\"microsoft-foundry\":\"azure-foundry\",\"vertex-ai\":\"vertex-ai\",\"vertex-openai\":\"vertex-ai\",\"databricks\":\"databricks\",\"baseten\":\"baseten\",\"groq\":\"groq\",\"cerebras\":\"cerebras\",\"deepinfra\":\"deepinfra\",\"sambanova\":\"sambanova\",\"sambanova-cloud\":\"sambanova\",\"nebius\":\"nebius\",\"novita\":\"novita\",\"novita-ai\":\"novita\",\"hyperbolic\":\"hyperbolic\",\"siliconflow\":\"siliconflow\",\"friendli\":\"friendli\",\"friendli-ai\":\"friendli\",\"cloudflare-workers-ai\":\"cloudflare-workers-ai\",\"workers-ai\":\"cloudflare-workers-ai\",\"featherless\":\"featherless\",\"featherless-ai\":\"featherless\",\"nscale\":\"nscale\",\"ovhcloud\":\"ovhcloud\",\"ovh\":\"ovhcloud\",\"scaleway\":\"scaleway\",\"nvidia-nim\":\"nvidia-nim\",\"nim\":\"nvidia-nim\",\"runpod-vllm\":\"runpod-vllm\",\"runpod\":\"runpod-vllm\",\"sagemaker-vllm\":\"sagemaker-vllm\",\"sagemaker\":\"sagemaker-vllm\",\"vllm\":\"vllm\",\"ollama\":\"ollama\",\"lm-studio\":\"lm-studio\",\"lmstudio\":\"lm-studio\",\"llama-cpp\":\"llama-cpp\",\"llama.cpp\":\"llama-cpp\",\"localai\":\"localai\",\"local-ai\":\"localai\",\"baseten-engine\":\"baseten-engine\",\"truss\":\"baseten-engine\",\"typesafe\":\"typesafe\",\"openai-decisions\":\"openai-decisions\",\"google-gemini-decisions\":\"google-gemini-decisions\",\"amazon-bedrock-responses\":\"amazon-bedrock-responses\",\"bedrock-responses\":\"amazon-bedrock-responses\",\"grok-chat\":\"grok-chat\",\"xai-chat\":\"grok-chat\",\"grok-responses\":\"grok-responses\",\"xai-responses\":\"grok-responses\"}\n"); if err != nil { return nil, err }; v_aliases = v }
+	v_provider_id = coreGet(v_aliases, v_normalized, "")
+	return v_provider_id, nil
+}
+
 func provider_profile_registry(args ...Value) (Value, error) {
 	axirCoverageMark("provider_profile_registry")
 	var v_registry Value
 	_ = v_registry
 	{ v, err := _core_json_parse("{\"registryVersion\":\"provider-profiles-v3\",\"supportedProfileIds\":[\"openai\",\"openai-compatible\",\"openai-responses\",\"anthropic\",\"google-gemini\",\"webllm\",\"azure-openai\",\"deepseek\",\"deepseek-responses\",\"meta\",\"meta-chat\",\"meta-messages\",\"mistral\",\"cohere\",\"grok\",\"reka\",\"together\",\"openrouter\",\"orcarouter\",\"fireworks\",\"huggingface-router\",\"amazon-bedrock\",\"azure-foundry\",\"vertex-ai\",\"databricks\",\"baseten\",\"groq\",\"cerebras\",\"deepinfra\",\"sambanova\",\"nebius\",\"novita\",\"hyperbolic\",\"siliconflow\",\"friendli\",\"cloudflare-workers-ai\",\"featherless\",\"nscale\",\"ovhcloud\",\"scaleway\",\"nvidia-nim\",\"runpod-vllm\",\"sagemaker-vllm\",\"vllm\",\"ollama\",\"lm-studio\",\"llama-cpp\",\"localai\",\"baseten-engine\",\"typesafe\",\"openai-decisions\",\"google-gemini-decisions\",\"amazon-bedrock-responses\",\"grok-chat\",\"grok-responses\"],\"profiles\":{\"openai\":{\"id\":\"openai\",\"aliases\":[\"openai\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"openai-compatible\":{\"id\":\"openai-compatible\",\"aliases\":[\"openai-compatible\",\"openai_compatible\",\"compatible\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"openai-responses\":{\"id\":\"openai-responses\",\"aliases\":[\"openai-responses\",\"openai_responses\",\"responses\"],\"transport\":\"openai-responses\",\"generatedClient\":\"OpenAIResponsesClient\",\"catalogStatus\":\"descriptor-covered\"},\"anthropic\":{\"id\":\"anthropic\",\"aliases\":[\"anthropic\",\"claude\"],\"transport\":\"anthropic-messages\",\"generatedClient\":\"AnthropicClient\",\"catalogStatus\":\"descriptor-covered\"},\"google-gemini\":{\"id\":\"google-gemini\",\"aliases\":[\"google-gemini\",\"google_gemini\",\"gemini\"],\"transport\":\"gemini-generate-content\",\"generatedClient\":\"GoogleGeminiClient\",\"catalogStatus\":\"descriptor-covered\"},\"webllm\":{\"id\":\"webllm\",\"aliases\":[\"webllm\"],\"transport\":\"webllm\",\"generatedClient\":null,\"catalogStatus\":\"typescript-only\"},\"azure-openai\":{\"id\":\"azure-openai\",\"aliases\":[\"azure-openai\",\"azure_openai\",\"azure\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"deepseek\":{\"id\":\"deepseek\",\"aliases\":[\"deepseek\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"deepseek-responses\":{\"id\":\"deepseek-responses\",\"aliases\":[\"deepseek-responses\",\"deepseek_responses\"],\"transport\":\"openai-responses\",\"generatedClient\":\"OpenAIResponsesClient\",\"catalogStatus\":\"descriptor-covered\"},\"meta\":{\"id\":\"meta\",\"aliases\":[\"meta\",\"meta-responses\",\"meta_responses\"],\"transport\":\"openai-responses\",\"generatedClient\":\"OpenAIResponsesClient\",\"catalogStatus\":\"descriptor-covered\"},\"meta-chat\":{\"id\":\"meta-chat\",\"aliases\":[\"meta-chat\",\"meta_chat\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"meta-messages\":{\"id\":\"meta-messages\",\"aliases\":[\"meta-messages\",\"meta_messages\"],\"transport\":\"anthropic-messages\",\"generatedClient\":\"AnthropicClient\",\"catalogStatus\":\"descriptor-covered\"},\"mistral\":{\"id\":\"mistral\",\"aliases\":[\"mistral\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"cohere\":{\"id\":\"cohere\",\"aliases\":[\"cohere\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"grok\":{\"id\":\"grok\",\"aliases\":[\"grok\",\"xai\",\"x-grok\",\"x_grok\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"reka\":{\"id\":\"reka\",\"aliases\":[\"reka\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"together\":{\"id\":\"together\",\"aliases\":[\"together\",\"together-ai\",\"together_ai\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"openrouter\":{\"id\":\"openrouter\",\"aliases\":[\"openrouter\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"orcarouter\":{\"id\":\"orcarouter\",\"aliases\":[\"orcarouter\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"fireworks\":{\"id\":\"fireworks\",\"aliases\":[\"fireworks\",\"fireworks-ai\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"huggingface-router\":{\"id\":\"huggingface-router\",\"aliases\":[\"huggingface-router\",\"huggingface\",\"hf-router\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"amazon-bedrock\":{\"id\":\"amazon-bedrock\",\"aliases\":[\"amazon-bedrock\",\"bedrock\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"azure-foundry\":{\"id\":\"azure-foundry\",\"aliases\":[\"azure-foundry\",\"azure-ai-foundry\",\"microsoft-foundry\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"vertex-ai\":{\"id\":\"vertex-ai\",\"aliases\":[\"vertex-ai\",\"vertex-openai\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"databricks\":{\"id\":\"databricks\",\"aliases\":[\"databricks\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"baseten\":{\"id\":\"baseten\",\"aliases\":[\"baseten\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"groq\":{\"id\":\"groq\",\"aliases\":[\"groq\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"cerebras\":{\"id\":\"cerebras\",\"aliases\":[\"cerebras\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"deepinfra\":{\"id\":\"deepinfra\",\"aliases\":[\"deepinfra\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"sambanova\":{\"id\":\"sambanova\",\"aliases\":[\"sambanova\",\"sambanova-cloud\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"nebius\":{\"id\":\"nebius\",\"aliases\":[\"nebius\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"novita\":{\"id\":\"novita\",\"aliases\":[\"novita\",\"novita-ai\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"hyperbolic\":{\"id\":\"hyperbolic\",\"aliases\":[\"hyperbolic\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"siliconflow\":{\"id\":\"siliconflow\",\"aliases\":[\"siliconflow\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"friendli\":{\"id\":\"friendli\",\"aliases\":[\"friendli\",\"friendli-ai\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"cloudflare-workers-ai\":{\"id\":\"cloudflare-workers-ai\",\"aliases\":[\"cloudflare-workers-ai\",\"workers-ai\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"featherless\":{\"id\":\"featherless\",\"aliases\":[\"featherless\",\"featherless-ai\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"nscale\":{\"id\":\"nscale\",\"aliases\":[\"nscale\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"ovhcloud\":{\"id\":\"ovhcloud\",\"aliases\":[\"ovhcloud\",\"ovh\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"scaleway\":{\"id\":\"scaleway\",\"aliases\":[\"scaleway\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"nvidia-nim\":{\"id\":\"nvidia-nim\",\"aliases\":[\"nvidia-nim\",\"nim\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"runpod-vllm\":{\"id\":\"runpod-vllm\",\"aliases\":[\"runpod-vllm\",\"runpod\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"sagemaker-vllm\":{\"id\":\"sagemaker-vllm\",\"aliases\":[\"sagemaker-vllm\",\"sagemaker\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"vllm\":{\"id\":\"vllm\",\"aliases\":[\"vllm\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"ollama\":{\"id\":\"ollama\",\"aliases\":[\"ollama\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"lm-studio\":{\"id\":\"lm-studio\",\"aliases\":[\"lm-studio\",\"lmstudio\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"llama-cpp\":{\"id\":\"llama-cpp\",\"aliases\":[\"llama-cpp\",\"llama.cpp\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"localai\":{\"id\":\"localai\",\"aliases\":[\"localai\",\"local-ai\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"baseten-engine\":{\"id\":\"baseten-engine\",\"aliases\":[\"baseten-engine\",\"truss\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"typesafe\":{\"id\":\"typesafe\",\"aliases\":[\"typesafe\"],\"transport\":\"typesafe-system-one\",\"generatedClient\":\"AxAITypesafeClient\",\"catalogStatus\":\"descriptor-covered\"},\"openai-decisions\":{\"id\":\"openai-decisions\",\"aliases\":[\"openai-decisions\"],\"transport\":\"openai-decisions\",\"generatedClient\":\"AxAIOpenAIDecisionsClient\",\"catalogStatus\":\"descriptor-covered\"},\"google-gemini-decisions\":{\"id\":\"google-gemini-decisions\",\"aliases\":[\"google-gemini-decisions\"],\"transport\":\"google-gemini-decisions\",\"generatedClient\":\"AxAIGoogleGeminiDecisionsClient\",\"catalogStatus\":\"descriptor-covered\"},\"amazon-bedrock-responses\":{\"id\":\"amazon-bedrock-responses\",\"aliases\":[\"amazon-bedrock-responses\",\"bedrock-responses\"],\"transport\":\"openai-responses\",\"generatedClient\":\"OpenAIResponsesClient\",\"catalogStatus\":\"descriptor-covered\"},\"grok-chat\":{\"id\":\"grok-chat\",\"aliases\":[\"grok-chat\",\"xai-chat\"],\"transport\":\"openai-chat\",\"generatedClient\":\"OpenAICompatibleClient\",\"catalogStatus\":\"descriptor-covered\"},\"grok-responses\":{\"id\":\"grok-responses\",\"aliases\":[\"grok-responses\",\"xai-responses\"],\"transport\":\"openai-responses\",\"generatedClient\":\"OpenAIResponsesClient\",\"catalogStatus\":\"descriptor-covered\"}},\"deferredCatalogProviderIds\":[]}\n"); if err != nil { return nil, err }; v_registry = v }
 	return v_registry, nil
+}
+
+func ai_verbose_response_log(args ...Value) (Value, error) {
+	axirCoverageMark("ai_verbose_response_log")
+	var v_status Value
+	var v_body Value
+	var v_body_text Value
+	var v_status_text Value
+	var v_text Value
+	if len(args) > 0 { v_status = args[0] }
+	_ = v_status
+	if len(args) > 1 { v_body = args[1] }
+	_ = v_body
+	_ = v_body_text
+	_ = v_status_text
+	_ = v_text
+	{ v, err := ai_http_status_text(v_status); if err != nil { return nil, err }; v_status_text = v }
+	v_body_text = _core_json_pretty(v_body)
+	v_text = _core_string_format("\n--- [AxAI API Response] ---\n Status: {} {}\n Body: {} \n-------------------------\n", v_status, v_status_text, v_body_text)
+	return v_text, nil
 }
 
 func provider_resolve_profile(args ...Value) (Value, error) {
@@ -27605,12 +28262,372 @@ func provider_resolve_profile(args ...Value) (Value, error) {
 	return v_resolved, nil
 }
 
+func ai_verbose_stream_log(args ...Value) (Value, error) {
+	axirCoverageMark("ai_verbose_stream_log")
+	var v_status Value
+	var v_status_text Value
+	var v_text Value
+	if len(args) > 0 { v_status = args[0] }
+	_ = v_status
+	_ = v_status_text
+	_ = v_text
+	{ v, err := ai_http_status_text(v_status); if err != nil { return nil, err }; v_status_text = v }
+	v_text = _core_string_format("\n--- [AxAI API Streaming Response Started] ---\n Status: {} {}\n \n-------------------------------------------\n", v_status, v_status_text)
+	return v_text, nil
+}
+
 func provider_model_catalog_summary(args ...Value) (Value, error) {
 	axirCoverageMark("provider_model_catalog_summary")
 	var v_summary Value
 	_ = v_summary
 	{ v, err := _core_json_parse("{\"catalogVersion\":\"provider-model-catalog-audit-v1\",\"deferredProviderIds\":[],\"descriptorCoveredProviderIds\":[\"openai\",\"openai-compatible\",\"openai-responses\",\"anthropic\",\"google-gemini\",\"azure-openai\",\"deepseek\",\"deepseek-responses\",\"meta\",\"meta-chat\",\"meta-messages\",\"mistral\",\"cohere\",\"grok\",\"reka\",\"together\",\"openrouter\",\"orcarouter\",\"fireworks\",\"huggingface-router\",\"amazon-bedrock\",\"azure-foundry\",\"vertex-ai\",\"databricks\",\"baseten\",\"groq\",\"cerebras\",\"deepinfra\",\"sambanova\",\"nebius\",\"novita\",\"hyperbolic\",\"siliconflow\",\"friendli\",\"cloudflare-workers-ai\",\"featherless\",\"nscale\",\"ovhcloud\",\"scaleway\",\"nvidia-nim\",\"runpod-vllm\",\"sagemaker-vllm\",\"vllm\",\"ollama\",\"lm-studio\",\"llama-cpp\",\"localai\",\"baseten-engine\",\"typesafe\",\"openai-decisions\",\"google-gemini-decisions\",\"amazon-bedrock-responses\",\"grok-chat\",\"grok-responses\"],\"filterOptions\":[\"all\",\"text\",\"embeddings\",\"code\",\"audio\",\"image\"],\"nextMilestone\":\"Generated catalog provider clients match the active catalog\",\"providerCount\":55,\"providerNames\":[\"cohere\",\"google-gemini\",\"webllm\",\"openai\",\"google-gemini-decisions\",\"openai-decisions\",\"reka\",\"mistral\",\"baseten\",\"meta\",\"meta-chat\",\"meta-messages\",\"openai-responses\",\"anthropic\",\"grok\",\"grok-chat\",\"deepseek\",\"deepseek-responses\",\"grok-responses\",\"amazon-bedrock\",\"amazon-bedrock-responses\",\"openai-compatible\",\"azure-openai\",\"together\",\"openrouter\",\"orcarouter\",\"fireworks\",\"huggingface-router\",\"azure-foundry\",\"vertex-ai\",\"databricks\",\"groq\",\"cerebras\",\"deepinfra\",\"sambanova\",\"nebius\",\"novita\",\"hyperbolic\",\"siliconflow\",\"friendli\",\"cloudflare-workers-ai\",\"featherless\",\"nscale\",\"ovhcloud\",\"scaleway\",\"nvidia-nim\",\"runpod-vllm\",\"sagemaker-vllm\",\"vllm\",\"ollama\",\"lm-studio\",\"llama-cpp\",\"localai\",\"baseten-engine\",\"typesafe\"],\"semantics\":{\"codeMatchesTextFilter\":true,\"dynamicProvidersMayHaveEmptyModels\":true,\"metadataClonedPerCall\":true,\"modelSort\":\"price-then-name\",\"providerSort\":\"cheapest-model-then-display-name\"},\"source\":\"src/ax/ai/catalog.ts\"}"); if err != nil { return nil, err }; v_summary = v }
 	return v_summary, nil
+}
+
+func _chat_result_function_call_problems(args ...Value) (Value, error) {
+	axirCoverageMark("_chat_result_function_call_problems")
+	var v_result Value
+	var v_result_index Value
+	var v_call Value
+	var v_call_empty Value
+	var v_call_false Value
+	var v_call_falsy Value
+	var v_call_index Value
+	var v_call_null Value
+	var v_call_problem Value
+	var v_call_received Value
+	var v_call_unset Value
+	var v_call_zero Value
+	var v_calls Value
+	var v_calls_is_list Value
+	var v_check_name Value
+	var v_check_nested Value
+	var v_check_params Value
+	var v_empty Value
+	var v_failed Value
+	var v_first Value
+	var v_first_unset Value
+	var v_fn Value
+	var v_fn_empty Value
+	var v_fn_false Value
+	var v_fn_falsy Value
+	var v_fn_is_map Value
+	var v_fn_received Value
+	var v_fn_zero Value
+	var v_has_function Value
+	var v_has_id Value
+	var v_has_name Value
+	var v_has_params Value
+	var v_has_type Value
+	var v_id Value
+	var v_id_bad Value
+	var v_id_is_text Value
+	var v_id_ok Value
+	var v_id_received Value
+	var v_id_trimmed Value
+	var v_is_map Value
+	var v_is_unnamed Value
+	var v_kind Value
+	var v_name Value
+	var v_name_is_text Value
+	var v_name_received Value
+	var v_name_trimmed Value
+	var v_named Value
+	var v_nested Value
+	var v_next_call_index Value
+	var v_none_failed Value
+	var v_nothing Value
+	var v_out Value
+	var v_params Value
+	var v_params_bad Value
+	var v_params_bool Value
+	var v_params_number Value
+	var v_params_received Value
+	var v_problem Value
+	var v_type Value
+	var v_type_bad Value
+	var v_type_ok Value
+	var v_type_received Value
+	var v_unnamed Value
+	var v_unnamed_call Value
+	var v_unnamed_unset Value
+	if len(args) > 0 { v_result = args[0] }
+	_ = v_result
+	if len(args) > 1 { v_result_index = args[1] }
+	_ = v_result_index
+	_ = v_call
+	_ = v_call_empty
+	_ = v_call_false
+	_ = v_call_falsy
+	_ = v_call_index
+	_ = v_call_null
+	_ = v_call_problem
+	_ = v_call_received
+	_ = v_call_unset
+	_ = v_call_zero
+	_ = v_calls
+	_ = v_calls_is_list
+	_ = v_check_name
+	_ = v_check_nested
+	_ = v_check_params
+	_ = v_empty
+	_ = v_failed
+	_ = v_first
+	_ = v_first_unset
+	_ = v_fn
+	_ = v_fn_empty
+	_ = v_fn_false
+	_ = v_fn_falsy
+	_ = v_fn_is_map
+	_ = v_fn_received
+	_ = v_fn_zero
+	_ = v_has_function
+	_ = v_has_id
+	_ = v_has_name
+	_ = v_has_params
+	_ = v_has_type
+	_ = v_id
+	_ = v_id_bad
+	_ = v_id_is_text
+	_ = v_id_ok
+	_ = v_id_received
+	_ = v_id_trimmed
+	_ = v_is_map
+	_ = v_is_unnamed
+	_ = v_kind
+	_ = v_name
+	_ = v_name_is_text
+	_ = v_name_received
+	_ = v_name_trimmed
+	_ = v_named
+	_ = v_nested
+	_ = v_next_call_index
+	_ = v_none_failed
+	_ = v_nothing
+	_ = v_out
+	_ = v_params
+	_ = v_params_bad
+	_ = v_params_bool
+	_ = v_params_number
+	_ = v_params_received
+	_ = v_problem
+	_ = v_type
+	_ = v_type_bad
+	_ = v_type_ok
+	_ = v_type_received
+	_ = v_unnamed
+	_ = v_unnamed_call
+	_ = v_unnamed_unset
+	v_empty = MutableArray()
+	v_calls = coreGet(v_result, "function_calls", v_empty)
+	v_calls_is_list = coreTypeIs(v_calls, "list")
+	if coreTruthy(v_calls_is_list) {
+	// empty
+	} else {
+		v_calls = v_empty
+	}
+	v_first = _core_none()
+	v_unnamed = _core_none()
+	v_call_problem = _core_none()
+	v_call_index = 0
+	for _, v_call = range coreIter(v_calls) {
+		v_problem = ""
+		v_kind = ""
+		v_is_map = coreTypeIs(v_call, "object")
+		if coreTruthy(v_is_map) {
+			v_has_function = _core_map_contains(v_call, "function")
+			v_has_type = _core_map_contains(v_call, "type")
+			v_nested = _core_or(v_has_function, v_has_type)
+			v_has_id = _core_map_contains(v_call, "id")
+			v_id = coreGet(v_call, "id", nil)
+			v_id_ok = false
+			v_id_is_text = coreTypeIs(v_id, "string")
+			if coreTruthy(v_id_is_text) {
+				v_id_trimmed = coreStringTrim(v_id)
+				v_id_ok = _core_ne(v_id_trimmed, "")
+			} else {
+			// empty
+			}
+			v_id_bad = _core_not(v_id_ok)
+			if coreTruthy(v_id_bad) {
+				v_id_received = "undefined"
+				if coreTruthy(v_has_id) {
+					v_id_received = _core_json_pretty(v_id)
+				} else {
+				// empty
+				}
+				v_problem = _core_string_format("Function call at index {} in result {} must have a non-empty string id, received: {}", v_call_index, v_result_index, v_id_received)
+				v_kind = "call"
+			} else {
+			// empty
+			}
+			v_fn = coreGet(v_call, "function", nil)
+			v_fn_is_map = coreTypeIs(v_fn, "object")
+			v_check_nested = _core_eq(v_problem, "")
+			v_check_nested = _core_and(v_check_nested, v_nested)
+			if coreTruthy(v_check_nested) {
+				v_type = coreGet(v_call, "type", nil)
+				v_type_ok = _core_eq(v_type, "function")
+				v_type_bad = _core_not(v_type_ok)
+				if coreTruthy(v_type_bad) {
+					v_type_received = "undefined"
+					if coreTruthy(v_has_type) {
+						v_type_received = _core_json_pretty(v_type)
+					} else {
+					// empty
+					}
+					v_problem = _core_string_format("Function call at index {} in result {} must have type 'function', received: {}", v_call_index, v_result_index, v_type_received)
+					v_kind = "call"
+				} else {
+					v_fn_falsy = _core_is_none(v_fn)
+					v_fn_false = _core_eq(v_fn, false)
+					v_fn_zero = _core_eq(v_fn, 0)
+					v_fn_empty = _core_eq(v_fn, "")
+					v_fn_falsy = _core_or(v_fn_falsy, v_fn_false)
+					v_fn_falsy = _core_or(v_fn_falsy, v_fn_zero)
+					v_fn_falsy = _core_or(v_fn_falsy, v_fn_empty)
+					if coreTruthy(v_fn_falsy) {
+						v_fn_received = "undefined"
+						if coreTruthy(v_has_function) {
+							v_fn_received = _core_json_pretty(v_fn)
+						} else {
+						// empty
+						}
+						v_problem = _core_string_format("Function call at index {} in result {} must have a function object, received: {}", v_call_index, v_result_index, v_fn_received)
+						v_kind = "unnamed"
+					} else {
+					// empty
+					}
+				}
+			} else {
+			// empty
+			}
+			v_check_name = _core_eq(v_problem, "")
+			if coreTruthy(v_check_name) {
+				v_has_name = false
+				v_name = _core_none()
+				if coreTruthy(v_nested) {
+					if coreTruthy(v_fn_is_map) {
+						v_has_name = _core_map_contains(v_fn, "name")
+						v_name = coreGet(v_fn, "name", nil)
+					} else {
+					// empty
+					}
+				} else {
+					v_has_name = _core_map_contains(v_call, "name")
+					v_name = coreGet(v_call, "name", nil)
+				}
+				v_named = false
+				v_name_is_text = coreTypeIs(v_name, "string")
+				if coreTruthy(v_name_is_text) {
+					v_name_trimmed = coreStringTrim(v_name)
+					v_named = _core_ne(v_name_trimmed, "")
+				} else {
+				// empty
+				}
+				v_unnamed_call = _core_not(v_named)
+				if coreTruthy(v_unnamed_call) {
+					v_name_received = "undefined"
+					if coreTruthy(v_has_name) {
+						v_name_received = _core_json_pretty(v_name)
+					} else {
+					// empty
+					}
+					v_problem = _core_string_format("Function call at index {} in result {} must have a non-empty function name, received: {}", v_call_index, v_result_index, v_name_received)
+					v_kind = "unnamed"
+				} else {
+				// empty
+				}
+			} else {
+			// empty
+			}
+			v_check_params = _core_eq(v_problem, "")
+			if coreTruthy(v_check_params) {
+				v_has_params = false
+				v_params = _core_none()
+				if coreTruthy(v_nested) {
+					if coreTruthy(v_fn_is_map) {
+						v_has_params = _core_map_contains(v_fn, "params")
+						v_params = coreGet(v_fn, "params", nil)
+					} else {
+					// empty
+					}
+				} else {
+					v_has_params = _core_map_contains(v_call, "params")
+					v_params = coreGet(v_call, "params", nil)
+				}
+				v_params_number = coreTypeIs(v_params, "number")
+				v_params_bool = coreTypeIs(v_params, "boolean")
+				v_params_bad = _core_or(v_params_number, v_params_bool)
+				v_params_bad = _core_and(v_params_bad, v_has_params)
+				if coreTruthy(v_params_bad) {
+					v_params_received = _core_json_pretty(v_params)
+					v_problem = _core_string_format("Function call params at index {} in result {} must be a string or object, received: {}", v_call_index, v_result_index, v_params_received)
+					v_kind = "call"
+				} else {
+				// empty
+				}
+			} else {
+			// empty
+			}
+		} else {
+			v_call_null = _core_is_none(v_call)
+			v_call_false = _core_eq(v_call, false)
+			v_call_zero = _core_eq(v_call, 0)
+			v_call_empty = _core_eq(v_call, "")
+			v_call_falsy = _core_or(v_call_null, v_call_false)
+			v_call_falsy = _core_or(v_call_falsy, v_call_zero)
+			v_call_falsy = _core_or(v_call_falsy, v_call_empty)
+			if coreTruthy(v_call_falsy) {
+				v_call_received = _core_json_pretty(v_call)
+				v_problem = _core_string_format("Function call at index {} in result {} cannot be null or undefined, received: {}", v_call_index, v_result_index, v_call_received)
+			} else {
+				v_problem = _core_string_format("Function call at index {} in result {} must have a non-empty string id, received: undefined", v_call_index, v_result_index)
+			}
+			v_kind = "unnamed"
+		}
+		v_failed = _core_ne(v_problem, "")
+		if coreTruthy(v_failed) {
+			v_first_unset = _core_is_none(v_first)
+			if coreTruthy(v_first_unset) {
+				v_first = v_problem
+			} else {
+			// empty
+			}
+			v_is_unnamed = _core_eq(v_kind, "unnamed")
+			if coreTruthy(v_is_unnamed) {
+				v_unnamed_unset = _core_is_none(v_unnamed)
+				if coreTruthy(v_unnamed_unset) {
+					v_unnamed = v_problem
+				} else {
+				// empty
+				}
+			} else {
+				v_call_unset = _core_is_none(v_call_problem)
+				if coreTruthy(v_call_unset) {
+					v_call_problem = v_problem
+				} else {
+				// empty
+				}
+			}
+		} else {
+		// empty
+		}
+		v_next_call_index = _core_add(v_call_index, 1)
+		v_call_index = v_next_call_index
+	}
+	v_none_failed = _core_is_none(v_first)
+	if coreTruthy(v_none_failed) {
+		v_nothing = _core_none()
+		return v_nothing, nil
+	} else {
+	// empty
+	}
+	v_out = Object()
+	if err := coreSet(v_out, "first", v_first); err != nil { return nil, err }
+	if err := coreSet(v_out, "unnamed", v_unnamed); err != nil { return nil, err }
+	if err := coreSet(v_out, "call", v_call_problem); err != nil { return nil, err }
+	return v_out, nil
 }
 
 func _provider_model_catalog_registry(args ...Value) (Value, error) {
@@ -28077,243 +29094,132 @@ func provider_estimate_cost(args ...Value) (Value, error) {
 	return v_total_cost, nil
 }
 
-func ai_custom_labels(args ...Value) (Value, error) {
-	axirCoverageMark("ai_custom_labels")
-	var v_service_options Value
-	var v_call_options Value
-	var v_sanitize Value
-	var v_camel Value
-	var v_camel_map Value
+func router_embed_request(args ...Value) (Value, error) {
+	axirCoverageMark("router_embed_request")
+	var v_request Value
+	var v_model Value
+	var v_embed_model Value
+	var v_chat_key Value
+	var v_embed_key Value
 	var v_empty Value
-	var v_key Value
-	var v_keys Value
-	var v_labels Value
-	var v_length Value
-	var v_missing Value
-	var v_over_limit Value
-	var v_sanitized Value
-	var v_snake Value
-	var v_source Value
-	var v_source_map Value
-	var v_sources Value
-	var v_text Value
-	var v_value Value
-	if len(args) > 0 { v_service_options = args[0] }
-	_ = v_service_options
-	if len(args) > 1 { v_call_options = args[1] }
-	_ = v_call_options
-	if len(args) > 2 { v_sanitize = args[2] }
-	_ = v_sanitize
-	_ = v_camel
-	_ = v_camel_map
+	var v_out Value
+	var v_service_key Value
+	if len(args) > 0 { v_request = args[0] }
+	_ = v_request
+	if len(args) > 1 { v_model = args[1] }
+	_ = v_model
+	if len(args) > 2 { v_embed_model = args[2] }
+	_ = v_embed_model
+	_ = v_chat_key
+	_ = v_embed_key
 	_ = v_empty
-	_ = v_key
-	_ = v_keys
-	_ = v_labels
-	_ = v_length
-	_ = v_missing
-	_ = v_over_limit
-	_ = v_sanitized
-	_ = v_snake
-	_ = v_source
-	_ = v_source_map
-	_ = v_sources
-	_ = v_text
-	_ = v_value
+	_ = v_out
+	_ = v_service_key
 	v_empty = Object()
-	v_labels = Object()
-	v_sources = MutableArray()
-	v_sources = coreAppend(v_sources, v_service_options)
-	v_sources = coreAppend(v_sources, v_call_options)
-	for _, v_source = range coreIter(v_sources) {
-		v_source_map = coreTypeIs(v_source, "object")
-		if coreTruthy(v_source_map) {
-			v_snake = coreGet(v_source, "custom_labels", v_empty)
-			v_camel = coreGet(v_source, "customLabels", v_snake)
-			v_camel_map = coreTypeIs(v_camel, "object")
-			if coreTruthy(v_camel_map) {
-				v_labels = _core_map_merge(v_labels, v_camel)
+	v_out = _core_map_merge(v_empty, v_request)
+	v_chat_key = _core_truthy(v_model)
+	v_embed_key = _core_truthy(v_embed_model)
+	v_service_key = _core_or(v_chat_key, v_embed_key)
+	if coreTruthy(v_service_key) {
+	// empty
+	} else {
+		_core_map_delete(v_out, "embedModel")
+		_core_map_delete(v_out, "embed_model")
+	}
+	return v_out, nil
+}
+
+func router_embed_route(args ...Value) (Value, error) {
+	axirCoverageMark("router_embed_route")
+	var v_request Value
+	var v_entries Value
+	var v_chat_model Value
+	var v_embed_model Value
+	var v_embed_snake Value
+	var v_empty Value
+	var v_entry Value
+	var v_error Value
+	var v_forwarded Value
+	var v_has_key Value
+	var v_key Value
+	var v_matches Value
+	var v_message Value
+	var v_model Value
+	var v_model_key Value
+	var v_models Value
+	var v_none Value
+	var v_out Value
+	var v_service_key Value
+	var v_snake Value
+	if len(args) > 0 { v_request = args[0] }
+	_ = v_request
+	if len(args) > 1 { v_entries = args[1] }
+	_ = v_entries
+	_ = v_chat_model
+	_ = v_embed_model
+	_ = v_embed_snake
+	_ = v_empty
+	_ = v_entry
+	_ = v_error
+	_ = v_forwarded
+	_ = v_has_key
+	_ = v_key
+	_ = v_matches
+	_ = v_message
+	_ = v_model
+	_ = v_model_key
+	_ = v_models
+	_ = v_none
+	_ = v_out
+	_ = v_service_key
+	_ = v_snake
+	v_snake = coreGet(v_request, "embed_model", nil)
+	v_key = coreGet(v_request, "embedModel", v_snake)
+	v_has_key = _core_truthy(v_key)
+	if coreTruthy(v_has_key) {
+	// empty
+	} else {
+		v_error = _core_runtime_error("Embed model key must be specified for multi-service")
+		return nil, asError(v_error)
+	}
+	v_empty = MutableArray()
+	for _, v_entry = range coreIter(v_entries) {
+		v_service_key = coreGet(v_entry, "key", nil)
+		v_models = coreGet(v_entry, "models", v_empty)
+		for _, v_model = range coreIter(v_models) {
+			v_model_key = coreGet(v_model, "key", nil)
+			v_matches = _core_eq(v_model_key, v_key)
+			if coreTruthy(v_matches) {
+				v_chat_model = coreGet(v_model, "model", nil)
+				v_embed_snake = coreGet(v_model, "embed_model", nil)
+				v_embed_model = coreGet(v_model, "embedModel", v_embed_snake)
+				{ v, err := router_embed_request(v_request, v_chat_model, v_embed_model); if err != nil { return nil, err }; v_forwarded = v }
+				v_out = Object()
+				if err := coreSet(v_out, "key", v_service_key); err != nil { return nil, err }
+				if err := coreSet(v_out, "request", v_forwarded); err != nil { return nil, err }
+				return v_out, nil
 			} else {
 			// empty
 			}
+		}
+	}
+	for _, v_entry = range coreIter(v_entries) {
+		v_service_key = coreGet(v_entry, "key", nil)
+		v_matches = _core_eq(v_service_key, v_key)
+		if coreTruthy(v_matches) {
+			v_none = _core_none()
+			{ v, err := router_embed_request(v_request, v_none, v_none); if err != nil { return nil, err }; v_forwarded = v }
+			v_out = Object()
+			if err := coreSet(v_out, "key", v_service_key); err != nil { return nil, err }
+			if err := coreSet(v_out, "request", v_forwarded); err != nil { return nil, err }
+			return v_out, nil
 		} else {
 		// empty
 		}
 	}
-	if coreTruthy(v_sanitize) {
-	// empty
-	} else {
-		return v_labels, nil
-	}
-	v_sanitized = Object()
-	v_keys = _core_map_keys(v_labels)
-	for _, v_key = range coreIter(v_keys) {
-		v_value = coreGet(v_labels, v_key, nil)
-		v_missing = _core_is_none(v_value)
-		if coreTruthy(v_missing) {
-		// empty
-		} else {
-			v_text = _core_string_str(v_value)
-			v_length = _core_len(v_text)
-			v_over_limit = _core_gt(v_length, 100)
-			if coreTruthy(v_over_limit) {
-				v_text = _core_string_slice(v_text, 0, 100)
-			} else {
-			// empty
-			}
-			if err := coreSet(v_sanitized, v_key, v_text); err != nil { return nil, err }
-		}
-	}
-	return v_sanitized, nil
-}
-
-func ai_redact_headers(args ...Value) (Value, error) {
-	axirCoverageMark("ai_redact_headers")
-	var v_headers Value
-	var v_headers_map Value
-	var v_key Value
-	var v_keys Value
-	var v_lower Value
-	var v_masked Value
-	var v_redacted Value
-	var v_sensitive Value
-	var v_value Value
-	if len(args) > 0 { v_headers = args[0] }
-	_ = v_headers
-	_ = v_headers_map
-	_ = v_key
-	_ = v_keys
-	_ = v_lower
-	_ = v_masked
-	_ = v_redacted
-	_ = v_sensitive
-	_ = v_value
-	v_sensitive = MutableArray()
-	v_sensitive = coreAppend(v_sensitive, "authorization")
-	v_sensitive = coreAppend(v_sensitive, "proxy-authorization")
-	v_sensitive = coreAppend(v_sensitive, "x-api-key")
-	v_sensitive = coreAppend(v_sensitive, "api-key")
-	v_sensitive = coreAppend(v_sensitive, "apikey")
-	v_sensitive = coreAppend(v_sensitive, "x-goog-api-key")
-	v_sensitive = coreAppend(v_sensitive, "x-amz-security-token")
-	v_sensitive = coreAppend(v_sensitive, "cookie")
-	v_sensitive = coreAppend(v_sensitive, "set-cookie")
-	v_redacted = Object()
-	v_headers_map = coreTypeIs(v_headers, "object")
-	if coreTruthy(v_headers_map) {
-	// empty
-	} else {
-		return v_redacted, nil
-	}
-	v_keys = _core_map_keys(v_headers)
-	for _, v_key = range coreIter(v_keys) {
-		v_value = coreGet(v_headers, v_key, nil)
-		v_lower = _core_string_lower(v_key)
-		v_masked = _core_contains(v_sensitive, v_lower)
-		if coreTruthy(v_masked) {
-			if err := coreSet(v_redacted, v_key, "***"); err != nil { return nil, err }
-		} else {
-			if err := coreSet(v_redacted, v_key, v_value); err != nil { return nil, err }
-		}
-	}
-	return v_redacted, nil
-}
-
-func ai_http_status_text(args ...Value) (Value, error) {
-	axirCoverageMark("ai_http_status_text")
-	var v_status Value
-	var v_key Value
-	var v_text Value
-	var v_texts Value
-	if len(args) > 0 { v_status = args[0] }
-	_ = v_status
-	_ = v_key
-	_ = v_text
-	_ = v_texts
-	v_texts = Object()
-	if err := coreSet(v_texts, "200", "OK"); err != nil { return nil, err }
-	if err := coreSet(v_texts, "201", "Created"); err != nil { return nil, err }
-	if err := coreSet(v_texts, "202", "Accepted"); err != nil { return nil, err }
-	if err := coreSet(v_texts, "204", "No Content"); err != nil { return nil, err }
-	if err := coreSet(v_texts, "400", "Bad Request"); err != nil { return nil, err }
-	if err := coreSet(v_texts, "401", "Unauthorized"); err != nil { return nil, err }
-	if err := coreSet(v_texts, "403", "Forbidden"); err != nil { return nil, err }
-	if err := coreSet(v_texts, "404", "Not Found"); err != nil { return nil, err }
-	if err := coreSet(v_texts, "408", "Request Timeout"); err != nil { return nil, err }
-	if err := coreSet(v_texts, "409", "Conflict"); err != nil { return nil, err }
-	if err := coreSet(v_texts, "413", "Payload Too Large"); err != nil { return nil, err }
-	if err := coreSet(v_texts, "422", "Unprocessable Entity"); err != nil { return nil, err }
-	if err := coreSet(v_texts, "429", "Too Many Requests"); err != nil { return nil, err }
-	if err := coreSet(v_texts, "500", "Internal Server Error"); err != nil { return nil, err }
-	if err := coreSet(v_texts, "502", "Bad Gateway"); err != nil { return nil, err }
-	if err := coreSet(v_texts, "503", "Service Unavailable"); err != nil { return nil, err }
-	if err := coreSet(v_texts, "504", "Gateway Timeout"); err != nil { return nil, err }
-	v_key = _core_string_format("{}", v_status)
-	v_text = coreGet(v_texts, v_key, "")
-	return v_text, nil
-}
-
-func ai_verbose_request_log(args ...Value) (Value, error) {
-	axirCoverageMark("ai_verbose_request_log")
-	var v_url Value
-	var v_method Value
-	var v_headers Value
-	var v_body Value
-	var v_body_text Value
-	var v_headers_text Value
-	var v_redacted Value
-	var v_text Value
-	if len(args) > 0 { v_url = args[0] }
-	_ = v_url
-	if len(args) > 1 { v_method = args[1] }
-	_ = v_method
-	if len(args) > 2 { v_headers = args[2] }
-	_ = v_headers
-	if len(args) > 3 { v_body = args[3] }
-	_ = v_body
-	_ = v_body_text
-	_ = v_headers_text
-	_ = v_redacted
-	_ = v_text
-	{ v, err := ai_redact_headers(v_headers); if err != nil { return nil, err }; v_redacted = v }
-	v_headers_text = _core_json_pretty(v_redacted)
-	v_body_text = _core_json_pretty(v_body)
-	v_text = _core_string_format("\n--- [AxAI API Request] ---\n URL: {}\n Method: {}\n Headers: {} \nBody: {} \n------------------------\n", v_url, v_method, v_headers_text, v_body_text)
-	return v_text, nil
-}
-
-func ai_verbose_response_log(args ...Value) (Value, error) {
-	axirCoverageMark("ai_verbose_response_log")
-	var v_status Value
-	var v_body Value
-	var v_body_text Value
-	var v_status_text Value
-	var v_text Value
-	if len(args) > 0 { v_status = args[0] }
-	_ = v_status
-	if len(args) > 1 { v_body = args[1] }
-	_ = v_body
-	_ = v_body_text
-	_ = v_status_text
-	_ = v_text
-	{ v, err := ai_http_status_text(v_status); if err != nil { return nil, err }; v_status_text = v }
-	v_body_text = _core_json_pretty(v_body)
-	v_text = _core_string_format("\n--- [AxAI API Response] ---\n Status: {} {}\n Body: {} \n-------------------------\n", v_status, v_status_text, v_body_text)
-	return v_text, nil
-}
-
-func ai_verbose_stream_log(args ...Value) (Value, error) {
-	axirCoverageMark("ai_verbose_stream_log")
-	var v_status Value
-	var v_status_text Value
-	var v_text Value
-	if len(args) > 0 { v_status = args[0] }
-	_ = v_status
-	_ = v_status_text
-	_ = v_text
-	{ v, err := ai_http_status_text(v_status); if err != nil { return nil, err }; v_status_text = v }
-	v_text = _core_string_format("\n--- [AxAI API Streaming Response Started] ---\n Status: {} {}\n \n-------------------------------------------\n", v_status, v_status_text)
-	return v_text, nil
+	v_message = _core_string_format("No service found for embed model key: {}", v_key)
+	v_error = _core_runtime_error(v_message)
+	return nil, asError(v_error)
 }
 
 func provider_route_request_requirements(args ...Value) (Value, error) {
@@ -28563,350 +29469,173 @@ func provider_route_request_requirements(args ...Value) (Value, error) {
 	return v_requirements, nil
 }
 
-func _chat_result_function_call_problems(args ...Value) (Value, error) {
-	axirCoverageMark("_chat_result_function_call_problems")
-	var v_result Value
-	var v_result_index Value
-	var v_call Value
-	var v_call_empty Value
-	var v_call_false Value
-	var v_call_falsy Value
-	var v_call_index Value
-	var v_call_null Value
-	var v_call_problem Value
-	var v_call_received Value
-	var v_call_unset Value
-	var v_call_zero Value
-	var v_calls Value
-	var v_calls_is_list Value
-	var v_check_name Value
-	var v_check_nested Value
-	var v_check_params Value
+func _ai_merge_citation_metadata(args ...Value) (Value, error) {
+	axirCoverageMark("_ai_merge_citation_metadata")
+	var v_target Value
+	var v_incoming Value
+	var v_block Value
+	var v_blocks Value
+	var v_citation Value
+	var v_citations Value
 	var v_empty Value
-	var v_failed Value
-	var v_first Value
-	var v_first_unset Value
-	var v_fn Value
-	var v_fn_empty Value
-	var v_fn_false Value
-	var v_fn_falsy Value
-	var v_fn_is_map Value
-	var v_fn_received Value
-	var v_fn_zero Value
-	var v_has_function Value
-	var v_has_id Value
-	var v_has_name Value
-	var v_has_params Value
-	var v_has_type Value
-	var v_id Value
-	var v_id_bad Value
-	var v_id_is_text Value
-	var v_id_ok Value
-	var v_id_received Value
-	var v_id_trimmed Value
-	var v_is_map Value
-	var v_is_unnamed Value
-	var v_kind Value
-	var v_name Value
-	var v_name_is_text Value
-	var v_name_received Value
-	var v_name_trimmed Value
-	var v_named Value
-	var v_nested Value
-	var v_next_call_index Value
-	var v_none_failed Value
-	var v_nothing Value
-	var v_out Value
-	var v_params Value
-	var v_params_bad Value
-	var v_params_bool Value
-	var v_params_number Value
-	var v_params_received Value
-	var v_problem Value
-	var v_type Value
-	var v_type_bad Value
-	var v_type_ok Value
-	var v_type_received Value
-	var v_unnamed Value
-	var v_unnamed_call Value
-	var v_unnamed_unset Value
-	if len(args) > 0 { v_result = args[0] }
-	_ = v_result
-	if len(args) > 1 { v_result_index = args[1] }
-	_ = v_result_index
-	_ = v_call
-	_ = v_call_empty
-	_ = v_call_false
-	_ = v_call_falsy
-	_ = v_call_index
-	_ = v_call_null
-	_ = v_call_problem
-	_ = v_call_received
-	_ = v_call_unset
-	_ = v_call_zero
-	_ = v_calls
-	_ = v_calls_is_list
-	_ = v_check_name
-	_ = v_check_nested
-	_ = v_check_params
+	var v_existing Value
+	var v_found Value
+	var v_has_blocks Value
+	var v_has_citations Value
+	var v_index Value
+	var v_next Value
+	var v_old_index Value
+	var v_previous Value
+	var v_same Value
+	var v_snake Value
+	var v_update Value
+	var v_updates Value
+	if len(args) > 0 { v_target = args[0] }
+	_ = v_target
+	if len(args) > 1 { v_incoming = args[1] }
+	_ = v_incoming
+	_ = v_block
+	_ = v_blocks
+	_ = v_citation
+	_ = v_citations
 	_ = v_empty
-	_ = v_failed
-	_ = v_first
-	_ = v_first_unset
-	_ = v_fn
-	_ = v_fn_empty
-	_ = v_fn_false
-	_ = v_fn_falsy
-	_ = v_fn_is_map
-	_ = v_fn_received
-	_ = v_fn_zero
-	_ = v_has_function
-	_ = v_has_id
-	_ = v_has_name
-	_ = v_has_params
-	_ = v_has_type
-	_ = v_id
-	_ = v_id_bad
-	_ = v_id_is_text
-	_ = v_id_ok
-	_ = v_id_received
-	_ = v_id_trimmed
-	_ = v_is_map
-	_ = v_is_unnamed
-	_ = v_kind
-	_ = v_name
-	_ = v_name_is_text
-	_ = v_name_received
-	_ = v_name_trimmed
-	_ = v_named
-	_ = v_nested
-	_ = v_next_call_index
-	_ = v_none_failed
-	_ = v_nothing
-	_ = v_out
-	_ = v_params
-	_ = v_params_bad
-	_ = v_params_bool
-	_ = v_params_number
-	_ = v_params_received
-	_ = v_problem
-	_ = v_type
-	_ = v_type_bad
-	_ = v_type_ok
-	_ = v_type_received
-	_ = v_unnamed
-	_ = v_unnamed_call
-	_ = v_unnamed_unset
+	_ = v_existing
+	_ = v_found
+	_ = v_has_blocks
+	_ = v_has_citations
+	_ = v_index
+	_ = v_next
+	_ = v_old_index
+	_ = v_previous
+	_ = v_same
+	_ = v_snake
+	_ = v_update
+	_ = v_updates
 	v_empty = MutableArray()
-	v_calls = coreGet(v_result, "function_calls", v_empty)
-	v_calls_is_list = coreTypeIs(v_calls, "list")
-	if coreTruthy(v_calls_is_list) {
-	// empty
-	} else {
-		v_calls = v_empty
-	}
-	v_first = _core_none()
-	v_unnamed = _core_none()
-	v_call_problem = _core_none()
-	v_call_index = 0
-	for _, v_call = range coreIter(v_calls) {
-		v_problem = ""
-		v_kind = ""
-		v_is_map = coreTypeIs(v_call, "object")
-		if coreTruthy(v_is_map) {
-			v_has_function = _core_map_contains(v_call, "function")
-			v_has_type = _core_map_contains(v_call, "type")
-			v_nested = _core_or(v_has_function, v_has_type)
-			v_has_id = _core_map_contains(v_call, "id")
-			v_id = coreGet(v_call, "id", nil)
-			v_id_ok = false
-			v_id_is_text = coreTypeIs(v_id, "string")
-			if coreTruthy(v_id_is_text) {
-				v_id_trimmed = coreStringTrim(v_id)
-				v_id_ok = _core_ne(v_id_trimmed, "")
-			} else {
+	v_snake = coreGet(v_incoming, "text_blocks", nil)
+	v_updates = coreGet(v_incoming, "textBlocks", v_snake)
+	v_has_blocks = coreTypeIs(v_updates, "list")
+	if coreTruthy(v_has_blocks) {
+		v_blocks = coreGet(v_target, "text_blocks", v_empty)
+		for _, v_update = range coreIter(v_updates) {
+			v_index = coreGet(v_update, "index", 0)
+			v_next = MutableArray()
+			v_found = false
+			for _, v_block = range coreIter(v_blocks) {
+				v_old_index = coreGet(v_block, "index", 0)
+				v_same = _core_eq(v_index, v_old_index)
+				if coreTruthy(v_same) {
+					v_next = coreAppend(v_next, v_update)
+					v_found = true
+				} else {
+					v_next = coreAppend(v_next, v_block)
+				}
+			}
+			if coreTruthy(v_found) {
 			// empty
-			}
-			v_id_bad = _core_not(v_id_ok)
-			if coreTruthy(v_id_bad) {
-				v_id_received = "undefined"
-				if coreTruthy(v_has_id) {
-					v_id_received = _core_json_pretty(v_id)
-				} else {
-				// empty
-				}
-				v_problem = _core_string_format("Function call at index {} in result {} must have a non-empty string id, received: {}", v_call_index, v_result_index, v_id_received)
-				v_kind = "call"
 			} else {
-			// empty
+				v_next = coreAppend(v_next, v_update)
 			}
-			v_fn = coreGet(v_call, "function", nil)
-			v_fn_is_map = coreTypeIs(v_fn, "object")
-			v_check_nested = _core_eq(v_problem, "")
-			v_check_nested = _core_and(v_check_nested, v_nested)
-			if coreTruthy(v_check_nested) {
-				v_type = coreGet(v_call, "type", nil)
-				v_type_ok = _core_eq(v_type, "function")
-				v_type_bad = _core_not(v_type_ok)
-				if coreTruthy(v_type_bad) {
-					v_type_received = "undefined"
-					if coreTruthy(v_has_type) {
-						v_type_received = _core_json_pretty(v_type)
-					} else {
-					// empty
-					}
-					v_problem = _core_string_format("Function call at index {} in result {} must have type 'function', received: {}", v_call_index, v_result_index, v_type_received)
-					v_kind = "call"
-				} else {
-					v_fn_falsy = _core_is_none(v_fn)
-					v_fn_false = _core_eq(v_fn, false)
-					v_fn_zero = _core_eq(v_fn, 0)
-					v_fn_empty = _core_eq(v_fn, "")
-					v_fn_falsy = _core_or(v_fn_falsy, v_fn_false)
-					v_fn_falsy = _core_or(v_fn_falsy, v_fn_zero)
-					v_fn_falsy = _core_or(v_fn_falsy, v_fn_empty)
-					if coreTruthy(v_fn_falsy) {
-						v_fn_received = "undefined"
-						if coreTruthy(v_has_function) {
-							v_fn_received = _core_json_pretty(v_fn)
-						} else {
-						// empty
-						}
-						v_problem = _core_string_format("Function call at index {} in result {} must have a function object, received: {}", v_call_index, v_result_index, v_fn_received)
-						v_kind = "unnamed"
-					} else {
-					// empty
-					}
-				}
-			} else {
-			// empty
-			}
-			v_check_name = _core_eq(v_problem, "")
-			if coreTruthy(v_check_name) {
-				v_has_name = false
-				v_name = _core_none()
-				if coreTruthy(v_nested) {
-					if coreTruthy(v_fn_is_map) {
-						v_has_name = _core_map_contains(v_fn, "name")
-						v_name = coreGet(v_fn, "name", nil)
-					} else {
-					// empty
-					}
-				} else {
-					v_has_name = _core_map_contains(v_call, "name")
-					v_name = coreGet(v_call, "name", nil)
-				}
-				v_named = false
-				v_name_is_text = coreTypeIs(v_name, "string")
-				if coreTruthy(v_name_is_text) {
-					v_name_trimmed = coreStringTrim(v_name)
-					v_named = _core_ne(v_name_trimmed, "")
-				} else {
-				// empty
-				}
-				v_unnamed_call = _core_not(v_named)
-				if coreTruthy(v_unnamed_call) {
-					v_name_received = "undefined"
-					if coreTruthy(v_has_name) {
-						v_name_received = _core_json_pretty(v_name)
-					} else {
-					// empty
-					}
-					v_problem = _core_string_format("Function call at index {} in result {} must have a non-empty function name, received: {}", v_call_index, v_result_index, v_name_received)
-					v_kind = "unnamed"
-				} else {
-				// empty
-				}
-			} else {
-			// empty
-			}
-			v_check_params = _core_eq(v_problem, "")
-			if coreTruthy(v_check_params) {
-				v_has_params = false
-				v_params = _core_none()
-				if coreTruthy(v_nested) {
-					if coreTruthy(v_fn_is_map) {
-						v_has_params = _core_map_contains(v_fn, "params")
-						v_params = coreGet(v_fn, "params", nil)
-					} else {
-					// empty
-					}
-				} else {
-					v_has_params = _core_map_contains(v_call, "params")
-					v_params = coreGet(v_call, "params", nil)
-				}
-				v_params_number = coreTypeIs(v_params, "number")
-				v_params_bool = coreTypeIs(v_params, "boolean")
-				v_params_bad = _core_or(v_params_number, v_params_bool)
-				v_params_bad = _core_and(v_params_bad, v_has_params)
-				if coreTruthy(v_params_bad) {
-					v_params_received = _core_json_pretty(v_params)
-					v_problem = _core_string_format("Function call params at index {} in result {} must be a string or object, received: {}", v_call_index, v_result_index, v_params_received)
-					v_kind = "call"
-				} else {
-				// empty
-				}
-			} else {
-			// empty
-			}
-		} else {
-			v_call_null = _core_is_none(v_call)
-			v_call_false = _core_eq(v_call, false)
-			v_call_zero = _core_eq(v_call, 0)
-			v_call_empty = _core_eq(v_call, "")
-			v_call_falsy = _core_or(v_call_null, v_call_false)
-			v_call_falsy = _core_or(v_call_falsy, v_call_zero)
-			v_call_falsy = _core_or(v_call_falsy, v_call_empty)
-			if coreTruthy(v_call_falsy) {
-				v_call_received = _core_json_pretty(v_call)
-				v_problem = _core_string_format("Function call at index {} in result {} cannot be null or undefined, received: {}", v_call_index, v_result_index, v_call_received)
-			} else {
-				v_problem = _core_string_format("Function call at index {} in result {} must have a non-empty string id, received: undefined", v_call_index, v_result_index)
-			}
-			v_kind = "unnamed"
+			v_blocks = v_next
 		}
-		v_failed = _core_ne(v_problem, "")
-		if coreTruthy(v_failed) {
-			v_first_unset = _core_is_none(v_first)
-			if coreTruthy(v_first_unset) {
-				v_first = v_problem
-			} else {
-			// empty
-			}
-			v_is_unnamed = _core_eq(v_kind, "unnamed")
-			if coreTruthy(v_is_unnamed) {
-				v_unnamed_unset = _core_is_none(v_unnamed)
-				if coreTruthy(v_unnamed_unset) {
-					v_unnamed = v_problem
-				} else {
-				// empty
-				}
-			} else {
-				v_call_unset = _core_is_none(v_call_problem)
-				if coreTruthy(v_call_unset) {
-					v_call_problem = v_problem
-				} else {
-				// empty
-				}
-			}
-		} else {
-		// empty
-		}
-		v_next_call_index = _core_add(v_call_index, 1)
-		v_call_index = v_next_call_index
-	}
-	v_none_failed = _core_is_none(v_first)
-	if coreTruthy(v_none_failed) {
-		v_nothing = _core_none()
-		return v_nothing, nil
+		if err := coreSet(v_target, "text_blocks", v_blocks); err != nil { return nil, err }
 	} else {
 	// empty
 	}
-	v_out = Object()
-	if err := coreSet(v_out, "first", v_first); err != nil { return nil, err }
-	if err := coreSet(v_out, "unnamed", v_unnamed); err != nil { return nil, err }
-	if err := coreSet(v_out, "call", v_call_problem); err != nil { return nil, err }
+	v_updates = coreGet(v_incoming, "citations", nil)
+	v_has_citations = coreTypeIs(v_updates, "list")
+	if coreTruthy(v_has_citations) {
+		v_citations = MutableArray()
+		v_previous = coreGet(v_target, "citations", v_empty)
+		for _, v_citation = range coreIter(v_previous) {
+			v_citations = coreAppend(v_citations, v_citation)
+		}
+		for _, v_citation = range coreIter(v_updates) {
+			v_found = false
+			for _, v_existing = range coreIter(v_citations) {
+				v_same = _core_eq(v_citation, v_existing)
+				if coreTruthy(v_same) {
+					v_found = true
+				} else {
+				// empty
+				}
+			}
+			if coreTruthy(v_found) {
+			// empty
+			} else {
+				v_citations = coreAppend(v_citations, v_citation)
+			}
+		}
+		if err := coreSet(v_target, "citations", v_citations); err != nil { return nil, err }
+	} else {
+	// empty
+	}
+	return nil, nil
+}
+
+func _ai_stream_text_or_empty(args ...Value) (Value, error) {
+	axirCoverageMark("_ai_stream_text_or_empty")
+	var v_fields Value
+	var v_key Value
+	var v_is_text Value
+	var v_out Value
+	var v_value Value
+	if len(args) > 0 { v_fields = args[0] }
+	_ = v_fields
+	if len(args) > 1 { v_key = args[1] }
+	_ = v_key
+	_ = v_is_text
+	_ = v_out
+	_ = v_value
+	v_value = coreGet(v_fields, v_key, nil)
+	v_out = ""
+	v_is_text = coreTypeIs(v_value, "string")
+	if coreTruthy(v_is_text) {
+		v_out = v_value
+	} else {
+	// empty
+	}
 	return v_out, nil
+}
+
+func model_options_for_service(args ...Value) (Value, error) {
+	axirCoverageMark("model_options_for_service")
+	var v_parent Value
+	var v_controls Value
+	var v_empty Value
+	var v_key Value
+	var v_scoped Value
+	if len(args) > 0 { v_parent = args[0] }
+	_ = v_parent
+	_ = v_controls
+	_ = v_empty
+	_ = v_key
+	_ = v_scoped
+	v_empty = Object()
+	v_scoped = _core_map_merge(v_empty, v_parent)
+	v_controls = MutableArray()
+	v_controls = coreAppend(v_controls, "model")
+	v_controls = coreAppend(v_controls, "modelConfig")
+	v_controls = coreAppend(v_controls, "model_config")
+	v_controls = coreAppend(v_controls, "thinkingTokenBudget")
+	v_controls = coreAppend(v_controls, "thinking_token_budget")
+	v_controls = coreAppend(v_controls, "showThoughts")
+	v_controls = coreAppend(v_controls, "show_thoughts")
+	v_controls = coreAppend(v_controls, "serviceTier")
+	v_controls = coreAppend(v_controls, "service_tier")
+	v_controls = coreAppend(v_controls, "useExpensiveModel")
+	v_controls = coreAppend(v_controls, "use_expensive_model")
+	v_controls = coreAppend(v_controls, "temperature")
+	v_controls = coreAppend(v_controls, "top_p")
+	v_controls = coreAppend(v_controls, "max_tokens")
+	v_controls = coreAppend(v_controls, "reasoning_effort")
+	v_controls = coreAppend(v_controls, "reasoningEffort")
+	v_controls = coreAppend(v_controls, "maxTokens")
+	v_controls = coreAppend(v_controls, "topP")
+	for _, v_key = range coreIter(v_controls) {
+		_core_map_delete(v_scoped, v_key)
+	}
+	return v_scoped, nil
 }
 
 func _provider_features_support(args ...Value) (Value, error) {
@@ -29255,238 +29984,6 @@ func provider_route_preprocess_request(args ...Value) (Value, error) {
 	return v_out, nil
 }
 
-func router_embed_request(args ...Value) (Value, error) {
-	axirCoverageMark("router_embed_request")
-	var v_request Value
-	var v_model Value
-	var v_embed_model Value
-	var v_chat_key Value
-	var v_embed_key Value
-	var v_empty Value
-	var v_out Value
-	var v_service_key Value
-	if len(args) > 0 { v_request = args[0] }
-	_ = v_request
-	if len(args) > 1 { v_model = args[1] }
-	_ = v_model
-	if len(args) > 2 { v_embed_model = args[2] }
-	_ = v_embed_model
-	_ = v_chat_key
-	_ = v_embed_key
-	_ = v_empty
-	_ = v_out
-	_ = v_service_key
-	v_empty = Object()
-	v_out = _core_map_merge(v_empty, v_request)
-	v_chat_key = _core_truthy(v_model)
-	v_embed_key = _core_truthy(v_embed_model)
-	v_service_key = _core_or(v_chat_key, v_embed_key)
-	if coreTruthy(v_service_key) {
-	// empty
-	} else {
-		_core_map_delete(v_out, "embedModel")
-		_core_map_delete(v_out, "embed_model")
-	}
-	return v_out, nil
-}
-
-func router_embed_route(args ...Value) (Value, error) {
-	axirCoverageMark("router_embed_route")
-	var v_request Value
-	var v_entries Value
-	var v_chat_model Value
-	var v_embed_model Value
-	var v_embed_snake Value
-	var v_empty Value
-	var v_entry Value
-	var v_error Value
-	var v_forwarded Value
-	var v_has_key Value
-	var v_key Value
-	var v_matches Value
-	var v_message Value
-	var v_model Value
-	var v_model_key Value
-	var v_models Value
-	var v_none Value
-	var v_out Value
-	var v_service_key Value
-	var v_snake Value
-	if len(args) > 0 { v_request = args[0] }
-	_ = v_request
-	if len(args) > 1 { v_entries = args[1] }
-	_ = v_entries
-	_ = v_chat_model
-	_ = v_embed_model
-	_ = v_embed_snake
-	_ = v_empty
-	_ = v_entry
-	_ = v_error
-	_ = v_forwarded
-	_ = v_has_key
-	_ = v_key
-	_ = v_matches
-	_ = v_message
-	_ = v_model
-	_ = v_model_key
-	_ = v_models
-	_ = v_none
-	_ = v_out
-	_ = v_service_key
-	_ = v_snake
-	v_snake = coreGet(v_request, "embed_model", nil)
-	v_key = coreGet(v_request, "embedModel", v_snake)
-	v_has_key = _core_truthy(v_key)
-	if coreTruthy(v_has_key) {
-	// empty
-	} else {
-		v_error = _core_runtime_error("Embed model key must be specified for multi-service")
-		return nil, asError(v_error)
-	}
-	v_empty = MutableArray()
-	for _, v_entry = range coreIter(v_entries) {
-		v_service_key = coreGet(v_entry, "key", nil)
-		v_models = coreGet(v_entry, "models", v_empty)
-		for _, v_model = range coreIter(v_models) {
-			v_model_key = coreGet(v_model, "key", nil)
-			v_matches = _core_eq(v_model_key, v_key)
-			if coreTruthy(v_matches) {
-				v_chat_model = coreGet(v_model, "model", nil)
-				v_embed_snake = coreGet(v_model, "embed_model", nil)
-				v_embed_model = coreGet(v_model, "embedModel", v_embed_snake)
-				{ v, err := router_embed_request(v_request, v_chat_model, v_embed_model); if err != nil { return nil, err }; v_forwarded = v }
-				v_out = Object()
-				if err := coreSet(v_out, "key", v_service_key); err != nil { return nil, err }
-				if err := coreSet(v_out, "request", v_forwarded); err != nil { return nil, err }
-				return v_out, nil
-			} else {
-			// empty
-			}
-		}
-	}
-	for _, v_entry = range coreIter(v_entries) {
-		v_service_key = coreGet(v_entry, "key", nil)
-		v_matches = _core_eq(v_service_key, v_key)
-		if coreTruthy(v_matches) {
-			v_none = _core_none()
-			{ v, err := router_embed_request(v_request, v_none, v_none); if err != nil { return nil, err }; v_forwarded = v }
-			v_out = Object()
-			if err := coreSet(v_out, "key", v_service_key); err != nil { return nil, err }
-			if err := coreSet(v_out, "request", v_forwarded); err != nil { return nil, err }
-			return v_out, nil
-		} else {
-		// empty
-		}
-	}
-	v_message = _core_string_format("No service found for embed model key: {}", v_key)
-	v_error = _core_runtime_error(v_message)
-	return nil, asError(v_error)
-}
-
-func _ai_merge_citation_metadata(args ...Value) (Value, error) {
-	axirCoverageMark("_ai_merge_citation_metadata")
-	var v_target Value
-	var v_incoming Value
-	var v_block Value
-	var v_blocks Value
-	var v_citation Value
-	var v_citations Value
-	var v_empty Value
-	var v_existing Value
-	var v_found Value
-	var v_has_blocks Value
-	var v_has_citations Value
-	var v_index Value
-	var v_next Value
-	var v_old_index Value
-	var v_previous Value
-	var v_same Value
-	var v_snake Value
-	var v_update Value
-	var v_updates Value
-	if len(args) > 0 { v_target = args[0] }
-	_ = v_target
-	if len(args) > 1 { v_incoming = args[1] }
-	_ = v_incoming
-	_ = v_block
-	_ = v_blocks
-	_ = v_citation
-	_ = v_citations
-	_ = v_empty
-	_ = v_existing
-	_ = v_found
-	_ = v_has_blocks
-	_ = v_has_citations
-	_ = v_index
-	_ = v_next
-	_ = v_old_index
-	_ = v_previous
-	_ = v_same
-	_ = v_snake
-	_ = v_update
-	_ = v_updates
-	v_empty = MutableArray()
-	v_snake = coreGet(v_incoming, "text_blocks", nil)
-	v_updates = coreGet(v_incoming, "textBlocks", v_snake)
-	v_has_blocks = coreTypeIs(v_updates, "list")
-	if coreTruthy(v_has_blocks) {
-		v_blocks = coreGet(v_target, "text_blocks", v_empty)
-		for _, v_update = range coreIter(v_updates) {
-			v_index = coreGet(v_update, "index", 0)
-			v_next = MutableArray()
-			v_found = false
-			for _, v_block = range coreIter(v_blocks) {
-				v_old_index = coreGet(v_block, "index", 0)
-				v_same = _core_eq(v_index, v_old_index)
-				if coreTruthy(v_same) {
-					v_next = coreAppend(v_next, v_update)
-					v_found = true
-				} else {
-					v_next = coreAppend(v_next, v_block)
-				}
-			}
-			if coreTruthy(v_found) {
-			// empty
-			} else {
-				v_next = coreAppend(v_next, v_update)
-			}
-			v_blocks = v_next
-		}
-		if err := coreSet(v_target, "text_blocks", v_blocks); err != nil { return nil, err }
-	} else {
-	// empty
-	}
-	v_updates = coreGet(v_incoming, "citations", nil)
-	v_has_citations = coreTypeIs(v_updates, "list")
-	if coreTruthy(v_has_citations) {
-		v_citations = MutableArray()
-		v_previous = coreGet(v_target, "citations", v_empty)
-		for _, v_citation = range coreIter(v_previous) {
-			v_citations = coreAppend(v_citations, v_citation)
-		}
-		for _, v_citation = range coreIter(v_updates) {
-			v_found = false
-			for _, v_existing = range coreIter(v_citations) {
-				v_same = _core_eq(v_citation, v_existing)
-				if coreTruthy(v_same) {
-					v_found = true
-				} else {
-				// empty
-				}
-			}
-			if coreTruthy(v_found) {
-			// empty
-			} else {
-				v_citations = coreAppend(v_citations, v_citation)
-			}
-		}
-		if err := coreSet(v_target, "citations", v_citations); err != nil { return nil, err }
-	} else {
-	// empty
-	}
-	return nil, nil
-}
-
 func _provider_route_file_content(args ...Value) (Value, error) {
 	axirCoverageMark("_provider_route_file_content")
 	var v_features Value
@@ -29589,31 +30086,6 @@ func _provider_route_file_content(args ...Value) (Value, error) {
 	v_out = Object()
 	if err := coreSet(v_out, "type", "text"); err != nil { return nil, err }
 	if err := coreSet(v_out, "text", v_text); err != nil { return nil, err }
-	return v_out, nil
-}
-
-func _ai_stream_text_or_empty(args ...Value) (Value, error) {
-	axirCoverageMark("_ai_stream_text_or_empty")
-	var v_fields Value
-	var v_key Value
-	var v_is_text Value
-	var v_out Value
-	var v_value Value
-	if len(args) > 0 { v_fields = args[0] }
-	_ = v_fields
-	if len(args) > 1 { v_key = args[1] }
-	_ = v_key
-	_ = v_is_text
-	_ = v_out
-	_ = v_value
-	v_value = coreGet(v_fields, v_key, nil)
-	v_out = ""
-	v_is_text = coreTypeIs(v_value, "string")
-	if coreTruthy(v_is_text) {
-		v_out = v_value
-	} else {
-	// empty
-	}
 	return v_out, nil
 }
 
@@ -29725,46 +30197,6 @@ func provider_route_file_extractions(args ...Value) (Value, error) {
 		v_message_index = _core_add(v_message_index, 1)
 	}
 	return v_tasks, nil
-}
-
-func model_options_for_service(args ...Value) (Value, error) {
-	axirCoverageMark("model_options_for_service")
-	var v_parent Value
-	var v_controls Value
-	var v_empty Value
-	var v_key Value
-	var v_scoped Value
-	if len(args) > 0 { v_parent = args[0] }
-	_ = v_parent
-	_ = v_controls
-	_ = v_empty
-	_ = v_key
-	_ = v_scoped
-	v_empty = Object()
-	v_scoped = _core_map_merge(v_empty, v_parent)
-	v_controls = MutableArray()
-	v_controls = coreAppend(v_controls, "model")
-	v_controls = coreAppend(v_controls, "modelConfig")
-	v_controls = coreAppend(v_controls, "model_config")
-	v_controls = coreAppend(v_controls, "thinkingTokenBudget")
-	v_controls = coreAppend(v_controls, "thinking_token_budget")
-	v_controls = coreAppend(v_controls, "showThoughts")
-	v_controls = coreAppend(v_controls, "show_thoughts")
-	v_controls = coreAppend(v_controls, "serviceTier")
-	v_controls = coreAppend(v_controls, "service_tier")
-	v_controls = coreAppend(v_controls, "useExpensiveModel")
-	v_controls = coreAppend(v_controls, "use_expensive_model")
-	v_controls = coreAppend(v_controls, "temperature")
-	v_controls = coreAppend(v_controls, "top_p")
-	v_controls = coreAppend(v_controls, "max_tokens")
-	v_controls = coreAppend(v_controls, "reasoning_effort")
-	v_controls = coreAppend(v_controls, "reasoningEffort")
-	v_controls = coreAppend(v_controls, "maxTokens")
-	v_controls = coreAppend(v_controls, "topP")
-	for _, v_key = range coreIter(v_controls) {
-		_core_map_delete(v_scoped, v_key)
-	}
-	return v_scoped, nil
 }
 
 func _provider_route_score(args ...Value) (Value, error) {
@@ -38053,19 +38485,25 @@ func _provider_normalize_image_outputs(args ...Value) (Value, error) {
 	return v_response, nil
 }
 
-func provider_classify_stream_error_status(args ...Value) (Value, error) {
-	axirCoverageMark("provider_classify_stream_error_status")
+func provider_should_retry_stream_start(args ...Value) (Value, error) {
+	axirCoverageMark("provider_should_retry_stream_start")
 	var v_profile Value
 	var v_event Value
+	var v_model Value
+	var v_context Value
+	var v_retry Value
+	var v_attempt Value
+	var v_anthropic Value
 	var v_descriptor Value
-	var v_error_body Value
+	var v_error Value
 	var v_error_type Value
-	var v_event_is_object Value
-	var v_is_anthropic Value
+	var v_exhausted Value
+	var v_has_error Value
 	var v_is_error Value
-	var v_mapped Value
-	var v_none Value
+	var v_max Value
+	var v_openai_chat Value
 	var v_provider_id Value
+	var v_retryable Value
 	var v_status Value
 	var v_transport Value
 	var v_type Value
@@ -38073,44 +38511,74 @@ func provider_classify_stream_error_status(args ...Value) (Value, error) {
 	_ = v_profile
 	if len(args) > 1 { v_event = args[1] }
 	_ = v_event
+	if len(args) > 2 { v_model = args[2] }
+	_ = v_model
+	if len(args) > 3 { v_context = args[3] }
+	_ = v_context
+	if len(args) > 4 { v_retry = args[4] }
+	_ = v_retry
+	if len(args) > 5 { v_attempt = args[5] }
+	_ = v_attempt
+	_ = v_anthropic
 	_ = v_descriptor
-	_ = v_error_body
+	_ = v_error
 	_ = v_error_type
-	_ = v_event_is_object
-	_ = v_is_anthropic
+	_ = v_exhausted
+	_ = v_has_error
 	_ = v_is_error
-	_ = v_mapped
-	_ = v_none
+	_ = v_max
+	_ = v_openai_chat
 	_ = v_provider_id
+	_ = v_retryable
 	_ = v_status
 	_ = v_transport
 	_ = v_type
-	{ v, err := provider_normalize_profile(v_profile); if err != nil { return nil, err }; v_provider_id = v }
+	v_max = coreGet(v_retry, "max_retries", 3)
+	v_exhausted = _core_gte(v_attempt, v_max)
+	if coreTruthy(v_exhausted) {
+		return false, nil
+	} else {
+	// empty
+	}
+	v_error = coreGet(v_event, "error", nil)
+	v_has_error = _core_truthy(v_error)
+	if coreTruthy(v_has_error) {
+	// empty
+	} else {
+		return false, nil
+	}
+	{ v, err := _provider_chat_wire_profile(v_profile, v_model, v_context); if err != nil { return nil, err }; v_provider_id = v }
 	{ v, err := provider_descriptor(v_provider_id); if err != nil { return nil, err }; v_descriptor = v }
 	v_transport = coreGet(v_descriptor, "transport", "openai-chat")
-	v_none = _core_none()
-	v_status = v_none
-	v_is_anthropic = _core_eq(v_transport, "anthropic-messages")
-	if coreTruthy(v_is_anthropic) {
-		v_event_is_object = coreTypeIs(v_event, "object")
-		if coreTruthy(v_event_is_object) {
-			v_type = coreGet(v_event, "type", "")
-			v_is_error = _core_eq(v_type, "error")
-			if coreTruthy(v_is_error) {
-				v_error_body = coreGet(v_event, "error", nil)
-				v_error_type = coreGet(v_error_body, "type", "")
-				{ v, err := _anthropic_error_type_to_status(v_error_type); if err != nil { return nil, err }; v_mapped = v }
-				v_status = v_mapped
-			} else {
-			// empty
-			}
+	v_anthropic = _core_eq(v_transport, "anthropic-messages")
+	if coreTruthy(v_anthropic) {
+		v_type = coreGet(v_event, "type", nil)
+		v_is_error = _core_eq(v_type, "error")
+		if coreTruthy(v_is_error) {
+			v_error_type = coreGet(v_error, "type", "")
+			{ v, err := _anthropic_error_type_to_status(v_error_type); if err != nil { return nil, err }; v_status = v }
+			{ v, err := retry_status_listed(v_retry, v_status); if err != nil { return nil, err }; v_retryable = v }
+			return v_retryable, nil
 		} else {
 		// empty
 		}
 	} else {
 	// empty
 	}
-	return v_status, nil
+	v_openai_chat = _core_eq(v_transport, "openai-chat")
+	if coreTruthy(v_openai_chat) {
+		{ v, err := _openai_stream_error_status(v_error); if err != nil { return nil, err }; v_status = v }
+		{ v, err := retry_status_listed(v_retry, v_status); if err != nil { return nil, err }; v_retryable = v }
+		if coreTruthy(v_retryable) {
+			if _, err := _openai_warn_stream_error(v_error); err != nil { return nil, err }
+			return true, nil
+		} else {
+		// empty
+		}
+	} else {
+	// empty
+	}
+	return false, nil
 }
 
 func is_retryable_status(args ...Value) (Value, error) {
@@ -128772,15 +129240,6 @@ func (c *OpenAICompatibleClient) Embed(ctx context.Context, request map[string]V
 	}
 	return response, err
 }
-func streamRetryParams(options map[string]Value) (int, float64, float64, float64) {
-	var opts Value = options
-	if options == nil {
-		opts = Object()
-	}
-	cfg := mustCore(resolve_stream_retry(opts))
-	return int(num(coreGet(cfg, "max_retries", 3))), num(coreGet(cfg, "initial_delay_ms", 1000)), num(coreGet(cfg, "max_delay_ms", 60000)), num(coreGet(cfg, "backoff_factor", 2))
-}
-
 func streamBackoffDelay(initialDelay float64, maxDelay float64, backoff float64, attempt int) float64 {
 	delay := initialDelay * math.Pow(backoff, float64(attempt-1))
 	if delay > maxDelay {
@@ -128933,7 +129392,9 @@ func (c *OpenAICompatibleClient) StreamEvents(ctx context.Context, request map[s
 			config := coreGet(req, "model_config", Object())
 			c.setLastChat(model, config)
 			retryConfig := mustCore(resolve_stream_retry(Value(mergedOptions)))
-			maxRetries, initialDelay, maxDelay, backoff := streamRetryParams(mergedOptions)
+			initialDelay := num(coreGet(retryConfig, "initial_delay_ms", 1000))
+			maxDelay := num(coreGet(retryConfig, "max_delay_ms", 60000))
+			backoff := num(coreGet(retryConfig, "backoff_factor", 2))
 			startAttempt := 0
 			for {
 				// The stream's request goes through apiCall's request-layer
@@ -128969,26 +129430,13 @@ func (c *OpenAICompatibleClient) StreamEvents(ctx context.Context, request map[s
 					_ = raw.Close()
 					return newAxChatStream(func() (Value, error) { return nil, io.EOF }, nil, nil)
 				}
-				status, classifyErr := safeValue(func() Value {
-					return mustCore(provider_classify_stream_error_status(c.Profile, firstRaw))
-				})
+				responseContext := mustCore(provider_response_context(coreGet(transportReq, "json", Object()), coreGet(prepared, "model_config", Object()), realtimeOptions))
+				retry, classifyErr := provider_should_retry_stream_start(c.Profile, firstRaw, model, responseContext, retryConfig, startAttempt)
 				if classifyErr != nil {
 					_ = raw.Close()
 					panic(classifyErr)
 				}
-				// TS retryTransientStreamStart: a first event that carries a
-				// listed status (Anthropic's overloaded_error) goes out again,
-				// with its own budget and without jitter.
-				retryableStatus := false
-				if status != nil {
-					value, statusErr := safeValue(func() Value { return mustCore(retry_status_listed(retryConfig, status)) })
-					if statusErr != nil {
-						_ = raw.Close()
-						panic(statusErr)
-					}
-					retryableStatus = coreTruthy(value)
-				}
-				if retryableStatus && startAttempt < maxRetries {
+				if coreTruthy(retry) {
 					_ = raw.Close()
 					startAttempt++
 					if waitErr := requestRetrySleep(ctx, streamBackoffDelay(initialDelay, maxDelay, backoff, startAttempt)); waitErr != nil {
@@ -128998,7 +129446,7 @@ func (c *OpenAICompatibleClient) StreamEvents(ctx context.Context, request map[s
 				}
 				state := Object()
 				first, normalizeErr := safeValue(func() Value {
-                    return mustCore(provider_normalize_stream_delta(c.Profile, firstRaw, state, c.Name, model, mustCore(provider_response_context(coreGet(transportReq, "json", Object()), coreGet(prepared, "model_config", Object()), realtimeOptions))))
+                    return mustCore(provider_normalize_stream_delta(c.Profile, firstRaw, state, c.Name, model, responseContext))
 				})
 				if normalizeErr != nil {
 					_ = raw.Close()
@@ -129019,7 +129467,7 @@ func (c *OpenAICompatibleClient) StreamEvents(ctx context.Context, request map[s
 						}
 						return nil, AxError{Category: "response", Type: "AxAIServiceStreamTerminatedError", Message: eventErr.Error(), Retryable: true}
 					}
-                    value, normalizeErr := safeValue(func() Value { return mustCore(provider_normalize_stream_delta(c.Profile, event, state, c.Name, model, mustCore(provider_response_context(coreGet(transportReq, "json", Object()), coreGet(prepared, "model_config", Object()), realtimeOptions)))) })
+                    value, normalizeErr := safeValue(func() Value { return mustCore(provider_normalize_stream_delta(c.Profile, event, state, c.Name, model, responseContext)) })
 					if normalizeErr != nil {
 						return nil, normalizeErr
 					}
@@ -136261,15 +136709,17 @@ var (
 
 // _core_ai_warn_once logs a warning once per key per process (TS
 // console.warn): a setting Ax could not send, such as a sampling parameter
-// the selected model rejects.
+// the selected model rejects. A nil key emits a per-event warning.
 func _core_ai_warn_once(key Value, message Value) Value {
 	coreAIWarningsMu.Lock()
-	id := display(key)
-	if coreAIWarningsShown[id] {
-		coreAIWarningsMu.Unlock()
-		return nil
+	if key != nil {
+		id := display(key)
+		if coreAIWarningsShown[id] {
+			coreAIWarningsMu.Unlock()
+			return nil
+		}
+		coreAIWarningsShown[id] = true
 	}
-	coreAIWarningsShown[id] = true
 	sink := coreAIWarningSink
 	coreAIWarningsMu.Unlock()
 	if sink != nil {
@@ -140820,6 +141270,9 @@ func runConformanceAIError(fixture map[string]Value) {
 // strings it must never carry, and the request it keeps (TypeScript's url and
 // body, which Go keeps as AxError.URL and AxError.RequestBody).
 func assertConformanceAIErrorAttributes(err error, axErr AxError, fixture map[string]Value) {
+	if expected := coreGet(fixture, "expected_error_response_body", nil); expected != nil {
+		assertEqual(axErr.Payload, expected, "error response body")
+	}
 	if expected := display(coreGet(fixture, "expected_error_type", "")); expected != "" && axErr.Type != expected {
 		panic(AxError{Category: "fixture", Message: "expected error type " + expected + ", got " + axErr.Type})
 	}

@@ -244,6 +244,13 @@ and an explicit hybrid flow that passes decisions to a second Ax program for pro
 The generated language APIs use native typed maps, records, or enums for answers;
 TypeScript additionally infers literal question names and Choice-label unions.
 
+### OpenAI Chat Completions stream errors
+
+All SDKs classify OpenAI error frames inside an HTTP 200 stream using the
+provider's code and type. A configured retryable status can reopen the stream
+when it arrives as the first frame. An error that arrives after content has
+been delivered surfaces with its classified type and status.
+
 ### Amazon Ergo and Grok on Bedrock
 
 The `amazon-bedrock` and `amazon-bedrock-responses` profiles support Bedrock's

@@ -484,6 +484,7 @@ struct Core {
   static Value ai_error_auth(Value message, Value status, Value code, Value response_body, Value request);
   static Value ai_error_timeout(Value message, Value status, Value code, Value response_body, Value request, Value retryable);
   static Value ai_error_status(Value message, Value status, Value code, Value response_body, Value request, Value retryable);
+  static Value ai_error_token_limit(Value message, Value status, Value code, Value response_body);
   static Value exception_value(const std::exception& error);
   static Value exception_message(Value error);
   // The error with a new message and the original as its cause; it keeps the

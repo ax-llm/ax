@@ -4065,6 +4065,10 @@ public final class Conformance {
   }
 
   static void assertErrorAttributes(Throwable error, Map<String, Object> fixture) {
+    if (fixture.containsKey("expected_error_response_body")) {
+      Object body = error instanceof AxAIServiceError ai ? ai.responseBody : null;
+      assertEqual(body, fixture.get("expected_error_response_body"), "error response body");
+    }
     String text = errorText(error);
     for (Object needle : Core.asList(fixture.getOrDefault("expected_error_excludes", List.of()))) {
       if (text.contains(String.valueOf(needle))) throw new FixtureError("error unexpectedly carries " + needle + ": " + text);

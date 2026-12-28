@@ -81,6 +81,13 @@ const custom = ai({
 Unknown profile names fail with the known profile IDs instead of silently
 falling back to the compatibility profile.
 
+OpenAI Chat Completions error frames inside an HTTP 200 stream carry a typed
+error in all SDKs. Ax uses the frame's code before its type to choose the HTTP
+status and distinguishes token-limit and authentication failures. If the first
+frame carries a configured retryable status, Ax can reopen the stream under the
+configured retry budget. Later errors surface to the caller after delivered
+content.
+
 ## Amazon Bedrock, xAI and Reka
 
 Use `amazon-bedrock` for Chat Completions or `amazon-bedrock-responses` for

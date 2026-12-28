@@ -2722,7 +2722,11 @@ impl OpenAICompatibleClient {
         ])?);
         let model = req.get("model").and_then(Value::as_str).unwrap_or(self.model.as_str()).to_string();
         let cfg = core_value_to_json(&resolve_stream_retry(&[core_value_from_json(&self.options)])?);
-        let max_retries = cfg.get("max_retries").and_then(Value::as_i64).unwrap_or(3);
+        let response_context = provider_response_context(&[
+            core_value_from_json(&payload),
+            core_value_from_json(&req["model_config"]),
+            core_value_from_json(&self.options),
+        ])?;
         let initial_delay = cfg.get("initial_delay_ms").and_then(Value::as_f64).unwrap_or(1000.0);
         let max_delay = cfg.get("max_delay_ms").and_then(Value::as_f64).unwrap_or(60000.0);
         let backoff = cfg.get("backoff_factor").and_then(Value::as_f64).unwrap_or(2.0);
@@ -2765,13 +2769,17 @@ impl OpenAICompatibleClient {
                 }
                 Some(Ok(value)) => value,
             };
-            let status = provider_classify_stream_error_status(&[
+            // The first frame has its own retry budget and no jitter.
+            let retry = provider_should_retry_stream_start(&[
                 CoreValue::from(self.profile.as_str()),
                 core_value_from_json(&first),
+                CoreValue::from(model.as_str()),
+                response_context.clone(),
+                core_value_from_json(&cfg),
+                CoreValue::Num(start_attempt as f64),
             ])?;
-            // TS retryTransientStreamStart: a first event with a listed status
-            // goes out again, with its own budget and without jitter.
-            if !status.is_null() && core_truthy(&retry_status_listed(&[core_value_from_json(&cfg), status.clone()])?) && start_attempt < max_retries {
+            if core_truthy(&retry) {
+                drop(raw);
                 start_attempt += 1;
                 request_retry_sleep((initial_delay * backoff.powi((start_attempt - 1) as i32)).min(max_delay))?;
                 continue;
@@ -2782,7 +2790,7 @@ impl OpenAICompatibleClient {
                 profile: self.profile.clone(),
                 model: model.clone(),
                 state: CoreValue::new_map(),
-                context: provider_response_context(&[core_value_from_json(&payload), core_value_from_json(&req["model_config"]), core_value_from_json(&self.options)])?,
+                context: response_context.clone(),
             };
             let first_normalized = match normalized.next() {
                 None => return Ok(AxChatStream::from_values(Vec::new())),
@@ -13014,6 +13022,9 @@ fn expect_error_cause(error: &AxError, fixture: &Value) -> AxResult<()> {
 }
 
 fn expect_ai_error_attributes(err: &AxError, fixture: &Value) -> AxResult<()> {
+    if let Some(expected) = fixture.get("expected_error_response_body") {
+        expect_json_equal("error response body", err.response_body.as_ref().unwrap_or(&Value::Null), expected)?;
+    }
     if let Some(expected) = fixture.get("expected_error_request") {
         let actual = err.request.as_ref().unwrap_or(&Value::Null);
         let actual_keys = actual.as_object().map(|v| v.keys().cloned().collect::<std::collections::BTreeSet<_>>());
@@ -24659,11 +24670,20 @@ fn core_ai_error_refusal(args: &[CoreValue]) -> Result<CoreValue, AxError> {
 }
 
 fn core_ai_error_response(args: &[CoreValue]) -> Result<CoreValue, AxError> {
-    core_ai_error("AxAIServiceResponseError", args, false, None)
+    core_ai_error(
+        "AxAIServiceResponseError",
+        &[core_arg(args, 0), CoreValue::Null, CoreValue::Null, core_arg(args, 1)],
+        false,
+        None,
+    )
 }
 
 fn core_ai_error_status(args: &[CoreValue]) -> Result<CoreValue, AxError> {
     core_ai_error("AxAIServiceStatusError", args, false, Some(5))
+}
+
+fn core_ai_error_token_limit(args: &[CoreValue]) -> Result<CoreValue, AxError> {
+    core_ai_error("AxTokenLimitError", args, false, None)
 }
 
 fn core_ai_error_stream(args: &[CoreValue]) -> Result<CoreValue, AxError> {
@@ -26431,13 +26451,14 @@ static AI_WARNINGS_CAPTURED: Mutex<Option<Vec<String>>> = Mutex::new(None);
 
 // python: _core_ai_warn_once(key, message). TS console.warn, once per key per
 // process: a setting Ax could not send, such as a sampling parameter the
-// selected model rejects.
+// selected model rejects. A null key emits a per-event warning.
 #[allow(dead_code)]
 fn core_ai_warn_once(args: &[CoreValue]) -> Result<CoreValue, AxError> {
-    let first = AI_WARNINGS_SHOWN
+    let key = core_arg(args, 0);
+    let first = key.is_null() || AI_WARNINGS_SHOWN
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .insert(core_arg(args, 0).text());
+        .insert(key.text());
     if first {
         let message = core_arg(args, 1).text();
         let mut captured = AI_WARNINGS_CAPTURED

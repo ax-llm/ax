@@ -476,16 +476,19 @@ Providers without the requested audio endpoint throw `AxMediaNotSupportedError`.
 - `timeout`, `fetch` and `corsProxy` given to one `chat()` or `embed()` call override the service's own
 - `timeout` is in milliseconds and bounds the wait for the response headers: a request whose response has not started in time fails with `AxAIServiceTimeoutError`, and a stream that has started runs on
 
-An OpenAI-compatible provider can send an `{"error": ...}` frame inside a stream
-that started with HTTP 200. In TypeScript, Chat Completions streams throw the
-same error class as the matching HTTP failure: `AxAIServiceStatusError` with its
-`status` (for example `server_error` → 500, `server_is_overloaded` → 503,
-`slow_down` → 429), `AxTokenLimitError`, or `AxAIServiceAuthenticationError`.
-`error.responseBody.responseBody.error` holds the provider's `type`, `code`, and
-`message` on a status error. An error Ax does not recognize throws
-`AxAIServiceResponseError` with the provider's message. A retryable status that
-arrives as the first frame is retried under `retry`; to allow that, a streaming
-`chat()` resolves once the first frame arrives, not at the response headers.
+An OpenAI-compatible provider can send an `{"error": ...}` frame inside a
+Chat Completions stream that started with HTTP 200. TypeScript and the generated
+SDKs use the same classification for these frames. A known code takes precedence
+over the error type, and numeric codes can supply the HTTP status directly.
+Failures surface as `AxAIServiceStatusError`, `AxTokenLimitError`,
+`AxAIServiceAuthenticationError`, or `AxAIServiceResponseError` when the
+provider sends an unrecognized error. The generated SDKs retain the provider's
+`error` object in the native response payload. In TypeScript, a status error
+keeps it at `error.responseBody.responseBody.error`.
+
+A first-frame status listed in `retry.retryableStatusCodes` can reopen the
+stream while retry attempts remain. Once content has been delivered, a later
+error goes to the caller with its classified type and status.
 
 ## Sampling Parameters
 

@@ -2038,6 +2038,9 @@ Value Core::ai_error_unsupported(Value message) { return ai_error_object("AxUnsu
 Value Core::ai_error_auth(Value message, Value status, Value code, Value response_body, Value request) { return ai_error_object("AxAIServiceAuthenticationError", message, status, code, response_body, request); }
 Value Core::ai_error_timeout(Value message, Value status, Value code, Value response_body, Value request, Value retryable) { return ai_error_object("AxAIServiceTimeoutError", message, status, code, response_body, request, retryable); }
 Value Core::ai_error_status(Value message, Value status, Value code, Value response_body, Value request, Value retryable) { return ai_error_object("AxAIServiceStatusError", message, status, code, response_body, request, retryable); }
+Value Core::ai_error_token_limit(Value message, Value status, Value code, Value response_body) {
+  return ai_error_object("AxTokenLimitError", message, status, code, response_body);
+}
 Value Core::exception_value(const std::exception& error) {
   if (const auto* ax = dynamic_cast<const AxError*>(&error)) {
     Object out{{"__error", ax->category}, {"message", std::string(ax->what())}};
@@ -4842,12 +4845,12 @@ static std::function<void(const std::string&)>& ai_warning_sink() {
 }
 
 // TS console.warn, once per key per process: a setting Ax could not send,
-// such as a sampling parameter the selected model rejects.
+// such as a sampling parameter the selected model rejects. A null key emits a per-event warning.
 Value Core::ai_warn_once(Value key, Value message) {
   std::function<void(const std::string&)> sink;
   {
     std::lock_guard<std::mutex> lock(ai_warnings_mutex());
-    if (!ai_warnings_shown().insert(str(key)).second) return Value();
+    if (!key.is_null() && !ai_warnings_shown().insert(str(key)).second) return Value();
     sink = ai_warning_sink();
   }
   if (sink) {
@@ -5577,7 +5580,6 @@ Value OpenAICompatibleClient::do_chat(Value request, Value options) {
   if (stream) {
     Value model = Core::coalesce(Core::get(request, "model"), Core::coalesce(Core::get(payload, "model"), model_));
     Value retry_cfg = Core::resolve_stream_retry(options);
-    int max_retries = static_cast<int>(num(Core::get(retry_cfg, "max_retries", 3)));
     double initial_delay = num(Core::get(retry_cfg, "initial_delay_ms", 1000));
     double max_delay = num(Core::get(retry_cfg, "max_delay_ms", 60000));
     double backoff = num(Core::get(retry_cfg, "backoff_factor", 2));
@@ -5585,13 +5587,10 @@ Value OpenAICompatibleClient::do_chat(Value request, Value options) {
     while (true) {
       Value raw = request_json_retried(operation_path("stream_chat", model, payload), payload, operation_method("stream_chat"), options, true);
       std::vector<Value> events = iter_sse_json(raw);
-      if (!events.empty()) {
-        Value status = Core::provider_classify_stream_error_status(profile_, events[0]);
-        if (!status.is_null() && Core::truthy(Core::retry_status_listed(retry_cfg, status)) && start_attempt < max_retries) {
-          ++start_attempt;
-          ax_request_retry_sleep(std::min(initial_delay * std::pow(backoff, start_attempt - 1), max_delay));
-          continue;
-        }
+      if (!events.empty() && Core::truthy(Core::provider_should_retry_stream_start(profile_, events[0], model, response_context, retry_cfg, start_attempt))) {
+        ++start_attempt;
+        ax_request_retry_sleep(std::min(initial_delay * std::pow(backoff, start_attempt - 1), max_delay));
+        continue;
       }
       Value state = Value::object();
       Value results = Value::array();
@@ -5754,7 +5753,6 @@ void OpenAICompatibleClient::stream_each(Value request, AxStreamHandler handler,
       Value payload = Core::provider_build_chat_request(profile_, req, merged_options);
       Value response_context = Core::provider_response_context(payload, Core::get(req, "model_config", Value::object()), merged_options);
       Value retry_cfg = Core::resolve_stream_retry(merged_options);
-      int max_retries = static_cast<int>(num(Core::get(retry_cfg, "max_retries", 3)));
       double initial_delay = num(Core::get(retry_cfg, "initial_delay_ms", 1000));
       double max_delay = num(Core::get(retry_cfg, "max_delay_ms", 60000));
       double backoff = num(Core::get(retry_cfg, "backoff_factor", 2));
@@ -5780,8 +5778,7 @@ void OpenAICompatibleClient::stream_each(Value request, AxStreamHandler handler,
             first_event = false;
             // TS retryTransientStreamStart: a first event with a listed
             // status goes out again, with its own budget and without jitter.
-            Value status = Core::provider_classify_stream_error_status(profile_, event);
-            if (!status.is_null() && Core::truthy(Core::retry_status_listed(retry_cfg, status)) && start_attempt < max_retries) {
+            if (Core::truthy(Core::provider_should_retry_stream_start(profile_, event, model, response_context, retry_cfg, start_attempt))) {
               retry_requested = true;
               return false;
             }

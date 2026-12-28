@@ -623,21 +623,23 @@ func IsRetryable(err error) bool {
     var denied AxExecutionDeniedError
     if errors.As(err, &denied) { return false }
 	var serviceErr AIServiceError
+	axErr, ok := AsAxError(err)
 	if errors.As(err, &serviceErr) {
-		switch serviceErr.Type {
-		case "AxAIServiceAuthenticationError", "AxAIServiceAbortedError":
-			return false
-		case "AxAIServiceStatusError":
-			return coreTruthy(mustCore(is_retryable_status(serviceErr.Status)))
-		case "AxAIServiceNetworkError", "AxAIServiceResponseError", "AxAIServiceStreamTerminatedError", "AxAIServiceTimeoutError":
-			return true
-		}
-		return serviceErr.Retryable
+		axErr, ok = serviceErr.AxError, true
 	}
-	if axErr, ok := AsAxError(err); ok {
+	if !ok {
+		return false
+	}
+	switch axErr.Type {
+	case "AxAIServiceAuthenticationError", "AxAIServiceAbortedError", "AxTokenLimitError":
+		return false
+	case "AxAIServiceStatusError":
+		return coreTruthy(mustCore(is_retryable_status(axErr.Status)))
+	case "AxAIServiceNetworkError", "AxAIServiceResponseError", "AxAIServiceStreamTerminatedError", "AxAIServiceTimeoutError":
+		return true
+	default:
 		return axErr.Category == "network" || axErr.Retryable
 	}
-	return false
 }
 
 // coreFlow carries non-local exits (return/break/continue) out of core.try
@@ -2468,6 +2470,9 @@ func _core_ai_error_timeout(message Value, rest ...Value) Value {
 }
 func _core_ai_error_status(message Value, rest ...Value) Value {
 	return aiError("AxAIServiceStatusError", message, rest...)
+}
+func _core_ai_error_token_limit(message, status, code, body Value) Value {
+	return aiError("AxTokenLimitError", message, status, code, body)
 }
 func _core_string_ends_with(value Value, suffix Value) Value {
 	return strings.HasSuffix(display(value), display(suffix))
@@ -5090,15 +5095,6 @@ func (c *OpenAICompatibleClient) Embed(ctx context.Context, request map[string]V
 	}
 	return response, err
 }
-func streamRetryParams(options map[string]Value) (int, float64, float64, float64) {
-	var opts Value = options
-	if options == nil {
-		opts = Object()
-	}
-	cfg := mustCore(resolve_stream_retry(opts))
-	return int(num(coreGet(cfg, "max_retries", 3))), num(coreGet(cfg, "initial_delay_ms", 1000)), num(coreGet(cfg, "max_delay_ms", 60000)), num(coreGet(cfg, "backoff_factor", 2))
-}
-
 func streamBackoffDelay(initialDelay float64, maxDelay float64, backoff float64, attempt int) float64 {
 	delay := initialDelay * math.Pow(backoff, float64(attempt-1))
 	if delay > maxDelay {
@@ -5251,7 +5247,9 @@ func (c *OpenAICompatibleClient) StreamEvents(ctx context.Context, request map[s
 			config := coreGet(req, "model_config", Object())
 			c.setLastChat(model, config)
 			retryConfig := mustCore(resolve_stream_retry(Value(mergedOptions)))
-			maxRetries, initialDelay, maxDelay, backoff := streamRetryParams(mergedOptions)
+			initialDelay := num(coreGet(retryConfig, "initial_delay_ms", 1000))
+			maxDelay := num(coreGet(retryConfig, "max_delay_ms", 60000))
+			backoff := num(coreGet(retryConfig, "backoff_factor", 2))
 			startAttempt := 0
 			for {
 				// The stream's request goes through apiCall's request-layer
@@ -5287,26 +5285,13 @@ func (c *OpenAICompatibleClient) StreamEvents(ctx context.Context, request map[s
 					_ = raw.Close()
 					return newAxChatStream(func() (Value, error) { return nil, io.EOF }, nil, nil)
 				}
-				status, classifyErr := safeValue(func() Value {
-					return mustCore(provider_classify_stream_error_status(c.Profile, firstRaw))
-				})
+				responseContext := mustCore(provider_response_context(coreGet(transportReq, "json", Object()), coreGet(prepared, "model_config", Object()), realtimeOptions))
+				retry, classifyErr := provider_should_retry_stream_start(c.Profile, firstRaw, model, responseContext, retryConfig, startAttempt)
 				if classifyErr != nil {
 					_ = raw.Close()
 					panic(classifyErr)
 				}
-				// TS retryTransientStreamStart: a first event that carries a
-				// listed status (Anthropic's overloaded_error) goes out again,
-				// with its own budget and without jitter.
-				retryableStatus := false
-				if status != nil {
-					value, statusErr := safeValue(func() Value { return mustCore(retry_status_listed(retryConfig, status)) })
-					if statusErr != nil {
-						_ = raw.Close()
-						panic(statusErr)
-					}
-					retryableStatus = coreTruthy(value)
-				}
-				if retryableStatus && startAttempt < maxRetries {
+				if coreTruthy(retry) {
 					_ = raw.Close()
 					startAttempt++
 					if waitErr := requestRetrySleep(ctx, streamBackoffDelay(initialDelay, maxDelay, backoff, startAttempt)); waitErr != nil {
@@ -5316,7 +5301,7 @@ func (c *OpenAICompatibleClient) StreamEvents(ctx context.Context, request map[s
 				}
 				state := Object()
 				first, normalizeErr := safeValue(func() Value {
-                    return mustCore(provider_normalize_stream_delta(c.Profile, firstRaw, state, c.Name, model, mustCore(provider_response_context(coreGet(transportReq, "json", Object()), coreGet(prepared, "model_config", Object()), realtimeOptions))))
+                    return mustCore(provider_normalize_stream_delta(c.Profile, firstRaw, state, c.Name, model, responseContext))
 				})
 				if normalizeErr != nil {
 					_ = raw.Close()
@@ -5337,7 +5322,7 @@ func (c *OpenAICompatibleClient) StreamEvents(ctx context.Context, request map[s
 						}
 						return nil, AxError{Category: "response", Type: "AxAIServiceStreamTerminatedError", Message: eventErr.Error(), Retryable: true}
 					}
-                    value, normalizeErr := safeValue(func() Value { return mustCore(provider_normalize_stream_delta(c.Profile, event, state, c.Name, model, mustCore(provider_response_context(coreGet(transportReq, "json", Object()), coreGet(prepared, "model_config", Object()), realtimeOptions)))) })
+                    value, normalizeErr := safeValue(func() Value { return mustCore(provider_normalize_stream_delta(c.Profile, event, state, c.Name, model, responseContext)) })
 					if normalizeErr != nil {
 						return nil, normalizeErr
 					}
@@ -12579,15 +12564,17 @@ var (
 
 // _core_ai_warn_once logs a warning once per key per process (TS
 // console.warn): a setting Ax could not send, such as a sampling parameter
-// the selected model rejects.
+// the selected model rejects. A nil key emits a per-event warning.
 func _core_ai_warn_once(key Value, message Value) Value {
 	coreAIWarningsMu.Lock()
-	id := display(key)
-	if coreAIWarningsShown[id] {
-		coreAIWarningsMu.Unlock()
-		return nil
+	if key != nil {
+		id := display(key)
+		if coreAIWarningsShown[id] {
+			coreAIWarningsMu.Unlock()
+			return nil
+		}
+		coreAIWarningsShown[id] = true
 	}
-	coreAIWarningsShown[id] = true
 	sink := coreAIWarningSink
 	coreAIWarningsMu.Unlock()
 	if sink != nil {
@@ -17138,6 +17125,9 @@ func runConformanceAIError(fixture map[string]Value) {
 // strings it must never carry, and the request it keeps (TypeScript's url and
 // body, which Go keeps as AxError.URL and AxError.RequestBody).
 func assertConformanceAIErrorAttributes(err error, axErr AxError, fixture map[string]Value) {
+	if expected := coreGet(fixture, "expected_error_response_body", nil); expected != nil {
+		assertEqual(axErr.Payload, expected, "error response body")
+	}
 	if expected := display(coreGet(fixture, "expected_error_type", "")); expected != "" && axErr.Type != expected {
 		panic(AxError{Category: "fixture", Message: "expected error type " + expected + ", got " + axErr.Type})
 	}

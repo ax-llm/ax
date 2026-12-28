@@ -4518,7 +4518,7 @@
     },
     {
       "id": "axir-2026-12-14-map-openai-in-stream-error-frames-to-their-http-status-as-typesc",
-      "status": "open",
+      "status": "done",
       "title": "Map OpenAI in-stream error frames to their HTTP status as TypeScript does",
       "createdAt": "2026-12-14",
       "sourcePR": 1026,
@@ -4538,9 +4538,9 @@
         "Update AxIR/Core or descriptor data to match the portable TS behavior.",
         "Run npm run axir:conformance:check and npm run test:axir."
       ],
-      "completedAt": null,
-      "completedByCommit": null,
-      "verification": null
+      "completedAt": "2026-12-28",
+      "completedByCommit": "1cd5a5a253605a5247193b5e728947d3216e0a98",
+      "verification": "Five focused OpenAI stream error fixtures passed in Go, Python, Java, Rust and C++. The TypeScript stream error suite, conformance sync and generated package freshness checks passed."
     },
     {
       "id": "axir-2026-12-14-port-axflow-public-contracts-run-reporting-list-execution-and-po",
