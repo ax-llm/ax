@@ -181,6 +181,7 @@ const (
 	IntrinsicAgentObserverNotify       CoreIntrinsic = "intrinsic.agent.observer.notify"
 	IntrinsicAgentTurnRecordEmit       CoreIntrinsic = "intrinsic.agent.turn_record.emit"
 	IntrinsicAgentTranscribe           CoreIntrinsic = "intrinsic.agent.transcribe"
+	IntrinsicEnvironmentDiagnostic     CoreIntrinsic = "intrinsic.environment.diagnostic"
 	IntrinsicAgentCallableInvoke       CoreIntrinsic = "intrinsic.agent.callable.invoke"
 	IntrinsicAgentCallableGroup        CoreIntrinsic = "intrinsic.agent.callable.invoke_group"
 	IntrinsicStreamEventParts          CoreIntrinsic = "intrinsic.stream.event_content_parts"
@@ -361,6 +362,7 @@ var coreIntrinsicPython = map[CoreIntrinsic]string{
 	IntrinsicAgentObserverNotify:       "_core_agent_observer_notify",
 	IntrinsicAgentTurnRecordEmit:       "_core_agent_turn_record_emit",
 	IntrinsicAgentTranscribe:           "_core_agent_transcribe",
+	IntrinsicEnvironmentDiagnostic:     "_core_environment_diagnostic",
 	IntrinsicAgentCallableInvoke:       "_core_agent_callable_invoke",
 	IntrinsicAgentCallableGroup:        "_core_agent_callable_invoke_group",
 	IntrinsicStreamEventParts:          "_core_stream_event_content_parts",
@@ -569,6 +571,7 @@ var knownCoreIntrinsics = map[string]bool{
 	"intrinsic.agent.observer.notify":                 true,
 	"intrinsic.agent.turn_record.emit":                true,
 	"intrinsic.agent.transcribe":                      true,
+	"intrinsic.environment.diagnostic":                true,
 	"intrinsic.agent.callable.invoke":                 true,
 	"intrinsic.agent.callable.invoke_group":           true,
 	"intrinsic.stream.event_content_parts":            true,
@@ -877,6 +880,7 @@ var coreIntrinsicInfo = map[string]CoreIntrinsicInfo{
 	"intrinsic.agent.observer.notify":               intrinsicInfo("intrinsic.agent.observer.notify", 4, 4, true, "json"),
 	"intrinsic.agent.turn_record.emit":              intrinsicInfo("intrinsic.agent.turn_record.emit", 2, 2, true, "json"),
 	"intrinsic.agent.transcribe":                    intrinsicInfo("intrinsic.agent.transcribe", 3, 3, true, "json"),
+	"intrinsic.environment.diagnostic":              intrinsicInfo("intrinsic.environment.diagnostic", 3, 3, true, "json"),
 	"intrinsic.agent.callable.invoke":               intrinsicInfo("intrinsic.agent.callable.invoke", 3, 3, true, "json"),
 	"intrinsic.agent.callable.invoke_group":         intrinsicInfo("intrinsic.agent.callable.invoke_group", 3, 3, true, "json"),
 	"intrinsic.object.call_method":                  intrinsicInfo("intrinsic.object.call_method", 2, -1, true, "json"),

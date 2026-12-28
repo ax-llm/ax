@@ -565,7 +565,7 @@ public class OpenAICompatibleClient extends AxBaseAI implements AxChatSession.Pr
         (streamFailure, cancelled) -> {
           Throwable terminal = streamFailure;
           if (terminal == null && cancelled) terminal = new AxAIServiceStreamTerminatedError("stream cancelled", null, true);
-          if (lastUsage[0] != null && terminal == null) AxGlobals.emitUsage("chat", lastUsage[0], streamOptions, true);
+          if (terminal == null) AxGlobals.emitUsage("chat", lastUsage[0] == null ? Map.of() : lastUsage[0], streamOptions, true);
           if (terminal != null) AxGlobals.recordMetric(hooks.meter(), "counter", "ax_llm_errors_total", 1, attributes);
           AxGlobals.recordMetric(hooks.meter(), "histogram", "ax_llm_request_duration_ms", (System.nanoTime() - started) / 1_000_000.0, attributes);
           AxGlobals.finishSpan(span, terminal);
@@ -1471,6 +1471,7 @@ public class OpenAICompatibleClient extends AxBaseAI implements AxChatSession.Pr
     Map<String, Object> config = Core.asMap(Core.resolve_stream_retry(errorOptions == null ? options : errorOptions));
     for (int attempt = 0; ; attempt++) {
       try {
+        if (attempt > 0) Core.environmentDiagnostic(errorOptions, "httpRetries", null);
         return requestJson(endpoint, payload, false, "json", false, method, operation, cancellation, errorOptions);
       } catch (Exception failure) {
         if (cancellation != null) cancellation.throwIfCancelled();
@@ -1482,6 +1483,7 @@ public class OpenAICompatibleClient extends AxBaseAI implements AxChatSession.Pr
   private RawSseStream requestSseRetried(String endpoint, Map<String, Object> payload, Object modelName, AxCancellationToken cancellation, Map<String, Object> errorOptions, Map<String, Object> config) throws Exception {
     for (int attempt = 0; ; attempt++) {
       try {
+        if (attempt > 0) Core.environmentDiagnostic(errorOptions, "httpRetries", null);
         return requestSse(endpoint, payload, modelName, cancellation, errorOptions);
       } catch (Exception failure) {
         if (cancellation != null) cancellation.throwIfCancelled();

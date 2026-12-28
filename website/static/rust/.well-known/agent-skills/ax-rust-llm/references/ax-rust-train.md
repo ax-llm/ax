@@ -39,6 +39,9 @@ Training engines (Tinker, TRL, verl) run in Python, in the `axllm.train` package
 
 Implement `World` and use `Environment::new(seed, count, difficulty, setup)?.with_count(split, size)?`. Register named artifacts through `serve_split(options, max_difficulty, split, artifacts)`. Wait for `shutdown(duration)` to return true.
 
+Call `compare_report` with `ComparisonReportOptions { trials: 2, diagnostics: true, verify_pairs: true, ..Default::default() }`. Share `report.summary`.
+Each trial uses fresh worlds, alternating policy order while comparing against the first declared policy. Pass the policy's options to the program so Ax can record turns and scoped diagnostics.
+
 Use fresh worlds per attempt. Only the configured split changes size. Keep the test endpoint separate and select trusted candidate names with `RemoteAgent.with_optimization(name)`. Required checks gate demonstrations independently of partial rewards.
 
 ## Turn Records

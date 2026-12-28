@@ -52,6 +52,9 @@ Training engines (Tinker, TRL, verl) run in Python, in the `axllm.train` package
 
 Create `train.Environment[World]` with `Setup`, `GenerateTask`, `Program` and `Verify`. Set `Counts` per split and register named `Artifacts` on `StepOptions`. Use `train.BindCandidate(ctx, worker)` for fresh workers created inside a custom policy. Call `Shutdown(ctx)` before closing the pool.
 
+Call `CompareReport` with `train.ComparisonReportOptions{Trials: 2, Diagnostics: true, VerifyPairs: true}`. Share `report.Summary`.
+Each trial uses fresh worlds, alternating policy order while comparing against the first declared policy. Pass the policy's options to the program so Ax can record turns and scoped diagnostics.
+
 Use fresh worlds per attempt. Only the configured split changes size. Keep the test endpoint separate and select trusted candidate names with `RemoteAgent.with_optimization(name)`. Required checks gate demonstrations independently of partial rewards.
 
 ## Turn Records

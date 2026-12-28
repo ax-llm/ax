@@ -242,4 +242,396 @@ module @ax.environment version "0.1" {
       core.return %interval
     }
   }
+
+  op ax.agent.semantic @environment_validate_trials {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    type signature = "(i64) -> void throws"
+    body @entry(%trials: i64) {
+      %lo = core.call intrinsic.lt(%trials, 1)
+      %hi = core.call intrinsic.gt(%trials, 4294967295)
+      %invalid = core.call intrinsic.or(%lo, %hi)
+      core.if %invalid {
+        %error = core.call intrinsic.error.runtime("trials must be a positive integer in [1, 4294967295]")
+        core.raise %error
+      }
+      core.return
+    }
+  }
+
+  op ax.agent.semantic @environment_trial_rows {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    tag "src/ax/train/environment.ts#compare"
+    type signature = "(list<string>, json, list<json>, i64, bool) -> list<json> throws"
+    body @entry(%names: list<string>, %batches: json, %first: list<json>, %trial: i64, %verify: bool) {
+      %zero = core.let 0
+      %baseline_name = core.get %names[%zero]
+      %baseline = core.get %batches[%baseline_name]
+      %repeat = core.call intrinsic.gt(%trial, 1)
+      %check = core.call intrinsic.and(%verify, %repeat)
+      core.if %check {
+        core.call @environment_compare_row(%baseline_name, %baseline, %first, true)
+      }
+      %rows = core.list
+      core.for %name in %names {
+        %runs = core.get %batches[%name]
+        %row = core.call @environment_compare_row(%name, %runs, %baseline, %verify)
+        core.set %row["trial"] = %trial
+        core.append %rows, %row
+      }
+      core.return %rows
+    }
+  }
+
+  op ax.agent.semantic @environment_append_model {
+    attr core_kind = "func"
+    attr emit_module = "ai"
+    attr private = true
+    type signature = "(list<json>, json) -> void throws"
+    body @entry(%models: list<json>, %model: json) {
+      %valid = core.type_is %model type "string"
+      core.if %valid {
+        %seen = core.call intrinsic.contains(%models, %model)
+        core.if %seen {} else { core.append %models, %model }
+      }
+      core.return
+    }
+  }
+
+  op ax.agent.semantic @environment_diagnostics_new {
+    attr core_kind = "func"
+    attr emit_module = "ai"
+    attr private = true
+    type signature = "() -> json"
+    body @entry() {
+      %meter = core.map
+      %models = core.list
+      core.set %meter["models"] = %models
+      core.set %meter["modelCalls"] = 0
+      core.set %meter["tokens"] = 0
+      core.set %meter["missingTokens"] = false
+      core.set %meter["httpRetries"] = 0
+      core.set %meter["toolCalls"] = 0
+      core.set %meter["toolFailures"] = 0
+      core.set %meter["toolRejections"] = 0
+      core.set %meter["toolCompletions"] = 0
+      core.return %meter
+    }
+  }
+
+  op ax.agent.semantic @environment_diagnostics_record {
+    attr core_kind = "func"
+    attr emit_module = "ai"
+    attr private = true
+    type signature = "(json, string, json) -> json throws"
+    body @entry(%meter: json, %metric: string, %usage: json) {
+      %previous = core.get %meter[%metric] default 0
+      %next = core.call intrinsic.add(%previous, 1)
+      core.set %meter[%metric] = %next
+      %usage_event = core.call intrinsic.eq(%metric, "modelCalls")
+      core.if %usage_event {
+        %models = core.get %meter["models"]
+        %model = core.get %usage["model"]
+        core.call @environment_append_model(%models, %model)
+        %tokens = core.get %usage["tokens"]
+        %snake = core.get %tokens["total_tokens"]
+        %count = core.get %tokens["totalTokens"] default %snake
+        %numeric = core.type_is %count type "number"
+        %valid = core.let false
+        core.if %numeric {
+          %finite = core.call intrinsic.math.is_finite(%count)
+          %nonnegative = core.call intrinsic.gte(%count, 0)
+          %valid = core.call intrinsic.and(%finite, %nonnegative)
+        }
+        core.if %valid {
+          %current = core.get %meter["tokens"]
+          %total = core.call intrinsic.add(%current, %count)
+          core.set %meter["tokens"] = %total
+        } else {
+          core.set %meter["missingTokens"] = true
+        }
+      }
+      core.return %meter
+    }
+  }
+
+  op ax.agent.semantic @environment_diagnostics_finish {
+    attr core_kind = "func"
+    attr emit_module = "ai"
+    attr private = true
+    tag "src/ax/util/runDiagnostics.ts"
+    type signature = "(json, number, list<json>) -> json throws"
+    body @entry(%meter: json, %elapsed: number, %turns: list<json>) {
+      %out = core.map
+      %models = core.get %meter["models"]
+      %calls = core.get %meter["modelCalls"]
+      %has_calls = core.call intrinsic.gt(%calls, 0)
+      %incomplete = core.get %meter["missingTokens"]
+      core.set %out["models"] = %models
+      %none = core.call intrinsic.none()
+      core.set %out["modelCalls"] = %none
+      core.set %out["tokens"] = %none
+      core.if %has_calls {
+        core.set %out["modelCalls"] = %calls
+        core.if %incomplete {} else {
+          %tokens = core.get %meter["tokens"]
+          core.set %out["tokens"] = %tokens
+        }
+      }
+      %keys = core.list
+      core.append %keys, "httpRetries"
+      core.append %keys, "toolCalls"
+      core.append %keys, "toolFailures"
+      core.append %keys, "toolRejections"
+      core.for %key in %keys {
+        %value = core.get %meter[%key]
+        core.set %out[%key] = %value
+      }
+      %dispatched = core.get %meter["toolCalls"]
+      %failed = core.get %meter["toolFailures"]
+      %completed = core.get %meter["toolCompletions"]
+      %settled = core.call intrinsic.add(%failed, %completed)
+      %delta = core.call intrinsic.mul(%settled, -1)
+      %interrupted = core.call intrinsic.add(%dispatched, %delta)
+      core.set %out["toolInterrupted"] = %interrupted
+      core.set %out["durationMs"] = %elapsed
+      %corrections = core.let 0
+      %execution_errors = core.let 0
+      core.for %turn in %turns {
+        %correction = core.get %turn["correction"]
+        %corrected = core.call intrinsic.is_not_none(%correction)
+        core.if %corrected { %corrections = core.call intrinsic.add(%corrections, 1) }
+        %execution = core.get %turn["execution"]
+        %snake = core.get %execution["is_error"] default false
+        %is_error = core.get %execution["isError"] default %snake
+        core.if %is_error { %execution_errors = core.call intrinsic.add(%execution_errors, 1) }
+      }
+      core.set %out["corrections"] = %corrections
+      core.set %out["executionErrors"] = %execution_errors
+      core.return %out
+    }
+  }
+
+  op ax.agent.semantic @environment_rollup_diagnostics {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    type signature = "(list<json>) -> json throws"
+    body @entry(%runs: list<json>) {
+      %totals = core.map
+      %models = core.list
+      %metrics = core.list
+      core.append %metrics, "durationMs"
+      core.append %metrics, "modelCalls"
+      core.append %metrics, "tokens"
+      core.append %metrics, "httpRetries"
+      core.append %metrics, "toolCalls"
+      core.append %metrics, "toolFailures"
+      core.append %metrics, "toolRejections"
+      core.append %metrics, "toolInterrupted"
+      core.append %metrics, "corrections"
+      core.append %metrics, "executionErrors"
+      %captured = core.let 0
+      %observed = core.let 0
+      %unknown_tokens = core.let false
+      core.for %run in %runs {
+        %data = core.get %run["diagnostics"]
+        %has_data = core.call intrinsic.is_not_none(%data)
+        core.if %has_data {
+          %captured = core.call intrinsic.add(%captured, 1)
+          %names = core.get %data["models"]
+          core.for %model in %names { core.call @environment_append_model(%models, %model) }
+          %calls = core.get %data["modelCalls"]
+          %has_calls = core.call intrinsic.is_not_none(%calls)
+          core.if %has_calls { %observed = core.call intrinsic.add(%observed, 1) }
+          %tokens = core.get %data["tokens"]
+          %no_tokens = core.call intrinsic.is_none(%tokens)
+          %unknown_tokens = core.call intrinsic.or(%unknown_tokens, %no_tokens)
+          core.for %metric in %metrics {
+            %previous = core.get %totals[%metric] default 0
+            %value = core.get %data[%metric]
+            %n = core.let %value
+            %absent = core.call intrinsic.is_none(%value)
+            core.if %absent { %n = core.let 0 }
+            %next = core.call intrinsic.add(%previous, %n)
+            core.set %totals[%metric] = %next
+          }
+        }
+      }
+      %has_measurements = core.call intrinsic.gt(%captured, 0)
+      core.if %has_measurements {} else { core.return null }
+      %duration = core.get %totals["durationMs"]
+      %n = core.call intrinsic.len(%runs)
+      %mean = core.call intrinsic.div(%duration, %n)
+      core.call intrinsic.map.delete(%totals, "durationMs")
+      core.set %totals["meanLatencyMs"] = %mean
+      core.set %totals["models"] = %models
+      core.set %totals["meteredAttempts"] = %observed
+      %unmetered = core.call intrinsic.ne(%observed, %captured)
+      %none = core.call intrinsic.none()
+      core.if %unmetered { core.set %totals["modelCalls"] = %none }
+      core.if %unknown_tokens { core.set %totals["tokens"] = %none }
+      core.return %totals
+    }
+  }
+
+  op ax.agent.semantic @environment_comparison_summary {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    tag "src/ax/train/environment.ts#comparisonReport"
+    type signature = "(list<json>, string, i64, bool) -> json throws"
+    body @entry(%rows: list<json>, %split: string, %trials: i64, %verify: bool) {
+      %groups = core.map
+      %policies = core.list
+      core.for %row in %rows {
+        %name = core.get %row["name"]
+        %existing = core.get %groups[%name]
+        %first = core.call intrinsic.is_none(%existing)
+        %policy = core.let %existing
+        core.if %first {
+          %policy = core.map
+          %by_trial = core.list
+          %all_runs = core.list
+          core.set %policy["name"] = %name
+          core.set %policy["byTrial"] = %by_trial
+          core.set %policy["allRuns"] = %all_runs
+          core.set %groups[%name] = %policy
+          core.append %policies, %policy
+        }
+        %trial = core.map
+        %keys = core.list
+        core.append %keys, "trial"
+        core.append %keys, "passed"
+        core.append %keys, "improvements"
+        core.append %keys, "regressions"
+        core.append %keys, "checkChanges"
+        core.for %key in %keys {
+          %v = core.get %row[%key]
+          core.set %trial[%key] = %v
+        }
+        %runs = core.get %row["runs"]
+        %totals = core.get %policy["allRuns"]
+        %failures = core.list
+        core.for %run in %runs {
+          core.append %totals, %run
+          %ok = core.get %run["passed"]
+          core.if %ok { core.continue }
+          %failure = core.map
+          %scenario = core.get %run["scenario"]
+          %seed = core.get %scenario["seed"]
+          %checks = core.get %run["checks"]
+          %failed = core.list
+          %names = core.call intrinsic.map.keys(%checks)
+          core.for %check in %names {
+            %passed = core.get %checks[%check]
+            core.if %passed {} else { core.append %failed, %check }
+          }
+          core.set %failure["seed"] = %seed
+          core.set %failure["checks"] = %failed
+          core.append %failures, %failure
+        }
+        core.set %trial["failures"] = %failures
+        %diag = core.call @environment_rollup_diagnostics(%runs)
+        %has_diag = core.call intrinsic.is_not_none(%diag)
+        core.if %has_diag { core.set %trial["diagnostics"] = %diag }
+        %by_trial = core.get %policy["byTrial"]
+        core.append %by_trial, %trial
+        %sums = core.list
+        core.append %sums, "passed"
+        core.append %sums, "improvements"
+        core.append %sums, "regressions"
+        core.for %key in %sums {
+          %before = core.get %policy[%key] default 0
+          %value = core.get %row[%key]
+          %after = core.call intrinsic.add(%before, %value)
+          core.set %policy[%key] = %after
+        }
+      }
+      core.for %policy in %policies {
+        %runs = core.get %policy["allRuns"]
+        %attempts = core.call intrinsic.len(%runs)
+        %passed = core.get %policy["passed"]
+        %rate = core.call intrinsic.div(%passed, %attempts)
+        core.set %policy["attempts"] = %attempts
+        core.set %policy["passRate"] = %rate
+        %diag = core.call @environment_rollup_diagnostics(%runs)
+        %has_diag = core.call intrinsic.is_not_none(%diag)
+        core.if %has_diag { core.set %policy["diagnostics"] = %diag }
+        core.call intrinsic.map.delete(%policy, "allRuns")
+      }
+      %out = core.map
+      %zero = core.let 0
+      %first_row = core.get %rows[%zero]
+      %cases = core.get %first_row["pairedCases"]
+      core.set %out["split"] = %split
+      core.set %out["trials"] = %trials
+      core.set %out["verifyPairs"] = %verify
+      core.set %out["distinctCases"] = %cases
+      core.set %out["policies"] = %policies
+      core.return %out
+    }
+  }
+
+  op ax.agent.semantic @environment_tool_error {
+    attr core_kind = "func"
+    attr emit_module = "gen"
+    attr private = true
+    type signature = "(json, json) -> void throws"
+    body @entry(%options: json, %error: json) {
+      %aborted = core.call intrinsic.exception.is_aborted(%error)
+      core.if %aborted {} else {
+        core.call intrinsic.environment.diagnostic(%options, "toolFailures", null)
+      }
+      core.return
+    }
+  }
+
+  // The group hosts call this after their per-worker cancellation check.
+  op ax.agent.semantic @environment_invoke_callable {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    type signature = "(json, json, json) -> json throws"
+    body @entry(%state: json, %request: json, %options: json) {
+      core.call intrinsic.environment.diagnostic(%options, "toolCalls", null)
+      %result = core.map
+      core.try {
+        %result = core.call intrinsic.agent.callable.invoke(%state, %request, %options)
+      } catch %error {
+        core.call @environment_tool_error(%options, %error)
+        core.raise %error
+      }
+      core.call @environment_tool_outcome(%options, %result)
+      core.return %result
+    }
+  }
+
+  op ax.agent.semantic @environment_tool_outcome {
+    attr core_kind = "func"
+    attr emit_module = "agent"
+    attr private = true
+    type signature = "(json, json) -> void throws"
+    body @entry(%options: json, %result: json) {
+      %status = core.get %result["status"]
+      %ok = core.call intrinsic.eq(%status, "ok")
+      core.if %ok {
+        core.call intrinsic.environment.diagnostic(%options, "toolCompletions", null)
+      }
+      %failed = core.call intrinsic.eq(%status, "error")
+      core.if %failed {
+        %category = core.get %result["error_category"] default ""
+        %abort = core.call intrinsic.eq(%category, "abort")
+        %aborted = core.call intrinsic.eq(%category, "aborted")
+        %interrupted = core.call intrinsic.or(%abort, %aborted)
+        core.if %interrupted {} else {
+          core.call intrinsic.environment.diagnostic(%options, "toolFailures", null)
+        }
+      }
+      core.return
+    }
+  }
 }

@@ -12,6 +12,7 @@ import warnings
 from typing import Any
 
 from .ai import (
+    _core_environment_diagnostic,
     _core_axgen_deprecation,
     _core_math_floor,
     AIClient,
@@ -3213,6 +3214,7 @@ def _execute_tool_call(functions: list[Any], call: Any, options: Any) -> Any:
             try:
                 params = _core_json_parse_strict(params)
             except Exception as parse_error:
+                _core_environment_diagnostic(options, "toolRejections", None)
                 invalid = _core_validation_error("arguments: Expected valid JSON")
                 raise invalid
     else:
@@ -3229,16 +3231,24 @@ def _execute_tool_call(functions: list[Any], call: Any, options: Any) -> Any:
             feedback = chat_session_tool_argument_error(fn_name, schema, params)
             invalid_call = _core_is_not_none(feedback)
             if invalid_call:
+                _core_environment_diagnostic(options, "toolRejections", None)
                 text = _core_string_str(feedback)
                 invalid = _core_validation_error(text)
                 raise invalid
             else:
                 pass
             extras = tool_call_extras(options, name)
-            result = _core_tool_invoke(fn, params, extras)
-            return result
+            _core_environment_diagnostic(options, "toolCalls", None)
+            try:
+                result = _core_tool_invoke(fn, params, extras)
+                _core_environment_diagnostic(options, "toolCompletions", None)
+                return result
+            except Exception as error:
+                _environment_tool_error(options, error)
+                raise error
         else:
             pass
+    _core_environment_diagnostic(options, "toolRejections", None)
     message = _unknown_tool_call_message_impl(functions, call)
     message_text = _core_string_str(message)
     error = _core_validation_error(message_text)
@@ -3555,6 +3565,12 @@ def eval_novel_f1(history: str, prediction: str, ground_truth: str, return_recal
     return score
 
 
+def _serialize_optimized_artifact(artifact: Any) -> str:
+    _core_coverage_mark("_serialize_optimized_artifact")
+    text = _core_json_stringify(artifact)
+    return text
+
+
 def _unknown_tool_call_message_impl(functions: list[Any], call: Any) -> Any:
     _core_coverage_mark("_unknown_tool_call_message_impl")
     fn_call = _core_get(call, "function", None)
@@ -3574,12 +3590,6 @@ def _unknown_tool_call_message_impl(functions: list[Any], call: Any) -> Any:
     available = _core_string_default_if_empty(available_joined, "(none)")
     message = _core_string_format("Function not found: {}. Available functions: {}. Call one of these exact function names.", name, available)
     return message
-
-
-def _serialize_optimized_artifact(artifact: Any) -> str:
-    _core_coverage_mark("_serialize_optimized_artifact")
-    text = _core_json_stringify(artifact)
-    return text
 
 
 def _stream_is_space_impl(ch: str) -> bool:
@@ -3815,41 +3825,6 @@ def _date_parse_datetime_impl(text: Any) -> Any:
     return named
 
 
-def tool_call_extras(options: Any, name: str) -> Any:
-    _core_coverage_mark("tool_call_extras")
-    extras = {}
-    options_map = _core_type_is(options, "object")
-    if options_map:
-        pass
-    else:
-        return extras
-    session_snake = _core_get(options, "session_id", None)
-    session = _core_get(options, "sessionId", session_snake)
-    has_session = _core_is_not_none(session)
-    if has_session:
-        extras["sessionId"] = session
-    else:
-        pass
-    control = _core_get(options, "control", None)
-    controlled = _core_is_not_none(control)
-    if controlled:
-        path_snake = _core_get(options, "execution_path", "root")
-        path = _core_get(options, "executionPath", path_snake)
-        tool_path = _core_string_format("{}/{}", path, name)
-        extras["executionPath"] = tool_path
-    else:
-        pass
-    event_snake = _core_get(options, "event_context", None)
-    event_context = _core_get(options, "eventContext", event_snake)
-    has_event_context = _core_is_not_none(event_context)
-    if has_event_context:
-        extras["eventContext"] = event_context
-    else:
-        pass
-    attributed = inherit_usage_context(options, extras)
-    return attributed
-
-
 def _stream_field_labels_impl(field: Any) -> list[Any]:
     _core_coverage_mark("_stream_field_labels_impl")
     labels = []
@@ -3889,6 +3864,41 @@ def _optimization_changed_components(components: Any, component_map: Any) -> lis
         else:
             pass
     return changes
+
+
+def tool_call_extras(options: Any, name: str) -> Any:
+    _core_coverage_mark("tool_call_extras")
+    extras = {}
+    options_map = _core_type_is(options, "object")
+    if options_map:
+        pass
+    else:
+        return extras
+    session_snake = _core_get(options, "session_id", None)
+    session = _core_get(options, "sessionId", session_snake)
+    has_session = _core_is_not_none(session)
+    if has_session:
+        extras["sessionId"] = session
+    else:
+        pass
+    control = _core_get(options, "control", None)
+    controlled = _core_is_not_none(control)
+    if controlled:
+        path_snake = _core_get(options, "execution_path", "root")
+        path = _core_get(options, "executionPath", path_snake)
+        tool_path = _core_string_format("{}/{}", path, name)
+        extras["executionPath"] = tool_path
+    else:
+        pass
+    event_snake = _core_get(options, "event_context", None)
+    event_context = _core_get(options, "eventContext", event_snake)
+    has_event_context = _core_is_not_none(event_context)
+    if has_event_context:
+        extras["eventContext"] = event_context
+    else:
+        pass
+    attributed = inherit_usage_context(options, extras)
+    return attributed
 
 
 def _chat_session_argument_value_errors(root: Any, schema: Any, arguments: Any, path: str, next_depth: int) -> Any:
@@ -5449,6 +5459,16 @@ def chat_session_record_result(gen: Any, state: Any, call: Any, result: Any, ok:
     else:
         pass
     return changed
+
+
+def _environment_tool_error(options: Any, error: Any) -> None:
+    _core_coverage_mark("_environment_tool_error")
+    aborted = _core_exception_is_aborted(error)
+    if aborted:
+        pass
+    else:
+        _core_environment_diagnostic(options, "toolFailures", None)
+    return None
 
 
 def _model_call_respond_impl(recorder: Any, response: Any) -> None:
@@ -15240,6 +15260,7 @@ def _run_tool_calls_impl(gen: AxGen, functions: list[Any], messages: list[Any], 
         unknown_message = _unknown_tool_call_message_impl(functions, call)
         unknown = _core_is_not_none(unknown_message)
         if unknown:
+            _core_environment_diagnostic(options, "toolRejections", None)
             unknown_text = _core_string_str(unknown_message)
             unknown_result = _tool_result_message_impl(call, unknown_text)
             unknown_result["is_error"] = True

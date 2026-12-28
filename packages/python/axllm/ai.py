@@ -537,16 +537,51 @@ def set_usage_observer(observer: AxUsageObserver | None) -> None:
         _usage_observer = observer
 
 
+_environment_diagnostics_lock = threading.Lock()
+_environment_diagnostics = {}
+
+
+def _core_environment_diagnostic(options, metric, usage):
+    context = (options or {}).get("usageContext") or (options or {}).get("usage_context") or {}
+    run_id = context.get("runId") or context.get("run_id")
+    if not isinstance(run_id, str):
+        return
+    with _environment_diagnostics_lock:
+        meter = _environment_diagnostics.get(run_id)
+        if meter is not None:
+            _environment_diagnostics_record(meter, metric, usage)
+
+
+class _EnvironmentMeter:
+    def __enter__(self):
+        self.run_id = str(uuid.uuid4())
+        self.started = time.perf_counter()
+        with _environment_diagnostics_lock:
+            _environment_diagnostics[self.run_id] = _environment_diagnostics_new()
+        return self
+
+    def __exit__(self, *_):
+        self.elapsed = round((time.perf_counter() - self.started) * 1000)
+        with _environment_diagnostics_lock:
+            self.state = _environment_diagnostics.pop(self.run_id)
+
+    def result(self, turns):
+        return _environment_diagnostics_finish(self.state, self.elapsed, turns)
+
+
 def _emit_usage_event(
     operation: str,
     response: dict[str, Any],
     options: dict[str, Any] | None,
     streaming: bool,
+    track_diagnostics: bool = True,
 ) -> None:
     try:
         event = build_usage_event(operation, response, options or {}, streaming)
     except Exception:
         return
+    if track_diagnostics:
+        _core_environment_diagnostic(options, "modelCalls", event)
     if not event:
         return
     with _usage_observer_lock:
@@ -562,6 +597,7 @@ def _emit_usage_event(
 def _usage_observed_stream(
     values: Iterable[dict[str, Any]],
     options: dict[str, Any],
+    track_diagnostics: bool = True,
 ):
     cancellation = _cancellation_token(options)
     last_usage_response = None
@@ -576,8 +612,8 @@ def _usage_observed_stream(
             if cancellation is not None: cancellation.throw_if_cancelled()
         completed = True
     finally:
-        if completed and last_usage_response is not None:
-            _emit_usage_event("chat", last_usage_response, options, True)
+        if completed:
+            _emit_usage_event("chat", last_usage_response or {}, options, True, track_diagnostics)
         close = getattr(values, "close", None)
         if callable(close):
             close()
@@ -616,11 +652,12 @@ def _runtime_observed_stream(
     meter: AxMeter | None,
     attributes: dict[str, Any],
     started: float,
+    track_diagnostics: bool = True,
 ):
     error = None
     completed = False
     try:
-        yield from _usage_observed_stream(values, options)
+        yield from _usage_observed_stream(values, options, track_diagnostics)
         completed = True
     except BaseException as exc:
         error = exc
@@ -1283,6 +1320,7 @@ class AIClient(AxAIService):
 
 
 class AxBaseAI(AIClient):
+    _track_diagnostic_chat = True
     def __init__(
         self,
         *,
@@ -1402,12 +1440,12 @@ class AxBaseAI(AIClient):
             response = _invoke_rate_limiter(hooks.rate_limiter, lambda: self._chat(req, merged_options), info)
             if isinstance(response, dict):
                 self.last_model_usage = copy.deepcopy(response.get("model_usage") or response.get("modelUsage"))
-                _emit_usage_event("chat", response, merged_options, False)
+                _emit_usage_event("chat", response, merged_options, False, self._track_diagnostic_chat)
                 _record_runtime_metric(hooks.meter, "histogram", "ax_llm_request_duration_ms", (time.perf_counter() - started) * 1000, _labeled(attributes, self.options, options, True))
                 _finish_runtime_span(span)
                 return response
             stream_returned = True
-            return _runtime_observed_stream(response, merged_options, span, hooks.meter, attributes, started)
+            return _runtime_observed_stream(response, merged_options, span, hooks.meter, attributes, started, self._track_diagnostic_chat)
         except Exception as exc:
             is_error = True
             if span is not None:
@@ -2174,6 +2212,8 @@ class ProviderOperationClient(AxBaseAI):
         attempt = 0
         while True:
             try:
+                if attempt:
+                    _core_environment_diagnostic(retry_options, "httpRetries", None)
                 return self._request_json(endpoint, payload, **kwargs)
             except AxAIServiceError as error:
                 if cancellation is not None and cancellation.cancelled:
@@ -5382,10 +5422,40 @@ def google_decisions_validate_request(request: Any) -> None:
     return None
 
 
+def _environment_append_model(models: list[Any], model: Any) -> None:
+    _core_coverage_mark("_environment_append_model")
+    valid = _core_type_is(model, "string")
+    if valid:
+        seen = _core_contains(models, model)
+        if seen:
+            pass
+        else:
+            models.append(model)
+    else:
+        pass
+    return None
+
+
 def _openai_is_gpt56_family_impl(model: str) -> bool:
     _core_coverage_mark("_openai_is_gpt56_family_impl")
     is_gpt56 = _core_regex_match("^(?:(?:[a-z]+(?:-[a-z]+)*\\.)?openai\\.)?gpt-5\\.6($|-)", model)
     return is_gpt56
+
+
+def _environment_diagnostics_new() -> Any:
+    _core_coverage_mark("_environment_diagnostics_new")
+    meter = {}
+    models = []
+    meter["models"] = models
+    meter["modelCalls"] = 0
+    meter["tokens"] = 0
+    meter["missingTokens"] = False
+    meter["httpRetries"] = 0
+    meter["toolCalls"] = 0
+    meter["toolFailures"] = 0
+    meter["toolRejections"] = 0
+    meter["toolCompletions"] = 0
+    return meter
 
 
 def typesafe_validate_request(request: Any) -> None:
@@ -5514,6 +5584,38 @@ def _openai_is_gpt6_family_impl(model: str) -> bool:
     return is_gpt6
 
 
+def _environment_diagnostics_record(meter: Any, metric: str, usage: Any) -> Any:
+    _core_coverage_mark("_environment_diagnostics_record")
+    previous = _core_get(meter, metric, 0)
+    next = _core_add(previous, 1)
+    meter[metric] = next
+    usage_event = _core_eq(metric, "modelCalls")
+    if usage_event:
+        models = _core_get(meter, "models", None)
+        model = _core_get(usage, "model", None)
+        _environment_append_model(models, model)
+        tokens = _core_get(usage, "tokens", None)
+        snake = _core_get(tokens, "total_tokens", None)
+        count = _core_get(tokens, "totalTokens", snake)
+        numeric = _core_type_is(count, "number")
+        valid = False
+        if numeric:
+            finite = _core_math_is_finite(count)
+            nonnegative = _core_gte(count, 0)
+            valid = _core_and(finite, nonnegative)
+        else:
+            pass
+        if valid:
+            current = _core_get(meter, "tokens", None)
+            total = _core_add(current, count)
+            meter["tokens"] = total
+        else:
+            meter["missingTokens"] = True
+    else:
+        pass
+    return meter
+
+
 def _openai_is_gpt6_astra_impl(model: str) -> bool:
     _core_coverage_mark("_openai_is_gpt6_astra_impl")
     is_astra = _core_regex_match("^(?:(?:[a-z]+(?:-[a-z]+)*\\.)?openai\\.)?gpt-6-astra($|-)", model)
@@ -5551,6 +5653,63 @@ def _openai_is_bedrock_model_impl(model: str) -> bool:
     _core_coverage_mark("_openai_is_bedrock_model_impl")
     is_bedrock = _core_regex_match("^(?:[a-z]+(?:-[a-z]+)*\\.)?openai\\.", model)
     return is_bedrock
+
+
+def _environment_diagnostics_finish(meter: Any, elapsed: number, turns: list[Any]) -> Any:
+    _core_coverage_mark("_environment_diagnostics_finish")
+    out = {}
+    models = _core_get(meter, "models", None)
+    calls = _core_get(meter, "modelCalls", None)
+    has_calls = _core_gt(calls, 0)
+    incomplete = _core_get(meter, "missingTokens", None)
+    out["models"] = models
+    none = _core_none()
+    out["modelCalls"] = none
+    out["tokens"] = none
+    if has_calls:
+        out["modelCalls"] = calls
+        if incomplete:
+            pass
+        else:
+            tokens = _core_get(meter, "tokens", None)
+            out["tokens"] = tokens
+    else:
+        pass
+    keys = []
+    keys.append("httpRetries")
+    keys.append("toolCalls")
+    keys.append("toolFailures")
+    keys.append("toolRejections")
+    for key in keys:
+        value = _core_get(meter, key, None)
+        out[key] = value
+    dispatched = _core_get(meter, "toolCalls", None)
+    failed = _core_get(meter, "toolFailures", None)
+    completed = _core_get(meter, "toolCompletions", None)
+    settled = _core_add(failed, completed)
+    delta = _core_mul(settled, -1)
+    interrupted = _core_add(dispatched, delta)
+    out["toolInterrupted"] = interrupted
+    out["durationMs"] = elapsed
+    corrections = 0
+    execution_errors = 0
+    for turn in turns:
+        correction = _core_get(turn, "correction", None)
+        corrected = _core_is_not_none(correction)
+        if corrected:
+            corrections = _core_add(corrections, 1)
+        else:
+            pass
+        execution = _core_get(turn, "execution", None)
+        snake = _core_get(execution, "is_error", False)
+        is_error = _core_get(execution, "isError", snake)
+        if is_error:
+            execution_errors = _core_add(execution_errors, 1)
+        else:
+            pass
+    out["corrections"] = corrections
+    out["executionErrors"] = execution_errors
+    return out
 
 
 def _openai_supports_breakpoint_caching_impl(model: str) -> bool:

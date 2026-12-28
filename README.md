@@ -32,6 +32,9 @@ compiled into verified generated Python, Java, C++, Go, and Rust libraries.
   behavior, parallel execution, and `.returns(...)` projection.
 - **Optimizers** including GEPA, few-shot bootstrapping, portable optimizer
   artifacts, and evaluation/apply flows.
+- **[Environment comparisons](docs/ENVIRONMENTS.md#repeated-trials-and-diagnostics)** run policies on the
+  same test cases over several trials and summarize pass rates, tool errors,
+  model calls and reported token usage.
 - **One semantic core** compiled into TypeScript, Python, Java, C++, Go, and
   Rust library shapes, so the same Ax program model can move across runtime
   stacks.

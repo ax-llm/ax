@@ -380,6 +380,9 @@ class AxCancellationScope {
 };
 
 struct Core {
+  static Value environment_diagnostic(Value options, Value metric, Value usage);
+  static std::string environment_start_diagnostics();
+  static Value environment_take_diagnostics(const std::string& id);
   static bool truthy(const Value& value);
   static Value truthy_value(Value value);
   static Value not_(Value value);
@@ -777,13 +780,17 @@ struct Core {
   static Value decisions_decode_response(Value raw, Value questions);
   static Value typesafe_image_headers(Value request);
   static Value google_decisions_validate_request(Value request);
+  static Value _environment_append_model(Value models, Value model);
   static Value _openai_is_gpt56_family_impl(Value model);
+  static Value _environment_diagnostics_new();
   static Value typesafe_validate_request(Value request);
   static Value _openai_is_gpt6_family_impl(Value model);
+  static Value _environment_diagnostics_record(Value meter, Value metric, Value usage);
   static Value _openai_is_gpt6_astra_impl(Value model);
   static Value _openai_requires_reasoning_impl(Value model);
   static Value _apply_model_key_option_impl(Value options, Value entry, Value camel, Value snake);
   static Value _openai_is_bedrock_model_impl(Value model);
+  static Value _environment_diagnostics_finish(Value meter, Value elapsed, Value turns);
   static Value _openai_supports_breakpoint_caching_impl(Value model);
   static Value merge_model_config(Value base, Value override, Value options);
   static Value _openai_supports_chat_sessions_impl(Value model);
@@ -1146,15 +1153,15 @@ struct Core {
   static Value _date_parse_date_impl(Value text);
   static Value _stream_trim_start_impl(Value text);
   static Value eval_novel_f1(Value history, Value prediction, Value ground_truth, Value return_recall);
-  static Value _unknown_tool_call_message_impl(Value functions, Value call);
   static Value _serialize_optimized_artifact(Value artifact);
+  static Value _unknown_tool_call_message_impl(Value functions, Value call);
   static Value _stream_is_space_impl(Value ch);
   static Value _deserialize_optimized_artifact(Value text, Value components);
   static Value _build_gen_chat_request(Value gen, Value messages, Value options, Value selection, Value step);
   static Value _date_parse_datetime_impl(Value text);
-  static Value tool_call_extras(Value options, Value name);
   static Value _stream_field_labels_impl(Value field);
   static Value _optimization_changed_components(Value components, Value component_map);
+  static Value tool_call_extras(Value options, Value name);
   static Value _chat_session_argument_value_errors(Value root, Value schema, Value arguments, Value path, Value next_depth);
   static Value _date_parse_offset_datetime_impl(Value units, Value start, Value end);
   static Value _stream_matches_content_impl(Value content, Value prefix, Value start);
@@ -1186,6 +1193,7 @@ struct Core {
   static Value _adjust_optimization_score_for_actions(Value score, Value task, Value prediction);
   static Value _stream_js_string_impl(Value value);
   static Value chat_session_record_result(Value gen, Value state, Value call, Value result, Value ok, Value options);
+  static Value _environment_tool_error(Value options, Value error);
   static Value _model_call_respond_impl(Value recorder, Value response);
   static Value _date_offset_zone_minutes_impl(Value units, Value start, Value end);
   static Value _stream_js_number_impl(Value value);
@@ -1427,18 +1435,24 @@ struct Core {
   static Value _environment_wilson_interval(Value rate, Value count);
   static Value _agent_reserved_runtime_names();
   static Value _agent_runtime_reserved_names_for_state(Value state);
+  static Value _environment_validate_trials(Value trials);
   static Value _agent_runtime_language_tokens(Value language);
+  static Value _environment_trial_rows(Value names, Value batches, Value first, Value trial, Value verify);
   static Value _agent_runtime_language_alias_key(Value tokens);
   static Value _agent_runtime_is_javascript_alias(Value alias_key);
   static Value _agent_runtime_code_field_name(Value tokens, Value is_javascript);
   static Value _agent_runtime_code_fence_language(Value tokens, Value alias_key, Value is_javascript);
   static Value _normalize_agent_runtime(Value options);
+  static Value _environment_rollup_diagnostics(Value runs);
   static Value _normalize_agent_policy(Value options);
   static Value _resolve_agent_auto_upgrade(Value options);
+  static Value _environment_comparison_summary(Value rows, Value split, Value trials, Value verify);
   static Value _agent_discoverable_doc_chars(Value callable_split);
   static Value _agent_has_discover_namespace(Value callable_split);
   static Value _map_optimization_judge_quality_to_score(Value quality);
   static Value _agent_policy_flags(Value options, Value callable_split, Value auto_upgrade);
+  static Value _environment_invoke_callable(Value state, Value request, Value options);
+  static Value _environment_tool_outcome(Value options, Value result);
   static Value _build_optimization_judge_payload(Value task, Value prediction, Value criteria);
   static Value _agent_policy_action(Value id, Value category, Value kind, Value stages, Value availability, Value effect, Value host_boundary, Value actor_visible);
   static Value _agent_policy_vocabulary_registry();

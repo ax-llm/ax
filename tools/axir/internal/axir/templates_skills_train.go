@@ -104,6 +104,20 @@ func skillEnvironmentGuide(target string) string {
 	return ""
 }
 
+func skillEnvironmentComparison(target string) string {
+	switch target {
+	case "go":
+		return "Call ´CompareReport´ with ´train.ComparisonReportOptions{Trials: 2, Diagnostics: true, VerifyPairs: true}´. Share ´report.Summary´."
+	case "java":
+		return `Call ´compareReport´ with an ordered policy map and ´new AxEnvironment.ComparisonOptions("test", true, 2, true)´. Share ´report.summary()´.`
+	case "rust":
+		return "Call ´compare_report´ with ´ComparisonReportOptions { trials: 2, diagnostics: true, verify_pairs: true, ..Default::default() }´. Share ´report.summary´."
+	case "cpp":
+		return `Call ´compare_report´ with ´train::ComparisonOptions{"test", true, 2, true}´. Share ´report.summary´.`
+	}
+	return ""
+}
+
 func skillTrainGuide(target string) string {
 	if target == "python" {
 		return skillTrainPythonGuide()
@@ -116,6 +130,9 @@ func skillTrainGuide(target string) string {
 		"## Seeded environments",
 		"",
 		skillEnvironmentGuide(target),
+		"",
+		skillEnvironmentComparison(target),
+		"Each trial uses fresh worlds, alternating policy order while comparing against the first declared policy. Pass the policy's options to the program so Ax can record turns and scoped diagnostics.",
 		"",
 		"Use fresh worlds per attempt. Only the configured split changes size. Keep the test endpoint separate and select trusted candidate names with ´RemoteAgent.with_optimization(name)´. Required checks gate demonstrations independently of partial rewards.",
 		"",
@@ -199,6 +216,7 @@ func skillTrainPythonGuide() string {
 		"- ´sft_records(runs, prompt_completion=True)´ turns the accepted turns of passing runs into SFT rows, the target being the reply exactly as Ax accepted it; the prompt/completion form keeps the loss on the reply only. ´training_sequence(run.turns)´ is the one token sequence a run supports, for engines that train one sequence per attempt.",
 		"- ´check_reply(contract, text)´ returns the code a distiller or executor stage would run for a reply, or raises ´ValueError´ saying why the agent would refuse it; ´code_reply(contract, code)´ builds the JSON reply a stage asks for. The contract comes from ´agent.get_reply_contract(\"executor\")´, ´AxAgent.reply_contract_for(signature, options, \"executor\")´ or a ´RemoteAgent´'s ´get_reply_contract()´.",
 		"- ´compare_checkpoints´ defaults to distinct test seeds. For named cases supply ´case_key=lambda case: case['task']´ and ´held_out=True´. Enable ´verify_pairs=True´ to compare local inputs and references privately or check an opaque ´metadata.task_id´ from the host. Never publish the private answer as an ID.",
+		`- Use ´env.compare_report(policies, trials=2, diagnostics=True, verify_pairs=True)´ for a local repeated comparison. Share ´report["summary"]´ for per-trial outcomes and counters without predictions or turn records.`,
 		"- ´pass_rate_interval(passed, total)´ is a 95% Wilson interval. Report it beside each rate. For paired comparisons, count improvements and regressions and estimate uncertainty on their difference. Overlap of separate intervals cannot settle that comparison.",
 		"- Records come from the agent's ´on_turn_record´ forward option, and ´\"prompt_layout\": \"append\"´ makes each executor turn extend the previous prompt for engines that train one sequence per run; the agent-observability skill describes both.",
 		"",

@@ -5748,6 +5748,7 @@ module @ax.agent version "0.1" {
       %native_tool = core.call intrinsic.contains(%native_names, %qualified)
       %result = core.map
       core.if %native_tool {
+        core.call intrinsic.environment.diagnostic(%options, "toolRejections", null)
         %message = core.call intrinsic.string.format("{} is a native background tool. Use its model tool result; do not invoke it again in code.", %qualified)
         core.set %result["status"] = "error"
         core.set %result["error"] = %message
@@ -5755,13 +5756,17 @@ module @ax.agent version "0.1" {
         %implementation = core.call @agent_callable_implementation(%state, %qualified)
         %rejection = core.call @agent_invalid_request(%implementation, %request)
         %invalid = core.call intrinsic.is_not_none(%rejection)
-        core.if %invalid { core.return %rejection }
+        core.if %invalid {
+          core.call intrinsic.environment.diagnostic(%options, "toolRejections", null)
+          core.return %rejection
+        }
         %program = core.get %implementation["program"] default null
         %child = core.call intrinsic.is_not_none(%program)
         core.if %child {
           %empty_map = core.map
           %arguments = core.get %request["args"] default %empty_map
           %value = core.map
+          %dispatched = core.let false
           core.try {
             %active = core.get %state["forward_active"] default false
             core.if %active {
@@ -5772,8 +5777,11 @@ module @ax.agent version "0.1" {
             %client = core.get %state["active_client"] default null
             %child_options = core.call @agent_child_options(%state, %qualified, %options)
             core.call @agent_mark_dispatch(%state, %request)
+            core.call intrinsic.environment.diagnostic(%options, "toolCalls", null)
+            %dispatched = core.let true
             %value = core.call intrinsic.agent.stage_forward(%program, %client, %arguments, %child_options)
           } catch %child_error {
+            core.if %dispatched { core.call @environment_tool_error(%options, %child_error) }
             %children_usage = core.get %state["children_usage"] default %empty_map
             %child_usage = core.call intrinsic.agent.stage_usage(%program)
             core.set %children_usage[%qualified] = %child_usage
@@ -5790,9 +5798,10 @@ module @ax.agent version "0.1" {
           core.set %state["children_usage"] = %children_usage
           core.set %result["status"] = "ok"
           core.set %result["value"] = %value
+          core.call @environment_tool_outcome(%options, %result)
         } else {
           core.call @agent_mark_dispatch(%state, %request)
-          %result = core.call intrinsic.agent.callable.invoke(%state, %request, %options)
+          %result = core.call @environment_invoke_callable(%state, %request, %options)
         }
       }
       %recorded = core.call @agent_record_callable_result(%state, %request, %result, %options)
@@ -12216,6 +12225,7 @@ module @ax.agent version "0.1" {
           core.if %invalid {
             %results = core.call @agent_dispatch_runtime_group(%state, %ready, %options, %results)
             %ready = core.list
+            core.call intrinsic.environment.diagnostic(%options, "toolRejections", null)
             core.append %results, %rejection
             core.continue
           }

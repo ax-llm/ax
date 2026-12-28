@@ -84,7 +84,7 @@ console.log(JSON.stringify(report.summary()))
 - `improvements` and `regressions` count whole cases. The sparse `checkChanges` object lists scenario seeds by check, including changes on cases that still fail. For example, the blanket ban has `checkChanges.requiredWrite.regressions` equal to `[4, 10]`. A missing entry means no observed change among checks present on both sides. Pair verification defaults to off for existing callers.
 - Inspect remaining failures in `runs` before accepting a fix. Keep the verifier and fixtures fixed. After validation, compare the frozen choice with the baseline on untouched cases using `{ split: 'test', verifyPairs: true }`. Treat an incomplete comparison as inconclusive.
 
-### Repeated trials and diagnostics in TypeScript
+### Repeated trials and diagnostics
 
 `trials` defaults to one. Each policy runs in a fresh world for each seed and trial. Ax reverses execution order on even trials. Results stay in declaration order with one row per policy per trial. Each row compares against that trial's baseline. With four seeds, three policies and two trials, budget for 24 attempts on four distinct cases. Each row's interval covers only that trial.
 
@@ -95,7 +95,20 @@ const baseline = ({ world, input, runOptions }) =>
   makeAgent(world).forward(llm, input, { ...runOptions, stream: false })
 ```
 
-With diagnostics enabled, `verify`, `objectives` and individual runs receive `diagnostics`. The counters cover the policy invocation, excluding setup, verification and teardown.
+The SDKs return detailed rows and a summary with the same field names. Use the summary when sharing results.
+
+| Language | Repeat twice and collect diagnostics | Read the summary |
+| --- | --- | --- |
+| TypeScript | `await env.compare(policies, { trials: 2, diagnostics: true, verifyPairs: true })` | `report.summary()` |
+| Python | `env.compare_report(policies, trials=2, diagnostics=True, verify_pairs=True)` | `report["summary"]` |
+| Go | `env.CompareReport(ctx, policies, train.ComparisonReportOptions{Trials: 2, Diagnostics: true, VerifyPairs: true})` | `report.Summary` |
+| Java | `env.compareReport(policies, new AxEnvironment.ComparisonOptions("test", true, 2, true))` | `report.summary()` |
+| Rust | `env.compare_report(&policies, ComparisonReportOptions { trials: 2, diagnostics: true, verify_pairs: true, ..Default::default() })` | `report.summary` |
+| C++ | `env.compare_report(policies, {"test", true, 2, true})` | `report.summary` |
+
+In Go, Java, Rust and C++, pass the options supplied to the comparison callback through to the program. They carry the recorder, trial number and the diagnostics run ID. Python supplies those options through the environment's rollout. Foreign step servers run in a separate process and their model and tool counters are unavailable to the local meter.
+
+Individual runs include `diagnostics`. TypeScript also supplies the counters to `verify` and `objectives`. Counters cover the policy invocation. Setup, verification and teardown are outside that interval.
 
 | Metric | Interpretation |
 | --- | --- |
@@ -104,7 +117,7 @@ With diagnostics enabled, `verify`, `objectives` and individual runs receive `di
 | `httpRetries`, `corrections`, `executionErrors` | HTTP transport retries, recorded model turns with a correction and turns with a runtime execution error. These can overlap. |
 | `durationMs` | Elapsed policy time. Summaries report `meanLatencyMs` per attempt. |
 
-`report.summary()` gives `distinctCases`, per-policy totals and `byTrial` results with failed seeds and named checks. It omits predictions, raw turns, verifier info and private references. Use non-sensitive names for policies, checks and models. Serializing the full report still includes raw runs. See the [enterprise experiment](../tools/agentbench/README.md#improve-enterprise-tool-selection) for a change that passed validation and regressed on the second test trial.
+The summary gives `distinctCases`, per-policy totals and `byTrial` results with failed seeds and named checks. It omits predictions, raw turns, verifier info and private references. Use non-sensitive names for policies, checks and models. Serializing the full report still includes raw runs. See the [enterprise experiment](../tools/agentbench/README.md#improve-enterprise-tool-selection) for a change that passed validation and regressed on the second test trial.
 
 ## Define the application boundary
 

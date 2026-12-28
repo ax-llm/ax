@@ -177,6 +177,20 @@ type ComparisonOptions struct {
 	VerifyPairs bool
 }
 
+// ComparisonReportOptions controls repeated policy evaluation.
+type ComparisonReportOptions struct {
+	Split       string
+	VerifyPairs bool
+	Trials      int // Zero uses one trial.
+	Diagnostics bool
+}
+
+// ComparisonReport contains the detailed rows and a summary safe to share.
+type ComparisonReport struct {
+	Rows    []map[string]ax.Value `json:"rows"`
+	Summary map[string]ax.Value   `json:"summary"`
+}
+
 type pairContainer struct {
 	pointer uintptr
 	kind    reflect.Kind
@@ -256,15 +270,26 @@ func pairData(value reflect.Value, active map[pairContainer]bool) (ax.Value, err
 // Compare evaluates named policies in order against the first, using the test
 // split by default. Task snapshots, including references, stay inside the run.
 func (e Environment[W]) Compare(ctx context.Context, policies []ComparisonPolicy[W], options ComparisonOptions) ([]map[string]ax.Value, error) {
+	report, err := e.CompareReport(ctx, policies, ComparisonReportOptions{
+		Split: options.Split, VerifyPairs: options.VerifyPairs,
+	})
+	return report.Rows, err
+}
+
+// CompareReport alternates policy order across trials and keeps the first
+// declared policy as the paired baseline. Forward the supplied options to Ax.
+func (e Environment[W]) CompareReport(ctx context.Context, policies []ComparisonPolicy[W], options ComparisonReportOptions) (ComparisonReport, error) {
 	if len(policies) == 0 {
-		return nil, errors.New("Supply at least one policy")
+		return ComparisonReport{}, errors.New("Supply at least one policy")
 	}
-	names := make(map[string]bool, len(policies))
+	names := make([]ax.Value, 0, len(policies))
+	seen := make(map[string]bool, len(policies))
 	for _, policy := range policies {
-		if names[policy.Name] || policy.Run == nil {
-			return nil, errors.New("expected distinct named comparison policies")
+		if seen[policy.Name] || policy.Run == nil {
+			return ComparisonReport{}, errors.New("expected distinct named comparison policies")
 		}
-		names[policy.Name] = true
+		seen[policy.Name] = true
+		names = append(names, policy.Name)
 	}
 	split := options.Split
 	if split == "" {
@@ -272,85 +297,132 @@ func (e Environment[W]) Compare(ctx context.Context, policies []ComparisonPolicy
 	}
 	examples, err := e.Examples(split)
 	if err != nil {
-		return nil, err
+		return ComparisonReport{}, err
+	}
+	trials := options.Trials
+	if trials == 0 {
+		trials = 1
+	}
+	if err := ax.ValidateEnvironmentTrials(trials); err != nil {
+		return ComparisonReport{}, err
 	}
 	snapshots := map[string]ax.Value{}
-	rows := make([]map[string]ax.Value, 0, len(policies))
-	var baseline []ax.Value
-	for _, policy := range policies {
-		runs := make([]ax.Value, 0, len(examples))
-		for _, example := range examples {
-			scenario, err := ParseScenario(example)
-			if err != nil {
-				return nil, err
+	var first ax.Value
+	var rows []ax.Value
+	for trial := 1; trial <= trials; trial++ {
+		batches := make(map[string]ax.Value, len(policies))
+		for i := range policies {
+			index := i
+			if trial % 2 == 0 {
+				index = len(policies) - 1 - i
 			}
-			err = e.withTask(ctx, scenario, func(world W, task Task) error {
-				if options.VerifyPairs {
-					active := make(map[pairContainer]bool)
-					input, err := pairData(reflect.ValueOf(task.Input), active)
+			policy := policies[index]
+			runs := make([]ax.Value, 0, len(examples))
+			for _, example := range examples {
+				scenario, err := ParseScenario(example)
+				if err != nil {
+					return ComparisonReport{}, err
+				}
+				err = e.withTask(ctx, scenario, func(world W, task Task) error {
+					if options.VerifyPairs {
+						active := make(map[pairContainer]bool)
+						input, err := pairData(reflect.ValueOf(task.Input), active)
+						if err != nil {
+							return err
+						}
+						reference, err := pairData(reflect.ValueOf(task.Expected), active)
+						if err != nil {
+							return err
+						}
+						if err := ax.VerifyEnvironmentPair(snapshots, example, input, reference); err != nil {
+							return err
+						}
+					}
+					verification := Task{Input: snapshotInput(task.Input), Expected: task.Expected}
+					if task.Expected != nil {
+						verification.Expected = snapshotValue(reflect.ValueOf(task.Expected)).Interface()
+					}
+					var mu sync.Mutex
+					turns := []map[string]ax.Value{}
+					forward := map[string]ax.Value{"onTurnRecord": ax.AxTurnRecordFn(func(turn map[string]ax.Value) error {
+						mu.Lock()
+						defer mu.Unlock()
+						turns = append(turns, snapshotInput(turn))
+						return nil
+					})}
+					forward["trial"] = trial
+					var finish func([]ax.Value) (ax.Value, error)
+					if options.Diagnostics {
+						id, stop := ax.StartEnvironmentDiagnostics()
+						forward["usageContext"] = map[string]ax.Value{"runId": id}
+						finish = stop
+						defer finish(nil)
+					}
+					prediction, err := policy.Run(ctx, world, scenario, snapshotInput(task.Input), forward)
 					if err != nil {
 						return err
 					}
-					reference, err := pairData(reflect.ValueOf(task.Expected), active)
-					if err != nil {
+					if err := ctx.Err(); err != nil {
 						return err
 					}
-					if err := ax.VerifyEnvironmentPair(snapshots, example, input, reference); err != nil {
-						return err
-					}
-				}
-				verification := Task{Input: snapshotInput(task.Input), Expected: task.Expected}
-				if task.Expected != nil {
-					verification.Expected = snapshotValue(reflect.ValueOf(task.Expected)).Interface()
-				}
-				var mu sync.Mutex
-				turns := []map[string]ax.Value{}
-				forward := map[string]ax.Value{"onTurnRecord": ax.AxTurnRecordFn(func(turn map[string]ax.Value) error {
 					mu.Lock()
-					defer mu.Unlock()
-					turns = append(turns, snapshotInput(turn))
+					records := slices.Clone(turns)
+					mu.Unlock()
+					var diagnostic ax.Value
+					if finish != nil {
+						observed := make([]ax.Value, 0, len(records))
+						for _, turn := range records {
+							observed = append(observed, turn)
+						}
+						diagnostic, err = finish(observed)
+						if err != nil {
+							return err
+						}
+					}
+					verdict, err := e.Verify(ctx, world, verification, prediction, records)
+					if err != nil {
+						return err
+					}
+					result, err := Grade(prediction, verdict)
+					if err != nil {
+						return err
+					}
+					checks := map[string]ax.Value{}
+					for name, passed := range verdict.Checks {
+						checks[name] = passed
+					}
+					run := map[string]ax.Value{"scenario": example, "score": result.Score,
+						"prediction": prediction, "checks": checks, "passed": result.Info["passed"], "info": result.Info, "turns": records}
+					if diagnostic != nil {
+						run["diagnostics"] = diagnostic
+					}
+					runs = append(runs, run)
 					return nil
-				})}
-				prediction, err := policy.Run(ctx, world, scenario, snapshotInput(task.Input), forward)
+				})
 				if err != nil {
-					return err
+					return ComparisonReport{}, err
 				}
-				if err := ctx.Err(); err != nil {
-					return err
-				}
-				mu.Lock()
-				records := slices.Clone(turns)
-				mu.Unlock()
-				verdict, err := e.Verify(ctx, world, verification, prediction, records)
-				if err != nil {
-					return err
-				}
-				result, err := Grade(prediction, verdict)
-				if err != nil {
-					return err
-				}
-				checks := map[string]ax.Value{}
-				for name, passed := range verdict.Checks {
-					checks[name] = passed
-				}
-				runs = append(runs, map[string]ax.Value{"scenario": example, "score": result.Score,
-					"prediction": prediction, "checks": checks, "passed": result.Info["passed"], "info": result.Info, "turns": records})
-				return nil
-			})
-			if err != nil {
-				return nil, err
 			}
+			batches[policy.Name] = runs
 		}
-		if baseline == nil {
-			baseline = runs
+		if trial == 1 {
+			first = batches[policies[0].Name]
 		}
-		row, err := ax.SummarizeEnvironmentComparison(policy.Name, runs, baseline, options.VerifyPairs)
+		batch, err := ax.EnvironmentTrialRows(names, batches, first, trial, options.VerifyPairs)
 		if err != nil {
-			return nil, err
+			return ComparisonReport{}, err
 		}
-		rows = append(rows, row)
+		rows = append(rows, batch...)
 	}
-	return rows, nil
+	summary, err := ax.EnvironmentComparisonSummary(rows, split, trials, options.VerifyPairs)
+	if err != nil {
+		return ComparisonReport{}, err
+	}
+	detailed := make([]map[string]ax.Value, 0, len(rows))
+	for _, row := range rows {
+		detailed = append(detailed, row.(map[string]ax.Value))
+	}
+	return ComparisonReport{Rows: detailed, Summary: summary}, nil
 }
 
 func (e Environment[W]) bounds(split string) (uint32, uint32, uint32, error) {

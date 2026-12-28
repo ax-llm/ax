@@ -43,9 +43,12 @@ public final class AxEnvironment<W extends AxEnvironment.World> {
   public interface ComparisonPolicy<W> {
     Map<String,Object> run(W world, Scenario scenario, Map<String,Object> input, Map<String,Object> forwardOptions);
   }
-  public record ComparisonOptions(String split, boolean verifyPairs) {
+  public record ComparisonOptions(String split, boolean verifyPairs, long trials, boolean diagnostics) {
     public ComparisonOptions() { this("test", false); }
+    public ComparisonOptions(String split, boolean verifyPairs) { this(split, verifyPairs, 1, false); }
   }
+
+  public record ComparisonReport(List<Map<String,Object>> rows, Map<String,Object> summary) {}
   public record Objective(String direction, double value, double scale) {
     public Objective {
       if (!("min".equals(direction) || "max".equals(direction)) || !Double.isFinite(value) ||
@@ -139,37 +142,64 @@ public final class AxEnvironment<W extends AxEnvironment.World> {
   }
 
   public List<Map<String,Object>> compare(Map<String,ComparisonPolicy<W>> policies, ComparisonOptions options) {
+    return compareReport(policies, options).rows();
+  }
+
+  /** Repeat fresh worlds and report the paired results and shareable counters. */
+  public ComparisonReport compareReport(Map<String,ComparisonPolicy<W>> policies, ComparisonOptions options) {
     if (policies.isEmpty()) throw new IllegalArgumentException("Supply at least one policy");
+    Core._environment_validate_trials(options.trials());
     var cases = examples(options.split());
     var snapshots = new LinkedHashMap<String,Object>();
     var rows = new ArrayList<Map<String,Object>>();
-    List<Map<String,Object>> baseline = null;
-    for (var entry : policies.entrySet()) {
-      var runs = new ArrayList<Map<String,Object>>();
-      for (var example : cases) {
-        var scenario = Scenario.parse(example);
-        runs.add(withTask(scenario, (world, task) -> {
-          if (options.verifyPairs()) Core._environment_verify_pair(snapshots, example, task.input(), task.expected());
-          var verification = new Task(copyInput(task.input()), Core.ownedCopy(task.expected()));
-          var turns = new ArrayList<Map<String,Object>>();
-          Consumer<Map<String,Object>> record = turn -> turns.add(copyInput(turn));
-          var prediction = entry.getValue().run(world, scenario, copyInput(task.input()), Map.of("onTurnRecord", record));
-          var result = world.verify(verification, prediction, turns).grade(prediction);
-          var run = new LinkedHashMap<String,Object>();
-          run.put("scenario", example);
-          run.put("prediction", result.prediction());
-          run.put("score", result.score());
-          run.put("checks", result.info().get("checks"));
-          run.put("passed", result.info().get("passed"));
-          run.put("info", result.info());
-          run.put("turns", turns);
-          return run;
-        }));
+    var entries = new ArrayList<>(policies.entrySet());
+    var names = new ArrayList<>(policies.keySet());
+    Object first = null;
+    for (long trial = 1; trial <= options.trials(); trial++) {
+      final long currentTrial = trial;
+      var batches = new LinkedHashMap<String,Object>();
+      for (int i = 0; i < entries.size(); i++) {
+        var entry = entries.get(trial % 2 == 1 ? i : entries.size() - 1 - i);
+        var runs = new ArrayList<Map<String,Object>>();
+        for (var example : cases) {
+          var scenario = Scenario.parse(example);
+          runs.add(withTask(scenario, (world, task) -> {
+            if (options.verifyPairs()) Core._environment_verify_pair(snapshots, example, task.input(), task.expected());
+            var verification = new Task(copyInput(task.input()), Core.ownedCopy(task.expected()));
+            List<Map<String,Object>> turns = Collections.synchronizedList(new ArrayList<>());
+            Consumer<Map<String,Object>> record = turn -> turns.add(copyInput(turn));
+            var forward = new LinkedHashMap<String,Object>();
+            forward.put("onTurnRecord", record);
+            forward.put("trial", currentTrial);
+            Map<String,Object> prediction;
+            Object diagnostics = null;
+            try (var meter = options.diagnostics() ? new Core.EnvironmentMeter() : null) {
+              if (meter != null) forward.put("usageContext", Map.of("runId", meter.id));
+              prediction = entry.getValue().run(world, scenario, copyInput(task.input()), forward);
+              if (meter != null) diagnostics = meter.finish(List.copyOf(turns));
+            }
+            var result = world.verify(verification, prediction, turns).grade(prediction);
+            var run = new LinkedHashMap<String,Object>();
+            run.put("scenario", example);
+            run.put("prediction", result.prediction());
+            run.put("score", result.score());
+            run.put("checks", result.info().get("checks"));
+            run.put("passed", result.info().get("passed"));
+            run.put("info", result.info());
+            run.put("turns", turns);
+            if (diagnostics != null) run.put("diagnostics", diagnostics);
+            return run;
+          }));
+        }
+        batches.put(entry.getKey(), runs);
       }
-      if (baseline == null) baseline = runs;
-      rows.add(Core.asMap(Core._environment_compare_row(entry.getKey(), runs, baseline, options.verifyPairs())));
+      if (trial == 1) first = batches.get(names.get(0));
+      for (var row : Core.asList(Core._environment_trial_rows(names, batches, first, trial, options.verifyPairs()))) {
+        rows.add(Core.asMap(row));
+      }
     }
-    return rows;
+    return new ComparisonReport(rows, Core.asMap(Core._environment_comparison_summary(
+        rows, options.split(), options.trials(), options.verifyPairs())));
   }
 
   @SuppressWarnings("unchecked")

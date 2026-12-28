@@ -374,6 +374,7 @@ func TestAStepWaitingWhenItsEpisodeIsAbandonedGets410(t *testing.T) {
 
 func TestVerifiedEnvironmentComparison(t *testing.T) {
 	opened, closed, ran := 0, 0, 0
+	order := []string{}
 	drift := false
 	env := Environment[[]string]{
 		Count: 2,
@@ -398,7 +399,8 @@ func TestVerifiedEnvironmentComparison(t *testing.T) {
 		Teardown: func(context.Context, []string) error { closed++; return nil },
 	}
 	policy := func(name string, passingSeed uint32) ComparisonPolicy[[]string] {
-		return ComparisonPolicy[[]string]{Name: name, Run: func(_ context.Context, world []string, scenario Scenario, input, _ map[string]any) (any, error) {
+		return ComparisonPolicy[[]string]{Name: name, Run: func(_ context.Context, world []string, scenario Scenario, input, forward map[string]any) (any, error) {
+			order = append(order, fmt.Sprintf("%s:%v", name, forward["trial"]))
 			ran++
 			input["items"].([]map[string]int)[0]["id"] = 9
 			world[0] = "policy changed its world"
@@ -414,6 +416,31 @@ func TestVerifiedEnvironmentComparison(t *testing.T) {
 	changes, _ := json.Marshal(rows[1]["checkChanges"])
 	if !strings.Contains(string(changes), `"improvements":[1]`) || !strings.Contains(string(changes), `"regressions":[4]`) || closed != 4 {
 		t.Fatalf("expected paired validation changes and four closed worlds, got %s, closed %d", changes, closed)
+	}
+	order = nil
+	report, err := env.CompareReport(context.Background(), policies, ComparisonReportOptions{
+		Split: "validation", VerifyPairs: true, Trials: 2, Diagnostics: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantOrder := []string{"base:1", "base:1", "candidate:1", "candidate:1", "candidate:2", "candidate:2", "base:2", "base:2"}
+	if !slices.Equal(order, wantOrder) || len(report.Rows) != 4 || report.Rows[2]["name"] != "base" || closed != 12 {
+		t.Fatalf("unexpected trial order or world count: %v / %d", order, closed)
+	}
+	summary, err := json.Marshal(report.Summary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, wanted := range []string{`"distinctCases":2`, `"attempts":4`, `"improvements":2`, `"modelCalls":null`, `"meteredAttempts":0`} {
+		if !strings.Contains(string(summary), wanted) {
+			t.Fatalf("summary missing %s: %s", wanted, summary)
+		}
+	}
+	for _, redacted := range []string{"private", "prediction", "turns", "runId", "question"} {
+		if strings.Contains(string(summary), redacted) {
+			t.Fatalf("summary included %s: %s", redacted, summary)
+		}
 	}
 	opened, closed, ran, drift = 0, 0, 0, true
 	_, err = env.Compare(context.Background(), policies, options)

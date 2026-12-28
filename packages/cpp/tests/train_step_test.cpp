@@ -589,6 +589,7 @@ void metric_holds_capacity() {
 void verified_environment_comparison() {
   int opened = 0, closed = 0, ran = 0;
   bool drift = false;
+  Array order;
   struct ComparisonWorld : train::World {
     int& closed;
     bool drift;
@@ -612,6 +613,7 @@ void verified_environment_comparison() {
   auto policy = [&](uint32_t seed) -> train::ComparisonPolicy {
     return [&, seed](train::World& world, const train::Scenario& scenario, Value, Value options) {
       check(!Core::get(options,"onTurnRecord").is_null(),"missing comparison recorder");
+      order.push_back(array({seed == 4 ? "base" : "candidate", Core::get(options, "trial")}));
       ++ran;
       Core::append(static_cast<ComparisonWorld&>(world).reference, "policy changed its world");
       return Value(scenario.seed == seed);
@@ -622,6 +624,21 @@ void verified_environment_comparison() {
   check(equal(Core::get(rows.at(1),"checkChanges"),object({
     {"required",object({{"improvements",array({1})},{"regressions",array({4})}})},
   })) && closed == 4, "paired validation changes and cleanup");
+  order.clear();
+  auto report = env.compare_report(policies, {"validation", true, 2, true});
+  check(equal(order, array({array({"base",1}),array({"base",1}),array({"candidate",1}),array({"candidate",1}),
+                           array({"candidate",2}),array({"candidate",2}),array({"base",2}),array({"base",2})}))
+        && report.rows.size() == 4 && equal(Core::get(report.rows.at(2), "name"), "base")
+        && closed == 12, "trial order and fresh worlds");
+  const auto summary = stringify(report.summary);
+  const auto candidate = Core::get(Core::get(report.summary, "policies"), 1);
+  check(equal(Core::get(report.summary, "distinctCases"), 2)
+        && equal(Core::get(candidate, "improvements"), 2)
+        && equal(Core::get(candidate, "attempts"), 4)
+        && summary.find("\"modelCalls\":null") != std::string::npos
+        && summary.find("prediction") == std::string::npos
+        && summary.find("runId") == std::string::npos
+        && summary.find("question") == std::string::npos, "shareable comparison summary");
   opened = closed = ran = 0;
   drift = true;
   try {
